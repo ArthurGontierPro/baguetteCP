@@ -104,7 +104,22 @@ and later = { compute : unit -> fact list; empty : bool }
 (* THE one place a stored reason becomes the facts it stands for. A [Later] reads its
    history here and nowhere else, and raises ([Store.check_history]) if that history has
    been unwound. *)
-let facts = function Facts l -> l | Later l -> l.compute ()
+let stat_later = ref 0
+let stat_later_facts = ref 0
+
+let () =
+  at_exit (fun () ->
+      if Sys.getenv_opt "BAGUETTE_SNAP_STATS" = Some "1" then
+        Printf.eprintf "snapstat: later materialisations %d  facts materialised %d\n%!"
+          !stat_later !stat_later_facts)
+
+let facts = function
+  | Facts l -> l
+  | Later l ->
+      incr stat_later;
+      let r = l.compute () in
+      stat_later_facts := !stat_later_facts + List.length r;
+      r
 let of_facts l = Facts l
 
 (* "This change rests on no facts at all."

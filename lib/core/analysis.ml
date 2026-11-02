@@ -502,6 +502,17 @@ end
 
 exception Bad of error
 
+let stat_exp_everywhere = ref 0
+let stat_exp_conflict = ref 0
+let stat_exp_facts = ref 0
+
+let () =
+  at_exit (fun () ->
+      if Sys.getenv_opt "BAGUETTE_SNAP_STATS" = Some "1" then
+        Printf.eprintf
+          "snapstat: analysis expansions: at-conflict-level %d  everywhere(>0) %d  facts added %d\n%!"
+          !stat_exp_conflict !stat_exp_everywhere !stat_exp_facts)
+
 let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
     ~(vars_of : int -> Var.t list option) ~(criterion : criterion) : (t, error) result =
   let conflict_level = Store.level store in
@@ -597,6 +608,10 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
             Reason.facts e.Store.reason
             @ hole_facts e ~at ~is_lower:(Reason.fact_is_lower n.fact)
           in
+          (match scope with
+           | Everywhere -> incr stat_exp_everywhere
+           | At_conflict_level -> incr stat_exp_conflict);
+          stat_exp_facts := !stat_exp_facts + List.length added;
           Frontier.add_all frontier added ~mk:(mk_node ~before:at);
           loop ()
   in
