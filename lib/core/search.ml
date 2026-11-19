@@ -2845,7 +2845,11 @@ let heap_probe engine store ctx trace stats =
        (q.Gc.top_heap_words * 8 / 1048576)
        (q.Gc.minor_words *. 8. /. 1048576.)
        (q.Gc.promoted_words *. 8. /. 1048576.));
-  if heap_probe_every > 0 && stats.nodes mod heap_probe_every = 0 then (
+  if
+    heap_probe_every > 0
+    && stats.nodes >= probe_env "BAGUETTE_HEAP_PROBE_FROM"
+    && stats.nodes mod heap_probe_every = 0
+  then (
     let t0 = Sys.time () in
     let q = Gc.quick_stat () in
     Printf.eprintf "probe: nodes %d heap %dMB top_heap %dMB (before the full major)\n%!"
@@ -2920,7 +2924,14 @@ let heap_probe engine store ctx trace stats =
       (mb (all - no_inst))
       (mb (live - all))
       (String.concat " " per)
-      (Sys.time () -. t0));
+      (Sys.time () -. t0);
+    let r x = mb (Obj.reachable_words (Obj.repr x)) in
+    Printf.eprintf
+      "probe: nodes %d standalone: memo %dMB stated %dMB trace %dMB writer %dMB encoding \
+       %dMB\n\
+       %!"
+      stats.nodes (r ctx.Justify.memo) (r ctx.Justify.stated) (r trace)
+      (r ctx.Justify.writer) (r ctx.Justify.encoding));
   if probe_node_limit > 0 && stats.nodes >= probe_node_limit then (
     Printf.eprintf "probe: node limit %d reached\n%!" probe_node_limit;
     exit 0)
