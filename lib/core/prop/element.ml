@@ -267,6 +267,9 @@ type t = {
   rname : string option; (* [None] for a constant result *)
   rdlo : int;
   rdhi : int;
+  hole_clauses : (int, Store.entry * Explanation.t) Hashtbl.t;
+      (* M11-complexity-T11: [index_hole_clause]'s clause per index base value, with the
+         puncher entry it was built for. One slot per declared index value at most. *)
 }
 
 let name = "array_int_element"
@@ -347,6 +350,7 @@ let make store enc ~rows ~(pos : View.t) ~(res : View.t) ~(values : int array) =
     rname = Option.map (Store.name store) (View.base_var res);
     rdlo = Domain.lo rd;
     rdhi = Domain.hi rd;
+    hole_clauses = Hashtbl.create 8;
   }
 
 (* The declared positions, which is what [post_rows] must be given so that every row a
@@ -544,14 +548,32 @@ let hole_line t store w =
    (a [Facts] list, or a [Later] reading a history that is live as long as the puncher
    is on the trail -- and the puncher is BELOW this pruning, so it outlives every arena
    slot that can hold this thunk). The literals, their order and the clause are the
-   ones the eager call built, so every proof byte is the same. *)
+   ones the eager call built, so every proof byte is the same.
+
+   And it is built ONCE PER HOLE, not once per pruning that cites it: [hole_clauses]
+   keeps, per index value, the puncher entry it was built for and the clause, and hands
+   the same node back while that entry is the puncher (physical equality: [Store.apply]
+   builds a fresh record for every push, so a popped and re-punched hole is a different
+   entry and gets a new clause). Before, each pruning forced its own copy of the same
+   clause, and in proof mode every copy stayed reachable from its arena slot once its
+   trace line was written. The proof is the same: a second citation of the shared node
+   is a [Justify] memo hit on the id the first one got, where a second copy was a hit in
+   the claim index on the same id -- the two are wiped at the same level, so neither can
+   answer when the other would not. *)
 let index_hole_clause t store bp =
   let unit = Lit.negate (Lit.eq t.iname bp) in
   match index_hole_puncher store t bp with
-  | Some e when Store.level_of_index store e.Store.pos > 0 ->
-      let reason = e.Store.reason in
-      Explanation.deferred (fun () ->
-          Explanation.clause (unit :: List.map Lit.negate (Reason.lits reason)))
+  | Some e when Store.level_of_index store e.Store.pos > 0 -> (
+      match Hashtbl.find_opt t.hole_clauses bp with
+      | Some (e', shared) when e' == e -> shared
+      | _ ->
+          let reason = e.Store.reason in
+          let expl =
+            Explanation.deferred (fun () ->
+                Explanation.clause (unit :: List.map Lit.negate (Reason.lits reason)))
+          in
+          Hashtbl.replace t.hole_clauses bp (e, expl);
+          expl)
   | Some _ | None -> Explanation.clause [ unit ]
 
 (* WHAT A SHAPE-1 LINE LEAVES BEHIND, so that a conflict can cancel it.
