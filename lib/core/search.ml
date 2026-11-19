@@ -2934,6 +2934,37 @@ let heap_probe engine store ctx trace stats =
       (r ctx.Justify.writer) (r ctx.Justify.encoding));
   if probe_node_limit > 0 && stats.nodes >= probe_node_limit then (
     Printf.eprintf "probe: node limit %d reached\n%!" probe_node_limit;
+    if heap_probe_every > 0 then (
+      (* DESTRUCTIVE, the run ends here: drop each structure in turn, live heap after. *)
+      let live () =
+        Gc.full_major ();
+        (Gc.stat ()).Gc.live_words * 8 / 1048576
+      in
+      let step what f =
+        f ();
+        Printf.eprintf "probe: drop %s -> live %dMB\n%!" what (live ())
+      in
+      Printf.eprintf "probe: before drops live %dMB\n%!" (live ());
+      let w = ctx.Justify.writer in
+      step "writer.live (audit origins)" (fun () -> Writer.Itbl.reset w.Writer.live);
+      step "writer.tags+by_lvl" (fun () ->
+          Writer.Itbl.reset w.Writer.tags;
+          w.Writer.by_lvl <- [||]);
+      step "justify memo" (fun () ->
+          Justify.Itbl.reset ctx.Justify.memo.Justify.tbl;
+          ctx.Justify.memo.Justify.by_level <- [||]);
+      step "justify stated" (fun () ->
+          Justify.Claims.reset ctx.Justify.stated;
+          ctx.Justify.stated_by_level <- [||]);
+      step "trace" (fun () ->
+          trace.Trace.done_ <- [||];
+          trace.Trace.line_ids <- [||];
+          trace.Trace.permanent <- [];
+          trace.Trace.ids_rev <- [];
+          trace.Trace.cites_rev <- []);
+      step "arena" (fun () -> store.Store.reasons.Explanation.Arena.items <- [||]);
+      step "trail" (fun () -> store.Store.trail <- [||]);
+      ignore (Sys.opaque_identity (store, engine, ctx, trace, stats)));
     exit 0)
 
 let rec learn_at_conflict engine store ctx trace stats cfg (c : Store.conflict) =
