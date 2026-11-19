@@ -2831,8 +2831,20 @@ let probe_env name =
 
 let heap_probe_every = probe_env "BAGUETTE_HEAP_PROBE"
 let probe_node_limit = probe_env "BAGUETTE_NODE_LIMIT"
+let heap_quick = probe_env "BAGUETTE_HEAP_QUICK"
 
 let heap_probe engine store ctx trace stats =
+  (if heap_quick > 0 then
+     let q = Gc.quick_stat () in
+     Printf.eprintf
+       "quick: nodes %d level %d trail %d heap %dMB top_heap %dMB minor %.0fMB promoted \
+        %.0fMB\n\
+        %!"
+       stats.nodes (Store.level store) store.Store.trail_len
+       (q.Gc.heap_words * 8 / 1048576)
+       (q.Gc.top_heap_words * 8 / 1048576)
+       (q.Gc.minor_words *. 8. /. 1048576.)
+       (q.Gc.promoted_words *. 8. /. 1048576.));
   if heap_probe_every > 0 && stats.nodes mod heap_probe_every = 0 then (
     let t0 = Sys.time () in
     let q = Gc.quick_stat () in
