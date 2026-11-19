@@ -2819,6 +2819,78 @@ let close_restarted ctx ~lvl =
   Writer.set_level ctx.Justify.writer (lvl - 1);
   Justify.wipe_level ctx lvl
 
+(* M11-complexity-T11 HEAP PROBE -- investigation only, not for merging.
+   BAGUETTE_HEAP_PROBE=K: every K nodes, a full major GC, then the live heap and the
+   words reachable from the search's roots, with the marginal share of the trail, the
+   explanation arena, the propagator instances and, per propagator family, of that
+   family's trail entries and their arena slots. BAGUETTE_NODE_LIMIT=N exits at node N. *)
+let probe_env name = match Sys.getenv_opt name with
+  | Some s -> (try int_of_string s with _ -> 0) | None -> 0
+let heap_probe_every = probe_env "BAGUETTE_HEAP_PROBE"
+let probe_node_limit = probe_env "BAGUETTE_NODE_LIMIT"
+let heap_probe engine store ctx trace stats =
+  if heap_probe_every > 0 && stats.nodes mod heap_probe_every = 0 then begin
+    let t0 = Sys.time () in
+    Gc.full_major ();
+    let live = (Gc.stat ()).Gc.live_words in
+    let roots = Obj.repr (store, engine, ctx, trace, stats) in
+    let reach () = Obj.reachable_words roots in
+    let all = reach () in
+    let tr = store.Store.trail in
+    let ar = store.Store.reasons in
+    let items = ar.Explanation.Arena.items in
+    store.Store.trail <- [||];
+    let no_trail = reach () in
+    store.Store.trail <- tr;
+    ar.Explanation.Arena.items <- [||];
+    let no_arena = reach () in
+    store.Store.trail <- [||];
+    let no_both = reach () in
+    store.Store.trail <- tr;
+    ar.Explanation.Arena.items <- items;
+    let insts = engine.Engine.instances in
+    engine.Engine.instances <- [||];
+    let no_inst = reach () in
+    engine.Engine.instances <- insts;
+    (* per family: hide that family's entries and the arena slots they name *)
+    let tl = store.Store.trail_len in
+    let fam = Hashtbl.create 8 in
+    for i = 0 to tl - 1 do
+      let e = tr.(i) in
+      let k = if e.Store.prop < 0 || e.Store.prop >= Array.length insts then "decision"
+        else insts.(e.Store.prop).Propagator.inst_name in
+      let c = try Hashtbl.find fam k with Not_found -> 0 in
+      Hashtbl.replace fam k (c + 1)
+    done;
+    let per = Hashtbl.fold (fun k n acc ->
+      let tr' = Array.copy tr and it' = Array.copy items in
+      for i = 0 to tl - 1 do
+        let e = tr.(i) in
+        let k' = if e.Store.prop < 0 || e.Store.prop >= Array.length insts then "decision"
+          else insts.(e.Store.prop).Propagator.inst_name in
+        if k' = k then begin
+          tr'.(i) <- Store.dummy_entry;
+          if e.Store.why >= 0 && e.Store.why < Array.length it' then
+            it'.(e.Store.why) <- Explanation.Arena.vacant
+        end
+      done;
+      store.Store.trail <- tr'; ar.Explanation.Arena.items <- it';
+      let w = reach () in
+      store.Store.trail <- tr; ar.Explanation.Arena.items <- items;
+      Printf.sprintf "%s:%d/%dMB" k n ((all - w) * 8 / 1048576) :: acc) fam [] in
+    let mb w = w * 8 / 1048576 in
+    Printf.eprintf
+      "probe: nodes %d level %d trail %d arena %d live %dMB reach %dMB trail %dMB arena %dMB \
+       trail+arena %dMB insts %dMB unreached %dMB | %s | %.1fs\n%!"
+      stats.nodes (Store.level store) tl (Explanation.Arena.length ar) (mb live) (mb all)
+      (mb (all - no_trail)) (mb (all - no_arena)) (mb (all - no_both)) (mb (all - no_inst))
+      (mb (live - all)) (String.concat " " per) (Sys.time () -. t0)
+  end;
+  if probe_node_limit > 0 && stats.nodes >= probe_node_limit then begin
+    Printf.eprintf "probe: node limit %d reached\n%!" probe_node_limit;
+    exit 0
+  end
+
 let rec learn_at_conflict engine store ctx trace stats cfg (c : Store.conflict) =
   if not cfg.learn then None
   else
@@ -3129,6 +3201,7 @@ and branch_split engine store ctx trace stats cfg order decisions (dec : decisio
   let lvl = Store.level store in
   Writer.set_level ctx.Justify.writer lvl;
   stats.nodes <- stats.nodes + 1;
+  heap_probe engine store ctx trace stats;
   let r1 = first store engine ctx trace stats cfg order decisions v k lit in
   undo_level stats store;
   match r1 with
@@ -3161,6 +3234,7 @@ and branch_split engine store ctx trace stats cfg order decisions (dec : decisio
           lvl2 = lvl);
       Writer.set_level ctx.Justify.writer lvl;
       stats.nodes <- stats.nodes + 1;
+      heap_probe engine store ctx trace stats;
       let r2 = second store engine ctx trace stats cfg order decisions v k lit in
       undo_level stats store;
       match r2 with
@@ -3305,6 +3379,7 @@ and branch_assign engine store ctx trace stats cfg order decisions (a : assign) 
   (* One child dispatched, for two decisions taken. [stats_expected_nodes] carries the
      correction; see [stats.assigns]. *)
   stats.nodes <- stats.nodes + 1;
+  heap_probe engine store ctx trace stats;
   push "upper"
     (Store.set_hi store v m
        (Reason.because ~concludes:None Reason.none (Explanation.decision dec_le)))
@@ -3536,6 +3611,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
   stats.first_learned_id <- Engine.next_id engine;
   stats.learned_kinds <- Bytes.empty;
   stats.nodes <- stats.nodes + 1;
+  heap_probe engine store ctx trace stats;
   (* M10-search-strategy (D-0137): the opt-in strategies' state, per solve, and the order
      they wrap. With every one of them off this is [None] and [order] is the caller's,
      physically, so the default search is the pre-M10 code path. *)
