@@ -2835,6 +2835,11 @@ let probe_node_limit = probe_env "BAGUETTE_NODE_LIMIT"
 let heap_probe engine store ctx trace stats =
   if heap_probe_every > 0 && stats.nodes mod heap_probe_every = 0 then (
     let t0 = Sys.time () in
+    let q = Gc.quick_stat () in
+    Printf.eprintf "probe: nodes %d heap %dMB top_heap %dMB (before the full major)\n%!"
+      stats.nodes
+      (q.Gc.heap_words * 8 / 1048576)
+      (q.Gc.top_heap_words * 8 / 1048576);
     Gc.full_major ();
     let live = (Gc.stat ()).Gc.live_words in
     let roots = Obj.repr (store, engine, ctx, trace, stats) in
