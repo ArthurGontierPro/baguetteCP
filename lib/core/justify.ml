@@ -442,10 +442,38 @@ let create ~writer ~encoding =
    honest than adding an [Explanation] constructor that means "and also remember this". *)
 let writer ctx = ctx.writer
 
+(* PROBE (temporary, not for merge). *)
+let probe = Sys.getenv_opt "BAGUETTE_MEMO_PROBE" <> None
+let share = Sys.getenv_opt "BAGUETTE_MEMO_SHARE" <> None
+let p_lookups = ref 0
+let p_hits = ref 0
+let p_steps = ref 0
+let p_twin_ok = ref 0
+let p_twin_any = ref 0
+let p_twin_steps = ref 0
+let p_maxb = ref 0
+let p_entries = ref 0
+let p_maxentries = ref 0
+let p_maxb_def = ref 0
+let p_dlookups = ref 0
+let p_shared = ref 0
+
+let () =
+  if probe then
+    at_exit (fun () ->
+        Printf.eprintf
+          "MEMOPROBE lookups=%d hits=%d steps=%d twin_ok=%d twin_any=%d twin_steps=%d \
+           maxbucket=%d maxbucket_deferred=%d entries_peak=%d deferred_lookups=%d \
+           shared=%d\n%!"
+          !p_lookups !p_hits !p_steps !p_twin_ok !p_twin_any !p_twin_steps !p_maxb
+          !p_maxb_def !p_maxentries !p_dlookups !p_shared)
+
 let find_in_bucket ctx h (e : Explanation.t) =
   let rec go = function
     | [] -> None
-    | (k, m) :: rest -> if k == e then Some m else go rest
+    | (k, m) :: rest ->
+        if probe then incr p_steps;
+        if k == e then Some m else go rest
   in
   match Itbl.find_opt ctx.memo.tbl h with None -> None | Some bucket -> go bucket
 
@@ -465,6 +493,17 @@ let remember_with ctx (e : Explanation.t) h (cid : Writer.cid) : Writer.cid =
   let m = ctx.memo in
   let bucket = Option.value (Itbl.find_opt m.tbl h) ~default:[] in
   Itbl.replace m.tbl h ((e, { cid; level }) :: bucket);
+  if probe then (
+    incr p_entries;
+    if !p_entries > !p_maxentries then p_maxentries := !p_entries;
+    let n = List.length bucket + 1 in
+    if n > !p_maxb then (
+      p_maxb := n;
+      p_maxb_def :=
+        List.length
+          (List.filter
+             (fun (k, _) -> match k with Explanation.Deferred _ -> true | _ -> false)
+             bucket)));
   if level > 0 then (
     if level >= Array.length m.by_level then (
       let a = Array.make (Stdlib.max (level + 1) (2 * Array.length m.by_level)) [] in
@@ -500,6 +539,11 @@ let wipe_level ctx level =
         match Itbl.find_opt m.tbl h with
         | None -> ()
         | Some bucket -> (
+            if probe then
+              p_entries :=
+                !p_entries
+                - List.length
+                    (List.filter (fun (_, (me : memo_entry)) -> me.level >= level) bucket);
             match List.filter (fun (_, (me : memo_entry)) -> me.level < level) bucket with
             | [] -> Itbl.remove m.tbl h
             | b -> Itbl.replace m.tbl h b))
@@ -650,9 +694,41 @@ let memoized ctx (e : Explanation.t) (thunk : unit -> Writer.cid) : Writer.cid =
          its thunk runs ([shallow_hash] reads a nested [Deferred] as a constant, and
          nothing else it reads is mutable). *)
       let h = shallow_hash e in
+      if probe then (
+        incr p_lookups;
+        match e with Explanation.Deferred _ -> incr p_dlookups | _ -> ());
       match find_memo ctx h e with
-      | Some m -> m.cid
-      | None -> remember_with ctx e h (thunk ()))
+      | Some m ->
+          if probe then incr p_hits;
+          m.cid
+      | None -> (
+          let twin =
+            if probe || share then (
+              let cur = Writer.current_level ctx.writer in
+              let bucket = Option.value (Itbl.find_opt ctx.memo.tbl h) ~default:[] in
+              let rec go any = function
+                | [] -> (any, None)
+                | (k, (me : memo_entry)) :: rest ->
+                    if probe then incr p_twin_steps;
+                    if Explanation.equal k e then
+                      if me.level <= cur then (true, Some me.cid) else go true rest
+                    else go any rest
+              in
+              match e with
+              | Explanation.Deferred _ -> None
+              | _ ->
+                  let any, ok = go false bucket in
+                  if probe then (
+                    if any then incr p_twin_any;
+                    if ok <> None then incr p_twin_ok);
+                  ok)
+            else None
+          in
+          match twin with
+          | Some cid when share ->
+              incr p_shared;
+              cid
+          | _ -> remember_with ctx e h (thunk ())))
 
 (* [Clause lits] -- rup, not pol.
 
