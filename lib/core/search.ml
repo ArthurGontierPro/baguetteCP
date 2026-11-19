@@ -2824,12 +2824,16 @@ let close_restarted ctx ~lvl =
    words reachable from the search's roots, with the marginal share of the trail, the
    explanation arena, the propagator instances and, per propagator family, of that
    family's trail entries and their arena slots. BAGUETTE_NODE_LIMIT=N exits at node N. *)
-let probe_env name = match Sys.getenv_opt name with
-  | Some s -> (try int_of_string s with _ -> 0) | None -> 0
+let probe_env name =
+  match Sys.getenv_opt name with
+  | Some s -> ( try int_of_string s with _ -> 0)
+  | None -> 0
+
 let heap_probe_every = probe_env "BAGUETTE_HEAP_PROBE"
 let probe_node_limit = probe_env "BAGUETTE_NODE_LIMIT"
+
 let heap_probe engine store ctx trace stats =
-  if heap_probe_every > 0 && stats.nodes mod heap_probe_every = 0 then begin
+  if heap_probe_every > 0 && stats.nodes mod heap_probe_every = 0 then (
     let t0 = Sys.time () in
     Gc.full_major ();
     let live = (Gc.stat ()).Gc.live_words in
@@ -2857,39 +2861,52 @@ let heap_probe engine store ctx trace stats =
     let fam = Hashtbl.create 8 in
     for i = 0 to tl - 1 do
       let e = tr.(i) in
-      let k = if e.Store.prop < 0 || e.Store.prop >= Array.length insts then "decision"
-        else insts.(e.Store.prop).Propagator.inst_name in
+      let k =
+        if e.Store.prop < 0 || e.Store.prop >= Array.length insts then "decision"
+        else insts.(e.Store.prop).Propagator.inst_name
+      in
       let c = try Hashtbl.find fam k with Not_found -> 0 in
       Hashtbl.replace fam k (c + 1)
     done;
-    let per = Hashtbl.fold (fun k n acc ->
-      let tr' = Array.copy tr and it' = Array.copy items in
-      for i = 0 to tl - 1 do
-        let e = tr.(i) in
-        let k' = if e.Store.prop < 0 || e.Store.prop >= Array.length insts then "decision"
-          else insts.(e.Store.prop).Propagator.inst_name in
-        if k' = k then begin
-          tr'.(i) <- Store.dummy_entry;
-          if e.Store.why >= 0 && e.Store.why < Array.length it' then
-            it'.(e.Store.why) <- Explanation.Arena.vacant
-        end
-      done;
-      store.Store.trail <- tr'; ar.Explanation.Arena.items <- it';
-      let w = reach () in
-      store.Store.trail <- tr; ar.Explanation.Arena.items <- items;
-      Printf.sprintf "%s:%d/%dMB" k n ((all - w) * 8 / 1048576) :: acc) fam [] in
+    let per =
+      Hashtbl.fold
+        (fun k n acc ->
+          let tr' = Array.copy tr and it' = Array.copy items in
+          for i = 0 to tl - 1 do
+            let e = tr.(i) in
+            let k' =
+              if e.Store.prop < 0 || e.Store.prop >= Array.length insts then "decision"
+              else insts.(e.Store.prop).Propagator.inst_name
+            in
+            if k' = k then (
+              tr'.(i) <- Store.dummy_entry;
+              if e.Store.why >= 0 && e.Store.why < Array.length it' then
+                it'.(e.Store.why) <- Explanation.Arena.vacant)
+          done;
+          store.Store.trail <- tr';
+          ar.Explanation.Arena.items <- it';
+          let w = reach () in
+          store.Store.trail <- tr;
+          ar.Explanation.Arena.items <- items;
+          Printf.sprintf "%s:%d/%dMB" k n ((all - w) * 8 / 1048576) :: acc)
+        fam []
+    in
     let mb w = w * 8 / 1048576 in
     Printf.eprintf
-      "probe: nodes %d level %d trail %d arena %d live %dMB reach %dMB trail %dMB arena %dMB \
-       trail+arena %dMB insts %dMB unreached %dMB | %s | %.1fs\n%!"
+      "probe: nodes %d level %d trail %d arena %d live %dMB reach %dMB trail %dMB arena \
+       %dMB trail+arena %dMB insts %dMB unreached %dMB | %s | %.1fs\n\
+       %!"
       stats.nodes (Store.level store) tl (Explanation.Arena.length ar) (mb live) (mb all)
-      (mb (all - no_trail)) (mb (all - no_arena)) (mb (all - no_both)) (mb (all - no_inst))
-      (mb (live - all)) (String.concat " " per) (Sys.time () -. t0)
-  end;
-  if probe_node_limit > 0 && stats.nodes >= probe_node_limit then begin
+      (mb (all - no_trail))
+      (mb (all - no_arena))
+      (mb (all - no_both))
+      (mb (all - no_inst))
+      (mb (live - all))
+      (String.concat " " per)
+      (Sys.time () -. t0));
+  if probe_node_limit > 0 && stats.nodes >= probe_node_limit then (
     Printf.eprintf "probe: node limit %d reached\n%!" probe_node_limit;
-    exit 0
-  end
+    exit 0)
 
 let rec learn_at_conflict engine store ctx trace stats cfg (c : Store.conflict) =
   if not cfg.learn then None
