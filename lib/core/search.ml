@@ -2962,6 +2962,22 @@ let heap_probe engine store ctx trace stats =
           trace.Trace.permanent <- [];
           trace.Trace.ids_rev <- [];
           trace.Trace.cites_rev <- []);
+      (let insts = engine.Engine.instances in
+       let tr = store.Store.trail
+       and items = store.Store.reasons.Explanation.Arena.items in
+       let kind (e : Store.entry) =
+         if e.Store.prop < 0 || e.Store.prop >= Array.length insts then "decision"
+         else insts.(e.Store.prop).Propagator.inst_name
+       in
+       List.iter
+         (fun fam ->
+           step ("arena slots of " ^ fam) (fun () ->
+               for i = 0 to store.Store.trail_len - 1 do
+                 let e = tr.(i) in
+                 if kind e = fam && e.Store.why >= 0 && e.Store.why < Array.length items
+                 then items.(e.Store.why) <- Explanation.Arena.vacant
+               done))
+         [ "array_int_element"; "all_different_int"; "inverse"; "int_lin_le"; "decision" ]);
       step "arena" (fun () -> store.Store.reasons.Explanation.Arena.items <- [||]);
       step "trail" (fun () -> store.Store.trail <- [||]);
       ignore (Sys.opaque_identity (store, engine, ctx, trace, stats)));
