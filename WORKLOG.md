@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M18-coverage-T9, D-0272 amendment: the size rule `auto` | `lib/proof/encoding.ml` (next to `add_all_different` only), `lib/flatzinc/compile.ml` (all_different entry), `bin/main.ml` (switch, usage), PROOF-FORMAT section 3/4, README, CLAUDE.md, `tools/e2e/chain.sh`, `tools/e2e/measure.sh`, tests | agent-pairs (`wave119-auto`) | 2026-11-28 |
 
 ## Cross-session requests
 
