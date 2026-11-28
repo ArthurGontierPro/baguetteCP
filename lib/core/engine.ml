@@ -503,6 +503,12 @@ module Flags = struct
   let set b i v = Bytes.set b i (if v then '\001' else '\000')
   let fill b n v = Bytes.fill b 0 n (if v then '\001' else '\000')
 
+  (* Unchecked, for the propagation loop and [mark_dirty] only, whose ids are instance ids
+     below [count], within every flag table (each is grown with [instances]). The enqueue
+     test reads the flag AFTER its own [0 <= id < n] test, where it read the array first. *)
+  let uget b i = Bytes.unsafe_get b i <> '\000'
+  let uset b i v = Bytes.unsafe_set b i (if v then '\001' else '\000')
+
   let room b id =
     let n = Bytes.length b in
     if id < n then b
@@ -2214,8 +2220,8 @@ let heap_pop t =
 
 (* Mark [id] dirty for this call's seed: the flag and the heap together. *)
 let mark_dirty t id =
-  if not (Flags.get t.dirty id) then (
-    Flags.set t.dirty id true;
+  if not (Flags.uget t.dirty id) then (
+    Flags.uset t.dirty id true;
     heap_push t id)
 
 (* [mark_dirty] for the newborn rule, the one route by which a REMOVED id could
@@ -2368,25 +2374,25 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     in
     let enqueue =
       if prio then (fun id ->
-        if (not (Flags.get in_queue id)) && id >= 0 && id < n then (
-          Flags.set in_queue id true;
+        if id >= 0 && id < n && not (Flags.uget in_queue id) then (
+          Flags.uset in_queue id true;
           Queue.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
       else fun id ->
-        if (not (Flags.get in_queue id)) && id >= 0 && id < n then (
-          Flags.set in_queue id true;
+        if id >= 0 && id < n && not (Flags.uget in_queue id) then (
+          Flags.uset in_queue id true;
           Queue.push id queue)
     in
     (* Every queued id unmarked, and under [classes] its seed mark too (a seed id waits in
        its class queue with [dirty] set, see [loops]). *)
     let clear_queues () =
-      Queue.iter (fun id -> Flags.set in_queue id false) queue;
+      Queue.iter (fun id -> Flags.uset in_queue id false) queue;
       Queue.clear queue;
       Array.iter
         (fun q ->
           Queue.iter
             (fun id ->
-              Flags.set in_queue id false;
-              Flags.set dirty id false)
+              Flags.uset in_queue id false;
+              Flags.uset dirty id false)
             q;
           Queue.clear q)
         queues
@@ -2419,7 +2425,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
                 stopped := true;
                 (* The slots and the queue this abandons, cleared. *)
                 for i = 0 to t.heap_len - 1 do
-                  Flags.set dirty t.heap.(i) false
+                  Flags.uset dirty t.heap.(i) false
                 done;
                 t.heap_len <- 0;
                 cursor := n;
@@ -2496,9 +2502,9 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
         let id = next 0 in
         if id < 0 then go := false
         else (
-          Flags.set in_queue id false;
-          if Flags.get dirty id then (
-            Flags.set dirty id false;
+          Flags.uset in_queue id false;
+          if Flags.uget dirty id then (
+            Flags.uset dirty id false;
             t.ctr.c_seeded <- t.ctr.c_seeded + 1);
           run_one id)
       done
@@ -2513,7 +2519,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           let id = heap_pop t in
           pass_clean id;
           cursor := id + 1;
-          Flags.set dirty id false;
+          Flags.uset dirty id false;
           t.ctr.c_seeded <- t.ctr.c_seeded + 1;
           run_one id
         done;
@@ -2522,7 +2528,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           cursor := n);
         while Option.is_none !conflict && not (Queue.is_empty queue) do
           let id = Queue.pop queue in
-          Flags.set in_queue id false;
+          Flags.uset in_queue id false;
           run_one id
         done)
     in
@@ -2532,7 +2538,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     (match loops () with
     | () ->
         for i = 0 to t.heap_len - 1 do
-          Flags.set dirty t.heap.(i) false
+          Flags.uset dirty t.heap.(i) false
         done;
         t.heap_len <- 0;
         clear_queues ()
