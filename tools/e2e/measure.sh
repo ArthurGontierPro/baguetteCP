@@ -84,8 +84,9 @@ T+=("$st_t $st_m")
 [ -s "$o.cake.err" ] && fin "CAKE-ENCODE-FAIL"
 opt=$(sed -n 's/.*(prob_type (\(minimize\|maximize\) .*/\1/p' "$o.scp")
 
-# solve: the release binary, the proof, a 4 GB cap on its address space like every suite
-stage solve "$TS" bash -c 'ulimit -v 4000000; exec "$0" "$1" --proof "$2" > "$3" 2> "$4"' \
+# solve: the release binary, the proof, a 4 GB cap on its address space like every suite;
+# the pairwise all_different rows, which bridge.py derives (D-0272 addendum)
+stage solve "$TS" bash -c 'ulimit -v 4000000; BAGUETTE_ALLDIFF_ROWS=pairs exec "$0" "$1" --proof "$2" > "$3" 2> "$4"' \
     "$B" "$FZN" "$o.bag" "$o.bag.out" "$o.bag.err"
 T+=("$st_t $st_m")
 [ "$st_rc" -eq 124 ] && fin "SOLVE-TIMEOUT"

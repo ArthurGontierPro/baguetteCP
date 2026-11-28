@@ -3369,9 +3369,11 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         mutation_lane c ~proof:b.pbp ~expect:`Rejects "bridge-rhs-down";
         bridge_pinned c "bridge-flip" flip_atom;
         bridge_pinned c "bridge-rhs-down" rhs_down);
-    (* -- M18-coverage-T9: all_different's rows per VALUE (D-0271, the option) ---------
+    (* -- M18-coverage-T9: all_different's rows per VALUE (D-0271; the form above the
+       size threshold of `auto`, D-0272 amendment) --------------------------------------
        test/models/alldiff_pigeonhole_narrow_sat, solved with [Encoding.alldiff_rows] set
-       to [Amo]: the .opb states the all_different as one row per value, and the proof
+       to [Amo] (pinned, so the lanes test the per-value rows whatever the size rule picks
+       for this small scope): the .opb states the all_different as one row per value, and the proof
        derives each value's direct at-most-one from it at the top. A satisfiable model
        whose search fails under decisions, so Hall derivations citing those lines are
        written and a later trace line rests on them. Four corruptions, each refused at the
@@ -3516,6 +3518,66 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           let p = b.pbp ^ ".pair.pbp" in
           write p ls;
           refused_later c "amo-pair-flip" ~opb:b.opb ~pbp:p ~after:!pair_at);
+
+    (* -- D-0272 amendment: the PAIRWISE rows (`auto` below its threshold, `pairs`,
+       `--e2e`) ----------------------------------------------------------------------
+       The same model solved with [Encoding.alldiff_rows] set to [Pairs], so the pairwise
+       form has lanes of its own whatever the size rule picks: the pairwise clause
+       `x0 <> 1 \/ x4 <> 1` (`+1 x0_ge_2 +1 x4_ge_2 >= 1`) of the .opb weakened to `>= 0`
+       (pairs-row-degree) or with `x0_ge_2` negated (pairs-row-flip), each refused at a
+       later line at the RUP wording. *)
+    let saved_rows = !Encoding.alldiff_rows in
+    Encoding.alldiff_rows := Encoding.Pairs;
+    let bp, outcome_p =
+      Fun.protect
+        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        (fun () ->
+          solve_src ~name:"alldiff-pairs"
+            (String.concat ""
+               [
+                 "var 1..5: x0 :: output_var;\nvar 1..4: x1 :: output_var;\n";
+                 "var 1..3: x2 :: output_var;\nvar 1..5: x3 :: output_var;\n";
+                 "var 1..2: x4 :: output_var;\n";
+                 "constraint all_different_int([x0,x1,x2,x3,x4]);\n";
+                 "constraint int_lin_le([1,1],[x0,x1],6);\n";
+                 "solve :: int_search([x4,x0,x2,x3,x1], first_fail, indomain_min, \
+                  complete) satisfy;\n";
+               ]))
+    in
+    check "alldiff-pairs: the solver solves it"
+      (match outcome_p with Search.Sat _ -> true | Search.Unsat -> false);
+    let popb = lines_of bp.opb in
+    let pair_row = "+1 x0_ge_2 +1 x4_ge_2 >= 1 ;" in
+    let pat = find_line popb pair_row in
+    check "alldiff-pairs: the .opb holds the pairwise clause x0 <> 1 \\/ x4 <> 1"
+      (pat >= 0);
+    gated ~tag:"alldiff-pairs"
+      ~control:(fun () -> control_holds ~tag:"alldiff-pairs" ~proof:bp.pbp)
+      ~declares:[ "pairs-row-degree"; "pairs-row-flip" ]
+      (fun c ->
+        let opb_with f =
+          let ls = Array.copy popb in
+          ls.(pat) <- f ls.(pat);
+          let p = bp.opb ^ ".mut.opb" in
+          write p ls;
+          p
+        in
+        let swap ~from ~into l =
+          let fl = String.length from and ll = String.length l in
+          let rec go k =
+            if k + fl > ll then l
+            else if String.sub l k fl = from then
+              String.sub l 0 k ^ into ^ String.sub l (k + fl) (ll - k - fl)
+            else go (k + 1)
+          in
+          go 0
+        in
+        refused_later c "pairs-row-degree"
+          ~opb:(opb_with (swap ~from:">= 1 ;" ~into:">= 0 ;"))
+          ~pbp:bp.pbp ~after:0;
+        refused_later c "pairs-row-flip"
+          ~opb:(opb_with (swap ~from:"+1 x0_ge_2 " ~into:"+1 ~x0_ge_2 "))
+          ~pbp:bp.pbp ~after:0);
 
     census ~dir;
 
