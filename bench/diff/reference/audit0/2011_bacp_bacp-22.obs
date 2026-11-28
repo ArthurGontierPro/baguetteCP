@@ -85,9 +85,11 @@ search pol-tokens/tokens 6420094 tokens
 search pol-widest/tokens 196 tokens
 search atoms/atoms 454 atoms
 search atomlinks/lines 679 lines
-search bridges/pairs 1606 pairs
+search bridges/lines 1606 lines
 search boundlines/pairs 747 pairs
 search bitsprune/lines 95144 lines
+search bitsladder/lines 0 lines
+search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.005 atoms
 opb 9b1cacead48d373abfde2131d0428b342d3fb2f772b2f455e9491e8bffec1287
 pbp d3fef4b07766b6a4498d96092dda8a4f4c660d0ed54edc60f081f7c825835ad2
