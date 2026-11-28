@@ -36302,3 +36302,30 @@ kind ("soit tu sais les trancher toi-mÃªme soit il faut faire des comparaisons â
 
 Revert the default commit. The next Challenge series carries this default (the one running on fataepyc-07, D-0266, was
 built before it and does not).
+
+## D-0272 amendment (orchestrator, 2026-11-28): the default is a SIZE RULE, not `amo` everywhere
+
+**Status**: DECIDED, replaces section 2's choice before any default change reached main (`wave117-amo` was not merged).
+
+D-0272 decided `amo` on D-0271's evidence that the search is identical and that veripb's time was unchanged at 500 nodes.
+The implementation's own sanity campaign showed 29 proofs verified under `amo` against 33 under `pairs`, and the
+orchestrator asked for the cause before merging. Measured by agent-pairs at EQUAL NODES on 42 alldiff instances: veripb's
+time ratio `amo` / `pairs` has median 1.00 but is above 1.2 on 4 instances (tsptw 1.91, seat-moving 1.33, p1f_13 1.31,
+p1f-pjs 1.30). The cause is located: not the new lines (rewriting or removing them changes nothing), but veripb's unit
+propagation in the ordinary `rup` and `ia` lines, which runs longer when the pairwise clauses are absent from the
+database; adding the pairwise clauses back to the `amo` .opb restores the time (tsptw at 20 000 nodes: 114 s with pairs,
+190 s with amo, 112 s with both).
+
+So `amo` everywhere would trade the checker's time, which this project ranks first, on small all_differents that never
+needed the saving, for a gain that only exists where the pairwise table is large (the refused instances have 42 to 364 M
+pairwise rows; tsptw has 8 360).
+
+**The choice**: `BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo`, default `auto`: an all_different whose pairwise table would have
+at most T rows gets the pairwise rows, as today; above T it gets the per-value rows. T is fixed by measurement on the
+sample, at the largest value for which (a) every instance of the alldiff sample is checked by veripb, at equal nodes,
+within 5 % of its time under `pairs`, and (b) D-0265's five refused instances still compile and run as under `amo`. With
+T above every all_different of the test models and of the lane corpus, `auto` is byte-identical to today on them: no lane
+re-record, no test re-pinned, and PROOF-FORMAT section 3 keeps the pairwise rows as the normative default with the
+per-value rows as the form used above T (and under the switch).
+
+**Revert**: the default commit; `pairs` restores today's rows everywhere.
