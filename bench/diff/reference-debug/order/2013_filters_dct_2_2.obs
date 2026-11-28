@@ -84,8 +84,10 @@ search pol/lines 0 lines
 search pol-tokens/tokens 0 tokens
 search atoms/atoms 0 atoms
 search atomlinks/lines 0 lines
-search bridges/pairs 0 pairs
+search bridges/lines 0 lines
 search boundlines/pairs 0 pairs
 search bitsprune/lines 0 lines
+search bitsladder/lines 0 lines
+search bitsrup/lines 0 lines
 opb 54be864a4556fd15b205431320b66a904b7f19b7b692ca818721606295750d48
 pbp 6dc941eb8d93dbbc805b729f9f3d1ba372d846ee50f726add628acfa8c67c06b
