@@ -1087,7 +1087,9 @@ let test_memo_matches_the_walk_on_a_bound_split () =
   let e1 = Store.trail_entry store e1_pos in
   check "(f) scene 5: w >= 1 is a level-1 Linear entry, DEFERRED, citing x >= 2 alone"
     (Store.level_of_index store e1_pos = 1
-    && (match e1.Store.reason with Reason.Later _ -> true | Reason.Facts _ -> false)
+    && (match e1.Store.reason with
+       | Reason.Later _ -> true
+       | Reason.Facts _ | Reason.Rebuilt _ -> false)
     && Reason.lits e1.Store.reason = [ Baguette_proof.Lit.ge "x" 2 ]
     && Store.level_of_index store d1_pos = 1);
   check "(f) scene 5: the model alone is satisfiable"

@@ -101,8 +101,21 @@ type fact =
 (* A reason is the facts, in the order the propagator read them. Order is preserved
    through [lits] and no duplicate is dropped: what a trace line's tail contains, and in
    what order, is an artefact this project diffs byte for byte. *)
-type t = Facts of fact list | Later of later
+type t = Facts of fact list | Later of later | Rebuilt of later
 and later = { compute : unit -> fact list; empty : bool }
+
+(* [Rebuilt] (D-0275, M21-memory-T3) is a [Facts] list that is NOT KEPT: the same list,
+   in the same order, rebuilt each time it is asked for from frozen data the propagator
+   holds anyway -- a [Store.history] taken where the eager list read the store, and the
+   propagator's static scope -- under exactly [Later]'s discipline (it reads the history,
+   never the live store, and [Store.check_history] refuses it once the trail it reads is
+   unwound). It is a separate arm from [Later] for what it stands for, not for how it is
+   read: D-0124's [Later] replaced reasons whose eager list was the cost and
+   [materialisations] counts those, a WORK counter the differential lanes record;
+   [Rebuilt] replaces a list whose KEEPING was the cost (a gcc push names every variable
+   of its scope, 3 300 facts and 160 KB per trail entry on warehouse, D-0275 section 2)
+   and is not counted, so the counter reads what it read. Like [Later] it memoises
+   nothing, since what a memo would keep is the list this arm exists not to keep. *)
 
 (* How many times a [Later] has been materialised since start-up. It is kept because the
    memo of the decision closure (lib/core/analysis.ml, [dependency_levels], M7-T27 (a3))
@@ -120,6 +133,7 @@ let facts = function
   | Later l ->
       incr materialisations;
       l.compute ()
+  | Rebuilt l -> l.compute ()
 
 let of_facts l = Facts l
 
@@ -134,7 +148,7 @@ let of_facts l = Facts l
    it -- its literal enters the proof negated, in the branch nogood, D-0018/D-0037) and
    a test that is not exercising the proof. *)
 let none : fact list = []
-let is_empty = function Facts l -> l = [] | Later l -> l.empty
+let is_empty = function Facts l -> l = [] | Later l | Rebuilt l -> l.empty
 let at_least ~name ~decl value = At_least { name; value; decl }
 let at_most ~name ~decl value = At_most { name; value; decl }
 
@@ -295,3 +309,9 @@ let because ~concludes reason justification =
    is: a caller states what it knows and is seen doing it. *)
 let because_later ~concludes ~empty compute justification =
   { reason = Later { compute; empty }; justification; concludes }
+
+(* The channel with a [Rebuilt] reason (D-0275): [compute] rebuilds, from a history and
+   static data, the list a [because] would have kept, and [empty] must equal
+   [compute () = []] (asserted under BAGUETTE_DEBUG by [Store.check_agreement]). *)
+let because_rebuilt ~concludes ~empty compute justification =
+  { reason = Rebuilt { compute; empty }; justification; concludes }

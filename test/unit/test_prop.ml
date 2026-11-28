@@ -3816,7 +3816,9 @@ let test_d0124_reason_reads_history () =
     check "D-0124: the newest entry is the row's push of x"
       (Var.equal e.Store.var (var 0));
     check "D-0124: a Linear pruning's reason is stored deferred, not as a list"
-      (match e.Store.reason with Reason.Later _ -> true | Reason.Facts _ -> false);
+      (match e.Store.reason with
+      | Reason.Later _ -> true
+      | Reason.Facts _ | Reason.Rebuilt _ -> false);
     if move_after then (
       (* Both of y's bounds move AFTER the pruning, by other rows: the lower one, which
          the reason states, to 2 by row 902; the upper one, which it does not state, by
@@ -4107,7 +4109,9 @@ let element_lazy_scene ~move_after =
     List.filter_map
       (fun i ->
         let e = Store.trail_entry st i in
-        match e.Store.reason with Reason.Later _ -> Some e | Reason.Facts _ -> None)
+        match e.Store.reason with
+        | Reason.Later _ -> Some e
+        | Reason.Facts _ | Reason.Rebuilt _ -> None)
       (List.init (Store.trail_length st - from) (fun i -> from + i))
   in
   let level1 = Store.trail_length st in

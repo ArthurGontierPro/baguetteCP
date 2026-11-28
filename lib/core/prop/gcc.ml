@@ -299,6 +299,11 @@
    [Encoding] ids it reads live are written once, by [Encoding.start_proof], before the
    first decision, and never move.
 
+   Since D-0275 (M21-memory-T3) a push KEEPS neither its facts nor the pass's snapshot
+   list: both are read back, when asked, from the trail cut the pass took with its
+   snapshot ([snap_at], a [Reason.Rebuilt] reason), which answers every bound and root
+   flag the snapshot held for as long as the push's entry is on the trail.
+
    ---------------------------------------------------------------------------
    Cost of a pass (M16-file-review-T2, D-0190, the file-by-file review of the
    propagators)
@@ -480,6 +485,41 @@ let csnap_of store c =
         k_lo_root = established_at_root store x ~lower:true;
         k_hi_root = established_at_root store x ~lower:false;
       }
+
+(* THE SNAPSHOT READ BACK FROM THE TRAIL (D-0275, M21-memory-T3). [snap_at h tm] is the
+   [snap_of store tm] a pass took, for [h] the trail cut ([Store.history]) taken at the
+   same moment: the bound at the cut is the bound of the support entry below it
+   ([Store.lo_at]), and "established at the root" is that support's position against the
+   first level mark ([Store.at_root_at]), which is what [established_at_root] asked of
+   the live store then. While a push's entry is on the trail every position below the cut
+   holds what it held (I-T1), so the two agree value for value; BAGUETTE_DEBUG compares
+   them at every push ([rebuilt_because]).
+
+   What it buys. A push's reason names every variable of its scope (D-0234: the variables
+   it weakens, by a fact with no literal) and its derivation reads the pass's snapshot, so
+   an entry used to keep a list of 3 300 facts and the pass's snapshot list: 160 KB to
+   800 KB per entry, 2.2 to 2.5 GB of the trail on the warehouse instances (D-0275 section
+   2). Both are now rebuilt from the cut when they are asked for -- the reason by the trace
+   and by conflict analysis, the derivation when the trace writes it -- and the entry keeps
+   the cut and the indices of its scope. *)
+let snap_at h tm =
+  let root sup = sup = Store.no_support || Store.at_root_at h sup in
+  {
+    s_var = tm.x;
+    s_name = tm.name;
+    s_dlo = tm.decl_lo;
+    s_dhi = tm.decl_hi;
+    s_lo = Store.lo_at h tm.x;
+    s_hi = Store.hi_at h tm.x;
+    s_lo_root = root (Store.lo_support_at h tm.x);
+    s_hi_root = root (Store.hi_support_at h tm.x);
+  }
+
+(* The snapshots of the terms [ids] names, in that order, and of every term. *)
+let snaps_of_ids h t ids =
+  Array.fold_right (fun i acc -> snap_at h t.terms.(i) :: acc) ids []
+
+let all_snaps_at h t = Array.fold_right (fun tm acc -> snap_at h tm :: acc) t.terms []
 
 (* ---------------------------------------------------------------------- explanations *)
 
@@ -724,6 +764,7 @@ let ladder_lift t ~y ~lower ~bound base =
 let prune_expl t ~a ~b ~snaps ~halls ~caps ~y ~lower ~bound =
   let moves = if lower then bound <= y.s_hi else bound >= y.s_lo in
   Explanation.deferred (fun () ->
+      let snaps = snaps () in
       let finish e = if moves then ladder_lift t ~y ~lower ~bound e else e in
       let a' = clip_lo y ~a and b' = clip_hi y ~b in
       let low_side = a' > y.s_dlo and high_side = b' < y.s_dhi in
@@ -928,10 +969,11 @@ let ladder_at_least t ~c ~must =
       @ rung_weighted t c.cname ~from_:must ~to_:c.cdhi ~weight:(fun u -> c.cdhi - u),
       c.cdhi - must + 1 )
 
-let c_upper_expl t ~k ~poss ~gone ~may =
+let c_upper_expl t ~k ~lists ~may =
   let c = k.k_cov in
   let v = c.cv in
   Explanation.deferred (fun () ->
+      let poss, gone = lists () in
       let tail, divisor = ladder_at_most t ~c ~may in
       Explanation.combine
         ((cite c.ge_cid :: List.concat_map (fun s -> zero_summands t s v) gone)
@@ -943,10 +985,11 @@ let c_upper_expl t ~k ~poss ~gone ~may =
         @ tail)
         divisor)
 
-let c_lower_expl t ~k ~fixed ~others ~must =
+let c_lower_expl t ~k ~lists ~must =
   let c = k.k_cov in
   let v = c.cv in
   Explanation.deferred (fun () ->
+      let fixed, others = lists () in
       let tail, divisor = ladder_at_least t ~c ~must in
       Explanation.combine
         ((cite c.le_cid :: List.concat_map (fun s -> free_summands t s v) others)
@@ -1025,6 +1068,7 @@ let close_upper t ~k ~may expl =
    rule C's lower push), so the removal is made under [Store.deriving_ahead]. *)
 let hole_expl t ~v ~snaps ~halls ~caps ~y =
   Explanation.deferred (fun () ->
+      let snaps = snaps () in
       Explanation.combine
         (cap_summands t ~a:v ~b:v ~snaps ~halls ~caps ~extra:(Some y)
         @ bound_cancels
@@ -1066,10 +1110,11 @@ let hole_expl t ~v ~snaps ~halls ~caps ~y =
    indicator the row needs is held up by a rung unit propagation cannot sum, because every
    free one appears POSITIVELY.  The derivation is still written wherever a later [pol]
    consumes the push (a root conflict, test/models/gcc_forced_root_unsat.fzn). *)
-let forced_expl t ~k ~v ~poss ~gone ~y ~lower =
+let forced_expl t ~k ~v ~lists ~y ~lower =
   let c = k.k_cov in
   let lo = k.k_lo in
   Explanation.deferred (fun () ->
+      let poss, gone = lists () in
       let others = List.filter (fun s -> not (String.equal s.s_name y.s_name)) poss in
       let keep_low = lower in
       let base =
@@ -1182,51 +1227,78 @@ let holds_v v s = s.s_lo <= v && v <= s.s_hi
 let fixed_at v s = s.s_lo = v && s.s_hi = v
 let count_where p l = List.fold_left (fun n s -> if p s then n + 1 else n) 0 l
 
+(* A push's justified value with its reason REBUILT from the pass's trail cut [h] (D-0275,
+   see [snap_at]): [facts_of] is the rule's own fact builder, applied to the snapshots
+   [scope ()] reads back; [eager] is the snapshot list the pass holds now, which
+   BAGUETTE_DEBUG checks the rebuilt list against at the push; [empty] is stated by the
+   caller from its scope's size, so that no list is built for it. *)
+let rebuilt_because h ~concludes ~empty ~scope ~facts_of ~eager justification =
+  let compute () =
+    Store.check_history h;
+    facts_of (scope ())
+  in
+  if Debug.enabled then
+    Debug.check "D-0275: a gcc reason rebuilt from the trail cut is the snapshot's"
+      (fun () -> compute () = facts_of (eager ()));
+  Reason.because_rebuilt ~concludes ~empty compute justification
+
+(* No fact for a constant count ([count_named]), one or two for a variable. *)
+let counts_const caps = List.for_all (fun k -> View.is_const k.k_cov.cx) caps
+
 (* Rule C for every cover value: the two counts first, and the lists and the facts a push
    names only for a push, so a pass that pushes nothing (most of them) builds no lists
    and no facts (M16-file-review-T2, D-0190). They are the same lists, built from the
    same snapshot by the same filters, as when they were built for every value. The facts
    are one value for both pushes. *)
-let rule_c t store ~dvs ~caps ~apply =
+let rule_c t store ~h ~dvs ~caps ~apply =
   List.iteri
     (fun j k ->
       let c = k.k_cov in
       let v = c.cv in
       let dv = dvs.(j) in
+      let ids = t.declaring.(j) in
+      let scope () = snaps_of_ids h t ids in
+      let empty = dv = [] && counts_const [ k ] in
       let may = c.cconst + count_where (holds_v v) dv in
       let must = c.cconst + count_where (fixed_at v) dv in
       (if may < k.k_hi then
-         let poss = List.filter (holds_v v) dv in
-         let gone = List.filter (fun s -> not (holds_v v s)) dv in
+         let lists () =
+           let dv = scope () in
+           (List.filter (holds_v v) dv, List.filter (fun s -> not (holds_v v s)) dv)
+         in
          (* D-0234: a taker is cleared by two literal axioms, a non-taker by the bound
             that excludes [v]. *)
-         let facts =
+         let facts_of dv =
            List.map
              (fun s -> if holds_v v s then named_only s else excluding_bound s v)
              dv
            @ count_named k ~read:`Nothing
          in
          apply ~ahead:false ~who:(c.cname, c.cdlo, c.cdhi) ~lower:false c.cx may
-           (Reason.because
+           (rebuilt_because h
               ~concludes:(Some (Reason.at_most ~name:c.cname ~decl:c.cdhi may))
-              facts
-              (close_upper t ~k ~may (c_upper_expl t ~k ~poss ~gone ~may))));
+              ~empty ~scope ~facts_of
+              ~eager:(fun () -> dv)
+              (close_upper t ~k ~may (c_upper_expl t ~k ~lists ~may))));
       if must > k.k_lo then
-        let fixed = List.filter (fixed_at v) dv in
-        let others = List.filter (fun s -> not (fixed_at v s)) dv in
+        let lists () =
+          let dv = scope () in
+          (List.filter (fixed_at v) dv, List.filter (fun s -> not (fixed_at v s)) dv)
+        in
         (* D-0234: a fixed taker leaves its two bounds, every other indicator clears on
            a free rung. *)
-        let facts =
+        let facts_of dv =
           List.concat_map
             (fun s -> if fixed_at v s then both_bounds s else [ named_only s ])
             dv
           @ count_named k ~read:`Nothing
         in
         apply ~ahead:true ~who:(c.cname, c.cdlo, c.cdhi) ~lower:true c.cx must
-          (Reason.because
+          (rebuilt_because h
              ~concludes:(Some (Reason.at_least ~name:c.cname ~decl:c.cdlo must))
-             facts
-             (close_lower t ~k ~must (c_lower_expl t ~k ~fixed ~others ~must))))
+             ~empty ~scope ~facts_of
+             ~eager:(fun () -> dv)
+             (close_lower t ~k ~must (c_lower_expl t ~k ~lists ~must))))
     caps;
   ignore store
 
@@ -1246,6 +1318,8 @@ let rule_c t store ~dvs ~caps ~apply =
 let pass t store =
   Propagator.count_pass ();
   let moved = ref false in
+  (* The trail cut the snapshot is read back from (D-0275, [snap_at]): taken with it. *)
+  let h = Store.history store in
   let snaps_arr = Array.map (snap_of store) t.terms in
   let snaps = Array.to_list snaps_arr in
   let caps = Array.to_list (Array.map (csnap_of store) t.cov) in
@@ -1300,7 +1374,7 @@ let pass t store =
         moved := true
     | Store.Unchanged -> ()
   in
-  rule_c t store ~dvs ~caps ~apply:(fun ~ahead -> apply ~ahead);
+  rule_c t store ~h ~dvs ~caps ~apply:(fun ~ahead -> apply ~ahead);
   let cover_at = Int_tbl.create 16 in
   List.iter (fun k -> Int_tbl.replace cover_at k.k_cov.cv k) caps;
   let los = List.sort_uniq Int.compare (List.map (fun s -> s.s_lo) snaps) in
@@ -1310,17 +1384,31 @@ let pass t store =
      O(scope) (D-0234: measured at 17 % of gcc-benchmark l42_3's samples as a
      [List.exists] by name over [halls] per scope variable). *)
   let push ~a ~b ~halls ~member ~caps_ab ~y ~lower x bound =
+    (* The scope is the terms that DECLARE a value of [a, b], a static set; only their
+       bounds are read back from the cut (D-0275). *)
+    let in_ab tm = a <= b && tm.decl_lo <= b && a <= tm.decl_hi in
+    let scope () =
+      Array.fold_right
+        (fun tm acc -> if in_ab tm then snap_at h tm :: acc else acc)
+        t.terms []
+    in
+    let yv = y.s_var in
     apply ~ahead:true ~who:(y.s_name, y.s_dlo, y.s_dhi) ~lower (View.of_var x) bound
-      (Reason.because
+      (rebuilt_because h
          ~concludes:
            (Some
               (if lower then Reason.at_least ~name:y.s_name ~decl:y.s_dlo bound
                else Reason.at_most ~name:y.s_name ~decl:y.s_dhi bound))
-         (capacity_facts
-            ~scope:(List.filter (in_scope_of ~a ~b) snaps)
-            ~read:(fun s -> Var.equal s.s_var y.s_var || member s)
-            ~caps:caps_ab)
-         (prune_expl t ~a ~b ~snaps ~halls ~caps:caps_ab ~y ~lower ~bound))
+         ~empty:((not (Array.exists in_ab t.terms)) && counts_const caps_ab)
+         ~scope
+         ~facts_of:(fun scope ->
+           capacity_facts ~scope
+             ~read:(fun s -> Var.equal s.s_var yv || member s)
+             ~caps:caps_ab)
+         ~eager:(fun () -> List.filter (in_scope_of ~a ~b) snaps)
+         (prune_expl t ~a ~b
+            ~snaps:(fun () -> all_snaps_at h t)
+            ~halls ~caps:caps_ab ~y ~lower ~bound))
   in
   (* Rules (a) and (b) (M7-T24): one cover value at a time, before the interval search,
      because each is O(n) per value. They are the per-value inferences std's
@@ -1330,6 +1418,9 @@ let pass t store =
       let c = k.k_cov in
       let v = c.cv in
       let dv = dvs.(j) in
+      let ids = t.declaring.(j) in
+      let scope () = snaps_of_ids h t ids in
+      let empty = dv = [] && counts_const [ k ] in
       let is_fixed = fixed_at v in
       let holds = holds_v v in
       (* Counted first, as in [rule_c]; the lists are built only where a rule fires, from
@@ -1357,9 +1448,13 @@ let pass t store =
                  Domain.lo live < v && v < Domain.hi live && Domain.mem live v
                then
                  let j =
-                   Reason.because ~concludes:None
-                     (capacity_facts ~scope:dv ~read:is_fixed ~caps:[ k ])
-                     (hole_expl t ~v ~snaps ~halls:fixed ~caps:[ k ] ~y)
+                   rebuilt_because h ~concludes:None ~empty ~scope
+                     ~facts_of:(fun scope ->
+                       capacity_facts ~scope ~read:is_fixed ~caps:[ k ])
+                     ~eager:(fun () -> dv)
+                     (hole_expl t ~v
+                        ~snaps:(fun () -> all_snaps_at h t)
+                        ~halls:fixed ~caps:[ k ] ~y)
                  in
                  match
                    Store.deriving_ahead store (fun () -> Store.remove store y.s_var v j)
@@ -1375,7 +1470,10 @@ let pass t store =
       if c.cconst + n_poss = k.k_lo && n_fixed < n_poss then
         let poss = List.filter holds dv in
         if List.for_all (fun s -> Domain.mem (Store.get store s.s_var) v) poss then
-          let gone = List.filter (fun s -> not (holds s)) dv in
+          let lists () =
+            let dv = scope () in
+            (List.filter holds dv, List.filter (fun s -> not (holds s)) dv)
+          in
           List.iter
             (fun y ->
               if not (is_fixed y) then
@@ -1383,7 +1481,7 @@ let pass t store =
                 (* D-0234: a non-candidate at the bound that excludes [v], every
                    candidate (the target too) named only -- literal axioms clear them --
                    and the count at the lower bound the rule reads. *)
-                let facts =
+                let facts_of dv =
                   List.map
                     (fun s -> if holds s then named_only s else excluding_bound s v)
                     dv
@@ -1391,13 +1489,14 @@ let pass t store =
                 in
                 apply ~ahead:false ~who:(y.s_name, y.s_dlo, y.s_dhi) ~lower
                   (View.of_var y.s_var) v
-                  (Reason.because
+                  (rebuilt_because h
                      ~concludes:
                        (Some
                           (if lower then Reason.at_least ~name:y.s_name ~decl:y.s_dlo v
                            else Reason.at_most ~name:y.s_name ~decl:y.s_dhi v))
-                     facts
-                     (forced_expl t ~k ~v ~poss ~gone ~y ~lower)))
+                     ~empty ~scope ~facts_of
+                     ~eager:(fun () -> dv)
+                     (forced_expl t ~k ~v ~lists ~y ~lower)))
             poss)
     caps;
   (* [a, b] is a candidate when every value in it is in the cover, which is
