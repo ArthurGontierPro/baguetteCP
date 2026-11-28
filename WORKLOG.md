@@ -20,6 +20,7 @@ of it to every session and stopping at a broken line before it even reached the 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
 | M19-config (D-0252, held-out comparison of rec, classes and probe) | agent-compare (`wave97-compare`, not merged) | 2026-11-28 | **D-0252 [AUTONOME].** 400 held-out instances (D-0205's rule, tuning set excluded), interleaved arms, 300 s, both modes: by D-0251's rule `rec`, `classes`, `rec+classes` and `probe` all stay `off`; no proof rejected; 8.18 TB of proof written and deleted. Results in `/cluster/arthur/baguette-results/compare/`. |
+| M17-bench-series (D-0266, the Challenge series on main after D-0261, re-flattened, fataepyc-07) | docs/DECISIONS.md (D-0266 at the end), README.md (performance section), bench/series/HISTORY.md (one row), docs/ROADMAP.md (M17-bench-series notes), WORKLOG.md | agent-series3 (`wave111-series3`, not merged) | 2026-11-28 |
 
 ## Cross-session requests
 
