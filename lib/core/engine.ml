@@ -963,7 +963,8 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
   let veto = Flags.make (Array.length triggers) in
   List.iter
     (fun (inst : Propagator.instance) ->
-      if inst.Propagator.id >= 0 then Flags.set veto inst.Propagator.id (honours_claim inst))
+      if inst.Propagator.id >= 0 then
+        Flags.set veto inst.Propagator.id (honours_claim inst))
     instances;
   let scopes = Array.make (Array.length triggers) [||] in
   List.iter

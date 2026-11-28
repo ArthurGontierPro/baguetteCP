@@ -761,7 +761,9 @@ let rec mem_sorted (s : int array) x lo hi =
   &&
   let mid = (lo + hi) / 2 in
   let y = s.(mid) in
-  if y = x then true else if y < x then mem_sorted s x (mid + 1) hi else mem_sorted s x lo mid
+  if y = x then true
+  else if y < x then mem_sorted s x (mid + 1) hi
+  else mem_sorted s x lo mid
 
 (* Top-level and closure-free, as [Engine.mem_sorted]: it runs per antecedent. *)
 let watches var (s : int array) = mem_sorted s (Var.to_int var) 0 (Array.length s)

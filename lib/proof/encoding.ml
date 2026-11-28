@@ -2644,7 +2644,9 @@ let add_root_lemma t (c : Opb.constr) =
   (* Under [Discard] (`--no-proof`) the constraint is not kept: [emit_root_lemmas] only
      mints [n_lemmas] ids then, and never reads one (M21-memory-T3, D-0273: 3.7 to 4.9 GB
      of regular's backward chains held through the compile on the two pentominoes). *)
-  (match t.sink with Discard -> () | Retain _ | Stream _ | Written -> t.lemmas_rev <- c :: t.lemmas_rev);
+  (match t.sink with
+  | Discard -> ()
+  | Retain _ | Stream _ | Written -> t.lemmas_rev <- c :: t.lemmas_rev);
   t.n_lemmas <- t.n_lemmas + 1
 
 let n_root_lemmas t = t.n_lemmas

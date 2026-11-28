@@ -327,8 +327,7 @@ let reference_watchers (t : Engine.t) store ~since =
     let acc = ref [] in
     List.iteri
       (fun i (e : Store.entry) ->
-        if i < n_new then
-          acc := List.rev_append (Engine.watchers_of t e.var) !acc)
+        if i < n_new then acc := List.rev_append (Engine.watchers_of t e.var) !acc)
       entries;
     !acc
 
@@ -2305,7 +2304,8 @@ let test_resting_scene () =
     decide 0 (fun s v j -> Store.set_lo s v 1 j);
     decide 1 (fun s v j -> Store.set_hi s v 0 j);
     let rested =
-      Engine.Flags.get engine.Engine.resting 0 && engine.Engine.wv1.(0) = engine.Engine.wv2.(0)
+      Engine.Flags.get engine.Engine.resting 0
+      && engine.Engine.wv1.(0) = engine.Engine.wv2.(0)
     in
     Store.backtrack store;
     let before = asks () in
@@ -2558,8 +2558,9 @@ let test_create_watchers () =
       insts;
     let engine = Engine.create insts in
     for x = 0 to 5 do
-      if Engine.watchers_of engine (var x)
-         <> Option.value ~default:[] (Hashtbl.find_opt old (var x))
+      if
+        Engine.watchers_of engine (var x)
+        <> Option.value ~default:[] (Hashtbl.find_opt old (var x))
       then same := false
     done
   done;

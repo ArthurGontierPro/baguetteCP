@@ -497,7 +497,8 @@ let test_scene2_scan_fallback () =
   check "scene 2: x's lower bound moved twice, so lo_support names the later entry"
     (Store.lo_support store vx = 4 && Domain.lo (Store.get store vx) = 4);
   match
-    Analysis.analyse store c ~scope_of:(vars_of_table all) ~criterion:Analysis.decision_cut
+    Analysis.analyse store c ~scope_of:(vars_of_table all)
+      ~criterion:Analysis.decision_cut
   with
   | Error e -> check ("scene 2: " ^ Analysis.error_to_string e) false
   | Ok t ->
@@ -1148,8 +1149,8 @@ let test_memo_survives_a_backjump () =
       check "(f) scene 6: the second conflict is Rz's, at level 2"
         (c'.Store.c_prop = 1 && Store.level store = 2);
       (match
-         Analysis.analyse ~scope:Analysis.Everywhere store c' ~scope_of:(vars_of_table all)
-           ~criterion:Analysis.decision_closure
+         Analysis.analyse ~scope:Analysis.Everywhere store c'
+           ~scope_of:(vars_of_table all) ~criterion:Analysis.decision_closure
        with
       | Error e -> failwith ("test_analysis: scene 6 " ^ Analysis.error_to_string e)
       | Ok t ->
