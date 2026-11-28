@@ -3172,8 +3172,9 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
    The OPTION: all_different_int as one row per VALUE (M18-coverage-T9, D-0271)
    ---------------------------------------------------------------------------
 
-   Behind BAGUETTE_ALLDIFF_ROWS=amo (bin/main.ml sets [alldiff_rows]); the default
-   [Pairs] is [add_all_different] above and every byte as before.
+   The DEFAULT since D-0272 ([alldiff_rows] = [Amo]; bin/main.ml sets it from
+   BAGUETTE_ALLDIFF_ROWS). [Pairs] is [add_all_different] above, the rows before D-0272,
+   kept as the option and for `--e2e` (lib/flatzinc/compile.ml).
 
    THE RULE. Per value v held by the declared domains of K_v >= 2 of the scope's
    variables P_v, ONE .opb row
@@ -3197,7 +3198,7 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
    hands its id out; alldiff narrows it to S, or rests rup pairs on it (alldiff.ml). *)
 type alldiff_rows = Pairs | Amo
 
-let alldiff_rows : alldiff_rows ref = ref Pairs
+let alldiff_rows : alldiff_rows ref = ref Amo
 
 (* The values held by two or more of [ivs]'s declared ranges, ascending, by a sweep
    over the ranges' ends rather than a walk of their union (two wide disjoint ranges

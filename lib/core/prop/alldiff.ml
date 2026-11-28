@@ -16,7 +16,7 @@
    Proof shape (docs/SPEC.md 3.3): every pruning and every conflict is one [Combine], a
    `pol` that adds the at-least-one and at-most-one lines of the direct encoding over
    the Hall set (a counting argument, "Justification" below), cites the model's
-   pairwise rows by id, and concludes in the ORDER encoding. Because a counting argument
+   all_different rows by id, and concludes in the ORDER encoding. Because a counting argument
    is not reverse unit propagation, the derivation is written AHEAD of the trace line
    that uses it.
 
@@ -195,11 +195,11 @@
    model row gets, since a `pol` cites a derived line exactly as it cites a model row.
 
    ---------------------------------------------------------------------------
-   The OPTION: rows per VALUE (BAGUETTE_ALLDIFF_ROWS=amo, D-0271)
+   Rows per VALUE: the default since D-0272 (D-0271; BAGUETTE_ALLDIFF_ROWS=pairs keeps pairs)
    ---------------------------------------------------------------------------
 
    The pairwise table is n (n - 1) / 2 rows per shared value (297 M on whirlpool d29), and
-   its ids were the heap of the refused alldiff instances (D-0265). Under the option the
+   its ids were the heap of the refused alldiff instances (D-0265). By default the
    .opb holds one row per value instead ([Encoding.add_all_different_amo]) and
    [Encoding.start_proof] derives from each the direct at-most-one over EVERY variable
    whose declared domain holds the value. THE ONE RULE that changes here, in [amo]: the
@@ -208,7 +208,8 @@
    clause against it, whichever is shorter by count ([narrow_by_axioms], [pair]); [rows]
    and [lemmas] are empty. Everything else (the at-least-one lines, the cancellations, every [Combine]
    around [amo]) is the same code, so the counting is the same and only the at-most-one
-   summands change. The default ([value_amo] = [None]) is every byte as before.
+   summands change. Under BAGUETTE_ALLDIFF_ROWS=pairs and --e2e ([value_amo] = [None]) every
+   byte is what it was before D-0271.
 
    ---------------------------------------------------------------------------
    A conflict carries its facts under a decision
@@ -831,7 +832,7 @@ let reuse t ~prev ~a ~u v build =
         t.amo_count <- t.amo_count + 1;
         node)
 
-(* D-0271, under BAGUETTE_ALLDIFF_ROWS=amo: the same line, from the per-value one.
+(* D-0271, the default since D-0272: the same line, from the per-value one.
 
    [Encoding.start_proof] has derived, for each value v two or more of the scope hold,
    D_v = sum_{x in P_v} ~x_eq_v >= K_v - 1 over EVERY variable P_v whose declared domain
@@ -860,7 +861,7 @@ let reuse t ~prev ~a ~u v build =
    D-0061 kept [Explanation.Clause] out of this counting because, then, a root conflict
    resting on a clause was routed to the empty clause and the `pol`s around it went
    unchecked; that routing is gone since D-0131, and here the clause is a lemma CITED by
-   the `pol` of the induction, so the checker judges both. The default ([pairs]) has no
+   the `pol` of the induction, so the checker judges both. The option [pairs] has no
    clause in its counting, as before. *)
 let holders t v =
   Array.fold_left

@@ -524,11 +524,11 @@ let usage () =
   prerr_endline
     "                    (M6-T9, a measurement knob; Search.no_pb). Default on.";
   prerr_endline
-    "  BAGUETTE_ALLDIFF_ROWS=pairs|amo  the .opb rows of an all_different: one clause";
+    "  BAGUETTE_ALLDIFF_ROWS=amo|pairs  the .opb rows of an all_different: one";
   prerr_endline
-    "                    per pair and shared value (pairs), or one at-most-one row per";
+    "                    at-most-one row per shared value (amo, D-0272), or one clause";
   prerr_endline
-    "                    shared value (amo, D-0271; --e2e takes pairs). Default pairs.";
+    "                    per pair and shared value (pairs; --e2e takes it). Default amo.";
   prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
@@ -1312,15 +1312,15 @@ let pb_analysis () =
            "baguette: BAGUETTE_PB_ANALYSIS=%S is not a setting. Use on or off." v);
       exit 2
 
-(* BAGUETTE_ALLDIFF_ROWS=pairs|amo, which .opb rows state an all_different (M18-coverage-T9,
-   D-0271): one clause per pair of variables and shared value (`pairs`, the default and
-   every byte as before), or one at-most-one row per shared value (`amo`, a proof change
-   and an OPTION of PROOF-FORMAT section 3; --e2e takes pairs, D-0272). Read once, here, into
-   [Encoding.alldiff_rows] before the compile. *)
+(* BAGUETTE_ALLDIFF_ROWS=amo|pairs, which .opb rows state an all_different (M18-coverage-T9):
+   one at-most-one row per shared value (`amo`, the DEFAULT since D-0272, PROOF-FORMAT
+   section 3), or one clause per pair of variables and shared value (`pairs`, the rows
+   before D-0272, kept as the option and taken by --e2e whatever this says). Read once,
+   here, into [Encoding.alldiff_rows] before the compile. *)
 let alldiff_rows () =
   match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
-  | None | Some "pairs" -> Encoding.Pairs
-  | Some "amo" -> Encoding.Amo
+  | None | Some "amo" -> Encoding.Amo
+  | Some "pairs" -> Encoding.Pairs
   | Some v ->
       prerr_endline
         (Printf.sprintf
