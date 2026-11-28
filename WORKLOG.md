@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M21-memory-T3 the whirlpools' heap with proof (D-0274) | `lib/core/prop/alldiff.ml`, `lib/proof/encoding.ml` (`add_all_different` only), alldiff tests and models | agent-whirl (wave120-whirl) | 2026-11-28 |
 
 ## Cross-session requests
 
