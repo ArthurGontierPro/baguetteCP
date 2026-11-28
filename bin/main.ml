@@ -530,9 +530,8 @@ let usage () =
   prerr_endline
     "                    row per shared value (amo, D-0271). Default auto: pairs while";
   prerr_endline
-    "                    the pairwise table has at most T rows, amo above (D-0272";
-  prerr_endline
-    "                    amendment; T in Encoding.alldiff_threshold). --e2e takes pairs.";
+    "                    the pairwise table has at most 16 000 000 rows, amo above";
+  prerr_endline "                    (D-0272 amendment). --e2e takes pairs.";
   prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
@@ -1338,8 +1337,8 @@ let alldiff_rows () =
                v);
           exit 2));
   match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
-  | Some "auto" -> Encoding.Auto
-  | None | Some "pairs" -> Encoding.Pairs
+  | None | Some "auto" -> Encoding.Auto
+  | Some "pairs" -> Encoding.Pairs
   | Some "amo" -> Encoding.Amo
   | Some v ->
       prerr_endline

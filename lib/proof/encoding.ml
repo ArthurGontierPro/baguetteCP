@@ -3281,7 +3281,7 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
    hands its id out; alldiff narrows it to S, or rests rup pairs on it (alldiff.ml). *)
 type alldiff_rows = Auto | Pairs | Amo
 
-let alldiff_rows : alldiff_rows ref = ref Pairs
+let alldiff_rows : alldiff_rows ref = ref Auto
 
 (* The pairwise table above which `auto` takes the per-value rows (D-0272 amendment, where
    it is measured): 16 M rows. With proof the pairwise form holds about 0.46 GB of heap per
