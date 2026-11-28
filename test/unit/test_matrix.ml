@@ -438,7 +438,7 @@ let term_min store (tm : Linear.term) =
 
 (* What this row is about to do, looked at before [Linear.propagate] does it. *)
 let scan_linear obs (lin : Linear.t) store =
-  let terms = lin.Linear.terms in
+  let terms = Linear.terms lin in
   let mins = List.map (fun tm -> term_min store tm) terms in
   let slack = lin.Linear.rhs - List.fold_left ( + ) 0 mins in
   if slack >= 0 then

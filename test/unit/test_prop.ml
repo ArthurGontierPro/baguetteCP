@@ -8297,11 +8297,11 @@ module Ref_linear = struct
   open Linear
 
   let propagate (t : Linear.t) store =
-    let mins = List.map (fun tm -> term_min store tm) t.terms in
+    let mins = List.map (fun tm -> term_min store tm) (Linear.terms t) in
     let total_min = Checked.sum mins in
     let slack = Checked.sub t.rhs total_min in
     if slack < 0 then
-      let snaps = row_snaps store t.terms ~exclude:None in
+      let snaps = row_snaps store t.arr ~exclude:None in
       Propagator.Conflict
         (Store.conflict store
            (justified_of_snaps ~concludes:None (base_explanation t) snaps 1))
@@ -8335,10 +8335,10 @@ module Ref_linear = struct
                     (Reason.at_most ~name:(Store.name store tm.x) ~decl:tm.decl_hi new_hi)
                 in
                 let j =
-                  justified_at ~concludes (base_explanation t) h t.terms ~exclude tm.coeff
+                  justified_at ~concludes (base_explanation t) h t.arr ~exclude tm.coeff
                 in
                 match Store.set_hi store tm.x new_hi j with
-                | Store.Conflict _ -> cross_conflict tm (row_snaps_at h t.terms ~exclude)
+                | Store.Conflict _ -> cross_conflict tm (row_snaps_at h t.arr ~exclude)
                 | Store.Changed | Store.Unchanged -> ())
             else
               let new_lo = ceildiv max_term tm.coeff in
@@ -8351,12 +8351,12 @@ module Ref_linear = struct
                     (Reason.at_least ~name:(Store.name store tm.x) ~decl:tm.decl_lo new_lo)
                 in
                 let j =
-                  justified_at ~concludes (base_explanation t) h t.terms ~exclude divisor
+                  justified_at ~concludes (base_explanation t) h t.arr ~exclude divisor
                 in
                 match Store.set_lo store tm.x new_lo j with
-                | Store.Conflict _ -> cross_conflict tm (row_snaps_at h t.terms ~exclude)
+                | Store.Conflict _ -> cross_conflict tm (row_snaps_at h t.arr ~exclude)
                 | Store.Changed | Store.Unchanged -> ())
-        (List.combine t.terms mins);
+        (List.combine (Linear.terms t) mins);
       (match !conflict with Some c -> result := Propagator.Conflict c | None -> ());
       !result
 end
