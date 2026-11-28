@@ -230,9 +230,8 @@
    the at-least-one lines, |H_v| - 1 from each at-most-one over H and |H_v| from each one
    [y] joins, so what is left is sum_{v in NEED} ~y_eq_v >= |NEED| (plus the same bound
    literals of H): the row the weakening used to leave, term for term, with no [Weaken]
-   of [y] at all. The row a trail entry carries is therefore unchanged, and so is what
-   an embedder (element.ml's [excl_hole]) reads; only the lines inside move. A pairwise
-   scope keeps the old counting byte for byte ([prune_summands], [remove_summands]).
+   of [y] at all. A pairwise scope keeps the old counting byte for byte
+   ([prune_summands], [remove_summands]).
 
    A HALL VARIABLE'S AT-LEAST-ONE IS ONE LINE OF O(w) OPERANDS (D-0274, rows per value
    only). [alo_over] cancels each declared value outside the value set with an [excl],
@@ -244,6 +243,27 @@
    [d_lo] once, and each rung as many times as there are cancelled values beyond it
    ([alo_over_grouped]). Same row, O(w) operands, no chain lines. A pairwise scope keeps
    the chains ([alo_over_pairs]).
+
+   A HALL VARIABLE MEETS ONLY THE VALUES OF ITS WINDOW (D-0274, rows per value only).
+   The counting above narrows each Hall variable's at-least-one line to the whole value
+   set V, so x meets the at-most-one line of every value of V its DECLARED domain holds,
+   and [y] joins each of those lines by one pair per such x. Most Hall variables' windows
+   are a small part of V (on whirlpool d21 a value [y] joins has 57 declared holders in H
+   on average and 7 whose window holds it; an at-most-one over H alone, 59 and 1.3).
+   Narrowing x's line to [keep_x] = V and x's current window ([keep_of]) instead makes
+   H_v the variables whose window holds v, so each join costs |H_v| pairs of the window
+   and most at-most-one lines over H alone are a literal axiom or nothing. The counting
+   is the same argument over smaller sets, and it closes because every value of V lies
+   in some Hall variable's window ([covered], true of every tight set whose matching
+   saturates it; a set that is not covered takes the set counting). What moves is the
+   bound literals left in the row: a non-root ~x_ge_lo(x) now carries one copy per
+   declared value below lo(x) instead of below min V (and x_ge_(hi(x)+1) likewise), and
+   [hall_cancels] cancels the root ones by those same counts. The row stays "the pruning
+   or one of these facts fails", over the same facts (the reason, and so every trace
+   line, is unchanged), with other coefficients on the facts' literals, which no reader
+   of a row may assume: the set counting's own coefficients were the number of declared
+   values below min V, as arbitrary. This is the one change of D-0274 that moves a row a
+   trail entry carries.
 
    ---------------------------------------------------------------------------
    A conflict carries its facts under a decision
@@ -1155,13 +1175,43 @@ let alo_over t s ~keep =
    under BAGUETTE_DEBUG (which forces and re-forces derivations) it changed the proof of
    2018 soccer-computational, so "no node left" does not establish what a rebuild
    returns, and only the [rebuilds_to] rule is used. *)
+(* D-0274, the WINDOW counting (rows per value only): a Hall variable's at-least-one line
+   is narrowed to the values of the set inside its own CURRENT window, not to the whole
+   set, so it meets the at-most-one lines of those values only. See the module header,
+   "A HALL VARIABLE MEETS ONLY THE VALUES OF ITS WINDOW". *)
+let keep_of ~window ~keep s =
+  if window then fun v -> keep v && s.s_lo <= v && v <= s.s_hi else keep
+
+(* Whether every value of [vals] lies in the window of some Hall variable: the condition
+   under which the window counting closes with the degree the set counting has. A tight
+   set whose matching saturates it always satisfies it; the test is kept so that a set
+   that does not (only an over-full store can produce one) takes the set counting. *)
+let covered vals halls =
+  match vals with
+  | [] -> true
+  | _ ->
+      let lo = List.fold_left Int.min max_int vals
+      and hi = List.fold_left Int.max min_int vals in
+      let d = Array.make (hi - lo + 2) 0 in
+      List.iter
+        (fun s ->
+          let a = Int.max lo s.s_lo and b = Int.min hi s.s_hi in
+          if a <= b then (
+            d.(a - lo) <- d.(a - lo) + 1;
+            d.(b - lo + 1) <- d.(b - lo + 1) - 1))
+        halls;
+      for i = 1 to hi - lo + 1 do
+        d.(i) <- d.(i) + d.(i - 1)
+      done;
+      List.for_all (fun v -> d.(v - lo) > 0) vals
+
 type 'a memo = { mutable m_val : 'a option; mutable m_seen : int }
 
 let memo () = { m_val = None; m_seen = -1 }
 let memo_hits = ref 0
 let memo_epoch () = if !amo_reuse then Explanation.reuse_epoch () else -1
 
-let alo_lines t ~vals ~halls memo =
+let alo_lines ?(window = false) t ~vals ~halls memo =
   let epoch = memo_epoch () in
   match memo.m_val with
   | Some nodes
@@ -1175,14 +1225,23 @@ let alo_lines t ~vals ~halls memo =
       nodes
   | _ ->
       let keep = mem_of vals in
-      let nodes = List.map (fun s -> alo_over t s ~keep) halls in
+      let nodes =
+        List.map (fun s -> alo_over t s ~keep:(keep_of ~window ~keep s)) halls
+      in
       memo.m_val <- Some nodes;
       memo.m_seen <- -1;
       nodes
 
-let core_summands ?alo ?need t ~vals ~halls ~extra =
+let core_summands ?alo ?need ?(window = false) t ~vals ~halls ~extra =
   let all = halls @ Option.to_list extra in
-  let holding v ss = List.filter (fun s -> s.s_dlo <= v && v <= s.s_dhi) ss in
+  (* Under [window] a Hall variable holds v only inside its window; [extra] by its
+     declared domain, as always. *)
+  let in_win s v =
+    (not window) || Option.equal ( == ) (Some s) extra || (s.s_lo <= v && v <= s.s_hi)
+  in
+  let holding v ss =
+    List.filter (fun s -> s.s_dlo <= v && v <= s.s_dhi && in_win s v) ss
+  in
   let amos () =
     List.concat_map
       (fun v ->
@@ -1196,10 +1255,12 @@ let core_summands ?alo ?need t ~vals ~halls ~extra =
       vals
   in
   (match alo with
-  | Some memo -> List.map (Explanation.term 1) (alo_lines t ~vals ~halls memo)
+  | Some memo -> List.map (Explanation.term 1) (alo_lines ~window t ~vals ~halls memo)
   | None ->
       let keep = mem_of vals in
-      List.map (fun s -> Explanation.term 1 (alo_over t s ~keep)) halls)
+      List.map
+        (fun s -> Explanation.term 1 (alo_over t s ~keep:(keep_of ~window ~keep s)))
+        halls)
   @ amos ()
 
 (* CANCELLING THE BOUND LITERALS. [alo_over] narrows a Hall variable's at-least-one line
@@ -1242,9 +1303,10 @@ let core_summands ?alo ?need t ~vals ~halls ~extra =
    many [excl] summands [alo_over] added in each direction. A Hall variable's window is
    inside the value set's hull, so [below > 0] implies its lo really has moved and
    [Lit.ge] below names a literal the encoding has (likewise [above] and [Lit.le]). *)
-let hall_cancels ~keep ~halls =
+let hall_cancels ?(window = false) ~keep ~halls () =
   List.concat_map
     (fun s ->
+      let keep = keep_of ~window ~keep s in
       (* The [Gone_below]/[Gone_above] entries of [gone s] that [keep] excludes, counted
          over the two runs directly rather than over the rebuilt list: the same numbers. *)
       let count a b = List.length (List.filter (fun v -> not (keep v)) (range a b)) in
@@ -1297,7 +1359,7 @@ let target_cancel ~y ~lower =
    false. Uncapped it asked for a [direct_fwd_id] that does not exist: exit 2 on `var
    1..3: a, b, c; var 1..2: d; all_different_int([a, b, c, d])`, the four-variable
    pigeonhole. *)
-let prune_summands ?alo t ~a ~b ~halls ~y ~lower =
+let prune_summands ?alo ?window t ~a ~b ~halls ~y ~lower =
   let keep, drop =
     if lower then
       (range y.s_lo (Int.min b y.s_dhi), range (Int.max a y.s_dlo) (y.s_lo - 1))
@@ -1311,7 +1373,7 @@ let prune_summands ?alo t ~a ~b ~halls ~y ~lower =
       (* D-0274: [y] joins only the at-most-one lines of [keep]; the module header says why the row is the same. *)
       let lo_k = match keep with [] -> 1 | v :: _ -> v in
       let hi_k = List.fold_left (fun _ v -> v) (lo_k - 1) keep in
-      core_summands ?alo
+      core_summands ?alo ?window
         ~need:(fun v -> lo_k <= v && v <= hi_k)
         t ~vals:(range a b) ~halls ~extra:(Some y))
   @ List.map
@@ -1361,9 +1423,10 @@ let overshoot_cancel ~b ~y ~lower =
 
 let prune_expl ?alo t ~a ~b ~halls ~y ~lower =
   Explanation.deferred (fun () ->
+      let window = Option.is_some t.value_amo && covered (range a b) halls in
       Explanation.combine
-        (prune_summands ?alo t ~a ~b ~halls ~y ~lower
-        @ hall_cancels ~keep:(fun v -> a <= v && v <= b) ~halls
+        (prune_summands ?alo ~window t ~a ~b ~halls ~y ~lower
+        @ hall_cancels ~window ~keep:(fun v -> a <= v && v <= b) ~halls ()
         @ target_cancel ~y ~lower @ overshoot_cancel ~b ~y ~lower)
         1)
 
@@ -1386,11 +1449,11 @@ let prune_expl ?alo t ~a ~b ~halls ~y ~lower =
 
    which is the pruning, disjoined with the facts it rests on -- the [Ne] shape, sound at
    any level. Nothing here is new machinery: it is [core_summands] plus [Weaken]. *)
-let remove_summands ?alo t ~vals ~halls ~y ~value =
+let remove_summands ?alo ?window t ~vals ~halls ~y ~value =
   match t.value_amo with
   | Some _ ->
       (* D-0274: [y] joins the at-most-one line of [value] alone; the module header says why the row is the same. *)
-      core_summands ?alo ~need:(fun w -> w = value) t ~vals ~halls ~extra:(Some y)
+      core_summands ?alo ?window ~need:(fun w -> w = value) t ~vals ~halls ~extra:(Some y)
   | None ->
       let mine = List.filter (fun w -> y.s_dlo <= w && w <= y.s_dhi) vals in
       core_summands ?alo t ~vals ~halls ~extra:(Some y)
@@ -1402,8 +1465,10 @@ let remove_summands ?alo t ~vals ~halls ~y ~value =
 
 let remove_expl ?alo t ~keep ~vals ~halls ~y ~value =
   Explanation.deferred (fun () ->
+      let window = Option.is_some t.value_amo && covered vals halls in
       Explanation.combine
-        (remove_summands ?alo t ~vals ~halls ~y ~value @ hall_cancels ~keep ~halls)
+        (remove_summands ?alo ~window t ~vals ~halls ~y ~value
+        @ hall_cancels ~window ~keep ~halls ())
         1)
 
 (* THE PIGEONHOLE over a value SET, which is the M4-T2 shape of the sentence this
@@ -1422,7 +1487,7 @@ let conflict_expl t ~vals ~halls =
   let keep = mem_of vals in
   Explanation.deferred (fun () ->
       Explanation.combine
-        (core_summands t ~vals ~halls ~extra:None @ hall_cancels ~keep ~halls)
+        (core_summands t ~vals ~halls ~extra:None @ hall_cancels ~keep ~halls ())
         1)
 
 (* ---------------------------------------------------------------------- reasons *)
