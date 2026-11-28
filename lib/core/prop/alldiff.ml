@@ -1242,17 +1242,36 @@ let core_summands ?alo ?need ?(window = false) t ~vals ~halls ~extra =
   let holding v ss =
     List.filter (fun s -> s.s_dlo <= v && v <= s.s_dhi && in_win s v) ss
   in
+  let single s v = (1, Lit.negate (Lit.eq s.s_name v)) in
   let amos () =
+    (* D-0274: under [?need] (rows per value only) [extra] joins the at-most-one of a
+       value it needs and no other; see the module header, "THE PRUNED VARIABLE JOINS". *)
+    let members =
+      List.map
+        (fun v ->
+          let joins = match need with None -> true | Some p -> p v in
+          (v, joins, if joins then holding v all else holding v halls))
+        vals
+    in
     List.concat_map
-      (fun v ->
-        (* D-0274: under [?need] (rows per value only) [extra] joins the at-most-one of a
-           value it needs and no other; see the module header, "THE PRUNED VARIABLE JOINS". *)
-        let joins = match need with None -> true | Some p -> p v in
-        match if joins then holding v all else holding v halls with
+      (fun (v, joins, ss) ->
+        match ss with
         | [] -> []
-        | [ s ] -> [ Explanation.weaken [ (1, Lit.negate (Lit.eq s.s_name v)) ] ]
+        | [ s ] -> if window then [] else [ Explanation.weaken [ single s v ] ]
         | ss -> [ Explanation.term 1 (if joins then amo t ss v else amo_free t ss v) ])
-      vals
+      members
+    @
+    (* Under [window] most values have one holder, whose at-most-one is a literal axiom:
+       all of them in ONE [Weaken], the same axioms in one summand. *)
+    if not window then []
+    else
+      match
+        List.filter_map
+          (fun (v, _, ss) -> match ss with [ s ] -> Some (single s v) | _ -> None)
+          members
+      with
+      | [] -> []
+      | axioms -> [ Explanation.weaken axioms ]
   in
   (match alo with
   | Some memo -> List.map (Explanation.term 1) (alo_lines ~window t ~vals ~halls memo)
