@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M18-coverage-T9, D-0272: `amo` as the default all_different rows | `lib/flatzinc/compile.ml` (all_different entry), `bin/main.ml` (the switch, usage), `lib/core/prop/alldiff.ml` / `lib/proof/encoding.ml` (comments of the option only), PROOF-FORMAT section 3 and 4, README, CLAUDE.md (one mention), tests pinned to the rows | agent-pairs (`wave117-amo`) | 2026-11-28 |
 
 ## Cross-session requests
 
