@@ -3003,7 +3003,10 @@ let test_d0263_will_not_fit () =
    derivation over the six plus itself, so the four meet on 7 and the root is refuted, and
    every derivation is forced. With reuse the Hall set's pairs are built once, without it
    every pruning rebuilds them; the proof must be the same bytes either way, and veripb
-   must accept it. *)
+   must accept it. The lane is ABOUT the pairwise rows' at-most-one nodes ([pair_amo],
+   counted by [pair_builds]), so since D-0272 made the per-value rows the default it runs
+   under BAGUETTE_ALLDIFF_ROWS=pairs ([Encoding.alldiff_rows] := [Pairs]), where those
+   nodes exist; the default builds none. *)
 let d0216_src =
   let b = Buffer.create 512 in
   for i = 1 to 6 do
@@ -3021,10 +3024,12 @@ let test_d0216_amo_reuse () =
   Sys.remove dir;
   Sys.mkdir dir 0o755;
   let saved_hc = !Explanation.hashcons and saved_reuse = !Alldiff.amo_reuse in
+  let saved_rows = !Encoding.alldiff_rows in
   let run reuse =
     Explanation.set_hashcons true;
     Alldiff.amo_reuse := reuse;
     Alldiff.pair_builds := 0;
+    Encoding.alldiff_rows := Encoding.Pairs;
     let name = if reuse then "reuse" else "rebuild" in
     let opb, proof, outcome = el_solve dir name d0216_src in
     (opb, proof, outcome, !Alldiff.pair_builds)
@@ -3032,7 +3037,8 @@ let test_d0216_amo_reuse () =
   Fun.protect
     ~finally:(fun () ->
       Explanation.set_hashcons saved_hc;
-      Alldiff.amo_reuse := saved_reuse)
+      Alldiff.amo_reuse := saved_reuse;
+      Encoding.alldiff_rows := saved_rows)
     (fun () ->
       let _, proof_off, out_off, pairs_off = run false in
       let opb, proof_on, out_on, pairs_on = run true in
