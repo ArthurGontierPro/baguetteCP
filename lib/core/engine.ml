@@ -327,10 +327,13 @@ type t = {
           learned clause copied six arrays of the whole database; M6-T22 (D-0138) was the
           per-node cost pass on the XOR code models, which also built the watched-literal
           wake index below. *)
-  (* var -> ids of the propagator instances that read it. Built once at [create] time
-     from each instance's [inst_vars]; instances never change their variable set after
-     that, so the table does not need to be rebuilt per call. *)
-  watchers : (Var.t, int list) Hashtbl.t;
+  (* There was a [watchers] table here, var -> ids of the instances that read it, as a
+     [Hashtbl] of [int list]. Since D-0243 the wake walks read [wake_static] and
+     [check_attribution] reads [scopes], so nothing on the solver's path read it any more,
+     and it was the largest of the three copies of the (variable, instance) pairs: 40 to
+     90 bytes a pair (a list cell, the bucket, the boxed key) where [wake_static] holds 8,
+     1.7 GB of code-generator's live heap (M21-memory-T3, D-0273). [watchers_of] answers
+     the same list from [scopes], for the tests that use it as an oracle. *)
   (* id -> that instance's trigger mask, indexed by [Propagator.id] (not by position in
      [instances]) because that is what the watcher lists hold. Any id with no instance
      gets [wake_on_any]: an unknown instance is one whose reads are unknown, and the safe
@@ -381,7 +384,7 @@ type t = {
   mutable wake_len : int array;
       (** variable int -> the ids of the instances with NO [inst_watched] that read it, as
           [wake_static.(x).(0 .. wake_len.(x) - 1)], OLDEST first, so newest first when
-          walked downwards. The wake loops' copy of [watchers] minus the self-watching
+          walked downwards. Every reader of the variable ([scopes]) minus the self-watching
           instances, indexed by array rather than hashed. Grown on demand; a variable past
           its end has no such reader. Walking the array from its last cell down visits the
           ids in the order of the [int list], newest first, that it replaced in
@@ -454,7 +457,7 @@ type t = {
           [instances] holds a [tombstone], it is in no wake list once [purge] has run, and
           it is never marked dirty again. Indexed by id, grown by [add] like [dirty]. *)
   mutable pending : int list;
-      (** removed ids whose [wake_static] and [watchers] entries are still there, purged
+      (** removed ids whose [wake_static] entries are still there, purged
           together by [purge] at the start of the next [propagate], so that a reduction
           evicting k rows walks each variable's list once and not k times. Their [scopes]
           entry is what says which lists to purge. *)
@@ -547,6 +550,19 @@ let in_scope t id v =
   let s = t.scopes.(id) in
   mem_sorted s (Var.to_int v) 0 (Array.length s)
 
+(* The ids of the live instances that read [v], NEWEST FIRST (the instance added last, or
+   last in [create]'s list, at the head): the list the [watchers] table held until
+   D-0273, recomputed from [scopes] by a walk over every instance. A removed instance is
+   in it until [purge] empties its scope, as it was in the table until [purge] filtered
+   it. For the tests that use it as an oracle; nothing on the solver's path calls it. *)
+let watchers_of t v =
+  let acc = ref [] in
+  for i = 0 to t.count - 1 do
+    let id = t.instances.(i).Propagator.id in
+    if in_scope t id v then acc := id :: !acc
+  done;
+  !acc
+
 (* [in_scope] for [check_attribution], through the [attr_ok] memo of a positive
    answer (see the field). The same answer as [in_scope]: a memo hit is a pair the binary
    search accepted while the scope it searched is still the id's scope. *)
@@ -591,8 +607,9 @@ let watches_memo t id v =
    seeds it (rule (b) of "THE INCREMENTAL SEED", a newborn) and any wake could only have
    marked a slot that is dirty already.
 
-   The watcher table [watchers] itself is unchanged -- every instance, its whole scope --
-   because it is the declaration of what an instance reads, which test_engine.ml's
+   The declaration of what an instance reads, every instance and its whole scope, is
+   unchanged ([scopes], and [watchers_of] read from it, the table it replaced in D-0273),
+   because that is what an instance reads, which test_engine.ml's
    wake-order oracle and the attribution argument are stated against. *)
 
 (* ------------------------------ the wake index by direction (M11-complexity-T3, D-0142)
@@ -849,7 +866,7 @@ let indexed t (inst : Propagator.instance) =
       }
 
 (* Register a NON-self-watching instance in [wake_static], once per distinct variable,
-   appending (the list it replaced was prepended to, as [watchers] is, and is walked from
+   appending (the list it replaced was prepended to, as [watchers_of]'s is, and is walked from
    its last cell down: the same order). *)
 let index_static t (inst : Propagator.instance) =
   if Option.is_none inst.Propagator.inst_watched then
@@ -907,28 +924,6 @@ let honours_claim (inst : Propagator.instance) =
   inst.Propagator.inst_idempotent && not (has_alias inst.Propagator.inst_vars)
 
 let create ?(trigger = default_trigger) (instances : Propagator.instance list) : t =
-  let watchers = Hashtbl.create 64 in
-  (* Whether [id] is already in [v]'s list is answered by the list's HEAD alone. Ids are
-     distinct
-     ([t.instances] is indexed by them, instance [i] at slot [i]), so [id] can only be in
-     [v]'s list if THIS instance put it there, for an earlier occurrence of [v] in its own
-     scope, and then it is the head, nothing having been prepended since. So the head is
-     the whole test: the same lists in the same order, in O(1). It was a [List.mem] over
-     the list, which made building the engine quadratic in a variable's degree (smelt_2:
-     variables in about 2 000 constraints), and a first fix kept a table of pairs, which
-     cost smelt_2 50 MB of peak memory (M11-complexity-T3, D-0142, at the request of
-     D-0143, the pass on the setup cost before node 1). *)
-  List.iter
-    (fun (inst : Propagator.instance) ->
-      let id = inst.Propagator.id in
-      List.iter
-        (fun v ->
-          let cur = try Hashtbl.find watchers v with Not_found -> [] in
-          match cur with
-          | first :: _ when first = id -> ()
-          | _ -> Hashtbl.replace watchers v (id :: cur))
-        inst.Propagator.inst_vars)
-    instances;
   let max_id =
     List.fold_left
       (fun m (i : Propagator.instance) -> max m i.Propagator.id)
@@ -959,7 +954,6 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
     {
       instances = Array.of_list instances;
       count = List.length instances;
-      watchers;
       triggers;
       trig_bits =
         Bytes.init (Array.length triggers) (fun i -> Char.chr (trig_byte triggers.(i)));
@@ -1002,7 +996,7 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       declined = [];
     }
   in
-  (* The wake index, in [instances] order -- the order [watchers] was built in. *)
+  (* The wake index, in [instances] order. *)
   Array.iteri
     (fun i inst ->
       index_static t inst;
@@ -1077,7 +1071,7 @@ let next_id t = t.count
    - a self-watching instance leaves the watched-literal index at once ([dyn_remove], the
      same two-slot removal [sync_watched] makes) and leaves the resting levels by its
      [resting] flag ([release_rests] drops an id whose flag is down);
-   - every instance leaves [wake_static] and [watchers] at the next [propagate]
+   - every instance leaves [wake_static] and [scopes] at the next [propagate]
      ([pending], [purge]): one filter per variable for all the ids removed since, which is
      what a reduction evicting hundreds of rows over the same ladders needs;
    - the newborn rule refuses it ([mark_born]) and no wake list or resting level names it,
@@ -1158,14 +1152,7 @@ let purge t =
             a.(!m) <- a.(k);
             incr m)
         done;
-        t.wake_len.(x) <- !m);
-      let v = Var.of_int x in
-      match Hashtbl.find_opt t.watchers v with
-      | None -> ()
-      | Some l -> (
-          match List.filter keep l with
-          | [] -> Hashtbl.remove t.watchers v
-          | l' -> Hashtbl.replace t.watchers v l'))
+        t.wake_len.(x) <- !m))
     vars
 
 (* Register one more propagator instance, AFTER [create]: how a learned constraint joins
@@ -1185,8 +1172,8 @@ let purge t =
    2. The instance's scope ([scopes], built from [inst_vars] like the watcher table) is
       the ONLY thing that tells [check_attribution] an instance is allowed to prune a
       variable (its second arm). A learned row over variables this engine has never seen
-      is therefore registered against those variables here, in [scopes] and in
-      [watchers], or its every pruning is a mis-attribution.
+      is therefore registered against those variables here, in [scopes], or its every
+      pruning is a mis-attribution.
    3. [triggers] is indexed by id too and is sized at [create]; it grows here. The
       default for an id with no entry is [wake_on_any], so a short array is never
       *unsound* -- it just wakes more than it must -- but it would make a learned
@@ -1222,15 +1209,6 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   index_static t inst;
   t.instances.(id) <- indexed t inst;
   let scope = scope_of inst in
-  (* The instance is new, so it is in no watcher list yet: one prepend per DISTINCT
-     variable is the old [List.mem]-guarded loop's result, without walking the list --
-     which on a learned database is every learned clause naming the variable. *)
-  Array.iter
-    (fun x ->
-      let v = Var.of_int x in
-      let cur = try Hashtbl.find t.watchers v with Not_found -> [] in
-      Hashtbl.replace t.watchers v (id :: cur))
-    scope;
   t.triggers <- room t.triggers id wake_on_any;
   t.triggers.(id) <- trigger inst;
   t.trig_bits <- bits_room t.trig_bits (Array.length t.triggers);

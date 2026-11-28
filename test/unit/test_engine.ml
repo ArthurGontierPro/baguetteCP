@@ -328,9 +328,7 @@ let reference_watchers (t : Engine.t) store ~since =
     List.iteri
       (fun i (e : Store.entry) ->
         if i < n_new then
-          match Hashtbl.find_opt t.Engine.watchers e.var with
-          | None -> ()
-          | Some ids -> acc := List.rev_append ids !acc)
+          acc := List.rev_append (Engine.watchers_of t e.var) !acc)
       entries;
     !acc
 
@@ -2560,7 +2558,8 @@ let test_create_watchers () =
       insts;
     let engine = Engine.create insts in
     for x = 0 to 5 do
-      if Hashtbl.find_opt engine.Engine.watchers (var x) <> Hashtbl.find_opt old (var x)
+      if Engine.watchers_of engine (var x)
+         <> Option.value ~default:[] (Hashtbl.find_opt old (var x))
       then same := false
     done
   done;
