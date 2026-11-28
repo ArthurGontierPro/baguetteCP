@@ -354,9 +354,11 @@ type scan = { mutable f1 : int; mutable f2 : int }
    lib/core/justify.ml memoises on PHYSICAL identity, so handing back the same value lets
    one clause emit one [rup] per decision level instead of one per pruning. That is the
    property lib/core/prop/clause.ml's header claims and this module has to keep. It is
-   also why it is not made lazy: [Explanation.clause] answers with the written node of the
-   same content when there is one (hash-consing), so WHEN it is built decides which node
-   it is, and building it later would change the proof. *)
+   also why it is not simply made lazy: [Explanation.clause] answers with the written node
+   of the same content when there is one (hash-consing), so WHEN it is built decides which
+   node it is, and building it later would change the proof. It is deferred only in the
+   state where building it now would answer a fresh node anyway (rule 3 of "WHAT A ROW
+   KEEPS" below, D-0273). *)
 type t = {
   degree : int;
   n_terms : int;
@@ -367,14 +369,113 @@ type t = {
   dlo : int array;
   dhi : int array;
   lits : Lit.t array;
-  expl_all : Explanation.t;
+  mutable expl_all : Explanation.t;
+      (* [unbuilt] until [expl_all] builds it, when it could be deferred (see "WHAT A ROW
+         KEEPS" below); read through [expl_all], never directly. *)
   scan : scan;
       (* [quiet]'s finding; lib/core/prop/clause.ml's learned clause reads it to move its
          watches. *)
-  layout : layout Lazy.t;
+  mutable layout : layout;
       (* The pass's layout, built on the first pass (the header's "The pass's working
-         memory is not state"). *)
+         memory is not state"); [no_layout] until then, read through [layout]. *)
 }
+
+(* ------------------------------------------------------------------ WHAT A ROW KEEPS
+
+   M21-memory-T3 (D-0273). A model clause is the commonest object of a large model (5 M
+   `bool_clause` instances on gt-sort n7, 3.5 M two-literal clauses from array_bool_and on
+   rcpsp-wet-diverse), and a two-literal one held 96 words (768 bytes) where its content is
+   four. Four rules take it to about half, each invisible to everything that reads a row:
+
+   1. A per-term array whose every entry is 0, or every entry is 1, of length at most
+      [shared_max], is ONE shared array per (constant, length) ([const_array]): a clause's
+      [coef] and [kv] (all 1), and over 0-1 variables its [dlo] (all 0) and [dhi] (all 1).
+      Nothing writes a row's arrays after [finish], so sharing them is unobservable.
+   2. The literals a row builds itself ([of_atoms]: every clause) at threshold 1, `x >= 1`
+      and `x <= 0`, are ONE value per (variable, polarity) of the store ([interned]). A
+      literal is an immutable value compared by structure, so sharing it is unobservable;
+      it was two blocks of three words per occurrence.
+   3. [expl_all] is built at its first use rather than at [finish] WHEN
+      [Explanation.built_is_identity ()] holds at [finish] (the compile: nothing has been
+      written, so [Explanation.clause] would answer a fresh node), as the node it would
+      have been ([Explanation.fresh_clause] over the same literals in the same order); a
+      row made later (a learned row, while lines exist) builds it at [finish], as before.
+      See the paragraph on [t] above for why the time of the build matters otherwise.
+   4. [layout] is a field set on the first pass instead of a [Lazy.t] holding a closure
+      over five arrays (ten words per row, most rows being clauses that [quiet] answers
+      and never build one).
+
+   What it costs in clarity: [expl_all] and [layout] are read through their accessors, and
+   the two caches below are module state (keyed so that a stale entry is never read). *)
+
+let shared_max = 64
+
+let const_arrays =
+  [| Array.make (shared_max + 1) [||]; Array.make (shared_max + 1) [||] |]
+
+(* [n] copies of [c], shared when [c] is 0 or 1 and [n <= shared_max] (rule 1). *)
+let const_array c n =
+  if (c = 0 || c = 1) && n <= shared_max then (
+    let a = const_arrays.(c).(n) in
+    if Array.length a = n then a
+    else
+      let a = Array.make n c in
+      const_arrays.(c).(n) <- a;
+      a)
+  else Array.make n c
+
+(* The array [a], or the shared array of its constant when it is one (rule 1). *)
+let share (a : int array) =
+  let n = Array.length a in
+  if n = 0 || n > shared_max then a
+  else
+    let c = a.(0) in
+    if (c = 0 || c = 1) && Array.for_all (fun x -> x = c) a then const_array c n else a
+
+(* Rule 2: `x >= 1` and `x <= 0` per variable of ONE store, the store being named by its
+   [names] array (fixed at [Store.create], never written, so it identifies the store). A
+   call for another store starts a new table; the literal answered is always equal to
+   [Lit.ge name 1] or [Lit.le name 0], whichever table it comes from. *)
+type interned = {
+  mutable owner : string array;
+  mutable ge1 : Lit.t array;
+  mutable le0 : Lit.t array;
+}
+
+let none_lit = Lit.ge "" 0
+let interned = { owner = [||]; ge1 = [||]; le0 = [||] }
+
+let interned_lit (names : string array) x positive =
+  if interned.owner != names then (
+    interned.owner <- names;
+    interned.ge1 <- Array.make (Array.length names) none_lit;
+    interned.le0 <- Array.make (Array.length names) none_lit);
+  let i = Var.to_int x in
+  let tbl = if positive then interned.ge1 else interned.le0 in
+  let l = tbl.(i) in
+  if l != none_lit then l
+  else
+    let l = if positive then Lit.ge names.(i) 1 else Lit.le names.(i) 0 in
+    tbl.(i) <- l;
+    l
+
+(* Rules 3 and 4: the placeholders, physically unique, and the accessors. *)
+let unbuilt = Explanation.fresh_clause []
+let no_layout = { groups = None; plain = false }
+
+let expl_all t =
+  if t.expl_all != unbuilt then t.expl_all
+  else
+    let e = Explanation.fresh_clause (Array.to_list t.lits) in
+    t.expl_all <- e;
+    e
+
+let layout t =
+  if t.layout != no_layout then t.layout
+  else
+    let w = layout_of ~coef:t.coef ~xv:t.xv ~kv:t.kv ~pv:t.pv t.degree in
+    t.layout <- w;
+    w
 
 let name = "pb"
 
@@ -429,16 +530,17 @@ let finish (coefs : int list) (atoms : atom list) (lits : Lit.t list) degree =
   {
     degree;
     n_terms = n;
-    coef;
+    coef = share coef;
     xv;
-    kv;
+    kv = share kv;
     pv;
-    dlo;
-    dhi;
+    dlo = share dlo;
+    dhi = share dhi;
     lits = Array.of_list lits;
-    expl_all = Explanation.clause lits;
+    expl_all =
+      (if Explanation.built_is_identity () then unbuilt else Explanation.clause lits);
     scan = { f1 = -1; f2 = -1 };
-    layout = lazy (layout_of ~coef ~xv ~kv ~pv degree);
+    layout = no_layout;
   }
 
 (* ------------------------------------------------------------------ construction *)
@@ -495,8 +597,14 @@ let of_terms store ~decl ~degree (raw : (int * Lit.t) list) : t option =
 (* The degree-1 entry, for [Clause]: atoms already resolved, every coefficient 1. Not a
    second constructor -- it is [finish] with D-0044's degenerate numbers, written out so
    that the one place the clause case is spelled is here. *)
-let of_atoms (atoms : atom list) : t =
-  finish (List.map (fun _ -> 1) atoms) atoms (List.map pb_lit atoms) 1
+let of_atoms ?names (atoms : atom list) : t =
+  let lit (a : atom) =
+    match names with
+    | Some names when a.k = 1 && String.equal names.(Var.to_int a.x) a.name ->
+        interned_lit names a.x a.positive
+    | _ -> pb_lit a
+  in
+  finish (List.map (fun _ -> 1) atoms) atoms (List.map lit atoms) 1
 
 (* The DISTINCT variables, in first-occurrence order (D-0226: a row lifted onto a ladder
    names one variable once per rung, and [Propagator.inst_vars] is kept for the life of
@@ -626,7 +734,7 @@ let reason_clause t ~claim =
          check the claim against the bound. *)
       if falsified then facts := falsity_fact_at t j :: !facts)
   done;
-  let expl = if !n_picked = t.n_terms then t.expl_all else Explanation.clause !picked in
+  let expl = if !n_picked = t.n_terms then expl_all t else Explanation.clause !picked in
   (expl, !facts)
 
 (* Force term [i], which is open, true. A positive atom moves [lo] to [k], a negative one
@@ -918,7 +1026,7 @@ let rec propagate t store = if quiet store t then Propagator.Fixpoint else pass 
    first walk on, so computing [forced] term by term while assigning gives the list the
    old pass computed whole before its first assignment. *)
 and pass t store =
-  let w = Lazy.force t.layout in
+  let w = layout t in
   let n = t.n_terms in
   let slack = snapshot store t w in
   if slack < 0 then conflict_of t store
