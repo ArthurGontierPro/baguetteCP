@@ -2085,6 +2085,83 @@ let test_d0272_e2e_takes_pairs () =
       check "D-0272: same stdout" (out_a = out_p && out_a <> "");
       m9_rm_rf dir
 
+(* D-0272 amendment: the size rule of `auto`, pinned at its boundary. One all_different over
+   x, y, z in 1..3 has a pairwise table of 3 pairs x 3 shared values = 9 rows. With the
+   threshold lowered to 9 by BAGUETTE_ALLDIFF_T (the test-only knob, so no test declares a
+   wide domain) the default setting must give the pairwise rows, the .opb of
+   BAGUETTE_ALLDIFF_ROWS=pairs byte for byte; at 8, the per-value rows, the .opb of
+   BAGUETTE_ALLDIFF_ROWS=amo byte for byte; with no override (the real threshold is far
+   above 9), the pairwise rows. Both forms' proofs are verified. *)
+let test_d0272_auto_boundary () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline
+        "FAIL D-0272 amendment: bin/main.exe was not found above the test's cwd"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0272auto" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let oc = open_out (Filename.concat dir "m.fzn") in
+      output_string oc
+        "var 1..3: x :: output_var;\n\
+         var 1..3: y :: output_var;\n\
+         var 1..3: z :: output_var;\n\
+         var 0..1: b :: output_var;\n\
+         constraint all_different_int([x, y, z]);\n\
+         constraint int_lin_le([1, -1], [x, y], -1);\n\
+         solve satisfy;\n";
+      close_out oc;
+      let run name env =
+        let rc =
+          Sys.command
+            (Printf.sprintf
+               "cd %s && env -u BAGUETTE_ALLDIFF_ROWS -u BAGUETTE_ALLDIFF_T %s %s m.fzn \
+                --proof %s > %s.out 2> %s.err"
+               (Filename.quote dir) env (Filename.quote binary) name name name)
+        in
+        (rc, read_file (Filename.concat dir (name ^ ".opb")))
+      in
+      let rc_p, opb_p = run "pairs" "BAGUETTE_ALLDIFF_ROWS=pairs" in
+      let rc_a, opb_a = run "amo" "BAGUETTE_ALLDIFF_ROWS=amo" in
+      let rc_9, opb_9 = run "t9" "BAGUETTE_ALLDIFF_T=9" in
+      let rc_8, opb_8 = run "t8" "BAGUETTE_ALLDIFF_T=8" in
+      let rc_d, opb_d = run "dflt" "" in
+      check "D-0272 amendment: every run exits 0"
+        (List.for_all (( = ) 0) [ rc_p; rc_a; rc_9; rc_8; rc_d ]);
+      check "D-0272 amendment: the two forms differ on this model (the test can see them)"
+        (opb_p <> opb_a);
+      check "D-0272 amendment: a table of 9 rows at threshold 9 gets the pairwise rows"
+        (opb_9 = opb_p);
+      check "D-0272 amendment: a table of 9 rows at threshold 8 gets the per-value rows"
+        (opb_8 = opb_a);
+      check
+        "D-0272 amendment: the default threshold gives this small table the pairwise rows"
+        (opb_d = opb_p);
+      (match veripb_path () with
+      | None ->
+          incr failures;
+          print_endline
+            "FAIL D-0272 amendment: veripb not found -- the proofs were NOT checked"
+      | Some veripb ->
+          List.iter
+            (fun n ->
+              let rc, log =
+                m6_veripb veripb dir
+                  (Filename.concat dir (n ^ ".opb"))
+                  (Filename.concat dir (n ^ ".pbp"))
+              in
+              check
+                (Printf.sprintf "D-0272 amendment: veripb accepts the %s proof" n)
+                (rc = 0);
+              if rc <> 0 then print_endline log)
+            [ "t9"; "t8" ]);
+      m9_rm_rf dir
+
 let test_m9_no_proof_cli () =
   match m9_binary () with
   | None ->
@@ -3228,6 +3305,7 @@ let () =
   test_m9_no_proof_in_process ();
   test_m9_no_proof_cli ();
   test_d0272_e2e_takes_pairs ();
+  test_d0272_auto_boundary ();
   test_m7t32_std_flags ();
   test_m9t5_default_keeps_proof ();
   test_d0200_heap_budget_cli ();
