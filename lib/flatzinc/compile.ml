@@ -1324,32 +1324,33 @@ let compile (m : Model.t) : t =
         List.iter
           (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
           names;
-        (* D-0271: the .opb rows are one per pair and shared value ([Pairs]) or one
-           per shared value ([Amo]). `--e2e` takes [Pairs] whatever the setting (D-0272):
-           cake_pb_cp states all_different by pairs, the prefix derives baguette's rows
-           from it pair by pair, and a per-value row is not one `rup` from them. It says
-           so once per run, on the warning sink (stderr). *)
-        let rows_here =
-          match !Encoding.alldiff_rows with
-          | Encoding.Amo when Encoding.e2e_on encoding ->
-              if not !e2e_pairs_said then (
-                e2e_pairs_said := true;
-                !Encoding.warn_sink
-                  "baguette: --e2e: all_different is stated by pairwise rows \
-                   (BAGUETTE_ALLDIFF_ROWS=pairs), the rows the end-to-end prefix derives \
-                   (D-0272)\n");
-              Encoding.Pairs
-          | r -> r
+        (* The form of this scope's rows: [Encoding.alldiff_per_value], the one rule
+           (D-0272 amendment, stated in [Encoding.add_all_different]'s header). `--e2e`
+           takes the pairwise rows whatever the rule says (D-0272): cake_pb_cp states
+           all_different by pairs, the prefix derives baguette's rows from it pair by pair,
+           and a per-value row is not one `rup` from them. It says so once per run, on
+           the warning sink (stderr), and only when the rule would have said per-value. *)
+        let per_value =
+          Encoding.alldiff_per_value encoding names
+          &&
+          if Encoding.e2e_on encoding then (
+            if not !e2e_pairs_said then (
+              e2e_pairs_said := true;
+              !Encoding.warn_sink
+                "baguette: --e2e: all_different is stated by pairwise rows \
+                 (BAGUETTE_ALLDIFF_ROWS=pairs), the rows the end-to-end prefix derives \
+                 (D-0272)\n");
+            false)
+          else true
         in
         let p =
-          match rows_here with
-          | Encoding.Pairs ->
-              let rows = Encoding.add_all_different encoding names in
-              Alldiff.make store encoding ~rows (List.map Var.of_int vars_in_scope)
-          | Encoding.Amo ->
-              let value_amo = Encoding.add_all_different_amo encoding names in
-              Alldiff.make ~value_amo store encoding ~rows:[]
-                (List.map Var.of_int vars_in_scope)
+          if not per_value then
+            let rows = Encoding.add_all_different encoding names in
+            Alldiff.make store encoding ~rows (List.map Var.of_int vars_in_scope)
+          else
+            let value_amo = Encoding.add_all_different_amo encoding names in
+            Alldiff.make ~value_amo store encoding ~rows:[]
+              (List.map Var.of_int vars_in_scope)
         in
         [
           (fun id ->

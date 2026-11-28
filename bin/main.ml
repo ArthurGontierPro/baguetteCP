@@ -524,11 +524,15 @@ let usage () =
   prerr_endline
     "                    (M6-T9, a measurement knob; Search.no_pb). Default on.";
   prerr_endline
-    "  BAGUETTE_ALLDIFF_ROWS=pairs|amo  the .opb rows of an all_different: one clause";
+    "  BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo  the .opb rows of an all_different: one";
   prerr_endline
-    "                    per pair and shared value (pairs), or one at-most-one row per";
+    "                    clause per pair and shared value (pairs), or one at-most-one";
   prerr_endline
-    "                    shared value (amo, D-0271; --e2e takes pairs). Default pairs.";
+    "                    row per shared value (amo, D-0271). Default auto: pairs while";
+  prerr_endline
+    "                    the pairwise table has at most T rows, amo above (D-0272";
+  prerr_endline
+    "                    amendment; T in Encoding.alldiff_threshold). --e2e takes pairs.";
   prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
@@ -1312,19 +1316,36 @@ let pb_analysis () =
            "baguette: BAGUETTE_PB_ANALYSIS=%S is not a setting. Use on or off." v);
       exit 2
 
-(* BAGUETTE_ALLDIFF_ROWS=pairs|amo, which .opb rows state an all_different (M18-coverage-T9,
-   D-0271): one clause per pair of variables and shared value (`pairs`, the default and
-   every byte as before), or one at-most-one row per shared value (`amo`, a proof change
-   and an OPTION of PROOF-FORMAT section 3; --e2e takes pairs, D-0272). Read once, here, into
-   [Encoding.alldiff_rows] before the compile. *)
+(* BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo, which .opb rows state an all_different (M18-coverage-T9,
+   D-0271, D-0272 amendment): `auto`, the default, gives a scope the pairwise rows (one
+   clause per pair of variables and shared value) while its pairwise table has at most
+   [Encoding.alldiff_threshold] rows and the per-value rows (one at-most-one row per shared
+   value) above; `pairs` and `amo` force one form everywhere. --e2e takes pairs whatever
+   this says. BAGUETTE_ALLDIFF_T=N replaces the threshold: a TEST knob (the boundary test
+   pins the rule with small domains), not a tuning one. Read once, here, before the
+   compile. *)
 let alldiff_rows () =
+  (match Sys.getenv_opt "BAGUETTE_ALLDIFF_T" with
+  | None -> ()
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some n when n >= 0 -> Encoding.alldiff_threshold := n
+      | _ ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_ALLDIFF_T=%S is not a row count (a non-negative \
+                integer)."
+               v);
+          exit 2));
   match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
+  | Some "auto" -> Encoding.Auto
   | None | Some "pairs" -> Encoding.Pairs
   | Some "amo" -> Encoding.Amo
   | Some v ->
       prerr_endline
         (Printf.sprintf
-           "baguette: BAGUETTE_ALLDIFF_ROWS=%S is not a setting. Use pairs or amo." v);
+           "baguette: BAGUETTE_ALLDIFF_ROWS=%S is not a setting. Use auto, pairs or amo."
+           v);
       exit 2
 
 (* BAGUETTE_NODE_LIMIT=N stops the search exactly as --time-limit does, at the first

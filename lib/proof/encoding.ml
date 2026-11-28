@@ -3216,7 +3216,21 @@ let ne_clause t x value =
 
    Returns, for each pair and value, the id of that row, keyed by the two variable
    names in the order given and the value. The caller (lib/flatzinc/compile.ml) hands
-   the list to the propagator, which names the ids with [Explanation.Model_row]. *)
+   the list to the propagator, which names the ids with [Explanation.Model_row].
+
+   WHICH FORM AN all_different GETS (D-0272 amendment, the ONE place it is decided,
+   [alldiff_per_value] below). These pairwise rows are the default; the per-value rows
+   of [add_all_different_amo] are used for a scope whose pairwise table would exceed
+   [alldiff_threshold] rows, under `auto` (the default setting of
+   BAGUETTE_ALLDIFF_ROWS), and for every scope under `amo`; `pairs` keeps the pairwise
+   rows everywhere, and lib/flatzinc/compile.ml gives `--e2e` the pairwise rows whatever
+   this says. The table's size is known before any row is written: it is
+   sum_v C(K_v, 2) over the values v held by K_v of the scope's declared domains, the
+   number of (pair, shared value) rows this function would write. Why a size rule:
+   veripb's unit propagation in the proof's ordinary `rup` lines runs longer without
+   the pairwise clauses (up to 1.91 times at equal nodes on small scopes), and the
+   per-value rows only pay where the table is large (D-0265's refused instances: 42 to
+   364 M rows). [alldiff_threshold]'s value and its measurement: D-0272 amendment. *)
 let add_all_different t (names : string list) : ((string * string * int) * cid) list =
   let rec pairs = function
     | [] -> []
@@ -3241,8 +3255,9 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
    The OPTION: all_different_int as one row per VALUE (M18-coverage-T9, D-0271)
    ---------------------------------------------------------------------------
 
-   Behind BAGUETTE_ALLDIFF_ROWS=amo (bin/main.ml sets [alldiff_rows]); the default
-   [Pairs] is [add_all_different] above and every byte as before.
+   Used for a scope whose pairwise table exceeds [alldiff_threshold] under `auto` (the
+   default setting) and for every scope under BAGUETTE_ALLDIFF_ROWS=amo; the rule is
+   [alldiff_per_value], stated in [add_all_different]'s header (D-0272 amendment).
 
    THE RULE. Per value v held by the declared domains of K_v >= 2 of the scope's
    variables P_v, ONE .opb row
@@ -3264,9 +3279,19 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
    over the DIRECT literals, sum_{x in S} ~x_eq_v >= |S| - 1 for S in P_v. [start_proof]
    derives it once per value, for S = P_v ([derive_value_amo]), and [value_amo_id]
    hands its id out; alldiff narrows it to S, or rests rup pairs on it (alldiff.ml). *)
-type alldiff_rows = Pairs | Amo
+type alldiff_rows = Auto | Pairs | Amo
 
 let alldiff_rows : alldiff_rows ref = ref Pairs
+
+(* The pairwise table above which `auto` takes the per-value rows (D-0272 amendment, where
+   it is measured): 16 M rows. With proof the pairwise form holds about 0.46 GB of heap per
+   million rows (ghoulomb 4-9-20: 3.3 GB at 7.2 M, 5-7-22: 5.9 GB at 12.9 M, at 200 nodes),
+   so 16 M rows is where it stops fitting the 8 GiB a series run gives it; no all_different
+   of the Challenge alldiff instances, the lanes or the test models lies between 12.9 M and
+   42.8 M (the smallest refused scope), so any value in that interval picks the same forms.
+   A ref so bin/main.ml can lower it for the boundary test (BAGUETTE_ALLDIFF_T, test-only). *)
+let default_alldiff_threshold = 16_000_000
+let alldiff_threshold = ref default_alldiff_threshold
 
 (* The values held by two or more of [ivs]'s declared ranges, ascending, by a sweep
    over the ranges' ends rather than a walk of their union (two wide disjoint ranges
@@ -3289,6 +3314,39 @@ let shared_values (ivs : (int * int) list) =
         go acc depth rest
   in
   go [] 0 ev
+
+(* The number of rows [add_all_different] would write for [names]: sum_v C(K_v, 2), by the
+   same sweep over the declared ranges' ends as [shared_values], so it costs the number of
+   scope variables and not the width or the number of pairs. *)
+let pairwise_rows t (names : string list) =
+  let ev =
+    List.sort compare
+      (List.concat_map
+         (fun x ->
+           let iv = find t x in
+           [ (iv.lo, 1); (iv.hi + 1, -1) ])
+         names)
+  in
+  let rec go acc depth = function
+    | [] -> acc
+    | (p, d) :: rest ->
+        let depth = depth + d in
+        let acc =
+          match rest with
+          | (q, _) :: _ when depth >= 2 && q > p ->
+              acc + ((q - p) * (depth * (depth - 1) / 2))
+          | _ -> acc
+        in
+        go acc depth rest
+  in
+  go 0 0 ev
+
+(* THE RULE (see [add_all_different]'s header): does this scope get the per-value rows? *)
+let alldiff_per_value t (names : string list) =
+  match !alldiff_rows with
+  | Pairs -> false
+  | Amo -> true
+  | Auto -> pairwise_rows t names > !alldiff_threshold
 
 let add_all_different_amo t (names : string list) : amo_family =
   let vs = List.map (fun x -> (x, find t x)) names in
