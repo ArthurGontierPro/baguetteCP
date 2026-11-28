@@ -265,6 +265,17 @@
    values below min V, as arbitrary. This is the one change of D-0274 that moves a row a
    trail entry carries.
 
+   ONE TIGHT SET'S LINES ARE SHARED (D-0274, under the window counting). A tight set
+   prunes many variables (on whirlpool d21, about 240 pushes per Hall interval), and each
+   pruning's `pol` summed the same at-least-one lines, root cancellations and at-most-one
+   lines over H alone, about 2|H| operands written again per pruning. [window_summands]
+   writes them once as shared lines: the BASE (the at-least-one lines and their
+   cancellations), a PREFIX chain of the at-most-one lines over H of the values below the
+   pruning's NEED, built upwards so that every pruning reaching value v cites the same
+   node, and a SUFFIX chain built downwards for the values above it. A pruning's own
+   `pol` is then the base, two chain nodes, the at-most-one lines of its NEED and its
+   channelling: the same summands in another grouping, so the same row.
+
    ---------------------------------------------------------------------------
    A conflict carries its facts under a decision
    ---------------------------------------------------------------------------
@@ -1232,54 +1243,27 @@ let alo_lines ?(window = false) t ~vals ~halls memo =
       memo.m_seen <- -1;
       nodes
 
-let core_summands ?alo ?need ?(window = false) t ~vals ~halls ~extra =
+let core_summands ?alo ?need t ~vals ~halls ~extra =
   let all = halls @ Option.to_list extra in
-  (* Under [window] a Hall variable holds v only inside its window; [extra] by its
-     declared domain, as always. *)
-  let in_win s v =
-    (not window) || Option.equal ( == ) (Some s) extra || (s.s_lo <= v && v <= s.s_hi)
-  in
-  let holding v ss =
-    List.filter (fun s -> s.s_dlo <= v && v <= s.s_dhi && in_win s v) ss
-  in
-  let single s v = (1, Lit.negate (Lit.eq s.s_name v)) in
+  let holding v ss = List.filter (fun s -> s.s_dlo <= v && v <= s.s_dhi) ss in
   let amos () =
-    (* D-0274: under [?need] (rows per value only) [extra] joins the at-most-one of a
-       value it needs and no other; see the module header, "THE PRUNED VARIABLE JOINS". *)
-    let members =
-      List.map
-        (fun v ->
-          let joins = match need with None -> true | Some p -> p v in
-          (v, joins, if joins then holding v all else holding v halls))
-        vals
-    in
     List.concat_map
-      (fun (v, joins, ss) ->
-        match ss with
+      (fun v ->
+        (* D-0274: under [?need] (rows per value only) [extra] joins the at-most-one of a
+           value it needs and no other; see the module header, "THE PRUNED VARIABLE
+           JOINS". *)
+        let joins = match need with None -> true | Some p -> p v in
+        match if joins then holding v all else holding v halls with
         | [] -> []
-        | [ s ] -> if window then [] else [ Explanation.weaken [ single s v ] ]
+        | [ s ] -> [ Explanation.weaken [ (1, Lit.negate (Lit.eq s.s_name v)) ] ]
         | ss -> [ Explanation.term 1 (if joins then amo t ss v else amo_free t ss v) ])
-      members
-    @
-    (* Under [window] most values have one holder, whose at-most-one is a literal axiom:
-       all of them in ONE [Weaken], the same axioms in one summand. *)
-    if not window then []
-    else
-      match
-        List.filter_map
-          (fun (v, _, ss) -> match ss with [ s ] -> Some (single s v) | _ -> None)
-          members
-      with
-      | [] -> []
-      | axioms -> [ Explanation.weaken axioms ]
+      vals
   in
   (match alo with
-  | Some memo -> List.map (Explanation.term 1) (alo_lines ~window t ~vals ~halls memo)
+  | Some memo -> List.map (Explanation.term 1) (alo_lines t ~vals ~halls memo)
   | None ->
       let keep = mem_of vals in
-      List.map
-        (fun s -> Explanation.term 1 (alo_over t s ~keep:(keep_of ~window ~keep s)))
-        halls)
+      List.map (fun s -> Explanation.term 1 (alo_over t s ~keep)) halls)
   @ amos ()
 
 (* CANCELLING THE BOUND LITERALS. [alo_over] narrows a Hall variable's at-least-one line
@@ -1378,7 +1362,7 @@ let target_cancel ~y ~lower =
    false. Uncapped it asked for a [direct_fwd_id] that does not exist: exit 2 on `var
    1..3: a, b, c; var 1..2: d; all_different_int([a, b, c, d])`, the four-variable
    pigeonhole. *)
-let prune_summands ?alo ?window t ~a ~b ~halls ~y ~lower =
+let prune_summands ?alo t ~a ~b ~halls ~y ~lower =
   let keep, drop =
     if lower then
       (range y.s_lo (Int.min b y.s_dhi), range (Int.max a y.s_dlo) (y.s_lo - 1))
@@ -1392,12 +1376,85 @@ let prune_summands ?alo ?window t ~a ~b ~halls ~y ~lower =
       (* D-0274: [y] joins only the at-most-one lines of [keep]; the module header says why the row is the same. *)
       let lo_k = match keep with [] -> 1 | v :: _ -> v in
       let hi_k = List.fold_left (fun _ v -> v) (lo_k - 1) keep in
-      core_summands ?alo ?window
+      core_summands ?alo
         ~need:(fun v -> lo_k <= v && v <= hi_k)
         t ~vals:(range a b) ~halls ~extra:(Some y))
   @ List.map
       (fun v -> cite (cid_of "d_fwd" (Encoding.direct_fwd_id t.enc y.s_name v)))
       keep
+
+(* D-0274, THE WINDOW COUNTING SHARED ACROSS THE PRUNINGS OF ONE TIGHT SET (rows per
+   value only; see the module header, "ONE TIGHT SET'S LINES ARE SHARED"). The summands
+   of a pruning under the window counting, as three shared lines and the pruning's own:
+   [base], the at-least-one lines of H with their root cancellations; the at-most-one
+   lines over H alone of the values below NEED, as a PREFIX chain built upwards from the
+   lowest value; those of the values above NEED, as a SUFFIX chain built downwards from
+   the highest; then, for each value from the first of NEED to the last, the at-most-one
+   [y] joins (or the one over H alone, for a value [y]'s declared domain does not hold).
+   Every chain node adds one at-most-one line to the node before it, so a chain node is
+   the same node for every pruning of the set that reaches it, hash-consed to one line.
+   The sum is the window counting's own, summand for summand, so the row is the same. *)
+let window_summands ?alo t ~vals ~halls ~y ~need ~cancels =
+  let vals = List.sort_uniq Int.compare vals in
+  let single s v = (1, Lit.negate (Lit.eq s.s_name v)) in
+  let holders_in v =
+    List.filter
+      (fun s -> s.s_dlo <= v && v <= s.s_dhi && s.s_lo <= v && v <= s.s_hi)
+      halls
+  in
+  let amo_summand ~joins v =
+    let ss =
+      if joins && y.s_dlo <= v && v <= y.s_dhi then holders_in v @ [ y ] else holders_in v
+    in
+    match ss with
+    | [] -> None
+    | [ s ] -> Some (Explanation.weaken [ single s v ])
+    | ss -> Some (Explanation.term 1 (if joins then amo t ss v else amo_free t ss v))
+  in
+  (* A chain over [units], in order: each node the one before plus one summand. Literal
+     axioms met before the first line go into that first line; a chain of axioms only
+     is handed back as one [Weaken], with no node. *)
+  let chain units =
+    let rec go acc pend = function
+      | [] -> (
+          match (acc, pend) with
+          | Some a, _ -> [ Explanation.term 1 a ]
+          | None, [] -> []
+          | None, ls -> [ Explanation.weaken ls ])
+      | Explanation.Weaken ls :: rest when acc = None -> go None (pend @ ls) rest
+      | Explanation.Term (1, e) :: rest when acc = None && pend = [] ->
+          go (Some e) [] rest
+      | u :: rest ->
+          let summands =
+            match acc with
+            | Some a -> [ Explanation.term 1 a; u ]
+            | None -> u :: (if pend = [] then [] else [ Explanation.weaken pend ])
+          in
+          go (Some (Explanation.combine summands 1)) [] rest
+    in
+    go None [] units
+  in
+  let first = List.find_opt need vals in
+  let last = List.fold_left (fun l v -> if need v then Some v else l) None vals in
+  let below, inside, above =
+    match (first, last) with
+    | Some f, Some l ->
+        ( List.filter (fun v -> v < f) vals,
+          List.filter (fun v -> f <= v && v <= l) vals,
+          List.filter (fun v -> v > l) vals )
+    | _ -> (vals, [], [])
+  in
+  let alos =
+    match alo with
+    | Some memo -> alo_lines ~window:true t ~vals ~halls memo
+    | None ->
+        let keep = mem_of vals in
+        List.map (fun s -> alo_over t s ~keep:(keep_of ~window:true ~keep s)) halls
+  in
+  let base = Explanation.combine (List.map (Explanation.term 1) alos @ cancels) 1 in
+  (Explanation.term 1 base :: chain (List.filter_map (amo_summand ~joins:false) below))
+  @ chain (List.filter_map (amo_summand ~joins:false) (List.rev above))
+  @ List.filter_map (fun v -> amo_summand ~joins:(need v) v) inside
 
 (* THE OTHER END OF AN EMPTYING PUSH. [overshoot_cancel] cancels the residue a
    pigeonhole push leaves, for a root-established upper bound. (Found by M4-T2: a defect
@@ -1443,11 +1500,26 @@ let overshoot_cancel ~b ~y ~lower =
 let prune_expl ?alo t ~a ~b ~halls ~y ~lower =
   Explanation.deferred (fun () ->
       let window = Option.is_some t.value_amo && covered (range a b) halls in
-      Explanation.combine
-        (prune_summands ?alo ~window t ~a ~b ~halls ~y ~lower
-        @ hall_cancels ~window ~keep:(fun v -> a <= v && v <= b) ~halls ()
-        @ target_cancel ~y ~lower @ overshoot_cancel ~b ~y ~lower)
-        1)
+      let keep v = a <= v && v <= b in
+      if window then
+        let k = if lower then range y.s_lo (Int.min b y.s_dhi) else range a y.s_hi in
+        let lo_k = match k with [] -> 1 | v :: _ -> v in
+        let hi_k = List.fold_left (fun _ v -> v) (lo_k - 1) k in
+        Explanation.combine
+          (window_summands ?alo t ~vals:(range a b) ~halls ~y
+             ~need:(fun v -> lo_k <= v && v <= hi_k)
+             ~cancels:(hall_cancels ~window ~keep ~halls ())
+          @ List.map
+              (fun v -> cite (cid_of "d_fwd" (Encoding.direct_fwd_id t.enc y.s_name v)))
+              k
+          @ target_cancel ~y ~lower @ overshoot_cancel ~b ~y ~lower)
+          1
+      else
+        Explanation.combine
+          (prune_summands ?alo t ~a ~b ~halls ~y ~lower
+          @ hall_cancels ~window ~keep ~halls ()
+          @ target_cancel ~y ~lower @ overshoot_cancel ~b ~y ~lower)
+          1)
 
 (* ------------------------------------------------------ a VALUE is removed (M4-T2)
 
@@ -1468,11 +1540,11 @@ let prune_expl ?alo t ~a ~b ~halls ~y ~lower =
 
    which is the pruning, disjoined with the facts it rests on -- the [Ne] shape, sound at
    any level. Nothing here is new machinery: it is [core_summands] plus [Weaken]. *)
-let remove_summands ?alo ?window t ~vals ~halls ~y ~value =
+let remove_summands ?alo t ~vals ~halls ~y ~value =
   match t.value_amo with
   | Some _ ->
       (* D-0274: [y] joins the at-most-one line of [value] alone; the module header says why the row is the same. *)
-      core_summands ?alo ?window ~need:(fun w -> w = value) t ~vals ~halls ~extra:(Some y)
+      core_summands ?alo ~need:(fun w -> w = value) t ~vals ~halls ~extra:(Some y)
   | None ->
       let mine = List.filter (fun w -> y.s_dlo <= w && w <= y.s_dhi) vals in
       core_summands ?alo t ~vals ~halls ~extra:(Some y)
@@ -1485,10 +1557,17 @@ let remove_summands ?alo ?window t ~vals ~halls ~y ~value =
 let remove_expl ?alo t ~keep ~vals ~halls ~y ~value =
   Explanation.deferred (fun () ->
       let window = Option.is_some t.value_amo && covered vals halls in
-      Explanation.combine
-        (remove_summands ?alo ~window t ~vals ~halls ~y ~value
-        @ hall_cancels ~window ~keep ~halls ())
-        1)
+      if window then
+        Explanation.combine
+          (window_summands ?alo t ~vals ~halls ~y
+             ~need:(fun w -> w = value)
+             ~cancels:(hall_cancels ~window ~keep ~halls ()))
+          1
+      else
+        Explanation.combine
+          (remove_summands ?alo t ~vals ~halls ~y ~value
+          @ hall_cancels ~window ~keep ~halls ())
+          1)
 
 (* THE PIGEONHOLE over a value SET, which is the M4-T2 shape of the sentence this
    module's header already makes about an interval: with no [extra] at all and one more

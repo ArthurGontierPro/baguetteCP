@@ -3583,21 +3583,26 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        Hall push ---------------------------------------------------------------------
        x1, x2, x3 in 1..6 are held in [3, 5] at the root by rows through w, and y (1..6)
        at y >= 4, so the root's Hall interval [3, 5] pushes y to 6 with y's lower bound
-       inside it: y needs values 4 and 5 only. The push's `pol` sums the three Hall
-       variables' at-least-one lines, each now ONE line with its excl chains summed in
-       place ([Alldiff.alo_over_grouped]), the at-most-one lines y joins at 4 and 5, and
-       the at-most-one at 3 over the Hall variables ALONE ([Alldiff.amo_free]): value 3's
-       per-value line narrowed by y's axiom, `pol @D y_eq_3 + ;`. A decision then fails
+       inside it: y needs values 4 and 5 only. The push's `pol` sums the tight set's
+       shared base line (the three Hall variables' at-least-one lines, each ONE line with
+       its excl chains summed in place, [Alldiff.alo_over_grouped], and narrowed to the
+       variable's window), the at-most-one lines y joins at 4 and 5, and the at-most-one
+       at 3 over the Hall variables ALONE ([Alldiff.amo_free]): value 3's per-value line
+       narrowed by y's axiom, `pol @D y_eq_3 + ;`. A decision then fails
        (x1 = 3 under the rows through w), so the root's lines are written, and the push's
        trace line `rup +1 y_ge_6 ...` rests on that derivation (it is not RUP from the
        .opb: I-X10's Hall measurement). Two corruptions, each refused at a LATER line at
        the RUP wording, on a satisfiable model:
          amo-free-axiom   the narrowed line's axiom negated (`~y_eq_3`);
          amo-alo-base     the first Hall variable's grouped at-least-one line cites the
-                          second's at-least-one line instead of its own.
+                          second's at-least-one line instead of its own;
+         amo-base-dup     the tight set's base line cites the first Hall variable's
+                          at-least-one line twice and the second's not at all.
        Measured and NOT lanes: dropping the axiom (the per-value line alone is stronger),
-       and a rung weight of the grouped line off by one either way (the bound it leaves
-       is a root unit, so unit propagation repairs it). *)
+       a rung weight of the grouped line off by one either way, a root cancellation's
+       coefficient in the base line off by one, and the base line without the second
+       Hall variable's at-least-one line (each leaves a literal a root unit falsifies, so
+       unit propagation repairs it). *)
     let saved_rows = !Encoding.alldiff_rows in
     Encoding.alldiff_rows := Encoding.Amo;
     let bg, outcome_g =
@@ -3639,8 +3644,11 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           (fun w -> String.length w > 2 && String.sub w 0 2 = "@c")
           (List.tl (List.tl (words gl.(at))))
     in
+    (* The push's first operand is the tight set's shared base line (D-0274), whose
+       first two operands are the first two Hall variables' grouped at-least-one lines. *)
+    let base = match operands push_pol with a :: _ -> line_labelled a | [] -> -1 in
     let alo1, alo2 =
-      match operands push_pol with
+      match operands base with
       | a :: b :: _ -> (line_labelled a, line_labelled b)
       | _ -> (-1, -1)
     in
@@ -3655,7 +3663,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       && narrowed >= 0 && narrowed < push_pol);
     gated ~tag:"alldiff-amo-need"
       ~control:(fun () -> control_holds ~tag:"alldiff-amo-need" ~proof:bg.pbp)
-      ~declares:[ "amo-free-axiom"; "amo-alo-base" ]
+      ~declares:[ "amo-free-axiom"; "amo-alo-base"; "amo-base-dup" ]
       (fun c ->
         let swap ~from ~into l =
           let fl = String.length from and ll = String.length l in
@@ -3685,7 +3693,16 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
                (swap
                   ~from:(" pol " ^ first_operand alo1 ^ " ")
                   ~into:(" pol " ^ first_operand alo2 ^ " ")))
-          ~after:(alo1 + 1));
+          ~after:(alo1 + 1);
+        let o1 = first_operand base
+        and o2 = match operands base with _ :: b :: _ -> b | _ -> "" in
+        refused_later c "amo-base-dup" ~opb:bg.opb
+          ~pbp:
+            (mutated ".base.pbp" base
+               (swap
+                  ~from:(" pol " ^ o1 ^ " " ^ o2 ^ " + ")
+                  ~into:(" pol " ^ o1 ^ " " ^ o1 ^ " + ")))
+          ~after:(base + 1));
 
     census ~dir;
 
