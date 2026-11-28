@@ -19,7 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M21-memory-T3 (D-0275, the reasons kind of D-0265: trail entries and their reasons) | `lib/core/store.ml` (the trail entry and its reason), `lib/core/reason.ml`, `lib/core/explanation.ml`, `lib/core/justify.ml`, `lib/core/trace.ml`, the propagators whose reasons the measurement shows heavy (`lib/core/prop/element.ml`, `gcc.ml` (measured: 2.2 to 2.5 GB of eager facts on warehouse), `linear.ml`, `cumulative.ml`, `table.ml`, `regular.ml`, each only where its reason closure is at fault), tests; NOT `alldiff.ml` nor `Encoding.add_all_different` (agent-whirl) | agent-reasons, branch `wave121-reasons` | 2026-11-28 |
+| M21-memory-T3 (D-0275, the reasons kind of D-0265: trail entries and their reasons) | `lib/core/store.ml` (the trail entry and its reason), `lib/core/reason.ml`, `lib/core/explanation.ml`, `lib/core/justify.ml`, `lib/core/trace.ml`, `lib/core/search.ml` and `lib/core/pb_analysis.ml` (one summand reader each), the propagators whose reasons the measurement shows heavy (`lib/core/prop/element.ml`, `gcc.ml` (measured: 2.2 to 2.5 GB of eager facts on warehouse), `linear.ml`, `cumulative.ml`, `table.ml`, `regular.ml`, each only where its reason closure is at fault), tests; NOT `alldiff.ml` nor `Encoding.add_all_different` (agent-whirl) | agent-reasons, branch `wave121-reasons` | 2026-11-28 |
 
 ## Cross-session requests
 
