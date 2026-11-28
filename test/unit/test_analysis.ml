@@ -93,7 +93,11 @@ let vars_of_table steps id =
   let rec go = function
     | [] -> None
     | s :: rest ->
-        if s.s_inst.Propagator.id = id then Some s.s_inst.Propagator.inst_vars
+        if s.s_inst.Propagator.id = id then
+          Some
+            (Array.of_list
+               (List.sort_uniq Int.compare
+                  (List.map Var.to_int s.s_inst.Propagator.inst_vars)))
         else go rest
   in
   go steps
@@ -200,7 +204,7 @@ let scene1 () =
 
 let cut1 criterion =
   let store, all, c = scene1 () in
-  match Analysis.analyse store c ~vars_of:(vars_of_table all) ~criterion with
+  match Analysis.analyse store c ~scope_of:(vars_of_table all) ~criterion with
   | Ok t -> (store, t)
   | Error e -> failwith ("test_analysis: scene 1 " ^ Analysis.error_to_string e)
 
@@ -338,7 +342,7 @@ let test_backjump_level_is_recorded_for_M2_L3 () =
 let analyse_broken ~target ~stamp criterion =
   match build_scene1 ~break:(target, stamp) () with
   | store, all, _, _, Some c ->
-      (store, all, Analysis.analyse store c ~vars_of:(vars_of_table all) ~criterion)
+      (store, all, Analysis.analyse store c ~scope_of:(vars_of_table all) ~criterion)
   | _ -> failwith "test_analysis: the broken scene did not reach its conflict"
 
 let test_misattribution_is_caught () =
@@ -355,7 +359,7 @@ let test_misattribution_is_caught () =
     (match
        let store, all, c = scene1 () in
        ignore store;
-       Analysis.analyse store c ~vars_of:(vars_of_table all) ~criterion:Analysis.one_uip
+       Analysis.analyse store c ~scope_of:(vars_of_table all) ~criterion:Analysis.one_uip
      with
     | Ok _ -> true
     | Error _ -> false)
@@ -493,7 +497,8 @@ let test_scene2_scan_fallback () =
   check "scene 2: x's lower bound moved twice, so lo_support names the later entry"
     (Store.lo_support store vx = 4 && Domain.lo (Store.get store vx) = 4);
   match
-    Analysis.analyse store c ~vars_of:(vars_of_table all) ~criterion:Analysis.decision_cut
+    Analysis.analyse store c ~scope_of:(vars_of_table all)
+      ~criterion:Analysis.decision_cut
   with
   | Error e -> check ("scene 2: " ^ Analysis.error_to_string e) false
   | Ok t ->
@@ -544,7 +549,7 @@ let test_scene2_scan_fallback () =
          assumptions, so its walk runs out of expandable nodes before its criterion is
          met. The flag says so rather than the cut pretending. *)
       let u =
-        Analysis.analyse store c ~vars_of:(vars_of_table all) ~criterion:Analysis.one_uip
+        Analysis.analyse store c ~scope_of:(vars_of_table all) ~criterion:Analysis.one_uip
       in
       check
         "scene 2: 1UIP runs out of expandable nodes here and SAYS SO rather than \
@@ -595,7 +600,7 @@ let test_engine_agrees () =
               check "engine: scene 1 must reach its conflict at level 2" false
           | Engine.Conflict c -> (
               match
-                Analysis.analyse store c ~vars_of:(vars_of_table all)
+                Analysis.analyse store c ~scope_of:(vars_of_table all)
                   ~criterion:Analysis.one_uip
               with
               | Error e -> check ("engine: " ^ Analysis.error_to_string e) false
@@ -901,7 +906,7 @@ let test_closure_keeps_level_0 () =
     "(e) the model alone is satisfiable, so a closure over it is evidence of something"
     (satisfiable ~n:4 ~lo:0 ~hi:4 ~sat:model3);
   match
-    Analysis.analyse ~scope:Analysis.Everywhere store c ~vars_of:(vars_of_table all)
+    Analysis.analyse ~scope:Analysis.Everywhere store c ~scope_of:(vars_of_table all)
       ~criterion:Analysis.decision_closure
   with
   | Error e -> failwith ("test_analysis: scene 3 " ^ Analysis.error_to_string e)
@@ -949,7 +954,7 @@ let test_root_conflict_still_resolves_level_0 () =
   | Some c -> (
       check "(e) scene 4: the conflict is at level 0" (Store.level store = 0);
       (match
-         Analysis.analyse store c ~vars_of:(vars_of_table all)
+         Analysis.analyse store c ~scope_of:(vars_of_table all)
            ~criterion:Analysis.decision_cut
        with
       | Error e -> failwith ("test_analysis: scene 4 " ^ Analysis.error_to_string e)
@@ -961,7 +966,7 @@ let test_root_conflict_still_resolves_level_0 () =
             && Reason.to_string_facts (Analysis.facts t) = "y>=3"
             && Analysis.postcondition_holds Analysis.decision_cut t));
       match
-        Analysis.analyse ~scope:Analysis.Everywhere store c ~vars_of:(vars_of_table all)
+        Analysis.analyse ~scope:Analysis.Everywhere store c ~scope_of:(vars_of_table all)
           ~criterion:Analysis.decision_closure
       with
       | Error e -> failwith ("test_analysis: scene 4 " ^ Analysis.error_to_string e)
@@ -1001,10 +1006,10 @@ let agrees label store all c =
   let vars_of = vars_of_table all in
   let reference =
     Result.map Analysis.decision_levels
-      (Analysis.analyse ~scope:Analysis.Everywhere store c ~vars_of
+      (Analysis.analyse ~scope:Analysis.Everywhere store c ~scope_of:vars_of
          ~criterion:Analysis.decision_closure)
   in
-  let memo = Analysis.dependency_levels store c ~vars_of in
+  let memo = Analysis.dependency_levels store c ~scope_of:vars_of in
   check
     (Printf.sprintf "(f) %s: dependency_levels is decision_levels of the closure" label)
     (match (reference, memo) with
@@ -1088,7 +1093,7 @@ let test_memo_matches_the_walk_on_a_bound_split () =
   check "(f) scene 5: the model alone is satisfiable"
     (satisfiable ~n:3 ~lo:0 ~hi:4 ~sat:model5);
   (match
-     Analysis.analyse ~scope:Analysis.Everywhere store c ~vars_of:(vars_of_table all)
+     Analysis.analyse ~scope:Analysis.Everywhere store c ~scope_of:(vars_of_table all)
        ~criterion:Analysis.decision_closure
    with
   | Error e -> failwith ("test_analysis: scene 5 " ^ Analysis.error_to_string e)
@@ -1119,7 +1124,7 @@ let test_memo_matches_the_walk_on_a_bound_split () =
     | _ -> false);
   let before = !Reason.materialisations in
   check "(f) scene 5: asked again, the same answer and NO reason materialised"
-    (Analysis.dependency_levels store c ~vars_of:(vars_of_table all) = Ok [ 2 ]
+    (Analysis.dependency_levels store c ~scope_of:(vars_of_table all) = Ok [ 2 ]
     && !Reason.materialisations = before)
 
 (* Scene 6: scene 5, then backjump to level 1 and conflict again through e1. The rows run
@@ -1144,8 +1149,8 @@ let test_memo_survives_a_backjump () =
       check "(f) scene 6: the second conflict is Rz's, at level 2"
         (c'.Store.c_prop = 1 && Store.level store = 2);
       (match
-         Analysis.analyse ~scope:Analysis.Everywhere store c' ~vars_of:(vars_of_table all)
-           ~criterion:Analysis.decision_closure
+         Analysis.analyse ~scope:Analysis.Everywhere store c'
+           ~scope_of:(vars_of_table all) ~criterion:Analysis.decision_closure
        with
       | Error e -> failwith ("test_analysis: scene 6 " ^ Analysis.error_to_string e)
       | Ok t ->
@@ -1159,7 +1164,7 @@ let test_memo_survives_a_backjump () =
         (match (e1.Store.cites, cites1) with Some a, Some b -> a == b | _ -> false);
       let before = !Reason.materialisations in
       check "(f) scene 6: asked again, nothing is materialised"
-        (Analysis.dependency_levels store c' ~vars_of:(vars_of_table all) = Ok [ 2 ]
+        (Analysis.dependency_levels store c' ~scope_of:(vars_of_table all) = Ok [ 2 ]
         && !Reason.materialisations = before));
   ()
 
@@ -1267,7 +1272,7 @@ let test_memo_agrees_on_every_other_scene () =
   match build_scene1 ~break:(1, 2) () with
   | store, all, _, _, Some c ->
       check "(f) scene 1 broken: a mis-stamped entry stops the memoised walk too"
-        (match Analysis.dependency_levels store c ~vars_of:(vars_of_table all) with
+        (match Analysis.dependency_levels store c ~scope_of:(vars_of_table all) with
         | Error (Analysis.Misattributed { claimed; var; _ }) -> claimed = 2 && var = "c"
         | _ -> false)
   | _ -> failwith "test_analysis: the broken scene did not reach its conflict"

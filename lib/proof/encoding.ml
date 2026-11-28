@@ -270,8 +270,11 @@ type ivar = {
      Kept as a table because holes are sparse, and kept apart from the ladder because
      the two are indexed by the same integers and mean opposite implications: at the
      same value h, the ladder holds the downward rung and this holds the upward one.
-     See [declare_int] (M7-T11). *)
-  hole_rows : (int, cid) Hashtbl.t;
+     See [declare_int] (M7-T11). An immutable map, written once per hole at the
+     declaration, so a variable without holes (almost all of them) holds the shared empty
+     map: it was a [Hashtbl] of 16 buckets per variable, 176 bytes for nothing on most,
+     0.75 GB of code-generator's live heap (M21-memory-T3, D-0273). *)
+  mutable hole_rows : cid IMap.t;
   mutable direct : dvar option;
   (* M8-bits-encoding-T2 (D-0130 section 4, D-0132). [Order] is every variable at
      `--bits-above none` and every ineligible one; [Bits] carries the bit count and the
@@ -1733,7 +1736,7 @@ let already_declared t x ~lo ~hi ~holes ~bits =
       let v_bits = match v.repr with Bits _ -> true | Order -> false in
       if v_bits <> bits then differ "representation" (repr_name v_bits) (repr_name bits);
       let v_holes =
-        List.sort Stdlib.compare (Hashtbl.fold (fun h _ acc -> h :: acc) v.hole_rows [])
+        List.sort Stdlib.compare (IMap.fold (fun h _ acc -> h :: acc) v.hole_rows [])
       in
       if v_holes <> holes then differ "holes" (ints v_holes) (ints holes);
       true
@@ -1773,7 +1776,7 @@ let mint_order t x ~holes ~lo ~hi =
       lo;
       hi;
       ladder_base = t.n + 1;
-      hole_rows = Hashtbl.create 4;
+      hole_rows = IMap.empty;
       direct = None;
       repr = Order;
       atoms = IMap.empty;
@@ -1824,7 +1827,7 @@ let mint_order t x ~holes ~lo ~hi =
   List.iter
     (fun h ->
       let c = Opb.clause [ Lit.negate (Lit.ge x h); Lit.ge x (h + 1) ] in
-      Hashtbl.replace v.hole_rows h (commit t c))
+      v.hole_rows <- IMap.add h (commit t c) v.hole_rows)
     holes
 
 let declare_int_gen t x ~holes ~lo ~hi =
@@ -1915,7 +1918,7 @@ let mint_bits t x ~lo ~hi =
       lo;
       hi;
       ladder_base = lb_row;
-      hole_rows = Hashtbl.create 1;
+      hole_rows = IMap.empty;
       direct = None;
       repr = Bits { n; lb_row; ub_row };
       atoms = IMap.empty;
@@ -1947,7 +1950,7 @@ let n_bits_vars t = t.bits_vars
 let bits_n t x = match (find t x).repr with Bits { n; _ } -> Some n | Order -> None
 
 (* The id of the hole clause  x >= h -> x >= h+1,  if [h] was declared a hole. *)
-let hole_id t x h = Hashtbl.find_opt (find t x).hole_rows h
+let hole_id t x h = IMap.find_opt h (find t x).hole_rows
 
 (* x >= value *)
 let ge t x value =
@@ -2638,7 +2641,12 @@ let write_opb ?(comments = []) t oc =
    retires them with the rest (I-X2). A model with no lemma writes nothing here, so its
    proof is byte-identical. *)
 let add_root_lemma t (c : Opb.constr) =
-  t.lemmas_rev <- c :: t.lemmas_rev;
+  (* Under [Discard] (`--no-proof`) the constraint is not kept: [emit_root_lemmas] only
+     mints [n_lemmas] ids then, and never reads one (M21-memory-T3, D-0273: 3.7 to 4.9 GB
+     of regular's backward chains held through the compile on the two pentominoes). *)
+  (match t.sink with
+  | Discard -> ()
+  | Retain _ | Stream _ | Written -> t.lemmas_rev <- c :: t.lemmas_rev);
   t.n_lemmas <- t.n_lemmas + 1
 
 let n_root_lemmas t = t.n_lemmas
@@ -2680,8 +2688,16 @@ let mint_root_lemma_ids t w =
 
 let emit_root_lemmas t w =
   match t.lemmas_rev with
-  | [] -> ()
-  | _ when Writer.is_null w -> mint_root_lemma_ids t w
+  | _ when t.n_lemmas = 0 -> ()
+  | _ when Writer.is_null w ->
+      (* Once: [mint_root_lemma_ids] empties the list, which the test was until D-0273. *)
+      if Array.length t.lemma_ids = 0 then mint_root_lemma_ids t w
+  | [] ->
+      (* Registered under [Discard], so not kept, and a real proof asks for them: the
+         sink and the writer disagree about whether a proof is written. *)
+      invalid_arg
+        "Encoding.emit_root_lemmas: the root lemmas were registered under the Discard \
+         sink (--no-proof) but a proof is being written"
   | rev ->
       (* The comment is D-0146's when no lemma is cited, so a model with only backward
          chains writes the bytes it wrote before D-0151. *)

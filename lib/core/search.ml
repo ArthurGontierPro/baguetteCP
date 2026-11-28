@@ -2902,7 +2902,7 @@ let count_learned_activity stats store ~since (o : Engine.outcome) : Engine.outc
 
    [Store.conflict] stamps [Store.no_prop] as the reporting instance, because none is
    running -- which is the honest answer, and every consumer handles it: [Analysis] skips
-   a [no_prop] antecedent by name (its [add_antecedent]), [Engine.vars_of] and [row_of]
+   a [no_prop] antecedent by name (its [add_antecedent]), [Engine.scope] and [row_of]
    answer [None] out of range, and [Pb_analysis] turns that into its ordinary [No_row]
    fallback. *)
 let apply_globals store stats : Store.conflict option =
@@ -3351,7 +3351,7 @@ let rec learn_at_conflict ?(closure = true) engine store ctx trace stats cfg
   else
     match
       Learn.at_conflict ~policy:cfg.policy ~closure store c
-        ~vars_of:(Engine.vars_of engine)
+        ~scope_of:(Engine.scope engine)
         ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
     with
     | None -> None

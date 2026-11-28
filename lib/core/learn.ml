@@ -530,9 +530,9 @@ let measure_minimisation store raw policy =
    its postcondition is checked and before [minimise] (M19-config-T6, D-0241); the
    default is [!minimisation], BAGUETTE_MINIMISE's. [l_cut] is the cut as minimised. *)
 let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
-    (c : Store.conflict) ~(vars_of : int -> Var.t list option)
+    (c : Store.conflict) ~(scope_of : int -> int array option)
     ~(decl : string -> (int * int) option) : t option =
-  match Analysis.analyse store c ~vars_of ~criterion:Analysis.one_uip with
+  match Analysis.analyse store c ~scope_of ~criterion:Analysis.one_uip with
   | Error _ -> None
   | Ok raw -> (
       if not (Analysis.postcondition_holds Analysis.one_uip raw) then None
@@ -541,7 +541,7 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
         let mr = Analysis.minimise_cut ~config:(min_config m) store raw in
         if min_stats_on then measure_minimisation store raw policy;
         let cut = mr.Analysis.mr_cut in
-        match if closure then Analysis.dependency_levels store c ~vars_of else Ok [] with
+        match if closure then Analysis.dependency_levels store c ~scope_of else Ok [] with
         | Error _ -> None
         | Ok levels ->
             (* One minimisation, read two ways. [Analysis.lits_levelled] is

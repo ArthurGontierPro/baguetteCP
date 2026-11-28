@@ -808,6 +808,20 @@ let clause lits =
   built
     (Clause { lits; line = No_line; hid = (if hashing () then clause_hash lits else 0) })
 
+(* M21-memory-T3 (D-0273): building a clause LATER, as the node [clause] would answer NOW.
+   [built] returns its argument unchanged exactly when [built_is_identity ()]: hash-consing
+   is off, or the table is empty (nothing written yet: a model row made by the compile),
+   and the memo stats are not counting builds. In that state [clause lits] is a fresh node
+   that nothing else can reach, so a caller may keep [lits] instead and build the same
+   node with [fresh_clause] when it is first asked for, whatever the table holds by then.
+   lib/core/prop/pb.ml's [expl_all] is the one caller: a model clause that never prunes
+   never builds its clause. Outside that state the caller must build with [clause] now,
+   because WHEN a node is built decides which node [built] answers. *)
+let built_is_identity () = (not stats_on) && ((not !hashcons) || Hc.length table = 0)
+
+let fresh_clause lits =
+  Clause { lits; line = No_line; hid = (if hashing () then clause_hash lits else 0) }
+
 let linear terms rhs =
   built
     (Linear

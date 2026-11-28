@@ -327,10 +327,7 @@ let reference_watchers (t : Engine.t) store ~since =
     let acc = ref [] in
     List.iteri
       (fun i (e : Store.entry) ->
-        if i < n_new then
-          match Hashtbl.find_opt t.Engine.watchers e.var with
-          | None -> ()
-          | Some ids -> acc := List.rev_append ids !acc)
+        if i < n_new then acc := List.rev_append (Engine.watchers_of t e.var) !acc)
       entries;
     !acc
 
@@ -2307,7 +2304,8 @@ let test_resting_scene () =
     decide 0 (fun s v j -> Store.set_lo s v 1 j);
     decide 1 (fun s v j -> Store.set_hi s v 0 j);
     let rested =
-      engine.Engine.resting.(0) && engine.Engine.wv1.(0) = engine.Engine.wv2.(0)
+      Engine.Flags.get engine.Engine.resting 0
+      && engine.Engine.wv1.(0) = engine.Engine.wv2.(0)
     in
     Store.backtrack store;
     let before = asks () in
@@ -2315,7 +2313,7 @@ let test_resting_scene () =
     let asked_again = asks () > before in
     Store.backtrack_to store 0;
     decide 1 (fun s v j -> Store.set_hi s v 0 j);
-    let released = not engine.Engine.resting.(0) in
+    let released = not (Engine.Flags.get engine.Engine.resting 0) in
     decide 2 (fun s v j -> Store.set_hi s v 0 j);
     (rested, asked_again, released, Domain.lo (Store.get store (var 0)))
   in
@@ -2396,8 +2394,8 @@ let test_resting_same_fixpoints () =
         try Ok (Engine.propagate e2 s2) with ex -> Error (Printexc.to_string ex)
       in
       incr steps;
-      Array.iteri
-        (fun id r -> if id < Engine.n_instances e2 && r then incr rests)
+      Bytes.iteri
+        (fun id r -> if id < Engine.n_instances e2 && r <> '\000' then incr rests)
         e2.Engine.resting;
       let kind = function
         | Ok Engine.Fixpoint -> "fix"
@@ -2560,7 +2558,9 @@ let test_create_watchers () =
       insts;
     let engine = Engine.create insts in
     for x = 0 to 5 do
-      if Hashtbl.find_opt engine.Engine.watchers (var x) <> Hashtbl.find_opt old (var x)
+      if
+        Engine.watchers_of engine (var x)
+        <> Option.value ~default:[] (Hashtbl.find_opt old (var x))
       then same := false
     done
   done;

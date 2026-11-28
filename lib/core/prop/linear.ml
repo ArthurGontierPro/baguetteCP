@@ -179,8 +179,8 @@
    ---------------------------------------------------------------------------
 
    A run is O(n) in the terms: one walk for the minima, one for their sum, one for the
-   prunings, each a loop over [t.arr] (the terms as an array, beside the list the
-   snapshots walk), with no closure built unless something prunes. A FIXED term is
+   prunings, each a loop over [t.arr] (the terms as an array, which the snapshots walk
+   too since D-0273), with no closure built unless something prunes. A FIXED term is
    skipped by the pruning walk before its divisions, because it cannot move ([prune_term]
    has the argument). A pruning costs O(1) eagerly: its reason and justification are
    materialised later, O(n) each, from a [Store.history] taken at the push (D-0124, see
@@ -203,7 +203,7 @@ type term = { coeff : int; x : Var.t; decl_lo : int; decl_hi : int }
    (M16-file-review-T2, D-0190: a run used to be [List.length] and two [List.iteri], a
    closure call per term on the hottest loop of a linear-heavy model). [make] builds both
    and nothing else builds a [t]. *)
-type t = { terms : term list; arr : term array; rhs : int; row_id : int; arith : arith }
+type t = { arr : term array; rhs : int; row_id : int; arith : arith }
 
 (* How a run of this row does its arithmetic (D-0212, the header's "Arithmetic"). Chosen
    once, at [make], and never changed. [Plain]: the row passed the precondition, every
@@ -249,13 +249,19 @@ let make ~row_id store raw_terms rhs =
   let arith =
     if not in_range then Checked_each else if Debug.enabled then Audited else Plain
   in
-  { terms; arr = Array.of_list terms; rhs; row_id; arith }
+  { arr = Array.of_list terms; rhs; row_id; arith }
+
+(* The terms in row order, as a list (the tests and [Reif_lin_eq] read them so). The row
+   holds them ONCE, as [arr]: it held the same records again in a list until D-0273
+   (M21-memory-T3), three words per term in every row of every linear family, and
+   int_times's case split and int_lin_le_reif post several rows per constraint. *)
+let terms t = Array.to_list t.arr
 
 (* Whether the row passed D-0212's precondition, i.e. runs without a check per operation
    (or, under BAGUETTE_DEBUG, audited). test_prop.ml pins the boundary on it. *)
 let in_range t = match t.arith with Plain | Audited -> true | Checked_each -> false
 let base_explanation t = Explanation.model_row t.row_id
-let vars t = List.map (fun tm -> tm.x) t.terms
+let vars t = Array.to_list (Array.map (fun tm -> tm.x) t.arr)
 
 (* ------------------------------------------------------- M2-L6: this row, as the .opb
 
@@ -300,7 +306,7 @@ let pb_row ?(bits_n = fun _ -> None) store (t : t) : Propagator.pb_row =
      was is quadratic in the row's length, and a mixed Challenge row is offered now. The
      list is the same, term for term. *)
   let blocks, const =
-    List.fold_left
+    Array.fold_left
       (fun (acc, const) tm ->
         if tm.coeff = 0 then (acc, const)
         else
@@ -315,7 +321,7 @@ let pb_row ?(bits_n = fun _ -> None) store (t : t) : Propagator.pb_row =
                   (fun i -> (-tm.coeff, Lit.ge name (tm.decl_lo + 1 + i)))
           in
           (block :: acc, Checked.add const (Checked.mul tm.coeff tm.decl_lo)))
-      ([], 0) t.terms
+      ([], 0) t.arr
   in
   let terms = List.concat (List.rev blocks) in
   { Propagator.r_terms = terms; r_degree = Checked.sub const t.rhs; r_cid = t.row_id }
@@ -618,43 +624,43 @@ let others_except terms idx = List.filteri (fun i _ -> i <> idx) terms
    conflict, justifies the row's own contradiction, when [idx] is [None] and every
    term is "other"). Cheap eagerly (the snapshot decision above); the [Lit.t] chain
    and any recursive [emit] happen only once [Justify.emit] actually forces this. *)
-let row_snaps_at (h : Store.history) terms ~exclude =
-  let rec go i acc = function
-    | [] -> List.rev acc
-    | tm :: rest -> (
-        let skip = match exclude with Some j -> j = i | None -> false in
-        if skip then go (i + 1) acc rest
-        else
-          match snapshot_at h tm with
-          | None -> go (i + 1) acc rest
-          | Some s -> go (i + 1) (s :: acc) rest)
+let row_snaps_at (h : Store.history) (terms : term array) ~exclude =
+  let rec go i acc =
+    if i = Array.length terms then List.rev acc
+    else
+      let tm = terms.(i) in
+      let skip = match exclude with Some j -> j = i | None -> false in
+      if skip then go (i + 1) acc
+      else
+        match snapshot_at h tm with
+        | None -> go (i + 1) acc
+        | Some s -> go (i + 1) (s :: acc)
   in
-  go 0 [] terms
+  go 0 []
 
 let row_snaps store terms ~exclude = row_snaps_at (Store.history store) terms ~exclude
 
 (* [List.map fact_of_snap (row_snaps_at h terms ~exclude)], built directly. *)
-let facts_at (h : Store.history) terms ~exclude =
-  let rec go i acc = function
-    | [] -> List.rev acc
-    | (tm : term) :: rest ->
-        let skip =
-          (match exclude with Some j -> j = i | None -> false) || tm.coeff = 0
-        in
-        if skip then go (i + 1) acc rest else go (i + 1) (fact_at h tm :: acc) rest
+let facts_at (h : Store.history) (terms : term array) ~exclude =
+  let rec go i acc =
+    if i = Array.length terms then List.rev acc
+    else
+      let tm = terms.(i) in
+      let skip = (match exclude with Some j -> j = i | None -> false) || tm.coeff = 0 in
+      if skip then go (i + 1) acc else go (i + 1) (fact_at h tm :: acc)
   in
-  go 0 [] terms
+  go 0 []
 
 (* Whether [row_snaps_at _ terms ~exclude] is empty, without building it: no other term
    with a non-zero coefficient. What [Reason.because_later]'s [~empty] is told. *)
-let no_other_term (terms : term list) ~exclude =
-  let rec go i = function
-    | [] -> true
-    | (tm : term) :: rest ->
-        let excluded = match exclude with Some j -> j = i | None -> false in
-        (excluded || tm.coeff = 0) && go (i + 1) rest
+let no_other_term (terms : term array) ~exclude =
+  let rec go i =
+    i = Array.length terms
+    ||
+    let excluded = match exclude with Some j -> j = i | None -> false in
+    (excluded || terms.(i).coeff = 0) && go (i + 1)
   in
-  go 0 terms
+  go 0
 
 (* Which of the three cases M1-T50 named a term is in. The constructors collapsed into
    one record (see [source_snap]), but the distinction is still a real one and
@@ -907,10 +913,10 @@ let prune_term t store mins ~slack idx (tm : term) =
       let concludes =
         Some (Reason.at_most ~name:(Store.name store tm.x) ~decl:tm.decl_hi new_hi)
       in
-      let j = justified_at ~concludes (base_explanation t) h t.terms ~exclude tm.coeff in
+      let j = justified_at ~concludes (base_explanation t) h t.arr ~exclude tm.coeff in
       match Store.set_hi store tm.x new_hi j with
       | Store.Conflict _ ->
-          Some (cross_conflict t store tm (row_snaps_at h t.terms ~exclude))
+          Some (cross_conflict t store tm (row_snaps_at h t.arr ~exclude))
       | Store.Changed | Store.Unchanged -> None
     else None
   else
@@ -922,14 +928,14 @@ let prune_term t store mins ~slack idx (tm : term) =
       let concludes =
         Some (Reason.at_least ~name:(Store.name store tm.x) ~decl:tm.decl_lo new_lo)
       in
-      let j = justified_at ~concludes (base_explanation t) h t.terms ~exclude divisor in
+      let j = justified_at ~concludes (base_explanation t) h t.arr ~exclude divisor in
       match Store.set_lo store tm.x new_lo j with
       | Store.Conflict _ ->
-          Some (cross_conflict t store tm (row_snaps_at h t.terms ~exclude))
+          Some (cross_conflict t store tm (row_snaps_at h t.arr ~exclude))
       | Store.Changed | Store.Unchanged -> None
     else None
 
-(* Three walks over [t.arr], in the order of [t.terms]: the minima into the scratch, their
+(* Three walks over [t.arr], in term order: the minima into the scratch, their
    sum from 0, then the prunings, which stop at the first cross-row conflict. Every
    operation is made in the row's [arith] mode and in the same order as the list-based
    code it replaced, so every value, an overflow's message, the trail, the reasons and the
@@ -955,7 +961,7 @@ let propagate t store =
   let total_min = !total_min in
   let slack = sub m t.rhs total_min in
   if slack < 0 then
-    let snaps = row_snaps store t.terms ~exclude:None in
+    let snaps = row_snaps store t.arr ~exclude:None in
     Propagator.Conflict
       (Store.conflict store
          (justified_of_snaps ~concludes:None (base_explanation t) snaps 1))
