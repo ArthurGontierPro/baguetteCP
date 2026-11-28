@@ -351,7 +351,7 @@ type t = {
           [c_runs] of a solve belong to. One array write per run; nothing reads them
           but the report. *)
   mutable eff_by_id : int array;
-  mutable veto : bool array;
+  mutable veto : Bytes.t;
       (** id -> whether this instance's own prunings may skip re-waking it, i.e.
           [honours_claim] (the self-wake veto). Indexed by id like [triggers], grown by
           [add] like it, and an id with no entry is [false]: an unknown instance is
@@ -434,16 +434,16 @@ type t = {
       (** the DIRTY seed slots of the current [propagate] call, as a binary min-heap of
           ids, so the seed visits them in id order without walking the clean ones. An id
           is in it iff its [dirty] flag is set. Empty between calls. *)
-  mutable dirty : bool array;
-  mutable in_queue : bool array;
+  mutable dirty : Bytes.t;
+  mutable in_queue : Bytes.t;
       (** [propagate]'s seed marks and queue membership, by id, kept from one call to the
           next and ALL FALSE between calls ([propagate] clears what it set, on every
           exit). They were allocated per call: two arrays of the whole database per search
           node, in the major heap once past 256 instances. *)
-  mutable resting : bool array;
+  mutable resting : Bytes.t;
   mutable rest_levels : int list array;
   mutable rest_top : int;
-  mutable releasing : bool array;
+  mutable releasing : Bytes.t;
   mutable released : int list;
       (** the RESTING self-watching instances ([rest_on]; empty unless
           BAGUETTE_REST_SATISFIED=on).
@@ -452,7 +452,7 @@ type t = {
           at least the highest non-empty level, or [-1]. [releasing] is id -> released by
           a backtrack and not run since; [released] holds those ids (and possibly some
           whose flag a run has cleared since). *)
-  mutable removed : bool array;
+  mutable removed : Bytes.t;
       (** id -> taken out of this engine by [remove] ("REMOVING an instance"). Its slot in
           [instances] holds a [tombstone], it is in no wake list once [purge] has run, and
           it is never marked dirty again. Indexed by id, grown by [add] like [dirty]. *)
@@ -492,6 +492,26 @@ let vacant : Propagator.instance =
   }
 
 (* [a] with room for index [id], doubling, the new slots [fill]. *)
+(* A per-id FLAG ([veto], [dirty], [in_queue], [resting], [releasing], [removed]): one byte
+   per id, ['\001'] for true. They were [bool array]s, a word per id per flag, 48 bytes per
+   instance for six bits, 0.35 to 0.7 GB on the model-memory instances of D-0265
+   (M21-memory-T3, D-0273). [get] and [set] are bounds-checked, as the arrays' accesses were;
+   [room] grows by doubling like [room] below, filled with false. *)
+module Flags = struct
+  let make n = Bytes.make n '\000'
+  let get b i = Bytes.get b i <> '\000'
+  let set b i v = Bytes.set b i (if v then '\001' else '\000')
+  let fill b n v = Bytes.fill b 0 n (if v then '\001' else '\000')
+
+  let room b id =
+    let n = Bytes.length b in
+    if id < n then b
+    else
+      let c = make (max (id + 1) (2 * n)) in
+      Bytes.blit b 0 c 0 n;
+      c
+end
+
 let room a id fill =
   let n = Array.length a in
   if id < n then a
@@ -761,7 +781,7 @@ let rest_on t store id (w : Propagator.watch) =
     Array.blit t.rest_levels 0 a 0 n;
     t.rest_levels <- a);
   t.rest_levels.(lvl) <- id :: t.rest_levels.(lvl);
-  t.resting.(id) <- true;
+  Flags.set t.resting id true;
   if lvl > t.rest_top then t.rest_top <- lvl
 
 (* Release every instance filed at level [from] or above: no longer filed, and seeded by
@@ -774,7 +794,7 @@ let release_rests t ~from mark =
     t.released <-
       List.filter
         (fun id ->
-          t.releasing.(id)
+          Flags.get t.releasing id
           &&
           (mark id;
            true))
@@ -784,9 +804,9 @@ let release_rests t ~from mark =
       (fun id ->
         (* Every id filed here is resting, except one [remove] took out since (D-0226),
            which is dropped: it will never run again. *)
-        if t.resting.(id) then (
-          t.resting.(id) <- false;
-          t.releasing.(id) <- true;
+        if Flags.get t.resting id then (
+          Flags.set t.resting id false;
+          Flags.set t.releasing id true;
           t.released <- id :: t.released;
           mark id))
       t.rest_levels.(l);
@@ -823,8 +843,8 @@ let sync_watched t (inst : Propagator.instance) store
   let a1, b2 = w () in
   let rests = b2 = Propagator.rests in
   let a2 = if rests then a1 else b2 in
-  if t.released <> [] then t.releasing.(id) <- false;
-  if rests && not t.resting.(id) then rest_on t store id a1;
+  if t.released <> [] then Flags.set t.releasing id false;
+  if rests && not (Flags.get t.resting id) then rest_on t store id a1;
   let o1 = t.wv1.(id) and o2 = t.wv2.(id) in
   if a1 <> o1 || a2 <> o2 then (
     let p1 = t.wp1.(id) and p2 = t.wp2.(id) in
@@ -934,10 +954,10 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
     (fun (inst : Propagator.instance) ->
       if inst.Propagator.id >= 0 then triggers.(inst.Propagator.id) <- trigger inst)
     instances;
-  let veto = Array.make (Array.length triggers) false in
+  let veto = Flags.make (Array.length triggers) in
   List.iter
     (fun (inst : Propagator.instance) ->
-      if inst.Propagator.id >= 0 then veto.(inst.Propagator.id) <- honours_claim inst)
+      if inst.Propagator.id >= 0 then Flags.set veto inst.Propagator.id (honours_claim inst))
     instances;
   let scopes = Array.make (Array.length triggers) [||] in
   List.iter
@@ -982,14 +1002,14 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       newborns = List.rev_map (fun (i : Propagator.instance) -> i.Propagator.id) instances;
       heap = Array.make (Array.length triggers) 0;
       heap_len = 0;
-      dirty = Array.make (Array.length triggers) false;
-      in_queue = Array.make (Array.length triggers) false;
-      resting = Array.make (Array.length triggers) false;
+      dirty = Flags.make (Array.length triggers);
+      in_queue = Flags.make (Array.length triggers);
+      resting = Flags.make (Array.length triggers);
       rest_levels = [||];
       rest_top = -1;
-      releasing = Array.make (Array.length triggers) false;
+      releasing = Flags.make (Array.length triggers);
       released = [];
-      removed = Array.make (Array.length triggers) false;
+      removed = Flags.make (Array.length triggers);
       pending = [];
       priority = priority_default;
       cls;
@@ -1047,7 +1067,7 @@ let bump_by_id t id ~eff =
   if eff then t.eff_by_id.(id) <- t.eff_by_id.(id) + 1
 
 (* Whether instance [id]'s idempotence claim is honoured by this engine. *)
-let vetoes_self t id = id >= 0 && id < Array.length t.veto && t.veto.(id)
+let vetoes_self t id = id >= 0 && id < Bytes.length t.veto && Flags.get t.veto id
 
 (* ------------------------------------------------- registering a LEARNED constraint *)
 
@@ -1107,13 +1127,13 @@ let tombstone (inst : Propagator.instance) : Propagator.instance =
   }
 
 let remove t id =
-  if id < 0 || id >= t.count || t.removed.(id) then
+  if id < 0 || id >= t.count || Flags.get t.removed id then
     invalid_arg
       (Printf.sprintf
          "Engine.remove: #%d is not an instance of this engine (count %d) or was removed \
           already; an instance leaves once (D-0226)"
          id t.count);
-  t.removed.(id) <- true;
+  Flags.set t.removed id true;
   t.instances.(id) <- tombstone t.instances.(id);
   let o1 = t.wv1.(id) and o2 = t.wv2.(id) in
   if o1 >= 0 then dyn_remove t o1 t.wp1.(id);
@@ -1122,11 +1142,11 @@ let remove t id =
   t.wv2.(id) <- -1;
   t.wp1.(id) <- -1;
   t.wp2.(id) <- -1;
-  t.resting.(id) <- false;
-  t.releasing.(id) <- false;
+  Flags.set t.resting id false;
+  Flags.set t.releasing id false;
   t.pending <- id :: t.pending
 
-let removed t id = id >= 0 && id < t.count && t.removed.(id)
+let removed t id = id >= 0 && id < t.count && Flags.get t.removed id
 
 (* The wake lists of every variable a [pending] id named, filtered once. Order inside a
    list is kept ([List.filter]), so the walks wake the remaining ids in the order they
@@ -1139,7 +1159,7 @@ let purge t =
       t.scopes.(id) <- [||])
     t.pending;
   t.pending <- [];
-  let keep id = not t.removed.(id) in
+  let keep id = not (Flags.get t.removed id) in
   Hashtbl.iter
     (fun x () ->
       if x < Array.length t.attr_ok then t.attr_ok.(x) <- -1;
@@ -1201,11 +1221,11 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.wv2 <- room t.wv2 id (-1);
   t.wp1 <- room t.wp1 id (-1);
   t.wp2 <- room t.wp2 id (-1);
-  t.dirty <- room t.dirty id false;
-  t.in_queue <- room t.in_queue id false;
-  t.resting <- room t.resting id false;
-  t.releasing <- room t.releasing id false;
-  t.removed <- room t.removed id false;
+  t.dirty <- Flags.room t.dirty id;
+  t.in_queue <- Flags.room t.in_queue id;
+  t.resting <- Flags.room t.resting id;
+  t.releasing <- Flags.room t.releasing id;
+  t.removed <- Flags.room t.removed id;
   index_static t inst;
   t.instances.(id) <- indexed t inst;
   let scope = scope_of inst in
@@ -1213,8 +1233,8 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.triggers.(id) <- trigger inst;
   t.trig_bits <- bits_room t.trig_bits (Array.length t.triggers);
   Bytes.set t.trig_bits id (Char.chr (trig_byte t.triggers.(id)));
-  t.veto <- room t.veto id false;
-  t.veto.(id) <- honours_claim inst;
+  t.veto <- Flags.room t.veto id;
+  Flags.set t.veto id (honours_claim inst);
   t.scopes <- room t.scopes id [||];
   t.scopes.(id) <- scope;
   t.cls <- class_room t.cls (Array.length t.triggers);
@@ -1331,7 +1351,7 @@ let check_declined t store =
       (fun (id, v) ->
         if not (List.mem id !seen) then (
           seen := id :: !seen;
-          if not (t.dirty.(id) || t.in_queue.(id)) then
+          if not (Flags.get t.dirty id || Flags.get t.in_queue id) then
             check_advise t.instances.(id) store v))
       ds)
 
@@ -2157,15 +2177,15 @@ let heap_pop t =
 
 (* Mark [id] dirty for this call's seed: the flag and the heap together. *)
 let mark_dirty t id =
-  if not t.dirty.(id) then (
-    t.dirty.(id) <- true;
+  if not (Flags.get t.dirty id) then (
+    Flags.set t.dirty id true;
     heap_push t id)
 
 (* [mark_dirty] for the newborn rule, the one route by which a REMOVED id could
    still be marked: [remove] takes an id out of every wake list and out of the resting
    levels, but not out of [newborns] and [births], which only a fixpoint rewrites. The
    wake and seed paths keep the plain [mark_dirty], with no test added to them. *)
-let mark_born t id = if not t.removed.(id) then mark_dirty t id
+let mark_born t id = if not (Flags.get t.removed id) then mark_dirty t id
 
 let seed_dirty t store ~since ~epoch =
   let n = t.count in
@@ -2295,7 +2315,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     in
     if since_epoch < 0 then (
       (* Every slot: an ascending array is already a min-heap. *)
-      Array.fill dirty 0 n true;
+      Flags.fill dirty n true;
       for id = 0 to n - 1 do
         t.heap.(id) <- id
       done;
@@ -2311,25 +2331,25 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     in
     let enqueue =
       if prio then (fun id ->
-        if (not in_queue.(id)) && id >= 0 && id < n then (
-          in_queue.(id) <- true;
+        if (not (Flags.get in_queue id)) && id >= 0 && id < n then (
+          Flags.set in_queue id true;
           Queue.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
       else fun id ->
-        if (not in_queue.(id)) && id >= 0 && id < n then (
-          in_queue.(id) <- true;
+        if (not (Flags.get in_queue id)) && id >= 0 && id < n then (
+          Flags.set in_queue id true;
           Queue.push id queue)
     in
     (* Every queued id unmarked, and under [classes] its seed mark too (a seed id waits in
        its class queue with [dirty] set, see [loops]). *)
     let clear_queues () =
-      Queue.iter (fun id -> in_queue.(id) <- false) queue;
+      Queue.iter (fun id -> Flags.set in_queue id false) queue;
       Queue.clear queue;
       Array.iter
         (fun q ->
           Queue.iter
             (fun id ->
-              in_queue.(id) <- false;
-              dirty.(id) <- false)
+              Flags.set in_queue id false;
+              Flags.set dirty id false)
             q;
           Queue.clear q)
         queues
@@ -2362,7 +2382,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
                 stopped := true;
                 (* The slots and the queue this abandons, cleared. *)
                 for i = 0 to t.heap_len - 1 do
-                  dirty.(t.heap.(i)) <- false
+                  Flags.set dirty t.heap.(i) false
                 done;
                 t.heap_len <- 0;
                 cursor := n;
@@ -2439,9 +2459,9 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
         let id = next 0 in
         if id < 0 then go := false
         else (
-          in_queue.(id) <- false;
-          if dirty.(id) then (
-            dirty.(id) <- false;
+          Flags.set in_queue id false;
+          if Flags.get dirty id then (
+            Flags.set dirty id false;
             t.ctr.c_seeded <- t.ctr.c_seeded + 1);
           run_one id)
       done
@@ -2456,7 +2476,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           let id = heap_pop t in
           pass_clean id;
           cursor := id + 1;
-          dirty.(id) <- false;
+          Flags.set dirty id false;
           t.ctr.c_seeded <- t.ctr.c_seeded + 1;
           run_one id
         done;
@@ -2465,7 +2485,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           cursor := n);
         while Option.is_none !conflict && not (Queue.is_empty queue) do
           let id = Queue.pop queue in
-          in_queue.(id) <- false;
+          Flags.set in_queue id false;
           run_one id
         done)
     in
@@ -2475,14 +2495,14 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     (match loops () with
     | () ->
         for i = 0 to t.heap_len - 1 do
-          dirty.(t.heap.(i)) <- false
+          Flags.set dirty t.heap.(i) false
         done;
         t.heap_len <- 0;
         clear_queues ()
     | exception e ->
-        Array.fill dirty 0 n false;
+        Flags.fill dirty n false;
         t.heap_len <- 0;
-        Array.fill in_queue 0 n false;
+        Flags.fill in_queue n false;
         raise e);
     (* Reset the low-water mark HERE, at the end of the call, and not only at its start:
        the next call must see the pops since this call RETURNED. Read only at the start,
