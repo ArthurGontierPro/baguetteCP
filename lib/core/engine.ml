@@ -1022,12 +1022,27 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       declined = [];
     }
   in
+  (* The per-variable tables sized ONCE, to the largest variable any scope names, and
+     each variable's wake list trimmed to its length after the walk below
+     (M21-memory-T3, D-0273). Grown on demand by doubling, as [ensure_var] and
+     [index_static] do, they ended up to twice the variables (nine words each:
+     [wake_static], [wake_len], [attr_ok], three [dyn_ids] and three [dyn_len]) and a
+     variable read by one instance held a list of four. Only the capacity changes: every
+     reader stops at [wake_len] and at the variable count it was given, and [add] grows a
+     trimmed list again by doubling. *)
+  let top = Array.fold_left (fun m s -> Array.fold_left max m s) (-1) scopes in
+  if top >= 0 then ensure_var t top;
   (* The wake index, in [instances] order. *)
   Array.iteri
     (fun i inst ->
       index_static t inst;
       t.instances.(i) <- indexed t inst)
     t.instances;
+  Array.iteri
+    (fun x a ->
+      let len = t.wake_len.(x) in
+      if len < Array.length a then t.wake_static.(x) <- Array.sub a 0 len)
+    t.wake_static;
   t
 
 let set_incremental t b = t.incremental <- b
