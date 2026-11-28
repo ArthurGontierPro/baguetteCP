@@ -583,9 +583,10 @@ get each at-most-one over a set from that line, either narrowed by one literal a
 `x_eq_v` per holder outside the set or by the usual induction on pairs where a pair is the
 clause `~x_eq_v \/ ~z_eq_v`, a `rup` against that line alone, whichever counts fewer
 (`alldiff.ml`, `amo`). An `all_different` implied by
-`inverse` keeps its pairwise root lemmas under either setting. The option is refused under
-`--e2e` (exit 3): cake_pb_cp states `all_different` by pairs, and the per-value row is not
-one `rup` from them.
+`inverse` keeps its pairwise root lemmas under either setting. Under `--e2e` the pairwise
+rows are used whatever the setting, and the run says so once on stderr (D-0272):
+cake_pb_cp states `all_different` by pairs, and the per-value row is not one `rup` from
+them.
 
 ### Booleans
 

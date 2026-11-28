@@ -1290,6 +1290,7 @@ let compile (m : Model.t) : t =
 
      Two equal constants take the same route as a repeated variable, through the same
      empty term list. *)
+  let e2e_pairs_said = ref false in
   let post_all_different pos (xs : Model.operand list) =
     let ne_pair a b =
       post_ne pos
@@ -1323,22 +1324,29 @@ let compile (m : Model.t) : t =
         List.iter
           (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
           names;
-        (* D-0271: the .opb rows are one per pair and shared value ([Pairs], the
-           default) or one per shared value ([Amo], BAGUETTE_ALLDIFF_ROWS=amo). The
-           option has no `--e2e` derivation: cake_pb_cp states all_different by pairs,
-           and a per-value row is not one `rup` from them. *)
-        let p =
+        (* D-0271: the .opb rows are one per pair and shared value ([Pairs]) or one
+           per shared value ([Amo]). `--e2e` takes [Pairs] whatever the setting (D-0272):
+           cake_pb_cp states all_different by pairs, the prefix derives baguette's rows
+           from it pair by pair, and a per-value row is not one `rup` from them. It says
+           so once per run, on the warning sink (stderr). *)
+        let rows_here =
           match !Encoding.alldiff_rows with
+          | Encoding.Amo when Encoding.e2e_on encoding ->
+              if not !e2e_pairs_said then (
+                e2e_pairs_said := true;
+                !Encoding.warn_sink
+                  "baguette: --e2e: all_different is stated by pairwise rows \
+                   (BAGUETTE_ALLDIFF_ROWS=pairs), the rows the end-to-end prefix derives \
+                   (D-0272)\n");
+              Encoding.Pairs
+          | r -> r
+        in
+        let p =
+          match rows_here with
           | Encoding.Pairs ->
               let rows = Encoding.add_all_different encoding names in
               Alldiff.make store encoding ~rows (List.map Var.of_int vars_in_scope)
           | Encoding.Amo ->
-              if Encoding.e2e_on encoding then
-                raise
-                  (Baguette_proof.E2e.Not_covered
-                     "all_different under BAGUETTE_ALLDIFF_ROWS=amo (D-0271): the \
-                      per-value rows have no derivation from cake_pb_cp's pairwise \
-                      statement");
               let value_amo = Encoding.add_all_different_amo encoding names in
               Alldiff.make ~value_amo store encoding ~rows:[]
                 (List.map Var.of_int vars_in_scope)
