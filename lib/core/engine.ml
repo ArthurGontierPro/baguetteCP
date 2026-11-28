@@ -120,7 +120,16 @@
        MEMBERSHIP, the attribution stamp (I-T4: every trail entry names the instance that
        made it) is per run, and alldiff's skip of a matching pass that cannot prune
        (D-0215) is decided inside a run.
-   The class is a scheduling hint: no propagator reads it. *)
+   The class is a scheduling hint: no propagator reads it.
+
+   WHAT THE ENGINE KEEPS PER INSTANCE AND PER VARIABLE (M21-memory-T3, D-0273). An
+   instance's scope is held ONCE, as the sorted distinct array [scopes]: the stored instance
+   drops its [inst_vars] list after [create] / [add] have read it, and [scope] answers every
+   later reader ([Analysis] through [~scope_of], the consistency oracle). There is no
+   variable -> readers table besides [wake_static] ([watchers_of] recomputes one for the
+   tests). The per-variable tables are sized once in [create] and each wake list trimmed to
+   its length. The four flags read off the propagation loop are bytes ([Flags]); [dirty] and
+   [in_queue], read per wake, stay [bool array]s. Every access is bounds-checked. *)
 
 type outcome = Fixpoint | Conflict of Store.conflict
 
