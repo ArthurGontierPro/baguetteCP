@@ -500,9 +500,9 @@ let cite id = Explanation.term 1 (Explanation.model_row id)
    u = j .. m-1 telescopes.  Every key it asks for is strictly inside the declared
    range, which is exactly where the rung exists. *)
 let rung_summands t x ~from_ ~to_ =
-  List.map
-    (fun u -> cite (cid_of "ladder rung" (Encoding.consistency_id t.enc x u)))
-    (range from_ (to_ - 1))
+  Explanation.cite_rows
+    (fun u -> cid_of "ladder rung" (Encoding.consistency_id t.enc x u))
+    from_ (to_ - 1)
 
 let rung_line t x ~from_ ~to_ = Explanation.combine (rung_summands t x ~from_ ~to_) 1
 

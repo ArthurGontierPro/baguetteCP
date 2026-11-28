@@ -205,7 +205,8 @@ let verify_one_summand ?(strict = true) test_name store bounds idx coeff summand
                (abs r.Explanation.lt_coeff = mag)
                (Printf.sprintf "%s: cited derived bound is scaled by abs(coeff) = %d" name
                   mag))
-     | (Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _) as s ->
+     | ( Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _
+       | Explanation.Rows _ ) as s ->
          not_linear_term s
    else
      let d = Store.get store (var idx) in
@@ -235,7 +236,8 @@ let verify_one_summand ?(strict = true) test_name store bounds idx coeff summand
                (Printf.sprintf
                   "%s: bound is still declared but the summand cites instead of weakening"
                   name))
-     | (Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _) as s ->
+     | ( Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _
+       | Explanation.Rows _ ) as s ->
          not_linear_term s);
   !ok
 
@@ -3713,7 +3715,8 @@ let rec render_deep e =
                       (match r.Explanation.lt_cited with
                       | [] -> ""
                       | es -> ", cites " ^ String.concat " + " (List.map render_deep es))
-                | (Explanation.Weaken _ | Explanation.Defining _) as w ->
+                | (Explanation.Weaken _ | Explanation.Defining _ | Explanation.Rows _) as
+                  w ->
                     Explanation.summand_to_string w)
               summands))
         divisor

@@ -2232,8 +2232,10 @@ let weakened_row_only (e : Explanation.t) =
                 | Explanation.Model_row _ -> true
                 | _ -> false)
             | Explanation.Weaken _ | Explanation.Defining _ | Explanation.Linear_term _ ->
-                false)
-          summands
+                false
+            (* D-0275: two rows or more, never the one row this asks for *)
+            | Explanation.Rows _ -> true)
+          (Explanation.expand_rows summands)
       in
       List.length rows = 1
       && List.for_all
@@ -2246,6 +2248,7 @@ let weakened_row_only (e : Explanation.t) =
                  match Explanation.force t with
                  | Explanation.Model_row _ -> true
                  | _ -> false)
+             | Explanation.Rows _ -> true
              | Explanation.Defining _ -> false)
            summands
   | _ -> false

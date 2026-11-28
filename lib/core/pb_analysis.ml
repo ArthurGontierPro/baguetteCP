@@ -931,6 +931,8 @@ let cited_ids (e : Explanation.t) : int list =
     | Explanation.Term (_, e) -> go e
     | Explanation.Weaken _ -> ()
     | Explanation.Linear_term r -> List.iter go r.lt_cited
+    (* D-0275: a run of row citations cites every row of it, in order *)
+    | Explanation.Rows { first; last } -> Explanation.iter_rows add first last
     (* A [Defining] cites the id of the line establishing a literal, resolved from
        [Justify]'s claim index at emit time (M4-T7 let an explanation ask for that id) --
        which is exactly the trace-line citation the I-S4 discharge above says this module

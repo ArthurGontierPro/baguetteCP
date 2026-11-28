@@ -493,8 +493,7 @@ let excl_above t p ~bhi:hi =
        the unit row and [implies_ge] already derives [~idx_eq_p] outright. Asking for a
        rung outside the declared range is how this read before it was measured, and
        [res_rung] refuses rather than inventing one. *)
-    (if w > t.rdhi then []
-     else List.map (fun u -> cite (res_rung t u)) (range (hi + 1) (w - 1))))
+    (if w > t.rdhi then [] else Explanation.cite_rows (res_rung t) (hi + 1) (w - 1)))
     1
 
 (* [~idx_eq_p \/ ~c_ge_lo], for as[p] below it. *)
@@ -502,9 +501,7 @@ let excl_below t p ~blo:lo =
   let w = t.values.(p) in
   Explanation.combine
     (Explanation.term 1 (implies_le t p)
-    ::
-    (if w < t.rdlo then []
-     else List.map (fun u -> cite (res_rung t u)) (range (w + 1) (lo - 1))))
+    :: (if w < t.rdlo then [] else Explanation.cite_rows (res_rung t) (w + 1) (lo - 1)))
     1
 
 (* [~idx_eq_p], for as[p] a HOLE in the result: r_ge(p) and r_le(p) pair off against the
@@ -527,14 +524,14 @@ let idx_excl_below t p ~blo =
   let bp = base_of t p in
   Explanation.combine
     (cite (need "index d_hi" (Encoding.direct_hi_id t.enc t.iname bp))
-    :: List.map (fun u -> cite (idx_rung t u)) (range (bp + 1) (blo - 1)))
+    :: Explanation.cite_rows (idx_rung t) (bp + 1) (blo - 1))
     1
 
 let idx_excl_above t p ~bhi =
   let bp = base_of t p in
   Explanation.combine
     (cite (need "index d_lo" (Encoding.direct_lo_id t.enc t.iname bp))
-    :: List.map (fun u -> cite (idx_rung t u)) (range (bhi + 1) (bp - 1)))
+    :: Explanation.cite_rows (idx_rung t) (bhi + 1) (bp - 1))
     1
 
 (* ---------------------------------------------------------------- the frame (D-0214)
@@ -879,14 +876,14 @@ let alo_of t ~dead ~cancel =
 let at_most_from t p ~b =
   Explanation.combine
     (Explanation.term 1 (implies_le t p)
-    :: List.map (fun u -> cite (res_rung t u)) (range (t.values.(p) + 1) b))
+    :: Explanation.cite_rows (res_rung t) (t.values.(p) + 1) b)
     1
 
 (* [~idx_eq_p \/ c_ge_a] for a live position whose value is at least [a]. *)
 let at_least_from t p ~a =
   Explanation.combine
     (Explanation.term 1 (implies_ge t p)
-    :: List.map (fun u -> cite (res_rung t u)) (range a (t.values.(p) - 1)))
+    :: Explanation.cite_rows (res_rung t) a (t.values.(p) - 1))
     1
 
 (* The dead positions and the cancellation of their residue, read from the frame (D-0214)
@@ -1242,7 +1239,7 @@ let lo_push_conflict t store ~expl ~a ~h =
         Explanation.combine
           (Explanation.term 1 expl
           :: Explanation.defining 1 (Lit.le rn h)
-          :: List.map (fun u -> cite (res_rung t u)) (range (h + 1) (a - 1)))
+          :: Explanation.cite_rows (res_rung t) (h + 1) (a - 1))
           1)
 
 let hi_push_conflict t store ~expl ~b ~l =
@@ -1259,7 +1256,7 @@ let hi_push_conflict t store ~expl ~b ~l =
         Explanation.combine
           (Explanation.term 1 expl
           :: Explanation.defining 1 (Lit.ge rn l)
-          :: List.map (fun u -> cite (res_rung t u)) (range (b + 1) (l - 1)))
+          :: Explanation.cite_rows (res_rung t) (b + 1) (l - 1))
           1)
 
 (* Removing the last value: [~c_ge_v \/ c_ge_(v+1)] against the two lines that pin
