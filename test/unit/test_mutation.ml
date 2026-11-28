@@ -3579,6 +3579,114 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ~opb:(opb_with (swap ~from:"+1 x0_ge_2 " ~into:"+1 ~x0_ge_2 "))
           ~pbp:bp.pbp ~after:0);
 
+    (* -- M21-memory-T3 (D-0274): the two line shapes the rows per value now write in a
+       Hall push ---------------------------------------------------------------------
+       x1, x2, x3 in 1..6 are held in [3, 5] at the root by rows through w, and y (1..6)
+       at y >= 4, so the root's Hall interval [3, 5] pushes y to 6 with y's lower bound
+       inside it: y needs values 4 and 5 only. The push's `pol` sums the three Hall
+       variables' at-least-one lines, each now ONE line with its excl chains summed in
+       place ([Alldiff.alo_over_grouped]), the at-most-one lines y joins at 4 and 5, and
+       the at-most-one at 3 over the Hall variables ALONE ([Alldiff.amo_free]): value 3's
+       per-value line narrowed by y's axiom, `pol @D y_eq_3 + ;`. A decision then fails
+       (x1 = 3 under the rows through w), so the root's lines are written, and the push's
+       trace line `rup +1 y_ge_6 ...` rests on that derivation (it is not RUP from the
+       .opb: I-X10's Hall measurement). Two corruptions, each refused at a LATER line at
+       the RUP wording, on a satisfiable model:
+         amo-free-axiom   the narrowed line's axiom negated (`~y_eq_3`);
+         amo-alo-base     the first Hall variable's grouped at-least-one line cites the
+                          second's at-least-one line instead of its own.
+       Measured and NOT lanes: dropping the axiom (the per-value line alone is stronger),
+       and a rung weight of the grouped line off by one either way (the bound it leaves
+       is a root unit, so unit propagation repairs it). *)
+    let saved_rows = !Encoding.alldiff_rows in
+    Encoding.alldiff_rows := Encoding.Amo;
+    let bg, outcome_g =
+      Fun.protect
+        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        (fun () ->
+          solve_src ~name:"alldiff-amo-need"
+            (String.concat ""
+               [
+                 "var 1..6: x1 :: output_var;\nvar 1..6: x2 :: output_var;\n";
+                 "var 1..6: x3 :: output_var;\nvar 1..6: y :: output_var;\n";
+                 "var 0..1: w :: output_var;\n";
+                 "constraint all_different_int([x1,x2,x3,y]);\n";
+                 "constraint int_lin_le([-1,1],[x1,w],-3);\n";
+                 "constraint int_lin_le([-1,1],[x2,w],-3);\n";
+                 "constraint int_lin_le([-1,1],[x3,w],-3);\n";
+                 "constraint int_lin_le([1,1],[x1,w],5);\n";
+                 "constraint int_lin_le([1,1],[x2,w],5);\n";
+                 "constraint int_lin_le([1,1],[x3,w],5);\n";
+                 "constraint int_lin_le([-1,1],[y,w],-4);\n";
+                 "constraint int_lin_le([-1,-1],[x1,w],-4);\n";
+                 "solve :: int_search([x1,w,x2,x3,y], input_order, indomain_min, \
+                  complete) satisfy;\n";
+               ]))
+    in
+    check "alldiff-amo-need: the solver solves it"
+      (match outcome_g with Search.Sat _ -> true | Search.Unsat -> false);
+    let gl = lines_of bg.pbp in
+    let words l = List.filter (( <> ) "") (String.split_on_char ' ' l) in
+    let line_labelled id = find_line gl (id ^ " pol ") in
+    (* The push's trace line, the `pol` just before it, and that pol's first operand,
+       the first Hall variable's grouped at-least-one line. *)
+    let push_at = find_line gl " rup +1 y_ge_6 " in
+    let push_pol = if push_at > 0 then push_at - 1 else -1 in
+    let operands at =
+      if at < 0 then []
+      else
+        List.filter
+          (fun w -> String.length w > 2 && String.sub w 0 2 = "@c")
+          (List.tl (List.tl (words gl.(at))))
+    in
+    let alo1, alo2 =
+      match operands push_pol with
+      | a :: b :: _ -> (line_labelled a, line_labelled b)
+      | _ -> (-1, -1)
+    in
+    let first_operand at = match operands at with o :: _ -> o | [] -> "" in
+    let narrowed = find_line gl " y_eq_3 + ;" in
+    check
+      "alldiff-amo-need: the push, its grouped at-least-one lines and the narrowed line"
+      (push_pol >= 0
+      && contains gl.(push_pol) " pol "
+      && alo1 >= 0 && alo2 >= 0
+      && first_operand alo1 <> first_operand alo2
+      && narrowed >= 0 && narrowed < push_pol);
+    gated ~tag:"alldiff-amo-need"
+      ~control:(fun () -> control_holds ~tag:"alldiff-amo-need" ~proof:bg.pbp)
+      ~declares:[ "amo-free-axiom"; "amo-alo-base" ]
+      (fun c ->
+        let swap ~from ~into l =
+          let fl = String.length from and ll = String.length l in
+          let rec go k =
+            if k + fl > ll then l
+            else if String.sub l k fl = from then
+              String.sub l 0 k ^ into ^ String.sub l (k + fl) (ll - k - fl)
+            else go (k + 1)
+          in
+          go 0
+        in
+        let mutated suffix at f =
+          let ls = Array.copy gl in
+          ls.(at) <- f ls.(at);
+          let p = bg.pbp ^ suffix in
+          write p ls;
+          p
+        in
+        refused_later c "amo-free-axiom" ~opb:bg.opb
+          ~pbp:
+            (mutated ".axiom.pbp" narrowed
+               (swap ~from:" y_eq_3 + ;" ~into:" ~y_eq_3 + ;"))
+          ~after:(narrowed + 1);
+        refused_later c "amo-alo-base" ~opb:bg.opb
+          ~pbp:
+            (mutated ".alo.pbp" alo1
+               (swap
+                  ~from:(" pol " ^ first_operand alo1 ^ " ")
+                  ~into:(" pol " ^ first_operand alo2 ^ " ")))
+          ~after:(alo1 + 1));
+
     census ~dir;
 
     (* The corrupted proofs are the ones we expected to be bad, so they are thrown away
