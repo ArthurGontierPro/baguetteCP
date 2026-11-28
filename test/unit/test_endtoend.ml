@@ -2021,6 +2021,70 @@ let rec m9_rm_rf p =
     Sys.rmdir p)
   else Sys.remove p
 
+(* D-0272: `--e2e` states all_different by PAIRWISE rows whatever BAGUETTE_ALLDIFF_ROWS
+   says, because the end-to-end prefix derives baguette's rows from cake_pb_cp's pairwise
+   statement, and says so ONCE on stderr. A model with two all_different scopes, solved
+   with --e2e under `amo` and under `pairs`: both exit 0, the `amo` run's stderr holds the
+   line exactly once (the `pairs` run's not at all), and the .opb, the .pbp (prefix
+   included) and stdout are the same bytes. *)
+let test_d0272_e2e_takes_pairs () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline "FAIL D-0272: bin/main.exe was not found above the test's cwd"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0272" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let fzn = Filename.concat dir "m.fzn" in
+      let oc = open_out fzn in
+      output_string oc
+        "var 1..3: x :: output_var;\n\
+         var 1..3: y :: output_var;\n\
+         var 1..3: z :: output_var;\n\
+         var 2..4: w :: output_var;\n\
+         constraint all_different_int([x, y, z]);\n\
+         constraint all_different_int([y, w]);\n\
+         solve satisfy;\n";
+      close_out oc;
+      let run rows =
+        let out = Filename.concat dir (rows ^ ".stdout")
+        and err = Filename.concat dir (rows ^ ".stderr") in
+        let rc =
+          Sys.command
+            (Printf.sprintf
+               "cd %s && BAGUETTE_ALLDIFF_ROWS=%s %s m.fzn --proof %s --e2e > %s 2> %s"
+               (Filename.quote dir) rows (Filename.quote binary) rows (Filename.quote out)
+               (Filename.quote err))
+        in
+        (rc, read_file out, read_file err)
+      in
+      let rc_a, out_a, err_a = run "amo" in
+      let rc_p, out_p, err_p = run "pairs" in
+      let line = "--e2e: all_different is stated by pairwise rows" in
+      let count hay =
+        let n = ref 0 and k = String.length line in
+        for i = 0 to String.length hay - k do
+          if String.sub hay i k = line then incr n
+        done;
+        !n
+      in
+      let file f = read_file (Filename.concat dir f) in
+      check "D-0272: --e2e under amo exits 0 (no refusal)" (rc_a = 0);
+      check "D-0272: --e2e under pairs exits 0" (rc_p = 0);
+      check "D-0272: the amo run says once that --e2e takes pairs" (count err_a = 1);
+      check "D-0272: the pairs run says nothing" (count err_p = 0);
+      check "D-0272: same .opb under amo and pairs with --e2e"
+        (file "amo.opb" = file "pairs.opb");
+      check "D-0272: same .pbp under amo and pairs with --e2e"
+        (file "amo.pbp" = file "pairs.pbp");
+      check "D-0272: same stdout" (out_a = out_p && out_a <> "");
+      m9_rm_rf dir
+
 let test_m9_no_proof_cli () =
   match m9_binary () with
   | None ->
@@ -3163,6 +3227,7 @@ let () =
   test_m7t27_streamed_proof_verifies ();
   test_m9_no_proof_in_process ();
   test_m9_no_proof_cli ();
+  test_d0272_e2e_takes_pairs ();
   test_m7t32_std_flags ();
   test_m9t5_default_keeps_proof ();
   test_d0200_heap_budget_cli ();

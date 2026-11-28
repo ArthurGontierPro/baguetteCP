@@ -528,7 +528,7 @@ let usage () =
   prerr_endline
     "                    per pair and shared value (pairs), or one at-most-one row per";
   prerr_endline
-    "                    shared value (amo, D-0271; not under --e2e). Default pairs.";
+    "                    shared value (amo, D-0271; --e2e takes pairs). Default pairs.";
   prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
@@ -1315,7 +1315,7 @@ let pb_analysis () =
 (* BAGUETTE_ALLDIFF_ROWS=pairs|amo, which .opb rows state an all_different (M18-coverage-T9,
    D-0271): one clause per pair of variables and shared value (`pairs`, the default and
    every byte as before), or one at-most-one row per shared value (`amo`, a proof change
-   and an OPTION of PROOF-FORMAT section 3; refused under --e2e). Read once, here, into
+   and an OPTION of PROOF-FORMAT section 3; --e2e takes pairs, D-0272). Read once, here, into
    [Encoding.alldiff_rows] before the compile. *)
 let alldiff_rows () =
   match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
