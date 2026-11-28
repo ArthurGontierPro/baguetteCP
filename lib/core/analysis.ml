@@ -756,17 +756,20 @@ exception Bad of error
    ([Engine.scope]), or [None] for an id the engine does not have. It was the instance's
    [inst_vars] list until D-0273 (M21-memory-T3), which the engine no longer keeps; both
    are read here only for membership and for [None], and they hold the same set. *)
-let rec mem_sorted (s : int array) x lo hi =
-  lo < hi
-  &&
-  let mid = (lo + hi) / 2 in
-  let y = s.(mid) in
-  if y = x then true
-  else if y < x then mem_sorted s x (mid + 1) hi
-  else mem_sorted s x lo mid
-
-(* Top-level and closure-free, as [Engine.mem_sorted]: it runs per antecedent. *)
-let watches var (s : int array) = mem_sorted s (Var.to_int var) 0 (Array.length s)
+(* A binary search with a local closure. A top-level closure-free one was measured as well
+   (D-0273): -0.4 % of a node on elitserien handball12 without proof, +0.7 % on 2013_rcpsp_11
+   with proof, both from where the GC's slices fall rather than from the code; this form has
+   the smaller worst case. *)
+let watches var (s : int array) =
+  let x = Var.to_int var in
+  let rec go lo hi =
+    lo < hi
+    &&
+    let mid = (lo + hi) / 2 in
+    let y = s.(mid) in
+    if y = x then true else if y < x then go (mid + 1) hi else go lo mid
+  in
+  go 0 (Array.length s)
 
 let check_attribution store ~(scope_of : int -> int array option) ~at ~prop ~var =
   if prop <> Store.no_prop then
