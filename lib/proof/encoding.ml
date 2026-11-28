@@ -2641,7 +2641,10 @@ let write_opb ?(comments = []) t oc =
    retires them with the rest (I-X2). A model with no lemma writes nothing here, so its
    proof is byte-identical. *)
 let add_root_lemma t (c : Opb.constr) =
-  t.lemmas_rev <- c :: t.lemmas_rev;
+  (* Under [Discard] (`--no-proof`) the constraint is not kept: [emit_root_lemmas] only
+     mints [n_lemmas] ids then, and never reads one (M21-memory-T3, D-0273: 3.7 to 4.9 GB
+     of regular's backward chains held through the compile on the two pentominoes). *)
+  (match t.sink with Discard -> () | Retain _ | Stream _ | Written -> t.lemmas_rev <- c :: t.lemmas_rev);
   t.n_lemmas <- t.n_lemmas + 1
 
 let n_root_lemmas t = t.n_lemmas
@@ -2683,8 +2686,16 @@ let mint_root_lemma_ids t w =
 
 let emit_root_lemmas t w =
   match t.lemmas_rev with
-  | [] -> ()
-  | _ when Writer.is_null w -> mint_root_lemma_ids t w
+  | _ when t.n_lemmas = 0 -> ()
+  | _ when Writer.is_null w ->
+      (* Once: [mint_root_lemma_ids] empties the list, which the test was until D-0273. *)
+      if Array.length t.lemma_ids = 0 then mint_root_lemma_ids t w
+  | [] ->
+      (* Registered under [Discard], so not kept, and a real proof asks for them: the
+         sink and the writer disagree about whether a proof is written. *)
+      invalid_arg
+        "Encoding.emit_root_lemmas: the root lemmas were registered under the Discard \
+         sink (--no-proof) but a proof is being written"
   | rev ->
       (* The comment is D-0146's when no lemma is cited, so a model with only backward
          chains writes the bytes it wrote before D-0151. *)
