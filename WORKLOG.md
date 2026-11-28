@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M21-memory-T3 the model's own memory (D-0273, wave118-instances) | lib/core/engine.ml (watch tables, instance storage), lib/core/propagator.ml, lib/core/prop/clause.ml, lib/core/prop/linear.ml, lib/core/prop/arith.ml, lib/flatzinc/compile.ml, model.ml, builder.ml, lib/proof/encoding.ml (per-variable records only, not add_all_different nor the bridge), tests | agent-instances | 2026-11-28 |
 
 ## Cross-session requests
 
