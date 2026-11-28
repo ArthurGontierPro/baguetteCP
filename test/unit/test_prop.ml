@@ -10354,7 +10354,7 @@ let m7t33_conflict_at ~title ~src ~at ~want_lit =
       check
         (title ^ ": Learn.at_conflict returns Some")
         (Option.is_some
-           (Learn.at_conflict store cf ~vars_of:(Engine.vars_of engine)
+           (Learn.at_conflict store cf ~scope_of:(Engine.scope engine)
               ~decl:(Learned.decl_of_encoding c.Compile.encoding))));
   close_out oc;
   try Sys.remove path with _ -> ()
@@ -10683,7 +10683,7 @@ let t11_conflict_at ~title ~src ~at ~want ~absent =
       check
         (title ^ ": Learn.at_conflict returns Some")
         (Option.is_some
-           (Learn.at_conflict store cf ~vars_of:(Engine.vars_of engine)
+           (Learn.at_conflict store cf ~scope_of:(Engine.scope engine)
               ~decl:(Learned.decl_of_encoding c.Compile.encoding))));
   close_out oc;
   try Sys.remove path with _ -> ()
@@ -10906,7 +10906,7 @@ let ne_conflict_at ~title =
       check
         (title ^ ": Learn.at_conflict returns Some")
         (Option.is_some
-           (Learn.at_conflict store cf ~vars_of:(Engine.vars_of engine)
+           (Learn.at_conflict store cf ~scope_of:(Engine.scope engine)
               ~decl:(Learned.decl_of_encoding c.Compile.encoding))));
   close_out oc;
   try Sys.remove path with _ -> ()

@@ -872,6 +872,12 @@ let sync_watched t (inst : Propagator.instance) store
 (* The instance as [t.instances] holds it: a self-watching one with its [run] wrapped so
    the index follows every run of it. *)
 let indexed t (inst : Propagator.instance) =
+  (* The scope is kept ONCE, in [scopes] (sorted, deduplicated: every reader treats it as
+     a set), and the stored instance drops its [inst_vars] list, three words per variable
+     beside the array's one (M21-memory-T3, D-0273). [create] and [add] read the list
+     before this ([scope_of], [index_static], [honours_claim]); after it, [scope] answers
+     for the engine and [Analysis] asks [scope]. *)
+  let inst = { inst with Propagator.inst_vars = [] } in
   match inst.Propagator.inst_watched with
   | None -> inst
   | Some w ->
@@ -1257,11 +1263,13 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
    by id and only [add] keeps it so. A caller that built this from its own list of
    instances would stop agreeing with the engine the moment a learned constraint was
    registered. *)
-let vars_of t id =
-  if id >= 0 && id < t.count then Some t.instances.(id).Propagator.inst_vars else None
+let scope t id =
+  if id < 0 || id >= t.count then None
+  else if Flags.get t.removed id then Some [||]
+  else Some t.scopes.(id)
 
 (* The PB row instance [id] is, or [None] when it does not expose one (for PB conflict
-   analysis, M2-L6). The same shape as [vars_of] and for the same reason --
+   analysis, M2-L6). The same shape as [scope] and for the same reason --
    lib/core/pb_analysis.ml is shown the engine through two narrow functions rather than
    being handed the instance array. *)
 let row_of t store id =
@@ -2002,8 +2010,13 @@ let oracle_obligation (c : Propagator.consistency) =
 (* Check ONE instance against the store as it stands. Returns every violation found
    rather than the first, so a report names all of them; the raising wrapper below is
    what the gated hot path uses. *)
-let check_instance_consistency (inst : Propagator.instance) (store : Store.t) :
+let check_instance_consistency ?scope (inst : Propagator.instance) (store : Store.t) :
     violation list =
+  let scope =
+    match scope with
+    | Some s -> s
+    | None -> Array.of_list (List.sort_uniq Var.compare inst.Propagator.inst_vars)
+  in
   match oracle_obligation inst.Propagator.inst_consistency with
   | None ->
       bump oracle_unobliged
@@ -2011,10 +2024,12 @@ let check_instance_consistency (inst : Propagator.instance) (store : Store.t) :
            (Propagator.consistency_to_string inst.Propagator.inst_consistency));
       []
   | Some (level, relaxed, every_value) ->
-      (* Dedup: a variable may appear twice in [inst_vars] (Ne's header names the case),
-         and enumerating it twice would let the oracle pick two different values for one
-         variable -- a "support" that is not an assignment at all. *)
-      let scope = Array.of_list (List.sort_uniq Var.compare inst.Propagator.inst_vars) in
+      (* [scope] is the engine's ([check_consistency]: the stored instance no longer
+         holds its list, D-0273), or for an instance packed outside an engine its own
+         list, deduplicated: a variable may appear twice in
+         [inst_vars] (Ne's header names the case), and enumerating it twice would let the
+         oracle pick two different values for one variable -- a "support" that is not an
+         assignment at all. *)
       let n = Array.length scope in
       if n = 0 then []
       else
@@ -2078,7 +2093,14 @@ let check_instance_consistency (inst : Propagator.instance) (store : Store.t) :
 let check_consistency (t : t) (store : Store.t) : violation list =
   incr oracle_nodes;
   let acc = ref [] in
-  iter_instances t (fun inst -> acc := !acc @ check_instance_consistency inst store);
+  iter_instances t (fun inst ->
+      let scope =
+        Array.map Var.of_int
+          (if inst.Propagator.id >= 0 && inst.Propagator.id < Array.length t.scopes then
+             t.scopes.(inst.Propagator.id)
+           else [||])
+      in
+      acc := !acc @ check_instance_consistency ~scope inst store);
   !acc
 
 (* The gated hot-path form: first violation raises, with the scene in the message. Same

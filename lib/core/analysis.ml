@@ -752,18 +752,29 @@ exception Bad of error
    cycles within the noise. The check reads one short list that the entry's instance
    owns, a few cells long on these instances, so what it costs is the call and one
    cache line, which the binary search pays as well. The list stayed. *)
-let rec watches var = function
-  | [] -> false
-  | v :: vs -> Var.equal v var || watches var vs
+(* [scope_of id] is instance [id]'s scope as SORTED, DISTINCT variable ints
+   ([Engine.scope]), or [None] for an id the engine does not have. It was the instance's
+   [inst_vars] list until D-0273 (M21-memory-T3), which the engine no longer keeps; both
+   are read here only for membership and for [None], and they hold the same set. *)
+let watches var (s : int array) =
+  let x = Var.to_int var in
+  let rec go lo hi =
+    lo < hi
+    &&
+    let mid = (lo + hi) / 2 in
+    let y = s.(mid) in
+    if y = x then true else if y < x then go (mid + 1) hi else go lo mid
+  in
+  go 0 (Array.length s)
 
-let check_attribution store ~(vars_of : int -> Var.t list option) ~at ~prop ~var =
+let check_attribution store ~(scope_of : int -> int array option) ~at ~prop ~var =
   if prop <> Store.no_prop then
-    match vars_of prop with
+    match scope_of prop with
     | Some vs when watches var vs -> ()
     | _ -> raise (Bad (Misattributed { at; claimed = prop; var = Store.name store var }))
 
 let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
-    ~(vars_of : int -> Var.t list option) ~(criterion : criterion) : (t, error) result =
+    ~(scope_of : int -> int array option) ~(criterion : criterion) : (t, error) result =
   let conflict_level = Store.level store in
   let max_resolutions = Store.trail_length store + 1 in
   let o1 = ref 0 and scanned = ref 0 and resolutions = ref 0 in
@@ -771,7 +782,7 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
      the end (M6-T16). *)
   let antecedents = Uniq.create () and folds_rev = ref [] in
   let add_antecedent p = if p <> Store.no_prop then Uniq.add antecedents p in
-  let check_attr = check_attribution store ~vars_of in
+  let check_attr = check_attribution store ~scope_of in
   let mk_node ~before fact =
     let support, fast, slot = locate store ~before fact in
     if fast then incr o1 else incr scanned;
@@ -869,7 +880,7 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
           loop ()
   in
   try
-    if c.Store.c_prop <> Store.no_prop && vars_of c.Store.c_prop = None then
+    if c.Store.c_prop <> Store.no_prop && scope_of c.Store.c_prop = None then
       raise
         (Bad
            (Misattributed
@@ -1471,9 +1482,9 @@ end
 (* The decision levels the conflict rests on, descending, level 0 dropped: what
    [decision_levels] reads off the decision closure, see the section header. [Error]
    when the graph is corrupt or the walk does not close, as [analyse] reports them. *)
-let dependency_levels store (c : Store.conflict) ~(vars_of : int -> Var.t list option) :
+let dependency_levels store (c : Store.conflict) ~(scope_of : int -> int array option) :
     (int list, error) result =
-  let check = check_attribution store ~vars_of in
+  let check = check_attribution store ~scope_of in
   let max_resolutions = Store.trail_length store + 1 in
   let resolutions = ref 0 in
   (* Slot -> the citation its cell holds, see [Cells]. *)
@@ -1504,7 +1515,7 @@ let dependency_levels store (c : Store.conflict) ~(vars_of : int -> Var.t list o
         loop ()
   in
   try
-    if c.Store.c_prop <> Store.no_prop && vars_of c.Store.c_prop = None then
+    if c.Store.c_prop <> Store.no_prop && scope_of c.Store.c_prop = None then
       raise
         (Bad
            (Misattributed
@@ -1522,7 +1533,7 @@ let dependency_levels store (c : Store.conflict) ~(vars_of : int -> Var.t list o
     Debug.check
       "M7-T27 (a3): the memoised closure names the levels the walk over facts does"
       (fun () ->
-        match analyse ~scope:Everywhere store c ~vars_of ~criterion:decision_closure with
+        match analyse ~scope:Everywhere store c ~scope_of ~criterion:decision_closure with
         | Ok t -> decision_levels t = levels
         | Error _ -> false);
     Ok levels
