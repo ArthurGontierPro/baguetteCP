@@ -281,7 +281,8 @@
    [Later] reason and one closure per value: 15.4 million entries of 657 bytes at the
    root of liner-sf fm3_11 (D-0265). A result that IS the index (one variable on both
    sides) keeps one change per value, since a removal there moves the index the next
-   value's frame reads.
+   value's frame reads. What the closures of a pass keep is two sorted int arrays (the
+   live positions and the carried values) and the frame, D-0275: see [mem_sorted].
 
    COST (the file-by-file review of the propagators, M16-file-review-T2, D-0190; and
    D-0214). A pass is O(n_decl + w_res). A pruning costs two domain reads and one
@@ -843,13 +844,35 @@ let int_set l =
   List.iter (fun x -> Int_tbl.replace s x ()) l;
   s
 
-(* [alive] is [int_set live], built by the caller (a lever of the file-by-file review,
-   M16-file-review-T2, D-0190), so that
-   [filter_result] builds it once per pass for its two pushes and every hole it punches,
-   where each of them built its own. The same table answers the same [mem]. *)
+(* WHAT A PRUNING'S CLOSURES KEEP (D-0275, M21-memory-T3). A derivation built when asked
+   reads the pass's LIVE POSITIONS, and a bulk removal's per-value derivations (D-0268) read
+   which values the bulk removed. Each closure used to keep them as the pass built them for
+   its own use: the live positions as a list (3 words a position) and a hash table of them
+   ([int_set], built when first forced and kept), the values the live positions carry as a
+   hash table (a 2^k bucket array and 4 words a value). On the warehouse instances that was
+   6.2 KB per bulk entry, 200 MB of oly20's trail (D-0275 section 2). They are kept as
+   SORTED INT ARRAYS now, one word a position or a value, and asked by binary search
+   ([mem_sorted]); a closure turns its array back into the list it walks when it is forced.
+   The positions are [t.decl_pos]'s, ascending, and the values are sorted and deduplicated
+   when the array is built, so every membership answer, and the order of every walk, is the
+   one the list and the tables gave: the derivations are the same trees. *)
+let mem_sorted (a : int array) x =
+  let rec go lo hi =
+    if lo >= hi then false
+    else
+      let mid = (lo + hi) lsr 1 in
+      let y = a.(mid) in
+      if y = x then true else if y < x then go (mid + 1) hi else go lo mid
+  in
+  go 0 (Array.length a)
+
+(* [alive] is the pass's live positions, ascending ([live_positions] filters [t.decl_pos]),
+   as an array built once per pass for its two pushes and every hole it punches (a lever of
+   the file-by-file review, M16-file-review-T2, D-0190, which shared one table; D-0275 made
+   it the array). *)
 let dead_positions t fr ~alive =
   List.filter_map
-    (fun p -> if Int_tbl.mem alive p then None else Some (pos_gone t fr p))
+    (fun p -> if mem_sorted alive p then None else Some (pos_gone t fr p))
     t.decl_pos
 
 (* [cancel] is [residue_cancel] over the same [dead], computed by the caller from the
@@ -893,22 +916,24 @@ let at_least_from t p ~a =
 let dead_and_cancel t fr ~alive =
   lazy
     (Store.check_history fr.h;
-     let dead = dead_positions t fr ~alive:(Lazy.force alive) in
+     let dead = dead_positions t fr ~alive in
      (dead, residue_cancel t fr ~dead))
 
-let push_hi_expl t fr ~live ~alive ~b =
+let push_hi_expl t fr ~alive ~b =
   let dc = dead_and_cancel t fr ~alive in
   Explanation.deferred (fun () ->
       let dead, cancel = Lazy.force dc in
+      let live = Array.to_list alive in
       Explanation.combine
         (Explanation.term 1 (alo_of t ~dead ~cancel)
         :: List.map (fun p -> Explanation.term 1 (at_most_from t p ~b)) live)
         (List.length live))
 
-let push_lo_expl t fr ~live ~alive ~a =
+let push_lo_expl t fr ~alive ~a =
   let dc = dead_and_cancel t fr ~alive in
   Explanation.deferred (fun () ->
       let dead, cancel = Lazy.force dc in
+      let live = Array.to_list alive in
       Explanation.combine
         (Explanation.term 1 (alo_of t ~dead ~cancel)
         :: List.map (fun p -> Explanation.term 1 (at_least_from t p ~a)) live)
@@ -918,15 +943,17 @@ let push_lo_expl t fr ~live ~alive ~a =
    halves arrive with different coefficients ([na] positions below [v], [nb] above), so
    each is padded up to their maximum with its own literal axiom before the division:
    D-0009's weakening, used exactly as alldiff.ml's [pair_amo] uses it. *)
-let hole_expl t fr ~live ~alive ~v =
-  (* [m = 0] below is exactly [live = []]: [v] is carried by no live position, so every
-     live position is below or above it. Refused here, at the pruning, as before D-0214. *)
-  if live = [] then
+let hole_expl t fr ~alive ~v =
+  (* [m = 0] below is exactly no live position: [v] is carried by no live position, so
+     every live position is below or above it. Refused here, at the pruning, as before
+     D-0214. *)
+  if Array.length alive = 0 then
     invalid_arg "Element.hole_expl: no live position, which is a conflict and not a hole";
   let rn = match t.rname with Some x -> x | None -> assert false in
   let dc = dead_and_cancel t fr ~alive in
   Explanation.deferred (fun () ->
       let dead, cancel = Lazy.force dc in
+      let live = Array.to_list alive in
       let below = List.filter (fun p -> t.values.(p) < v) live in
       let above = List.filter (fun p -> t.values.(p) > v) live in
       let na = List.length below and nb = List.length above in
@@ -1199,7 +1226,7 @@ let no_position_conflict t store =
      which made pruning reasons later, keeps conflicts eager); the frame is only the
      shared way of reading. *)
   let fr = frame t store in
-  let dead = dead_positions t fr ~alive:(int_set []) in
+  let dead = dead_positions t fr ~alive:[||] in
   let cancel = residue_cancel t fr ~dead in
   let why =
     Explanation.deferred (fun () ->
@@ -1406,7 +1433,11 @@ let filter_result t store =
   if live = [] then raise (Found (no_position_conflict t store));
   let vals = List.map (fun p -> t.values.(p)) live in
   (* Built at the first pruning that needs it, once for the pass ([dead_positions]). *)
-  let alive = lazy (int_set live) in
+  let alive_cache = ref [||] in
+  let alive () =
+    if Array.length !alive_cache = 0 then alive_cache := Array.of_list live;
+    !alive_cache
+  in
   let a = List.fold_left Int.min (List.hd vals) vals in
   let b = List.fold_left Int.max (List.hd vals) vals in
   (* The index's hole facts, built at the first pruning that needs it, not on every pass
@@ -1446,7 +1477,7 @@ let filter_result t store =
   (if a > View.lo store t.res then
      let h = View.hi store t.res in
      let fr = frame t store in
-     let expl = push_lo_expl t fr ~live ~alive ~a in
+     let expl = push_lo_expl t fr ~alive:(alive ()) ~a in
      let concludes =
        Option.map (fun rn -> Reason.at_least ~name:rn ~decl:t.rdlo a) t.rname
      in
@@ -1460,7 +1491,7 @@ let filter_result t store =
   (if b < View.hi store t.res then
      let l = View.lo store t.res in
      let fr = frame t store in
-     let expl = push_hi_expl t fr ~live ~alive ~b in
+     let expl = push_hi_expl t fr ~alive:(alive ()) ~b in
      let concludes =
        Option.map (fun rn -> Reason.at_most ~name:rn ~decl:t.rdhi b) t.rname
      in
@@ -1489,7 +1520,7 @@ let filter_result t store =
         for v = lo + 1 to hi - 1 do
           if unsupported v then
             let fr = frame t store in
-            let expl = hole_expl t fr ~live ~alive ~v in
+            let expl = hole_expl t fr ~alive:(alive ()) ~v in
             match View.remove store t.res v (justified fr ~concludes:None expl) with
             | Store.Conflict _ ->
                 raise (Found (conflict_of store (hole_conflict t store ~expl ~v)))
@@ -1516,7 +1547,13 @@ let filter_result t store =
         if !n > 0 then
           let vs = if !n = Array.length !buf then !buf else Array.sub !buf 0 !n in
           let fr = frame t store in
-          let p_in w = w > lo && w < hi && unsupported w in
+          (* [unsupported], kept small (D-0275): the domain is the frame's, read through the
+             view as [d] was, and the carried values a sorted array. *)
+          let carried_a = Array.of_list (List.sort_uniq Int.compare vals) in
+          let p_in w =
+            w > lo && w < hi && View.mem_in fr.dr t.res w && not (mem_sorted carried_a w)
+          in
+          let alive = alive () in
           let memo = ref None in
           let rec expl_of v =
             let tbl =
@@ -1531,7 +1568,7 @@ let filter_result t store =
             | Some e -> e
             | None ->
                 let fv = { fr with pend = Some { p_upto = v; p_in; p_expl = expl_of } } in
-                let inner = hole_expl t fv ~live ~alive ~v in
+                let inner = hole_expl t fv ~alive ~v in
                 let e = Explanation.deferred (fun () -> inner) in
                 Int_tbl.replace tbl v e;
                 e
