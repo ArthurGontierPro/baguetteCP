@@ -434,8 +434,8 @@ type t = {
       (** the DIRTY seed slots of the current [propagate] call, as a binary min-heap of
           ids, so the seed visits them in id order without walking the clean ones. An id
           is in it iff its [dirty] flag is set. Empty between calls. *)
-  mutable dirty : Bytes.t;
-  mutable in_queue : Bytes.t;
+  mutable dirty : bool array;
+  mutable in_queue : bool array;
       (** [propagate]'s seed marks and queue membership, by id, kept from one call to the
           next and ALL FALSE between calls ([propagate] clears what it set, on every
           exit). They were allocated per call: two arrays of the whole database per search
@@ -492,22 +492,16 @@ let vacant : Propagator.instance =
   }
 
 (* [a] with room for index [id], doubling, the new slots [fill]. *)
-(* A per-id FLAG ([veto], [dirty], [in_queue], [resting], [releasing], [removed]): one byte
-   per id, ['\001'] for true. They were [bool array]s, a word per id per flag, 48 bytes per
-   instance for six bits, 0.35 to 0.7 GB on the model-memory instances of D-0265
+(* A per-id FLAG read off the propagation loop ([veto], [resting], [releasing], [removed]):
+   one byte per id, ['\001'] for true. They were [bool array]s, a word per id per flag
    (M21-memory-T3, D-0273). [get] and [set] are bounds-checked, as the arrays' accesses were;
-   [room] grows by doubling like [room] below, filled with false. *)
+   [room] grows by doubling like [room] below, filled with false. [dirty] and [in_queue]
+   stay [bool array]s: the loop reads them per wake, and as bytes they cost 0.26 % of a node
+   on elitserien handball12 checked, a gain only unchecked, which D-0273 declined. *)
 module Flags = struct
   let make n = Bytes.make n '\000'
   let get b i = Bytes.get b i <> '\000'
   let set b i v = Bytes.set b i (if v then '\001' else '\000')
-  let fill b n v = Bytes.fill b 0 n (if v then '\001' else '\000')
-
-  (* Unchecked, for the propagation loop and [mark_dirty] only, whose ids are instance ids
-     below [count], within every flag table (each is grown with [instances]). The enqueue
-     test reads the flag AFTER its own [0 <= id < n] test, where it read the array first. *)
-  let uget b i = Bytes.unsafe_get b i <> '\000'
-  let uset b i v = Bytes.unsafe_set b i (if v then '\001' else '\000')
 
   let room b id =
     let n = Bytes.length b in
@@ -1014,8 +1008,8 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       newborns = List.rev_map (fun (i : Propagator.instance) -> i.Propagator.id) instances;
       heap = Array.make (Array.length triggers) 0;
       heap_len = 0;
-      dirty = Flags.make (Array.length triggers);
-      in_queue = Flags.make (Array.length triggers);
+      dirty = Array.make (Array.length triggers) false;
+      in_queue = Array.make (Array.length triggers) false;
       resting = Flags.make (Array.length triggers);
       rest_levels = [||];
       rest_top = -1;
@@ -1248,8 +1242,8 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.wv2 <- room t.wv2 id (-1);
   t.wp1 <- room t.wp1 id (-1);
   t.wp2 <- room t.wp2 id (-1);
-  t.dirty <- Flags.room t.dirty id;
-  t.in_queue <- Flags.room t.in_queue id;
+  t.dirty <- room t.dirty id false;
+  t.in_queue <- room t.in_queue id false;
   t.resting <- Flags.room t.resting id;
   t.releasing <- Flags.room t.releasing id;
   t.removed <- Flags.room t.removed id;
@@ -1380,7 +1374,7 @@ let check_declined t store =
       (fun (id, v) ->
         if not (List.mem id !seen) then (
           seen := id :: !seen;
-          if not (Flags.get t.dirty id || Flags.get t.in_queue id) then
+          if not (t.dirty.(id) || t.in_queue.(id)) then
             check_advise t.instances.(id) store v))
       ds)
 
@@ -2220,8 +2214,8 @@ let heap_pop t =
 
 (* Mark [id] dirty for this call's seed: the flag and the heap together. *)
 let mark_dirty t id =
-  if not (Flags.uget t.dirty id) then (
-    Flags.uset t.dirty id true;
+  if not t.dirty.(id) then (
+    t.dirty.(id) <- true;
     heap_push t id)
 
 (* [mark_dirty] for the newborn rule, the one route by which a REMOVED id could
@@ -2358,7 +2352,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     in
     if since_epoch < 0 then (
       (* Every slot: an ascending array is already a min-heap. *)
-      Flags.fill dirty n true;
+      Array.fill dirty 0 n true;
       for id = 0 to n - 1 do
         t.heap.(id) <- id
       done;
@@ -2374,25 +2368,25 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     in
     let enqueue =
       if prio then (fun id ->
-        if id >= 0 && id < n && not (Flags.uget in_queue id) then (
-          Flags.uset in_queue id true;
+        if (not in_queue.(id)) && id >= 0 && id < n then (
+          in_queue.(id) <- true;
           Queue.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
       else fun id ->
-        if id >= 0 && id < n && not (Flags.uget in_queue id) then (
-          Flags.uset in_queue id true;
+        if (not in_queue.(id)) && id >= 0 && id < n then (
+          in_queue.(id) <- true;
           Queue.push id queue)
     in
     (* Every queued id unmarked, and under [classes] its seed mark too (a seed id waits in
        its class queue with [dirty] set, see [loops]). *)
     let clear_queues () =
-      Queue.iter (fun id -> Flags.uset in_queue id false) queue;
+      Queue.iter (fun id -> in_queue.(id) <- false) queue;
       Queue.clear queue;
       Array.iter
         (fun q ->
           Queue.iter
             (fun id ->
-              Flags.uset in_queue id false;
-              Flags.uset dirty id false)
+              in_queue.(id) <- false;
+              dirty.(id) <- false)
             q;
           Queue.clear q)
         queues
@@ -2425,7 +2419,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
                 stopped := true;
                 (* The slots and the queue this abandons, cleared. *)
                 for i = 0 to t.heap_len - 1 do
-                  Flags.uset dirty t.heap.(i) false
+                  dirty.(t.heap.(i)) <- false
                 done;
                 t.heap_len <- 0;
                 cursor := n;
@@ -2502,9 +2496,9 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
         let id = next 0 in
         if id < 0 then go := false
         else (
-          Flags.uset in_queue id false;
-          if Flags.uget dirty id then (
-            Flags.uset dirty id false;
+          in_queue.(id) <- false;
+          if dirty.(id) then (
+            dirty.(id) <- false;
             t.ctr.c_seeded <- t.ctr.c_seeded + 1);
           run_one id)
       done
@@ -2519,7 +2513,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           let id = heap_pop t in
           pass_clean id;
           cursor := id + 1;
-          Flags.uset dirty id false;
+          dirty.(id) <- false;
           t.ctr.c_seeded <- t.ctr.c_seeded + 1;
           run_one id
         done;
@@ -2528,7 +2522,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           cursor := n);
         while Option.is_none !conflict && not (Queue.is_empty queue) do
           let id = Queue.pop queue in
-          Flags.uset in_queue id false;
+          in_queue.(id) <- false;
           run_one id
         done)
     in
@@ -2538,14 +2532,14 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     (match loops () with
     | () ->
         for i = 0 to t.heap_len - 1 do
-          Flags.uset dirty t.heap.(i) false
+          dirty.(t.heap.(i)) <- false
         done;
         t.heap_len <- 0;
         clear_queues ()
     | exception e ->
-        Flags.fill dirty n false;
+        Array.fill dirty 0 n false;
         t.heap_len <- 0;
-        Flags.fill in_queue n false;
+        Array.fill in_queue 0 n false;
         raise e);
     (* Reset the low-water mark HERE, at the end of the call, and not only at its start:
        the next call must see the pops since this call RETURNED. Read only at the start,
