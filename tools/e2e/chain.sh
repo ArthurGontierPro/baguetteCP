@@ -5,7 +5,8 @@
 #
 #   fzn2scp.py  M.fzn            -> M.scp, M.names   (the translator: TRUSTED, small)
 #   cake_pb_cp  M.scp            -> M.cake.opb       (the verified encoder)
-#   baguette    M.fzn --proof    -> M.bag.opb, M.bag.pbp (order arm, default flags)
+#   baguette    M.fzn --proof    -> M.bag.opb, M.bag.pbp (order arm, default flags but the
+#               pairwise all_different rows, BAGUETTE_ALLDIFF_ROWS=pairs: D-0272 addendum)
 #   bridge.py                    -> M.bridged.pbp    (re-derives M.bag.opb from M.cake.opb)
 #   veripb M.cake.opb M.bridged.pbp --elaborate M.core   (untrusted elaborator)
 #   cake_pb_cp  M.scp M.core     -> "s VERIFIED ..."  (the verified checker: the verdict)
@@ -130,7 +131,10 @@ case "$MUT" in bits-*) XF=(--bits-above 0) ;; esac
 # E2E_SEARCH (M19-config-T1, D-0261): the search, --fixed-search unless set (empty is the
 # default search): the lane's controls were recorded on the fixed search
 read -r -a SF <<< "${E2E_SEARCH---fixed-search}"
-(ulimit -v 4000000; timeout "$TO" "$B" "$FZN" --proof "$o.bag" "${SF[@]}" "${EF[@]}" "${XF[@]}" > "$o.bag.out" 2> "$o.bag.err")
+# D-0272 addendum: the bridge derives baguette's all_different rows from cake's pairwise
+# statement, pair by pair, as `--e2e`'s prefix does, so the chain asks for the PAIRWISE rows
+# (the default since D-0272 is one row per value, which bridge.py does not derive).
+(ulimit -v 4000000; BAGUETTE_ALLDIFF_ROWS=pairs timeout "$TO" "$B" "$FZN" --proof "$o.bag" "${SF[@]}" "${EF[@]}" "${XF[@]}" > "$o.bag.out" 2> "$o.bag.err")
 rc=$?
 if [ -n "$SOLVER" ] && [ $rc -eq 3 ] && grep -q '^baguette: --e2e: ' "$o.bag.err"; then
     say "SKIPPED e2e: $(sed -n 's/^baguette: --e2e: \(.*\) (D-0187).*/\1/p' "$o.bag.err" | head -1)"

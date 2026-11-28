@@ -36046,3 +36046,7 @@ kind ("soit tu sais les trancher toi-mÃªme soit il faut faire des comparaisons â
 
 Revert the default commit. The next Challenge series carries this default (the one running on fataepyc-07, D-0266, was
 built before it and does not).
+
+## D-0272 addendum
+
+**The external bridge asks for the pairwise rows too** (agent-pairs, 2026-11-28, implementing D-0272 on `wave117-amo`). D-0272 section 3 names `--e2e`; the e2e lane's first pass (`tools/e2e/chain.sh`, also the fuzz `e2e` stream) and `tools/e2e/measure.sh` run baguette WITHOUT `--e2e` and bridge its own `.opb` to cake_pb_cp's with `tools/e2e/bridge.py`, which derives each baguette row from cake's pairwise statement of all_different by `rup`, exactly the reason `--e2e` keeps pairs. Under the new default the per-value row is not one `rup` from them: on the final tree the chain pass failed on 19 of 301 models (every model with an all_different of three or more variables, plus the globals whose mznlib decomposition posts one: `cake: no s line` after veripb's elaboration), while the `--e2e` solver pass verified 257 with 0 FAIL. Options: teach `bridge.py` the per-value row (the induction of D-0271 section 3 over order literals and the ladder; not small), or let the bridge's callers ask for the rows it derives. Chosen: the second, `BAGUETTE_ALLDIFF_ROWS=pairs` on the baguette call of `chain.sh` and `measure.sh`, because it is D-0272's own rule applied to the other end-to-end path and is reverted by one line each. The plain `--proof` path, which nothing bridges, keeps the default.
