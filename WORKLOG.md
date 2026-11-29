@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M21-memory-T3 (written explanations and the heap budget, D-0277) | `lib/core/explanation.ml` (the DAG, the hash-consing table), `lib/core/justify.ml`, `lib/core/trace.ml` (only where a written node is kept), `lib/proof/encoding.ml` (the heap-budget check: the `Gc` alarm and its reading around `heap_words`, NOT the encoding of variables), tests | agent-hashcons (`wave123-hashcons`) | 2026-11-29 |
 
 ## Cross-session requests
 
