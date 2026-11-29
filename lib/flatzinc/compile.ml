@@ -2914,9 +2914,14 @@ let compile (m : Model.t) : t =
                 let terms, rhs = difference_terms a b ~offset:0 in
                 post_reif_eq pos ~builtin:"int_ne_reif" ~pack:pack_int_ne_reif
                   ~positive:false (normalise_terms terms) rhs r
-            | Model.Int_times (x, y, z, aux) -> post_int_times pos x y z aux
-            | Model.Int_div (x, y, q, aux) -> post_int_div pos x y q aux
-            | Model.Int_abs (x, z, aux) -> post_int_abs pos x z aux
+            (* One table of shared term records per constraint (D-0276,
+               [Linear.with_shared_terms]): the rows and the runs are the same. *)
+            | Model.Int_times (x, y, z, aux) ->
+                Linear.with_shared_terms (fun () -> post_int_times pos x y z aux)
+            | Model.Int_div (x, y, q, aux) ->
+                Linear.with_shared_terms (fun () -> post_int_div pos x y q aux)
+            | Model.Int_abs (x, z, aux) ->
+                Linear.with_shared_terms (fun () -> post_int_abs pos x z aux)
             | Model.All_different xs -> post_all_different pos xs
             | Model.Global_cardinality (xs, cover, counts) ->
                 post_global_cardinality pos xs cover counts
