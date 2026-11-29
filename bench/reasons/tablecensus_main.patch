@@ -1,0 +1,61 @@
+--- a/bin/main.ml	2026-11-29 01:21:16.481368899 +0000
++++ b/bin/main.ml	2026-11-29 01:21:16.483656051 +0000
+@@ -2212,6 +2212,58 @@
+     Explanation.table.Explanation.Hc.buckets;
+   Printf.fprintf oc "escan\t%s\t(hashcons)\tcombines=%d\tsummands=%d\trows=%d\truns=%d\tlongest=%d\n"
+     hdr hs.combines hs.summands hs.rows hs.runs hs.longest;
++  (* D-0275: the hash-consing table by constructor, the node block against the structure
++     its tree adds (list cells, summand blocks, literals; operands not followed), each
++     block counted once over the table *)
++  let tset = W.create_set 1024 in
++  let tst = Hashtbl.create 8 in
++  let addw k nodew dropw =
++    let n, a, b = try Hashtbl.find tst k with Not_found -> (0, 0, 0) in
++    Hashtbl.replace tst k (n + 1, a + nodew, b + dropw)
++  in
++  let sz o = if Obj.is_block o && W.add tset (W.addr o) then Obj.size o + 1 else 0 in
++  let rec list_cells f l =
++    if Obj.is_block l then sz l + f (Obj.field l 0) + list_cells f (Obj.field l 1) else 0
++  in
++  let lit o = if Obj.is_block o then sz o + (if Obj.is_block (Obj.field o 0) then sz (Obj.field o 0) else 0) else 0 in
++  Array.iter
++    (fun b ->
++      List.iter
++        (fun (e : Explanation.t) ->
++          let o = Obj.repr e in
++          let nodew = sz o in
++          match e with
++          | Explanation.Clause _ -> addw "clause" nodew (list_cells lit (Obj.field o 0))
++          | Explanation.Linear _ ->
++              addw "linear" nodew (list_cells (fun t -> sz t + lit (Obj.field t 1)) (Obj.field o 0))
++          | Explanation.Combine _ ->
++              let summand s =
++                sz s
++                + (match (Obj.obj s : Explanation.summand) with
++                  | Explanation.Weaken _ -> list_cells (fun t -> sz t + lit (Obj.field t 1)) (Obj.field s 0)
++                  | Explanation.Defining _ -> lit (Obj.field s 1)
++                  | Explanation.Linear_term _ ->
++                      let rcd = Obj.field s 0 in
++                      sz rcd + list_cells (fun _ -> 0) (Obj.field rcd 5)
++                  | _ -> 0)
++              in
++              addw "combine" nodew (list_cells summand (Obj.field o 0))
++          | Explanation.Resolve _ -> addw "resolve" nodew (list_cells (fun _ -> 0) (Obj.field o 0))
++          | Explanation.Cut _ -> addw "cut" nodew 0
++          | _ -> addw "other" nodew 0)
++        b)
++    Explanation.table.Explanation.Hc.buckets;
++  Hashtbl.iter
++    (fun k (n, a, b) ->
++      Printf.fprintf oc "table\t%s\t%s\tn=%d\tnode_bytes=%d\ttree_bytes=%d\n" hdr k n (8 * a) (8 * b))
++    tst;
++  List.iter
++    (fun (k, v) -> Printf.fprintf oc "tread\t%s\t%s\t%d\n" hdr k !v)
++    [ ("lookups", Explanation.pc_lookups); ("struct_compares", Explanation.pc_cmp);
++      ("hits", Explanation.pc_hits); ("hit_summands_read", Explanation.pc_hit_summands);
++      ("reemits_after_wipe", Explanation.pc_reemit);
++      ("reemit_summands", Explanation.pc_reemit_summands);
++      ("rebuilds_to_calls", Explanation.pc_rebuilds) ];
+   (* the trail array and marks *)
+   W.walk set total (r st.Store.marks);
+   Hashtbl.iter
