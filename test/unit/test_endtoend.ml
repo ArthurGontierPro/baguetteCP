@@ -3220,6 +3220,112 @@ let test_d0263_will_not_fit () =
         (Array.to_list (Sys.readdir dir));
       Sys.rmdir dir
 
+(* ===================================== D-0278: --time-limit inside one search step ====
+
+   [Deadline.poll] asks the search's stop inside a 1UIP walk and inside a propagator's own
+   loop, and a stop there must end the run as a stop between two nodes does: exit 0, a
+   `limit: reached` line naming where it landed (`at=analysis`, `at=propagation`), nothing
+   claimed on stdout (`=====UNKNOWN=====` here, no `==========`, no UNSATISFIABLE), and,
+   with the proof, a proof veripb accepts as NO CONCLUSION. No clock can stop a model this
+   small inside one step, so the binary's test knob BAGUETTE_TEST_POLL=K makes the K-th ask
+   say the limit has passed (bin/main.ml, [test_poll]). Without --time-limit the knob
+   changes nothing, and a value that is not a positive count is refused (exit 2). *)
+let d0278_src =
+  "var 1..4: k :: output_var;\n\
+   var 1..4: x1 :: output_var;\n\
+   var 1..4: x2 :: output_var;\n\
+   var 1..4: x3 :: output_var;\n\
+   constraint int_le(x1,k);\n\
+   constraint int_le(x2,k);\n\
+   constraint int_le(x3,k);\n\
+   constraint all_different_int([x1,x2,x3]);\n\
+   solve :: int_search([k,x1,x2,x3], input_order, indomain_min, complete) satisfy;\n"
+
+let test_d0278_poll () =
+  match (m9_binary (), veripb_path ()) with
+  | None, _ ->
+      incr failures;
+      print_endline "FAIL D-0278: bin/main.exe was not found, the stop was NOT run"
+  | _, None ->
+      incr failures;
+      print_endline "FAIL D-0278: no veripb, the stopped proofs were NOT checked"
+  | Some binary, Some veripb ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0278" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let file f = Filename.concat dir f in
+      let fzn = file "m.fzn" in
+      let oc = open_out fzn in
+      output_string oc d0278_src;
+      close_out oc;
+      let run env flags =
+        List.iter
+          (fun f -> if Sys.file_exists (file f) then Sys.remove (file f))
+          [ "p.opb"; "p.pbp" ];
+        let rc =
+          Sys.command
+            (Printf.sprintf "%s timeout 120 %s %s %s > %s 2> %s" env
+               (Filename.quote binary) flags (Filename.quote fzn)
+               (Filename.quote (file "out"))
+               (Filename.quote (file "err")))
+        in
+        (rc, read_file (file "out"), read_file (file "err"))
+      in
+      (* K = 1: the first ask, inside the root's first propagator loop that polls; K = 10:
+         inside the first conflict's 1UIP walk (both measured on this model). *)
+      List.iter
+        (fun (k, at) ->
+          List.iter
+            (fun proof ->
+              let flags =
+                if proof then Printf.sprintf "--time-limit 1000 --proof %s" (file "p")
+                else "--time-limit 1000 --no-proof"
+              in
+              let rc, o, e = run (Printf.sprintf "BAGUETTE_TEST_POLL=%d" k) flags in
+              let what =
+                Printf.sprintf "D-0278 (K=%d, %s)" k
+                  (if proof then "proof" else "no proof")
+              in
+              check (Printf.sprintf "%s: exit 0 (got %d)" what rc) (rc = 0);
+              check
+                (Printf.sprintf "%s: a `limit: reached` line, at=%s" what at)
+                (m6_says e "limit: reached time-limit=1000s"
+                && m6_says e (Printf.sprintf " at=%s " at));
+              check
+                (Printf.sprintf "%s: stdout claims nothing (=====UNKNOWN=====)" what)
+                (m6_says o "=====UNKNOWN====="
+                && (not (m6_says o "=========="))
+                && not (m6_says o "UNSATISFIABLE"));
+              if not (m6_says e (Printf.sprintf " at=%s " at)) then
+                Printf.printf "  stderr:\n%s" e;
+              if proof then (
+                let vrc, vout = m6_veripb veripb dir (file "p.opb") (file "p.pbp") in
+                check
+                  (Printf.sprintf "%s: veripb accepts the ended proof as NO CONCLUSION"
+                     what)
+                  (vrc = 0 && m6_says vout "VERIFIED NO CONCLUSION");
+                if vrc <> 0 then print_endline vout))
+            [ true; false ])
+        [ (1, "propagation"); (10, "analysis") ];
+      (* Without --time-limit the knob stops nothing: the run answers as it always did. *)
+      let rc, o, e = run "BAGUETTE_TEST_POLL=1" "--no-proof" in
+      let rc0, o0, _ = run "" "--no-proof" in
+      check "D-0278: without --time-limit the knob changes nothing"
+        (rc = 0 && rc0 = 0 && o = o0 && m6_says o "----------" && not (m6_says e "limit:"));
+      let rc, _, _ = run "BAGUETTE_TEST_POLL=0" "--time-limit 1000 --no-proof" in
+      check
+        (Printf.sprintf "D-0278: a knob that is not a positive count is refused (exit %d)"
+           rc)
+        (rc = 2);
+      List.iter
+        (fun f -> Sys.remove (Filename.concat dir f))
+        (Array.to_list (Sys.readdir dir));
+      Sys.rmdir dir
+
 (* M11-complexity-T18 (D-0216): an all_different's Hall derivations are rebuilt per
    pruning, and on 2011_black-hole_10 under native `table` 156 removals under a 47-variable
    Hall set rebuilt 8.3 M pairwise at-most-one nodes at the root, nearly all of them
@@ -3466,6 +3572,7 @@ let () =
   test_d0263_deadline ();
   test_d0263_estimate_is_a_lower_bound ();
   test_d0263_will_not_fit ();
+  test_d0278_poll ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
