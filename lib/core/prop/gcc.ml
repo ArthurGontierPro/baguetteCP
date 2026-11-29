@@ -515,11 +515,26 @@ let snap_at h tm =
     s_hi_root = root (Store.hi_support_at h tm.x);
   }
 
-(* The snapshots of the terms [ids] names, in that order, and of every term. *)
+(* The bounds alone, for a reason: no fact reads a root flag, so [bounds_at] leaves them
+   false and spares the two lookups [snap_at] makes for them. *)
+let bounds_at h tm =
+  {
+    s_var = tm.x;
+    s_name = tm.name;
+    s_dlo = tm.decl_lo;
+    s_dhi = tm.decl_hi;
+    s_lo = Store.lo_at h tm.x;
+    s_hi = Store.hi_at h tm.x;
+    s_lo_root = false;
+    s_hi_root = false;
+  }
+
+let bounds_of_ids h t ids =
+  Array.fold_right (fun i acc -> bounds_at h t.terms.(i) :: acc) ids []
+
+(* The snapshots of the terms [ids] names, in that order. *)
 let snaps_of_ids h t ids =
   Array.fold_right (fun i acc -> snap_at h t.terms.(i) :: acc) ids []
-
-let all_snaps_at h t = Array.fold_right (fun tm acc -> snap_at h tm :: acc) t.terms []
 
 (* ---------------------------------------------------------------------- explanations *)
 
@@ -665,29 +680,36 @@ let alo_leftovers s ~a ~b =
 (* `I_i >= 0` for a variable the pruning does not care about: free, because it is the
    ladder.  The two degenerate ends are literal axioms rather than a chain, for the same
    reason [alo_summands] has two guards. *)
-let drop_summands t s ~a ~b =
-  let a' = clip_lo s ~a and b' = clip_hi s ~b in
-  if a' > s.s_dlo && b' < s.s_dhi then rung_summands t s.s_name ~from_:a' ~to_:(b' + 1)
-  else if a' <= s.s_dlo && b' < s.s_dhi then
-    [ Explanation.weaken [ (1, Lit.le s.s_name b') ] ]
-  else if a' > s.s_dlo && b' >= s.s_dhi then
-    [ Explanation.weaken [ (1, Lit.ge s.s_name a') ] ]
+let drop_summands t (tm : term) ~a ~b =
+  let a' = Int.max a tm.decl_lo and b' = Int.min b tm.decl_hi in
+  if a' > tm.decl_lo && b' < tm.decl_hi then
+    rung_summands t tm.name ~from_:a' ~to_:(b' + 1)
+  else if a' <= tm.decl_lo && b' < tm.decl_hi then
+    [ Explanation.weaken [ (1, Lit.le tm.name b') ] ]
+  else if a' > tm.decl_lo && b' >= tm.decl_hi then
+    [ Explanation.weaken [ (1, Lit.ge tm.name a') ] ]
   else []
 
 (* The counting argument: one at-least-one per confined variable, one HIGH row per
    value, and a free ladder line for every other variable's indicator.  [extra] is the
-   variable being pruned, whose terms are what the row is left holding. *)
-let cap_summands t ~a ~b ~snaps ~halls ~caps ~extra =
-  let named s =
-    List.exists (fun h -> String.equal h.s_name s.s_name) halls
-    || match extra with Some y -> String.equal y.s_name s.s_name | None -> false
+   variable being pruned, whose terms are what the row is left holding.
+
+   The free lines read only what a variable DECLARES (its name and declared range), so
+   they walk [t.terms] in term order, the order of the pass's snapshot list they walked
+   until D-0275: a derivation forced later needs no snapshot of the variables it frees. *)
+let cap_summands t ~a ~b ~halls ~caps ~extra =
+  let named (tm : term) =
+    List.exists (fun h -> String.equal h.s_name tm.name) halls
+    || match extra with Some y -> String.equal y.s_name tm.name | None -> false
   in
-  let in_scope s = List.exists (fun v -> declares s v) (range a b) in
+  let in_scope (tm : term) =
+    List.exists (fun v -> tm.decl_lo <= v && v <= tm.decl_hi) (range a b)
+  in
   List.concat_map (fun s -> alo_summands t s ~a ~b) halls
   @ List.map (fun k -> Explanation.term 1 (high_row_shared t k)) caps
   @ List.concat_map
-      (fun s -> if named s || not (in_scope s) then [] else drop_summands t s ~a ~b)
-      snaps
+      (fun tm -> if named tm || not (in_scope tm) then [] else drop_summands t tm ~a ~b)
+      (Array.to_list t.terms)
 
 (* D-0010's CURRENCY (a bound fact is a chain of order literals, not one literal), and
    gcc is the first global that had to pay it.
@@ -761,10 +783,9 @@ let ladder_lift t ~y ~lower ~bound base =
    `b + 1 > hi(y)`, which is not a heuristic: in the |H| = cap arm the pushed variable is
    NOT confined, so its upper bound is strictly above b and the residue IS the pruning
    and must stay. *)
-let prune_expl t ~a ~b ~snaps ~halls ~caps ~y ~lower ~bound =
+let prune_expl t ~a ~b ~halls ~caps ~y ~lower ~bound =
   let moves = if lower then bound <= y.s_hi else bound >= y.s_lo in
   Explanation.deferred (fun () ->
-      let snaps = snaps () in
       let finish e = if moves then ladder_lift t ~y ~lower ~bound e else e in
       let a' = clip_lo y ~a and b' = clip_hi y ~b in
       let low_side = a' > y.s_dlo and high_side = b' < y.s_dhi in
@@ -781,7 +802,7 @@ let prune_expl t ~a ~b ~snaps ~halls ~caps ~y ~lower ~bound =
       in
       finish
       @@ Explanation.combine
-           (cap_summands t ~a ~b ~snaps ~halls ~caps ~extra:(Some y)
+           (cap_summands t ~a ~b ~halls ~caps ~extra:(Some y)
            @ bound_cancels
                ~lo_of:(fun s -> fst (alo_leftovers s ~a ~b))
                ~hi_of:(fun s -> snd (alo_leftovers s ~a ~b))
@@ -1066,11 +1087,10 @@ let close_upper t ~k ~may expl =
 
    Not RUP alone (the free rungs that drop every other x are second constraints, as in
    rule C's lower push), so the removal is made under [Store.deriving_ahead]. *)
-let hole_expl t ~v ~snaps ~halls ~caps ~y =
+let hole_expl t ~v ~halls ~caps ~y =
   Explanation.deferred (fun () ->
-      let snaps = snaps () in
       Explanation.combine
-        (cap_summands t ~a:v ~b:v ~snaps ~halls ~caps ~extra:(Some y)
+        (cap_summands t ~a:v ~b:v ~halls ~caps ~extra:(Some y)
         @ bound_cancels
             ~lo_of:(fun s -> fst (alo_leftovers s ~a:v ~b:v))
             ~hi_of:(fun s -> snd (alo_leftovers s ~a:v ~b:v))
@@ -1233,13 +1253,22 @@ let count_where p l = List.fold_left (fun n s -> if p s then n + 1 else n) 0 l
    BAGUETTE_DEBUG checks the rebuilt list against at the push; [empty] is stated by the
    caller from its scope's size, so that no list is built for it. *)
 let rebuilt_because h ~concludes ~empty ~scope ~facts_of ~eager justification =
+  (* Built at the first ask and kept from then on: an entry the trace writes is asked
+     again by the settle walks and by conflict analysis, and an entry nothing asks for
+     (most of them, in a dive) keeps nothing. Every ask still checks the cut. *)
+  let memo = ref None in
   let compute () =
     Store.check_history h;
-    facts_of (scope ())
+    match !memo with
+    | Some l -> l
+    | None ->
+        let l = facts_of (scope ()) in
+        memo := Some l;
+        l
   in
   if Debug.enabled then
     Debug.check "D-0275: a gcc reason rebuilt from the trail cut is the snapshot's"
-      (fun () -> compute () = facts_of (eager ()));
+      (fun () -> facts_of (scope ()) = facts_of (eager ()));
   Reason.because_rebuilt ~concludes ~empty compute justification
 
 (* No fact for a constant count ([count_named]), one or two for a variable. *)
@@ -1258,6 +1287,7 @@ let rule_c t store ~h ~dvs ~caps ~apply =
       let dv = dvs.(j) in
       let ids = t.declaring.(j) in
       let scope () = snaps_of_ids h t ids in
+      let scope_bounds () = bounds_of_ids h t ids in
       let empty = dv = [] && counts_const [ k ] in
       let may = c.cconst + count_where (holds_v v) dv in
       let must = c.cconst + count_where (fixed_at v) dv in
@@ -1277,7 +1307,7 @@ let rule_c t store ~h ~dvs ~caps ~apply =
          apply ~ahead:false ~who:(c.cname, c.cdlo, c.cdhi) ~lower:false c.cx may
            (rebuilt_because h
               ~concludes:(Some (Reason.at_most ~name:c.cname ~decl:c.cdhi may))
-              ~empty ~scope ~facts_of
+              ~empty ~scope:scope_bounds ~facts_of
               ~eager:(fun () -> dv)
               (close_upper t ~k ~may (c_upper_expl t ~k ~lists ~may))));
       if must > k.k_lo then
@@ -1296,7 +1326,7 @@ let rule_c t store ~h ~dvs ~caps ~apply =
         apply ~ahead:true ~who:(c.cname, c.cdlo, c.cdhi) ~lower:true c.cx must
           (rebuilt_because h
              ~concludes:(Some (Reason.at_least ~name:c.cname ~decl:c.cdlo must))
-             ~empty ~scope ~facts_of
+             ~empty ~scope:scope_bounds ~facts_of
              ~eager:(fun () -> dv)
              (close_lower t ~k ~must (c_lower_expl t ~k ~lists ~must))))
     caps;
@@ -1389,7 +1419,7 @@ let pass t store =
     let in_ab tm = a <= b && tm.decl_lo <= b && a <= tm.decl_hi in
     let scope () =
       Array.fold_right
-        (fun tm acc -> if in_ab tm then snap_at h tm :: acc else acc)
+        (fun tm acc -> if in_ab tm then bounds_at h tm :: acc else acc)
         t.terms []
     in
     let yv = y.s_var in
@@ -1406,9 +1436,7 @@ let pass t store =
              ~read:(fun s -> Var.equal s.s_var yv || member s)
              ~caps:caps_ab)
          ~eager:(fun () -> List.filter (in_scope_of ~a ~b) snaps)
-         (prune_expl t ~a ~b
-            ~snaps:(fun () -> all_snaps_at h t)
-            ~halls ~caps:caps_ab ~y ~lower ~bound))
+         (prune_expl t ~a ~b ~halls ~caps:caps_ab ~y ~lower ~bound))
   in
   (* Rules (a) and (b) (M7-T24): one cover value at a time, before the interval search,
      because each is O(n) per value. They are the per-value inferences std's
@@ -1420,6 +1448,7 @@ let pass t store =
       let dv = dvs.(j) in
       let ids = t.declaring.(j) in
       let scope () = snaps_of_ids h t ids in
+      let scope_bounds () = bounds_of_ids h t ids in
       let empty = dv = [] && counts_const [ k ] in
       let is_fixed = fixed_at v in
       let holds = holds_v v in
@@ -1448,13 +1477,11 @@ let pass t store =
                  Domain.lo live < v && v < Domain.hi live && Domain.mem live v
                then
                  let j =
-                   rebuilt_because h ~concludes:None ~empty ~scope
+                   rebuilt_because h ~concludes:None ~empty ~scope:scope_bounds
                      ~facts_of:(fun scope ->
                        capacity_facts ~scope ~read:is_fixed ~caps:[ k ])
                      ~eager:(fun () -> dv)
-                     (hole_expl t ~v
-                        ~snaps:(fun () -> all_snaps_at h t)
-                        ~halls:fixed ~caps:[ k ] ~y)
+                     (hole_expl t ~v ~halls:fixed ~caps:[ k ] ~y)
                  in
                  match
                    Store.deriving_ahead store (fun () -> Store.remove store y.s_var v j)
@@ -1494,7 +1521,7 @@ let pass t store =
                        (Some
                           (if lower then Reason.at_least ~name:y.s_name ~decl:y.s_dlo v
                            else Reason.at_most ~name:y.s_name ~decl:y.s_dhi v))
-                     ~empty ~scope ~facts_of
+                     ~empty ~scope:scope_bounds ~facts_of
                      ~eager:(fun () -> dv)
                      (forced_expl t ~k ~v ~lists ~y ~lower)))
             poss)
