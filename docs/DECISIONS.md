@@ -36773,3 +36773,21 @@ in the table), so the search moves and may need more nodes; the threshold keeps 
 1 023 on today's rows. At `W = 1` the rows are the product's convex hull over the declared box; the values split
 reaches the same fixpoints through its guard Boolean, one propagation step later. Both claims are measured below
 (brute-force containment in test_prop, nodes on real instances).
+
+### 4. Representation, byte-identical (A)
+
+Two mechanisms, each its own commit, each byte-identical (1 216 of 1 216 test-model runs, four modes: stdout,
+exit code, `.opb`, `.pbp` against main's binary). Words per value of the case variable, slope between widths
+1 000 and 2 000, after the `.opb` (probe), with proof (without):
+
+| commit | mechanism | `int_times`, sign split | `int_times`, `x >= 0` | `int_div` |
+|---|---|---|---|---|
+| main `cb8cef27` | | 562.6 (523.6) | 363.0 (334.0) | 772.1 (725.1) |
+| `b40da2f2` | `Writer`'s model-row ids under the I-X2 audit (on by default with the proof) as a byte per row instead of a hash table that only `model_ids` read: about 4.5 words a row of EVERY model | 535.3 (523.6) | 345.4 (334.0) | 737.0 (725.1) |
+| `ad60047e` | `Linear.with_shared_terms`: while one arithmetic constraint is posted, `Linear.make` hands one immutable term record to every row with the same coefficient on the same variable and declared domain (`z` in every T row, `x` and `q` in the R rows, `y` in every guard) | 475.3 (463.6) | 325.4 (314.0) | 637.0 (625.1) |
+
+So -15.5 % (`int_times`), -10.4 %, -17.5 % (`int_div`) with proof. What is left per value is intrinsic to one
+instance per row: an instance record, two closures, the `Linear.t`, its array and the terms that differ (the guard
+and sign terms carry a per-row big-M), the wake index and the engine tables. Halving it byte-identically would mean
+one instance per GROUP of rows, which changes the wakes (a work counter), so it was not done. The `Linear.make` hunk
+is outside the reason closures agent-reasons holds; a merge is expected.
