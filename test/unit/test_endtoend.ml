@@ -3322,7 +3322,7 @@ let test_d0278_poll () =
         in
         (rc, read_file (file "out"), read_file (file "err"))
       in
-      (* K = 1: the first ask, inside the root's first propagator loop that polls; K = 10:
+      (* K = 1: the first ask, inside the root's first propagator loop that polls; K = 3:
          inside the first conflict's 1UIP walk (both measured on this model). *)
       List.iter
         (fun (k, at) ->
@@ -3357,7 +3357,7 @@ let test_d0278_poll () =
                   (vrc = 0 && m6_says vout "VERIFIED NO CONCLUSION");
                 if vrc <> 0 then print_endline vout))
             [ true; false ])
-        [ (1, "propagation"); (10, "analysis") ];
+        [ (1, "propagation"); (3, "analysis") ];
       (* Without --time-limit the knob stops nothing: the run answers as it always did. *)
       let rc, o, e = run "BAGUETTE_TEST_POLL=1" "--no-proof" in
       let rc0, o0, _ = run "" "--no-proof" in

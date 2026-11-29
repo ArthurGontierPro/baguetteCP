@@ -118,10 +118,13 @@ let tick n =
    search [poll_armed] is [None] (the compile, the tests). [poll] is then a subtraction, a
    comparison and, every [poll_every] units, a reset.
 
-   GRANULARITY. [poll_every] = 4096 units: a clock read per 4096 facts of a 1UIP walk or
-   tuples of a table, well under a millisecond of work between two reads, and one read
-   (Unix.gettimeofday, a vDSO call) costs about 30 ns, so the reads are below 0.1 % of
-   the work they bound. D-0278 section 3 has the measured cost and the tolerance. *)
+   GRANULARITY. [poll_every] = 4096 units. The 1UIP walk polls 256 per resolution step (a
+   clock read every 16 steps); a propagator polls once per pass, or once per position or
+   layer, weighted by the values, tuples or edges it is about to scan, so a clock read
+   bounds a few milliseconds of work at most, and one read (Unix.gettimeofday, a vDSO call)
+   costs about 30 ns. A poll per fact of the walk, or per variable of alldiff's matching,
+   measured 0.06 % and 0.3 % of instructions; at this granularity handball12 and costas13
+   pay 0.03 % and 0.05 % (D-0278 section 3, with the tolerance). *)
 
 exception Stop
 

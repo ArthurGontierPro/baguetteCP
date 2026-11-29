@@ -2237,14 +2237,15 @@ let regin_scratch t store =
       go 0
     in
     let failed = ref None in
+    (* --time-limit inside the run (D-0278): once per pass, weighted by the (variable,
+       value) pairs the matching may scan; nothing is pushed before it is complete. Once
+       per pass and not per search: per variable it cost 0.3 % of costas13's
+       instructions. *)
+    Baguette_proof.Deadline.poll (n * nv);
     for i = 0 to n - 1 do
-      if Option.is_none !failed then (
-        (* --time-limit inside the run (D-0278): one search from [i] scans at most every
-           (variable, value) pair once; nothing is pushed before the matching is
-           complete. *)
-        Baguette_proof.Deadline.poll nv;
+      if Option.is_none !failed then
         let seen = Array.make (Int.max 1 nv) false in
-        if not (augment i seen) then failed := Some (i, seen))
+        if not (augment i seen) then failed := Some (i, seen)
     done;
     (* THE SNAPSHOT CACHE (D-0235). [snap i] is [snap_of store
        t.terms.(i)] as the store stands NOW, and it is kept until a removal lands on
@@ -2482,8 +2483,6 @@ let rec augment g i =
    that reaches no free value. A closed [j] is never in [i]'s component: had [j] reached
    [i], Tarjan would not have closed [j] before [i]. *)
 let rec visit g counter i =
-  (* D-0278: the loop below scans [i]'s window once; the gate pushes nothing. *)
-  Baguette_proof.Deadline.poll (Domain.hi g.g_doms.(i) - Domain.lo g.g_doms.(i) + 1);
   g.g_index.(i) <- !counter;
   g.g_low.(i) <- !counter;
   incr counter;
@@ -2532,12 +2531,12 @@ let cannot_prune g t store =
       g.g_owner.(v - g.g_base) <- -1;
       g.g_val.(i) <- g.g_base - 1)
   done;
+  (* D-0278: once per gate, weighted by the pairs its matching and its Tarjan pass may
+     scan; the gate pushes nothing. *)
+  Baguette_proof.Deadline.poll (n * Array.length g.g_owner);
   let saturated = ref true in
   for i = 0 to n - 1 do
     if !saturated && g.g_val.(i) < g.g_base then (
-      (* D-0278: one augmenting search scans at most the gate's whole value span; the
-         gate pushes nothing. *)
-      Baguette_proof.Deadline.poll (Array.length g.g_owner);
       g.g_stamp <- g.g_stamp + 1;
       if not (augment g i) then saturated := false)
   done;
