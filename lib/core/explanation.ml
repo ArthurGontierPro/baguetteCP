@@ -1389,6 +1389,44 @@ let release th (l : line) =
   th.line <- l;
   if not Debug.enabled then th.forced <- None
 
+(* FORGET a bits-arm tree once its line is on the page (D-0277, M21-memory-T3): drop the
+   tree memoised on an UNRELEASED thunk [why] when that tree is a FLAT [Combine] that was
+   never written as a node, so that the next forcing builds it again from the closure.
+
+   Flat: every summand is a row ([Term (_, Model_row _)] or [Rows]) or a [Linear_term] --
+   the shape of a linear row's derivation, the one [Trace.bits_derived] writes on the bits
+   arm. A flat tree holds no node of its own below its head, so the head is the only value
+   a rebuild could make differently, and a head that was never written ([No_line]) is in
+   no table and carries no line anyone cites.
+
+   Why the bytes are the same. The bits arm reads the tree's CONTENT (the rows, the
+   terms' snapshots), never a node's identity or line, and a rebuild is the same content
+   (I-X6: the closure reads its snapshot, and the [Linear_term]s cite the same arena
+   values). The one reader that asks for identity is an order-arm derivation citing this
+   thunk ([Justify.emit_thunk]): it writes the kept head as a new line, since that head
+   has none; the rebuilt head goes through the table first ([built]), and is answered by
+   a written node only if one of the same content, citing the same arena values by
+   identity, is on the page. Such a node is the derivation of another pruning on the same
+   row from the same snapshot and supports, so of the same bound on the same branch,
+   which is no pruning; so the rebuilt head misses where the kept one would have been
+   written, and the line is the same.
+
+   Why: nmseq (2013_nmseq_395) was refused at node 8 with 7.9 GB live after a full major,
+   1.6 GB at the next node: the first conflict's trace forced and kept every entry's row
+   derivation, about 400 [Linear_term]s each, for as long as the entries stood. *)
+let forget why =
+  let flat = function
+    | Term (_, Model_row _) | Rows _ | Linear_term _ -> true
+    | Term _ | Weaken _ | Defining _ -> false
+  in
+  match why with
+  | Deferred
+      ({ line = No_line; forced = Some (Combine { line = No_line; summands; _ }); _ } as
+       th)
+    when List.for_all flat summands ->
+      th.forced <- None
+  | _ -> ()
+
 let is_forced = function Deferred { forced = None; _ } -> false | _ -> true
 
 (* The forced value if it is already available, without running any thunk. Useful for
