@@ -305,7 +305,7 @@ type t =
        whatever [ctx.model_id] happens to point at right now. See the module
        header. *)
   | Combine of {
-      summands : summand list;
+      mutable summands : summand list;
       divisor : int;
       mutable line : line;
       hid : int;
@@ -726,9 +726,47 @@ let pooled l =
 
 let rec all_pooled = function [] -> true | l :: r -> pooled l == l && all_pooled r
 
+(* The same for a written [Combine]'s [Weaken] summands (D-0277): each (coefficient,
+   literal) pair is the pool's pair of that content, its literal the pool's literal. On
+   whirlpool d29 at node 75 the table's [Weaken]s held 2.83 M pairs over 48 415 distinct
+   literals (alldiff's literal axioms of single-holder values, D-0274 rule 3), 68 MB of
+   pairs and 136 MB of literals. A [Weaken] is compared by [same_terms], by content, and
+   rendered by content, so an equal list is the same summand; only a [Combine] holding a
+   [Weaken] with a pair not yet pooled gets a new summand list, equal to the old one. *)
+module Pair_pool = Hashtbl.Make (struct
+  type t = int * Lit.t
+
+  let equal (c, l) (d, m) = c = d && Lit.equal l m
+  let hash (c, l) = mix (lit_hash l) c land max_int
+end)
+
+let pair_pool : (int * Lit.t) Pair_pool.t = Pair_pool.create 1024
+
+let pooled_pair ((c, l) as p) =
+  match Pair_pool.find_opt pair_pool p with
+  | Some q -> q
+  | None ->
+      if Pair_pool.length pair_pool >= lit_pool_cap then Pair_pool.reset pair_pool;
+      let q = if pooled l == l then p else (c, pooled l) in
+      Pair_pool.add pair_pool q q;
+      q
+
+let rec all_pairs_pooled = function
+  | [] -> true
+  | p :: r -> pooled_pair p == p && all_pairs_pooled r
+
+let pooled_weakens =
+  List.for_all (function Weaken ps -> all_pairs_pooled ps | _ -> true)
+
 let share_lits = function
   | Clause r -> if not (all_pooled r.lits) then r.lits <- List.map pooled r.lits
-  | Linear _ | Cut _ | Combine _ | Resolve _ | Decision _ | Model_row _ | Deferred _ -> ()
+  | Combine r ->
+      if not (pooled_weakens r.summands) then
+        r.summands <-
+          List.map
+            (function Weaken ps -> Weaken (List.map pooled_pair ps) | s -> s)
+            r.summands
+  | Linear _ | Cut _ | Resolve _ | Decision _ | Model_row _ | Deferred _ -> ()
 
 let table : Hc.tbl = Hc.create 4096
 let hc_by_level : t list array ref = ref (Array.make 64 [])
