@@ -383,7 +383,13 @@ type t = {
   oc : out_channel;
   mutable next_id : cid;
   live : (unit -> string) Itbl.t; (* id -> what introduced it, for audit failures *)
-  model : unit Itbl.t; (* ids fixed by the .opb, not an obligation *)
+  mutable model : Bytes.t;
+      (* The ids fixed by the .opb, not an obligation: byte [i] is ['\001'] while model
+         row [i] has not been forgotten. Filled under [audit] only, by [header]. A byte
+         per row, not a hash table: it held one bucket of four words and a slot per
+         model row, 40 bytes a row of every model with the proof on (the case split of
+         int_times posts six rows per value of its case variable), and nothing but
+         [model_ids] reads it (D-0276, M21-memory-T3). *)
   objective : entry Itbl.t;
       (* The objective-improving constraints `soli` handed back (branch and bound,
          M5-T1). Not an
@@ -478,7 +484,7 @@ let create ?(comments = false) ?audit ?(null = false) oc =
     oc;
     next_id = 0;
     live = Itbl.create 256;
-    model = Itbl.create 64;
+    model = Bytes.empty;
     objective = Itbl.create 8;
     tags = Itbl.create 256;
     by_lvl = Array.make 16 [];
@@ -927,13 +933,14 @@ let header ?e2e_prefix t ~n_model_constraints =
   (* The f rule makes the model constraints ids 1..n. *)
   t.next_id <- n_model_constraints;
   t.n_model <- n_model_constraints;
-  if t.audit then
-    for i = 1 to n_model_constraints do
-      Itbl.replace t.model i ()
-    done
+  if t.audit then t.model <- Bytes.make (n_model_constraints + 1) '\001'
 
 let model_ids t =
-  Itbl.fold (fun id () acc -> id :: acc) t.model [] |> List.sort Int.compare
+  let acc = ref [] in
+  for i = Bytes.length t.model - 1 downto 1 do
+    if Bytes.get t.model i <> '\000' then acc := i :: !acc
+  done;
+  !acc
 
 (* ------------------------- deletion levels ------------------------------- *)
 
@@ -1670,7 +1677,7 @@ let red t ~origin ~witness c =
 let forget t id =
   if t.audit then (
     Itbl.remove t.live id;
-    Itbl.remove t.model id)
+    if id > 0 && id < Bytes.length t.model then Bytes.set t.model id '\000')
 
 let delete_many t ids =
   match ids with
