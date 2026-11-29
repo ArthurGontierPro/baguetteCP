@@ -272,11 +272,30 @@ type t =
     (* An assumption the search made: [lit] holds *because we said so*, on this
        branch only. Nothing derives it, so it has no constraint id and can never be
        a [pol] operand -- see the module header. *)
-  | Clause of { lits : Lit.t list; mutable line : line; hid : int }
+  | Clause of {
+      lits : Lit.t list;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* These literals together imply the pruning. Renders to rup. *)
-  | Linear of { terms : (int * Lit.t) list; rhs : int; mutable line : line; hid : int }
+  | Linear of {
+      terms : (int * Lit.t) list;
+      rhs : int;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* sum a_i l_i >= b. Renders to pol over the model constraint. *)
-  | Cut of { e1 : t; e2 : t; c1 : int; c2 : int; mutable line : line; hid : int }
+  | Cut of {
+      e1 : t;
+      e2 : t;
+      c1 : int;
+      c2 : int;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* Linear combination: c1 * e1 + c2 * e2, the cutting-planes workhorse. Kept for
        existing single-row uses; D-0013's cross-row, divided combination is
        [Combine], below -- see the module header. *)
@@ -285,11 +304,17 @@ type t =
        the checker's [f] rule, named explicitly rather than resolved through
        whatever [ctx.model_id] happens to point at right now. See the module
        header. *)
-  | Combine of { summands : summand list; divisor : int; mutable line : line; hid : int }
+  | Combine of {
+      summands : summand list;
+      divisor : int;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* sum of summands, then divide by the int (>= 1; 1 means "do not divide" --
        Justify skips emitting a division step rather than a no-op "1 d"). One
        [Combine] is one [pol] step (D-0013). *)
-  | Resolve of { parts : t list; mutable line : line; hid : int }
+  | Resolve of { parts : t list; mutable line : line; hid : int; mutable cite : summand }
     (* M8-bits-encoding-T3, D-0134 section 2.2: the SUM of the listed derivations, each
        first saturated to the clause it derives (a [Combine] is summed, divided and
        saturated; a [Model_row] is cited as it stands), saturated again -- resolution on
@@ -312,7 +337,12 @@ type t =
    content hash; 0 under BAGUETTE_HASHCONS=0, see "hash-consing" below). The memo that was
    a table in [Justify] keyed by physical identity is this field: a node remembers its own
    line, so a lookup is a field read and nothing outside the node holds it. Build them
-   through the smart constructors; a pattern reads the fields it needs and ends in [_]. *)
+   through the smart constructors; a pattern reads the fields it needs and ends in [_].
+
+   [cite] (D-0277, M21-memory-T3): the ONE [Term (1, node)] block every citation of this
+   node at coefficient 1 shares, made by the first [term 1 node] and read by every later
+   one ([no_cite] until then). It is not content: no reader, key or equality looks at it
+   (see "a citation of a node is one shared block", above [term]). *)
 
 and summand =
   | Term of int * t
@@ -383,6 +413,10 @@ and thunk = {
 and line = No_line | Line of { cid : int; level : int; epoch : int; owner : int }
 
 type expl = t
+
+(* A node's [cite] before its first citation at coefficient 1 (D-0277): a constant block,
+   never a [Term], so [term] tells it apart by its constructor. *)
+let no_cite = Weaken []
 
 (* ------------------------------------------------------ hash-consing
 
@@ -819,7 +853,13 @@ let decision lit = Decision lit
 
 let clause lits =
   built
-    (Clause { lits; line = No_line; hid = (if hashing () then clause_hash lits else 0) })
+    (Clause
+       {
+         lits;
+         line = No_line;
+         hid = (if hashing () then clause_hash lits else 0);
+         cite = no_cite;
+       })
 
 (* M21-memory-T3 (D-0273): building a clause LATER, as the node [clause] would answer NOW.
    [built] returns its argument unchanged exactly when [built_is_identity ()]: hash-consing
@@ -833,7 +873,13 @@ let clause lits =
 let built_is_identity () = (not stats_on) && ((not !hashcons) || Hc.length table = 0)
 
 let fresh_clause lits =
-  Clause { lits; line = No_line; hid = (if hashing () then clause_hash lits else 0) }
+  Clause
+    {
+      lits;
+      line = No_line;
+      hid = (if hashing () then clause_hash lits else 0);
+      cite = no_cite;
+    }
 
 let linear terms rhs =
   built
@@ -843,6 +889,7 @@ let linear terms rhs =
          rhs;
          line = No_line;
          hid = (if hashing () then linear_hash terms rhs else 0);
+         cite = no_cite;
        })
 
 (* M21-memory-T3 (D-0223): the citation of a model row is SHARED, one block per id. A
@@ -943,11 +990,48 @@ let cut e1 e2 c1 c2 =
          c2;
          line = No_line;
          hid = (if hashing () then cut_hash e1 e2 c1 c2 else 0);
+         cite = no_cite;
        })
+
+(* A citation of a node is one shared block (D-0277, M21-memory-T3).
+
+   [term 1 e] for a node [e] (the five constructors a line is written for) returns the
+   one [Term (1, e)] block [e] keeps in its [cite] field, made at the first call. A
+   hash-consed node is cited by every derivation that rebuilds it: on 2020_whirlpool_d29
+   at node 75 the written nodes held 41.5 M [Term (1, node)] blocks for 4.1 M distinct
+   nodes (all_different's pairs and lines cited by each pruning's `pol`, D-0274), 996 MB
+   of a 3.2 GB table, and sharing them leaves one block per node.
+
+   Why every byte is the same, by construction: a [Term] is immutable, and no reader asks
+   for its physical identity. [emit_summand], [cited_ids], [lits], the owners walks,
+   [same_derivation] and [to_string] match it by structure; the hash-consing key hashes
+   its coefficient and its operand's identity ([summand_hash]) and the equality compares
+   the same two ([same_summand]), so [same_summands]'s [s == t] is a shortcut that answers
+   what the comparison would. Two citations of one node were already equal summands; they
+   are now also one block. What it costs: a word per node, and a write barrier the first
+   time a node is cited. *)
+let[@inline] shared_cite e s =
+  match s with
+  | Term _ -> s
+  | _ ->
+      let t = Term (1, e) in
+      (match e with
+      | Clause r -> r.cite <- t
+      | Linear r -> r.cite <- t
+      | Cut r -> r.cite <- t
+      | Combine r -> r.cite <- t
+      | Resolve r -> r.cite <- t
+      | Decision _ | Model_row _ | Deferred _ -> ());
+      t
 
 let term coeff e =
   match e with
   | Model_row id when coeff = 1 -> cite_row id
+  | Clause r when coeff = 1 -> shared_cite e r.cite
+  | Linear r when coeff = 1 -> shared_cite e r.cite
+  | Cut r when coeff = 1 -> shared_cite e r.cite
+  | Combine r when coeff = 1 -> shared_cite e r.cite
+  | Resolve r when coeff = 1 -> shared_cite e r.cite
   | _ -> Term (coeff, citable "term" e)
 
 (* [resolve parts]: the parts are cited (summed) and so cannot be decisions; two is the
@@ -959,7 +1043,12 @@ let resolve parts =
   let parts = List.map (citable "resolve") parts in
   built
     (Resolve
-       { parts; line = No_line; hid = (if hashing () then resolve_hash parts else 0) })
+       {
+         parts;
+         line = No_line;
+         hid = (if hashing () then resolve_hash parts else 0);
+         cite = no_cite;
+       })
 
 (* [Linear_term] and its readings (M8-bits-encoding-T2). The term is DECLARED when the
    bound it read is the declared one in its own direction, and then has no literal:
@@ -1155,6 +1244,7 @@ let combine summands divisor =
          divisor;
          line = No_line;
          hid = (if hashing () then combine_hash summands divisor else 0);
+         cite = no_cite;
        })
 
 let born : (int, int) Hashtbl.t = Hashtbl.create (if stats_on then 4096 else 1)
@@ -1476,7 +1566,7 @@ module Arena = struct
      a slot that leaked read as "the model row justifies this" and nothing complained,
      which is the failure mode this whole task is about. The empty clause renders as a
      claimed contradiction and fails at the checker on sight. *)
-  let vacant : expl = Clause { lits = []; line = No_line; hid = 0 }
+  let vacant : expl = Clause { lits = []; line = No_line; hid = 0; cite = no_cite }
 
   let create ?(capacity = 256) () =
     { items = Array.make (Stdlib.max 1 capacity) vacant; len = 0 }
