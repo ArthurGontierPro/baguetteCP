@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M19-config (D-0279, third held-out campaign: BAGUETTE_ARITH_SPLIT=bits against values, fataepyc-06, measurement only) | docs/DECISIONS.md (append), WORKLOG.md | agent-compare (wave125-compare3) | 2026-11-29 |
 
 ## Cross-session requests
 
