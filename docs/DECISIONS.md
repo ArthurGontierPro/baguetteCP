@@ -36661,3 +36661,115 @@ What is left is held by explanation.ml's table and the trace, not by alldiff (se
 ### 8. Revert
 
 Commits on `wave120-whirl`: `d18937a9` (rules 1 and 2), `a2e62708` (lanes amo-free-axiom, amo-alo-base), `465831fa` (rule 3), `c631f7aa` (single-holder axioms in one `Weaken`), `36b2ad55` (rule 4, lane amo-base-dup). Reverting `465831fa`, `c631f7aa` and `36b2ad55` keeps every row a trail entry carries as main's (rules 1 and 2 only: d21 at 26 nodes 427 MB, 2.28 GB); reverting all five restores main's alldiff.ml. Nothing outside alldiff.ml and test_mutation.ml changed. Results, scripts and logs: `/cluster/arthur/baguette-results/whirl/` (README first).
+
+## D-0276  [AUTONOME] M21-memory-T3, the arith kind of D-0265: the int_times / int_div case split held in fewer words (byte-identical), and a binary split of the case variable behind `BAGUETTE_ARITH_SPLIT=values|bits` (default `values`, every byte as before)
+
+**Status**: IN PROGRESS on `wave122-casesplit` (agent-casesplit, 2026-11-29). Base: origin/main `cb8cef27`, release
+md5 `4caa09b238164a8c58a6ee24ebf1c5fc`; probe (D-0273's `memprobe_head2.patch` on the same source) md5 `0bd68f53`.
+Runs on fataepyc-06, `/scratch/arthur/casesplit-work/`; tables and scripts in `/cluster/arthur/baguette-results/casesplit/`.
+
+[AUTONOME] because the encoding is normative (PROOF-FORMAT section 3) and the user decides it: what changes the `.opb`
+here is built behind a switch whose default is today's form, measured, and recommended, not adopted.
+
+### 1. What a value of the case variable costs today
+
+`lib/core/prop/arith.ml` (D-0060) posts, per value `v` of the case variable `y` of `int_times(x, y, z)` (the
+narrower operand, D-0134 section 10) or `int_div(x, y, q)`: one auxiliary Boolean `b_v <-> y >= v` (an
+`int_lin_le_reif`: two `.opb` rows, one `Reif_lin_le` instance over two `Linear`s) and the guarded rows T1..T4 (two
+when the sign of `x` is settled) or R1..R6, each a `Linear` instance. Synthetic models, one constraint, case width
+1 000 and 2 000 (slope between the two), `.opb` rows and live words after the `.opb` (the probe's `proofopen`):
+
+| shape | `.opb` rows / value | instances / value | words / value, proof | no proof | largest owners (proof) |
+|---|---|---|---|---|---|
+| `int_times`, `x` straddles zero | 6 (4 T + 2 guard) | 5 | 562.6 | 523.6 | prop 321, engine.watch 79, engine.rest 56, writer 28, frontend 15, encoding 14.5 |
+| `int_times`, `x >= 0` | 4 (2 T + 2 guard) | 3 | 363.0 | 334.0 | prop 197, watch 45, rest 34, writer 18 |
+| `int_div`, `x` straddles zero | 8 (6 R + 2 guard) | 7 | 772.1 | 725.1 | prop 457, watch 117, rest 77, writer 36 |
+
+A guarded row is about 51 words of propagator (an instance record of 11 words, two closures, the `Linear.t`, its
+array and four term records of five words) plus 17 of wake index and 11 of engine tables; a guard is about 110 words
+of propagator. The guard Boolean itself costs some 45 words in the store, the encoding and the front end. The sign
+split is per constraint, not per value.
+
+### 2. How common wide arithmetic is
+
+`int_times` / `int_div` / `int_abs` over the 600 instances of the tuning set and the held-out list (`bench/tuning/`,
+flattened files of series-20261123 on fataepyc-06; `arith_widths.py`, the case variable chosen as
+`Arith_aux` chooses it). Histogram of case widths `hi - lo` over all constraints:
+
+| builtin | 0 (constant, no ladder) | 1 | 2..3 | 4..7 | 8..15 | 16..63 | 64..255 | 256..1 023 | 1 024..65 535 | > 65 535 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `int_times` | 286 057 | **2 318 625** | 3 125 | 3 725 | 1 505 | 515 | 604 | 83 | 76 | 84 |
+| `int_div` | 2 657 | 0 | 0 | 54 | 40 | 0 | 0 | 0 | 42 | 84 |
+| `int_abs` | 8 956 | | | | | | | | | |
+
+161 instances have arithmetic, 119 a case variable. The widest case variable per instance: 1 on 67 instances, 2..15
+on 24, 16..63 on 13, 64..1 023 on 10, 1 024..4 095 on 3 (multiple-constant-multiplication, 1 023 to 2 047), above on 3
+(the arithmetic-target instances, 41 080 to 86 570; 3.5 to 7.3 M case values each). Width 1 is a 0..1 operand,
+and on 2.3 M constraints a BOOLEAN PRODUCT (both operands 0..1: yumi-dynamic, fjsp, smelt, test-scheduling,
+gfd-schedule, code-generator, opd, mrcpsp), which today costs one guard Boolean, two guard rows and up to eight rows.
+So the wide case splits are rare (6 instances above 1 000) and the narrow ones are millions.
+
+### 3. The design of the encoding change (written before the code)
+
+Write `W` for the case variable's declared width `hi_y - lo_y`, `k = ceil(log2(W + 1))` and `W_x` for the other
+operand's width. The options considered:
+
+| option | `.opb` rows and auxiliaries per constraint | consistency against today's | justification | verdict |
+|---|---|---|---|---|
+| (a) `values`, today (D-0060) | `W` guard Booleans, `2W` guard rows, `2(W+1)` to `6(W+1)` guarded rows | `int_times` bounds consistent once `x`'s sign is settled; `int_div` once `y` is fixed and the sign settled | `Linear`'s, one guarded row | the default, kept |
+| (b) `bits`: `y = lo_y + sum_j 2^j t_j`, one product `w_j = t_j * x` per bit by its four McCormick rows | `k` Booleans `t_j`, `k` integers `w_j` (width `W_x`, on bits by default), 2 channel rows, `4k` McCormick rows, 2 sum rows, the hull rows. At `W = 1`: `t_0 = y - lo_y` and `w_0 = z - lo_y x` are affine, so 4 rows over `x, y, z` and NO auxiliary | WEAKER for `W >= 2`: `x in 1..10, y in 3..4` gives `z >= 3` today and `z >= 0` here (no bit of `y` is fixed). At `W = 1` the four rows are the convex hull of `w = t x` for a 0/1 `t`, the Boolean product's three clauses `z <= x, z <= y, z >= x + y - 1` | `Linear`'s, one model row each: no new `Explanation` constructor, `justify.ml` untouched | **built**, behind the switch |
+| (c) one bounds propagator per constraint, a derivation per pruning (GCS's way) | the bit products of `x` and `y` (`W_x`-bit times `k`-bit Booleans) and one row | bounds consistent | a `pol` (or RUP over the bit products, which D-0127 measured unreliable over bits) built per pruning by new code in the propagator, written ahead | not built: a new justification family, beyond this task |
+| (d) split over the values present at posting only | `values` minus the declared holes | as (a) | as (a) | no gain: every case variable of the refused instances is an interval |
+| (e) a threshold: (a) up to `T`, (b) above | | as (a) below `T`, as (b) above | | **how (b) is applied** |
+
+**The rule of `BAGUETTE_ARITH_SPLIT=bits`.** A case variable with `W = 1` takes the binary split (it has no
+auxiliary at all there and states the Boolean product's own clauses); a case variable with `2 <= W <= T` keeps the
+values split; above `T` the binary split. `T` is 1 023 (section 2: the only case variables above it are the six
+instances of 2 047 to 86 570; the 10 instances of 64 to 1 023 fit today). `BAGUETTE_ARITH_BITS_ABOVE=N` replaces `T`,
+a TEST knob, as `BAGUETTE_ALLDIFF_T` is (D-0272), so that small test models reach the binary form. `int_div` takes the
+binary split above `T` only (at `W = 1` its product `q y` is not a model variable, so it needs an auxiliary anyway,
+and there is no `int_div` of width 1 in the corpus). `int_abs` has no case split and does not change.
+
+**The rows (`int_times(x, y, z)`, binary).** With `[L, U]` the declared bounds of `x`, the McCormick rows of
+`w = t * x` for a 0/1 `t` are
+
+    w - U t <= 0          -w + L t <= 0          w - x - L t <= -L          -w + x + U t <= U
+
+(at `t = 0` the first two force `w = 0`; at `t = 1` the last two force `w = x`), each posted as an ordinary row, a
+row that the declared box already satisfies being dropped as vacuous (`-z <= 0` for a 0..1 `z`). For `W >= 2` the
+channel `y - sum_j 2^j t_j = lo_y` and the sum `z - lo_y x - sum_j 2^j w_j = 0` are two rows each, `w_j` declared
+over `[min(0, L), max(0, U)]`. The hull rows of today (`z` within the product of the declared bounds, `x` within
+`Interval.quotient_filter`) are kept: without them `z`'s root bound would be `lo_y L + (2^k - 1) min(0, L)` and
+worse.
+
+**The rows (`int_div(x, y, q)`, binary).** The product `p = q y` is spelled inline as `lo_y q + sum_j 2^j w_j` with
+`w_j = t_j q` (McCormick over `q`'s declared bounds; `w_j = c t_j` with no auxiliary when `q` is a constant `c`), and
+`r = x - p` is held by the window rows of D-0060 with `|v| - 1` replaced by `y - 1` or `-y - 1` under a sign
+Boolean `S_y <-> y >= 0` (created only when `y`'s declared domain straddles zero):
+
+    [S_x] r >= 0        [~S_x] r <= 0
+    [S_x, S_y] r <= y - 1     [S_x, ~S_y] r <= -y - 1     [~S_x, S_y] -r <= y - 1     [~S_x, ~S_y] -r <= -y - 1
+    [S_y] r <= y - 1    [S_y] -r <= y - 1    [~S_y] r <= -y - 1    [~S_y] -r <= -y - 1      (the sign-free union, R5/R6)
+
+`y = 0` needs no case, as in D-0060: under `S_y` with `r >= 0` the row `r <= y - 1` forces `y >= 1`, and so on for
+the other three signs. Plus today's hull row `|q| <= max |x|`.
+
+**Checking (I-P3).** With every variable fixed (the auxiliaries included), the channel fixes the `t_j` to the binary
+digits of `y - lo_y` (unique, since `W < 2^k`), the McCormick rows fix `w_j = t_j x`, the sum row then says
+`z = x y`; for `int_div` the window rows say `0 <= x - q y <= |y| - 1` with the sign of `x`, which is truncation
+(D-0033). `Model.check_assignment` checks each new auxiliary against its definition, as it checks `b_v`.
+
+**What the switch changes in the artefacts.** The `.opb` (new auxiliary names `X_INTRODUCED_arith_<n>`, as the
+ladder Booleans are named now, Booleans for the `t_j` and `S_y`, integers for the `w_j`; in a `.scp` input,
+`scp_arith_<n>`), hence the proof and possibly the search (fewer variables, different propagation). Every row is a
+`Linear`, so every pruning is `Linear`'s (a `rup` trace line, or the bits arm's `pol` when a term is on the bits
+encoding, I-X10); no `Explanation` constructor, no `justify.ml` change; PROOF-FORMAT section 3 gains a paragraph
+for the binary form. **`--e2e`**: `int_times` and `int_div` are refused under `--e2e` before the search (cake_pb_cp's
+translator does not cover them, PROOF-FORMAT section 3b, T6), whatever the switch; `int_abs` does not change. So
+`--e2e`'s situation is unchanged.
+
+**What is weaker, stated plainly.** For `W >= 2` the binary split propagates less than the values split (the example
+in the table), so the search moves and may need more nodes; the threshold keeps every case variable of width 2 to
+1 023 on today's rows. At `W = 1` the rows are the product's convex hull over the declared box; the values split
+reaches the same fixpoints through its guard Boolean, one propagation step later. Both claims are measured below
+(brute-force containment in test_prop, nodes on real instances).
