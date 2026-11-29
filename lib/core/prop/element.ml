@@ -1567,9 +1567,25 @@ let filter_result t store =
             match Int_tbl.find_opt tbl v with
             | Some e -> e
             | None ->
-                let fv = { fr with pend = Some { p_upto = v; p_in; p_expl = expl_of } } in
-                let inner = hole_expl t fv ~alive ~v in
-                let e = Explanation.deferred (fun () -> inner) in
+                (* The value's own derivation thunk, [inner], is made when [e] is first
+                   forced and kept from then on (D-0275): a value whose derivation is only
+                   CITED -- a settle walking over the hole, [Store.reasons_under] -- costs
+                   [e] and its closure, not [inner], its frame and its lazy as well. [e]
+                   answers [inner] at every forcing, so the tree is memoised on [inner] and
+                   a forcing again after a release finds it, as when [inner] was made here. *)
+                let inner = ref None in
+                let e =
+                  Explanation.deferred (fun () ->
+                      match !inner with
+                      | Some i -> i
+                      | None ->
+                          let fv =
+                            { fr with pend = Some { p_upto = v; p_in; p_expl = expl_of } }
+                          in
+                          let i = hole_expl t fv ~alive ~v in
+                          inner := Some i;
+                          i)
+                in
                 Int_tbl.replace tbl v e;
                 e
           in
