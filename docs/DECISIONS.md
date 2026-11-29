@@ -36772,7 +36772,7 @@ translator does not cover them, PROOF-FORMAT section 3b, T6), whatever the switc
 in the table), so the search moves and may need more nodes; the threshold keeps every case variable of width 2 to
 1 023 on today's rows. At `W = 1` the rows are the product's convex hull over the declared box; the values split
 reaches the same fixpoints through its guard Boolean, one propagation step later. Both claims are measured below
-(brute-force containment in test_prop, nodes on real instances).
+(answers against brute force in section 5, nodes on real instances in section 7).
 
 ### 4. Representation, byte-identical (A)
 
@@ -36791,3 +36791,36 @@ instance per row: an instance record, two closures, the `Linear.t`, its array an
 and sign terms carry a per-row big-M), the wake index and the engine tables. Halving it byte-identically would mean
 one instance per GROUP of rows, which changes the wakes (a work counter), so it was not done. The `Linear.make` hunk
 is outside the reason closures agent-reasons holds; a merge is expected.
+
+### 5. What was built behind the switch, and how it was checked
+
+`BAGUETTE_ARITH_SPLIT=values|bits` (bin/main.ml, read before the parse; default `values`) and the test knob
+`BAGUETTE_ARITH_BITS_ABOVE=N` (default 1 023). `Arith_aux` decides the form per constraint and creates the digits,
+products and the sign of `y` (`fresh_int` added to its context, supplied by builder.ml and the `.scp` reader);
+`Model.aux` carries the form (`split = Values | Binary {base; bits; prods; y_sign}`) and `Model.check_assignment`
+checks every new auxiliary against its definition (I-S1); `Arith.times_bits_rows` and `Arith.div_bits_rows` build
+the rows of section 3 (the hull rows shared with the values split by `times_hull` / `div_hull`, which push them in
+the order they always had); compile.ml posts them through the same row faces (`Times_row`, `Div_row`) and defines
+the sign of `y` with the same `post_ge_def` as every guard. Commits `76982c9b` (the code), `feadbd9f` (tests, lanes,
+PROOF-FORMAT).
+
+The checks of the option (binary `8aa75112`, the final code):
+
+| check | result |
+|---|---|
+| random small models (`smallcheck.py`): 25 `int_times` / `int_div` models (Boolean products among them) x 6 pins of one or two variables, each under `values`, `bits` at threshold 0, 1 and the default, both searches; answer against brute force (the relation enumerated, truncating division) | 1 200 runs (704 SAT, 496 UNSAT), every answer right, 1 200 proofs VERIFIED |
+| the 8 arithmetic test models and the 2 arithmetic `.scp` models, `values` / `bits` at 0 / `bits` at the default, both searches, `--bits-above` default and `none`, `BAGUETTE_DEBUG` off and on | 240 runs, verdicts equal to the values split's, 240 proofs VERIFIED |
+| test_endtoend `d0276`: five models (SAT and UNSAT `int_times`, SAT and UNSAT `int_div` over a divisor straddling zero, a Boolean product) | verdicts equal, every proof VERIFIED, `bits` at or above the width and at the default threshold write the values split's `.opb` byte for byte, below it another; the Boolean product takes the binary form by default with no auxiliary |
+| test_mutation `arith-bits-times`, `arith-bits-div` (section 6) | 3 lanes, all refused as claimed |
+
+### 6. Mutation evidence
+
+On satisfiable models whose search fails before its solution (x in 1..6, y in 0..7, `z = 12`; and `7 div y = 2`
+with y in -3..4), under the binary split at threshold 0: lowering the degree of ONE `.opb` row by one (a strictly
+weaker model) makes veripb refuse a LATER line of the unchanged proof. The McCormick row `w_0 - y <= 0` is cited by a
+trace line and is refused at the RUP wording ("The constraint is not implied by reverse unit propagation (RUP) from
+core and derived database."); the sum row and int_div's window row `r <= y - 1` are cited by `pol` derivations and
+refused at the `ia` wording ("Expected constraint is not syntactically implied by the constraint at the hint."). In
+test_mutation as lanes `bits-mccormick`, `bits-sum`, `bits-window`. Measured on the bits encoding as well (the CLI
+default): the weakened McCormick row refused at `m.pbp:36`, the sum rows at lines 70 and 95, 17 of int_div's 22 rows
+load-bearing. Not lanes: the channel rows weakened by one (the declared bounds of the case variable repair them).
