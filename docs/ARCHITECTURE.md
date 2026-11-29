@@ -331,7 +331,7 @@ when forced, produces the concrete reason. OCaml makes this cheap and readable, 
 a large part of why the language was chosen (see D-0001).
 
 The constructors today (`lib/core/explanation.ml` is the reference; the record fields
-`line` and `hid` that the written ones carry are left out here):
+`line`, `hid` and `cite` that the written ones carry are left out here):
 
 ```ocaml
 type t =
@@ -375,6 +375,16 @@ and ends in `_`. The constructors also return a written node of the same content
 `BAGUETTE_HASHCONS=0` turns it off and gives back the proof written before D-0172, byte for
 byte. `lib/core/explanation.ml`'s header gives the argument reader by reader. The type's
 listing above is the 2026-09 sketch; the module is the reference.
+
+**What a written node keeps is stored small** (M21-memory-T3, D-0277). The table keeps every
+written node with its tree while its line is live, so the tree's representation is the cost:
+a node's citation at coefficient 1 is one `Term (1, node)` block kept in the node's `cite`
+field; a clause entering the table holds the pool's literals, and a `Combine` the pool's
+`Weaken` pairs (the literal list and the summand list are mutable for this, and only an equal
+list is ever put back); and the bits arm lets go of a linear row's flat derivation once its
+trace line is written (`Explanation.forget`). No reader asks for the identity of a `Term`, a
+literal or a pair, so the proof is the same bytes. The list of summands itself, the largest
+part left, would need an array representation read by every module that matches a `Combine`.
 
 **Settled**: the question this section used to leave open, whether `Cut` and `Deferred` are
 enough or explanations should take other explanations as arguments (D-0003), was resolved by

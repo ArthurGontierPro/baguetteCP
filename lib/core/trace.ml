@@ -770,14 +770,21 @@ let derive_ahead (ctx : Justify.ctx) store (e : Store.entry) =
         | _ -> ignore (Justify.emit ctx why : Writer.cid))
 
 (* The BITS arm's derivation of one pruning, when its derivation is a bits derivation
-   (see [emit_to_page]): the `pol` deriving its trace clause, and the clause. *)
+   (see [emit_to_page]): the `pol` deriving its trace clause, and the clause.
+
+   Once the line is written the tree is let go of when it is a linear row's flat
+   derivation ([Explanation.forget], D-0277, which says why no byte moves): a trace
+   forces every entry the trail owes a line, and on nmseq the trees kept on those
+   entries' thunks were 7.9 GB live in the middle of the first conflict's trace. *)
 let bits_derived (ctx : Justify.ctx) ~name ~facts (e : Store.entry) why =
   match Explanation.force why with
   | forced when Justify.is_bits_derivation forced ->
       let origin =
         Printf.sprintf "bits trace: %s from %d fact(s)" name (List.length facts)
       in
-      Some (Justify.emit_bits_pruning ctx ~origin ~concludes:e.Store.concludes forced)
+      let r = Justify.emit_bits_pruning ctx ~origin ~concludes:e.Store.concludes forced in
+      Explanation.forget why;
+      Some r
   | _ -> None
 
 (* Raised by [emit] when its [stop] says yes, between two trail entries, so that a
