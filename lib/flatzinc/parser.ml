@@ -37,6 +37,11 @@
 
 type state = Lexer.t
 
+(* --time-limit in the parse (D-0278): called with a weight per item (64) and per element
+   of a sequence (16), the bulk of a large file. A no-op unless the builder installs
+   [Deadline.tick] (it does, [Builder.of_lexer]), so this module still references nothing
+   from core or proof. *)
+let tick : (int -> unit) ref = ref (fun _ -> ())
 let cur = Lexer.cur
 let pos = Lexer.pos
 let advance = Lexer.advance
@@ -145,6 +150,10 @@ and parse_seq st close close_name =
     [])
   else
     let rec loop acc =
+      (* --time-limit in the parse (D-0278): an array or set literal is where a large
+         file's bytes are (2018_largescheduling instance-0800-4 parses for 15 s), so its
+         elements tick, 16 units each; [iter_items] ticks per item. *)
+      !tick 16;
       let e = parse_expr st in
       let acc = e :: acc in
       if cur st = Lexer.COMMA then (
@@ -315,6 +324,7 @@ let rec next_item st =
 let iter_items st f =
   let seen_solve = ref false in
   let rec loop () =
+    !tick 64;
     match next_item st with
     | None -> if not !seen_solve then Error.failf (pos st) "the model has no `solve` item"
     | Some (Ast.Solve (_, _, p) as item) ->
