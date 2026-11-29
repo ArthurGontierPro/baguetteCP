@@ -273,7 +273,7 @@ type t =
        branch only. Nothing derives it, so it has no constraint id and can never be
        a [pol] operand -- see the module header. *)
   | Clause of {
-      lits : Lit.t list;
+      mutable lits : Lit.t list;
       mutable line : line;
       hid : int;
       mutable cite : summand;
@@ -691,6 +691,45 @@ end
 
    What the table answers is a function of the lines on the page, so the bytes are a
    function of the search. *)
+
+(* A written clause's literals are SHARED (D-0277, M21-memory-T3): when a [Clause] enters
+   the table, each literal of it is replaced by the pool's literal of the same content,
+   so the clauses the table keeps hold one [Lit.t] (and one [Lit.pbvar]) per distinct
+   literal. On 2020_whirlpool_d29 at node 75 the table's 2.89 M clauses held 5.78 M
+   literal records, 48 bytes each, for 101 200 distinct literals: all_different's pairs,
+   rebuilt with fresh literals by every pruning (D-0274) and kept for their line.
+
+   Why the bytes are the same: a [Lit.t] is immutable and compared by [Lit.equal] or by
+   structure everywhere (the renderers, the claim index's packed words, [hc_equal]'s
+   [List.equal Lit.equal]); no reader asks for a literal's identity. The list is replaced
+   by an equal list, and [hid] is the content hash, unchanged. Only a clause entering the
+   table pays (a hash per literal); a build that the table answers, or that is never
+   written, is untouched. The pool is content only, so it may be emptied at any time; it
+   is, once it holds [lit_pool_cap] literals, which bounds what it keeps alive. *)
+module Lit_pool = Hashtbl.Make (struct
+  type t = Lit.t
+
+  let equal = Lit.equal
+  let hash l = lit_hash l land max_int
+end)
+
+let lit_pool : Lit.t Lit_pool.t = Lit_pool.create 1024
+let lit_pool_cap = 1 lsl 20
+
+let pooled l =
+  match Lit_pool.find_opt lit_pool l with
+  | Some p -> p
+  | None ->
+      if Lit_pool.length lit_pool >= lit_pool_cap then Lit_pool.reset lit_pool;
+      Lit_pool.add lit_pool l l;
+      l
+
+let rec all_pooled = function [] -> true | l :: r -> pooled l == l && all_pooled r
+
+let share_lits = function
+  | Clause r -> if not (all_pooled r.lits) then r.lits <- List.map pooled r.lits
+  | Linear _ | Cut _ | Combine _ | Resolve _ | Decision _ | Model_row _ | Deferred _ -> ()
+
 let table : Hc.tbl = Hc.create 4096
 let hc_by_level : t list array ref = ref (Array.make 64 [])
 let hc_hi = ref (-1)
@@ -714,6 +753,7 @@ let rec hc_written e level =
   if not twin_at_or_below then hc_enter e level
 
 and hc_enter e level =
+  share_lits e;
   Hc.replace table e;
   if level >= Array.length !hc_by_level then (
     let a = Array.make (2 * (level + 1)) [] in
