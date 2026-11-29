@@ -844,7 +844,10 @@ let memoized ctx (e : Explanation.t) (write : unit -> Writer.cid) : Writer.cid =
    deleted exactly once, "an id you receive is an id you must delete") therefore cannot
    mean exclusive ownership of an [emit] result, and [Search.solve] retires by
    [Writer.live_ids] rather than by counting what it was handed. *)
-let emit_clause ctx lits =
+let clause_origin lits =
+  Printf.sprintf "clause(%s)" (String.concat " " (List.map Lit.to_string lits))
+
+let emit_clause ?node ctx lits =
   (* The key is built once, in the same pass as the literal check (D-0192); it was
      sorted by [defining_line] and again by [state_clause] (until M11-complexity-T5,
      D-0145, item J2 of D-0140's inventory of costs that grow with the run). *)
@@ -854,12 +857,19 @@ let emit_clause ctx lits =
   | None ->
       (* The origin is rendered only if something reads it (D-0145): the writer's audit
          naming a leaked id, or the mutation knob. *)
-      let cid =
-        Writer.rup_clause_lazy ctx.writer
-          ~origin:(fun () ->
-            Printf.sprintf "clause(%s)" (String.concat " " (List.map Lit.to_string lits)))
-          lits
+      (* A written [Clause] node's origin reads the node, not the list it was built with:
+         the audit keeps the origin while the line is live, and the table replaces the
+         node's literals by the pool's when it enters it (D-0277), so a closure over
+         [lits] would keep the literals the pool frees. Same text either way. *)
+      let origin =
+        match node with
+        | Some (Explanation.Clause _ as e) ->
+            fun () ->
+              clause_origin
+                (match e with Explanation.Clause { lits; _ } -> lits | _ -> [])
+        | _ -> fun () -> clause_origin lits
       in
+      let cid = Writer.rup_clause_lazy ctx.writer ~origin lits in
       (match key with None -> () | Some k -> state_key ctx k cid);
       cid
 
@@ -1429,7 +1439,8 @@ let rec emit ctx (e : Explanation.t) : Writer.cid =
      keep their arms, because the first is an id the model already has and the second
      is a caller's mistake in both modes. *)
   | _ when Writer.is_null ctx.writer -> Writer.fresh ctx.writer ~origin:"no-proof"
-  | Explanation.Clause { lits; _ } -> memoized ctx e (fun () -> emit_clause ctx lits)
+  | Explanation.Clause { lits; _ } ->
+      memoized ctx e (fun () -> emit_clause ~node:e ctx lits)
   | Explanation.Linear { terms; rhs; _ } ->
       memoized ctx e (fun () -> emit_linear ctx terms rhs)
   | Explanation.Cut { e1; e2; c1; c2; _ } ->

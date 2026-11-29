@@ -1,0 +1,63 @@
+--- a/lib/proof/encoding.ml
++++ b/lib/proof/encoding.ml
+@@ -1209,6 +1209,15 @@
+    is refused when the heap at a cycle end is past its budget; the estimate only makes
+    that cycle end come sooner. [forcing] keeps the alarm, which the forced cycle wakes,
+    from refusing in the middle of [heap_overrun] with no o_what to give. *)
++(* D-0277 PROBE ONLY: a line per major-cycle end and the state at a refusal. *)
++let gclog what =
++  if Sys.getenv_opt "BAGUETTE_GCLOG" <> None then (
++    let q = Gc.quick_stat () in
++    let mi, pr, ma = Gc.counters () in
++    Printf.eprintf "gclog\t%s\tcpu=%.2f\theap=%d\ttop=%d\tminor=%.0f\tpromoted=%.0f\tmajor=%.0f\tmajcol=%d\tforced=%d\n%!"
++      what (Sys.time ()) q.Gc.heap_words q.Gc.top_heap_words mi pr ma q.Gc.major_collections
++      q.Gc.forced_major_collections)
++
+ let forcing = ref false
+ 
+ let heap_overrun limit =
+@@ -1216,10 +1225,12 @@
+   if heap_estimate () <= lim then None
+   else if live_major_words () -. !forced_at < float_of_int (lim / 16) then None
+   else (
++    gclog (Printf.sprintf "force-start est=%d" (heap_estimate ()));
+     forcing := true;
+     Fun.protect ~finally:(fun () -> forcing := false) Gc.major;
+     rebaseline ();
+     forced_at := !base_major;
++    gclog "force-end";
+     if !base_heap > lim then Some !base_heap else None)
+ 
+ let narrow_this = function
+@@ -1339,7 +1350,22 @@
+ let resource_exit : (unit -> unit) ref = ref (fun () -> exit exit_resource)
+ let refusing = ref false
+ 
++let gclog_full () =
++  if Sys.getenv_opt "BAGUETTE_GCLOG" <> None then (
++    gclog "refuse-before";
++    prerr_string (Printexc.raw_backtrace_to_string (Printexc.get_callstack 80));
++    Gc.full_major ();
++    gclog "after-full-major";
++    let s = Gc.stat () in
++    Printf.eprintf "gcstat\tlive=%d\tfree=%d\theap=%d\tfragments=%d\tlargest_free=%d\tlive_blocks=%d\tfree_blocks=%d\theap_chunks=%d\n%!"
++      s.Gc.live_words s.Gc.free_words s.Gc.heap_words s.Gc.fragments s.Gc.largest_free
++      s.Gc.live_blocks s.Gc.free_blocks s.Gc.heap_chunks;
++    let p = Gc.get () in
++    Printf.eprintf "gcparams\tspace_overhead=%d\tminor_heap_size=%d\twindow=%d\tcustom_major_ratio=%d\n%!"
++      p.Gc.space_overhead p.Gc.minor_heap_size p.Gc.window_size p.Gc.custom_major_ratio)
++
+ let refuse_heap ~limit w =
++  if not !refusing then gclog_full ();
+   if not !refusing then (
+     refusing := true;
+     let size, widest =
+@@ -1383,6 +1409,8 @@
+         (* D-0200: the end of a cycle is the moment the snapshot is fresh, so it is also
+            the moment the estimate's base is taken. *)
+         rebaseline ();
++        gclog "cycle-end";
++        if Sys.getenv_opt "BAGUETTE_GCLOG" = Some "2" then prerr_string (Printexc.raw_backtrace_to_string (Printexc.get_callstack 40));
+         let w = !base_heap in
+         if w > words_of_mb limit && not !forcing then (
+           (match !alarm with
