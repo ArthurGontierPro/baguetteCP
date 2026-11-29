@@ -30,10 +30,16 @@
        order or the bits encoding;
      [Resolve]: resolution on a choice encoding's selectors in one `pol`;
      [Deferred]: computed only when asked;
-   then the three memory rules: a written thunk releases its tree, a row's citation is one
+   then the memory rules: a written thunk releases its tree, a row's citation is one
    shared block, and a run of row citations is one [Rows] summand (D-0275: [combine] keeps
    its summands in a canonical form whose every reader reads the run it abbreviates, so
-   the proof is the same bytes; "runs of row citations", above [combine]). [Clause],
+   the proof is the same bytes; "runs of row citations", above [combine]); and, for what
+   the hash-consing table keeps (D-0277), a node's citation at coefficient 1 is one block
+   kept in its [cite] field ("a citation of a node is one shared block", above [term]), a
+   written clause's literals and a written [Weaken]'s pairs are a pool's ("a written
+   clause's literals are SHARED", above [table]), both once the table is large
+   ([share_from]), and the bits arm lets go of a linear row's flat tree once its line is
+   written ([forget]). [Clause],
    [Linear] and [Cut] are the first constructors, kept for their single-row uses; their
    comments in the type say what each renders to.
 
@@ -769,6 +775,15 @@ let share_lits = function
   | Linear _ | Cut _ | Resolve _ | Decision _ | Model_row _ | Deferred _ -> ()
 
 let table : Hc.tbl = Hc.create 4096
+
+(* WHEN the memory rules of D-0277 apply: once the table holds [!share_from] written nodes.
+   They are content only, so applying them or not changes no byte, and what they save is
+   proportional to the table: on whirlpool d29 (4.27 M nodes at node 75) 1.3 GB, on a run
+   whose table stays small a few MB, for a cost per node that is not small there (costas13,
+   free search with the proof, +0.85 % instructions per node with the rules always on, a
+   table of a few thousand nodes). A ref so that a test can apply them to a small table. *)
+let share_from = ref (1 lsl 16)
+let[@inline] sharing () = Hc.length table >= !share_from
 let hc_by_level : t list array ref = ref (Array.make 64 [])
 let hc_hi = ref (-1)
 
@@ -791,7 +806,7 @@ let rec hc_written e level =
   if not twin_at_or_below then hc_enter e level
 
 and hc_enter e level =
-  share_lits e;
+  if sharing () then share_lits e;
   Hc.replace table e;
   if level >= Array.length !hc_by_level then (
     let a = Array.make (2 * (level + 1)) [] in
@@ -1105,11 +1120,11 @@ let[@inline] shared_cite e s =
 let term coeff e =
   match e with
   | Model_row id when coeff = 1 -> cite_row id
-  | Clause r when coeff = 1 -> shared_cite e r.cite
-  | Linear r when coeff = 1 -> shared_cite e r.cite
-  | Cut r when coeff = 1 -> shared_cite e r.cite
-  | Combine r when coeff = 1 -> shared_cite e r.cite
-  | Resolve r when coeff = 1 -> shared_cite e r.cite
+  | Clause r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Linear r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Cut r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Combine r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Resolve r when coeff = 1 && sharing () -> shared_cite e r.cite
   | _ -> Term (coeff, citable "term" e)
 
 (* [resolve parts]: the parts are cited (summed) and so cannot be decisions; two is the

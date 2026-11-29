@@ -2412,7 +2412,23 @@ let test_intern_m21t3 () =
    are the same. (1) a citation of a node at coefficient 1 is one block; (2) a written
    clause's literals and a written [Weaken]'s pairs are the pool's; (3) the proof a
    derivation writes is the same whether its citations are shared blocks or fresh ones;
-   (4) [Explanation.forget] drops a flat, never-written tree and nothing else. *)
+   (4) [Explanation.forget] drops a flat, never-written tree and nothing else. The rules
+   (1) and (2) apply once the table holds [Explanation.share_from] nodes, so this test runs
+   with it at 0; [test_share_threshold_d0277] checks the default. *)
+let with_share_from n f =
+  let saved = !Explanation.share_from in
+  Explanation.share_from := n;
+  Fun.protect ~finally:(fun () -> Explanation.share_from := saved) f
+
+let test_share_threshold_d0277 () =
+  let c = Explanation.clause [ Lit.ge "x" 2 ] in
+  check "d0277: below the threshold a node's citation is built fresh"
+    (Explanation.term 1 c != Explanation.term 1 c);
+  check "d0277: and is the same citation"
+    (match (Explanation.term 1 c, Explanation.term 1 c) with
+    | Explanation.Term (1, a), Explanation.Term (1, b) -> a == c && b == c
+    | _ -> false)
+
 let test_shared_d0277 () =
   let lit_x2 () = Lit.ge "x" 2 and lit_y1 () = Lit.ge "y" 1 in
   let c = Explanation.clause [ lit_x2 () ] in
@@ -2541,7 +2557,8 @@ let () =
   test_hashcons_holds_m11t15 ();
   with_hashcons false test_intern_m21t3;
   with_hashcons true test_intern_m21t3;
-  with_hashcons true test_shared_d0277;
+  with_hashcons true (fun () -> with_share_from 0 test_shared_d0277);
+  with_hashcons true test_share_threshold_d0277;
   run_veripb ~name:"justify: a Linear explanation, checked end to end"
     ~build:build_linear_proof;
   run_veripb ~name:"justify: a Cut of two Linears, checked end to end"
