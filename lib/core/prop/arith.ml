@@ -63,6 +63,17 @@
    it is a real cost, not a rounding error: `int_times` over two 0..9 variables is
    about forty rows and ten extra Booleans.
 
+   **The binary form (D-0276), behind BAGUETTE_ARITH_SPLIT=bits.** A case variable of
+   width 1, or wider than lib/flatzinc/arith_aux.ml's threshold, is written in binary
+   instead, y = lo + sum_j 2^j t_j, with one product w_j = t_j * m per digit held by its
+   McCormick rows: O(log w) rows and auxiliaries instead of O(w), every row still a
+   [Linear] and every pruning still [Linear]'s. It propagates less for width >= 2 (a
+   digit of y is fixed only when y's bounds force it), which is why the threshold keeps
+   narrow case variables on the values split; [times_bits_rows] and [div_bits_rows]
+   below state the rows, docs/PROOF-FORMAT.md section 3 the normative text. The default
+   is the values split, every byte as before. The repeated term records of one
+   constraint's rows are shared ([Linear.with_shared_terms], compile.ml), in both forms.
+
    ---------------------------------------------------------------------------
    The rows, per builtin (NORMATIVE -- these are what compile.ml posts)
    ---------------------------------------------------------------------------
@@ -588,9 +599,7 @@ let merge_aff (e : aff) : aff =
   let terms =
     List.filter_map
       (fun i ->
-        match Hashtbl.find_opt h i with
-        | Some c when c <> 0 -> Some (c, i)
-        | _ -> None)
+        match Hashtbl.find_opt h i with Some c when c <> 0 -> Some (c, i) | _ -> None)
       (List.rev !order)
   in
   { e with a_terms = terms }
@@ -617,7 +626,8 @@ let aff_bounds ~bound (a : aff) =
   | _ ->
       let hi = Checked.add (terms_max ~bound a.a_terms) a.a_const in
       let lo =
-        Checked.neg (Checked.add (terms_max ~bound (aff_neg a).a_terms) (Checked.neg a.a_const))
+        Checked.neg
+          (Checked.add (terms_max ~bound (aff_neg a).a_terms) (Checked.neg a.a_const))
       in
       (lo, hi)
 
@@ -626,7 +636,8 @@ let binary_sum (parts : aff list) : aff =
   let _, acc =
     List.fold_left
       (fun (wgt, acc) a -> (Checked.mul 2 wgt, aff_add acc (aff_scale wgt a)))
-      (1, aff_const 0) parts
+      (1, aff_const 0)
+      parts
   in
   acc
 
@@ -651,7 +662,8 @@ let products ~bound ~(m : aff) ~(y : aff) ~base ~bits ~prods ~(w0 : aff option) 
       let t = aff_add y (aff_const (Checked.neg base)) in
       (w, mccormick ~bound ~t ~m ~w ~l ~u acc)
   | [], _, None -> invalid_arg "Arith.products: width 1 needs the product's form"
-  | _, [], _ -> (binary_sum (List.map (fun t -> aff_scale m.a_const (aff_var t)) bits), acc)
+  | _, [], _ ->
+      (binary_sum (List.map (fun t -> aff_scale m.a_const (aff_var t)) bits), acc)
   | _ ->
       let acc =
         List.fold_left2
@@ -662,7 +674,8 @@ let products ~bound ~(m : aff) ~(y : aff) ~base ~bits ~prods ~(w0 : aff option) 
 
 (* int_times(x, y, z) by the binary split: the hull rows, the channel, the products,
    and z = base * x + sum_j 2^j w_j. *)
-let times_bits_rows ~bound ~(x : aff) ~(y : int) ~(z : aff) ~base ~bits ~prods : row list =
+let times_bits_rows ~bound ~(x : aff) ~(y : int) ~(z : aff) ~base ~bits ~prods : row list
+    =
   let ya = aff_var y in
   let acc = times_hull ~bound ~x ~y:(Case_var y) ~z [] in
   let acc = channel_rows ~bound ~y:ya ~base ~bits acc in
@@ -685,8 +698,8 @@ let times_bits_rows ~bound ~(x : aff) ~(y : int) ~(z : aff) ~base ~bits ~prods :
    and, when y's domain straddles zero, the sign Boolean of y ([y_sign]). y = 0 has no
    support: whichever signs hold, a lower and an upper row together ask y >= 1 or
    y <= -1, which is D-0060's division by zero by the same arithmetic. *)
-let div_bits_rows ~bound ~(x : aff) ~(y : int) ~(q : aff) ~(sign : sign) ~base ~bits ~prods
-    ~(y_sign : int option) : row list =
+let div_bits_rows ~bound ~(x : aff) ~(y : int) ~(q : aff) ~(sign : sign) ~base ~bits
+    ~prods ~(y_sign : int option) : row list =
   let ya = aff_var y in
   let acc = div_hull ~bound ~x ~q [] in
   let acc = channel_rows ~bound ~y:ya ~base ~bits acc in

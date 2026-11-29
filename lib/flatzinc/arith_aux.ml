@@ -190,7 +190,11 @@ let div ctx x y q =
         let y_sign = y_sign_bool ctx y in
         { Model.x_sign; y_ge = []; split = Model.Binary { base; bits; prods; y_sign } }
     | _ ->
-        { Model.x_sign = sign_bool ctx x; y_ge = ladder_bools ctx y; split = Model.Values }
+        {
+          Model.x_sign = sign_bool ctx x;
+          y_ge = ladder_bools ctx y;
+          split = Model.Values;
+        }
   in
   Model.Int_div (x, y, q, aux)
 

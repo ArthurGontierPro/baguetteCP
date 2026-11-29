@@ -2162,6 +2162,155 @@ let test_d0272_auto_boundary () =
             [ "t9"; "t8" ]);
       m9_rm_rf dir
 
+(* D-0276: BAGUETTE_ARITH_SPLIT=bits, the binary case split of int_times and int_div, on
+   small models, the threshold lowered by BAGUETTE_ARITH_BITS_ABOVE (the test-only knob,
+   so no test declares a wide domain). For each model and setting: the answer (SAT with
+   the relation holding, or UNSAT) is the values split's, veripb accepts the proof, and
+   the .opb says which form was posted: the default and `bits` at or above the width give
+   the values split byte for byte, `bits` below it a different .opb. A Boolean product
+   takes the binary form at the default threshold and has no auxiliary at all. *)
+let test_d0276_arith_split () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline "FAIL D-0276: bin/main.exe was not found above the test's cwd"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0276" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let models =
+        [
+          ( "times_sat",
+            "var -3..3: x :: output_var;\n\
+             var 0..5: y :: output_var;\n\
+             var -15..15: z :: output_var;\n\
+             constraint int_times(x, y, z);\n\
+             constraint int_le(4, z);\n\
+             solve satisfy;\n",
+            5 );
+          ( "times_unsat",
+            "var 2..5: x :: output_var;\n\
+             var 2..5: y :: output_var;\n\
+             var 0..30: z :: output_var;\n\
+             constraint int_times(x, y, z);\n\
+             constraint int_eq(z, 7);\n\
+             solve satisfy;\n",
+            3 );
+          ( "div_sat",
+            "var -7..7: x :: output_var;\n\
+             var -3..4: y :: output_var;\n\
+             var -7..7: q :: output_var;\n\
+             constraint int_div(x, y, q);\n\
+             constraint int_le(5, x);\n\
+             constraint int_le(y, -2);\n\
+             solve satisfy;\n",
+            7 );
+          ( "div_unsat",
+            "var -7..7: x :: output_var;\n\
+             var -3..4: y :: output_var;\n\
+             var -7..7: q :: output_var;\n\
+             constraint int_div(x, y, q);\n\
+             constraint int_eq(x, -7);\n\
+             constraint int_eq(q, 3);\n\
+             solve satisfy;\n",
+            7 );
+          ( "boolprod",
+            "var 0..1: x :: output_var;\n\
+             var 0..1: y :: output_var;\n\
+             var 0..1: z :: output_var;\n\
+             constraint int_times(x, y, z);\n\
+             constraint int_eq(z, 1);\n\
+             solve satisfy;\n",
+            1 );
+        ]
+      in
+      let veripb = veripb_path () in
+      if veripb = None then (
+        incr failures;
+        print_endline "FAIL D-0276: veripb not found -- the proofs were NOT checked");
+      List.iter
+        (fun (name, text, width) ->
+          let oc = open_out (Filename.concat dir (name ^ ".fzn")) in
+          output_string oc text;
+          close_out oc;
+          let run tag env =
+            let pre = name ^ "_" ^ tag in
+            let rc =
+              Sys.command
+                (Printf.sprintf
+                   "cd %s && env -u BAGUETTE_ARITH_SPLIT -u BAGUETTE_ARITH_BITS_ABOVE %s \
+                    %s %s.fzn --proof %s > %s.out 2> %s.err"
+                   (Filename.quote dir) env (Filename.quote binary) name pre pre pre)
+            in
+            let file ext = read_file (Filename.concat dir (pre ^ ext)) in
+            (match veripb with
+            | Some v ->
+                let vrc, log =
+                  m6_veripb v dir
+                    (Filename.concat dir (pre ^ ".opb"))
+                    (Filename.concat dir (pre ^ ".pbp"))
+                in
+                check (Printf.sprintf "D-0276: veripb accepts %s" pre) (vrc = 0);
+                if vrc <> 0 then print_endline log
+            | None -> ());
+            (rc, file ".out", file ".opb")
+          in
+          let rc_v, out_v, opb_v = run "values" "" in
+          let rc_at, _, opb_at =
+            run "at"
+              (Printf.sprintf "BAGUETTE_ARITH_SPLIT=bits BAGUETTE_ARITH_BITS_ABOVE=%d"
+                 width)
+          in
+          let rc_b, out_b, opb_b =
+            run "below"
+              (Printf.sprintf "BAGUETTE_ARITH_SPLIT=bits BAGUETTE_ARITH_BITS_ABOVE=%d"
+                 (width - 1))
+          in
+          let rc_d, _, opb_d = run "dflt" "BAGUETTE_ARITH_SPLIT=bits" in
+          let unsat out =
+            let k = "=====UNSATISFIABLE=====" in
+            let n = String.length k in
+            let rec go i =
+              i + n <= String.length out && (String.sub out i n = k || go (i + 1))
+            in
+            go 0
+          in
+          check
+            (Printf.sprintf "D-0276: %s, every run exits 0" name)
+            (List.for_all (( = ) 0) [ rc_v; rc_at; rc_b; rc_d ]);
+          check
+            (Printf.sprintf "D-0276: %s, the binary split gives the same verdict" name)
+            (unsat out_v = unsat out_b && out_v <> "" && out_b <> "");
+          check
+            (Printf.sprintf "D-0276: %s, the binary split's .opb differs" name)
+            (opb_b <> opb_v);
+          if width > 1 then (
+            check
+              (Printf.sprintf
+                 "D-0276: %s, bits at the width is the values split, byte for byte" name)
+              (opb_at = opb_v);
+            check
+              (Printf.sprintf
+                 "D-0276: %s, bits at the default threshold is the values split" name)
+              (opb_d = opb_v))
+          else
+            check
+              "D-0276: a Boolean product takes the binary form by default, no auxiliary"
+              (opb_d = opb_b
+              &&
+              let k = "X_INTRODUCED_arith" in
+              let n = String.length k in
+              let rec go i =
+                i + n <= String.length opb_d && (String.sub opb_d i n = k || go (i + 1))
+              in
+              not (go 0)))
+        models;
+      m9_rm_rf dir
+
 let test_m9_no_proof_cli () =
   match m9_binary () with
   | None ->
@@ -3306,6 +3455,7 @@ let () =
   test_m9_no_proof_cli ();
   test_d0272_e2e_takes_pairs ();
   test_d0272_auto_boundary ();
+  test_d0276_arith_split ();
   test_m7t32_std_flags ();
   test_m9t5_default_keeps_proof ();
   test_d0200_heap_budget_cli ();

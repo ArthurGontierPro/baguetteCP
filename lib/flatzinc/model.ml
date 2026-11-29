@@ -703,7 +703,7 @@ let check_assignment (t : t) (values : int array) : bool =
     &&
     match aux.split with
     | Values -> true
-    | Binary { base; bits; prods; y_sign } ->
+    | Binary { base; bits; prods; y_sign } -> (
         let d = value y - base in
         d >= 0
         && List.for_all
@@ -713,7 +713,7 @@ let check_assignment (t : t) (values : int array) : bool =
              (fun t w -> value (Var w) = if truth (Var t) then value m else 0)
              (if prods = [] then [] else bits)
              prods
-        && match y_sign with None -> true | Some s -> truth (Var s) = (value y >= 0)
+        && match y_sign with None -> true | Some s -> truth (Var s) = (value y >= 0))
   in
   let holds (c : constr) =
     match c.k with

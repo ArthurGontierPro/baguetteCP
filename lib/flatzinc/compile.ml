@@ -2815,12 +2815,14 @@ let compile (m : Model.t) : t =
     | Model.Binary { base; bits; prods; y_sign }, Model.Var yi ->
         (* D-0276: the sign of y is the one Boolean defined by a reification here. *)
         let ydef =
-          match y_sign with None -> [] | Some b -> post_ge_def pos ~builtin ~pack:pack_div_guard y 0 b
+          match y_sign with
+          | None -> []
+          | Some b -> post_ge_def pos ~builtin ~pack:pack_div_guard y 0 b
         in
         defs @ ydef
         @ post_arith_rows pos ~builtin ~pack:pack_div_row
-            (Arith.div_bits_rows ~bound ~x:(aff_of x) ~y:yi ~q:(aff_of q) ~sign ~base ~bits
-               ~prods ~y_sign)
+            (Arith.div_bits_rows ~bound ~x:(aff_of x) ~y:yi ~q:(aff_of q) ~sign ~base
+               ~bits ~prods ~y_sign)
     | Model.Binary _, Model.Const _ ->
         Error.failf pos "internal: int_div carries a binary split over a constant divisor"
     | Model.Values, _ ->
