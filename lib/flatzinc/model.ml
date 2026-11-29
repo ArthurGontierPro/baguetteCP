@@ -48,8 +48,21 @@ type operand = Const of int | Var of int
    first operand; it is absent when the declared domain of x settles the sign on its
    own. [y_ge] maps a value v to the index of the Boolean defined as `b_v <-> y >= v`,
    for each v strictly inside the declared domain of the case variable y; the two ends
-   need no Boolean. [Int_abs] uses only [x_sign] and always has [y_ge = []]. *)
-type aux = { x_sign : int option; y_ge : (int * int) list }
+   need no Boolean. [Int_abs] uses only [x_sign] and always has [y_ge = []].
+
+   [split] says which case split the constraint carries (D-0276). [Values] is D-0060's,
+   one group per value of y, over [y_ge]. [Binary] is the split of BAGUETTE_ARITH_SPLIT=bits
+   (lib/flatzinc/arith_aux.ml says when): y = [base] + sum_j 2^j t_j over the Booleans
+   [bits] = [t_0; t_1; ...], and [prods] = [w_0; w_1; ...] the integers defined as
+   w_j = t_j * m, where m is int_times's first operand or int_div's quotient (empty when m
+   is a constant, or when y has width 1, where t_0 = y - base needs no variable at all);
+   [y_sign], for int_div, is `S <-> y >= 0` when y's declared domain straddles zero. A
+   [Binary] split has [y_ge = []]. *)
+type split =
+  | Values
+  | Binary of { base : int; bits : int list; prods : int list; y_sign : int option }
+
+type aux = { x_sign : int option; y_ge : (int * int) list; split : split }
 
 (* `regular` as a native constraint (D-0146: a layered graph of state flags, every pruning
    one `rup`; task M7-T28, the decomposed globals that cost the search most).
@@ -681,9 +694,26 @@ let check_assignment (t : t) (values : int array) : bool =
   (* Each auxiliary Boolean against its own definition: `x_sign <-> x >= 0` and
      `b_v <-> y >= v`. [Int_abs] passes its single operand for both, so its (empty)
      [y_ge] is walked over no values at all. *)
-  let aux_holds x y (aux : aux) =
+  (* [m] is the multiplicand of a [Binary] split's products: int_times's first operand,
+     int_div's quotient (D-0276). Each bit is the binary digit of y - base it stands for,
+     each product t_j * m, the sign of y its sign. *)
+  let aux_holds ~m x y (aux : aux) =
     (match aux.x_sign with None -> true | Some b -> truth (Var b) = (value x >= 0))
     && List.for_all (fun (v, b) -> truth (Var b) = (value y >= v)) aux.y_ge
+    &&
+    match aux.split with
+    | Values -> true
+    | Binary { base; bits; prods; y_sign } ->
+        let d = value y - base in
+        d >= 0
+        && List.for_all
+             (fun (j, t) -> truth (Var t) = ((d lsr j) land 1 = 1))
+             (List.mapi (fun j t -> (j, t)) bits)
+        && List.for_all2
+             (fun t w -> value (Var w) = if truth (Var t) then value m else 0)
+             (if prods = [] then [] else bits)
+             prods
+        && match y_sign with None -> true | Some s -> truth (Var s) = (value y >= 0)
   in
   let holds (c : constr) =
     match c.k with
@@ -736,10 +766,10 @@ let check_assignment (t : t) (values : int array) : bool =
        the decomposition and the store had parted company. *)
     | Int_times (a, b, c, aux) ->
         Exact.(compare (mul (of_int (value a)) (of_int (value b))) (of_int (value c))) = 0
-        && aux_holds a b aux
+        && aux_holds ~m:a a b aux
     | Int_div (a, b, c, aux) ->
-        value b <> 0 && value a / value b = value c && aux_holds a b aux
-    | Int_abs (a, c, aux) -> value c = abs (value a) && aux_holds a a aux
+        value b <> 0 && value a / value b = value c && aux_holds ~m:c a b aux
+    | Int_abs (a, c, aux) -> value c = abs (value a) && aux_holds ~m:a a a aux
     (* all_different (M4-T1), the relation itself: no pair of operands shares a value.
        Written as the quadratic scan and not as a sorted-list or hashtable test, because
        the oracle is written to be obviously right (see the header) and because a scope

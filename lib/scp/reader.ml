@@ -417,6 +417,7 @@ let actx st pos =
   {
     F.Arith_aux.bounds = bounds st;
     fresh = (fun () -> fresh_bool st pos "arith");
+    fresh_int = (fun lo hi -> new_aux st pos "arith" (Model.Drange (lo, hi)));
     name = (fun i -> st.vars.(i).Model.v_name);
     where = (fun () -> Pos.to_string pos);
   }

@@ -1130,6 +1130,11 @@ let build_constraint env (c : Ast.constraint_item) =
     {
       Arith_aux.bounds = var_bounds;
       fresh = fresh_bool;
+      fresh_int =
+        (fun lo hi ->
+          let n = env.naux in
+          env.naux <- n + 1;
+          new_var env (Printf.sprintf "X_INTRODUCED_arith_%d" n) (Model.Drange (lo, hi)) pos);
       name =
         (fun i ->
           match var_at env i with Some v -> v.Model.v_name | None -> string_of_int i);

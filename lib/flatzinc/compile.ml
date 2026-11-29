@@ -2787,12 +2787,21 @@ let compile (m : Model.t) : t =
           | Model.Const n -> ([], Checked.neg n)
         in
         defs @ post_eq pos (normalise_terms (tx @ tz)) (Checked.neg (Checked.add cx cz))
-    | Model.Var _ ->
-        let sign = arith_sign pos ~builtin x aux in
-        defs
-        @ post_arith_rows pos ~builtin ~pack:pack_times_row
-            (Arith.times_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~z:(aff_of z) ~sign
-               ~ge:aux.Model.y_ge)
+    | Model.Var yi -> (
+        match aux.Model.split with
+        | Model.Values ->
+            let sign = arith_sign pos ~builtin x aux in
+            defs
+            @ post_arith_rows pos ~builtin ~pack:pack_times_row
+                (Arith.times_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~z:(aff_of z) ~sign
+                   ~ge:aux.Model.y_ge)
+        | Model.Binary { base; bits; prods; y_sign = _ } ->
+            (* D-0276, BAGUETTE_ARITH_SPLIT=bits: no guard to define, the bits and the
+               products are defined by the rows themselves (the channel, McCormick). *)
+            defs
+            @ post_arith_rows pos ~builtin ~pack:pack_times_row
+                (Arith.times_bits_rows ~bound ~x:(aff_of x) ~y:yi ~z:(aff_of z) ~base
+                   ~bits ~prods))
   in
   (* q = x div y. There is no linear path here at any arity: truncation toward zero is
      decided by the sign of x (D-0033: division rounds toward zero as a relation), so even
@@ -2802,10 +2811,23 @@ let compile (m : Model.t) : t =
     let builtin = "int_div" in
     let defs = post_aux_defs pos ~builtin ~pack:pack_div_guard x y aux in
     let sign = arith_sign pos ~builtin x aux in
-    defs
-    @ post_arith_rows pos ~builtin ~pack:pack_div_row
-        (Arith.div_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~q:(aff_of q) ~sign
-           ~ge:aux.Model.y_ge)
+    match (aux.Model.split, y) with
+    | Model.Binary { base; bits; prods; y_sign }, Model.Var yi ->
+        (* D-0276: the sign of y is the one Boolean defined by a reification here. *)
+        let ydef =
+          match y_sign with None -> [] | Some b -> post_ge_def pos ~builtin ~pack:pack_div_guard y 0 b
+        in
+        defs @ ydef
+        @ post_arith_rows pos ~builtin ~pack:pack_div_row
+            (Arith.div_bits_rows ~bound ~x:(aff_of x) ~y:yi ~q:(aff_of q) ~sign ~base ~bits
+               ~prods ~y_sign)
+    | Model.Binary _, Model.Const _ ->
+        Error.failf pos "internal: int_div carries a binary split over a constant divisor"
+    | Model.Values, _ ->
+        defs
+        @ post_arith_rows pos ~builtin ~pack:pack_div_row
+            (Arith.div_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~q:(aff_of q) ~sign
+               ~ge:aux.Model.y_ge)
   in
   let post_int_abs pos x z aux =
     let builtin = "int_abs" in

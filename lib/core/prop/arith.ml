@@ -408,11 +408,11 @@ let is_neg = function
    [x] and [z] are affine so that a constant operand folds; [y] must be a variable,
    because the case split IS its ladder. lib/flatzinc/compile.ml takes the linear path
    when y is a constant, where x * c = z is one equality and none of this is needed. *)
-let times_rows ~bound ~(x : aff) ~(y : case) ~(z : aff) ~(sign : sign) ~ge : row list =
-  let ge = lookup ge in
-  let ylo, yhi = case_bounds ~bound y in
-  let s = is_nonneg sign and ns = is_neg sign in
-  let acc = ref [] in
+(* The HULL rows of int_times, pushed onto [acc0] (most recent first). Shared by the
+   values split and the binary split (D-0276), in the order [times_rows] always pushed
+   them. *)
+let times_hull ~bound ~(x : aff) ~(y : case) ~(z : aff) acc0 =
+  let acc = ref acc0 in
   (* The HULL rows, and the one place [Interval] is on this path. They are unguarded
      and hold of every assignment the declaration allows, so they need no cushion, and
      they are what gives z a bound at the root instead of only once y is fixed.
@@ -464,6 +464,13 @@ let times_rows ~bound ~(x : aff) ~(y : case) ~(z : aff) ~(sign : sign) ~ge : row
             acc := emit ~bound ~guards:[] x b.Interval.hi !acc;
             acc := emit ~bound ~guards:[] (aff_neg x) (Checked.neg b.Interval.lo) !acc)
   | _ -> ());
+  !acc
+
+let times_rows ~bound ~(x : aff) ~(y : case) ~(z : aff) ~(sign : sign) ~ge : row list =
+  let ge = lookup ge in
+  let ylo, yhi = case_bounds ~bound y in
+  let s = is_nonneg sign and ns = is_neg sign in
+  let acc = ref (times_hull ~bound ~x ~y ~z []) in
   for v = ylo to yhi do
     let d = aff_add z (aff_scale (Checked.neg v) x) in
     let a = at_least ~ylo ~ge v and b = at_most ~yhi ~ge v in
@@ -481,11 +488,10 @@ let times_rows ~bound ~(x : aff) ~(y : case) ~(z : aff) ~(sign : sign) ~ge : row
    group, no ladder), because truncation is decided by the sign of x and a constant
    divisor keeps that split. There is no arm for v = 0: it is in the loop like any other
    value, and the window |v| - 1 = -1 is what makes it unsatisfiable. *)
-let div_rows ~bound ~(x : aff) ~(y : case) ~(q : aff) ~(sign : sign) ~ge : row list =
-  let ge = lookup ge in
-  let ylo, yhi = case_bounds ~bound y in
-  let s = is_nonneg sign and ns = is_neg sign in
-  let acc = ref [] in
+(* The hull rows of int_div, |q| <= max |x|, pushed onto [acc0]. Shared by the values
+   split and the binary split (D-0276). *)
+let div_hull ~bound ~(x : aff) ~(q : aff) acc0 =
+  let acc = ref acc0 in
   (* The hull row, and a place [Interval.quotient_filter] must NOT be used. It is the
      filter for the EXACT relation x * y = z, and truncated division is not that
      relation: for x in [1, 1] and y in [2, 2] it returns [ceil(1/2), floor(1/2)],
@@ -510,6 +516,13 @@ let div_rows ~bound ~(x : aff) ~(y : case) ~(q : aff) ~(sign : sign) ~ge : row l
         acc := emit ~bound ~guards:[] q w !acc;
         acc := emit ~bound ~guards:[] (aff_neg q) w !acc)
   | _ -> ());
+  !acc
+
+let div_rows ~bound ~(x : aff) ~(y : case) ~(q : aff) ~(sign : sign) ~ge : row list =
+  let ge = lookup ge in
+  let ylo, yhi = case_bounds ~bound y in
+  let s = is_nonneg sign and ns = is_neg sign in
+  let acc = ref (div_hull ~bound ~x ~q []) in
   for v = ylo to yhi do
     let d = aff_add x (aff_scale (Checked.neg v) q) in
     let w = Stdlib.abs v - 1 in
@@ -529,6 +542,184 @@ let div_rows ~bound ~(x : aff) ~(y : case) ~(q : aff) ~(sign : sign) ~ge : row l
     acc := emit ~bound ~guards:[ a; b ] (aff_neg d) w !acc
   done;
   List.rev !acc
+
+(* ------------------------------------------------- the binary split (D-0276)
+
+   Under BAGUETTE_ARITH_SPLIT=bits (lib/flatzinc/arith_aux.ml decides which constraint
+   gets it) the case variable y is not enumerated. It is written in binary,
+
+     y = base + sum_j 2^j t_j                                  (the CHANNEL, two rows)
+
+   over fresh Booleans t_j, and each partial product w_j = t_j * m (m: int_times's x,
+   int_div's q) is a fresh integer held by the four McCormick rows of a 0/1 factor, with
+   [l, u] the DECLARED bounds of m:
+
+     w - u t <= 0        -w + l t <= 0        w - m - l t <= -l        -w + m + u t <= u
+
+   At t = 0 the first two pin w = 0 (l <= 0 <= u holds for w's declared hull, and the
+   other two are slack); at t = 1 the last two pin w = m. For a Boolean product
+   (m, t, w all 0..1) they are z <= y, z <= x, z >= x + y - 1 and a vacuous fourth.
+   int_times then states z = base * x + sum_j 2^j w_j (two rows). When y has width 1
+   there is no fresh variable at all: t_0 = y - base and w_0 = z - base * x are affine,
+   and the four rows are over x, y, z alone.
+
+   Every row is an ordinary [Linear] (a [Times_row] or [Div_row] face), so every pruning
+   is [Linear]'s, as in the values split: no new proof shape. What changes is strength:
+   a bit of y is fixed only when y's bounds force it, so for width >= 2 the split
+   propagates less than one group per value (D-0276 section 3 gives the example), and
+   the threshold in arith_aux.ml keeps narrow case variables on the values split.
+
+   A row the declared box already satisfies whatever the guards say is not posted
+   ([emit_live]), e.g. `-z <= 0` for a 0..1 z. Only this split drops them: the values
+   split posts every row it always posted, byte for byte. *)
+
+(* Merge repeated variables and drop zero coefficients, so that a vacuity test reads the
+   row as compile.ml will post it ([normalise_terms] does the same afterwards). *)
+let merge_aff (e : aff) : aff =
+  let h = Hashtbl.create 8 and order = ref [] in
+  List.iter
+    (fun (c, i) ->
+      match Hashtbl.find_opt h i with
+      | None ->
+          Hashtbl.replace h i c;
+          order := i :: !order
+      | Some c0 -> Hashtbl.replace h i (Checked.add c0 c))
+    e.a_terms;
+  let terms =
+    List.filter_map
+      (fun i ->
+        match Hashtbl.find_opt h i with
+        | Some c when c <> 0 -> Some (c, i)
+        | _ -> None)
+      (List.rev !order)
+  in
+  { e with a_terms = terms }
+
+let emit_live ~bound ~guards (e : aff) rhs acc =
+  let e = merge_aff e in
+  if Checked.add (terms_max ~bound e.a_terms) e.a_const <= rhs then acc
+  else emit ~bound ~guards e rhs acc
+
+(* The McCormick rows of w = t * m for a 0/1 t, m declared over [l, u]. *)
+let mccormick ~bound ~(t : aff) ~(m : aff) ~(w : aff) ~l ~u acc =
+  let acc = emit_live ~bound ~guards:[] (aff_add w (aff_scale (Checked.neg u) t)) 0 acc in
+  let acc = emit_live ~bound ~guards:[] (aff_add (aff_neg w) (aff_scale l t)) 0 acc in
+  let acc =
+    emit_live ~bound ~guards:[]
+      (aff_add (aff_add w (aff_neg m)) (aff_scale (Checked.neg l) t))
+      (Checked.neg l) acc
+  in
+  emit_live ~bound ~guards:[] (aff_add (aff_add (aff_neg w) m) (aff_scale u t)) u acc
+
+let aff_bounds ~bound (a : aff) =
+  match a.a_terms with
+  | [] -> (a.a_const, a.a_const)
+  | _ ->
+      let hi = Checked.add (terms_max ~bound a.a_terms) a.a_const in
+      let lo =
+        Checked.neg (Checked.add (terms_max ~bound (aff_neg a).a_terms) (Checked.neg a.a_const))
+      in
+      (lo, hi)
+
+(* sum_j 2^j a_j, the binary weights over a list of affine pieces, low digit first. *)
+let binary_sum (parts : aff list) : aff =
+  let _, acc =
+    List.fold_left
+      (fun (wgt, acc) a -> (Checked.mul 2 wgt, aff_add acc (aff_scale wgt a)))
+      (1, aff_const 0) parts
+  in
+  acc
+
+(* The channel y = base + sum_j 2^j t_j, as two rows. Nothing when there are no bits
+   (width 1: t_0 is y - base itself). *)
+let channel_rows ~bound ~(y : aff) ~base ~(bits : int list) acc =
+  match bits with
+  | [] -> acc
+  | _ ->
+      let e = aff_add y (aff_neg (binary_sum (List.map aff_var bits))) in
+      let e = aff_add e (aff_const (Checked.neg base)) in
+      let acc = emit_live ~bound ~guards:[] e 0 acc in
+      emit_live ~bound ~guards:[] (aff_neg e) 0 acc
+
+(* The partial products and their McCormick rows: returns (p, acc) where p is the affine
+   form of m * (y - base) = sum_j 2^j w_j. [prods = []] with bits: m is a constant c and
+   w_j is c * t_j. No bits (width 1): one product, w_0 = [w0] given by the caller. *)
+let products ~bound ~(m : aff) ~(y : aff) ~base ~bits ~prods ~(w0 : aff option) acc =
+  let l, u = aff_bounds ~bound m in
+  match (bits, prods, w0) with
+  | [], _, Some w ->
+      let t = aff_add y (aff_const (Checked.neg base)) in
+      (w, mccormick ~bound ~t ~m ~w ~l ~u acc)
+  | [], _, None -> invalid_arg "Arith.products: width 1 needs the product's form"
+  | _, [], _ -> (binary_sum (List.map (fun t -> aff_scale m.a_const (aff_var t)) bits), acc)
+  | _ ->
+      let acc =
+        List.fold_left2
+          (fun acc t w -> mccormick ~bound ~t:(aff_var t) ~m ~w:(aff_var w) ~l ~u acc)
+          acc bits prods
+      in
+      (binary_sum (List.map aff_var prods), acc)
+
+(* int_times(x, y, z) by the binary split: the hull rows, the channel, the products,
+   and z = base * x + sum_j 2^j w_j. *)
+let times_bits_rows ~bound ~(x : aff) ~(y : int) ~(z : aff) ~base ~bits ~prods : row list =
+  let ya = aff_var y in
+  let acc = times_hull ~bound ~x ~y:(Case_var y) ~z [] in
+  let acc = channel_rows ~bound ~y:ya ~base ~bits acc in
+  let zx = aff_add z (aff_neg (aff_scale base x)) in
+  let w0 = match bits with [] -> Some zx | _ -> None in
+  let p, acc = products ~bound ~m:x ~y:ya ~base ~bits ~prods ~w0 acc in
+  let acc =
+    match bits with
+    | [] -> acc
+    | _ ->
+        let e = aff_add zx (aff_neg p) in
+        let acc = emit_live ~bound ~guards:[] e 0 acc in
+        emit_live ~bound ~guards:[] (aff_neg e) 0 acc
+  in
+  List.rev acc
+
+(* int_div(x, y, q) by the binary split: the hull row, the channel, the products of
+   q y spelled inline as p = base q + sum_j 2^j w_j, and the window rows over the
+   remainder r = x - p with |y| - 1 in place of D-0060's |v| - 1, under the sign of x
+   and, when y's domain straddles zero, the sign Boolean of y ([y_sign]). y = 0 has no
+   support: whichever signs hold, a lower and an upper row together ask y >= 1 or
+   y <= -1, which is D-0060's division by zero by the same arithmetic. *)
+let div_bits_rows ~bound ~(x : aff) ~(y : int) ~(q : aff) ~(sign : sign) ~base ~bits ~prods
+    ~(y_sign : int option) : row list =
+  let ya = aff_var y in
+  let acc = div_hull ~bound ~x ~q [] in
+  let acc = channel_rows ~bound ~y:ya ~base ~bits acc in
+  let p, acc = products ~bound ~m:q ~y:ya ~base ~bits ~prods ~w0:None acc in
+  let p = aff_add p (aff_scale base q) in
+  let r = aff_add x (aff_neg p) in
+  let sx = is_nonneg sign and nsx = is_neg sign in
+  let sy, nsy =
+    match y_sign with
+    | Some b -> (Lit { g_var = b; g_pos = true }, Lit { g_var = b; g_pos = false })
+    | None ->
+        let lo, _ = bound y in
+        if lo >= 0 then (Always, Never) else (Never, Always)
+  in
+  let one = aff_const 1 in
+  (* r - y <= -1 is r <= y - 1, and so on: each row moves its constant 1 to the left. *)
+  let r_le_y = aff_add (aff_add r (aff_neg ya)) one
+  and r_le_ny = aff_add (aff_add r ya) one
+  and nr_le_y = aff_add (aff_add (aff_neg r) (aff_neg ya)) one
+  and nr_le_ny = aff_add (aff_add (aff_neg r) ya) one in
+  let acc = emit_live ~bound ~guards:[ sx ] (aff_neg r) 0 acc in
+  let acc = emit_live ~bound ~guards:[ nsx ] r 0 acc in
+  let acc = emit_live ~bound ~guards:[ sx; sy ] r_le_y 0 acc in
+  let acc = emit_live ~bound ~guards:[ sx; nsy ] r_le_ny 0 acc in
+  let acc = emit_live ~bound ~guards:[ nsx; sy ] nr_le_y 0 acc in
+  let acc = emit_live ~bound ~guards:[ nsx; nsy ] nr_le_ny 0 acc in
+  (* The sign-free union, R5/R6's role: until x's sign is settled the rows above are all
+     cushioned, and these are what bound the remainder. *)
+  let acc = emit_live ~bound ~guards:[ sy ] r_le_y 0 acc in
+  let acc = emit_live ~bound ~guards:[ sy ] nr_le_y 0 acc in
+  let acc = emit_live ~bound ~guards:[ nsy ] r_le_ny 0 acc in
+  let acc = emit_live ~bound ~guards:[ nsy ] nr_le_ny 0 acc in
+  List.rev acc
 
 (* int_abs(x, z): A1..A4 of the header. No ladder, so no [ge] and no loop. *)
 let abs_rows ~bound ~(x : aff) ~(z : aff) ~(sign : sign) : row list =
