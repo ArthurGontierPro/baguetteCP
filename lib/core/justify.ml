@@ -1077,6 +1077,15 @@ let emit_summand ~emit ctx = function
       in
       [ Pol.mul (Pol.id id) c ]
   | Explanation.Weaken lits -> emit_weaken ctx lits
+  (* D-0275: a run of row citations, one fragment per row in order -- the fragments its
+     [Term (1, Model_row id)]s rendered (a [Model_row] is its own id, no line written). *)
+  | Explanation.Rows { first; last } ->
+      let step = if first < last then 1 else -1 in
+      let rec down i acc =
+        let acc = Pol.mul (Pol.id i) 1 :: acc in
+        if i = first then acc else down (i - step) acc
+      in
+      down last []
 
 (* The origin of a [Combine] line, which the writer's audit keeps for as long as the line
    is live. It renders two integers, so every line of one shape can share one closure
@@ -1152,7 +1161,7 @@ let combine_line ~emit ctx summands divisor =
   let expr = if divisor <= 1 then expr else Pol.div expr divisor in
   (* The count now, so that the origin, which the audit keeps for as long as the line
      is live, holds two integers and not the summands. *)
-  (expr, combine_origin ctx (List.length summands) divisor)
+  (expr, combine_origin ctx (Explanation.summand_count summands) divisor)
 
 let emit_combine ~emit ~claim ctx summands divisor =
   let expr, origin = combine_line ~emit ctx summands divisor in
@@ -1244,7 +1253,7 @@ let ladder_part ctx neg_facts_rev ~extra summands =
           match bits_summand_fragment ~ladder:true ctx neg_facts_rev s with
           | Some f -> t := add !t f
           | None -> ()))
-    summands;
+    (Explanation.expand_rows summands);
   let acc = List.fold_left add (List.fold_left add !t extra) (List.rev !rows_rev) in
   match acc with
   | Some e -> e
@@ -1314,7 +1323,9 @@ let emit_bits_resolve ctx ~origin ~(concludes : Reason.fact option) parts =
       | Explanation.Model_row id -> Pol.id id
       | Explanation.Combine { summands; divisor; _ } ->
           let frags =
-            List.filter_map (bits_summand_fragment ctx neg_facts_rev) summands
+            List.filter_map
+              (bits_summand_fragment ctx neg_facts_rev)
+              (Explanation.expand_rows summands)
           in
           let expr = bits_sum frags in
           Pol.saturate (if divisor <= 1 then expr else Pol.div expr divisor)
@@ -1576,7 +1587,11 @@ let emit_bits_combine ctx ~origin ~(concludes : Reason.fact option) summands div
     state_clause ctx clause cid;
     (cid, clause))
   else
-    let frags = List.filter_map (bits_summand_fragment ctx neg_facts_rev) summands in
+    let frags =
+      List.filter_map
+        (bits_summand_fragment ctx neg_facts_rev)
+        (Explanation.expand_rows summands)
+    in
     let expr = bits_sum frags in
     let expr = if divisor <= 1 then expr else Pol.div expr divisor in
     let claim =
@@ -1617,7 +1632,7 @@ let rec is_bits_derivation (e : Explanation.t) =
   let summand = function
     | Explanation.Term (_, t) -> (
         match Explanation.force t with Explanation.Model_row _ -> true | _ -> false)
-    | Explanation.Linear_term _ -> true
+    | Explanation.Linear_term _ | Explanation.Rows _ -> true
     | Explanation.Weaken _ | Explanation.Defining _ -> false
   in
   match Explanation.force e with

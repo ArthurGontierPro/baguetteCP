@@ -302,9 +302,11 @@ let cite c id = Explanation.term c (Explanation.model_row id)
 
 (* [c] x the ladder chain `x_ge_j - x_ge_m >= 0`, j < m (gcc's [rung_summands]). *)
 let rung_summands t ~c x ~from_ ~to_ =
-  List.map
-    (fun u -> cite c (cid_of "ladder rung" (Encoding.consistency_id t.enc x u)))
-    (range from_ (to_ - 1))
+  let rung u = cid_of "ladder rung" (Encoding.consistency_id t.enc x u) in
+  (* At coefficient 1 the chain is a run of row citations, built as one (D-0275,
+     [Explanation.cite_rows]); the same summands, as [combine] would store them. *)
+  if c = 1 then Explanation.cite_rows rung from_ (to_ - 1)
+  else List.map (fun u -> cite c (rung u)) (range from_ (to_ - 1))
 
 (* [c] x `I_i >= 1` for a compulsory task, as far as the ladder takes it. Only a ROOT
    bound is walked onto the window by a chain; its leftover is then the bound itself,

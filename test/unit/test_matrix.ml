@@ -413,8 +413,10 @@ let walk_explanation e =
             | Explanation.Weaken _ -> ()
             (* M4-T7: a [Defining] cites an id, but one resolved at emit time rather
                than named in the value, so there is nothing here to walk into. *)
-            | Explanation.Defining _ -> ())
-          summands
+            | Explanation.Defining _ -> ()
+            (* D-0275: a run of model rows, read expanded below *)
+            | Explanation.Rows _ -> ())
+          (Explanation.expand_rows summands)
     (* M8-bits-encoding-T3 (D-0134): a choice derivation is one `pol` over its parts. *)
     | Explanation.Resolve { parts; _ } -> List.iter (go ~in_pol:true) parts
     | Explanation.Deferred _ -> ()

@@ -36661,3 +36661,371 @@ What is left is held by explanation.ml's table and the trace, not by alldiff (se
 ### 8. Revert
 
 Commits on `wave120-whirl`: `d18937a9` (rules 1 and 2), `a2e62708` (lanes amo-free-axiom, amo-alo-base), `465831fa` (rule 3), `c631f7aa` (single-holder axioms in one `Weaken`), `36b2ad55` (rule 4, lane amo-base-dup). Reverting `465831fa`, `c631f7aa` and `36b2ad55` keeps every row a trail entry carries as main's (rules 1 and 2 only: d21 at 26 nodes 427 MB, 2.28 GB); reverting all five restores main's alldiff.ml. Nothing outside alldiff.ml and test_mutation.ml changed. Results, scripts and logs: `/cluster/arthur/baguette-results/whirl/` (README first).
+
+## D-0275  [AUTONOME] M21-memory-T3 / M18-coverage-T9, the reasons kind of D-0265: a trail entry keeps what the solver will need. Byte-identical. A run of row citations is one summand (tdtsp, an element entry 2.9 MB to 94 KB at node 41), gcc reads its reason and its snapshot back from the trail cut (warehouse, a gcc entry 177 to 195 KB to 0.7 KB), element's closures keep sorted arrays and make a value's derivation thunk when it is first forced. At 8 GiB and 300 s, refused with proof 7 -> 4 of the eight (both tdtsp search to the time limit, 20_56 with 11 solutions), without proof 3 -> 1; the ten tuning-set instances -23.5 % live at node 500 (connect -32 %). Releasing D-0223's wrapper trees still changes proof bytes and is left
+
+**Status**: DONE on `wave121-reasons` (agent-reasons, 2026-11-28/29), not merged. [AUTONOME] because
+mechanism 1 adds a constructor to `Explanation.summand` (`Rows`) and mechanism 2 an arm to
+`Reason.t` (`Rebuilt`), two types whose shape the project's rules leave to the user. Neither changes
+what is computed or written. Every proof byte, every search counter and every work counter is main's.
+Base: origin/main `769e697a`, release md5 `ba0e75a558f46d27124b1b40a1ea5499`. Final code: commit
+`e24bedd9`, release md5 `1d83f684e6a5cd63c1ebb35194a960aa`, dev md5 `9fb46530`. Probe:
+`bench/reasons/build_probe.sh` (D-0273's probe plus `bench/reasons/census.patch`, never committed to
+`lib/` or `bin/`), on main md5 `5f4106dd`, on the final code `572ee60d`. Runs on fataepyc-06 in
+`/scratch/arthur/reasons-work/`. Results and logs: `/cluster/arthur/baguette-results/reasons/`
+(README first). ROADMAP: the M18-coverage-T9 and M21-memory-T3 rows are annotated, no row added.
+
+### 1. The population on today's main
+
+The eight instances D-0265 put in the reasons kind, rerun with main's release binary in the series'
+setting (16 GiB address space, `--max-heap-mb 8192`, `MemoryMax=32G`, `--stats -f`, 300 s).
+
+| instance | with proof | without proof |
+|---|---|---|
+| tdtsp 20_56 | REFUSED at node 42 (8.7 GB) | time limit, 8079 nodes, 13 solutions (0.6 GB) |
+| tdtsp 20_25 | REFUSED at node 62 (8.7 GB) | time limit, 18443 nodes, 24 solutions (0.8 GB) |
+| warehouse oly20 | time limit, 1817 nodes (8.3 GB) | time limit, 1867 nodes (8.4 GB) |
+| warehouse wlp02 | REFUSED at node 782 (8.7 GB) | REFUSED at node 941 (8.7 GB) |
+| warehouse wlp22 | REFUSED at node 25 (8.7 GB) | REFUSED at node 79 (8.8 GB) |
+| nside HARD | REFUSED at node 705 (8.7 GB) | time limit, 8544 nodes, 57 solutions (10.8 GB) |
+| nside MEDIUM | REFUSED at node 754 (8.8 GB) | time limit, 5869 nodes, 37 solutions (11.8 GB) |
+| ihtc i11 | REFUSED at node 775 (8.9 GB) | REFUSED at node 1037, 1 solution (8.7 GB) |
+
+Seven of the eight are still refused with proof and three without. The probe of section 2 says that
+only five of them are still the reasons kind. On the two nside and on ihtc i11 the trail is 10 %, 9 %
+and 0.4 % of the live heap at node 400 (496, 353 and 24 MB of 4 900, 3 980 and 6 109 MB). What fills
+those heaps is the model (`int_times` instances, `engine.watch`, the front end), the kind D-0273
+works on, and their entries are the generic 470 bytes of a deferred pruning (section 7). The five that
+are still the reasons kind are the two tdtsp (refused with proof only, at 42 and 62 nodes) and the
+three warehouse.
+
+### 2. What an entry holds, measured
+
+The probe walks the live heap after a full major collection (D-0218's census, D-0273's version) and
+charges the trail ENTRY BY ENTRY. The roots registered before the trail (the model, the engine, the
+encoding, the hash-consing table, the writer) are walked first, so an entry is charged only for what
+the model does not already hold, and a block two entries share goes to the older one. Each entry is
+split in parts, walked in this order: its old and new domains, its reason (a `Later`'s closure and
+what it captures), a bulk entry's per-value closure, the analysis memo, the arena value's own
+blocks, the tree memoised on the arena thunk, what the thunk's closure captures, the trees memoised
+on thunks that closure reaches, an eager arena value, the record. A scan of every `Combine` the
+entries reach counts its summands and the runs of consecutive row citations among them.
+
+Before the fixes, at equal nodes (bytes per entry, main's binary):
+
+| instance, node | propagator | entries | mean | max | what the big ones hold |
+|---|---|---|---|---|---|
+| tdtsp 20_56, 41 | array_int_element | 1 243 | 2 909 915 | 903 883 640 | the per-value derivations of bulk entries (D-0268), forced by the conflicts that cite a removed value and kept by the wrapper thunk (D-0223): 302 000 `Combine`s holding 145.8 M summands, 145.2 M of them row citations in 306 000 runs of consecutive ids, 3 words of list cell each |
+| warehouse oly20, 1 000 | global_cardinality | 13 871 | 177 149 | 424 576 | the reason, an eager list naming every variable of the scope (3 300 facts, most of them a variable at its declared minimum with no literal, there for the scope check of D-0026), and the pass's snapshot list captured by the derivation |
+| warehouse oly20, 1 000 | array_int_element | 31 985 | 6 692 | 7 808 | the per-value closure of a bulk entry: the carried values as a hash table (a 256-bucket array and 4 words a value), the live positions as a list |
+| warehouse wlp02, 400 | global_cardinality | 13 089 | 194 538 | 495 256 | as oly20 |
+| warehouse wlp22, 15 | global_cardinality | 13 | 800 461 | 800 768 | half the reason, half the snapshot (one pass per push) |
+| tdtsp 20_25, 40 | array_int_element | 1 303 | 31 748 | 432 800 | as tdtsp 20_56, earlier in the run |
+| connect 0083_02 (tuning set), 500 | array_int_element | 1 071 | 1 035 022 | 20 148 488 | 2.68 M per-value thunk pairs of bulk entries, made when a settle walk CITES the value (`Store.reasons_under`), never forced: 51 words a value |
+| nside HARD, 400 | int_times, reified rows, int_lin_le | 790 613 | 470 to 670 | 180 456 | the generic deferred pruning (section 7); int_lin_le's largest hold a tree memoised by the trace's bits-arm test |
+
+On tdtsp 20_56 at the 4 GiB crossing (node 42) the same scan finds 151.8 M summands in the entries,
+151.2 M of them row citations in 318 000 runs (longest 1 991), and 52.5 M more in the hash-consing
+table (136 000 runs). That is 5.0 GB of list cells, each run worth two integers.
+
+### 3. Mechanism 1: a run of row citations is one summand (commits `ebbe878a`, `fcb1a3e7`)
+
+THE RULE. `Explanation.combine` stores its summands in a CANONICAL form. Every maximal run of two or
+more `Term (1, Model_row id)` whose ids step by +1 (or by -1) is one `Rows { first; last }` block,
+the runs taken greedily from the left. The form is a function of the EXPANDED sequence (the `Term`s
+the summands stand for), so two builds have equal summand lists exactly when their expanded
+sequences are equal, whatever pieces their producers handed over. Element, gcc and cumulative build
+their ladder citations as runs (`Explanation.cite_rows f lo hi`, which never allocates the list cell
+per rung), and `combine` merges across the boundaries of what it is given.
+
+WHY EVERY BYTE IS THE SAME. A `Rows` is read as the run it abbreviates by every reader of a
+`Combine`'s summands. `Justify.emit_summand` renders one fragment per row in order, the fragments the
+`Term`s rendered, and the line's origin counts the expanded summands. The bits arm expands it before
+reading. `Pb_analysis.cited_ids` cites every row of it in order. The owners walks (`lits`,
+`top_weaken_owners`, `Store.reverse_owners`) skip it as they skip a `Term` over a model row, and
+`Search.weakened_row_only`, `same_derivation` and `to_string` read the run. Hashing and comparing
+the canonical form answer what hashing and comparing the expanded lists answered, so the hash-consing
+table finds the same nodes and the same lines are cited or written. No reader asks for a row
+citation's physical block (a `Model_row` is compared by its id everywhere, D-0223 section 4).
+
+WHAT IT COSTS. One scan of the summands at each `combine`, which allocates only when two adjacent
+pieces merge, against the list cell per rung the producers no longer build. The first version kept
+the run being built in a mutable record, and its write barrier cost +1.9 % instructions per node
+with the proof on handball12 and costas13; the builder is now a loop over immutable accumulators
+(`fcb1a3e7`), and cumulative's chains are built as runs so that `combine` has nothing to merge on
+rcpsp. In clarity, one constructor whose meaning is a sequence of another. A future reader of
+summands must handle it, and the compiler's exhaustiveness check finds every match that does not
+(six in `lib/`, five in `test/`, each adapted to read the expansion).
+
+MEASURED. tdtsp 20_56 at node 41, live 3 794 to 284 MB, the element entries 2 909 915 to 117 854
+bytes each (max 904 MB to 12.6 MB), and the scan finds 900 628 summands where it found 145.8 M. At 36
+nodes with proof and no budget, peak RSS 3 829 to 513 MB and wall 32.2 to 18.7 s, the same `.pbp`.
+
+### 4. Mechanism 2: gcc reads its reason and its snapshot back from the trail cut (commits `27760d94`, `103a7238`)
+
+THE RULE. A gcc pass takes a `Store.history` with its snapshot. A push keeps that cut and the
+indices of its scope (the terms that declare the value or the interval, a static set). Its reason is
+a new arm, `Reason.Rebuilt`, whose closure rebuilds the list the eager code built by reading the
+bounds back from the cut (`bounds_at`, `Store.lo_at` and `hi_at`), at the first ask, and keeps it from
+then on (an entry nothing asks for, most of them in a dive, keeps nothing). Its derivations rebuild
+the snapshots they read when they are forced, the root flags included (`snap_at`,
+`Store.lo_support_at` and `at_root_at`), and the free lines of a capacity derivation read the
+declared terms alone, since they never read a current bound.
+
+WHY IT IS THE SAME LIST AND THE SAME TREE. While a push's entry is on the trail every position below
+the cut holds the record it held at the push (I-T1), so the bound of the support entry below the cut
+is the bound the snapshot read, and "established at the root" is that support's position against the
+first level mark, which no level opened later moves. This is D-0124's argument for `Later`, which
+`Linear` has relied on since. BAGUETTE_DEBUG compares the rebuilt list with the snapshot's at every
+push. `Rebuilt` is a separate arm from `Later` for what it stands for. D-0124's `Later` replaced
+reasons whose eager list was the cost, and `Reason.materialisations` counts those, a WORK counter the
+differential lanes record. `Rebuilt` replaces a list whose KEEPING was the cost and is not counted, so
+the counter reads what it read on main.
+
+WHAT IT COSTS. A push no longer builds its list, which main paid at every push. An asked entry pays
+one rebuild, a bound lookup per scope variable, each a walk of that bound's moves since the cut. The
+first version rebuilt at every ask, root flags included: +4.0 % instructions per node with the proof
+on chessboard4. With the list kept once asked, bounds alone for a reason and the history's walks
+without a closure, chessboard4 is +0.9 % (free search) and +0.5 % (fixed) with the proof and -3.1 %
+without it (section 10).
+
+MEASURED. gcc entries at equal nodes 177 149 to 702 bytes (oly20, node 1 000) and 194 538 to 713
+(wlp02, node 400). Live heap oly20 4 566 to 2 119 MB, wlp02 4 994 to 2 457 MB. wlp02 at 300 nodes
+with proof, peak RSS 4 355 to 3 200 MB and wall 65.6 to 55.5 s, the same `.pbp`.
+
+### 5. Mechanism 3: element's closures keep sorted arrays, and a value's derivation thunk is made when first forced (commits `f8375b0e`, `e24bedd9`)
+
+A pass's derivations kept the live positions as a list and as a hash table built when first forced,
+and a bulk removal's per-value closure kept the carried values as a hash table. They are now sorted
+int arrays asked by binary search (`mem_sorted`). A closure turns its array back into the list it
+walks when it is forced. The positions are `t.decl_pos`'s, ascending, and the values are sorted and
+deduplicated, so every membership answer and the order of every walk is what the list and the tables
+gave. Element entries at equal nodes: oly20 6 692 to 2 140 bytes, wlp02 7 093 to 2 266, tdtsp 20_25
+31 748 to 11 283, tdtsp 20_56 117 854 to 96 889.
+
+A bulk entry hands out one thunk per value (`justify w`, memoised, D-0268). It used to make the value's
+own derivation thunk at once, with its frame and its lazy, 51 words a value even when the value was
+only cited by a settle walk and never forced. The thunk handed out is now made at once and the
+derivation's thunk at its first forcing, kept from then on in the closure, so a forcing again after
+`Justify` releases the outer thunk finds the same inner thunk and its memoised tree, as before. The
+inner thunk is reached only through the outer one, so nothing can cite it by identity. On connect 0083_02 (tuning set) at node 500 the element entries fall from 1 035 317 to 495 167 bytes each and the live heap from 1 802 to 1 224 MB; on tdtsp 20_56 at node 30 from 32 099 to 8 315 bytes (11 163 with the arrays alone).
+
+### 6. The rule, and who reads an entry later
+
+An entry keeps the integers and the frozen references its later readers need, and builds the rest
+when asked. The readers, and what each needs:
+
+| reader | when | what it needs from the entry |
+|---|---|---|
+| undo (`Store.backtrack`) | the entry is popped | `old`, `var`, the supports, its arena slot's index |
+| `remover`, the bound histories, `lo_at` and kin | a later reason asks which entry removed or supports a value | `now`, `pos`, the supports (the histories are ints) |
+| conflict analysis (1UIP, the decision closure) | a conflict reaches the entry | the reason's facts (a `Rebuilt` or `Later` reads them back from its cut), `prop`, the memo `cites` |
+| the trace (`Trace.emit`) | a conflict under decisions writes the branch's lines | the reason's facts, `concludes`, the derivation when it is written ahead or on the bits arm |
+| a derivation that cites the entry | another pruning's derivation is forced | the arena thunk, by identity (its line, or its tree) |
+| the settle reasons (`reasons_under`) | a bound walks over holes | the hole entries' arena explanations, by identity |
+
+Mechanisms 2 and 3 keep what this table asks for and move the rest to the moment it is asked.
+Mechanism 1 keeps the same tree and stores it smaller.
+
+### 7. What was left, and why
+
+- THE WRAPPER'S TREE (D-0223 option B). A per-value derivation forced for a conflict is memoised on the
+  inner thunk and kept for the life of the bulk entry, because a released wrapper is written again
+  after a wipe and main writes the KEPT tree again, whose nodes miss the hash-consing table where a
+  rebuilt tree would hit it. Releasing it frees what is left of tdtsp's entries but changes proof
+  bytes, as D-0223 measured. Mechanism 1 shrinks that tree by a factor 30 instead (section 3), which is
+  what made the two tdtsp attempts possible. A byte-identical release would need a rebuild that misses
+  the table exactly where the first build missed it, which is the kept tree again.
+- THE BITS-ARM TEST'S MEMO. `Trace.bits_derived` forces an entry's derivation to ask whether it is a
+  bits derivation and keeps the tree when it is not (D-0223 section 7, still there: nside HARD's
+  int_lin_le, 86 MB at node 400, max 180 KB; connect's int_lin_le 167 MB at node 500). Not memoising it
+  changes which nodes a later writing finds in the table, a proof change for the same reason.
+- THE GENERIC DEFERRED PRUNING, 470 bytes (an entry record of 160, a `Later` record, closure and
+  history of 136, the derivation's closure of 106, the `Deferred` and thunk of 64). It is 10 % of
+  nside's heap. Sharing the history the store already holds would save about a quarter of it, at the
+  price of changing every family's pruning call. Not done.
+- nside and ihtc i11 are the model kind on today's main (section 1).
+- Time. chessboard4 (gcc and element) is +0.5 to +0.9 % instructions per node with the proof, the
+  rebuilt gcc reasons' lookups; everything else is within 0.4 % (section 10).
+
+### 7a. The hash-consing table: agent-whirl's request (D-0274 section 7), measured, design only
+
+The request: the table keeps every written node with its tree while its line is live (whirlpool d29
+at node 75, 3.5 GB of 5.3 GB live), and a table entry holding a strong hash of the node and its line
+would free most of it. Measured with the probe plus counters in `Hc.find_opt`, `Justify.memoized`
+and `rebuilds_to` (`bench/reasons/tablecensus_lib.patch`, probe builds only), origin/main `cb8cef27`
+against this branch merged with it (`743c9d25`), `BAGUETTE_ALLDIFF_ROWS` at its default, proof, no
+heap budget. The two binaries give the same table on the whirlpools: their derivations hold no run
+of row citations (d29: 3.2 M row citations among 47.7 M summands, the longest run 1), so mechanism 1
+does not reach them.
+
+| instance, node | live (MB) | table nodes | node blocks (MB) | their trees (MB) | per node, tree | hits (summands read) | equal hash, unequal content | written again after a wipe | `rebuilds_to` calls |
+|---|---|---|---|---|---|---|---|---|---|
+| whirlpool d29, 75 | 5 323 | 4 274 043 (1.38 M `Combine`, 2.89 M `Clause`) | 148 | 2 905 (`Combine` 2 489, `Clause` 416) | 1 798 B a `Combine`, 144 B a `Clause` | 44.15 M (155.3 M) | 16 | 0 | 88 136 |
+| whirlpool d21, 80 | 1 712 | 1 457 818 | 51 | 839 | 1 309 B, 144 B | 11.55 M (41.6 M) | 0 | 0 | 58 699 |
+| tdtsp 20_56, 41 | 3 794 / 254 | 28 864 | 1 | 46 / 7 (mechanism 1) | 1 580 / 227 B | 0.84 M (29.3 M) | 0 | 0 | 2 359 |
+| tdtsp 20_25, 40 | 171 / 140 | 26 383 | 1 | 7 / 6 | 250 / 240 B | 68 491 (363 339) | 0 | 0 | 3 269 |
+| warehouse (3), nside (2), ihtc i11 | | 0 to 157 | 0 | 0 to 0.03 | | | | | |
+
+The tree is the structure a node adds beyond its own block: list cells, summand blocks, literals
+(operands not followed, each block counted once over the table). On the eight instances the table is
+empty or small (no conflict before the probe on warehouse, nside and ihtc), so dropping the trees
+would free nothing there that mechanism 1 has not already freed on tdtsp. On the whirlpools it would
+free up to 2.9 GB of 5.3 GB (d29) and 0.84 of 1.71 GB (d21).
+
+WHO READS A STORED TREE, AND WHEN. Every build of a node a line can be written for asks the table
+(`built`, then `Hc.find_opt`), and on an equal hash `hc_equal` compares the new node with the stored
+one: the constructor, its integers and literals, and every operand by physical identity. That read
+happens at every hit (44.15 M in 75 nodes on d29, 155 M summands compared), and it is what makes the
+answer exact. `rebuilds_to` (D-0216) reads a kept node's operands to know whether each is still the
+table's node of its content. `hc_written` compares a node being entered with a twin already there.
+Outside the table, a node is read by whoever holds it (the parents that cite it by identity, the
+walkers of a derivation, a re-emission after its line is wiped); the counter of re-emissions after a
+wipe read 0 on every run above.
+
+WHY THE STRONG-HASH ENTRY IS NOT BUILT. On d29 the table met 16 nodes in 75 nodes whose 63-bit content
+hash equalled a stored node's while their content differed: with a key that drops the content each
+of them would have been answered with a wrong line. A wider hash makes that improbable, never
+impossible, and this project does not emit a proof it knows may be refused. An EXACT key needs what
+`hc_equal` compares, and two things stand in the way of dropping the tree behind it. A hit returns the
+STORED node, which later builds cite by physical identity (a parent's equality compares its operands
+by `==`), and the line lives on that node; an entry without the node would hand back the new build,
+whose later parents would miss the table where main's hit it, and two nodes of one content would carry
+two lines (other bytes). And the stored node is the one a re-emission would rewrite and a walker
+would read. So an exact compact table needs a per-node serial (a new field on five constructors) for
+the operands' identity, the line moved from the node to the entry, and the node's summands kept by
+whoever else holds it: a redesign of D-0172's memo, with its own byte-identity argument.
+
+A SMALLER EXACT STEP, NOT BUILT. Of d29's 47.7 M stored summands, 44.5 M are not row citations; by
+D-0274 section 1 most of them cite a node (all_different's `rup` pairs and lines) as `Term (1, e)`,
+one 3-word block per citation although `e` is one hash-consed node cited by many (the probe did not
+split them further). Sharing one `Term (1, e)` block per node, D-0223's rule for model rows
+extended to every node, would leave every answer the same (a `Term` is compared by its coefficient and
+its operand's identity, never by its own) and free about 24 bytes a summand, at most 1.07 GB of d29's 2.9 GB.
+It needs a place for the shared block, a weak table keyed by the node or a field on it, and a
+measurement of its cost per build. Left for the owner of the next step, with these numbers.
+
+### 8. The eight instances, before and after
+
+ONE interleaved campaign, main's binary and the final one alternating instance by instance, the
+series' setting (16 GiB, `--max-heap-mb 8192`, 300 s, `-f`).
+
+| instance | with proof, main | with proof, new | without proof, main | without proof, new |
+|---|---|---|---|---|
+| tdtsp 20_56 | REFUSED at node 42 (8.7 GB) | time limit, 832 nodes, 11 solutions (1.8 GB) | time limit, 8079 nodes, 13 solutions (0.6 GB) | time limit, 8079 nodes, 13 solutions (0.5 GB) |
+| tdtsp 20_25 | REFUSED at node 62 (8.7 GB) | time limit, 182 nodes (2.7 GB) | time limit, 18072 nodes, 24 solutions (0.8 GB) | time limit, 18361 nodes, 24 solutions (0.7 GB) |
+| warehouse oly20 | time limit, 1817 nodes (8.3 GB) | time limit, 2040 nodes (6.7 GB) | time limit, 1863 nodes (8.3 GB) | time limit, 2084 nodes (5.5 GB) |
+| warehouse wlp02 | REFUSED at node 781 (8.7 GB) | time limit, 1822 nodes (7.7 GB) | REFUSED at node 941 (8.7 GB) | time limit, 1888 nodes (6.9 GB) |
+| warehouse wlp22 | REFUSED at node 25 (8.7 GB) | REFUSED at node 25 (8.7 GB) | REFUSED at node 79 (8.8 GB) | time limit, 527 nodes (8.7 GB) |
+| nside HARD | REFUSED at node 705 (8.7 GB) | REFUSED at node 705 (8.7 GB) | time limit, 8518 nodes, 57 solutions (10.8 GB) | time limit, 8599 nodes, 57 solutions (10.7 GB) |
+| nside MEDIUM | REFUSED at node 754 (8.8 GB) | REFUSED at node 754 (8.8 GB) | time limit, 5728 nodes, 37 solutions (11.8 GB) | time limit, 5748 nodes, 37 solutions (11.9 GB) |
+| ihtc i11 | REFUSED at node 775 (8.9 GB) | REFUSED at node 775 (8.9 GB) | REFUSED at node 1032, 1 solution (8.7 GB) | REFUSED at node 1036, 1 solution (8.7 GB) |
+| whirlpool d21 | time limit, 667 nodes (4.4 GB) | time limit, 666 nodes (4.4 GB) | time limit, 1831 nodes (0.5 GB) | time limit, 1892 nodes (0.5 GB) |
+| whirlpool d29 | time limit, 77 nodes (7.7 GB) | time limit, 79 nodes (8.0 GB) | time limit, 300 nodes (1.5 GB) | time limit, 307 nodes (1.5 GB) |
+
+The first seven rows are main `769e697a` against the final code `e24bedd9`; the two whirlpool rows,
+added at the coordinator's request after D-0274's merge, are origin/main `cb8cef27` against this
+branch merged with it (`743c9d25`). With proof, refused 7 -> 4 of the eight: both tdtsp now search to
+the time limit (20_56 finds 11 solutions where main stopped at node 42 without one) and wlp02 runs out
+its time at 1 822 nodes where main stopped at 781; oly20 reaches 2 040 nodes where main reached 1 817,
+at 6.7 GB peak against 8.3. Without proof, refused 3 -> 1: wlp02 (941 -> 1 888 nodes) and wlp22 (79 ->
+527) run out their time; ihtc i11 is refused at the same node, the model kind. The nside and ihtc rows
+are the same runs within a few nodes of noise (300 s of wall time on a shared node); their heap is
+the model. The whirlpools are unchanged, as section 7a predicts. The new tdtsp runs write 31 to 37 GB
+of proof each in 300 s, where main's stopped at 3.9 GB. The first campaign, with the commits up to
+`f8375b0e`, gave the same refusals and answers (`campaign1.tsv`).
+
+Live heap and bytes per entry at equal nodes, main's probe against the final one:
+
+| instance, node | live (MB) | trail (MB) | largest family: entries, bytes per entry (mean, max) |
+|---|---|---|---|
+| tdtsp 20_56, 41 | 3 794 -> 254 | 3 624 -> 123 | array_int_element: 1 243, 2 909 915 -> 93 666 (max 903 883 640 -> 12 615 056) |
+| tdtsp 20_56, 30 | 167 -> 137 | 46 -> 17 | array_int_element: 1 218, 32 099 -> 8 315 (max 574 720 -> 249 360) |
+| tdtsp 20_25, 40 | 171 -> 140 | 48 -> 18 | array_int_element: 1 303, 31 748 -> 8 332 (max 432 800 -> 180 208) |
+| warehouse oly20, 1000 | 4 566 -> 1 966 | 2 731 -> 131 | global_cardinality: 13 871, 177 149 -> 685 (max 424 576 -> 10 336) |
+| warehouse wlp02, 400 | 4 994 -> 2 410 | 2 639 -> 56 | global_cardinality: 13 089, 194 538 -> 692 (max 495 256 -> 10 368) |
+| warehouse wlp02, no proof, 400 | 4 687 -> 2 103 | 2 639 -> 56 | global_cardinality: 13 089, 194 538 -> 692 (max 495 256 -> 10 368) |
+| warehouse wlp22, 15 | 6 941 -> 6 882 | 76 -> 17 | array_int_element: 5 361, 11 989 -> 2 896 (max 12 608 -> 3 112) |
+| warehouse wlp22, no proof, 40 | 6 111 -> 6 032 | 99 -> 19 | array_int_element: 5 437, 11 907 -> 2 880 (max 12 608 -> 3 112) |
+| nside HARD, 400 | 4 900 -> 4 902 | 496 -> 498 | int_times: 374 346, 551 -> 551 (max 848 -> 848) |
+| nside MEDIUM, 400 | 3 980 -> 3 980 | 353 -> 353 | int_times: 385 488, 472 -> 472 (max 504 -> 504) |
+| ihtc i11, 400 | 6 109 -> 6 109 | 24 -> 24 | int_lin_le: 22 556, 475 -> 475 (max 504 -> 504) |
+| ihtc i11, no proof, 400 | 5 837 -> 5 837 | 25 -> 24 | int_lin_le: 22 556, 478 -> 478 (max 504 -> 504) |
+| connect 0083_02 (tuning), 500 | 1 802 -> 1 224 | 1 292 -> 714 | array_int_element: 1 071, 1 035 317 -> 495 167 (max 20 148 896 -> 9 620 864) |
+
+### 9. Ordinary instances
+
+The ten tuning-set instances of D-0273, with proof, the probe at node 500, main against the final
+code:
+
+| instance | node | live (MB) | trail (MB) |
+|---|---|---|---|
+| 2021_flowshop-workers_5stat_ex3 | 500 | 15 -> 15 (+0.0 %) | 1 -> 1 |
+| 2022_rotating-workforce-scheduling_rws-instance-e-80-s-1 | 500 | 165 -> 166 (+0.1 %) | 22 -> 22 |
+| 2021_MZNC_connect_connect__0083_02 | 500 | 1 802 -> 1 224 (-32.1 %) | 1 292 -> 714 |
+| 2025_ihtc-2024-kletzander_i02 | 500 | 52 -> 51 (-2.6 %) | 9 -> 9 |
+| 2020_minimal-decision-sets_cleve_train5 | 500 | 46 -> 46 (-0.1 %) | 2 -> 2 |
+| 2020_tower_challenge_tower_070_070_15_070-06 | 500 | 50 -> 50 (-0.5 %) | 6 -> 5 |
+| 2016_java-auto-gen_routing_7 | 500 | 58 -> 57 (-0.3 %) | 4 -> 4 |
+| 2018_test-scheduling_t30m10r3-15 | 500 | 74 -> 74 (+0.0 %) | 7 -> 7 |
+| 2023_speck-optimisation_hard_0 | 500 | 52 -> 52 (+0.0 %) | 0 -> 0 |
+| 2026_orthorio_challenge_01 | 500 | 161 -> 159 (-1.1 %) | 11 -> 11 |
+| the ten | | 2 475 -> 1 893 (-23.5 %) | |
+
+### 10. Time per node
+
+Instructions per node, `perf stat -e instructions:u`, (I(N) - I(1)) / (N - 1), release binaries
+`ba0e75a5` and `1d83f684` (D-0273's method). The same binary moves by about 0.2 % between node
+budgets, and rcpsp11 by up to 0.3 % between two measurements of one build.
+
+| instance | proof | search | N | M instructions per node, main -> new | change | output |
+|---|---|---|---|---|---|---|
+| handball12 | yes | free | 3000 | 47.852 -> 47.703 | -0.31 % | same .opb, .pbp, stdout |
+| handball12 | yes | fixed | 3000 | 55.276 -> 55.394 | +0.21 % | same .opb, .pbp, stdout |
+| handball12 | no | free | 3000 | 13.632 -> 13.640 | +0.06 % | same stdout |
+| handball12 | no | fixed | 3000 | 11.378 -> 11.382 | +0.04 % | same stdout |
+| costas13 | yes | free | 3000 | 0.745 -> 0.733 | -1.59 % | same .opb, .pbp, stdout |
+| costas13 | yes | fixed | 3000 | 4.459 -> 4.431 | -0.64 % | same .opb, .pbp, stdout |
+| costas13 | no | free | 3000 | 0.191 -> 0.191 | +0.05 % | same stdout |
+| costas13 | no | fixed | 3000 | 1.394 -> 1.395 | +0.05 % | same stdout |
+| chessboard4 | yes | free | 2500 | 5.900 -> 5.952 | +0.88 % | same .opb, .pbp, stdout |
+| chessboard4 | yes | fixed | 2500 | 5.595 -> 5.620 | +0.45 % | same .opb, .pbp, stdout |
+| chessboard4 | no | free | 2500 | 2.743 -> 2.657 | -3.12 % | same stdout |
+| chessboard4 | no | fixed | 2500 | 2.476 -> 2.397 | -3.18 % | same stdout |
+| rcpsp11 | yes | free | 5000 | 10.373 -> 10.404 | +0.31 % | same .opb, .pbp, stdout |
+| rcpsp11 | yes | fixed | 5000 | 7.958 -> 7.992 | +0.42 % | same .opb, .pbp, stdout |
+| rcpsp11 | no | free | 5000 | 1.620 -> 1.621 | +0.01 % | same stdout |
+| rcpsp11 | no | fixed | 5000 | 2.280 -> 2.280 | +0.01 % | same stdout |
+
+### 11. Checked
+
+On the final tree `4b121f92` (the code of `e24bedd9` with origin/main `cb8cef27` merged as `743c9d25`
+and a header line), dev md5 `2fc53066`, release `a6bc15e3`, lanes at `-j 4`:
+
+| check | result |
+|---|---|
+| `scripts/check_fmt.sh` | clean |
+| `python3 scripts/check_test_widths.py` | no wide declared domain |
+| `dune runtest --root . --force -j 4` under `ulimit -v 4000000` | 5 770 ok, 0 FAIL, peak RSS 176 MB |
+| `scripts/run_model_tests.sh` | 304 passed, 0 failed (and the `--bits-above none` and restart passes) |
+| `scripts/free_model_tests.sh` | 304 passed |
+| `scripts/check_determinism.sh` | 608 model runs and 8 real-instance runs identical |
+| test models against the base binary, four configurations (free and fixed search, with and without proof): stdout, exit code, `.opb`, `.pbp`, `--stats` counters | 1 216 of 1 216 equal, for every commit measured (`rows1`, `gcc1`, `e1`, `c4`, `c8`, `final2`), and the merged tree against merged origin/main |
+| diff lane `--tier all` | 393 of 393 runs equal the reference (bool 96/96, int 297/297), every SEARCH and WORK counter included (also on `f8375b0e` and `e24bedd9` before the merge) |
+| diff lane `--tier all --debug` | 377 of 377 runs equal (bool 96/96, int 281/281); the gcc check of a rebuilt list against the snapshot's runs at every push there |
+| `scripts/scaling_lane.sh -j 4` | ok, every line within its threshold |
+| `scripts/e2e_lane.sh -j4` | PASS, 266 AGREE, 3 UNCHECKED, 0 DIFFER |
+| `scripts/factor_lane.sh -j 4` | ok, 90 runs, 36 proofs VERIFIED |
+| `scripts/fuzz_lane.sh -j 4` (default size) | rc 0, 0 disagreements over its streams, 0 timeouts kept |
+
+No work counter moved: the lanes compare runs, wakes, seeds, advises and the deferred-reason count
+(`later`), and all are equal. The lanes ran at `-j 4`, not 8, so that the campaigns beside them kept
+the node's limit of 8 runs. Volume written and deleted: 596 GB of `.opb` and `.pbp` (the new tdtsp
+runs 31 to 37 GB each), `/scratch` stayed at 11 TB free.
+
+### 12. How to revert
+
+Each mechanism reverts alone, newest first. Element: `git revert e24bedd9 f8375b0e`. gcc: `git revert
+103a7238 27760d94` (with `Reason.Rebuilt` and its two test arms, and the closure-free support walks
+of `store.ml`). Rows: `git revert fcb1a3e7 ebbe878a` (the summand, its readers, cumulative's runs and
+the test arms). The measurement tooling is `bench/reasons/` and goes with the record's commit.

@@ -824,7 +824,7 @@ let reverse_owners t e =
              | Explanation.Weaken lits -> List.map (fun (_, l) -> Lit.owner l.Lit.v) lits
              | Explanation.Defining (_, l) ->
                  if root_holds t l then [] else [ Lit.owner l.Lit.v ]
-             | Explanation.Term _ -> []
+             | Explanation.Term _ | Explanation.Rows _ -> []
              | Explanation.Linear_term r -> if r.lt_cited = [] then [ r.lt_name ] else [])
            (drop_page_only_lemmas summands))
   | _ -> []
@@ -1628,18 +1628,19 @@ let check_history h =
    current support: [sup_lo]/[sup_hi] on a bound-moving entry is the previous support of
    that bound, so the walk visits only that bound's movers, newest first, and stops at
    the first one the history contains. O(moves of that bound since [upto]). *)
-let rec support_before t ~upto ~sup p =
-  if p = no_support || p < upto then p else support_before t ~upto ~sup (sup t.trail.(p))
+(* One walk per bound, without a closure per step (D-0275: gcc's reasons and snapshots
+   are read back through these, a lookup per scope variable). *)
+let rec lo_support_before t ~upto p =
+  if p = no_support || p < upto then p else lo_support_before t ~upto t.trail.(p).sup_lo
+
+let rec hi_support_before t ~upto p =
+  if p = no_support || p < upto then p else hi_support_before t ~upto t.trail.(p).sup_hi
 
 let lo_support_at h v =
-  support_before h.h_store ~upto:h.h_upto
-    ~sup:(fun e -> e.sup_lo)
-    (lo_support h.h_store v)
+  lo_support_before h.h_store ~upto:h.h_upto (lo_support h.h_store v)
 
 let hi_support_at h v =
-  support_before h.h_store ~upto:h.h_upto
-    ~sup:(fun e -> e.sup_hi)
-    (hi_support h.h_store v)
+  hi_support_before h.h_store ~upto:h.h_upto (hi_support h.h_store v)
 
 (* The domain [v] was created with: the [old] of its oldest entry, or its current domain
    while it has none. Only needed when a bound has no support within the history, i.e.

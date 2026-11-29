@@ -30,9 +30,12 @@
        order or the bits encoding;
      [Resolve]: resolution on a choice encoding's selectors in one `pol`;
      [Deferred]: computed only when asked;
-   then the two memory rules: a written thunk releases its tree, and a row's citation is
-   one shared block. [Clause], [Linear] and [Cut] are the first constructors, kept for
-   their single-row uses; their comments in the type say what each renders to.
+   then the three memory rules: a written thunk releases its tree, a row's citation is one
+   shared block, and a run of row citations is one [Rows] summand (D-0275: [combine] keeps
+   its summands in a canonical form whose every reader reads the run it abbreviates, so
+   the proof is the same bytes; "runs of row citations", above [combine]). [Clause],
+   [Linear] and [Cut] are the first constructors, kept for their single-row uses; their
+   comments in the type say what each renders to.
 
    -------------------------------------------------------------------------------
    [Model_row], [Combine], [Weaken]: the derivation of a bound (D-0013, M1-T12)
@@ -324,9 +327,17 @@ and summand =
        same term [Weaken] would and keeps the degree. Like [Weaken], it is not a [t]:
        see the module header. *)
   | Linear_term of linear_term
-(* One term of [Linear]'s row, as the snapshot it took of it (M8-bits-encoding-T2,
-   D-0132 section 2.4 -- the module header says why). Like [Weaken] and [Defining] it is
-   not a [t]; it is rendered only inside a [Combine]. *)
+  (* One term of [Linear]'s row, as the snapshot it took of it (M8-bits-encoding-T2,
+     D-0132 section 2.4 -- the module header says why). Like [Weaken] and [Defining] it
+     is not a [t]; it is rendered only inside a [Combine]. *)
+  | Rows of { first : int; last : int }
+(* D-0275 (M21-memory-T3): a RUN of row citations at coefficient 1, [Term (1, Model_row
+   first)], [Term (1, Model_row (first + s))], ..., [Term (1, Model_row last)], with the
+   step [s] = +1 when [first < last] and -1 when [first > last]; never fewer than two
+   rows. It is how [combine] stores what a counting family cites when it walks a ladder,
+   one rung after the next, and it stands for exactly that sequence of [Term]s: every
+   reader renders, cites, hashes and compares it as the run it abbreviates. Built only by
+   [combine] (and the run builder [cite_rows]); see "Runs of row citations" below. *)
 
 and linear_term = {
   lt_coeff : int; (* the row's own coefficient on this variable; never 0 *)
@@ -453,6 +464,7 @@ let same_summand s t =
       && r.lt_decl_hi = q.lt_decl_hi
       && String.equal r.lt_name q.lt_name
       && List.equal same_operand r.lt_cited q.lt_cited
+  | Rows r, Rows q -> r.first = q.first && r.last = q.last
   | _ -> false
 
 (* M16-file-review-T4 (D-0192): the two walks a lookup makes over a [Combine]'s summands,
@@ -469,6 +481,7 @@ let summand_hash h = function
         (fun h e -> mix h (operand_id e))
         (mix (mix (mix (mix h 4) (Hashtbl.hash r.lt_name)) r.lt_coeff) r.lt_value)
         r.lt_cited
+  | Rows { first; last } -> mix (mix (mix h 6) first) last
 
 let rec summands_hash h = function
   | [] -> h
@@ -779,7 +792,7 @@ let operand_held = function
 
 let summand_held = function
   | Term (_, e) -> operand_held e
-  | Weaken _ | Defining _ -> true
+  | Weaken _ | Defining _ | Rows _ -> true
   | Linear_term r -> List.for_all operand_held r.lt_cited
 
 let rebuilds_to e =
@@ -988,11 +1001,153 @@ let lt_axiom_lits r =
     List.init width (fun i -> Lit.ge r.lt_name (r.lt_decl_lo + 1 + i))
   else List.init width (fun i -> Lit.le r.lt_name (r.lt_decl_lo + i))
 
+(* ------------------------------------------------- runs of row citations (D-0275)
+
+   A counting family walks a ladder one rung at a time, and its derivation cites every
+   rung it walks: [Term (1, Model_row id)] for id, id + 1, id + 2, ... (the rungs of one
+   variable are consecutive rows of the .opb). On 2026_tdtsp_inst_20_56_00 at the 4 GiB
+   crossing the trail's [Element] derivations held 152 M summands, 151 M of them such
+   citations in 318 000 runs, and the hash-consing table 52 M more: 3 words of list cell
+   per rung, 5.0 GB, the whole of that run's heap (D-0275 section 2).
+
+   THE RULE. [combine] stores its summands in CANONICAL form: every maximal run of two or
+   more row citations at coefficient 1 whose ids step by +1 (or by -1) is one [Rows]
+   block, the runs taken greedily from the left. The canonical form is a function of the
+   EXPANDED sequence, the [Term]s the summands stand for, so two builds have equal summand
+   lists iff their expanded sequences are equal, whatever pieces their producers handed
+   over: hashing and comparing the canonical form ([summand_hash], [same_summands]) answer
+   exactly what hashing and comparing the expanded lists answered before. A producer may
+   hand over [Term]s or the pieces [cite_rows] builds; [combine] merges across the
+   boundaries.
+
+   WHY EVERY BYTE IS THE SAME. A [Rows] is read as the run it abbreviates, by every reader
+   of a [Combine]'s summands: [Justify.emit_summand] renders one fragment per row, in
+   order, exactly the fragments the [Term]s rendered, and the line's origin counts the
+   expanded summands ([summand_count]); the bits arm expands it ([expand_rows]) before
+   reading; [Pb_analysis.cited_ids] cites every row of it, in order; the owners walks
+   ([lits], [top_weaken_owners], [Store.reverse_owners]) skip it as they skip a [Term]
+   over a model row; [same_derivation] and [to_string] read the run. No reader asks for a
+   row citation's physical block (a [Model_row] is compared by its id everywhere, D-0223).
+   So the proof, the hash-consing table's answers and every decision taken on a derivation
+   are those of the expanded list; what changes is that a run costs one block of 3 words
+   where it cost 3 words per rung.
+
+   COST. One scan of the summands at each build (no allocation unless two adjacent pieces
+   merge), against the list cell per rung the producers no longer allocate when they use
+   [cite_rows]. *)
+
+let[@inline] row1 = function Term (1, Model_row i) -> i | _ -> -1
+
+(* The run builder, written as loops over immutable accumulators (no mutable record, so
+   no write barrier): [out] the pieces already closed, reversed; the run being extended,
+   [rf .. rl] with step [rs] (0 while it has one row), or none when [rf < 0]; [u] the
+   original summand of a one-row run, handed back as it came when the run closes at one
+   row ([no_row] otherwise). *)
+let close_run out rf rl u =
+  if rf < 0 then out
+  else
+    (if rf = rl then match u with Term _ -> u | _ -> cite_row rf
+     else Rows { first = rf; last = rl })
+    :: out
+
+(* Can the run [rf .. rl] (step [rs]) take [id] as its next row? *)
+let[@inline] extends rf rl rs id =
+  rf >= 0 && if rs = 0 then id = rl + 1 || id = rl - 1 else id = rl + rs
+
+let rec canon out rf rl rs u = function
+  | [] -> List.rev (close_run out rf rl u)
+  | Rows { first; last } :: rest ->
+      (* a run of two or more rows, read greedily as its expansion would be *)
+      let step = if first < last then 1 else -1 in
+      if extends rf rl rs first then
+        let rs' = if rs = 0 then first - rl else rs in
+        if rs' = step then canon out rf last rs' no_row rest
+        else
+          let f = first + step in
+          canon
+            (close_run out rf first no_row)
+            f last
+            (if f = last then 0 else step)
+            no_row rest
+      else canon (close_run out rf rl u) first last step no_row rest
+  | (Term (1, Model_row id) as s) :: rest ->
+      if extends rf rl rs id then
+        canon out rf id (if rs = 0 then id - rl else rs) no_row rest
+      else canon (close_run out rf rl u) id id 0 s rest
+  | s :: rest -> canon (s :: close_run out rf rl u) (-1) 0 0 no_row rest
+
+(* Whether two adjacent pieces could merge: the canonical form differs from the list only
+   then, so a list without such a pair is kept as it is, unallocated. *)
+let[@inline] last_row = function Rows { last; _ } -> last | s -> row1 s
+let[@inline] first_row = function Rows { first; _ } -> first | s -> row1 s
+
+let rec mergeable = function
+  | a :: (b :: _ as rest) ->
+      let l = last_row a in
+      (l >= 0
+      &&
+      let f = first_row b in
+      f >= 0 && (f = l + 1 || f = l - 1))
+      || mergeable rest
+  | [ _ ] | [] -> false
+
+let canonical summands =
+  if mergeable summands then canon [] (-1) 0 0 no_row summands else summands
+
+(* [cite_rows f lo hi]: the citations [Term (1, Model_row (f u))] for u = lo .. hi, in
+   order, as the canonical pieces ([] when [lo > hi]): what [List.map (fun u -> term 1
+   (model_row (f u))) (range lo hi)] built, without the list cell per rung. [f] is called
+   in increasing [u], as [List.map] called it. *)
+let cite_rows f lo hi =
+  let rec go u out rf rl rs =
+    if u > hi then List.rev (close_run out rf rl no_row)
+    else
+      let id = f u in
+      if extends rf rl rs id then go (u + 1) out rf id (if rs = 0 then id - rl else rs)
+      else go (u + 1) (close_run out rf rl no_row) id id 0
+  in
+  if lo > hi then [] else go lo [] (-1) 0 0
+
+(* The expanded sequence, for a reader that walks summands one [Term] at a time (the bits
+   arm, a test). Allocates the run's [Term]s; the hot readers walk a [Rows] in place. *)
+let expand_rows summands =
+  if List.exists (function Rows _ -> true | _ -> false) summands then
+    List.concat_map
+      (function
+        | Rows { first; last } ->
+            let step = if first < last then 1 else -1 in
+            let rec go i acc =
+              let acc = cite_row i :: acc in
+              if i = last then List.rev acc else go (i + step) acc
+            in
+            go first []
+        | s -> [ s ])
+      summands
+  else summands
+
+(* How many summands the expanded sequence has: what [List.length] answered. *)
+let rec count_from n = function
+  | [] -> n
+  | Rows { first; last } :: rest -> count_from (n + abs (last - first) + 1) rest
+  | _ :: rest -> count_from (n + 1) rest
+
+let summand_count summands = count_from 0 summands
+
+(* [f id] for every row of a run, in order. *)
+let iter_rows f first last =
+  let step = if first < last then 1 else -1 in
+  let rec go i =
+    f i;
+    if i <> last then go (i + step)
+  in
+  go first
+
 let combine summands divisor =
   if divisor < 1 then invalid_arg "Explanation.combine: divisor must be >= 1";
   (match summands with
   | [] -> invalid_arg "Explanation.combine: summands must be non-empty"
   | _ -> ());
+  let summands = canonical summands in
   built
     (Combine
        {
@@ -1075,6 +1230,7 @@ let same_derivation a b =
         && r.lt_decl_lo = q.lt_decl_lo && r.lt_decl_hi = q.lt_decl_hi
         && r.lt_value = q.lt_value
         && List.equal go r.lt_cited q.lt_cited
+    | Rows r, Rows q -> r.first = q.first && r.last = q.last
     | _ -> false
   in
   go a b
@@ -1193,6 +1349,8 @@ let lits e =
         match r.lt_cited with
         | [] -> List.iter add (lt_axiom_lits r)
         | es -> List.iter go es)
+    (* model rows: no literal, as [Term (_, Model_row _)] above *)
+    | Rows _ -> ()
   in
   go e;
   List.rev !acc
@@ -1238,7 +1396,7 @@ let top_weaken_owners e =
                 is, and the reason owes the same account of it -- more so, since the
                 derivation names the line that established it. *)
              | Defining (_, l) -> [ Lit.owner l.Lit.v ]
-             | Term _ -> []
+             | Term _ | Rows _ -> []
              (* An uncited term is weakened out of the row (declared or assumed), and the
                 reason owes the same account of it a [Weaken] got. *)
              | Linear_term r -> if r.lt_cited = [] then [ r.lt_name ] else [])
@@ -1283,6 +1441,14 @@ and summand_to_string = function
         (match r.lt_cited with
         | [] -> if lt_declared r then "" else ", assumed"
         | es -> ", cites " ^ String.concat " + " (List.map to_string es))
+  (* the run, written as the [Term]s it stands for *)
+  | Rows { first; last } ->
+      let step = if first < last then 1 else -1 in
+      let rec go i acc =
+        let acc = Printf.sprintf "1*model_row(%d)" i :: acc in
+        if i = last then List.rev acc else go (i + step) acc
+      in
+      String.concat " + " (go first [])
 
 (* ------------------------------------------------------------------- arena *)
 

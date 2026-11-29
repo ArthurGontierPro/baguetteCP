@@ -205,7 +205,8 @@ let verify_one_summand ?(strict = true) test_name store bounds idx coeff summand
                (abs r.Explanation.lt_coeff = mag)
                (Printf.sprintf "%s: cited derived bound is scaled by abs(coeff) = %d" name
                   mag))
-     | (Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _) as s ->
+     | ( Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _
+       | Explanation.Rows _ ) as s ->
          not_linear_term s
    else
      let d = Store.get store (var idx) in
@@ -235,7 +236,8 @@ let verify_one_summand ?(strict = true) test_name store bounds idx coeff summand
                (Printf.sprintf
                   "%s: bound is still declared but the summand cites instead of weakening"
                   name))
-     | (Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _) as s ->
+     | ( Explanation.Weaken _ | Explanation.Term _ | Explanation.Defining _
+       | Explanation.Rows _ ) as s ->
          not_linear_term s);
   !ok
 
@@ -3713,7 +3715,8 @@ let rec render_deep e =
                       (match r.Explanation.lt_cited with
                       | [] -> ""
                       | es -> ", cites " ^ String.concat " + " (List.map render_deep es))
-                | (Explanation.Weaken _ | Explanation.Defining _) as w ->
+                | (Explanation.Weaken _ | Explanation.Defining _ | Explanation.Rows _) as
+                  w ->
                     Explanation.summand_to_string w)
               summands))
         divisor
@@ -3813,7 +3816,9 @@ let test_d0124_reason_reads_history () =
     check "D-0124: the newest entry is the row's push of x"
       (Var.equal e.Store.var (var 0));
     check "D-0124: a Linear pruning's reason is stored deferred, not as a list"
-      (match e.Store.reason with Reason.Later _ -> true | Reason.Facts _ -> false);
+      (match e.Store.reason with
+      | Reason.Later _ -> true
+      | Reason.Facts _ | Reason.Rebuilt _ -> false);
     if move_after then (
       (* Both of y's bounds move AFTER the pruning, by other rows: the lower one, which
          the reason states, to 2 by row 902; the upper one, which it does not state, by
@@ -4104,7 +4109,9 @@ let element_lazy_scene ~move_after =
     List.filter_map
       (fun i ->
         let e = Store.trail_entry st i in
-        match e.Store.reason with Reason.Later _ -> Some e | Reason.Facts _ -> None)
+        match e.Store.reason with
+        | Reason.Later _ -> Some e
+        | Reason.Facts _ | Reason.Rebuilt _ -> None)
       (List.init (Store.trail_length st - from) (fun i -> from + i))
   in
   let level1 = Store.trail_length st in
