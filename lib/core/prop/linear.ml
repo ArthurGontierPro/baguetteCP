@@ -235,12 +235,39 @@ let consistency = Propagator.Bounds
    builds is based on [Model_row row_id], so an instance without one could not name its
    own base -- and the old answer to that, [Explanation.trivial], named whichever row
    happened to be ambient in the [Justify.ctx] doing the rendering. *)
+(* TERM SHARING (D-0276, M21-memory-T3). A [term] is immutable and nothing compares two
+   by address, so rows that hold the same coefficient on the same variable over the same
+   declared domain may hold ONE record. [with_shared_terms f] runs [f] with a table that
+   [make] consults, and drops it when [f] returns: lib/flatzinc/compile.ml wraps the
+   posting of one int_times / int_div / int_abs in it, whose case split repeats `z` (or
+   `x` for int_div) on one coefficient in every row and the case variable on one
+   coefficient in every guard (5 words a record, 40 to 60 words a value of the case
+   variable). The rows, their order and every run are those of the unshared form; only
+   the heap changes. Outside [with_shared_terms] the table is absent and [make] builds a
+   fresh record per term, as before. *)
+let term_share : (int * Var.t * int * int, term) Hashtbl.t option ref = ref None
+
+let with_shared_terms f =
+  let saved = !term_share in
+  term_share := Some (Hashtbl.create 64);
+  Fun.protect ~finally:(fun () -> term_share := saved) f
+
 let make ~row_id store raw_terms rhs =
   let terms =
     List.map
       (fun (coeff, x) ->
         let d = Store.get store x in
-        { coeff; x; decl_lo = Domain.lo d; decl_hi = Domain.hi d })
+        let decl_lo = Domain.lo d and decl_hi = Domain.hi d in
+        match !term_share with
+        | None -> { coeff; x; decl_lo; decl_hi }
+        | Some h -> (
+            let k = (coeff, x, decl_lo, decl_hi) in
+            match Hashtbl.find_opt h k with
+            | Some tm -> tm
+            | None ->
+                let tm = { coeff; x; decl_lo; decl_hi } in
+                Hashtbl.add h k tm;
+                tm))
       raw_terms
   in
   let in_range =

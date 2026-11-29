@@ -597,6 +597,28 @@ rows are used whatever the setting, and the run says so once on stderr (D-0272):
 cake_pb_cp states `all_different` by pairs, and the per-value row is not one `rup` from
 them.
 
+### The arithmetic case split, and its binary form behind a switch *(M4-T4b, D-0060; D-0276)*
+
+**The values split (the normative default, `BAGUETTE_ARITH_SPLIT=values`).** `int_times(x, y, z)` and
+`int_div(x, y, q)` are stated by D-0060's rows (`lib/core/prop/arith.ml`'s header): per value `v` of the case
+variable `y` (int_times's narrower operand), a guard Boolean `b_v <-> y >= v` named `X_INTRODUCED_arith_<n>`
+(`scp_arith_<n>` from a `.scp`), defined by the two big-M rows of an `int_lin_le_reif`, and the guarded rows T1..T4
+(R1..R6), each one ordinary `int_lin_le` row.
+
+**The binary form (`BAGUETTE_ARITH_SPLIT=bits`; D-0276).** A case variable of declared width `W = hi - lo`
+equal to 1 (int_times only) or above `BAGUETTE_ARITH_BITS_ABOVE` (default 1 023; a test knob) is written in
+binary instead, every other one keeping the values split. With `k` the number of binary digits of `W`, `t_j`
+fresh Booleans and `w_j` fresh integers (both `X_INTRODUCED_arith_<n>`, the integers over
+`[min(0, L), max(0, U)]` where `[L, U]` is the declared domain of the multiplicand `m`, int_times's other operand or
+int_div's quotient), the rows are: the CHANNEL `y - sum_j 2^j t_j = lo` (two rows); per digit the four McCormick
+rows of `w_j = t_j m`, `w - U t <= 0`, `-w + L t <= 0`, `w - m - L t <= -L`, `-w + m + U t <= U`; for int_times the
+SUM `z - lo x - sum_j 2^j w_j = 0` (two rows); for int_div the window rows of the remainder `r = x - lo q - sum_j 2^j
+w_j` with `|y| - 1` spelled `y - 1` or `-y - 1` under a sign Boolean `y >= 0` (an `int_lin_le_reif`, created only
+when `y`'s declared domain straddles zero); and each family's hull rows as in the values split. At `W = 1` int_times
+has no fresh variable: `t_0 = y - lo` and `w_0 = z - lo x`, four rows over `x, y, z`. A row the declared box already
+satisfies is not written. Every row is an ordinary `int_lin_le` row and every pruning is `int_lin_le`'s
+(section 4). `--e2e` refuses int_times and int_div under either setting (section 3b, T6).
+
 ### Booleans
 
 `Lit.pbvar` has no Boolean constructor. A `var bool` is encoded as the order encoding on
@@ -755,7 +777,7 @@ it emits. The table below is the index; it is maintained as propagators land.
 | `int_eq_reif` / `int_ne_reif` | value | enforce-hold, and the half of entailment that REFUTES the condition, are `int_lin_le`'s, over the guarded LE/GE rows with the reifier as one more term. The two `Clause` pieces (enforce-not-hold's hole or conflict, and the entailment that pushes the reifier when every term is fixed with the sum on c) are `rup` over the guarded A/B pair and the ladder. **Over a bits scope (M8-bits-encoding-T3, D-0134 §8)** both are the `int_lin_ne` derivation above with the reifier as one more term in each half, on that half's guard coefficient (`−big` when the disequality side speaks at b = 0, `+big` at b = 1) and at the value that denies the equality: `pol @A <bridges> + <b's bridge> big * + s @B <bridges'> + <b's bridge> big * + s + s`, pinned by `ia`. The reifier's bridge is the width-1 tautology. For the entailment the reifier's term carries the negation of the claim, so the pinned clause is the trace clause |
 | `int_lin_le_reif` / `int_le_reif` | bounds | none of its own: two ordinary `int_lin_le` instances over the two big-M rows `Encoding.add_int_lin_le_reif_rows` posts (FWD `sum a x + K b <= rhs + K`, BWD `-sum a x - K' b <= -rhs - 1`), each pruning `int_lin_le`'s `Combine` over its own row with the reifier as one more term (M3-T4, D-0053) |
 | `bool2int` | bounds | `rup` over its two rows and the integer's ladder (`Bool2int`'s `Clause`s). **Over a bits integer (M8-bits-encoding-T3, D-0134 §9)** the same two rows are posted with an `int_lin_le` instance each, under a face reporting `bool2int`, and every pruning is `int_lin_le`'s bits `pol` |
-| `int_times` / `int_div` / `int_abs` | bounds | as `int_lin_le`, over the guarded rows of the case split (D-0060); the case variable of `int_times` is its NARROWER operand since M8-bits-encoding-T3 (D-0134 §10), the second one at a tie |
+| `int_times` / `int_div` / `int_abs` | bounds | as `int_lin_le`, over the guarded rows of the case split (D-0060); the case variable of `int_times` is its NARROWER operand since M8-bits-encoding-T3 (D-0134 §10), the second one at a tie. Under `BAGUETTE_ARITH_SPLIT=bits` (D-0276, section 3) the same, over the binary form's channel, McCormick, sum and window rows |
 | `bool_clause` | `Domain` | `rup` |
 | `clause` (order literals: learned clauses, and `bool_clause` at threshold 1) | bounds (`Domain` for the `Bool_clause` face) | `rup` of the forced literal or of the conflict, against the clause row on the page (I-X10 `Single_row`, M2-L12, D-0052) |
 | `pb` (learned pseudo-Boolean rows over order literals) | bounds | one `rup` of a clause over the row's falsified literals per forcing or conflict, RUP in one step against the learned row already on the page (M2-L13, D-0054) |

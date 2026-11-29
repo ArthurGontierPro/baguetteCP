@@ -3704,6 +3704,114 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
                   ~into:(" pol " ^ o1 ^ " " ^ o1 ^ " + ")))
           ~after:(base + 1));
 
+    (* -- M21-memory-T3 (D-0276): the rows of the BINARY case split are load-bearing ----
+       Under BAGUETTE_ARITH_SPLIT=bits with the threshold at 0 (the in-process settings,
+       [Arith_aux.mode] and [Arith_aux.bits_above]), two satisfiable models whose search
+       fails before its solution, so the proof's lines rest on the split's rows:
+         int_times(x, y, z), x in 1..6, y in 0..7, z = 12, x the case variable (the
+           narrower), three digits t_j and three products w_j = t_j * y;
+         int_div(x, y, q), x = 7, q = 2, y in -3..4 (straddling: a sign Boolean of y).
+       Each lane lowers the DEGREE of one .opb row by one (a strictly weaker model row) and
+       checks the honest .pbp against it: a later line must be refused, at the full wording
+       of the line that rests on the row (measured, order encoding as in the suite):
+         bits-mccormick   int_times's row w_0 - y <= 0 (McCormick's `w <= m` at t = 1),
+                          cited by a trace line: the RUP wording;
+         bits-sum         int_times's sum row, cited by a PB analysis `pol`: the ia wording;
+         bits-window      int_div's window row r <= y - 1 under both signs: the ia wording.
+       Measured and NOT lanes: the channel rows of int_times weakened by one (the
+       declared bounds of x repair the unit; the other channel half is not cited). *)
+    let saved_mode = !F.Arith_aux.mode and saved_above = !F.Arith_aux.bits_above in
+    F.Arith_aux.mode := F.Arith_aux.Bits;
+    F.Arith_aux.bits_above := 0;
+    let (bt, outcome_t), (bd, outcome_d) =
+      Fun.protect
+        ~finally:(fun () ->
+          F.Arith_aux.mode := saved_mode;
+          F.Arith_aux.bits_above := saved_above)
+        (fun () ->
+          ( solve_src ~name:"arith-bits-times"
+              "var 1..6: x :: output_var;\n\
+               var 0..7: y :: output_var;\n\
+               var 0..42: z :: output_var;\n\
+               constraint int_times(x, y, z);\n\
+               constraint int_eq(z, 12);\n\
+               solve :: int_search([y, x], input_order, indomain_min, complete) satisfy;\n",
+            solve_src ~name:"arith-bits-div"
+              "var -9..9: x :: output_var;\n\
+               var -3..4: y :: output_var;\n\
+               var -9..9: q :: output_var;\n\
+               constraint int_div(x, y, q);\n\
+               constraint int_eq(q, 2);\n\
+               constraint int_eq(x, 7);\n\
+               solve :: int_search([y], input_order, indomain_min, complete) satisfy;\n"
+          ))
+    in
+    check "arith-bits: the solver solves both models"
+      (match (outcome_t, outcome_d) with
+      | Search.Sat _, Search.Sat _ -> true
+      | _ -> false);
+    let opb_t = lines_of bt.opb and opb_d = lines_of bd.opb in
+    let first_with ls subs =
+      let n = Array.length ls in
+      let rec go i =
+        if i >= n then -1
+        else if List.for_all (fun s -> contains ls.(i) s) subs then i
+        else go (i + 1)
+      in
+      go 0
+    in
+    (* The suite's encoding is the order encoding: the McCormick row is the first over the
+       first product and y alone (the row before it carries the digit), the sum the first
+       over z and the last product, the window row the first over x, the products and y. *)
+    let mc =
+      let i = first_with opb_t [ "X_INTRODUCED_arith_3_ge_1 "; "y_ge_1 " ] in
+      if i >= 0 && contains opb_t.(i) "arith_0_ge" then
+        first_with
+          (Array.mapi (fun j l -> if j <= i then "" else l) opb_t)
+          [ "X_INTRODUCED_arith_3_ge_1 "; "y_ge_1 " ]
+      else i
+    and sum = first_with opb_t [ "z_ge_1 "; "X_INTRODUCED_arith_5_ge_1 " ]
+    and win = first_with opb_d [ "x_ge_1 "; "X_INTRODUCED_arith_4_ge_1 "; "y_ge_1 " ] in
+    check "arith-bits: the McCormick, sum and window rows are found in the .opb"
+      (mc >= 0 && sum >= 0 && win >= 0);
+    (* The row with its degree lowered by one: `... >= k ;` becomes `... >= k-1 ;`. *)
+    let weaken l =
+      match List.rev (String.split_on_char ' ' l) with
+      | ";" :: k :: rest -> (
+          match int_of_string_opt k with
+          | Some k -> String.concat " " (List.rev (";" :: string_of_int (k - 1) :: rest))
+          | None -> l)
+      | _ -> l
+    in
+    let refused_weak c name ~wording ~wname (bb : built) ls at =
+      let lane = Printf.sprintf "%s/%s" c.c_tag name in
+      ran c name;
+      let ls' = Array.copy ls in
+      if at >= 0 then ls'.(at) <- weaken ls'.(at);
+      let p = bb.opb ^ "." ^ name ^ ".opb" in
+      write p ls';
+      let v, out = check_proof { bb with opb = p } in
+      check
+        (Printf.sprintf
+           "%s: the weakened row is refused at a later line, at the %s wording" lane wname)
+        (at >= 0
+        && ls'.(at) <> ls.(at)
+        && v = Rejected_on_derivation && contains out wording);
+      if v <> Rejected_on_derivation then show out
+    in
+    gated ~tag:"arith-bits-times"
+      ~control:(fun () -> control_holds ~tag:"arith-bits-times" ~proof:bt.pbp)
+      ~declares:[ "bits-mccormick"; "bits-sum" ]
+      (fun c ->
+        (* the McCormick row is cited by a trace line, RUP; the sum by a PB analysis's
+           `pol`, pinned by `ia` *)
+        refused_weak c "bits-mccormick" ~wording:rup_wording ~wname:"RUP" bt opb_t mc;
+        refused_weak c "bits-sum" ~wording:ia_wording ~wname:"ia" bt opb_t sum);
+    gated ~tag:"arith-bits-div"
+      ~control:(fun () -> control_holds ~tag:"arith-bits-div" ~proof:bd.pbp)
+      ~declares:[ "bits-window" ]
+      (fun c -> refused_weak c "bits-window" ~wording:ia_wording ~wname:"ia" bd opb_d win);
+
     census ~dir;
 
     (* The corrupted proofs are the ones we expected to be bad, so they are thrown away
