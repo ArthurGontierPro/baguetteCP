@@ -114,8 +114,10 @@ and later = { compute : unit -> fact list; empty : bool }
    [materialisations] counts those, a WORK counter the differential lanes record;
    [Rebuilt] replaces a list whose KEEPING was the cost (a gcc push names every variable
    of its scope, 3 300 facts and 160 KB per trail entry on warehouse, D-0275 section 2)
-   and is not counted, so the counter reads what it read. Like [Later] it memoises
-   nothing, since what a memo would keep is the list this arm exists not to keep. *)
+   and is not counted, so the counter reads what it read. This module memoises nothing
+   for it; a producer may keep the list once it is first asked for (gcc does: an entry the
+   trace writes is asked again by the settle walks and by conflict analysis, and an entry
+   nothing asks for keeps nothing). *)
 
 (* How many times a [Later] has been materialised since start-up. It is kept because the
    memo of the decision closure (lib/core/analysis.ml, [dependency_levels], M7-T27 (a3))
