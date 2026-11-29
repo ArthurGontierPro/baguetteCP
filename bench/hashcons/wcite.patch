@@ -1,0 +1,49 @@
+--- a/lib/core/explanation.ml
++++ b/lib/core/explanation.ml
+@@ -1088,28 +1088,31 @@
+    what the comparison would. Two citations of one node were already equal summands; they
+    are now also one block. What it costs: a word per node, and a write barrier the first
+    time a node is cited. *)
+-let[@inline] shared_cite e s =
++let[@inline] shared_cite e s line =
+   match s with
+   | Term _ -> s
+-  | _ ->
++  | _ -> (
+       let t = Term (1, e) in
+-      (match e with
+-      | Clause r -> r.cite <- t
+-      | Linear r -> r.cite <- t
+-      | Cut r -> r.cite <- t
+-      | Combine r -> r.cite <- t
+-      | Resolve r -> r.cite <- t
+-      | Decision _ | Model_row _ | Deferred _ -> ());
+-      t
++      match line with
++      | No_line -> t
++      | Line _ ->
++          (match e with
++          | Clause r -> r.cite <- t
++          | Linear r -> r.cite <- t
++          | Cut r -> r.cite <- t
++          | Combine r -> r.cite <- t
++          | Resolve r -> r.cite <- t
++          | Decision _ | Model_row _ | Deferred _ -> ());
++          t)
+ 
+ let term coeff e =
+   match e with
+   | Model_row id when coeff = 1 -> cite_row id
+-  | Clause r when coeff = 1 -> shared_cite e r.cite
+-  | Linear r when coeff = 1 -> shared_cite e r.cite
+-  | Cut r when coeff = 1 -> shared_cite e r.cite
+-  | Combine r when coeff = 1 -> shared_cite e r.cite
+-  | Resolve r when coeff = 1 -> shared_cite e r.cite
++  | Clause r when coeff = 1 -> shared_cite e r.cite r.line
++  | Linear r when coeff = 1 -> shared_cite e r.cite r.line
++  | Cut r when coeff = 1 -> shared_cite e r.cite r.line
++  | Combine r when coeff = 1 -> shared_cite e r.cite r.line
++  | Resolve r when coeff = 1 -> shared_cite e r.cite r.line
+   | _ -> Term (coeff, citable "term" e)
+ 
+ (* [resolve parts]: the parts are cited (summed) and so cannot be decisions; two is the

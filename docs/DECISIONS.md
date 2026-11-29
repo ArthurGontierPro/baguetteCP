@@ -37029,3 +37029,436 @@ Each mechanism reverts alone, newest first. Element: `git revert e24bedd9 f8375b
 103a7238 27760d94` (with `Reason.Rebuilt` and its two test arms, and the closure-free support walks
 of `store.ml`). Rows: `git revert fcb1a3e7 ebbe878a` (the summand, its readers, cumulative's runs and
 the test arms). The measurement tooling is `bench/reasons/` and goes with the record's commit.
+
+## D-0277  [AUTONOME] M21-memory-T3, the proof kind of D-0265 and D-0275 section 7a: what a WRITTEN explanation keeps. A node's citation is one shared block, a written node holds pooled literals and pairs, and the bits arm lets go of a linear row's derivation once its trace line is written. Byte-identical. whirlpool d29's table 3.23 -> 1.92 GB at node 75 (755 -> 448 bytes per written node, live 5.32 -> 4.02 GB); nmseq's refusal was a REAL live peak (7.9 GB after a full major, in the first conflict's trace), not the GC's free space, and none of the three is refused any more (two search to the 300 s limit, the third overruns it in conflict analysis). The budget and the GC parameters are unchanged
+
+**Status**: DONE on `wave123-hashcons` (agent-hashcons, 2026-11-29), not merged. [AUTONOME] for two
+reasons. Mechanisms 1, 3 and 4 change the shape of `Explanation.t` (a new field `cite` on the five
+constructors a line is written for; `Clause.lits` and `Combine.summands` become mutable), a type the
+project's rules leave to the user. And mechanism 2's byte identity rests on an argument about which
+nodes can exist (section 5), not on construction alone like the other three. None changes what is
+computed or written: every proof byte, every search counter and every work counter is main's.
+Base: origin/main `f0499179`, release md5 `a89ecec4c9c0ad24dc252600b8d4f6b8`. Final code: commit
+`9e48593a` (and this record's commit, comments and `bench/` only), release md5
+`5413a841fc9f99872648df6e051e115c`, dev md5 `46d8a712`; the rules always on, before the
+threshold of section 4a, are `311e5044`, release `ffbe69b5`. Probes: D-0275's census (`bench/refused/memprobe.patch` as
+adapted in `/cluster/arthur/baguette-results/instances/scripts/`, `bench/reasons/census.patch`,
+`tablecensus_*.patch`) plus `bench/hashcons/tparts.patch`, which charges the hash-consing table BY
+PART, each block once over the table; never committed to `lib/` or `bin/`. Probe md5s: main
+`6d0f7bb7`, mechanisms 1-2 `527cebc6`, 1-4 `2d5fd42c`, always on `5fb48a0b`, final `77080d4c`. The GC log:
+`bench/hashcons/gclog.patch` (a line per major-cycle end, and at a refusal the call stack, a
+`Gc.full_major` and `Gc.stat`), binaries `e7fe9138` and `12dbb103`. Runs on fataepyc-06 in
+`/scratch/arthur/hashcons-work/`; results `/cluster/arthur/baguette-results/hashcons/` (README
+first). ROADMAP: the M18-coverage-T9 and M21-memory-T3 rows are annotated, no row added.
+
+### 1. The population on today's main
+
+The seven instances of D-0265's proof kind and whirlpool d29, main's release binary, the series'
+setting (16 GiB address space, `--max-heap-mb 8192`, `MemoryMax=32G`, `--stats -f`, 300 s, proof,
+default search):
+
+| instance | end | nodes | peak RSS (MB) |
+|---|---|---|---|
+| nmseq 395, 478, 2015_393 | REFUSED (heap budget, in the search) | 8 | 8 523 to 8 581 |
+| crosswords 19.05 dict-80 | 0 conflicts; the 300 s limit overran and the harness's TERM ended it at 365 s | 176 | 9 550 |
+| crosswords 23.10 dict-35 | time limit | 39 | 6 580 |
+| black-hole 18 | time limit | 308 | 1 961 |
+| whirlpool d12 | time limit | 3 249 | 2 926 |
+| whirlpool d29 | time limit | 79 | 7 965 |
+
+Three are refused, the nmseq, all at node 8. The others run out their 300 s. Where the table is
+large is d29 (3.2 GB at node 75, section 2); on crosswords 19, black-hole and d12 it is 8 to 68 MB
+at the probe points (section 2) and what fills those heaps is elsewhere (section 8). The 17.6 GB
+D-0265 charged to `expl.hashcons` on crosswords 19 (main `00c42b51`, before D-0275) is 2.6 GB on
+today's main at the same point, and it is reached THROUGH the table's 166 000 nodes, not held by
+them: the table itself is 40 MB (section 8).
+
+### 2. What a written node holds
+
+The probe walks the live heap after a full major collection and charges the table's nodes by part,
+each block once over the table (operands are not followed: a cited node is charged as a node of its
+own if it is in the table, a thunk is not charged). Whirlpool d29 at node 75 (same search in every
+column; MB):
+
+| part | main | mechanisms 1-2 | 1-4 | 1-4 + audit origin, always on | final (from 2^16 nodes) |
+|---|---|---|---|---|---|
+| node blocks | 148 | 182 | 182 | 182 | 182 |
+| line blocks (`Line { cid; level; epoch; owner }`) | 171 | 171 | 171 | 171 | 171 |
+| `Combine` summand list cells | 1 145 | 1 145 | 1 145 | 1 145 | 1 145 |
+| `Term (1, node)` blocks | 996 | 98 | 98 | 98 | 99 |
+| other `Term` blocks (row citations past the opening ids, coefficients > 1, thunks) | 81 | 81 | 81 | 81 | 81 |
+| `Clause` literal list cells | 139 | 139 | 139 | 139 | 139 |
+| `Clause` literals (`Lit.t` and its `pbvar`) | 277 | 277 | 5 | 5 | 7 |
+| `Weaken` blocks, cells and pairs | 136 | 136 | 70 | 70 | 77 |
+| `Weaken` literals | 136 | 136 | 2 | 2 | 17 |
+| **the table** | 3 229 | 2 365 | 1 893 | 1 893 | 1 918 |
+| written nodes in it (2.89 M `Clause`, 1.38 M `Combine`) | 4 274 043 | 4 274 043 | 4 274 043 | 4 274 043 | 4 274 043 |
+| **bytes per written node** | 755 | 553 | 442 | 442 | 448 |
+| `expl.hashcons` (everything the table reaches first) | 3 478 | 2 614 | 2 142 | 2 142 | 2 167 |
+| `writer.live` (the audit's entries per live id) | 468 | 468 | 870 | 468 | 468 |
+| live heap | 5 323 | 4 459 | 4 396 | 3 994 | 4 018 |
+
+The counts behind the parts: 41.5 M `Term (1, node)` blocks for 4.10 M distinct cited nodes; 5.78 M
+clause literal records for 101 200 distinct literals; 2.83 M `Weaken` pairs over 48 415 distinct
+literals. The `1-4` column is the trap of section 4: the table shed 472 MB of literals and the
+writer's audit kept them.
+
+The other instances at their probe points, main against the final code:
+
+| instance, node | table (MB) | written nodes | bytes per node | `expl.hashcons` (MB) | live (MB) |
+|---|---|---|---|---|---|
+| black-hole 18, 200 | 68 -> 50 | 125 729 | 540 -> 397 | 95 -> 77 | 340 -> 322 |
+| whirlpool d12, 2 000 | 8 -> 8 | 35 120 | 223 -> 231 | 698 -> 710 | 852 -> 866 |
+| crosswords 19, exit at 900 s (176 nodes, mid-trace; final = mechanisms 1-4) | 40 -> 41 | 166 200 | 239 -> 247 | 2 586 -> 2 587 | 6 183 -> 6 170 |
+| crosswords 23.10, 30 | 0.1 (wiped) | | | | 3 152 |
+| nmseq 395, 9 | 0 | | | | 1 447 -> 1 447 |
+
+On d12 the live heap is 14 MB (1.6 %) larger: its table (35 120 nodes) stays below the threshold
+of section 3, so it gains nothing, and every node it reaches pays the new word. A variant that
+shares only the citations of WRITTEN nodes (`bench/hashcons/wcite.patch`, probe `660e6cd9`, the
+rules always on) measured 863 MB on d12 and 4 059 MB on d29 against 864 and 3 994 without it, so it
+was dropped.
+
+WHO READS A WRITTEN NODE'S TREE, from D-0275 section 7a's table, rechecked here: the table's equality
+at every hit (`hc_equal`, every summand compared, 44.2 M hits and 155 M summands read in 75 nodes on
+d29); `rebuilds_to` (each operand's identity, 88 136 calls); the re-emission of a node whose line was
+wiped, by whoever still holds it (0 on d29, black-hole and d12, but 1 535 on crosswords 23.10 in 30
+nodes, so a tree must stay whole as long as anything holds its node); the walkers of a derivation.
+So nothing can be DROPPED from a written node: what can change is how its content is stored, and
+every mechanism below stores the same content in fewer blocks.
+
+### 3. Mechanism 1: a citation of a node at coefficient 1 is one shared block (commit `74c628a2`)
+
+THE RULE. `Explanation.term 1 node`, for the five constructors a line is written for, returns the
+one `Term (1, node)` block the node keeps in its new `cite` field, made at the first call
+(`no_cite` until then, a constant `Weaken []`).
+
+WHY EVERY BYTE IS THE SAME. A `Term` is immutable and no reader asks for its physical identity:
+`emit_summand`, `cited_ids`, `lits`, the owners walks, `same_derivation` and `to_string` match it by
+structure; the key hashes its coefficient and its operand's identity (`summand_hash`) and the
+equality compares the same two (`same_summand`), so `same_summands`'s `s == t` is a shortcut that
+answers what the comparison would. D-0223's argument for row citations, extended to node
+citations.
+
+WHAT IT COSTS. A word per node, a write barrier at a node's first citation, a field read at every
+later one (where a 3-word block was allocated).
+
+MEASURED. d29 at node 75: `Term (1, node)` blocks 996 -> 98 MB, the table 3 229 -> 2 365 MB, live
+5 323 -> 4 459 MB. black-hole 18 at node 200: 15 -> 2 MB of citation blocks.
+
+### 4. Mechanisms 3 and 4: a written clause's literals and a written `Weaken`'s pairs are the pool's (commits `b65e3cb0`, `04bf4538`, `311e5044`)
+
+THE RULE. When a node enters the table (`hc_enter`), a `Clause`'s literals are replaced by the
+pool's literals of the same content, and a `Combine` holding a `Weaken` with a pair not yet pooled
+gets an equal summand list whose `Weaken`s hold the pool's pairs (each pair's literal the pool's).
+The pool is two `Hashtbl.Make` tables keyed by content (`Lit.equal`, the pair's integer); it is
+content only, so it may be emptied at any time, and it is, past 2^20 entries, which bounds what it
+keeps alive.
+
+WHY EVERY BYTE IS THE SAME. A `Lit.t` is immutable and compared by `Lit.equal` or structure
+everywhere (the renderers, the claim index's packed words, `hc_equal`'s `List.equal Lit.equal`,
+`same_terms`); the list put back is equal to the list taken out, and `hid` is the content hash,
+unchanged. `Clause.lits` and `Combine.summands` become mutable for this and are written nowhere
+else.
+
+THE TRAP (commit `311e5044`). The writer's I-X2 audit is on by default and keeps each live line's
+origin closure, and `emit_clause`'s closed over the literal list the clause was built with. With the
+pool alone the table shed 472 MB on d29 and `writer.live` gained 402 MB (the `1-4` column of
+section 2). A written `Clause` node's origin now reads the node's current literals: same text.
+
+WHAT IT COSTS. A content hash per literal of a clause entering the table, and per pair of a
+`Weaken` of a `Combine` entering it; a build the table answers, or one never written, pays nothing.
+
+MEASURED. d29 at node 75: clause literals 277 -> 5 MB, `Weaken` pairs and literals 272 -> 72 MB, the
+table 2 365 -> 1 893 MB, live 4 459 -> 3 994 MB.
+
+### 4a. The threshold: mechanisms 1, 3 and 4 apply once the table holds 2^16 nodes (commit `9e48593a`)
+
+Always on, the three cost costas13's free search with the proof +0.85 % instructions per node
+(bisected with the intermediate binaries: +0.30 % the shared citation, whose first write is a
+barrier on an old node; +0.50 % the `Weaken` pairs' hashing; +0.06 % the clause literals), for a
+table of a few thousand nodes where they save a few MB. They are content only, so applying them or
+not changes no byte, and what they save is proportional to the table. So they apply once the table
+holds `!Explanation.share_from` = 2^16 written nodes: costas13 +0.21 % (free) and -0.30 % (fixed),
+d29 (past 2^16 by node 40) 448 bytes per written node where always on gave 442, black-hole 18 (125 729
+nodes at node 200) 397 where it gave 386. `share_from` is a ref so that the unit test applies the
+rules to a small table.
+
+### 5. Mechanism 2: the bits arm lets go of a linear row's flat derivation once its trace line is written (commit `72aa2fb2`)
+
+This is part 2's finding (section 7) and the change that answers it; it is listed here because it
+is a rule about a written explanation.
+
+THE RULE. `Trace.bits_derived` forces an entry's derivation, writes it on the bits arm
+(`Justify.emit_bits_pruning`) and, since main, kept the tree memoised on the entry's thunk.
+`Explanation.forget` now drops it when the thunk is unreleased and the tree is a FLAT `Combine`
+(every summand a row citation, a `Rows` or a `Linear_term`: a linear row's derivation) whose head was
+never written (`No_line`). The next forcing builds it again from the closure.
+
+WHY EVERY BYTE IS THE SAME. The bits arm reads the tree's content (rows, terms' snapshots), never a
+node's identity or line (`emit_bits_combine`, `bits_term_fragment`, `ladder_part`), and a rebuild is
+the same content: the closure reads its snapshot (I-X6) and the `Linear_term`s cite the same arena
+values. A flat tree holds no node below its head, so the head is the only value a rebuild could make
+differently, and a head that was never written is in no table and carries no line. The one reader
+that asks for identity is an order-arm derivation citing the thunk (`Justify.emit_thunk`): it writes
+the kept head as a new line, since that head has none; the rebuilt head first goes through the
+table (`built`) and is answered by a written node only if one of the same content, citing the same
+arena values by identity, is on the page. Such a node is the derivation of another pruning of the
+same row from the same snapshot and supports, so of the same bound on the same branch, which cannot
+be a second pruning. So the rebuilt head misses where the kept one would have been written, and the
+line is the same. A `Resolve` (maxmin over bits) has `Combine` parts below it and is not forgotten;
+nor is a tree that is not a bits derivation (D-0275 section 7's second item, a proof change there).
+
+WHAT IT COSTS. A rebuild when a forgotten thunk is forced again: a second trace pass of the entry
+or an order-arm citation of it. Measured below as wall time and instructions per node.
+
+### 6. What stays design, with its numbers
+
+- THE SUMMAND LIST (1 145 MB of d29's 1 893, the largest part left). An array instead of a list is
+  8 bytes a summand where a cell is 24: about 760 MB less on d29. Exact (the readers read the same
+  sequence) but `Combine.summands` is matched in 21 files of `lib/` and `test/`, most outside this
+  claim (store, search, pb_analysis, learned, reduce, ladder and five propagators), and a build would
+  pay the array beside the list it is made from. A change of representation for its own task.
+- THE LINE (171 MB on d29, 40 bytes a written node). A `Line` could hold its id and a pointer to a
+  stamp shared by every line written at one level between two wipes (level, epoch, owner): 24 bytes,
+  about 68 MB on d29, 1.5 % of its live heap. Not worth the change of `line` and its readers now.
+- AN EXACT COMPACT TABLE (D-0275 section 7a). Not built, for D-0275's reason: a hit must return the
+  stored node, which later builds cite by identity, so a table that drops the node needs a per-node
+  serial and the line moved to the entry, which is D-0172 redone. And nothing can be dropped from a
+  node the table holds, because whoever else holds it may write it again after a wipe (1 535 such
+  re-emissions in 30 nodes on crosswords 23.10).
+- A STRONG-HASH KEY. Refused by the rule this record was given: D-0275 met 16 equal-hash unequal
+  nodes on d29 in 75 nodes, and baguette does not emit a proof it knows may be refused.
+- RELEASING AT DELETION RATHER THAN AT THE WIPE. They are the same moment: a memoised node's line is
+  deleted only by `Writer.wipe_level`, which `Justify.wipe_level` calls in the same breath as
+  `hc_wipe` (other deletions are learned constraints, `Learned.retire`, and the bits ladder's
+  temporary `pol`s, which are not in the table). Nothing to build.
+
+### 7. Part 2: why nmseq was refused at node 8, and what the budget reads
+
+THE MEASUREMENT. `bench/hashcons/gclog.patch` on main logs every major-cycle end (heap words, the
+allocation counters, and with `BAGUETTE_GCLOG=2` the call stack), and at a refusal the stack, a
+`Gc.full_major` and `Gc.stat`. 2013_nmseq_395 with proof, 8 GiB:
+
+| point | CPU s | heap (M words) | what |
+|---|---|---|---|
+| cycle end | 25.9 | 140 | root and the first nodes, propagation |
+| cycle end | 63.4 | 251 | the first conflict's trace: `Trace.bits_derived` forcing `Linear.combine_of_snaps` |
+| cycle end | 88.7 | 542 | the same trace (`Trace.emit_to_page`) |
+| cycle end | 139.3 | 1 042 | `Justify.emit_bits_combine` under `Trace.bits_derived` |
+| refusal (the poll's forced cycle) | 148.8 | 1 090 (8 311 MB) | `Writer.Pol.write_with` under `emit_bits_combine` under `bits_derived` |
+| after `Gc.full_major` | 158.7 | 1 058 heap, **984 live**, 72 free | |
+
+GC parameters: `space_overhead` 120 (OCaml's default), minor heap 2 M words, no compaction (OCaml
+5.1). The promoted words track the heap almost word for word (1 055 M promoted, 1 217 M major words
+in all). So at the refusal the major heap was 7.9 GB of LIVE data and 0.6 GB free: the budget read
+the truth, and no GC cycle, no tighter `space_overhead`, no full major before refusing would have
+avoided the refusal. The premise that nmseq is refused "with 1.6 to 2.5 GB live" came from D-0265's
+probe, which ran at a node boundary (the 8 GiB crossing, node 9): the peak is INSIDE node 8 and is
+gone at the next node (1 447 MB live at node 9 on main and on the new code).
+
+WHAT ALLOCATES THE BURST. The first conflict under decisions traces every entry since the root (D-0274
+section 1 saw the same on the whirlpools). nmseq's rows are wide linear rows over bits variables, so
+each entry is written on the bits arm, and `Trace.bits_derived` forced each entry's derivation (a
+`Combine` with a `Linear_term` per term of the row: the rows of nmseq 395 have 396 terms) and kept it memoised on the entry's thunk, which the entry
+holds until it is popped. That is mechanism 2's target, and it removes the burst: 2013_nmseq_395 at
+10 nodes, no budget, the same `.pbp` (md5 `dc0f1a00`): peak RSS 10 022 -> 3 532 MB, wall 238 -> 213
+s.
+
+THE OPTIONS, against D-0200's reason for counting the heap as it does (the address-space limit must
+never be hit, so the budget counts what is mapped, free space and floating garbage included):
+
+| option | what it would do on nmseq | risk |
+|---|---|---|
+| a full major before refusing, then re-read | nothing: 984 M words live after it | D-0200 section 3 measured it: a run hovering under its budget forces a cycle every `limit / 16` words and never ends (1HZ5, 680 s at 8.8 GB). And D-0200 already forces one `Gc.major` before any refusal (`heap_overrun`) |
+| a tighter `space_overhead` above a share of the budget | nothing: the heap is live data | more GC work everywhere near the line, and an instruction count that no longer moves alone |
+| read the live words instead of the heap (D-0218 fix 3) | nothing here; elsewhere it would let a run whose free space is large pass the budget and reach `ulimit -v` | the very failure D-0200 exists for |
+| **reduce the burst (taken, mechanism 2)** | 10.0 -> 3.5 GB peak at equal nodes; the three nmseq no longer refused (section 9) | none on the budget, which is unchanged; the byte argument of section 5 |
+
+So the budget, the alarm and the poll are unchanged, and so are the GC parameters: no `Gc.set`, no
+`OCAMLRUNPARAM` default. `scripts/check_determinism.sh` (two GC settings) has nothing new to interact
+with, and passes (section 12).
+
+THE SAFETY TEST. The final binary, `--max-heap-mb 8192`, proof, 300 s, under `ulimit -v` 10 GiB (the
+budget plus a quarter, where the series gives twice the budget), on the eight instances and the ten
+tuning-set instances: 17 of the 18 end without an out-of-memory exception or a signal from the
+kernel (16 with rc 0; nmseq 478 by the harness's TERM at 365 s, the overrun of section 8, 5.5 GB
+RSS). The eighteenth is crosswords 19.05: `Fatal error: allocation failure during minor GC`, rc 134,
+at 8.9 GB RSS, after 157 s. Main's binary dies the same way at the same place (rc 134, 8.9 GB), and
+both survive under 12 GiB (to the harness's TERM, 9.55 GB RSS each). So no change of this record
+lets a run die against the address space, but the test found that the budget does not keep
+crosswords 19 under 10 GiB on main either: its heap passes the budget between two readings (section
+8, top heap 10.1 GB with every reading under 8 GiB, before any conflict, so before any of this
+record's code runs). That is D-0200's estimate (the heap at the last cycle end plus the major words
+allocated since) missing a growth of the heap that is not allocation, and it is left as found:
+fixing it means choosing what the budget refuses (on the peak `top_heap_words` records, on a margin
+below the budget, or with a shorter poll period after a forced cycle), a change of default behaviour
+the next owner of `heap_overrun` should take with its own measurement.
+
+### 8. The other instances: what their heaps hold
+
+- CROSSWORDS 19.05. In 300 s it never reaches a conflict (176 nodes, 175 decisions), so it writes no
+  table line and none of the mechanisms touch it. Its time goes to element's lazy reasons
+  (`Element.filter_result`'s reason, `hole_facts` filling a `Fact_tbl` that keeps resizing: the
+  stacks at every cycle end from 125 s on), and the 300 s limit overran by 65 s on main as on the
+  new code, until the harness's TERM. The first conflict comes at node 176 after about 900 s: there,
+  without a budget, the run peaks at 44 GB RSS on main and on mechanisms 1-4 alike (6.2 GB live at
+  the end), and the table holds 40 MB (166 200 nodes, 239 bytes each). The 2.6 GB of
+  `expl.hashcons` there (D-0265 measured 17.6 GB on main before D-0275) is what the census reaches
+  THROUGH those nodes' operands first (trail thunks and their trees), and the peak is element's reasons forced by the analysis and the trace (the stacks of
+  a run without a budget stopped at 9 min, at 14.7 GB and growing: `Element.hole_facts` under
+  `filter_index`'s lazy). That is D-0275's kind (reasons) on element, not this record's.
+- THE HEAP PAST THE BUDGET BETWEEN TWO READINGS, measured on crosswords 19 (main, 8 GiB). Every
+  forced cycle ended at 6.6 to 7.6 GB and every estimate crossed the budget by less than 0.2 %, yet
+  `top_heap_words` reached 10.1 GB and RSS 9.5 to 9.8 GB, between 142 and 161 s, between two polls
+  (`bench/hashcons/gclog.patch`, forced-cycle lines). The heap is never refused, and under the
+  harness's 16 GiB it does not need to be; under an address space just above the budget it would
+  be at risk (section 7, the safety test). Not changed here: it is D-0200's reading, the same on
+  main.
+- CROSSWORDS 23.10. The table is written and wiped within each conflict (0.1 MB at node 30, with
+  1 535 re-emissions of wiped nodes); 3.2 GB live of all_different's state, the writer's live ids
+  and element's propagator. The same nodes on main and new at 300 s (39 and 40).
+- BLACK-HOLE 18 and WHIRLPOOL D12. Not refused: they run out their time (section 1). black-hole's
+  table is 68 MB at node 200 (49 MB with the final code); d12's 8 MB, and 698 MB reached through
+  it (trail thunks' trees, the reasons kind). d12 at 1 000 nodes with the proof: peak RSS 3 013 ->
+  2381 MB, instructions per node 983.8 -> 968.3 M (-1.6 %), the same `.pbp`.
+- NMSEQ 478 with the new code no longer stops at the budget at node 8, and its node 8 then takes
+  about 380 s (no budget, the same `.pbp` at 10 nodes, peak RSS 17.1 -> 5.6 GB, wall 459 -> 381 s).
+  Under `--time-limit 300` the limit fires nowhere in that node: from about 200 s the time goes to
+  conflict analysis (`perf` at 250-265 s: `Analysis.locate`, `stronger`, `mk_node`,
+  `check_attribution` and `Store.hi_at`'s support walks, `Hashtbl.find_opt` on names), which polls
+  neither the search's stop nor the deadline (no proof line is written), and the harness's TERM ends
+  the run at 365 s. A --time-limit overrun in the analysis, outside this claim; main never got
+  there (refused at 173 s).
+
+### 9. The eight instances, before and after
+
+ONE interleaved campaign, main's binary and the final one alternating instance by instance, the
+series' setting (16 GiB, `--max-heap-mb 8192`, 300 s, `-f`), at most 8 runs on the node with the
+lanes beside them (so node counts at 300 s move with the load: black-hole without the proof, where
+nothing differs, moved 1 260 -> 1 077 in the first campaign).
+
+| instance | with proof, main | with proof, new | without proof, main | without proof, new |
+|---|---|---|---|---|
+| nmseq 395 | REFUSED at node 8 (8.3 GB) | time limit, 52 nodes (4.5 GB) | time limit, 96 nodes (2.2 GB) | time limit, 83 nodes (2.2 GB) |
+| nmseq 478 | REFUSED at node 8 (8.4 GB) | TERM at 365 s, node 8 (5.3 GB): the limit overruns in conflict analysis (section 8) | time limit, 55 nodes (3.2 GB) | time limit, 53 nodes (3.2 GB) |
+| nmseq 2015_393 | REFUSED at node 8 (8.3 GB) | time limit, 52 nodes (4.4 GB) | time limit, 83 nodes (2.2 GB) | time limit, 92 nodes (2.2 GB) |
+| crosswords 19.05 | TERM at 365 s, node 176 (9.3 GB) | TERM at 365 s, node 176 (9.3 GB) | TERM at 365 s, node 176 (8.9 GB) | TERM at 365 s, node 176 (8.9 GB) |
+| crosswords 23.10 | time limit, 39 nodes (6.4 GB) | time limit, 39 nodes (6.3 GB) | time limit, 115 nodes (5.1 GB) | time limit, 115 nodes (5.2 GB) |
+| black-hole 18 | time limit, 308 nodes (1.9 GB) | time limit, 308 nodes (1.7 GB) | time limit, 1 246 nodes (0.7 GB) | time limit, 1 100 nodes (0.7 GB) |
+| whirlpool d12 | time limit, 3 512 nodes (2.9 GB) | time limit, 803 nodes (2.2 GB) | time limit, 38 858 nodes (1.2 GB) | time limit, 38 437 nodes (1.2 GB) |
+| whirlpool d29 | time limit, 77 nodes (7.4 GB) | time limit, 75 nodes (6.3 GB) | time limit, 305 nodes (1.4 GB) | time limit, 288 nodes (1.4 GB) |
+
+Peak RSS in parentheses. No answer anywhere (no solution found by either binary). With proof,
+refused 3 -> 0 of the eight: two nmseq search to the time limit (52 nodes where main stopped at 8),
+the third runs its node 8 to the end and overruns the limit in conflict analysis. Peak RSS with the
+proof is lower on six of the eight (d29 7.4 -> 6.3 GB, d12 2.9 -> 2.2, black-hole 1.9 -> 1.7).
+Without the proof nothing differs but the time. The node counts at 300 s are wall-clock figures on a
+loaded node and move far more than the code does: d12 with the proof reached 1 570 and 3 512 nodes
+in two runs of main's binary and 5 383 with the rules always on, where its instructions per node at
+equal nodes are -1.6 % (section 11); black-hole without the proof 1 246 and 1 100 nodes for the same
+instructions per node (black-hole 9, 0.00 %). The first campaign, with the rules always on
+(`ffbe69b5`), gave the same refusals and ends (`campaign_always_on.md`).
+
+### 10. Ordinary instances
+
+The ten tuning-set instances of D-0273 and D-0275, with proof. Live heap at node 500 (probe, the
+same search), main against the final code:
+
+| instance | live (MB), main -> new | change | table (MB) | `expl.hashcons` (MB) |
+|---|---|---|---|---|
+| 2016_java-auto-gen_routing_7 | 57 -> 57 | -0.1 % | 0.3 -> 0.3 | 2 -> 2 |
+| 2018_test-scheduling_t30m10r3-15 | 74 -> 73 | -0.8 % | 0.0 -> 0.0 | 0 -> 0 |
+| 2020_minimal-decision-sets_cleve_train5 | 46 -> 46 | +0.1 % | 0.0 -> 0.0 | 0 -> 0 |
+| 2020_tower_challenge_tower_070_070_15_070-06 | 50 -> 49 | -2.3 % | 0.1 -> 0.1 | 0 -> 0 |
+| 2021_flowshop-workers_5stat_ex3 | 15 -> 15 | -1.8 % | 0.0 -> 0.0 | 0 -> 0 |
+| 2021_MZNC_connect_connect__0083_02 | 1224 -> 1047 | -14.4 % | 0.1 -> 0.1 | 0 -> 0 |
+| 2022_rotating-workforce-scheduling_rws-instance-e-80-s-1 | 166 -> 160 | -3.6 % | 0.4 -> 0.4 | 0 -> 0 |
+| 2023_speck-optimisation_hard_0 | 52 -> 52 | +0.2 % | 0.0 -> 0.0 | 0 -> 0 |
+| 2025_ihtc-2024-kletzander_i02 | 51 -> 50 | -1.9 % | 4.8 -> 4.9 | 6 -> 6 |
+| 2026_orthorio_challenge_01 | 159 -> 158 | -0.3 % | 8.5 -> 8.7 | 29 -> 29 |
+| the ten | 1893 -> 1707 | -9.8 % | | |
+
+And 300 s with proof under 8 GiB, interleaved:
+
+| instance | with proof, main | with proof, new |
+|---|---|---|
+| 2016_java-auto-gen_routing_7 | time limit, 42789 nodes, 14 solutions (0.6 GB) | time limit, 46554 nodes, 14 solutions (0.6 GB) |
+| 2018_test-scheduling_t30m10r3-15 | time limit, 111772 nodes, 13 solutions (0.9 GB) | time limit, 114389 nodes, 13 solutions (0.9 GB) |
+| 2020_minimal-decision-sets_cleve_train5 | time limit, 61408 nodes, 87 solutions (1.5 GB) | time limit, 57574 nodes, 87 solutions (1.3 GB) |
+| 2020_tower_challenge_tower_070_070_15_070-06 | time limit, 63006 nodes, 33 solutions (0.9 GB) | time limit, 63213 nodes, 33 solutions (0.9 GB) |
+| 2021_flowshop-workers_5stat_ex3 | time limit, 7059 nodes (2.0 GB) | time limit, 7059 nodes (2.0 GB) |
+| 2021_MZNC_connect_connect__0083_02 | time limit, 512 nodes (6.7 GB) | time limit, 512 nodes (3.8 GB) |
+| 2022_rotating-workforce-scheduling_rws-instance-e-80-s-1 | completed, 1 solution (0.5 GB) | completed, 1 solution (0.5 GB) |
+| 2023_speck-optimisation_hard_0 | time limit, 272827 nodes, 7 solutions (0.9 GB) | time limit, 257545 nodes (0.9 GB) |
+| 2025_ihtc-2024-kletzander_i02 | time limit, 115133 nodes, 15 solutions (0.6 GB) | time limit, 123932 nodes, 15 solutions (0.6 GB) |
+| 2026_orthorio_challenge_01 | time limit, 21261 nodes (0.9 GB) | time limit, 21890 nodes (0.9 GB) |
+
+The same answers and incumbents wherever both reached the same node; connect's peak RSS 6.7 -> 3.8 GB at the same 512 nodes. speck finds 7 solutions with main's binary at 272 827 nodes and none with the new one at 257 545: the first solution lies past node 258 000 for both (no proof, node limit 258 000: the same stdout, no solution), and the difference is the 300 s wall clock on a loaded node.
+
+### 11. Time per node
+
+Instructions per node, `perf stat -e instructions:u`, (I(N) - I(1)) / (N - 1), release binaries
+`a89ecec4` (main) and `5413a841` (final). The same binary moves by about 0.2 % between node budgets.
+
+| instance | proof | search | N | M instructions per node, main -> new | change | peak RSS | wall | output |
+|---|---|---|---|---|---|---|---|---|
+| handball12 | yes | free | 3000 | 47.090 -> 47.093 | +0.01 % | 748 -> 745 MB | 0:36.50 -> 0:36.74 | same .opb, .pbp, stdout |
+| handball12 | yes | fixed | 3000 | 54.751 -> 54.712 | -0.07 % | 680 -> 681 MB | 0:40.89 -> 0:38.90 | same .opb, .pbp, stdout |
+| handball12 | no | free | 3000 | 13.306 -> 13.313 | +0.05 % | 304 -> 304 MB | 0:09.02 -> 0:08.81 | same .opb, .pbp, stdout |
+| handball12 | no | fixed | 3000 | 11.175 -> 11.176 | +0.01 % | 282 -> 283 MB | 0:07.57 -> 0:07.61 | same .opb, .pbp, stdout |
+| costas13 | yes | free | 3000 | 0.707 -> 0.708 | +0.21 % | 60 -> 60 MB | 0:00.53 -> 0:00.53 | same .opb, .pbp, stdout |
+| costas13 | yes | fixed | 3000 | 4.249 -> 4.237 | -0.30 % | 90 -> 88 MB | 0:02.78 -> 0:02.81 | same .opb, .pbp, stdout |
+| costas13 | no | free | 3000 | 0.190 -> 0.190 | -0.05 % | 43 -> 43 MB | 0:00.18 -> 0:00.18 | same .opb, .pbp, stdout |
+| costas13 | no | fixed | 3000 | 1.377 -> 1.375 | -0.13 % | 51 -> 51 MB | 0:00.90 -> 0:00.90 | same .opb, .pbp, stdout |
+| blackhole9 | yes | free | 40 | 6516.855 -> 6508.062 | -0.13 % | 1120 -> 1090 MB | 0:45.78 -> 0:46.00 | same .opb, .pbp, stdout |
+| blackhole9 | yes | fixed | 40 | 7443.008 -> 7433.733 | -0.12 % | 1182 -> 1146 MB | 0:51.88 -> 0:52.00 | same .opb, .pbp, stdout |
+| blackhole9 | no | free | 40 | 1977.597 -> 1977.586 | -0.00 % | 282 -> 281 MB | 0:14.68 -> 0:13.93 | same .opb, .pbp, stdout |
+| blackhole9 | no | fixed | 40 | 2165.714 -> 2165.783 | +0.00 % | 290 -> 289 MB | 0:16.07 -> 0:15.38 | same .opb, .pbp, stdout |
+| cw0504 | yes | free | 500 | 1914.131 -> 1915.074 | +0.05 % | 775 -> 793 MB | 2:07.76 -> 2:05.91 | same .opb, .pbp, stdout |
+| cw0504 | yes | fixed | 500 | 2785.284 -> 2786.156 | +0.03 % | 741 -> 759 MB | 3:17.97 -> 3:07.36 | same .opb, .pbp, stdout |
+| cw0504 | no | free | 500 | 416.892 -> 416.887 | -0.00 % | 267 -> 268 MB | 0:28.29 -> 0:28.54 | same .opb, .pbp, stdout |
+| cw0504 | no | fixed | 500 | 615.995 -> 615.990 | -0.00 % | 283 -> 282 MB | 0:41.92 -> 0:42.18 | same .opb, .pbp, stdout |
+| whirlpool d12 | yes | free | 1000 | 983.770 -> 968.280 | -1.57 % | 3013 -> 2381 MB | 4:03 -> 4:05 | same .opb, .pbp, stdout |
+
+The rules always on (binary `ffbe69b5`, before the threshold of commit `9e48593a`) cost costas13's
+free search with the proof +0.85 % (bisected: +0.30 % the shared citation's write barrier, +0.50 %
+the `Weaken` pairs' hashing, +0.06 % the clause literals); with the threshold +0.21 % (fixed search
+-0.30 %). No GC parameter changed, so the collector's work moves only with what is allocated: wall
+times are in the table, beside peak RSS.
+
+### 12. Checked
+
+On `9e48593a` (dev md5 `46d8a712`, release `5413a841`):
+
+| check | result |
+|---|---|
+| `scripts/check_fmt.sh` | clean |
+| `python3 scripts/check_test_widths.py` | no wide declared domain |
+| `dune runtest --root . --force -j 4` under `ulimit -v 4000000` | 5 785 ok, 0 FAIL, peak RSS 176 MB |
+| `scripts/run_model_tests.sh` | 304 passed, 0 failed (and the `--bits-above none` and restart passes) |
+| `scripts/free_model_tests.sh` | 304 passed |
+| `scripts/check_determinism.sh` | 608 model runs and 8 real-instance runs identical (the latter under two GC settings; no GC parameter is set by this record, so nothing new interacts with them) |
+| diff lane `--tier all -j 4` | 393 of 393 runs equal the reference (bool 96/96, int 297/297), every search and work counter included |
+| diff lane `--tier all --debug -j 4` | 377 of 377 runs equal (bool 96/96, int 281/281) |
+| `scripts/scaling_lane.sh -j 4` | ok, every line within its threshold |
+| `scripts/e2e_lane.sh -j4` | PASS, 266 AGREE, 3 UNCHECKED, 0 DIFFER |
+| `scripts/factor_lane.sh -j 4` | ok, 90 runs, 36 proofs VERIFIED |
+| `scripts/fuzz_lane.sh -j 8` (default size) | rc 1: 1 disagreement over its 36 streams (9 kinds x 4 seeds at -j 8), 0 timeouts kept. The one is `wide-3` model 2203_2, `FLATTEN-ERROR`: MiniZinc's own compile (`minizinc -c`, which runs no baguette binary) fails with `std::bad_alloc` under the lane's `ulimit -v 4000000` on `var 1..1125899906842632`; it fails the same way alone, twice (`bench/hashcons/flatten_check.sh`). The stream exists only at -j 8 (D-0275 ran -j 4, seeds 2200-2201 for `wide`), so it is a lane finding, not this code's |
+
+The same lanes ran first on `311e5044` (the rules always on), with the same verdicts through the
+factor lane.
+
+No work counter moved: the diff lanes compare runs, wakes, seeds, advises and the deferred-reason
+count, and all are equal. Every commit was compared with main on the test models in four
+configurations (free and fixed search, with and without proof: stdout, exit code, `.opb`, `.pbp`,
+`--stats` counters): 1 216 of 1 216 equal for `74c628a2`, `72aa2fb2`, `b65e3cb0`, `04bf4538`,
+`311e5044` and `9e48593a`. Volume written and deleted: about 478 GB of `.opb` and `.pbp` (the campaigns 327 GB with the first campaign's new side, its main side 23 GB, the per-node runs 71 GB, interrupted probe and timing runs 57 GB), each deleted after its size and md5 were recorded; `/scratch` stayed at 11 TB free.
+
+### 13. How to revert
+
+Each commit reverts alone, newest first: the threshold `git revert 9e48593a` (the rules then
+always apply); the audit origin `311e5044` (revert it with or before `b65e3cb0`, or the writer keeps
+the old literals); the `Weaken` pairs `04bf4538`; the clause literals `b65e3cb0`; the bits arm's
+forget `72aa2fb2`; the shared citation `74c628a2` (the `cite` field). The test is `4c84bb77` and is
+amended by `9e48593a`. The tooling is `bench/hashcons/` and goes with the record's commit.
