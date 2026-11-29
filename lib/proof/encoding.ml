@@ -1616,29 +1616,39 @@ let reserve ~what ~why ?(where = fun () -> "") ~blo ~bhi ~units ~per_unit () =
    section 6 left out. The order encoding spells such a row with one literal per value,
    and the row is built IN FULL, as a list, before it is streamed to the .opb: per
    literal a cons cell, a (coefficient, literal) pair, the literal's record and its
-   [Ge] block, 12 words, more when the row is merged by name ([expand_int_lin_le]'s
-   three steps for a row that names a variable twice: about 32). An all_different that
+   [Ge] block, 12 words (and the three steps of [expand_int_lin_le] for a row that names a
+   variable twice build two more lists on the way). An all_different that
    keeps a 2^24-wide variable on the order encoding writes such rows for a disequality, a
    maximum or the objective, and the fuzz lane's `wide` stream found two default runs and
    one under BAGUETTE_ARITH_SPLIT=bits killed by the runtime at `ulimit -v 4000000` (exit
    134) instead of refused.
 
    THE RULE is [reserve]'s, for a TRANSIENT item: before the row's literals exist, a LOWER
-   bound of its words, [words_per_row_literal] per literal (below the 12 counted above;
-   test_compile.ml measures a built row's reachable words against it), is added to what
-   is reserved, and the run is refused (exit 5, [Will_not_fit]) when the sum exceeds
-   [available]. The row is not added to the running total: it is garbage once written.
-   Rows under [row_check_floor] literals are not checked (a few MB, and the check would
-   cost a lookup per row on every model); the bound stays a lower bound. *)
-let words_per_row_literal = 10
-let row_check_floor = 1 lsl 16
+   bound of its words, [words_per_row_literal] per literal (the 12 counted above, which
+   is what the finished list holds; test_endtoend.ml measures a built row's reachable
+   words against it, in both paths and for [linear_terms_int_lin_le]), plus what an
+   earlier row still alive holds ([row_held]), is added to what is reserved, and the run is
+   refused (exit 5, [Will_not_fit]) when the sum exceeds [available]. The row is not
+   added to the running total: it is garbage once written. The objective line, which is
+   held until the .opb's header is written, IS reserved ([reserve_objective]). Rows under
+   [row_check_floor] literals are not checked (a few MB, and the check would cost a call
+   per wide block on every model); the bound stays a lower bound.
+
+   WHAT IT DOES NOT CATCH (D-0278 section 6). The finished list is not the whole peak: the
+   row's rendered text, the garbage of a row just written and the collector's headroom
+   come on top, and on the three fuzz models the run dies at `ulimit -v 4000000` with a
+   counted lower bound of 1.3 to 2.1 GB, below the 3.9 GB it has. A bound that refused
+   them would not be a lower bound. Streaming a row's literals without the list (lazy
+   order literals, M18-coverage-T9) removes the peak itself. *)
+let words_per_row_literal = 12
+let row_check_floor = ref (1 lsl 16)
 
 (* Words of rows already built and still alive while the next one is built: the first
    row of [expand_int_lin_ne]'s pair while the second is. *)
 let row_held = ref 0
 
 let check_row ~what ~blo ~bhi ~units ~per_unit =
-  if units >= row_check_floor then
+  if units >= !row_check_floor then
     let words = if units > max_int / per_unit then max_int else units * per_unit in
     let words = if words > max_int - !row_held then max_int else words + !row_held in
     match available () with
@@ -1664,6 +1674,21 @@ let check_row ~what ~blo ~bhi ~units ~per_unit =
                f_from = source_name src;
              })
     | _ -> ()
+
+(* D-0278: the objective line is one literal per value of an order-encoded objective
+   and, unlike a row, it is HELD until the .opb's header is written ([write_opb]), so its
+   lower bound is RESERVED (added to the running total) before it is built, at a row's
+   [words_per_row_literal]. A bits objective is [n] literals and reserves nothing worth
+   the name. Called by [Compile] when the line will be built (not under `--no-proof`). *)
+let reserve_objective t x =
+  let v = find t x in
+  match v.repr with
+  | Order ->
+      reserve ~what:x ~why:"the objective line over it (one literal per value, D-0278)"
+        ~blo:v.lo ~bhi:v.hi
+        ~units:(max 0 (v.hi - v.lo))
+        ~per_unit:words_per_row_literal ()
+  | Bits _ -> ()
 
 let fit_message f =
   let mb w =
@@ -3513,7 +3538,7 @@ let expand_int_lin_ne t terms rhs ~aux =
     | [] -> 0
     | ts ->
         let k = List.length ts in
-        if k >= row_check_floor then k * words_per_row_literal else 0
+        if k >= !row_check_floor then k * words_per_row_literal else 0
   in
   row_held := held;
   (* sum >= L + big_b * b  is  -sum + big_b * b <= -L. *)

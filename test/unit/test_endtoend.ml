@@ -3241,6 +3241,53 @@ let d0278_src =
    constraint all_different_int([x1,x2,x3]);\n\
    solve :: int_search([k,x1,x2,x3], input_order, indomain_min, complete) satisfy;\n"
 
+(* D-0278, the row estimate: a row over an order-encoded variable is built as a list of
+   one (coefficient, literal) per value before it is written, and [Encoding.check_row]
+   estimates it at [words_per_row_literal] words per literal. That figure must stay a
+   LOWER bound of what the built row holds (reachable words, the variable's name shared),
+   in both of [expand_int_lin_le]'s paths and in [linear_terms_int_lin_le]; and past the
+   memory the run has, the row is refused before it is built, naming the variable. Widths
+   at most 999 (CLAUDE.md): the check's floor is lowered for the refusal. *)
+let test_d0278_row_estimate () =
+  let module Opb = Baguette_proof.Opb in
+  let enc = Encoding.create () in
+  Encoding.declare_int enc "x" ~lo:0 ~hi:999;
+  Encoding.declare_int enc "y" ~lo:0 ~hi:9;
+  let units = 999 + 9 and coeff = Encoding.words_per_row_literal in
+  let holds what v =
+    let w = Obj.reachable_words (Obj.repr v) in
+    check
+      (Printf.sprintf "D-0278: %s holds %d words per literal, at least the %d estimated"
+         what (w / units) coeff)
+      (w >= coeff * units)
+  in
+  holds "a row (one pass)"
+    (Opb.terms (Encoding.expand_int_lin_le enc [ (1, "x"); (2, "y") ] 5));
+  holds "a row naming x twice (the three steps)"
+    (Opb.terms (Encoding.expand_int_lin_le enc [ (1, "x"); (2, "y"); (1, "x") ] 5));
+  holds "the terms of linear_terms_int_lin_le (the objective's line)"
+    (fst (Encoding.linear_terms_int_lin_le enc [ (1, "x"); (2, "y") ]));
+  let saved_floor = !Encoding.row_check_floor and saved = !Encoding.heap_limit_mb in
+  Encoding.row_check_floor := 0;
+  Encoding.heap_limit_mb := Some 0;
+  let r =
+    Fun.protect
+      ~finally:(fun () ->
+        Encoding.row_check_floor := saved_floor;
+        Encoding.heap_limit_mb := saved)
+      (fun () ->
+        match Encoding.expand_int_lin_le enc [ (1, "x") ] 5 with
+        | _ -> None
+        | exception Encoding.Will_not_fit f -> Some f)
+  in
+  check "D-0278: a row past the budget is refused before it is built, naming the variable"
+    (match r with
+    | Some f ->
+        f.Encoding.f_what = "x" && f.Encoding.f_units = 999
+        && m6_says (Encoding.fit_message f) "one row over it on the order encoding"
+        && m6_says (Encoding.fit_message f) "the --max-heap-mb budget of 0 MB"
+    | None -> false)
+
 let test_d0278_poll () =
   match (m9_binary (), veripb_path ()) with
   | None, _ ->
@@ -3572,6 +3619,7 @@ let () =
   test_d0263_deadline ();
   test_d0263_estimate_is_a_lower_bound ();
   test_d0263_will_not_fit ();
+  test_d0278_row_estimate ();
   test_d0278_poll ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
