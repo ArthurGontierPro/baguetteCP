@@ -36569,3 +36569,95 @@ files 7); `/scratch` stayed over 11 TB free.
 
 Each commit reverts alone (`git revert <commit>`); `f8b3e5a6` touches analysis.ml, learn.ml, search.ml and
 three test files with the engine and reverts as one. `b1fb8bea` and `54491171` together for the flags.
+
+## D-0274  [AUTONOME] M21-memory-T3: the whirlpools' heap with proof was the hash-consing table holding every written all_different derivation at a live level (55 M `rup` pairs and 1.5 M ladder chains in 26 nodes on d21); four rules local to alldiff.ml, under the rows per value only, cut what it retains about tenfold, and the three whirlpools now search to the 300 s limit under 8 GiB
+
+**Status**: BUILT on `wave120-whirl` (agent-whirl, 2026-11-28), not merged. Base: origin/main `45975cc6`.
+
+[AUTONOME] because one of the four rules (section 2, rule 3) changes the row a trail entry carries under the rows per value (the multiplicities of the non-root fact literals it leaves), which PROOF-FORMAT section 4 does not pin and no reader may assume; decided without the user, reverted by one commit (section 8). The pairwise form (every scope of the test models and of the lane corpora) is every byte as before.
+
+### 1. What fills the heap, and who holds it
+
+Measured with `bench/refused/memprobe.patch` (D-0218's census, never committed) plus probes at chosen nodes (`BAGUETTE_MEMPROBE_NODES`) and alldiff counters (`BAGUETTE_ALLDIFF_STATS`, probe builds only), no heap budget, MemoryMax=64G, default (free) search. Binaries: release of origin/main md5 `db66b746`, its probe `d559db24`; the final code's release `977305dc`, its probes `7b7861c5` (rules 1 to 3) and `c6fad197` (the final tree). Without proof the three run to 300 s at 0.6 to 1.7 GB (1 829, 303 and 237 nodes): what grows exists only for the proof.
+
+Live heap by owner (MB, after a full major; `ids` is the writer's live ids, `table` the hash-consing table's nodes):
+
+| run | point | live | `expl.hashcons` | `justify.ctx` | `writer.live` + tags | `search.trace` | ids | table nodes | conflicts |
+|---|---|---|---|---|---|---|---|---|---|
+| d21 main | node 20 | 131 | 0 | 0 | 80 | 0 | 0.58 M | 0 | 0 |
+| d21 main | node 30 | 5 761 | 4 763 | 351 | 456 | 102 | 4.24 M | 3.63 M | 4 |
+| d21 main | node 80 | 16 626 | 15 081 | 547 | 711 | 122 | 7.58 M | 6.99 M | 22 |
+| d21 rules 1-3 | node 30 | 720 | 338 | 83 | 136 | 102 | 1.08 M | 0.48 M | 4 |
+| d21 rules 1-3 | node 80 | 2 030 | 1 336 | 203 | 220 | 122 | 2.07 M | 1.46 M | 22 |
+| d29 main | node 32 (first conflict) | 22 966 | 19 595 | 1 275 | 1 518 | 390 | 15.0 M | 12.8 M | 1 |
+| d29 main | node 40 | 28 655 | 24 935 | 1 380 | 1 633 | 400 | 16.4 M | 14.2 M | 5 |
+| d29 final | node 40 | 2 172 | 794 | 320 | 467 | 400 | 3.95 M | 1.80 M | 5 |
+| d29 final | node 75 | 5 345 | 3 480 | 545 | 708 | 401 | 6.44 M | 4.27 M | 22 |
+| d30 main | node 33 (first conflict) | 27 207 | 23 226 | 1 461 | 1 862 | 449 | 17.3 M | 14.8 M | 1 |
+| d30 rules 1-3 | node 50 | 3 783 | 2 066 | 417 | 609 | 461 | 5.08 M | 2.61 M | 9 |
+
+Nothing is traced before the first conflict (the table is empty at node 20); the first conflict writes every trail entry since the root, forcing every deferred all_different derivation, and the heap jumps (d21 0.13 to 4.7 GB, d29 0.47 to 23 GB, d30 0.52 to 27 GB); after it, each conflict re-traces the re-propagated levels: main grows 206 MB per node on d21 (node 30 to 80) and about 710 MB per node on d29 and d30; the search is the same in every arm (same nodes, decisions and conflicts at equal node limits).
+
+**The structure**: the hash-consing table of explanation.ml (`Explanation.table` and `hc_by_level`), 83 to 91 % of the live heap with main. **Who holds the reference**: the table itself, by design ("The table holds the nodes whose LINE is on the page", explanation.ml): `Justify.remember` enters every node whose line it writes, with its whole tree (a `Combine`'s summand list, a `Clause`'s literals), and `hc_wipe` takes it out only when the writer's level is wiped. Trail entries do not hold the trees (D-0168 releases a written thunk); the claim index (`justify.ctx`) and `writer.live`/tags hold one entry per live id. The search runs 30 to 58 decisions deep with short backjumps, so almost no level is wiped and almost every line written since the root stays. The ids are not leaked: every line is deleted when its level is wiped (`del range`, PROOF-FORMAT section 5), and level 0 at the end (I-X2); the cost is that the levels stay live.
+
+**What is in the table** (d21, main, 26 nodes, 2 conflicts; shapes from the probe, counts from the alldiff counters): 21 720 Hall bound pushes (|H| = 43 on average, needing 2.3 values each) and 838 Regin removals (Hall sets of one fixed variable). Per push, the counting put the pushed variable y into the at-most-one line of EVERY value of the interval its declared domain holds, 43 lines of 43 two-literal `rup` pairs each (D-0271's join), then weakened 41 of the 43 values away: 55.4 M pair builds (2.49 M distinct `Clause` nodes in the table at node 30) and 1.14 M `Combine` nodes of 80 operands. Per Hall variable and window, `alo_over` cancelled every declared value outside the set with an `excl` line telescoping the ladder to the bound: O(w^2) operands, 1.54 M chains of 206 rungs on average (318 M rung terms). About 170 KB retained per pruning. The `.pbp`: 1 248 MB at 26 nodes (pol 1.03 M lines, 910 MB; rup 2.40 M lines, 231 MB), 4 495 MB at 81 nodes (55 MB per node).
+
+**Ordinary all_different instances, pairwise rows** (main's probe, proof, nodes 100 to 400): elitserien handball12 175 to 184 MB live (table 56 to 73 MB, 23 to 29 k nodes, 41 to 181 conflicts), traveling-tppv circ14cnonbal 93 to 108 MB (table 30 to 42 MB), costas13 9 to 10 MB (solved before node 300): 30 to 50 KB per node, bounded, because backjumps wipe levels and the Hall sets are small. The growth is a property of large scopes (w = 441 to 900, Hall sets of 40 to 100 variables) under a deep search, not of all_different's justification in general.
+
+### 2. The rules (lib/core/prop/alldiff.ml only, rows per value only; each stated in the module header)
+
+1. **The pruned variable joins only the values its pruning needs** (`core_summands ?need`, `amo_free`). y joins the at-most-one line of the values of NEED (the value a removal takes, the values `keep` a push telescopes over); the other values get the at-most-one over H alone. Same row term for term, no `Weaken` of y.
+2. **A Hall variable's at-least-one is one line of O(w) operands** (`alo_over_grouped`): every `excl` has divisor 1, so the chains summed in place (each `d_hi`/`d_lo` once, each rung as many times as cancelled values lie beyond it) are the same row, with no chain lines.
+3. **A Hall variable meets only the values of its window** (`keep_of`, `covered`): its at-least-one is narrowed to the set's values inside its current window, so H_v is the variables whose window holds v (d21: 57 declared holders per join on average, 7 window holders; 59 against 1.3 for an at-most-one over H alone). The counting closes because every value of a tight set lies in some Hall variable's window (a set that is not covered keeps the set counting). **The one rule that moves a row**: a non-root `~x_ge_lo(x)` left in the row carries one copy per declared value below lo(x) instead of below min V (`x_ge_(hi(x)+1)` likewise), and `hall_cancels` cancels the root ones by those counts. Same facts, same reason, same trace lines; other coefficients on fact literals of a clause-like row, as arbitrary as the old ones (the number of declared values below min V).
+4. **One tight set's lines are shared** (`window_summands`): the base (at-least-one lines and root cancellations), a prefix chain of the at-most-one lines over H of the values below NEED (built upwards), a suffix chain above it (built downwards); a pruning's `pol` is the base, two chain nodes, its own joins and channelling. Same summands, another grouping, same row. Under rule 3 the literal axioms of single-holder values go in one `Weaken`.
+
+d21 at 26 nodes (same search in every arm), `.pbp` / peak RSS / wall time: main 1 248 MB / 5.92 GB / 153 s; rule 1 513 MB / 2.52 GB / 93 s; rules 1-2 427 MB / 2.28 GB / 76 s; rules 1-3 200 MB / 0.86 GB / 20 s; final 174 MB / 0.73 GB / 20 s (pol 54 508 lines, 20 MB; rup 358 509 lines, 76 MB; the direct encoding's `red` 68 MB, unchanged). At 81 nodes: main 4 495 MB, rules 1-3 571 MB (7 MB per node). The table: 206 MB per node on d21 with main, 20 MB with rules 1-3; on d29 about 710 against 74 MB per node (final). What is left in the table is mostly the joins' pairs (d29, final: 1.87 M `Clause` nodes at node 50 for 76 k pushes needing 20.6 values each) and each pruning's own `pol`; and outside it the trace (400 MB on d29) and the writer and claim index per live id.
+
+Not done: a `rup` of each pruning against a Hall line written once per tight set would cost O(1) per pruning, but the line must be on the page before the first pruning's own, and the only way to put it there without changing that pruning's row is to weaken all its N = sum_v |O_v| literals back out (O(N), about 60 000 on d29) or to let later prunings rest on a line an earlier trail entry wrote (a new cross-entry dependency); neither was worth it once rules 1 to 4 met the budget.
+
+### 3. Results, 300 s, `--max-heap-mb 8192`, 16 GiB address space, MemoryMax=32G, default search, proof (`/cluster/arthur/baguette-results/whirl/c300/`)
+
+| instance | main `db66b746`: end, nodes, top heap, `.pbp` | final `977305dc`: end, nodes, top heap, `.pbp` |
+|---|---|---|
+| 2020_whirlpool_d21 | REFUSED (heap, search) at node 47, 8.62 GB, 2 171 MB | time limit, 656 nodes (238 conflicts), 4.35 GB, 1 210 MB |
+| 2020_whirlpool_d29 | REFUSED (heap, search) at node 31, 8.56 GB, 1 939 MB | time limit, 75 nodes (23 conflicts), 7.33 GB, 1 464 MB |
+| 2020_whirlpool_d30 | REFUSED (heap, search) at node 32, 8.56 GB, 2 030 MB | time limit, 68 nodes (19 conflicts), 6.69 GB, 1 383 MB |
+| 2013_ghoulomb_3-11-29 | time limit, 187 nodes, 8.20 GB, 6 459 MB | time limit, 2 210 nodes (986 conflicts), 3.09 GB, 1 713 MB |
+| 2023_multi-agent-graph-coverage n75 | time limit, 1 545 nodes, 8.94 GB, 638 MB | time limit, 1 545 nodes, 7.41 GB, 348 MB |
+
+No solution in any arm (as main without proof at 300 s). The proof per node on the whirlpools: d21 46 MB (main, to its refusal) against 1.8 MB; d29 63 against 19.5 MB; d30 63 against 20 MB; ghoulomb 34.5 against 0.78 MB. d29 is the closest to the budget (7.33 GB top heap at 300 s, about 5.3 GB live): the growth per node there is still 74 MB, so a longer run meets the budget again; section 2 says what is left. veripb 3.0.2 on what it can check within its limits: d21 at 26 nodes with rules 1-3, `s VERIFIED NO CONCLUSION` (372 s, 1.7 GB); d21 at 61 nodes (19 conflicts) with the final binary, `s VERIFIED NO CONCLUSION` (784 s, 2.8 GB); d29 at 41 nodes (5 conflicts, `.pbp` 750 MB), `s VERIFIED NO CONCLUSION` (3 814 s, 6.6 GB). The 300 s proofs (1.2 to 1.5 GB) were not submitted.
+
+### 4. Verification
+
+Final tree (`36b2ad55`; dev binary `07f75fb8`, release `977305dc`), fataepyc-06:
+
+| check | result |
+|---|---|
+| `scripts/check_fmt.sh`, `check_test_widths.py` | clean |
+| `dune runtest --root . --force` (ulimit 4 GB) | every suite passed: 5 770 `ok` lines, 0 FAIL (test_mutation 214 checks) |
+| `run_model_tests.sh` / `free_model_tests.sh` | 304 / 304 passed |
+| the same under `BAGUETTE_ALLDIFF_ROWS=amo`, then under `BAGUETTE_DEBUG=1` too | 304 / 304 each, four runs |
+| `check_determinism.sh` | 608 + 8 runs identical |
+| diff lane `--tier all` / `--debug --tier all` | 393 of 393 / 377 of 377 equal the reference |
+| `scaling_lane.sh -j 6` | ok, every line within its threshold |
+| `factor_lane.sh` (release `977305dc`) | ok, 90 runs, 36 proofs VERIFIED |
+| `e2e_lane.sh` | PASS (chain 269 VERIFIED, 35 SKIPPED, 0 FAIL; solver 260 VERIFIED; controls 41/41 and 42/42; validation 266 AGREE, 3 UNCHECKED, 0 DIFFER) |
+| fuzz `globals` + `configs`, 500 models each, default rows | globals 494 ok + 7 MiniZinc errors, configs 9 960 runs ok + 3 MiniZinc errors; 0 disagreements, 0 timeouts (seed 1) |
+| the same under `BAGUETTE_ALLDIFF_ROWS=amo` | the same counts: globals 494 ok + 7 MiniZinc errors, configs 9 960 ok + 3; 0 disagreements, 0 timeouts |
+| the three whirlpools under `--fixed-search`, 300 s, 8 GiB, proof | main REFUSED (heap) at nodes 47, 31, 32; final: time limit at 266, 75, 68 nodes, top heap 4.56, 7.25, 6.66 GB |
+
+### 5. Mutation evidence
+
+test_mutation instance `alldiff-amo-need` (a satisfiable model whose root Hall interval [3, 5] pushes y with NEED = {4, 5}, then a decision fails so the root's lines are written; every rule of section 2 appears in the push): `amo-free-axiom` (the at-most-one at 3 over H alone, `pol @D y_eq_3 + ;`, with its axiom negated), `amo-alo-base` (a grouped at-least-one line citing another variable's at-least-one), `amo-base-dup` (the shared base line citing the first Hall variable's at-least-one twice and the second's not at all): each refused at a later line at the RUP wording, at full strength. Measured and not lanes: a rung weight of a grouped line off by one either way, a root cancellation's coefficient off by one, the base without one at-least-one line (each leaves a literal a root unit falsifies, so unit propagation repairs it), and the axiom dropped (the per-value line alone, which is stronger). D-0271's four `amo` lanes still refuse. 214 mutation checks, all passed.
+
+### 6. The pairwise form is byte-identical
+
+Every rule is behind `t.value_amo <> None`. Stdout, `.opb`, `.pbp` and exit code of every test model, fixed and free search, against main's release binary: 608 of 608 identical; diff lane `--tier all` 393 of 393 equal the reference, `--debug` 377 of 377.
+
+### 7. Cross-session request
+
+What is left is held by explanation.ml's table and the trace, not by alldiff (section 2): the table keeps a written node's whole tree while its line is live, to answer an identical rebuild. A table that kept a content key (a strong hash) and the line, and dropped the tree, would free most of what is left; it is the central ADT and not this task's file (`## Cross-session requests`).
+
+### 8. Revert
+
+Commits on `wave120-whirl`: `d18937a9` (rules 1 and 2), `a2e62708` (lanes amo-free-axiom, amo-alo-base), `465831fa` (rule 3), `c631f7aa` (single-holder axioms in one `Weaken`), `36b2ad55` (rule 4, lane amo-base-dup). Reverting `465831fa`, `c631f7aa` and `36b2ad55` keeps every row a trail entry carries as main's (rules 1 and 2 only: d21 at 26 nodes 427 MB, 2.28 GB); reverting all five restores main's alldiff.ml. Nothing outside alldiff.ml and test_mutation.ml changed. Results, scripts and logs: `/cluster/arthur/baguette-results/whirl/` (README first).
