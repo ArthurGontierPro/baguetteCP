@@ -1038,84 +1038,48 @@ let lt_axiom_lits r =
 
 let[@inline] row1 = function Term (1, Model_row i) -> i | _ -> -1
 
-(* The run builder: a run being extended (its first and last id and its step, 0 while it
-   has one row) and the pieces already closed, reversed. [unit] is the original summand
-   of a one-row run, handed back as it came when the run closes at one row. *)
-type run_acc = {
-  mutable out : summand list;
-  mutable has : bool;
-  mutable rf : int;
-  mutable rl : int;
-  mutable rs : int;
-  mutable unit : summand;
-}
+(* The run builder, written as loops over immutable accumulators (no mutable record, so
+   no write barrier): [out] the pieces already closed, reversed; the run being extended,
+   [rf .. rl] with step [rs] (0 while it has one row), or none when [rf < 0]; [u] the
+   original summand of a one-row run, handed back as it came when the run closes at one
+   row ([no_row] otherwise). *)
+let close_run out rf rl u =
+  if rf < 0 then out
+  else
+    (if rf = rl then match u with Term _ -> u | _ -> cite_row rf
+     else Rows { first = rf; last = rl })
+    :: out
 
-let run_acc () = { out = []; has = false; rf = 0; rl = 0; rs = 0; unit = no_row }
+(* Can the run [rf .. rl] (step [rs]) take [id] as its next row? *)
+let[@inline] extends rf rl rs id =
+  rf >= 0 && if rs = 0 then id = rl + 1 || id = rl - 1 else id = rl + rs
 
-let close_run a =
-  if a.has then (
-    a.out <-
-      (if a.rf = a.rl then match a.unit with Term _ as u -> u | _ -> cite_row a.rf
-       else Rows { first = a.rf; last = a.rl })
-      :: a.out;
-    a.has <- false;
-    a.unit <- no_row)
-
-(* Can the run absorb [id] as its next row? *)
-let[@inline] extends a id =
-  a.has && if a.rs = 0 then id = a.rl + 1 || id = a.rl - 1 else id = a.rl + a.rs
-
-let push_row a id unit =
-  if extends a id then (
-    if a.rs = 0 then a.rs <- id - a.rl;
-    a.rl <- id;
-    a.unit <- no_row)
-  else (
-    close_run a;
-    a.has <- true;
-    a.rf <- id;
-    a.rl <- id;
-    a.rs <- 0;
-    a.unit <- unit)
-
-(* A run [first .. last] of two or more rows, read greedily as its expansion would be. *)
-let push_rows a first last =
-  let step = if first < last then 1 else -1 in
-  if extends a first then (
-    push_row a first no_row;
-    if a.rs = step then a.rl <- last
-    else (
-      close_run a;
-      let f = first + step in
-      a.has <- true;
-      a.rf <- f;
-      a.rl <- last;
-      a.rs <- (if f = last then 0 else step)))
-  else (
-    close_run a;
-    a.has <- true;
-    a.rf <- first;
-    a.rl <- last;
-    a.rs <- step;
-    a.unit <- no_row)
-
-let push_summand a = function
-  | Rows { first; last } -> push_rows a first last
-  | s -> (
-      match row1 s with
-      | -1 ->
-          close_run a;
-          a.out <- s :: a.out
-      | id -> push_row a id s)
-
-let finish_runs a =
-  close_run a;
-  List.rev a.out
+let rec canon out rf rl rs u = function
+  | [] -> List.rev (close_run out rf rl u)
+  | Rows { first; last } :: rest ->
+      (* a run of two or more rows, read greedily as its expansion would be *)
+      let step = if first < last then 1 else -1 in
+      if extends rf rl rs first then
+        let rs' = if rs = 0 then first - rl else rs in
+        if rs' = step then canon out rf last rs' no_row rest
+        else
+          let f = first + step in
+          canon
+            (close_run out rf first no_row)
+            f last
+            (if f = last then 0 else step)
+            no_row rest
+      else canon (close_run out rf rl u) first last step no_row rest
+  | (Term (1, Model_row id) as s) :: rest ->
+      if extends rf rl rs id then
+        canon out rf id (if rs = 0 then id - rl else rs) no_row rest
+      else canon (close_run out rf rl u) id id 0 s rest
+  | s :: rest -> canon (s :: close_run out rf rl u) (-1) 0 0 no_row rest
 
 (* Whether two adjacent pieces could merge: the canonical form differs from the list only
    then, so a list without such a pair is kept as it is, unallocated. *)
-let last_row = function Rows { last; _ } -> last | s -> row1 s
-let first_row = function Rows { first; _ } -> first | s -> row1 s
+let[@inline] last_row = function Rows { last; _ } -> last | s -> row1 s
+let[@inline] first_row = function Rows { first; _ } -> first | s -> row1 s
 
 let rec mergeable = function
   | a :: (b :: _ as rest) ->
@@ -1128,23 +1092,21 @@ let rec mergeable = function
   | [ _ ] | [] -> false
 
 let canonical summands =
-  if mergeable summands then (
-    let a = run_acc () in
-    List.iter (push_summand a) summands;
-    finish_runs a)
-  else summands
+  if mergeable summands then canon [] (-1) 0 0 no_row summands else summands
 
 (* [cite_rows f lo hi]: the citations [Term (1, Model_row (f u))] for u = lo .. hi, in
    order, as the canonical pieces ([] when [lo > hi]): what [List.map (fun u -> term 1
-   (model_row (f u))) (range lo hi)] built, without the list cell per rung. *)
+   (model_row (f u))) (range lo hi)] built, without the list cell per rung. [f] is called
+   in increasing [u], as [List.map] called it. *)
 let cite_rows f lo hi =
-  if lo > hi then []
-  else
-    let a = run_acc () in
-    for u = lo to hi do
-      push_row a (f u) no_row
-    done;
-    finish_runs a
+  let rec go u out rf rl rs =
+    if u > hi then List.rev (close_run out rf rl no_row)
+    else
+      let id = f u in
+      if extends rf rl rs id then go (u + 1) out rf id (if rs = 0 then id - rl else rs)
+      else go (u + 1) (close_run out rf rl no_row) id id 0
+  in
+  if lo > hi then [] else go lo [] (-1) 0 0
 
 (* The expanded sequence, for a reader that walks summands one [Term] at a time (the bits
    arm, a test). Allocates the run's [Term]s; the hot readers walk a [Rows] in place. *)
@@ -1164,10 +1126,12 @@ let expand_rows summands =
   else summands
 
 (* How many summands the expanded sequence has: what [List.length] answered. *)
-let summand_count summands =
-  List.fold_left
-    (fun n -> function Rows { first; last } -> n + abs (last - first) + 1 | _ -> n + 1)
-    0 summands
+let rec count_from n = function
+  | [] -> n
+  | Rows { first; last } :: rest -> count_from (n + abs (last - first) + 1) rest
+  | _ :: rest -> count_from (n + 1) rest
+
+let summand_count summands = count_from 0 summands
 
 (* [f id] for every row of a run, in order. *)
 let iter_rows f first last =

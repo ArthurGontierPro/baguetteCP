@@ -1080,9 +1080,12 @@ let emit_summand ~emit ctx = function
   (* D-0275: a run of row citations, one fragment per row in order -- the fragments its
      [Term (1, Model_row id)]s rendered (a [Model_row] is its own id, no line written). *)
   | Explanation.Rows { first; last } ->
-      let acc = ref [] in
-      Explanation.iter_rows (fun id -> acc := Pol.mul (Pol.id id) 1 :: !acc) first last;
-      List.rev !acc
+      let step = if first < last then 1 else -1 in
+      let rec down i acc =
+        let acc = Pol.mul (Pol.id i) 1 :: acc in
+        if i = first then acc else down (i - step) acc
+      in
+      down last []
 
 (* The origin of a [Combine] line, which the writer's audit keeps for as long as the line
    is live. It renders two integers, so every line of one shape can share one closure
