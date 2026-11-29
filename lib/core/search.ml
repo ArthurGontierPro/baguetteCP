@@ -698,6 +698,11 @@ type stats = {
   (* The run was stopped by a poll inside a conflict's [Trace.emit] (M6-T23, D-0149: the
      stop is also polled inside a conflict's trace and PB analysis). Read by the CLI's
      `limit:` line ([at=trace]). *)
+  mutable stopped_in_analysis : bool;
+  (* The run was stopped inside the 1UIP walk ([Analysis], through [Deadline.poll], D-0278:
+     a walk over wide rows ran for 100 s with nothing asking). Read by the CLI's `limit:`
+     line ([at=analysis]). A [Deadline.Stop] from a propagator's own loop sets
+     [stopped_in_propagation]. *)
   (* ------------- where a search resumes after a conflict, both searches (D-0219) *)
   mutable cdcl_run : bool;
       (* This solve ran the CDCL loop ([cdcl], D-0219, M19-config-T10) rather than [dfs].
@@ -803,6 +808,7 @@ let stats_create () =
     level_diffs_rev = [];
     stopped_in_propagation = false;
     stopped_in_trace = false;
+    stopped_in_analysis = false;
     cdcl_run = false;
     lo_resumes = 0;
     lo_skipped = 0;
@@ -3357,6 +3363,12 @@ let rec learn_at_conflict ?(closure = true) engine store ctx trace stats cfg
         ~scope_of:(Engine.scope engine)
         ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
     with
+    | exception Baguette_proof.Deadline.Stop ->
+        (* The walk polls the clock per fact (D-0278) and has written nothing: the
+           trace, the conflict line and the bridges before it are whole, so this is a
+           point the search can stop at as it does at a node's entry. *)
+        stats.stopped_in_analysis <- true;
+        raise Limit_hit
     | None -> None
     | Some l -> (
         (* The break: the `w` first, the derivation second. *)
@@ -4539,9 +4551,17 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
       | None ->
           if config.cdcl then cdcl engine store ctx trace stats config order
           else dfs engine store ctx trace stats config order []
-    with Limit_hit ->
-      report_learning stats;
-      raise (Interrupted (trace, stats))
+    with
+    | Limit_hit ->
+        report_learning stats;
+        raise (Interrupted (trace, stats))
+    | Baguette_proof.Deadline.Stop ->
+        (* A propagator's own loop asked the clock (D-0278) and [Engine.propagate] let
+           the exception through after clearing its queue: the same point as its stop
+           between two runs, so the same report. *)
+        stats.stopped_in_propagation <- true;
+        report_learning stats;
+        raise (Interrupted (trace, stats))
   in
   report_learning stats;
   Debug.check "I-S3: decision level on return equals level on entry" (fun () ->

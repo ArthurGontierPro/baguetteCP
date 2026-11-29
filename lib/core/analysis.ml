@@ -788,6 +788,10 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
   let add_antecedent p = if p <> Store.no_prop then Uniq.add antecedents p in
   let check_attr = check_attribution store ~scope_of in
   let mk_node ~before fact =
+    (* --time-limit inside the walk (D-0278): one unit per fact met. The walk writes no
+       proof, so a [Deadline.Stop] here leaves nothing half done; [Search] turns it into
+       its stop (`at=analysis`). *)
+    Baguette_proof.Deadline.poll 1;
     let support, fast, slot = locate store ~before fact in
     if fast then incr o1 else incr scanned;
     if support = Store.no_support then

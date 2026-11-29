@@ -1514,6 +1514,9 @@ let filter_result t store =
       let carried = int_set vals in
       let lo = Domain.lo d and hi = Domain.hi d in
       let unsupported v = Domain.mem d v && not (Int_tbl.mem carried v) in
+      (* --time-limit inside the run (D-0278): the interior walk below is the result's
+         whole window, which can be 2^24 wide; polled before it pushes anything. *)
+      Baguette_proof.Deadline.poll (Int.max 0 (hi - lo));
       if shares_index t then
         (* The result IS the index (one variable on both sides): a removal moves the index
            too, so each value's frame must be its own, and the values go one at a time. *)

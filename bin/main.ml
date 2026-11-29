@@ -1406,6 +1406,25 @@ let node_limit () =
                v);
           exit 2)
 
+(* BAGUETTE_TEST_POLL=K, a TEST knob (D-0278): [Deadline.poll] asks its stop at every unit,
+   and the K-th ask (K >= 1) answers that the time limit has passed whatever the clock
+   says. It lets test_endtoend.ml stop a small model INSIDE a propagator's loop or a 1UIP
+   walk, which no clock can do on a model the suite can afford. Effective only with
+   --time-limit, as the stop it fakes. Anything but a positive integer is refused. *)
+let test_poll () =
+  match Sys.getenv_opt "BAGUETTE_TEST_POLL" with
+  | None -> None
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some k when k >= 1 -> Some k
+      | _ ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_TEST_POLL=%S is not a positive count (a test knob, \
+                D-0278)."
+               v);
+          exit 2)
+
 (* [Search.config.propagate_learned], BAGUETTE_PROPAGATE_LEARNED=on|off. `off` is the
    build in which every learned constraint is proof-only, written to the proof and never
    propagated, which is what this solver was before M2-L12 made learned units and
@@ -2035,6 +2054,7 @@ let report_limit opts (st : Search.stats) ~(engine : Engine.t) ~best ~signal =
        and a run overshot its limit by more than 300 s). *)
     (if st.Search.stopped_in_propagation then "propagation"
      else if st.Search.stopped_in_trace then "trace"
+     else if st.Search.stopped_in_analysis then "analysis"
      else "node")
     (if Float.is_nan !stop_fired_at then "none" else Printf.sprintf "%.2fs" !stop_fired_at)
     (Option.value ~default:"none" signal)
@@ -2246,6 +2266,23 @@ let solve opts (m : Model.t) =
                  Deadline.disarm ();
                  stop_now (fun () -> killed_line "time-limit") (fun () -> exit_ok));
             t_search := wall ();
+            let by_time =
+              match opts.time_limit with
+              | None -> fun () -> false
+              | Some s ->
+                  fun () ->
+                    let w = wall () in
+                    w >= s
+                    &&
+                    (if Float.is_nan !stop_fired_at then stop_fired_at := w;
+                     true)
+            in
+            let by_signal () =
+              Option.is_some !stop_signal
+              &&
+              (if Float.is_nan !stop_fired_at then stop_fired_at := wall ();
+               true)
+            in
             let config =
               {
                 Search.default_config with
@@ -2260,29 +2297,32 @@ let solve opts (m : Model.t) =
                 cdcl = opts.cdcl;
                 chrono = opts.chrono;
                 stop =
-                  (let by_time =
-                     match opts.time_limit with
-                     | None -> fun () -> false
-                     | Some s ->
-                         fun () ->
-                           let w = wall () in
-                           w >= s
-                           &&
-                           (if Float.is_nan !stop_fired_at then stop_fired_at := w;
-                            true)
-                   in
-                   let by_signal () =
-                     Option.is_some !stop_signal
-                     &&
-                     (if Float.is_nan !stop_fired_at then stop_fired_at := wall ();
-                      true)
-                   in
-                   match node_limit () with
-                   | None -> fun () -> by_signal () || by_time ()
-                   | Some n ->
-                       fun () -> stats.Search.nodes > n || by_signal () || by_time ());
+                  (match node_limit () with
+                  | None -> fun () -> by_signal () || by_time ()
+                  | Some n ->
+                      fun () -> stats.Search.nodes > n || by_signal () || by_time ());
               }
             in
+            (* The same stop, asked INSIDE one step by [Deadline.poll] (D-0278): the
+               clock and a stop signal, never the node limit, which counts nodes and so
+               cannot become true inside one (and a stop it moved would move the node-
+               limited lanes). Without --time-limit it reads no clock: only a signal. *)
+            (Deadline.poll_armed :=
+               match test_poll () with
+               | None -> Some (fun () -> by_signal () || by_time ())
+               | Some k ->
+                   Deadline.poll_every := 1;
+                   Deadline.poll_left := 1;
+                   let asked = ref 0 in
+                   Some
+                     (fun () ->
+                       incr asked;
+                       by_signal () || by_time ()
+                       || Option.is_some opts.time_limit
+                          && !asked >= k
+                          &&
+                          (if Float.is_nan !stop_fired_at then stop_fired_at := wall ();
+                           true)));
             let r =
               try
                 match compiled.Compile.objective with
@@ -2321,6 +2361,8 @@ let solve opts (m : Model.t) =
                     proof_ended := Some code);
                   raise e
             in
+            (* Nothing after the search may raise [Deadline.Stop]. *)
+            Deadline.poll_armed := None;
             Timing.emit_us := Writer.emitted_us () - e0;
             Timing.emit_lines := Writer.emitted_lines () - l0;
             Timing.have_emit := true;
