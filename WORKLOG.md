@@ -19,7 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M21-memory-T3 the arithmetic case split (D-0276) | `lib/core/prop/arith.ml`, `lib/flatzinc/arith_aux.ml`, the arithmetic entries of `lib/flatzinc/builder.ml` and `lib/flatzinc/compile.ml`, `lib/scp/reader.ml`'s use of the arithmetic auxiliaries, `lib/core/interval.ml`, arithmetic tests and models | agent-casesplit (wave122-casesplit) | 2026-11-29 |
+| M21-memory-T3 the arithmetic case split (D-0276) | `lib/core/prop/arith.ml`, `lib/flatzinc/arith_aux.ml`, the arithmetic entries of `lib/flatzinc/builder.ml` and `lib/flatzinc/compile.ml`, `lib/scp/reader.ml`'s use of the arithmetic auxiliaries, `lib/core/interval.ml`, arithmetic tests and models; also `lib/flatzinc/model.ml`'s `aux` type and `check_assignment` arithmetic arm, the switch's lines in `bin/main.ml`, one hunk of `lib/proof/writer.ml` (the model-id table) and of `Linear.make` (term sharing, outside the reason closures) | agent-casesplit (wave122-casesplit) | 2026-11-29 |
 
 ## Cross-session requests
 
