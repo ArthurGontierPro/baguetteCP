@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M21-memory-T3 the arithmetic case split (D-0276) | `lib/core/prop/arith.ml`, `lib/flatzinc/arith_aux.ml`, the arithmetic entries of `lib/flatzinc/builder.ml` and `lib/flatzinc/compile.ml`, `lib/scp/reader.ml`'s use of the arithmetic auxiliaries, `lib/core/interval.ml`, arithmetic tests and models | agent-casesplit (wave122-casesplit) | 2026-11-29 |
 
 ## Cross-session requests
 
