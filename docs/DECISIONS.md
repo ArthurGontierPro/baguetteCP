@@ -36875,22 +36875,24 @@ The three newly complete are test-scheduling t30m10r3-15 (OPT 4 149, values at 4
 mips varasm, carpet-cutting test.07, each a 300 s incumbent of a moved search.
 
 **At equal nodes** (`BAGUETTE_NODE_LIMIT=1000`, `--time-limit 600`, with proof, `perf stat -e instructions:u`, veripb
-on every proof; `nltable.py`), on the 31 instances where both arms reach the limit: **the search does not move on 20**
+on every proof; `nltable.py`), on the 32 instances where both arms reach the limit: **the search does not move on 21**
 (same stdout, same conflict count: the binary rows at width 1 propagate what the values split's guard Boolean
 propagated) and moves on 11 (mspsp 01 and 03, still-life, maximum-dag, mrcpsp, test-scheduling, nside, hoist,
 stable-goods d16 and d7, code-generator: the conflicts differ by -28 % to +17 %). Geometric means of bits / values:
 
 | per node instructions | `.opb` bytes | `.pbp` bytes | veripb time at equal nodes |
 |---|---|---|---|
-| 0.948 (0.68 to 1.08) | 0.968 (0.82 to 1.00) | 0.939 (0.62 to 1.08) | **0.946** (0.64 to 1.30) |
+| 0.949 (0.68 to 1.08) | 0.968 (0.82 to 1.00) | 0.941 (0.62 to 1.08) | **0.940** over 31 (0.64 to 1.30) |
 
-So the smaller model does NOT slow the checker down on balance (D-0272's caution, measured): of the 30 pairs with a
-verdict (smelt_4's two checks pass 3 600 s), veripb is more than 5 % faster on 10, within 5 % on 15 and more than 5 %
+So the smaller model does NOT slow the checker down on balance (D-0272's caution, measured): of the 31 pairs with a
+verdict (smelt_4's two checks pass 3 600 s), veripb is more than 5 % faster on 11, within 5 % on 15 and more than 5 %
 slower on 5 (carpet-cutting test.18 48 -> 53 s, ship-schedule 8Ships 10 -> 11 s, maximum-dag 4 -> 5 s, routing GCM_0001
 37 -> 39 s, stable-goods s-d7 19 -> 21 s). On
 multiple-constant-multiplication CHEN99_28B (case width 2 047) the values split writes a 21.3 GB `.opb` and reaches 291
 nodes in 600 s, veripb running out of memory at 64 GB; the binary split writes 125 MB, reaches the 1 000 nodes at
-137 M instructions a node (values: 14 444 M) and its proof verifies in 65 s.
+137 M instructions a node (values: 14 444 M) and its proof verifies in 65 s. yumi p5 reaches 1 000 nodes in neither
+arm within 600 s (762 nodes at 2.46 G instructions a node with values, 866 at 2.32 G with `bits`; both checks pass
+3 600 s).
 
 **What `bits` costs**: the fuzz `wide` stream under `bits` at threshold 0 gave one MEMCAP in 500 models
 (`2202_100`, `int_times(x0, x2, x2)` over 5.6 M and 16.7 M wide variables that an all_different holds on the ORDER
@@ -36907,7 +36909,7 @@ wide order-encoded multiplicand would close it; not built.
    changes the `.opb` of every model with a Boolean product or a wide case variable). On the evidence: three refused
    instances become searches with verified incumbents better than GCS's at 1 200 s on two; on 36 arithmetic tuning
    instances, 8 complete answers against 5, better incumbents 11 to 3, 5 % fewer instructions a node, 6 % less proof,
-   5 % less checker time at equal nodes, the search unmoved on two thirds. It stays a size rule: case variables of
+   6 % less checker time at equal nodes, the search unmoved on two thirds. It stays a size rule: case variables of
    width 2 to 1 023 keep the values split, so the narrow, strong propagation is kept where it fits.
 3. What the flip takes: `Arith_aux.mode`'s default (one line, its own commit), re-recording both diff lanes (the
    search moves on the Boolean-product instances of the lane, if any), PROOF-FORMAT section 3's paragraph made the
