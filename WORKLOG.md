@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M22-review-bugs (D-0278): the time limit without proof, the wide-row estimate | `lib/proof/deadline.ml`, `lib/core/engine.ml` (the propagation loop's clock check), `lib/core/search.ml` (the limit between nodes), `bin/main.ml` (the deadline arm only), the early-refusal estimate (`Encoding.reserve` and its callers, not the heap-budget alarm), `lib/flatzinc/compile.ml` (rows to estimate), long-running propagators' inner loops (the shared poll call only), `tools/fuzz/streams.py` (`limit` stream only), tests | agent-deadline, branch `wave124-deadline` | 2026-11-29 |
 
 ## Cross-session requests
 
