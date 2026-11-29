@@ -36664,7 +36664,8 @@ Commits on `wave120-whirl`: `d18937a9` (rules 1 and 2), `a2e62708` (lanes amo-fr
 
 ## D-0276  [AUTONOME] M21-memory-T3, the arith kind of D-0265: the int_times / int_div case split held in fewer words (byte-identical), and a binary split of the case variable behind `BAGUETTE_ARITH_SPLIT=values|bits` (default `values`, every byte as before)
 
-**Status**: IN PROGRESS on `wave122-casesplit` (agent-casesplit, 2026-11-29). Base: origin/main `cb8cef27`, release
+**Status**: DONE on `wave122-casesplit` (agent-casesplit, 2026-11-29), not merged; the default is left to the user
+(section 8 recommends `bits` after a Challenge series). Base: origin/main `cb8cef27`, release
 md5 `4caa09b238164a8c58a6ee24ebf1c5fc`; probe (D-0273's `memprobe_head2.patch` on the same source) md5 `0bd68f53`.
 Runs on fataepyc-06, `/scratch/arthur/casesplit-work/`; tables and scripts in `/cluster/arthur/baguette-results/casesplit/`.
 
@@ -36824,3 +36825,113 @@ refused at the `ia` wording ("Expected constraint is not syntactically implied b
 test_mutation as lanes `bits-mccormick`, `bits-sum`, `bits-window`. Measured on the bits encoding as well (the CLI
 default): the weakened McCormick row refused at `m.pbp:36`, the sum rows at lines 70 and 95, 17 of int_div's 22 rows
 load-bearing. Not lanes: the channel rows weakened by one (the declared bounds of the case variable repair them).
+
+### 7. The comparisons
+
+Binaries (release): main `4caa09b2` (origin/main `cb8cef27`), (A) alone `5fec2dcf` (`ad60047e`), the final code
+`8aa75112` (`feadbd9f` plus formatting), run with and without `BAGUETTE_ARITH_SPLIT=bits`. Settings of D-0273: 16 GiB
+address space, `--max-heap-mb 8192`, `MemoryMax=32G`, `--stats`, the default (free) search, `--time-limit 300`, the
+arms interleaved per instance in one campaign; veripb on every run that ended without a limit.
+
+**The four refused instances** (B with proof, D without; one campaign, three binaries):
+
+| instance | arm | main | (A) | (A) + `bits` |
+|---|---|---|---|---|
+| arithmetic-target 4108 | B | refused, heap budget, 2:33 | refused, heap budget, 3:23 | 4 solutions, best 41 031, 3 441 nodes, 1.0 GB peak, proof 1.3 GB |
+| | D | refused, heap budget, 1:41 | refused, heap budget, 2:25 | 4 solutions, best 41 031, 3 446 nodes, 0.6 GB; **killed at 365 s** (see below) |
+| arithmetic-target 6872 | B | refused at parse (D-0263's estimate, 8 336 MB) | refused at parse | 33 solutions, best 1 286, 34 347 nodes, 2.8 GB, proof 6.5 GB |
+| | D | refused at parse | refused at parse | 33 solutions, best 1 286, 136 579 nodes, 0.7 GB |
+| arithmetic-target 8657 | B | refused at parse | refused at parse | 18 solutions, best 17 040, 10 168 nodes, 4.3 GB, proof 4.0 GB |
+| | D | refused at parse | refused at parse | 21 solutions, best 1 539, 65 869 nodes, 1.3 GB; **killed at 365 s** |
+| yumi-dynamic p9 | B | refused, heap budget | refused, heap budget | refused, heap budget |
+| | D | refused, heap budget | refused, heap budget | refused, heap budget |
+
+The stopped proofs of the three arithmetic-target runs of the same code before formatting (`601158b9`) were checked:
+`s VERIFIED BOUNDS 1 <= obj <= 41031`, `<= 1286`, `<= 17040`. For scale, GCS with proof ends these at 1 200 s with
+40 362, 67 822 and 82 072 (D-0265's table) and Chuffed proves 7 optimal on two. (A) alone moves none of the four:
+the arithmetic-target case splits are 3.5 to 7.3 M values, 16 % fewer words each is still far above 8 GiB, and the
+estimate still refuses two at parse. yumi p9 (1.6 M Boolean products) is refused by all three: its live heap after
+the root falls from 10.50 GB with (A) to 7.72 GB with `bits` (`prop.int_times` 3.35 -> 2.17 GB, probe, no proof),
+the rest being `int_lin_le` 0.8, the front end 1.1, the wake index 1.05 and the engine tables 0.8 GB, still above
+the budget once the heap's own slack is counted.
+
+**Found on the way, not this record's to fix**: under `--no-proof` two binary-split runs overran `--time-limit 300`
+by more than 60 s and were killed by the harness's `timeout` (rc 124, `limit: killed signal=TERM phase=search`).
+D-0263's backstop is ticked by proof lines only, so without a proof one long search step is not interrupted. The
+values split never got that far on these instances. Cross-session request in WORKLOG.
+
+**The arithmetic instances of the tuning set** (36: every instance of `bench/tuning/set.lst` and `heldout.lst`
+whose model the switch changes at the default threshold, one per family first, 25 families; mostly Boolean products,
+the rest the six wide case variables). With proof, 300 s, interleaved (`s300.py`, table in the results directory):
+
+| | values | `bits` |
+|---|---|---|
+| complete (OPT or UNSAT) | 5, all VERIFIED | **8**, 7 VERIFIED (smelt_4's OPT proof: veripb past 3 600 s) |
+| refused | 2 (arithmetic-target 8657 at parse, ihtc i11 heap) | 1 (ihtc i11) |
+| last objective, bits against values (32 comparable) | | better on 11, equal on 18, worse on 3 |
+
+The three newly complete are test-scheduling t30m10r3-15 (OPT 4 149, values at 4 153 when stopped), hoist PU_2_8_1
+(OPT 269 against 282) and smelt_4 (OPT 1 043 against 1 047). The three worse are stable-goods s-d16, code-generator
+mips varasm, carpet-cutting test.07, each a 300 s incumbent of a moved search.
+
+**At equal nodes** (`BAGUETTE_NODE_LIMIT=1000`, `--time-limit 600`, with proof, `perf stat -e instructions:u`, veripb
+on every proof; `nltable.py`), on the 31 instances where both arms reach the limit: **the search does not move on 20**
+(same stdout, same conflict count: the binary rows at width 1 propagate what the values split's guard Boolean
+propagated) and moves on 11 (mspsp 01 and 03, still-life, maximum-dag, mrcpsp, test-scheduling, nside, hoist,
+stable-goods d16 and d7, code-generator: the conflicts differ by -28 % to +17 %). Geometric means of bits / values:
+
+| per node instructions | `.opb` bytes | `.pbp` bytes | veripb time at equal nodes |
+|---|---|---|---|
+| 0.948 (0.68 to 1.08) | 0.968 (0.82 to 1.00) | 0.939 (0.62 to 1.08) | **0.946** (0.64 to 1.30) |
+
+So the smaller model does NOT slow the checker down on balance (D-0272's caution, measured): of the 30 pairs with a
+verdict (smelt_4's two checks pass 3 600 s), veripb is more than 5 % faster on 10, within 5 % on 15 and more than 5 %
+slower on 5 (carpet-cutting test.18 48 -> 53 s, ship-schedule 8Ships 10 -> 11 s, maximum-dag 4 -> 5 s, routing GCM_0001
+37 -> 39 s, stable-goods s-d7 19 -> 21 s). On
+multiple-constant-multiplication CHEN99_28B (case width 2 047) the values split writes a 21.3 GB `.opb` and reaches 291
+nodes in 600 s, veripb running out of memory at 64 GB; the binary split writes 125 MB, reaches the 1 000 nodes at
+137 M instructions a node (values: 14 444 M) and its proof verifies in 65 s.
+
+**What `bits` costs**: the fuzz `wide` stream under `bits` at threshold 0 gave one MEMCAP in 500 models
+(`2202_100`, `int_times(x0, x2, x2)` over 5.6 M and 16.7 M wide variables that an all_different holds on the ORDER
+encoding): the values split is refused at parse by D-0263's estimate, the binary split is admitted and its rows over
+the order-encoded x2 spell 16.7 M literals each (D-0263 section 6's known gap), so the run dies at the 4 GB cap (rc
+134) instead of exiting 5. Under a heap budget it stops cleanly (exit 5). An estimate of the binary split's rows over a
+wide order-encoded multiplicand would close it; not built.
+
+### 8. Recommendation
+
+1. **Merge (A)**: byte-identical everywhere it was measured, -10 to -17.5 % of the words of a case split, and the
+   writer's byte map saves 4.5 words a row on every model with the proof.
+2. **Make `bits` the default, after a Challenge series confirms the tuning set's sign** (the user decides: it
+   changes the `.opb` of every model with a Boolean product or a wide case variable). On the evidence: three refused
+   instances become searches with verified incumbents better than GCS's at 1 200 s on two; on 36 arithmetic tuning
+   instances, 8 complete answers against 5, better incumbents 11 to 3, 5 % fewer instructions a node, 6 % less proof,
+   5 % less checker time at equal nodes, the search unmoved on two thirds. It stays a size rule: case variables of
+   width 2 to 1 023 keep the values split, so the narrow, strong propagation is kept where it fits.
+3. What the flip takes: `Arith_aux.mode`'s default (one line, its own commit), re-recording both diff lanes (the
+   search moves on the Boolean-product instances of the lane, if any), PROOF-FORMAT section 3's paragraph made the
+   normative default, a Challenge series (`bench/series/HISTORY.md`), and, to close the MEMCAP above, a reservation
+   for the binary split's rows over a wide order-encoded multiplicand.
+
+### 9. Default byte-identical, the gate (the code as left, `values`)
+
+| check | result |
+|---|---|
+| `scripts/check_fmt.sh`, `check_test_widths.py` | clean, no wide declared domain |
+| `dune runtest --root . --force -j 4` under `ulimit -v 4000000` | 5 823 `ok`, 0 FAIL (test_mutation 223 checks), peak RSS 174 MB |
+| `run_model_tests.sh` / `free_model_tests.sh` / `run_scp_tests.sh` | 304 / 304 / 26 passed |
+| `check_determinism.sh` | 608 + 8 runs identical |
+| test models against main's binary, 4 modes | 1 216 of 1 216 equal (`.opb`, `.pbp`, stdout, exit code), for (A) and for the final code |
+| diff lane `--tier all` / `--debug --tier all` | **393 of 393 / 377 of 377 equal the reference**, every search and work counter |
+| `scaling_lane.sh -j 8` / `factor_lane.sh` (release `8aa75112`) | ok / ok, 90 runs, 36 proofs VERIFIED |
+| `e2e_lane.sh` | PASS: chain 269 VERIFIED, 35 SKIPPED, 0 FAIL; solver 260 VERIFIED; controls 41/41, 42/42; validation 266 AGREE, 3 UNCHECKED, 0 DIFFER |
+| fuzz lane, default size (100 a stream), `-j 8` | one "disagreement", `wide-3/2203_2`, MiniZinc's flattening ending in `std::bad_alloc` (the same as D-0273's); every solver run agreed |
+| fuzz `default`, `larger`, `search`, `search-free`, `wide` under `bits` at threshold 0, 500 models each | 2 500 models: every run ok except `wide`: 2 MiniZinc `bad_alloc` and the one MEMCAP of section 7; 0 wrong answers, 0 rejected proofs |
+
+### 10. Revert
+
+On `wave122-casesplit`: `b40da2f2` (the writer's byte map), `ad60047e` (term sharing), `76982c9b` (the binary split,
+behind the switch), `feadbd9f` (tests, lanes, PROOF-FORMAT); the records `ddb3c168`, `1bf57a92`, `380545cb` and
+this one. Reverting `76982c9b` with `feadbd9f` removes the switch and leaves (A); the default is the same bytes either
+way.
