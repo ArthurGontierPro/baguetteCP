@@ -1612,6 +1612,59 @@ let reserve ~what ~why ?(where = fun () -> "") ~blo ~bhi ~units ~per_unit () =
            })
   | _ -> ()
 
+(* ONE ROW over a wide ORDER-encoded variable (M22-review-bugs, D-0278), the shape D-0263's
+   section 6 left out. The order encoding spells such a row with one literal per value,
+   and the row is built IN FULL, as a list, before it is streamed to the .opb: per
+   literal a cons cell, a (coefficient, literal) pair, the literal's record and its
+   [Ge] block, 12 words, more when the row is merged by name ([expand_int_lin_le]'s
+   three steps for a row that names a variable twice: about 32). An all_different that
+   keeps a 2^24-wide variable on the order encoding writes such rows for a disequality, a
+   maximum or the objective, and the fuzz lane's `wide` stream found two default runs and
+   one under BAGUETTE_ARITH_SPLIT=bits killed by the runtime at `ulimit -v 4000000` (exit
+   134) instead of refused.
+
+   THE RULE is [reserve]'s, for a TRANSIENT item: before the row's literals exist, a LOWER
+   bound of its words, [words_per_row_literal] per literal (below the 12 counted above;
+   test_compile.ml measures a built row's reachable words against it), is added to what
+   is reserved, and the run is refused (exit 5, [Will_not_fit]) when the sum exceeds
+   [available]. The row is not added to the running total: it is garbage once written.
+   Rows under [row_check_floor] literals are not checked (a few MB, and the check would
+   cost a lookup per row on every model); the bound stays a lower bound. *)
+let words_per_row_literal = 10
+let row_check_floor = 1 lsl 16
+
+(* Words of rows already built and still alive while the next one is built: the first
+   row of [expand_int_lin_ne]'s pair while the second is. *)
+let row_held = ref 0
+
+let check_row ~what ~blo ~bhi ~units ~per_unit =
+  if units >= row_check_floor then
+    let words = if units > max_int / per_unit then max_int else units * per_unit in
+    let words = if words > max_int - !row_held then max_int else words + !row_held in
+    match available () with
+    | Some src
+      when words > (bytes_of src / word_bytes) - !reserved_words
+           || words > max_int - !reserved_words ->
+        raise
+          (Will_not_fit
+             {
+               f_what = what;
+               f_why =
+                 "one row over it on the order encoding (one literal per value, built \
+                  before it is written, D-0278)";
+               f_where = "";
+               f_lo = blo;
+               f_hi = bhi;
+               f_units = units;
+               f_per_unit = per_unit;
+               f_total =
+                 (if words > max_int - !reserved_words then max_int
+                  else !reserved_words + words);
+               f_avail = bytes_of src;
+               f_from = source_name src;
+             })
+    | _ -> ()
+
 let fit_message f =
   let mb w =
     if w > max_int / word_bytes then max_int / 1048576 else w * word_bytes / 1048576
@@ -2847,6 +2900,8 @@ let start_proof t w =
    O(k^2 w) cons cells for an output of k w terms. Same blocks, same order, so the same
    list (M11-complexity-T7, D-0143). *)
 let linear_terms_int_lin_le t terms =
+  (* The row's literals so far, for [check_row] (D-0278) before a wide block exists. *)
+  let units = ref 0 in
   let blocks, const =
     List.fold_left
       (fun (acc, const) (a, x) ->
@@ -2857,7 +2912,11 @@ let linear_terms_int_lin_le t terms =
           let vterms =
             match v.repr with
             | Order ->
-                List.init (max 0 (v.hi - v.lo)) (fun i -> (a, Lit.ge x (v.lo + 1 + i)))
+                let w = max 0 (v.hi - v.lo) in
+                units := !units + w;
+                check_row ~what:x ~blo:v.lo ~bhi:v.hi ~units:!units
+                  ~per_unit:words_per_row_literal;
+                List.init w (fun i -> (a, Lit.ge x (v.lo + 1 + i)))
             | Bits { n; _ } ->
                 (* D-0130 section 6: the same fold of [a * lo] into
                    the constant, and [a * 2^i] on bit i in place of [a] on every rung. One
@@ -2937,6 +2996,8 @@ let expand_int_lin_le t terms rhs =
         moved := !moved + c;
         (-c, Lit.negate l) :: acc)
     in
+    (* The row's literals so far, for [check_row] (D-0278) before a wide block exists. *)
+    let units = ref 0 in
     let rec back acc = function
       | [] -> acc
       | (a, _) :: rest when a = 0 -> back acc rest
@@ -2945,6 +3006,9 @@ let expand_int_lin_le t terms rhs =
           let acc = ref acc in
           (match v.repr with
           | Order ->
+              units := !units + max 0 (v.hi - v.lo);
+              check_row ~what:x ~blo:v.lo ~bhi:v.hi ~units:!units
+                ~per_unit:words_per_row_literal;
               for value = v.hi downto v.lo + 1 do
                 acc := push (-a) (Lit.ge x value) !acc
               done
@@ -3068,6 +3132,11 @@ let discard_shape_ok t terms =
        terms
 
 let count_discarded_row t terms =
+  (* --time-limit before the search under `--no-proof` (D-0278): a discarded row is never
+     written, so [Opb.output_row]'s tick never sees it, and 2018_largescheduling
+     instance-0800-4 spent 52 s of a 30 s limit counting such rows. The weight is a
+     committed row's (64) per term: the work here is per term (a name and a range). *)
+  Deadline.tick (64 * List.length terms);
   List.iter
     (fun (a, x) ->
       if a <> 0 then
@@ -3437,9 +3506,24 @@ let expand_int_lin_ne t terms rhs ~aux =
   let big_a = u - rhs + 1 in
   let big_b = rhs + 1 - l in
   let row_a = expand_int_lin_le t (terms @ [ (-big_a, aux) ]) (rhs - 1) in
+  (* D-0278: [row_a] is alive while [row_b] is built, so [check_row] counts it. Only a
+     row past the floor is measured (its length is a walk). *)
+  let held =
+    match row_a.Opb.terms with
+    | [] -> 0
+    | ts ->
+        let k = List.length ts in
+        if k >= row_check_floor then k * words_per_row_literal else 0
+  in
+  row_held := held;
   (* sum >= L + big_b * b  is  -sum + big_b * b <= -L. *)
   let row_b =
-    expand_int_lin_le t (List.map (fun (a, x) -> (-a, x)) terms @ [ (big_b, aux) ]) (-l)
+    Fun.protect
+      ~finally:(fun () -> row_held := 0)
+      (fun () ->
+        expand_int_lin_le t
+          (List.map (fun (a, x) -> (-a, x)) terms @ [ (big_b, aux) ])
+          (-l))
   in
   (row_a, row_b)
 
