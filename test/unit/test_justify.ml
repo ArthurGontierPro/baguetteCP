@@ -2408,6 +2408,114 @@ let test_intern_m21t3 () =
   check_eq "m21t3 intern: shared citations write the fresh blocks' lines"
     ~expected:fresh_text ~got:shared_text
 
+(* D-0277 (M21-memory-T3): what a written node keeps is stored smaller, and the bytes
+   are the same. (1) a citation of a node at coefficient 1 is one block; (2) a written
+   clause's literals and a written [Weaken]'s pairs are the pool's; (3) the proof a
+   derivation writes is the same whether its citations are shared blocks or fresh ones;
+   (4) [Explanation.forget] drops a flat, never-written tree and nothing else. *)
+let test_shared_d0277 () =
+  let lit_x2 () = Lit.ge "x" 2 and lit_y1 () = Lit.ge "y" 1 in
+  let c = Explanation.clause [ lit_x2 () ] in
+  check "d0277: [term 1 node] is one block per node"
+    (Explanation.term 1 c == Explanation.term 1 c);
+  check "d0277: the shared block cites that node"
+    (match Explanation.term 1 c with Explanation.Term (1, e) -> e == c | _ -> false);
+  check "d0277: another coefficient is built fresh"
+    (Explanation.term 2 c != Explanation.term 2 c);
+  let derivation ~fresh cx cy =
+    let inner = Explanation.clause [ lit_x2 (); lit_y1 () ] in
+    let cite e = if fresh then Explanation.Term (1, e) else Explanation.term 1 e in
+    Explanation.combine
+      [
+        cite inner;
+        Explanation.term 1 (Explanation.model_row cx);
+        cite inner;
+        Explanation.weaken [ (1, lit_y1 ()) ];
+        Explanation.term 1 (Explanation.model_row cy);
+      ]
+      1
+  in
+  let write ~fresh =
+    emitted (fun w ->
+        let _, ctx, cx, cy = build_two_ctx w in
+        Writer.set_level w 1;
+        ignore (Justify.emit ctx (derivation ~fresh cx cy) : Writer.cid);
+        ignore (Justify.emit ctx (derivation ~fresh cx cy) : Writer.cid);
+        Writer.set_level w 2;
+        Justify.wipe_level ctx 1)
+  in
+  let fresh_text, rf = write ~fresh:true in
+  let shared_text, rs = write ~fresh:false in
+  expect_ok "d0277: fresh citations written" rf;
+  expect_ok "d0277: shared citations written" rs;
+  check_eq "d0277: shared citations write the fresh blocks' lines" ~expected:fresh_text
+    ~got:shared_text;
+  let _, r =
+    emitted (fun w ->
+        let _, ctx, cx, _ = build_two_ctx w in
+        Writer.set_level w 1;
+        let a = Explanation.clause [ lit_x2 () ] in
+        let b = Explanation.clause [ lit_y1 (); lit_x2 () ] in
+        ignore (Justify.emit ctx a : Writer.cid);
+        ignore (Justify.emit ctx b : Writer.cid);
+        check "d0277: two written clauses hold one literal of one content"
+          (match (a, b) with
+          | ( Explanation.Clause { lits = [ p ]; _ },
+              Explanation.Clause { lits = [ _; q ]; _ } ) ->
+              p == q && Lit.equal p (lit_x2 ())
+          | _ -> false);
+        let weak () =
+          Explanation.combine
+            [
+              Explanation.term 1 (Explanation.model_row cx);
+              Explanation.weaken [ (1, lit_y1 ()) ];
+            ]
+            1
+        in
+        let wa = weak () in
+        ignore (Justify.emit ctx wa : Writer.cid);
+        let wb =
+          Explanation.combine
+            [
+              Explanation.term 1 (Explanation.model_row cx);
+              Explanation.weaken [ (2, lit_x2 ()); (1, lit_y1 ()) ];
+            ]
+            2
+        in
+        ignore (Justify.emit ctx wb : Writer.cid);
+        let pair_of = function
+          | Explanation.Combine { summands = [ _; Explanation.Weaken ps ]; _ } ->
+              List.find_opt (fun (k, _) -> k = 1) ps
+          | _ -> None
+        in
+        check "d0277: two written Weakens hold one pair of one content"
+          (match (pair_of wa, pair_of wb) with Some p, Some q -> p == q | _ -> false);
+        check "d0277: a pooled clause is still found by a rebuild of its content"
+          (Explanation.clause [ lit_x2 () ] == a);
+        Writer.set_level w 2;
+        Justify.wipe_level ctx 1;
+        Writer.set_level w 0;
+        Writer.delete_many w (Writer.live_ids w))
+  in
+  expect_ok "d0277: pooled nodes written" r;
+  let lt () =
+    Explanation.linear_term ~coeff:1 ~name:"x" ~decl_lo:0 ~decl_hi:3 ~value:2 []
+  in
+  let flat = Explanation.deferred (fun () -> Explanation.combine [ lt (); lt () ] 1) in
+  ignore (Explanation.force flat : Explanation.t);
+  Explanation.forget flat;
+  check "d0277: forget drops a flat never-written tree" (not (Explanation.is_forced flat));
+  check "d0277: a forgotten thunk forces again to the same derivation"
+    (Explanation.same_derivation (Explanation.force flat)
+       (Explanation.combine [ lt (); lt () ] 1));
+  let nested =
+    Explanation.deferred (fun () -> Explanation.combine [ Explanation.term 1 c; lt () ] 1)
+  in
+  ignore (Explanation.force nested : Explanation.t);
+  Explanation.forget nested;
+  check "d0277: forget keeps a tree with a node below its head"
+    (Explanation.is_forced nested)
+
 let () =
   test_model_row ();
   test_decision_has_no_id ();
@@ -2433,6 +2541,7 @@ let () =
   test_hashcons_holds_m11t15 ();
   with_hashcons false test_intern_m21t3;
   with_hashcons true test_intern_m21t3;
+  with_hashcons true test_shared_d0277;
   run_veripb ~name:"justify: a Linear explanation, checked end to end"
     ~build:build_linear_proof;
   run_veripb ~name:"justify: a Cut of two Linears, checked end to end"
