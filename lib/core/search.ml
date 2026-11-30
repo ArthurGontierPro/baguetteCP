@@ -1,8 +1,10 @@
 (* search.ml: the search. A depth-first walk over binary decisions ([dfs]) in which every
    decision, every pruning made under it and every backtrack is written into the VeriPB
    proof, so that the checker verifies the answer without trusting the walk (M1-T10 made
-   the search proof-logged). docs/SPEC.md 3.4 governs it: first-fail variable selection,
-   min-value branching, depth first, restarts off unless asked for.
+   the search proof-logged). docs/SPEC.md 3.4 governs it. The DEFAULT since D-0261 is the
+   free search: the annotation's order alternating with the activity order, Luby restarts
+   and phase saving (bin/main.ml fills them in); `--fixed-search` gives the annotation
+   alone, else first-fail with min-value branching, depth first, no restarts.
 
    What is in this file, in order:
      - the node outcomes ([node], [nogood]) and the counters ([stats]) that tests, --stats
@@ -10,7 +12,7 @@
      - the branching orders: SPEC 3.4's default ([spec_order]), the annotation's orders
        ([sequence]), the two decision shapes ([Split] at a bound, [Assign] of one value),
        phase saving and the activity order;
-     - [config], what the search does with a conflict, which opt-in strategies run and the
+     - [config], what the search does with a conflict, which strategies run and the
        break knobs a test sets to watch the checker reject a wrong proof, and
        [default_config];
      - the pieces a conflict uses: nogoods, the root conflict, the settle bridge
@@ -23,9 +25,9 @@
        off by default, D-0250) and then [dfs] or [cdcl]; [solve] and [optimise], which
        delete every proof id the search still holds and write the conclusion.
 
-   Restarts (SPEC 3.4, opt-in since D-0137) are the backjump the search already writes,
-   taken to a level a policy chooses, so they need no proof rule of their own. Read the
-   two sections below before changing how anything reaches the proof.
+   Restarts (SPEC 3.4, D-0137, on by default since D-0261) are the backjump the search
+   already writes, taken to a level a policy chooses, so they need no proof rule of their
+   own. Read the two sections below before changing how anything reaches the proof.
 
    ---------------------------------------------------------------------------
    How a decision enters a proof that never assumes it
