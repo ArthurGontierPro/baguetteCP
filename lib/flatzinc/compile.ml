@@ -11,9 +11,14 @@
    declaration helpers (a domain's hull and its holes, the name-collision check); the
    [pack_*] functions, which close a propagator over the id the engine will know it by;
    [held_families], which decides which variables must stay on the order encoding;
-   [e2e_spec] for `--e2e`; and [compile] itself, which declares every variable, writes
-   the objective line, posts each constraint through one [post_*] function per family,
-   and adds one instance per declared hole.
+   [e2e_spec] for `--e2e`; the [ctx] record (the model, the declared names and hulls,
+   the bits decision, the store and the encoding) and the functions that read it, one
+   [post_*] function per constraint family, each writing its rows and returning its
+   propagator instances; and [compile] itself, which declares every variable, writes
+   the objective line, posts each constraint through [post_constraint], and adds one
+   instance per declared hole. Until M22-review-T10 (D-0291) the [post_*] functions were
+   closures inside one [compile] of 2 000 lines; the split moved them verbatim, so the
+   evaluation order below, and with it every variable number, is the one they had.
 
    ---------------------------------------------------------------------------
    Variable identity is load-bearing. Do not reorder anything here.
