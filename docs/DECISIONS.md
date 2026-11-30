@@ -39042,3 +39042,102 @@ keeps it behind the switch until the user says.
 
 Revert the commit `D-0290: .opb reader comments under --proof-comments` on `wave135-opbcomment`.
 With the switch off nothing depends on it.
+
+## D-0291  M22-review-T10, two of its three functions: `Compile.compile` and `Builder.build_constraint` split per constraint family, every artefact byte-identical (`parse_args` left)
+
+*agent-split, 2026-11-30, branch `wave136-split`.*
+
+### 1. What changed
+
+`Compile.compile` was one function of 2 018 lines (1 384 without comments), its 44 local
+closures (`post_le`, `post_ne`, `post_all_different`, ..., `post_int_abs`) all closing over the
+same seven values. `Builder.build_constraint` was 413 lines (311 without comments): 13 shape
+helpers and one `match id with` whose arms held whole families.
+
+Both now read one explicit context record and their families are top-level functions.
+
+- `Compile.ctx` = `{ cx_m; cx_names; cx_bounds; cx_on_bits; cx_store; cx_encoding;
+  cx_e2e_pairs_said }`, built in `compile` once every variable is declared. Every value in it
+  was already computed, so building it runs nothing; `cx_e2e_pairs_said` is the one mutable
+  cell (all_different's "said it once" warning under `--e2e`). Each lifted function opens with
+  `let { cx_store = store; ...; _ } = ctx in`, so its body is the closure's body, unchanged.
+  The rest of `compile`'s body became `objective_of_model`, `note_held_back`, `e2e_define`,
+  `declare_variables`, `objective_line`, `post_constraint` (the dispatch and its `--e2e`
+  bracket, for one constraint) and `hole_instances`.
+- `Builder.ctx` = `{ ci_env; ci_item; ci_pos; ci_id }`. The shape helpers (`arity`, `cmp`,
+  `lin_terms`, `lin`, `lin_reif`, `cmp_reif`, `two_arrays`, `one_array`, `array_scalar`,
+  `arity3`, `var_bounds`, `fresh_bool`, `arith_aux_ctx`, formerly `actx`) take it, and the ten
+  multi-line arms became `build_bool_lin_eq`, `build_global_cardinality`, `build_regular`,
+  `build_inverse`, `build_member`, `build_circuit`, `build_table`, `build_cumulative`,
+  `build_array_maxmin`, `build_array_int_element`. The one-line arms stay in the dispatch.
+- No new module: the largest family (`post_inverse`) is 152 lines with its comments, which did
+  not earn a sibling file, so ARCHITECTURE section 1 and the CLAUDE.md map are unchanged.
+  `compile.ml`'s header now says where the `post_*` functions are.
+
+Sizes, lines including comments (code lines alone in brackets):
+
+| function | before | after |
+|---|---|---|
+| `Compile.compile` | 2 018 (1 384) | 102 (52) |
+| `Builder.build_constraint` | 413 (311) | 61 (45) |
+| longest in compile.ml | `compile` 2 018 | `post_inverse` 152, then `post_regular` 147, `post_circuit` 112, `post_member` 109 |
+| longest in builder.ml | `build_constraint` 413 | `infer_bounds` 191 (untouched), then `search_of_annot` 121 (untouched) |
+
+### 2. How the order was kept
+
+Variable numbering, so the proof, depends on the order in which auxiliaries are created, and
+OCaml leaves the order of a record's fields and of a function's arguments unspecified (the trap
+`lib/flatzinc/arith_aux.ml`'s header records). The lift was mechanical, by a script, so no
+expression was rewritten: each closure's body moved verbatim, `ctx` was inserted as the first
+argument of every call to a lifted name (a variable, so pure), and the only new expressions are
+the context record and its destructuring, both of which read already-computed values. Three
+closures needed no context and take none (`prop_terms`, `aff_of`, `case_of`); `~bound` became
+`~bound:(bound ctx)`, a partial application; `Arith_aux.times actx` became
+`Arith_aux.times (arith_aux_ctx ctx)`, which builds a record of closures (pure) where the old
+code built the same record once per constraint before its `match`. Statements kept their order
+(`note_held_back`, `e2e_define`, `declare_variables`, then the objective line, then the
+constraints, then the holes, exactly as before).
+
+### 3. Byte-identity evidence
+
+Base: `origin/main` at `63464c62`, binary md5 `0344231d13c836837cfa02b71e6c4df3`. For every
+`test/models/*.fzn` (307) and `test/scp/*.scp` (25), three configurations (`--fixed-search`, the
+default free search, `--fixed-search --bits-above none`), each with `--proof`: stdout, exit
+code, `.opb` and `.pbp` compared by md5. 996 runs per check, every run wrote its `.pbp`.
+
+| after commit | binary md5 | runs | differ |
+|---|---|---|---|
+| 2553122f (row helpers, all_different, gcc) | 6d96b386ab0f5893815782da2c7356eb | 996 | 0 |
+| f4b67279 (+ globals, maxmin, cumulative, element) | 1e9ba84b5a6ef1114ff4219f60fb1ca2 | 996 | 0 |
+| 311446d9 (+ Booleans, reification, arithmetic, compile's body) | 99cc5c00c4e61a007fff6c1dbb3b7c13 | 996 | 0 |
+| 35fa639e (+ Builder) | b169b0debe85f951857852f9229500c7 | 996 | 0 |
+| c2693c35 (head of the code) | 19b9639ffa4a991077b5d5df6b776ffb | 996 | 0 |
+
+A control run of the script with the same binary on both sides gave 996 equal, so the comparison
+is deterministic on these models.
+
+### 4. Checks, on the head binary 19b9639f
+
+- `dune build --root . bin/`: clean. `scripts/check_fmt.sh`: clean. `check_test_widths.py`: no
+  wide domain.
+- `dune runtest --root . --force` under `ulimit -v 4000000`: exit 0, 5 916 `ok` lines, no
+  failure, peak RSS 179 804 KB.
+- `run_model_tests.sh`: 307 models passed (and again under `--bits-above none`, and the 3
+  restart models). `free_model_tests.sh`: 307 passed, 0 failed. `check_determinism.sh`: 614
+  runs plus 8 real-instance runs identical. `run_scp_tests.sh`: 25 passed.
+- `diff_lane.sh --tier all -j 4`: 393 of 393 runs equal the reference.
+  `--debug --tier all -j 4`: 377 of 377 equal (the 16 others skipped by
+  `bench/diff/debug-skip.tsv`, as on main). Nothing re-recorded.
+- `scaling_lane.sh -j 4`: every line within its threshold (5 of 5). The change is in the
+  front end, which runs once per model, so instructions per node had no way to move.
+
+### 5. What is left
+
+`parse_args` (`bin/main.ml`, 473 lines, table-driven per the review) is not done: that file is
+held by other sessions. `Builder.infer_bounds` (191 lines) and `search_of_annot` (121) were not
+in the request.
+
+### 6. How to revert
+
+Revert the `M22-review-T10:` commits on `wave136-split` (2553122f to c2693c35). Nothing else
+depends on them.

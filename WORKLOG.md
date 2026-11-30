@@ -19,10 +19,10 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M22-review-T10, two of three (D-0291): `Compile.compile` and `Builder.build_constraint` split per family | agent-split (wave136-split) | 2026-11-30 | One context record each (`Compile.ctx`, `Builder.ctx`); compile 2 018 -> 102 lines, build_constraint 413 -> 61, longest now `post_inverse` 152. Byte-identical on 996 runs x 5 steps, diff lanes equal. `parse_args` left. NOT merged. |
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
 | M19-config-T17 then M19-config-T16 (D-0286: probing, the cap inside a probe, a scaled budget, the order; D-0287: two propagation classes) | lib/core/probe.ml, lib/core/engine.ml, lib/core/propagator.ml (the class field only), bin/main.ml (usage text of the two switches), test/unit/test_search_strategy.ml and test_engine.ml, docs/DECISIONS.md (append), docs/ROADMAP.md (two rows), bench/tuning/ | agent-diag (worktree /scratch/arthur/wt-diag, wave131-probe then wave132-classes) | 2026-11-30 |
 | M19-config-T13 (D-0288: a switch that stops writing the hole lines of element and table, measured) | lib/core/prop/element.ml, lib/core/prop/table.ml, lib/core/trace.ml (the line emission only), lib/core/search.ml, test/unit/test_mutation.ml, bin/main.ml (usage text of the switch), their unit tests, docs/DECISIONS.md (append D-0288), docs/ROADMAP.md (one row), bench/tuning/ | agent-holes (worktree /scratch/arthur/wt-holelines, wave133-holes) | 2026-11-30 |
-| M22-review-T10, the two front-end functions (D-0291: `Compile.compile` and `Builder.build_constraint` split per constraint family, every artefact byte-identical; `parse_args` left for later, bin/main.ml is held by others) | lib/flatzinc/compile.ml, lib/flatzinc/builder.ml (new sibling modules under lib/flatzinc/ if needed, lib/flatzinc/dune), docs/ARCHITECTURE.md section 1 and the CLAUDE.md map if a module is added, docs/DECISIONS.md (append D-0291), docs/ROADMAP.md (one row) | agent-split (worktree /scratch/arthur/wt-split, wave136-split) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -804,6 +804,12 @@ section 1. Shares are inclusive, of the whole run.
 | M8-bits-encoding, D-0289 option D: `.opb` reader comments under `--proof-comments` (D-0290) | agent-opbcomment (`wave135-opbcomment`, not merged) | 2026-11-30 | **D-0290.** A bits variable's `x = lo + 1 x_bit_0 + ...`, an order variable's domain, each `add_int_lin_le` row over the integers, as `*` lines before their rows; default `.opb` byte-identical, checker +5 % on a 1 GB `.opb`. Open: on by default? |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-split, `wave136-split`, D-0291): M22-review-T10, compile and build_constraint split per family, NOT merged
+
+- `Compile.compile`'s 44 closures are top-level functions over one record `Compile.ctx` (model, names, hulls, bits decision, store, encoding, the `--e2e` said-once flag); `compile` is 102 lines, `post_constraint` the dispatch. `Builder.build_constraint`'s helpers and ten family arms take `Builder.ctx`; it is 61 lines.
+- Byte-identical: 996 runs (every test model and .scp, fixed, free and `--bits-above none`) equal to `origin/main` 63464c62 after each step, diff lanes equal. A new `post_*` takes `ctx` first and destructures the fields it reads; keep side effects in `let`s, never in record fields or arguments.
+- Left: `parse_args` (bin/main.ml held by others).
 
 ### 2026-11-30 (agent-opbcomment, `wave135-opbcomment`, D-0290): `.opb` reader comments under `--proof-comments`, NOT merged
 
