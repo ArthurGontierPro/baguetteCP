@@ -810,6 +810,12 @@ section 1. Shares are inclusive, of the whole run.
 
 ## Handoff notes
 
+### 2026-11-30 (agent-diag, `wave131-probe`, D-0286): M19-config-T17, the probe budget inside a probe, `BAGUETTE_PROBE=degree`, NOT merged
+
+- The defect of D-0283 is fixed: the pass's budget is asked inside a probe (engine every 128 runs, trace per entry) and a cut probe is abandoned (level 1 popped, its lines wiped, no nogood). connect 0018 with proof: 299 s -> 6 s in the pass, proofs verified. Otherwise `root` is unchanged (69 of 70 solved trees identical, instructions 0.99). `degree` (degree order, cap 1 % of the limit) is a measured negative: fewer failures per probe, dearer probes. No default changed; claim row stays until M19-config-T16 (D-0287) is done.
+- Merged with origin/main `c45e1999` (D-0293): nothing hidden by the new `.mli` is used. Checks on `038c3ec3`: runtest 6 340 ok, models and free 307, determinism 614 + 8, diff 393/393 and debug 377/377.
+- Note: while archiving I overwrote `/cluster/arthur/baguette-results/probe/binaries.md5` (D-0250's); restored from its source `/scratch/arthur/probe/bin/binaries.md5` (same date, 291 bytes), and D-0286's files moved to `probe/d0286/`.
+
 ### 2026-11-30 (agent-split, `wave138-mli`, D-0293): M22-review-T8, interfaces for the five central modules, NOT merged
 
 - `lib/core/{store,explanation,justify}.mli`, `lib/proof/{writer,encoding}.mli`. Abstract: `Store.t`, `Writer.t`, `Encoding.t` (and `history`, `thunk`, `ivar`, `dvar`); private: `Store.entry`, `Store.conflict`, `Explanation.t`, `Explanation.line`, `Justify.ctx`. A node's line is built and written only through `Explanation.For_justify`; `Encoding.live` is no longer exported.
