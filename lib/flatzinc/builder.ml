@@ -980,416 +980,462 @@ let unsupported_builtin pos id =
          (docs/SPEC.md section 2.1); implemented builtins are: %s"
         id implemented_list
 
+(* One constraint item as the per-family functions below read it (M22-review-T10,
+   D-0291): the environment its operands resolve in, the item, and its position and
+   builtin name, which every diagnostic carries. Building it runs nothing. *)
+type ctx = { ci_env : env; ci_item : Ast.constraint_item; ci_pos : Pos.t; ci_id : string }
+
+(* Refuses the item unless it has exactly [k] arguments. *)
+let arity ctx k =
+  let { ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  let got = List.length c.Ast.c_args in
+  if got <> k then
+    Error.failf pos "builtin `%s` expects %d argument(s) but was given %d" id k got
+
+(* Two scalar operands (int_le, int_eq, bool2int, ...). *)
+let cmp ctx make =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 2;
+  match c.Ast.c_args with
+  | [ a; b ] -> make (operand env pos a) (operand env pos b)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* `as`, `bs`, `c` folded into (terms, rhs) -- shared by the plain linear builtins
+   and by [int_lin_le_reif], which is the same three arguments with a reifier after
+   them. Folding it once applies, one argument earlier, the rule int_lin_le's
+   propagator was built on (M1-T7): the .opb row and the propagator read one normalised
+   list. *)
+let lin_terms ctx ca va ra =
+  let { ci_env = env; ci_pos = pos; ci_id = id; _ } = ctx in
+  let coeffs =
+    List.map
+      (fun op -> as_const pos ~builtin:id ~what:"every coefficient" op)
+      (operands env pos ca)
+  in
+  let vars = operands env pos va in
+  let nc = List.length coeffs and nv = List.length vars in
+  if nc <> nv then
+    Error.failf pos
+      "builtin `%s`: the coefficient array has %d element(s) but the variable array has \
+       %d"
+      id nc nv;
+  let rhs0 = as_const pos ~builtin:id ~what:"the right-hand side" (operand env pos ra) in
+  (* A constant operand moves to the right-hand side through [Checked], which raises
+     on overflow instead of wrapping (D-0029: baguette's arithmetic limit is enforced,
+     never silently exceeded). Wrapped, the product vanished before compile.ml's cap
+     saw the row, and VeriPB verified an answer to a different model; the review task
+     M22-review-T1 found that and made the fold checked. *)
+  let fold_const r coeff n =
+    let module C = Baguette_core.Checked in
+    match C.sub r (C.mul coeff n) with
+    | v -> v
+    | exception C.Overflow why ->
+        Error.failf pos
+          "builtin `%s`: moving the constant operand %d (coefficient %d) to the \
+           right-hand side overflows the 63-bit integers baguette computes over (%s). \
+           The row is beyond baguette's arithmetic limit, %d (docs/SPEC.md section 2.1, \
+           D-0029). Rescale the coefficients."
+          id n coeff why C.limit
+  in
+  let terms, rhs =
+    List.fold_left2
+      (fun (ts, r) coeff op ->
+        match op with
+        | Model.Var i -> ((coeff, i) :: ts, r)
+        | Model.Const n -> (ts, fold_const r coeff n))
+      ([], rhs0) coeffs vars
+  in
+  (List.rev terms, rhs)
+
+(* int_lin_le_reif: the folded linear row, then the reifier. *)
+let lin_reif ctx make =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 4;
+  match c.Ast.c_args with
+  | [ ca; va; ra; r ] ->
+      let terms, rhs = lin_terms ctx ca va ra in
+      make terms rhs (operand env pos r)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* A reified comparison: the two operands of the unreified builtin, then the
+   reifier. Nothing here checks that the reifier is Boolean -- compile.ml does, where
+   the declarations are in hand. *)
+let cmp_reif ctx make =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ a; b; r ] -> make (operand env pos a) (operand env pos b) (operand env pos r)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* int_lin_le, int_lin_eq, int_lin_ne: the folded linear row. *)
+let lin ctx make =
+  let { ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ ca; va; ra ] ->
+      let terms, rhs = lin_terms ctx ca va ra in
+      make terms rhs
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* M2: two arrays (`bool_clause`), and an array followed by a scalar (the two
+   reified array forms). Nothing here decides whether an operand is Boolean --
+   lib/flatzinc/compile.ml does, where the variable declarations are in hand and the
+   diagnostic can say which variable and what it was declared as. This function's job
+   is arity and shape, exactly as it is for the integer builtins above. *)
+let two_arrays ctx make =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 2;
+  match c.Ast.c_args with
+  | [ a; b ] -> make (operands env pos a) (operands env pos b)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* One array of operands (all_different_int). *)
+let one_array ctx make =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 1;
+  match c.Ast.c_args with
+  | [ a ] -> make (operands env pos a)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* An array, then a scalar (array_bool_or, array_bool_and). *)
+let array_scalar ctx make =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 2;
+  match c.Ast.c_args with
+  | [ a; r ] -> make (operands env pos a) (operand env pos r)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* ------------------------------------ the arithmetic family's auxiliaries (M4-T4b)
+
+   The arithmetic family is the first one whose front end CREATES variables. The
+   reason is structural and is stated in lib/core/prop/arith.ml's header: x * y = z
+   has no linear row, the case split that gives it one is guarded by Booleans, and
+   lib/flatzinc/compile.ml builds the store from [Model.vars] as a fixed array --
+   so a Boolean invented there would arrive after the store exists. The builder is
+   the last place early enough.
+
+   Only the auxiliaries that will actually be USED are created. An auxiliary that no row
+   mentions would be a free variable of the model, and [Model.check_assignment] checks
+   each one against its own definition, so a free one could be assigned a value its
+   definition forbids and turn a correct solution into an I-S1 failure (the invariant
+   that every solution printed satisfies every constraint, re-checked independently).
+   The three rules, [Arith_aux.times], [div] and [abs], therefore have to agree with the
+   paths compile.ml takes, and compile.ml is written to make that agreement cheap: it
+   posts the definition of every auxiliary the constraint carries before it chooses a
+   path, so an auxiliary is never left undefined even if a path stops using it. *)
+let var_bounds ctx i =
+  let { ci_env = env; ci_pos = pos; ci_id = id; _ } = ctx in
+  match var_at env i with
+  | Some { Model.v_dom = Model.Dbool; _ } -> (0, 1)
+  | Some { Model.v_dom = Model.Drange (l, u); _ } -> (l, u)
+  | Some { Model.v_dom = Model.Dset (n :: ns); _ } ->
+      (List.fold_left Stdlib.min n ns, List.fold_left Stdlib.max n ns)
+  | Some { Model.v_dom = Model.Dset []; _ } | None ->
+      Error.failf pos "internal: builtin `%s` mentions variable index %d" id i
+
+(* A fresh `X_INTRODUCED_arith_<n>` Boolean, numbered by [env.naux]. *)
+let fresh_bool ctx () =
+  let { ci_env = env; ci_pos = pos; _ } = ctx in
+  let n = env.naux in
+  env.naux <- n + 1;
+  new_var env (Printf.sprintf "X_INTRODUCED_arith_%d" n) Model.Dbool pos
+
+(* The sign and ladder Booleans, and the three constructors that carry them, are
+   [Arith_aux]'s, shared with lib/scp/reader.ml, the reader of the .scp format
+   (M23-inputs-T4, D-0230): this builder supplies the bounds it reads and the Booleans
+   it names. *)
+let arith_aux_ctx ctx =
+  let { ci_env = env; ci_pos = pos; _ } = ctx in
+  {
+    Arith_aux.bounds = var_bounds ctx;
+    fresh = fresh_bool ctx;
+    fresh_int =
+      (fun lo hi ->
+        let n = env.naux in
+        env.naux <- n + 1;
+        new_var env (Printf.sprintf "X_INTRODUCED_arith_%d" n) (Model.Drange (lo, hi)) pos);
+    name =
+      (fun i ->
+        match var_at env i with Some v -> v.Model.v_name | None -> string_of_int i);
+    where = (fun () -> Pos.to_string pos);
+  }
+
+let arity3 ctx f =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ a; b; r ] -> f (operand env pos a) (operand env pos b) (operand env pos r)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* baguette_bool_lin_eq(as, bs, y): [Model.Int_lin_eq] over sum as * bs - y. *)
+let build_bool_lin_eq ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ ca; va; ya ] ->
+      let terms, rhs = lin_terms ctx ca va (Ast.Int 0) in
+      let terms, rhs =
+        match operand env pos ya with
+        | Model.Var y -> (terms @ [ (-1, y) ], rhs)
+        | Model.Const k -> (
+            match Baguette_core.Checked.add rhs k with
+            | v -> (terms, v)
+            | exception Baguette_core.Checked.Overflow why ->
+                Error.failf pos
+                  "builtin `%s`: moving the constant %d to the right-hand side overflows \
+                   (%s)"
+                  id k why)
+      in
+      Model.Int_lin_eq (terms, rhs)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* global_cardinality (M7-T16). `fzn_global_cardinality(xs, cover, counts)`. The COVER
+   is an array of constants -- SPEC 2.1's form and the only one lib/core/prop/gcc.ml's
+   counting rows can be built over -- and [as_const] refuses a variable cover HERE
+   rather than in compile.ml so the message carries a source position, the same
+   division `array_int_element` below makes for its array.
+
+   The counts are ordinary operands, a literal constant included: compile.ml
+   makes a constant count the count view [View.const k], whose row is the one-value
+   variable's row, so nothing here distinguishes the two (constant counts were
+   accepted by M7-T18, and D-0082 made them a VIEW rather than a variable). *)
+let build_global_cardinality ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ xa; ca; na ] ->
+      let cover =
+        Array.of_list
+          (List.map
+             (fun op -> as_const pos ~builtin:id ~what:"every value of the cover" op)
+             (operands env pos ca))
+      in
+      Model.Global_cardinality (operands env pos xa, cover, operands env pos na)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* regular (D-0146). `baguette_regular(x, Q, smin, d, q0, F, s)`: the automaton is
+   CONSTANTS (Q, smin, the flattened table, the start, the accepting states), refused
+   here with a position otherwise; the letters and the state flags are operands.
+   lib/flatzinc/compile.ml's [post_regular] checks the shape. *)
+let build_regular ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 7;
+  match c.Ast.c_args with
+  | [ xa; qa; sa; da; q0a; fa; fla ] ->
+      let const what e = as_const pos ~builtin:id ~what (operand env pos e) in
+      let consts what e =
+        Array.of_list
+          (List.map (fun op -> as_const pos ~builtin:id ~what op) (operands env pos e))
+      in
+      Model.Regular
+        {
+          Model.r_xs = operands env pos xa;
+          r_nq = const "the number of states" qa;
+          r_smin = const "the first symbol" sa;
+          r_delta = consts "every transition" da;
+          r_q0 = const "the start state" q0a;
+          r_final = consts "every accepting state" fa;
+          r_flags = operands env pos fla;
+        }
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* inverse (D-0151). `baguette_inverse(f, fmin, g, gmin)`: the two arrays are
+   operands, the two first indices constants. lib/flatzinc/compile.ml's
+   [post_inverse] writes the rows. *)
+let build_inverse ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 4;
+  match c.Ast.c_args with
+  | [ fa; fm; ga; gm ] ->
+      let const what e = as_const pos ~builtin:id ~what (operand env pos e) in
+      Model.Inverse
+        {
+          Model.inv_f = operands env pos fa;
+          inv_fmin = const "f's first index" fm;
+          inv_g = operands env pos ga;
+          inv_gmin = const "g's first index" gm;
+        }
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* member (D-0159). `baguette_member(x, y, b)` and `baguette_member_bool(x, y, b)`:
+   three operand slots, the selectors last. A Boolean is the integer 0..1 here
+   (D-0007), so both spellings are one [Model.Member]; lib/flatzinc/compile.ml's
+   [post_member] checks the selectors' shape. *)
+let build_member ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ xa; ya; ba ] ->
+      Model.Member
+        {
+          Model.mem_x = operands env pos xa;
+          mem_y = operand env pos ya;
+          mem_b = operands env pos ba;
+        }
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* circuit (D-0217). `baguette_circuit(xs, pos, root)`: the root is a CONSTANT,
+   refused here with a position otherwise; lib/flatzinc/compile.ml's [post_circuit]
+   checks the shape (n successors, n - 1 positions). *)
+let build_circuit ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ xa; pa; ra ] ->
+      Model.Circuit
+        {
+          Model.cir_x = operands env pos xa;
+          cir_pos = operands env pos pa;
+          cir_root = as_const pos ~builtin:id ~what:"the root" (operand env pos ra);
+        }
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* table (D-0206). `baguette_table(x, t, s)` and `baguette_table_bool(x, t, s)`: the
+   tuples [t] are CONSTANTS (a Boolean tuple is written 0/1 by the library), refused
+   here with a position otherwise; x and the selectors are operands.
+   lib/flatzinc/compile.ml's [post_table] checks the shape. *)
+let build_table ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ xa; ta; sa ] ->
+      Model.Table
+        {
+          Model.tab_x = operands env pos xa;
+          tab_t =
+            Array.of_list
+              (List.map
+                 (fun op -> as_const pos ~builtin:id ~what:"every tuple value" op)
+                 (operands env pos ta));
+          tab_s = operands env pos sa;
+        }
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* cumulative (M4-T10, D-0096). `baguette_cumulative(s, d, r, cap)`: the durations,
+   resources and capacity are CONSTANTS, refused here with a position otherwise, as
+   the cover of `fzn_global_cardinality` is. The starts are ordinary operands. *)
+let build_cumulative ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 4;
+  match c.Ast.c_args with
+  | [ sa; da; ra; ca ] ->
+      let consts what e =
+        Array.of_list
+          (List.map (fun op -> as_const pos ~builtin:id ~what op) (operands env pos e))
+      in
+      let ss = operands env pos sa in
+      let ds = consts "every duration" da and rs = consts "every resource" ra in
+      let cap = as_const pos ~builtin:id ~what:"the capacity" (operand env pos ca) in
+      if Array.length ds <> List.length ss || Array.length rs <> List.length ss then
+        Error.failf pos
+          "builtin `%s`: %d starts, %d durations and %d resources; they must match \
+           position for position"
+          id (List.length ss) (Array.length ds) (Array.length rs);
+      Model.Cumulative (ss, ds, rs, cap)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* maximum / minimum (M4-T9). `array_int_maximum(m, xs)` / `array_int_minimum(m, xs)`:
+   m first, then the array, which is MiniZinc's argument order
+   (std/flatzinc_builtins.mzn). An empty array is refused here, with the position,
+   because it has no maximum and lib/core/prop/maxmin.ml would have nothing to
+   post. *)
+let build_array_maxmin ctx which =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 2;
+  match c.Ast.c_args with
+  | [ ma; xa ] -> (
+      let m = operand env pos ma and xs = operands env pos xa in
+      if xs = [] then
+        Error.failf pos "builtin `%s`: the array is empty, so it has no %s" which
+          (if which = "array_int_maximum" then "maximum" else "minimum");
+      match which with
+      | "array_int_maximum" -> Model.Array_int_maximum (m, xs)
+      | _ -> Model.Array_int_minimum (m, xs))
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
+(* element (M4-T3). `array_int_element(idx, as, c)`, with `as` an array of CONSTANTS
+   -- the only form docs/SPEC.md 2.1 admits. [as_const] is what refuses a variable
+   element, and it refuses it HERE rather than in compile.ml so the message carries
+   the source position and names the builtin, the same division [lin_terms] makes for
+   a linear row's coefficients.
+
+   An empty array and an index whose declared domain misses `1..|as|` are both left
+   to fall through: lib/core/prop/element.ml posts a unit row per out-of-range
+   position, so both are refuted by the ordinary arithmetic rather than by a special
+   case here -- the same reason `all_different_int` above keeps its duplicates. *)
+let build_array_int_element ctx =
+  let { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id; _ } = ctx in
+  arity ctx 3;
+  match c.Ast.c_args with
+  | [ ia; aa; ra ] ->
+      let idx = operand env pos ia in
+      let vs =
+        Array.of_list
+          (List.map
+             (fun op -> as_const pos ~builtin:id ~what:"every element of the array" op)
+             (operands env pos aa))
+      in
+      Model.Array_int_element (idx, vs, operand env pos ra)
+  | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
+
 let build_constraint env (c : Ast.constraint_item) =
   let pos = c.Ast.c_pos in
   let id = c.Ast.c_id in
-  let arity k =
-    let got = List.length c.Ast.c_args in
-    if got <> k then
-      Error.failf pos "builtin `%s` expects %d argument(s) but was given %d" id k got
-  in
-  let cmp make =
-    arity 2;
-    match c.Ast.c_args with
-    | [ a; b ] -> make (operand env pos a) (operand env pos b)
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
-  (* `as`, `bs`, `c` folded into (terms, rhs) -- shared by the plain linear builtins
-     and by [int_lin_le_reif], which is the same three arguments with a reifier after
-     them. Folding it once applies, one argument earlier, the rule int_lin_le's
-     propagator was built on (M1-T7): the .opb row and the propagator read one normalised
-     list. *)
-  let lin_terms ca va ra =
-    let coeffs =
-      List.map
-        (fun op -> as_const pos ~builtin:id ~what:"every coefficient" op)
-        (operands env pos ca)
-    in
-    let vars = operands env pos va in
-    let nc = List.length coeffs and nv = List.length vars in
-    if nc <> nv then
-      Error.failf pos
-        "builtin `%s`: the coefficient array has %d element(s) but the variable array \
-         has %d"
-        id nc nv;
-    let rhs0 =
-      as_const pos ~builtin:id ~what:"the right-hand side" (operand env pos ra)
-    in
-    (* A constant operand moves to the right-hand side through [Checked], which raises
-       on overflow instead of wrapping (D-0029: baguette's arithmetic limit is enforced,
-       never silently exceeded). Wrapped, the product vanished before compile.ml's cap
-       saw the row, and VeriPB verified an answer to a different model; the review task
-       M22-review-T1 found that and made the fold checked. *)
-    let fold_const r coeff n =
-      let module C = Baguette_core.Checked in
-      match C.sub r (C.mul coeff n) with
-      | v -> v
-      | exception C.Overflow why ->
-          Error.failf pos
-            "builtin `%s`: moving the constant operand %d (coefficient %d) to the \
-             right-hand side overflows the 63-bit integers baguette computes over (%s). \
-             The row is beyond baguette's arithmetic limit, %d (docs/SPEC.md section \
-             2.1, D-0029). Rescale the coefficients."
-            id n coeff why C.limit
-    in
-    let terms, rhs =
-      List.fold_left2
-        (fun (ts, r) coeff op ->
-          match op with
-          | Model.Var i -> ((coeff, i) :: ts, r)
-          | Model.Const n -> (ts, fold_const r coeff n))
-        ([], rhs0) coeffs vars
-    in
-    (List.rev terms, rhs)
-  in
-  let lin_reif make =
-    arity 4;
-    match c.Ast.c_args with
-    | [ ca; va; ra; r ] ->
-        let terms, rhs = lin_terms ca va ra in
-        make terms rhs (operand env pos r)
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
-  (* A reified comparison: the two operands of the unreified builtin, then the
-     reifier. Nothing here checks that the reifier is Boolean -- compile.ml does, where
-     the declarations are in hand. *)
-  let cmp_reif make =
-    arity 3;
-    match c.Ast.c_args with
-    | [ a; b; r ] -> make (operand env pos a) (operand env pos b) (operand env pos r)
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
-  let lin make =
-    arity 3;
-    match c.Ast.c_args with
-    | [ ca; va; ra ] ->
-        let terms, rhs = lin_terms ca va ra in
-        make terms rhs
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
-  (* M2: two arrays (`bool_clause`), and an array followed by a scalar (the two
-     reified array forms). Nothing here decides whether an operand is Boolean --
-     lib/flatzinc/compile.ml does, where the variable declarations are in hand and the
-     diagnostic can say which variable and what it was declared as. This function's job
-     is arity and shape, exactly as it is for the integer builtins above. *)
-  let two_arrays make =
-    arity 2;
-    match c.Ast.c_args with
-    | [ a; b ] -> make (operands env pos a) (operands env pos b)
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
-  let one_array make =
-    arity 1;
-    match c.Ast.c_args with
-    | [ a ] -> make (operands env pos a)
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
-  let array_scalar make =
-    arity 2;
-    match c.Ast.c_args with
-    | [ a; r ] -> make (operands env pos a) (operand env pos r)
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
-  (* ------------------------------------ the arithmetic family's auxiliaries (M4-T4b)
-
-     The arithmetic family is the first one whose front end CREATES variables. The
-     reason is structural and is stated in lib/core/prop/arith.ml's header: x * y = z
-     has no linear row, the case split that gives it one is guarded by Booleans, and
-     lib/flatzinc/compile.ml builds the store from [Model.vars] as a fixed array --
-     so a Boolean invented there would arrive after the store exists. The builder is
-     the last place early enough.
-
-     Only the auxiliaries that will actually be USED are created. An auxiliary that no row
-     mentions would be a free variable of the model, and [Model.check_assignment] checks
-     each one against its own definition, so a free one could be assigned a value its
-     definition forbids and turn a correct solution into an I-S1 failure (the invariant
-     that every solution printed satisfies every constraint, re-checked independently).
-     The three rules, [Arith_aux.times], [div] and [abs], therefore have to agree with the
-     paths compile.ml takes, and compile.ml is written to make that agreement cheap: it
-     posts the definition of every auxiliary the constraint carries before it chooses a
-     path, so an auxiliary is never left undefined even if a path stops using it. *)
-  let var_bounds i =
-    match var_at env i with
-    | Some { Model.v_dom = Model.Dbool; _ } -> (0, 1)
-    | Some { Model.v_dom = Model.Drange (l, u); _ } -> (l, u)
-    | Some { Model.v_dom = Model.Dset (n :: ns); _ } ->
-        (List.fold_left Stdlib.min n ns, List.fold_left Stdlib.max n ns)
-    | Some { Model.v_dom = Model.Dset []; _ } | None ->
-        Error.failf pos "internal: builtin `%s` mentions variable index %d" id i
-  in
-  let fresh_bool () =
-    let n = env.naux in
-    env.naux <- n + 1;
-    new_var env (Printf.sprintf "X_INTRODUCED_arith_%d" n) Model.Dbool pos
-  in
-  (* The sign and ladder Booleans, and the three constructors that carry them, are
-     [Arith_aux]'s, shared with lib/scp/reader.ml, the reader of the .scp format
-     (M23-inputs-T4, D-0230): this builder supplies the bounds it reads and the Booleans
-     it names. *)
-  let actx =
-    {
-      Arith_aux.bounds = var_bounds;
-      fresh = fresh_bool;
-      fresh_int =
-        (fun lo hi ->
-          let n = env.naux in
-          env.naux <- n + 1;
-          new_var env
-            (Printf.sprintf "X_INTRODUCED_arith_%d" n)
-            (Model.Drange (lo, hi))
-            pos);
-      name =
-        (fun i ->
-          match var_at env i with Some v -> v.Model.v_name | None -> string_of_int i);
-      where = (fun () -> Pos.to_string pos);
-    }
-  in
-  let arity3 f =
-    arity 3;
-    match c.Ast.c_args with
-    | [ a; b; r ] -> f (operand env pos a) (operand env pos b) (operand env pos r)
-    | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id
-  in
+  let ctx = { ci_env = env; ci_item = c; ci_pos = pos; ci_id = id } in
   let k =
     match id with
-    | "int_lin_le" -> lin (fun ts r -> Model.Int_lin_le (ts, r))
-    | "int_lin_eq" -> lin (fun ts r -> Model.Int_lin_eq (ts, r))
-    | "int_lin_ne" -> lin (fun ts r -> Model.Int_lin_ne (ts, r))
+    | "int_lin_le" -> lin ctx (fun ts r -> Model.Int_lin_le (ts, r))
+    | "int_lin_eq" -> lin ctx (fun ts r -> Model.Int_lin_eq (ts, r))
+    | "int_lin_ne" -> lin ctx (fun ts r -> Model.Int_lin_ne (ts, r))
     (* The bin_packing rows (M18-coverage-T4, D-0220, see [implemented]).
        `baguette_bool_lin_le(as, bs, c)` is `int_lin_le` and
        `baguette_bool_lin_eq(as, bs, y)` is `sum as * bs = y` as an `int_lin_eq`, the
        Booleans read as the integers 0 and 1 (D-0007), so no bool2int copy and no row of
        their own: they ARE linear rows, with every check a linear row has. *)
-    | "baguette_bool_lin_le" -> lin (fun ts r -> Model.Int_lin_le (ts, r))
-    | "baguette_bool_lin_eq" -> (
-        arity 3;
-        match c.Ast.c_args with
-        | [ ca; va; ya ] ->
-            let terms, rhs = lin_terms ca va (Ast.Int 0) in
-            let terms, rhs =
-              match operand env pos ya with
-              | Model.Var y -> (terms @ [ (-1, y) ], rhs)
-              | Model.Const k -> (
-                  match Baguette_core.Checked.add rhs k with
-                  | v -> (terms, v)
-                  | exception Baguette_core.Checked.Overflow why ->
-                      Error.failf pos
-                        "builtin `%s`: moving the constant %d to the right-hand side \
-                         overflows (%s)"
-                        id k why)
-            in
-            Model.Int_lin_eq (terms, rhs)
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    | "int_le" -> cmp (fun a b -> Model.Int_le (a, b))
-    | "int_lt" -> cmp (fun a b -> Model.Int_lt (a, b))
-    | "int_eq" -> cmp (fun a b -> Model.Int_eq (a, b))
-    | "int_ne" -> cmp (fun a b -> Model.Int_ne (a, b))
-    | "bool_clause" -> two_arrays (fun ps ns -> Model.Bool_clause (ps, ns))
-    | "array_bool_or" -> array_scalar (fun xs r -> Model.Array_bool_or (xs, r))
-    | "array_bool_and" -> array_scalar (fun xs r -> Model.Array_bool_and (xs, r))
-    | "bool2int" -> cmp (fun b x -> Model.Bool2int (b, x))
-    | "bool_eq" -> cmp (fun a b -> Model.Bool_eq (a, b))
-    | "bool_not" -> cmp (fun a b -> Model.Bool_not (a, b))
+    | "baguette_bool_lin_le" -> lin ctx (fun ts r -> Model.Int_lin_le (ts, r))
+    | "baguette_bool_lin_eq" -> build_bool_lin_eq ctx
+    | "int_le" -> cmp ctx (fun a b -> Model.Int_le (a, b))
+    | "int_lt" -> cmp ctx (fun a b -> Model.Int_lt (a, b))
+    | "int_eq" -> cmp ctx (fun a b -> Model.Int_eq (a, b))
+    | "int_ne" -> cmp ctx (fun a b -> Model.Int_ne (a, b))
+    | "bool_clause" -> two_arrays ctx (fun ps ns -> Model.Bool_clause (ps, ns))
+    | "array_bool_or" -> array_scalar ctx (fun xs r -> Model.Array_bool_or (xs, r))
+    | "array_bool_and" -> array_scalar ctx (fun xs r -> Model.Array_bool_and (xs, r))
+    | "bool2int" -> cmp ctx (fun b x -> Model.Bool2int (b, x))
+    | "bool_eq" -> cmp ctx (fun a b -> Model.Bool_eq (a, b))
+    | "bool_not" -> cmp ctx (fun a b -> Model.Bool_not (a, b))
     (* all_different (M4-T1). One array argument, and the operands are kept exactly as
        written -- duplicates and constants included. `all_different_int([x, x])` is UNSAT
        and `all_different_int([x, 1])` is `x <> 1`, and both fall out of the pairwise rows
        lib/flatzinc/compile.ml posts with no special case, which is the same reason
        [normalise_terms] is not applied to a linear row's duplicates here. *)
-    | "all_different_int" -> one_array (fun xs -> Model.All_different xs)
-    (* global_cardinality (M7-T16). `fzn_global_cardinality(xs, cover, counts)`. The COVER
-       is an array of constants -- SPEC 2.1's form and the only one lib/core/prop/gcc.ml's
-       counting rows can be built over -- and [as_const] refuses a variable cover HERE
-       rather than in compile.ml so the message carries a source position, the same
-       division `array_int_element` below makes for its array.
-
-       The counts are ordinary operands, a literal constant included: compile.ml
-       makes a constant count the count view [View.const k], whose row is the one-value
-       variable's row, so nothing here distinguishes the two (constant counts were
-       accepted by M7-T18, and D-0082 made them a VIEW rather than a variable). *)
-    | "fzn_global_cardinality" | "baguette_global_cardinality" -> (
-        arity 3;
-        match c.Ast.c_args with
-        | [ xa; ca; na ] ->
-            let cover =
-              Array.of_list
-                (List.map
-                   (fun op ->
-                     as_const pos ~builtin:id ~what:"every value of the cover" op)
-                   (operands env pos ca))
-            in
-            Model.Global_cardinality (operands env pos xa, cover, operands env pos na)
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* regular (D-0146). `baguette_regular(x, Q, smin, d, q0, F, s)`: the automaton is
-       CONSTANTS (Q, smin, the flattened table, the start, the accepting states), refused
-       here with a position otherwise; the letters and the state flags are operands.
-       lib/flatzinc/compile.ml's [post_regular] checks the shape. *)
-    | "baguette_regular" -> (
-        arity 7;
-        match c.Ast.c_args with
-        | [ xa; qa; sa; da; q0a; fa; fla ] ->
-            let const what e = as_const pos ~builtin:id ~what (operand env pos e) in
-            let consts what e =
-              Array.of_list
-                (List.map
-                   (fun op -> as_const pos ~builtin:id ~what op)
-                   (operands env pos e))
-            in
-            Model.Regular
-              {
-                Model.r_xs = operands env pos xa;
-                r_nq = const "the number of states" qa;
-                r_smin = const "the first symbol" sa;
-                r_delta = consts "every transition" da;
-                r_q0 = const "the start state" q0a;
-                r_final = consts "every accepting state" fa;
-                r_flags = operands env pos fla;
-              }
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* inverse (D-0151). `baguette_inverse(f, fmin, g, gmin)`: the two arrays are
-       operands, the two first indices constants. lib/flatzinc/compile.ml's
-       [post_inverse] writes the rows. *)
-    | "baguette_inverse" -> (
-        arity 4;
-        match c.Ast.c_args with
-        | [ fa; fm; ga; gm ] ->
-            let const what e = as_const pos ~builtin:id ~what (operand env pos e) in
-            Model.Inverse
-              {
-                Model.inv_f = operands env pos fa;
-                inv_fmin = const "f's first index" fm;
-                inv_g = operands env pos ga;
-                inv_gmin = const "g's first index" gm;
-              }
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* member (D-0159). `baguette_member(x, y, b)` and `baguette_member_bool(x, y, b)`:
-       three operand slots, the selectors last. A Boolean is the integer 0..1 here
-       (D-0007), so both spellings are one [Model.Member]; lib/flatzinc/compile.ml's
-       [post_member] checks the selectors' shape. *)
-    | "baguette_member" | "baguette_member_bool" -> (
-        arity 3;
-        match c.Ast.c_args with
-        | [ xa; ya; ba ] ->
-            Model.Member
-              {
-                Model.mem_x = operands env pos xa;
-                mem_y = operand env pos ya;
-                mem_b = operands env pos ba;
-              }
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* circuit (D-0217). `baguette_circuit(xs, pos, root)`: the root is a CONSTANT,
-       refused here with a position otherwise; lib/flatzinc/compile.ml's [post_circuit]
-       checks the shape (n successors, n - 1 positions). *)
-    | "baguette_circuit" -> (
-        arity 3;
-        match c.Ast.c_args with
-        | [ xa; pa; ra ] ->
-            Model.Circuit
-              {
-                Model.cir_x = operands env pos xa;
-                cir_pos = operands env pos pa;
-                cir_root = as_const pos ~builtin:id ~what:"the root" (operand env pos ra);
-              }
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* table (D-0206). `baguette_table(x, t, s)` and `baguette_table_bool(x, t, s)`: the
-       tuples [t] are CONSTANTS (a Boolean tuple is written 0/1 by the library), refused
-       here with a position otherwise; x and the selectors are operands.
-       lib/flatzinc/compile.ml's [post_table] checks the shape. *)
-    | "baguette_table" | "baguette_table_bool" -> (
-        arity 3;
-        match c.Ast.c_args with
-        | [ xa; ta; sa ] ->
-            Model.Table
-              {
-                Model.tab_x = operands env pos xa;
-                tab_t =
-                  Array.of_list
-                    (List.map
-                       (fun op -> as_const pos ~builtin:id ~what:"every tuple value" op)
-                       (operands env pos ta));
-                tab_s = operands env pos sa;
-              }
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* cumulative (M4-T10, D-0096). `baguette_cumulative(s, d, r, cap)`: the durations,
-       resources and capacity are CONSTANTS, refused here with a position otherwise, as
-       the cover of `fzn_global_cardinality` is. The starts are ordinary operands. *)
-    | "baguette_cumulative" -> (
-        arity 4;
-        match c.Ast.c_args with
-        | [ sa; da; ra; ca ] ->
-            let consts what e =
-              Array.of_list
-                (List.map
-                   (fun op -> as_const pos ~builtin:id ~what op)
-                   (operands env pos e))
-            in
-            let ss = operands env pos sa in
-            let ds = consts "every duration" da and rs = consts "every resource" ra in
-            let cap =
-              as_const pos ~builtin:id ~what:"the capacity" (operand env pos ca)
-            in
-            if Array.length ds <> List.length ss || Array.length rs <> List.length ss then
-              Error.failf pos
-                "builtin `%s`: %d starts, %d durations and %d resources; they must match \
-                 position for position"
-                id (List.length ss) (Array.length ds) (Array.length rs);
-            Model.Cumulative (ss, ds, rs, cap)
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* maximum / minimum (M4-T9). `array_int_maximum(m, xs)` / `array_int_minimum(m, xs)`:
-       m first, then the array, which is MiniZinc's argument order
-       (std/flatzinc_builtins.mzn). An empty array is refused here, with the position,
-       because it has no maximum and lib/core/prop/maxmin.ml would have nothing to
-       post. *)
+    | "all_different_int" -> one_array ctx (fun xs -> Model.All_different xs)
+    | "fzn_global_cardinality" | "baguette_global_cardinality" ->
+        build_global_cardinality ctx
+    | "baguette_regular" -> build_regular ctx
+    | "baguette_inverse" -> build_inverse ctx
+    | "baguette_member" | "baguette_member_bool" -> build_member ctx
+    | "baguette_circuit" -> build_circuit ctx
+    | "baguette_table" | "baguette_table_bool" -> build_table ctx
+    | "baguette_cumulative" -> build_cumulative ctx
     (* `int_max(x, y, z)` / `int_min(x, y, z)`: z = max(x, y). The two-element case, so
        it IS the array form over [x; y] -- one constructor, one propagator, and the
        result last, which is FlatZinc's order for these two. *)
-    | "int_max" -> arity3 (fun x y z -> Model.Array_int_maximum (z, [ x; y ]))
-    | "int_min" -> arity3 (fun x y z -> Model.Array_int_minimum (z, [ x; y ]))
-    | ("array_int_maximum" | "array_int_minimum") as which -> (
-        arity 2;
-        match c.Ast.c_args with
-        | [ ma; xa ] -> (
-            let m = operand env pos ma and xs = operands env pos xa in
-            if xs = [] then
-              Error.failf pos "builtin `%s`: the array is empty, so it has no %s" which
-                (if which = "array_int_maximum" then "maximum" else "minimum");
-            match which with
-            | "array_int_maximum" -> Model.Array_int_maximum (m, xs)
-            | _ -> Model.Array_int_minimum (m, xs))
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    (* element (M4-T3). `array_int_element(idx, as, c)`, with `as` an array of CONSTANTS
-       -- the only form docs/SPEC.md 2.1 admits. [as_const] is what refuses a variable
-       element, and it refuses it HERE rather than in compile.ml so the message carries
-       the source position and names the builtin, the same division [lin_terms] makes for
-       a linear row's coefficients.
-
-       An empty array and an index whose declared domain misses `1..|as|` are both left
-       to fall through: lib/core/prop/element.ml posts a unit row per out-of-range
-       position, so both are refuted by the ordinary arithmetic rather than by a special
-       case here -- the same reason `all_different_int` above keeps its duplicates. *)
-    | "array_int_element" -> (
-        arity 3;
-        match c.Ast.c_args with
-        | [ ia; aa; ra ] ->
-            let idx = operand env pos ia in
-            let vs =
-              Array.of_list
-                (List.map
-                   (fun op ->
-                     as_const pos ~builtin:id ~what:"every element of the array" op)
-                   (operands env pos aa))
-            in
-            Model.Array_int_element (idx, vs, operand env pos ra)
-        | _ -> Error.failf pos "builtin `%s`: internal arity mismatch" id)
-    | "int_lin_le_reif" -> lin_reif (fun ts rhs r -> Model.Int_lin_le_reif (ts, rhs, r))
-    | "int_le_reif" -> cmp_reif (fun a b r -> Model.Int_le_reif (a, b, r))
-    | "int_eq_reif" -> cmp_reif (fun a b r -> Model.Int_eq_reif (a, b, r))
-    | "int_ne_reif" -> cmp_reif (fun a b r -> Model.Int_ne_reif (a, b, r))
+    | "int_max" -> arity3 ctx (fun x y z -> Model.Array_int_maximum (z, [ x; y ]))
+    | "int_min" -> arity3 ctx (fun x y z -> Model.Array_int_minimum (z, [ x; y ]))
+    | ("array_int_maximum" | "array_int_minimum") as which -> build_array_maxmin ctx which
+    | "array_int_element" -> build_array_int_element ctx
+    | "int_lin_le_reif" ->
+        lin_reif ctx (fun ts rhs r -> Model.Int_lin_le_reif (ts, rhs, r))
+    | "int_le_reif" -> cmp_reif ctx (fun a b r -> Model.Int_le_reif (a, b, r))
+    | "int_eq_reif" -> cmp_reif ctx (fun a b r -> Model.Int_eq_reif (a, b, r))
+    | "int_ne_reif" -> cmp_reif ctx (fun a b r -> Model.Int_ne_reif (a, b, r))
     (* The arithmetic family (M4): `int_times`, `int_div`, `int_abs`. Which auxiliaries
        each creates, and in which order, is [Arith_aux]'s (its header and its comments on
        [times] and [div]). *)
-    | "int_times" -> arity3 (Arith_aux.times actx)
-    | "int_div" -> arity3 (Arith_aux.div actx)
-    | "int_abs" -> cmp (Arith_aux.abs actx)
+    | "int_times" -> arity3 ctx (Arith_aux.times (arith_aux_ctx ctx))
+    | "int_div" -> arity3 ctx (Arith_aux.div (arith_aux_ctx ctx))
+    | "int_abs" -> cmp ctx (Arith_aux.abs (arith_aux_ctx ctx))
     | other -> unsupported_builtin pos other
   in
   { Model.k; Model.c_pos = pos; c_id = builtin_name c.Ast.c_id }
