@@ -977,6 +977,352 @@ let e2e_spec (names : string array) (con : Model.constr) : Baguette_proof.E2e.sp
         ( List.combine (List.map op mb.Model.mem_b) (List.map op mb.Model.mem_x),
           op mb.Model.mem_y )
 
+(* The state every [post_*] function below reads, built once by [compile] after every
+   variable is declared (M22-review-T10, D-0291). Each field is a value [compile] has
+   already computed, so building the record runs nothing; [cx_e2e_pairs_said] is the one
+   mutable cell, all_different's "said it once" flag for `--e2e`. *)
+type ctx = {
+  cx_m : Model.t;
+  cx_names : string array;  (** each variable's FlatZinc name, by index *)
+  cx_bounds : (int * int) array;  (** each variable's declared hull *)
+  cx_on_bits : bool array;  (** which variables are on the bits encoding *)
+  cx_store : Store.t;
+  cx_encoding : Encoding.t;
+  cx_e2e_pairs_said : bool ref;
+}
+
+(* Every variable is declared before any row is added: a row's order-encoding
+   expansion reads the declared bounds out of the encoding, so a row posted against
+   an undeclared variable raises [Encoding.Undeclared]. *)
+let name_of ctx pos i =
+  let { cx_m = m; cx_names = names; _ } = ctx in
+  if i < 0 || i >= Model.nvars m then
+    Error.failf pos "internal: constraint mentions variable index %d, out of range" i
+  else names.(i)
+
+let opb_terms ctx pos terms = List.map (fun (c, i) -> (c, name_of ctx pos i)) terms
+let prop_terms terms = List.map (fun (c, i) -> (c, Var.of_int i)) terms
+
+(* The arithmetic cap, half two (M1-T23). Called by every [post_*] below, on the
+   *normalised*
+   term list -- the same list the row and the propagator are built from, so the
+   magnitude measured is the magnitude of what is actually posted. Merging duplicate
+   variables can only shrink it (|a + b| <= |a| + |b|), so checking after
+   normalisation is the tighter of the two places and never accepts a row the
+   unnormalised check would have refused for the row that is really emitted.
+
+   An equality posts a second row over the negated terms; its magnitude is identical
+   term by term, so one check covers both. A disequality's A/B pair is bigger than
+   its own row by the big-M coefficient, and that is exactly what the factor of 16
+   in [Checked.limit] is sized for (lib/core/checked.ml, path 4). *)
+let term_bounds ctx pos nterms =
+  let { cx_m = m; cx_bounds = bounds; _ } = ctx in
+  List.map
+    (fun (c, i) ->
+      if i < 0 || i >= Model.nvars m then
+        Error.failf pos "internal: constraint mentions variable index %d, out of range" i
+      else
+        let lo, hi = bounds.(i) in
+        (c, lo, hi))
+    nterms
+
+let check_row ctx pos ~what nterms rhs =
+  let tb = term_bounds ctx pos nterms in
+  if not (Checked.row_fits tb rhs) then
+    reject_row pos ~what ~magnitude:(Checked.row_magnitude tb rhs)
+
+(* Does this row carry a term on the bits encoding? Decides [pack_linear]'s
+   [~mixed]. *)
+let mixed ctx nterms =
+  let { cx_on_bits = on_bits; cx_encoding = encoding; _ } = ctx in
+  Encoding.n_bits_vars encoding > 0 && List.exists (fun (_, i) -> on_bits.(i)) nterms
+
+(* ...and the same answer in the form [pack_linear]'s [~mixed] wants it, the lookup
+   that spells the PB row as the .opb holds it (D-0153). *)
+let row_bits ctx nterms =
+  let { cx_encoding = encoding; _ } = ctx in
+  if mixed ctx nterms then Some (Encoding.bits_n encoding) else None
+
+(* One row + one instance. [nterms] is the *same* normalised list on both sides. *)
+let post_le_as ctx ~pack ~what pos nterms rhs =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  check_row ctx pos ~what nterms rhs;
+  let row_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs in
+  [
+    pack ~mixed:(row_bits ctx nterms) (Linear.make ~row_id store (prop_terms nterms) rhs);
+  ]
+
+let post_le ctx pos nterms rhs =
+  post_le_as ctx ~pack:pack_linear ~what:"this linear inequality" pos nterms rhs
+
+(* Two rows + two instances (D-0011). The `>=` half is the negated row; [Lin_eq.make]
+   builds its [Linear.t] from the same negation, so each instance's terms are exactly
+   the row it cites. *)
+let post_eq ctx pos nterms rhs =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  check_row ctx pos ~what:"this linear equality" nterms rhs;
+  let le_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs in
+  let ge_id =
+    Encoding.add_int_lin_le encoding (opb_terms ctx pos (negate_terms nterms)) (-rhs)
+  in
+  let le, ge = Lin_eq.make ~le_id ~ge_id store (prop_terms nterms) rhs in
+  let mixed = row_bits ctx nterms in
+  [ pack_linear ~mixed le; pack_linear ~mixed ge ]
+
+(* Two rows, one instance, no row id -- see the module header. The propagator is
+   built here, eagerly, rather than inside the pending closure, because [Ne.make]
+   reads each variable's *declared* domain out of the store (D-0010) and must run
+   before anything narrows it; only the packing is deferred. *)
+let post_ne ctx pos nterms rhs ~pack =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  check_row ctx pos ~what:"this disequality" nterms rhs;
+  let ab = Encoding.add_int_lin_ne encoding (opb_terms ctx pos nterms) rhs in
+  (* Over a bits scope the pair's ids are the instance's, its prunings derived through
+     them (lib/core/prop/ne.ml, D-0134 section 6); otherwise dropped, as the module
+     header says. *)
+  let rows = if mixed ctx nterms then Some ab else None in
+  [ pack (Ne.make ?rows store (prop_terms nterms) rhs) ]
+
+(* ------------------------------------------------------------- all_different (M4-T1)
+
+   One [Alldiff] instance over the DISTINCT variable operands, plus the pairwise
+   clause rows [Encoding.add_all_different] posts for them, plus a request for the
+   direct encoding of each -- which [Encoding.start_proof] honours, because that is
+   the first moment a [Writer.t] exists and the Hall derivation names channelling ids
+   as data (lib/core/prop/alldiff.ml's header).
+
+   Two shapes reach here that the propagator deliberately does not handle, and each
+   is decomposed rather than special-cased inside it:
+
+   - A CONSTANT operand. `all_different([x, y, 3])` is `all_different([x, y])` plus
+     `x <> 3` and `y <> 3`, and the disequalities go through the ordinary [post_ne]
+     path so they get the rows and the propagator every disequality has. Nothing
+     in the .opb or in [Alldiff] then has to know that a value can be occupied by
+     something with no encoding of its own.
+   - A REPEATED variable. `all_different([x, y, x])` is unsatisfiable outright, and
+     [post_ne] over the normalised `x - x <> 0` is exactly the ground contradiction
+     that file's own header documents (`ne_self_unsat`). Passing the repeat through
+     to [Alldiff] instead would give it two snapshots with one name, and the Hall
+     set's "is this variable in the set" test is by name.
+
+   Two equal constants take the same route as a repeated variable, through the same
+   empty term list. *)
+let post_all_different ctx pos (xs : Model.operand list) =
+  let { cx_store = store; cx_encoding = encoding; cx_e2e_pairs_said = e2e_pairs_said; _ }
+      =
+    ctx
+  in
+  let ne_pair a b =
+    post_ne ctx pos
+      (normalise_terms (fst (difference_terms a b ~offset:0)))
+      (snd (difference_terms a b ~offset:0))
+      ~pack:pack_ne
+  in
+  let rec decompose seen = function
+    | [] -> []
+    | op :: rest ->
+        (* Every pair involving [op] that [Alldiff] will not cover: a pair with a
+           constant either way, and a pair of two occurrences of the same variable. *)
+        let here =
+          List.concat_map
+            (fun other ->
+              match (op, other) with
+              | Model.Var i, Model.Var j when i <> j -> []
+              | _ -> ne_pair op other)
+            rest
+        in
+        here @ decompose (op :: seen) rest
+  in
+  let vars_in_scope =
+    List.sort_uniq compare
+      (List.filter_map (function Model.Var i -> Some i | Model.Const _ -> None) xs)
+  in
+  let global =
+    if List.length vars_in_scope < 2 then []
+    else
+      let names = List.map (name_of ctx pos) vars_in_scope in
+      List.iter
+        (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
+        names;
+      (* The form of this scope's rows: [Encoding.alldiff_per_value], the one rule
+         (D-0272 amendment, stated in [Encoding.add_all_different]'s header). `--e2e`
+         takes the pairwise rows whatever the rule says (D-0272): cake_pb_cp states
+         all_different by pairs, the prefix derives baguette's rows from it pair by pair,
+         and a per-value row is not one `rup` from them. It says so once per run, on
+         the warning sink (stderr), and only when the rule would have said per-value. *)
+      let per_value =
+        Encoding.alldiff_per_value encoding names
+        &&
+        if Encoding.e2e_on encoding then (
+          if not !e2e_pairs_said then (
+            e2e_pairs_said := true;
+            !Encoding.warn_sink
+              "baguette: --e2e: all_different is stated by pairwise rows \
+               (BAGUETTE_ALLDIFF_ROWS=pairs), the rows the end-to-end prefix derives \
+               (D-0272)\n");
+          false)
+        else true
+      in
+      let p =
+        if not per_value then
+          let rows = Encoding.add_all_different encoding names in
+          Alldiff.make store encoding ~rows (List.map Var.of_int vars_in_scope)
+        else
+          let value_amo = Encoding.add_all_different_amo encoding names in
+          Alldiff.make ~value_amo store encoding ~rows:[]
+            (List.map Var.of_int vars_in_scope)
+      in
+      [
+        (fun id ->
+          Propagator.pack ~id (module Alldiff : Propagator.S with type t = Alldiff.t) p);
+      ]
+  in
+  decompose [] xs @ global
+
+(* ------------------------------------------------------- global_cardinality (M7-T16)
+
+   `fzn_global_cardinality(xs, cover, counts)`: the COUNTING ROWS
+   lib/core/prop/gcc.ml's derivations are built over, and the propagator instance
+   (D-0078: the counting row lives in the order encoding, and the interval capacity is
+   what a decomposition cannot reach).
+
+   WHICH CALLS ARRIVE HERE. mznlib/fzn_global_cardinality.mzn sends a call whose counts
+   are all fixed to this propagator and a call with a variable count to std's `count`
+   decomposition instead (M18-coverage-T14, D-0247: the native propagator misses the
+   propagation between counts, and the decomposition's implied row closes instances it
+   cannot). The closed and low_up forms stay native with variable counts, so this code
+   still handles both kinds of count.
+
+   THE ROWS ARE OVER THE ORDER ENCODING, and that is forced rather than chosen. A
+   tally is naturally a sum over the DIRECT encoding, but the direct encoding does not
+   exist when the .opb is written -- [Encoding.start_proof] introduces it later, with
+   `red` (PROOF-FORMAT section 3) -- so a model row naming `x_eq_v` would name
+   variables the model file has never heard of. The identity
+   `[x = v] = x_ge_v - x_ge_(v+1)` makes the same tally linear in literals the .opb
+   already has, and gcc.ml's header says what that buys: no direct encoding is
+   requested for this constraint at all, which is the width-proportional cost
+   all_different pays and this does not.
+
+   WHAT IS FOLDED AND WHAT IS A TERM. An x that is FIXED -- a constant operand, or a
+   variable declared on a single value -- has no order literal at its own value, so it
+   is not a term of any row and not a variable of the propagator; it is counted once,
+   into that value's [const_v], which both the row's right-hand side and every count
+   in gcc.ml subtract and add back respectively. Likewise a variable whose declared
+   domain STARTS at v contributes the constant 1 rather than a literal, which is
+   [ones].
+
+   THREE REFUSALS, all of them here rather than in the propagator, because this is
+   where a source position is in hand:
+
+     - a cover and a counts array of different lengths;
+     - the same value twice in the cover (D-0260). gcc.ml keys its capacity table and
+       its memo of HIGH rows on the value, and with two counts for one value the memo
+       justified the second count's pruning by the first count's row, which veripb
+       rejected. A GUARD as well: [Builder.merge_gcc_cover_repeats] keeps the first
+       occurrence of each value and ties the other counts to its count with a linear
+       equality in the model, so a parsed model never reaches it;
+     - the same variable twice in [xs]. Its tally contribution would be 2 and every
+       cancellation in gcc.ml assumes 1. all_different can let a repeat through
+       because its pairwise decomposition refutes it; there is no such decomposition
+       here, so it is refused rather than mis-counted. THIS IS A GUARD, NOT A PATH:
+       [Builder.split_gcc_repeats] replaces every repeat by a copy tied with `int_eq`
+       in the model itself (M7-T29, D-0146), so a parsed model never reaches it; a
+       [Model.t] built by other means still meets the refusal rather than a miscount.
+
+   A CONSTANT count is not refused: it is the count view [View.const k], whose row is
+   the one-value variable's row with an empty ladder (M7-T18; M7-T16 refused it). *)
+let post_global_cardinality ctx pos (xs : Model.operand list) (cover : int array)
+    (counts : Model.operand list) =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  if Array.length cover <> List.length counts then
+    Error.failf pos
+      "builtin `fzn_global_cardinality`: the cover has %d values but there are %d \
+       counts; they must match position for position"
+      (Array.length cover) (List.length counts);
+  let decl i =
+    let d = Store.get store (Var.of_int i) in
+    (Domain.lo d, Domain.hi d)
+  in
+  let fixed_value = function
+    | Model.Const n -> Some n
+    | Model.Var i ->
+        let lo, hi = decl i in
+        if lo = hi then Some lo else None
+  in
+  let movable =
+    List.filter_map
+      (fun op ->
+        match op with
+        | Model.Var i when Option.is_none (fixed_value op) -> Some i
+        | _ -> None)
+      xs
+  in
+  if List.length (List.sort_uniq compare movable) <> List.length movable then
+    Error.failf pos
+      "builtin `fzn_global_cardinality`: the same variable appears more than once in the \
+       array. Its contribution to a tally would be more than one, which every \
+       cancellation in lib/core/prop/gcc.ml assumes it is not";
+  if List.length (List.sort_uniq compare (Array.to_list cover)) <> Array.length cover then
+    Error.failf pos
+      "builtin `fzn_global_cardinality`: the cover names the same value more than once. \
+       lib/core/prop/gcc.ml keys its capacity table and its memo of HIGH rows on the \
+       value, so a second count for it would be justified by the first one's row \
+       (D-0260)";
+  let consts = List.filter_map fixed_value xs in
+  let cover_rows =
+    List.mapi
+      (fun j cnt ->
+        let v = cover.(j) in
+        (* A CONSTANT count is the count VIEW [View.const k] (M7-T18; D-0058, a view
+           is a rendering onto its base's literals, with none of its own), and its
+           row is the one-value variable's row: [cdlo = cdhi = k], so the ladder term
+           below is empty and [k] sits on the degree side. See gcc.ml's header,
+           "Constant counts". *)
+        let cview, cname, (cdlo, cdhi) =
+          match cnt with
+          | Model.Var i -> (View.of_var (Var.of_int i), name_of ctx pos i, decl i)
+          | Model.Const k -> (View.const k, "", (k, k))
+        in
+        let dv =
+          List.filter
+            (fun i ->
+              let lo, hi = decl i in
+              lo <= v && v <= hi)
+            movable
+        in
+        let const_v = List.length (List.filter (fun n -> n = v) consts) in
+        let ones = List.length (List.filter (fun i -> fst (decl i) = v) dv) in
+        let terms =
+          List.concat_map
+            (fun i ->
+              let nm = name_of ctx pos i in
+              let lo, hi = decl i in
+              (if v > lo then [ (1, Lit.ge nm v) ] else [])
+              @ if v + 1 <= hi then [ (-1, Lit.ge nm (v + 1)) ] else [])
+            dv
+          @ List.init (max 0 (cdhi - cdlo)) (fun k -> (-1, Lit.ge cname (cdlo + 1 + k)))
+        in
+        let ge_cid, le_cid =
+          Encoding.add_equality encoding terms (cdlo - ones - const_v)
+        in
+        (v, cview, const_v, ge_cid, le_cid))
+      counts
+  in
+  (* NO [request_direct] CALL. Nothing in lib/core/prop/gcc.ml names a direct literal
+     -- the whole point of the order-encoded counting rows above is that it does not
+     have to (D-0078). A pruning that needs a derivation written ahead of its trace
+     line says so itself: gcc.ml's rule A sets [Store.entry]'s [ahead] at its own
+     pruning call, through [Store.deriving_ahead] (M7-T17, D-0082: derive-ahead is a
+     property of the propagator, not of the encoding).
+
+     M7-T16 requested the direct encoding here anyway, purely to arm
+     lib/core/trace.ml's [derive_ahead], which then triggered on [Encoding.has_direct]
+     of the pruned variable; without it gcc's trace lines went out as bare `rup` and
+     3.0.2 refused them. That cost the scope's width-proportional `red` lines (+13% on
+     `2008_debruijn_binary`), and the encoding nothing read went with the call. *)
+  let p = Gcc.make store encoding ~cover:cover_rows (List.map Var.of_int movable) in
+  [ (fun id -> Propagator.pack ~id (module Gcc : Propagator.S with type t = Gcc.t) p) ]
+
 let compile (m : Model.t) : t =
   (* The objective (branch and bound, M5-T1), resolved to a model variable index and a
      direction, or refused. The
@@ -1182,328 +1528,18 @@ let compile (m : Model.t) : t =
         })
       objective_var
   in
-
-  (* Every variable is declared before any row is added: a row's order-encoding
-     expansion reads the declared bounds out of the encoding, so a row posted against
-     an undeclared variable raises [Encoding.Undeclared]. *)
-  let name_of pos i =
-    if i < 0 || i >= Model.nvars m then
-      Error.failf pos "internal: constraint mentions variable index %d, out of range" i
-    else names.(i)
-  in
-  let opb_terms pos terms = List.map (fun (c, i) -> (c, name_of pos i)) terms in
-  let prop_terms terms = List.map (fun (c, i) -> (c, Var.of_int i)) terms in
-
-  (* The arithmetic cap, half two (M1-T23). Called by every [post_*] below, on the
-     *normalised*
-     term list -- the same list the row and the propagator are built from, so the
-     magnitude measured is the magnitude of what is actually posted. Merging duplicate
-     variables can only shrink it (|a + b| <= |a| + |b|), so checking after
-     normalisation is the tighter of the two places and never accepts a row the
-     unnormalised check would have refused for the row that is really emitted.
-
-     An equality posts a second row over the negated terms; its magnitude is identical
-     term by term, so one check covers both. A disequality's A/B pair is bigger than
-     its own row by the big-M coefficient, and that is exactly what the factor of 16
-     in [Checked.limit] is sized for (lib/core/checked.ml, path 4). *)
-  let term_bounds pos nterms =
-    List.map
-      (fun (c, i) ->
-        if i < 0 || i >= Model.nvars m then
-          Error.failf pos "internal: constraint mentions variable index %d, out of range"
-            i
-        else
-          let lo, hi = bounds.(i) in
-          (c, lo, hi))
-      nterms
-  in
-  let check_row pos ~what nterms rhs =
-    let tb = term_bounds pos nterms in
-    if not (Checked.row_fits tb rhs) then
-      reject_row pos ~what ~magnitude:(Checked.row_magnitude tb rhs)
+  let ctx =
+    {
+      cx_m = m;
+      cx_names = names;
+      cx_bounds = bounds;
+      cx_on_bits = on_bits;
+      cx_store = store;
+      cx_encoding = encoding;
+      cx_e2e_pairs_said = ref false;
+    }
   in
 
-  (* Does this row carry a term on the bits encoding? Decides [pack_linear]'s
-     [~mixed]. *)
-  let mixed nterms =
-    Encoding.n_bits_vars encoding > 0 && List.exists (fun (_, i) -> on_bits.(i)) nterms
-  in
-  (* ...and the same answer in the form [pack_linear]'s [~mixed] wants it, the lookup
-     that spells the PB row as the .opb holds it (D-0153). *)
-  let row_bits nterms = if mixed nterms then Some (Encoding.bits_n encoding) else None in
-  (* One row + one instance. [nterms] is the *same* normalised list on both sides. *)
-  let post_le_as ~pack ~what pos nterms rhs =
-    check_row pos ~what nterms rhs;
-    let row_id = Encoding.add_int_lin_le encoding (opb_terms pos nterms) rhs in
-    [ pack ~mixed:(row_bits nterms) (Linear.make ~row_id store (prop_terms nterms) rhs) ]
-  in
-  let post_le pos nterms rhs =
-    post_le_as ~pack:pack_linear ~what:"this linear inequality" pos nterms rhs
-  in
-  (* Two rows + two instances (D-0011). The `>=` half is the negated row; [Lin_eq.make]
-     builds its [Linear.t] from the same negation, so each instance's terms are exactly
-     the row it cites. *)
-  let post_eq pos nterms rhs =
-    check_row pos ~what:"this linear equality" nterms rhs;
-    let le_id = Encoding.add_int_lin_le encoding (opb_terms pos nterms) rhs in
-    let ge_id =
-      Encoding.add_int_lin_le encoding (opb_terms pos (negate_terms nterms)) (-rhs)
-    in
-    let le, ge = Lin_eq.make ~le_id ~ge_id store (prop_terms nterms) rhs in
-    let mixed = row_bits nterms in
-    [ pack_linear ~mixed le; pack_linear ~mixed ge ]
-  in
-  (* Two rows, one instance, no row id -- see the module header. The propagator is
-     built here, eagerly, rather than inside the pending closure, because [Ne.make]
-     reads each variable's *declared* domain out of the store (D-0010) and must run
-     before anything narrows it; only the packing is deferred. *)
-  let post_ne pos nterms rhs ~pack =
-    check_row pos ~what:"this disequality" nterms rhs;
-    let ab = Encoding.add_int_lin_ne encoding (opb_terms pos nterms) rhs in
-    (* Over a bits scope the pair's ids are the instance's, its prunings derived through
-       them (lib/core/prop/ne.ml, D-0134 section 6); otherwise dropped, as the module
-       header says. *)
-    let rows = if mixed nterms then Some ab else None in
-    [ pack (Ne.make ?rows store (prop_terms nterms) rhs) ]
-  in
-
-  (* ------------------------------------------------------------- all_different (M4-T1)
-
-     One [Alldiff] instance over the DISTINCT variable operands, plus the pairwise
-     clause rows [Encoding.add_all_different] posts for them, plus a request for the
-     direct encoding of each -- which [Encoding.start_proof] honours, because that is
-     the first moment a [Writer.t] exists and the Hall derivation names channelling ids
-     as data (lib/core/prop/alldiff.ml's header).
-
-     Two shapes reach here that the propagator deliberately does not handle, and each
-     is decomposed rather than special-cased inside it:
-
-     - A CONSTANT operand. `all_different([x, y, 3])` is `all_different([x, y])` plus
-       `x <> 3` and `y <> 3`, and the disequalities go through the ordinary [post_ne]
-       path so they get the rows and the propagator every disequality has. Nothing
-       in the .opb or in [Alldiff] then has to know that a value can be occupied by
-       something with no encoding of its own.
-     - A REPEATED variable. `all_different([x, y, x])` is unsatisfiable outright, and
-       [post_ne] over the normalised `x - x <> 0` is exactly the ground contradiction
-       that file's own header documents (`ne_self_unsat`). Passing the repeat through
-       to [Alldiff] instead would give it two snapshots with one name, and the Hall
-       set's "is this variable in the set" test is by name.
-
-     Two equal constants take the same route as a repeated variable, through the same
-     empty term list. *)
-  let e2e_pairs_said = ref false in
-  let post_all_different pos (xs : Model.operand list) =
-    let ne_pair a b =
-      post_ne pos
-        (normalise_terms (fst (difference_terms a b ~offset:0)))
-        (snd (difference_terms a b ~offset:0))
-        ~pack:pack_ne
-    in
-    let rec decompose seen = function
-      | [] -> []
-      | op :: rest ->
-          (* Every pair involving [op] that [Alldiff] will not cover: a pair with a
-             constant either way, and a pair of two occurrences of the same variable. *)
-          let here =
-            List.concat_map
-              (fun other ->
-                match (op, other) with
-                | Model.Var i, Model.Var j when i <> j -> []
-                | _ -> ne_pair op other)
-              rest
-          in
-          here @ decompose (op :: seen) rest
-    in
-    let vars_in_scope =
-      List.sort_uniq compare
-        (List.filter_map (function Model.Var i -> Some i | Model.Const _ -> None) xs)
-    in
-    let global =
-      if List.length vars_in_scope < 2 then []
-      else
-        let names = List.map (name_of pos) vars_in_scope in
-        List.iter
-          (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
-          names;
-        (* The form of this scope's rows: [Encoding.alldiff_per_value], the one rule
-           (D-0272 amendment, stated in [Encoding.add_all_different]'s header). `--e2e`
-           takes the pairwise rows whatever the rule says (D-0272): cake_pb_cp states
-           all_different by pairs, the prefix derives baguette's rows from it pair by pair,
-           and a per-value row is not one `rup` from them. It says so once per run, on
-           the warning sink (stderr), and only when the rule would have said per-value. *)
-        let per_value =
-          Encoding.alldiff_per_value encoding names
-          &&
-          if Encoding.e2e_on encoding then (
-            if not !e2e_pairs_said then (
-              e2e_pairs_said := true;
-              !Encoding.warn_sink
-                "baguette: --e2e: all_different is stated by pairwise rows \
-                 (BAGUETTE_ALLDIFF_ROWS=pairs), the rows the end-to-end prefix derives \
-                 (D-0272)\n");
-            false)
-          else true
-        in
-        let p =
-          if not per_value then
-            let rows = Encoding.add_all_different encoding names in
-            Alldiff.make store encoding ~rows (List.map Var.of_int vars_in_scope)
-          else
-            let value_amo = Encoding.add_all_different_amo encoding names in
-            Alldiff.make ~value_amo store encoding ~rows:[]
-              (List.map Var.of_int vars_in_scope)
-        in
-        [
-          (fun id ->
-            Propagator.pack ~id (module Alldiff : Propagator.S with type t = Alldiff.t) p);
-        ]
-    in
-    decompose [] xs @ global
-  in
-  (* ------------------------------------------------------- global_cardinality (M7-T16)
-
-     `fzn_global_cardinality(xs, cover, counts)`: the COUNTING ROWS
-     lib/core/prop/gcc.ml's derivations are built over, and the propagator instance
-     (D-0078: the counting row lives in the order encoding, and the interval capacity is
-     what a decomposition cannot reach).
-
-     WHICH CALLS ARRIVE HERE. mznlib/fzn_global_cardinality.mzn sends a call whose counts
-     are all fixed to this propagator and a call with a variable count to std's `count`
-     decomposition instead (M18-coverage-T14, D-0247: the native propagator misses the
-     propagation between counts, and the decomposition's implied row closes instances it
-     cannot). The closed and low_up forms stay native with variable counts, so this code
-     still handles both kinds of count.
-
-     THE ROWS ARE OVER THE ORDER ENCODING, and that is forced rather than chosen. A
-     tally is naturally a sum over the DIRECT encoding, but the direct encoding does not
-     exist when the .opb is written -- [Encoding.start_proof] introduces it later, with
-     `red` (PROOF-FORMAT section 3) -- so a model row naming `x_eq_v` would name
-     variables the model file has never heard of. The identity
-     `[x = v] = x_ge_v - x_ge_(v+1)` makes the same tally linear in literals the .opb
-     already has, and gcc.ml's header says what that buys: no direct encoding is
-     requested for this constraint at all, which is the width-proportional cost
-     all_different pays and this does not.
-
-     WHAT IS FOLDED AND WHAT IS A TERM. An x that is FIXED -- a constant operand, or a
-     variable declared on a single value -- has no order literal at its own value, so it
-     is not a term of any row and not a variable of the propagator; it is counted once,
-     into that value's [const_v], which both the row's right-hand side and every count
-     in gcc.ml subtract and add back respectively. Likewise a variable whose declared
-     domain STARTS at v contributes the constant 1 rather than a literal, which is
-     [ones].
-
-     THREE REFUSALS, all of them here rather than in the propagator, because this is
-     where a source position is in hand:
-
-       - a cover and a counts array of different lengths;
-       - the same value twice in the cover (D-0260). gcc.ml keys its capacity table and
-         its memo of HIGH rows on the value, and with two counts for one value the memo
-         justified the second count's pruning by the first count's row, which veripb
-         rejected. A GUARD as well: [Builder.merge_gcc_cover_repeats] keeps the first
-         occurrence of each value and ties the other counts to its count with a linear
-         equality in the model, so a parsed model never reaches it;
-       - the same variable twice in [xs]. Its tally contribution would be 2 and every
-         cancellation in gcc.ml assumes 1. all_different can let a repeat through
-         because its pairwise decomposition refutes it; there is no such decomposition
-         here, so it is refused rather than mis-counted. THIS IS A GUARD, NOT A PATH:
-         [Builder.split_gcc_repeats] replaces every repeat by a copy tied with `int_eq`
-         in the model itself (M7-T29, D-0146), so a parsed model never reaches it; a
-         [Model.t] built by other means still meets the refusal rather than a miscount.
-
-     A CONSTANT count is not refused: it is the count view [View.const k], whose row is
-     the one-value variable's row with an empty ladder (M7-T18; M7-T16 refused it). *)
-  let post_global_cardinality pos (xs : Model.operand list) (cover : int array)
-      (counts : Model.operand list) =
-    if Array.length cover <> List.length counts then
-      Error.failf pos
-        "builtin `fzn_global_cardinality`: the cover has %d values but there are %d \
-         counts; they must match position for position"
-        (Array.length cover) (List.length counts);
-    let decl i =
-      let d = Store.get store (Var.of_int i) in
-      (Domain.lo d, Domain.hi d)
-    in
-    let fixed_value = function
-      | Model.Const n -> Some n
-      | Model.Var i ->
-          let lo, hi = decl i in
-          if lo = hi then Some lo else None
-    in
-    let movable =
-      List.filter_map
-        (fun op ->
-          match op with
-          | Model.Var i when Option.is_none (fixed_value op) -> Some i
-          | _ -> None)
-        xs
-    in
-    if List.length (List.sort_uniq compare movable) <> List.length movable then
-      Error.failf pos
-        "builtin `fzn_global_cardinality`: the same variable appears more than once in \
-         the array. Its contribution to a tally would be more than one, which every \
-         cancellation in lib/core/prop/gcc.ml assumes it is not";
-    if List.length (List.sort_uniq compare (Array.to_list cover)) <> Array.length cover
-    then
-      Error.failf pos
-        "builtin `fzn_global_cardinality`: the cover names the same value more than \
-         once. lib/core/prop/gcc.ml keys its capacity table and its memo of HIGH rows on \
-         the value, so a second count for it would be justified by the first one's row \
-         (D-0260)";
-    let consts = List.filter_map fixed_value xs in
-    let cover_rows =
-      List.mapi
-        (fun j cnt ->
-          let v = cover.(j) in
-          (* A CONSTANT count is the count VIEW [View.const k] (M7-T18; D-0058, a view
-             is a rendering onto its base's literals, with none of its own), and its
-             row is the one-value variable's row: [cdlo = cdhi = k], so the ladder term
-             below is empty and [k] sits on the degree side. See gcc.ml's header,
-             "Constant counts". *)
-          let cview, cname, (cdlo, cdhi) =
-            match cnt with
-            | Model.Var i -> (View.of_var (Var.of_int i), name_of pos i, decl i)
-            | Model.Const k -> (View.const k, "", (k, k))
-          in
-          let dv =
-            List.filter
-              (fun i ->
-                let lo, hi = decl i in
-                lo <= v && v <= hi)
-              movable
-          in
-          let const_v = List.length (List.filter (fun n -> n = v) consts) in
-          let ones = List.length (List.filter (fun i -> fst (decl i) = v) dv) in
-          let terms =
-            List.concat_map
-              (fun i ->
-                let nm = name_of pos i in
-                let lo, hi = decl i in
-                (if v > lo then [ (1, Lit.ge nm v) ] else [])
-                @ if v + 1 <= hi then [ (-1, Lit.ge nm (v + 1)) ] else [])
-              dv
-            @ List.init (max 0 (cdhi - cdlo)) (fun k -> (-1, Lit.ge cname (cdlo + 1 + k)))
-          in
-          let ge_cid, le_cid =
-            Encoding.add_equality encoding terms (cdlo - ones - const_v)
-          in
-          (v, cview, const_v, ge_cid, le_cid))
-        counts
-    in
-    (* NO [request_direct] CALL. Nothing in lib/core/prop/gcc.ml names a direct literal
-       -- the whole point of the order-encoded counting rows above is that it does not
-       have to (D-0078). A pruning that needs a derivation written ahead of its trace
-       line says so itself: gcc.ml's rule A sets [Store.entry]'s [ahead] at its own
-       pruning call, through [Store.deriving_ahead] (M7-T17, D-0082: derive-ahead is a
-       property of the propagator, not of the encoding).
-
-       M7-T16 requested the direct encoding here anyway, purely to arm
-       lib/core/trace.ml's [derive_ahead], which then triggered on [Encoding.has_direct]
-       of the pruned variable; without it gcc's trace lines went out as bare `rup` and
-       3.0.2 refused them. That cost the scope's width-proportional `red` lines (+13% on
-       `2008_debruijn_binary`), and the encoding nothing read went with the call. *)
-    let p = Gcc.make store encoding ~cover:cover_rows (List.map Var.of_int movable) in
-    [ (fun id -> Propagator.pack ~id (module Gcc : Propagator.S with type t = Gcc.t) p) ]
-  in
   (* =============================================================== regular (M7-T28)
 
      `baguette_regular(x, Q, smin, d, q0, F, s)` (D-0146 section 3): a DFA over the
@@ -1581,7 +1617,7 @@ let compile (m : Model.t) : t =
           | Model.Const c -> Regular.Fixed c
           | Model.Var i ->
               let dlo, dhi = decl i in
-              Regular.Letter { var = Var.of_int i; name = name_of pos i; dlo; dhi })
+              Regular.Letter { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi })
         xs
     in
     let w = Array.length r.Model.r_delta / nq in
@@ -1691,7 +1727,7 @@ let compile (m : Model.t) : t =
           Inverse.Cell
             {
               var = Var.of_int i;
-              name = name_of pos i;
+              name = name_of ctx pos i;
               dlo = Domain.lo d;
               dhi = Domain.hi d;
             }
@@ -1794,7 +1830,7 @@ let compile (m : Model.t) : t =
       in
       if List.length set < 2 || List.length set <> List.length is || posted then []
       else
-        let names = List.map (name_of pos) is in
+        let names = List.map (name_of ctx pos) is in
         List.iter
           (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
           names;
@@ -1810,7 +1846,7 @@ let compile (m : Model.t) : t =
           List.concat_map
             (fun (x, z) ->
               let (xlo, xhi), (zlo, zhi) = (decl x, decl z) in
-              let nx = name_of pos x and nz = name_of pos z in
+              let nx = name_of ctx pos x and nz = name_of ctx pos z in
               List.init
                 (max 0 (min xhi zhi - max xlo zlo + 1))
                 (fun k ->
@@ -1893,14 +1929,14 @@ let compile (m : Model.t) : t =
       | Model.Const c -> Member.Fixed c
       | Model.Var i ->
           let dlo, dhi = decl i in
-          Member.Cell { var = Var.of_int i; name = name_of pos i; dlo; dhi }
+          Member.Cell { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi }
     in
     let cx = Array.map cell xs and cy = cell mb.Model.mem_y in
     let hull = function
       | Member.Fixed c -> (c, c)
       | Member.Cell { dlo; dhi; _ } -> (dlo, dhi)
     in
-    let blit k = Lit.ge (name_of pos svars.(k)) 1 in
+    let blit k = Lit.ge (name_of ctx pos svars.(k)) 1 in
     let or_row = Encoding.add_constraint encoding (Opb.clause (List.init n blit)) in
     let same a b =
       match (a, b) with
@@ -2012,10 +2048,10 @@ let compile (m : Model.t) : t =
           | Model.Const c -> Table.Fixed c
           | Model.Var i ->
               let dlo, dhi = decl i in
-              Table.Cell { var = Var.of_int i; name = name_of pos i; dlo; dhi })
+              Table.Cell { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi })
         xs
     in
-    let slit k = Lit.ge (name_of pos svars.(k)) 1 in
+    let slit k = Lit.ge (name_of ctx pos svars.(k)) 1 in
     ignore (Encoding.add_constraint encoding (Opb.clause (List.init nt slit)) : int);
     for k = 0 to nt - 1 do
       match Table.def_lits cells (Array.sub tb.Model.tab_t (k * n) n) with
@@ -2075,7 +2111,7 @@ let compile (m : Model.t) : t =
           Circuit.Cell
             {
               var = Var.of_int i;
-              name = name_of pos i;
+              name = name_of ctx pos i;
               dlo = Domain.lo d;
               dhi = Domain.hi d;
             }
@@ -2204,7 +2240,7 @@ let compile (m : Model.t) : t =
         (fun x ->
           let a, b = match dir with Maxmin.Max -> (x, mo) | Maxmin.Min -> (mo, x) in
           let terms, rhs = difference_terms a b ~offset:0 in
-          post_le pos (normalise_terms terms) rhs)
+          post_le ctx pos (normalise_terms terms) rhs)
         xs
     in
     let view = function
@@ -2348,12 +2384,12 @@ let compile (m : Model.t) : t =
       (res : Model.operand) =
     match idx with
     | Model.Const k ->
-        if k < 1 || k > Array.length values then post_le pos [] (-1)
+        if k < 1 || k > Array.length values then post_le ctx pos [] (-1)
         else
           let terms, rhs = difference_terms res (Model.Const values.(k - 1)) ~offset:0 in
-          post_eq pos (normalise_terms terms) rhs
+          post_eq ctx pos (normalise_terms terms) rhs
     | Model.Var i ->
-        let iname = name_of pos i in
+        let iname = name_of ctx pos i in
         let index = View.shift (View.of_var (Var.of_int i)) (-1) in
         let result =
           match res with
@@ -2453,17 +2489,17 @@ let compile (m : Model.t) : t =
   let post_fixed_bool pos ri v =
     let nterms = if v = 1 then [ (-1, ri) ] else [ (1, ri) ] in
     let rhs = if v = 1 then -1 else 0 in
-    check_row pos ~what:"this reified constant" nterms rhs;
-    let row_id = Encoding.add_int_lin_le encoding (opb_terms pos nterms) rhs in
+    check_row ctx pos ~what:"this reified constant" nterms rhs;
+    let row_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs in
     [ pack_linear ~mixed:None (Linear.make ~row_id store (prop_terms nterms) rhs) ]
   in
   (* b <-> (sum a_i x_i <= rhs). Two rows, one instance. *)
   let post_reif_le pos ~builtin ~pack nterms rhs r =
-    check_row pos ~what:"this reified linear inequality" nterms rhs;
+    check_row ctx pos ~what:"this reified linear inequality" nterms rhs;
     match reifier_index pos ~builtin nterms r with
-    | Either.Left true -> post_le pos nterms rhs
+    | Either.Left true -> post_le ctx pos nterms rhs
     | Either.Left false ->
-        post_le pos (negate_terms nterms) (Checked.sub (Checked.neg rhs) 1)
+        post_le ctx pos (negate_terms nterms) (Checked.sub (Checked.neg rhs) 1)
     | Either.Right ri ->
         let lo, hi = term_span nterms in
         let k_fwd = Checked.sub hi rhs and k_bwd = Checked.add (Checked.sub rhs lo) 1 in
@@ -2472,15 +2508,15 @@ let compile (m : Model.t) : t =
         else (
           (* Both augmented rows, measured before either is posted -- the guard term is
              a bool, so its contribution to the magnitude is its own coefficient. *)
-          check_row pos ~what:"this reified linear inequality"
+          check_row ctx pos ~what:"this reified linear inequality"
             (nterms @ [ (k_fwd, ri) ])
             (Checked.add rhs k_fwd);
-          check_row pos ~what:"this reified linear inequality"
+          check_row ctx pos ~what:"this reified linear inequality"
             (negate_terms nterms @ [ (Checked.neg k_bwd, ri) ])
             (Checked.sub (Checked.neg rhs) 1);
           let fwd_id, bwd_id, k_fwd, k_bwd =
-            Encoding.add_int_lin_le_reif_rows encoding (opb_terms pos nterms) rhs
-              ~reifier:(name_of pos ri)
+            Encoding.add_int_lin_le_reif_rows encoding (opb_terms ctx pos nterms) rhs
+              ~reifier:(name_of ctx pos ri)
           in
           [
             pack
@@ -2491,11 +2527,11 @@ let compile (m : Model.t) : t =
   (* b <-> (sum a_i x_i = rhs) when [positive], b <-> (sum <> rhs) when not. Four rows
      and one .opb-only auxiliary Boolean; one instance. *)
   let post_reif_eq pos ~builtin ~pack ~positive nterms rhs r =
-    check_row pos ~what:"this reified linear equality" nterms rhs;
+    check_row ctx pos ~what:"this reified linear equality" nterms rhs;
     match reifier_index pos ~builtin nterms r with
     | Either.Left b ->
-        if b = positive then post_eq pos nterms rhs
-        else post_ne pos nterms rhs ~pack:pack_lin_ne
+        if b = positive then post_eq ctx pos nterms rhs
+        else post_ne ctx pos nterms rhs ~pack:pack_lin_ne
     | Either.Right ri ->
         let lo, hi = term_span nterms in
         let k_le = Checked.sub hi rhs and k_ge = Checked.sub rhs lo in
@@ -2504,22 +2540,22 @@ let compile (m : Model.t) : t =
           post_fixed_bool pos ri (if positive then 1 else 0)
         else
           let g = Stdlib.max 1 in
-          check_row pos ~what:"this reified linear equality"
+          check_row ctx pos ~what:"this reified linear equality"
             (nterms @ [ (g k_le, ri) ])
             (Checked.add rhs (g k_le));
-          check_row pos ~what:"this reified linear equality"
+          check_row ctx pos ~what:"this reified linear equality"
             (negate_terms nterms @ [ (g k_ge, ri) ])
             (Checked.add (Checked.neg rhs) (g k_ge));
           let r =
-            Encoding.add_int_lin_eq_reif encoding (opb_terms pos nterms) rhs
-              ~reifier:(name_of pos ri) ~pos:positive
+            Encoding.add_int_lin_eq_reif encoding (opb_terms ctx pos nterms) rhs
+              ~reifier:(name_of ctx pos ri) ~pos:positive
           in
           (* M8-bits-encoding-T3 (D-0134 section 8): over a bits scope A's and B's ids are
              the instance's, its disequality pieces derived through them
              (lib/core/prop/reif_lin_eq.ml); otherwise dropped, as [post_ne] drops its
              pair's. *)
           let rows =
-            if mixed nterms then
+            if mixed ctx nterms then
               Some
                 {
                   Reif_lin_eq.a_id = r.Encoding.a_id;
@@ -2587,8 +2623,8 @@ let compile (m : Model.t) : t =
         (List.map (fun (i, positive) -> ((if positive then -1 else 1), i)) vlits)
     in
     let rhs = !k + q - 1 in
-    check_row pos ~what:"this Boolean clause" nterms rhs;
-    ignore (Encoding.add_int_lin_le encoding (opb_terms pos nterms) rhs : int);
+    check_row ctx pos ~what:"this Boolean clause" nterms rhs;
+    ignore (Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs : int);
     if !k > 0 then []
     else
       [
@@ -2676,24 +2712,25 @@ let compile (m : Model.t) : t =
         (* M8-bits-encoding-T3 continuation: the same two rows, a [Linear] over each
            ([Bool2int_row]'s header says why). *)
         let nterms = normalise_terms [ (1, xi); (-1, bi) ] in
-        check_row pos ~what:"this bool2int channelling" nterms 0;
-        let le_id = Encoding.add_int_lin_le encoding (opb_terms pos nterms) 0 in
+        check_row ctx pos ~what:"this bool2int channelling" nterms 0;
+        let le_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) 0 in
         let ge_id =
-          Encoding.add_int_lin_le encoding (opb_terms pos (negate_terms nterms)) 0
+          Encoding.add_int_lin_le encoding (opb_terms ctx pos (negate_terms nterms)) 0
         in
         let le, ge = Lin_eq.make ~le_id ~ge_id store (prop_terms nterms) 0 in
         let bits_n = Encoding.bits_n encoding in
         [ pack_bool2int_row ~bits_n le; pack_bool2int_row ~bits_n ge ]
     | Model.Var bi, Model.Var xi ->
         let nterms = normalise_terms [ (1, xi); (-1, bi) ] in
-        check_row pos ~what:"this bool2int channelling" nterms 0;
-        ignore (Encoding.add_int_lin_le encoding (opb_terms pos nterms) 0 : int);
+        check_row ctx pos ~what:"this bool2int channelling" nterms 0;
+        ignore (Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) 0 : int);
         ignore
-          (Encoding.add_int_lin_le encoding (opb_terms pos (negate_terms nterms)) 0 : int);
+          (Encoding.add_int_lin_le encoding (opb_terms ctx pos (negate_terms nterms)) 0
+            : int);
         [ pack_bool2int (Bool2int.make store ~b:(Var.of_int bi) ~x:(Var.of_int xi)) ]
     | _ ->
         let terms, rhs = difference_terms x b ~offset:0 in
-        post_eq pos (normalise_terms terms) rhs
+        post_eq ctx pos (normalise_terms terms) rhs
   in
 
   (* ---------------------------------------------------------------- arithmetic (M4)
@@ -2764,7 +2801,7 @@ let compile (m : Model.t) : t =
     List.concat_map
       (fun (r : Arith.row) ->
         let nterms = normalise_terms r.Arith.r_terms in
-        post_le_as ~pack
+        post_le_as ctx ~pack
           ~what:("a row of this `" ^ builtin ^ "`")
           pos nterms r.Arith.r_rhs)
       rows
@@ -2787,7 +2824,8 @@ let compile (m : Model.t) : t =
           | Model.Var i -> ([ (-1, i) ], 0)
           | Model.Const n -> ([], Checked.neg n)
         in
-        defs @ post_eq pos (normalise_terms (tx @ tz)) (Checked.neg (Checked.add cx cz))
+        defs
+        @ post_eq ctx pos (normalise_terms (tx @ tz)) (Checked.neg (Checked.add cx cz))
     | Model.Var yi -> (
         match aux.Model.split with
         | Model.Values ->
@@ -2900,22 +2938,22 @@ let compile (m : Model.t) : t =
         let r =
           try
             match c.Model.k with
-            | Model.Int_lin_le (terms, rhs) -> post_le pos (normalise_terms terms) rhs
-            | Model.Int_lin_eq (terms, rhs) -> post_eq pos (normalise_terms terms) rhs
+            | Model.Int_lin_le (terms, rhs) -> post_le ctx pos (normalise_terms terms) rhs
+            | Model.Int_lin_eq (terms, rhs) -> post_eq ctx pos (normalise_terms terms) rhs
             | Model.Int_lin_ne (terms, rhs) ->
-                post_ne pos (normalise_terms terms) rhs ~pack:pack_lin_ne
+                post_ne ctx pos (normalise_terms terms) rhs ~pack:pack_lin_ne
             | Model.Int_le (a, b) ->
                 let terms, rhs = difference_terms a b ~offset:0 in
-                post_le pos (normalise_terms terms) rhs
+                post_le ctx pos (normalise_terms terms) rhs
             | Model.Int_lt (a, b) ->
                 let terms, rhs = difference_terms a b ~offset:(-1) in
-                post_le pos (normalise_terms terms) rhs
+                post_le ctx pos (normalise_terms terms) rhs
             | Model.Int_eq (a, b) ->
                 let terms, rhs = difference_terms a b ~offset:0 in
-                post_eq pos (normalise_terms terms) rhs
+                post_eq ctx pos (normalise_terms terms) rhs
             | Model.Int_ne (a, b) ->
                 let terms, rhs = difference_terms a b ~offset:0 in
-                post_ne pos (normalise_terms terms) rhs ~pack:pack_ne
+                post_ne ctx pos (normalise_terms terms) rhs ~pack:pack_ne
             | Model.Bool_clause (ps, ns) ->
                 clause ~builtin:"bool_clause" ~pack:pack_bool_clause pos
                   (List.map (fun o -> (o, true)) ps @ List.map (fun o -> (o, false)) ns)
@@ -2947,9 +2985,9 @@ let compile (m : Model.t) : t =
                 Linear.with_shared_terms (fun () -> post_int_div pos x y q aux)
             | Model.Int_abs (x, z, aux) ->
                 Linear.with_shared_terms (fun () -> post_int_abs pos x z aux)
-            | Model.All_different xs -> post_all_different pos xs
+            | Model.All_different xs -> post_all_different ctx pos xs
             | Model.Global_cardinality (xs, cover, counts) ->
-                post_global_cardinality pos xs cover counts
+                post_global_cardinality ctx pos xs cover counts
             | Model.Cumulative (ss, ds, rs, cap) -> post_cumulative pos ss ds rs cap
             | Model.Array_int_element (i, vs, c) -> post_array_int_element pos i vs c
             | Model.Array_int_maximum (mo, xs) -> post_maxmin pos ~dir:Maxmin.Max mo xs
