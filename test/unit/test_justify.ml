@@ -117,11 +117,11 @@ let test_model_row () =
     emitted (fun w ->
         let _, ctx, c = build_ctx w in
         let last0 = Writer.last_id w in
-        let live0 = Writer.live_count w in
+        let live0 = Writer.For_tests.live_count w in
         let id = Justify.emit ctx (Explanation.model_row c) in
         check "model_row: returns the model constraint's own id" (id = c);
         check "model_row: mints no new id" (Writer.last_id w = last0);
-        check "model_row: adds no live entry" (Writer.live_count w = live0))
+        check "model_row: adds no live entry" (Writer.For_tests.live_count w = live0))
   in
   expect_ok "model_row: no exception" r
 
@@ -153,7 +153,7 @@ let test_linear_states_its_own_terms () =
         let _, ctx, _ = build_ctx w in
         ignore (Justify.emit ctx (Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1)))
   in
-  let lines = List.map Writer.strip_label (String.split_on_char '\n' s) in
+  let lines = List.map Writer.For_tests.strip_label (String.split_on_char '\n' s) in
   check "linear: emits a rup of exactly its own terms and rhs, not a pol"
     (List.exists (String.equal "rup +1 x_ge_2 >= 1 ;") lines)
 
@@ -168,11 +168,11 @@ let test_memoisation () =
         let expl = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
         let id1 = Justify.emit ctx expl in
         let last1 = Writer.last_id w in
-        let live1 = Writer.live_count w in
+        let live1 = Writer.For_tests.live_count w in
         let id2 = Justify.emit ctx expl in
         check "memo: the same id comes back" (id1 = id2);
         check "memo: no new id minted on repeat" (Writer.last_id w = last1);
-        check "memo: no new live entry on repeat" (Writer.live_count w = live1);
+        check "memo: no new live entry on repeat" (Writer.For_tests.live_count w = live1);
         Writer.delete w id1)
   in
   expect_ok "memoisation: no exception" r
@@ -612,7 +612,7 @@ let test_d0013_conflict () =
   (* [rule_body], not [strip_label]: under 3.0 a `pol` is introduced as `@cN pol ...`
      AND terminated with `;`, and the claim pinned here -- that some step divides by
      this coefficient -- is about the derivation, not about its name or punctuation. *)
-  let lines = List.map Writer.rule_body (String.split_on_char '\n' s) in
+  let lines = List.map Writer.For_tests.rule_body (String.split_on_char '\n' s) in
   check "D-0013: some step divides by 4 (x2's own coefficient)"
     (List.exists
        (fun l -> String.length l > 0 && l.[0] = 'p' && ends_with " 4 d" l)
@@ -645,7 +645,7 @@ let test_emit_rup_clause () =
   in
   check_eq "emit_rup_clause: writes the clause verbatim"
     ~expected:"rup +1 x_ge_2 +1 ~x_ge_3 >= 1 ;"
-    ~got:(Writer.strip_label (List.nth (String.split_on_char '\n' s) 2));
+    ~got:(Writer.For_tests.strip_label (List.nth (String.split_on_char '\n' s) 2));
   let _, r =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
@@ -698,7 +698,8 @@ let line_labelled text id =
   let rec go = function
     | [] -> ""
     | l :: rest ->
-        if String.length l >= n && String.sub l 0 n = want then Writer.strip_label l
+        if String.length l >= n && String.sub l 0 n = want then
+          Writer.For_tests.strip_label l
         else go rest
   in
   go (String.split_on_char '\n' text)
@@ -724,7 +725,7 @@ let model_row_count text =
   let rec go = function
     | [] -> 0
     | l :: rest -> (
-        match String.split_on_char ' ' (String.trim (Writer.strip_label l)) with
+        match String.split_on_char ' ' (String.trim (Writer.For_tests.strip_label l)) with
         | "f" :: n :: _ -> ( try int_of_string (String.trim n) with _ -> go rest)
         | _ -> go rest)
   in
@@ -734,7 +735,7 @@ let model_row_count text =
    `w`, `del`, `*`, `output`, `conclusion` and the level markers mint nothing, so they
    must not advance the counter. *)
 let mints_id line =
-  let body = Writer.strip_label line in
+  let body = Writer.For_tests.strip_label line in
   List.exists
     (fun p ->
       String.length body >= String.length p && String.sub body 0 (String.length p) = p)
@@ -749,7 +750,7 @@ let line_minting_id text id =
     | l :: rest ->
         if mints_id l then (
           incr n;
-          if !n = id then Writer.strip_label l else go rest)
+          if !n = id then Writer.For_tests.strip_label l else go rest)
         else go rest
   in
   go (String.split_on_char '\n' text)
@@ -1002,7 +1003,9 @@ let test_defining_summand () =
   | Error _ -> ());
   check "Defining: the line it had to mint is a one-literal rup"
     (let want = "rup +1 x_ge_3 >= 1 ;" in
-     List.exists (fun l -> Writer.strip_label l = want) (String.split_on_char '\n' s))
+     List.exists
+       (fun l -> Writer.For_tests.strip_label l = want)
+       (String.split_on_char '\n' s))
 
 let test_defining_is_data () =
   let e =
@@ -1222,7 +1225,8 @@ let test_conclusion_rejects_a_weakened_pol () =
         let oc = open_out pbp in
         let mutation = Writer.Mutation.make ~site Writer.Mutation.Truncate_derivation in
         let w =
-          if truncated then Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+          if truncated then
+            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
           else Writer.create ~comments:false ~audit:true oc
         in
         Encoding.start_proof e w;
@@ -1243,7 +1247,7 @@ let test_conclusion_rejects_a_weakened_pol () =
           if stated then Justify.For_tests.emit_concluding ctx ~concludes expl
           else Justify.emit ctx expl
         in
-        if truncated && Writer.mutation_note w = None then (
+        if truncated && Writer.For_tests.mutation_note w = None then (
           incr failures;
           Printf.printf
             "FAIL M2-L0 %s: the Truncate_derivation knob never fired at site %S, so this \

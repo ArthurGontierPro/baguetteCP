@@ -816,7 +816,7 @@ let check_rejection_is ~tag ~what wordings =
    same reason it owns the level marker: it is the thing that wrote the label. A
    matcher that knew only the 2.0 spelling would find no rules at all, and every
    id-walking check below would pass over an empty list -- green, and testing nothing. *)
-let strip_label = Writer.strip_label
+let strip_label = Writer.For_tests.strip_label
 
 let mints_id line =
   let body = strip_label line in
@@ -828,8 +828,8 @@ let mints_id line =
    the `% level l` comment in 3.0 (D-0024) -- because [Writer.set_level] is what wrote
    them. Reading them back through it is what stops this file from being the one that
    still knows only 2.0. *)
-let level_of_line = Writer.level_of_line
-let opens_level = Writer.opens_level
+let level_of_line = Writer.For_tests.level_of_line
+let opens_level = Writer.For_tests.opens_level
 
 (* Every rule line as (id, proof level it was filed at, text). The level comes from the
    marker [Writer.set_level] emits whether or not comments are on -- `# l` in 2.0, the

@@ -211,8 +211,8 @@ let emitted ?(comments = true) ?(audit = true) f =
 let text f = fst (emitted f)
 
 (* The cutting-planes expression algebra, rendered the one way it is ever emitted:
-   every constraint reference is its label (D-0023, D-0046). [Writer.cite] is what the
-   writer passes here, and [Opb.label_of] is what [Writer.cite] is. *)
+   every constraint reference is its label (D-0023, D-0046). [Writer.For_tests.cite] is what the
+   writer passes here, and [Opb.label_of] is what [Writer.For_tests.cite] is. *)
 let render p = Pol.to_string_cited ~cite:Opb.label_of p
 
 let test_pol () =
@@ -243,8 +243,9 @@ let test_writer_ids () =
     text (fun w ->
         Writer.header w ~n_model_constraints:10;
         ids := [ Writer.pol w ~origin:"t" (Pol.id 1) ];
-        ids := !ids @ [ Writer.rup_clause w ~origin:"t" [ Lit.ge "x" 1 ] ];
-        ids := !ids @ [ Writer.solution_excluding w ~origin:"t" [ Lit.ge "x" 1 ] ];
+        ids := !ids @ [ Writer.For_tests.rup_clause w ~origin:"t" [ Lit.ge "x" 1 ] ];
+        ids :=
+          !ids @ [ Writer.For_tests.solution_excluding w ~origin:"t" [ Lit.ge "x" 1 ] ];
         Writer.delete_many w !ids;
         Writer.conclusion w (Writer.Unsat None))
   in
@@ -525,10 +526,10 @@ let test_direct_encoding () =
   check "encoding: the direct encoding is now present"
     (Encoding.has_direct e "x" = false (* retired again *));
   (* Matched on the rule's BODY -- label off the front, terminator off the back
-     ([Writer.rule_body]) -- because what is asserted here is what each step SAYS, not
+     ([Writer.For_tests.rule_body]) -- because what is asserted here is what each step SAYS, not
      what it is named. The name is the checker's business and it verifies it for us: a
      citation of a label that was never bound is a parse error (D-0023). *)
-  let bodies = List.map Writer.rule_body (String.split_on_char '\n' s) in
+  let bodies = List.map Writer.For_tests.rule_body (String.split_on_char '\n' s) in
   let has l = List.exists (String.equal l) bodies in
   (* The channelling of PROOF-FORMAT section 3, with the constant halves dropped:
      x_ge_0 is true and x_ge_3 is false, so they never appear. The witness follows the
@@ -981,7 +982,7 @@ let build_unsat dir =
   let amo = Encoding.derive_at_most_one e w "y" 0 3 in
   (* A reason logged at a decision level, then wiped by the backtrack. *)
   Writer.set_level w 1;
-  let _ = Writer.rup_clause w ~origin:"a pruning at level 1" [ Lit.ge "x" 1 ] in
+  let _ = Writer.For_tests.rup_clause w ~origin:"a pruning at level 1" [ Lit.ge "x" 1 ] in
   Writer.wipe_level w 1;
   Writer.set_level w 0;
   Writer.delete_many w [ alo; amo ];
@@ -1039,7 +1040,9 @@ let test_v3_emitted_text () =
     text (fun w ->
         Writer.header w ~n_model_constraints:4;
         let a = Writer.pol w ~origin:"t" Pol.(sum [ id 1; id 2 ]) in
-        let b = Writer.rup_clause w ~origin:"t" [ Lit.ge "x" 1; Lit.ne "y" 2 ] in
+        let b =
+          Writer.For_tests.rup_clause w ~origin:"t" [ Lit.ge "x" 1; Lit.ne "y" 2 ]
+        in
         let c =
           Writer.red w ~origin:"t"
             ~witness:[ (Lit.Eq ("y", 2), Writer.Zero) ]
@@ -1718,7 +1721,8 @@ let test_pol_states_its_conclusion () =
         let oc = open_out pbp in
         let mutation = Writer.Mutation.make ~site Writer.Mutation.Truncate_derivation in
         let w =
-          if truncated then Writer.create_mutated ~mutation oc else Writer.create oc
+          if truncated then Writer.For_tests.create_mutated ~mutation oc
+          else Writer.create oc
         in
         Writer.header w ~n_model_constraints:c3;
         let expr = Pol.(div (add (id c1) (id c2)) 2) in
@@ -1730,7 +1734,7 @@ let test_pol_states_its_conclusion () =
         (* The corruption must actually have happened, or every verdict below is about
            a proof nobody broke. [mutation_note] is the writer's own record of whether
            the knob found a site it could corrupt. *)
-        if truncated && Writer.mutation_note w = None then (
+        if truncated && Writer.For_tests.mutation_note w = None then (
           incr failures;
           Printf.printf
             "FAIL M1-T51 %s: the Truncate_derivation knob never fired at site %S, so \
@@ -1865,7 +1869,7 @@ let test_learned_survives_the_backjump () =
                 Writer.pol w ~origin:"learned" (Pol.id c_pos))
           else Writer.pol w ~origin:"learned" (Pol.id c_pos)
         in
-        let tag = Writer.tag_of w learned in
+        let tag = Writer.For_tests.tag_of w learned in
         Writer.wipe_level w 1;
         (* The learned constraint doing later what it was learned for. *)
         let used = Writer.pol w ~origin:"uses the learned constraint" (Pol.id learned) in
@@ -2709,7 +2713,9 @@ let test_view_veripb () =
         let oc = open_out pbp in
         let w = Writer.create ~comments:true ~audit:false oc in
         Encoding.start_proof e w;
-        List.iter (fun l -> ignore (Writer.rup_clause w ~origin:"view" [ l ])) lits;
+        List.iter
+          (fun l -> ignore (Writer.For_tests.rup_clause w ~origin:"view" [ l ]))
+          lits;
         Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 1) ]));
         close_out oc;
         pbp
@@ -3010,7 +3016,7 @@ let test_m5_bounds_and_soli () =
    this is what keeps that true: [Writer.objective_update] is kept because it carries the
    measurement and is what a future objective-reformulation row would reach for, but a
    caller appearing in the solver is the event this check exists to make visible. Same
-   shape as test_mutation.ml's guard on [Writer.create_mutated]. *)
+   shape as test_mutation.ml's guard on [Writer.For_tests.create_mutated]. *)
 let test_m5_no_obju_caller () =
   (* dune runs a test with its cwd inside the build directory, which holds no lib/ or
      bin/ to grep, so the SOURCE tree has to be located first -- the same problem
@@ -4250,7 +4256,8 @@ let test_bits_atoms_veripb () =
             Writer.set_level w 1;
             let b1, b2 = Encoding.ensure_atom e w "x" 3 in
             check "M8-T2 atoms: the pair lands at level 0 whatever the writer's level"
-              (Writer.tag_of w b1 = Some 0 && Writer.tag_of w b2 = Some 0);
+              (Writer.For_tests.tag_of w b1 = Some 0
+              && Writer.For_tests.tag_of w b2 = Some 0);
             check "M8-T2 atoms: the writer is back on the decision's level"
               (Writer.current_level w = 1);
             check "M8-T2 atoms: memoised" (Encoding.ensure_atom e w "x" 3 = (b1, b2));
@@ -4400,7 +4407,7 @@ let test_bits_atoms_veripb () =
               (st.Encoding.a_atoms = 3 && st.Encoding.a_links = 3);
             (* A consumer that walks the chain: x >= 4 and x <= 0 cannot both hold. *)
             ignore
-              (Writer.rup_clause w ~origin:"walk"
+              (Writer.For_tests.rup_clause w ~origin:"walk"
                  [ Lit.negate (Lit.ge "x" 4); Lit.ge "x" 1 ]);
             Writer.set_level w 0;
             Writer.delete_many w (Writer.live_ids w);
@@ -4893,7 +4900,7 @@ let test_m11t5_writer_lines_are_the_reference () =
               exp "%% level %d" l
           | 5 ->
               let ls = List.init (Random.State.int st 4) (fun _ -> lit ()) in
-              Writer.solution w ls;
+              Writer.For_tests.solution w ls;
               exp "sol %s ;" (lits_ref ls)
           | _ ->
               let ls = List.init (1 + Random.State.int st 3) (fun _ -> lit ()) in

@@ -764,7 +764,8 @@ let run_bits ?mutation src =
   let writer =
     match mutation with
     | None -> Writer.create ~audit:true oc
-    | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+    | Some mutation ->
+        Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
   in
   Encoding.start_proof c.Compile.encoding writer;
   let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -780,7 +781,7 @@ let run_bits ?mutation src =
      Printf.printf "FAIL the run raised Audit_failed: %s\n" r);
   close_out oc;
   ( { r_stats = stats; r_dir = dir; r_opb = opb; r_pbp = pbp },
-    Writer.mutation_fired writer,
+    Writer.For_tests.mutation_fired writer,
     c.Compile.encoding )
 
 (* test/models/bits_pb_learn_sat.fzn and bits_pb_order_pivot_sat.fzn, verbatim but for

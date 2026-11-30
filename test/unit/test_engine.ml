@@ -824,7 +824,7 @@ let test_audit_empty_at_conclusion () =
        count really is zero right after, which is the same thing the audit itself
        asserted internally. *)
     let outcome = Search.solve ~engine ~store ~ctx ~check () in
-    live_before_conclusion := Writer.live_count writer;
+    live_before_conclusion := Writer.For_tests.live_count writer;
     close_out oc;
     Sys.remove path;
     (outcome, !live_before_conclusion)

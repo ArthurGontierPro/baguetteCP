@@ -297,7 +297,7 @@ let run_model m =
   if m.needs_search then
     check
       (Printf.sprintf "%s: the search really branched" tag)
-      (Writer.opens_level 1 proof);
+      (Writer.For_tests.opens_level 1 proof);
   (* There is no xfail here any more. M1-T13 (docs/DECISIONS.md D-0018) closed the
      branching case: a branch's own propagation trace is logged, so the nogood over the
      decision literals is ordinary RUP and every model in this table verifies. The three
@@ -516,7 +516,7 @@ let test_m5_branch_and_bound () =
       ()
   in
   let live_at_end = Writer.live_ids writer in
-  let objective_ids = Writer.objective_ids writer in
+  let objective_ids = Writer.For_tests.objective_ids writer in
   close_out oc;
   let proof = read_file pbp in
   (match outcome with
@@ -889,7 +889,7 @@ let test_m5_derivation_is_load_bearing () =
                (fun l ->
                  match m5_minted l with
                  | Some (i, r) when i = id ->
-                     Some (r, String.trim (Writer.strip_label (String.trim l)))
+                     Some (r, String.trim (Writer.For_tests.strip_label (String.trim l)))
                  | _ -> None)
                lines2
             = Some ("rup", "rup >= 1 ;"));
@@ -1160,7 +1160,7 @@ let test_element_derivation_is_load_bearing () =
           check
             "M4-T3 (c): `conclusion UNSAT` cites the empty clause `rup >= 1`, D-0131's \
              root close"
-            (String.trim (Writer.strip_label (String.trim line)) = "rup >= 1 ;"));
+            (String.trim (Writer.For_tests.strip_label (String.trim line)) = "rup >= 1 ;"));
       let derivation = el_last_pol_before lines cited in
       check
         "M4-T3 (c): and the ELEMENT DERIVATION -- a pol -- is on the page ahead of the \
@@ -1226,7 +1226,7 @@ let test_element_derivation_is_load_bearing () =
             "M4-T8 (c): with the bound MOVED, `conclusion UNSAT` cites the empty clause \
              (D-0131's root close, which is also what the pre-M4-T8 Route B wrote -- the \
              difference is now in what the close RESTS on, below)"
-            (String.trim (Writer.strip_label (String.trim line)) = "rup >= 1 ;"));
+            (String.trim (Writer.For_tests.strip_label (String.trim line)) = "rup >= 1 ;"));
       let derivation = el_last_pol_before lines cited in
       check
         "M4-T8 (c): ... and element.ml's OWN pol is on the page ahead of it -- D-0064's \

@@ -945,17 +945,17 @@ let read_file path =
    of a name that was never bound -- rather than duplicated into every text pin here. *)
 let has_line text line =
   List.exists
-    (fun l -> String.equal line (Writer.strip_label l))
+    (fun l -> String.equal line (Writer.For_tests.strip_label l))
     (String.split_on_char '\n' text)
 
-(* A rule pinned by what it SAYS, through the module that wrote it. [Writer.rule_body]
+(* A rule pinned by what it SAYS, through the module that wrote it. [Writer.For_tests.rule_body]
    takes the 3.0 label off the front and the terminator off the back, so one expectation
    means the same thing under both proof formats -- the rule the orchestrator's
    2.0-to-3.0 note leaves behind: a test that reads emitted proof text goes through
    [Writer]. *)
 let has_rule text body =
   List.exists
-    (fun l -> String.equal body (Writer.rule_body l))
+    (fun l -> String.equal body (Writer.For_tests.rule_body l))
     (String.split_on_char '\n' text)
 
 (* ---------------------------------------------------------------- M1-T42, measured
@@ -1010,7 +1010,10 @@ let has_rule text body =
    [D_weaken_and_assume]. *)
 let check_pol_cites base pbp w ~row ~fact =
   let text = read_file pbp in
-  let want = Printf.sprintf "pol %s %s +" (Writer.cite w row) (Writer.cite w fact) in
+  let want =
+    Printf.sprintf "pol %s %s +" (Writer.For_tests.cite w row)
+      (Writer.For_tests.cite w fact)
+  in
   let ok = has_rule text want in
   if not ok then Printf.printf "     (actual proof text)\n%s\n" text;
   check (Printf.sprintf "%s: the pol cites the fact's id -- `%s`" base want) ok
@@ -5278,9 +5281,9 @@ let build_arith_pol_break ~coeff dir =
       in
       let id = Justify.emit ctx (Explanation.force (Store.explanation store entry)) in
       Writer.delete w id;
-      Writer.rule w "output NONE";
-      Writer.rule w "conclusion NONE";
-      Writer.rule w "end pseudo-Boolean proof");
+      Writer.For_tests.rule w "output NONE";
+      Writer.For_tests.rule w "conclusion NONE";
+      Writer.For_tests.rule w "end pseudo-Boolean proof");
   close_out oc;
   (opb, pbp)
 
@@ -5885,7 +5888,7 @@ let alldiff_conclusion_kind dir ~file src =
    3.0 label is stripped first: `@c96 pol ...` names the line's OWN id, which it does not
    cite. *)
 let pol_cited body =
-  String.split_on_char ' ' (Writer.strip_label (String.trim body))
+  String.split_on_char ' ' (Writer.For_tests.strip_label (String.trim body))
   |> List.filter_map (fun t ->
          let n = String.length t in
          if n > 2 && String.sub t 0 2 = "@c" then
@@ -5965,7 +5968,7 @@ let test_alldiff_conclusion () =
       check
         "alldiff (c): `conclusion UNSAT` cites the empty clause `rup >= 1` (D-0131's \
          root close) and the Hall DERIVATION -- a pol -- is on the page ahead of it"
-        (String.trim (Writer.strip_label (String.trim line)) = "rup >= 1 ;"
+        (String.trim (Writer.For_tests.strip_label (String.trim line)) = "rup >= 1 ;"
         && last_pol_before (String.split_on_char '\n' text_clean) label_clean <> None));
   (* ---------------------------------------------------- M4-T7, obligation (a) ----
 
@@ -5996,7 +5999,7 @@ let test_alldiff_conclusion () =
         "alldiff (a): with the bounds moved the close is the empty clause and the Hall \
          POL precedes it -- the D-0061 stand-in (a close with no derivation under it) is \
          gone"
-        (String.trim (Writer.strip_label (String.trim close)) = "rup >= 1 ;");
+        (String.trim (Writer.For_tests.strip_label (String.trim close)) = "rup >= 1 ;");
       (* Read the cited ids back out and look each one up. The bound facts this
          derivation cancels are a, b and c's lower bounds, every one of them moved to 3
          by the two int_lin_le rows, and each is cited through a UNIT line -- which is
@@ -6882,7 +6885,7 @@ let test_regin_conclusion () =
       check
         "regin (d): `conclusion UNSAT` cites the empty clause (D-0131's root close) and \
          the REGIN derivation -- a pol -- is on the page ahead of it"
-        (String.trim (Writer.strip_label (String.trim close)) = "rup >= 1 ;"
+        (String.trim (Writer.For_tests.strip_label (String.trim close)) = "rup >= 1 ;"
         && contains_sub ~needle:" pol " (" " ^ String.trim line));
       (* Established, not asserted: the ids the pol cites are looked up, and the ones
          that are one-literal `rup`s are the lines establishing the three variables'
@@ -8263,7 +8266,9 @@ let test_cumulative_search () =
      after a cumulative [pol] is REFUSED when stated alone -- so the derivation ahead of
      it is load-bearing -- and the full proof below verifies. Read before [run_veripb],
      which removes its directory. *)
-  let ls = List.map Writer.strip_label (String.split_on_char '\n' (read_file pbp)) in
+  let ls =
+    List.map Writer.For_tests.strip_label (String.split_on_char '\n' (read_file pbp))
+  in
   (* Only a rup the derive-ahead path wrote -- the line right after a [pol] -- counts:
      a nogood is refused standalone by design and would make this pass vacuously. *)
   let is_ s l = String.length l > 4 && String.sub l 0 4 = s in
@@ -10537,7 +10542,8 @@ let m7t33_lane ~title ~src ~min_learned ~line ~mutants =
   let arr = Array.of_list honest in
   let idx = ref (-1) in
   Array.iteri
-    (fun i l -> if !idx < 0 && String.equal (Writer.strip_label l) line then idx := i)
+    (fun i l ->
+      if !idx < 0 && String.equal (Writer.For_tests.strip_label l) line then idx := i)
     arr;
   if !idx < 0 then (
     check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) false;
@@ -10546,17 +10552,18 @@ let m7t33_lane ~title ~src ~min_learned ~line ~mutants =
       (fun i l ->
         if
           i > 0
-          && starts_with_str "rup " (Writer.strip_label l)
-          && starts_with_str "pol " (Writer.strip_label arr.(i - 1))
+          && starts_with_str "rup " (Writer.For_tests.strip_label l)
+          && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1))
         then
-          Printf.printf "     after a pol, line %d: %s\n" (i + 1) (Writer.strip_label l))
+          Printf.printf "     after a pol, line %d: %s\n" (i + 1)
+            (Writer.For_tests.strip_label l))
       arr)
   else
     let i = !idx in
     check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) true;
     check
       (title ^ ": a pol is written immediately ahead of it (c_ahead)")
-      (i > 0 && starts_with_str "pol " (Writer.strip_label arr.(i - 1)));
+      (i > 0 && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1)));
     (match cumul_standalone ~dir ~opb ~n:n_model line with
     | Some (false, log) ->
         check
@@ -10781,7 +10788,8 @@ let t11_lane ~title ~src ~min_learned ~line ~counting ~mutants =
   let arr = Array.of_list honest in
   let idx = ref (-1) in
   Array.iteri
-    (fun i l -> if !idx < 0 && String.equal (Writer.strip_label l) line then idx := i)
+    (fun i l ->
+      if !idx < 0 && String.equal (Writer.For_tests.strip_label l) line then idx := i)
     arr;
   (if !idx < 0 then (
      check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) false;
@@ -10789,17 +10797,18 @@ let t11_lane ~title ~src ~min_learned ~line ~counting ~mutants =
        (fun i l ->
          if
            i > 0
-           && starts_with_str "rup " (Writer.strip_label l)
-           && starts_with_str "pol " (Writer.strip_label arr.(i - 1))
+           && starts_with_str "rup " (Writer.For_tests.strip_label l)
+           && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1))
          then
-           Printf.printf "     after a pol, line %d: %s\n" (i + 1) (Writer.strip_label l))
+           Printf.printf "     after a pol, line %d: %s\n" (i + 1)
+             (Writer.For_tests.strip_label l))
        arr)
    else
      let i = !idx in
      check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) true;
      check
        (title ^ ": a pol is written immediately ahead of it (c_ahead)")
-       (i > 0 && starts_with_str "pol " (Writer.strip_label arr.(i - 1)));
+       (i > 0 && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1)));
      let mutated = Filename.concat dir "mutated.pbp" in
      (match cumul_standalone ~dir ~opb ~n:n_model line with
      | Some (false, log) ->
@@ -11000,7 +11009,8 @@ let ne_lane ~title ~order_line =
       let arr = Array.of_list honest in
       let idx = ref (-1) in
       Array.iteri
-        (fun i l -> if !idx < 0 && String.equal (Writer.strip_label l) line then idx := i)
+        (fun i l ->
+          if !idx < 0 && String.equal (Writer.For_tests.strip_label l) line then idx := i)
         arr;
       if !idx < 0 then
         check
