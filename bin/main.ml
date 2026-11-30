@@ -566,11 +566,14 @@ let usage () =
     "  BAGUETTE_PRIORITY=off|classes  classes runs cheap propagators first, in four";
   prerr_endline "                    cost classes (D-0246). Default off: one FIFO queue.";
   prerr_endline
-    "  BAGUETTE_PROBE=off|root  root tries each bound literal of a small domain";
+    "  BAGUETTE_PROBE=off|root|degree  root tries each bound literal of a small";
   prerr_endline
-    "                    before the first decision and asserts the negation of one";
+    "                    domain before the first decision and asserts the negation";
   prerr_endline
-    "                    that fails (failed-literal probing, D-0250). Default off.";
+    "                    of one that fails (failed-literal probing, D-0250); degree";
+  prerr_endline
+    "                    probes the variables read by most constraints first, its";
+  prerr_endline "                    CPU cap 1 % of --time-limit (D-0286). Default off.";
   prerr_endline "                    BAGUETTE_PROBE_BUDGET (propagator runs, 5000000),";
   prerr_endline "                    BAGUETTE_PROBE_CPU (seconds, 10; 0 for none) and";
   prerr_endline
@@ -2291,6 +2294,8 @@ let solve opts (m : Model.t) =
               (if Float.is_nan !stop_fired_at then stop_fired_at := wall ();
                true)
             in
+            (* BAGUETTE_PROBE=degree caps its pass at 1 % of the limit (D-0286). *)
+            Baguette_core.Probe.time_limit := opts.time_limit;
             let config =
               {
                 Search.default_config with

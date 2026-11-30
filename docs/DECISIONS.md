@@ -39471,3 +39471,130 @@ Every difference is within 0.1 %, of either sign. Release binaries: base `b9633c
 
 Revert the five `M22-review-T8:` module commits on `wave138-mli`. The call-site changes
 outside the five modules are in the same commits.
+
+## D-0286  [AUTONOME] M19-config-T17: the probe budget is asked inside a probe (the defect D-0283 found), and `BAGUETTE_PROBE=degree` (most constrained variables first, CPU cap 1 % of the limit). The fix holds and changes nothing else; `degree` is not better than `root`. No default changes
+
+**Status**: DONE on `wave131-probe` (agent-diag, 2026-11-30), not merged. Base: origin/main `4453e73b`, then merged
+with `c45e1999` (D-0293's interfaces: nothing the branch uses is hidden, no `.mli` changed). Touches
+`lib/core/probe.ml`, `lib/core/engine.ml` (`degree`, 4 lines), `bin/main.ml` (the time limit handed to `Probe`,
+the usage text), `test/unit/test_search_strategy.ml`. Scripts and tables `bench/tuning/probe/`; runs, binaries
+and tables `/cluster/arthur/baguette-results/probe/d0286/`.
+
+### 1. The defect
+
+D-0283 section 4: with proof, MZNC connect 0018 spent 299 of its 300 s in the root pass. Reproduced on main at
+60 s: the pass probes 339 literals, 26 fail, and the 27th failure's TRACE (with proof only) materialises long
+lazy reasons, `Store.lo_support_before` and `hi_support_before` at 69 % of the cycles (perf), until the search's
+time limit stops it. The pass's own caps (5 M runs, 10 s CPU) were read only BETWEEN two probes, so nothing
+inside one probe could end the pass; `--time-limit` was respected (the trace polls the search's stop), the pass's
+budget was not.
+
+**The rule** (`Probe.probe_one`'s header). The pass's budget joins the search's stop in what is asked INSIDE a
+probe, at the places the search asks at a node: the engine every 128 runs, the trace at every entry. The search's
+stop is asked first, so a time limit is still the search's (`Limit_hit`, the proof ended where it stands, as
+before). When it is the budget that says yes, the probe is ABANDONED as a node is when the search backtracks from
+it: the engine has emptied its queue and recorded no fixpoint (its path after a conflict), the trace has restored
+the writer's level, and level 1 is popped and its lines wiped, each a complete decision-free line (D-0018). No
+nogood is written and nothing asserted, so the root is the fixpoint it was before the probe, and the pass ends
+there (`budget_hit`). A `Deadline.Stop` raised inside one propagator's loop (D-0278) is the search's stop: the
+pass reports its census and lets it through to `Search.search_core`, which lands it as before. The budget is not
+asked inside one propagator run: continuing the search after a run cut halfway would need every propagator's own
+state to be restorable, which D-0278's sites do not promise (they assume the search ends).
+`BAGUETTE_PROBE_STATS=1` now also prints `abandoned=N@propagation|trace cap=S order=O`.
+
+**Measured.** connect 0018 with proof at 300 s: main's pass 299.1 s (`stopped=true`), the branch's 6.0 s
+(`abandoned=1@propagation`), then the search runs; at 20 s, `root` and `degree`, both proofs VERIFIED (BOUNDS).
+On the 81 instances (section 3) the fix leaves `root` as it was: same tree on 42 of 42 instances both solve
+without proof and 27 of 28 with, instructions gm 0.994 [0.986, 1.000] and 0.991 [0.978, 1.000], complete answers
++0/-0 and +1/-0. It cut 40 probes without proof (all in a propagation) and 44 with (36 in a propagation, 8 in a
+trace).
+
+**Tests** (`test_search_strategy.ml`, `test_probe_budget`): a 150-Boolean chain whose probe survives after 149
+runs, and the three models of `test_probe`, each over a range of runs budgets (8 and 24 values): every run gives
+the answer, a VERIFIED proof, every id deleted, M1-T36's identity, at most one probe abandoned and then
+`budget_hit`; abandonment inside a propagation AND inside a trace both occur. Then `degree` on the three models:
+same answers, verified, a literal still fails.
+
+### 2. `BAGUETTE_PROBE=degree`
+
+The same pass with two changes, behind a new value so that `root` stays D-0250's (plus the fix) and D-0252,
+D-0267, D-0283 stay reproducible:
+- **Order: degree, most first.** The degree of a variable is the number of propagator instances whose scope
+  holds it (`Engine.degree`, the length of its static wake list; there are no learned constraints at the root).
+  Why that measure: a probe fails when its push reaches a conflict through the constraints it wakes, so a
+  variable read by more constraints should fail more often, and when it survives its propagation is one the
+  search would pay at its first decision on it anyway; it is SAT probing's "most implications first" read on a CP
+  model. It is fixed at the root, and the order is a stable sort of store order by an integer: deterministic.
+- **CPU cap 1 % of `--time-limit`** when one is given (3 s at 300 s), D-0250's 10 s otherwise;
+  `BAGUETTE_PROBE_CPU` still overrides. The runs budget stays 5 M (deterministic).
+
+### 3. The campaign
+
+81 held-out instances (D-0283's 60, plus 21 of the families where probing failed most: ma-path-finding,
+network_50_cstr, p1f, p1f-pjs, ship-schedule, cargo, products-and-shelves, stable-goods, mondoku, filters,
+jp-encoding, prize-collecting), five arms (`off`, `offb`: the branch with probing off; `rootm`: origin/main's
+binary with `root`; `root`: the branch with `root`; `deg`: the branch with `degree`), `--no-proof` and with
+proof, 810 runs, interleaved as D-0267 (an instance's ten runs adjacent, arm order rotated), 300 s,
+`--stats --max-heap-mb 8192`, `MemoryMax=16G`, at most 24 at once (node load 61 to 65 at launch beside another
+agent's 40-run campaign), 2026-11-30 18:04 to 20:35 UTC. Binaries: main `d3cccd59` (`d3cccd5980554e38a947a16d186c7610`,
+origin/main `4453e73b`), branch `2b57270f` (`2b57270f95449274a1db30efdcdf479c`, `37f94d6d`). 139 proofs VERIFIED,
+**none rejected**; 5 checks died at the 16 GB scope, all five arms of ma-path-finding g24_p10_a05 (a 6.4 GB
+`.opb`). 1.11 TB of proof written and deleted.
+
+| arm, no proof / with proof | complete | verified | pass CPU, median [q1, q3] | share of the run in the pass | failed literals | budget hit | stopped in the pass |
+|---|---|---|---|---|---|---|---|
+| `off` | 41 / 29 | 28 | | | | | |
+| `offb` | 43 / 30 | 29 | | | | | |
+| `rootm` (main) | 42 / 28 | 27 | 2.06 [1.16, 3.63] / 2.55 [1.52, 6.78] s | 1.6 % / 1.5 % | 69 / 69 | 52 / 51 | 0 / **1** |
+| `root` (fixed) | 42 / 29 | 28 | 1.95 [1.12, 3.71] / 2.78 [1.50, 6.05] s | 1.6 % / 1.5 % | 69 / 69 | 52 / 52 | 0 / 0 |
+| `deg` | 42 / 28 | 27 | 2.05 [1.15, 3.01] / 2.92 [1.49, 3.02] s | 1.1 % / 1.0 % | 46 / 37 | 56 / 57 | 0 / 0 |
+
+Instances both arms complete, ARM / BASE, geometric mean [95 % bootstrap] (n):
+
+| pair | no proof: instructions | nodes | with proof: instructions | nodes |
+|---|---|---|---|---|
+| `offb` / `off` (noise) | 1.000 (41) | 1.000 | 1.000 (29) | 1.000 |
+| `rootm` / `off` | 1.093 [0.73, 1.60] (38) | 0.623 [0.33, 1.04] | 0.881 [0.52, 1.38] (26) | **0.468 [0.20, 0.84]** |
+| `root` / `off` | 1.086 [0.72, 1.58] (38) | 0.623 | 0.875 [0.52, 1.33] (27) | 0.481 |
+| `deg` / `off` | 1.132 [0.71, 1.77] (40) | 0.730 [0.38, 1.27] | 0.793 [0.48, 1.21] (25) | 0.490 [0.19, 0.90] |
+| `root` / `rootm` | 0.994 [0.986, 1.000] (42) | 1.000 | 0.991 [0.978, 1.000] (28) | 1.000 |
+| `deg` / `rootm` | 1.031 [0.85, 1.30] (40) | 1.136 [0.88, 1.60] | 0.892 [0.77, 1.01] (26) | 0.987 [0.86, 1.14] |
+
+Instances neither completes, instructions per node: `rootm` 1.071 [1.02, 1.14] / 1.023; `root` 1.064 / 1.031;
+`deg` 1.014 [0.98, 1.05] / 1.011; `deg` / `rootm` 0.950 [0.89, 0.995] / 0.988. Instances `off` solves in under
+20 s, instructions gm against `off`: `rootm` 1.69 / 1.13, `root` 1.66 / 1.12, `deg` 2.07 / 0.94 (n 17 and 14).
+
+Per probe (all 81 instances; no proof / with proof): failure rate over all probes `rootm` 6.5 % / 5.2 %, `deg`
+4.7 % / 4.1 %; median runs per probe 440 / 444 against 519 / 533; median CPU per probe 0.34 / 0.50 ms against
+0.45 / 0.63 ms; the CPU cap ends the pass on 7 / 16 instances under `rootm` and 30 / 41 under `deg`.
+
+### 4. Conclusions
+
+- **The defect is fixed and the fix is otherwise inert**: no run spends its limit in the pass any more (`rootm`
+  1, `root` 0), the trees of `root` are main's on 69 of 70 solved instances, every proof checked verifies.
+- **`degree` is not better than `root`.** The most-read variables do NOT fail more often (4.7 % of probes against
+  6.5 %), and each probe costs 18 to 30 % more (it wakes more), so within the same seconds it finds fewer failed
+  literals (median 46 against 69) and saves fewer nodes (0.73 against 0.62 without proof). With proof it is
+  ahead of main's `root` (0.892 [0.77, 1.01]) and on the easy instances (0.94 against 1.13), because the cap cuts
+  the long passes whose proof lines are the expensive part; without proof it is behind (1.031). Neither moves
+  complete answers beyond the noise (`offb` alone gains 2 and 1).
+- **The 1 % cap does not remove the cost D-0283 measured on easy instances**: the pass takes a median 2 s, under
+  the 3 s cap, so the instances `off` solves in under 20 s still pay x1.7 without proof. What would remove it is a
+  stop on yield rather than on time (end the pass when, say, the last few hundred probes failed none), not
+  measured here.
+- **Not a default candidate for a held-out comparison**, either value: at the 300 s limit the node saving
+  (a third to a half) and the pass cancel, as in D-0283. `root` with this fix is the one to keep; `degree` can
+  stay as a measured negative or be removed at merge (the coordinator's call).
+
+**Proposed** (not opened): a yield stop for the pass (end after K consecutive probes with no failure, K
+deterministic), measured on this set with `root`; it targets the 17 easy instances, where the whole loss is.
+
+### 5. Checks (the tip merged with origin/main `c45e1999`)
+
+On `038c3ec3`: `dune build --root . bin/ test/` clean; `check_fmt.sh` clean; `check_test_widths.py` no wide
+domain; `dune runtest --root . --force` under 4 GB 6 340 ok, 0 FAIL, peak RSS 180 MB; `run_model_tests.sh` 307
+passed; `free_model_tests.sh` 307 passed, 0 failed; `check_determinism.sh` 614 model runs and 8 instance runs
+identical; `diff_lane.sh --tier all -j 8` 393 of 393 and `--debug` 377 of 377 runs equal to the reference (not
+re-recorded). Before the merge (`37f94d6d`) the same counts but runtest 6 316 ok.
+
+**Revert**: `git revert 37f94d6d` (the fix and `degree` are one commit); with `BAGUETTE_PROBE` unset nothing moves.

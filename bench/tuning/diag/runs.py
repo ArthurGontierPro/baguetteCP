@@ -96,6 +96,14 @@ def load(n, sense, objname):
             r["probe"] = dict(candidates=int(g[0]), probed=int(g[1]), failed=int(g[2]), passes=int(g[3]),
                               runs=int(g[4]), cpu=float(g[5]), budget_hit=g[6] == "true",
                               refuted=g[7] == "true", stopped=g[8] == "true")
+            # D-0286's fields, when the binary prints them: abandoned=N[@where] cap=S order=O
+            for kv in l.split()[1:]:
+                k, _, v = kv.partition("=")
+                if k == "abandoned":
+                    n, _, at = v.partition("@")
+                    r["probe"]["abandoned"] = int(n); r["probe"]["abandoned_in"] = at
+                elif k == "cap": r["probe"]["cap"] = float(v)
+                elif k == "order": r["probe"]["order"] = v
             continue
         m = MIN.match(l)
         if m:
