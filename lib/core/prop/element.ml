@@ -283,6 +283,10 @@
    sides) keeps one change per value, since a removal there moves the index the next
    value's frame reads. What the closures of a pass keep is two sorted int arrays (the
    live positions and the carried values) and the frame, D-0275: see [mem_sorted].
+   WHICH LINES THE ENTRY GETS is the trace's business, not this module's: one per maximal
+   run since D-0269, and under BAGUETTE_HOLE_LINES=lazy (D-0288, trace.ml's [hole_lines])
+   only the runs a later line cites, written at that citation. This module builds the same
+   entry, reason and derivations whatever the switch says, so the search does not move.
 
    COST (the file-by-file review of the propagators, M16-file-review-T2, D-0190; and
    D-0214). A pass is O(n_decl + w_res). A pruning costs two domain reads and one

@@ -2562,6 +2562,15 @@ let bridges (ctx : Justify.ctx) trace stats store (decisions : Lit.t list) : Lit
                   in
                   protect (l :: !fresh);
                   fresh := [];
+                  (* BAGUETTE_HOLE_LINES=lazy (D-0288): a bulk gap this bridge settles
+                     over gets its line now, before the line that rests on it. *)
+                  if Trace.lazy_gap_lines () then
+                    List.iter
+                      (fun v ->
+                        match Store.remover store ~before:i ~var:e.Store.var v with
+                        | Some rem -> Trace.owe_gap_line ctx trace store rem v
+                        | None -> ())
+                      holes;
                   let cid = Justify.emit_rup_clause_lazy ctx ~origin lits in
                   let level = Writer.current_level ctx.Justify.writer in
                   let cited, unnamed =

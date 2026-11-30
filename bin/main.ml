@@ -533,6 +533,14 @@ let usage () =
     "                    the pairwise table has at most 16 000 000 rows, amo above";
   prerr_endline "                    (D-0272 amendment). --e2e takes pairs.";
   prerr_endline
+    "  BAGUETTE_HOLE_LINES=all|lazy  when the gap lines of element and table are";
+  prerr_endline
+    "                    written: when the trace reaches their removal (all, the";
+  prerr_endline
+    "                    default), or at the first line that cites the gap (lazy,";
+  prerr_endline
+    "                    D-0288). BAGUETTE_DEBUG writes them all whatever this says.";
+  prerr_endline
     "  BAGUETTE_ARITH_SPLIT=values|bits  the case split of int_times and int_div:";
   prerr_endline
     "                    one guard Boolean and a group of rows per value of the case";
@@ -2113,6 +2121,9 @@ let solve opts (m : Model.t) =
             if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ()))
   | None -> Encoding.row_sink := Encoding.Discard_rows);
   Encoding.alldiff_rows := alldiff_rows ();
+  (* BAGUETTE_HOLE_LINES=all|lazy (D-0288): read here, so a misspelt value fails before
+     the compile rather than at the first trace. *)
+  ignore (Baguette_core.Trace.hole_lines () : Baguette_core.Trace.hole_lines);
   let compiled = Timing.phase "compile" (fun () -> Compile.compile m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in

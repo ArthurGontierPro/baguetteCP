@@ -615,7 +615,9 @@ let supported t i v =
    has a reason of its own, and a value at a bound moves it, settling over the run's holes,
    which must be holes by then), so the entries' lines come out in the order the per-value
    removals wrote them, value for value. proteindesign declares 7.8 to 15.3 M values of
-   which the columns carry 6 to 25 thousand (D-0265). *)
+   which the columns carry 6 to 25 thousand (D-0265). The trace writes one line per run
+   (D-0269), and under BAGUETTE_HOLE_LINES=lazy (D-0288, trace.ml's [hole_lines]) only for
+   a run a later line cites, at that citation; the entry here is the same either way. *)
 let values store t i =
   match t.xs.(i) with
   | Fixed _ -> ()

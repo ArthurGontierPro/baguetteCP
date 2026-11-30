@@ -49,7 +49,9 @@
    - a BULK entry's holes ([Store.remove_interior], D-0268) claim one clause per maximal
      run a..b of consecutive removed values, `x <= a-1 \/ x >= b+1` (D-0269), where they
      claimed one "x <> v" per value: the line count of an element's declared gap falls
-     from the gap's width to the number of its runs. Off the bits arm only; see [lines];
+     from the gap's width to the number of its runs. Off the bits arm only; see [lines].
+     Under BAGUETTE_HOLE_LINES=lazy a run's line is written only when a later line cites
+     the gap, at that citation (D-0288, see [hole_lines]);
    - a bound the settle strengthened past a hole claims the recorded bound and cites the
      hole's facts as well as the propagator's, so the line is RUP against the hole's own
      line. That one line is therefore **not** a consequence of a single model row. A
@@ -662,11 +664,117 @@ let hole_line_of t (e : Store.entry) v =
           | No_hole -> false)
         t.line_ids.(i)
 
+(* BAGUETTE_HOLE_LINES=all|lazy (M19-config-T13, D-0288): WHEN a bulk entry's gap lines
+   ([Store.remove_interior], D-0268, D-0269: element's result and table's columns, the
+   only two callers) are written. `all`, the default, writes them when the trace reaches
+   the entry, every byte as before. `lazy` writes a run's line only at its FIRST CITATION
+   ([owe_gap_line]): when a later line rests on that hole by name, which is a settle over
+   it ([settle_facts]) or a decision settled over it (Search's M1-T55 bridge). A run no
+   line cites is never written. The bits arm (a fact owner on bits) keeps its per-value
+   derivations in turn under both values: a bits pruning is not RUP, and nothing measured
+   it otherwise.
+
+   Why only the named citations, and why that is sound. A gap line is needed by a later
+   line that unit-propagates through it; no [pol] cites a trace line by id (D-0269 section
+   1). A consumer that pins the variable to ONE value (a dead tuple's DEF row, a second
+   element's position, a channelled `x = v`) needs no gap line: the maker's own rows
+   refute the pin given the entry's facts, which are earlier trail entries with lines of
+   their own. A consumer that pins an INTERVAL, which is a bound settled across the gap,
+   does need it, because unit propagation over the rows cannot reach the run's far end
+   from one bound (D-0288 measured it: writing no gap line at all, `none`, made veripb
+   refuse 13 of the model suite's runs, at the settle line, and `none` was then removed).
+   A settle is the one place a hole is named, and that is where `lazy` writes the line,
+   before the line that cites it, at the entry's own level so the wipe that undoes the
+   entry retires it. Clause learning folds a hole only into a settle (Analysis's fold),
+   so the line is on the page before the learned clause's [rup]. Were a consumer ever
+   missed, the failure is a REJECTED proof at the consuming line, never an accepted wrong
+   one: a missing line only shrinks what the checker can derive.
+
+   The propagator is untouched: it still builds its reason and its derivations, and
+   learning reads the reason, so the search is the same node for node (D-0288 checks the
+   counters). Under BAGUETTE_DEBUG every line is written in turn whatever this says, so a
+   wrong bulk pruning is refused AT its own line in a debug run. Read once, like
+   BAGUETTE_PROBE; a misspelt value fails rather than running the default. *)
+type hole_lines = All_hole_lines | Lazy_hole_lines
+
+let hole_lines_of_env () =
+  match Sys.getenv_opt "BAGUETTE_HOLE_LINES" with
+  | None | Some ("" | "all") -> All_hole_lines
+  | Some "lazy" -> Lazy_hole_lines
+  | Some v ->
+      prerr_endline
+        (Printf.sprintf
+           "baguette: BAGUETTE_HOLE_LINES=%S is not a setting. Use all or lazy." v);
+      exit 2
+
+let hole_lines_mode : hole_lines option ref = ref None
+
+let hole_lines () =
+  match !hole_lines_mode with
+  | Some m -> m
+  | None ->
+      let m = hole_lines_of_env () in
+      hole_lines_mode := Some m;
+      m
+
+(* The tests' door, as [Probe.set_mode]. *)
+let set_hole_lines m = hole_lines_mode := Some m
+
+(* Whether a bulk entry off the bits arm gets its gap lines when the trace reaches it:
+   always under BAGUETTE_DEBUG. *)
+let writes_gap_lines () = Debug.enabled || hole_lines () = All_hole_lines
+
+(* Whether gap lines are written at their first citation instead ([owe_gap_line]). *)
+let lazy_gap_lines () = (not Debug.enabled) && hole_lines () = Lazy_hole_lines
+
+(* Under `lazy`: the gap line of the bulk entry [e] whose run holds [v], written NOW if it
+   is owed and not yet on the page, at [e]'s own level (so the [Writer.wipe_level] that
+   undoes [e] retires it, as it would have retired the line written in turn), and filed
+   under [e]'s position like any line of [e], so [hole_line_of] names it from now on and
+   I-S4 records the citation. Its facts are [e]'s reason, every one of them an earlier
+   trail entry's, so the line is RUP where it lands as it was where it would have been:
+   the database has only grown since. A caller asks BEFORE writing the line that cites
+   the gap. A no-op in the other modes, on a non-bulk entry, on the bits arm (whose lines
+   were written in turn), and once the run's line exists. *)
+let owe_gap_line (ctx : Justify.ctx) t store (e : Store.entry) v =
+  if lazy_gap_lines () && Option.is_some e.Store.per_value && hole_line_of t e v = None
+  then
+    match position_of t e with
+    | None -> ()
+    | Some i -> (
+        let name = Store.name store e.Store.var in
+        let all_facts = Reason.facts e.Store.reason in
+        if not (bits_arm ctx.Justify.encoding ~claim_owner:name all_facts) then
+          let holds = function
+            | { hole = Gap (a, b); _ } -> a <= v && v <= b
+            | { hole = Hole h; _ } -> h = v
+            | { hole = No_hole; _ } -> false
+          in
+          match List.find_opt holds (lines ~gaps:true ctx.Justify.encoding e name) with
+          | None -> ()
+          | Some { claim; hole; _ } ->
+              let facts = Reason.lits_of_facts all_facts in
+              let level = Store.level_of_index store i in
+              let origin () =
+                Printf.sprintf "trace (at first citation): %s from %d fact(s)"
+                  (String.concat " \\/ " (List.map Lit.to_string claim))
+                  (List.length facts)
+              in
+              let cid =
+                Writer.with_level ctx.Justify.writer level (fun () ->
+                    emit_line_lazy ctx ~origin ~claim ~facts)
+              in
+              record t ~level cid;
+              t.line_ids.(i) <-
+                { w_hole = hole; w_cid = cid; w_level = level } :: t.line_ids.(i))
+
 (* The facts the settled-over holes contribute, and -- for I-S4 -- the ids of the lines
    those holes were stated by. The two are gathered together because they come from the
    same [Store.remover] lookup, and because a fact taken from a hole whose line this
-   module cannot name is precisely the case I-S4 has nothing to say about. *)
-let settle_facts t store ~before ~var holes base =
+   module cannot name is precisely the case I-S4 has nothing to say about. Under
+   BAGUETTE_HOLE_LINES=lazy a bulk hole's gap line is written here, at its first
+   citation ([owe_gap_line]). *)
+let settle_facts ctx t store ~before ~var holes base =
   match holes with
   | [] -> (base, [])
   | _ ->
@@ -679,6 +787,7 @@ let settle_facts t store ~before ~var holes base =
             | None -> rcited
             | Some e -> (
                 List.iter (dedup_add d) (Reason.lits e.Store.reason);
+                owe_gap_line ctx t store e v;
                 match hole_line_of t e v with
                 | None -> rcited
                 | Some w -> (v, w) :: rcited))
@@ -859,7 +968,11 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
           let facts = Reason.lits_of_facts all_facts in
           let bits = bits_arm ctx.Justify.encoding ~claim_owner:name all_facts in
           let cs =
-            if bulk then lines ~gaps:(not bits) ctx.Justify.encoding e name else pre
+            if bulk then
+              if bits || writes_gap_lines () then
+                lines ~gaps:(not bits) ctx.Justify.encoding e name
+              else [] (* BAGUETTE_HOLE_LINES=none, D-0288: see [hole_lines] *)
+            else pre
           in
           let level = !lv in
           (* The level is set here rather than inside the loop below so that the
@@ -900,7 +1013,7 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                 | _ -> derived
               in
               let facts, cited =
-                settle_facts t store ~before:i ~var:e.Store.var settled_over facts
+                settle_facts ctx t store ~before:i ~var:e.Store.var settled_over facts
               in
               if !at <> level then (
                 Writer.set_level ctx.Justify.writer level;

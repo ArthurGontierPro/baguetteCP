@@ -3209,6 +3209,138 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         ("gapline-table", gapline_table_src, "+1 ~x_ge_3 +1 x_ge_9 >= 1 ;");
       ];
 
+    (* -- M19-config-T13: a WRONG bulk removal under BAGUETTE_HOLE_LINES=lazy (D-0288) ---
+       Under `lazy` a gap line is written only at its first citation, so a wrong gap is
+       not refused at its own line unless something cites it. These lanes inject the bug
+       a broken element would have: before the search, ONE bulk entry
+       ([Store.remove_interior], element's store rule) removes c's run 4..6, which holds
+       every value c takes in a solution with d = 1 or with c in 2..9, on an empty
+       reason. Each model is SATISFIABLE and the proof must be REJECTED on the derivation
+       under both values; the lane prints WHERE (measured, D-0288 section 4). Under `all`
+       it is the gap line, written in turn. Under `lazy` it is element's root line for the
+       index, `i <> 2` (`~i_ge_2 \/ i_ge_3`): a POINT pin, i = 2 -> c = 4 by element's
+       rows, which only the wrong gap refutes, so the first line resting on the wrong
+       removal is refused, one line after where `all` refuses:
+         wrong-gap-bounds  c in 2..9: the answer becomes UNSAT;
+         wrong-gap-index   i <> 1 and i <> 4: the same, through the index's bounds;
+         wrong-gap-settle  d = 1 -> 4 <= c <= 6, d searched first: the answer is still
+                SAT (d = 0), but the branch d = 1 fails and its trace rests on the gap. *)
+    let wrong_gap_srcs =
+      let head =
+        "var 1..4: i :: output_var;\n\
+         var 1..10: c :: output_var;\n\
+         constraint array_int_element(i, [1, 4, 6, 10], c);\n"
+      in
+      [
+        ( "wrong-gap-bounds",
+          head
+          ^ "constraint int_lin_le([-1], [c], -2);\n\
+             constraint int_lin_le([1], [c], 9);\n\
+             solve satisfy;\n",
+          true );
+        ( "wrong-gap-index",
+          head
+          ^ "constraint int_ne(i, 1);\n\
+             constraint int_ne(i, 4);\n\
+             solve :: int_search([i], input_order, indomain_min, complete) satisfy;\n",
+          true );
+        ( "wrong-gap-settle",
+          head
+          ^ "var 0..1: d :: output_var;\n\
+             constraint int_lin_le([-1, 3], [c, d], -1);\n\
+             constraint int_lin_le([1, 4], [c, d], 10);\n\
+             solve :: int_search([d], input_order, indomain_max, complete) satisfy;\n",
+          false );
+      ]
+    in
+    let solve_injected ~name ~inject src =
+      let m = F.Builder.of_string ~file:name src in
+      let cc = Compile.compile m in
+      let store = cc.Compile.store in
+      (if inject then
+         match Store.var_named store "c" with
+         | None -> fail "%s: no variable c" name
+         | Some v ->
+             let j = Baguette_core.Explanation.model_row 1 in
+             ignore
+               (Store.remove_interior store v [| 4; 5; 6 |]
+                  (Baguette_core.Reason.of_facts Baguette_core.Reason.none)
+                  ~justify:(fun _ -> j)
+                 : Store.outcome));
+      let opb = Filename.concat dir (name ^ ".opb")
+      and pbp = Filename.concat dir (name ^ ".pbp") in
+      let oc = open_out opb in
+      Encoding.write_opb ~comments:[ "test_mutation: " ^ name ] cc.Compile.encoding oc;
+      close_out oc;
+      let oc = open_out pbp in
+      let writer = Writer.create ~audit:true oc in
+      Encoding.start_proof cc.Compile.encoding writer;
+      let ctx = Justify.create ~writer ~encoding:cc.Compile.encoding in
+      let outcome =
+        Search.solve ~engine:cc.Compile.engine ~store ~ctx
+          ~check:(fun _ -> true)
+          ?order:cc.Compile.order ()
+      in
+      close_out oc;
+      ({ pbp; opb; fired = false }, outcome)
+    in
+    let refused_line out pbp =
+      let key = pbp ^ ":" in
+      let n = String.length key and m = String.length out in
+      let rec find i =
+        if i + n > m then None
+        else if String.sub out i n = key then (
+          let j = ref (i + n) in
+          while !j < m && out.[!j] >= '0' && out.[!j] <= '9' do
+            incr j
+          done;
+          int_of_string_opt (String.sub out (i + n) (!j - i - n)))
+        else find (i + 1)
+      in
+      find 0
+    in
+    let saved_mode = Baguette_core.Trace.hole_lines () in
+    List.iter
+      (fun (tag, src, unsat) ->
+        let clean, clean_outcome =
+          solve_injected ~name:(tag ^ "-clean") ~inject:false src
+        in
+        ignore clean;
+        check
+          (Printf.sprintf "%s: the model is satisfiable without the injected gap" tag)
+          (match clean_outcome with Search.Sat _ -> true | Search.Unsat -> false);
+        List.iter
+          (fun (mname, mode) ->
+            Baguette_core.Trace.set_hole_lines mode;
+            let name = Printf.sprintf "%s-%s" tag mname in
+            let b, outcome = solve_injected ~name ~inject:true src in
+            check
+              (Printf.sprintf "%s: the answer is %s with the injected gap" name
+                 (if unsat then "UNSAT (load-bearing)" else "still SAT"))
+              (outcome = Search.Unsat = unsat);
+            let v, out = check_proof b in
+            let at = refused_line out b.pbp in
+            let lines = Array.of_list (String.split_on_char '\n' (read_file b.pbp)) in
+            let what =
+              match at with
+              | Some k when k >= 1 && k <= Array.length lines -> lines.(k - 1)
+              | _ -> "?"
+            in
+            Printf.printf "  [D-0288] %s: %s at line %s: %s\n" name (verdict_name v)
+              (match at with Some k -> string_of_int k | None -> "-")
+              what;
+            check
+              (Printf.sprintf "%s: the proof is REJECTED on the derivation (RUP wording)"
+                 name)
+              (v = Rejected_on_derivation && contains out rup_wording);
+            if not (v = Rejected_on_derivation) then show out)
+          [
+            ("all", Baguette_core.Trace.All_hole_lines);
+            ("lazy", Baguette_core.Trace.Lazy_hole_lines);
+          ])
+      wrong_gap_srcs;
+    Baguette_core.Trace.set_hole_lines saved_mode;
+
     (* -- M18-coverage-T9: the LADDER RULE (D-0270) -----------------------------------
        [ladder_mixed_src] is test/models/ladder_mixed_sat: a satisfiable model whose
        bits-arm lines hold wide order terms, so none writes a bridge pair or a bound line.
