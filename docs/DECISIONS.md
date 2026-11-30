@@ -38012,3 +38012,67 @@ in the `.msc`. No row and no milestone was added: the user asked to read GCS fir
 
 Revert the commit that carries this record. The reader then reads `enumerate` as `decide` again
 and the SPEC paragraph goes with it.
+
+## D-0282  M8-bits-encoding design study: interval literals (`x_in_a_b`) as events, measured on the checker alone. GCS has them on main, over bits; a tree cannot replace the `.opb`'s base; recommended as a layer over the bits arm, behind a switch, off by default. Nothing decided: the name is normative
+
+**Status**: STUDY, 2026-11-30, agent-interval, branch `wave127-interval`. No solver code, no
+change to SPEC or PROOF-FORMAT. Report `docs/reports/2026-11-30-interval-literals.md`,
+instrument `bench/interval/` (results `bench/interval/results-2026-11-30.tsv`, VeriPB 3.0.2
+`d5644ca4`).
+
+### 1. Context
+
+The user relayed Ciaran McCreesh's suggestion: one family of events `x_{a:b}` (a <= x <= b)
+instead of `x_ge_v` and `x_eq_v`, so that a wide domain becomes a tree of small domains and
+the node/child consistency goes through `rup`. Why it matters here: the ladder is one row per
+value (D-0028), a third of the refused Challenge instances are refused for width (D-0263,
+D-0265), and D-0265 found that a sparse ladder changes the naming contract.
+
+### 2. What was found
+
+- **GCS has it on main** (`20c46472`, `dev_docs/range_literals_spec.md`,
+  `dev_docs/literal-encodings.tex`, `names_and_ids_tracker.cc`): range literals over the bits
+  encoding, a lazily refined partition into cells with split coverings, a root covering and
+  containment edges, all at level Top; proof lines flat in w. The branch `opb-interval-atoms`
+  (`6e3cf0ed`) puts them in the `.opb` and breaks cake_pb_cp's reproduction.
+- **A tree cannot be the base of the `.opb`**: model rows need `x` as a complete 0/1 sum. The
+  bits are the complete dyadic tree (a node is the cube of its top bits), radix-k digits the
+  k-ary one; interval literals are a proof-side layer over such a base.
+- **Measured** (w = 16 to 2^20, every `ok` verified and every mutation refused at every width):
+  369 checks, all 188 mutations refused with the checker's wording. ONE `rup` each, constant in
+  w: a split covering, a containment edge (only WITH the chain links between neighbouring cuts;
+  refused without), a dyadic path of log2 w nodes closed on an equality leaf, `x != v` as
+  `~x_eq_v`. NOT one `rup`, because of the bits base and not of the literals: a bound across a
+  linear row over bits (refused with unaligned constants, D-0127; it verifies only when the
+  constants are aligned, a coincidence), and a gap an element's big-M rows imply (one `rup` per
+  index value plus one; the order arm's clause rows give it in one). Size at w = 2^20: the order
+  `.opb` is 351 MB and veripb 8.2 to 8.9 s at 5.3 GB for a one-line proof; the interval arm's
+  `.opb` is 8.1 KB, its proofs 1.7 to 3.8 KB (21.7 KB for the dyadic path), veripb 0.00 s at
+  11 MB. The proof lines per interval are the same at every width.
+
+### 3. Options
+
+| option | `.opb` | naming contract | proof | modules | consequence |
+|---|---|---|---|---|---|
+| (A) keep order + bits as today | unchanged | unchanged | unchanged | none | wide variables held by element, table, all_different, gcc, cumulative or declared holes stay on the ladder (Θ(w) rows); D-0265's solver-side bulk gap is still the remedy for the refused third's heap |
+| (B) interval layer over bits for wide domains, behind `BAGUETTE_INTERVAL=off\|wide`, default off | unchanged while every interval literal stays in the `.pbp` | gains `x_in_a_b` and `x_eq_v` on bits variables (an addition, no existing name changes) | per interval a constant number of lines; holes implied by a disjunctive row cost one `rup` per support | `lit.ml`, `encoding.ml` (partition, coverings, containment), `justify.ml`/`trace.ml`, then each family's rows over bits | lets a bits variable carry holes and per-value reasons; families migrate one by one; nothing moves while off |
+| (C) interval literals everywhere, no ladder | every variable on bits | `x_ge_v` survives only as `[v, hi]`; every name family re-read | every linear pruning becomes `pol` (D-0127), narrow domains included | all of (B), plus every propagator and learning | loses the one-`rup` bounds the ladder gives across linear rows on narrow domains; not supported by the measurements |
+
+### 4. Recommendation
+
+(B), staged: the layer behind the switch with GCS's witness suite transcribed, then element over
+a constant array on bits (the family D-0265 found punching 15 to 100 M values), then table. Keep
+every interval literal in the `.pbp`, so `--e2e` and cake_pb_cp are untouched. Do not pursue (C),
+and do not pursue a fixed tree (2 log2 w literals per touched value against at most 4). Interval
+literals do not replace D-0265's step 1 (the solver-side bulk gap), which is independent.
+
+### 5. The user's decisions
+
+- whether `x_in_a_b` enters PROOF-FORMAT section 3 (a normative name), and with which spelling;
+- whether stage 1 is opened as a task (and in which milestone), and later any default;
+- whether interval literals may ever enter the `.opb` (GCS's `opb-interval-atoms` direction),
+  which would make `--e2e` depend on cake_pb_cp following.
+
+### 6. How to revert
+
+Nothing to revert in the solver. The branch adds a report, `bench/interval/` and this record.
