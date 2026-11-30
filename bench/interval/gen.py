@@ -15,13 +15,14 @@ Hand-written `.opb` + `.pbp` pairs for a toy family, in two arms:
 
 The model, for a width w (a power of two), lo = 0, hi = w - 1:
 
-  x, y in [0, w-1], ix, iy Booleans, zz in [0, w-1] unconstrained (structure tests)
+  x, y in [0, w-1], ix, iy Booleans; zz, uu, vv, ss in [0, w-1], free but for the rows below
   element  x = [a-1, b+1][ix]     so x in {a-1, b+1}: the gap [a, b] is a wide hole
   element  y = [a2-1, b2+1][iy]   so y in {a2-1, b2+1}: the gap [a2, b2]
-  sat      x + y <= c
+  sat      x + y <= c, zz + uu <= w-1 (aligned), vv + ss <= cz (unaligned)
   unsat    x + y >= K1, x + y <= K2  (no pair of values sums into [K1, K2])
 
-  a = w/4 + 1, b = 3w/4, a2 = w/8 + 1, b2 = 5w/8, c = b + a2 + max(1, w/16),
+  a = w/4 + 1, b = 3w/4, a2 = w/8 + 1, b2 = 5w/8, c = b + a2 + w/16 + 5 (1 at w < 64),
+  cz = int(0.618 w) | 1, kz = int(0.271 w) | 1 (the unaligned row vv + ss <= cz),
   K1 = 3w/8 + 1, K2 = 7w/8.
 
 Each scenario writes one proof per variant: `ok` (must verify), and mutations that
@@ -127,12 +128,16 @@ class Model:
         self.w, self.arm, self.kind = w, arm, kind
         self.x, self.y, self.zz = IntVar("x", w, arm), IntVar("y", w, arm), IntVar("zz", w, arm)
         self.uu = IntVar("uu", w, arm)
+        self.vv, self.ss = IntVar("vv", w, arm), IntVar("ss", w, arm)
+        # unaligned constants (GCS's coincidence trap): no power of two, no all-ones sum
+        self.cz = int(w * 0.618) | 1
+        self.kz = int(w * 0.271) | 1
         self.a, self.b = w // 4 + 1, 3 * w // 4
         self.a2, self.b2 = w // 8 + 1, 5 * w // 8
-        self.c = self.b + self.a2 + max(1, w // 16)
+        self.c = self.b + self.a2 + (w // 16 + 5 if w >= 64 else 1)
         self.K1, self.K2 = 3 * w // 8 + 1, 7 * w // 8
         self.rows, self.ids = [], {}
-        for v in (self.x, self.y, self.zz, self.uu):
+        for v in (self.x, self.y, self.zz, self.uu, self.vv, self.ss):
             for r in v.opb_rows():
                 self.add(None, r)
         for label, r in enumerate(self.x.fix_rows("ix", self.a - 1)):
@@ -147,6 +152,7 @@ class Model:
         if kind == "sat":
             self.add("L", leq(s, self.c))
             self.add("ZU", leq(self.zz.expr() + self.uu.expr(), w - 1))
+            self.add("VS", leq(self.vv.expr() + self.ss.expr(), self.cz))
         else:
             self.add("K1", geq(s, self.K1))
             self.add("K2", leq(s, self.K2))
@@ -157,7 +163,7 @@ class Model:
             self.ids[label] = len(self.rows)
 
     def text(self):
-        nv = sum(v.opb_vars() for v in (self.x, self.y, self.zz, self.uu)) + 2
+        nv = sum(v.opb_vars() for v in (self.x, self.y, self.zz, self.uu, self.vv, self.ss)) + 2
         out = [f"* #variable= {nv} #constraint= {len(self.rows)}"]
         out += [fmt(*r) for r in self.rows]
         return "\n".join(out) + "\n"
@@ -324,14 +330,19 @@ def sc_eq(m, links):
     return out
 
 
-def sc_lin(m, links, style):
-    """The row zz + uu <= w-1 over two FREE variables: under uu >= k, zz <= w-1-k,
-    i.e. the clause ~[uu >= k] or ~[zz >= w-k]. Free, so nothing else decides it (the
-    first version used x + y <= c, whose pruning x's element already implied)."""
-    zz, uu, w = m.zz, m.uu, m.w
-    k = w // 4 + 3
+def sc_lin(m, links, style, aligned):
+    """A row over two FREE variables, under its second operand >= k: the clause
+    ~[uu >= k] or ~[zz >= C-k+1]. aligned: zz + uu <= w-1 (w a power of two, the sum all
+    ones, k = w/4+3); unaligned: vv + ss <= cz with cz, k odd fractions of w. The first
+    version used x + y <= c, whose pruning x's element already implied."""
+    w = m.w
+    if aligned:
+        zz, uu, C, k, row = m.zz, m.uu, w - 1, w // 4 + 3, "ZU"
+    else:
+        zz, uu, C, k, row = m.vv, m.ss, m.cz, m.kz, "VS"
+    t = C - k + 1
     out = {}
-    for var, tt in {"ok": w - k, "val": w - k - 1}.items():  # uu = k, zz = w-k-1 is a solution
+    for var, tt in {"ok": t, "val": t - 1}.items():  # uu = k, zz = C-k is a solution
         p = Proof(m, links)
         if m.arm == "order":
             p.emit(rup(neg(uu.ge(k)), neg(zz.ge(tt))))
@@ -342,8 +353,8 @@ def sc_lin(m, links, style):
         if style == "rup":
             p.emit(rup(neg(ul), neg(zl)))
         else:
-            # row ZU + B1(uu, k) + B1(zz, tt), saturated: ~uu_ge + ~zz_ge >= 1
-            p.emit(f"@g pol {m.ids['ZU']} {p.atoms[('uu', k)][0]} + {p.atoms[('zz', tt)][0]} + s ;")
+            # the row + B1(uu, k) + B1(zz, tt), saturated: ~uu_ge + ~zz_ge >= 1
+            p.emit(f"@g pol {m.ids[row]} {p.atoms[(uu.name, k)][0]} + {p.atoms[(zz.name, tt)][0]} + s ;")
             p.emit(f"ia +1 {neg(ul)} +1 {neg(zl)} >= 1 : @g ;")
         out[var] = p.finish()
     return out
@@ -501,8 +512,9 @@ SCENARIOS = {
     # name: (model kind, arms, builder)
     "hole": ("sat", ("order", "interval"), lambda m, lk: sc_hole(m, lk)),
     "eq": ("sat", ("order", "interval"), lambda m, lk: sc_eq(m, lk)),
-    "lin_rup": ("sat", ("order", "interval"), lambda m, lk: sc_lin(m, lk, "rup")),
-    "lin_pol": ("sat", ("interval",), lambda m, lk: sc_lin(m, lk, "pol")),
+    "lin_rup": ("sat", ("order", "interval"), lambda m, lk: sc_lin(m, lk, "rup", False)),
+    "lin_pol": ("sat", ("interval",), lambda m, lk: sc_lin(m, lk, "pol", False)),
+    "lin_rup_aligned": ("sat", ("order", "interval"), lambda m, lk: sc_lin(m, lk, "rup", True)),
     "jump": ("sat", ("order", "interval"), lambda m, lk: sc_jump(m, lk)),
     "cont": ("sat", ("interval",), lambda m, lk: sc_cont(m, lk)),
     "cover": ("sat", ("interval",), lambda m, lk: sc_cover(m, lk)),

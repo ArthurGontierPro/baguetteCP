@@ -13,7 +13,7 @@ TSV row per pair. The write-up is `docs/reports/2026-11-30-interval-literals.md`
   baguette writes them, `none`).
 
 The model (w a power of two, all domains `0..w-1`): `x = [a-1, b+1][ix]`,
-`y = [a2-1, b2+1][iy]`, a free `zz`, and either `x + y <= c` (sat) or
+`y = [a2-1, b2+1][iy]`, free `zz, uu, vv, ss`, and either `x + y <= c`, `zz + uu <= w-1`, `vv + ss <= cz` (sat) or
 `K1 <= x + y <= K2` (unsat). Constants are in `gen.py`'s docstring.
 
 ## Scenarios and variants
@@ -24,9 +24,10 @@ Every scenario has an `ok` proof that must verify and mutations that must be ref
 |---|---|---|
 | hole | `x` not in `[a, b]` (interval arm: by a case split on `ix`, three `rup`) | `direct` (one `rup`, no split), `obo` (`[a, b+1]`, b+1 is a value), `flip` |
 | eq | `x != v`, v inside the hole, as `~x_eq_v` | `val` (v = b+1, a value of x) |
-| lin_rup | `x + y <= c` and `y >= a2-1` give `x <= c-a2+1`, as one `rup` | `val` (claims `x <= b`) |
-| lin_pol | the same, as baguette's `pol` + `ia` + `rup` | `val` |
-| jump | under `x >= a`, the hole lifts x to b+1 and the row caps y | `flip` |
+| lin_rup | `vv + ss <= cz` (two free variables, cz and k odd fractions of w): under `ss >= k`, `vv <= cz-k`, as one `rup` (the interval arm's `ok` is EXPECTED to fail, D-0127) | `val` (one value too far) |
+| lin_pol | the same, as baguette's `pol` + `ia` | `val` |
+| lin_rup_aligned | the same over `zz + uu <= w-1`: w a power of two and the sum all ones, the coincidence GCS warns about | `val` |
+| jump | under `x >= a`, the hole lifts x to b+1 and the row caps y | `flip`; `nopol` drops the `pol` (an ok variant if it verifies: x ends FIXED by its element, so the row is a bound on y alone) |
 | cont | containment edge `~R' or R` between two nested intervals of `zz` | `out` (R' sticks out of R) |
 | cover | split covering `~R or R1 or R2` of `zz` | `gap` (a value of R in neither child) |
 | tree_edges | a dyadic path of log2 w nested intervals of `zz`, containment edge per level, then `~leaf or top` | `sibling` (top replaced by the sibling node) |
