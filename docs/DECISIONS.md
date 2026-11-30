@@ -37941,3 +37941,256 @@ sentence. It now adds the flags in both modes ("without proof under `--fixed-sea
 
 Tables, drivers, the watcher's log, `monitor.log` and the analysis scripts: `/cluster/arthur/baguette-results/series-20261128/`
 (its `README.md` lists them).
+
+## D-0278  [AUTONOME] M22-review-bugs, the time limit inside one search step, and the memory a run is given: the search's stop is asked inside a long step (the 1UIP walk, a propagator's own loop, element's lazy reasons) and in the parse and the `--no-proof` compile, so a run stops at its limit in every phase and both modes (150 instances x 2 modes at 30 s: worst overrun 125 s -> 1.7 s without the proof, 2.2 s -> 2.2 s with); the heap budget's poll also reads the resident memory (crosswords 19 exits 5 under 10 GiB instead of dying); one row over a wide order-encoded variable is estimated before it is built, which does NOT reach the three fuzz cases
+
+**Status**: DONE on `wave124-deadline` (agent-deadline, 2026-11-29 and 30, fataepyc-06), not merged. Base: origin/main
+`8d96243f` (release `f43595da`) for the first measurements, then main `77b38d9d` after D-0277 (release `f2f86cf9`,
+merged into the branch). Final code `190f2a05` (two merges of main in it, WORKLOG and records only), release
+`65601cb8`, dev `8838252d`; the sample "final" and the instruction counts used `92bd1d48` (`c6ca8921`), which differs
+only in the heap budget's poll (section 5), installed under `--max-heap-mb` alone and absent from the counts. Runs and scripts in `/cluster/arthur/baguette-results/deadline/` (README there). ROADMAP: no row added
+(M22-review-bugs).
+
+### 1. The two defects, reproduced
+
+**The time limit.** D-0276 section 7: two `BAGUETTE_ARITH_SPLIT=bits --no-proof` runs (arithmetic-target 4108 and 8657)
+were killed by the harness at 365 s for `--time-limit 300`. On `f43595da`, 4108 under `-t 30`, `-t 60` and `-t 120`
+ended at 131.5 s, 121.1 s and 174.4 s, each `at=node` at node 3 442: one step between nodes 3 441 and 3 442 ran 60 to
+100 s with nothing asking the clock (8657 stopped at its limit at 30, 60, 120 and 300 s). `perf` inside that step: 99 %
+in `Analysis.loop`, the 1UIP walk of `Learn.at_conflict`, under `Linear.fact_at` -> `Store.lo_at`/`hi_at` -> the
+support-chain walks (`lo_support_before` 51 %, `hi_support_before` 47 %). A probe timing each resolution step found
+none above 50 ms: many short steps over long bound histories. The search asked its stop at node entry, every 128
+propagator runs, per trail entry of a trace and per elimination of PB analysis (M6-T21, D-0149), never in the 1UIP walk,
+and D-0263's backstop is ticked by proof lines, which the walk does not write.
+
+On the DEFAULT configuration, a sample: 100 instances of `bench/tuning/heldout.lst` (agent-compare's flattening,
+`/scratch/arthur/compare2/fzn`) and 50 of `set.lst` (`/scratch/arthur/series-20261123/flat`), drawn by
+`random.Random(278)` (`scripts/mkq2.py`); `--time-limit 30 --stats --max-heap-mb 8192`, 16 GiB, MemoryMax 32G, the free
+search, each instance with and without the proof, 4 runs in parallel. The overrun is the wall time measured around the
+process (so it includes start-up and the scope) minus 30 s, over the runs a limit stopped (`overrun.py`):
+
+| binary | mode | stopped | median | p95 | max |
+|---|---|---|---|---|---|
+| main `f43595da` | `--no-proof` | 126 of 150 | 0.25 s | 0.73 s | **125.2 s** |
+| | proof | 133 of 150 | 0.32 s | 1.48 s | 2.19 s |
+| after (`28d28882`, before D-0277's merge) | `--no-proof` | 126 | 0.25 s | 0.68 s | 1.49 s |
+| | proof | 133 | 0.30 s | 1.38 s | 2.16 s |
+| **final** (`92bd1d48`) | `--no-proof` | 128 | 0.27 s | 0.66 s | **1.73 s** |
+| | proof | 135 | 0.30 s | 1.13 s | 2.18 s |
+
+The four overruns above 2 s on main were all `--no-proof`. 2021 vrp toy_D_2v_4l_w_reload (125.2 s) and 2021
+flowshop-workers 5stat ex6 (120.2 s) were killed by the harness's TERM inside the 1UIP walk (`perf` as for 4108); final:
+30.34 s and 30.34 s, `at=analysis`. 2025 ihtc marte i11 (54.7 s, `at=proofopen`) and 2018 largescheduling 0800-4 (23.7 s,
+`at=node` with 0 propagations) were in the compile, whose rows under `--no-proof` are counted
+(`Encoding.count_discarded_row`) and never written, so D-0263's ticks on written rows never fired; largescheduling also
+PARSES for 15 s, and the parse ticked only per arithmetic ladder. Final: 31.60 s and 31.73 s, `at=compile` (the limit
+plus D-0263's grace of 1 s). With the proof no run overran by more than 2.2 s before or after: every run above 1.5 s is a
+stop before the search (`at=compile` or `at=opb`, the grace) or liner-sf tp7_0 (2.18 s), whose stop's own end, deleting
+every live id (I-X2), outlasted the grace and was cut by D-0263's backstop (`killed signal=time-limit`, the proof ended
+where it stood, NO CONCLUSION).
+
+Two more from agent-hashcons (D-0277 section 8), with the proof, `-f`, 16 GiB, `--max-heap-mb 8192`:
+
+| instance | main `f2f86cf9` | final |
+|---|---|---|
+| 2013 nmseq 478, `-t 300`, proof | 379.3 s, backstop, node 8 (79 s late, in conflict analysis) | 302.3 s, the stop at 300 s, then its proof's end cut by the backstop |
+| 2013 nmseq 478, `-t 300`, `--no-proof` | 300.7 s, `at=propagation` | 300.7 s, `at=propagation` |
+| 2017 crosswords 19.05, `-t 300`, proof | 384.4 s, backstop (84 s late) | refused by the heap budget at 144 s (section 5) |
+| 2017 crosswords 19.05, `-t 130`, `--no-proof` | 261.9 s, harness TERM (132 s late) | 131.3 s, `at=propagation` |
+| 2017 crosswords 19.05, `-t 130`, proof | (not run) | 132.7 s, the stop at 130 s, its end cut by the backstop |
+
+crosswords' step is one `Element` run: `pass` -> `filter_index` -> `no_position_conflict` -> a lazy conflict reason
+forcing `hole_facts` over a 29 000-value domain (Fact_tbl hashing, 18 s past a 130 s limit). The two proof runs that end
+at limit + 2.3 to 2.7 s are the case of liner-sf: `perf` at the limit shows `Search.conclude_stopped` ->
+`Writer.delete_many` (and `List.sort` of the live ids) for millions of ids; D-0263's backstop, armed at the limit plus
+1 s, ends the proof there. Their proofs end `conclusion NONE` / `BOUNDS` either way (D-0263, tested).
+
+**The memory.** The fuzz `wide` stream under `bits` (D-0276 section 7) and D-0263's two default cases (section 6 there)
+die at `ulimit -v 4000000` with `Fatal error: allocation failure during minor GC` (rc 134), or exit 5 on a caught
+`Out_of_memory`: `bench/fuzz` models 2202_100 (bits), 3206_229 and 3201_243, reproduced on `f43595da` (rc 134, 134, 5).
+Section 6 says what was built and why it does not reach them.
+
+### 2. The rule (lib/proof/deadline.ml, `Deadline.poll`)
+
+**A loop of the search whose length is not bounded by a constant, and whose iterations write no proof line, calls
+`Deadline.poll w`** with a weight (the elementary steps just done or about to be done: a resolution step 256, a hole
+16, the (variable, value) pairs of a matching, a table position's values and tuple words, a regular layer's edges, a
+cumulative task's span, element's interior walk). Every 4 096 units the search's stop is asked once (the closure
+bin/main.ml installs for the search: `--time-limit`'s clock and a stop signal, never the node limit, which cannot become
+true inside a node and would move the node-limited lanes); when it says yes, `poll` raises `Deadline.Stop`, which lands
+as the search's own stop: `Engine.propagate` lets it through after clearing its queue (its handler for any exception),
+`Search.learn_at_conflict` turns it into `Limit_hit` with `at=analysis`, the two `Trace.emit` sites into `at=trace`, and
+`search_core` everything else into `at=propagation`. So a stop inside a step prints what a stop between two nodes
+prints: the `limit: reached` line, the incumbent already printed, `=====UNKNOWN=====` without one, no `==========`, the
+proof ended by `conclude_stopped` (NONE or BOUNDS). Outside the search the closure is `None`, so the compile and the
+tests never raise.
+
+Where it may be called, and why the stop is consistent there: never inside the writer (that is D-0263's `tick`), never
+between a pushed pruning and its lines (a propagator polls before a pruning, or between two), never with the trail, the
+writer's live ids or the retention database half updated. The store and a propagator's own state may be left mid-run:
+nothing runs again. A lazy reason that polls (element's `hole_facts`) is forced before any line of its entry is written,
+by a propagator, the 1UIP walk or a trace. The sites: the 1UIP walk per resolution step (`Analysis`), alldiff's matching
+once per pass (`regin_scratch`, the gate `cannot_prune`), table per position (`kill_pass`), regular per layer
+(`forward`, `backward`), cumulative per task (`pass`), element's interior walk and `hole_facts` per hole. The trace and
+PB analysis keep asking the search's stop themselves (per trail entry, per elimination), the engine every 128 runs.
+Learn's minimisation is linear in the clause and does not poll; learn.ml's long work is the walk.
+
+**Before the search** (D-0263's `tick`, the same deadline at the limit plus 1 s): two more sites, the parse (per item
+64 units, per element of an array or set literal 16, through a hook `Parser.tick` the builder installs, so parser.ml
+still references nothing from proof) and a discarded row under `--no-proof` (`count_discarded_row`, 64 per term).
+
+**The test knob** `BAGUETTE_TEST_POLL=K` (bin/main.ml): the poll asks at every unit and the K-th ask says the limit has
+passed. With it, every one of the 304 test models was stopped at K in {1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 400}
+with the proof (3 648 runs, `knob_sweep.txt`): 692 `at=analysis`, 424 `at=propagation`, the rest answered before the
+K-th ask; every proof `s VERIFIED` (NO CONCLUSION or BOUNDS on the stopped ones, the answer on the others), and no
+stopped run printed `==========` or UNSATISFIABLE.
+
+### 3. Cost, clock reads and the tolerance
+
+Instructions (`perf stat -e instructions:u`, `BAGUETTE_NODE_LIMIT=3000`, release builds, main `f2f86cf9` against final
+`92bd1d48`, same stdout and the same `.pbp` md5 everywhere; `costfin/cost.txt`, three repetitions):
+
+| instance (3 000 nodes) | mode | main | final, no limit | final, `--time-limit 100000` |
+|---|---|---|---|---|
+| 2014 elitserien handball12 | `--no-proof` | 42 721.6 M | +0.027 % | +0.047 % |
+| | proof | 145 721.2 M | +0.007 % | +0.140 % |
+| costas13 | `--no-proof` | 649.4 M | +0.051 % | +0.079 % |
+| | proof | 2 326.4 M | +0.024 % | +0.186 % |
+| 2011 bacp-22 (linear rows, 563 nodes) | `--no-proof` | 741.6 M | +0.077 % | +0.097 % |
+| | proof | 1 558.5 M | +0.111 % | +0.277 % |
+| 2013 black-hole 16 (table) | `--no-proof` | 983 162 M | +0.030 % | +0.019 % |
+
+One repetition each (the three of the plan were cut to free the node's slots for the gate and the fuzz lane;
+instruction counts of one binary differ by about 0.03 % run to run here: the same binary `f43595da` read handball12 at 42 687 M and 42 700 M in two
+runs). Without a limit every figure is within the 0.2 % the brief allows. With a limit AND the proof,
+part of the figure is D-0263's: under `--time-limit` every proof line ticks the backstop (`Writer.write_buf`), which
+main pays too and which the "main" column, run without a limit, does not include. The scaling and factor lanes are in
+section 4.
+
+The first version polled per fact of the 1UIP walk and per variable of alldiff's matching: handball12 +0.23 %, costas13
++0.35 % without the proof (`cost2/`); the alldiff polls were 0.15 % and 0.3 % of that, the walk's 0.06 %. Polling once
+per pass and per resolution step brought them to +0.03 % and +0.05 %.
+
+**Clock reads added per node** (a probe counting `poll`'s asks, `--time-limit 100000`, 3 000 nodes, the same with and
+without the proof): handball12 6.5 (19 591 in 3 001 nodes), 2013 black-hole 16 (table) 4.0, bacp-22 0.4 (232 in 563
+nodes); the engine already reads about 10 per node on handball12 (3.8 M runs / 128 / 3 001). A read is
+`Unix.gettimeofday` (vDSO, about 30 ns) plus `stop_fired_at`'s test.
+
+**The tolerance.** Before the search: the limit plus 1 s (D-0263's grace) plus one tick period. In the search, both
+modes: the limit plus one polled step, measured at 1.73 s at worst in the final sample (start-up included) and 0.3 to
+1.3 s on the instances above; the one thing that can be longer is a stopped run's own END with the proof (deleting
+millions of live ids), which D-0263's backstop cuts at the limit plus 1 s: 2.2 s in the sample, 2.3 to 2.7 s on nmseq
+478 and crosswords. SPEC "A stopped run" amended accordingly.
+
+### 4. Without a limit, the same bytes
+
+The final tree (`190f2a05`, dev `8838252d`, release `65601cb8`), `gate/` in the results directory:
+
+| check | result |
+|---|---|
+| `scripts/check_fmt.sh`, `check_test_widths.py` | ok, ok |
+| `dune runtest --root . --force` (`ulimit -v 4000000`) | 5 861 ok, 0 FAIL |
+| `scripts/run_model_tests.sh` (fixed search) | 304 passed, proofs verified, `--no-proof` stdout identical |
+| `scripts/free_model_tests.sh` (the default search) | 304 passed, 0 failed |
+| `scripts/check_determinism.sh` | 608 model runs and 8 real-instance runs identical |
+| `scripts/diff_lane.sh --tier all -j 4` | 393 of 393 equal (stdout, every work counter, proof hashes) |
+| `... --debug` | 377 of 377 equal |
+| `scripts/scaling_lane.sh -j 4` | ok, every line within its threshold |
+| `scripts/factor_lane.sh` | ok, 90 runs, 36 proofs VERIFIED |
+| `scripts/e2e_lane.sh -j 4` | PASS (266 AGREE, 3 UNCHECKED, 0 DIFFER; 42 of 42 solver controls) |
+
+The two diff lanes ran on `b4d5d11e` (dev `215e8da9`, the same lanes equal on `c6ca8921` and earlier builds); the last
+commit changes only the heap budget's poll, which is installed under `--max-heap-mb` alone, and no lane sets one.
+Without a time limit `poll_armed` reads no clock (only the stop-signal flag), so the search is the same bytes: both
+lanes equal with no work counter moved, and the stdout and `.pbp` of every instruction count in section 3 identical to
+main's.
+
+### 5. The heap budget passed between two readings (crosswords 19, agent-hashcons's addition)
+
+D-0277 section 8 found crosswords 19.05 dying under `ulimit -v` 10 GiB with `--max-heap-mb 8192`, on main as on its
+code. Reproduced (`safe.sh`: 10 GiB, `-f`, proof, 300 s): rc 134 at 161 s, 9.16 GB RSS. A probe logging each SIGVTALRM
+poll (`/proc/self/statm` and `Gc.quick_stat`) shows what passes the budget: after the forced cycle at 142 s the heap
+OCaml counts in use (`heap_words`) read 7 049 then 7 261 ... 8 060 MB, every reading under 8 192, the estimate of D-0200
+with it, while `top_heap_words` went 8 171 -> 8 924 MB, the RSS with it (8 191 -> 8 945 MB) and the address space
+9 484 -> 10 238 MB, where it died. No allocation jumped past a poll: OCaml 5.1 keeps the pools a sweep frees MAPPED and
+resident, and they are not in `heap_words`, so the budget read the heap in use while the process held 0.9 GB more. (A
+first attempt that read `heap_words` live and forced cycles inside D-0200's floor changed nothing: rc 134 at 156 s. A
+second read `top_heap_words`: crosswords then exited 5 at 144 s, but that figure is a high-water mark, and
+test_proof.ml's D-0200 (b) failed: a 32 MB array allocated and freed (given back by munmap) left it past the budget for
+good, so every later poll would refuse.)
+
+The fix (`Encoding.poll_heap`, `resident_words`): the SIGVTALRM poll also reads the RESIDENT memory
+(`/proc/self/statm`, 4 KiB pages) and refuses the run when it is past the budget, with one more line saying the resident
+figure, the heap in use, and that the rest is memory the collector freed and keeps. `heap_overrun` (the alarm's and
+the declaration check's rule, D-0200) is unchanged, and so is its test. Result on crosswords 19 under 10 GiB: exit 5 at
+175 s, 8.39 GB peak RSS ("the process holds 8192 MB more resident than at its start ... the heap in use is 7061 MB"; the startup resident set, taken when the guard is installed, is not charged: without that an 8 MB budget, test_endtoend.ml D-0200 lane, was refused at 13 MB). **This changes behaviour
+under `--max-heap-mb` only** (no default, D-0065): a run whose resident memory passes its budget while the heap in use
+sits under it is refused when it passes it, where it used to go on until the address space ran out or, under the
+harness's 16 GiB, to its time limit (crosswords 19 now exits 5 at about 150 s instead of being stopped by TERM at 365 s
+with nothing printed). The resident set also counts the binary, the minor heap and C buffers (174 MB on crosswords at
+99 s), so the refusal comes a little before the heap figure would reach the budget. Its own commits.
+
+D-0263's 60 widest instances (`/scratch/arthur/wide-runs/widest60.lst`), main `f2f86cf9` against the final release, at
+`BAGUETTE_NODE_LIMIT=100`, `--max-heap-mb 8192`, 16 GiB, with the proof (`w60.sh`, `w60_summary.txt`): 58 the same
+(52 exit 0 with identical stdout, 4 exit 5 both, 1 exit 2, 1 timeout), and **2 that the resident reading now refuses**:
+2014 and 2019 liner-sf-repositioning tp7_10 and tp7_12, which main ran to the node limit with `=====UNKNOWN=====` at
+9.2 and 10.7 GB peak RSS under an 8 GiB budget, and the final binary refuses at 8.2 GB resident (7.4 and 7.0 GB in use).
+Neither had an answer to lose; under a 10 GiB address space main's tp7_12 run would have died.
+
+The test
+(`test_endtoend.ml`): a 2 000-variable, 40 000-row model (77 MB answered) under `ulimit -v` 1 GB and a 16 MB budget,
+exit 5 with the wording and no `Fatal error`, with and without the proof; answered without a budget.
+
+### 6. The wide rows: what the estimate reaches, and what it does not
+
+Built (`Encoding.check_row`, `reserve_objective`): before a row over an order-encoded variable is built, a LOWER bound of
+its words, 12 per literal (a cons, a pair, the literal's record and its `Ge` block: what the finished list holds, the
+test measures 12 by `Obj.reachable_words` in both of `expand_int_lin_le`'s paths and for `linear_terms_int_lin_le`),
+plus a disequality's first row while its second is built, is added to what D-0263 reserved, and past the memory the run
+has the run is refused (exit 5, `Will_not_fit`, naming the variable). The objective line, held until the `.opb`'s header
+is written, is reserved for the run. Rows under 2^16 literals are not checked. Peak RSS per literal of one row, measured
+(`row_rss.txt`, order encoding forced, 2^20 to 2^22): 18 words for one `int_lin_le` row with the proof, 31 per value for
+an `int_lin_eq` pair, 34 for a `int_lin_ne` pair (24 without the proof), 21 for the objective line, 30 per threshold for
+array_int_maximum (D-0263 reserves 20).
+
+What it does NOT reach: the three fuzz models still die at `ulimit -v 4000000` (2202_100 under bits and 3206_229: rc
+134; 3201_243: exit 5 on a caught `Out_of_memory`). Their counted lower bounds sit below the 3.9 GB they have: 2202's
+`int_lin_eq` rows over x1 and x2 are 21.7 M literals, 2.1 GB counted, while the run reaches 7.5 GB of heap top building
+them (the rendered text, the garbage of the row just written, the collector's headroom); 3206 dies inside
+array_int_maximum's per-value construction (3.2 GB live at 2^24, 4.0 GB top, D-0263 reserves 2.7 GB); 3201 dies in its
+first proof lines over the 16.8 M-wide x0, in the search, after the compile. A bound that refused them would not be a
+lower bound, and D-0263's guarantee (no run that could finish is refused) rests on it. A forced full collection after
+each row of 2^22 literals or more was tried and changed nothing (each died inside one row). What removes the peak is
+building a row without its list (lazy order literals, M18-coverage-T9), or a default heap budget, which D-0263 left to
+the user.
+
+The fuzz lane on the final code (`scripts/fuzz_lane.sh`, the worktree's dev build; `fuzz/` in the results directory):
+
+| run | result |
+|---|---|
+| default size, every stream, seed 1, `-j 4` | 0 disagreements (the `limit` stream: 30 runs stopped under `--no-proof`, every one claiming nothing) |
+| `wide` 2 000, seed 2, `-j 4` | **2 MEMCAP** (3200_355: `int_div` over a 16.8 M-wide variable that all_different keeps on the order encoding; 3200_981: `array_int_maximum(x0, [x0, x0])` over 16.8 M values: the shapes above), 0 past the time limit, 1 354 ok, 164 exit 5, 114 refused, 95 refused at parse |
+| `limit` 2 000, seed 2 | 1 disagreement, NOT this record's: 3001_450, `solve minimize X` with X declared `4..4`, stopped at node 1 by `-t 1`: the `.opb` is `min: +4 ;` and veripb rejects `conclusion BOUNDS 4 INF` at line 4; main `f2f86cf9` writes the same proof and is rejected the same way (stopped by `BAGUETTE_NODE_LIMIT=0`). Cross-session request filed. 1 659 stopped with the proof, 479 stopped under `--no-proof`, every one claiming nothing |
+| `wide` 2 000 under `BAGUETTE_ARITH_SPLIT=bits`, seed 2 | **2 MEMCAP**, the same two models as the default run (the bits split does not touch them), 0 past the time limit, 1 476 ok, 6 exit 5, 150 refused, 95 refused at parse (the default arithmetic threshold; D-0276's own 2202_100 still dies on the final binary, rc 134, section 6) |
+
+With `-j 4` the stream's chunks are not D-0263's (`-j 16`), so its two MEMCAP models are other draws of the same two
+shapes.
+
+### 7. Tests
+
+`test_endtoend.ml`: D-0278 (23 checks): the binary stopped inside a propagator's loop (K = 1, `at=propagation`) and inside
+the 1UIP walk (K = 3, `at=analysis`), with and without the proof: exit 0, the `limit: reached` line, nothing claimed on
+stdout, veripb `VERIFIED NO CONCLUSION`; without `--time-limit` the knob changes nothing; a knob that is not a positive
+count is refused (exit 2). The row estimate's lower bound (three shapes) and its refusal under a 0 MB budget. The heap
+budget under a tight `ulimit -v` (section 5). `tools/fuzz/streams.py`'s `limit` stream runs its tiny `-t` again under
+`--no-proof` with the same claims and no proof (the same `ms`, so it draws nothing more and its models are those of every
+earlier seed).
+
+### 8. Reverting
+
+Each piece is its own commit on `wave124-deadline`: `d25b5958` (`Deadline.poll` and its sites, the knob), `cfc38a24`
+(coarser polls), `c6ca8921` (element's `hole_facts`, the trace sites, SPEC), `76db48d0` (the parse ticks), `df615dc8` and
+`9b50a69a` (the discarded-row tick, the row estimate, the objective reservation), `f1c71c8e`, `b4d5d11e` and `190f2a05` (the heap
+budget's resident reading and its test; behaviour under `--max-heap-mb`), `5294102b` (tests), `4b9824ca` (the fuzz `limit`
+stream). Reverting `190f2a05`, `b4d5d11e` and `f1c71c8e`'s encoding.ml hunk restores D-0200's budget exactly; nothing here changes
+the default configuration's answers or bytes (section 4).
