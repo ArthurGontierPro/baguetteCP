@@ -76,3 +76,16 @@ the lane prints. A row whose lane failed says why in Settings.
 | 2026-11-28 | D-0266 | `f5ebf475` (the series branch: main `d2e66b6`, the same source as `676ebd0`, plus a WORKLOG claim) | `aedfd1c6` (release, the series binary) | fataepyc-06, -j 8, 542 s; lane rc 0, 36 proofs verified | 196 / 122 / 222 / 147 | 92.6 / 38.1 / 88.8 / 37.6 | 153 / 143 / 182 / 174 | 57.3 / 30.4 / 51.6 / 26.7 | 13.2 / 9.22 / 12.5 / 8.64 | 94.6 / 17.9 / 135 / 18.1 |
 | 2026-11-27 | D-0256 | `3e60e8c` (main; the branch adds only the lane) | `c79a6b06` (release) | fataepyc-06, -j 8, 389 s; lane rc 1: costas14's `--cdcl` proof REJECTED | 196 / 122 / 222 / 147 | 92.6 / 38.1 / 88.8 / 37.6 | 153 / 143 / 182 / 174 | 57.3 / 30.4 / 51.6 / 26.7 | 13.2 / 9.22 / 12.5 / 8.64 | 94.6 / 17.9 / 135 / 18.1 |
 | 2026-11-23 | D-0207 (by hand, before the lane) | `3dc1a81` | `f244c35a` (release) | the same files; default only; per node on the same tree, cumulative not given | 503 / 416 / not run / not run | 115 / 59 / not run / not run | 592 / 581 / not run / not run | 66 / 37 / not run / not run | not run | not given |
+
+The rows of D-0266 and D-0256 are equal to the three digits shown, on two binaries. Checked by D-0281
+(2026-11-30): neither was copied. Each is the row its own lane printed, D-0266's in
+`/cluster/arthur/baguette-results/series-20261128/factor.log` (binary `aedfd1c6`, commit `f5ebf475`, 542 s)
+and D-0256's in `/scratch/arthur/factor-runs/run2/factor.txt` on fataepyc-06 (binary `c79a6b06`, 389 s;
+copied to `/cluster/arthur/baguette-results/readme/factor_d0256_run2.txt`). D-0266's lane compares each of
+its 36 lines with the reference recorded on `c79a6b06`, and the instructions per unit moved by 0.22 % at
+most (rcpsp11_66, `--cdcl` with proof), with the same node and failure counts except sat3_200_3 under `--cdcl`
+(3 357 nodes and 2 490 failures against 3 358 and 2 491). The lane runs every
+configuration under `--fixed-search` (pinned in `6b127c2c`, M19-config-T1), so D-0261's change of the
+default does not reach it, and nothing merged between `3e60e8c` and `676ebd0` changed the per-node work on
+these nine instances. The one difference between the two runs is a verdict: costas14's `--cdcl` proof,
+REJECTED on `c79a6b06`, is VERIFIED on `aedfd1c6` (D-0257).
