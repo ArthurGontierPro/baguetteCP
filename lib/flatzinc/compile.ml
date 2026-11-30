@@ -1323,6 +1323,680 @@ let post_global_cardinality ctx pos (xs : Model.operand list) (cover : int array
   let p = Gcc.make store encoding ~cover:cover_rows (List.map Var.of_int movable) in
   [ (fun id -> Propagator.pack ~id (module Gcc : Propagator.S with type t = Gcc.t) p) ]
 
+(* =============================================================== regular (M7-T28)
+
+   `baguette_regular(x, Q, smin, d, q0, F, s)` (D-0146 section 3): a DFA over the
+   letters x, with (n + 1) * Q state flags s as store variables. The rows are
+   lib/core/prop/regular.ml's header, posted in this order:
+
+     ALO_i, AMO_i   for every layer i = 0..n (the flags' exactly-one)
+     START, ACCEPT
+     FWD(i, q, R)   per layer i < n, state q, symbol run R of x_i's declared hull
+
+   and the backward chains B(i, q', R) go to [Encoding.add_root_lemma], which derives
+   them as `rup` when the proof starts -- derived, not posted, so a wrong one is a
+   refused line and not a stronger model (D-0146 section 3.2).
+
+   A SYMBOL RUN is a maximal stretch of consecutive values of the hull whose columns of
+   the table are identical. Every argument the proof makes about a value holds for its
+   whole run, so one row per run is exact, and a hull wider than the alphabet costs at
+   most two all-fail runs rather than a row per value.
+
+   Refused with a position: a table that is not Q rows, a transition outside 0..Q, a
+   start or an accepting state outside 1..Q, and flags that are not (n + 1) * Q
+   Booleans declared on 0..1 (the library introduces them; a hand-written .fzn that
+   gets them wrong is told so). A letter that is a constant is a [Regular.Fixed]: no
+   literal, one run. *)
+let post_regular ctx pos (r : Model.regular) =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let builtin = "baguette_regular" in
+  let nq = r.Model.r_nq in
+  let xs = Array.of_list r.Model.r_xs and flags = Array.of_list r.Model.r_flags in
+  let n = Array.length xs in
+  let decl i =
+    let d = Store.get store (Var.of_int i) in
+    (Domain.lo d, Domain.hi d)
+  in
+  if nq < 1 then
+    Error.failf pos "builtin `%s`: Q is %d; an automaton needs a state" builtin nq;
+  if Array.length r.Model.r_delta mod nq <> 0 then
+    Error.failf pos "builtin `%s`: the transition table has %d entries, not Q = %d rows"
+      builtin
+      (Array.length r.Model.r_delta)
+      nq;
+  Array.iter
+    (fun t ->
+      if t < 0 || t > nq then
+        Error.failf pos "builtin `%s`: a transition goes to %d, outside 0..%d" builtin t
+          nq)
+    r.Model.r_delta;
+  if r.Model.r_q0 < 1 || r.Model.r_q0 > nq then
+    Error.failf pos "builtin `%s`: the start state %d is outside 1..%d" builtin
+      r.Model.r_q0 nq;
+  Array.iter
+    (fun f ->
+      if f < 1 || f > nq then
+        Error.failf pos "builtin `%s`: the accepting state %d is outside 1..%d" builtin
+          f nq)
+    r.Model.r_final;
+  if Array.length flags <> (n + 1) * nq then
+    Error.failf pos
+      "builtin `%s`: %d state flags for %d letters and Q = %d; there must be %d" builtin
+      (Array.length flags) n nq
+      ((n + 1) * nq);
+  let fvars =
+    Array.map
+      (function
+        | Model.Var i when decl i = (0, 1) -> Var.of_int i
+        | _ ->
+            Error.failf pos
+              "builtin `%s`: a state flag is not a Boolean variable declared on 0..1"
+              builtin)
+      flags
+  in
+  let flit i q = Lit.ge (Store.name store fvars.((i * nq) + q - 1)) 1 in
+  let cells =
+    Array.map
+      (function
+        | Model.Const c -> Regular.Fixed c
+        | Model.Var i ->
+            let dlo, dhi = decl i in
+            Regular.Letter { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi })
+      xs
+  in
+  let w = Array.length r.Model.r_delta / nq in
+  let step q v =
+    let k = v - r.Model.r_smin in
+    if k < 0 || k >= w then 0 else r.Model.r_delta.(((q - 1) * w) + k)
+  in
+  let states = List.init nq (fun k -> k + 1) in
+  let runs i =
+    let lo, hi =
+      match cells.(i) with
+      | Regular.Fixed c -> (c, c)
+      | Regular.Letter { dlo; dhi; _ } -> (dlo, dhi)
+    in
+    let same u v = List.for_all (fun q -> step q u = step q v) states in
+    let rec go a v acc =
+      if v > hi then List.rev ((a, hi) :: acc)
+      else if same a v then go a (v + 1) acc
+      else go v (v + 1) ((a, v - 1) :: acc)
+    in
+    go lo (lo + 1) []
+  in
+  let notin i (a, b) =
+    match cells.(i) with
+    | Regular.Fixed _ -> []
+    | Regular.Letter { name; dlo; dhi; _ } ->
+        (if a > dlo then [ Lit.negate (Lit.ge name a) ] else [])
+        @ if b < dhi then [ Lit.ge name (b + 1) ] else []
+  in
+  let add c = ignore (Encoding.add_constraint encoding c : int) in
+  for i = 0 to n do
+    add (Opb.ge (List.map (fun q -> (1, flit i q)) states) 1);
+    add (Opb.ge (List.map (fun q -> (1, Lit.negate (flit i q))) states) (nq - 1))
+  done;
+  add (Opb.clause [ flit 0 r.Model.r_q0 ]);
+  add
+    (Opb.ge
+       (List.map
+          (fun f -> (1, flit n f))
+          (List.sort_uniq compare (Array.to_list r.Model.r_final)))
+       1);
+  for i = 0 to n - 1 do
+    let rs = runs i in
+    List.iter
+      (fun q ->
+        List.iter
+          (fun (a, b) ->
+            let t = step q a in
+            add
+              (Opb.clause
+                 ((Lit.negate (flit i q) :: notin i (a, b))
+                 @ if t > 0 then [ flit (i + 1) t ] else [])))
+          rs)
+      states;
+    List.iter
+      (fun q' ->
+        List.iter
+          (fun (a, b) ->
+            let preds = List.filter (fun q -> step q a = q') states in
+            Encoding.add_root_lemma encoding
+              (Opb.clause
+                 ((Lit.negate (flit (i + 1) q') :: notin i (a, b))
+                 @ List.map (fun q -> flit i q) preds)))
+          rs)
+      states
+  done;
+  let letters =
+    Array.to_list
+      (Array.map (function Model.Var i -> Some i | Model.Const _ -> None) xs)
+    |> List.filter_map Fun.id
+  in
+  let aliased = List.length (List.sort_uniq compare letters) <> List.length letters in
+  let p =
+    Regular.make store ~xs:cells ~nq ~smin:r.Model.r_smin ~delta:r.Model.r_delta
+      ~q0:r.Model.r_q0
+      ~final:(Array.to_list r.Model.r_final)
+      ~flags:fvars
+  in
+  if aliased then
+    [
+      (fun id ->
+        Propagator.pack ~id
+          (module Regular.Aliased : Propagator.S with type t = Regular.t)
+          p);
+    ]
+  else
+    [
+      (fun id ->
+        Propagator.pack ~idempotent:true ~id
+          (module Regular : Propagator.S with type t = Regular.t)
+          p);
+    ]
+
+(* --------------------------------------------------------------- inverse (M7-T28)
+
+   `baguette_inverse(f, fmin, g, gmin)` (D-0146 section 7, D-0151 section 2): the
+   CHANNEL rows lib/core/prop/inverse.ml's header states, over the order literals of
+   both arrays, and the propagator. A constant in either array is a [Inverse.Fixed]:
+   every literal about it is folded here to true (the row is not written) or false (it
+   is dropped from the row), so a constant that contradicts the relation leaves an
+   empty row, which is the false row -- the right answer. *)
+let post_inverse ctx pos (iv : Model.inverse) =
+  let { cx_m = m; cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let cell = function
+    | Model.Const c -> Inverse.Fixed c
+    | Model.Var i ->
+        let d = Store.get store (Var.of_int i) in
+        Inverse.Cell
+          {
+            var = Var.of_int i;
+            name = name_of ctx pos i;
+            dlo = Domain.lo d;
+            dhi = Domain.hi d;
+          }
+  in
+  let f = Array.of_list (List.map cell iv.Model.inv_f)
+  and g = Array.of_list (List.map cell iv.Model.inv_g) in
+  let fmin = iv.Model.inv_fmin and gmin = iv.Model.inv_gmin in
+  let nf = Array.length f and ng = Array.length g in
+  (* A disjunct: the constant true (the row holds), the constant false (dropped), or
+     literals. *)
+  let ne c v =
+    match c with
+    | Inverse.Fixed k -> if k = v then `F else `T
+    | Inverse.Cell { name; dlo; dhi; _ } ->
+        if v < dlo || v > dhi then `T
+        else if dlo = dhi then `F
+        else `L (Encoding.ne_clause_lits ~name ~decl_lo:dlo ~decl_hi:dhi v)
+  and ge c v =
+    match c with
+    | Inverse.Fixed k -> if k >= v then `T else `F
+    | Inverse.Cell { name; dlo; dhi; _ } ->
+        if v <= dlo then `T else if v > dhi then `F else `L [ Lit.ge name v ]
+  and le c v =
+    match c with
+    | Inverse.Fixed k -> if k <= v then `T else `F
+    | Inverse.Cell { name; dlo; dhi; _ } ->
+        if v >= dhi then `T
+        else if v < dlo then `F
+        else `L [ Lit.negate (Lit.ge name (v + 1)) ]
+  in
+  let row parts =
+    if not (List.mem `T parts) then
+      let lits = List.concat_map (function `L l -> l | `T | `F -> []) parts in
+      ignore (Encoding.add_constraint encoding (Opb.clause lits) : int)
+  in
+  let gmax = gmin + ng - 1 and fmax = fmin + nf - 1 in
+  Array.iter
+    (fun c ->
+      row [ ge c gmin ];
+      row [ le c gmax ])
+    f;
+  Array.iter
+    (fun c ->
+      row [ ge c fmin ];
+      row [ le c fmax ])
+    g;
+  Array.iteri
+    (fun kf cf ->
+      let i = fmin + kf in
+      Array.iteri
+        (fun kg cg ->
+          let j = gmin + kg in
+          (* CH(i, j): f_i = j -> g_j = i; CH'(j, i): g_j = i -> f_i = j *)
+          row [ ne cf j; ge cg i ];
+          row [ ne cf j; le cg i ];
+          row [ ne cg i; ge cf j ];
+          row [ ne cg i; le cf j ])
+        g)
+    f;
+  let p = Inverse.make ~f ~fmin ~g ~gmin in
+  (* Idempotent only when no variable occurs twice across the two arrays: an aliased
+     variable is two cells one removal changes at once, and the second pass can then
+     owe the first one more (inverse.ml's header argues I-P2, the fixpoint invariant
+     that a second run changes nothing, per cell). *)
+  let ops =
+    List.filter_map
+      (function Model.Var i -> Some i | Model.Const _ -> None)
+      (iv.Model.inv_f @ iv.Model.inv_g)
+  in
+  let idempotent = List.length (List.sort_uniq compare ops) = List.length ops in
+  (* STAGE 2 (D-0146 section 7.3, D-0151 section 2): both arrays are permutations, so
+     all_different over each is IMPLIED, and lib/core/prop/alldiff.ml over it brings the
+     matching's pruning the channel cannot see (a pigeonhole). Its derivations cite the
+     pairwise rows `x <> v \/ z <> v`, which this .opb does not state: they are ROOT
+     LEMMAS, each `rup` from the two channel rows CH(i, v) and CH(k, v) (or from the
+     restriction rows, for a v outside the other index set), registered with
+     [Encoding.add_cited_lemma] and handed to alldiff through its lemma-row hook. One
+     instance per array over its variables, when they are pairwise distinct (a repeat
+     is the involution's or a unification's, and Alldiff's Hall test is by name), and
+     when the model does not already post all_different over the same set (its model
+     rows would make this one a duplicate). A constant in the array is left to the
+     channel. *)
+  let stage2 (arr : Model.operand list) =
+    let is =
+      List.filter_map (function Model.Var i -> Some i | Model.Const _ -> None) arr
+    in
+    let set = List.sort_uniq compare is in
+    let posted =
+      List.exists
+        (fun (c : Model.constr) ->
+          match c.Model.k with
+          | Model.All_different xs ->
+              List.sort_uniq compare
+                (List.filter_map
+                   (function Model.Var i -> Some i | Model.Const _ -> None)
+                   xs)
+              = set
+          | _ -> false)
+        m.Model.constraints
+    in
+    if List.length set < 2 || List.length set <> List.length is || posted then []
+    else
+      let names = List.map (name_of ctx pos) is in
+      List.iter
+        (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
+        names;
+      let decl i =
+        let d = Store.get store (Var.of_int i) in
+        (Domain.lo d, Domain.hi d)
+      in
+      let rec pairs = function
+        | [] -> []
+        | x :: rest -> List.map (fun z -> (x, z)) rest @ pairs rest
+      in
+      let lemma_rows =
+        List.concat_map
+          (fun (x, z) ->
+            let (xlo, xhi), (zlo, zhi) = (decl x, decl z) in
+            let nx = name_of ctx pos x and nz = name_of ctx pos z in
+            List.init
+              (max 0 (min xhi zhi - max xlo zlo + 1))
+              (fun k ->
+                let v = max xlo zlo + k in
+                let c =
+                  Opb.clause
+                    (Encoding.ne_clause_lits ~name:nx ~decl_lo:xlo ~decl_hi:xhi v
+                    @ Encoding.ne_clause_lits ~name:nz ~decl_lo:zlo ~decl_hi:zhi v)
+                in
+                ((nx, nz, v), Encoding.add_cited_lemma encoding c)))
+          (pairs is)
+      in
+      let a =
+        Alldiff.make ~lemma_rows store encoding ~rows:[] (List.map Var.of_int is)
+      in
+      [
+        (fun id ->
+          Propagator.pack ~id (module Alldiff : Propagator.S with type t = Alldiff.t) a);
+      ]
+  in
+  (fun id ->
+    Propagator.pack ~idempotent ~id
+      (module Inverse : Propagator.S with type t = Inverse.t)
+      p)
+  :: (stage2 iv.Model.inv_f @ stage2 iv.Model.inv_g)
+
+(* ---------------------------------------------------------------- member (M7-T28)
+
+   `baguette_member(x, y, b)` (D-0151 section 3, D-0159, D-0170): the rows
+   lib/core/prop/member.ml's header states, in this order -- OR over the selectors, then
+   per position k, [a, b] the overlap of the two DECLARED hulls (M7-T34, member
+   without width-proportional rows):
+
+     ~b_k \/ [x_k >= a]   ~b_k \/ ~[x_k >= b+1]   ~b_k \/ [y >= a]   ~b_k \/ ~[y >= b+1]
+     F_k   sum_{v=a+1..b} ([x_k >= v] + ~[y >= v]) + (b - a) ~b_k >= b - a
+     G_k   the same with x_k and y swapped
+
+   a constant literal folded (a clause it makes true not written), a big-M row only when
+   b > a, and the single row `~b_k` when the hulls are disjoint. At most six rows per
+   position whatever the width (D-0170). The threshold clauses, two per value of the
+   overlap, are not posted: they are lemmas member.ml writes into the proof where a
+   line needs one (D-0159 posted them here). A position whose x_k IS y has no rows:
+   b_k is free.
+
+   Refused with a position: a selector count other than one per position, and a
+   selector that is not a Boolean variable declared on 0..1, distinct from the others
+   and from x and y (the library introduces them; a hand-written .fzn that gets them
+   wrong is told so). *)
+let post_member ctx pos (mb : Model.member) =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let builtin = "baguette_member" in
+  let decl i =
+    let d = Store.get store (Var.of_int i) in
+    (Domain.lo d, Domain.hi d)
+  in
+  let xs = Array.of_list mb.Model.mem_x and bs = Array.of_list mb.Model.mem_b in
+  let n = Array.length xs in
+  if Array.length bs <> n then
+    Error.failf pos
+      "builtin `%s`: %d selectors for %d positions; there must be one each" builtin
+      (Array.length bs) n;
+  let letters =
+    List.filter_map
+      (function Model.Var i -> Some i | Model.Const _ -> None)
+      (mb.Model.mem_y :: mb.Model.mem_x)
+  in
+  let svars =
+    Array.map
+      (function
+        | Model.Var i when decl i = (0, 1) && not (List.mem i letters) -> i
+        | _ ->
+            Error.failf pos
+              "builtin `%s`: a selector is not a Boolean variable declared on 0..1 and \
+               distinct from x and y"
+              builtin)
+      bs
+  in
+  if List.length (List.sort_uniq compare (Array.to_list svars)) <> n then
+    Error.failf pos "builtin `%s`: a selector occurs twice" builtin;
+  let cell = function
+    | Model.Const c -> Member.Fixed c
+    | Model.Var i ->
+        let dlo, dhi = decl i in
+        Member.Cell { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi }
+  in
+  let cx = Array.map cell xs and cy = cell mb.Model.mem_y in
+  let hull = function
+    | Member.Fixed c -> (c, c)
+    | Member.Cell { dlo; dhi; _ } -> (dlo, dhi)
+  in
+  let blit k = Lit.ge (name_of ctx pos svars.(k)) 1 in
+  let or_row = Encoding.add_constraint encoding (Opb.clause (List.init n blit)) in
+  let same a b =
+    match (a, b) with
+    | Member.Cell { var = u; _ }, Member.Cell { var = w; _ } -> Var.equal u w
+    | _ -> false
+  in
+  (* [c >= v] as the constant true, the constant false, or a literal. *)
+  let ge c v =
+    match c with
+    | Member.Fixed k -> if k >= v then `T else `F
+    | Member.Cell { name; dlo; dhi; _ } ->
+        if v <= dlo then `T else if v > dhi then `F else `L (Lit.ge name v)
+  in
+  let not_ = function `T -> `F | `F -> `T | `L l -> `L (Lit.negate l) in
+  let clause parts =
+    if not (List.mem `T parts) then
+      let lits = List.filter_map (function `L l -> Some l | `T | `F -> None) parts in
+      ignore (Encoding.add_constraint encoding (Opb.clause lits) : int)
+  in
+  (* sum_{v = a+1..b} ([p >= v] + ~[q >= v]) + (b - a) ~b_k >= b - a: p - q >= 0 over
+     the overlap's rungs, both being in [a, b]. Every [v] is a rung of both: a cell in
+     the overlap with b > a is a variable. *)
+  let big_m nb p q a b =
+    if b > a then
+      let rung c v = match ge c v with `L l -> l | `T | `F -> assert false in
+      let terms =
+        List.concat_map
+          (fun v -> [ (1, rung p v); (1, Lit.negate (rung q v)) ])
+          (List.init (b - a) (fun i -> a + 1 + i))
+      in
+      ignore
+        (Encoding.add_constraint encoding (Opb.ge (terms @ [ (b - a, nb) ]) (b - a))
+          : int)
+  in
+  Array.iteri
+    (fun k c ->
+      if not (same c cy) then
+        let nb = Lit.negate (blit k) in
+        let lx, hx = hull c and ly, hy = hull cy in
+        let a = max lx ly and b = min hx hy in
+        if a > b then clause [ `L nb ]
+        else (
+          (* x_k and y in [a, b] under b_k *)
+          clause [ `L nb; ge c a ];
+          clause [ `L nb; not_ (ge c (b + 1)) ];
+          clause [ `L nb; ge cy a ];
+          clause [ `L nb; not_ (ge cy (b + 1)) ];
+          (* F_k, G_k: x_k - y >= 0 and y - x_k >= 0 over the overlap's rungs *)
+          big_m nb c cy a b;
+          big_m nb cy c a b))
+    cx;
+  let aliased = List.length (List.sort_uniq compare letters) <> List.length letters in
+  let p = Member.make store ~xs:cx ~y:cy ~sels:(Array.map Var.of_int svars) ~or_row in
+  if aliased then
+    [
+      (fun id ->
+        Propagator.pack ~id
+          (module Member.Aliased : Propagator.S with type t = Member.t)
+          p);
+    ]
+  else
+    [
+      (fun id ->
+        Propagator.pack ~idempotent:true ~id
+          (module Member : Propagator.S with type t = Member.t)
+          p);
+    ]
+
+(* ------------------------------------------------------- table (M18-coverage-T1)
+
+   `baguette_table(x, t, s)`, D-0206 section 2, one selector s_t per tuple: ALO over the
+   selectors, and per tuple one DEF row `k ~s_t + sum_i ([x_i >= t_i] + ~[x_i >= t_i +
+   1]) >= k`, a literal a declared bound makes true dropped, the row the unit `~s_t`
+   when one is false (a value outside a declared hull, or a constant cell that differs),
+   and no row when none is left. Rows in tuple order, after ALO. *)
+let post_table ctx pos (tb : Model.table) =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let builtin = "baguette_table" in
+  let decl i =
+    let d = Store.get store (Var.of_int i) in
+    (Domain.lo d, Domain.hi d)
+  in
+  let xs = Array.of_list tb.Model.tab_x and ss = Array.of_list tb.Model.tab_s in
+  let n = Array.length xs and nt = Array.length ss in
+  if Array.length tb.Model.tab_t <> n * nt then
+    Error.failf pos
+      "builtin `%s`: %d tuple values for %d tuples of %d; there must be one per cell"
+      builtin (Array.length tb.Model.tab_t) nt n;
+  let letters =
+    List.filter_map
+      (function Model.Var i -> Some i | Model.Const _ -> None)
+      tb.Model.tab_x
+  in
+  let svars =
+    Array.map
+      (function
+        | Model.Var i when decl i = (0, 1) && not (List.mem i letters) -> i
+        | _ ->
+            Error.failf pos
+              "builtin `%s`: a selector is not a Boolean variable declared on 0..1 and \
+               distinct from x"
+              builtin)
+      ss
+  in
+  if List.length (List.sort_uniq compare (Array.to_list svars)) <> nt then
+    Error.failf pos "builtin `%s`: a selector occurs twice" builtin;
+  let cells =
+    Array.map
+      (function
+        | Model.Const c -> Table.Fixed c
+        | Model.Var i ->
+            let dlo, dhi = decl i in
+            Table.Cell { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi })
+      xs
+  in
+  let slit k = Lit.ge (name_of ctx pos svars.(k)) 1 in
+  ignore (Encoding.add_constraint encoding (Opb.clause (List.init nt slit)) : int);
+  for k = 0 to nt - 1 do
+    match Table.def_lits cells (Array.sub tb.Model.tab_t (k * n) n) with
+    | None ->
+        ignore
+          (Encoding.add_constraint encoding (Opb.clause [ Lit.negate (slit k) ]) : int)
+    | Some [] -> ()
+    | Some ls ->
+        let kk = List.length ls in
+        ignore
+          (Encoding.add_constraint encoding
+             (Opb.ge ((kk, Lit.negate (slit k)) :: List.map (fun l -> (1, l)) ls) kk)
+            : int)
+  done;
+  let aliased = List.length (List.sort_uniq compare letters) <> List.length letters in
+  let p =
+    Table.make store ~xs:cells ~tuples:tb.Model.tab_t ~sels:(Array.map Var.of_int svars)
+  in
+  if aliased then
+    [
+      (fun id ->
+        Propagator.pack ~id
+          (module Table.Aliased : Propagator.S with type t = Table.t)
+          p);
+    ]
+  else
+    [
+      (fun id ->
+        Propagator.pack ~idempotent:true ~id
+          (module Table : Propagator.S with type t = Table.t)
+          p);
+    ]
+
+(* ----------------------------------------------------- circuit (M18-coverage-T3)
+
+   `baguette_circuit(succ, pos, root)`, D-0217 section 2 and lib/core/prop/circuit.ml's
+   header: the successors succ, and MTZ position variables pos for the n - 1 nodes other
+   than the root (succ_u = v -> pos_v = pos_u + 1). The rows: per node u and declared
+   successor v (v <> u, v in S), GE(u, v) and LE(u, v) when neither is the root, LE(r,
+   v) from the root, END(u) into it, the guard `n ~[succ_u >= v] + n [succ_u >= v+1]`
+   over succ_u's order literals, and pos expanded as any linear term. A declared value
+   outside S, or u itself, gets a unit row (mznlib's restrictions usually leave none); a
+   constant successor that is one is the empty row. Rows node by node, values
+   increasing, GE before LE. *)
+let post_circuit ctx pos (c : Model.circuit) =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let builtin = "baguette_circuit" in
+  let xs = Array.of_list c.Model.cir_x and ps = Array.of_list c.Model.cir_pos in
+  let n = Array.length xs and root = c.Model.cir_root in
+  if n < 2 then Error.failf pos "builtin `%s`: fewer than two nodes" builtin;
+  if Array.length ps <> n - 1 then
+    Error.failf pos "builtin `%s`: %d positions for %d nodes; there must be n - 1"
+      builtin (Array.length ps) n;
+  let cell_of = function
+    | Model.Const k -> Circuit.Fixed k
+    | Model.Var i ->
+        let d = Store.get store (Var.of_int i) in
+        Circuit.Cell
+          {
+            var = Var.of_int i;
+            name = name_of ctx pos i;
+            dlo = Domain.lo d;
+            dhi = Domain.hi d;
+          }
+  in
+  let succ = Array.map cell_of xs and pcells = Array.map cell_of ps in
+  let pvars =
+    List.filter_map
+      (function Model.Var i -> Some i | Model.Const _ -> None)
+      c.Model.cir_pos
+  and svars =
+    List.filter_map
+      (function Model.Var i -> Some i | Model.Const _ -> None)
+      c.Model.cir_x
+  in
+  if
+    List.length (List.sort_uniq compare pvars) <> List.length pvars
+    || List.exists (fun i -> List.mem i svars) pvars
+  then
+    Error.failf pos
+      "builtin `%s`: a position occurs twice, or is also a successor; the library \
+       introduces them fresh"
+      builtin;
+  (* The big-M of the guards is n, valid only over positions inside 1..n-1. *)
+  Array.iter
+    (function
+      | Circuit.Fixed k ->
+          if k < 1 || k > n - 1 then
+            Error.failf pos "builtin `%s`: a constant position outside 1..%d" builtin
+              (n - 1)
+      | Circuit.Cell { dlo; dhi; _ } ->
+          if dlo < 1 || dhi > n - 1 then
+            Error.failf pos
+              "builtin `%s`: a position declared outside 1..%d (the library declares \
+               them 1..n-1)"
+              builtin (n - 1))
+    pcells;
+  let add row = Encoding.add_constraint encoding (Opb.normalise row) in
+  (* sum n * guard + sum coeff * pos >= rhs, pos given as (coeff, node offset). *)
+  let row ~guard ~pterms ~rhs =
+    let vterms, fixed =
+      List.fold_left
+        (fun (vt, fx) (co, k) ->
+          match pcells.(k - 1) with
+          | Circuit.Fixed v -> (vt, fx + (co * v))
+          | Circuit.Cell { name; _ } -> ((co, name) :: vt, fx))
+        ([], 0) pterms
+    in
+    let lits, const = Encoding.linear_terms_int_lin_le encoding (List.rev vterms) in
+    Opb.ge (List.map (fun g -> (n, g)) guard @ lits) (rhs - const - fixed)
+  in
+  let ge = Array.make (n * n) (-1) and le = Array.make (n * n) (-1) in
+  Array.iteri
+    (fun k sc ->
+      let self = root + k in
+      let declared v =
+        match sc with
+        | Circuit.Fixed c -> v = c
+        | Circuit.Cell { var; _ } -> Domain.mem (Store.get store var) v
+      in
+      (* The values R removes, each its own unit row. *)
+      (match sc with
+      | Circuit.Fixed c ->
+          if c < root || c > root + n - 1 || c = self then
+            ignore (Encoding.add_constraint encoding (Opb.clause []) : int)
+      | Circuit.Cell { name; dlo; dhi; _ } ->
+          if dlo < root then
+            ignore
+              (Encoding.add_constraint encoding (Opb.clause [ Lit.ge name root ]) : int);
+          if dhi > root + n - 1 then
+            ignore
+              (Encoding.add_constraint encoding
+                 (Opb.clause [ Lit.negate (Lit.ge name (root + n)) ])
+                : int);
+          if declared self then
+            ignore
+              (Encoding.add_constraint encoding (Opb.clause (Circuit.guard sc self))
+                : int));
+      for j = 0 to n - 1 do
+        let v = root + j in
+        if j <> k && declared v then
+          let guard = Circuit.guard sc v in
+          if j = 0 then le.(k * n) <- add (row ~guard ~pterms:[ (1, k) ] ~rhs:(n - 1))
+          else if k = 0 then le.(j) <- add (row ~guard ~pterms:[ (-1, j) ] ~rhs:(-1))
+          else (
+            ge.((k * n) + j) <- add (row ~guard ~pterms:[ (1, j); (-1, k) ] ~rhs:1);
+            le.((k * n) + j) <- add (row ~guard ~pterms:[ (1, k); (-1, j) ] ~rhs:(-1)))
+      done)
+    succ;
+  let p = Circuit.make ~root ~succ ~pos:pcells ~ge ~le in
+  [
+    (fun id ->
+      Propagator.pack ~advise:Circuit.advisor ~id
+        (module Circuit : Propagator.S with type t = Circuit.t)
+        p);
+  ]
+
+(* ============================================ end of the mznlib globals (M7-T28 on) *)
 let compile (m : Model.t) : t =
   (* The objective (branch and bound, M5-T1), resolved to a model variable index and a
      direction, or refused. The
@@ -1540,675 +2214,6 @@ let compile (m : Model.t) : t =
     }
   in
 
-  (* =============================================================== regular (M7-T28)
-
-     `baguette_regular(x, Q, smin, d, q0, F, s)` (D-0146 section 3): a DFA over the
-     letters x, with (n + 1) * Q state flags s as store variables. The rows are
-     lib/core/prop/regular.ml's header, posted in this order:
-
-       ALO_i, AMO_i   for every layer i = 0..n (the flags' exactly-one)
-       START, ACCEPT
-       FWD(i, q, R)   per layer i < n, state q, symbol run R of x_i's declared hull
-
-     and the backward chains B(i, q', R) go to [Encoding.add_root_lemma], which derives
-     them as `rup` when the proof starts -- derived, not posted, so a wrong one is a
-     refused line and not a stronger model (D-0146 section 3.2).
-
-     A SYMBOL RUN is a maximal stretch of consecutive values of the hull whose columns of
-     the table are identical. Every argument the proof makes about a value holds for its
-     whole run, so one row per run is exact, and a hull wider than the alphabet costs at
-     most two all-fail runs rather than a row per value.
-
-     Refused with a position: a table that is not Q rows, a transition outside 0..Q, a
-     start or an accepting state outside 1..Q, and flags that are not (n + 1) * Q
-     Booleans declared on 0..1 (the library introduces them; a hand-written .fzn that
-     gets them wrong is told so). A letter that is a constant is a [Regular.Fixed]: no
-     literal, one run. *)
-  let post_regular pos (r : Model.regular) =
-    let builtin = "baguette_regular" in
-    let nq = r.Model.r_nq in
-    let xs = Array.of_list r.Model.r_xs and flags = Array.of_list r.Model.r_flags in
-    let n = Array.length xs in
-    let decl i =
-      let d = Store.get store (Var.of_int i) in
-      (Domain.lo d, Domain.hi d)
-    in
-    if nq < 1 then
-      Error.failf pos "builtin `%s`: Q is %d; an automaton needs a state" builtin nq;
-    if Array.length r.Model.r_delta mod nq <> 0 then
-      Error.failf pos "builtin `%s`: the transition table has %d entries, not Q = %d rows"
-        builtin
-        (Array.length r.Model.r_delta)
-        nq;
-    Array.iter
-      (fun t ->
-        if t < 0 || t > nq then
-          Error.failf pos "builtin `%s`: a transition goes to %d, outside 0..%d" builtin t
-            nq)
-      r.Model.r_delta;
-    if r.Model.r_q0 < 1 || r.Model.r_q0 > nq then
-      Error.failf pos "builtin `%s`: the start state %d is outside 1..%d" builtin
-        r.Model.r_q0 nq;
-    Array.iter
-      (fun f ->
-        if f < 1 || f > nq then
-          Error.failf pos "builtin `%s`: the accepting state %d is outside 1..%d" builtin
-            f nq)
-      r.Model.r_final;
-    if Array.length flags <> (n + 1) * nq then
-      Error.failf pos
-        "builtin `%s`: %d state flags for %d letters and Q = %d; there must be %d" builtin
-        (Array.length flags) n nq
-        ((n + 1) * nq);
-    let fvars =
-      Array.map
-        (function
-          | Model.Var i when decl i = (0, 1) -> Var.of_int i
-          | _ ->
-              Error.failf pos
-                "builtin `%s`: a state flag is not a Boolean variable declared on 0..1"
-                builtin)
-        flags
-    in
-    let flit i q = Lit.ge (Store.name store fvars.((i * nq) + q - 1)) 1 in
-    let cells =
-      Array.map
-        (function
-          | Model.Const c -> Regular.Fixed c
-          | Model.Var i ->
-              let dlo, dhi = decl i in
-              Regular.Letter { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi })
-        xs
-    in
-    let w = Array.length r.Model.r_delta / nq in
-    let step q v =
-      let k = v - r.Model.r_smin in
-      if k < 0 || k >= w then 0 else r.Model.r_delta.(((q - 1) * w) + k)
-    in
-    let states = List.init nq (fun k -> k + 1) in
-    let runs i =
-      let lo, hi =
-        match cells.(i) with
-        | Regular.Fixed c -> (c, c)
-        | Regular.Letter { dlo; dhi; _ } -> (dlo, dhi)
-      in
-      let same u v = List.for_all (fun q -> step q u = step q v) states in
-      let rec go a v acc =
-        if v > hi then List.rev ((a, hi) :: acc)
-        else if same a v then go a (v + 1) acc
-        else go v (v + 1) ((a, v - 1) :: acc)
-      in
-      go lo (lo + 1) []
-    in
-    let notin i (a, b) =
-      match cells.(i) with
-      | Regular.Fixed _ -> []
-      | Regular.Letter { name; dlo; dhi; _ } ->
-          (if a > dlo then [ Lit.negate (Lit.ge name a) ] else [])
-          @ if b < dhi then [ Lit.ge name (b + 1) ] else []
-    in
-    let add c = ignore (Encoding.add_constraint encoding c : int) in
-    for i = 0 to n do
-      add (Opb.ge (List.map (fun q -> (1, flit i q)) states) 1);
-      add (Opb.ge (List.map (fun q -> (1, Lit.negate (flit i q))) states) (nq - 1))
-    done;
-    add (Opb.clause [ flit 0 r.Model.r_q0 ]);
-    add
-      (Opb.ge
-         (List.map
-            (fun f -> (1, flit n f))
-            (List.sort_uniq compare (Array.to_list r.Model.r_final)))
-         1);
-    for i = 0 to n - 1 do
-      let rs = runs i in
-      List.iter
-        (fun q ->
-          List.iter
-            (fun (a, b) ->
-              let t = step q a in
-              add
-                (Opb.clause
-                   ((Lit.negate (flit i q) :: notin i (a, b))
-                   @ if t > 0 then [ flit (i + 1) t ] else [])))
-            rs)
-        states;
-      List.iter
-        (fun q' ->
-          List.iter
-            (fun (a, b) ->
-              let preds = List.filter (fun q -> step q a = q') states in
-              Encoding.add_root_lemma encoding
-                (Opb.clause
-                   ((Lit.negate (flit (i + 1) q') :: notin i (a, b))
-                   @ List.map (fun q -> flit i q) preds)))
-            rs)
-        states
-    done;
-    let letters =
-      Array.to_list
-        (Array.map (function Model.Var i -> Some i | Model.Const _ -> None) xs)
-      |> List.filter_map Fun.id
-    in
-    let aliased = List.length (List.sort_uniq compare letters) <> List.length letters in
-    let p =
-      Regular.make store ~xs:cells ~nq ~smin:r.Model.r_smin ~delta:r.Model.r_delta
-        ~q0:r.Model.r_q0
-        ~final:(Array.to_list r.Model.r_final)
-        ~flags:fvars
-    in
-    if aliased then
-      [
-        (fun id ->
-          Propagator.pack ~id
-            (module Regular.Aliased : Propagator.S with type t = Regular.t)
-            p);
-      ]
-    else
-      [
-        (fun id ->
-          Propagator.pack ~idempotent:true ~id
-            (module Regular : Propagator.S with type t = Regular.t)
-            p);
-      ]
-  in
-  (* --------------------------------------------------------------- inverse (M7-T28)
-
-     `baguette_inverse(f, fmin, g, gmin)` (D-0146 section 7, D-0151 section 2): the
-     CHANNEL rows lib/core/prop/inverse.ml's header states, over the order literals of
-     both arrays, and the propagator. A constant in either array is a [Inverse.Fixed]:
-     every literal about it is folded here to true (the row is not written) or false (it
-     is dropped from the row), so a constant that contradicts the relation leaves an
-     empty row, which is the false row -- the right answer. *)
-  let post_inverse pos (iv : Model.inverse) =
-    let cell = function
-      | Model.Const c -> Inverse.Fixed c
-      | Model.Var i ->
-          let d = Store.get store (Var.of_int i) in
-          Inverse.Cell
-            {
-              var = Var.of_int i;
-              name = name_of ctx pos i;
-              dlo = Domain.lo d;
-              dhi = Domain.hi d;
-            }
-    in
-    let f = Array.of_list (List.map cell iv.Model.inv_f)
-    and g = Array.of_list (List.map cell iv.Model.inv_g) in
-    let fmin = iv.Model.inv_fmin and gmin = iv.Model.inv_gmin in
-    let nf = Array.length f and ng = Array.length g in
-    (* A disjunct: the constant true (the row holds), the constant false (dropped), or
-       literals. *)
-    let ne c v =
-      match c with
-      | Inverse.Fixed k -> if k = v then `F else `T
-      | Inverse.Cell { name; dlo; dhi; _ } ->
-          if v < dlo || v > dhi then `T
-          else if dlo = dhi then `F
-          else `L (Encoding.ne_clause_lits ~name ~decl_lo:dlo ~decl_hi:dhi v)
-    and ge c v =
-      match c with
-      | Inverse.Fixed k -> if k >= v then `T else `F
-      | Inverse.Cell { name; dlo; dhi; _ } ->
-          if v <= dlo then `T else if v > dhi then `F else `L [ Lit.ge name v ]
-    and le c v =
-      match c with
-      | Inverse.Fixed k -> if k <= v then `T else `F
-      | Inverse.Cell { name; dlo; dhi; _ } ->
-          if v >= dhi then `T
-          else if v < dlo then `F
-          else `L [ Lit.negate (Lit.ge name (v + 1)) ]
-    in
-    let row parts =
-      if not (List.mem `T parts) then
-        let lits = List.concat_map (function `L l -> l | `T | `F -> []) parts in
-        ignore (Encoding.add_constraint encoding (Opb.clause lits) : int)
-    in
-    let gmax = gmin + ng - 1 and fmax = fmin + nf - 1 in
-    Array.iter
-      (fun c ->
-        row [ ge c gmin ];
-        row [ le c gmax ])
-      f;
-    Array.iter
-      (fun c ->
-        row [ ge c fmin ];
-        row [ le c fmax ])
-      g;
-    Array.iteri
-      (fun kf cf ->
-        let i = fmin + kf in
-        Array.iteri
-          (fun kg cg ->
-            let j = gmin + kg in
-            (* CH(i, j): f_i = j -> g_j = i; CH'(j, i): g_j = i -> f_i = j *)
-            row [ ne cf j; ge cg i ];
-            row [ ne cf j; le cg i ];
-            row [ ne cg i; ge cf j ];
-            row [ ne cg i; le cf j ])
-          g)
-      f;
-    let p = Inverse.make ~f ~fmin ~g ~gmin in
-    (* Idempotent only when no variable occurs twice across the two arrays: an aliased
-       variable is two cells one removal changes at once, and the second pass can then
-       owe the first one more (inverse.ml's header argues I-P2, the fixpoint invariant
-       that a second run changes nothing, per cell). *)
-    let ops =
-      List.filter_map
-        (function Model.Var i -> Some i | Model.Const _ -> None)
-        (iv.Model.inv_f @ iv.Model.inv_g)
-    in
-    let idempotent = List.length (List.sort_uniq compare ops) = List.length ops in
-    (* STAGE 2 (D-0146 section 7.3, D-0151 section 2): both arrays are permutations, so
-       all_different over each is IMPLIED, and lib/core/prop/alldiff.ml over it brings the
-       matching's pruning the channel cannot see (a pigeonhole). Its derivations cite the
-       pairwise rows `x <> v \/ z <> v`, which this .opb does not state: they are ROOT
-       LEMMAS, each `rup` from the two channel rows CH(i, v) and CH(k, v) (or from the
-       restriction rows, for a v outside the other index set), registered with
-       [Encoding.add_cited_lemma] and handed to alldiff through its lemma-row hook. One
-       instance per array over its variables, when they are pairwise distinct (a repeat
-       is the involution's or a unification's, and Alldiff's Hall test is by name), and
-       when the model does not already post all_different over the same set (its model
-       rows would make this one a duplicate). A constant in the array is left to the
-       channel. *)
-    let stage2 (arr : Model.operand list) =
-      let is =
-        List.filter_map (function Model.Var i -> Some i | Model.Const _ -> None) arr
-      in
-      let set = List.sort_uniq compare is in
-      let posted =
-        List.exists
-          (fun (c : Model.constr) ->
-            match c.Model.k with
-            | Model.All_different xs ->
-                List.sort_uniq compare
-                  (List.filter_map
-                     (function Model.Var i -> Some i | Model.Const _ -> None)
-                     xs)
-                = set
-            | _ -> false)
-          m.Model.constraints
-      in
-      if List.length set < 2 || List.length set <> List.length is || posted then []
-      else
-        let names = List.map (name_of ctx pos) is in
-        List.iter
-          (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
-          names;
-        let decl i =
-          let d = Store.get store (Var.of_int i) in
-          (Domain.lo d, Domain.hi d)
-        in
-        let rec pairs = function
-          | [] -> []
-          | x :: rest -> List.map (fun z -> (x, z)) rest @ pairs rest
-        in
-        let lemma_rows =
-          List.concat_map
-            (fun (x, z) ->
-              let (xlo, xhi), (zlo, zhi) = (decl x, decl z) in
-              let nx = name_of ctx pos x and nz = name_of ctx pos z in
-              List.init
-                (max 0 (min xhi zhi - max xlo zlo + 1))
-                (fun k ->
-                  let v = max xlo zlo + k in
-                  let c =
-                    Opb.clause
-                      (Encoding.ne_clause_lits ~name:nx ~decl_lo:xlo ~decl_hi:xhi v
-                      @ Encoding.ne_clause_lits ~name:nz ~decl_lo:zlo ~decl_hi:zhi v)
-                  in
-                  ((nx, nz, v), Encoding.add_cited_lemma encoding c)))
-            (pairs is)
-        in
-        let a =
-          Alldiff.make ~lemma_rows store encoding ~rows:[] (List.map Var.of_int is)
-        in
-        [
-          (fun id ->
-            Propagator.pack ~id (module Alldiff : Propagator.S with type t = Alldiff.t) a);
-        ]
-    in
-    (fun id ->
-      Propagator.pack ~idempotent ~id
-        (module Inverse : Propagator.S with type t = Inverse.t)
-        p)
-    :: (stage2 iv.Model.inv_f @ stage2 iv.Model.inv_g)
-  in
-  (* ---------------------------------------------------------------- member (M7-T28)
-
-     `baguette_member(x, y, b)` (D-0151 section 3, D-0159, D-0170): the rows
-     lib/core/prop/member.ml's header states, in this order -- OR over the selectors, then
-     per position k, [a, b] the overlap of the two DECLARED hulls (M7-T34, member
-     without width-proportional rows):
-
-       ~b_k \/ [x_k >= a]   ~b_k \/ ~[x_k >= b+1]   ~b_k \/ [y >= a]   ~b_k \/ ~[y >= b+1]
-       F_k   sum_{v=a+1..b} ([x_k >= v] + ~[y >= v]) + (b - a) ~b_k >= b - a
-       G_k   the same with x_k and y swapped
-
-     a constant literal folded (a clause it makes true not written), a big-M row only when
-     b > a, and the single row `~b_k` when the hulls are disjoint. At most six rows per
-     position whatever the width (D-0170). The threshold clauses, two per value of the
-     overlap, are not posted: they are lemmas member.ml writes into the proof where a
-     line needs one (D-0159 posted them here). A position whose x_k IS y has no rows:
-     b_k is free.
-
-     Refused with a position: a selector count other than one per position, and a
-     selector that is not a Boolean variable declared on 0..1, distinct from the others
-     and from x and y (the library introduces them; a hand-written .fzn that gets them
-     wrong is told so). *)
-  let post_member pos (mb : Model.member) =
-    let builtin = "baguette_member" in
-    let decl i =
-      let d = Store.get store (Var.of_int i) in
-      (Domain.lo d, Domain.hi d)
-    in
-    let xs = Array.of_list mb.Model.mem_x and bs = Array.of_list mb.Model.mem_b in
-    let n = Array.length xs in
-    if Array.length bs <> n then
-      Error.failf pos
-        "builtin `%s`: %d selectors for %d positions; there must be one each" builtin
-        (Array.length bs) n;
-    let letters =
-      List.filter_map
-        (function Model.Var i -> Some i | Model.Const _ -> None)
-        (mb.Model.mem_y :: mb.Model.mem_x)
-    in
-    let svars =
-      Array.map
-        (function
-          | Model.Var i when decl i = (0, 1) && not (List.mem i letters) -> i
-          | _ ->
-              Error.failf pos
-                "builtin `%s`: a selector is not a Boolean variable declared on 0..1 and \
-                 distinct from x and y"
-                builtin)
-        bs
-    in
-    if List.length (List.sort_uniq compare (Array.to_list svars)) <> n then
-      Error.failf pos "builtin `%s`: a selector occurs twice" builtin;
-    let cell = function
-      | Model.Const c -> Member.Fixed c
-      | Model.Var i ->
-          let dlo, dhi = decl i in
-          Member.Cell { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi }
-    in
-    let cx = Array.map cell xs and cy = cell mb.Model.mem_y in
-    let hull = function
-      | Member.Fixed c -> (c, c)
-      | Member.Cell { dlo; dhi; _ } -> (dlo, dhi)
-    in
-    let blit k = Lit.ge (name_of ctx pos svars.(k)) 1 in
-    let or_row = Encoding.add_constraint encoding (Opb.clause (List.init n blit)) in
-    let same a b =
-      match (a, b) with
-      | Member.Cell { var = u; _ }, Member.Cell { var = w; _ } -> Var.equal u w
-      | _ -> false
-    in
-    (* [c >= v] as the constant true, the constant false, or a literal. *)
-    let ge c v =
-      match c with
-      | Member.Fixed k -> if k >= v then `T else `F
-      | Member.Cell { name; dlo; dhi; _ } ->
-          if v <= dlo then `T else if v > dhi then `F else `L (Lit.ge name v)
-    in
-    let not_ = function `T -> `F | `F -> `T | `L l -> `L (Lit.negate l) in
-    let clause parts =
-      if not (List.mem `T parts) then
-        let lits = List.filter_map (function `L l -> Some l | `T | `F -> None) parts in
-        ignore (Encoding.add_constraint encoding (Opb.clause lits) : int)
-    in
-    (* sum_{v = a+1..b} ([p >= v] + ~[q >= v]) + (b - a) ~b_k >= b - a: p - q >= 0 over
-       the overlap's rungs, both being in [a, b]. Every [v] is a rung of both: a cell in
-       the overlap with b > a is a variable. *)
-    let big_m nb p q a b =
-      if b > a then
-        let rung c v = match ge c v with `L l -> l | `T | `F -> assert false in
-        let terms =
-          List.concat_map
-            (fun v -> [ (1, rung p v); (1, Lit.negate (rung q v)) ])
-            (List.init (b - a) (fun i -> a + 1 + i))
-        in
-        ignore
-          (Encoding.add_constraint encoding (Opb.ge (terms @ [ (b - a, nb) ]) (b - a))
-            : int)
-    in
-    Array.iteri
-      (fun k c ->
-        if not (same c cy) then
-          let nb = Lit.negate (blit k) in
-          let lx, hx = hull c and ly, hy = hull cy in
-          let a = max lx ly and b = min hx hy in
-          if a > b then clause [ `L nb ]
-          else (
-            (* x_k and y in [a, b] under b_k *)
-            clause [ `L nb; ge c a ];
-            clause [ `L nb; not_ (ge c (b + 1)) ];
-            clause [ `L nb; ge cy a ];
-            clause [ `L nb; not_ (ge cy (b + 1)) ];
-            (* F_k, G_k: x_k - y >= 0 and y - x_k >= 0 over the overlap's rungs *)
-            big_m nb c cy a b;
-            big_m nb cy c a b))
-      cx;
-    let aliased = List.length (List.sort_uniq compare letters) <> List.length letters in
-    let p = Member.make store ~xs:cx ~y:cy ~sels:(Array.map Var.of_int svars) ~or_row in
-    if aliased then
-      [
-        (fun id ->
-          Propagator.pack ~id
-            (module Member.Aliased : Propagator.S with type t = Member.t)
-            p);
-      ]
-    else
-      [
-        (fun id ->
-          Propagator.pack ~idempotent:true ~id
-            (module Member : Propagator.S with type t = Member.t)
-            p);
-      ]
-  in
-  (* ------------------------------------------------------- table (M18-coverage-T1)
-
-     `baguette_table(x, t, s)`, D-0206 section 2, one selector s_t per tuple: ALO over the
-     selectors, and per tuple one DEF row `k ~s_t + sum_i ([x_i >= t_i] + ~[x_i >= t_i +
-     1]) >= k`, a literal a declared bound makes true dropped, the row the unit `~s_t`
-     when one is false (a value outside a declared hull, or a constant cell that differs),
-     and no row when none is left. Rows in tuple order, after ALO. *)
-  let post_table pos (tb : Model.table) =
-    let builtin = "baguette_table" in
-    let decl i =
-      let d = Store.get store (Var.of_int i) in
-      (Domain.lo d, Domain.hi d)
-    in
-    let xs = Array.of_list tb.Model.tab_x and ss = Array.of_list tb.Model.tab_s in
-    let n = Array.length xs and nt = Array.length ss in
-    if Array.length tb.Model.tab_t <> n * nt then
-      Error.failf pos
-        "builtin `%s`: %d tuple values for %d tuples of %d; there must be one per cell"
-        builtin (Array.length tb.Model.tab_t) nt n;
-    let letters =
-      List.filter_map
-        (function Model.Var i -> Some i | Model.Const _ -> None)
-        tb.Model.tab_x
-    in
-    let svars =
-      Array.map
-        (function
-          | Model.Var i when decl i = (0, 1) && not (List.mem i letters) -> i
-          | _ ->
-              Error.failf pos
-                "builtin `%s`: a selector is not a Boolean variable declared on 0..1 and \
-                 distinct from x"
-                builtin)
-        ss
-    in
-    if List.length (List.sort_uniq compare (Array.to_list svars)) <> nt then
-      Error.failf pos "builtin `%s`: a selector occurs twice" builtin;
-    let cells =
-      Array.map
-        (function
-          | Model.Const c -> Table.Fixed c
-          | Model.Var i ->
-              let dlo, dhi = decl i in
-              Table.Cell { var = Var.of_int i; name = name_of ctx pos i; dlo; dhi })
-        xs
-    in
-    let slit k = Lit.ge (name_of ctx pos svars.(k)) 1 in
-    ignore (Encoding.add_constraint encoding (Opb.clause (List.init nt slit)) : int);
-    for k = 0 to nt - 1 do
-      match Table.def_lits cells (Array.sub tb.Model.tab_t (k * n) n) with
-      | None ->
-          ignore
-            (Encoding.add_constraint encoding (Opb.clause [ Lit.negate (slit k) ]) : int)
-      | Some [] -> ()
-      | Some ls ->
-          let kk = List.length ls in
-          ignore
-            (Encoding.add_constraint encoding
-               (Opb.ge ((kk, Lit.negate (slit k)) :: List.map (fun l -> (1, l)) ls) kk)
-              : int)
-    done;
-    let aliased = List.length (List.sort_uniq compare letters) <> List.length letters in
-    let p =
-      Table.make store ~xs:cells ~tuples:tb.Model.tab_t ~sels:(Array.map Var.of_int svars)
-    in
-    if aliased then
-      [
-        (fun id ->
-          Propagator.pack ~id
-            (module Table.Aliased : Propagator.S with type t = Table.t)
-            p);
-      ]
-    else
-      [
-        (fun id ->
-          Propagator.pack ~idempotent:true ~id
-            (module Table : Propagator.S with type t = Table.t)
-            p);
-      ]
-  in
-  (* ----------------------------------------------------- circuit (M18-coverage-T3)
-
-     `baguette_circuit(succ, pos, root)`, D-0217 section 2 and lib/core/prop/circuit.ml's
-     header: the successors succ, and MTZ position variables pos for the n - 1 nodes other
-     than the root (succ_u = v -> pos_v = pos_u + 1). The rows: per node u and declared
-     successor v (v <> u, v in S), GE(u, v) and LE(u, v) when neither is the root, LE(r,
-     v) from the root, END(u) into it, the guard `n ~[succ_u >= v] + n [succ_u >= v+1]`
-     over succ_u's order literals, and pos expanded as any linear term. A declared value
-     outside S, or u itself, gets a unit row (mznlib's restrictions usually leave none); a
-     constant successor that is one is the empty row. Rows node by node, values
-     increasing, GE before LE. *)
-  let post_circuit pos (c : Model.circuit) =
-    let builtin = "baguette_circuit" in
-    let xs = Array.of_list c.Model.cir_x and ps = Array.of_list c.Model.cir_pos in
-    let n = Array.length xs and root = c.Model.cir_root in
-    if n < 2 then Error.failf pos "builtin `%s`: fewer than two nodes" builtin;
-    if Array.length ps <> n - 1 then
-      Error.failf pos "builtin `%s`: %d positions for %d nodes; there must be n - 1"
-        builtin (Array.length ps) n;
-    let cell_of = function
-      | Model.Const k -> Circuit.Fixed k
-      | Model.Var i ->
-          let d = Store.get store (Var.of_int i) in
-          Circuit.Cell
-            {
-              var = Var.of_int i;
-              name = name_of ctx pos i;
-              dlo = Domain.lo d;
-              dhi = Domain.hi d;
-            }
-    in
-    let succ = Array.map cell_of xs and pcells = Array.map cell_of ps in
-    let pvars =
-      List.filter_map
-        (function Model.Var i -> Some i | Model.Const _ -> None)
-        c.Model.cir_pos
-    and svars =
-      List.filter_map
-        (function Model.Var i -> Some i | Model.Const _ -> None)
-        c.Model.cir_x
-    in
-    if
-      List.length (List.sort_uniq compare pvars) <> List.length pvars
-      || List.exists (fun i -> List.mem i svars) pvars
-    then
-      Error.failf pos
-        "builtin `%s`: a position occurs twice, or is also a successor; the library \
-         introduces them fresh"
-        builtin;
-    (* The big-M of the guards is n, valid only over positions inside 1..n-1. *)
-    Array.iter
-      (function
-        | Circuit.Fixed k ->
-            if k < 1 || k > n - 1 then
-              Error.failf pos "builtin `%s`: a constant position outside 1..%d" builtin
-                (n - 1)
-        | Circuit.Cell { dlo; dhi; _ } ->
-            if dlo < 1 || dhi > n - 1 then
-              Error.failf pos
-                "builtin `%s`: a position declared outside 1..%d (the library declares \
-                 them 1..n-1)"
-                builtin (n - 1))
-      pcells;
-    let add row = Encoding.add_constraint encoding (Opb.normalise row) in
-    (* sum n * guard + sum coeff * pos >= rhs, pos given as (coeff, node offset). *)
-    let row ~guard ~pterms ~rhs =
-      let vterms, fixed =
-        List.fold_left
-          (fun (vt, fx) (co, k) ->
-            match pcells.(k - 1) with
-            | Circuit.Fixed v -> (vt, fx + (co * v))
-            | Circuit.Cell { name; _ } -> ((co, name) :: vt, fx))
-          ([], 0) pterms
-      in
-      let lits, const = Encoding.linear_terms_int_lin_le encoding (List.rev vterms) in
-      Opb.ge (List.map (fun g -> (n, g)) guard @ lits) (rhs - const - fixed)
-    in
-    let ge = Array.make (n * n) (-1) and le = Array.make (n * n) (-1) in
-    Array.iteri
-      (fun k sc ->
-        let self = root + k in
-        let declared v =
-          match sc with
-          | Circuit.Fixed c -> v = c
-          | Circuit.Cell { var; _ } -> Domain.mem (Store.get store var) v
-        in
-        (* The values R removes, each its own unit row. *)
-        (match sc with
-        | Circuit.Fixed c ->
-            if c < root || c > root + n - 1 || c = self then
-              ignore (Encoding.add_constraint encoding (Opb.clause []) : int)
-        | Circuit.Cell { name; dlo; dhi; _ } ->
-            if dlo < root then
-              ignore
-                (Encoding.add_constraint encoding (Opb.clause [ Lit.ge name root ]) : int);
-            if dhi > root + n - 1 then
-              ignore
-                (Encoding.add_constraint encoding
-                   (Opb.clause [ Lit.negate (Lit.ge name (root + n)) ])
-                  : int);
-            if declared self then
-              ignore
-                (Encoding.add_constraint encoding (Opb.clause (Circuit.guard sc self))
-                  : int));
-        for j = 0 to n - 1 do
-          let v = root + j in
-          if j <> k && declared v then
-            let guard = Circuit.guard sc v in
-            if j = 0 then le.(k * n) <- add (row ~guard ~pterms:[ (1, k) ] ~rhs:(n - 1))
-            else if k = 0 then le.(j) <- add (row ~guard ~pterms:[ (-1, j) ] ~rhs:(-1))
-            else (
-              ge.((k * n) + j) <- add (row ~guard ~pterms:[ (1, j); (-1, k) ] ~rhs:1);
-              le.((k * n) + j) <- add (row ~guard ~pterms:[ (1, k); (-1, j) ] ~rhs:(-1)))
-        done)
-      succ;
-    let p = Circuit.make ~root ~succ ~pos:pcells ~ge ~le in
-    [
-      (fun id ->
-        Propagator.pack ~advise:Circuit.advisor ~id
-          (module Circuit : Propagator.S with type t = Circuit.t)
-          p);
-    ]
-  in
-  (* ============================================ end of the mznlib globals (M7-T28 on) *)
   (* ------------------------------------------------------------ maximum, minimum (M4-T9)
 
      `array_int_maximum(m, xs)` / `array_int_minimum(m, xs)`, as lib/core/prop/maxmin.ml's
@@ -2992,11 +2997,11 @@ let compile (m : Model.t) : t =
             | Model.Array_int_element (i, vs, c) -> post_array_int_element pos i vs c
             | Model.Array_int_maximum (mo, xs) -> post_maxmin pos ~dir:Maxmin.Max mo xs
             | Model.Array_int_minimum (mo, xs) -> post_maxmin pos ~dir:Maxmin.Min mo xs
-            | Model.Regular r -> post_regular pos r (* M7-T28, D-0146 *)
-            | Model.Inverse iv -> post_inverse pos iv (* M7-T28, D-0151 *)
-            | Model.Member mb -> post_member pos mb (* M7-T28, D-0159 *)
-            | Model.Table tb -> post_table pos tb (* M18-coverage-T1, D-0206 *)
-            | Model.Circuit c -> post_circuit pos c (* M18-coverage-T3, D-0217 *)
+            | Model.Regular r -> post_regular ctx pos r (* M7-T28, D-0146 *)
+            | Model.Inverse iv -> post_inverse ctx pos iv (* M7-T28, D-0151 *)
+            | Model.Member mb -> post_member ctx pos mb (* M7-T28, D-0159 *)
+            | Model.Table tb -> post_table ctx pos tb (* M18-coverage-T1, D-0206 *)
+            | Model.Circuit c -> post_circuit ctx pos c (* M18-coverage-T3, D-0217 *)
           with Checked.Overflow msg ->
             reject_row pos
               ~what:
