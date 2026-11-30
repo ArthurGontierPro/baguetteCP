@@ -674,21 +674,25 @@ let hole_line_of t (e : Store.entry) v =
    derivations in turn under both values: a bits pruning is not RUP, and nothing measured
    it otherwise.
 
-   Why only the named citations, and why that is sound. A gap line is needed by a later
-   line that unit-propagates through it; no [pol] cites a trace line by id (D-0269 section
-   1). A consumer that pins the variable to ONE value (a dead tuple's DEF row, a second
-   element's position, a channelled `x = v`) needs no gap line: the maker's own rows
-   refute the pin given the entry's facts, which are earlier trail entries with lines of
-   their own. A consumer that pins an INTERVAL, which is a bound settled across the gap,
-   does need it, because unit propagation over the rows cannot reach the run's far end
-   from one bound (D-0288 measured it: writing no gap line at all, `none`, made veripb
-   refuse 13 of the model suite's runs, at the settle line, and `none` was then removed).
-   A settle is the one place a hole is named, and that is where `lazy` writes the line,
-   before the line that cites it, at the entry's own level so the wipe that undoes the
-   entry retires it. Clause learning folds a hole only into a settle (Analysis's fold),
-   so the line is on the page before the learned clause's [rup]. Were a consumer ever
-   missed, the failure is a REJECTED proof at the consuming line, never an accepted wrong
-   one: a missing line only shrinks what the checker can derive.
+   Which consumers need the line. A gap line is needed by a later line that
+   unit-propagates through it; no [pol] cites a trace line by id (D-0269 section 1). A
+   bound settled across the gap needs it, because unit propagation over the rows cannot
+   reach the run's far end from one bound: writing no gap line at all (`none`, measured
+   by D-0288 and then removed) made veripb refuse 13 of the model suite's runs at the
+   settle line. A settle and the decision bridge are where a hole is NAMED, and that is
+   where `lazy` writes the line, before the line that cites it, at the entry's own level
+   so the wipe that undoes the entry retires it. Clause learning folds a hole only into a
+   settle (Analysis's fold).
+
+   `lazy` IS NOT SOUND, and is a measurement knob, never a candidate default (D-0288
+   section 6): a propagator that READS the hole (D-0075: element's rule 2 over an index
+   another element punched, table's dead tuples, regular, inverse, circuit) cites the
+   hole-puncher's REASON through [Store.remover] at propagation time, and that citation
+   never reaches this module, so the gap line it rests on is not written. On
+   2020_stable-goods_s-d6 (two elements over one index) veripb refused line 974 of the
+   `lazy` proof for that reason. A missing line only shrinks what the checker can
+   derive, so the failure is a REJECTED proof, never an accepted wrong one. Making
+   `lazy` sound needs that read recorded where it happens, which this switch does not do.
 
    The propagator is untouched: it still builds its reason and its derivations, and
    learning reads the reason, so the search is the same node for node (D-0288 checks the

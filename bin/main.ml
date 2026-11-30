@@ -540,6 +540,9 @@ let usage () =
     "                    default), or at the first line that cites the gap (lazy,";
   prerr_endline
     "                    D-0288). BAGUETTE_DEBUG writes them all whatever this says.";
+  prerr_endline "                    lazy is a measurement knob: it misses a hole another";
+  prerr_endline
+    "                    propagator READ, and veripb refuses one held-out proof.";
   prerr_endline
     "  BAGUETTE_ARITH_SPLIT=values|bits  the case split of int_times and int_div:";
   prerr_endline
