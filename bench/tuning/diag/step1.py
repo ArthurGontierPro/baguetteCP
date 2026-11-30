@@ -119,7 +119,7 @@ def main(argv):
                 w, nd, ins, same = ratios(bc)
                 P("| %s | %d | %d | %s | %s | %s |" % (lab, len(bc), same, dist(w), dist(nd), dist(ins)))
             P("\n95 %% bootstrap interval of the geometric mean, both complete (%s):\n" % mode)
-            P("| pair | wall gm | 95 %% | instr gm | 95 %% | nodes gm | 95 %% | instr/node gm | same tree: n, instr gm | tree changed: n, instr gm, nodes gm |")
+            P("| pair | wall gm | 95 % | instr gm | 95 % | nodes gm | 95 % | instr/node gm | same tree: n, instr gm | tree changed: n, instr gm, nodes gm |")
             P("|---|---|---|---|---|---|---|---|---|---|")
             for arm, base, lab in ps:
                 bc, bi = pair_rows(d, ids, base, arm, m)
