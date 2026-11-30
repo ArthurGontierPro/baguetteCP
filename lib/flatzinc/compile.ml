@@ -1000,6 +1000,7 @@ let name_of ctx pos i =
     Error.failf pos "internal: constraint mentions variable index %d, out of range" i
   else names.(i)
 
+(* A normalised term list over the variables' names, as the .opb rows take it. *)
 let opb_terms ctx pos terms = List.map (fun (c, i) -> (c, name_of ctx pos i)) terms
 let prop_terms terms = List.map (fun (c, i) -> (c, Var.of_int i)) terms
 
@@ -1026,6 +1027,7 @@ let term_bounds ctx pos nterms =
         (c, lo, hi))
     nterms
 
+(* The arithmetic cap on one row: refused with [pos] when its magnitude overflows. *)
 let check_row ctx pos ~what nterms rhs =
   let tb = term_bounds ctx pos nterms in
   if not (Checked.row_fits tb rhs) then
@@ -1052,6 +1054,7 @@ let post_le_as ctx ~pack ~what pos nterms rhs =
     pack ~mixed:(row_bits ctx nterms) (Linear.make ~row_id store (prop_terms nterms) rhs);
   ]
 
+(* int_lin_le, int_le, int_lt: one row and one [Linear] instance. *)
 let post_le ctx pos nterms rhs =
   post_le_as ctx ~pack:pack_linear ~what:"this linear inequality" pos nterms rhs
 
@@ -1991,6 +1994,7 @@ let post_circuit ctx pos (c : Model.circuit) =
         p);
   ]
 
+(* ============================================ end of the mznlib globals (M7-T28 on) *)
 (* ------------------------------------------------------------ maximum, minimum (M4-T9)
 
    `array_int_maximum(m, xs)` / `array_int_minimum(m, xs)`, as lib/core/prop/maxmin.ml's
@@ -2458,12 +2462,14 @@ let post_array_bool_and ctx pos xs r =
   in
   forward @ backward
 
+(* bool_eq(a, b): the two clauses (~a \/ b) and (a \/ ~b). *)
 let post_bool_eq ctx pos a b =
   let builtin = "bool_eq" and pack = pack_bool_eq in
   let fwd = clause ctx ~builtin ~pack pos [ (a, false); (b, true) ] in
   let bwd = clause ctx ~builtin ~pack pos [ (a, true); (b, false) ] in
   fwd @ bwd
 
+(* bool_not(a, b): the two clauses (a \/ b) and (~a \/ ~b). *)
 let post_bool_not ctx pos a b =
   let builtin = "bool_not" and pack = pack_bool_not in
   let fwd = clause ctx ~builtin ~pack pos [ (a, true); (b, true) ] in
@@ -2540,6 +2546,7 @@ let aff_of (op : Model.operand) : Arith.aff =
 let case_of (op : Model.operand) : Arith.case =
   match op with Model.Const n -> Arith.Case_const n | Model.Var j -> Arith.Case_var j
 
+(* A variable's declared hull, as [Arith]'s [~bound] wants it. *)
 let bound ctx i =
   let { cx_bounds = bounds; _ } = ctx in
   bounds.(i)
@@ -2570,6 +2577,7 @@ let post_ge_def ctx pos ~builtin ~pack (e : Model.operand) k b =
   let terms, rhs = difference_terms (Model.Const 0) e ~offset:(Checked.neg k) in
   post_reif_le ctx pos ~builtin ~pack (normalise_terms terms) rhs (Model.Var b)
 
+(* The definitions of the sign and ladder Booleans an arithmetic constraint carries. *)
 let post_aux_defs ctx pos ~builtin ~pack (x : Model.operand) (y : Model.operand)
     (aux : Model.aux) =
   let sign =
@@ -2582,6 +2590,7 @@ let post_aux_defs ctx pos ~builtin ~pack (x : Model.operand) (y : Model.operand)
       (fun (v, b) -> post_ge_def ctx pos ~builtin ~pack y v b)
       aux.Model.y_ge
 
+(* [Arith]'s guarded rows, each one .opb row and one [Linear] instance packed by [pack]. *)
 let post_arith_rows ctx pos ~builtin ~pack (rows : Arith.row list) =
   List.concat_map
     (fun (r : Arith.row) ->
@@ -2654,6 +2663,7 @@ let post_int_div ctx pos x y q aux =
           (Arith.div_rows ~bound:(bound ctx) ~x:(aff_of x) ~y:(case_of y) ~q:(aff_of q)
              ~sign ~ge:aux.Model.y_ge)
 
+(* int_abs(x, z): [Arith.abs_rows] over the sign Boolean, as guarded linear rows. *)
 let post_int_abs ctx pos x z aux =
   let builtin = "int_abs" in
   let defs = post_aux_defs ctx pos ~builtin ~pack:pack_abs_guard x x aux in
@@ -2662,7 +2672,6 @@ let post_int_abs ctx pos x z aux =
   @ post_arith_rows ctx pos ~builtin ~pack:pack_abs_row
       (Arith.abs_rows ~bound:(bound ctx) ~x:(aff_of x) ~z:(aff_of z) ~sign)
 
-(* ============================================ end of the mznlib globals (M7-T28 on) *)
 (* The objective (branch and bound, M5-T1), resolved to a model variable index and a
    direction, or refused. The
    ENCODING half of it happens further down, once the variable is declared: an
