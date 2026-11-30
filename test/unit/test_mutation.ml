@@ -520,7 +520,8 @@ let solve_to_proof ?mutation ?(bits = false) ~dir ~name m =
   let writer =
     match mutation with
     | None -> Writer.create ~comments:false ~audit:true oc
-    | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+    | Some mutation ->
+        Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
   in
   Encoding.start_proof enc writer;
   (* M1-T31: no ambient row to install, so no thunk to fail. *)
@@ -540,7 +541,7 @@ let solve_to_proof ?mutation ?(bits = false) ~dir ~name m =
   in
   let outcome = Search.solve ~engine ~store ~ctx ~check:(independent_check m) () in
   close_out oc;
-  ({ pbp; opb; fired = Writer.mutation_fired writer }, outcome)
+  ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
 
 (* -- root_unsat -----------------------------------------------------------------
    test/models/trivial_unsat.fzn's model: x in 1..3 with x <= 0. Propagation refutes
@@ -663,7 +664,7 @@ let rows_that_refute_alone ~dir ~name m =
   | None -> Cannot_certify Checker.not_found_message
   | Some veripb ->
       let enc, _ = encoding_of m in
-      let rows = Encoding.constraints enc in
+      let rows = Encoding.For_tests.constraints enc in
       let n = Opb.n_checker_constraints rows in
       let opb = Filename.concat dir (name ^ "_cert.opb") in
       let accepted = ref [] in
@@ -714,7 +715,7 @@ let rows_infeasible_by_arithmetic m =
   let enc, _ = encoding_of m in
   List.filter
     (fun c -> Opb.relation c = Opb.Ge && max_attainable_lhs c < Opb.rhs c)
-    (Encoding.constraints enc)
+    (Encoding.For_tests.constraints enc)
 
 (* Assert that no single row of [m] refutes it, i.e. that an instance is fit to carry a
    mutation lane at all. Both halves must agree that there is nothing to find. *)
@@ -847,13 +848,14 @@ let branch_trace ?mutation ?(name = "branch_trace") ~dir () =
   let w =
     match mutation with
     | None -> Writer.create ~comments:false ~audit:true oc
-    | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+    | Some mutation ->
+        Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
   in
   Encoding.start_proof enc w;
   (* The decision level, and the fact that arrives under it. *)
   Writer.set_level w 1;
   let _trace =
-    Writer.rup_clause w ~origin:"branch_trace: y >= 2 under the decision x <= 1"
+    Writer.For_tests.rup_clause w ~origin:"branch_trace: y >= 2 under the decision x <= 1"
       (* Both are real order literals on 0..2, so [Lit.ge] is what [Encoding.ge]
          would hand back: no [Holds]/[Fails] case to thread through here. *)
       [ Lit.ge "y" 2; Lit.ge "x" 2 ]
@@ -865,7 +867,7 @@ let branch_trace ?mutation ?(name = "branch_trace") ~dir () =
   Writer.wipe_level w 1;
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits enc [ ("x", 2); ("y", 1) ]));
   close_out oc;
-  { pbp; opb; fired = Writer.mutation_fired w }
+  { pbp; opb; fired = Writer.For_tests.mutation_fired w }
 
 (* ------------------------------------------------------------------ *)
 (* Lanes through the emitter (M1-T26)                                  *)
@@ -2464,7 +2466,7 @@ solve :: int_search([a, b, c, m], input_order, indomain_min, complete) satisfy;
             match mutation with
             | None -> Writer.create ~comments:false ~audit:true oc
             | Some mutation ->
-                Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+                Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
           in
           Encoding.start_proof c.Compile.encoding writer;
           let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2474,7 +2476,7 @@ solve :: int_search([a, b, c, m], input_order, indomain_min, complete) satisfy;
               ?order:c.Compile.order ()
           in
           close_out oc;
-          ({ pbp; opb; fired = Writer.mutation_fired writer }, outcome))
+          ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome))
     in
     let b, outcome = solve_bits_src mm_src ~name:"bits_maxmin" () in
     check "bits_maxmin: the solver solves it (the instance is what we think it is)"
@@ -2689,7 +2691,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       (not (contains (read_file b.pbp) corruption_banner));
 
     (* And the knob cannot fire in a normal run because nothing in the shipped code can
-       ask it to. [Writer.create_mutated] is the only door, it reads no environment
+       ask it to. [Writer.For_tests.create_mutated] is the only door, it reads no environment
        variable, and no module under lib/ or bin/ names it. Asserted rather than
        asserted-in-a-comment: the day a propagator reaches for it "temporarily", this
        goes red. The writer is excluded because it is the definition site. *)
@@ -2706,8 +2708,8 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
                (Filename.quote (Filename.concat root "bin")))
         in
         check
-          "harness: nothing under lib/ or bin/ names Writer.create_mutated, so no normal \
-           run can arm a knob"
+          "harness: nothing under lib/ or bin/ names Writer.For_tests.create_mutated, so \
+           no normal run can arm a knob"
           (rc <> 0));
 
     (* -- M7-T28: regular (D-0146) ----------------------------------------------------
@@ -2730,7 +2732,8 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       let writer =
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
-        | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+        | Some mutation ->
+            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2740,9 +2743,9 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ( { pbp; opb; fired = Writer.mutation_fired writer },
+      ( { pbp; opb; fired = Writer.For_tests.mutation_fired writer },
         outcome,
-        Encoding.n_root_lemmas c.Compile.encoding )
+        Encoding.For_tests.n_root_lemmas c.Compile.encoding )
     in
     let b, outcome, n_lemmas = solve_reg ~name:"regular" () in
     check "regular: the solver solves it (the instance is what we think it is)"
@@ -2785,7 +2788,8 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       let writer =
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
-        | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+        | Some mutation ->
+            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2795,9 +2799,9 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ( { pbp; opb; fired = Writer.mutation_fired writer },
+      ( { pbp; opb; fired = Writer.For_tests.mutation_fired writer },
         outcome,
-        Encoding.n_root_lemmas c.Compile.encoding )
+        Encoding.For_tests.n_root_lemmas c.Compile.encoding )
     in
     let b, outcome, n_lemmas = solve_inv ~name:"inverse" () in
     check "inverse: the solver solves it (the instance is what we think it is)"
@@ -2842,7 +2846,8 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       let writer =
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
-        | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+        | Some mutation ->
+            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2852,7 +2857,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ({ pbp; opb; fired = Writer.mutation_fired writer }, outcome)
+      ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
     in
     let b, outcome = solve_mem ~name:"member" () in
     check "member: the solver solves it (the instance is what we think it is)"
@@ -2888,7 +2893,8 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       let writer =
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
-        | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+        | Some mutation ->
+            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2898,7 +2904,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ({ pbp; opb; fired = Writer.mutation_fired writer }, outcome)
+      ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
     in
     let b, outcome = solve_tab ~name:"table" () in
     check "table: the solver solves it (the instance is what we think it is)"
@@ -3020,7 +3026,8 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       let writer =
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
-        | Some mutation -> Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+        | Some mutation ->
+            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -3030,7 +3037,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ({ pbp; opb; fired = Writer.mutation_fired writer }, outcome)
+      ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
     in
     let b, outcome = solve_diffn ~name:"diffn" () in
     check "diffn: the solver solves it (the instance is what we think it is)"

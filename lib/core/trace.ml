@@ -326,7 +326,7 @@ let resync t store =
 
 (* The trail position at which level [k + 1] opened: [Store.level_marks]' [k]-th element,
    read in place (M11-complexity-T5, see [emit_to_page]). *)
-let mark_at store k = store.Store.marks.(k).Store.trail_mark
+let mark_at store k = Store.trail_mark_at store k
 
 (* ------------------------------------------------------------------ claims *)
 
@@ -762,7 +762,7 @@ let derive_ahead (ctx : Justify.ctx) store (e : Store.entry) =
        forced again just to be asked. *)
     let why = Store.explanation store e in
     match why with
-    | Explanation.Deferred th when Explanation.line_of th <> Explanation.No_line ->
+    | Explanation.Deferred th when Explanation.is_released th ->
         ignore (Justify.emit ctx why : Writer.cid)
     | _ -> (
         match Explanation.force why with

@@ -39347,3 +39347,127 @@ One mode, one function (`owe_gap_line`), two call sites, a second moment at whic
 
 The general rule the user stated stands (a line is written when the checker needs it, by measurement): here the measurement says the checker needs them.
 
+## D-0293  M22-review-T8: interfaces for `Store`, `Explanation`, `Justify`, `Writer` and `Encoding`, so the rules stated in comments are checked by the compiler. Every artefact byte-identical, instructions per node unchanged
+
+*agent-split, 2026-11-30, branch `wave138-mli`.*
+
+### 1. Method
+
+There was no `.mli` in the tree. For each module the inferred interface came from
+`ocamlfind ocamlc -i -I <dune's byte objs dir> -open Baguette_core|Baguette_proof -w -a
+lib/<dir>/<m>.ml` against the dev build (`ocaml-print-intf` and `cmitomli` are not
+installed). One snag: `-w -a` printed `iter_rows : (int -> 'a) -> ...`, and the
+implementation's type is `(int -> unit)`, so the compiler refused it until corrected.
+A script then counted every use of each value, type, field and constructor across `lib/`,
+`bin/` and `test/` with comments stripped, through `Module.x` and the local aliases
+(`module Encoding = Baguette_proof.Encoding`, test_flatzinc's `E`). It sorted each value
+into one of three groups:
+
+- used from `lib/` or `bin/`: exported flat;
+- used only from `test/`: exported under `For_tests`, a submodule of aliases appended to
+  the `.ml` (`module For_tests = struct let x = x end`), with every test call site rewritten
+  `M.x` to `M.For_tests.x` (M22-review-T9 will move test machinery; this only names it);
+- used nowhere outside: hidden. A hidden value no code in its own file uses either fires
+  warning 32. Those 21 (3 in Store, 1 in Explanation, 7 in Writer, 11 in Encoding:
+  `implied`, `core`, `objective_update`, `gt`, `lt`, `ne`, `view_lt`, ...) stay exported
+  in a block headed "no module calls today", so nothing was deleted.
+
+Then the types were reduced by hand. The compiler was the check: `dune build @all`, tests
+included, after each module. The module header's contract paragraphs moved to the `.mli`
+(the `.ml` keeps a pointer and its implementation comments). Each interface ends its
+header with "What this interface enforces". Per-function comments stay at the
+definitions in the `.ml`.
+
+### 2. Per module
+
+| module | values before | flat after | `For_tests` | hidden | types |
+|---|---|---|---|---|---|
+| `Store` | 105 | 63 (incl. 3 new) | 22 | 23 | `t` abstract, `entry` and `conflict` private, `history` abstract, `mark` not exported |
+| `Explanation` | 128 | 46 (incl. 1 new) | 11 (incl. 1 new) | 70 | `t` private, `line` private, `thunk` abstract; `For_justify` (4) |
+| `Justify` | 67 | 11 | 6 | 50 | `ctx` private, `stated` abstract, `Claims` and `Shapes` abstract |
+| `Writer` | 104 | 47 | 15 | 42 | `t` abstract, `entry`/`run` not exported; `Mutation` and `Pol` exported |
+| `Encoding` | 231 | 105 | 61 (incl. 2 new, and `Arith`) | 67 | `t`, `ivar`, `dvar` abstract; `Occurs`, `sink`, `repr`, `choice` not exported |
+
+Rules now enforced:
+
+- `Store`. The review's example, `trace.ml` reading `store.Store.marks`, now goes through
+  `Store.trail_mark_at`, and `clause.ml`'s `store.Store.names` through `Store.names` (both
+  read the same array cell as before). `Analysis`'s memo write `e.Store.cites <- Some a` is
+  `Store.set_cites e a`, because a private record's mutable field cannot be written outside.
+  So only store.ml builds an entry or a conflict, and only `set_cites` writes one.
+- `Explanation`. The rule "only `Justify` writes and reads a node's `line`" is enforced. `line` is private, so no
+  other module can build a `Line` (or even the constant `No_line`). `t` is private, so no
+  other module can write a node's mutable `line`, `cite` or summands. The writing goes
+  through `Explanation.For_justify` (`line`, `node_line`, `set_node_line`, `release`),
+  called from justify.ml only. Justify's `Explanation.Line {...}` became
+  `For_justify.line ~cid ~level ~epoch ~owner` (pure labelled arguments). The two
+  comparisons `line_of th <> No_line` (justify.ml, trace.ml) became the new
+  `Explanation.is_released th`, the same comparison. No constructor was added or changed.
+  The only construction a private `t` broke was in tests (`Explanation.Model_row n`, three
+  sites, one of them deliberately a fresh node rather than the interned one). They use
+  `For_tests.fresh_model_row`, which is `Model_row n`.
+- `Justify`. `ctx` is private, not abstract. 72 sites in `lib/`, several in files other
+  sessions hold (probe.ml, search.ml, trace.ml), read `ctx.Justify.writer` and
+  `.encoding`. Private keeps those reads and forbids every write and every construction
+  outside `create`. Its two table modules are exported as abstract `'a t`.
+- `Writer`. `t` is abstract: the id counter, the live-id table and the level tags
+  (I-X2) are the writer's alone. One type, `entry`, has fields that are written and never
+  read; the warning 69 that exporting had silenced now fires, and it carries
+  `[@@warning "-69"]` with a comment rather than a code change.
+- `Encoding`. `t` is abstract. The heap guard's `live` cell ("nothing else may read it",
+  encoding.ml) is not exported, so nothing else can. test_proof.ml's two field reads
+  (`occurs.count`, `renamed_rev`) became `For_tests` readers.
+
+### 3. Identity and instructions
+
+Base `origin/main` fb7b9963 (gate 161's code), dev binary md5
+`19b9639ffa4a991077b5d5df6b776ffb`. The D-0291 script (every `test/models/*.fzn` and
+`test/scp/*.scp`, `--fixed-search`, default, `--fixed-search --bits-above none`, all
+`--proof`; stdout, exit code, `.opb`, `.pbp` by md5): 996 runs, 0 differences after each
+module's commit. The binaries are `e4a55191` (Store), `579c928f` (Explanation), `36cdebef`
+(Justify), `9c4270be` (Writer), `d8fd1890` (Encoding, head of the code), every one different
+from the base and from each other.
+
+No flambda (`ocamlopt -config`: `flambda: false`). The dev profile compiles with
+`-opaque` (no cross-module inlining with or without an interface). Release inlines
+through the `.cmx` whatever the interface hides, as long as the function is exported, and
+every hot accessor is (`Store.get`, `name`, `level`, `trail_entry`). So no `[@inline]` was
+needed. Measured with `scaling_lane.sh -j 4 --bin`, instructions per node early -> late:
+
+| instance | release base | release new | dev base | dev new |
+|---|---|---|---|---|
+| H_qr72 noproof | 1546943 -> 2273424 | 1547045 -> 2273544 | 1878254 -> 2748522 | 1878568 -> 2749157 |
+| H_qr72 proof | 2401198 -> 3356638 | 2402115 -> 3354686 | 2814971 -> 3928877 | 2816194 -> 3932725 |
+| rcpsp_11 noproof | 3135749 -> 5433069 | 3137647 -> 5429258 | 3929043 -> 7052458 | 3929316 -> 7050988 |
+| parity 48 noproof | 1208979 -> 1551813 | 1208992 -> 1551594 | 1521856 -> 1960269 | 1522570 -> 1960606 |
+| parity 48 proof | 3769805 -> 4076303 | 3770659 -> 4076977 | 4409272 -> 4801516 | 4412155 -> 4803345 |
+
+Every difference is within 0.1 %, of either sign. Release binaries: base `b9633c19`, new
+`35c015f0`. The gate (dev) lane: every line within its threshold.
+
+### 4. Checks, on the head binary d8fd1890 (`origin/main` moved by documents only since the branch was cut, merged before the final rebuild)
+
+- `dune build -j 4 --root . bin/ @all` (tests included): clean. `check_fmt.sh`: clean.
+  `check_test_widths.py`: no wide domain.
+- `dune runtest --root . --force` under `ulimit -v 4000000`: exit 0, 5 916 `ok`, no failure,
+  peak RSS 179 724 KB.
+- `run_model_tests.sh`: 307 passed (also under `--bits-above none`). `free_model_tests.sh`:
+  307 passed, 0 failed. `check_determinism.sh`: 614 runs plus 8 real-instance runs
+  identical. `run_scp_tests.sh`: 25 passed.
+- `diff_lane.sh --tier all -j 4`: 393 of 393 equal. `--debug`: 377 of 377 equal (16 skipped
+  by `debug-skip.tsv`, as on main). Nothing re-recorded.
+- `scaling_lane.sh -j 4` (dev, the gate): every line within its threshold.
+
+### 5. What is left
+
+- Per-function comments were not duplicated into the interfaces. They stay at the
+  definitions, and an interface's header names the rules it enforces.
+- `For_justify` and `For_tests` are conventions the compiler cannot restrict to one
+  caller, but every call to them carries the submodule's name, so a grep finds it.
+- `Writer.Mutation`, `For_tests` and the `corrupt_*` machinery are T9's to move.
+- The other modules have no interface yet (`Engine`, `Search`, `Trace`, ...).
+
+### 6. How to revert
+
+Revert the five `M22-review-T8:` module commits on `wave138-mli`. The call-site changes
+outside the five modules are in the same commits.

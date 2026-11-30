@@ -1374,7 +1374,7 @@ let cites_of store ~check p =
       let a = Array.of_list (List.rev !out) in
       incr memo_entries;
       memo_ints := !memo_ints + Array.length a;
-      e.Store.cites <- Some a;
+      Store.set_cites e a;
       a
 
 (* A max-heap of citations by position, cleaned lazily: a popped citation is acted on

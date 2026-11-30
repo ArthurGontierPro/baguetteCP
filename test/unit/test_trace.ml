@@ -441,7 +441,7 @@ let run_model m =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ tag ] encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints encoding in
+  let n_model = Encoding.For_tests.n_constraints encoding in
   let oc = open_out pbp in
   (* audit:true puts invariant I-X2 under test. The level-0 trace lines are the one
      class of rule no [w] retires, so if [Search.solve] stopped deleting them
@@ -725,7 +725,7 @@ let run_fzn c =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ tag ] encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints encoding in
+  let n_model = Encoding.For_tests.n_constraints encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof encoding writer;
@@ -1307,7 +1307,7 @@ let test_ix10_content () =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "hall_sat" ] encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints encoding in
+  let n_model = Encoding.For_tests.n_constraints encoding in
   (* The Hall bound move itself: what M4-T1 would prune, and what I-X10 predicts the
      checker refuses on a bare rup. *)
   let hall_move = "rup +1 z_ge_5 >= 1 ;" in
@@ -1449,7 +1449,7 @@ let ix10_regin_line = "rup +1 ~z_ge_3 +1 z_ge_4 >= 1 ;"
    a rejected line is visible at all (D-0053, D-0066-as-amended).
 
    WHAT THIS FOUND. lib/core/trace.ml's [derive_ahead] triggered on
-   [Encoding.has_direct] of the pruned variable, which its own comment described as
+   [Encoding.For_tests.has_direct] of the pruned variable, which its own comment described as
    deliberately over-triggering. It also UNDER-triggered, and gcc was the first family to
    show it: gcc's counting rows are over the ORDER encoding and it names no direct
    literal anywhere, so `has_direct` was false for its whole scope and every one of its
@@ -1605,7 +1605,7 @@ let test_ix10_derive_ahead ?(use_order = false) ~tag ~src ~claim ~outcome () =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "ix10_hall" ] encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints encoding in
+  let n_model = Encoding.For_tests.n_constraints encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof encoding writer;
@@ -2238,7 +2238,7 @@ let test_m6t15_position_of () =
   check "M6-T15: the re-pushed hole's line is found"
     (Trace.hole_line_of trace f4 5 <> None);
   (* Back to level 0 and re-emit: only e0 survives. *)
-  Store.backtrack_to store 0;
+  Store.For_tests.backtrack_to store 0;
   Trace.emit ctx trace store;
   expect "back at level 0, e0" e0 (Some 0);
   List.iter
@@ -2323,7 +2323,8 @@ let test_m11t5_resync_and_levels () =
     match Random.State.int st 6 with
     | 0 when Store.level store < 5 -> Store.new_level store
     | 1 when Store.level store > 0 -> Store.backtrack store
-    | 2 when Store.level store > 1 -> Store.backtrack_to store (Random.State.int st 2)
+    | 2 when Store.level store > 1 ->
+        Store.For_tests.backtrack_to store (Random.State.int st 2)
     | 3 ->
         let want = walk_from_0 () in
         Trace.resync trace store;

@@ -681,7 +681,7 @@ let run_case ~dir ~n ~(order : Search.order) m =
   (* Level 2 reached, read through [Writer] so this keeps working when the emitted
      format changes -- a hard-coded "# 2" finds nothing under 3.0 and would quietly
      report that the generator never goes deep. *)
-  obs.deep_decisions <- Writer.opens_level 2 proof;
+  obs.deep_decisions <- Writer.For_tests.opens_level 2 proof;
   let answer =
     match result with
     | Ok (Search.Sat _) -> Some true

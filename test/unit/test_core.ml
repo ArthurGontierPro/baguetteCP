@@ -200,13 +200,13 @@ let test_store () =
 
   (* I-T1: backtracking restores exactly the state at the level mark. Comparing the
      whole domain array, not just a bound, is what makes this a real check. *)
-  let snap0 = Store.snapshot s in
+  let snap0 = Store.For_tests.snapshot s in
   let before_lo = Domain.lo (Store.get s x) and before_hi = Domain.hi (Store.get s y) in
   Store.new_level s;
   check "I-T2: level opened" (Store.level s = 1);
   ignore (Store.set_lo s x 7 why);
   ignore (Store.set_hi s y 2 why);
-  let snap1 = Store.snapshot s in
+  let snap1 = Store.For_tests.snapshot s in
   Store.new_level s;
   check "I-T2: second level opened" (Store.level s = 2);
   ignore (Store.fix s y 1 why);
@@ -216,33 +216,34 @@ let test_store () =
   check "store: hole applied inside a level" (not (Domain.mem (Store.get s x) 8));
   check "I-T2: level marks are monotone"
     (match Store.level_marks s with [ a; b ] -> a <= b | _ -> false);
-  check "I-T3: trail invariants hold at depth" (Store.check_invariants s);
+  check "I-T3: trail invariants hold at depth" (Store.For_tests.check_invariants s);
 
   Store.backtrack s;
-  check "I-T1: one level back restores exactly" (Store.same_domains s snap1);
+  check "I-T1: one level back restores exactly" (Store.For_tests.same_domains s snap1);
   check "I-T1: the hole is gone again" (Domain.mem (Store.get s x) 8);
   check "store: level decremented" (Store.level s = 1);
 
-  Store.backtrack_to s 0;
+  Store.For_tests.backtrack_to s 0;
   check "I-T1: x restored" (Domain.lo (Store.get s x) = before_lo);
   check "I-T1: y restored" (Domain.hi (Store.get s y) = before_hi);
-  check "I-T1: every domain restored exactly" (Store.same_domains s snap0);
+  check "I-T1: every domain restored exactly" (Store.For_tests.same_domains s snap0);
   check "I-S3: level restored" (Store.level s = 0);
-  check "I-T3: trail invariants hold after backtracking" (Store.check_invariants s);
+  check "I-T3: trail invariants hold after backtracking"
+    (Store.For_tests.check_invariants s);
 
   check_raises "store: backtracking past level 0 is an error" (fun () ->
       Store.backtrack s);
   check_raises "store: backtracking forwards is an error" (fun () ->
-      Store.backtrack_to s 3);
+      Store.For_tests.backtrack_to s 3);
   check_raises "store: mismatched create is rejected" (fun () ->
       Store.create ~names:[| "x" |] ~domains:[||]);
 
   (* A deeper descent, to check that repeated open/close cycles stay exact. *)
   let s2 = sample_store () in
   let vars = Array.init 3 Var.of_int in
-  let snaps = Array.make 6 (Store.snapshot s2) in
+  let snaps = Array.make 6 (Store.For_tests.snapshot s2) in
   for lvl = 0 to 5 do
-    snaps.(lvl) <- Store.snapshot s2;
+    snaps.(lvl) <- Store.For_tests.snapshot s2;
     Store.new_level s2;
     let r = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
     ignore (Store.set_lo s2 vars.(lvl mod 3) (lvl + 1) r);
@@ -252,7 +253,7 @@ let test_store () =
   let exact = ref true in
   for lvl = 5 downto 0 do
     Store.backtrack s2;
-    if not (Store.same_domains s2 snaps.(lvl)) then exact := false
+    if not (Store.For_tests.same_domains s2 snaps.(lvl)) then exact := false
   done;
   check "I-T1: every level restores exactly on the way up" !exact;
   check "I-S3: back at level 0" (Store.level s2 = 0);
@@ -265,22 +266,25 @@ let test_store () =
   ignore
     (Store.set_lo s3 (Var.of_int 0) 4
        (Reason.because ~concludes:None Reason.none (Explanation.clause [ lit ])));
-  let reason_count = Arena.length (Store.reasons s3) in
+  let reason_count = Arena.length (Store.For_tests.reasons s3) in
   check "I-T3: the reason was interned" (reason_count = 1);
   check "I-T3: the trail entry resolves to its reason"
-    (match Store.trail_entries s3 with
+    (match Store.For_tests.trail_entries s3 with
     | e :: _ -> (
         match Store.explanation s3 e with
         | Explanation.Clause { lits = [ l ]; _ } -> Lit.to_string l = Lit.to_string lit
         | _ -> false)
     | [] -> false);
   Store.backtrack s3;
-  check "I-T3: reasons are dropped with their level" (Arena.length (Store.reasons s3) = 0);
-  check "I-T3: no orphan entries remain" (Store.check_invariants s3);
+  check "I-T3: reasons are dropped with their level"
+    (Arena.length (Store.For_tests.reasons s3) = 0);
+  check "I-T3: no orphan entries remain" (Store.For_tests.check_invariants s3);
 
-  check "store: all_fixed is false while anything is open" (not (Store.all_fixed s3));
+  check "store: all_fixed is false while anything is open"
+    (not (Store.For_tests.all_fixed s3));
   let s4 = Store.create ~names:[| "a" |] ~domains:[| Domain.make 2 2 |] in
-  check "store: all_fixed is true when everything is pinned" (Store.all_fixed s4)
+  check "store: all_fixed is true when everything is pinned"
+    (Store.For_tests.all_fixed s4)
 
 (* ------------------------------------------------------------- explanations *)
 
@@ -301,8 +305,8 @@ let test_explanations () =
         Explanation.clause [ l ])
   in
   check "explanation: Deferred is not forced by construction"
-    (not (Explanation.is_forced e));
-  check "explanation: peeking does not force" (Explanation.peek e = None);
+    (not (Explanation.For_tests.is_forced e));
+  check "explanation: peeking does not force" (Explanation.For_tests.peek e = None);
   check "explanation: printing does not force"
     (Explanation.to_string e = "deferred[?]" && !calls = 0);
   let _ = Explanation.force e in
@@ -313,7 +317,7 @@ let test_explanations () =
     (match Explanation.force e with
     | Explanation.Clause { lits = [ l' ]; _ } -> Lit.to_string l' = "x_ge_3"
     | _ -> false);
-  check "explanation: is_forced after forcing" (Explanation.is_forced e);
+  check "explanation: is_forced after forcing" (Explanation.For_tests.is_forced e);
 
   (* A thunk may return another thunk. Forcing must drive through to a concrete head,
      and each layer must be memoised - a second force runs neither of them. *)
@@ -323,7 +327,7 @@ let test_explanations () =
         incr outer_calls;
         Explanation.deferred (fun () ->
             incr inner_calls;
-            Explanation.linear [ (1, l) ] 1))
+            Explanation.For_tests.linear [ (1, l) ] 1))
   in
   let head = Explanation.force nested in
   let head2 = Explanation.force nested in
@@ -342,36 +346,39 @@ let test_explanations () =
         incr shared_calls;
         Explanation.clause [ Lit.ge "z" 1 ])
   in
-  let combined = Explanation.cut shared shared 1 1 in
-  let _ = Explanation.lits combined in
-  let _ = Explanation.lits combined in
+  let combined = Explanation.For_tests.cut shared shared 1 1 in
+  let _ = Explanation.For_tests.lits combined in
+  let _ = Explanation.For_tests.lits combined in
   check "explanation: a shared Deferred is forced once" (!shared_calls = 1);
 
   check "explanation: lits of a cut unions both sides"
     (List.length
-       (Explanation.lits
-          (Explanation.cut (Explanation.clause [ l ])
+       (Explanation.For_tests.lits
+          (Explanation.For_tests.cut (Explanation.clause [ l ])
              (Explanation.clause [ Lit.ge "y" 1 ])
              1 1))
     = 2);
   check "explanation: lits of a cut does not double-count"
-    (List.length (Explanation.lits combined) = 1);
+    (List.length (Explanation.For_tests.lits combined) = 1);
   check "explanation: lits reaches through a Deferred"
     (List.map Lit.to_string
-       (Explanation.lits (Explanation.deferred (fun () -> Explanation.clause [ l ])))
+       (Explanation.For_tests.lits
+          (Explanation.deferred (fun () -> Explanation.clause [ l ])))
     = [ "x_ge_3" ]);
   check "explanation: lits of a linear reason are its terms"
     (List.map Lit.to_string
-       (Explanation.lits (Explanation.linear [ (2, l); (3, Lit.ge "y" 1) ] 4))
+       (Explanation.For_tests.lits
+          (Explanation.For_tests.linear [ (2, l); (3, Lit.ge "y" 1) ] 4))
     = [ "x_ge_3"; "y_ge_1" ]);
   (* M1-T31/M1-T50. [Trivial] used to sit here and mention nothing at all, which is
      what made a reason set resting on a decision name no dependency -- the omission
      D-0035 says becomes unsoundness once M2-T3 learns clauses from it. A decision's
      reason set is exactly the literal it assumed. *)
   check "explanation: a decision mentions the literal it assumed"
-    (List.map Lit.to_string (Explanation.lits (Explanation.decision l)) = [ "x_ge_3" ]);
+    (List.map Lit.to_string (Explanation.For_tests.lits (Explanation.decision l))
+    = [ "x_ge_3" ]);
   check "explanation: a model row mentions nothing"
-    (Explanation.lits (Explanation.model_row 7) = []);
+    (Explanation.For_tests.lits (Explanation.model_row 7) = []);
   check "explanation: to_string of a decision names its literal"
     (Explanation.to_string (Explanation.decision l) = "decision(x_ge_3)");
 
@@ -381,16 +388,18 @@ let test_explanations () =
   check_raises "explanation: term refuses to cite a decision" (fun () ->
       ignore (Explanation.term 2 (Explanation.decision l)));
   check_raises "explanation: cut refuses to cite a decision" (fun () ->
-      ignore (Explanation.cut (Explanation.decision l) (Explanation.clause [ l ]) 1 1));
+      ignore
+        (Explanation.For_tests.cut (Explanation.decision l) (Explanation.clause [ l ]) 1 1));
 
   check "explanation: to_string of a linear reason"
-    (Explanation.to_string (Explanation.linear [ (2, l) ] 4) = "linear(+2 x_ge_3 >= 4)");
+    (Explanation.to_string (Explanation.For_tests.linear [ (2, l) ] 4)
+    = "linear(+2 x_ge_3 >= 4)");
 
   (* Arena: the trail stores indices, so resolution and truncation are invariants. *)
   let a = Arena.create ~capacity:1 () in
   let i0 = Arena.add a (Explanation.model_row 1) in
   let i1 = Arena.add a (Explanation.clause [ l ]) in
-  let i2 = Arena.add a (Explanation.linear [ (1, l) ] 1) in
+  let i2 = Arena.add a (Explanation.For_tests.linear [ (1, l) ] 1) in
   check "arena: ids are dense" (i0 = 0 && i1 = 1 && i2 = 2);
   check "arena: it grows past its initial capacity" (Arena.length a = 3);
   check "arena: get resolves"
@@ -441,7 +450,8 @@ let test_attribution () =
     Store.create ~names:[| "x"; "y" |] ~domains:[| Domain.make 0 5; Domain.make 0 5 |]
   in
   let r = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
-  check "M2-T7: a fresh store has nobody running" (Store.running store = Store.no_prop);
+  check "M2-T7: a fresh store has nobody running"
+    (Store.For_tests.running store = Store.no_prop);
 
   (* A mutation made by nobody -- Search's decision pushes and every direct call from a
      test take this path -- is attributed to nobody. It is not attributed to instance 0
@@ -455,28 +465,31 @@ let test_attribution () =
   (* And inside a bracket it is stamped with that id, on the entry, not just held in the
      field. *)
   Store.with_running store 7 (fun () ->
-      check "M2-T7: with_running records the running instance" (Store.running store = 7);
+      check "M2-T7: with_running records the running instance"
+        (Store.For_tests.running store = 7);
       match Store.set_lo store (Var.of_int 0) 2 r with
       | Store.Changed ->
           check "M2-T7: apply stamps the running instance onto the entry"
             ((last_entry store).Store.prop = 7)
       | _ -> failwith "test_attribution: push under a bracket");
-  check "M2-T7: with_running restores afterwards" (Store.running store = Store.no_prop);
+  check "M2-T7: with_running restores afterwards"
+    (Store.For_tests.running store = Store.no_prop);
 
   (* Nested brackets restore the outer id rather than clearing to no_prop. Nothing nests
      today; the point is that an engine that ever ran one propagator from inside another
      would still attribute correctly, so this is not a trap left for M2-T8. *)
   Store.with_running store 3 (fun () ->
       Store.with_running store 4 (fun () ->
-          check "M2-T7: a nested bracket takes effect" (Store.running store = 4));
-      check "M2-T7: a nested bracket restores the outer id" (Store.running store = 3));
+          check "M2-T7: a nested bracket takes effect" (Store.For_tests.running store = 4));
+      check "M2-T7: a nested bracket restores the outer id"
+        (Store.For_tests.running store = 3));
 
   (* A propagator that raises -- [Checked]'s overflow guard does, by design -- must not
      leave the store claiming it is still running, or the next change made by anyone
      would be credited to it. *)
   (try Store.with_running store 5 (fun () -> raise Exit) with Exit -> ());
   check "M2-T7: with_running restores when the propagator raises"
-    (Store.running store = Store.no_prop);
+    (Store.For_tests.running store = Store.no_prop);
 
   (* A conflict is stamped from the same field, and a conflict with no bound facts says
      [Reason.none] -- which is what the D-0018 point 3 line keys off, and what the old
@@ -511,7 +524,7 @@ let test_attribution () =
   check "M2-T7: the deeper entry is attributed" ((last_entry store).Store.prop = 11);
   Store.backtrack store;
   check "M2-T7: backtracking pops the attributed entry with everything else"
-    ((last_entry store).Store.prop = 7 && Store.check_invariants store)
+    ((last_entry store).Store.prop = 7 && Store.For_tests.check_invariants store)
 
 (* ------------------------------------------------- reasons are data (M2-T8, D-0026)
 
@@ -682,7 +695,7 @@ let test_bound_support () =
     (row_of_support (Store.lo_support store x) = 11
     && row_of_support (Store.hi_support store x) = 12);
   check "M2-T8: the support array agrees with the trail (check_invariants)"
-    (Store.check_invariants store);
+    (Store.For_tests.check_invariants store);
 
   (* An interior hole moves no bound, so it takes no support -- the case that makes
      "support" different from "the newest entry for this variable". *)
@@ -690,7 +703,7 @@ let test_bound_support () =
   let before = Store.lo_support store x in
   ignore (Store.remove store x 5 (r 15));
   check "M2-T8: an interior hole does not become a bound's support"
-    (Store.lo_support store x = before && Store.check_invariants store);
+    (Store.lo_support store x = before && Store.For_tests.check_invariants store);
 
   (* [Domain.fix] moves both bounds at once and must support both. *)
   let s2 = Store.create ~names:[| "z" |] ~domains:[| Domain.make 0 9 |] in
@@ -699,13 +712,15 @@ let test_bound_support () =
     (Store.fix s2 z 4
        (Reason.because ~concludes:None Reason.none (Explanation.model_row 21)));
   check "M2-T8: fix supports both bounds it moved"
-    (Store.lo_support s2 z = 0 && Store.hi_support s2 z = 0 && Store.check_invariants s2)
+    (Store.lo_support s2 z = 0
+    && Store.hi_support s2 z = 0
+    && Store.For_tests.check_invariants s2)
 
 (* ------------------------------- the reason and the justification must agree (D-0026)
 
    D-0026 exists to turn "the two are kept in agreement by a comment" into a type. The
    type gets the two halves to one place; it cannot by itself say they are about the same
-   pruning. [Store.agreement_holds] is that last step -- the reason may only name
+   pruning. [Store.For_tests.agreement_holds] is that last step -- the reason may only name
    variables the justification mentions -- and [Store.apply] asserts it under
    BAGUETTE_DEBUG.
 
@@ -726,18 +741,19 @@ let test_agreement () =
        (Reason.because ~concludes:None Reason.none (Explanation.model_row 1)));
   let expl = Explanation.clause [ Lit.ge "x" 1; Lit.le "y" 4 ] in
   check "D-0026: a reason over the justification's own variables agrees"
-    (Store.agreement_holds plain
+    (Store.For_tests.agreement_holds plain
        (Reason.because ~concludes:None [ Reason.at_least ~name:"y" ~decl:0 2 ] expl));
   check "D-0026: an empty reason agrees with anything"
-    (Store.agreement_holds plain (Reason.because ~concludes:None Reason.none expl));
+    (Store.For_tests.agreement_holds plain
+       (Reason.because ~concludes:None Reason.none expl));
   check "D-0026: a reason naming a variable the justification never mentions DISAGREES"
     (not
-       (Store.agreement_holds plain
+       (Store.For_tests.agreement_holds plain
           (Reason.because ~concludes:None [ Reason.at_least ~name:"z" ~decl:0 2 ] expl)));
   (* The disagreement is found even when the offending fact is one of several. *)
   check "D-0026: one stray fact among good ones still DISAGREES"
     (not
-       (Store.agreement_holds plain
+       (Store.For_tests.agreement_holds plain
           (Reason.because ~concludes:None
              [
                Reason.at_least ~name:"x" ~decl:0 1;
@@ -754,7 +770,7 @@ let test_agreement () =
      variable outside the derivation's scope, which is wrong data for M2-T3 even though
      it is harmless to the proof. See the M2-T8 hand-back. *)
   check "D-0026: a stray fact that materialises to NOTHING is permitted (documented gap)"
-    (Store.agreement_holds plain
+    (Store.For_tests.agreement_holds plain
        (Reason.because ~concludes:None [ Reason.at_least ~name:"z" ~decl:5 5 ] expl));
 
   (* THE CITE ARM, and the case that made the naive predicate wrong: a [Combine] that
@@ -776,18 +792,21 @@ let test_agreement () =
   in
   let cite_reason = [ Reason.at_least ~name:"y" ~decl:0 2 ] in
   check "D-0038/D-0026: a cited bound agrees, because the trail holds it up"
-    (Store.agreement_holds derived (Reason.because ~concludes:None cite_reason cited));
+    (Store.For_tests.agreement_holds derived
+       (Reason.because ~concludes:None cite_reason cited));
   check "D-0038/D-0026: and the SAME pair disagrees when nothing established that bound"
-    (not (Store.agreement_holds plain (Reason.because ~concludes:None cite_reason cited)));
+    (not
+       (Store.For_tests.agreement_holds plain
+          (Reason.because ~concludes:None cite_reason cited)));
   (* The direction matters too: [y]'s LOWER bound is supported, its upper bound is not. *)
   check "D-0026: the support consulted is the one the fact's direction names"
     (not
-       (Store.agreement_holds derived
+       (Store.For_tests.agreement_holds derived
           (Reason.because ~concludes:None [ Reason.at_most ~name:"y" ~decl:9 4 ] cited)));
 
   (* A [Weaken] summand shares NO literal with the reason (declared-width chain versus
      the current bound), so this has to compare scopes and not literals. A check written
-     over [Explanation.lits] equality would call every real [Linear] pruning a
+     over [Explanation.For_tests.lits] equality would call every real [Linear] pruning a
      disagreement. *)
   let weaken_only =
     Explanation.combine
@@ -798,12 +817,12 @@ let test_agreement () =
       2
   in
   check "D-0026: a reason agrees with a justification that only WEAKENS its variable"
-    (Store.agreement_holds plain
+    (Store.For_tests.agreement_holds plain
        (Reason.because ~concludes:None
           [ Reason.at_least ~name:"x" ~decl:0 2 ]
           weaken_only)
     && Reason.lits_of_facts [ Reason.at_least ~name:"x" ~decl:0 2 ]
-       <> Explanation.lits weaken_only);
+       <> Explanation.For_tests.lits weaken_only);
 
   (* THE REVERSE DIRECTION, which is I-P5's: the derivation weakened [x] out of its own
      row, so the pruning depends on where [x] sits, so the reason must name it. Dropping
@@ -811,12 +830,12 @@ let test_agreement () =
      satisfiable model. *)
   check "I-P5/D-0026: a reason that OMITS a variable the derivation weakens DISAGREES"
     (not
-       (Store.agreement_holds plain
+       (Store.For_tests.agreement_holds plain
           (Reason.because ~concludes:None Reason.none weaken_only)));
   check
     "I-P5/D-0026: naming a different variable does not substitute for the weakened one"
     (not
-       (Store.agreement_holds plain
+       (Store.For_tests.agreement_holds plain
           (Reason.because ~concludes:None
              [ Reason.at_least ~name:"y" ~decl:0 2 ]
              weaken_only)));
@@ -825,7 +844,7 @@ let test_agreement () =
      that gave up on an unforced one would never fire in production. *)
   check "D-0026: the check forces a Deferred justification rather than passing it"
     (not
-       (Store.agreement_holds plain
+       (Store.For_tests.agreement_holds plain
           (Reason.because ~concludes:None
              [ Reason.at_least ~name:"z" ~decl:0 2 ]
              (Explanation.deferred (fun () -> expl)))))
@@ -867,29 +886,30 @@ let test_agreement_root_defining () =
   let cites_x = defining (Lit.le "x" 3) in
   check
     "D-0091: a root-held Defining needs no fact in the reason (the four models' shape)"
-    (Store.agreement_holds root (none cites_x));
+    (Store.For_tests.agreement_holds root (none cites_x));
   check
     "D-0091: ... and it is the STORE that says root -- the same pair at level 1 DISAGREES"
-    (not (Store.agreement_holds deep (none cites_x)));
+    (not (Store.For_tests.agreement_holds deep (none cites_x)));
   check "D-0091: at level 1, naming the variable is what makes it agree"
-    (Store.agreement_holds deep
+    (Store.For_tests.agreement_holds deep
        (Reason.because ~concludes:None [ Reason.at_most ~name:"x" ~decl:9 3 ] cites_x));
   check "D-0091: through a Deferred, as a propagator hands it over"
-    (Store.agreement_holds root (none (Explanation.deferred (fun () -> cites_x))));
+    (Store.For_tests.agreement_holds root
+       (none (Explanation.deferred (fun () -> cites_x))));
   (* The literal must be one the root actually HOLDS: x <= 2 is stronger than the store's
      x <= 3, so it is no root fact and the reason still owes it. *)
   check "D-0091: a Defining STRONGER than the root bound is not exempt"
-    (not (Store.agreement_holds root (none (defining (Lit.le "x" 2)))));
+    (not (Store.For_tests.agreement_holds root (none (defining (Lit.le "x" 2)))));
   check "D-0091: nor one in the direction the root never moved (x >= 1 at lo = 0)"
-    (not (Store.agreement_holds root (none (defining (Lit.ge "x" 1)))));
+    (not (Store.For_tests.agreement_holds root (none (defining (Lit.ge "x" 1)))));
   (* A declared bound counts as root-held: nothing moved it. y >= 0 holds at declaration;
      a literal AT its declaration ([Lit.ge "y" 0]) is the constant true. *)
   check "D-0091: a bound at its declaration is root-held"
-    (Store.agreement_holds root (none (defining (Lit.le "y" 9))));
+    (Store.For_tests.agreement_holds root (none (defining (Lit.le "y" 9))));
   (* What stays exactly as it was. *)
   check "D-0091: a WEAKEN of a root-held variable is still owed by the reason (I-P5)"
     (not
-       (Store.agreement_holds root
+       (Store.For_tests.agreement_holds root
           (none
              (Explanation.combine
                 [
@@ -898,14 +918,15 @@ let test_agreement_root_defining () =
                 ]
                 1))));
   check "D-0091: a DIRECT-literal Defining is not exempted (no caller needs it)"
-    (not (Store.agreement_holds root (none (defining (Lit.ne "x" 5)))));
+    (not (Store.For_tests.agreement_holds root (none (defining (Lit.ne "x" 5)))));
   check "D-0091: a Defining on a variable the store does not know is not exempted"
-    (not (Store.agreement_holds root (none (defining (Lit.le "z" 3)))));
-  check "D-0091: Store.root_holds agrees with the arm on the order literal it read"
-    (Store.root_holds root (Lit.le "x" 3)
-    && (not (Store.root_holds deep (Lit.le "x" 3)))
-    && Store.root_holds root (Lit.le "x" 4)
-    && not (Store.root_holds root (Lit.le "x" 2)))
+    (not (Store.For_tests.agreement_holds root (none (defining (Lit.le "z" 3)))));
+  check
+    "D-0091: Store.For_tests.root_holds agrees with the arm on the order literal it read"
+    (Store.For_tests.root_holds root (Lit.le "x" 3)
+    && (not (Store.For_tests.root_holds deep (Lit.le "x" 3)))
+    && Store.For_tests.root_holds root (Lit.le "x" 4)
+    && not (Store.For_tests.root_holds root (Lit.le "x" 2)))
 
 (* ---------------------------------------------------------------------------
    M2-L0 / D-0043, test (b): the agreement check becomes EXACT.
@@ -916,7 +937,7 @@ let test_agreement_root_defining () =
    is satisfied by any bound the trail happens to hold. It could not do better: nothing
    in the pruning said what it concluded, so there was no value to compare against.
 
-   [Store.conclusion_holds] is that comparison, and it is exact in all three coordinates.
+   [Store.For_tests.conclusion_holds] is that comparison, and it is exact in all three coordinates.
    The break the roadmap asks for is I-X9's shape and the M1-T44 defect: a claim ONE UNIT
    off the bound the trail actually holds. Off by one in either direction is wrong --
    a weaker claim is what M1-T51 measured the checker silently accepting, and a stronger
@@ -936,7 +957,7 @@ let test_conclusion () =
   in
   (* The change under test: x's lower bound moves 0 -> 3, its upper bound stays at 9. *)
   let old = Domain.make 0 9 and now = Domain.make 3 9 in
-  let holds c = Store.conclusion_holds store v ~old ~now (j c) in
+  let holds c = Store.For_tests.conclusion_holds store v ~old ~now (j c) in
   check "D-0043 (b): the exact bound this change produced AGREES"
     (holds (Some (Reason.at_least ~name:"x" ~decl:0 3)));
   check "D-0043 (b): no conclusion at all agrees -- that is what [None] is for"
@@ -961,7 +982,8 @@ let test_conclusion () =
   check
     "D-0043 (b): the M2-T8 scope check accepts the one-unit-off claim -- this is the \
      limitation the conclusion removes, not a defect in it"
-    (Store.agreement_holds store (j (Some (Reason.at_least ~name:"x" ~decl:0 2))));
+    (Store.For_tests.agreement_holds store
+       (j (Some (Reason.at_least ~name:"x" ~decl:0 2))));
   (* THE SETTLE WINDOW, which BAGUETTE_DEBUG measured rather than anybody designing it.
      [Domain.set_lo] settles over the holes above the bound it is given (I-D2), so the
      bound a propagator asks for and the bound the trail ends up holding are two
@@ -981,7 +1003,9 @@ let test_conclusion () =
     | Domain.Changed d -> d
     | _ -> failwith "D-0043 (b): the settle scene moved no bound"
   in
-  let across c = Store.conclusion_holds store v ~old:holed ~now:settled (j (Some c)) in
+  let across c =
+    Store.For_tests.conclusion_holds store v ~old:holed ~now:settled (j (Some c))
+  in
   check "D-0043 (b): the scene really settles -- x >= 2 over 0..9 \\ {2} lands at 3"
     (Domain.lo settled = 3);
   check
@@ -997,11 +1021,11 @@ let test_conclusion () =
   (* An upper-bound move, so the [At_most] arm is not tested only by its refusals. *)
   let old = Domain.make 0 9 and now = Domain.make 0 4 in
   check "D-0043 (b): the same, exact, for an upper bound"
-    (Store.conclusion_holds store v ~old ~now
+    (Store.For_tests.conclusion_holds store v ~old ~now
        (j (Some (Reason.at_most ~name:"x" ~decl:9 4))));
   check "D-0043 (b): one unit off the new upper bound DISAGREES"
     (not
-       (Store.conclusion_holds store v ~old ~now
+       (Store.For_tests.conclusion_holds store v ~old ~now
           (j (Some (Reason.at_most ~name:"x" ~decl:9 5)))))
 
 (* ---------------------------------------------------------------------------
@@ -1025,20 +1049,20 @@ let test_decision_concludes_nothing () =
   in
   let fact = Some (Reason.at_least ~name:"x" ~decl:0 3) in
   check "D-0043 (c): a decision carrying no conclusion is accepted -- the control"
-    (Store.decision_concludes_nothing (decision None));
+    (Store.For_tests.decision_concludes_nothing (decision None));
   check
     "D-0043 (c) THE BREAK: a decision that claims to have DERIVED its bound is rejected \
      (D-0037: it is an assumption)"
-    (not (Store.decision_concludes_nothing (decision fact)));
+    (not (Store.For_tests.decision_concludes_nothing (decision fact)));
   check "D-0043 (c): the same conclusion on a derived pruning is fine"
-    (Store.decision_concludes_nothing (pruning fact));
+    (Store.For_tests.decision_concludes_nothing (pruning fact));
   (* The numbers agree -- which is the whole point of having a second check. A decision
      setting x >= 3 really does leave the trail at 3, so the exact check passes it. *)
   let store = Store.create ~names:[| "x" |] ~domains:[| Domain.make 0 9 |] in
   check
     "D-0043 (c): and [conclusion_holds] alone would NOT catch it -- the bound a decision \
      sets is the bound it would claim"
-    (Store.conclusion_holds store (Var.of_int 0) ~old:(Domain.make 0 9)
+    (Store.For_tests.conclusion_holds store (Var.of_int 0) ~old:(Domain.make 0 9)
        ~now:(Domain.make 3 9) (decision fact))
 
 (* Performing the break, rather than reading the code: re-run this very binary with
@@ -1246,7 +1270,7 @@ let test_view_trail () =
   let why = view_why () in
   let up = View.shift (View.of_var x) 3 in
   let down = View.sub_from 7 (View.of_var x) in
-  let snap0 = Store.snapshot s in
+  let snap0 = Store.For_tests.snapshot s in
   Store.new_level s;
   let before = Store.trail_length s in
   ignore (View.set_lo s up 4 why);
@@ -1259,7 +1283,7 @@ let test_view_trail () =
     (Store.trail_length s = before + 2);
   check "view (b): the two prunes together left the base at 1..4"
     (Domain.lo (Store.get s x) = 1 && Domain.hi (Store.get s x) = 4);
-  let snap1 = Store.snapshot s in
+  let snap1 = Store.For_tests.snapshot s in
   Store.new_level s;
   ignore (View.remove s up 5 why);
   check "view (b): a hole punched through a view is a real INTERIOR hole in the base"
@@ -1267,15 +1291,16 @@ let test_view_trail () =
     && Domain.has_holes (Store.get s x)
     && Domain.lo (Store.get s x) = 1
     && Domain.hi (Store.get s x) = 4);
-  check "I-T3: trail invariants hold after view prunes" (Store.check_invariants s);
+  check "I-T3: trail invariants hold after view prunes"
+    (Store.For_tests.check_invariants s);
   Store.backtrack s;
   check "view (b): one level back restores exactly, hole included"
-    (Store.same_domains s snap1);
+    (Store.For_tests.same_domains s snap1);
   check "view (b): ... and the view reads the restored value"
     (View.mem s up 5 && View.lo s up = 4 && not (Domain.has_holes (Store.get s x)));
-  Store.backtrack_to s 0;
+  Store.For_tests.backtrack_to s 0;
   check "view (b): every domain restored exactly after a view-driven descent"
-    (Store.same_domains s snap0);
+    (Store.For_tests.same_domains s snap0);
   check "view (b): the view is back to its declared image"
     (View.lo s up = 3 && View.hi s up = 8 && View.lo s down = 2 && View.hi s down = 7);
   check "view (b): the trail is back where it started" (Store.trail_length s = 0);
@@ -1373,7 +1398,8 @@ let test_var_named_index () =
   check "var_named index: agrees with the linear scan on every name, duplicates included"
     (List.for_all
        (fun nm ->
-         Option.equal Var.equal (Store.var_named s nm) (Store.var_named_scan s nm))
+         Option.equal Var.equal (Store.var_named s nm)
+           (Store.For_tests.var_named_scan s nm))
        asked);
   check "var_named index: a duplicated name answers its FIRST variable"
     (Option.equal Var.equal (Store.var_named s "x") (Some (Var.of_int 0)));
@@ -1404,7 +1430,10 @@ let test_var_named_index () =
      and two above. *)
   let ok = ref true in
   let ask nm =
-    if not (Option.equal Var.equal (Store.var_named s nm) (Store.var_named_scan s nm))
+    if
+      not
+        (Option.equal Var.equal (Store.var_named s nm)
+           (Store.For_tests.var_named_scan s nm))
     then ok := false
   in
   List.iter
@@ -1417,8 +1446,8 @@ let test_var_named_index () =
     [ 0; 3; 3; 1; 0; 5; 2; 4; 4; 3 ];
   check "var_named memo: every answer is the scan's, hits and misses alike" !ok
 
-(* M20-pernode-T4 (D-0245): the memo is DIRECT-MAPPED, [Store.memo_size] cells chosen by
-   [Store.memo_slot], so names that share a cell evict each other. Over 3 000 names of
+(* M20-pernode-T4 (D-0245): the memo is DIRECT-MAPPED, [Store.For_tests.memo_size] cells chosen by
+   [Store.For_tests.memo_slot], so names that share a cell evict each other. Over 3 000 names of
    the shapes Compile produces (long [X_INTRODUCED_k_], short [xk], the empty name) and
    ten thousand asks in a fixed pseudo-random order -- the store's own strings, equal
    copies of them and absent names -- every answer is the scan's, and the scene is not
@@ -1449,7 +1478,8 @@ let test_var_named_direct_mapped_memo () =
     in
     if
       Store.var_index_named s nm
-      <> match Store.var_named_scan s nm with Some v -> Var.to_int v | None -> -1
+      <>
+      match Store.For_tests.var_named_scan s nm with Some v -> Var.to_int v | None -> -1
     then ok := false
   done;
   check "var_named memo (D-0245): every answer is the scan's, over 10 000 asks" !ok;
@@ -1457,7 +1487,7 @@ let test_var_named_direct_mapped_memo () =
   let shared = ref false in
   Array.iter
     (fun nm ->
-      let sl = Store.memo_slot nm in
+      let sl = Store.For_tests.memo_slot nm in
       if Hashtbl.mem seen sl then shared := true else Hashtbl.add seen sl ())
     names;
   check "var_named memo (D-0245): some two names share a cell, so eviction is exercised"
@@ -1465,8 +1495,8 @@ let test_var_named_direct_mapped_memo () =
   check "var_named memo (D-0245): every slot is a cell of the memo"
     (Array.for_all
        (fun nm ->
-         let sl = Store.memo_slot nm in
-         sl >= 0 && sl < Store.memo_size)
+         let sl = Store.For_tests.memo_slot nm in
+         sl >= 0 && sl < Store.For_tests.memo_size)
        names)
 
 (* M6-T14 (D-0088): [Store.bound_support] (binary search over a variable's bound
@@ -1541,7 +1571,7 @@ let test_bound_history () =
         for value = -1 to 11 do
           for before = -1 to n + 1 do
             let a = Store.remover s ~before ~var value in
-            let b = Store.remover_scan s ~before ~var value in
+            let b = Store.For_tests.remover_scan s ~before ~var value in
             if not (Option.equal ( == ) a b) then (
               ok := false;
               bad :=
@@ -1555,8 +1585,9 @@ let test_bound_history () =
     List.iter
       (fun var ->
         for k = -1 to 11 do
-          let a = Store.hi_below s var k and b = Store.hi_below_walk s var k in
-          let c = Store.lo_at_least s var k and d = Store.lo_at_least_walk s var k in
+          let a = Store.hi_below s var k and b = Store.For_tests.hi_below_walk s var k in
+          let c = Store.lo_at_least s var k
+          and d = Store.For_tests.lo_at_least_walk s var k in
           if a <> b || c <> d then (
             ok := false;
             bad :=
@@ -1564,14 +1595,15 @@ let test_bound_history () =
                 (Store.name s var) k a b c d)
         done)
       [ x; y; x'; z ];
-    (* D-0186: [Store.created_domain] (an array of the created domains) against the
+    (* D-0186: [Store.For_tests.created_domain] (an array of the created domains) against the
        reading through the history it replaced. *)
     List.iter
       (fun var ->
         if
           not
-            (Domain.equal (Store.created_domain s var)
-               (Store.created_domain_by_history s var))
+            (Domain.equal
+               (Store.For_tests.created_domain s var)
+               (Store.For_tests.created_domain_by_history s var))
         then (
           ok := false;
           bad := Printf.sprintf "%s: created_domain" (Store.name s var)))
@@ -1582,7 +1614,7 @@ let test_bound_history () =
       !ok;
     check
       (Printf.sprintf "bound history: check_invariants (%s)" tag)
-      (Store.check_invariants s)
+      (Store.For_tests.check_invariants s)
   in
   all_agree "empty trail";
   ignore (Store.set_lo s x 2 why);
@@ -1626,7 +1658,7 @@ let test_bound_history () =
   ignore (Store.set_hi s x 5 why);
   ignore (Store.set_lo s z 1 why);
   all_agree "re-pushed after undo";
-  Store.backtrack_to s 0;
+  Store.For_tests.backtrack_to s 0;
   all_agree "back at level 0"
 
 (* D-0186: [Store.hi_below] and [lo_at_least] walk the newest few moves of a bound and
@@ -1641,8 +1673,8 @@ let test_bound_history_long () =
   let ok = ref true and bad = ref "" in
   let agree tag =
     for k = -1 to 31 do
-      let a = Store.hi_below s x k and b = Store.hi_below_walk s x k in
-      let c = Store.lo_at_least s x k and d = Store.lo_at_least_walk s x k in
+      let a = Store.hi_below s x k and b = Store.For_tests.hi_below_walk s x k in
+      let c = Store.lo_at_least s x k and d = Store.For_tests.lo_at_least_walk s x k in
       if a <> b || c <> d then (
         ok := false;
         bad :=
@@ -1705,7 +1737,7 @@ let test_low_water () =
     (Store.take_low_water s b = 1);
   check "low water: both reset"
     (Store.take_low_water s a = 5 && Store.take_low_water s b = 5);
-  Store.backtrack_to s 0;
+  Store.For_tests.backtrack_to s 0;
   check "low water: a pop to the root reaches 1" (Store.take_low_water s a = 1)
 
 (* M11-complexity-T3 (D-0142): [Store.is_level_start] reads a per-position count of the
@@ -1733,7 +1765,8 @@ let test_level_start_count () =
              else Store.set_hi s v (Domain.hi d - 1) r)
     | _ -> if Store.level s > 0 then Store.backtrack s);
     for i = 0 to Store.trail_length s + 1 do
-      if Store.is_level_start s i <> Store.is_level_start_by_marks s i then agree := false
+      if Store.is_level_start s i <> Store.For_tests.is_level_start_by_marks s i then
+        agree := false
     done;
     let ms = Store.level_marks s in
     if List.length (List.sort_uniq Int.compare ms) < List.length ms then incr shared
@@ -1861,7 +1894,7 @@ let d0222_walk ~photo_forks =
          marks := !rlen :: !marks)
        else if k < 20 && !marks <> [] then (
          let target = Random.State.int rng (List.length !marks) in
-         Store.backtrack_to s target;
+         Store.For_tests.backtrack_to s target;
          let rec drop l n = if n = 0 then l else drop (List.tl l) (n - 1) in
          let keep = drop !marks (List.length !marks - target) in
          let len =
@@ -1877,7 +1910,8 @@ let d0222_walk ~photo_forks =
          let live, gone = List.partition (fun (p, _, _) -> p <= len) !photos in
          photos := live;
          dead := gone @ !dead)
-       else if k < 25 then photos := (!rlen, Store.snapshot s, Array.copy cur) :: !photos
+       else if k < 25 then
+         photos := (!rlen, Store.For_tests.snapshot s, Array.copy cur) :: !photos
        else
          let r = cur.(x) in
          let forks0 = !Domain.forks in
@@ -2085,7 +2119,7 @@ let test_d0268_bulk_removal () =
         e
   in
   let len0 = Store.trail_length s in
-  let snap = Store.snapshot s in
+  let snap = Store.For_tests.snapshot s in
   check "D-0268: the store's bulk removal lands"
     (match
        Store.remove_interior s x [| 2; 4; 5; 9 |] (Reason.of_facts Reason.none) ~justify
@@ -2111,7 +2145,7 @@ let test_d0268_bulk_removal () =
   check "D-0268: each value's derivation is the one [justify] gave for it"
     (List.for_all (fun v -> Store.removal_explanation s e v == justify v) [ 4; 5; 9 ]
     && Store.explanation s e == justify 4);
-  check "I-T3 after a bulk removal" (Store.check_invariants s);
+  check "I-T3 after a bulk removal" (Store.For_tests.check_invariants s);
   (* a bound that settles over the bulk's holes cites each hole's own derivation *)
   ignore (Store.set_hi s x 10 r);
   ignore
@@ -2121,7 +2155,8 @@ let test_d0268_bulk_removal () =
   check "D-0268: a bound settled over a bulk hole cites that hole's derivation"
     (Domain.hi (Store.get s x) = 8 && List.exists (fun e' -> e' == justify 9) hs);
   Store.backtrack s;
-  check "I-T1: one level back undoes the bulk removal exactly" (Store.same_domains s snap);
+  check "I-T1: one level back undoes the bulk removal exactly"
+    (Store.For_tests.same_domains s snap);
   check "D-0268: after the undo the values are back and the old hole stays"
     (List.for_all (Domain.mem (Store.get s x)) [ 4; 5; 9 ]
     && not (Domain.mem (Store.get s x) 2));

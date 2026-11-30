@@ -771,7 +771,7 @@ let new_line ctx cid =
     Array.blit ctx.wiped_at 0 a 0 (Array.length ctx.wiped_at);
     ctx.wiped_at <- a);
   if level > ctx.line_hi then ctx.line_hi <- level;
-  Explanation.Line { cid; level; epoch = ctx.epoch; owner = ctx.serial }
+  Explanation.For_justify.line ~cid ~level ~epoch:ctx.epoch ~owner:ctx.serial
 
 (* What a node's line answers. Without hash-consing it is what the identity memo
    answered. With it (the default; BAGUETTE_HASHCONS=0 is without) a node is every build
@@ -783,7 +783,7 @@ let new_line ctx cid =
    or below that level is sure to outlive it. A
    deeper line is answered by a new one, which the node then remembers. *)
 let node_answer ctx (e : Explanation.t) =
-  match Explanation.node_line e with
+  match Explanation.For_justify.node_line e with
   | Explanation.No_line -> None
   | Explanation.Line { level; _ } as l -> (
       match live ctx l with
@@ -797,7 +797,7 @@ let node_answer ctx (e : Explanation.t) =
 (* [e]'s line is [cid], written now. With hash-consing the node enters the table of
    written nodes at the writer's level, which [wipe_level] empties with the level. *)
 let remember ctx (e : Explanation.t) cid =
-  Explanation.set_node_line e (new_line ctx cid);
+  Explanation.For_justify.set_node_line e (new_line ctx cid);
   if !Explanation.hashcons || Explanation.stats_on then
     Explanation.hc_written e (Writer.current_level ctx.writer)
 
@@ -1497,7 +1497,7 @@ let rec emit ctx (e : Explanation.t) : Writer.cid =
    deeper (possible only inside [with_level], where the thunk could then be cited after
    its line was gone). A line written now is at the current level either way. *)
 and emit_thunk ctx e (th : Explanation.thunk) =
-  let again = Explanation.line_of th <> Explanation.No_line in
+  let again = Explanation.is_released th in
   let tree = Explanation.force e in
   if again then incr Explanation.reforced_emit;
   let cid = emit ctx tree in
@@ -1508,11 +1508,11 @@ and emit_thunk ctx e (th : Explanation.thunk) =
           again does not give the derivation it was written from"
          cid);
   let line =
-    match Explanation.node_line tree with
+    match Explanation.For_justify.node_line tree with
     | Explanation.Line { cid = c; _ } as l when c = cid && live ctx l = Some cid -> l
     | _ -> new_line ctx cid
   in
-  Explanation.release th line;
+  Explanation.For_justify.release th line;
   cid
 
 (* Emit [e] as a [pol] that STATES the constraint [claim], where [e] renders to a [pol]
@@ -1739,3 +1739,13 @@ let emit_concluding ctx ~(concludes : Reason.fact option) (e : Explanation.t) : 
       | Explanation.Deferred _
       | Explanation.Resolve { parts = _; _ } ->
           emit ctx e)
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  let defining_line = defining_line
+  let defining_lit = defining_lit
+  let remembered = remembered
+  let emit_rup_clause = emit_rup_clause
+  let resolve_clause = resolve_clause
+  let emit_concluding = emit_concluding
+end

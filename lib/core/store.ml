@@ -1,32 +1,9 @@
 (* The backtrackable domain store: the current domain of every variable, the TRAIL of
    every change made to them, and the decision-level marks into that trail.
 
-   The mutators. A propagator changes a domain only through [set_lo], [set_hi], [remove]
-   and [fix], and each takes ONE [Reason.justified]: the facts the pruning read (its
-   reason), the derivation that convinces the checker (its justification) and the bound
-   it concludes. All four go through [apply], which pushes a trail [entry] recording the
-   old and new domain, those three halves, and the propagator instance that made the
-   change (stamped from the slot the engine sets around each run, so no mutator takes an
-   id; see [with_running]). Every change therefore carries its explanation (I-P4).
-
-   One more mutator, the BULK RULE ([remove_interior], D-0268): several interior values
-   of one variable removed by ONE entry, with one reason shared by every value and a
-   derivation per value ([removal_explanation] reads it). It is the run of [remove]
-   entries a Single_row propagator would push with the same reason, merged; the comment
-   at [remove_interior] goes through every reader of an entry and how it is answered.
-   Element's result pruning uses it, where it pushed 15 million entries of 650 bytes for
-   one declared gap (D-0265). Since D-0269 [Trace] writes ONE line per maximal run of
-   consecutive values such an entry removed, `~x_ge_a \/ x_ge_(b+1)`, instead of one per
-   value, which is a second obligation on a caller (stated at [remove_interior]).
-
-   Backtracking. A level mark records where the trail and the explanation arena stood
-   when the level opened; [backtrack] pops entries back to it, writing each entry's [old]
-   domain back. Three trail invariants (docs/INVARIANTS.md) hold:
-     I-T1  [backtrack_to l] restores every domain to exactly its state when level [l]
-           was opened;
-     I-T2  trail entries are ordered by level, so the level marks are monotone;
-     I-T3  every live entry's explanation index resolves in the arena (no orphan
-           reasons), because the mark rewinds the arena with the trail.
+   The contract -- the mutators, the bulk rule, backtracking and the trail invariants
+   I-T1 to I-T3 -- is stated in store.mli, which the compiler holds every other module
+   to (M22-review-T8, D-0293). What follows here is how this file keeps it.
 
    Restoring is an array write plus [Domain.undo]. A [Domain.t]'s holes are a version of
    a per-variable log its successors share (the hole log of lib/core/domain.ml, D-0222),
@@ -1821,3 +1798,37 @@ let to_string t =
        (Array.mapi
           (fun i d -> Printf.sprintf "%s=%s" t.names.(i) (Domain.to_string d))
           t.domains))
+
+(* The three readers the interface gives in place of the record's fields
+   (M22-review-T8, D-0293): [t] is abstract outside this file. *)
+let names t = t.names
+let trail_mark_at t k = t.marks.(k).trail_mark
+
+(* [Analysis] memoises what an entry's reason cites on the entry itself. *)
+let set_cites (e : entry) a = e.cites <- Some a
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  let hi_below_walk = hi_below_walk
+  let lo_at_least_walk = lo_at_least_walk
+  let reasons = reasons
+  let running = running
+  let memo_size = memo_size
+  let memo_slot = memo_slot
+  let var_named_scan = var_named_scan
+  let root_holds = root_holds
+  let drop_page_only_lemmas = drop_page_only_lemmas
+  let agreement_holds = agreement_holds
+  let conclusion_holds = conclusion_holds
+  let decision_concludes_nothing = decision_concludes_nothing
+  let backtrack_to = backtrack_to
+  let all_fixed = all_fixed
+  let snapshot = snapshot
+  let same_domains = same_domains
+  let trail_entries = trail_entries
+  let remover_scan = remover_scan
+  let created_domain_by_history = created_domain_by_history
+  let created_domain = created_domain
+  let is_level_start_by_marks = is_level_start_by_marks
+  let check_invariants = check_invariants
+end
