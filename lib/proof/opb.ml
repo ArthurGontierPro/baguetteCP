@@ -4,10 +4,17 @@
 
        a1 l1 a2 l2 ... >= b ;
 
-   Equalities use '=' instead of '>='. VeriPB loads every constraint in this file
+   Equalities would use '=' instead of '>=', but no written row is one: a labelled row
+   must be a single constraint, so [output_row] refuses `=` and [Encoding] posts an
+   equality as two `>=` rows. VeriPB loads every constraint in this file
    with the [f] rule, which gives them ids 1..n in the order they appear here; that
    order is therefore part of the interface between this module and [Writer], and
-   [Encoding] is what keeps the two in step. See invariant I-X5.
+   [Encoding] is what keeps the two in step. See invariant I-X5 (the .opb is written
+   before any .pbp rule cites it, and its constraint count matches the [f] line).
+
+   Under `--proof-comments` the body also carries `*` comment lines for a reader (a
+   variable's meaning before its rows, a linear row over the integers before it, D-0290).
+   [Encoding] writes them between rows; they change no count, id or label.
 
    Naming of the Boolean variables is normative and lives in [Lit]; see
    docs/PROOF-FORMAT.md section 3. *)
@@ -244,12 +251,14 @@ let rename_comments constraints =
    so a caller either collects constraints first and then calls [write], or counts as it
    mints and calls [write_header] + [output_row] (M7-T27 (b), below). See invariant I-X5. *)
 (* The label a constraint carries in the .opb and is cited by in the proof. See
-   docs/PROOF-FORMAT.md section 2a and D-0023. It is the row's 1-based position, which
+   docs/PROOF-FORMAT.md section 2a (the 3.0 rules) and D-0023 (VeriPB 3.0 is the format,
+   so rows are cited by label). It is the row's 1-based position, which
    is also the id the [f] rule gives it -- but the *point* is that the proof never has
    to rely on that agreement again, because it cites the name. *)
 let label_of i = Printf.sprintf "@c%d" i
 
-(* M7-T27 (b). The .opb in two halves, so that [Encoding] can write a row the moment it
+(* The STREAMED .opb (M7-T27 (b), the task that took the .opb rows out of the heap). The
+   .opb in two halves, so that [Encoding] can write a row the moment it
    is minted instead of holding every row as data until the file is written (D-0123,
    family C: ~300 bytes of live heap per ladder rung, 26 M rungs on the widest
    Challenge instance). [write] below is the same two halves over a list, so the
@@ -298,7 +307,8 @@ let output_row oc i c =
       Text.string b ">= ";
       Text.int b c.rhs;
       Text.string b " ;\n";
-      (* D-0263: weighed by its bytes, before the row reaches the channel. *)
+      (* The time limit before the search (D-0263, [Deadline.tick]): the row is weighed
+         by its bytes before it reaches the channel, so a stop never half writes it. *)
       Deadline.tick (Text.length b);
       Text.output oc b;
       Text.shrink b ~keep:row_buf_keep

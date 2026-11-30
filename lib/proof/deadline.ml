@@ -1,4 +1,11 @@
-(* --time-limit BEFORE THE SEARCH (M22-review-bugs, D-0263).
+(* --time-limit OUTSIDE THE SEARCH'S OWN STOPS. Two mechanisms, one per half of this
+   file: [tick] stops the phases BEFORE the search (the parse, the compile, the .opb, the
+   direct encodings; D-0263, wide domains that ignored the limit), and [poll], at the end
+   of the file, stops a single search step that is long without writing proof (the 1UIP
+   walk, a propagator's own loop; D-0278, the limit inside one search step). Both are a
+   subtraction and a comparison when nothing is armed.
+
+   --time-limit BEFORE THE SEARCH (M22-review-bugs, D-0263).
 
    The search polls its own stop (bin/main.ml's [config.stop]: every node, every 128
    propagator runs, inside a conflict's trace). Nothing before it did: the parse, the
@@ -140,7 +147,8 @@ exception Stop
 let poll_armed : (unit -> bool) option ref = ref None
 
 (* Units between two asks. A ref only for the test knob of bin/main.ml
-   (BAGUETTE_TEST_POLL, D-0278) and test_endtoend.ml. *)
+   (BAGUETTE_TEST_POLL=K, which asks at every unit and fakes a passed limit at the K-th ask)
+   and test_endtoend.ml. *)
 let poll_every = ref 4096
 let poll_left = ref 4096
 

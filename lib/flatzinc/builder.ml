@@ -1406,8 +1406,9 @@ let build_constraint env (c : Ast.constraint_item) =
     | "bool_not" -> cmp ctx (fun a b -> Model.Bool_not (a, b))
     (* all_different (M4-T1). One array argument, and the operands are kept exactly as
        written -- duplicates and constants included. `all_different_int([x, x])` is UNSAT
-       and `all_different_int([x, 1])` is `x <> 1`, and both fall out of the pairwise rows
-       lib/flatzinc/compile.ml posts with no special case, which is the same reason
+       and `all_different_int([x, 1])` is `x <> 1`, and both fall out of the
+       disequalities lib/flatzinc/compile.ml's [post_all_different] posts for a repeated
+       or constant operand, with no special case here, which is the same reason
        [normalise_terms] is not applied to a linear row's duplicates here. *)
     | "all_different_int" -> one_array ctx (fun xs -> Model.All_different xs)
     | "fzn_global_cardinality" | "baguette_global_cardinality" ->
