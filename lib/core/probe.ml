@@ -95,29 +95,53 @@ module Writer = Baguette_proof.Writer
 
 type mode = Off | Root
 
-let mode_of_env () =
+(* WHICH pass [Root] runs (D-0286). [Store_order] is D-0250's: candidates in store order,
+   the CPU cap a constant. [Degree] is BAGUETTE_PROBE=degree: the candidates of each pass
+   ordered by DEGREE, most first, and the CPU cap 1 % of --time-limit when one is given
+   (see [cpu_cap]). The degree of a variable is the number of propagator instances whose
+   scope holds it ([Engine.degree], the static wake lists, learned constraints excluded:
+   there are none before the first decision). Why that measure: a probe fails when its
+   push reaches a conflict through the constraints it wakes, so a variable read by more
+   constraints both fails more often and, when it survives, costs a propagation that the
+   search would have paid at its first decision on it anyway; it is the failed-literal
+   rule of SAT probing (probe the literals with the most implications first) read on a CP
+   model, where the implications are the propagators. It is fixed at the root, so the order
+   is a stable sort of store order by an integer: deterministic. *)
+type variant = Store_order | Degree
+
+let mode_of_env_full () =
   match Sys.getenv_opt "BAGUETTE_PROBE" with
-  | None | Some ("" | "off") -> Off
-  | Some "root" -> Root
+  | None | Some ("" | "off") -> (Off, Store_order)
+  | Some "root" -> (Root, Store_order)
+  | Some "degree" -> (Root, Degree)
   | Some v ->
       (* The discipline of BAGUETTE_CDCL: a misspelt switch FAILS rather than silently
          running the default. *)
       prerr_endline
-        (Printf.sprintf "baguette: BAGUETTE_PROBE=%S is not a setting. Use off or root." v);
+        (Printf.sprintf
+           "baguette: BAGUETTE_PROBE=%S is not a setting. Use off, root or degree." v);
       exit 2
 
-let current : mode option ref = ref None
+let mode_of_env () = fst (mode_of_env_full ())
+let current : (mode * variant) option ref = ref None
 
-(* Read once, then remembered; [set_mode] is the tests' door. *)
-let mode () =
+(* Read once, then remembered; [set_mode] and [set_variant] are the tests' door. *)
+let setting () =
   match !current with
   | Some m -> m
   | None ->
-      let m = mode_of_env () in
+      let m = mode_of_env_full () in
       current := Some m;
       m
 
-let set_mode m = current := Some m
+let mode () = fst (setting ())
+let variant () = snd (setting ())
+let set_mode m = current := Some (m, variant ())
+let set_variant v = current := Some (mode (), v)
+
+(* The --time-limit, in seconds, that [Degree]'s CPU cap is a share of; bin/main.ml sets
+   it, [None] (no limit, the tests) keeps the constant. *)
+let time_limit : float option ref = ref None
 
 (* The budget, in propagator runs ([Engine.runs]), the CPU cap and the width cap. Defaults
    chosen on the census of D-0250 section 3: run to completion, the pass costs a median of
@@ -153,7 +177,18 @@ let budget () =
   | None -> int_env "BAGUETTE_PROBE_BUDGET" default_budget
 
 let width_cap () = int_env "BAGUETTE_PROBE_WIDTH" default_width_cap
-let cpu_cap () = int_env "BAGUETTE_PROBE_CPU" default_cpu_cap
+
+(* The CPU cap in seconds: BAGUETTE_PROBE_CPU when set; else, under [Degree] with a time
+   limit, 1 % of it (3 s at 300 s: D-0283 measured a median pass of 1.9 s, the cap binding
+   at 10 s on the heavy ones, and the pass costing most of the run on the instances solved
+   in under 20 s); else D-0250's constant. *)
+let cpu_cap () =
+  match Sys.getenv_opt "BAGUETTE_PROBE_CPU" with
+  | Some v when v <> "" -> float_of_int (int_env "BAGUETTE_PROBE_CPU" default_cpu_cap)
+  | _ -> (
+      match (variant (), !time_limit) with
+      | Degree, Some l -> 0.01 *. l
+      | _ -> float_of_int default_cpu_cap)
 
 (* What the search lends this pass: the steps a failed node writes, which are Search's and
    must stay one rule for both (D-0250 section 2). *)
@@ -186,6 +221,10 @@ type census = {
   mutable budget_hit : bool;
   mutable refuted : bool;
   mutable stopped : bool;  (** the search's stop fired during the pass *)
+  mutable abandoned : int;
+      (** probes the budget cut INSIDE their propagation or their trace (D-0286): 0 or 1 *)
+  mutable abandoned_in : string;  (** "propagation" or "trace", "" when none *)
+  mutable cap : float;  (** the CPU cap in force, seconds *)
   mutable units : Writer.cid list;
       (** the level-0 unit clauses written, newest first: the tests flip them *)
 }
@@ -201,10 +240,13 @@ let report c =
   if stats_enabled () then
     Printf.eprintf
       "probe: candidates=%d probed=%d failed=%d passes=%d runs=%d cpu=%.3f budget_hit=%b \
-       refuted=%b stopped=%b\n\
+       refuted=%b stopped=%b abandoned=%d%s cap=%.2f order=%s\n\
        %!"
       c.candidates c.probed c.failed c.passes c.runs c.cpu c.budget_hit c.refuted
-      c.stopped
+      c.stopped c.abandoned
+      (if c.abandoned_in = "" then "" else "@" ^ c.abandoned_in)
+      c.cap
+      (match variant () with Store_order -> "store" | Degree -> "degree")
 
 let propagate ~stop ~poll_runs engine store =
   match
@@ -215,9 +257,25 @@ let propagate ~stop ~poll_runs engine store =
   | exception Engine.Stopped -> raise Stopped
 
 (* One side of one variable. [`Lo] probes [x <= lo], [`Hi] probes [x >= hi]. Answers
-   [`Survived], [`Failed] (the negation is now on the root) or [`Refuted cid]. *)
-let probe_one ~engine ~store ~(ctx : Justify.ctx) ~trace ~stop ~poll_runs ~hooks census v
-    side =
+   [`Survived], [`Failed] (the negation is now on the root), [`Refuted cid], or [`Over]:
+   the pass's budget ran out INSIDE this probe (D-0286).
+
+   THE BUDGET INSIDE A PROBE (D-0286, the defect D-0283 found: with proof, MZNC connect
+   0018 spent 299 of 300 s in one failed probe's trace, its long reasons materialised
+   lazily, because both caps were read only between two probes). [pstop] is the search's
+   stop OR the pass's budget, and it is asked where the search's stop is asked at a node:
+   by the engine every [prun] runs, and by the trace at every entry. When it is the budget
+   that says yes ([over]), the probe is ABANDONED as a node is when the search backtracks
+   from it: the engine left its queue empty and recorded no fixpoint (as after a
+   conflict), the trace restored the writer's level, and [leave] pops level 1 and wipes
+   the lines written there, every one of them a complete, decision-free line (D-0018).
+   No nogood was written, nothing was asserted, so the root is the fixpoint it was before
+   the probe and the search starts from it. A [Deadline.Stop] (the time limit asked
+   inside one propagator's loop, D-0278) is the SEARCH's stop and is not caught here. The
+   propagation at level 0 after a failure asks the search's stop only: the root must
+   reach its fixpoint before the search. *)
+let probe_one ~engine ~store ~(ctx : Justify.ctx) ~trace ~stop ~pstop ~over ~prun
+    ~poll_runs ~hooks census v side =
   let d = Store.get store v in
   let lo = Domain.lo d and hi = Domain.hi d in
   let name = Store.name store v in
@@ -251,35 +309,45 @@ let probe_one ~engine ~store ~(ctx : Justify.ctx) ~trace ~stop ~poll_runs ~hooks
     Writer.set_level w 0;
     Justify.wipe_level ctx 1
   in
-  match propagate ~stop ~poll_runs engine store with
+  let abandon at =
+    leave ();
+    census.abandoned <- census.abandoned + 1;
+    census.abandoned_in <- at;
+    `Over
+  in
+  match propagate ~stop:pstop ~poll_runs:prun engine store with
+  | exception Stopped when !over -> abandon "propagation"
   | Engine.Fixpoint ->
       leave ();
       `Survived
   | Engine.Conflict c -> (
       (* The failed node's lines, in D-0018's order: its trace, its conflict line, its
          bridges; then its nogood, filed at level 0. *)
-      (try Trace.emit ~stop ctx trace store with Trace.Stopped -> raise Stopped);
-      hooks.state_conflict c;
-      hooks.bridges [ lit ];
-      let neg = Lit.negate lit in
-      let unit = Explanation.clause [ neg ] in
-      let cid = Justify.with_level ctx 0 (fun () -> Justify.emit ctx unit) in
-      hooks.root_clause cid;
-      census.units <- cid :: census.units;
-      leave ();
-      census.failed <- census.failed + 1;
-      let because = Reason.because ~concludes:None Reason.none unit in
-      (match
-         match side with
-         | `Lo -> Store.set_lo store v (lo + 1) because
-         | `Hi -> Store.set_hi store v (hi - 1) because
-       with
-      | Store.Changed -> ()
-      | Store.Unchanged | Store.Conflict _ ->
-          invalid_arg "Probe: the negation of a failed bound probe did not narrow");
-      match propagate ~stop ~poll_runs engine store with
-      | Engine.Fixpoint -> `Failed
-      | Engine.Conflict c -> `Refuted (hooks.close_root c))
+      match Trace.emit ~stop:pstop ctx trace store with
+      | exception Trace.Stopped when !over -> abandon "trace"
+      | exception Trace.Stopped -> raise Stopped
+      | () -> (
+          hooks.state_conflict c;
+          hooks.bridges [ lit ];
+          let neg = Lit.negate lit in
+          let unit = Explanation.clause [ neg ] in
+          let cid = Justify.with_level ctx 0 (fun () -> Justify.emit ctx unit) in
+          hooks.root_clause cid;
+          census.units <- cid :: census.units;
+          leave ();
+          census.failed <- census.failed + 1;
+          let because = Reason.because ~concludes:None Reason.none unit in
+          (match
+             match side with
+             | `Lo -> Store.set_lo store v (lo + 1) because
+             | `Hi -> Store.set_hi store v (hi - 1) because
+           with
+          | Store.Changed -> ()
+          | Store.Unchanged | Store.Conflict _ ->
+              invalid_arg "Probe: the negation of a failed bound probe did not narrow");
+          match propagate ~stop ~poll_runs engine store with
+          | Engine.Fixpoint -> `Failed
+          | Engine.Conflict c -> `Refuted (hooks.close_root c)))
 
 (* The pass. Called by [Search.search_core] at level 0, before the first decision, under
    [mode () = Root] only. *)
@@ -297,6 +365,9 @@ let rec root ~engine ~store ~(ctx : Justify.ctx) ~trace ~stop ~poll_runs ~hooks 
       budget_hit = false;
       refuted = false;
       stopped = false;
+      abandoned = 0;
+      abandoned_in = "";
+      cap = cpu_cap ();
       units = [];
     }
   in
@@ -310,11 +381,17 @@ let rec root ~engine ~store ~(ctx : Justify.ctx) ~trace ~stop ~poll_runs ~hooks 
   in
   if Store.level store <> 0 then invalid_arg "Probe.root: called above level 0";
   (* A stop during the pass still reports what it spent, then leaves as the search's. *)
-  try pass ~engine ~store ~ctx ~trace ~stop ~poll_runs ~hooks census runs0 ~finish
-  with Stopped ->
-    census.stopped <- true;
-    ignore (finish Fixpoint : result);
-    raise Stopped
+  try pass ~engine ~store ~ctx ~trace ~stop ~poll_runs ~hooks census runs0 ~finish with
+  | Stopped ->
+      census.stopped <- true;
+      ignore (finish Fixpoint : result);
+      raise Stopped
+  | Baguette_proof.Deadline.Stop as e ->
+      (* The time limit, asked inside one propagator's loop (D-0278): the search's stop,
+         which [Search.search_core] lands; the census is reported first, as for [Stopped]. *)
+      census.stopped <- true;
+      ignore (finish Fixpoint : result);
+      raise e
 
 and pass ~engine ~store ~ctx ~trace ~stop ~poll_runs ~hooks census runs0 ~finish =
   let budget = budget () and cap = width_cap () in
@@ -330,33 +407,58 @@ and pass ~engine ~store ~ctx ~trace ~stop ~poll_runs ~hooks census runs0 ~finish
         if in_scope (Var.of_int i) then census.candidates <- census.candidates + 1
       done;
       let exception Done of result in
-      let cpu = float_of_int (cpu_cap ()) and t0 = Sys.time () in
+      let cpu = census.cap and t0 = Sys.time () in
       let spent () =
         !Engine.runs - runs0 >= budget || (cpu > 0. && Sys.time () -. t0 >= cpu)
       in
+      (* The budget asked inside a probe (see [probe_one]): the search's stop first, so a
+         time limit is still the search's; [poll_runs = 0] (M6-T9's contract, node entry
+         only) keeps the search's stop out of a propagation, not the pass's budget. *)
+      let over = ref false in
+      let budget_stop () =
+        spent ()
+        &&
+        (over := true;
+         true)
+      in
+      let pstop =
+        if poll_runs > 0 then fun () -> stop () || budget_stop () else budget_stop
+      in
+      let prun = if poll_runs > 0 then poll_runs else Engine.default_poll_runs in
+      (* Store order, or by degree most first (a stable sort, so ties keep store order). *)
+      let order = Array.init n Fun.id in
+      (match variant () with
+      | Store_order -> ()
+      | Degree ->
+          let deg = Array.init n (fun i -> Engine.degree engine (Var.of_int i)) in
+          Array.stable_sort (fun a b -> compare deg.(b) deg.(a)) order);
       try
         let again = ref true in
         while !again do
           again := false;
           census.passes <- census.passes + 1;
-          for i = 0 to n - 1 do
-            let v = Var.of_int i in
-            List.iter
-              (fun side ->
-                if in_scope v then (
-                  if spent () then (
-                    census.budget_hit <- true;
-                    raise (Done Fixpoint));
-                  if stop () then raise Stopped;
-                  match
-                    probe_one ~engine ~store ~ctx ~trace ~stop ~poll_runs ~hooks census v
-                      side
-                  with
-                  | `Survived -> ()
-                  | `Failed -> again := true
-                  | `Refuted cid -> raise (Done (Refuted cid))))
-              [ `Lo; `Hi ]
-          done
+          Array.iter
+            (fun i ->
+              let v = Var.of_int i in
+              List.iter
+                (fun side ->
+                  if in_scope v then (
+                    if spent () then (
+                      census.budget_hit <- true;
+                      raise (Done Fixpoint));
+                    if stop () then raise Stopped;
+                    match
+                      probe_one ~engine ~store ~ctx ~trace ~stop ~pstop ~over ~prun
+                        ~poll_runs ~hooks census v side
+                    with
+                    | `Survived -> ()
+                    | `Failed -> again := true
+                    | `Over ->
+                        census.budget_hit <- true;
+                        raise (Done Fixpoint)
+                    | `Refuted cid -> raise (Done (Refuted cid))))
+                [ `Lo; `Hi ])
+            order
         done;
         finish Fixpoint
       with Done r -> finish r)

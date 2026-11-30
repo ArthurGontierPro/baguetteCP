@@ -579,6 +579,13 @@ let in_scope t id v =
   let s = t.scopes.(id) in
   mem_sorted s (Var.to_int v) 0 (Array.length s)
 
+(* How many scope-indexed instances read [v]: the length of its static wake list, so a
+   learned clause (indexed by its watches) is not counted. Read by [Probe]'s order
+   (D-0286) at the root; O(1). *)
+let degree t v =
+  let x = Var.to_int v in
+  if x < Array.length t.wake_len then t.wake_len.(x) else 0
+
 (* The ids of the live instances that read [v], NEWEST FIRST (the instance added last, or
    last in [create]'s list, at the head): the list the [watchers] table held until
    D-0273, recomputed from [scopes] by a walk over every instance. A removed instance is

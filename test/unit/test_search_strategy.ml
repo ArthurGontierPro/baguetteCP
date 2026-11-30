@@ -920,9 +920,95 @@ let test_probe () =
     ];
   Baguette_core.Probe.set_mode saved
 
+(* ------------------------------------- M19-config-T17 (D-0286): the budget INSIDE a probe
+
+   The pass's budget is asked inside a probe (by the engine every 128 runs, by the trace at
+   every entry), and a probe it cuts is ABANDONED: level 1 popped, its lines wiped, no
+   nogood, the search starting from the root as it stood. [probe_chain]: a chain of 150
+   Booleans b_i <= b_(i+1), so the probe b_1 >= 1 survives after 149 runs, past the
+   engine's poll; the small models of [test_probe] fail a probe in a few runs, so a budget
+   that runs out there is met by the trace. Over a range of budgets every run must give
+   the answer, a VERIFIED proof with every id deleted and M1-T36's identity, and both
+   places of abandonment must occur. Then [Degree] on the [test_probe] models: same
+   answers, verified, a literal still fails. *)
+let probe_chain =
+  let n = 150 in
+  let b = Buffer.create 8192 in
+  for i = 1 to n do
+    Buffer.add_string b (Printf.sprintf "var 0..1: b%d :: output_var;\n" i)
+  done;
+  for i = 1 to n - 1 do
+    Buffer.add_string b
+      (Printf.sprintf "constraint int_lin_le([1,-1],[b%d,b%d],0);\n" i (i + 1))
+  done;
+  Buffer.add_string b "solve satisfy;\n";
+  Buffer.contents b
+
+let test_probe_budget () =
+  let module P = Baguette_core.Probe in
+  let dir = Filename.temp_file "baguette_probe_budget" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let saved = P.mode () and saved_variant = P.variant () in
+  P.set_mode P.Root;
+  let places = ref [] in
+  let run name src b =
+    P.set_budget b;
+    P.last := None;
+    let r = solve_with dir name src Search.default_config in
+    (r, !P.last)
+  in
+  List.iter
+    (fun (name, src, answer, budgets) ->
+      List.iter
+        (fun b ->
+          let tag = Printf.sprintf "%s, budget %d" name b in
+          let r, c = run (Printf.sprintf "%s_b%d" name b) src b in
+          check (tag ^ ": the answer") (r.answer = answer);
+          check (tag ^ ": the proof is VERIFIED") (contains r.verdict "VERIFIED");
+          check (tag ^ ": every id deleted (I-X2)") (r.live = 0 || answer = "UNSAT");
+          check (tag ^ ": M1-T36's identity") r.consistent;
+          match c with
+          | None -> check (tag ^ ": the pass ran") false
+          | Some c ->
+              check (tag ^ ": at most one probe abandoned") (c.P.abandoned <= 1);
+              if c.P.abandoned = 1 then (
+                check (tag ^ ": an abandoned probe ends the pass") c.P.budget_hit;
+                places := c.P.abandoned_in :: !places))
+        budgets)
+    [
+      ("probe_chain", probe_chain, "SAT", [ 1; 100; 160; 200; 250; 300; 400; 600 ]);
+      ("probe_sat", probe_sat, "SAT", List.init 24 (fun i -> i + 1));
+      ("probe_bool", probe_bool, "SAT", List.init 24 (fun i -> i + 1));
+      ("probe_unsat", probe_unsat, "UNSAT", List.init 24 (fun i -> i + 1));
+    ];
+  check "D-0286: a probe was abandoned inside its propagation"
+    (List.mem "propagation" !places);
+  check "D-0286: a probe was abandoned inside its trace" (List.mem "trace" !places);
+  P.budget_override := None;
+  P.set_variant P.Degree;
+  List.iter
+    (fun (name, src, answer) ->
+      let r, c = run (name ^ "_degree") src P.default_budget in
+      P.budget_override := None;
+      check (name ^ ", degree: the answer") (r.answer = answer);
+      check (name ^ ", degree: the proof is VERIFIED") (contains r.verdict "VERIFIED");
+      check
+        (name ^ ", degree: a literal still fails")
+        (match c with Some c -> c.P.failed >= 1 | None -> false))
+    [
+      ("probe_sat", probe_sat, "SAT");
+      ("probe_bool", probe_bool, "SAT");
+      ("probe_unsat", probe_unsat, "UNSAT");
+    ];
+  P.budget_override := None;
+  P.set_variant saved_variant;
+  P.set_mode saved
+
 let () =
   print_endline "";
   test_probe ();
+  test_probe_budget ();
   test_cdcl_loop ();
   test_learned_kinds ();
   test_level_set ();
