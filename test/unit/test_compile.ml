@@ -1298,7 +1298,7 @@ let test_element_view () =
       check "element (d): every trail entry names a model variable, never a third one"
         (List.for_all
            (fun (e : Store.entry) -> Var.to_int e.Store.var < M.nvars m)
-           (Store.trail_entries c.Compile.store)));
+           (Store.For_tests.trail_entries c.Compile.store)));
   check
     "element (d): the propagator declares DOMAIN consistency, and the oracle holds it to \
      it (D-0059)"

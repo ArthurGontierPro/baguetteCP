@@ -299,7 +299,7 @@ let test_undeclared_variable_is_refused () =
 (* 1b. M1-T24: the trail-cursor walk wakes watchers in exactly the order  *)
 (*     the old whole-trail walk did.                                     *)
 (*                                                                       *)
-(* [Engine.watchers_of_new_entries] used to call [Store.trail_entries],   *)
+(* [Engine.watchers_of_new_entries] used to call [Store.For_tests.trail_entries],   *)
 (* which builds the entire trail as a fresh newest-first list, and then   *)
 (* kept only its first [trail_length - since] elements. It now walks the  *)
 (* positions [since .. trail_length - 1] by index via [Store.trail_entry] *)
@@ -323,7 +323,7 @@ let reference_watchers (t : Engine.t) store ~since =
   let n_new = len - since in
   if n_new <= 0 then []
   else
-    let entries = Store.trail_entries store in
+    let entries = Store.For_tests.trail_entries store in
     let acc = ref [] in
     List.iteri
       (fun i (e : Store.entry) ->
@@ -1800,7 +1800,7 @@ let test_seed_runs_what_changed () =
   Store.backtrack store;
   step "a backtrack RESTORES, so the parent's fixpoint stands and nothing runs"
     [ 0; 0; 0 ];
-  Store.backtrack_to store 0;
+  Store.For_tests.backtrack_to store 0;
   decide store (var 2) 4;
   step "after a pop to the root, a decision on z runs only z's watcher" [ 0; 0; 1 ];
   (* A pop and a push back to the SAME length: [trail_length] alone cannot see it. *)
@@ -1814,7 +1814,7 @@ let test_seed_runs_what_changed () =
   step "after Engine.add, only the new instance runs" [ 0; 0; 0; 1 ];
   step "the added instance is now born, so a quiet call runs nothing" [ 0; 0; 0; 0 ];
   (* A backjump to a fixpoint OLDER than the one it was born at: it never ran there. *)
-  Store.backtrack_to store 0;
+  Store.For_tests.backtrack_to store 0;
   step "a backjump below its birth re-seeds the added instance" [ 0; 0; 0; 1 ];
   step "and once born again it is quiet" [ 0; 0; 0; 0 ];
   (* The control: the full seed, as before M6-T18. *)
@@ -1947,7 +1947,7 @@ let test_seed_is_exact () =
     Store.new_level s;
     ignore (Store.set_hi s (var v) k no_facts_placeholder)
   in
-  let back n s = Store.backtrack_to s (Store.level s - n) in
+  let back n s = Store.For_tests.backtrack_to s (Store.level s - n) in
   both (fun _ -> ());
   both (hi 0 6);
   both (lo 1 3);
@@ -2311,7 +2311,7 @@ let test_resting_scene () =
     let before = asks () in
     decide 2 (fun s v j -> Store.set_hi s v 0 j);
     let asked_again = asks () > before in
-    Store.backtrack_to store 0;
+    Store.For_tests.backtrack_to store 0;
     decide 1 (fun s v j -> Store.set_hi s v 0 j);
     let released = not (Engine.Flags.get engine.Engine.resting 0) in
     decide 2 (fun s v j -> Store.set_hi s v 0 j);

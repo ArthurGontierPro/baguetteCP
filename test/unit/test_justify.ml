@@ -455,7 +455,7 @@ let setup_int_lin_le ~x2_lo ~rhs dir tag =
     match
       List.find_opt
         (fun (en : Store.entry) -> Var.equal en.var (Var.of_int 0))
-        (Store.trail_entries store)
+        (Store.For_tests.trail_entries store)
     with
     | Some en -> en
     | None -> failwith "setup_int_lin_le: x1's bound was never pushed"
@@ -524,14 +524,15 @@ let build_int_lin_le_gap dir =
 
 let propagate_pair (le, ge) store =
   let rec loop () =
-    let snap = Store.snapshot store in
+    let snap = Store.For_tests.snapshot store in
     match Linear.propagate le store with
     | Propagator.Conflict _ as c -> c
     | Propagator.Fixpoint -> (
         match Linear.propagate ge store with
         | Propagator.Conflict _ as c -> c
         | Propagator.Fixpoint ->
-            if Store.same_domains store snap then Propagator.Fixpoint else loop ())
+            if Store.For_tests.same_domains store snap then Propagator.Fixpoint
+            else loop ())
   in
   loop ()
 

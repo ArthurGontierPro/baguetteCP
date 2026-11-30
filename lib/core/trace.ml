@@ -326,7 +326,7 @@ let resync t store =
 
 (* The trail position at which level [k + 1] opened: [Store.level_marks]' [k]-th element,
    read in place (M11-complexity-T5, see [emit_to_page]). *)
-let mark_at store k = store.Store.marks.(k).Store.trail_mark
+let mark_at store k = Store.trail_mark_at store k
 
 (* ------------------------------------------------------------------ claims *)
 
