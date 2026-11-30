@@ -37738,3 +37738,206 @@ always apply); the audit origin `311e5044` (revert it with or before `b65e3cb0`,
 the old literals); the `Weaken` pairs `04bf4538`; the clause literals `b65e3cb0`; the bits arm's
 forget `72aa2fb2`; the shared citation `74c628a2` (the `cite` field). The test is `4c84bb77` and is
 amended by `9e48593a`. The tooling is `bench/hashcons/` and goes with the record's commit.
+
+## D-0266  [AUTONOME] M17-bench-series: the Challenge series on main `676ebd0`, the first with the free search as the default (D-0261), on fataepyc-07 and flattened again. Verified with proof 375 + 105 (default, free) and 339 + 81 (`--fixed-search`), against 356 + 98 and 311 + 79 for the same searches in D-0227. Summed score 6 573, 4 771, 7 204 and 5 364. No proof rejected
+
+**Status**: **MEASUREMENT**. Recorded 2026-11-30 (agent-series3, branch `wave111-series3`). Nothing under `lib/` or
+`bin/` changes. One reporting fix in `tools/compare/readme_table.py` (section 9).
+
+**The letters follow the DEFAULT, so they swapped meaning with D-0261.** In every table below:
+
+| this series | flags | search | answers what D-0227's arm answered |
+|---|---|---|---|
+| A | none, with proof | free (the default since D-0261) | B (`-f`, proof) |
+| B | `--fixed-search`, with proof | fixed | A (the default then, proof) |
+| C | `--no-proof` | free | D (`-f --no-proof`) |
+| D | `--fixed-search --no-proof` | fixed | C (`--no-proof`) |
+
+### 1. What ran
+
+| | |
+|---|---|
+| Solver | release build `aedfd1c6bb935de370f0d1919e147aa3` of main `676ebd0b` (gate 141 green on `6ad63b1`, the merge of D-0261, the commits after it touch only `WORKLOG.md`). Copy in `/cluster/arthur/baguette-results/series-20261128/bin/main.exe` |
+| Node | fataepyc-07, run directory `/scratch/arthur/series-20261128/`. Before the launch (2026-11-28 02:12 UTC) the load was 3.3, `/scratch` had 9.7 TB free, and the user's two `veripb` runs (14 days old) and one `claude` session were running. They ran through the series and were not touched. No other experiment started (the watcher listed every busy process that was not the series, every 5 minutes) |
+| Flatten | the clone `d2e66b6`, whose `mznlib` is the one of `676ebd0` (`git diff d2e66b6 676ebd0 -- mznlib` is empty, checked by the launcher), section 2 |
+| Arms | the table above, run with `bench/series/run_series.sh` side by side (the four arm drivers at once, the editions 2026 down to 2011 in each), as D-0227 did |
+| Settings | D-0227's: 1 200 s, 16 GiB address space, heap budget 8 GiB, `MemoryMax=32G` per run, no proof cap, veripb under its own 64 GB cgroup and a 3 600 s limit, verified proofs deleted (sizes kept), 2 000 GB floor on `/scratch`, PAR 22 per arm, 88 workers, `CHECK_STOPPED=0` |
+| Alarm | the run's copy of `space_gate.sh` also held every launch while a `HOLD` file existed, and the watcher would have created it on a REJECTED proof. It never did |
+| Time | 2026-11-28 02:39 UTC to 2026-11-29 08:50 UTC (30.2 h). The monitor's maximum was 90 `main.exe` or `veripb` processes (88 of the series and the user's two). `/scratch` free never went under 9 328 GB |
+
+A first launch at 02:39 was given a mistyped commit (`676ebd0b9`). Its setup failed on the checkout before building
+anything, and the launcher now resolves the commit with `git rev-parse --verify` first. The series ran from the second
+launch, a minute later. The per-node factor lane ran beside it on fataepyc-06 with the same binary (section 8).
+
+### 2. The flatten
+
+All sixteen editions flattened again with `676ebd0`'s mznlib (D-0227 had reused the flatten of `f97a62b`, and mznlib has
+since changed for lex, nvalue, alldifferent_except_0, arg_max, the gcc routes and the merged gcc cover).
+
+| | |
+|---|---|
+| flattened | 1 575 of 1 600, the same 1 575 as on 2026-11-26 |
+| different bytes | all 1 575, because the header comment names the run directory. Outside the `%` lines 757 differ and 818 are identical |
+| what moved in the 757 | `baguette_global_cardinality` is called in 123 instances against 205 before (D-0247 sends the variable-count gcc to std's decomposition), `baguette_bool_lin_le` appears in 57 and `baguette_bool_lin_eq` in 52 against 18 (the count routes of D-0233 and D-0247), lex becomes linear rows (peacable_queens: no `array_bool_and` or `int_lin_le_reif` left) |
+| failures by cause | 7 maximum of an empty set, 5 index set mismatch, 5 type error in `trains.mzn`, 2 enum coercion error (19 model or data errors), 2 `std::bad_alloc` and 2 out of memory (4 memory), 2 flatten past 1 200 s. On 2026-11-26 the same 25 instances failed, 3 `bad_alloc` and 1 out of memory |
+
+Files: `flatten_compare.txt`, `flatten_compare_nocomment.txt`, `flatten_differing_nocomment.lst`, `gcc_ids_{new,old}.lst`.
+
+### 3. Result, per arm (1 575 flattened)
+
+| | A, free, proof (= D-0227 B) | B, `--fixed-search`, proof (= D-0227 A) | C, free, `--no-proof` (= D-0227 D) | D, `--fixed-search --no-proof` (= D-0227 C) |
+|---|---|---|---|---|
+| OPT or UNSAT | 407 (375 verified) | 366 (339) | 452 (unverified) | 413 (unverified) |
+| SAT on a satisfaction model | 118 (105) | 89 (81) | 122 | 97 |
+| complete, check hit 3 600 s | 45 | 35 | n/a | n/a |
+| incumbent, proof verified | 20 | 24 | n/a | n/a |
+| incumbent, not verified | 792 | 750 | 798 | 749 |
+| TIMEOUT, no solution | 183 | 285 | 163 | 276 |
+| REFUSED (of which D-0263's early refusal) | 55 (2) | 61 (2) | 40 (2) | 40 (2) |
+| REJECTED, CHECK-ERROR, ERROR | 0, 0, 0 | 0, 0, 0 | 0 | 0 |
+| score, fixed category, summed | 6 573 | 4 771 | 7 204 | 5 364 |
+| rank range against the entrants | 2 to 8 | 4 to 11 | 2 to 6 | 2 to 9 |
+
+**No proof was rejected** and no checker died of memory. The refusals are the heap budget (52, 58, 37, 37), D-0263's
+estimate before the allocation (the same two `2022_arithmetic-target` instances in every arm, which D-0227 ran to the
+time limit with no solution, so nothing was lost by refusing them) and `2021_MZNC_connect_0086_02`'s declaration error
+(as before). `refusals_by_kind.txt`.
+
+### 4. Each arm against its D-0227 counterpart
+
+Same search against same search (`arms_compare.py`, `arms_vs_d0227.txt` and `.tsv`). A complete answer of a proof arm
+counts only verified.
+
+| | A (D-0227 B) | B (D-0227 A) | C (D-0227 D) | D (D-0227 C) |
+|---|---|---|---|---|
+| verified OPT+UNSAT / SAT, D-0227 then here | 356 / 98 -> 375 / 105 | 311 / 79 -> 339 / 81 | 419 / 111 -> 452 / 122 | 352 / 92 -> 413 / 97 |
+| complete answers, net | +26 | +30 | +44 | +66 |
+| complete only here / only in D-0227 | 31 / 5 | 31 / 1 | 47 / 3 | 67 / 1 |
+| refused | 55 -> 55 | 65 -> 61 | 41 -> 40 | 44 -> 40 |
+| summed score | 6 277 -> 6 573 | 4 442 -> 4 771 | 6 803 -> 7 204 | 4 922 -> 5 364 |
+| rank range | 2-8 -> 2-8 | 4-11 -> 4-11 | 2-7 -> 2-6 | 2-10 -> 2-9 |
+| per instance, Challenge order: wins / losses / ties | 548 / 215 / 812 | 524 / 34 / 1 017 | 635 / 217 / 723 | 600 / 30 / 945 |
+| median wall time, complete in both | 0.86 | 0.82 | 0.86 | 0.79 |
+| median nodes per second | 1.35 | 1.37 | 1.55 | 1.68 |
+| median peak RSS | 0.75 | 0.61 | 0.57 | 0.49 |
+
+**The complete answers lost** (all 10 of them):
+
+- A: `2013_nonogram_dom_12` (SAT in 874 s before), `2014_solbat_sb_15_15_7_1` (80 s before), `2017_hrc_exp1-1-5145`
+  (1 019 s), `2025_products-and-shelves_ps-25-01` (938 s), and `2022_roster-sickness_large-2`, OPT in both but its
+  check hit the 3 600 s limit here.
+- B and D: `2013_rcpsp_13` (OPT in 1 181 s and 871 s before).
+- C: `2013_nonogram_dom_12` (645 s), `2020_whirlpool_d8` (793 s), `2022_vaccine_v857` (955 s).
+
+Eight of the ten were found after 600 s before. Only `solbat_sb_15_15_7_1` in A is a clear loss (80 s, then nothing in 1 200 s), and the free search
+reaches it in C (638 s). These are search-trajectory losses, not lost coverage.
+
+**The gains** are spread over the editions and the families (`per_edition_delta.txt`, `losses_vs_d0227.txt`). The
+largest are `elitserien` (4 complete answers gained in A, 6 in C, 12 in D), `project-planning`,
+`diameterc-mst`, `maximum-dag`, `soccer-computational` and `mondoku`.
+
+**The losses per instance**, and the three largest families of losses. A per-instance loss is mostly the quality of an
+incumbent at 1 200 s, so it has to be read in proportion to the wins. By kind, A loses 150 on the objective, 52 on time,
+4 complete and 9 on status (C 151, 56, 3, 7). The fixed-search arms lose 20 and 14 on the objective and 12 and 14 on time.
+
+| arm | family | losses / wins | flatten changed? | what it uses | likely cause |
+|---|---|---|---|---|---|
+| A | `gbac` | 7 / 12 | no (identical) | gcc in both flattens | D-0234 (gcc conflicts with facts change what is learned, so the free search's trajectory). Net positive |
+| A | `train` | 5 / 5 | no | linear, no gcc | none identifiable. The same file, a faster node (D-0242, D-0243, D-0245) and the retention fix D-0257 change the free search's path. Net 0, noise |
+| A | `lot-sizing` | 5 / 5 | no | gcc in both | D-0234, as `gbac`. Net 0, noise |
+| B | `valve-network` | 3 / 1 | yes, outside the constraint counts | | the new flatten or noise, noise size |
+| B | `tiny-cvrp`, `proteindesign12` | 2 / 0, 2 / 1 | yes | | noise size |
+| C | `gbac`, `train`, `peacable_queens` | 7 / 12, 6 / 4, 5 / 2 | `peacable_queens` yes | lex | `peacable_queens`: the lex route of D-0239 (its symmetry breaking is now linear rows) |
+| D | `cyclic-rcpsp`, `proteindesign12`, `smelt` | 3 / 1, 2 / 0, 2 / 2 | no, yes, yes | | noise size |
+
+Of the four candidate causes the orchestrator named: the **retention default** (`tiered`, D-0226) was already in D-0227's
+binary (`git merge-base --is-ancestor` confirms it in `6c9cf97`), so it cannot be the cause. Only D-0257's fix of an
+eviction is new. The **gcc routes** explain `gbac` and `lot-sizing` (through D-0234, the flatten being unchanged) and
+`gfd-schedule` (5 losses and 9 wins in A, the count route moved one constraint). The **wide refusals** (D-0263) cost
+nothing (2 refusals, both previously without a solution). Everything else is **noise** in the sense below. No family loses more than 7 instances. In A
+every family with 5 or more losses also wins at least as often, and the two with 4 losses do not (`javarouting` and
+`valve-network`, 4 / 1 each). In C, `train` (6 / 4), `peacable_queens` (5 / 2) and `code-generator` (5 / 4) do not.
+
+**Is it inside the noise?** D-0252 and D-0267 measured that two identical arms differ by about 3 verified complete answers
+in 400 instances. Scaled to 1 575, that is about 12. The per-family differences (at most 7) are inside it, and so is the
+list of lost complete answers. The net gains (+26, +30, +44, +66) are two to five times larger, and they come with a node
+rate 1.35 to 1.68 times higher on the same instances, which does not depend on the order of the search. So the gain is
+real, and most of it is the per-node speed and memory work merged since D-0227 (D-0235, D-0236, D-0241 to D-0245).
+
+**The load.** The four arms ran interleaved as in D-0227. The mean 1-minute load while an arm ran was 57.9, 59.2, 73.7
+and 72.4 (D-0227's counterparts 67.3, 67.5, 74.7 and 73.6). The proof arms ran their last six editions alone, once C and D
+had finished, at a load of 20 to 38, where D-0227's counterparts ran 2013 to 2011 at 66 to 82 (`load_per_arm.txt` and
+`load_per_arm_d0227.txt`). So the proof arms had a lighter node in 2013 to 2011. Their gains there are +9 (A) and +8 (B)
+of +26 and +30, and the no-proof arms, whose load matched D-0227's, gained +9 and +12 in the same three editions, so the
+lighter load does not carry the result.
+
+### 5. The default against `--fixed-search`
+
+| | A, free, proof | B, `--fixed-search`, proof | D-0227, the same two |
+|---|---|---|---|
+| verified complete | 480 | 420 | 454 against 390 |
+| complete in one only | 108 in A only | 48 in B only | |
+| per instance | A wins 719, loses 367, ties 489 | | 715, 349, 511 |
+| summed score | 6 573 | 4 771 | 6 277 against 4 442 |
+| median wall on the 372 complete in both (B / A) | | 0.98 | |
+
+The free default is still ahead on the whole series, by 60 verified answers and 1 802 points (64 and 1 835 in D-0227), so
+the decision of D-0259 holds on the new main. Where it loses, by instances where B is better: `neighbours` 12,
+`tpp` 10, `kidney-exchange` 10, `is` 10, `triangular` 9, `traveling-tppv` 9, `radiation` 9. Complete answers B has and A
+does not: `cyclic-rcpsp` 4, `kidney-exchange` 3, and 41 others in ones and twos. Without proof, C against D reads the same
+(574 against 510, wins 749, losses 372).
+
+### 6. Ranks, and the solvers of D-0211
+
+Fixed category, 2026 down to 2011 (`rank_<L>_<YEAR>.txt`, `scores.txt`):
+
+| | 2026 | 2025 | 2024 | 2023 | 2022 | 2021 | 2020 | 2019 | 2018 | 2017 | 2016 | 2015 | 2014 | 2013 | 2012 | 2011 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| entrants | 13 | 10 | 9 | 7 | 7 | 7 | 6 | 8 | 8 | 12 | 11 | 9 | 11 | 11 | 10 | 8 |
+| A (free, proof) | 6 | 4 | 3 | 3 | 3 | 3 | 2 | 3 | 3 | 8 | 3 | 6 | 3 | 4 | 3 | 4 |
+| B (`--fixed-search`, proof) | 11 | 9 | 7 | 4 | 7 | 6 | 4 | 4 | 6 | 10 | 7 | 7 | 8 | 6 | 5 | 7 |
+| C (free, no proof) | 3 | 3 | 2 | 2 | 3 | 2 | 2 | 3 | 3 | 6 | 3 | 6 | 2 | 3 | 3 | 3 |
+| D (`--fixed-search`, no proof) | 7 | 9 | 5 | 3 | 6 | 3 | 2 | 3 | 6 | 8 | 7 | 7 | 6 | 6 | 4 | 4 |
+| GCS, proof (D-0211) | 12 | 10 | 9 | 7 | 7 | 7 | 6 | 8 | 7 | 12 | 11 | 9 | 11 | 10 | 9 | 8 |
+| Chuffed, no proof (D-0211) | 1 | 1 | 2 | 2 | 2 | 2 | 2 | 2 | 1 | 4 | 3 | 2 | 1 | 1 | 1 | 1 |
+
+In the free category A ranks 15, 10, 9, 5, 13, 10, 8, 5, 8, 12, 10, 12, 5, 4, 3, 5 of 27 to 14 entrants (D-0227's B: 16,
+11, 9, 5, 15, 11, 8, 5, 8, 12, 14, 12, 7, 6, 4, 6), and C 10, 6, 6, 4, 9, 7, 6, 3, 8, 12, 9, 10, 4, 4, 3, 2.
+
+Each solver is inserted alone among the official entrants. GCS (2 792 summed, 141 verified complete answers) scores below
+every arm of this series in all sixteen editions. Chuffed (8 466) scores above A, B and D in all sixteen, and above C in
+13. GCS and Chuffed ran on D-0203's flattened files, so this compares the solvers on nearly but not exactly the same
+inputs (757 instances flatten differently today).
+
+### 7. Volume
+
+The two proof arms wrote 28.4 TB of `.opb` and `.pbp` (A 13.55 TB, B 14.87 TB), every byte deleted by the harness once
+checked or once the run was stopped. The 900 verified proofs were 1.35 TB of it (median 262 MB, largest 21.9 GB). Nothing
+of a proof remains (`proofs_left.txt` is empty). What stays on fataepyc-07's `/scratch/arthur/series-20261128/` is 28.7 GB:
+the flattened `.fzn` files (13 GB, hard-linked into the arms, kept as the base of the next series' flatten comparison), the
+logs and the clone. The tables are in `/cluster/arthur/baguette-results/series-20261128/`.
+
+### 8. The per-node factor lane
+
+`make factor` on fataepyc-06 (`-j 8`, 542 s, rc 0, 36 proofs verified) with the same binary `aedfd1c6` (built from the
+series branch `f5ebf475`, whose source is `676ebd0`'s). Every instance within 0.3 % of the recorded instructions, so the
+row in `bench/series/HISTORY.md` repeats D-0256's. The per-node gain over D-0227 in section 4 was already in D-0256's
+commit.
+
+### 9. What this does not say
+
+- **It measures main as of `676ebd0`, not today's.** Main has moved a great deal since (D-0268 to D-0277: bulk removals,
+  gap lines, bridge halves, the alldiff size rule, the model's and trail's memory, written explanations, the arithmetic
+  switch). The memory work of D-0273 to D-0277 targets exactly the 55 to 61 refusals of the proof arms.
+- No single merge is measured alone. The causes in section 4 are read from the flatten, the kind of loss and the
+  instruction counts, not from runs that isolate a commit.
+- Not repeated, so the run-to-run noise of this series is borrowed from D-0252 and D-0267 (400 instances, 300 s).
+- Not run at 900 s for 2011 to 2014.
+- The 45 and 35 complete answers whose check hit 3 600 s are the solver's answers and are not counted as verified.
+- The ranks of GCS and Chuffed are D-0211's, on the flatten of D-0203.
+
+**Reporting fix**: `tools/compare/readme_table.py` named both `--no-proof` arms "without proof" in the summed-score
+sentence. It now adds the flags in both modes ("without proof under `--fixed-search`"). Revert with the branch's commit.
+
+Tables, drivers, the watcher's log, `monitor.log` and the analysis scripts: `/cluster/arthur/baguette-results/series-20261128/`
+(its `README.md` lists them).

@@ -103,9 +103,10 @@ def arm_title(a):
 
 
 def score_label(a):
-    if not a["proof"]:
-        return "without proof"
-    return "with proof" + (" under `%s`" % a["flags"] if a["flags"] else "")
+    # The flags name the arm in both modes: two --no-proof arms (default and --fixed-search, D-0266)
+    # would otherwise both read "without proof".
+    under = " under `%s`" % a["flags"] if a["flags"] else ""
+    return ("with proof" if a["proof"] else "without proof") + under
 
 
 def size(b):
