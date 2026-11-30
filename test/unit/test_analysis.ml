@@ -1139,7 +1139,7 @@ let test_memo_survives_a_backjump () =
   let e1 = Store.trail_entry store e1_pos in
   let cites1 = e1.Store.cites in
   check "(f) scene 6: the memo exists before the backjump" (cites1 <> None);
-  Store.backtrack_to store 1;
+  Store.For_tests.backtrack_to store 1;
   check "(f) scene 6: after the backjump the level-1 entry is the same record, memo kept"
     (Store.trail_entry store e1_pos == e1
     && match (e1.Store.cites, cites1) with Some a, Some b -> a == b | _ -> false);

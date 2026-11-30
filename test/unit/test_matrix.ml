@@ -816,7 +816,7 @@ let check_rejection_is ~tag ~what wordings =
    same reason it owns the level marker: it is the thing that wrote the label. A
    matcher that knew only the 2.0 spelling would find no rules at all, and every
    id-walking check below would pass over an empty list -- green, and testing nothing. *)
-let strip_label = Writer.strip_label
+let strip_label = Writer.For_tests.strip_label
 
 let mints_id line =
   let body = strip_label line in
@@ -828,8 +828,8 @@ let mints_id line =
    the `% level l` comment in 3.0 (D-0024) -- because [Writer.set_level] is what wrote
    them. Reading them back through it is what stops this file from being the one that
    still knows only 2.0. *)
-let level_of_line = Writer.level_of_line
-let opens_level = Writer.opens_level
+let level_of_line = Writer.For_tests.level_of_line
+let opens_level = Writer.For_tests.opens_level
 
 (* Every rule line as (id, proof level it was filed at, text). The level comes from the
    marker [Writer.set_level] emits whether or not comments are on -- `# l` in 2.0, the
@@ -901,7 +901,7 @@ let run_instance inst =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ tag ] encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints encoding in
+  let n_model = Encoding.For_tests.n_constraints encoding in
   let oc = open_out pbp in
   (* audit:true puts I-X2 under test: the level-0 trace lines are the one class of rule
      no `w` retires, so a leak raises at [conclusion] rather than shipping quietly. *)
@@ -2013,7 +2013,7 @@ let known_bug_ne_trace_facts () =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "ne/trace-facts (D-0018 + M1-T9)" ] encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints encoding in
+  let n_model = Encoding.For_tests.n_constraints encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof encoding writer;

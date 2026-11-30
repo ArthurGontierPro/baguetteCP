@@ -478,7 +478,7 @@ let test_oracle_is_non_invasive () =
   | `Conflict -> fail "lane 7: the scene conflicted, so it tests nothing"
   | `Caught _ | `Fixpoint -> ());
   let () =
-    let snap = Store.snapshot store in
+    let snap = Store.For_tests.snapshot store in
     let trail = Store.trail_length store in
     let level = Store.level store in
     let vs = Engine.check_consistency engine store in
@@ -488,7 +488,8 @@ let test_oracle_is_non_invasive () =
        ever fails, a BAGUETTE_CONSISTENCY run and a plain run would answer differently
        and emit different proofs, and the audit would be unusable over the suite it is
        meant to audit. *)
-    check "7a. the audited store's domains are untouched" (Store.same_domains store snap);
+    check "7a. the audited store's domains are untouched"
+      (Store.For_tests.same_domains store snap);
     check "7b. its trail is untouched" (Store.trail_length store = trail);
     check "7c. its decision level is untouched" (Store.level store = level)
   in

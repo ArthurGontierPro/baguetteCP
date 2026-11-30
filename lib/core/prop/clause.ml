@@ -258,7 +258,7 @@ let dedup (ls : Pb.atom list) : Pb.atom list =
         true))
     ls
 
-let finish store atoms = Pb.of_atoms ~names:store.Store.names (dedup atoms)
+let finish store atoms = Pb.of_atoms ~names:(Store.names store) (dedup atoms)
 
 (* --------------------------------------------------------------- the Boolean entry
 

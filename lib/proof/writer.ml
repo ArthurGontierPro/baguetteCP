@@ -354,7 +354,9 @@ end
    readers, and neither runs on a normal line. Building every line's origin string
    eagerly was a [Printf] and a rendering of the line's literals per line, all of it
    thrown away. *)
-type entry = { origin : unit -> string; level : int }
+type entry = { origin : unit -> string; level : int } [@@warning "-69"]
+(* Its fields are written and never read back (the warning was silent while every
+   type was exported); the objective table keeps the entry for its key. *)
 
 (* What the audit keeps per live id ([t.live]) is its [origin] alone; [audit_report]
    reads the level from [tags], which holds it for every id the audit holds (the two
@@ -2062,3 +2064,22 @@ let has_incumbent t =
    signal=heap-budget`). Comparing two of them byte for byte measures the clock. *)
 let conclude_interrupted t =
   if not t.finished then conclusion ~audit:false t (interrupted_verdict t)
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  let create_mutated = create_mutated
+  let mutation_note = mutation_note
+  let mutation_fired = mutation_fired
+  let cite = cite
+  let live_count = live_count
+  let objective_ids = objective_ids
+  let rule = rule
+  let tag_of = tag_of
+  let strip_label = strip_label
+  let rule_body = rule_body
+  let level_of_line = level_of_line
+  let opens_level = opens_level
+  let rup_clause = rup_clause
+  let solution = solution
+  let solution_excluding = solution_excluding
+end
