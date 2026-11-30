@@ -731,3 +731,21 @@ refused, never read in part. The FlatZinc path stays byte-identical.
 | M23-inputs-T4 | **Globals with auxiliary variables**: `regular`, `table`, `circuit`, `in` on variables, `multiply`, `divide`. The variables `mznlib` declares are created after the file's, with the same shape | DONE | `lib/flatzinc/arith_aux.ml`, byte-identical on the 228 test models under default flags and `--bits-above none` (D-0230 section 4). `regular` read when deterministic. Branch `wave76-scp` |
 | M23-inputs-T5 | **Acceptance**: the test lanes of D-0228 section 14, a SPEC sentence, CLI help | DONE | Proofs of every run accepted by veripb. `make scp` (in `make test`), `tools/scp/` lanes; the SPEC sentence is proposed in D-0230 section 6, not written (the user decides). Branch `wave76-scp` |
 | M23-inputs-T6 | **The SPEC sentence for `.scp`, and `enumerate` refused** (the user, 2026-11-30): SPEC section 1 admits `.scp` for the end-to-end verification; `enumerate` is refused until baguette enumerates | DONE | D-0280. `reader.ml` refuses `enumerate` with its position (exit 2), `frame_enumerate_sat` removed from `test/scp/`, a unit test for the refusal. Open and NOT rows yet: enumeration with its proof (GCS's design read in D-0280 section 4), and `--e2e` on a `.scp` |
+
+## M24-enumerate — every solution, with a proof that none was missed
+
+Opened 2026-11-30 at the user's request: useful but not vital, unless instances of the Challenge need it
+(T0 answers that first, and the priority follows). Baguette does not enumerate today: `-a` is refused on a
+satisfaction model (`bin/main.ml` header) and a `.scp` `enumerate` is refused (D-0280). GCS enumerates
+with a proof on its `main`; D-0280 section 4 summarises how, and is the starting point. The default
+behaviour (one solution) and every existing proof stay byte-identical: enumeration is asked for (`-a`,
+`-n N`, `enumerate`), never implied.
+
+| ID | Task | Status | Notes |
+|---|---|---|---|
+| M24-enumerate-T0 | **Does the Challenge need it?** Which categories or instances ask for all solutions, or for `-n N` | TODO | Reading only, low effort. If none, the milestone waits behind the Challenge work; say so here |
+| M24-enumerate-T1 | **The proof shape**: the `.opb` declares the PRESERVED variables (the model's own, not the auxiliaries or the ladder), each solution is a `solx` over them, the conclusion of a complete enumeration and of an interrupted one (D-0225's `BOUNDS` path) | TODO | PROOF-FORMAT section 2a already notes that `solx` needs a preserved set. Needs a decision record and the user (a normative SPEC 4.3 sentence). Check the conclusion's wording on veripb 3.0.2 before writing it |
+| M24-enumerate-T2 | **The search goes on past a solution**, in `dfs` and in the CDCL loop, with restarts: a solution leaf becomes a conflict once its `solx` is written, so the backtrack nogood stays RUP (GCS `restarts-nogoods-weighting.md`, point 3). `-a` and `-n N` in the CLI and `-a` in `tools/baguette.msc` | TODO | The solution check I-S1 runs on every solution |
+| M24-enumerate-T3 | **Deleting the blocking clauses**: the `solx` at the leaf's level, the backtrack clause moved to core pays for its deletion (GCS `solution-clause-deletion.md`). Every enumeration proof checked with `--force-checked-deletion`, since a failed core deletion is otherwise a warning under `s VERIFIED` | TODO | Under restarts a restart forgets levels without their backtrack clauses: GCS's unmerged branch keeps the clauses then. Measure the checking time with and without, as GCS did (4x on 33 000 solutions) |
+| M24-enumerate-T4 | **`.scp` `enumerate` accepted again**, and the end-to-end chain on an enumeration (`cake_pb_cp` answers `s VERIFIED` with the count) | TODO | Lifts D-0280's refusal; SPEC section 1 changes with it. Depends on `--e2e` taking a `.scp` (still refused, D-0230 section 3) |
+| M24-enumerate-T5 | **Tests and lanes**: the count against an independent enumeration (`tools/scp/validate.py` / `tools/e2e/scpsem.py` already enumerate), small test models with 0, 1 and many solutions, mutation lanes (a dropped `solx`, a wrong count, a deletion without its backtrack clause) asserting the checker's wording | TODO | Domains in the single digits (CLAUDE.md, memory) |

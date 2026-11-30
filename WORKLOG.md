@@ -19,7 +19,6 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M24-enumerate (open the milestone, rows only, the user's request of 2026-11-30) | docs/ROADMAP.md (append the M24-enumerate section at the end) | laptop-spec (Opus, laptop) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -507,6 +506,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M24-enumerate (milestone opened, rows T0 to T5, all TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: useful, not vital unless the Challenge needs it, so T0 asks that first. Built on D-0280 section 4 (GCS's enumeration proof). No code. |
 | M23-inputs-T6 (D-0280: `.scp` in SPEC section 1 for the end-to-end verification, `enumerate` refused) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision. SPEC section 1 paragraph, `reader.ml` refuses `enumerate` (exit 2), usage text, unit test, `frame_enumerate_sat` removed. Laptop checks: test_scp 54 ok, `run_scp_tests.sh` 25/25 VERIFIED. The node gate is the orchestrator's next one. D-0280 section 4 reads GCS's enumeration proof. |
 | M17-bench-series (D-0266, the Challenge series on main `676ebd0` after D-0261) | agent-series3 (`wave111-series3`, not merged) | 2026-11-30 | **D-0266 [AUTONOME].** Binary `aedfd1c6`, fataepyc-07, re-flattened (757 of 1 575 differ outside comments, same 25 fail). Letters follow the default: A free+proof 375 + 105 verified (D-0227's B 356 + 98), B `--fixed-search`+proof 339 + 81 (D-0227's A 311 + 79), C 452 + 122, D 413 + 97 unverified. Score 6 573 / 4 771 / 7 204 / 5 364. 0 rejected. 28.4 TB of proof written and deleted. README section and HISTORY rows (series and factor lane) regenerated |
 | M21-memory-T3, the proof kind and the heap budget (D-0277) | agent-hashcons (`wave123-hashcons`, not merged) | 2026-11-29 | **D-0277 [AUTONOME].** Byte-identical (1 216/1 216 test-model runs per commit, both diff lanes equal, no work counter moved): a node's citation at coefficient 1 is one block (`cite` field), written clauses and `Weaken`s hold a pool's literals and pairs (from 2^16 table nodes), and the bits arm forgets a linear row's flat tree once written. d29 table 3 229 -> 1 918 MB at node 75; nmseq's refusal was a real 7.9 GB live peak in its first trace, now gone (refused 3 -> 0 with proof). Budget and GC parameters unchanged. |
