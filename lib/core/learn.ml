@@ -442,6 +442,39 @@ let print_min_stats () =
 
 let () = if min_stats_on then at_exit print_min_stats
 
+(* The diagnosis of D-0283 (M19-config-T12), BAGUETTE_DIAG=1, one line on stderr at exit:
+   what the SELECTED rules did to each learned clause (clauses, how many lost at least one
+   literal, the cut's literals, those ROOT and RECURSIVE removed) and the CPU seconds spent
+   inside [Analysis.minimise_cut] (two [Sys.time] reads per conflict, in every arm alike,
+   so the [off] arm measures the clock's own cost). Unlike BAGUETTE_MINIMISE_STATS=1 it runs
+   no shadow rule, so the tree and the timing are the setting's own. Unset, the only cost
+   is one boolean test per conflict and no byte of any output moves. *)
+let diag_on =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
+
+type min_diag = {
+  mutable md_clauses : int;
+  mutable md_shortened : int;
+  mutable md_lits : int;
+  mutable md_root : int;
+  mutable md_rec : int;
+  mutable md_cpu : float;
+}
+
+let min_diag =
+  { md_clauses = 0; md_shortened = 0; md_lits = 0; md_root = 0; md_rec = 0; md_cpu = 0. }
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        let d = min_diag in
+        Printf.eprintf
+          "diag: minimise setting=%s clauses=%d shortened=%d lits=%d root=%d rec=%d \
+           cpu=%.3f\n\
+           %!"
+          (minimisation_name !minimisation)
+          d.md_clauses d.md_shortened d.md_lits d.md_root d.md_rec d.md_cpu)
+
 (* ------------------------------------------------------------- the learned object *)
 
 type t = {
@@ -538,7 +571,21 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
       if not (Analysis.postcondition_holds Analysis.one_uip raw) then None
       else
         let m = match m with Some m -> m | None -> !minimisation in
-        let mr = Analysis.minimise_cut ~config:(min_config m) store raw in
+        let mr =
+          if diag_on then (
+            let t0 = Sys.time () in
+            let mr = Analysis.minimise_cut ~config:(min_config m) store raw in
+            let d = min_diag in
+            d.md_cpu <- d.md_cpu +. (Sys.time () -. t0);
+            d.md_clauses <- d.md_clauses + 1;
+            d.md_lits <- d.md_lits + List.length (Analysis.lits_levelled raw);
+            d.md_root <- d.md_root + mr.Analysis.mr_root;
+            d.md_rec <- d.md_rec + mr.Analysis.mr_recursive;
+            if mr.Analysis.mr_root + mr.Analysis.mr_recursive > 0 then
+              d.md_shortened <- d.md_shortened + 1;
+            mr)
+          else Analysis.minimise_cut ~config:(min_config m) store raw
+        in
         if min_stats_on then measure_minimisation store raw policy;
         let cut = mr.Analysis.mr_cut in
         match if closure then Analysis.dependency_levels store c ~scope_of else Ok [] with

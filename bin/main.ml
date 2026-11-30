@@ -2423,7 +2423,20 @@ let solve opts (m : Model.t) =
     if opts.no_proof then report_no_proof ()
     else (
       report_proof_shapes (Writer.shape_stats (Justify.writer ctx));
-      report_atoms (Encoding.atom_stats encoding)))
+      report_atoms (Encoding.atom_stats encoding)));
+  (* D-0283 (M19-config-T12), BAGUETTE_DIAG=1 only: propagator runs per COST CLASS, the
+     classes of BAGUETTE_PRIORITY=classes (Propagator.cost_class), whatever the setting, so
+     that the [off] and [classes] arms can be compared class by class. One line, stderr. *)
+  if Baguette_core.Learn.diag_on then (
+    let tbl = Engine.class_table compiled.Compile.engine in
+    let names = [| "cheap"; "row"; "learned_row"; "global" |] in
+    Printf.eprintf "diag: classes nodes=%d" stats.Search.nodes;
+    Array.iteri
+      (fun i (n, r, e) ->
+        let nm = if i < Array.length names then names.(i) else string_of_int i in
+        Printf.eprintf " %s_inst=%d %s_runs=%d %s_eff=%d" nm n nm r nm e)
+      tbl;
+    prerr_newline ())
 
 (* ------------------------------------------- MiniZinc standard flags (M7-T32) *)
 
