@@ -624,6 +624,9 @@ let forward store t =
   if t.ldirty.(0) then check_layer store t 0;
   for i = 0 to t.n - 1 do
     if touched t i then (
+      (* --time-limit inside the run (D-0278): the layer's edges, polled before any of its
+         kills (the previous layer's are whole). Likewise in [backward]. *)
+      Baguette_proof.Deadline.poll (Array.length t.ok + t.nq);
       let _, _, mem = letter_dom store t i in
       load_letter t mem;
       let base = (i + 1) * t.nq in
@@ -666,6 +669,7 @@ let backward_reason store t i q =
 let backward store t =
   for i = t.n - 1 downto 0 do
     if touched t i then (
+      Baguette_proof.Deadline.poll (Array.length t.ok + t.nq);
       let _, _, mem = letter_dom store t i in
       load_letter t mem;
       for q = 1 to t.nq do

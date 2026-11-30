@@ -19,7 +19,8 @@ Usage: streams.py STREAM OUTDIR SEED N
   limit     runs CUT by BAGUETTE_NODE_LIMIT or a tiny --time-limit: a stopped run (its stderr
             `limit:` line) must claim neither optimality nor unsatisfiability, its printed
             solutions must hold, and its partial proof must be accepted for what it claims
-            (NO CONCLUSION, or BOUNDS that contain Gecode's optimum)
+            (NO CONCLUSION, or BOUNDS that contain Gecode's optimum); the tiny --time-limit
+            runs again under --no-proof (D-0278), with the same claims and no proof
   e2e       models over the builtins cake_pb_cp covers, through tools/e2e/chain.sh both ways
             (bridged, and E2E_SOLVER=1, baguette --e2e): VERIFIED must agree with Gecode;
             SKIPPED (a construct the chain does not cover) is counted, FAIL is kept
@@ -588,11 +589,14 @@ def clean(prefix):
         os.remove(f)
 
 
-def bag(model, flags, env, prefix, timeout=T_SOLVE):
+def bag(model, flags, env, prefix, timeout=T_SOLVE, proof=True):
     clean(prefix)
-    cmd = "%s %s --proof %s %s" % (q(BIN), q(model.fzn_path), q(prefix), " ".join(q(f) for f in flags))
+    where = "--proof %s" % q(prefix) if proof else "--no-proof"
+    cmd = "%s %s %s %s" % (q(BIN), q(model.fzn_path), where, " ".join(q(f) for f in flags))
     rc, out, err = sh(cmd, timeout, env=env)
-    return Run(model, rc, out, err, prefix)
+    run = Run(model, rc, out, err, prefix)
+    run.proof = proof
+    return run
 
 
 def classify_exit(run):
@@ -699,7 +703,7 @@ def check_run(ctx, model, run, cfg=None, all_sols=False):
                     run.last_obj(), model.obj_g)
         elif run.stopped and run.status == "SAT" and model.st_g == "UNSAT":
             verdict, note = "STATUS-MISMATCH", "stopped run printed a solution, Gecode says UNSAT"
-    if verdict == "ok":
+    if verdict == "ok" and getattr(run, "proof", True):
         if not os.path.exists(run.prefix + ".pbp"):
             verdict, note = "NO-PROOF", ""
         else:
@@ -820,6 +824,13 @@ def s_limit(ctx, r, it):
     run = bag(model, ["-t", str(ms)], {}, p, timeout=60)
     out.append(check_run(ctx, model, run, cfg="t%dms" % ms, all_sols=True)[0])
     out.append("stopped" if run.stopped else "finished")
+    # D-0278: the same limit under --no-proof, whose search reads the clock through the
+    # same polls without a proof line to tick (a no-proof run overran --time-limit 300 by
+    # 65 s, D-0276 section 7). Same claims, no proof to check. The same [ms], so the
+    # stream draws nothing more and its models are those of every earlier seed.
+    run = bag(model, ["-t", str(ms)], {}, p, timeout=60, proof=False)
+    out.append(check_run(ctx, model, run, cfg="t%dms-noproof" % ms, all_sols=True)[0])
+    out.append("stopped-noproof" if run.stopped else "finished-noproof")
     return out
 
 

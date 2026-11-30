@@ -871,6 +871,13 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
       | None -> Frontier.nodes frontier
       | Some n ->
           if !resolutions >= max_resolutions then raise (Bad (Diverged !resolutions));
+          (* --time-limit inside the walk (D-0278): a clock read every 16 resolution steps
+             ([Deadline.poll_every] / 256). The walk writes no proof, so a [Deadline.Stop]
+             here leaves nothing half done; [Search] turns it into its stop
+             (`at=analysis`). Per step and not per fact: per fact it cost 0.06 % of
+             handball12's instructions, and no step measured took 50 ms (D-0278 section
+             2), so 16 of them bound the latency. *)
+          Baguette_proof.Deadline.poll 256;
           incr resolutions;
           let at = n.support in
           let e = Store.trail_entry store at in

@@ -1167,6 +1167,7 @@ let compile (m : Model.t) : t =
         (match !Encoding.row_sink with
         | Encoding.Discard_rows -> ()
         | Encoding.Retain_rows | Encoding.Stream_rows_to _ ->
+            Encoding.reserve_objective encoding name;
             let terms, constant =
               Encoding.linear_terms_int_lin_le encoding [ (coeff, name) ]
             in
