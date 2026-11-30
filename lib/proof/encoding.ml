@@ -1375,10 +1375,30 @@ let refuse_heap ~limit w =
    even pay for the alarm. *)
 let alarm : Gc.alarm option ref = ref None
 
+let resident_words () =
+  match open_in "/proc/self/statm" with
+  | exception Sys_error _ -> None
+  | ic -> (
+      let l = try input_line ic with End_of_file -> "" in
+      close_in_noerr ic;
+      match String.split_on_char ' ' l with
+      | _ :: rss :: _ -> (
+          match int_of_string_opt rss with
+          | Some pages -> Some (pages * (4096 / word_bytes))
+          | None -> None)
+      | _ -> None)
+
+(* The resident memory before the model was read (the binary, the runtime, the minor heap):
+   [install_heap_guard] records it, and [poll_heap] charges the budget with what came
+   after. Without it a small budget would be charged with the process itself: the 8 MB
+   budget of test_endtoend.ml's D-0200 lane was refused at 13 MB resident. *)
+let resident_offset = ref 0
+
 let install_heap_guard () =
   match !heap_limit_mb with
   | None -> ()
   | Some limit ->
+      resident_offset := Option.value (resident_words ()) ~default:0;
       let check () =
         (* D-0200: the end of a cycle is the moment the snapshot is fresh, so it is also
            the moment the estimate's base is taken. *)
@@ -1424,22 +1444,11 @@ let heap_poll_seconds = 0.1
    a high-water mark, and a large array allocated and freed (given back with munmap) would
    then refuse every later poll. Not in [heap_overrun], which the declaration check calls
    per declaration (a file read each) and test_proof.ml's D-0200 test pins. The resident
-   set also counts the binary, the minor heap and C buffers (174 MB on crosswords at 99 s),
-   so this reading refuses a little earlier than the heap figure would: a change under
-   --max-heap-mb only, no default (D-0065). A system without /proc reads nothing here. *)
-let resident_words () =
-  match open_in "/proc/self/statm" with
-  | exception Sys_error _ -> None
-  | ic -> (
-      let l = try input_line ic with End_of_file -> "" in
-      close_in_noerr ic;
-      match String.split_on_char ' ' l with
-      | _ :: rss :: _ -> (
-          match int_of_string_opt rss with
-          | Some pages -> Some (pages * (4096 / word_bytes))
-          | None -> None)
-      | _ -> None)
-
+   set also counts the binary, the runtime and C buffers: what the process held when the
+   guard was installed ([resident_offset]) is taken off, and what C buffers add later is
+   charged (174 MB over the heap on crosswords at 99 s, so this reading refuses a little
+   earlier than the heap figure would): a change under --max-heap-mb only, no default
+   (D-0065). A system without /proc reads nothing here. *)
 let poll_heap () =
   match !heap_limit_mb with
   | None -> ()
@@ -1449,13 +1458,14 @@ let poll_heap () =
       | Some w -> refuse_heap ~limit w
       | None -> (
           match resident_words () with
-          | Some r when r > words_of_mb limit ->
+          | Some r when r - !resident_offset > words_of_mb limit ->
+              let r = r - !resident_offset in
               if not !refusing then
                 !warn_sink
                   (Printf.sprintf
-                     "baguette: the process holds %d MB resident, past the heap budget; \
-                      the heap in use is %d MB, the rest is memory the collector freed \
-                      and keeps mapped (D-0278).\n"
+                     "baguette: the process holds %d MB more resident than at its start, \
+                      past the heap budget; the heap in use is %d MB, the rest is memory \
+                      the collector freed and keeps mapped (D-0278).\n"
                      (mb_of_words r)
                      (mb_of_words (heap_words ())));
               refuse_heap ~limit r
