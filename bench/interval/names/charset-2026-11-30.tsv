@@ -1,0 +1,27 @@
+name	in_opb	minted_by_red	wording
+x_ge_5	yes	yes	
+x_ge_m3	yes	yes	
+x_bit_0	yes	yes	
+i[x][ge5]	yes	yes	
+i[x][ge-3]	yes	yes	
+i[x][b0]	yes	yes	
+i[x][sign]	yes	yes	
+i[x][in1_3]	yes	yes	
+i[x][in-3_-1]	yes	yes	
+x[ge5]	yes	yes	
+x[in1_3]	yes	yes	
+p[3_x][b0]	yes	yes	
+x.y	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n12/m.op
+x$1	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n13/m.op
+x-1	yes	yes	
+x:1	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n15/m.op
+x@1	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n16/m.op
+x~1	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n17/m.op
+x#1	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n18/m.op
+x'1	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n19/m.op
+1x	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n20/m.op
+_x	yes	yes	
+[x]	NO	NO	Error: Unexpected token starting at /scratch/arthur/interval-study/names/charset2/n22/m.op
+x[ge5]]	yes	yes	
+X_INTRODUCED_12_	yes	yes	
+i[X_INTRODUCED_12_][ge5]	yes	yes	
