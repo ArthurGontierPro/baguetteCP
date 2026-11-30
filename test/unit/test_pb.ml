@@ -726,7 +726,7 @@ module Ref_pass = struct
         picked
     in
     let expl =
-      if List.length picked = t.n_terms then t.expl_all
+      if List.length picked = t.n_terms then Pb.expl_all t
       else
         Explanation.clause (List.map (fun ((tm : Pb.term), _) -> Pb.pb_lit tm.a) picked)
     in
@@ -808,7 +808,7 @@ let observe_run (row : Pb.t) store run =
       | Explanation.Clause { lits = ls; _ } -> List.map Lit.to_string ls
       | _ -> [ "?" ]
     in
-    (lits, e == row.Pb.expl_all)
+    (lits, e == Pb.expl_all row)
   in
   match run row store with
   | exception e -> `Raised (Printexc.to_string e)

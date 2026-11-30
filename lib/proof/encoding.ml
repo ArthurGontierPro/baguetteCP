@@ -270,8 +270,11 @@ type ivar = {
      Kept as a table because holes are sparse, and kept apart from the ladder because
      the two are indexed by the same integers and mean opposite implications: at the
      same value h, the ladder holds the downward rung and this holds the upward one.
-     See [declare_int] (M7-T11). *)
-  hole_rows : (int, cid) Hashtbl.t;
+     See [declare_int] (M7-T11). An immutable map, written once per hole at the
+     declaration, so a variable without holes (almost all of them) holds the shared empty
+     map: it was a [Hashtbl] of 16 buckets per variable, 176 bytes for nothing on most,
+     0.75 GB of code-generator's live heap (M21-memory-T3, D-0273). *)
+  mutable hole_rows : cid IMap.t;
   mutable direct : dvar option;
   (* M8-bits-encoding-T2 (D-0130 section 4, D-0132). [Order] is every variable at
      `--bits-above none` and every ineligible one; [Bits] carries the bit count and the
@@ -279,8 +282,11 @@ type ivar = {
      (`-Σ 2^i x_bit_i >= -(hi - lo)`), consecutive by construction. *)
   repr : repr;
   (* v -> the ids (B1, B2) of the atom `x_ge_v` minted by [ensure_atom]: for a bits
-     variable the `red` pair, for an order variable the `rup` bridge pair (D-0132
-     section 2.2). An immutable map, so an atom-less variable costs nothing. *)
+     variable the `red` pair, for an order variable the `rup` bridge HALVES, each minted
+     at its first citation by [order_bridge] (D-0270), [no_half] for one not yet written.
+     An immutable map, so an atom-less variable costs nothing: D-0270 first kept the
+     halves in a field of their own, and that one word per declared variable was 42 MB of
+     live heap on 2018 proteindesign12 1CM1 (5.3 M variables). *)
   mutable atoms : (cid * cid) IMap.t;
   (* An ORDER variable's `rup Σ x_ge_w >= 0` / `rup Σ ~x_ge_w >= 0`, minted once by
      [bound_lines] when a mixed-row derivation first weakens it (D-0132 section 2.2). A
@@ -449,6 +455,11 @@ let row_sink : sink_policy ref = ref Retain_rows
    before. *)
 let e2e_request : string option ref = ref None
 
+(* One all_different scope posted with a row per VALUE (D-0271, [add_all_different_amo]):
+   its variables in the order given, and per value held by two or more of them, the value
+   and the id of its .opb row. *)
+type amo_family = { af_index : int; af_names : string list; af_rows : (int * cid) list }
+
 type t = {
   ints : ivar Names.t;
   taken : unit Names.t;
@@ -518,6 +529,11 @@ type t = {
   mutable n_bridges : int;
   mutable n_bound_lines : int;
   mutable n_bits_prunings : int; (* bits-arm `pol` lines written (D-0130's atoms/prune) *)
+  mutable n_bits_ladder : int;
+      (* of those, the ones written on D-0270's ladder rule: an order term left in the
+         `pol`, no bridge or bound line minted *)
+  mutable n_bits_rup : int;
+  (* and of those, the ones pinned by `rup` (a wide order fact) *)
   (* Set by [close_atoms] once a root contradiction is on the page: the checker accepts
      a `red` over a contradictory database whatever its witness, so such a line proves
      nothing (D-0053), and [ensure_atom] raises instead (D-0130 section 5.4). *)
@@ -538,6 +554,13 @@ type t = {
   mutable n_lemmas : int;
   mutable n_cited : int;
   mutable lemma_ids : Writer.cid array;
+  (* D-0271, under BAGUETTE_ALLDIFF_ROWS=amo only: the all_different scopes posted with
+     one row per VALUE ([add_all_different_amo]), newest first, and the id of the
+     direct-literal at-most-one line [start_proof] derives from each value's row, keyed
+     by (family, value). Both stay empty under the default `pairs`. *)
+  mutable amo_fams_rev : amo_family list;
+  mutable n_amo_fams : int;
+  amo_ids : (int * int, Writer.cid) Hashtbl.t;
   (* Under `--e2e`, the prefix writer every declaration and every committed row is
      reported to ([E2e], see [e2e_request]). [None] otherwise, and then no line of this
      module behaves differently. *)
@@ -595,6 +618,8 @@ let create () =
     n_bridges = 0;
     n_bound_lines = 0;
     n_bits_prunings = 0;
+    n_bits_ladder = 0;
+    n_bits_rup = 0;
     atoms_closed = false;
     choices_rev = [];
     n_choices = 0;
@@ -602,6 +627,9 @@ let create () =
     n_lemmas = 0;
     n_cited = 0;
     lemma_ids = [||];
+    amo_fams_rev = [];
+    n_amo_fams = 0;
+    amo_ids = Hashtbl.create 16;
     e2e = Option.map E2e.create !e2e_request;
   }
 
@@ -633,6 +661,12 @@ let find t x =
       | None -> raise (Undeclared x))
 
 let is_declared t x = Names.mem t.ints x
+
+(* D-0270: an ORDER variable's declared width, 0 for a bits variable; one lookup, no
+   tuple (lib/core/justify.ml asks it once per bits-arm derivation). *)
+let order_width t x =
+  let v = find t x in
+  match v.repr with Bits _ -> 0 | Order -> v.hi - v.lo
 
 let domain t x =
   let v = find t x in
@@ -950,6 +984,8 @@ type atom_stats = {
   a_bridges : int;
   a_bound_lines : int;
   a_bits_prunings : int;
+  a_bits_ladder : int;
+  a_bits_rup : int;
 }
 
 let atom_stats t =
@@ -959,9 +995,16 @@ let atom_stats t =
     a_bridges = t.n_bridges;
     a_bound_lines = t.n_bound_lines;
     a_bits_prunings = t.n_bits_prunings;
+    a_bits_ladder = t.n_bits_ladder;
+    a_bits_rup = t.n_bits_rup;
   }
 
 let note_bits_pruning t = t.n_bits_prunings <- t.n_bits_prunings + 1
+
+let note_bits_ladder t ~rup =
+  t.n_bits_ladder <- t.n_bits_ladder + 1;
+  if rup then t.n_bits_rup <- t.n_bits_rup + 1
+
 let widest_width = function None -> 0 | Some (_, lo, hi) -> hi - lo
 
 (* ---------------------------------------------------------------------------
@@ -1693,7 +1736,7 @@ let already_declared t x ~lo ~hi ~holes ~bits =
       let v_bits = match v.repr with Bits _ -> true | Order -> false in
       if v_bits <> bits then differ "representation" (repr_name v_bits) (repr_name bits);
       let v_holes =
-        List.sort Stdlib.compare (Hashtbl.fold (fun h _ acc -> h :: acc) v.hole_rows [])
+        List.sort Stdlib.compare (IMap.fold (fun h _ acc -> h :: acc) v.hole_rows [])
       in
       if v_holes <> holes then differ "holes" (ints v_holes) (ints holes);
       true
@@ -1733,7 +1776,7 @@ let mint_order t x ~holes ~lo ~hi =
       lo;
       hi;
       ladder_base = t.n + 1;
-      hole_rows = Hashtbl.create 4;
+      hole_rows = IMap.empty;
       direct = None;
       repr = Order;
       atoms = IMap.empty;
@@ -1784,7 +1827,7 @@ let mint_order t x ~holes ~lo ~hi =
   List.iter
     (fun h ->
       let c = Opb.clause [ Lit.negate (Lit.ge x h); Lit.ge x (h + 1) ] in
-      Hashtbl.replace v.hole_rows h (commit t c))
+      v.hole_rows <- IMap.add h (commit t c) v.hole_rows)
     holes
 
 let declare_int_gen t x ~holes ~lo ~hi =
@@ -1875,7 +1918,7 @@ let mint_bits t x ~lo ~hi =
       lo;
       hi;
       ladder_base = lb_row;
-      hole_rows = Hashtbl.create 1;
+      hole_rows = IMap.empty;
       direct = None;
       repr = Bits { n; lb_row; ub_row };
       atoms = IMap.empty;
@@ -1907,7 +1950,7 @@ let n_bits_vars t = t.bits_vars
 let bits_n t x = match (find t x).repr with Bits { n; _ } -> Some n | Order -> None
 
 (* The id of the hole clause  x >= h -> x >= h+1,  if [h] was declared a hole. *)
-let hole_id t x h = Hashtbl.find_opt (find t x).hole_rows h
+let hole_id t x h = IMap.find_opt h (find t x).hole_rows
 
 (* x >= value *)
 let ge t x value =
@@ -2163,6 +2206,14 @@ let retire_all_direct t w = List.iter (fun x -> retire_direct t w x) (vars t)
    minted once. So every term of a mixed row is ONE citation whatever its width, and the
    Θ(w) bytes an order variable costs are paid once per cited (x, v), not per pruning.
 
+   SINCE D-0270 THE PAIR IS NOT MINTED BY lib/, AND NEITHER IS THE BOUND LINE. A bits
+   derivation with a wide order term leaves a declared term's rungs in its `pol` (lib/core/
+   justify.ml, "THE LADDER RULE") and asks [order_bridge] for the ONE half an order fact
+   or claim needs, minted at its first citation and memoised in [halves]. Half of D-0132's
+   pairs were never cited (D-0270 section 1). [ensure_atom] and [bound_lines] still answer
+   for an order variable, for the unit tests that measured the shape; the `boundlines`
+   stat reads 0 for wide variables and `bridges` counts the halves minted.
+
    LIFETIME. Everything minted here is a level-0 id that no [w] retires and that
    lib/core/search.ml's end-of-run sweep deletes with every other live id before the
    conclusion (I-X2). There is no [retire_all_atoms]; the sweep is it. *)
@@ -2243,14 +2294,50 @@ let mint_order_bridge t w (iv : ivar) v =
       Writer.rup w ~origin
         (Opb.ge (List.map (fun l -> (1, Lit.negate l)) rungs @ [ (big_k, atom) ]) big_k)
   in
-  t.n_bridges <- t.n_bridges + 1;
+  t.n_bridges <- (t.n_bridges + if b2 = b1 then 1 else 2);
   (b1, b2)
+
+(* D-0270: ONE half of an order variable's bridge at [v] ([b1]: B1', else B2'), minted at
+   its FIRST ask, at level 0, and memoised. Only the half a derivation cites is written:
+   main wrote both at the first citation of either, and on liner-sf half of them were
+   never cited (D-0270 section 1). Minting at the second ask instead, and pinning the
+   first citation by a `rup` over the ladder, wrote a quarter of the bytes but made veripb
+   three times slower on liner-sf (D-0270 section 4: measured and rejected). A pair
+   [ensure_atom] minted (unit tests only) answers from the pair. Precondition: [x] is an
+   order variable of width >= 1; no root contradiction on the page when it mints. *)
+let no_half = -1
+
+let order_bridge t w x v ~b1 =
+  let iv = check_atom_value t x v in
+  let h1, h2 =
+    match IMap.find_opt v iv.atoms with Some pair -> pair | None -> (no_half, no_half)
+  in
+  let have = if b1 then h1 else h2 in
+  if have <> no_half then have
+  else (
+    if t.atoms_closed then
+      invalid_arg
+        (Printf.sprintf
+           "Encoding.order_bridge: `%s >= %d` asked for after the root contradiction" x v);
+    let id =
+      Writer.with_level w 0 (fun () ->
+          Writer.rup_ladder_half w
+            ~origin:(Printf.sprintf "bridge %s>=%d" x v)
+            ~name:x ~bounds:(iv.lo, iv.hi) ~v ~b1)
+    in
+    t.n_bridges <- t.n_bridges + 1;
+    iv.atoms <- IMap.add v (if b1 then (id, h2) else (h1, id)) iv.atoms;
+    id)
 
 (* The ids (B1, B2) of the atom [x >= v] -- minted now if this is the first time it is
    named, memoised otherwise. Precondition: no root contradiction is on the page. *)
 let ensure_atom t w x v =
   let iv = check_atom_value t x v in
   match IMap.find_opt v iv.atoms with
+  | Some (h1, h2) when h1 = no_half || h2 = no_half ->
+      (* an order variable's pair [order_bridge] has written one half of *)
+      let h1 = order_bridge t w x v ~b1:true in
+      (h1, order_bridge t w x v ~b1:false)
   | Some pair -> pair
   | None ->
       if t.atoms_closed then
@@ -2554,7 +2641,12 @@ let write_opb ?(comments = []) t oc =
    retires them with the rest (I-X2). A model with no lemma writes nothing here, so its
    proof is byte-identical. *)
 let add_root_lemma t (c : Opb.constr) =
-  t.lemmas_rev <- c :: t.lemmas_rev;
+  (* Under [Discard] (`--no-proof`) the constraint is not kept: [emit_root_lemmas] only
+     mints [n_lemmas] ids then, and never reads one (M21-memory-T3, D-0273: 3.7 to 4.9 GB
+     of regular's backward chains held through the compile on the two pentominoes). *)
+  (match t.sink with
+  | Discard -> ()
+  | Retain _ | Stream _ | Written -> t.lemmas_rev <- c :: t.lemmas_rev);
   t.n_lemmas <- t.n_lemmas + 1
 
 let n_root_lemmas t = t.n_lemmas
@@ -2596,8 +2688,16 @@ let mint_root_lemma_ids t w =
 
 let emit_root_lemmas t w =
   match t.lemmas_rev with
-  | [] -> ()
-  | _ when Writer.is_null w -> mint_root_lemma_ids t w
+  | _ when t.n_lemmas = 0 -> ()
+  | _ when Writer.is_null w ->
+      (* Once: [mint_root_lemma_ids] empties the list, which the test was until D-0273. *)
+      if Array.length t.lemma_ids = 0 then mint_root_lemma_ids t w
+  | [] ->
+      (* Registered under [Discard], so not kept, and a real proof asks for them: the
+         sink and the writer disagree about whether a proof is written. *)
+      invalid_arg
+        "Encoding.emit_root_lemmas: the root lemmas were registered under the Discard \
+         sink (--no-proof) but a proof is being written"
   | rev ->
       (* The comment is D-0146's when no lemma is cited, so a model with only backward
          chains writes the bytes it wrote before D-0151. *)
@@ -2632,6 +2732,62 @@ let e2e_guard t ~var ~x ~at ~pos =
 
 let e2e_stats t = Option.map E2e.stats t.e2e
 
+(* D-0271: the direct-literal at-most-one of one value of an [add_all_different_amo]
+   family, from its .opb row R_v and, per holder x, the line E(x, v) that bounds ne(x, v)
+   by ~x_eq_v:
+
+     lo < v < hi   E = (d_lo + d_hi + rung_v) / 2   i.e.  ~x_eq_v + x_ge_v + ~x_ge_(v+1) >= 2
+     v = lo < hi   E = d_hi                              ~x_eq_v + ~x_ge_(v+1) >= 1
+     lo < v = hi   E = d_lo                              ~x_eq_v + x_ge_v >= 1
+     lo = v = hi   the literal axiom ~x_eq_v >= 0
+
+   (rung_v is the ladder row x_ge_(v+1) -> x_ge_v, [consistency_id]). Adding E(x, v) to
+   R_v cancels each of x's order literals against its negation, and the constants it
+   leaves are exactly the degree E adds, so R_v + sum_x E(x, v) is
+
+     sum_{x in P_v} ~x_eq_v  >=  K_v - 1
+
+   with no division of the whole: the only rounding is inside E, where 3/2 rounds up to
+   the 2 that makes ~x_eq_v the whole of ne(x, v). (Without the rung, d_lo + d_hi alone
+   lose half a unit per variable and the sum divides to ceil((K_v - 1) / 2), the
+   pairwise case's degree only at K_v = 2.) One `pol` per value, level 0, swept with the
+   rest at the end of the run (I-X2). *)
+let derive_value_amo t w (fam : amo_family) =
+  List.iter
+    (fun (v, row) ->
+      let part x =
+        let iv = find t x in
+        let id what o =
+          match o with
+          | Some i -> Writer.Pol.id i
+          | None ->
+              invalid_arg
+                (Printf.sprintf "Encoding.derive_value_amo: no %s for %s at %d" what x v)
+        in
+        if iv.lo < v && v < iv.hi then
+          Some
+            (Writer.Pol.div
+               (Writer.Pol.sum
+                  [
+                    id "d_lo" (direct_lo_id t x v);
+                    id "d_hi" (direct_hi_id t x v);
+                    id "ladder rung" (consistency_id t x v);
+                  ])
+               2)
+        else if v = iv.lo && v < iv.hi then Some (id "d_hi" (direct_hi_id t x v))
+        else if iv.lo < v && v = iv.hi then Some (id "d_lo" (direct_lo_id t x v))
+        else if v = iv.lo && v = iv.hi then
+          Some (Writer.Pol.axiom (Lit.negate (Lit.eq x v)))
+        else None
+      in
+      let id =
+        Writer.pol w
+          ~origin:(Printf.sprintf "all_different at-most-one at %d (D-0271)" v)
+          (Writer.Pol.sum (Writer.Pol.id row :: List.filter_map part fam.af_names))
+      in
+      Hashtbl.replace t.amo_ids (fam.af_index, v) id)
+    fam.af_rows
+
 let start_proof t w =
   (match t.e2e with
   | None -> Writer.header w ~n_model_constraints:t.n
@@ -2644,6 +2800,12 @@ let start_proof t w =
       ignore (ensure_direct t w x);
       Hashtbl.replace t.alo x (derive_at_least_one t w x))
     (direct_requested t);
+  (match t.amo_fams_rev with
+  | [] -> ()
+  | rev ->
+      Writer.comment w "all_different at-most-one per value (D-0271): %d scopes"
+        t.n_amo_fams;
+      List.iter (derive_value_amo t w) (List.rev rev));
   emit_root_lemmas t w
 
 (* ---------------------------------------------------------------------------
@@ -3070,7 +3232,21 @@ let ne_clause t x value =
 
    Returns, for each pair and value, the id of that row, keyed by the two variable
    names in the order given and the value. The caller (lib/flatzinc/compile.ml) hands
-   the list to the propagator, which names the ids with [Explanation.Model_row]. *)
+   the list to the propagator, which names the ids with [Explanation.Model_row].
+
+   WHICH FORM AN all_different GETS (D-0272 amendment, the ONE place it is decided,
+   [alldiff_per_value] below). These pairwise rows are the default; the per-value rows
+   of [add_all_different_amo] are used for a scope whose pairwise table would exceed
+   [alldiff_threshold] rows, under `auto` (the default setting of
+   BAGUETTE_ALLDIFF_ROWS), and for every scope under `amo`; `pairs` keeps the pairwise
+   rows everywhere, and lib/flatzinc/compile.ml gives `--e2e` the pairwise rows whatever
+   this says. The table's size is known before any row is written: it is
+   sum_v C(K_v, 2) over the values v held by K_v of the scope's declared domains, the
+   number of (pair, shared value) rows this function would write. Why a size rule:
+   veripb's unit propagation in the proof's ordinary `rup` lines runs longer without
+   the pairwise clauses (up to 1.91 times at equal nodes on small scopes), and the
+   per-value rows only pay where the table is large (D-0265's refused instances: 42 to
+   364 M rows). [alldiff_threshold]'s value and its measurement: D-0272 amendment. *)
 let add_all_different t (names : string list) : ((string * string * int) * cid) list =
   let rec pairs = function
     | [] -> []
@@ -3090,6 +3266,129 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
           in
           ((x, z, v), add_constraint t (Opb.clause lits))))
     (pairs names)
+
+(* ---------------------------------------------------------------------------
+   The OPTION: all_different_int as one row per VALUE (M18-coverage-T9, D-0271)
+   ---------------------------------------------------------------------------
+
+   Used for a scope whose pairwise table exceeds [alldiff_threshold] under `auto` (the
+   default setting) and for every scope under BAGUETTE_ALLDIFF_ROWS=amo; the rule is
+   [alldiff_per_value], stated in [add_all_different]'s header (D-0272 amendment).
+
+   THE RULE. Per value v held by the declared domains of K_v >= 2 of the scope's
+   variables P_v, ONE .opb row
+
+       sum_{x in P_v} ne(x, v)  >=  K_v - 1        ne(x, v) = ~x_ge_v + x_ge_(v+1)
+
+   where ne(x, v) is [ne_clause_lits] read as a SUM: the constant halves drop at the
+   declared bounds as they do in the pairwise clause, and a variable declared fixed at v
+   contributes nothing (so two of them make the row false, as their pairwise clause was
+   the empty one). Under the order ladder (x_ge_(v+1) -> x_ge_v, in the .opb) ne(x, v)
+   is 0 or 1 and is 1 exactly when x <> v, so the row says "at most one of P_v equals
+   v": linear in the order literals although [x = v] is not one literal. Faithful in the
+   sense [ne_clause_lits] states: no new name, and a [conclusion SAT] assignment over the
+   model's own variables decides it. Count: one row per shared value instead of one per
+   pair and shared value, 2 sum_x |decl(x)| literals at most (whirlpool d29: 841 rows
+   for 297 M).
+
+   WHAT IS CITED. The Hall derivation (lib/core/prop/alldiff.ml) wants the at-most-one
+   over the DIRECT literals, sum_{x in S} ~x_eq_v >= |S| - 1 for S in P_v. [start_proof]
+   derives it once per value, for S = P_v ([derive_value_amo]), and [value_amo_id]
+   hands its id out; alldiff narrows it to S, or rests rup pairs on it (alldiff.ml). *)
+type alldiff_rows = Auto | Pairs | Amo
+
+let alldiff_rows : alldiff_rows ref = ref Auto
+
+(* The pairwise table above which `auto` takes the per-value rows (D-0272 amendment, where
+   it is measured): 16 M rows. With proof the pairwise form holds about 0.46 GB of heap per
+   million rows (ghoulomb 4-9-20: 3.3 GB at 7.2 M, 5-7-22: 5.9 GB at 12.9 M, at 200 nodes),
+   so 16 M rows is where it stops fitting the 8 GiB a series run gives it; no all_different
+   of the Challenge alldiff instances, the lanes or the test models lies between 12.9 M and
+   42.8 M (the smallest refused scope), so any value in that interval picks the same forms.
+   A ref so bin/main.ml can lower it for the boundary test (BAGUETTE_ALLDIFF_T, test-only). *)
+let default_alldiff_threshold = 16_000_000
+let alldiff_threshold = ref default_alldiff_threshold
+
+(* The values held by two or more of [ivs]'s declared ranges, ascending, by a sweep
+   over the ranges' ends rather than a walk of their union (two wide disjoint ranges
+   share nothing and cost nothing). *)
+let shared_values (ivs : (int * int) list) =
+  let ev =
+    List.sort compare (List.concat_map (fun (lo, hi) -> [ (lo, 1); (hi + 1, -1) ]) ivs)
+  in
+  let rec go acc depth = function
+    | [] -> List.rev acc
+    | (p, d) :: rest ->
+        let depth = depth + d in
+        let acc =
+          match rest with
+          | (q, _) :: _ when depth >= 2 && q > p ->
+              let rec push acc v = if v >= q then acc else push (v :: acc) (v + 1) in
+              push acc p
+          | _ -> acc
+        in
+        go acc depth rest
+  in
+  go [] 0 ev
+
+(* The number of rows [add_all_different] would write for [names]: sum_v C(K_v, 2), by the
+   same sweep over the declared ranges' ends as [shared_values], so it costs the number of
+   scope variables and not the width or the number of pairs. *)
+let pairwise_rows t (names : string list) =
+  let ev =
+    List.sort compare
+      (List.concat_map
+         (fun x ->
+           let iv = find t x in
+           [ (iv.lo, 1); (iv.hi + 1, -1) ])
+         names)
+  in
+  let rec go acc depth = function
+    | [] -> acc
+    | (p, d) :: rest ->
+        let depth = depth + d in
+        let acc =
+          match rest with
+          | (q, _) :: _ when depth >= 2 && q > p ->
+              acc + ((q - p) * (depth * (depth - 1) / 2))
+          | _ -> acc
+        in
+        go acc depth rest
+  in
+  go 0 0 ev
+
+(* THE RULE (see [add_all_different]'s header): does this scope get the per-value rows? *)
+let alldiff_per_value t (names : string list) =
+  match !alldiff_rows with
+  | Pairs -> false
+  | Amo -> true
+  | Auto -> pairwise_rows t names > !alldiff_threshold
+
+let add_all_different_amo t (names : string list) : amo_family =
+  let vs = List.map (fun x -> (x, find t x)) names in
+  let rows =
+    List.map
+      (fun v ->
+        let holders = List.filter (fun (_, iv) -> iv.lo <= v && v <= iv.hi) vs in
+        let terms =
+          List.concat_map
+            (fun (x, iv) ->
+              List.map
+                (fun l -> (1, l))
+                (ne_clause_lits ~name:x ~decl_lo:iv.lo ~decl_hi:iv.hi v))
+            holders
+        in
+        (v, add_constraint t (Opb.ge terms (List.length holders - 1))))
+      (shared_values (List.map (fun (_, iv) -> (iv.lo, iv.hi)) vs))
+  in
+  let fam = { af_index = t.n_amo_fams; af_names = names; af_rows = rows } in
+  t.amo_fams_rev <- fam :: t.amo_fams_rev;
+  t.n_amo_fams <- t.n_amo_fams + 1;
+  fam
+
+(* The direct at-most-one line of [fam] at [v], once [start_proof] has derived it;
+   [None] before it, and for a value no two of the scope hold. *)
+let value_amo_id t (fam : amo_family) v = Hashtbl.find_opt t.amo_ids (fam.af_index, v)
 
 (* The least and greatest values [sum a_i x_i] can take over the declared domains.
    Zero coefficients contribute nothing, as everywhere else in this module. *)

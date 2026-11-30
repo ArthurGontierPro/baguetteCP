@@ -27,7 +27,7 @@ search maxdepth/levels 89 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 857 nodes
 search learned/cls 315 cls
-work later/asks 111195 asks
+work later/asks 111142 asks
 work cites/memos 3157 memos
 search convertible/cls 0 cls
 search retention lbd(cap=500) lbd(cap=500): 315 added, 0 evicted, 315 swept, 0 live, 256 duplicate, 0 cited, 0 pinned
@@ -81,21 +81,23 @@ work eff/runs 39110 runs
 work contra/runs 315 runs
 work passes/snaps 207890 snaps
 work deductions/chgs 6715 chgs
-work wakes/wakes 195374 wakes
-work masked/wakes 3184 wakes
+work wakes/wakes 195321 wakes
+work masked/wakes 3078 wakes
 work vetoed/wakes 424 wakes
 work advised/wakes 0 wakes
 work seeded/runs 64989 runs
 work skipped/slots 10766511 slots
-search rup/lines 31705 lines
+search rup/lines 31280 lines
 search pol/lines 19942 lines
-search pol-tokens/tokens 245312 tokens
+search pol-tokens/tokens 234270 tokens
 search pol-widest/tokens 331 tokens
 search atoms/atoms 1253 atoms
 search atomlinks/lines 1094 lines
-search bridges/pairs 2571 pairs
-search boundlines/pairs 75 pairs
+search bridges/lines 2519 lines
+search boundlines/pairs 1 pairs
 search bitsprune/lines 18502 lines
+search bitsladder/lines 1362 lines
+search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.068 atoms
 opb 959ea28ada0978cbc4002e5b4eb908cf85326ee143da085be66a3be94d68eda0
-pbp 95b8c93dd314a4b01bc90f3d8241c8b4fc183667f78f7e765ba4818804ea0a64
+pbp b9a81a31f3806e4ce045eb273c2598e208e6f8e457c35105ace5543b77adeb73

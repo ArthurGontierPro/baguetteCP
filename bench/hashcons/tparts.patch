@@ -1,0 +1,129 @@
+--- a/bin/main.ml
++++ b/bin/main.ml
+@@ -2264,6 +2264,126 @@
+       ("reemits_after_wipe", Explanation.pc_reemit);
+       ("reemit_summands", Explanation.pc_reemit_summands);
+       ("rebuilds_to_calls", Explanation.pc_rebuilds) ];
++  (* D-0277: the table's written nodes BY PART, each block counted once over the table *)
++  let module Lit = Baguette_proof.Lit in
++  let pset = W.create_set 1024 in
++  let parts : (string, int ref * int ref) Hashtbl.t = Hashtbl.create 32 in
++  let add k o =
++    if Obj.is_block o && W.add pset (W.addr o) then (
++      let c, b =
++        match Hashtbl.find_opt parts k with
++        | Some p -> p
++        | None ->
++            let p = (ref 0, ref 0) in
++            Hashtbl.replace parts k p;
++            p
++      in
++      incr c;
++      b := !b + (8 * (Obj.size o + 1)))
++  in
++  let bump k n =
++    let c, _ =
++      match Hashtbl.find_opt parts k with
++      | Some p -> p
++      | None ->
++          let p = (ref 0, ref 0) in
++          Hashtbl.replace parts k p;
++          p
++    in
++    c := !c + n
++  in
++  let opset = W.create_set 1024 in
++  let litkeys : (string * int * int * bool, unit) Hashtbl.t = Hashtbl.create 4096 in
++  let lit k (l : Lit.t) =
++    let o = Obj.repr l in
++    add (k ^ ".litrec") o;
++    add (k ^ ".pbvar") (Obj.field o 0);
++    let key =
++      match l.Lit.v with
++      | Lit.Ge (x, v) -> (x, v, 0, l.Lit.positive)
++      | Lit.Eq (x, v) -> (x, v, 1, l.Lit.positive)
++      | Lit.Bit (x, v) -> (x, v, 2, l.Lit.positive)
++    in
++    if not (Hashtbl.mem litkeys key) then (
++      Hashtbl.replace litkeys key ();
++      bump (k ^ ".distinct_lit") 1)
++  in
++  let rec cells k f l =
++    match l with
++    | [] -> ()
++    | x :: r ->
++        add (k ^ ".cell") (Obj.repr l);
++        f x;
++        cells k f r
++  in
++  let is_node = function
++    | Explanation.Clause _ | Explanation.Linear _ | Explanation.Cut _ | Explanation.Combine _
++    | Explanation.Resolve _ ->
++        true
++    | _ -> false
++  in
++  let line_of_node o k = add (k ^ ".line") (Obj.repr (Explanation.node_line (Obj.obj o : Explanation.t))) in
++  Array.iter
++    (fun b ->
++      List.iter
++        (fun (e : Explanation.t) ->
++          let o = Obj.repr e in
++          match e with
++          | Explanation.Clause { lits; _ } ->
++              add "clause.node" o;
++              line_of_node o "clause";
++              cells "clause" (lit "clause") lits
++          | Explanation.Linear { terms; _ } ->
++              add "linear.node" o;
++              line_of_node o "linear";
++              cells "linear" (fun t -> add "linear.pair" (Obj.repr t); lit "linear" (snd t)) terms
++          | Explanation.Cut _ ->
++              add "cut.node" o;
++              line_of_node o "cut"
++          | Explanation.Resolve { parts = ps; _ } ->
++              add "resolve.node" o;
++              line_of_node o "resolve";
++              cells "resolve" (fun _ -> ()) ps
++          | Explanation.Combine { summands; _ } ->
++              add "combine.node" o;
++              line_of_node o "combine";
++              bump "combine.summands" (List.length summands);
++              cells "combine"
++                (fun s ->
++                  let so = Obj.repr s in
++                  match s with
++                  | Explanation.Term (c, x) ->
++                      let k =
++                        if is_node x then if c = 1 then "term.node1" else "term.nodec"
++                        else
++                          match x with
++                          | Explanation.Deferred _ -> if c = 1 then "term.thunk1" else "term.thunkc"
++                          | Explanation.Model_row _ -> "term.row"
++                          | _ -> "term.other"
++                      in
++                      bump (k ^ ".n") 1;
++                      add k so;
++                      (match x with Explanation.Model_row _ -> add "term.row.mrow" (Obj.repr x) | _ -> ());
++                      if is_node x && c = 1 && W.add opset (W.addr (Obj.repr x)) then
++                        bump "term.node1.distinct_operand" 1
++                  | Explanation.Weaken ls ->
++                      add "weaken" so;
++                      cells "weaken" (fun t -> add "weaken.pair" (Obj.repr t); lit "weaken" (snd t)) ls
++                  | Explanation.Defining (_, l) ->
++                      add "defining" so;
++                      lit "defining" l
++                  | Explanation.Linear_term r ->
++                      add "lterm" so;
++                      add "lterm.rec" (Obj.repr r);
++                      cells "lterm.cited" (fun _ -> ()) r.Explanation.lt_cited
++                  | Explanation.Rows _ -> add "rows" so)
++                summands
++          | _ -> add "other.node" o)
++        b)
++    Explanation.table.Explanation.Hc.buckets;
++  Hashtbl.iter
++    (fun k (c, b) -> Printf.fprintf oc "tpart\t%s\t%s\t%d\t%d\n" hdr k !c !b)
++    parts;
+   (* the trail array and marks *)
+   W.walk set total (r st.Store.marks);
+   Hashtbl.iter

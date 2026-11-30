@@ -420,22 +420,60 @@ neighbours `u < v < t`, two links `pol @B1_v @B2_u + s (v−u+1) d` and `pol @B1
 (t−v+1) d` (each pinned by `ia` to its clause `~x_ge_v ∨ x_ge_u`) keep the chain
 `x_ge_t → x_ge_v → x_ge_u` walkable by unit propagation; links are never deleted before the
 conclusion. Every atom, link, bridge and bound line is a level-0 id retired by the
-end-of-run sweep (I-X2).
+end-of-run sweep (I-X2); a ladder-rule `pol` is deleted on the line after its pin.
 
-**An order variable in a row that has a bits term** is cited through the same shape, by a
-`rup` bridge pair written once at level 0 (`k = v − l`, `K = (u − l) − k + 1`):
+**An order variable in a row that has a bits term** *(the LADDER RULE, D-0270, which
+replaced D-0132's bridge pairs)*. Such a variable is spelled in the row as its whole
+ladder (`a·y` is `Σ a·y_ge_w`), so the line that cancelled it in the derivation was as wide
+as the ladder: until D-0270 a `rup` bridge pair written once at level 0 per `(y, v)`
+(`k = v − l`, `K = (u − l) − k + 1`)
 
 ```
-rup +1 x_ge_(l+1) ... +1 x_ge_u  +k ~x_ge_v >= k ;      x_ge_v -> at least k rungs
-rup +1 ~x_ge_(l+1) ... +1 ~x_ge_u +K x_ge_v >= K ;      at least k rungs -> x_ge_v
+rup +1 y_ge_(l+1) ... +1 y_ge_u  +k ~y_ge_v >= k ;      y_ge_v -> at least k rungs
+rup +1 ~y_ge_(l+1) ... +1 ~y_ge_u +K y_ge_v >= K ;      at least k rungs -> y_ge_v
 ```
 
-and, at its declared bound, the degree-0 lines `rup Σ x_ge_w >= 0` / `rup Σ ~x_ge_w >= 0`,
-also once. A `var bool`'s bridge is the tautology `+1 b_ge_1 +1 ~b_ge_1 >= 1`, one line.
+and, at its declared bound, the degree-0 lines `rup Σ y_ge_w >= 0` / `rup Σ ~y_ge_w >= 0`,
+also once -- 93 % of a liner-sf proof, half of the halves never cited (D-0270 section 1).
+**Since D-0270** a derivation whose row holds an order variable wider than a Boolean
+cites no bound line for it: a term at its declared bound keeps its rungs in the `pol`. An
+order FACT (or a wide order claim) cites ONE bridge half, the line above that it needs
+(`B1'` for `y >= v`, `B2'` for `y <= v - 1`), written at its first citation, at level 0,
+memoised (`Encoding.order_bridge`, `Writer.rup_ladder_half`); the other half is never
+written unless something cites it. The `pol` cites the bits terms (their atom lines,
+`@lb`/`@ub`), the order facts' halves, a claim's atom line or half MULTIPLIED by the
+divisor in place of a division, and the row(s) last; no division, no saturation. The
+clause is pinned by **`ia`**: the declared terms' rungs are free under the negated clause
+and `ia`'s weakening reads them at their maximum, as the bound line did (measured on 3.0.2:
+`ia` accepts a hint carrying literals the clause does not hold).
+
+test/models/ladder_mixed_sat.fzn (`k + m + x2 <= 21`, k and m on bits, x2 on the order
+encoding with `x2 >= 3` at the root), verbatim:
+
+```
+@c90 rup +1 x2_ge_2 +1 x2_ge_3 +1 x2_ge_4 +2 ~x2_ge_3 >= 2 ;  B1'(x2, 3), its first citation
+@c91 pol @c74 @c90 + @c84 + @c12 + ;                          m's atom, the half, k's atom, the row
+@c92 ia +1 ~k_ge_11 +1 ~m_ge_8 +1 ~x2_ge_3 >= 1 : @c91 ;
+del id @c91 ;
+```
+
+Minting a half only at its SECOND citation, and pinning the first by a `rup` over the
+`pol` and the ladder, was measured and rejected (D-0270 section 4): a quarter of the
+bytes, but veripb three times slower on liner-sf, because each such `rup` runs the
+checker's propagation through the model.
+
+Dropping the division is what makes this exact: one constraint violated after `ceil(·/d)`
+under an assignment is violated before it, whereas a division with free rungs still in
+would round each up. A `[Resolve]` is the same part by part (each part its own `pol`, then
+one `rup`, the parts deleted). A row whose order terms are all Booleans keeps the line
+above with its one-line bridges (a `var bool`'s bridge is the tautology `+1 b_ge_1 +1
+~b_ge_1 >= 1`), and a row with no order term is untouched.
 
 **A pruning or conflict of a row with a bits term is not RUP** (D-0127: a bound does not
 cross a bits row by unit propagation, at any width) and is written as one `pol` deriving
-exactly its trace clause, pinned by `ia` (§4, `Linear`); the trace line of a row with no
+exactly its trace clause, pinned by `ia` (§4, `Linear`), or on the ladder rule above when
+the row holds a wide order term (the pin a `rup` over the `pol` and the ladder, which is
+RUP because the `pol` has already cancelled every bits term); the trace line of a row with no
 bits term is the `rup` of §4 unchanged. The `sol`/`soli` assignment lists `x_bit_i` for a
 bits variable, from which the checker propagates the atoms through their pairs; an
 optimisation's bound literal over a bits objective is bridged from the `soli` constraint by
@@ -515,6 +553,71 @@ disequality at all because it is what `conclusion SAT` is checked against; the s
 is filled in by the checker's own unit propagation, which is checked rather than
 assumed. Aux names are minted as `$neN`, which FlatZinc cannot spell, and sanitised to
 `_neN` on the way into the file.
+
+### `all_different`'s rows, and the per-value form above a size threshold *(M4-T1; D-0271, D-0272 amendment)*
+
+**Which form** (`Encoding.alldiff_per_value`, the one rule). An `all_different` over
+distinct variables whose PAIRWISE TABLE, `sum_v C(K_v, 2)` over the values `v` held by `K_v`
+of the declared domains, has at most T = 16 000 000 rows gets the pairwise rows below; above
+T it gets the per-value rows. That is the default setting, `BAGUETTE_ALLDIFF_ROWS=auto`;
+`pairs` and `amo` force one form for every scope, and `--e2e` takes the pairwise rows
+whatever the setting. The table is known before any row is written, so the choice is made
+per constraint at compile time.
+
+**The pairwise rows (the normative default; every scope at most T).** The `.opb` states the
+`all_different` as one clause per pair of variables and value both declared domains
+hold, `x <> v \/ z <> v` spelled as the disequality clause above (four order literals at
+most, `Encoding.add_all_different`): `n (n - 1) / 2` rows per shared value, 297 M rows on
+whirlpool d29 (n = d = 841). Section 4's Hall derivation recovers each per-value
+at-most-one over the direct literals from these pairs by `pol`.
+
+**The per-value rows (a scope above T, and every scope under `amo`; D-0271).** One row
+per value `v` held by `K_v >= 2` of the declared domains, over the same order literals read
+as a SUM,
+
+```
+sum_{x in P_v} (~x_ge_v + x_ge_(v+1))  >=  K_v - 1        P_v: the variables whose domain holds v
+```
+
+constant halves dropped at the declared bounds as in the clause (a variable declared fixed at
+`v` contributes nothing). Under the ladder each variable's pair is 0 or 1 and is 1 exactly
+when `x <> v`, so the row says "at most one of `P_v` equals `v`" without a new name: the
+`.opb` still speaks only of the model's variables. It is not RUP-strong (one variable fixed
+at `v` propagates nothing through it), which no line needs: every `all_different` pruning
+is derived ahead (section 4). At the top of the proof, after the direct encodings, ONE
+`pol` per value derives the direct at-most-one `sum_{x in P_v} ~x_eq_v >= K_v - 1` from the
+row and, per holder, `(d_lo + d_hi + rung_v) / 2` (`d_hi` alone at `v = lo`, `d_lo` alone at
+`v = hi`, the literal axiom `~x_eq_v` for a variable fixed at `v`); section 4's derivations
+get each at-most-one over a set from that line, either narrowed by one literal axiom
+`x_eq_v` per holder outside the set or by the usual induction on pairs where a pair is the
+clause `~x_eq_v \/ ~z_eq_v`, a `rup` against that line alone, whichever counts fewer
+(`alldiff.ml`, `amo`). An `all_different` implied by
+`inverse` keeps its pairwise root lemmas under either setting. Under `--e2e` the pairwise
+rows are used whatever the setting, and the run says so once on stderr (D-0272):
+cake_pb_cp states `all_different` by pairs, and the per-value row is not one `rup` from
+them.
+
+### The arithmetic case split, and its binary form behind a switch *(M4-T4b, D-0060; D-0276)*
+
+**The values split (the normative default, `BAGUETTE_ARITH_SPLIT=values`).** `int_times(x, y, z)` and
+`int_div(x, y, q)` are stated by D-0060's rows (`lib/core/prop/arith.ml`'s header): per value `v` of the case
+variable `y` (int_times's narrower operand), a guard Boolean `b_v <-> y >= v` named `X_INTRODUCED_arith_<n>`
+(`scp_arith_<n>` from a `.scp`), defined by the two big-M rows of an `int_lin_le_reif`, and the guarded rows T1..T4
+(R1..R6), each one ordinary `int_lin_le` row.
+
+**The binary form (`BAGUETTE_ARITH_SPLIT=bits`; D-0276).** A case variable of declared width `W = hi - lo`
+equal to 1 (int_times only) or above `BAGUETTE_ARITH_BITS_ABOVE` (default 1 023; a test knob) is written in
+binary instead, every other one keeping the values split. With `k` the number of binary digits of `W`, `t_j`
+fresh Booleans and `w_j` fresh integers (both `X_INTRODUCED_arith_<n>`, the integers over
+`[min(0, L), max(0, U)]` where `[L, U]` is the declared domain of the multiplicand `m`, int_times's other operand or
+int_div's quotient), the rows are: the CHANNEL `y - sum_j 2^j t_j = lo` (two rows); per digit the four McCormick
+rows of `w_j = t_j m`, `w - U t <= 0`, `-w + L t <= 0`, `w - m - L t <= -L`, `-w + m + U t <= U`; for int_times the
+SUM `z - lo x - sum_j 2^j w_j = 0` (two rows); for int_div the window rows of the remainder `r = x - lo q - sum_j 2^j
+w_j` with `|y| - 1` spelled `y - 1` or `-y - 1` under a sign Boolean `y >= 0` (an `int_lin_le_reif`, created only
+when `y`'s declared domain straddles zero); and each family's hull rows as in the values split. At `W = 1` int_times
+has no fresh variable: `t_0 = y - lo` and `w_0 = z - lo x`, four rows over `x, y, z`. A row the declared box already
+satisfies is not written. Every row is an ordinary `int_lin_le` row and every pruning is `int_lin_le`'s
+(section 4). `--e2e` refuses int_times and int_div under either setting (section 3b, T6).
 
 ### Booleans
 
@@ -674,11 +777,11 @@ it emits. The table below is the index; it is maintained as propagators land.
 | `int_eq_reif` / `int_ne_reif` | value | enforce-hold, and the half of entailment that REFUTES the condition, are `int_lin_le`'s, over the guarded LE/GE rows with the reifier as one more term. The two `Clause` pieces (enforce-not-hold's hole or conflict, and the entailment that pushes the reifier when every term is fixed with the sum on c) are `rup` over the guarded A/B pair and the ladder. **Over a bits scope (M8-bits-encoding-T3, D-0134 §8)** both are the `int_lin_ne` derivation above with the reifier as one more term in each half, on that half's guard coefficient (`−big` when the disequality side speaks at b = 0, `+big` at b = 1) and at the value that denies the equality: `pol @A <bridges> + <b's bridge> big * + s @B <bridges'> + <b's bridge> big * + s + s`, pinned by `ia`. The reifier's bridge is the width-1 tautology. For the entailment the reifier's term carries the negation of the claim, so the pinned clause is the trace clause |
 | `int_lin_le_reif` / `int_le_reif` | bounds | none of its own: two ordinary `int_lin_le` instances over the two big-M rows `Encoding.add_int_lin_le_reif_rows` posts (FWD `sum a x + K b <= rhs + K`, BWD `-sum a x - K' b <= -rhs - 1`), each pruning `int_lin_le`'s `Combine` over its own row with the reifier as one more term (M3-T4, D-0053) |
 | `bool2int` | bounds | `rup` over its two rows and the integer's ladder (`Bool2int`'s `Clause`s). **Over a bits integer (M8-bits-encoding-T3, D-0134 §9)** the same two rows are posted with an `int_lin_le` instance each, under a face reporting `bool2int`, and every pruning is `int_lin_le`'s bits `pol` |
-| `int_times` / `int_div` / `int_abs` | bounds | as `int_lin_le`, over the guarded rows of the case split (D-0060); the case variable of `int_times` is its NARROWER operand since M8-bits-encoding-T3 (D-0134 §10), the second one at a tie |
+| `int_times` / `int_div` / `int_abs` | bounds | as `int_lin_le`, over the guarded rows of the case split (D-0060); the case variable of `int_times` is its NARROWER operand since M8-bits-encoding-T3 (D-0134 §10), the second one at a tie. Under `BAGUETTE_ARITH_SPLIT=bits` (D-0276, section 3) the same, over the binary form's channel, McCormick, sum and window rows |
 | `bool_clause` | `Domain` | `rup` |
 | `clause` (order literals: learned clauses, and `bool_clause` at threshold 1) | bounds (`Domain` for the `Bool_clause` face) | `rup` of the forced literal or of the conflict, against the clause row on the page (I-X10 `Single_row`, M2-L12, D-0052) |
 | `pb` (learned pseudo-Boolean rows over order literals) | bounds | one `rup` of a clause over the row's falsified literals per forcing or conflict, RUP in one step against the learned row already on the page (M2-L13, D-0054) |
-| `all_different` | domain (stage 1 Hall intervals on bounds, stage 2 Regin on values) | `pol` — the multi-row Hall derivation (D-0027, D-0061, M4-T1/M4-T2): one at-least-one line per Hall variable (narrowed by the channelling and the ladder, or a cited unit where the root established the bound — `Defining`, D-0064), one at-most-one per Hall value recovered from the pairwise `.opb` clause rows, summed to `sum ~y_eq_v >= |..|`. A **bound push** adds the forward channelling clauses of the kept values, which telescope to `~y_ge_lo + y_ge_(b+1)`; the telescope stops at y's DECLARED top, where the residue is the constant false (M7-T22, D-0086). A **value removal** drops the other values by literal axioms, leaving `~y_eq_v`; an INTERIOR removal then adds `y_eq_v \/ ~y_ge_v \/ y_ge_(v+1)` (divisor 1) and concludes the ORDER clause `~y_ge_v \/ y_ge_(v+1)`, the same currency as every other hole and as its trace line, which is what an embedder such as `element`'s `excl_hole` reads (M7-T22, D-0086). A removal at a bound is a bound move and keeps its form. The pigeonhole is a push that empties a domain, never a `rup` conflict line (I-X10, D-0040). No `Clause` in any derivation |
+| `all_different` | domain (stage 1 Hall intervals on bounds, stage 2 Regin on values) | `pol` — the multi-row Hall derivation (D-0027, D-0061, M4-T1/M4-T2): one at-least-one line per Hall variable (narrowed by the channelling and the ladder, or a cited unit where the root established the bound — `Defining`, D-0064), one at-most-one per Hall value recovered from the pairwise `.opb` clause rows, summed to `sum ~y_eq_v >= |..|`. For a scope stated by the per-value rows (above the threshold of section 3, or under `BAGUETTE_ALLDIFF_ROWS=amo`; D-0271, D-0272 amendment) each at-most-one instead comes from the per-value line derived at the top of the proof, narrowed by one literal axiom `x_eq_v` per variable of `P_v` outside the set, or built by the induction on pairs with each pair a two-literal `rup` against that line, whichever counts fewer. Under the per-value rows the counting is also arranged differently (D-0274; alldiff.ml's header states each rule): each Hall variable's at-least-one line is narrowed to the set's values inside its current window, as ONE `pol` with its ladder rungs summed in place (no line per excluded value); the pruned variable joins only the at-most-one lines of the values its pruning needs (a removal's one value, a push's kept values), the others are over the Hall variables alone, so no literal axiom drops a value of y; and a tight set's at-least-one lines with their root cancellations (one base line) and its at-most-one lines over the Hall variables (prefix and suffix chains) are lines shared by all its prunings. The concluded clause and the facts are the same; the non-root fact literals the row leaves carry other multiplicities (one per declared value beyond the bound), which no reader of the row may assume. A **bound push** adds the forward channelling clauses of the kept values, which telescope to `~y_ge_lo + y_ge_(b+1)`; the telescope stops at y's DECLARED top, where the residue is the constant false (M7-T22, D-0086). A **value removal** drops the other values by literal axioms, leaving `~y_eq_v`; an INTERIOR removal then adds `y_eq_v \/ ~y_ge_v \/ y_ge_(v+1)` (divisor 1) and concludes the ORDER clause `~y_ge_v \/ y_ge_(v+1)`, the same currency as every other hole and as its trace line, which is what an embedder such as `element`'s `excl_hole` reads (M7-T22, D-0086). A removal at a bound is a bound move and keeps its form. The pigeonhole is a push that empties a domain, never a `rup` conflict line (I-X10, D-0040). No `Clause` in any derivation |
 | `element` | domain | `pol` over the per-position rows `~idx_eq_p \/ c >= as[p]` and `~idx_eq_p \/ c <= as[p]` (guards spelled over the ORDER encoding in the `.opb`, recovered to the direct literal by the channelling halves), the result's ladder, and `Encoding.at_least_one_id` -- see `lib/core/prop/element.ml`'s header. Trace lines are `Single_row` and written bare; a pruning that READ a hole carries the hole puncher's facts (D-0075). **M7-T21 (D-0084)** adds three rules: (1) an index hole this instance did not punch, when a derivation needs it, is the clause `~idx_eq_p \/ ~<the puncher's facts>` (RUP against the hole's own trace line) and the bare unit `~idx_eq_p` only when the hole is a level-0 one -- the bare unit under a decision is the 23-of-26 corpus shape `rup +1 ~<v>_eq_<k> >= 1 ;`; (2) every pruning derivation cancels its root-established residue (`Defining`), so a derivation made at the root is exact; (3) an interior index removal's explanation is restated in the ORDER currency `~idx_ge_p \/ idx_ge_(p+1)` through the forward channelling line, because that is what another instance's `excl_hole` pairs off when this index is its result. **M7-T25 (D-0101)**: the empty-index CONFLICT carries its facts under a decision -- per dead position, the result or index bound it lies beyond, the result hole's REMOVER's facts, a deep index hole's puncher's facts -- and is made under `Store.deriving_ahead`, so `Trace.conflict_line` writes its `pol` (the at-least-one line narrowed by every position's exclusion, leaving exactly the negated facts) before `rup ~facts >= 1` and 1UIP learning resolves from it. At the root it stays factless and its `pol` closes to `0 >= 1` |
 | `global_cardinality` | checking (bounds-level reasoning) | `pol` over the **order-encoded** counting rows `sum_i (x_i_ge_v - x_i_ge_(v+1)) = c_v - const_v` (no direct encoding is requested, D-0078); a constant count is the degree-side constant of the same row (M7-T18, D-0082). Rule A (interval capacity, the Hall rule generalised) sums one row per cover value of the interval and is **not** RUP against the `.opb` alone (I-X10), so its derivation goes on the page **ahead of** its trace line: the propagator makes the push under `Store.deriving_ahead`, the entry carries `ahead = true`, and `Trace.derive_ahead` writes the `pol` first. **That flag, set by the propagator, is the whole trigger** (M7-T17, D-0082) — it was `Encoding.has_direct` of the pruned variable until then. Rule C (count bounds) is SPLIT (M7-T21, D-0084): the UPPER push is RUP against its value's one `>=` row and is written bare; the LOWER push is **not** RUP against the `<=` row once two or more other scope variables hold the value strictly inside their window (unit propagation cannot sum the ladder rungs that make each indicator non-negative), so it is made under `Store.deriving_ahead` like rule A. A rule C push that EMPTIES the count against a bound the root set past the declared one closes by walking the count's rungs to that bound and citing it (`Defining`) -- rule A's "one more line". **Two single-value rules (M7-T24, D-0099).** (a) a SATURATED value (the x fixed to `v` number `hi(c_v) - const_v`) is removed from every other x: at a bound it is rule A's push over `[v, v]`; strictly inside a window it is the same counting stopped one step early, which concludes the ORDER clause `~x_ge_v \/ x_ge_(v+1)` -- D-0086 (b)'s one hole currency, so an embedder citing it through `Store.remover` needs no bridge -- and it is made **ahead** (with two other variables holding `v` inside their windows the counting row keeps slack, measured: the line alone is refused). (b) a FORCED value (the x whose window holds `v` number exactly `lo(c_v) - const_v`) fixes each candidate, both bounds: rule C's upper derivation with the target's indicator kept and the count's ladder paid from below; RUP against the `>=` row, so written **bare**, and its `pol` reaches the page where a later line consumes it (`gcc_forced_root_unsat`). The reasons name the BOUNDS the counting read, over the variables that declare a value of the interval, and never the trail reasons behind those bounds (D-0099: unfolding them made 2015_roster's proof 1.81 GB) |
 | `array_int_maximum` / `array_int_minimum` (and `int_max` / `int_min`, the two-element case) | bounds | `m >= x_i` is `n` ordinary `int_lin_le` rows, justified by `int_lin_le`'s `pol`; the disjunction `m <= max_i x_i` is one `.opb` clause per threshold `v`, `~[m >= v] \/ [x_1 >= v] \/ ... \/ [x_n >= v]` (constant literals folded, vacuous ones not posted), and every pruning and conflict of the `maxmin` instance is `rup` of exactly one of those rows, restated (M4-T9, D-0095). A minimum is the same instance over negated views, so its rows are the mirror over the bases' own literals. **Over a bits variable (M8-bits-encoding-T3, D-0134)** the disjunction is §3's choice group and the same `C_v` is DERIVED as one `pol` (`Explanation.Resolve`): for each operand its selector row, plus `m`'s bridge `B1(m, v)` and `x_i`'s `B2(x_i, x_bound + 1)` with `x_bound = min(v − 1, dhi x_i)` (the declared bound row where that is the bound), divided by `D_i = v − x_bound` and saturated — the clause `~b_i ∨ ~[m >= v] ∨ [x_i >= v]` — then the `n` clauses plus the selector clause, saturated, which resolves the selectors away: `pol @S_1 @B1_m + @B2_x1 + s @S_2 @B1_m + @ub_x2 + 2 d s + @sel + s`, pinned by `ia` to `C_v` and the `pol` deleted. The claim variable's term carries the claim's negation, so the pinned clause IS the trace clause and no atom is added. I-X10: single-row |
@@ -722,6 +825,18 @@ rup 1 <claim> 1 ~<fact> 1 ~<fact> ... >= 1 ;
   literal states it — gives the two-literal clause `x <= v-1 ∨ x >= v+1`, i.e.
   `+1 ~x_ge_v +1 x_ge_(v+1) >= 1`. That is `Encoding.ne_clause_lits`, which §4 already
   names as `int_ne`'s justification: a claim never had to *be* a literal.
+- **the gap line** *(D-0269)* — a bulk entry (`Store.remove_interior`, D-0268: element's
+  result, table's uncarried runs) claims ONE clause per maximal run `a..b` of consecutive
+  values it removed, `+1 ~x_ge_a +1 x_ge_(b+1) >= 1` with the entry's facts, where it
+  claimed one hole clause per value; a one-value run is the hole clause, byte for byte.
+  It is RUP where the per-value lines were: assume `x >= a` and `x <= b` and the facts;
+  every element position (table tuple) pins `x` to one value, those outside `a..b` are
+  refuted through the ladder and those inside are dead by the facts (or do not exist),
+  and the index's (selectors') at-least-one fails. A run never crosses a value the entry
+  did not remove, and on the bits arm (a fact over a bits variable) the per-value lines
+  stay. Every per-value clause follows from the gap line by unit propagation along the
+  ladder rows, so any later `rup` that propagated along one propagates along it; no
+  `pol` cites a trace line by id. No new variable, no `.opb` row, no change to `--e2e`.
 - **facts** — the bound facts the propagator actually read, negated, **plus the facts of
   any holes a settle walked over** (M1-T57). `Domain.settle` can carry a bound past holes
   to re-establish I-D2, so the bound on the trail is stronger than the one the propagator

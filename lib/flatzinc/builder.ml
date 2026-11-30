@@ -193,6 +193,20 @@ let new_var env name dom pos =
 
 let var_at env i = if i >= 0 && i < env.nvars then Some env.vars_by_index.(i) else None
 
+(* The builtin's name, ONE string per distinct name for the whole model (M21-memory-T3,
+   D-0273). [Model.t] lives as long as the run, for [Model.check_assignment] (I-S1), and its
+   [c_id] was the lexer's own copy of the name, three words in every constraint: 330 MB on
+   2025 gt-sort n9's 14.7 M constraints. Equal strings, so nothing that reads [c_id] can
+   tell. *)
+let builtin_names : (string, string) Hashtbl.t = Hashtbl.create 64
+
+let builtin_name s =
+  match Hashtbl.find_opt builtin_names s with
+  | Some n -> n
+  | None ->
+      Hashtbl.add builtin_names s s;
+      s
+
 (* ------------------------------------------------------------------ name resolution *)
 
 let rec operand env pos (e : Ast.expr) : Model.operand =
@@ -1116,6 +1130,14 @@ let build_constraint env (c : Ast.constraint_item) =
     {
       Arith_aux.bounds = var_bounds;
       fresh = fresh_bool;
+      fresh_int =
+        (fun lo hi ->
+          let n = env.naux in
+          env.naux <- n + 1;
+          new_var env
+            (Printf.sprintf "X_INTRODUCED_arith_%d" n)
+            (Model.Drange (lo, hi))
+            pos);
       name =
         (fun i ->
           match var_at env i with Some v -> v.Model.v_name | None -> string_of_int i);
@@ -1370,7 +1392,7 @@ let build_constraint env (c : Ast.constraint_item) =
     | "int_abs" -> cmp (Arith_aux.abs actx)
     | other -> unsupported_builtin pos other
   in
-  { Model.k; Model.c_pos = pos; c_id = c.Ast.c_id }
+  { Model.k; Model.c_pos = pos; c_id = builtin_name c.Ast.c_id }
 
 (* ----------------------------------------------------------- search annotations *)
 

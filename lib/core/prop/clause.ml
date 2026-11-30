@@ -258,7 +258,7 @@ let dedup (ls : Pb.atom list) : Pb.atom list =
         true))
     ls
 
-let finish atoms = Pb.of_atoms (dedup atoms)
+let finish store atoms = Pb.of_atoms ~names:store.Store.names (dedup atoms)
 
 (* --------------------------------------------------------------- the Boolean entry
 
@@ -274,7 +274,7 @@ let finish atoms = Pb.of_atoms (dedup atoms)
    before ever reaching here; this is the backstop for a caller built by hand, which is
    what every unit test is. *)
 let make store raw =
-  finish
+  finish store
     (List.map
        (fun (x, positive) ->
          let d = Store.get store x in
@@ -310,7 +310,7 @@ let make store raw =
    case that really arises and is counted, not a defensive arm. *)
 let of_lits store ~(decl : string -> (int * int) option) (ls : Lit.t list) : t option =
   let rec go acc = function
-    | [] -> Some (finish (List.rev acc))
+    | [] -> Some (finish store (List.rev acc))
     | l :: rest -> (
         match Pb.atom_of store ~decl l with None -> None | Some a -> go (a :: acc) rest)
   in

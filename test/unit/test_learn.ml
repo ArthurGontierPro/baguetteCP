@@ -1954,7 +1954,7 @@ let test_m7t25_element_conflict_learns () =
               (Reason.facts cf.Store.c_reason)
               cf.Store.c_why));
       let l =
-        Learn.at_conflict store cf ~vars_of:(Engine.vars_of engine)
+        Learn.at_conflict store cf ~scope_of:(Engine.scope engine)
           ~decl:(Learned.decl_of_encoding c.Compile.encoding)
       in
       check "M7-T25 a: Learn.at_conflict returns Some on an element conflict"

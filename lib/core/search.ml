@@ -2232,8 +2232,10 @@ let weakened_row_only (e : Explanation.t) =
                 | Explanation.Model_row _ -> true
                 | _ -> false)
             | Explanation.Weaken _ | Explanation.Defining _ | Explanation.Linear_term _ ->
-                false)
-          summands
+                false
+            (* D-0275: two rows or more, never the one row this asks for *)
+            | Explanation.Rows _ -> true)
+          (Explanation.expand_rows summands)
       in
       List.length rows = 1
       && List.for_all
@@ -2246,6 +2248,7 @@ let weakened_row_only (e : Explanation.t) =
                  match Explanation.force t with
                  | Explanation.Model_row _ -> true
                  | _ -> false)
+             | Explanation.Rows _ -> true
              | Explanation.Defining _ -> false)
            summands
   | _ -> false
@@ -2902,7 +2905,7 @@ let count_learned_activity stats store ~since (o : Engine.outcome) : Engine.outc
 
    [Store.conflict] stamps [Store.no_prop] as the reporting instance, because none is
    running -- which is the honest answer, and every consumer handles it: [Analysis] skips
-   a [no_prop] antecedent by name (its [add_antecedent]), [Engine.vars_of] and [row_of]
+   a [no_prop] antecedent by name (its [add_antecedent]), [Engine.scope] and [row_of]
    answer [None] out of range, and [Pb_analysis] turns that into its ordinary [No_row]
    fallback. *)
 let apply_globals store stats : Store.conflict option =
@@ -3351,7 +3354,7 @@ let rec learn_at_conflict ?(closure = true) engine store ctx trace stats cfg
   else
     match
       Learn.at_conflict ~policy:cfg.policy ~closure store c
-        ~vars_of:(Engine.vars_of engine)
+        ~scope_of:(Engine.scope engine)
         ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
     with
     | None -> None

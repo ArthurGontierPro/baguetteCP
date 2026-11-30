@@ -1290,6 +1290,7 @@ let compile (m : Model.t) : t =
 
      Two equal constants take the same route as a repeated variable, through the same
      empty term list. *)
+  let e2e_pairs_said = ref false in
   let post_all_different pos (xs : Model.operand list) =
     let ne_pair a b =
       post_ne pos
@@ -1323,8 +1324,34 @@ let compile (m : Model.t) : t =
         List.iter
           (Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding)
           names;
-        let rows = Encoding.add_all_different encoding names in
-        let p = Alldiff.make store encoding ~rows (List.map Var.of_int vars_in_scope) in
+        (* The form of this scope's rows: [Encoding.alldiff_per_value], the one rule
+           (D-0272 amendment, stated in [Encoding.add_all_different]'s header). `--e2e`
+           takes the pairwise rows whatever the rule says (D-0272): cake_pb_cp states
+           all_different by pairs, the prefix derives baguette's rows from it pair by pair,
+           and a per-value row is not one `rup` from them. It says so once per run, on
+           the warning sink (stderr), and only when the rule would have said per-value. *)
+        let per_value =
+          Encoding.alldiff_per_value encoding names
+          &&
+          if Encoding.e2e_on encoding then (
+            if not !e2e_pairs_said then (
+              e2e_pairs_said := true;
+              !Encoding.warn_sink
+                "baguette: --e2e: all_different is stated by pairwise rows \
+                 (BAGUETTE_ALLDIFF_ROWS=pairs), the rows the end-to-end prefix derives \
+                 (D-0272)\n");
+            false)
+          else true
+        in
+        let p =
+          if not per_value then
+            let rows = Encoding.add_all_different encoding names in
+            Alldiff.make store encoding ~rows (List.map Var.of_int vars_in_scope)
+          else
+            let value_amo = Encoding.add_all_different_amo encoding names in
+            Alldiff.make ~value_amo store encoding ~rows:[]
+              (List.map Var.of_int vars_in_scope)
+        in
         [
           (fun id ->
             Propagator.pack ~id (module Alldiff : Propagator.S with type t = Alldiff.t) p);
@@ -2760,12 +2787,21 @@ let compile (m : Model.t) : t =
           | Model.Const n -> ([], Checked.neg n)
         in
         defs @ post_eq pos (normalise_terms (tx @ tz)) (Checked.neg (Checked.add cx cz))
-    | Model.Var _ ->
-        let sign = arith_sign pos ~builtin x aux in
-        defs
-        @ post_arith_rows pos ~builtin ~pack:pack_times_row
-            (Arith.times_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~z:(aff_of z) ~sign
-               ~ge:aux.Model.y_ge)
+    | Model.Var yi -> (
+        match aux.Model.split with
+        | Model.Values ->
+            let sign = arith_sign pos ~builtin x aux in
+            defs
+            @ post_arith_rows pos ~builtin ~pack:pack_times_row
+                (Arith.times_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~z:(aff_of z) ~sign
+                   ~ge:aux.Model.y_ge)
+        | Model.Binary { base; bits; prods; y_sign = _ } ->
+            (* D-0276, BAGUETTE_ARITH_SPLIT=bits: no guard to define, the bits and the
+               products are defined by the rows themselves (the channel, McCormick). *)
+            defs
+            @ post_arith_rows pos ~builtin ~pack:pack_times_row
+                (Arith.times_bits_rows ~bound ~x:(aff_of x) ~y:yi ~z:(aff_of z) ~base
+                   ~bits ~prods))
   in
   (* q = x div y. There is no linear path here at any arity: truncation toward zero is
      decided by the sign of x (D-0033: division rounds toward zero as a relation), so even
@@ -2775,10 +2811,25 @@ let compile (m : Model.t) : t =
     let builtin = "int_div" in
     let defs = post_aux_defs pos ~builtin ~pack:pack_div_guard x y aux in
     let sign = arith_sign pos ~builtin x aux in
-    defs
-    @ post_arith_rows pos ~builtin ~pack:pack_div_row
-        (Arith.div_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~q:(aff_of q) ~sign
-           ~ge:aux.Model.y_ge)
+    match (aux.Model.split, y) with
+    | Model.Binary { base; bits; prods; y_sign }, Model.Var yi ->
+        (* D-0276: the sign of y is the one Boolean defined by a reification here. *)
+        let ydef =
+          match y_sign with
+          | None -> []
+          | Some b -> post_ge_def pos ~builtin ~pack:pack_div_guard y 0 b
+        in
+        defs @ ydef
+        @ post_arith_rows pos ~builtin ~pack:pack_div_row
+            (Arith.div_bits_rows ~bound ~x:(aff_of x) ~y:yi ~q:(aff_of q) ~sign ~base
+               ~bits ~prods ~y_sign)
+    | Model.Binary _, Model.Const _ ->
+        Error.failf pos "internal: int_div carries a binary split over a constant divisor"
+    | Model.Values, _ ->
+        defs
+        @ post_arith_rows pos ~builtin ~pack:pack_div_row
+            (Arith.div_rows ~bound ~x:(aff_of x) ~y:(case_of y) ~q:(aff_of q) ~sign
+               ~ge:aux.Model.y_ge)
   in
   let post_int_abs pos x z aux =
     let builtin = "int_abs" in
@@ -2887,9 +2938,14 @@ let compile (m : Model.t) : t =
                 let terms, rhs = difference_terms a b ~offset:0 in
                 post_reif_eq pos ~builtin:"int_ne_reif" ~pack:pack_int_ne_reif
                   ~positive:false (normalise_terms terms) rhs r
-            | Model.Int_times (x, y, z, aux) -> post_int_times pos x y z aux
-            | Model.Int_div (x, y, q, aux) -> post_int_div pos x y q aux
-            | Model.Int_abs (x, z, aux) -> post_int_abs pos x z aux
+            (* One table of shared term records per constraint (D-0276,
+               [Linear.with_shared_terms]): the rows and the runs are the same. *)
+            | Model.Int_times (x, y, z, aux) ->
+                Linear.with_shared_terms (fun () -> post_int_times pos x y z aux)
+            | Model.Int_div (x, y, q, aux) ->
+                Linear.with_shared_terms (fun () -> post_int_div pos x y q aux)
+            | Model.Int_abs (x, z, aux) ->
+                Linear.with_shared_terms (fun () -> post_int_abs pos x z aux)
             | Model.All_different xs -> post_all_different pos xs
             | Model.Global_cardinality (xs, cover, counts) ->
                 post_global_cardinality pos xs cover counts

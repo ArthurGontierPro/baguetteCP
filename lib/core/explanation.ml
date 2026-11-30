@@ -30,9 +30,18 @@
        order or the bits encoding;
      [Resolve]: resolution on a choice encoding's selectors in one `pol`;
      [Deferred]: computed only when asked;
-   then the two memory rules: a written thunk releases its tree, and a row's citation is
-   one shared block. [Clause], [Linear] and [Cut] are the first constructors, kept for
-   their single-row uses; their comments in the type say what each renders to.
+   then the memory rules: a written thunk releases its tree, a row's citation is one
+   shared block, and a run of row citations is one [Rows] summand (D-0275: [combine] keeps
+   its summands in a canonical form whose every reader reads the run it abbreviates, so
+   the proof is the same bytes; "runs of row citations", above [combine]); and, for what
+   the hash-consing table keeps (D-0277), a node's citation at coefficient 1 is one block
+   kept in its [cite] field ("a citation of a node is one shared block", above [term]), a
+   written clause's literals and a written [Weaken]'s pairs are a pool's ("a written
+   clause's literals are SHARED", above [table]), both once the table is large
+   ([share_from]), and the bits arm lets go of a linear row's flat tree once its line is
+   written ([forget]). [Clause],
+   [Linear] and [Cut] are the first constructors, kept for their single-row uses; their
+   comments in the type say what each renders to.
 
    -------------------------------------------------------------------------------
    [Model_row], [Combine], [Weaken]: the derivation of a bound (D-0013, M1-T12)
@@ -269,11 +278,30 @@ type t =
     (* An assumption the search made: [lit] holds *because we said so*, on this
        branch only. Nothing derives it, so it has no constraint id and can never be
        a [pol] operand -- see the module header. *)
-  | Clause of { lits : Lit.t list; mutable line : line; hid : int }
+  | Clause of {
+      mutable lits : Lit.t list;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* These literals together imply the pruning. Renders to rup. *)
-  | Linear of { terms : (int * Lit.t) list; rhs : int; mutable line : line; hid : int }
+  | Linear of {
+      terms : (int * Lit.t) list;
+      rhs : int;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* sum a_i l_i >= b. Renders to pol over the model constraint. *)
-  | Cut of { e1 : t; e2 : t; c1 : int; c2 : int; mutable line : line; hid : int }
+  | Cut of {
+      e1 : t;
+      e2 : t;
+      c1 : int;
+      c2 : int;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* Linear combination: c1 * e1 + c2 * e2, the cutting-planes workhorse. Kept for
        existing single-row uses; D-0013's cross-row, divided combination is
        [Combine], below -- see the module header. *)
@@ -282,11 +310,17 @@ type t =
        the checker's [f] rule, named explicitly rather than resolved through
        whatever [ctx.model_id] happens to point at right now. See the module
        header. *)
-  | Combine of { summands : summand list; divisor : int; mutable line : line; hid : int }
+  | Combine of {
+      mutable summands : summand list;
+      divisor : int;
+      mutable line : line;
+      hid : int;
+      mutable cite : summand;
+    }
     (* sum of summands, then divide by the int (>= 1; 1 means "do not divide" --
        Justify skips emitting a division step rather than a no-op "1 d"). One
        [Combine] is one [pol] step (D-0013). *)
-  | Resolve of { parts : t list; mutable line : line; hid : int }
+  | Resolve of { parts : t list; mutable line : line; hid : int; mutable cite : summand }
     (* M8-bits-encoding-T3, D-0134 section 2.2: the SUM of the listed derivations, each
        first saturated to the clause it derives (a [Combine] is summed, divided and
        saturated; a [Model_row] is cited as it stands), saturated again -- resolution on
@@ -309,7 +343,12 @@ type t =
    content hash; 0 under BAGUETTE_HASHCONS=0, see "hash-consing" below). The memo that was
    a table in [Justify] keyed by physical identity is this field: a node remembers its own
    line, so a lookup is a field read and nothing outside the node holds it. Build them
-   through the smart constructors; a pattern reads the fields it needs and ends in [_]. *)
+   through the smart constructors; a pattern reads the fields it needs and ends in [_].
+
+   [cite] (D-0277, M21-memory-T3): the ONE [Term (1, node)] block every citation of this
+   node at coefficient 1 shares, made by the first [term 1 node] and read by every later
+   one ([no_cite] until then). It is not content: no reader, key or equality looks at it
+   (see "a citation of a node is one shared block", above [term]). *)
 
 and summand =
   | Term of int * t
@@ -324,9 +363,17 @@ and summand =
        same term [Weaken] would and keeps the degree. Like [Weaken], it is not a [t]:
        see the module header. *)
   | Linear_term of linear_term
-(* One term of [Linear]'s row, as the snapshot it took of it (M8-bits-encoding-T2,
-   D-0132 section 2.4 -- the module header says why). Like [Weaken] and [Defining] it is
-   not a [t]; it is rendered only inside a [Combine]. *)
+  (* One term of [Linear]'s row, as the snapshot it took of it (M8-bits-encoding-T2,
+     D-0132 section 2.4 -- the module header says why). Like [Weaken] and [Defining] it
+     is not a [t]; it is rendered only inside a [Combine]. *)
+  | Rows of { first : int; last : int }
+(* D-0275 (M21-memory-T3): a RUN of row citations at coefficient 1, [Term (1, Model_row
+   first)], [Term (1, Model_row (first + s))], ..., [Term (1, Model_row last)], with the
+   step [s] = +1 when [first < last] and -1 when [first > last]; never fewer than two
+   rows. It is how [combine] stores what a counting family cites when it walks a ladder,
+   one rung after the next, and it stands for exactly that sequence of [Term]s: every
+   reader renders, cites, hashes and compares it as the run it abbreviates. Built only by
+   [combine] (and the run builder [cite_rows]); see "Runs of row citations" below. *)
 
 and linear_term = {
   lt_coeff : int; (* the row's own coefficient on this variable; never 0 *)
@@ -372,6 +419,10 @@ and thunk = {
 and line = No_line | Line of { cid : int; level : int; epoch : int; owner : int }
 
 type expl = t
+
+(* A node's [cite] before its first citation at coefficient 1 (D-0277): a constant block,
+   never a [Term], so [term] tells it apart by its constructor. *)
+let no_cite = Weaken []
 
 (* ------------------------------------------------------ hash-consing
 
@@ -453,6 +504,7 @@ let same_summand s t =
       && r.lt_decl_hi = q.lt_decl_hi
       && String.equal r.lt_name q.lt_name
       && List.equal same_operand r.lt_cited q.lt_cited
+  | Rows r, Rows q -> r.first = q.first && r.last = q.last
   | _ -> false
 
 (* M16-file-review-T4 (D-0192): the two walks a lookup makes over a [Combine]'s summands,
@@ -469,6 +521,7 @@ let summand_hash h = function
         (fun h e -> mix h (operand_id e))
         (mix (mix (mix (mix h 4) (Hashtbl.hash r.lt_name)) r.lt_coeff) r.lt_value)
         r.lt_cited
+  | Rows { first; last } -> mix (mix (mix h 6) first) last
 
 let rec summands_hash h = function
   | [] -> h
@@ -644,7 +697,93 @@ end
 
    What the table answers is a function of the lines on the page, so the bytes are a
    function of the search. *)
+
+(* A written clause's literals are SHARED (D-0277, M21-memory-T3): when a [Clause] enters
+   the table, each literal of it is replaced by the pool's literal of the same content,
+   so the clauses the table keeps hold one [Lit.t] (and one [Lit.pbvar]) per distinct
+   literal. On 2020_whirlpool_d29 at node 75 the table's 2.89 M clauses held 5.78 M
+   literal records, 48 bytes each, for 101 200 distinct literals: all_different's pairs,
+   rebuilt with fresh literals by every pruning (D-0274) and kept for their line.
+
+   Why the bytes are the same: a [Lit.t] is immutable and compared by [Lit.equal] or by
+   structure everywhere (the renderers, the claim index's packed words, [hc_equal]'s
+   [List.equal Lit.equal]); no reader asks for a literal's identity. The list is replaced
+   by an equal list, and [hid] is the content hash, unchanged. Only a clause entering the
+   table pays (a hash per literal); a build that the table answers, or that is never
+   written, is untouched. The pool is content only, so it may be emptied at any time; it
+   is, once it holds [lit_pool_cap] literals, which bounds what it keeps alive. *)
+module Lit_pool = Hashtbl.Make (struct
+  type t = Lit.t
+
+  let equal = Lit.equal
+  let hash l = lit_hash l land max_int
+end)
+
+let lit_pool : Lit.t Lit_pool.t = Lit_pool.create 1024
+let lit_pool_cap = 1 lsl 20
+
+let pooled l =
+  match Lit_pool.find_opt lit_pool l with
+  | Some p -> p
+  | None ->
+      if Lit_pool.length lit_pool >= lit_pool_cap then Lit_pool.reset lit_pool;
+      Lit_pool.add lit_pool l l;
+      l
+
+let rec all_pooled = function [] -> true | l :: r -> pooled l == l && all_pooled r
+
+(* The same for a written [Combine]'s [Weaken] summands (D-0277): each (coefficient,
+   literal) pair is the pool's pair of that content, its literal the pool's literal. On
+   whirlpool d29 at node 75 the table's [Weaken]s held 2.83 M pairs over 48 415 distinct
+   literals (alldiff's literal axioms of single-holder values, D-0274 rule 3), 68 MB of
+   pairs and 136 MB of literals. A [Weaken] is compared by [same_terms], by content, and
+   rendered by content, so an equal list is the same summand; only a [Combine] holding a
+   [Weaken] with a pair not yet pooled gets a new summand list, equal to the old one. *)
+module Pair_pool = Hashtbl.Make (struct
+  type t = int * Lit.t
+
+  let equal (c, l) (d, m) = c = d && Lit.equal l m
+  let hash (c, l) = mix (lit_hash l) c land max_int
+end)
+
+let pair_pool : (int * Lit.t) Pair_pool.t = Pair_pool.create 1024
+
+let pooled_pair ((c, l) as p) =
+  match Pair_pool.find_opt pair_pool p with
+  | Some q -> q
+  | None ->
+      if Pair_pool.length pair_pool >= lit_pool_cap then Pair_pool.reset pair_pool;
+      let q = if pooled l == l then p else (c, pooled l) in
+      Pair_pool.add pair_pool q q;
+      q
+
+let rec all_pairs_pooled = function
+  | [] -> true
+  | p :: r -> pooled_pair p == p && all_pairs_pooled r
+
+let pooled_weakens =
+  List.for_all (function Weaken ps -> all_pairs_pooled ps | _ -> true)
+
+let share_lits = function
+  | Clause r -> if not (all_pooled r.lits) then r.lits <- List.map pooled r.lits
+  | Combine r ->
+      if not (pooled_weakens r.summands) then
+        r.summands <-
+          List.map
+            (function Weaken ps -> Weaken (List.map pooled_pair ps) | s -> s)
+            r.summands
+  | Linear _ | Cut _ | Resolve _ | Decision _ | Model_row _ | Deferred _ -> ()
+
 let table : Hc.tbl = Hc.create 4096
+
+(* WHEN the memory rules of D-0277 apply: once the table holds [!share_from] written nodes.
+   They are content only, so applying them or not changes no byte, and what they save is
+   proportional to the table: on whirlpool d29 (4.27 M nodes at node 75) 1.3 GB, on a run
+   whose table stays small a few MB, for a cost per node that is not small there (costas13,
+   free search with the proof, +0.85 % instructions per node with the rules always on, a
+   table of a few thousand nodes). A ref so that a test can apply them to a small table. *)
+let share_from = ref (1 lsl 16)
+let[@inline] sharing () = Hc.length table >= !share_from
 let hc_by_level : t list array ref = ref (Array.make 64 [])
 let hc_hi = ref (-1)
 
@@ -667,6 +806,7 @@ let rec hc_written e level =
   if not twin_at_or_below then hc_enter e level
 
 and hc_enter e level =
+  if sharing () then share_lits e;
   Hc.replace table e;
   if level >= Array.length !hc_by_level then (
     let a = Array.make (2 * (level + 1)) [] in
@@ -779,7 +919,7 @@ let operand_held = function
 
 let summand_held = function
   | Term (_, e) -> operand_held e
-  | Weaken _ | Defining _ -> true
+  | Weaken _ | Defining _ | Rows _ -> true
   | Linear_term r -> List.for_all operand_held r.lt_cited
 
 let rebuilds_to e =
@@ -806,7 +946,33 @@ let decision lit = Decision lit
 
 let clause lits =
   built
-    (Clause { lits; line = No_line; hid = (if hashing () then clause_hash lits else 0) })
+    (Clause
+       {
+         lits;
+         line = No_line;
+         hid = (if hashing () then clause_hash lits else 0);
+         cite = no_cite;
+       })
+
+(* M21-memory-T3 (D-0273): building a clause LATER, as the node [clause] would answer NOW.
+   [built] returns its argument unchanged exactly when [built_is_identity ()]: hash-consing
+   is off, or the table is empty (nothing written yet: a model row made by the compile),
+   and the memo stats are not counting builds. In that state [clause lits] is a fresh node
+   that nothing else can reach, so a caller may keep [lits] instead and build the same
+   node with [fresh_clause] when it is first asked for, whatever the table holds by then.
+   lib/core/prop/pb.ml's [expl_all] is the one caller: a model clause that never prunes
+   never builds its clause. Outside that state the caller must build with [clause] now,
+   because WHEN a node is built decides which node [built] answers. *)
+let built_is_identity () = (not stats_on) && ((not !hashcons) || Hc.length table = 0)
+
+let fresh_clause lits =
+  Clause
+    {
+      lits;
+      line = No_line;
+      hid = (if hashing () then clause_hash lits else 0);
+      cite = no_cite;
+    }
 
 let linear terms rhs =
   built
@@ -816,6 +982,7 @@ let linear terms rhs =
          rhs;
          line = No_line;
          hid = (if hashing () then linear_hash terms rhs else 0);
+         cite = no_cite;
        })
 
 (* M21-memory-T3 (D-0223): the citation of a model row is SHARED, one block per id. A
@@ -916,11 +1083,48 @@ let cut e1 e2 c1 c2 =
          c2;
          line = No_line;
          hid = (if hashing () then cut_hash e1 e2 c1 c2 else 0);
+         cite = no_cite;
        })
+
+(* A citation of a node is one shared block (D-0277, M21-memory-T3).
+
+   [term 1 e] for a node [e] (the five constructors a line is written for) returns the
+   one [Term (1, e)] block [e] keeps in its [cite] field, made at the first call. A
+   hash-consed node is cited by every derivation that rebuilds it: on 2020_whirlpool_d29
+   at node 75 the written nodes held 41.5 M [Term (1, node)] blocks for 4.1 M distinct
+   nodes (all_different's pairs and lines cited by each pruning's `pol`, D-0274), 996 MB
+   of a 3.2 GB table, and sharing them leaves one block per node.
+
+   Why every byte is the same, by construction: a [Term] is immutable, and no reader asks
+   for its physical identity. [emit_summand], [cited_ids], [lits], the owners walks,
+   [same_derivation] and [to_string] match it by structure; the hash-consing key hashes
+   its coefficient and its operand's identity ([summand_hash]) and the equality compares
+   the same two ([same_summand]), so [same_summands]'s [s == t] is a shortcut that answers
+   what the comparison would. Two citations of one node were already equal summands; they
+   are now also one block. What it costs: a word per node, and a write barrier the first
+   time a node is cited. *)
+let[@inline] shared_cite e s =
+  match s with
+  | Term _ -> s
+  | _ ->
+      let t = Term (1, e) in
+      (match e with
+      | Clause r -> r.cite <- t
+      | Linear r -> r.cite <- t
+      | Cut r -> r.cite <- t
+      | Combine r -> r.cite <- t
+      | Resolve r -> r.cite <- t
+      | Decision _ | Model_row _ | Deferred _ -> ());
+      t
 
 let term coeff e =
   match e with
   | Model_row id when coeff = 1 -> cite_row id
+  | Clause r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Linear r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Cut r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Combine r when coeff = 1 && sharing () -> shared_cite e r.cite
+  | Resolve r when coeff = 1 && sharing () -> shared_cite e r.cite
   | _ -> Term (coeff, citable "term" e)
 
 (* [resolve parts]: the parts are cited (summed) and so cannot be decisions; two is the
@@ -932,7 +1136,12 @@ let resolve parts =
   let parts = List.map (citable "resolve") parts in
   built
     (Resolve
-       { parts; line = No_line; hid = (if hashing () then resolve_hash parts else 0) })
+       {
+         parts;
+         line = No_line;
+         hid = (if hashing () then resolve_hash parts else 0);
+         cite = no_cite;
+       })
 
 (* [Linear_term] and its readings (M8-bits-encoding-T2). The term is DECLARED when the
    bound it read is the declared one in its own direction, and then has no literal:
@@ -974,11 +1183,153 @@ let lt_axiom_lits r =
     List.init width (fun i -> Lit.ge r.lt_name (r.lt_decl_lo + 1 + i))
   else List.init width (fun i -> Lit.le r.lt_name (r.lt_decl_lo + i))
 
+(* ------------------------------------------------- runs of row citations (D-0275)
+
+   A counting family walks a ladder one rung at a time, and its derivation cites every
+   rung it walks: [Term (1, Model_row id)] for id, id + 1, id + 2, ... (the rungs of one
+   variable are consecutive rows of the .opb). On 2026_tdtsp_inst_20_56_00 at the 4 GiB
+   crossing the trail's [Element] derivations held 152 M summands, 151 M of them such
+   citations in 318 000 runs, and the hash-consing table 52 M more: 3 words of list cell
+   per rung, 5.0 GB, the whole of that run's heap (D-0275 section 2).
+
+   THE RULE. [combine] stores its summands in CANONICAL form: every maximal run of two or
+   more row citations at coefficient 1 whose ids step by +1 (or by -1) is one [Rows]
+   block, the runs taken greedily from the left. The canonical form is a function of the
+   EXPANDED sequence, the [Term]s the summands stand for, so two builds have equal summand
+   lists iff their expanded sequences are equal, whatever pieces their producers handed
+   over: hashing and comparing the canonical form ([summand_hash], [same_summands]) answer
+   exactly what hashing and comparing the expanded lists answered before. A producer may
+   hand over [Term]s or the pieces [cite_rows] builds; [combine] merges across the
+   boundaries.
+
+   WHY EVERY BYTE IS THE SAME. A [Rows] is read as the run it abbreviates, by every reader
+   of a [Combine]'s summands: [Justify.emit_summand] renders one fragment per row, in
+   order, exactly the fragments the [Term]s rendered, and the line's origin counts the
+   expanded summands ([summand_count]); the bits arm expands it ([expand_rows]) before
+   reading; [Pb_analysis.cited_ids] cites every row of it, in order; the owners walks
+   ([lits], [top_weaken_owners], [Store.reverse_owners]) skip it as they skip a [Term]
+   over a model row; [same_derivation] and [to_string] read the run. No reader asks for a
+   row citation's physical block (a [Model_row] is compared by its id everywhere, D-0223).
+   So the proof, the hash-consing table's answers and every decision taken on a derivation
+   are those of the expanded list; what changes is that a run costs one block of 3 words
+   where it cost 3 words per rung.
+
+   COST. One scan of the summands at each build (no allocation unless two adjacent pieces
+   merge), against the list cell per rung the producers no longer allocate when they use
+   [cite_rows]. *)
+
+let[@inline] row1 = function Term (1, Model_row i) -> i | _ -> -1
+
+(* The run builder, written as loops over immutable accumulators (no mutable record, so
+   no write barrier): [out] the pieces already closed, reversed; the run being extended,
+   [rf .. rl] with step [rs] (0 while it has one row), or none when [rf < 0]; [u] the
+   original summand of a one-row run, handed back as it came when the run closes at one
+   row ([no_row] otherwise). *)
+let close_run out rf rl u =
+  if rf < 0 then out
+  else
+    (if rf = rl then match u with Term _ -> u | _ -> cite_row rf
+     else Rows { first = rf; last = rl })
+    :: out
+
+(* Can the run [rf .. rl] (step [rs]) take [id] as its next row? *)
+let[@inline] extends rf rl rs id =
+  rf >= 0 && if rs = 0 then id = rl + 1 || id = rl - 1 else id = rl + rs
+
+let rec canon out rf rl rs u = function
+  | [] -> List.rev (close_run out rf rl u)
+  | Rows { first; last } :: rest ->
+      (* a run of two or more rows, read greedily as its expansion would be *)
+      let step = if first < last then 1 else -1 in
+      if extends rf rl rs first then
+        let rs' = if rs = 0 then first - rl else rs in
+        if rs' = step then canon out rf last rs' no_row rest
+        else
+          let f = first + step in
+          canon
+            (close_run out rf first no_row)
+            f last
+            (if f = last then 0 else step)
+            no_row rest
+      else canon (close_run out rf rl u) first last step no_row rest
+  | (Term (1, Model_row id) as s) :: rest ->
+      if extends rf rl rs id then
+        canon out rf id (if rs = 0 then id - rl else rs) no_row rest
+      else canon (close_run out rf rl u) id id 0 s rest
+  | s :: rest -> canon (s :: close_run out rf rl u) (-1) 0 0 no_row rest
+
+(* Whether two adjacent pieces could merge: the canonical form differs from the list only
+   then, so a list without such a pair is kept as it is, unallocated. *)
+let[@inline] last_row = function Rows { last; _ } -> last | s -> row1 s
+let[@inline] first_row = function Rows { first; _ } -> first | s -> row1 s
+
+let rec mergeable = function
+  | a :: (b :: _ as rest) ->
+      let l = last_row a in
+      (l >= 0
+      &&
+      let f = first_row b in
+      f >= 0 && (f = l + 1 || f = l - 1))
+      || mergeable rest
+  | [ _ ] | [] -> false
+
+let canonical summands =
+  if mergeable summands then canon [] (-1) 0 0 no_row summands else summands
+
+(* [cite_rows f lo hi]: the citations [Term (1, Model_row (f u))] for u = lo .. hi, in
+   order, as the canonical pieces ([] when [lo > hi]): what [List.map (fun u -> term 1
+   (model_row (f u))) (range lo hi)] built, without the list cell per rung. [f] is called
+   in increasing [u], as [List.map] called it. *)
+let cite_rows f lo hi =
+  let rec go u out rf rl rs =
+    if u > hi then List.rev (close_run out rf rl no_row)
+    else
+      let id = f u in
+      if extends rf rl rs id then go (u + 1) out rf id (if rs = 0 then id - rl else rs)
+      else go (u + 1) (close_run out rf rl no_row) id id 0
+  in
+  if lo > hi then [] else go lo [] (-1) 0 0
+
+(* The expanded sequence, for a reader that walks summands one [Term] at a time (the bits
+   arm, a test). Allocates the run's [Term]s; the hot readers walk a [Rows] in place. *)
+let expand_rows summands =
+  if List.exists (function Rows _ -> true | _ -> false) summands then
+    List.concat_map
+      (function
+        | Rows { first; last } ->
+            let step = if first < last then 1 else -1 in
+            let rec go i acc =
+              let acc = cite_row i :: acc in
+              if i = last then List.rev acc else go (i + step) acc
+            in
+            go first []
+        | s -> [ s ])
+      summands
+  else summands
+
+(* How many summands the expanded sequence has: what [List.length] answered. *)
+let rec count_from n = function
+  | [] -> n
+  | Rows { first; last } :: rest -> count_from (n + abs (last - first) + 1) rest
+  | _ :: rest -> count_from (n + 1) rest
+
+let summand_count summands = count_from 0 summands
+
+(* [f id] for every row of a run, in order. *)
+let iter_rows f first last =
+  let step = if first < last then 1 else -1 in
+  let rec go i =
+    f i;
+    if i <> last then go (i + step)
+  in
+  go first
+
 let combine summands divisor =
   if divisor < 1 then invalid_arg "Explanation.combine: divisor must be >= 1";
   (match summands with
   | [] -> invalid_arg "Explanation.combine: summands must be non-empty"
   | _ -> ());
+  let summands = canonical summands in
   built
     (Combine
        {
@@ -986,6 +1337,7 @@ let combine summands divisor =
          divisor;
          line = No_line;
          hid = (if hashing () then combine_hash summands divisor else 0);
+         cite = no_cite;
        })
 
 let born : (int, int) Hashtbl.t = Hashtbl.create (if stats_on then 4096 else 1)
@@ -1061,6 +1413,7 @@ let same_derivation a b =
         && r.lt_decl_lo = q.lt_decl_lo && r.lt_decl_hi = q.lt_decl_hi
         && r.lt_value = q.lt_value
         && List.equal go r.lt_cited q.lt_cited
+    | Rows r, Rows q -> r.first = q.first && r.last = q.last
     | _ -> false
   in
   go a b
@@ -1129,6 +1482,44 @@ let release th (l : line) =
   th.line <- l;
   if not Debug.enabled then th.forced <- None
 
+(* FORGET a bits-arm tree once its line is on the page (D-0277, M21-memory-T3): drop the
+   tree memoised on an UNRELEASED thunk [why] when that tree is a FLAT [Combine] that was
+   never written as a node, so that the next forcing builds it again from the closure.
+
+   Flat: every summand is a row ([Term (_, Model_row _)] or [Rows]) or a [Linear_term] --
+   the shape of a linear row's derivation, the one [Trace.bits_derived] writes on the bits
+   arm. A flat tree holds no node of its own below its head, so the head is the only value
+   a rebuild could make differently, and a head that was never written ([No_line]) is in
+   no table and carries no line anyone cites.
+
+   Why the bytes are the same. The bits arm reads the tree's CONTENT (the rows, the
+   terms' snapshots), never a node's identity or line, and a rebuild is the same content
+   (I-X6: the closure reads its snapshot, and the [Linear_term]s cite the same arena
+   values). The one reader that asks for identity is an order-arm derivation citing this
+   thunk ([Justify.emit_thunk]): it writes the kept head as a new line, since that head
+   has none; the rebuilt head goes through the table first ([built]), and is answered by
+   a written node only if one of the same content, citing the same arena values by
+   identity, is on the page. Such a node is the derivation of another pruning on the same
+   row from the same snapshot and supports, so of the same bound on the same branch,
+   which is no pruning; so the rebuilt head misses where the kept one would have been
+   written, and the line is the same.
+
+   Why: nmseq (2013_nmseq_395) was refused at node 8 with 7.9 GB live after a full major,
+   1.6 GB at the next node: the first conflict's trace forced and kept every entry's row
+   derivation, about 400 [Linear_term]s each, for as long as the entries stood. *)
+let forget why =
+  let flat = function
+    | Term (_, Model_row _) | Rows _ | Linear_term _ -> true
+    | Term _ | Weaken _ | Defining _ -> false
+  in
+  match why with
+  | Deferred
+      ({ line = No_line; forced = Some (Combine { line = No_line; summands; _ }); _ } as
+       th)
+    when List.for_all flat summands ->
+      th.forced <- None
+  | _ -> ()
+
 let is_forced = function Deferred { forced = None; _ } -> false | _ -> true
 
 (* The forced value if it is already available, without running any thunk. Useful for
@@ -1179,6 +1570,8 @@ let lits e =
         match r.lt_cited with
         | [] -> List.iter add (lt_axiom_lits r)
         | es -> List.iter go es)
+    (* model rows: no literal, as [Term (_, Model_row _)] above *)
+    | Rows _ -> ()
   in
   go e;
   List.rev !acc
@@ -1224,7 +1617,7 @@ let top_weaken_owners e =
                 is, and the reason owes the same account of it -- more so, since the
                 derivation names the line that established it. *)
              | Defining (_, l) -> [ Lit.owner l.Lit.v ]
-             | Term _ -> []
+             | Term _ | Rows _ -> []
              (* An uncited term is weakened out of the row (declared or assumed), and the
                 reason owes the same account of it a [Weaken] got. *)
              | Linear_term r -> if r.lt_cited = [] then [ r.lt_name ] else [])
@@ -1269,6 +1662,14 @@ and summand_to_string = function
         (match r.lt_cited with
         | [] -> if lt_declared r then "" else ", assumed"
         | es -> ", cites " ^ String.concat " + " (List.map to_string es))
+  (* the run, written as the [Term]s it stands for *)
+  | Rows { first; last } ->
+      let step = if first < last then 1 else -1 in
+      let rec go i acc =
+        let acc = Printf.sprintf "1*model_row(%d)" i :: acc in
+        if i = last then List.rev acc else go (i + step) acc
+      in
+      String.concat " + " (go first [])
 
 (* ------------------------------------------------------------------- arena *)
 
@@ -1296,7 +1697,7 @@ module Arena = struct
      a slot that leaked read as "the model row justifies this" and nothing complained,
      which is the failure mode this whole task is about. The empty clause renders as a
      claimed contradiction and fails at the checker on sight. *)
-  let vacant : expl = Clause { lits = []; line = No_line; hid = 0 }
+  let vacant : expl = Clause { lits = []; line = No_line; hid = 0; cite = no_cite }
 
   let create ?(capacity = 256) () =
     { items = Array.make (Stdlib.max 1 capacity) vacant; len = 0 }

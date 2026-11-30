@@ -297,13 +297,14 @@ the entry that established each bound, maintained by `apply` and restored by `un
 which is what let `linear.ml`'s per-pruning backward trail scan be deleted.
 
 So "keep trail records small" above is a goal the entry only partly meets. It has
-**twelve fields** today (`lib/core/store.ml`, `type entry`): `var`, `old`, `now` and `why`
+**thirteen fields** today (`lib/core/store.ml`, `type entry`): `var`, `old`, `now` and `why`
 for undo and conflict analysis; `reason` and `concludes`, the facts a trace line negates
 and the fact it states (proof-side); `prop`, the instance that made the entry; `ahead`, set
 when the pruning's derivation must be written ahead of its trace line (I-X10, D-0082);
 `sup_lo` and `sup_hi`, the supports that replaced the backward scan; `pos`, the entry's
-own trail position (D-0090); and `cites`, conflict analysis's memo of what the reason cites
-(D-0124). The arena indirection for explanations matters more, not less. If the trail ever
+own trail position (D-0090); `per_value`, `None` except on an entry of the bulk rule
+(`Store.remove_interior`, D-0268: several interior values, one reason, a derivation per value);
+and `cites`, conflict analysis's memo of what the reason cites (D-0124). The arena indirection for explanations matters more, not less. If the trail ever
 moves to `Bigarray`/`Bytes` (M6-T2, D-0001), `now`, `reason`, `concludes` and `cites` are
 the awkward part of the move and should be planned for rather than discovered; the others
 are plain ints or Booleans.
@@ -330,7 +331,7 @@ when forced, produces the concrete reason. OCaml makes this cheap and readable, 
 a large part of why the language was chosen (see D-0001).
 
 The constructors today (`lib/core/explanation.ml` is the reference; the record fields
-`line` and `hid` that the written ones carry are left out here):
+`line`, `hid` and `cite` that the written ones carry are left out here):
 
 ```ocaml
 type t =
@@ -374,6 +375,16 @@ and ends in `_`. The constructors also return a written node of the same content
 `BAGUETTE_HASHCONS=0` turns it off and gives back the proof written before D-0172, byte for
 byte. `lib/core/explanation.ml`'s header gives the argument reader by reader. The type's
 listing above is the 2026-09 sketch; the module is the reference.
+
+**What a written node keeps is stored small** (M21-memory-T3, D-0277). The table keeps every
+written node with its tree while its line is live, so the tree's representation is the cost:
+a node's citation at coefficient 1 is one `Term (1, node)` block kept in the node's `cite`
+field; a clause entering the table holds the pool's literals, and a `Combine` the pool's
+`Weaken` pairs (the literal list and the summand list are mutable for this, and only an equal
+list is ever put back); and the bits arm lets go of a linear row's flat derivation once its
+trace line is written (`Explanation.forget`). No reader asks for the identity of a `Term`, a
+literal or a pair, so the proof is the same bytes. The list of summands itself, the largest
+part left, would need an array representation read by every module that matches a `Combine`.
 
 **Settled**: the question this section used to leave open, whether `Cut` and `Deferred` are
 enough or explanations should take other explanations as arguments (D-0003), was resolved by

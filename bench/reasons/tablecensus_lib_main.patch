@@ -1,0 +1,71 @@
+diff --git a/lib/core/explanation.ml b/lib/core/explanation.ml
+index c61f427e..1698f174 100644
+--- a/lib/core/explanation.ml
++++ b/lib/core/explanation.ml
+@@ -574,6 +574,25 @@ let hc_hash e =
+    for every bucket entry compared). Buckets of nodes, at most one node of a content (the
+    only writer is [hc_enter], which replaces), doubled when it holds twice as many nodes
+    as buckets, as [Hashtbl] does. It is never iterated, so its layout reaches no byte. *)
++(* D-0275 PROBE ONLY: how the table's stored trees are read. *)
++let pc_lookups = ref 0
++let pc_cmp = ref 0
++let pc_hits = ref 0
++let pc_hit_summands = ref 0
++let pc_reemit = ref 0
++let pc_reemit_summands = ref 0
++let pc_rebuilds = ref 0
++
++let pc_size = function
++  | Combine r ->
++      List.fold_left
++        (fun n _ -> n + 1)
++        0 r.summands
++  | Clause r -> List.length r.lits
++  | Linear r -> List.length r.terms
++  | Resolve r -> List.length r.parts
++  | _ -> 1
++
+ module Hc = struct
+   (* [epoch] counts the times a node LEFT the table: a wipe that took one out, a
+      twin that replaced it, a reset. Adding a node displaces no node of another content,
+@@ -591,9 +610,17 @@ module Hc = struct
+     t.epoch <- t.epoch + 1
+ 
+   let find_opt t e =
++    incr pc_lookups;
+     let rec go = function
+       | [] -> None
+-      | x :: r -> if hc_equal e x then Some x else go r
++      | x :: r ->
++          if x != e && hc_hash x = hc_hash e then incr pc_cmp;
++          if hc_equal e x then (
++            if x != e then (
++              incr pc_hits;
++              pc_hit_summands := !pc_hit_summands + pc_size x);
++            Some x)
++          else go r
+     in
+     go t.buckets.(index t (hc_hash e))
+ 
+@@ -796,6 +823,7 @@ let summand_held = function
+   | Linear_term r -> List.for_all operand_held r.lt_cited
+ 
+ let rebuilds_to e =
++  incr pc_rebuilds;
+   reuse_epoch () >= 0
+   &&
+   match e with
+diff --git a/lib/core/justify.ml b/lib/core/justify.ml
+index 50a22e41..3f60c551 100644
+--- a/lib/core/justify.ml
++++ b/lib/core/justify.ml
+@@ -814,6 +814,9 @@ let memoized ctx (e : Explanation.t) (write : unit -> Writer.cid) : Writer.cid =
+       if memo_stats_on then incr ms_hits;
+       cid
+   | None ->
++      if Explanation.node_line e <> Explanation.No_line then (
++        incr Explanation.pc_reemit;
++        Explanation.pc_reemit_summands := !Explanation.pc_reemit_summands + Explanation.pc_size e);
+       let cid = write () in
+       remember ctx e cid;
+       cid

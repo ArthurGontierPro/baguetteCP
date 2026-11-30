@@ -307,7 +307,9 @@ lib/core/       Baguette_core
     alldiff.ml              all_different_int, DOMAIN consistent, two stages: Hall
                             intervals on the bounds with the multi-row Hall justification
                             (M4-T1, D-0061), then a maximum matching that prunes values
-                            (M4-T2), skipped when it cannot prune (D-0215)
+                            (M4-T2), skipped when it cannot prune (D-0215). Its .opb
+                            rows: pairwise up to 16 000 000 rows a scope, one per VALUE above
+                            (BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo, D-0272 amendment)
     gcc.ml                  global_cardinality by interval CAPACITY -- alldiff generalised;
                             counting rows over the ORDER encoding (M7-T16, D-0078)
     element.ml              array_int_element over a constant array, DOMAIN consistent.

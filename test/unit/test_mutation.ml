@@ -2026,6 +2026,70 @@ let member_chase_src =
        indomain_max, complete) satisfy;\n";
     ]
 
+(* M18-coverage-T9 step 2 (D-0269): test/models/gapline_element_sat.fzn and
+   gapline_table_sat.fzn, verbatim but for the comments. In each, a bulk entry removes the
+   run 3..8 of c (x) and writes ONE line for it; a second element (table) reads that run,
+   and a decision then fails, so the trace is written under a decision over a
+   satisfiable model. *)
+let gapline_element_src =
+  String.concat ""
+    [
+      "var 1..4: i :: output_var;\nvar 1..10: c :: output_var;\n";
+      "var 1..5: r :: output_var;\nvar 0..1: d :: output_var;\n";
+      "constraint array_int_element(i, [1, 2, 9, 10], c);\n";
+      "constraint array_int_element(c, [1, 1, 3, 3, 3, 3, 3, 3, 5, 5], r);\n";
+      "constraint int_lin_le([1, 10], [r, d], 14);\n";
+      "constraint int_lin_le([-1, 10], [r, d], 8);\n";
+      "solve :: int_search([d, i], input_order, indomain_max, complete) satisfy;\n";
+    ]
+
+let gapline_table_src =
+  String.concat ""
+    [
+      "predicate baguette_table(array [int] of var int: x,array [int] of int: t,array \
+       [int] of var bool: s);\n";
+      "var 1..10: x :: output_var;\nvar 1..3: y :: output_var;\n";
+      "var 1..5: z :: output_var;\n";
+      "array [1..4] of var bool: s :: output_array([1..4]);\n";
+      "array [1..7] of var bool: u :: output_array([1..7]);\n";
+      "constraint baguette_table([x, y], [1, 1, 2, 2, 9, 3, 10, 1], s);\n";
+      "constraint baguette_table([x, z], [1, 1, 2, 1, 3, 3, 5, 3, 8, 3, 9, 5, 10, 5], u);\n";
+      "var 0..1: d :: output_var;\n";
+      "constraint int_lin_le([1, 10], [z, d], 14);\n";
+      "constraint int_lin_le([-1, 10], [z, d], 8);\n";
+      "solve :: int_search([d, x], input_order, indomain_max, complete) satisfy;\n";
+    ]
+
+(* M18-coverage-T9 (D-0270): test/models/ladder_mixed_sat.fzn, verbatim but for the
+   comments. k and m are on bits, x1..x3 on the order encoding (their all_different), and
+   every row mixes them, so every bits-arm line is written on the LADDER RULE: a `pol` over
+   the bits terms' atom lines, each order fact's bridge half and the row (a declared order
+   term's rungs left in it), pinned by `ia`, the `pol` deleted. [ladder_line] is the root
+   line over the wide order fact x2 >= 3, the first citation of B1'(x2, 3). *)
+let ladder_mixed_src =
+  String.concat ""
+    [
+      "var 0..30: k :: output_var;\nvar 0..30: m :: output_var;\n";
+      "var 1..4: x1 :: output_var;\nvar 1..4: x2 :: output_var;\n";
+      "var 1..4: x3 :: output_var;\n";
+      "constraint int_lin_le([-1, 3], [k, x1], -1);\n";
+      "constraint int_lin_le([1, 1, 1], [k, m, x2], 21);\n";
+      "constraint int_lin_le([-1, 3], [m, x3], -5);\n";
+      "constraint int_lin_le([-1], [x2], -3);\n";
+      "constraint all_different_int([x1, x2, x3]);\n";
+      "solve :: int_search([x1, x2, x3, k, m], input_order, indomain_max, complete) \
+       satisfy;\n";
+    ]
+
+let ladder_line = "+1 ~k_ge_11 +1 ~m_ge_8 +1 ~x2_ge_3 >= 1"
+
+(* The bridge half B1'(x2, 3) the same model mints at its first citation (D-0270), and
+   the wording of the `ia` that refuses a pin its hint does not imply. *)
+let ladder_bridge = "rup +1 x2_ge_2 +1 x2_ge_3 +1 x2_ge_4 +2 ~x2_ge_3 >= 2 ;"
+
+let ia_wording =
+  "Expected constraint is not syntactically implied by the constraint at the hint."
+
 (* b1's death across the holes, and x2 <> 3 from y's hole under b2. Pinned verbatim. *)
 let member_chase_line = "rup +1 ~b1_ge_1 +1 ~y_ge_2 +1 ~w2_ge_3 +1 ~w3_ge_5 >= 1 ;"
 
@@ -3026,6 +3090,727 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           "chase-last";
         member_lemma_lane c ~proof:b.pbp ~opb:b.opb ~line:member_transfer_line ~nth:0
           "transfer");
+
+    (* -- M18-coverage-T9 step 2: the GAP line (D-0269) -------------------------------
+       [gapline_element_src] and [gapline_table_src] are test/models/gapline_element_sat
+       and gapline_table_sat: a bulk entry removes a run a..b of c (resp. x) and its line
+       is ONE clause `~c_ge_a \/ c_ge_(b+1)`. Five corruptions of that line, each through
+       scripts/mutate_proof.sh and the first three also here with the line pinned:
+         gap-flip, gap-extend-lo, gap-extend-hi   a FALSE claim on a satisfiable model
+                (c = a-1 and c = b+1 are values of solutions), so the gap line ITSELF must
+                be refused, at its own line and at the RUP wording: the checker judges
+                the gap's exact extent, over a database that is not contradictory;
+         gap-shrink-lo, gap-shrink-hi   a WEAKER claim, accepted: measured slack. No later
+                line needs the end value, because every later line pins c on both sides
+                and the maker's rows (element's, table's DEF rows) refute any pin inside
+                the run. main's per-value lines were not load-bearing either (D-0269:
+                blanking all six per-value lines of this model on main verifies). *)
+    let solve_src ~name src =
+      let m = F.Builder.of_string ~file:name src in
+      let c = Compile.compile m in
+      let opb = Filename.concat dir (name ^ ".opb")
+      and pbp = Filename.concat dir (name ^ ".pbp") in
+      let oc = open_out opb in
+      Encoding.write_opb ~comments:[ "test_mutation: " ^ name ] c.Compile.encoding oc;
+      close_out oc;
+      let oc = open_out pbp in
+      let writer = Writer.create ~audit:true oc in
+      Encoding.start_proof c.Compile.encoding writer;
+      let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
+      let outcome =
+        Search.solve ~engine:c.Compile.engine ~store:c.Compile.store ~ctx
+          ~check:(fun _ -> true)
+          ?order:c.Compile.order ()
+      in
+      close_out oc;
+      ({ pbp; opb; fired = false }, outcome)
+    in
+    let gap_slack =
+      "D-0269: a narrower gap is a weaker claim, and no later line of an element or \
+       table proof rests on the end value (the maker's rows refute every pin a later \
+       line puts inside the run; main's per-value lines were not load-bearing either)"
+    in
+    List.iter
+      (fun (tag, src, gap_line) ->
+        let b, outcome = solve_src ~name:tag src in
+        check
+          (Printf.sprintf "%s: the solver solves it (the instance is what we think it is)"
+             tag)
+          (match outcome with Search.Sat _ -> true | Search.Unsat -> false);
+        let lines = Array.of_list (String.split_on_char '\n' (read_file b.pbp)) in
+        let at = ref (-1) in
+        Array.iteri (fun i l -> if !at < 0 && contains l gap_line then at := i) lines;
+        check
+          (Printf.sprintf "%s: the proof holds the ONE gap line `%s`" tag gap_line)
+          (!at >= 0);
+        (* The same corruption as the script's, here with the refusal pinned to the gap
+           line's own line number (1-based) and the RUP wording at full strength. *)
+        let pinned c name rewrite =
+          let lane = Printf.sprintf "%s/%s-pinned" c.c_tag name in
+          ran c (name ^ "-pinned");
+          if !at < 0 then fail "%s: no gap line, nothing tested" lane
+          else
+            let lines' = Array.copy lines in
+            lines'.(!at) <- rewrite lines.(!at);
+            let pbp = b.pbp ^ "." ^ name ^ ".pbp" in
+            let oc = open_out pbp in
+            output_string oc (String.concat "\n" (Array.to_list lines'));
+            close_out oc;
+            let v, out = check_proof { b with pbp } in
+            let here = Printf.sprintf "%s:%d\n" pbp (!at + 1) in
+            check
+              (Printf.sprintf "%s: refused AT the gap line (%d), at the RUP wording" lane
+                 (!at + 1))
+              (v = Rejected_on_derivation && contains out here && contains out rup_wording);
+            if not (v = Rejected_on_derivation && contains out here) then show out
+        in
+        let swap ~from ~into l =
+          match String.split_on_char ' ' l with
+          | ws -> String.concat " " (List.map (fun w -> if w = from then into else w) ws)
+        in
+        let lo, hi =
+          match String.split_on_char ' ' gap_line with
+          | _ :: lo :: _ :: hi :: _ -> (lo, hi)
+          | _ -> ("?", "?")
+        in
+        let bump lit d =
+          match String.rindex_opt lit '_' with
+          | Some k ->
+              String.sub lit 0 (k + 1)
+              ^ string_of_int
+                  (int_of_string (String.sub lit (k + 1) (String.length lit - k - 1)) + d)
+          | None -> lit
+        in
+        gated ~tag
+          ~control:(fun () -> control_holds ~tag ~proof:b.pbp)
+          ~declares:
+            [
+              "gap-flip";
+              "gap-extend-lo";
+              "gap-extend-hi";
+              "gap-shrink-lo";
+              "gap-shrink-hi";
+              "gap-flip-pinned";
+              "gap-extend-lo-pinned";
+              "gap-extend-hi-pinned";
+            ]
+          (fun c ->
+            mutation_lane c ~proof:b.pbp ~expect:`Rejects "gap-flip";
+            mutation_lane c ~proof:b.pbp ~expect:`Rejects "gap-extend-lo";
+            mutation_lane c ~proof:b.pbp ~expect:`Rejects "gap-extend-hi";
+            mutation_lane c ~proof:b.pbp ~expect:(`Known_slack gap_slack) "gap-shrink-lo";
+            mutation_lane c ~proof:b.pbp ~expect:(`Known_slack gap_slack) "gap-shrink-hi";
+            pinned c "gap-flip"
+              (swap ~from:lo ~into:(String.sub lo 1 (String.length lo - 1)));
+            pinned c "gap-extend-lo" (swap ~from:lo ~into:(bump lo (-1)));
+            pinned c "gap-extend-hi" (swap ~from:hi ~into:(bump hi 1))))
+      [
+        ("gapline-element", gapline_element_src, "+1 ~c_ge_3 +1 c_ge_9 >= 1 ;");
+        ("gapline-table", gapline_table_src, "+1 ~x_ge_3 +1 x_ge_9 >= 1 ;");
+      ];
+
+    (* -- M18-coverage-T9: the LADDER RULE (D-0270) -----------------------------------
+       [ladder_mixed_src] is test/models/ladder_mixed_sat: a satisfiable model whose
+       bits-arm lines hold wide order terms, so none writes a bridge pair or a bound line.
+       The triple around [ladder_line] (`pol` P over the bits atom lines, x2's bridge half
+       and the row; T, its `ia` pin; `del id P`) is corrupted four ways through
+       scripts/mutate_proof.sh, aimed at it by --nth (its rank among the ladder triples):
+         ladder-pol-row    P without its row: a valid sum that no longer carries the row,
+                           so T, a LATER line, must be refused at the ia wording;
+         ladder-pol-mult   P with an operand counted twice: a sound sum whose terms no
+                           longer cancel, so T must be refused;
+         ladder-flip       T's claim flipped: refused at T;
+         ladder-rhs        T's degree raised: refused at T.
+       The first two are also pinned here: the refusal is AT T's line (P's line + 1),
+       which says the `pol` is what the pin rests on. *)
+    let b, outcome =
+      (* The bits encoding at its CLI default (`--bits-above 0`, D-0201); this harness
+         runs with it off (the first lines of the file). *)
+      let saved = !Encoding.bits_above in
+      Encoding.bits_above := Some 0;
+      Fun.protect
+        ~finally:(fun () -> Encoding.bits_above := saved)
+        (fun () -> solve_src ~name:"ladder-mixed" ladder_mixed_src)
+    in
+    check "ladder-mixed: the solver solves it (the instance is what we think it is)"
+      (match outcome with Search.Sat _ -> true | Search.Unsat -> false);
+    let lines = Array.of_list (String.split_on_char '\n' (read_file b.pbp)) in
+    let words l = List.filter (fun w -> w <> "") (String.split_on_char ' ' l) in
+    let triple i =
+      i + 2 < Array.length lines
+      &&
+      match (words lines.(i), words lines.(i + 1), words lines.(i + 2)) with
+      | p :: "pol" :: _, _ :: ("rup" | "ia") :: _, "del" :: "id" :: ids -> List.mem p ids
+      | _ -> false
+    in
+    let rank = ref 0 and at = ref (-1) in
+    Array.iteri
+      (fun i _ ->
+        if !at < 0 && triple i then (
+          incr rank;
+          if contains lines.(i + 1) ladder_line then at := i))
+      lines;
+    check
+      (Printf.sprintf "ladder-mixed: the proof holds the ladder triple of `%s`"
+         ladder_line)
+      (!at >= 0);
+    let nth = !rank in
+    let pinned c name rewrite =
+      let lane = Printf.sprintf "%s/%s-pinned" c.c_tag name in
+      ran c (name ^ "-pinned");
+      if !at < 0 then fail "%s: no ladder triple, nothing tested" lane
+      else
+        let lines' = Array.copy lines in
+        lines'.(!at) <- rewrite lines.(!at);
+        let pbp = b.pbp ^ "." ^ name ^ ".pbp" in
+        let oc = open_out pbp in
+        output_string oc (String.concat "\n" (Array.to_list lines'));
+        close_out oc;
+        let v, out = check_proof { b with pbp } in
+        let here = Printf.sprintf "%s:%d\n" pbp (!at + 2) in
+        check
+          (Printf.sprintf
+             "%s: refused AT the ia after the corrupted pol (line %d), at the ia wording"
+             lane (!at + 2))
+          (v = Rejected_on_derivation && contains out here && contains out ia_wording);
+        if not (v = Rejected_on_derivation && contains out here) then show out
+    in
+    (* P is `@p pol <atom lines> <row> + ;`: drop the row (its two last tokens before
+       `;`), or count the operand before it twice. *)
+    let drop_row l =
+      match List.rev (words l) with
+      | ";" :: "+" :: _row :: rest -> String.concat " " (List.rev (";" :: rest))
+      | _ -> l
+    in
+    let twice_before_row l =
+      match List.rev (words l) with
+      | ";" :: "+" :: row :: "+" :: a :: rest ->
+          String.concat " "
+            (List.rev (";" :: "+" :: row :: "+" :: "*" :: "2" :: a :: rest))
+      | _ -> l
+    in
+    (* The BRIDGE half (D-0270): B1'(x2, 3), minted at its first citation, and the pol
+       that cites it, pinned by `ia`. Its atom literal flipped, or its degree lowered
+       by one, leaves a line the checker takes on its own (x2 >= 3 holds at the root, and
+       a weaker line is still RUP) -- what must refuse is the LATER `ia` whose pol adds it,
+       at the `ia` wording: the half is load-bearing for the line that cites it. Its
+       degree raised is refused at the half itself (bridge-rhs, the script's lane). *)
+    let bat = ref (-1) and pin_at = ref (-1) in
+    Array.iteri
+      (fun i l ->
+        if !bat < 0 && contains l ladder_bridge then bat := i
+        else if !bat >= 0 && !pin_at < 0 then
+          match (words lines.(!bat), words l) with
+          | lab :: _, _ :: "pol" :: ops when List.mem lab ops -> pin_at := i + 1
+          | _ -> ())
+      lines;
+    check
+      (Printf.sprintf
+         "ladder-mixed: the proof holds the bridge half `%s` and a pol citing it"
+         ladder_bridge)
+      (!bat >= 0 && !pin_at > 0);
+    let bridge_pinned c name rewrite =
+      let lane = Printf.sprintf "%s/%s-pinned" c.c_tag name in
+      ran c (name ^ "-pinned");
+      if !bat < 0 || !pin_at < 0 then fail "%s: no bridge half, nothing tested" lane
+      else
+        let lines' = Array.copy lines in
+        lines'.(!bat) <- rewrite lines.(!bat);
+        let pbp = b.pbp ^ "." ^ name ^ ".pbp" in
+        let oc = open_out pbp in
+        output_string oc (String.concat "\n" (Array.to_list lines'));
+        close_out oc;
+        let v, out = check_proof { b with pbp } in
+        let here = Printf.sprintf "%s:%d\n" pbp (!pin_at + 1) in
+        check
+          (Printf.sprintf
+             "%s: the half itself accepted, refused LATER at the ia that cites it (line \
+              %d), at the ia wording"
+             lane (!pin_at + 1))
+          (v = Rejected_on_derivation && contains out here && contains out ia_wording);
+        if not (v = Rejected_on_derivation && contains out here) then show out
+    in
+    let flip_atom l =
+      String.concat " "
+        (List.map (fun w -> if w = "~x2_ge_3" then "x2_ge_3" else w) (words l))
+    in
+    let rhs_down l =
+      match List.rev (words l) with
+      | ";" :: k :: rest ->
+          String.concat " "
+            (List.rev (";" :: string_of_int (int_of_string k - 1) :: rest))
+      | _ -> l
+    in
+    gated ~tag:"ladder-mixed"
+      ~control:(fun () -> control_holds ~tag:"ladder-mixed" ~proof:b.pbp)
+      ~declares:
+        [
+          "ladder-pol-row";
+          "ladder-pol-mult";
+          "ladder-flip";
+          "ladder-rhs";
+          "ladder-pol-row-pinned";
+          "ladder-pol-mult-pinned";
+          "bridge-flip";
+          "bridge-rhs";
+          "bridge-rhs-down";
+          "bridge-flip-pinned";
+          "bridge-rhs-down-pinned";
+        ]
+      (fun c ->
+        mutation_lane c ~nth ~proof:b.pbp ~expect:`Rejects "ladder-pol-row";
+        mutation_lane c ~nth ~proof:b.pbp ~expect:`Rejects "ladder-pol-mult";
+        mutation_lane c ~nth ~proof:b.pbp ~expect:`Rejects "ladder-flip";
+        mutation_lane c ~nth ~proof:b.pbp ~expect:`Rejects "ladder-rhs";
+        pinned c "ladder-pol-row" drop_row;
+        pinned c "ladder-pol-mult" twice_before_row;
+        mutation_lane c ~proof:b.pbp ~expect:`Rejects "bridge-flip";
+        mutation_lane c ~proof:b.pbp ~expect:`Rejects "bridge-rhs";
+        mutation_lane c ~proof:b.pbp ~expect:`Rejects "bridge-rhs-down";
+        bridge_pinned c "bridge-flip" flip_atom;
+        bridge_pinned c "bridge-rhs-down" rhs_down);
+    (* -- M18-coverage-T9: all_different's rows per VALUE (D-0271; the form above the
+       size threshold of `auto`, D-0272 amendment) --------------------------------------
+       test/models/alldiff_pigeonhole_narrow_sat, solved with [Encoding.alldiff_rows] set
+       to [Amo] (pinned, so the lanes test the per-value rows whatever the size rule picks
+       for this small scope): the .opb states the all_different as one row per value, and the proof
+       derives each value's direct at-most-one from it at the top. A satisfiable model
+       whose search fails under decisions, so Hall derivations citing those lines are
+       written and a later trace line rests on them. Four corruptions, each refused at the
+       corrupted line or a LATER one, at the RUP wording, at full strength:
+         amo-row-degree   value 1's .opb row asks one fewer (at most TWO of the five
+                          variables equal 1): a weaker model, so only a line that needed
+                          the at-most-one can fail;
+         amo-row-flip     one literal of that row negated (x0_ge_2 -> ~x0_ge_2);
+         amo-line-div     value 2's derived line divides its rung sum by 3, not 2: the
+                          rounding that makes ~x_eq_v the whole of ne(x, v) is lost;
+         amo-pair-flip    the first `rup` pair `~a_eq_v \/ ~b_eq_v` (alldiff's [pair]
+                          under the option) with a literal made positive: refused AT
+                          that line (its 1-based number is past [pair_at]).
+       A corruption NOT here, measured: dropping one channelling half from value 1's line
+       verifies, because it leaves x0_ge_2 where ~x0_eq_1 stood, and x0_ge_2 implies
+       ~x0_eq_1: the corrupted line is a STRONGER line the model also implies. *)
+    let saved_rows = !Encoding.alldiff_rows in
+    Encoding.alldiff_rows := Encoding.Amo;
+    let b, outcome =
+      Fun.protect
+        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        (fun () ->
+          solve_src ~name:"alldiff-amo"
+            (String.concat ""
+               [
+                 "var 1..5: x0 :: output_var;\nvar 1..4: x1 :: output_var;\n";
+                 "var 1..3: x2 :: output_var;\nvar 1..5: x3 :: output_var;\n";
+                 "var 1..2: x4 :: output_var;\n";
+                 "constraint all_different_int([x0,x1,x2,x3,x4]);\n";
+                 "constraint int_lin_le([1,1],[x0,x1],6);\n";
+                 "solve :: int_search([x4,x0,x2,x3,x1], first_fail, indomain_min, \
+                  complete) satisfy;\n";
+               ]))
+    in
+    check "alldiff-amo: the solver solves it (the instance is what we think it is)"
+      (match outcome with Search.Sat _ -> true | Search.Unsat -> false);
+    let row1 = "+1 x0_ge_2 +1 x1_ge_2 +1 x2_ge_2 +1 x3_ge_2 +1 x4_ge_2 >= 4 ;"
+    and row2 =
+      "+1 ~x0_ge_2 +1 x0_ge_3 +1 ~x1_ge_2 +1 x1_ge_3 +1 ~x2_ge_2 +1 x2_ge_3 +1 ~x3_ge_2 \
+       +1 x3_ge_3 +1 ~x4_ge_2 >= 4 ;"
+    in
+    let lines_of f = Array.of_list (String.split_on_char '\n' (read_file f)) in
+    let find_line lines needle =
+      let at = ref (-1) in
+      Array.iteri (fun i l -> if !at < 0 && contains l needle then at := i) lines;
+      !at
+    in
+    let opb_lines = lines_of b.opb and pbp_lines = lines_of b.pbp in
+    let at1 = find_line opb_lines row1 and at2 = find_line opb_lines row2 in
+    check "alldiff-amo: the .opb holds value 1's and value 2's per-value rows"
+      (at1 >= 0 && at2 >= 0);
+    let label l = match String.split_on_char ' ' l with w :: _ -> w | [] -> "" in
+    let div_at =
+      if at2 < 0 then -1 else find_line pbp_lines (" pol " ^ label opb_lines.(at2) ^ " ")
+    in
+    check "alldiff-amo: the proof derives value 2's at-most-one from its row, by `2 d`"
+      (div_at >= 0 && contains pbp_lines.(div_at) " 2 d ");
+    let write f lines =
+      let oc = open_out f in
+      output_string oc (String.concat "\n" (Array.to_list lines));
+      close_out oc
+    in
+    let refused_later c name ~opb ~pbp ~after =
+      let lane = Printf.sprintf "%s/%s" c.c_tag name in
+      ran c name;
+      let v, out = check_proof { b with opb; pbp } in
+      let later =
+        (* "Checking error at FILE:N": N past the corrupted line (1-based). *)
+        let key = Filename.basename pbp ^ ":" in
+        let kl = String.length key and ol = String.length out in
+        let rec scan i =
+          if i + kl > ol then false
+          else if String.sub out i kl = key then (
+            let j = ref (i + kl) in
+            while !j < ol && out.[!j] >= '0' && out.[!j] <= '9' do
+              incr j
+            done;
+            match int_of_string_opt (String.sub out (i + kl) (!j - i - kl)) with
+            | Some n -> n > after
+            | None -> false)
+          else scan (i + 1)
+        in
+        scan 0
+      in
+      check
+        (Printf.sprintf "%s: refused at a line after %d, at the RUP wording" lane after)
+        (v = Rejected_on_derivation && later && contains out rup_wording);
+      if not (v = Rejected_on_derivation && later) then show out
+    in
+    gated ~tag:"alldiff-amo"
+      ~control:(fun () -> control_holds ~tag:"alldiff-amo" ~proof:b.pbp)
+      ~declares:[ "amo-row-degree"; "amo-row-flip"; "amo-line-div"; "amo-pair-flip" ]
+      (fun c ->
+        let opb_with f =
+          let ls = Array.copy opb_lines in
+          ls.(at1) <- f ls.(at1);
+          let p = b.opb ^ ".mut.opb" in
+          write p ls;
+          p
+        in
+        (* The first occurrence of [from] in [l] becomes [into]. *)
+        let replace ~from ~into l =
+          let fl = String.length from and ll = String.length l in
+          let rec go k =
+            if k + fl > ll then l
+            else if String.sub l k fl = from then
+              String.sub l 0 k ^ into ^ String.sub l (k + fl) (ll - k - fl)
+            else go (k + 1)
+          in
+          go 0
+        in
+        refused_later c "amo-row-degree"
+          ~opb:(opb_with (replace ~from:">= 4 ;" ~into:">= 3 ;"))
+          ~pbp:b.pbp ~after:0;
+        refused_later c "amo-row-flip"
+          ~opb:(opb_with (replace ~from:"+1 x0_ge_2 " ~into:"+1 ~x0_ge_2 "))
+          ~pbp:b.pbp ~after:0;
+        let ls = Array.copy pbp_lines in
+        ls.(div_at) <- replace ~from:" 2 d " ~into:" 3 d " ls.(div_at);
+        let p = b.pbp ^ ".div.pbp" in
+        write p ls;
+        refused_later c "amo-line-div" ~opb:b.opb ~pbp:p ~after:(div_at + 1);
+        (* The first PAIR the induction adds, `rup +1 ~a_eq_v +1 ~b_eq_v >= 1 ;`, with
+           its first literal made positive: a false claim on a satisfiable model, so the
+           pair line ITSELF must be refused (it rests on the per-value line alone). *)
+        let is_pair l =
+          let n = ref 0 in
+          String.iteri
+            (fun i _ ->
+              if i + 4 <= String.length l && String.sub l i 4 = "_eq_" then incr n)
+            l;
+          contains l " rup +1 ~" && !n = 2 && contains l ">= 1 ;"
+        in
+        let pair_at = ref (-1) in
+        Array.iteri (fun i l -> if !pair_at < 0 && is_pair l then pair_at := i) pbp_lines;
+        if !pair_at < 0 then (
+          ran c "amo-pair-flip";
+          fail "alldiff-amo/amo-pair-flip: no rup pair line, nothing tested")
+        else
+          let ls = Array.copy pbp_lines in
+          ls.(!pair_at) <- replace ~from:" rup +1 ~" ~into:" rup +1 " ls.(!pair_at);
+          let p = b.pbp ^ ".pair.pbp" in
+          write p ls;
+          refused_later c "amo-pair-flip" ~opb:b.opb ~pbp:p ~after:!pair_at);
+
+    (* -- D-0272 amendment: the PAIRWISE rows (`auto` below its threshold, `pairs`,
+       `--e2e`) ----------------------------------------------------------------------
+       The same model solved with [Encoding.alldiff_rows] set to [Pairs], so the pairwise
+       form has lanes of its own whatever the size rule picks: the pairwise clause
+       `x0 <> 1 \/ x4 <> 1` (`+1 x0_ge_2 +1 x4_ge_2 >= 1`) of the .opb weakened to `>= 0`
+       (pairs-row-degree) or with `x0_ge_2` negated (pairs-row-flip), each refused at a
+       later line at the RUP wording. *)
+    let saved_rows = !Encoding.alldiff_rows in
+    Encoding.alldiff_rows := Encoding.Pairs;
+    let bp, outcome_p =
+      Fun.protect
+        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        (fun () ->
+          solve_src ~name:"alldiff-pairs"
+            (String.concat ""
+               [
+                 "var 1..5: x0 :: output_var;\nvar 1..4: x1 :: output_var;\n";
+                 "var 1..3: x2 :: output_var;\nvar 1..5: x3 :: output_var;\n";
+                 "var 1..2: x4 :: output_var;\n";
+                 "constraint all_different_int([x0,x1,x2,x3,x4]);\n";
+                 "constraint int_lin_le([1,1],[x0,x1],6);\n";
+                 "solve :: int_search([x4,x0,x2,x3,x1], first_fail, indomain_min, \
+                  complete) satisfy;\n";
+               ]))
+    in
+    check "alldiff-pairs: the solver solves it"
+      (match outcome_p with Search.Sat _ -> true | Search.Unsat -> false);
+    let popb = lines_of bp.opb in
+    let pair_row = "+1 x0_ge_2 +1 x4_ge_2 >= 1 ;" in
+    let pat = find_line popb pair_row in
+    check "alldiff-pairs: the .opb holds the pairwise clause x0 <> 1 \\/ x4 <> 1"
+      (pat >= 0);
+    gated ~tag:"alldiff-pairs"
+      ~control:(fun () -> control_holds ~tag:"alldiff-pairs" ~proof:bp.pbp)
+      ~declares:[ "pairs-row-degree"; "pairs-row-flip" ]
+      (fun c ->
+        let opb_with f =
+          let ls = Array.copy popb in
+          ls.(pat) <- f ls.(pat);
+          let p = bp.opb ^ ".mut.opb" in
+          write p ls;
+          p
+        in
+        let swap ~from ~into l =
+          let fl = String.length from and ll = String.length l in
+          let rec go k =
+            if k + fl > ll then l
+            else if String.sub l k fl = from then
+              String.sub l 0 k ^ into ^ String.sub l (k + fl) (ll - k - fl)
+            else go (k + 1)
+          in
+          go 0
+        in
+        refused_later c "pairs-row-degree"
+          ~opb:(opb_with (swap ~from:">= 1 ;" ~into:">= 0 ;"))
+          ~pbp:bp.pbp ~after:0;
+        refused_later c "pairs-row-flip"
+          ~opb:(opb_with (swap ~from:"+1 x0_ge_2 " ~into:"+1 ~x0_ge_2 "))
+          ~pbp:bp.pbp ~after:0);
+
+    (* -- M21-memory-T3 (D-0274): the two line shapes the rows per value now write in a
+       Hall push ---------------------------------------------------------------------
+       x1, x2, x3 in 1..6 are held in [3, 5] at the root by rows through w, and y (1..6)
+       at y >= 4, so the root's Hall interval [3, 5] pushes y to 6 with y's lower bound
+       inside it: y needs values 4 and 5 only. The push's `pol` sums the tight set's
+       shared base line (the three Hall variables' at-least-one lines, each ONE line with
+       its excl chains summed in place, [Alldiff.alo_over_grouped], and narrowed to the
+       variable's window), the at-most-one lines y joins at 4 and 5, and the at-most-one
+       at 3 over the Hall variables ALONE ([Alldiff.amo_free]): value 3's per-value line
+       narrowed by y's axiom, `pol @D y_eq_3 + ;`. A decision then fails
+       (x1 = 3 under the rows through w), so the root's lines are written, and the push's
+       trace line `rup +1 y_ge_6 ...` rests on that derivation (it is not RUP from the
+       .opb: I-X10's Hall measurement). Two corruptions, each refused at a LATER line at
+       the RUP wording, on a satisfiable model:
+         amo-free-axiom   the narrowed line's axiom negated (`~y_eq_3`);
+         amo-alo-base     the first Hall variable's grouped at-least-one line cites the
+                          second's at-least-one line instead of its own;
+         amo-base-dup     the tight set's base line cites the first Hall variable's
+                          at-least-one line twice and the second's not at all.
+       Measured and NOT lanes: dropping the axiom (the per-value line alone is stronger),
+       a rung weight of the grouped line off by one either way, a root cancellation's
+       coefficient in the base line off by one, and the base line without the second
+       Hall variable's at-least-one line (each leaves a literal a root unit falsifies, so
+       unit propagation repairs it). *)
+    let saved_rows = !Encoding.alldiff_rows in
+    Encoding.alldiff_rows := Encoding.Amo;
+    let bg, outcome_g =
+      Fun.protect
+        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        (fun () ->
+          solve_src ~name:"alldiff-amo-need"
+            (String.concat ""
+               [
+                 "var 1..6: x1 :: output_var;\nvar 1..6: x2 :: output_var;\n";
+                 "var 1..6: x3 :: output_var;\nvar 1..6: y :: output_var;\n";
+                 "var 0..1: w :: output_var;\n";
+                 "constraint all_different_int([x1,x2,x3,y]);\n";
+                 "constraint int_lin_le([-1,1],[x1,w],-3);\n";
+                 "constraint int_lin_le([-1,1],[x2,w],-3);\n";
+                 "constraint int_lin_le([-1,1],[x3,w],-3);\n";
+                 "constraint int_lin_le([1,1],[x1,w],5);\n";
+                 "constraint int_lin_le([1,1],[x2,w],5);\n";
+                 "constraint int_lin_le([1,1],[x3,w],5);\n";
+                 "constraint int_lin_le([-1,1],[y,w],-4);\n";
+                 "constraint int_lin_le([-1,-1],[x1,w],-4);\n";
+                 "solve :: int_search([x1,w,x2,x3,y], input_order, indomain_min, \
+                  complete) satisfy;\n";
+               ]))
+    in
+    check "alldiff-amo-need: the solver solves it"
+      (match outcome_g with Search.Sat _ -> true | Search.Unsat -> false);
+    let gl = lines_of bg.pbp in
+    let words l = List.filter (( <> ) "") (String.split_on_char ' ' l) in
+    let line_labelled id = find_line gl (id ^ " pol ") in
+    (* The push's trace line, the `pol` just before it, and that pol's first operand,
+       the first Hall variable's grouped at-least-one line. *)
+    let push_at = find_line gl " rup +1 y_ge_6 " in
+    let push_pol = if push_at > 0 then push_at - 1 else -1 in
+    let operands at =
+      if at < 0 then []
+      else
+        List.filter
+          (fun w -> String.length w > 2 && String.sub w 0 2 = "@c")
+          (List.tl (List.tl (words gl.(at))))
+    in
+    (* The push's first operand is the tight set's shared base line (D-0274), whose
+       first two operands are the first two Hall variables' grouped at-least-one lines. *)
+    let base = match operands push_pol with a :: _ -> line_labelled a | [] -> -1 in
+    let alo1, alo2 =
+      match operands base with
+      | a :: b :: _ -> (line_labelled a, line_labelled b)
+      | _ -> (-1, -1)
+    in
+    let first_operand at = match operands at with o :: _ -> o | [] -> "" in
+    let narrowed = find_line gl " y_eq_3 + ;" in
+    check
+      "alldiff-amo-need: the push, its grouped at-least-one lines and the narrowed line"
+      (push_pol >= 0
+      && contains gl.(push_pol) " pol "
+      && alo1 >= 0 && alo2 >= 0
+      && first_operand alo1 <> first_operand alo2
+      && narrowed >= 0 && narrowed < push_pol);
+    gated ~tag:"alldiff-amo-need"
+      ~control:(fun () -> control_holds ~tag:"alldiff-amo-need" ~proof:bg.pbp)
+      ~declares:[ "amo-free-axiom"; "amo-alo-base"; "amo-base-dup" ]
+      (fun c ->
+        let swap ~from ~into l =
+          let fl = String.length from and ll = String.length l in
+          let rec go k =
+            if k + fl > ll then l
+            else if String.sub l k fl = from then
+              String.sub l 0 k ^ into ^ String.sub l (k + fl) (ll - k - fl)
+            else go (k + 1)
+          in
+          go 0
+        in
+        let mutated suffix at f =
+          let ls = Array.copy gl in
+          ls.(at) <- f ls.(at);
+          let p = bg.pbp ^ suffix in
+          write p ls;
+          p
+        in
+        refused_later c "amo-free-axiom" ~opb:bg.opb
+          ~pbp:
+            (mutated ".axiom.pbp" narrowed
+               (swap ~from:" y_eq_3 + ;" ~into:" ~y_eq_3 + ;"))
+          ~after:(narrowed + 1);
+        refused_later c "amo-alo-base" ~opb:bg.opb
+          ~pbp:
+            (mutated ".alo.pbp" alo1
+               (swap
+                  ~from:(" pol " ^ first_operand alo1 ^ " ")
+                  ~into:(" pol " ^ first_operand alo2 ^ " ")))
+          ~after:(alo1 + 1);
+        let o1 = first_operand base
+        and o2 = match operands base with _ :: b :: _ -> b | _ -> "" in
+        refused_later c "amo-base-dup" ~opb:bg.opb
+          ~pbp:
+            (mutated ".base.pbp" base
+               (swap
+                  ~from:(" pol " ^ o1 ^ " " ^ o2 ^ " + ")
+                  ~into:(" pol " ^ o1 ^ " " ^ o1 ^ " + ")))
+          ~after:(base + 1));
+
+    (* -- M21-memory-T3 (D-0276): the rows of the BINARY case split are load-bearing ----
+       Under BAGUETTE_ARITH_SPLIT=bits with the threshold at 0 (the in-process settings,
+       [Arith_aux.mode] and [Arith_aux.bits_above]), two satisfiable models whose search
+       fails before its solution, so the proof's lines rest on the split's rows:
+         int_times(x, y, z), x in 1..6, y in 0..7, z = 12, x the case variable (the
+           narrower), three digits t_j and three products w_j = t_j * y;
+         int_div(x, y, q), x = 7, q = 2, y in -3..4 (straddling: a sign Boolean of y).
+       Each lane lowers the DEGREE of one .opb row by one (a strictly weaker model row) and
+       checks the honest .pbp against it: a later line must be refused, at the full wording
+       of the line that rests on the row (measured, order encoding as in the suite):
+         bits-mccormick   int_times's row w_0 - y <= 0 (McCormick's `w <= m` at t = 1),
+                          cited by a trace line: the RUP wording;
+         bits-sum         int_times's sum row, cited by a PB analysis `pol`: the ia wording;
+         bits-window      int_div's window row r <= y - 1 under both signs: the ia wording.
+       Measured and NOT lanes: the channel rows of int_times weakened by one (the
+       declared bounds of x repair the unit; the other channel half is not cited). *)
+    let saved_mode = !F.Arith_aux.mode and saved_above = !F.Arith_aux.bits_above in
+    F.Arith_aux.mode := F.Arith_aux.Bits;
+    F.Arith_aux.bits_above := 0;
+    let (bt, outcome_t), (bd, outcome_d) =
+      Fun.protect
+        ~finally:(fun () ->
+          F.Arith_aux.mode := saved_mode;
+          F.Arith_aux.bits_above := saved_above)
+        (fun () ->
+          ( solve_src ~name:"arith-bits-times"
+              "var 1..6: x :: output_var;\n\
+               var 0..7: y :: output_var;\n\
+               var 0..42: z :: output_var;\n\
+               constraint int_times(x, y, z);\n\
+               constraint int_eq(z, 12);\n\
+               solve :: int_search([y, x], input_order, indomain_min, complete) satisfy;\n",
+            solve_src ~name:"arith-bits-div"
+              "var -9..9: x :: output_var;\n\
+               var -3..4: y :: output_var;\n\
+               var -9..9: q :: output_var;\n\
+               constraint int_div(x, y, q);\n\
+               constraint int_eq(q, 2);\n\
+               constraint int_eq(x, 7);\n\
+               solve :: int_search([y], input_order, indomain_min, complete) satisfy;\n"
+          ))
+    in
+    check "arith-bits: the solver solves both models"
+      (match (outcome_t, outcome_d) with
+      | Search.Sat _, Search.Sat _ -> true
+      | _ -> false);
+    let opb_t = lines_of bt.opb and opb_d = lines_of bd.opb in
+    let first_with ls subs =
+      let n = Array.length ls in
+      let rec go i =
+        if i >= n then -1
+        else if List.for_all (fun s -> contains ls.(i) s) subs then i
+        else go (i + 1)
+      in
+      go 0
+    in
+    (* The suite's encoding is the order encoding: the McCormick row is the first over the
+       first product and y alone (the row before it carries the digit), the sum the first
+       over z and the last product, the window row the first over x, the products and y. *)
+    let mc =
+      let i = first_with opb_t [ "X_INTRODUCED_arith_3_ge_1 "; "y_ge_1 " ] in
+      if i >= 0 && contains opb_t.(i) "arith_0_ge" then
+        first_with
+          (Array.mapi (fun j l -> if j <= i then "" else l) opb_t)
+          [ "X_INTRODUCED_arith_3_ge_1 "; "y_ge_1 " ]
+      else i
+    and sum = first_with opb_t [ "z_ge_1 "; "X_INTRODUCED_arith_5_ge_1 " ]
+    and win = first_with opb_d [ "x_ge_1 "; "X_INTRODUCED_arith_4_ge_1 "; "y_ge_1 " ] in
+    check "arith-bits: the McCormick, sum and window rows are found in the .opb"
+      (mc >= 0 && sum >= 0 && win >= 0);
+    (* The row with its degree lowered by one: `... >= k ;` becomes `... >= k-1 ;`. *)
+    let weaken l =
+      match List.rev (String.split_on_char ' ' l) with
+      | ";" :: k :: rest -> (
+          match int_of_string_opt k with
+          | Some k -> String.concat " " (List.rev (";" :: string_of_int (k - 1) :: rest))
+          | None -> l)
+      | _ -> l
+    in
+    let refused_weak c name ~wording ~wname (bb : built) ls at =
+      let lane = Printf.sprintf "%s/%s" c.c_tag name in
+      ran c name;
+      let ls' = Array.copy ls in
+      if at >= 0 then ls'.(at) <- weaken ls'.(at);
+      let p = bb.opb ^ "." ^ name ^ ".opb" in
+      write p ls';
+      let v, out = check_proof { bb with opb = p } in
+      check
+        (Printf.sprintf
+           "%s: the weakened row is refused at a later line, at the %s wording" lane wname)
+        (at >= 0
+        && ls'.(at) <> ls.(at)
+        && v = Rejected_on_derivation && contains out wording);
+      if v <> Rejected_on_derivation then show out
+    in
+    gated ~tag:"arith-bits-times"
+      ~control:(fun () -> control_holds ~tag:"arith-bits-times" ~proof:bt.pbp)
+      ~declares:[ "bits-mccormick"; "bits-sum" ]
+      (fun c ->
+        (* the McCormick row is cited by a trace line, RUP; the sum by a PB analysis's
+           `pol`, pinned by `ia` *)
+        refused_weak c "bits-mccormick" ~wording:rup_wording ~wname:"RUP" bt opb_t mc;
+        refused_weak c "bits-sum" ~wording:ia_wording ~wname:"ia" bt opb_t sum);
+    gated ~tag:"arith-bits-div"
+      ~control:(fun () -> control_holds ~tag:"arith-bits-div" ~proof:bd.pbp)
+      ~declares:[ "bits-window" ]
+      (fun c -> refused_weak c "bits-window" ~wording:ia_wording ~wname:"ia" bd opb_d win);
 
     census ~dir;
 

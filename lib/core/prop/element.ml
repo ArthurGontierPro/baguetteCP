@@ -267,6 +267,23 @@
    the ones the eager code read; the proof bytes are the same on every test model
    (D-0214 section 2).
 
+   ONE STORE CHANGE FOR A RESULT'S GAP (D-0268, M18-coverage-T9). The interior half of
+   rule 2 removes every unsupported interior value of the result in ONE store change,
+   [View.remove_interior] (store.ml's bulk rule), where it made one change per value. The
+   values share a reason already (a pass reads the index's bounds and holes once,
+   D-0155) and keep one derivation each, [hole_expl], built when asked and memoised per
+   value. Each per-value derivation reads the frame taken before the change plus a
+   [pending] record saying which of the change's values come before it, so it reads
+   exactly what a per-value removal's own frame read: the values of the same pass below
+   it as holes, each with its own derivation (see [frame]). The trace writes one line
+   per value in ascending order with the shared facts, as before, so the proof is the
+   same bytes (D-0268 measures it); what goes is one trail entry, one frame, one
+   [Later] reason and one closure per value: 15.4 million entries of 657 bytes at the
+   root of liner-sf fm3_11 (D-0265). A result that IS the index (one variable on both
+   sides) keeps one change per value, since a removal there moves the index the next
+   value's frame reads. What the closures of a pass keep is two sorted int arrays (the
+   live positions and the carried values) and the frame, D-0275: see [mem_sorted].
+
    COST (the file-by-file review of the propagators, M16-file-review-T2, D-0190; and
    D-0214). A pass is O(n_decl + w_res). A pruning costs two domain reads and one
    history record; the O(n_decl) walk of the dead positions, and the hole facts, are
@@ -477,8 +494,7 @@ let excl_above t p ~bhi:hi =
        the unit row and [implies_ge] already derives [~idx_eq_p] outright. Asking for a
        rung outside the declared range is how this read before it was measured, and
        [res_rung] refuses rather than inventing one. *)
-    (if w > t.rdhi then []
-     else List.map (fun u -> cite (res_rung t u)) (range (hi + 1) (w - 1))))
+    (if w > t.rdhi then [] else Explanation.cite_rows (res_rung t) (hi + 1) (w - 1)))
     1
 
 (* [~idx_eq_p \/ ~c_ge_lo], for as[p] below it. *)
@@ -486,9 +502,7 @@ let excl_below t p ~blo:lo =
   let w = t.values.(p) in
   Explanation.combine
     (Explanation.term 1 (implies_le t p)
-    ::
-    (if w < t.rdlo then []
-     else List.map (fun u -> cite (res_rung t u)) (range (w + 1) (lo - 1))))
+    :: (if w < t.rdlo then [] else Explanation.cite_rows (res_rung t) (w + 1) (lo - 1)))
     1
 
 (* [~idx_eq_p], for as[p] a HOLE in the result: r_ge(p) and r_le(p) pair off against the
@@ -511,14 +525,14 @@ let idx_excl_below t p ~blo =
   let bp = base_of t p in
   Explanation.combine
     (cite (need "index d_hi" (Encoding.direct_hi_id t.enc t.iname bp))
-    :: List.map (fun u -> cite (idx_rung t u)) (range (bp + 1) (blo - 1)))
+    :: Explanation.cite_rows (idx_rung t) (bp + 1) (blo - 1))
     1
 
 let idx_excl_above t p ~bhi =
   let bp = base_of t p in
   Explanation.combine
     (cite (need "index d_lo" (Encoding.direct_lo_id t.enc t.iname bp))
-    :: List.map (fun u -> cite (idx_rung t u)) (range (bhi + 1) (bp - 1)))
+    :: Explanation.cite_rows (idx_rung t) (bhi + 1) (bp - 1))
     1
 
 (* ---------------------------------------------------------------- the frame (D-0214)
@@ -537,7 +551,9 @@ let idx_excl_above t p ~bhi =
        domain then. [dr] is the result BASE's domain, read through [View.lo_in] and its
        twins; for a constant result it is never read;
      - which trail entry REMOVED a value ([remover_at]), its ARENA explanation
-       ([explanation_at]) and whether a trail position is at the ROOT ([at_root_at]);
+       ([removal_explanation_at], the entry's derivation of that value: its arena
+       explanation, or one value's of a bulk entry, D-0268) and whether a trail position
+       is at the ROOT ([at_root_at]);
      - which entry SUPPORTS a bound ([Store.lo_support_at]/[hi_support_at]).
 
    The last three are answered from [h], the trail cut at the pruning ([Store.history],
@@ -550,10 +566,24 @@ let idx_excl_above t p ~bhi =
    cut. So a reason or a derivation rebuilt from the frame is the one the eager code built,
    value for value; the bytes do not move (D-0214 section 2).
 
-   The three readers ([Store.remover_at], [Store.explanation_at], [Store.at_root_at])
+   The three readers ([Store.remover_at], [Store.removal_explanation_at], [Store.at_root_at])
    live in store.ml's history section (moved there by M21-memory-T3, D-0222, as D-0214
    had asked); each is one call on a position below the cut, and none can read past it. *)
-type frame = { h : Store.history; di : Domain.t; dr : Domain.t }
+type frame = { h : Store.history; di : Domain.t; dr : Domain.t; pend : pending option }
+
+(* THE VALUES OF ONE BULK REMOVAL THAT COME BEFORE [p_upto] (D-0268). The interior rule
+   removes its result's unsupported values as ONE store change ([Store.remove_interior])
+   where it used to make one per value, ascending. Each per-value derivation used to read
+   a frame taken just before its own removal, so it saw the values of the same pass
+   below it as holes already, each with its own remover; a dead position carrying such
+   a value is then excluded by [excl_hole] citing that value's derivation, where a value
+   above it is still in the result. A per-value derivation of the bulk reads the frame
+   taken before the bulk, plus this record: [w] counts as a hole iff [p_in w] (it is one
+   of the bulk's values) and [w < p_upto] (it came before), and its remover's derivation
+   is [p_expl w], the bulk's own, memoised. So [res_mem] and [hole_line] below answer
+   exactly what the per-value frame answered, and the derivation is the same tree, value
+   for value. Values are the VIEW's, as [res_mem]'s argument is. *)
+and pending = { p_upto : int; p_in : int -> bool; p_expl : int -> Explanation.t }
 
 let frame t store =
   let di = Store.get store t.ibase in
@@ -561,14 +591,18 @@ let frame t store =
     h = Store.history store;
     di;
     dr = (match View.base_var t.res with Some rv -> Store.get store rv | None -> di);
+    pend = None;
   }
 
+let pending_gone fr w =
+  match fr.pend with Some p -> w < p.p_upto && p.p_in w | None -> false
+
 let remover_at = Store.remover_at
-let explanation_at = Store.explanation_at
+let removal_explanation_at = Store.removal_explanation_at
 let at_root_at = Store.at_root_at
 let res_lo t fr = View.lo_in fr.dr t.res
 let res_hi t fr = View.hi_in fr.dr t.res
-let res_mem t fr w = View.mem_in fr.dr t.res w
+let res_mem t fr w = View.mem_in fr.dr t.res w && not (pending_gone fr w)
 
 (* The trail entry that punched [bp] out of the index, or [None]. [Store.remover]
    answers from the variable's own entry history by binary search (D-0088), and it is
@@ -594,9 +628,20 @@ let index_hole_puncher t fr bp = remover_at fr.h ~var:t.ibase bp
    established [lo(c) <= w <= hi(c)], and a bound move that removed [w] would have left
    [w] outside the current bounds, since bounds only tighten. *)
 let hole_line t fr w =
-  match View.base_var t.res with
-  | None -> None
-  | Some rv -> Option.map (explanation_at fr.h) (remover_at fr.h ~var:rv w)
+  match fr.pend with
+  | Some p when w < p.p_upto && p.p_in w -> Some (p.p_expl w)
+  | _ -> (
+      match View.base_var t.res with
+      | None -> None
+      | Some rv ->
+          let bw =
+            match t.res with
+            | View.Affine { map; _ } -> Lit.unapply map w
+            | View.Const _ -> w
+          in
+          Option.map
+            (fun e -> removal_explanation_at fr.h e bw)
+            (remover_at fr.h ~var:rv bw))
 
 (* An interior INDEX hole that this propagator did not punch, as the clause a summand
    may cite (D-0084, built by M7-T21).
@@ -799,13 +844,35 @@ let int_set l =
   List.iter (fun x -> Int_tbl.replace s x ()) l;
   s
 
-(* [alive] is [int_set live], built by the caller (a lever of the file-by-file review,
-   M16-file-review-T2, D-0190), so that
-   [filter_result] builds it once per pass for its two pushes and every hole it punches,
-   where each of them built its own. The same table answers the same [mem]. *)
+(* WHAT A PRUNING'S CLOSURES KEEP (D-0275, M21-memory-T3). A derivation built when asked
+   reads the pass's LIVE POSITIONS, and a bulk removal's per-value derivations (D-0268) read
+   which values the bulk removed. Each closure used to keep them as the pass built them for
+   its own use: the live positions as a list (3 words a position) and a hash table of them
+   ([int_set], built when first forced and kept), the values the live positions carry as a
+   hash table (a 2^k bucket array and 4 words a value). On the warehouse instances that was
+   6.2 KB per bulk entry, 200 MB of oly20's trail (D-0275 section 2). They are kept as
+   SORTED INT ARRAYS now, one word a position or a value, and asked by binary search
+   ([mem_sorted]); a closure turns its array back into the list it walks when it is forced.
+   The positions are [t.decl_pos]'s, ascending, and the values are sorted and deduplicated
+   when the array is built, so every membership answer, and the order of every walk, is the
+   one the list and the tables gave: the derivations are the same trees. *)
+let mem_sorted (a : int array) x =
+  let rec go lo hi =
+    if lo >= hi then false
+    else
+      let mid = (lo + hi) lsr 1 in
+      let y = a.(mid) in
+      if y = x then true else if y < x then go (mid + 1) hi else go lo mid
+  in
+  go 0 (Array.length a)
+
+(* [alive] is the pass's live positions, ascending ([live_positions] filters [t.decl_pos]),
+   as an array built once per pass for its two pushes and every hole it punches (a lever of
+   the file-by-file review, M16-file-review-T2, D-0190, which shared one table; D-0275 made
+   it the array). *)
 let dead_positions t fr ~alive =
   List.filter_map
-    (fun p -> if Int_tbl.mem alive p then None else Some (pos_gone t fr p))
+    (fun p -> if mem_sorted alive p then None else Some (pos_gone t fr p))
     t.decl_pos
 
 (* [cancel] is [residue_cancel] over the same [dead], computed by the caller from the
@@ -832,14 +899,14 @@ let alo_of t ~dead ~cancel =
 let at_most_from t p ~b =
   Explanation.combine
     (Explanation.term 1 (implies_le t p)
-    :: List.map (fun u -> cite (res_rung t u)) (range (t.values.(p) + 1) b))
+    :: Explanation.cite_rows (res_rung t) (t.values.(p) + 1) b)
     1
 
 (* [~idx_eq_p \/ c_ge_a] for a live position whose value is at least [a]. *)
 let at_least_from t p ~a =
   Explanation.combine
     (Explanation.term 1 (implies_ge t p)
-    :: List.map (fun u -> cite (res_rung t u)) (range a (t.values.(p) - 1)))
+    :: Explanation.cite_rows (res_rung t) a (t.values.(p) - 1))
     1
 
 (* The dead positions and the cancellation of their residue, read from the frame (D-0214)
@@ -849,22 +916,24 @@ let at_least_from t p ~a =
 let dead_and_cancel t fr ~alive =
   lazy
     (Store.check_history fr.h;
-     let dead = dead_positions t fr ~alive:(Lazy.force alive) in
+     let dead = dead_positions t fr ~alive in
      (dead, residue_cancel t fr ~dead))
 
-let push_hi_expl t fr ~live ~alive ~b =
+let push_hi_expl t fr ~alive ~b =
   let dc = dead_and_cancel t fr ~alive in
   Explanation.deferred (fun () ->
       let dead, cancel = Lazy.force dc in
+      let live = Array.to_list alive in
       Explanation.combine
         (Explanation.term 1 (alo_of t ~dead ~cancel)
         :: List.map (fun p -> Explanation.term 1 (at_most_from t p ~b)) live)
         (List.length live))
 
-let push_lo_expl t fr ~live ~alive ~a =
+let push_lo_expl t fr ~alive ~a =
   let dc = dead_and_cancel t fr ~alive in
   Explanation.deferred (fun () ->
       let dead, cancel = Lazy.force dc in
+      let live = Array.to_list alive in
       Explanation.combine
         (Explanation.term 1 (alo_of t ~dead ~cancel)
         :: List.map (fun p -> Explanation.term 1 (at_least_from t p ~a)) live)
@@ -874,15 +943,17 @@ let push_lo_expl t fr ~live ~alive ~a =
    halves arrive with different coefficients ([na] positions below [v], [nb] above), so
    each is padded up to their maximum with its own literal axiom before the division:
    D-0009's weakening, used exactly as alldiff.ml's [pair_amo] uses it. *)
-let hole_expl t fr ~live ~alive ~v =
-  (* [m = 0] below is exactly [live = []]: [v] is carried by no live position, so every
-     live position is below or above it. Refused here, at the pruning, as before D-0214. *)
-  if live = [] then
+let hole_expl t fr ~alive ~v =
+  (* [m = 0] below is exactly no live position: [v] is carried by no live position, so
+     every live position is below or above it. Refused here, at the pruning, as before
+     D-0214. *)
+  if Array.length alive = 0 then
     invalid_arg "Element.hole_expl: no live position, which is a conflict and not a hole";
   let rn = match t.rname with Some x -> x | None -> assert false in
   let dc = dead_and_cancel t fr ~alive in
   Explanation.deferred (fun () ->
       let dead, cancel = Lazy.force dc in
+      let live = Array.to_list alive in
       let below = List.filter (fun p -> t.values.(p) < v) live in
       let above = List.filter (fun p -> t.values.(p) > v) live in
       let na = List.length below and nb = List.length above in
@@ -1057,6 +1128,10 @@ exception Found of Store.conflict
 
 let live_positions t store = List.filter (fun p -> View.mem store t.pos p) t.decl_pos
 
+(* The result's base variable is the index's (one variable on both sides). *)
+let shares_index t =
+  match View.base_var t.res with Some rv -> Var.equal rv t.ibase | None -> false
+
 (* WHAT AN EMPTY-INDEX CONFLICT READ, per dead position, arm by arm (D-0101, M7-T25).
 
    This is [pos_gone]'s case split replayed to say which FACTS each arm's line rests on,
@@ -1151,7 +1226,7 @@ let no_position_conflict t store =
      which made pruning reasons later, keeps conflicts eager); the frame is only the
      shared way of reading. *)
   let fr = frame t store in
-  let dead = dead_positions t fr ~alive:(int_set []) in
+  let dead = dead_positions t fr ~alive:[||] in
   let cancel = residue_cancel t fr ~dead in
   let why =
     Explanation.deferred (fun () ->
@@ -1191,7 +1266,7 @@ let lo_push_conflict t store ~expl ~a ~h =
         Explanation.combine
           (Explanation.term 1 expl
           :: Explanation.defining 1 (Lit.le rn h)
-          :: List.map (fun u -> cite (res_rung t u)) (range (h + 1) (a - 1)))
+          :: Explanation.cite_rows (res_rung t) (h + 1) (a - 1))
           1)
 
 let hi_push_conflict t store ~expl ~b ~l =
@@ -1208,7 +1283,7 @@ let hi_push_conflict t store ~expl ~b ~l =
         Explanation.combine
           (Explanation.term 1 expl
           :: Explanation.defining 1 (Lit.ge rn l)
-          :: List.map (fun u -> cite (res_rung t u)) (range (b + 1) (l - 1)))
+          :: Explanation.cite_rows (res_rung t) (b + 1) (l - 1))
           1)
 
 (* Removing the last value: [~c_ge_v \/ c_ge_(v+1)] against the two lines that pin
@@ -1358,7 +1433,11 @@ let filter_result t store =
   if live = [] then raise (Found (no_position_conflict t store));
   let vals = List.map (fun p -> t.values.(p)) live in
   (* Built at the first pruning that needs it, once for the pass ([dead_positions]). *)
-  let alive = lazy (int_set live) in
+  let alive_cache = ref [||] in
+  let alive () =
+    if Array.length !alive_cache = 0 then alive_cache := Array.of_list live;
+    !alive_cache
+  in
   let a = List.fold_left Int.min (List.hd vals) vals in
   let b = List.fold_left Int.max (List.hd vals) vals in
   (* The index's hole facts, built at the first pruning that needs it, not on every pass
@@ -1373,7 +1452,7 @@ let filter_result t store =
      the index's two bounds whatever they are. Each pruning checks its OWN history, the
      one its entry sits on, which is above the first one's. *)
   let facts = ref None in
-  let justified fr ~concludes expl =
+  let reason_of fr =
     let shared =
       match !facts with
       | Some l -> l
@@ -1382,16 +1461,23 @@ let filter_result t store =
           facts := Some l;
           l
     in
-    Reason.because_later ~concludes ~empty:false
-      (fun () ->
-        Store.check_history fr.h;
-        Lazy.force shared)
-      (Explanation.deferred (fun () -> expl))
+    Reason.Later
+      {
+        compute =
+          (fun () ->
+            Store.check_history fr.h;
+            Lazy.force shared);
+        empty = false;
+      }
+  in
+  let justified fr ~concludes expl =
+    let reason = reason_of fr in
+    { Reason.reason; justification = Explanation.deferred (fun () -> expl); concludes }
   in
   (if a > View.lo store t.res then
      let h = View.hi store t.res in
      let fr = frame t store in
-     let expl = push_lo_expl t fr ~live ~alive ~a in
+     let expl = push_lo_expl t fr ~alive:(alive ()) ~a in
      let concludes =
        Option.map (fun rn -> Reason.at_least ~name:rn ~decl:t.rdlo a) t.rname
      in
@@ -1405,7 +1491,7 @@ let filter_result t store =
   (if b < View.hi store t.res then
      let l = View.lo store t.res in
      let fr = frame t store in
-     let expl = push_hi_expl t fr ~live ~alive ~b in
+     let expl = push_hi_expl t fr ~alive:(alive ()) ~b in
      let concludes =
        Option.map (fun rn -> Reason.at_most ~name:rn ~decl:t.rdhi b) t.rname
      in
@@ -1423,22 +1509,94 @@ let filter_result t store =
      pushes above. *)
   (match t.rname with
   | None -> ()
-  | Some _ ->
+  | Some _ -> (
       let d = View.domain store t.res in
       let carried = int_set vals in
-      List.iter
-        (fun v ->
-          if Domain.mem d v && not (Int_tbl.mem carried v) then
+      let lo = Domain.lo d and hi = Domain.hi d in
+      let unsupported v = Domain.mem d v && not (Int_tbl.mem carried v) in
+      if shares_index t then
+        (* The result IS the index (one variable on both sides): a removal moves the index
+           too, so each value's frame must be its own, and the values go one at a time. *)
+        for v = lo + 1 to hi - 1 do
+          if unsupported v then
             let fr = frame t store in
-            let expl = hole_expl t fr ~live ~alive ~v in
+            let expl = hole_expl t fr ~alive:(alive ()) ~v in
             match View.remove store t.res v (justified fr ~concludes:None expl) with
             | Store.Conflict _ ->
                 raise (Found (conflict_of store (hole_conflict t store ~expl ~v)))
             | Store.Changed ->
                 Propagator.count_deduction ();
                 moved := true
-            | Store.Unchanged -> ())
-        (range (Domain.lo d + 1) (Domain.hi d - 1)));
+            | Store.Unchanged -> ()
+        done
+      else
+        (* ONE store change for every unsupported interior value (D-0268): the values
+           ascending, one reason (the pass's shared facts, which every per-value removal
+           carried already), and a derivation per value, built when asked from the frame
+           taken now plus the [pending] record (see [frame]). *)
+        let buf = ref (Array.make 16 0) and n = ref 0 in
+        for v = lo + 1 to hi - 1 do
+          if unsupported v then (
+            if !n = Array.length !buf then (
+              let bigger = Array.make (2 * !n) 0 in
+              Array.blit !buf 0 bigger 0 !n;
+              buf := bigger);
+            !buf.(!n) <- v;
+            incr n)
+        done;
+        if !n > 0 then
+          let vs = if !n = Array.length !buf then !buf else Array.sub !buf 0 !n in
+          let fr = frame t store in
+          (* [unsupported], kept small (D-0275): the domain is the frame's, read through the
+             view as [d] was, and the carried values a sorted array. *)
+          let carried_a = Array.of_list (List.sort_uniq Int.compare vals) in
+          let p_in w =
+            w > lo && w < hi && View.mem_in fr.dr t.res w && not (mem_sorted carried_a w)
+          in
+          let alive = alive () in
+          let memo = ref None in
+          let rec expl_of v =
+            let tbl =
+              match !memo with
+              | Some tb -> tb
+              | None ->
+                  let tb = Int_tbl.create 16 in
+                  memo := Some tb;
+                  tb
+            in
+            match Int_tbl.find_opt tbl v with
+            | Some e -> e
+            | None ->
+                (* The value's own derivation thunk, [inner], is made when [e] is first
+                   forced and kept from then on (D-0275): a value whose derivation is only
+                   CITED -- a settle walking over the hole, [Store.reasons_under] -- costs
+                   [e] and its closure, not [inner], its frame and its lazy as well. [e]
+                   answers [inner] at every forcing, so the tree is memoised on [inner] and
+                   a forcing again after a release finds it, as when [inner] was made here. *)
+                let inner = ref None in
+                let e =
+                  Explanation.deferred (fun () ->
+                      match !inner with
+                      | Some i -> i
+                      | None ->
+                          let fv =
+                            { fr with pend = Some { p_upto = v; p_in; p_expl = expl_of } }
+                          in
+                          let i = hole_expl t fv ~alive ~v in
+                          inner := Some i;
+                          i)
+                in
+                Int_tbl.replace tbl v e;
+                e
+          in
+          match View.remove_interior store t.res vs (reason_of fr) ~justify:expl_of with
+          | Store.Conflict _ -> assert false (* an interior removal leaves both bounds *)
+          | Store.Changed ->
+              for _ = 1 to !n do
+                Propagator.count_deduction ()
+              done;
+              moved := true
+          | Store.Unchanged -> ()));
   !moved
 
 let pass t store =

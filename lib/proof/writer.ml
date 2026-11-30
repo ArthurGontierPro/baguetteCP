@@ -383,7 +383,13 @@ type t = {
   oc : out_channel;
   mutable next_id : cid;
   live : (unit -> string) Itbl.t; (* id -> what introduced it, for audit failures *)
-  model : unit Itbl.t; (* ids fixed by the .opb, not an obligation *)
+  mutable model : Bytes.t;
+      (* The ids fixed by the .opb, not an obligation: byte [i] is ['\001'] while model
+         row [i] has not been forgotten. Filled under [audit] only, by [header]. A byte
+         per row, not a hash table: it held one bucket of four words and a slot per
+         model row, 40 bytes a row of every model with the proof on (the case split of
+         int_times posts six rows per value of its case variable), and nothing but
+         [model_ids] reads it (D-0276, M21-memory-T3). *)
   objective : entry Itbl.t;
       (* The objective-improving constraints `soli` handed back (branch and bound,
          M5-T1). Not an
@@ -478,7 +484,7 @@ let create ?(comments = false) ?audit ?(null = false) oc =
     oc;
     next_id = 0;
     live = Itbl.create 256;
-    model = Itbl.create 64;
+    model = Bytes.empty;
     objective = Itbl.create 8;
     tags = Itbl.create 256;
     by_lvl = Array.make 16 [];
@@ -927,13 +933,14 @@ let header ?e2e_prefix t ~n_model_constraints =
   (* The f rule makes the model constraints ids 1..n. *)
   t.next_id <- n_model_constraints;
   t.n_model <- n_model_constraints;
-  if t.audit then
-    for i = 1 to n_model_constraints do
-      Itbl.replace t.model i ()
-    done
+  if t.audit then t.model <- Bytes.make (n_model_constraints + 1) '\001'
 
 let model_ids t =
-  Itbl.fold (fun id () acc -> id :: acc) t.model [] |> List.sort Int.compare
+  let acc = ref [] in
+  for i = Bytes.length t.model - 1 downto 1 do
+    if Bytes.get t.model i <> '\000' then acc := i :: !acc
+  done;
+  !acc
 
 (* ------------------------- deletion levels ------------------------------- *)
 
@@ -1543,6 +1550,40 @@ let rup_lazy t ~origin c =
 
 let rup t ~origin c = rup_lazy t ~origin:(fun () -> origin) c
 
+(* D-0270: an order variable's bridge HALF (Encoding.order_bridge), written straight into
+   the line buffer from its bounds, with no list of terms. The bytes are [rup]'s for
+
+     B1'  Σ_{w=lo+1..hi} +1 x_ge_w  +k ~x_ge_v >= k        ([b1], k = v - lo)
+     B2'  Σ_{w=lo+1..hi} +1 ~x_ge_w +K x_ge_v  >= K        (K = hi - lo - k + 1)
+
+   The term lists [rup] needs cost about 2 GB of transient heap for a variable of 22.5 M
+   rungs (a liner-sf objective), allocated at a citation late in the search, when the
+   live heap is largest; this writes the same line with the buffer alone. Not a mutation
+   knob's site: the lanes corrupt a half by its text (scripts/mutate_proof.sh). *)
+let rup_ladder_half t ~origin ~name ~bounds:(lo, hi) ~v ~b1 =
+  if t.null then fresh_lazy t ~origin:(fun () -> origin)
+  else (
+    t.n_rup <- t.n_rup + 1;
+    let b = line_buf t in
+    add_label b (t.next_id + 1);
+    Text.string b "rup ";
+    for w = lo + 1 to hi do
+      Text.string b "+1 ";
+      Text.lit b (if b1 then Lit.ge name w else Lit.negate (Lit.ge name w));
+      Text.char b ' '
+    done;
+    let k = v - lo in
+    let d = if b1 then k else hi - lo - k + 1 in
+    Text.char b '+';
+    Text.int b d;
+    Text.char b ' ';
+    Text.lit b (if b1 then Lit.negate (Lit.ge name v) else Lit.ge name v);
+    Text.string b " >= ";
+    Text.int b d;
+    Text.string b " ;";
+    put_line t;
+    fresh_lazy t ~origin:(fun () -> origin))
+
 (* Reverse unit propagation of a clause -- the common case. *)
 let rup_clause_lazy t ~origin lits = rup_lazy t ~origin (Opb.clause lits)
 let rup_clause t ~origin lits = rup t ~origin (Opb.clause lits)
@@ -1636,7 +1677,7 @@ let red t ~origin ~witness c =
 let forget t id =
   if t.audit then (
     Itbl.remove t.live id;
-    Itbl.remove t.model id)
+    if id > 0 && id < Bytes.length t.model then Bytes.set t.model id '\000')
 
 let delete_many t ids =
   match ids with

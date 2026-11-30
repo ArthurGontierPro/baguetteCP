@@ -524,6 +524,26 @@ let usage () =
   prerr_endline
     "                    (M6-T9, a measurement knob; Search.no_pb). Default on.";
   prerr_endline
+    "  BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo  the .opb rows of an all_different: one";
+  prerr_endline
+    "                    clause per pair and shared value (pairs), or one at-most-one";
+  prerr_endline
+    "                    row per shared value (amo, D-0271). Default auto: pairs while";
+  prerr_endline
+    "                    the pairwise table has at most 16 000 000 rows, amo above";
+  prerr_endline "                    (D-0272 amendment). --e2e takes pairs.";
+  prerr_endline
+    "  BAGUETTE_ARITH_SPLIT=values|bits  the case split of int_times and int_div:";
+  prerr_endline
+    "                    one guard Boolean and a group of rows per value of the case";
+  prerr_endline
+    "                    variable (values, the default, D-0060), or the variable in";
+  prerr_endline
+    "                    binary with one product per digit (bits, D-0276) when its";
+  prerr_endline
+    "                    width is 1 or above BAGUETTE_ARITH_BITS_ABOVE (default 1023,";
+  prerr_endline "                    a test knob). Changes the .opb; --e2e refuses both.";
+  prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
     "                    the deterministic stop, for byte-comparing two builds.";
@@ -1306,6 +1326,67 @@ let pb_analysis () =
            "baguette: BAGUETTE_PB_ANALYSIS=%S is not a setting. Use on or off." v);
       exit 2
 
+(* BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo, which .opb rows state an all_different (M18-coverage-T9,
+   D-0271, D-0272 amendment): `auto`, the default, gives a scope the pairwise rows (one
+   clause per pair of variables and shared value) while its pairwise table has at most
+   [Encoding.alldiff_threshold] rows and the per-value rows (one at-most-one row per shared
+   value) above; `pairs` and `amo` force one form everywhere. --e2e takes pairs whatever
+   this says. BAGUETTE_ALLDIFF_T=N replaces the threshold: a TEST knob (the boundary test
+   pins the rule with small domains), not a tuning one. Read once, here, before the
+   compile. *)
+let alldiff_rows () =
+  (match Sys.getenv_opt "BAGUETTE_ALLDIFF_T" with
+  | None -> ()
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some n when n >= 0 -> Encoding.alldiff_threshold := n
+      | _ ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_ALLDIFF_T=%S is not a row count (a non-negative \
+                integer)."
+               v);
+          exit 2));
+  match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
+  | None | Some "auto" -> Encoding.Auto
+  | Some "pairs" -> Encoding.Pairs
+  | Some "amo" -> Encoding.Amo
+  | Some v ->
+      prerr_endline
+        (Printf.sprintf
+           "baguette: BAGUETTE_ALLDIFF_ROWS=%S is not a setting. Use auto, pairs or amo."
+           v);
+      exit 2
+
+(* BAGUETTE_ARITH_SPLIT=values|bits, the case split of int_times and int_div (M21-memory-T3,
+   D-0276): `values`, the default, is D-0060's split, one guard Boolean and a group of rows
+   per value of the case variable, every byte as before; `bits` writes a case variable of
+   width 1, or above BAGUETTE_ARITH_BITS_ABOVE (default 1023), in binary, with one product
+   per binary digit (lib/flatzinc/arith_aux.ml). BAGUETTE_ARITH_BITS_ABOVE=N is a TEST knob
+   (small models reach the binary form), like BAGUETTE_ALLDIFF_T. Read once, here, before
+   the PARSE, which is where the auxiliaries are created. *)
+let arith_split () =
+  (match Sys.getenv_opt "BAGUETTE_ARITH_BITS_ABOVE" with
+  | None -> ()
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some n when n >= 0 -> Baguette_flatzinc.Arith_aux.bits_above := n
+      | _ ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_ARITH_BITS_ABOVE=%S is not a width (a non-negative \
+                integer)."
+               v);
+          exit 2));
+  match Sys.getenv_opt "BAGUETTE_ARITH_SPLIT" with
+  | None | Some "values" -> Baguette_flatzinc.Arith_aux.Values
+  | Some "bits" -> Baguette_flatzinc.Arith_aux.Bits
+  | Some v ->
+      prerr_endline
+        (Printf.sprintf
+           "baguette: BAGUETTE_ARITH_SPLIT=%S is not a setting. Use values or bits." v);
+      exit 2
+
 (* BAGUETTE_NODE_LIMIT=N stops the search exactly as --time-limit does, at the first
    node entry past N nodes (M6-T9). A time stop lands on a different node on every run,
    so two binaries cannot be compared byte for byte under it; a node stop lands on the
@@ -1484,12 +1565,18 @@ let report_atoms (a : Encoding.atom_stats) =
   Printf.eprintf "stats: %-10s %10d lines  sparse-chain links between minted atoms\n"
     "atomlinks" a.Encoding.a_links;
   Printf.eprintf
-    "stats: %-10s %10d pairs  rup bridge pairs for order variables in mixed rows\n"
+    "stats: %-10s %10d lines  rup bridge lines (B1'/B2' halves) for order variables in \
+     mixed rows, each minted at its second citation (D-0270)\n"
     "bridges" a.Encoding.a_bridges;
   Printf.eprintf "stats: %-10s %10d pairs  degree-0 bound lines for order variables\n"
     "boundlines" a.Encoding.a_bound_lines;
   Printf.eprintf "stats: %-10s %10d lines  bits-arm pol lines (prunings and conflicts)\n"
     "bitsprune" a.Encoding.a_bits_prunings;
+  Printf.eprintf
+    "stats: %-10s %10d lines  of those, order terms left in the pol, no bridge (D-0270)\n"
+    "bitsladder" a.Encoding.a_bits_ladder;
+  Printf.eprintf "stats: %-10s %10d lines  of those, pinned by rup over the ladder\n"
+    "bitsrup" a.Encoding.a_bits_rup;
   if a.Encoding.a_bits_prunings > 0 then
     Printf.eprintf "stats: %-10s %10.3f        atoms minted per bits-arm pruning line\n"
       "atoms/prune"
@@ -2005,6 +2092,7 @@ let solve opts (m : Model.t) =
         at_exit (fun () ->
             if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ()))
   | None -> Encoding.row_sink := Encoding.Discard_rows);
+  Encoding.alldiff_rows := alldiff_rows ();
   let compiled = Timing.phase "compile" (fun () -> Compile.compile m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in
@@ -2483,6 +2571,7 @@ let () =
     prerr_endline
       "baguette: --e2e is not available on a .scp input (D-0228 section 14, D-0230)";
     exit exit_usage);
+  Baguette_flatzinc.Arith_aux.mode := arith_split ();
   let read_model path =
     if is_scp then Baguette_scp.Reader.of_file path else Builder.of_file path
   in

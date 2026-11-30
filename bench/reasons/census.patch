@@ -1,0 +1,378 @@
+diff -ru a/bin/main.ml b/bin/main.ml
+--- a/bin/main.ml	2026-11-28 23:12:24.648728273 +0000
++++ b/bin/main.ml	2026-11-28 23:12:24.654992247 +0000
+@@ -135,6 +135,7 @@
+ module Propagator = Baguette_core.Propagator
+ module Domain = Baguette_core.Domain
+ module Explanation = Baguette_core.Explanation
++module Reason = Baguette_core.Reason
+ 
+ type options = {
+   model : string;
+@@ -2032,10 +2033,223 @@
+ (* M21-memory-T1 (D-0218), PATCH ONLY: the roots of each kind, in attribution order. *)
+ module MP = Baguette_proof.Memprobe
+ 
++
++(* D-0275, PATCH ONLY: the trail, entry by entry, by part and by the propagator that made
++   the entry. Parts, walked in this order with the probe's visited set (so a block shared by
++   two parts or two entries goes to the first): dom (old and now), reason (a [Later]'s
++   closure and what it captures), perval (a bulk entry's per-value closure), cites, why.node
++   (the arena value's own blocks: the [Deferred] and its thunk record), why.memo (the tree
++   memoised on that thunk), why.env (what the thunk's closure captures, minus the trees
++   memoised on thunks it reaches), why.inner (those trees), why.eager (an eager arena value),
++   rec (the entry record and its conclusion). *)
++
++(* D-0275 probe: the Combine nodes a part reaches, and how their summands are made: how
++   many are [Term (1, Model_row id)], and in how many maximal RUNS of ids stepping by +1
++   or -1. Recognised by shape (tag 5, four fields, a list in field 0). *)
++type cscan = {
++  mutable combines : int;
++  mutable summands : int;
++  mutable rows : int;
++  mutable runs : int;
++  mutable longest : int;
++}
++
++let new_cscan () = { combines = 0; summands = 0; rows = 0; runs = 0; longest = 0 }
++
++let scan_block cs o =
++  if Obj.tag o = 5 && Obj.size o = 4 && Obj.is_int (Obj.field o 1) then begin
++    let l = Obj.field o 0 in
++    if Obj.is_int l || (Obj.tag l = 0 && Obj.size l = 2) then begin
++      cs.combines <- cs.combines + 1;
++      let prev = ref min_int and dir = ref 0 and len = ref 0 in
++      let close () = if !len > cs.longest then cs.longest <- !len in
++      let rec go l =
++        if Obj.is_block l then begin
++          cs.summands <- cs.summands + 1;
++          let h = Obj.field l 0 in
++          (if Obj.is_block h && Obj.tag h = 0 && Obj.size h = 2
++              && Obj.field h 0 == Obj.repr 1
++              && Obj.is_block (Obj.field h 1)
++              && Obj.tag (Obj.field h 1) = 4 && Obj.size (Obj.field h 1) = 1
++           then begin
++             cs.rows <- cs.rows + 1;
++             let id : int = Obj.obj (Obj.field (Obj.field h 1) 0) in
++             let d = id - !prev in
++             if !prev <> min_int && (d = 1 || d = -1) && (!dir = 0 || !dir = d) then begin
++               dir := d;
++               incr len
++             end
++             else begin
++               close ();
++               cs.runs <- cs.runs + 1;
++               dir := 0;
++               len := 1
++             end;
++             prev := id
++           end
++           else begin
++             close ();
++             prev := min_int;
++             dir := 0;
++             len := 0
++           end);
++          go (Obj.field l 1)
++        end
++      in
++      go l;
++      close ()
++    end
++  end
++
++let census_parts =
++  [| "dom"; "reason"; "perval"; "cites"; "why.node"; "why.memo"; "why.env"; "why.inner";
++     "why.eager"; "rec" |]
++
++type cstat = {
++  mutable n : int;
++  w : int array;
++  mutable maxw : int;
++  mutable maxi : int;
++  mutable deferred : int;
++  mutable forced : int;
++  mutable released : int;
++  mutable with_inner : int;
++  mutable bulk : int;
++  mutable later : int;
++  mutable hist : int array; (* entries by total bytes: <256, <1K, <4K, <16K, <64K, <256K, >= *)
++  shapes : Baguette_proof.Memprobe.Walk.stats array;
++}
++
++let trail_census (st : Store.t) (e : Engine.t) set oc hdr =
++  let module W = Baguette_proof.Memprobe.Walk in
++  let total = W.new_stats () in
++  let by = Hashtbl.create 32 in
++  let get name =
++    match Hashtbl.find_opt by name with
++    | Some c -> c
++    | None ->
++        let c =
++          { n = 0; w = Array.make (Array.length census_parts) 0; maxw = 0; maxi = 0;
++            deferred = 0; forced = 0; released = 0; with_inner = 0; bulk = 0; later = 0;
++            hist = Array.make 7 0;
++            shapes = Array.init (Array.length census_parts) (fun _ -> W.new_stats ()) }
++        in
++        Hashtbl.replace by name c;
++        c
++  in
++  let r = Obj.repr in
++  let scans = Hashtbl.create 32 in
++  for i = 0 to st.Store.trail_len - 1 do
++    let en = st.Store.trail.(i) in
++    let name =
++      if en.Store.prop < 0 then "decision"
++      else if en.Store.prop < e.Engine.count then
++        e.Engine.instances.(en.Store.prop).Propagator.inst_name
++      else "?"
++    in
++    let c = get name in
++    c.n <- c.n + 1;
++    let cs =
++      match Hashtbl.find_opt scans name with
++      | Some x -> x
++      | None ->
++          let x = new_cscan () in
++          Hashtbl.replace scans name x;
++          x
++    in
++    W.on_block := scan_block cs;
++    let tot = ref 0 in
++    let part k f =
++      let s = c.shapes.(k) in
++      let before = s.W.words in
++      f s;
++      let d = s.W.words - before in
++      c.w.(k) <- c.w.(k) + d;
++      tot := !tot + d
++    in
++    part 0 (fun s -> W.walk set s (r en.Store.old); W.walk set s (r en.Store.now));
++    (match en.Store.reason with Reason.Later _ -> c.later <- c.later + 1 | _ -> ());
++    part 1 (fun s -> W.walk set s (r en.Store.reason));
++    (match en.Store.per_value with Some _ -> c.bulk <- c.bulk + 1 | None -> ());
++    part 2 (fun s -> W.walk set s (r en.Store.per_value));
++    part 3 (fun s -> W.walk set s (r en.Store.cites));
++    let a = st.Store.reasons in
++    (if en.Store.why >= 0 && en.Store.why < a.Explanation.Arena.len then
++       let x = a.Explanation.Arena.items.(en.Store.why) in
++       match x with
++       | Explanation.Deferred th ->
++           c.deferred <- c.deferred + 1;
++           if th.Explanation.forced <> None then c.forced <- c.forced + 1;
++           if th.Explanation.line <> Explanation.No_line then c.released <- c.released + 1;
++           part 4 (fun s -> W.shallow set s (r x); W.shallow set s (r th));
++           part 5 (fun s -> W.walk set s (r th.Explanation.forced));
++           let memos = ref [] in
++           part 6 (fun s -> memos := W.walk_split set s (r th.Explanation.compute));
++           let before = !tot in
++           part 7 (fun s -> List.iter (fun m -> W.walk set s m) !memos);
++           if !tot > before then c.with_inner <- c.with_inner + 1
++       | _ -> part 8 (fun s -> W.walk set s (r x)));
++    part 9 (fun s -> W.walk set s (r en.Store.concludes); W.shallow set s (r en));
++    let bytes = 8 * !tot in
++    if !tot > c.maxw then (c.maxw <- !tot; c.maxi <- i);
++    let b =
++      if bytes < 256 then 0 else if bytes < 1024 then 1 else if bytes < 4096 then 2
++      else if bytes < 16384 then 3 else if bytes < 65536 then 4 else if bytes < 262144 then 5
++      else 6
++    in
++    c.hist.(b) <- c.hist.(b) + 1;
++    total.W.words <- total.W.words + !tot
++  done;
++  W.on_block := (fun _ -> ());
++  Hashtbl.iter
++    (fun name cs ->
++      Printf.fprintf oc "escan\t%s\t%s\tcombines=%d\tsummands=%d\trows=%d\truns=%d\tlongest=%d\n"
++        hdr name cs.combines cs.summands cs.rows cs.runs cs.longest)
++    scans;
++  (* the hash-consing table: the written nodes *)
++  let hs = new_cscan () in
++  Array.iter (fun b -> List.iter (fun e -> scan_block hs (Obj.repr e)) b)
++    Explanation.table.Explanation.Hc.buckets;
++  Printf.fprintf oc "escan\t%s\t(hashcons)\tcombines=%d\tsummands=%d\trows=%d\truns=%d\tlongest=%d\n"
++    hdr hs.combines hs.summands hs.rows hs.runs hs.longest;
++  (* the trail array and marks *)
++  W.walk set total (r st.Store.marks);
++  Hashtbl.iter
++    (fun name c ->
++      let sum = Array.fold_left ( + ) 0 c.w in
++      Printf.fprintf oc
++        "entries\t%s\t%s\tn=%d\tbytes=%d\tmean=%d\tmax=%d\tmax_at=%d\tdeferred=%d\tforced=%d\treleased=%d\twith_inner=%d\tbulk=%d\tlater=%d\thist=%s\n"
++        hdr name c.n (8 * sum) (if c.n > 0 then 8 * sum / c.n else 0) (8 * c.maxw) c.maxi
++        c.deferred c.forced c.released c.with_inner c.bulk c.later
++        (String.concat "," (Array.to_list (Array.map string_of_int c.hist)));
++      Array.iteri
++        (fun k p ->
++          if c.w.(k) > 0 then begin
++            Printf.fprintf oc "epart\t%s\t%s\t%s\t%d\t%d\n" hdr name p (8 * c.w.(k))
++              (if c.n > 0 then 8 * c.w.(k) / c.n else 0);
++            let sh = c.shapes.(k) in
++            let l = Hashtbl.fold (fun k v a -> (k, !v) :: a) sh.W.shapes [] in
++            let wt (k, n) = n * ((k mod 4096) + 1) in
++            let l = List.sort (fun a b -> compare (wt b) (wt a)) l in
++            List.iteri
++              (fun i (k, n) ->
++                if i < 6 then
++                  Printf.fprintf oc "eshape\t%s\t%s\t%s\t%s\t%d\t%d\n" hdr name p
++                    (Baguette_proof.Memprobe.shape_name k) n (8 * wt (k, n)))
++              l
++          end)
++        census_parts)
++    by;
++  total
++
+ let memprobe_compiled (c : Compile.t) =
+   if MP.enabled then begin
+     let st = c.Compile.store and e = c.Compile.engine and enc = c.Compile.encoding in
+     let r = Obj.repr in
++    MP.premark := (fun () ->
++        [ r st; r st.Store.trail; r st.Store.reasons; r st.Store.reasons.Explanation.Arena.items;
++          r e; r enc; r c ]);
++    MP.trail_census := trail_census st e;
+     MP.register "store.domains" (fun () -> [ r st.Store.domains; r st.Store.initial ]);
+     MP.register "store.names" (fun () -> [ r st.Store.names; r st.Store.by_name ]);
+     MP.register "encoding.ints" (fun () -> [ r enc.Encoding.ints ]);
+Only in a/bin: main.ml.orig
+diff -ru a/lib/proof/memprobe.ml b/lib/proof/memprobe.ml
+--- a/lib/proof/memprobe.ml	2026-11-28 23:12:24.652073124 +0000
++++ b/lib/proof/memprobe.ml	2026-11-28 23:12:24.656864201 +0000
+@@ -107,6 +107,8 @@
+       if v <> 0 then ignore (add s v)
+     done
+ 
++  let on_block : (Obj.t -> unit) ref = ref (fun _ -> ())
++
+   (* the explicit stack, a growable array of values *)
+   let stack = ref (Array.make 4096 (Obj.repr 0))
+   let sp = ref 0
+@@ -140,6 +142,7 @@
+       decr sp;
+       let o = Array.unsafe_get !stack !sp in
+       Array.unsafe_set !stack !sp (Obj.repr 0);
++      !on_block o;
+       let tag = Obj.tag o and size = Obj.size o in
+       st.words <- st.words + size + 1;
+       st.blocks <- st.blocks + 1;
+@@ -159,8 +162,78 @@
+           visit (Obj.field o i)
+         done
+     done
++
++  (* D-0275, PATCH ONLY: mark one block (no descent), charging its words. *)
++  let shallow set st o =
++    if Obj.is_block o && add set (addr o) then begin
++      st.words <- st.words + Obj.size o + 1;
++      st.blocks <- st.blocks + 1
++    end
++
++  (* An [Explanation.thunk] record, recognised by shape: tag 0, five fields, field 1 a
++     closure, fields 2 and 4 immediates, field 0 [None] or a one-field block. *)
++  let is_thunk o =
++    Obj.tag o = 0 && Obj.size o = 5
++    && Obj.is_block (Obj.field o 1)
++    && Obj.tag (Obj.field o 1) = Obj.closure_tag
++    && Obj.is_int (Obj.field o 2) && Obj.is_int (Obj.field o 4)
++    && (Obj.is_int (Obj.field o 0) || Obj.size (Obj.field o 0) = 1)
++
++  (* [walk] that does NOT descend into the memo of a thunk it meets: the memos are
++     returned, to be walked as another part. *)
++  let walk_split set st root =
++    let memos = ref [] in
++    let visit o =
++      if Obj.is_block o then begin
++        let o =
++          if Obj.tag o = Obj.infix_tag then
++            Obj.add_offset o (Int32.of_int (-(Obj.size o * (Sys.word_size / 8))))
++          else o
++        in
++        if add set (addr o) then push o
++      end
++    in
++    visit root;
++    while !sp > 0 do
++      decr sp;
++      let o = Array.unsafe_get !stack !sp in
++      Array.unsafe_set !stack !sp (Obj.repr 0);
++      let tag = Obj.tag o and size = Obj.size o in
++      st.words <- st.words + size + 1;
++      st.blocks <- st.blocks + 1;
++      let key = (tag * 4096) + min size 4095 in
++      (match Hashtbl.find_opt st.shapes key with
++      | Some r -> incr r
++      | None -> Hashtbl.add st.shapes key (ref 1));
++      if tag = Obj.closure_tag then
++        for i = closinfo_startenv o to size - 1 do
++          visit (Obj.field o i)
++        done
++      else if tag = Obj.string_tag then st.str_words <- st.str_words + size + 1
++      else if tag >= Obj.no_scan_tag then st.flat_words <- st.flat_words + size + 1
++      else if tag = Obj.cont_tag then ()
++      else if is_thunk o then begin
++        let f = Obj.field o 0 in
++        if Obj.is_block f then memos := f :: !memos;
++        for i = 1 to size - 1 do
++          visit (Obj.field o i)
++        done
++      end
++      else
++        for i = 0 to size - 1 do
++          visit (Obj.field o i)
++        done
++    done;
++    !memos
+ end
+ 
++(* D-0275, PATCH ONLY: the trail census, installed by bin/main.ml; walks the trail entry by
++   entry with the probe's visited set, in place of the "store.trail" kind. *)
++let premark : (unit -> Obj.t list) ref = ref (fun () -> [])
++
++let trail_census : (Walk.set -> out_channel -> string -> Walk.stats) ref =
++  ref (fun _ _ _ -> Walk.new_stats ())
++
+ let shape_name key =
+   let tag = key / 4096 and size = key mod 4096 in
+   let t =
+@@ -208,11 +281,20 @@
+     Printf.fprintf oc "gc\t%s\tfragments\t%d\n" hdr st.Gc.fragments;
+     let set = Walk.create_set (2 * (st.Gc.live_blocks + 1024)) in
+     let total = ref 0 in
++    (let s0 = Walk.new_stats () in
++     List.iter (fun o -> Walk.shallow set s0 o) (try !premark () with _ -> []);
++     total := s0.Walk.words;
++     Printf.fprintf oc "kind\t%s\tpremark\t%d\t%d\t0\t0\n" hdr s0.Walk.words s0.Walk.blocks);
+     List.iter
+       (fun r ->
+         let objs = try r.get () with _ -> [] in
+         let s = Walk.new_stats () in
+-        List.iter (fun o -> Walk.walk set s o) objs;
++        let s =
++          if r.label = "store.trail" then !trail_census set oc hdr
++          else (
++            List.iter (fun o -> Walk.walk set s o) objs;
++            s)
++        in
+         total := !total + s.Walk.words;
+         Printf.fprintf oc "kind\t%s\t%s\t%d\t%d\t%d\t%d\n" hdr r.label s.Walk.words
+           s.Walk.blocks s.Walk.str_words s.Walk.flat_words;
+@@ -271,9 +353,20 @@
+           exit 0
+         end
+ 
++let at_node =
++  match Sys.getenv_opt "BAGUETTE_MEMPROBE_AT_NODE" with
++  | Some s -> ( try int_of_string s with _ -> -1)
++  | None -> -1
++
+ let node n =
+   if enabled then begin
+     nodes := n;
++    if n = at_node then begin
++      probe (Printf.sprintf "atnode%d" n);
++      stopped := true;
++      Printf.fprintf (Lazy.force oc) "stop\tatnode%d\n%!" n;
++      exit 0
++    end;
+     phase := "node";
+     if n = 1 || n = 1000 || n = 10_000 || n = 100_000 || n = 1_000_000 || n = 10_000_000
+     then probe (Printf.sprintf "node%d" n);
