@@ -1,0 +1,5 @@
+var 1000..1007: x :: output_var;
+var 1000..1003: y :: output_var;
+constraint int_lin_le([1, 1], [x, y], 2005);
+constraint int_le(1005, x);
+solve satisfy;

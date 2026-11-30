@@ -38847,3 +38847,96 @@ crosswords 19 run beside them); the parallelism moves no result.
 
 `git revert` of `e353dc21`, `2e95718c` and `253c1ec2` (in that order) gives main's list back; no
 other file depends on the fields.
+
+## D-0289  M8-bits-encoding, first step of the interval row: baguette's names and bit encoding against GCS's and cake_pb_cp's. GCS and cake share ONE spelling (`i[x][ge5]`, `i[x][b3]`, `i[x][sign]`); two's-complement bits would cost +0.9 % bits on the Challenge set and remove `--e2e`'s adder. Options A to D measured; nothing decided. Corrects D-0282 on the default encoding
+
+**Status**: STUDY, 2026-11-30, agent-interval, branch `wave134-names`. No solver code, no change to
+SPEC or PROOF-FORMAT. Report `docs/reports/2026-11-30-naming-conventions.md`, instruments and
+results `bench/interval/names/`, VeriPB 3.0.2 `d5644ca4`, solver binary md5 `68089ccf` (main
+`7a67d638`).
+
+### 1. Context
+
+The user, 2026-11-30: "je pense qu'on veut les memes conventions de noms" (as GCS), then asked how
+baguette's bits work, and found `x in 1000..1007, y in 1000..1003, x + y <= 2005` unreadable as
+`+1 ~x_bit_0 +2 ~x_bit_1 +4 ~x_bit_2 +1 ~y_bit_0 +2 ~y_bit_1 >= 5` (measured: that is the row the
+default configuration writes).
+
+### 2. What was checked
+
+- The default is bits for every eligible variable (D-0201, `encoding.ml:875`), the bits are of
+  `x - lo`, unsigned (D-0130). True.
+- GCS's prefix for a model variable is `i[name]` (`pb_base_of`, `names_and_ids_tracker.cc:1337` at
+  `20c46472`), so GCS writes `i[x][ge5]`, `i[x][eq5]`, `i[x][in1_3]`, `i[x][b3]`, `i[x][sign]`:
+  **the same spelling as cake_pb_cp**, not `x[ge5]` as the request had it. Negative values are
+  written `-3` in both. Both use two's-complement bits of x with a sign bit only when `lo < 0`.
+- VeriPB 3.0.2 accepts `[`, `]`, `-` inside a name after a leading letter or `_`, and refuses `.`,
+  `$`, `:`, `@`, `~`, `#`, `'` and a leading digit or bracket. baguette and cake sanitise FlatZinc
+  identifiers identically; no declared identifier of the 1 575 flattened Challenge instances needs it.
+- Offset against two's complement, 240 checks (lo in {0, 1000, 10^9, -w/2, -10^9}, w = 16 to 2^20):
+  every `ok` verified and every mutation refused in both; checker time negligible; bits per variable
+  equal at lo = 0 or straddling 0, 4 against 30 at lo = 10^9, w = 16. A comment line per variable:
+  +4 % checker time, RSS unchanged, at 10^6 variables.
+- Challenge set (series-20261128): 29.7 M integer declarations, 95.3 % with lo = 0, 4.1 % lo > 0,
+  0.57 % lo < 0; their bits at width >= 2 go from 46.12 M to 46.53 M (+0.88 %); per instance median
+  ratio 1.000, maximum 1.50.
+
+### 3. Options
+
+| | what | `.opb` readable? | closer to GCS / cake | files | re-recorded | measured cost |
+|---|---|---|---|---|---|---|
+| A | name only the interval literal of D-0282 (`x_in_1_3`) | no change | no | `lit.ml`, one PROOF-FORMAT sentence | nothing | none |
+| B | every name in the bracket form (`i[x][ge5]`, `i[x][eq5]`, `i[x][in1_3]`); bits keep a baguette name since they still mean `x - lo` | no: offset and normalisation untouched | the proof's atoms only; under `--e2e` a shared name is cake's variable, so `e2e.ml` must cite cake's atom rows where they exist | `lit.ml`, `text.ml`, `encoding.ml`, `e2e.ml`, `test_proof` and the unit tests that pin names, the mutation and e2e lanes' patterns, PROOF-FORMAT §3 (normative) | every proof hash of the diff lane, the e2e lane | rendering only |
+| C | B, and the bits become x's two's complement, named `i[x][b<j>]`, `i[x][sign]` | `>=` rows carry real constants (`>= 1000`); `<=` rows only if also written with signed coefficients | the `.opb`'s bits and atoms mean what cake's and GCS's mean; `--e2e`'s adder (D-0196) is no longer written | B's, plus `encoding.ml`'s bits declarations and folds, `ladder.ml`, `justify.ml`, `pb_analysis.ml`, `e2e.ml`'s T7 bridge removed, PROOF-FORMAT §3 and §3b | B's, plus every `.opb` with a bits variable of lo != 0 | +0.88 % bits on the Challenge set, up to x1.5 per instance, x7.5 on one variable at lo = 10^9 |
+| D | keep the offset; one `*` comment line per variable (`* x = 1000 + sum 2^i x_bit_i, in 1000..1007`), optionally one per row naming its FlatZinc constraint | yes, for a reader | no | `opb.ml` | nothing behind a flag; `.opb` bytes if always on (the `.pbp` does not move) | +4 % checker time at 10^6 variables, RSS unchanged |
+
+A separate lever under every option: write a `<=` row with signed coefficients (`-1 x_bit_0 ... >=
+-5`, as `@ub` already is) instead of negated literals. Under C it reads `>= -2005`.
+
+### 4. Recommendation
+
+1. D now, in `opb.ml`, always on: it is what makes the user's example readable, costs 4 % of
+   checker time at worst, and moves no proof.
+2. If the user confirms "the same conventions as GCS", take **B and C together** as one milestone,
+   not B alone. B alone renames the proof's atoms and leaves the `.opb` as it is, and gives
+   `i[x][..]` names to literals over bits that do not mean cake's bits. C's price in bits is
+   negligible on the Challenge set, and it removes the adder from `--e2e`. Do it before the
+   interval layer of D-0282 is built, so that the layer is written once, in the final names.
+3. Name the interval literal (A) in whichever scheme 2 settles: `i[x][in1_3]` if B and C are taken,
+   `x_in_1_3` otherwise.
+
+### 5. The user's decisions
+
+- whether baguette adopts GCS's and cake's names (B), and the bits with them (C): both change
+  PROOF-FORMAT §3, which is normative, and every recorded proof;
+- whether the `.opb` comments of D are always on or behind `--proof-comments`;
+- the spelling of the interval literal (A), once the above is settled.
+
+### 6. Corrections to D-0282 and its report
+
+D-0282 was written as if the order encoding were baguette's main one. It is not: since D-0201
+every eligible integer variable of width >= 2 is on bits, and the ladder holds only Booleans and
+width-1 variables, variables in the held families (element, table, all_different, gcc, cumulative
+and the others of D-0130 §3.4), variables with declared holes, and everything under
+`--bits-above none`.
+
+- Report §1 ("Today baguette names its events `x_ge_1 .. x_ge_15` (order encoding ...), or, on the
+  bits arm"): on the default configuration an eligible `x in 0..15` is `x_bit_0 .. x_bit_3`, with
+  `x_ge_v` minted in the proof on demand. The order spelling is the held variables' and
+  `--bits-above none`'s.
+- Report §4.1's count table ("order (today, ladder)", "bits (today)"): both exist today; the order
+  column describes the held variables.
+- Report §6.3 point 4 and D-0282 option (C) ("on a narrow domain the ladder gives one-`rup` bounds
+  across linear rows, which bits do not"): the premise is wrong for eligible variables, which are
+  already on bits and already prune through linear rows by `pol`. What (C) would add over the
+  default is moving the HELD variables to bits, which is (B) carried through family by family, so
+  (C) is not a separate option.
+- Report §5: the order arm's numbers stand as measurements of the ladder, i.e. of the held variables
+  and `--bits-above none`, not of a default run.
+
+What stands: the GCS findings, every measurement, the answer to "single `rup`", and the
+recommendation (B) with its staging, since its stages target exactly the held families.
+
+### 7. How to revert
+
+Nothing to revert in the solver: the branch adds a report, `bench/interval/names/` and this record.
