@@ -1138,7 +1138,7 @@ let combine_origin ctx n_summands divisor =
    [combine_line] builds the expression and the origin, with the operands emitted;
    [emit_combine] writes it. (The split served D-0158's share mode, which D-0172
    replaced by hash-consing.) *)
-let combine_line ~emit ctx summands divisor =
+let combine_line ~emit ctx c divisor =
   (* A [Weaken []] summand is a variable with NOTHING to weaken: declared on a single
      value (`var 7..7`), it has no order literal at all -- its whole contribution to the
      row is the constant the encoding already folded into the degree -- so
@@ -1156,18 +1156,18 @@ let combine_line ~emit ctx summands divisor =
         not (r.Explanation.lt_cited = [] && Explanation.lt_width r <= 0)
     | _ -> true
   in
-  (* The kept summands, left to right over the array (D-0284): each one's fragments
+  (* The kept summands of the [Combine] [c], left to right (D-0284): each one's fragments
      emitted and added in order, as [List.concat_map] then [List.fold_left Pol.add] did,
      and the count of expanded summands taken on the way. *)
   let expr = ref None and n = ref 0 in
-  Array.iter
+  Explanation.summands_iter
     (fun s ->
       if keep s then (
         n := !n + Explanation.summand_width s;
         List.iter
           (fun f -> expr := Some (match !expr with None -> f | Some a -> Pol.add a f))
           (emit_summand ~emit ctx s)))
-    summands;
+    c;
   let expr =
     match !expr with
     | None -> invalid_arg "Justify.emit: Combine must have at least one summand"
@@ -1178,8 +1178,8 @@ let combine_line ~emit ctx summands divisor =
      is live, holds two integers and not the summands. *)
   (expr, combine_origin ctx !n divisor)
 
-let emit_combine ~emit ~claim ctx summands divisor =
-  let expr, origin = combine_line ~emit ctx summands divisor in
+let emit_combine ~emit ~claim ctx c divisor =
+  let expr, origin = combine_line ~emit ctx c divisor in
   pol_stating ctx ~claim ~origin expr
 
 (* The fragment one [Linear_term] contributes to a bits-arm `pol`, shared by the
@@ -1257,7 +1257,7 @@ let order_summand ctx = function
    that the checker's accumulator stays short until the one addition of a row of Θ(w)
    terms. No division, no saturation: the pin reads the constraint as it is (D-0270
    section 3.1). *)
-let ladder_part ctx neg_facts_rev ~extra summands =
+let ladder_part ctx neg_facts_rev ~extra c =
   let add acc f = match acc with None -> Some f | Some a -> Some (Pol.add a f) in
   let t = ref None and rows_rev = ref [] in
   List.iter
@@ -1268,7 +1268,7 @@ let ladder_part ctx neg_facts_rev ~extra summands =
           match bits_summand_fragment ~ladder:true ctx neg_facts_rev s with
           | Some f -> t := add !t f
           | None -> ()))
-    (Explanation.expand_rows summands);
+    (Explanation.expand_rows c);
   let acc = List.fold_left add (List.fold_left add !t extra) (List.rev !rows_rev) in
   match acc with
   | Some e -> e
@@ -1296,7 +1296,7 @@ let emit_bits_resolve ctx ~origin ~(concludes : Reason.fact option) parts =
     List.exists
       (fun p ->
         match Explanation.force p with
-        | Explanation.Combine { summands; _ } -> Array.exists (order_summand ctx) summands
+        | Explanation.Combine _ as c -> Explanation.summands_exists (order_summand ctx) c
         | _ -> false)
       parts
   in
@@ -1309,9 +1309,8 @@ let emit_bits_resolve ctx ~origin ~(concludes : Reason.fact option) parts =
         (fun p ->
           match Explanation.force p with
           | Explanation.Model_row _ -> None
-          | Explanation.Combine { summands; _ } ->
-              Some
-                (Writer.pol w ~origin (ladder_part ctx neg_facts_rev ~extra:[] summands))
+          | Explanation.Combine _ as c ->
+              Some (Writer.pol w ~origin (ladder_part ctx neg_facts_rev ~extra:[] c))
           | other ->
               invalid_arg
                 (Printf.sprintf
@@ -1336,11 +1335,11 @@ let emit_bits_resolve ctx ~origin ~(concludes : Reason.fact option) parts =
     let part (e : Explanation.t) =
       match Explanation.force e with
       | Explanation.Model_row id -> Pol.id id
-      | Explanation.Combine { summands; divisor; _ } ->
+      | Explanation.Combine { divisor; _ } as c ->
           let frags =
             List.filter_map
               (bits_summand_fragment ctx neg_facts_rev)
-              (Explanation.expand_rows summands)
+              (Explanation.expand_rows c)
           in
           let expr = bits_sum frags in
           Pol.saturate (if divisor <= 1 then expr else Pol.div expr divisor)
@@ -1386,15 +1385,15 @@ let resolve_clause parts =
   List.iter
     (fun e ->
       match Explanation.force e with
-      | Explanation.Combine { summands; divisor = _; _ } ->
-          Array.iter
+      | Explanation.Combine _ as c ->
+          Explanation.summands_iter
             (function
               | Explanation.Linear_term r -> (
                   match Explanation.lt_lit r with
                   | Some l -> add (Lit.negate l)
                   | None -> ())
               | _ -> ())
-            summands
+            c
       | _ -> ())
     parts;
   List.rev !acc
@@ -1450,8 +1449,8 @@ let rec emit ctx (e : Explanation.t) : Writer.cid =
       memoized ctx e (fun () -> emit_linear ctx terms rhs)
   | Explanation.Cut { e1; e2; c1; c2; _ } ->
       memoized ctx e (fun () -> emit_cut ~emit ~claim:None ctx e1 e2 c1 c2)
-  | Explanation.Combine { summands; divisor; _ } ->
-      memoized ctx e (fun () -> emit_combine ~emit ~claim:None ctx summands divisor)
+  | Explanation.Combine { divisor; _ } ->
+      memoized ctx e (fun () -> emit_combine ~emit ~claim:None ctx e divisor)
   | Explanation.Deferred th -> (
       match live_line ctx th with
       | Some cid ->
@@ -1538,8 +1537,8 @@ let emit_stating ctx ~(claim : Opb.constr) (e : Explanation.t) : Writer.cid =
     match e with
     | Explanation.Cut { e1; e2; c1; c2; _ } ->
         emit_cut ~emit ~claim:(Some claim) ctx e1 e2 c1 c2
-    | Explanation.Combine { summands; divisor; _ } ->
-        emit_combine ~emit ~claim:(Some claim) ctx summands divisor
+    | Explanation.Combine { divisor; _ } ->
+        emit_combine ~emit ~claim:(Some claim) ctx e divisor
     | Explanation.Deferred _ -> go (Explanation.force e)
     | Explanation.Clause { lits = _; _ }
     | Explanation.Linear _ | Explanation.Model_row _ | Explanation.Decision _
@@ -1554,7 +1553,7 @@ let emit_stating ctx ~(claim : Opb.constr) (e : Explanation.t) : Writer.cid =
    row, every term weakened by its bridge or bound line, divided by the pruned term's
    coefficient, closed by the pruned variable's own atom. The module header's "BITS arm"
    says why the result is exactly the trace clause. *)
-let emit_bits_combine ctx ~origin ~(concludes : Reason.fact option) summands divisor =
+let emit_bits_combine ctx ~origin ~(concludes : Reason.fact option) c divisor =
   let w = ctx.writer and enc = ctx.encoding in
   let neg_facts_rev = ref [] in
   let claim_lit = Option.bind concludes Reason.lit_of_fact in
@@ -1566,7 +1565,7 @@ let emit_bits_combine ctx ~origin ~(concludes : Reason.fact option) summands div
   let wide_claim =
     match claim_lit with Some l -> wide_order ctx (Lit.owner l.Lit.v) | None -> false
   in
-  if wide_claim || Array.exists (order_summand ctx) summands then (
+  if wide_claim || Explanation.summands_exists (order_summand ctx) c then (
     (* D-0270 section 3: the ladder rule. A bits claim's atom line, or a wide order
        claim's bridge half, is multiplied by the divisor instead of added after a
        division. The terms at their declared bounds are free under the negated clause, so
@@ -1595,7 +1594,7 @@ let emit_bits_combine ctx ~origin ~(concludes : Reason.fact option) summands div
             let b1, b2 = Encoding.ensure_atom enc w owner v in
             [ Pol.mul (Pol.id (if l.Lit.positive then b2 else b1)) d ]
     in
-    let expr = ladder_part ctx neg_facts_rev ~extra summands in
+    let expr = ladder_part ctx neg_facts_rev ~extra c in
     let clause = Option.to_list claim_lit @ List.rev !neg_facts_rev in
     Encoding.note_bits_ladder enc ~rup:false;
     let cid = Writer.pol_concluding w ~origin ~claim:(Opb.clause clause) expr in
@@ -1606,7 +1605,7 @@ let emit_bits_combine ctx ~origin ~(concludes : Reason.fact option) summands div
     let frags =
       List.filter_map
         (bits_summand_fragment ctx neg_facts_rev)
-        (Explanation.expand_rows summands)
+        (Explanation.expand_rows c)
     in
     let expr = bits_sum frags in
     let expr = if divisor <= 1 then expr else Pol.div expr divisor in
@@ -1652,7 +1651,7 @@ let rec is_bits_derivation (e : Explanation.t) =
     | Explanation.Weaken _ | Explanation.Defining _ -> false
   in
   match Explanation.force e with
-  | Explanation.Combine { summands; divisor = _; _ } -> Array.for_all summand summands
+  | Explanation.Combine _ as c -> Explanation.summands_for_all summand c
   | Explanation.Resolve { parts; _ } ->
       List.for_all
         (fun p ->
@@ -1677,8 +1676,8 @@ let rec is_bits_derivation (e : Explanation.t) =
 let emit_bits_pruning ctx ~origin ~(concludes : Reason.fact option) (e : Explanation.t) :
     Writer.cid * Lit.t list =
   match Explanation.force e with
-  | Explanation.Combine { summands; divisor; _ } ->
-      emit_bits_combine ctx ~origin ~concludes summands divisor
+  | Explanation.Combine { divisor; _ } as c ->
+      emit_bits_combine ctx ~origin ~concludes c divisor
   | Explanation.Resolve { parts; _ } -> emit_bits_resolve ctx ~origin ~concludes parts
   | other ->
       invalid_arg

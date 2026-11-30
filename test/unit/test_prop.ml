@@ -255,8 +255,11 @@ let verify_combine ?(strict = true) test_name store bounds terms expl ~excluded 
     check (Printf.sprintf "%s: %s" test_name msg) cond
   in
   match expl with
-  | Explanation.Combine { summands; divisor; _ } when Array.length summands > 0 ->
-      let base = summands.(0) and rest = List.tl (Array.to_list summands) in
+  | Explanation.Combine { divisor; _ } as c
+    when match Explanation.summands_list c with [] -> false | _ :: _ -> true ->
+      let base, rest =
+        match Explanation.summands_list c with s :: r -> (s, r) | [] -> assert false
+      in
       let expected_divisor =
         match excluded with None -> 1 | Some idx -> abs (fst (List.nth terms idx))
       in
@@ -3704,7 +3707,8 @@ let test_ix6_justification_snapshot () =
 
 let rec render_deep e =
   match Explanation.force e with
-  | Explanation.Combine { summands; divisor; _ } ->
+  | Explanation.Combine { divisor; _ } as c_ ->
+      let summands = Explanation.summands_list c_ in
       Printf.sprintf "combine(%s)/%d"
         (String.concat " + "
            (List.map
@@ -3719,7 +3723,7 @@ let rec render_deep e =
                 | (Explanation.Weaken _ | Explanation.Defining _ | Explanation.Rows _) as
                   w ->
                     Explanation.summand_to_string w)
-              (Array.to_list summands)))
+              summands))
         divisor
   | Explanation.Cut { e1 = a; e2 = b; c1; c2; _ } ->
       Printf.sprintf "cut(%d*%s + %d*%s)" c1 (render_deep a) c2 (render_deep b)
@@ -3757,8 +3761,8 @@ let test_ix6_cross_conflict_snapshot () =
        [classify_conflict] tells this path from the row's own slack conflict. *)
     let is_cross =
       match Explanation.force c.Store.c_why with
-      | Explanation.Combine { summands; divisor = 1; _ } -> (
-          match Array.to_list summands with
+      | Explanation.Combine { divisor = 1; _ } as d -> (
+          match Explanation.summands_list d with
           | Explanation.Term (1, Explanation.Model_row _) :: summands ->
               List.exists
                 (function
@@ -6131,11 +6135,10 @@ let alldiff_level_scene ~root_bounds =
   (try Sys.rmdir dir with _ -> ());
   let n_defining =
     match expl with
-    | Explanation.Combine { summands; divisor = _; _ } ->
+    | Explanation.Combine { divisor = _; _ } as c_ ->
+        let summands = Explanation.summands_list c_ in
         List.length
-          (List.filter
-             (function Explanation.Defining _ -> true | _ -> false)
-             (Array.to_list summands))
+          (List.filter (function Explanation.Defining _ -> true | _ -> false) summands)
     | _ -> -1
   in
   (Store.level store, n_defining)
@@ -9344,7 +9347,8 @@ let test_member_brute_force () =
       if e.Store.ahead then (
         incr ahead;
         match Explanation.force (Store.explanation store e) with
-        | Explanation.Combine { summands; divisor = m; _ } ->
+        | Explanation.Combine { divisor = m; _ } as c_ ->
+            let summands = Explanation.summands_list c_ in
             (* M7-T34: [pre], the threshold lemmas, each a [Clause] followed by the
                [Weaken] that cancels it; then the line's own summands, every coefficient
                [k] = 1 + the degree the weakening costs, divided by [k] times their
@@ -9372,7 +9376,7 @@ let test_member_brute_force () =
                   pre (s + List.length l - 1) rest
               | rest -> (s, rest)
             in
-            let s, rest = pre 0 (Array.to_list summands) in
+            let s, rest = pre 0 summands in
             let k = s + 1 in
             let clauses = ref 0 and rows = ref 0 in
             List.iter

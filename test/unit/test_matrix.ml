@@ -405,7 +405,7 @@ let walk_explanation e =
     | Explanation.Cut { e1 = a; e2 = b; c1 = _; c2 = _; _ } ->
         go ~in_pol:true a;
         go ~in_pol:true b
-    | Explanation.Combine { summands; divisor = _; _ } ->
+    | Explanation.Combine { divisor = _; _ } as c_ ->
         List.iter
           (function
             | Explanation.Term (_, e) -> go ~in_pol:true e
@@ -416,7 +416,7 @@ let walk_explanation e =
             | Explanation.Defining _ -> ()
             (* D-0275: a run of model rows, read expanded below *)
             | Explanation.Rows _ -> ())
-          (Explanation.expand_rows summands)
+          (Explanation.expand_rows c_)
     (* M8-bits-encoding-T3 (D-0134): a choice derivation is one `pol` over its parts. *)
     | Explanation.Resolve { parts; _ } -> List.iter (go ~in_pol:true) parts
     | Explanation.Deferred _ -> ()
@@ -518,8 +518,8 @@ let classify_conflict obs store e =
             List.exists
               (fun c ->
                 match Explanation.force c with
-                | Explanation.Combine { summands; _ } -> (
-                    match Array.to_list summands with
+                | Explanation.Combine _ as c -> (
+                    match Explanation.summands_list c with
                     | Explanation.Term (1, Explanation.Model_row r') :: _ -> r' = row
                     | _ -> false)
                 | _ -> false)
@@ -529,8 +529,8 @@ let classify_conflict obs store e =
   in
   match Explanation.force e with
   | Explanation.Clause { lits = _; _ } -> obs.ne_conflict <- true
-  | Explanation.Combine { summands; divisor = 1; _ } -> (
-      match Array.to_list summands with
+  | Explanation.Combine { divisor = 1; _ } as c -> (
+      match Explanation.summands_list c with
       | Explanation.Term (1, Explanation.Model_row row) :: _ as summands ->
           if same_row_cited row summands then obs.cross_conflict <- true
           else (

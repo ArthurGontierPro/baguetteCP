@@ -914,7 +914,7 @@ let cited_ids (e : Explanation.t) : int list =
   let rec go (e : Explanation.t) =
     match e with
     | Explanation.Model_row id -> add id
-    | Explanation.Combine { summands; divisor = _; _ } -> Array.iter summand summands
+    | Explanation.Combine _ -> Explanation.summands_iter summand e
     | Explanation.Cut { e1 = a; e2 = b; c1 = _; c2 = _; _ } ->
         go a;
         go b

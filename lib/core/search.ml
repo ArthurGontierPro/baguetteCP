@@ -2223,7 +2223,7 @@ let wipe_after_nogood ctx ~lvl ~nogood =
    it. *)
 let weakened_row_only (e : Explanation.t) =
   match Explanation.force e with
-  | Explanation.Combine { summands; divisor = _; _ } ->
+  | Explanation.Combine _ as c ->
       let rows =
         List.filter
           (function
@@ -2235,10 +2235,10 @@ let weakened_row_only (e : Explanation.t) =
                 false
             (* D-0275: two rows or more, never the one row this asks for *)
             | Explanation.Rows _ -> true)
-          (Explanation.expand_rows summands)
+          (Explanation.expand_rows c)
       in
       List.length rows = 1
-      && Array.for_all
+      && Explanation.summands_for_all
            (function
              | Explanation.Weaken _ -> true
              (* An uncited term is the declared-range weakening (D-0132 section 2.4, the
@@ -2250,7 +2250,7 @@ let weakened_row_only (e : Explanation.t) =
                  | _ -> false)
              | Explanation.Rows _ -> true
              | Explanation.Defining _ -> false)
-           summands
+           c
   | _ -> false
 
 let close_root_conflict ctx trace store (c : Store.conflict) =

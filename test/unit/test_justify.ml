@@ -2500,8 +2500,10 @@ let test_shared_d0277 () =
         in
         ignore (Justify.emit ctx wb : Writer.cid);
         let pair_of = function
-          | Explanation.Combine { summands = [| _; Explanation.Weaken ps |]; _ } ->
-              List.find_opt (fun (k, _) -> k = 1) ps
+          | Explanation.Combine _ as c -> (
+              match Explanation.summands_list c with
+              | [ _; Explanation.Weaken ps ] -> List.find_opt (fun (k, _) -> k = 1) ps
+              | _ -> None)
           | _ -> None
         in
         check "d0277: two written Weakens hold one pair of one content"

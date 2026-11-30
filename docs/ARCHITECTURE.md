@@ -340,7 +340,7 @@ type t =
   | Linear of (int * Lit.t) list * int   (* a PB constraint sum a_i l_i >= b *)
   | Cut of t * t * int * int             (* c1 * e1 + c2 * e2, the single-row combination *)
   | Model_row of int                     (* a model constraint of the .opb, cited by id *)
-  | Combine of summand array * int       (* sum of summands, then divide: one pol step (D-0013) *)
+  | Combine of summand list * int        (* sum of summands, then divide: one pol step (D-0013) *)
   | Resolve of t list                    (* saturated derivations summed: resolution in one pol (D-0134) *)
   | Deferred of thunk                    (* computed only if actually needed *)
 ```
@@ -385,13 +385,16 @@ list is ever put back); and the bits arm lets go of a linear row's flat derivati
 trace line is written (`Explanation.forget`). No reader asks for the identity of a `Term`, a
 literal or a pair, so the proof is the same bytes.
 
-**A `Combine`'s summands are an array** (M21-memory-T4, D-0284): its canonical pieces in order,
-one word each where a list cell was three. `Explanation.combine` still takes the producer's
-list, looks the build up in the table first (`Hc.find_combine`), and copies the list into the
-node's own array only when the table does not answer it. Every reader walks the array from
-index 0 up, the order it walked the list in, and the array is written after the build only by
-the pooling above, with an equal summand; so the proof is the same bytes. The layout, its
-invariant and the argument are in `explanation.ml` above `combine`.
+**A written `Combine`'s summands are an array** (M21-memory-T4, D-0284). A `Combine` is built
+with the producer's canonical list (`pieces`); when it enters the hash-consing table, its line
+written, `Explanation.pack` copies the list into an array of exactly as many (`packed`), one
+word per summand where a list cell was three, and drops the list. A build the table answers, or
+one never written, pays what it paid before: packing at the build put the bits arm's wide
+derivations (over 256 summands) straight into the major heap and raised nmseq's peak by 1 GB.
+Readers go through `summands_iter`, `summands_exists`, `summands_for_all`, `summands_list` and
+`expand_rows`, which read either field from the first summand to the last, the order the list
+was walked in, so the proof is the same bytes. The layout, its invariant and the argument are
+in `explanation.ml` above `combine`.
 
 **Settled**: the question this section used to leave open, whether `Cut` and `Deferred` are
 enough or explanations should take other explanations as arguments (D-0003), was resolved by
