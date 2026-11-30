@@ -21,7 +21,6 @@ of it to every session and stopping at a broken line before it even reached the 
 |---|---|---|---|
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
 | M19-config-T17 then M19-config-T16 (D-0286: probing, the cap inside a probe, a scaled budget, the order; D-0287: two propagation classes) | lib/core/probe.ml, lib/core/engine.ml, lib/core/propagator.ml (the class field only), bin/main.ml (usage text of the two switches), test/unit/test_search_strategy.ml and test_engine.ml, docs/DECISIONS.md (append), docs/ROADMAP.md (two rows), bench/tuning/ | agent-diag (worktree /scratch/arthur/wt-diag, wave131-probe then wave132-classes) | 2026-11-30 |
-| M19-config-T15 (D-0292: `rec` under `--cdcl`, the LBD recomputed after minimisation; measurement, switches only) | lib/core/learn.ml, lib/core/retention.ml (the LBD of a minimised clause only), test/unit/test_learn.ml, docs/DECISIONS.md (append D-0292), docs/ROADMAP.md (one row), bench/tuning/ | agent-rec (worktree /scratch/arthur/wt-rec, wave137-rec) | 2026-11-30 |
 | M8-bits-encoding-T4 re-measured (D-0294: `--bits-above none` against the default on the held-out set, interleaved, documents only) | docs/DECISIONS.md (append D-0294), bench/tuning/ (campaign scripts) | agent-compare (worktree /scratch/arthur/wt-compare, wave139-compare4) | 2026-11-30 |
 
 ## Cross-session requests
@@ -522,6 +521,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M19-config-T15 (D-0292): `rec` under `--cdcl` and the LBD after minimisation | agent-rec (wave137-rec) | 2026-11-30 | LBD already taken after minimisation; on the same conflicts `rec` lowers it 0.25 level and moves the CDCL asserting level on 0.65 % of clauses. 960-run campaign (80 inst x 6 arms x 2 modes): `rec` gains answers, time gm 0.88-0.95, intervals across 1, the rule fails under both searches. Only code: `BAGUETTE_DIAG` counters in learn.ml, diff lanes equal. NOT merged. |
 | M22-review-T8 (D-0293): `.mli` for Store, Explanation, Justify, Writer, Encoding | agent-split (wave138-mli) | 2026-11-30 | Store.t, Writer.t, Encoding.t abstract; Store.entry/conflict, Explanation.t/line, Justify.ctx private; a node's line written through Explanation.For_justify only; test-only values under For_tests. Byte-identical (996 runs x 5 modules, diff lanes equal), instructions per node within 0.1 %. NOT merged. |
 | M22-review-T10, two of three (D-0291): `Compile.compile` and `Builder.build_constraint` split per family | agent-split (wave136-split) | 2026-11-30 | One context record each (`Compile.ctx`, `Builder.ctx`); compile 2 018 -> 102 lines, build_constraint 413 -> 61, longest now `post_inverse` 152. Byte-identical on 996 runs x 5 steps, diff lanes equal. `parse_args` left. NOT merged. |
 | M19-config (D-0279, third held-out campaign: BAGUETTE_ARITH_SPLIT=bits against values) | agent-compare (`wave125-compare3`, not merged) | 2026-11-30 | **D-0279 [AUTONOME].** 400 held-out instances, off / off-b / bits x two modes, 300 s, fataepyc-06: bits does not pass the rule (net +1 verified with proof, 0 without), the default stays values; where bits acts (54 instances) its share is 0.62 / 0.66; inert elsewhere (331 identical at 2 000 nodes, 15 void, 0 different); no proof rejected; 4.27 TB written and deleted. `/cluster/arthur/baguette-results/compare3/`. |
@@ -809,6 +809,11 @@ section 1. Shares are inclusive, of the whole run.
 | M19-config-T13, the gap lines of element and table when the checker needs them (D-0288) | agent-holes (`wave133-holes`, not merged) | 2026-11-30 | **D-0288.** No default changed. `none` (no gap line) refused on 13 model-suite runs; `BAGUETTE_HOLE_LINES=lazy` (line at first named citation) passes models, diff lane (55 changed proofs VERIFIED, search counters equal) and debug lanes (377/377 byte-equal), but veripb refuses 1 of 150 held-out proofs (2020_stable-goods_s-d6, a hole read by a second element over one index). Rule fails; `lazy` documented as an unsound measurement knob |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-rec, `wave137-rec`, D-0292): M19-config-T15, `rec` under both searches, NOT merged
+
+- Only code: `diag: lbd` (BAGUETTE_DIAG=1, stderr) in lib/core/learn.ml, the LBD and the second-highest level of each clause with and without the selected rules, on the same conflict. Off, no byte moves (diff lanes 393/393 and 377/377 equal). Campaign scripts and results in `bench/tuning/rec/`, runs in `/cluster/arthur/baguette-results/rec/`.
+- Finding: D-0283's two channels are narrow because recursive minimisation removes literals at levels the clause keeps (LBD -0.25, asserting level moved on 0.65 % of CDCL clauses), not because of the search. The rule fails under both searches on the interval (time gm 0.94/0.88 default, 0.95/0.89 `--cdcl`). The next lever is Glucose's dynamic LBD (D-0292 section 6). 1 265 GB of proof written and deleted.
 
 ### 2026-11-30 (agent-split, `wave138-mli`, D-0293): M22-review-T8, interfaces for the five central modules, NOT merged
 

@@ -39471,3 +39471,138 @@ Every difference is within 0.1 %, of either sign. Release binaries: base `b9633c
 
 Revert the five `M22-review-T8:` module commits on `wave138-mli`. The call-site changes
 outside the five modules are in the same commits.
+
+## D-0292  M19-config-T15: `rec` under both searches, its LBD and its asserting level measured on the same conflicts. The two channels D-0283 named are narrow because of what the minimisation removes, under either search. The rule fixed before the runs does not pass under either search. No default changes, the `BAGUETTE_DIAG=1` counters are the only code
+
+### 1. Context
+
+D-0283 found that `BAGUETTE_MINIMISE=rec` removes 22.5 % of a learned clause's literals for 1.7 % of the run and gains
+little, and gave two reasons. The default search backjumps on the decision closure (`Learn.levels`), so a shorter
+clause jumps no further. And 84 % of the minimised clauses keep an LBD above 6, so the `tiered` retention (D-0226)
+evicts them. The user's line (2026-11-30) is that these techniques stay and are made to pay. This record tests both
+reasons, and runs `rec` under `--cdcl` (D-0219), where the jump is the clause's asserting level.
+
+### 2. Is the LBD taken before or after minimisation?
+
+After, and over the minimised clause's literals. `Learn.at_conflict` sets `l_lbd` from `levelled`, the clause after
+`Analysis.minimise_cut` and after `minimise_with` (lib/core/learn.ml, the `l_lbd` field's comment says why, since
+M2-L4), and `Retention.add` reads `Learn.lbd` in both searches (the PB row carries the LBD of the clause of its
+conflict). So no recomputation was missing, and D-0283's 84 % is already a figure after minimisation. What
+baguette does not have is Glucose's DYNAMIC update, the LBD recomputed when a clause takes part in a later analysis.
+lib/core/retention.ml records that absence (it needs a hook in lib/core/analysis.ml). It is a separate lever,
+not measured here.
+
+The new counters (`diag: lbd`, `BAGUETTE_DIAG=1` only, stderr) take, for every learned clause, the LBD and the
+second-highest level of the clause WITHOUT the selected rules (the 1UIP cut through `minimise_with`, what `off`
+would learn from the same conflict) and of the clause as learned. Same conflicts, so the comparison carries no
+tree perturbation. On the campaign's 78 instances with at least 100 learned clauses (`rec` arms, no proof):
+
+| search | LBD <= 2 without / with `rec` | LBD <= 6 without / with | mean LBD (16 = 16+) | clauses whose asserting level moved | levels dropped when it moved |
+|---|---|---|---|---|---|
+| default | 1.1 % / 1.4 % | 13.2 % / 15.0 % | 12.14 / 11.90 | 1.44 % | 4.29 |
+| `--cdcl` | 1.6 % / 2.0 % | 18.5 % / 21.0 % | 11.57 / 11.30 | 0.65 % | 1.35 |
+
+`rec` removes a fifth of the literals and lowers the LBD by a quarter of a level. The share the `tiered` policy
+keeps (LBD at most 6) grows by 2 points out of 13 to 18. A likely reason, consistent with these numbers and not
+proved here, is the rule itself. A literal is removed when the other literals of the clause imply it, and the
+abstract-level filter only follows reasons whose levels the clause already names, so a removal lowers the LBD only
+when it takes the last literal of its level. The 84 % of D-0283 is therefore a property of the clauses the 1UIP
+cut produces here (their mean LBD is 12 before any minimisation), and not something minimisation could fix.
+
+### 3. Under `--cdcl`, does `rec` jump further?
+
+On the same conflict, almost never. The asserting level moves on 0.65 % of the clauses, by 1.35 levels on average.
+Across runs (`BAGUETTE_CDCL_STATS=1`, levels skipped below d - 1 per resume, no proof, 78 runs per arm):
+
+| arm | mean jump, pooled | median per instance | resumes that skip a level | instances where the arm jumps further / shorter / same (against `off`) |
+|---|---|---|---|---|
+| `--cdcl` off | 1.263 | 0.988 | 20.3 % | - |
+| `--cdcl` off again | 1.253 | 0.976 | 20.3 % | 13 / 7 / 58 |
+| `--cdcl` rec | 1.431 | 1.064 | 19.5 % | 47 / 27 / 4 |
+| default off | 0.259 | 0.117 | 5.8 % | - |
+| default off again | 0.252 | 0.117 | 5.6 % | 13 / 12 / 53 |
+| default rec | 0.254 | 0.110 | 4.8 % | 35 / 40 / 3 |
+
+Under `--cdcl` the `rec` runs jump 13 % further on average, and further on 47 instances against 27. Since the same
+conflict's asserting level almost never moves, that is the tree being different (other conflicts), not the clause's
+channel. Under the default search the jump does not move, as D-0283 said.
+
+### 4. The campaign
+
+80 instances: D-0283's 60 (`bench/tuning/diag/instances.lst`) and 20 from `bench/tuning/heldout.lst` whose family
+the 60 lack (sha1 order of the family, then of the id, `bench/tuning/rec/select.py`, fixed before the runs). Six
+arms (default `off`, `off` again, `rec`, `--cdcl` `off`, `off` again, `rec`, all else default) x two modes, each
+instance's twelve runs adjacent with the arm order rotated (D-0267's interleave), 300 s, `--stats --max-heap-mb
+8192`, `BAGUETTE_DIAG=1 BAGUETTE_CDCL_STATS=1` in every arm, scope `MemoryMax=16G`, at most 24 at once and none
+launched while arthur's solver and veripb processes reached 88 (the campaign waited for under 60 to start), veripb
+3.0.2 at 3 600 s on every complete answer, proofs deleted after their check. 960 runs, 2026-11-30 19:44 to 22:52 UTC,
+release binary `2d9589fc76470f955c41613e529d135a` (`wave137-rec` at `7150a8c7`, main `26263806` with D-0278 plus the
+counters). 186 proofs VERIFIED, 0 rejected, 9 checks timed out at 3 600 s (pentominoes 07, pentominoes-int 04,
+pentominoes-zayenz, rotating-workforce Example1242, in several arms). **1 265 GB of proof written** and deleted, the
+largest 11.4 GB (perfect_square 195). No answer disagrees across arms.
+
+Complete answers (verified with proof), and on instances both arms complete the ratio ARM / `off`, geometric mean
+with its 95 % bootstrap interval over instances (n). Last column, optimisation instances neither completes, best
+objective at 300 s, arm better / `off` better / equal:
+
+| search | mode | arm | complete | both / only off / only arm | time | instructions | unfinished |
+|---|---|---|---|---|---|---|---|
+| default | no proof | off again | 40 (off 39) | 39 / 0 / 1 | 1.029 [1.006, 1.056] (39) | 1.000 [1.000, 1.000] | 1 / 2 / 33 |
+| default | no proof | rec | 44 | 35 / 4 / 9 | 0.939 [0.603, 1.498] (35) | 0.912 [0.596, 1.442] | 8 / 15 / 7 |
+| default | proof | off again | 28 (off 30) | 28 / 2 / 0 | 0.964 [0.929, 1.000] (28) | 1.000 [1.000, 1.000] | 3 / 1 / 38 |
+| default | proof | rec | 31 | 26 / 4 / 5 | 0.883 [0.619, 1.272] (26) | 0.879 [0.623, 1.258] | 13 / 13 / 12 |
+| `--cdcl` | no proof | off again | 44 (off 44) | 44 / 0 / 0 | 1.015 [0.976, 1.058] (44) | 1.000 [1.000, 1.000] | 1 / 1 / 32 |
+| `--cdcl` | no proof | rec | 45 | 39 / 5 / 6 | 0.950 [0.746, 1.227] (39) | 0.948 [0.748, 1.227] | 8 / 11 / 9 |
+| `--cdcl` | proof | off again | 32 (off 32) | 32 / 0 / 0 | 1.011 [0.969, 1.057] (32) | 1.000 [1.000, 1.000] | 1 / 2 / 37 |
+| `--cdcl` | proof | rec | 33 | 28 / 4 / 5 | 0.892 [0.716, 1.130] (28) | 0.879 [0.721, 1.091] | 14 / 11 / 11 |
+
+The two `off` arms agree to the instruction on every common instance. The two answers the second default `off`
+loses with proof are time-limit edges (nonogram dom_10 at 271 s, binpack 11 at 289 s, both past 300 s the second
+time), so the noise floor with proof is load near the limit. `rec`'s gains and losses are spread,
+not a family. costas-array 16 is lost in all four cells, kidney-exchange 3_20_0.30 gained in three. On unfinished
+optimisation instances `rec` moves the best objective on two thirds of them, in both directions, where the noise arm
+moves three in forty.
+
+### 5. The rule, fixed before the runs
+
+`rec` is a candidate default under a search if, against `off` under that search, in both modes, (a) it loses no
+complete verified answer beyond the noise floor (n(rec) >= n(off) - |n(off) - n(off again)|), and (b) its
+geometric-mean time ratio on commonly solved instances is under 0.97 with an interval wholly under 1.
+
+- Default search: (a) passes in both modes (+5 and +1 answers). (b) fails, 0.939 [0.60, 1.50] and 0.883 [0.62, 1.27].
+  **The rule does not pass.**
+- `--cdcl`: (a) passes in both modes (+1 and +1). (b) fails, 0.950 [0.75, 1.23] and 0.892 [0.72, 1.13].
+  **The rule does not pass.**
+
+The point estimates are on the side of `rec` in all four cells (5 to 12 %), as in D-0283. The intervals are the
+instance-to-instance spread of a perturbed tree (instructions carry no load noise, the noise arm is exactly 1.000), and
+they are narrower under `--cdcl` (about +-25 %) than under the default search (about +-45 %). At that spread an
+effect of 10 % needs several hundred commonly solved instances to exclude 1.
+
+### 6. What this says about making `rec` pay
+
+Neither channel is closed by the search. Both are narrow because of what the rule removes. A literal implied by the
+rest of the clause sits, almost always, at a level the clause keeps, so neither the LBD nor the second-highest level
+moves. What `rec` does buy is a shorter clause on the same levels, which is cheaper to propagate and to write. That
+gain is per node and small (D-0283 section 4). The levers that act on the retention and the jump directly are
+elsewhere. Proposed, not opened:
+
+1. Glucose's dynamic LBD, the LBD recomputed when a learned clause takes part in an analysis (the hook in
+   lib/core/analysis.ml that retention.ml says is missing). It acts on the tier, which is where the 84 % is.
+2. If `rec` is to be judged again, judge it under `--cdcl` and with proof, where both its point estimate (0.89) and
+   its interval are tightest, on a set of instances both arms solve in 10 to 300 s, rather than on more instances of
+   the present mix.
+
+### 7. Checks
+
+`dune build --root . bin/ test/` clean after merging main `c45e1999` (D-0293's interfaces, nothing hidden is used,
+no `.mli` changed). `check_fmt.sh` clean. `check_test_widths.py` clean. `dune runtest --root . --force` under 4 GB:
+5 916 ok, 0 FAIL, peak RSS 180 MB. `run_model_tests.sh` 307 passed. `free_model_tests.sh` 307 passed, 0 failed.
+`check_determinism.sh` 614 model runs and 8 instance runs identical. `diff_lane.sh --tier all -j 6` 393 of 393 runs
+equal the reference, `--debug` 377 of 377. Unset, `BAGUETTE_DIAG` costs one boolean test per learned clause more
+than before. Set, the shadow costs one `minimise_with` over the unminimised cut per learned clause, in every arm.
+
+Files: `bench/tuning/rec/` (`select.py`, `instances.lst`, `mkjobs.py`, `job.sh`, `sched.sh`, `analyse.py`,
+`results.md`). Runs, binary, md5 and check logs in `/cluster/arthur/baguette-results/rec/`.
+
+**Revert**: `git revert` of `7150a8c7` (the counters). Nothing else in the solver changed.
