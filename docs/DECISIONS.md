@@ -38076,3 +38076,211 @@ literals do not replace D-0265's step 1 (the solver-side bulk gap), which is ind
 ### 6. How to revert
 
 Nothing to revert in the solver. The branch adds a report, `bench/interval/` and this record.
+
+## D-0283  [AUTONOME] M19-config-T12: why `rec`, `classes` and `probe` gain nothing. Diagnosis per switch and per instance, from the runs of D-0252 and D-0267 and a 720-run diag campaign. No default changes; the counters behind `BAGUETTE_DIAG=1` are the only code
+
+**Status**: DONE on `wave128-diag` (agent-diag, 2026-11-30), not merged. Base: main `ee263b74`. Touches
+`lib/core/engine.ml` (`class_table`), `lib/core/learn.ml` (the `diag: minimise` line), `bin/main.ml` (the
+`diag: classes` line), all three behind `BAGUETTE_DIAG=1` and invisible without it; `bench/tuning/diag/`
+(scripts, tables, README). Runs and tables: `/cluster/arthur/baguette-results/diag/`.
+
+### 1. Context and question
+
+D-0252 (fixed default) and D-0267 (free default) kept `BAGUETTE_MINIMISE=rec`, `BAGUETTE_PRIORITY=classes` and
+`BAGUETTE_PROBE=root` off by D-0251's rule, which counts verified complete answers on 400 held-out instances
+against a noise floor of about 3. The user (2026-11-30): these are things a solver wants, they stay on main, find
+out WHY they do not pay. The rule cannot see a speed-up on the instances both arms solve, nor a cost per node on
+the instances neither solves. This record measures both, then what each technique does per instance.
+
+### 2. Method
+
+- **Step 1, existing data, no new run.** Every run of D-0252 (`compare/camp/out.tgz`: arms `off rec cls bth`
+  interleaved, then `off2 prb` interleaved hours later on another binary) and of D-0267 (`compare2/camp/out.tgz`:
+  `off offb rec cls prb fix`, all interleaved), unpacked under `/scratch/arthur/diag/x1`, `x2`.
+  `bench/tuning/diag/step1.py` reads status, wall time, `perf` instructions:u, the `--stats` counters (nodes,
+  LBD and width histograms, retention, runs per family). For each switch against `off` and against the second
+  `off` arm: on instances BOTH arms complete, the ratio ARM/BASE of wall time, nodes and instructions (median,
+  quartiles, geometric mean with a 95 % bootstrap interval over instances, counts above 1.2 and below 0.8); on
+  instances NEITHER completes, instructions per node and nodes reached; by family and by kind.
+- **What makes the comparison exact.** The search is deterministic, so on an instance both arms complete the
+  two `off` arms visit the same nodes and execute the same instructions: `off-b` against `off` is exactly 1.000
+  in nodes and instructions on all 107 and 90 such instances, and the wall time's noise is gm 1.018 / 1.015
+  (95 % [0.99, 1.05]). Instructions carry no load noise. So for every switch a gm of instructions away from 1
+  is the switch's, and its interval is the instance-to-instance spread, not the load.
+- **Step 2, counters, where step 1 is silent.** `BAGUETTE_DIAG=1` (new, stderr only): `diag: minimise` (learned
+  clauses, how many the selected rules shortened, the cut's literals, those ROOT and RECURSIVE removed, the CPU
+  seconds inside `Analysis.minimise_cut`), and `diag: classes` (instances, runs, effectful runs per cost class
+  of `Propagator.cost_class`, read at exit off the existing per-id counters, whatever the setting).
+  `BAGUETTE_PROBE_STATS=1` (D-0250's census line) for the probe. A campaign of 60 held-out instances
+  (`bench/tuning/diag/select.py`, the rule fixed before the runs: per family the instance with the largest
+  move of a switch in D-0267, 48 families; plus 12 instances no arm completed), six arms `off`, `offb`, `root`,
+  `rec`, `cls`, `prb`, `--no-proof` and with proof, 720 runs, each instance's twelve adjacent with the arm
+  order rotated (D-0267's interleave), 300 s, `--stats --max-heap-mb 8192`, scope `MemoryMax=16G`, at most 24
+  at once beside another agent's 40-run campaign (node load 64 to 93), veripb 3.0.2 at 3 600 s on every
+  complete answer, proofs deleted after their check.
+
+### 3. Step 1, the held-out runs beyond the count (`bench/tuning/diag/step1.md`)
+
+Instructions on instances BOTH arms complete, ARM / `off`, geometric mean and 95 % bootstrap interval (n):
+
+| switch | D-0267 free, no proof | D-0267 free, proof | D-0252 fixed, no proof | D-0252 fixed, proof |
+|---|---|---|---|---|
+| second `off` (noise) | 1.000 [1.000, 1.000] (107) | 1.000 (90) | 1.000 (79) | 1.000 (69) |
+| `rec` | 0.954 [0.81, 1.13] (103) | 0.926 [0.82, 1.06] (82) | 0.978 [0.951, 1.005] (78) | **0.960 [0.933, 0.984]** (68) |
+| `classes` | 1.065 [0.92, 1.26] (100) | 0.931 [0.81, 1.08] (82) | 0.998 [0.94, 1.06] (75) | **0.923 [0.858, 0.990]** (66) |
+| `probe` | 1.173 [0.98, 1.39] (104) | 1.025 [0.85, 1.21] (87) | 1.085 [0.86, 1.30] (82, vs off2) | 0.992 [0.80, 1.17] (71) |
+
+| switch, D-0267 | nodes gm, no proof | same tree | instr per node, both complete (N / P) | instr per node, NEITHER completes (N / P) | wall quartiles (N) | >1.2 / <0.8 (N) |
+|---|---|---|---|---|---|---|
+| `off-b` | 1.000 | 107 of 107 | 1.000 / 1.000 | 0.998 / 1.002 | [0.97, 1.05] | 8 / 2 |
+| `rec` | 0.999 [0.86, 1.18] | 5 of 103 | 0.955 / 0.964 | 0.986 / 0.998 | [0.70, 1.34] | 24 / 33 |
+| `classes` | 1.095 [0.93, 1.31] | 4 of 100 | 0.973 / 0.933 | 0.943 / 0.897 | [0.75, 1.55] | 39 / 25 |
+| `probe` | **0.675 [0.47, 0.89]** | 37 of 104 | 1.738 / 1.652 | 1.020 / 1.021 | [0.87, 1.64] | 38 / 23 |
+
+Read plainly:
+
+- **There is a speed-up the rule could not see, for `rec` and for `classes` with proof, and it is small.** Under the
+  fixed search, whose trees a switch perturbs less (21 of 78 trees identical under `rec`), `rec` is 4 % faster with
+  proof and 2 % without, `classes` 8 % faster with proof and flat without; the intervals with proof exclude 1. A
+  4 to 8 % gain moves a complete answer only for an instance finishing within the last 12 to 24 s of 300 s, so the
+  count of complete answers cannot register it, and the free search's perturbation buries it.
+- **Under the free default every switch is first a perturbation.** Only 4 or 5 of about 100 solved trees stay the
+  same under `rec` or `classes` (restarts and activity carry any change everywhere); the instance-level spread is
+  quartiles 0.70 to 1.34, 24 instances above 1.2 and 33 below 0.8 for `rec`, while the two `off` arms agree to the
+  instruction. The mean effect (gm 0.93 to 0.95 for `rec`) is a tenth of that spread, so 100 instances cannot pin
+  it (interval 0.81 to 1.13).
+- **Gains and losses do cancel across families**, and they are not family effects. Against `off`, `rec` is faster
+  (gm < 0.8) in 23 families and slower (> 1.2) in 17, `classes` 14 and 28, `probe` 17 and 24, against 1 and 5 for
+  the noise arm; the families at both ends are single instances that flip the other way in the other mode or the
+  other campaign (rotating-workforce Example1242 is x40 slower under `rec` and x47 under `classes`, a tree effect).
+  By kind, `probe` gains on satisfaction (gm 0.93 / 0.82) and loses on optimisation (MIN 1.15, MAX 1.52 without
+  proof).
+- **`probe` is not flat, it is two opposite effects.** It removes a third of the nodes (gm 0.675, interval below 1)
+  and pays more than that in its root pass: on the 37 solved instances where it changed nothing (same tree), it
+  costs gm 1.39 in instructions without proof and 1.25 with (median +1.35 s and +2.2 s, up to +21 s); where it
+  changed the tree, nodes fall to 0.54 and instructions rise to 1.07 (N) or fall to 0.91 (P).
+- **`classes` moves the work between classes** (runs per node by family name, D-0267, no proof): cheap x1.45, row
+  x0.92, learned PB rows x0.30, globals x0.42, all runs x1.11. With proof it also writes 10 % fewer `.pbp` bytes per
+  node (gm 0.901 on 372 instances, `rec` 0.985, `probe` 1.026, noise 1.001), which is where its proof-side gain comes
+  from (D-0246 section 6 predicted it).
+- **`rec` does not cost per node** on the runs that reach the limit (0.986 / 0.998), and it shifts the learned
+  clauses only a little: width 16 or more falls from 85 % to 75 % of clauses (median per instance), LBD at most 6,
+  the share the tiered policy keeps, rises from 11.8 % to 13.1 %, eviction from 0.68 to 0.66 of the clauses added.
+
+What step 1 could not tell: how many literals each rule removes per clause and what that costs in time; what the
+probe pass did (no census line was printed in either campaign); the runs per class with the engine's arity rule
+(the per-family table prints the top 14 families only, and a two-variable instance is `Cheap` whatever its family).
+Step 2 adds exactly those.
+
+### 4. Step 2, the diag campaign (`bench/tuning/diag/step2.md`)
+
+720 runs, 2026-11-30 15:10 to 17:24 UTC, release binary `e7defd8b` (`e7defd8b473b8316ba77bb3e1da8af02`, `wave128-diag`
+at `e437082c`, main `ee263b74` plus the counters). 142 proofs VERIFIED, 2 checks timed out at 3 600 s (both `rec`
+with proof, pentominoes-int 04 and pentominoes-zayenz), **none rejected**; 0.91 TB of proof written and deleted.
+The set is chosen for large moves, so its ratios are wider than step 1's and serve the counters, not the verdict.
+The noise arm again agrees exactly (35 and 23 solved, nodes and instructions 1.000, wall gm 1.010 and 1.020).
+
+**Minimisation** (per instance with at least 100 learned clauses, 58 of 60, no proof; median [q1, q3]):
+
+| arm | cut width (lits) | clauses shortened | lits removed per clause | share of lits removed | CPU in `minimise_cut` | share of the run | learned LBD <= 6 | width >= 16 |
+|---|---|---|---|---|---|---|---|---|
+| `off` | 34.9 [23.6, 76.8] | 0 | 0 | 0 | 0.03 s (the clock itself) | 0.03 % | 12.2 % | 81 % |
+| `root` | 33.1 [18.5, 60.5] | 37.5 % [12, 70] | 0.96 [0.3, 2.9] | 3.1 % [0.9, 9.8] | 0.08 s | 0.09 % | 15.4 % | 74 % |
+| `rec` | 31.7 [19.8, 60.6] | 79.7 % [63, 89] | 5.5 [2.5, 16.1] | 22.5 % [9.7, 31.9] | 2.2 s [0.45, 5.3] | **1.7 % [1.0, 4.7]**, max 8.8 % | 16.2 % | 66 % |
+
+**Probing** (60 instances, no proof; with proof alike): a failed literal on 50, 3.5 % of the probes fail; the pass
+costs a median 1.9 s of CPU (2.4 s with proof); the 5 M-run budget stops it on 38 of 60, and there it has probed a
+median 25 % of the candidates' bound literals (q1 2 %: steelmillslab probes 11 of 24 529 candidates,
+pentominoes-int 04 46 of 296 883 in 10.8 s); the 10 s CPU cap fires on 5 (9 with proof). On the 14 solved instances
+whose `off` run takes under 20 s, the pass costs a median **88 %** of that whole run (66 % with proof): cargo 0.6 ->
+2.7 s, ship-schedule 0.5 -> 2.0 s, rotating-workforce Example1242 4.9 -> 15.0 s (10 s of probing, no failed
+literal), network_50_cstr 4.4 -> 12.1 s. Where it pays it pays a lot (nonogram dom_10 189 -> 11 s, rubik 54 -> 6.6
+s, seat-moving sm-20-20-00 300 -> 91 s, OPT), and it perturbs as much the other way (stripboard 8.4 -> 241 s with
+113 failed literals). The pass touches neither the phases nor the activities (`Probe` backtracks with
+`Store.backtrack`, not `Search.undo_level`), so these swings are the root domains' doing. One defect: with proof,
+on MZNC connect 0018 the pass ran **299 s** of the 300 (`stopped=true`, 5.9 M runs against a 5 M budget), because
+both caps are read only between two probes and one failed probe's trace is long.
+
+**Cost classes** (engine classes with the arity rule, 59 instances, no proof; runs per node, median, and ratio gm):
+cheap 674 -> 844 (x1.55), row 118 -> 117 (x0.76), learned PB rows 22.8 -> 5.4 (x0.29), global 4.2 -> 1.4 (x0.42);
+the share of effectful runs does not move in any class (global 0.28 -> 0.29). Split by whether the instance runs a
+global at least once per node:
+
+| | n | instr per node | nodes | instructions |
+|---|---|---|---|---|
+| global >= 1 run/node, no proof | 30 | **0.779** | 1.243 | 0.969 |
+| global < 1 run/node, no proof | 29 | **1.075** | 0.981 | 1.054 |
+| global >= 1, with proof | 28 | 0.780 | 1.245 | 0.970 |
+| global < 1, with proof | 30 | 1.112 | 0.978 | 1.087 |
+| D-0267 neither completes, global >= 1 / < 1, no proof | 125 / 152 | 0.898 / 0.981 | | |
+| D-0267 neither completes, global >= 1 / < 1, proof | 128 / 150 | 0.843 / 0.946 | | |
+
+Per instance the extremes agree: rcpsp-wet (globals 7.9 -> 1.7 runs/node) 0.41 per node, depot-placement 0.24,
+ghoulomb 0.32, stripboard 0.23; with no global at all, zephyrus 2.02, train 2.06, portal 6.78, ma-path-finding 3.13
+per node (cheap runs x1.5 to x14). The extra nodes of the global instances (x1.24 here) do not hold up: D-0267 gives
+1.23 [0.93, 1.76] without proof and 0.98 with, D-0252 0.99 in both modes, and the learned clauses' width and LBD
+shares move by less than 0.01 under `classes` in every group.
+
+A side finding: learned PB rows run 22.8 times per node (median, `off`) and change a domain on 0.1 % of those runs.
+
+### 5. Conclusions, per switch
+
+- **`rec`** DOES remove a fifth of every learned clause's literals and shortens four clauses in five, for 1.7 % of
+  the run. It COSTS nothing net per node (the shorter clauses propagate a little cheaper, cheap runs, learned clauses among them, x0.97 in D-0267).
+  Its net is a 2 to 7 % speed-up on solved instances (significant with proof under the fixed search), invisible to
+  a count of complete answers and drowned in the free search's perturbation. It is small because neither of
+  MiniSat's two channels is open here. The default search backjumps on the decision closure (`Learn.levels`,
+  `Search` line 3425), not on the clause, so a shorter clause does not jump further. And the clause, 25 literals
+  after minimisation, still has an LBD above 6 in 84 % of cases, so the tiered policy evicts it as it evicted the
+  long one (0.66 against 0.68 of clauses added). MiniSat backjumps to the clause's second level and keeps
+  clauses by activity, so there both channels carry the gain (Sörensson and Biere 2009; Chuffed's source is not on
+  the node and was not checked).
+- **`root`** removes 3 % of the literals for 0.09 % of the run, the cheapest of the three. Its solved-instance gm
+  here (0.884 [0.72, 1.08]) is not separable from perturbation either.
+- **`classes`** DOES move the work it was built to move, and the gain lives in one kind of instance. Where a global
+  runs at least once per node, deferring it makes a node 10 to 22 % cheaper (0.78 in the diag set, 0.90 without proof
+  and 0.84 with on D-0267's unfinished runs, more with proof since fewer lines are written). Where no global runs,
+  there is nothing to defer, cheap propagators run x1.5 (up to x14), and a node is 8 to 11 % dearer in the diag set
+  and 2 to 5 % cheaper on D-0267's unfinished runs, so ordering `Cheap` before `Row` is at best neutral. The held-out
+  set has about as many instances of each kind (125 and 152 unfinished). On SOLVED instances the per-node gain is
+  then spent by the tree: with a global, nodes x1.23 [0.93, 1.76] and instructions x1.13 [0.84, 1.62] without proof,
+  x0.98 and x0.83 [0.64, 1.06] with (D-0267), the learned clauses' width and LBD unchanged. That is perturbation of
+  the free search, not a weaker propagation: under the fixed search (D-0252) the same instances keep their node
+  counts (0.99) and keep the gain (instructions 0.90 with proof, 0.97 without).
+- **`probe`** DOES what it should: a third fewer nodes on solved instances, failed literals on five instances in
+  six. It COSTS a fixed 2 to 10 s pass in store order, cut by a budget that covers a quarter of the candidates
+  where it binds, and that pass is most of the run on the many easy instances: +39 % of instructions on solved
+  instances it does not change. Net, the node saving and the pass cancel (gm 1.17 / 1.03, D-0267).
+
+### 6. Proposed rows (not opened, nothing implemented, no default changed)
+
+1. **`classes`, two classes.** Globals (and learned PB rows) last, every other instance in one FIFO in id order,
+   which is today's order. Expected from section 4: the per-node gain of the global instances kept (0.78 to 0.90),
+   the extra cheap runs of the others (x1.5, a node up to 11 % dearer) removed. Measure behind the same switch (a third value), on D-0267's set.
+2. **`probe`, a budget that scales and a cap that is polled.** The pass at most about 1 % of the time limit (or a
+   multiple of the root fixpoint's own runs), the CPU cap read inside a probe's propagation as the search's stop
+   is (connect 0018), and the candidates ordered by how much they constrain (Booleans and the objective's
+   variables first, or by watcher count) rather than store order. A cheap first look: rerun section 4's set with
+   `BAGUETTE_PROBE_BUDGET` at 500 k and `BAGUETTE_PROBE_CPU=2`, which needs no code.
+3. **`rec` under `--cdcl`**, where the backjump IS the clause's asserting level (D-0219), the channel the default
+   search closes. Same set, `BAGUETTE_CDCL=1` with `off` and `rec`. And whether `rec`, `classes` and `probe` should be
+   judged by a rule that counts solved-instance speed (instructions on instances both arms complete, the noise arm
+   showing it is exact) is the user's decision, not this record's.
+
+Restricting `rec` by clause width, which the brief named, is not pointed at: it costs 1.7 % of the run and its
+gain does not depend on the width it starts from.
+
+### 7. What was not measured
+
+Time per propagator class (only runs, the clock per run would cost what it measures). Whether the cheaper nodes
+of `classes` come from the globals or from learned PB rows run less (both move together). The fixed search was not
+re-run with the counters. Chuffed's and CP-SAT's probing and queue policies were not checked in their sources.
+
+### 8. Checks of the counters (OCaml changed)
+
+`dune build --root . bin/` clean; `check_fmt.sh` clean; `dune runtest --root . --force` under 4 GB: 5 839 ok, 0
+FAIL, peak RSS 180 MB; `run_model_tests.sh` 304 passed; `free_model_tests.sh` 304 passed, 0 failed;
+`check_determinism.sh` 608 model runs and 8 instance runs identical; `diff_lane.sh --tier all -j 8` 393 of 393
+runs equal the reference. Unset, `BAGUETTE_DIAG` costs one boolean test per conflict.
+
+**Revert**: `git revert` of `e437082c` (the counters); nothing else in the solver changed.
