@@ -17,8 +17,12 @@ against what baguette propagates.
 --min       the fewest instances a global must appear in to get a row (default 20).
 --mznlib    the library the NATIVE set is read from; default the mznlib/ of this checkout.
 
-Output on stdout: `#` lines (the run directory, the instance count and the native set), then
-one TAB-separated row per global. Exit 0; 2 with this text on stderr when <archive> or
+Output on stdout: `#` lines (the run directory, the instance count and the native set, and the
+`# decomposed:` count of instances calling at least one global outside that set, VAR-SET and
+VAR-FLOAT aside, which tools/compare/readme_table.py reads), then one TAB-separated row per global.
+With --mznlib set to another solver's library (GCS's minizinc/mznlib, Chuffed's share/minizinc/
+chuffed), the native set is that solver's: a global counts as native when the library has an
+fzn_<g> file for it, which is a redefinition and usually, not always, a call to a propagator. Exit 0; 2 with this text on stderr when <archive> or
 <lists-dir> is not given; a <runs-dir> with no results.tsv (or no arm --arm names) stops with a
 message and status 1.
 
@@ -67,6 +71,15 @@ geost geost_bb piecewise_linear span seq_precede_chain symmetric_all_different""
 ALIASES = {"all_different": ["alldifferent"]}
 FZN_FILE = re.compile(r"^fzn_(\w+?)(?:_int|_bool|_set)?\.mzn$")
 BODYLESS_BUILTIN = re.compile(r"^predicate\s+array_int_(\w+)\s*\([^=]*?\)\s*;", re.M | re.S)
+# A builtin the library redefines as a call to its own predicate (Chuffed's redefinitions-2.0.mzn:
+# array_int_maximum = chuffed_array_int_maximum) reaches that solver whole too (D-0281).
+ROUTED_BUILTIN = re.compile(r"^predicate\s+array_int_(\w+)\s*\([^=;]*?\)\s*=\s*\w+\s*\([^;]*?\)\s*;", re.M | re.S)
+# What the MiniZinc 2.10 standard library turns a call into before any solver library is
+# consulted, so a call is native when its target is (D-0281, read in the bundle's std/):
+# count = count_eq, lex_greater(eq) = lex_less(eq) with the arguments swapped, and
+# fzn_alldifferent_except_0 = alldifferent_except(vs, {0}).
+STD_ROUTES = {"count": "count_eq", "lex_greater": "lex_less", "lex_greatereq": "lex_lesseq",
+              "alldifferent_except_0": "alldifferent_except"}
 
 
 def native_from_mznlib(d):
@@ -78,9 +91,14 @@ def native_from_mznlib(d):
         if m:
             out.add(m.group(1))
         if f.endswith(".mzn"):
-            out.update(BODYLESS_BUILTIN.findall(open(os.path.join(d, f)).read()))
+            txt = open(os.path.join(d, f)).read()
+            out.update(BODYLESS_BUILTIN.findall(txt))
+            out.update(ROUTED_BUILTIN.findall(txt))
     for g in list(out):
         out.update(ALIASES.get(g, []))
+    for src, dst in STD_ROUTES.items():
+        if dst in out:
+            out.add(src)
     return out
 
 
@@ -190,6 +208,9 @@ def main(argv):
                 agg[g][st] += 1
     total = sum(len(u) for u, _ in per_year.values())
     print("# %d instances in %d editions; natives: %s" % (total, len(per_year), " ".join(sorted(NATIVE))))
+    # M17-bench-series-T7 (D-0281): the README's comparison row, per solver (run once per library).
+    dec = sum(1 for u, _ in per_year.values() for gs, _p, _k in u.values() if gs - NATIVE - {"VAR-SET", "VAR-FLOAT"})
+    print("# decomposed: %d of %d instances call at least one global outside the native set" % (dec, total))
     hdr = ["global", "instances", "problems", "native"]
     if runs:
         hdr += ["REFUSED", "OPT+UNSAT", "SAT-satisfied", "incumbent", "TIMEOUT-empty", "other", "complete%"]
