@@ -1019,6 +1019,10 @@ bound of 28 mismatches the best recorded upper bound of 29."*
 
 1. Run with `--proof-comments` — every rule is preceded by a `*` comment naming the
    propagator, the decision level, and the pruning.
+   The same switch puts reader comments in the `.opb` (D-0290): before each variable's
+   rows `* x = 1000 + 1 x_bit_0 + 2 x_bit_1, in 1000..1003` (bits, the offset `lo` the
+   rows never write) or `* x in lo..hi, order encoding`, and before each linear model
+   row its integer form `* x + y <= 2005`; row ids and the header's counts do not move.
 2. `veripb --trace` shows the rule that failed.
 3. Shrink: `scripts/shrink.sh MODEL` re-runs with propagators disabled one at a time to
    find which one emits the bad step.

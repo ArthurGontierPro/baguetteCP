@@ -2,22 +2,8 @@
    encodings they have been given, and the constraints that keep those encodings
    consistent with one another.
 
-   docs/PROOF-FORMAT.md section 3 is normative here (the names are part of the contract),
-   and this module is the only place that is allowed to know the shape of the encoding.
-   An integer variable gets one of two encodings in the .opb:
-
-   - the *order* encoding: one Boolean `x_ge_v` per value v in (lo, hi], meaning
-     `x >= v`, and the LADDER, one clause `x_ge_(v+1) -> x_ge_v` per interior value,
-     written eagerly ([declare_int]);
-   - the *bits* encoding, for a variable declared wider than `--bits-above W` whose scope
-     is eligible: `bit_length (hi - lo)` Booleans `x_bit_i` for the offset `x - lo`, two
-     bound rows and NO ladder ([declare_int_bits]). Its order atoms `x_ge_v` keep their
-     names and are minted into the .pbp on demand, at level 0, by a `red` pair
-     ([ensure_atom]); the rows that mention it carry `a * 2^i` on `x_bit_i`
-     ([linear_terms_int_lin_le]). The default is `--bits-above 0`, so every eligible
-     variable of width 2 or more is on bits (D-0201), and `--bits-above none` puts every
-     variable on the order encoding. The bits arm was designed in D-0130 and built for
-     linear rows by M8-bits-encoding-T2 (D-0132).
+   The contract -- PROOF-FORMAT section 3 is normative here, and the two encodings an
+   integer gets -- is in encoding.mli (M22-review-T8, D-0293).
 
    The fork between the two is [ivar.repr]. On the proof side it is read by the
    declarations, the ladder ids ([consistency_id], [consistency_ids]: a bits variable
@@ -447,6 +433,17 @@ type sink_policy = Retain_rows | Stream_rows_to of string | Discard_rows
    keeps every test and every direct caller exactly as they were. *)
 let row_sink : sink_policy ref = ref Retain_rows
 
+(* D-0290 (D-0289 option D): under `--proof-comments` the .opb carries `*` comment lines
+   for a reader, and nothing else changes. One line before each variable's rows, saying
+   what its literals mean: a bits variable's offset from [lo] ([bits_note]), which is
+   written nowhere else in the file, and an order variable's domain ([order_note]); and
+   one line before each row [add_int_lin_le] commits, giving it over the integers
+   ([lin_le_note]). A comment is not a constraint: the header's `#variable=` and
+   `#constraint=` and every row's id and label are the same with and without them, and
+   with the switch off (the default) the .opb is byte-identical to what it was. Consulted
+   by [create], as [row_sink] is. *)
+let opb_comments = ref false
+
 (* The END-TO-END request (M14-e2e-verification-T3, D-0187): under `--e2e` baguette also
    writes a proof prefix that derives each of its .opb rows from cake_pb_cp's verified
    encoding of the model (lib/proof/e2e.ml). The CLI's `--e2e` sets this, before
@@ -475,6 +472,10 @@ type t = {
   occurs : Occurs.t; (* the distinct variable names of every committed row *)
   mutable renamed_rev : string list; (* `name x -> x'` comments, newest first *)
   renamed_seen : unit Names.t;
+  notes : bool; (* [!opb_comments] when [t] was created (D-0290) *)
+  mutable notes_rev : (int * string) list;
+      (* Under [Retain]: the `*` comment lines, newest first, each with the id of the row
+         it precedes. Under [Stream] a note goes straight to the body (D-0290). *)
   mutable n : int; (* ids 1..n have been assigned *)
   mutable objective : Opb.objective option;
   mutable n_aux : int;
@@ -602,6 +603,8 @@ let create () =
     occurs = Occurs.create ();
     renamed_rev = [];
     renamed_seen = Names.create 8;
+    notes = !opb_comments;
+    notes_rev = [];
     n = 0;
     objective = None;
     n_aux = 0;
@@ -706,6 +709,58 @@ let commit t c =
       invalid_arg "Encoding.add_constraint: the .opb has already been written (I-X5)");
   (match t.e2e with Some e -> E2e.row e ~id:t.n c | None -> ());
   t.n
+
+(* D-0290: the text of the `*` comment lines (without the `* `), pure so that
+   test/unit/test_proof.ml can pin them. [bits_note]: x is lo plus its weighted bits,
+   the offset written first and omitted at 0 --
+     x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007
+   with the bits named as the rows name them ([Lit.to_string], so after any renaming). *)
+let bits_note x ~lo ~hi ~n =
+  let b = Buffer.create 64 in
+  Buffer.add_string b x;
+  Buffer.add_string b " = ";
+  if lo <> 0 then Printf.bprintf b "%d + " lo;
+  for i = 0 to n - 1 do
+    if i > 0 then Buffer.add_string b " + ";
+    Printf.bprintf b "%d %s" (1 lsl i) (Lit.to_string (Lit.bit x i))
+  done;
+  Printf.bprintf b ", in %d..%d" lo hi;
+  Buffer.contents b
+
+(* An order variable: x = lo + the number of its true rungs x_ge_v, lo < v <= hi. *)
+let order_note x ~lo ~hi = Printf.sprintf "%s in %d..%d, order encoding" x lo hi
+
+(* A linear row over the integers, as the model states it: [sum a_i x_i <= rhs] with
+   unit coefficients written bare and zero ones dropped, e.g. `x + y <= 2005`,
+   `2 x - y <= 3`. An empty sum is `0`. *)
+let lin_le_note terms rhs =
+  let b = Buffer.create 64 in
+  let first = ref true in
+  List.iter
+    (fun (a, x) ->
+      if a <> 0 then (
+        let m = abs a in
+        if !first then (if a < 0 then Buffer.add_char b '-')
+        else Buffer.add_string b (if a < 0 then " - " else " + ");
+        if m <> 1 then Printf.bprintf b "%d " m;
+        Buffer.add_string b x;
+        first := false))
+    terms;
+  if !first then Buffer.add_char b '0';
+  Printf.bprintf b " <= %d" rhs;
+  Buffer.contents b
+
+(* Put a comment line before the next row committed. Only under [t.notes]; the caller
+   builds the text lazily ([f ()]), so the switch off costs one test. *)
+let note t f =
+  if t.notes then
+    match t.sink with
+    | Retain _ -> t.notes_rev <- (t.n + 1, f ()) :: t.notes_rev
+    | Stream { oc; _ } ->
+        output_string oc "* ";
+        output_string oc (f ());
+        output_char oc '\n'
+    | Discard | Written -> ()
 
 (* Append a constraint to the .opb and hand back the id [f] will give it.
 
@@ -1950,6 +2005,9 @@ let mint_order t x ~holes ~lo ~hi =
       t.n <- t.n + ladder;
       assert (t.n = v.ladder_base + ladder - 1)
   | Retain _ | Stream _ | Written ->
+      (* D-0290: only for a variable that has rows here, so a Boolean (no rung) and a
+         width-1 variable get none. *)
+      if clauses >= 1 then note t (fun () -> order_note x ~lo ~hi);
       for value = lo + 1 to hi - 1 do
         let c = Opb.clause [ Lit.negate (Lit.ge x (value + 1)); Lit.ge x value ] in
         let id = commit t c in
@@ -2040,6 +2098,7 @@ let mint_bits t x ~lo ~hi =
   (match t.e2e with
   | Some e -> E2e.declare_bits e x ~lo ~hi ~n ~bit:(fun i -> Lit.to_string (Lit.bit x i))
   | None -> ());
+  note t (fun () -> bits_note x ~lo ~hi ~n);
   let lb_row = commit t (Opb.ge terms 0) in
   let ub_row = commit t (Opb.le terms width) in
   assert (ub_row = lb_row + 1);
@@ -2707,7 +2766,27 @@ let write_opb ?(comments = []) t oc =
   Opb.write_header ?objective:t.objective oc ~nvars ~n_constraints:t.n
     ~renames:(List.rev t.renamed_rev) ~comments;
   match t.sink with
-  | Retain rev -> List.iteri (fun i c -> Opb.output_row oc (i + 1) c) (List.rev rev)
+  | Retain rev ->
+      (* D-0290: each note before the row whose id it carries; ascending ids, and a note
+         left over (none is, a note precedes a commit) after the last row. *)
+      let notes = ref (List.rev t.notes_rev) in
+      let flush upto =
+        let rec go () =
+          match !notes with
+          | (id, s) :: rest when id <= upto ->
+              Printf.fprintf oc "* %s\n" s;
+              notes := rest;
+              go ()
+          | _ -> ()
+        in
+        go ()
+      in
+      List.iteri
+        (fun i c ->
+          flush (i + 1);
+          Opb.output_row oc (i + 1) c)
+        (List.rev rev);
+      flush max_int
   | Stream { path; oc = body } ->
       (* The body is complete on disk; splice it in after the header, 1 MiB at a time,
          and let go of it. The copy is the price of a header whose counts are only
@@ -3238,7 +3317,9 @@ let add_int_lin_le t terms rhs =
   match t.sink with
   | Discard when discard_shape_ok t terms -> count_discarded_row t terms
   | Discard | Retain _ | Stream _ | Written ->
-      add_constraint t (expand_int_lin_le t terms rhs)
+      let c = expand_int_lin_le t terms rhs in
+      note t (fun () -> lin_le_note terms rhs);
+      add_constraint t c
 
 (* ---------------------------------------------------------------------------
    Disequalities (M1-T9): int_ne and int_lin_ne
@@ -4154,3 +4235,70 @@ let view_ne t v value =
   | Holds -> Fails
   | Fails -> Holds
   | Cond l -> Cond (Lit.negate l)
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  module Arith = Arith
+
+  let occurs_count t = t.occurs.Occurs.count
+  let renamed_rev t = t.renamed_rev
+  let max_direct_values = max_direct_values
+  let find = find
+  let vars = vars
+  let n_constraints = n_constraints
+  let constraints = constraints
+  let bits_note = bits_note
+  let order_note = order_note
+  let lin_le_note = lin_le_note
+  let objective = objective
+  let max_order_width = max_order_width
+  let set_warn_sink = set_warn_sink
+  let current_order_width_limit = current_order_width_limit
+  let current_direct_values_limit = current_direct_values_limit
+  let limit_string = limit_string
+  let widest_width = widest_width
+  let heap_words_now = heap_words_now
+  let words_of_mb = words_of_mb
+  let mb_of_words = mb_of_words
+  let rebaseline = rebaseline
+  let heap_estimate = heap_estimate
+  let heap_overrun = heap_overrun
+  let words_per_direct_value = words_per_direct_value
+  let words_per_row_literal = words_per_row_literal
+  let row_check_floor = row_check_floor
+  let bit_terms = bit_terms
+  let hole_id = hole_id
+  let has_direct = has_direct
+  let eq = eq
+  let ensure_direct = ensure_direct
+  let derive_at_least_one = derive_at_least_one
+  let derive_at_most_one = derive_at_most_one
+  let retire_direct = retire_direct
+  let has_atom = has_atom
+  let direct_requested = direct_requested
+  let assignment_lits_of = assignment_lits_of
+  let n_root_lemmas = n_root_lemmas
+  let expand_int_lin_le_by_steps = expand_int_lin_le_by_steps
+  let distinct_owners = distinct_owners
+  let expand_int_lin_le = expand_int_lin_le
+  let row_magnitudes = row_magnitudes
+  let shared_values = shared_values
+  let reif_lit = reif_lit
+  let reif_fwd = reif_fwd
+  let reif_bwd = reif_bwd
+  let reif_ids = reif_ids
+  let reif_rows = reif_rows
+  let add_reif = add_reif
+  let add_int_lin_le_reif = add_int_lin_le_reif
+  let define_reif = define_reif
+  let define_reif_int_lin_le = define_reif_int_lin_le
+  let retire_reif = retire_reif
+  let reif_big_m = reif_big_m
+  let view_of_var = view_of_var
+  let view_shift = view_shift
+  let view_negate = view_negate
+  let view_domain = view_domain
+  let view_gt = view_gt
+  let view_eq = view_eq
+  let view_ne = view_ne
+end

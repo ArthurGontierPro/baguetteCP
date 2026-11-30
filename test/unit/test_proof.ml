@@ -211,8 +211,8 @@ let emitted ?(comments = true) ?(audit = true) f =
 let text f = fst (emitted f)
 
 (* The cutting-planes expression algebra, rendered the one way it is ever emitted:
-   every constraint reference is its label (D-0023, D-0046). [Writer.cite] is what the
-   writer passes here, and [Opb.label_of] is what [Writer.cite] is. *)
+   every constraint reference is its label (D-0023, D-0046). [Writer.For_tests.cite] is what the
+   writer passes here, and [Opb.label_of] is what [Writer.For_tests.cite] is. *)
 let render p = Pol.to_string_cited ~cite:Opb.label_of p
 
 let test_pol () =
@@ -243,8 +243,9 @@ let test_writer_ids () =
     text (fun w ->
         Writer.header w ~n_model_constraints:10;
         ids := [ Writer.pol w ~origin:"t" (Pol.id 1) ];
-        ids := !ids @ [ Writer.rup_clause w ~origin:"t" [ Lit.ge "x" 1 ] ];
-        ids := !ids @ [ Writer.solution_excluding w ~origin:"t" [ Lit.ge "x" 1 ] ];
+        ids := !ids @ [ Writer.For_tests.rup_clause w ~origin:"t" [ Lit.ge "x" 1 ] ];
+        ids :=
+          !ids @ [ Writer.For_tests.solution_excluding w ~origin:"t" [ Lit.ge "x" 1 ] ];
         Writer.delete_many w !ids;
         Writer.conclusion w (Writer.Unsat None))
   in
@@ -413,7 +414,7 @@ let test_order_encoding () =
   Encoding.declare_int e "x" ~lo:0 ~hi:3;
   (* docs/PROOF-FORMAT.md section 3: one consistency clause per lo < v < hi. *)
   check "encoding: order encoding emits hi-lo-1 consistency clauses"
-    (Encoding.n_constraints e = 2);
+    (Encoding.For_tests.n_constraints e = 2);
   (* Every model row is named in the .opb so the proof can cite it by label rather than
      by position (D-0023); labelling is unconditional (D-0046). *)
   let lbl i = Printf.sprintf "@c%d " i in
@@ -481,11 +482,12 @@ let test_order_encoding () =
   let e2 = Encoding.create () in
   Encoding.declare_int e2 "k" ~lo:5 ~hi:5;
   check "encoding: a singleton domain has no order variables"
-    (Encoding.n_constraints e2 = 0);
+    (Encoding.For_tests.n_constraints e2 = 0);
   (* A var bool is [0,1]: one Boolean, no consistency clause. *)
   let e3 = Encoding.create () in
   Encoding.declare_bool e3 "b";
-  check "encoding: a bool needs no consistency clause" (Encoding.n_constraints e3 = 0);
+  check "encoding: a bool needs no consistency clause"
+    (Encoding.For_tests.n_constraints e3 = 0);
   check "encoding: a bool's true literal"
     (Encoding.ge e3 "b" 1 = Encoding.Cond (Lit.bool_true "b"));
   raises "encoding: an unknown variable is an error" (fun () -> Encoding.ge e "zz" 1);
@@ -501,34 +503,34 @@ let test_ids_and_equality () =
   check "encoding: a model constraint follows the consistency clauses" (c = 2);
   let a, b = Encoding.add_equality e [ (1, Lit.ge "x" 1) ] 1 in
   check "encoding: an equality becomes two ids" (a = 3 && b = 4);
-  check "encoding: and the .opb has four lines" (Encoding.n_constraints e = 4);
+  check "encoding: and the .opb has four lines" (Encoding.For_tests.n_constraints e = 4);
   check "encoding: the header agrees with the id count"
-    (Opb.n_checker_constraints (Encoding.constraints e) = 4)
+    (Opb.n_checker_constraints (Encoding.For_tests.constraints e) = 4)
 
 let test_direct_encoding () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:0 ~hi:2;
   check "encoding: the direct encoding is not there until asked"
-    (not (Encoding.has_direct e "x"));
+    (not (Encoding.For_tests.has_direct e "x"));
   raises "encoding: x = v without the direct encoding is an error" (fun () ->
-      Encoding.eq e "x" 1);
+      Encoding.For_tests.eq e "x" 1);
   let s =
     text (fun w ->
         Writer.header w ~n_model_constraints:1;
-        ignore (Encoding.ensure_direct e w "x");
-        let alo = Encoding.derive_at_least_one e w "x" in
-        let amo = Encoding.derive_at_most_one e w "x" 0 2 in
+        ignore (Encoding.For_tests.ensure_direct e w "x");
+        let alo = Encoding.For_tests.derive_at_least_one e w "x" in
+        let amo = Encoding.For_tests.derive_at_most_one e w "x" 0 2 in
         Writer.delete_many w [ alo; amo ];
-        Encoding.retire_direct e w "x";
+        Encoding.For_tests.retire_direct e w "x";
         Writer.conclusion w (Writer.Unsat None))
   in
   check "encoding: the direct encoding is now present"
-    (Encoding.has_direct e "x" = false (* retired again *));
+    (Encoding.For_tests.has_direct e "x" = false (* retired again *));
   (* Matched on the rule's BODY -- label off the front, terminator off the back
-     ([Writer.rule_body]) -- because what is asserted here is what each step SAYS, not
+     ([Writer.For_tests.rule_body]) -- because what is asserted here is what each step SAYS, not
      what it is named. The name is the checker's business and it verifies it for us: a
      citation of a label that was never bound is a parse error (D-0023). *)
-  let bodies = List.map Writer.rule_body (String.split_on_char '\n' s) in
+  let bodies = List.map Writer.For_tests.rule_body (String.split_on_char '\n' s) in
   let has l = List.exists (String.equal l) bodies in
   (* The channelling of PROOF-FORMAT section 3, with the constant halves dropped:
      x_ge_0 is true and x_ge_3 is false, so they never appear. The witness follows the
@@ -629,7 +631,7 @@ let rec all_assignments = function
 let check_soundness name ~domains ~terms ~rhs =
   let e = Encoding.create () in
   List.iter (fun (x, lo, hi) -> Encoding.declare_int e x ~lo ~hi) domains;
-  let row = Encoding.expand_int_lin_le e terms rhs in
+  let row = Encoding.For_tests.expand_int_lin_le e terms rhs in
   let bad =
     List.find_opt
       (fun assign ->
@@ -677,21 +679,27 @@ let test_int_lin_le_worked_examples () =
   (* 2x + 3y <= 10 : the example from the task report. *)
   check_eq "int_lin_le: 2x + 3y <= 10 over [0,3]x[0,3]"
     ~expected:"+2 ~x_ge_1 +2 ~x_ge_2 +2 ~x_ge_3 +3 ~y_ge_1 +3 ~y_ge_2 +3 ~y_ge_3 >= 5 ;"
-    ~got:(Opb.constr_to_string (Encoding.expand_int_lin_le e [ (2, "x"); (3, "y") ] 10));
+    ~got:
+      (Opb.constr_to_string
+         (Encoding.For_tests.expand_int_lin_le e [ (2, "x"); (3, "y") ] 10));
   let e2 = Encoding.create () in
   Encoding.declare_int e2 "x" ~lo:0 ~hi:2;
   Encoding.declare_int e2 "y" ~lo:0 ~hi:2;
   (* x - y <= 1 : a negative coefficient. *)
   check_eq "int_lin_le: negative coefficient, x - y <= 1"
     ~expected:"+1 ~x_ge_1 +1 ~x_ge_2 +1 y_ge_1 +1 y_ge_2 >= 1 ;"
-    ~got:(Opb.constr_to_string (Encoding.expand_int_lin_le e2 [ (1, "x"); (-1, "y") ] 1));
+    ~got:
+      (Opb.constr_to_string
+         (Encoding.For_tests.expand_int_lin_le e2 [ (1, "x"); (-1, "y") ] 1));
   let e3 = Encoding.create () in
   Encoding.declare_int e3 "x" ~lo:0 ~hi:3;
   Encoding.declare_int e3 "k" ~lo:4 ~hi:4;
   (* x + k <= 5, k fixed at 4: k contributes only to the constant, no k_ge_* literal. *)
   check_eq "int_lin_le: a singleton-domain variable is constant-only"
     ~expected:"+1 ~x_ge_1 +1 ~x_ge_2 +1 ~x_ge_3 >= 2 ;"
-    ~got:(Opb.constr_to_string (Encoding.expand_int_lin_le e3 [ (1, "x"); (1, "k") ] 5));
+    ~got:
+      (Opb.constr_to_string
+         (Encoding.For_tests.expand_int_lin_le e3 [ (1, "x"); (1, "k") ] 5));
   (* A zero coefficient never even looks up the variable's domain, so it works
      even for a variable this Encoding never declared. *)
   let e4 = Encoding.create () in
@@ -700,7 +708,7 @@ let test_int_lin_le_worked_examples () =
     ~expected:"+1 ~y_ge_1 +1 ~y_ge_2 +1 ~y_ge_3 >= 1 ;"
     ~got:
       (Opb.constr_to_string
-         (Encoding.expand_int_lin_le e4 [ (0, "never_declared"); (1, "y") ] 2))
+         (Encoding.For_tests.expand_int_lin_le e4 [ (0, "never_declared"); (1, "y") ] 2))
 
 let test_int_lin_le_add () =
   let e = Encoding.create () in
@@ -709,9 +717,10 @@ let test_int_lin_le_add () =
   check "encoding: add_int_lin_le follows the consistency clauses" (cid = 2);
   check_eq "encoding: add_int_lin_le posts the expanded row"
     ~expected:"+1 ~x_ge_1 +1 ~x_ge_2 >= 1 ;"
-    ~got:(Opb.constr_to_string (List.nth (Encoding.constraints e) 1));
+    ~got:(Opb.constr_to_string (List.nth (Encoding.For_tests.constraints e) 1));
   check "encoding: header count agrees with the ids assigned"
-    (Opb.n_checker_constraints (Encoding.constraints e) = Encoding.n_constraints e)
+    (Opb.n_checker_constraints (Encoding.For_tests.constraints e)
+    = Encoding.For_tests.n_constraints e)
 
 (* ------------------------------------------------------------------ *)
 (* M1-T32: "Compile is the only door", enforced                        *)
@@ -738,8 +747,9 @@ let test_arith_matches_checked () =
   let same name f g show cases =
     let bad = List.filter (fun c -> answer f c <> answer g c) cases in
     check
-      (Printf.sprintf "M1-T32: Encoding.Arith.%s agrees with Checked.%s on all %d cases"
-         name name (List.length cases))
+      (Printf.sprintf
+         "M1-T32: Encoding.For_tests.Arith.%s agrees with Checked.%s on all %d cases" name
+         name (List.length cases))
       (bad = []);
     List.iter
       (fun c -> Printf.printf "       diverges at %s\n" (show c))
@@ -770,24 +780,25 @@ let test_arith_matches_checked () =
     ]
   in
   let pairs = List.concat_map (fun a -> List.map (fun b -> (a, b)) ones) ones in
-  same "neg" Encoding.Arith.neg Checked.neg one ones;
-  same "abs" Encoding.Arith.abs Checked.abs one ones;
+  same "neg" Encoding.For_tests.Arith.neg Checked.neg one ones;
+  same "abs" Encoding.For_tests.Arith.abs Checked.abs one ones;
   same "add"
-    (fun (a, b) -> Encoding.Arith.add a b)
+    (fun (a, b) -> Encoding.For_tests.Arith.add a b)
     (fun (a, b) -> Checked.add a b)
     two pairs;
   same "sub"
-    (fun (a, b) -> Encoding.Arith.sub a b)
+    (fun (a, b) -> Encoding.For_tests.Arith.sub a b)
     (fun (a, b) -> Checked.sub a b)
     two pairs;
   same "mul"
-    (fun (a, b) -> Encoding.Arith.mul a b)
+    (fun (a, b) -> Encoding.For_tests.Arith.mul a b)
     (fun (a, b) -> Checked.mul a b)
     two pairs;
   (* And the fast path's own boundary, where a wrong constant would show up as a
      disagreement only on products the four comparisons let through. *)
   check "M1-T32: Arith.mul's fast path answers the same at 2^30 - 1 squared"
-    (Encoding.Arith.mul 0x3FFFFFFF 0x3FFFFFFF = Checked.mul 0x3FFFFFFF 0x3FFFFFFF)
+    (Encoding.For_tests.Arith.mul 0x3FFFFFFF 0x3FFFFFFF
+    = Checked.mul 0x3FFFFFFF 0x3FFFFFFF)
 
 (* The guard itself: a row whose arithmetic cannot be carried out is REFUSED at the
    committing door rather than silently written wrapped.
@@ -803,11 +814,11 @@ let test_committing_door_refuses_overflow () =
   in
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:3 ~hi:4;
-  let before = Encoding.n_constraints e in
+  let before = Encoding.For_tests.n_constraints e in
   check "M1-T32: add_int_lin_le refuses a row whose folded constant would wrap"
     (overflows (fun () -> Encoding.add_int_lin_le e [ (-2305843009213693952, "x") ] 0));
   check "M1-T32: ... and the encoding is left untouched, so no corrupted row is posted"
-    (Encoding.n_constraints e = before);
+    (Encoding.For_tests.n_constraints e = before);
   (* Products that each fit and a sum that does not -- the second way a row's
      arithmetic goes wrong, and the one a per-product check alone would miss.
 
@@ -837,8 +848,8 @@ let test_committing_door_refuses_overflow () =
   Encoding.declare_int e4 "y" ~lo:0 ~hi:10;
   let id = Encoding.add_int_lin_le e4 [ (3, "y") ] 7 in
   check "M1-T32: an ordinary row is posted exactly as before"
-    (id = Encoding.n_constraints e4
-    && Opb.constr_to_string (List.nth (Encoding.constraints e4) (id - 1))
+    (id = Encoding.For_tests.n_constraints e4
+    && Opb.constr_to_string (List.nth (Encoding.For_tests.constraints e4) (id - 1))
        = "+3 ~y_ge_1 +3 ~y_ge_2 +3 ~y_ge_3 +3 ~y_ge_4 +3 ~y_ge_5 +3 ~y_ge_6 +3 ~y_ge_7 \
           +3 ~y_ge_8 +3 ~y_ge_9 +3 ~y_ge_10 >= 23 ;")
 
@@ -865,7 +876,7 @@ let build_int_lin_le_unsat dir =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "x + y <= 1 (int_lin_le); x >= 2" ] e oc;
   close_out oc;
-  let f_count = Opb.n_checker_constraints (Encoding.constraints e) in
+  let f_count = Opb.n_checker_constraints (Encoding.For_tests.constraints e) in
   let oc = open_out pbp in
   let w = Writer.create ~comments:true ~audit:true oc in
   Encoding.start_proof e w;
@@ -976,16 +987,16 @@ let build_unsat dir =
   close_out oc;
   let oc = pbp_oc in
   Encoding.start_proof e w;
-  ignore (Encoding.ensure_direct e w "y");
-  let alo = Encoding.derive_at_least_one e w "y" in
-  let amo = Encoding.derive_at_most_one e w "y" 0 3 in
+  ignore (Encoding.For_tests.ensure_direct e w "y");
+  let alo = Encoding.For_tests.derive_at_least_one e w "y" in
+  let amo = Encoding.For_tests.derive_at_most_one e w "y" 0 3 in
   (* A reason logged at a decision level, then wiped by the backtrack. *)
   Writer.set_level w 1;
-  let _ = Writer.rup_clause w ~origin:"a pruning at level 1" [ Lit.ge "x" 1 ] in
+  let _ = Writer.For_tests.rup_clause w ~origin:"a pruning at level 1" [ Lit.ge "x" 1 ] in
   Writer.wipe_level w 1;
   Writer.set_level w 0;
   Writer.delete_many w [ alo; amo ];
-  Encoding.retire_direct e w "y";
+  Encoding.For_tests.retire_direct e w "y";
   let cons_x1 = Option.get (Encoding.consistency_id e "x" 1) in
   let x_ge_1 =
     Writer.pol w ~origin:"x >= 2 gives x >= 1" Pol.(sum [ id c_x2; id cons_x1 ])
@@ -1039,7 +1050,9 @@ let test_v3_emitted_text () =
     text (fun w ->
         Writer.header w ~n_model_constraints:4;
         let a = Writer.pol w ~origin:"t" Pol.(sum [ id 1; id 2 ]) in
-        let b = Writer.rup_clause w ~origin:"t" [ Lit.ge "x" 1; Lit.ne "y" 2 ] in
+        let b =
+          Writer.For_tests.rup_clause w ~origin:"t" [ Lit.ge "x" 1; Lit.ne "y" 2 ]
+        in
         let c =
           Writer.red w ~origin:"t"
             ~witness:[ (Lit.Eq ("y", 2), Writer.Zero) ]
@@ -1718,7 +1731,8 @@ let test_pol_states_its_conclusion () =
         let oc = open_out pbp in
         let mutation = Writer.Mutation.make ~site Writer.Mutation.Truncate_derivation in
         let w =
-          if truncated then Writer.create_mutated ~mutation oc else Writer.create oc
+          if truncated then Writer.For_tests.create_mutated ~mutation oc
+          else Writer.create oc
         in
         Writer.header w ~n_model_constraints:c3;
         let expr = Pol.(div (add (id c1) (id c2)) 2) in
@@ -1730,7 +1744,7 @@ let test_pol_states_its_conclusion () =
         (* The corruption must actually have happened, or every verdict below is about
            a proof nobody broke. [mutation_note] is the writer's own record of whether
            the knob found a site it could corrupt. *)
-        if truncated && Writer.mutation_note w = None then (
+        if truncated && Writer.For_tests.mutation_note w = None then (
           incr failures;
           Printf.printf
             "FAIL M1-T51 %s: the Truncate_derivation knob never fired at site %S, so \
@@ -1865,7 +1879,7 @@ let test_learned_survives_the_backjump () =
                 Writer.pol w ~origin:"learned" (Pol.id c_pos))
           else Writer.pol w ~origin:"learned" (Pol.id c_pos)
         in
-        let tag = Writer.tag_of w learned in
+        let tag = Writer.For_tests.tag_of w learned in
         Writer.wipe_level w 1;
         (* The learned constraint doing later what it was learned for. *)
         let used = Writer.pol w ~origin:"uses the learned constraint" (Pol.id learned) in
@@ -1951,8 +1965,8 @@ let reif_semantics name ~domains ~terms ~rhs =
   let e = Encoding.create () in
   List.iter (fun (x, lo, hi) -> Encoding.declare_int e x ~lo ~hi) domains;
   Encoding.declare_bool e "r";
-  let cond = Encoding.expand_int_lin_le e terms rhs in
-  let fwd, bwd = Encoding.reif_rows ~reifier:"r" ~cond in
+  let cond = Encoding.For_tests.expand_int_lin_le e terms rhs in
+  let fwd, bwd = Encoding.For_tests.reif_rows ~reifier:"r" ~cond in
   let bad =
     List.find_opt
       (fun assign ->
@@ -1989,7 +2003,8 @@ let test_reif_rows () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:0 ~hi:3;
   let fwd, bwd =
-    Encoding.reif_rows ~reifier:"r" ~cond:(Encoding.expand_int_lin_le e [ (1, "x") ] 1)
+    Encoding.For_tests.reif_rows ~reifier:"r"
+      ~cond:(Encoding.For_tests.expand_int_lin_le e [ (1, "x") ] 1)
   in
   check_eq "reif: the forward row is the condition weakened by k ~r"
     ~expected:"+2 ~r_ge_1 +1 ~x_ge_1 +1 ~x_ge_2 +1 ~x_ge_3 >= 2 ;"
@@ -2028,17 +2043,22 @@ let same_rows name ~domains ~terms ~rhs =
   List.iter (fun (x, lo, hi) -> Encoding.declare_int a x ~lo ~hi) domains;
   Encoding.declare_bool a "r";
   let fwd, bwd =
-    Encoding.reif_rows ~reifier:"r" ~cond:(Encoding.expand_int_lin_le a terms rhs)
+    Encoding.For_tests.reif_rows ~reifier:"r"
+      ~cond:(Encoding.For_tests.expand_int_lin_le a terms rhs)
   in
   (* Door two: the big-M rows M3-T2 posts, read back out of the encoding they were
      committed to. *)
   let b = Encoding.create () in
   List.iter (fun (x, lo, hi) -> Encoding.declare_int b x ~lo ~hi) domains;
   Encoding.declare_bool b "r";
-  let k_fwd, k_bwd = Encoding.reif_big_m b terms rhs in
+  let k_fwd, k_bwd = Encoding.For_tests.reif_big_m b terms rhs in
   let neg = List.map (fun (c, x) -> (-c, x)) terms in
-  let big_fwd = Encoding.expand_int_lin_le b (terms @ [ (k_fwd, "r") ]) (rhs + k_fwd) in
-  let big_bwd = Encoding.expand_int_lin_le b (neg @ [ (-k_bwd, "r") ]) (-rhs - 1) in
+  let big_fwd =
+    Encoding.For_tests.expand_int_lin_le b (terms @ [ (k_fwd, "r") ]) (rhs + k_fwd)
+  in
+  let big_bwd =
+    Encoding.For_tests.expand_int_lin_le b (neg @ [ (-k_bwd, "r") ]) (-rhs - 1)
+  in
   check_eq (name ^ " (FWD)") ~expected:(canonical fwd) ~got:(canonical big_fwd);
   check_eq (name ^ " (BWD)") ~expected:(canonical bwd) ~got:(canonical big_bwd)
 
@@ -2065,7 +2085,7 @@ let test_reif_big_m_rows () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:0 ~hi:3;
   Encoding.declare_bool e "r";
-  let k_fwd, k_bwd = Encoding.reif_big_m e [ (1, "x") ] 1 in
+  let k_fwd, k_bwd = Encoding.For_tests.reif_big_m e [ (1, "x") ] 1 in
   check "reif big-M: the two constants are the smallest that work" (k_fwd = 2 && k_bwd = 2);
   (* A condition the declared domains already settle is not a reification, and the
      big-M door refuses it on the same terms [reif_rows] does. *)
@@ -2077,15 +2097,15 @@ let test_reif_big_m_rows () =
 let test_reif_preconditions () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:0 ~hi:3;
-  let cond rhs = Encoding.expand_int_lin_le e [ (1, "x") ] rhs in
+  let cond rhs = Encoding.For_tests.expand_int_lin_le e [ (1, "x") ] rhs in
   (* Constant on the coefficients alone: not a reification, a fixed Boolean. *)
-  (match Encoding.reif_rows ~reifier:"r" ~cond:(cond 3) with
+  (match Encoding.For_tests.reif_rows ~reifier:"r" ~cond:(cond 3) with
   | exception Encoding.Reif_constant ("r", true) ->
       print_endline "ok   reif: a condition the row cannot falsify is refused as constant"
   | (exception _) | _ ->
       incr failures;
       print_endline "FAIL reif: a vacuously true condition should raise Reif_constant");
-  (match Encoding.reif_rows ~reifier:"r" ~cond:(cond (-1)) with
+  (match Encoding.For_tests.reif_rows ~reifier:"r" ~cond:(cond (-1)) with
   | exception Encoding.Reif_constant ("r", false) ->
       print_endline "ok   reif: a condition the row cannot satisfy is refused as constant"
   | (exception _) | _ ->
@@ -2094,14 +2114,14 @@ let test_reif_preconditions () =
   (* b <-> C(b) is not a definition. *)
   Encoding.declare_bool e "r";
   raises "reif: a condition mentioning the reifier is refused" (fun () ->
-      Encoding.reif_rows ~reifier:"r"
-        ~cond:(Encoding.expand_int_lin_le e [ (1, "x"); (1, "r") ] 1));
+      Encoding.For_tests.reif_rows ~reifier:"r"
+        ~cond:(Encoding.For_tests.expand_int_lin_le e [ (1, "x"); (1, "r") ] 1));
   (* A reifier that is declared but is not a bool. *)
   raises "reif: a non-Boolean reifier is refused" (fun () ->
-      Encoding.add_reif e ~reifier:"x" ~cond:(cond 1));
+      Encoding.For_tests.add_reif e ~reifier:"x" ~cond:(cond 1));
   (* An `=` condition is two constraints and cannot be one pair. *)
   raises "reif: an `=` condition is refused" (fun () ->
-      Encoding.reif_rows ~reifier:"r" ~cond:(Opb.eq [ (1, Lit.ge "x" 1) ] 1));
+      Encoding.For_tests.reif_rows ~reifier:"r" ~cond:(Opb.eq [ (1, Lit.ge "x" 1) ] 1));
   (* THE precondition: [define_reif] refuses a reifier the .opb already mentions, and
      refuses it BEFORE writing anything. The checker's own refusal of the same
      situation is [test_reif_veripb]'s "not fresh" lane -- this is the guard that means
@@ -2117,10 +2137,10 @@ let test_reif_preconditions () =
        at_exit (fun () -> try Sys.remove f with _ -> ());
        oc)
   in
-  Writer.header w ~n_model_constraints:(Encoding.n_constraints e2);
+  Writer.header w ~n_model_constraints:(Encoding.For_tests.n_constraints e2);
   (match
-     Encoding.define_reif e2 w ~reifier:"b"
-       ~cond:(Encoding.expand_int_lin_le e2 [ (1, "x") ] 1)
+     Encoding.For_tests.define_reif e2 w ~reifier:"b"
+       ~cond:(Encoding.For_tests.expand_int_lin_le e2 [ (1, "x") ] 1)
    with
   | exception Encoding.Reif_not_fresh "b" ->
       print_endline
@@ -2132,14 +2152,14 @@ let test_reif_preconditions () =
   (* And a fresh one is accepted, so the guard above is not simply refusing
      everything -- the control that makes the refusal mean something. *)
   match
-    Encoding.define_reif e2 w ~reifier:"$fresh"
-      ~cond:(Encoding.expand_int_lin_le e2 [ (1, "x") ] 1)
+    Encoding.For_tests.define_reif e2 w ~reifier:"$fresh"
+      ~cond:(Encoding.For_tests.expand_int_lin_le e2 [ (1, "x") ] 1)
   with
   | r ->
       check "reif: a fresh reifier is accepted and yields two ids"
-        (List.length (Encoding.reif_ids r) = 2
-        && Encoding.reif_fwd r <> Encoding.reif_bwd r
-        && Lit.to_string (Encoding.reif_lit r) = "_fresh_ge_1")
+        (List.length (Encoding.For_tests.reif_ids r) = 2
+        && Encoding.For_tests.reif_fwd r <> Encoding.For_tests.reif_bwd r
+        && Lit.to_string (Encoding.For_tests.reif_lit r) = "_fresh_ge_1")
   | exception _ ->
       incr failures;
       print_endline "FAIL reif: a fresh reifier was refused"
@@ -2153,7 +2173,8 @@ let test_reif_emitted_text () =
   let s =
     text (fun w ->
         Writer.header w ~n_model_constraints:2;
-        ignore (Encoding.define_reif_int_lin_le e w ~reifier:"$r" [ (1, "x") ] 1))
+        ignore
+          (Encoding.For_tests.define_reif_int_lin_le e w ~reifier:"$r" [ (1, "x") ] 1))
   in
   let lines =
     List.filter
@@ -2235,7 +2256,7 @@ let reif_unsat_model dir name ~reifier_in_opb =
   let rows =
     if reifier_in_opb then (
       Encoding.declare_bool e "b";
-      Some (Encoding.add_int_lin_le_reif e [ (1, "x") ] 1 ~reifier:"b"))
+      Some (Encoding.For_tests.add_int_lin_le_reif e [ (1, "x") ] 1 ~reifier:"b"))
     else None
   in
   let c_hi = Encoding.add_constraint e (Opb.ge [ (1, Lit.ge "x" 3) ] 1) in
@@ -2328,7 +2349,7 @@ let test_reif_veripb () =
          that the logged solution has to satisfy them. *)
       let w = Writer.create ~comments:true ~audit:false oc in
       Encoding.start_proof e w;
-      ignore (Encoding.define_reif_int_lin_le e w ~reifier:"$r" [ (1, "x") ] 1);
+      ignore (Encoding.For_tests.define_reif_int_lin_le e w ~reifier:"$r" [ (1, "x") ] 1);
       Writer.conclusion w
         (Writer.Sat (Encoding.assignment_lits e [ ("x", 3); ("$r", 0) ]));
       close_out oc;
@@ -2419,8 +2440,8 @@ let test_reif_veripb () =
       let w2 = Writer.create ~comments:true ~audit:false oc in
       Encoding.start_proof e2 w2;
       let fwd2, bwd2 =
-        Encoding.reif_rows ~reifier:"b"
-          ~cond:(Encoding.expand_int_lin_le e2 [ (1, "x") ] 1)
+        Encoding.For_tests.reif_rows ~reifier:"b"
+          ~cond:(Encoding.For_tests.expand_int_lin_le e2 [ (1, "x") ] 1)
       in
       let bv = (Lit.bool_true "b").Lit.v in
       ignore (Writer.red w2 ~origin:"by hand" ~witness:[ (bv, Writer.Zero) ] fwd2);
@@ -2440,12 +2461,16 @@ let test_reif_veripb () =
       let oc = open_out pbp3 in
       let w3 = Writer.create ~comments:true ~audit:true oc in
       Encoding.start_proof e3 w3;
-      let r3 = Encoding.define_reif_int_lin_le e3 w3 ~reifier:"$r" [ (1, "x") ] 1 in
-      let contra3 =
-        refute_through_reifier e3 w3 ~reifier:"$r" ~fwd:(Encoding.reif_fwd r3)
-          ~bwd:(Encoding.reif_bwd r3) ~c_hi:c_hi3 ~c_lo:c_lo3
+      let r3 =
+        Encoding.For_tests.define_reif_int_lin_le e3 w3 ~reifier:"$r" [ (1, "x") ] 1
       in
-      Encoding.retire_reif w3 r3;
+      let contra3 =
+        refute_through_reifier e3 w3 ~reifier:"$r"
+          ~fwd:(Encoding.For_tests.reif_fwd r3)
+          ~bwd:(Encoding.For_tests.reif_bwd r3)
+          ~c_hi:c_hi3 ~c_lo:c_lo3
+      in
+      Encoding.For_tests.retire_reif w3 r3;
       Writer.conclusion w3 (Writer.Unsat (Some contra3));
       close_out oc;
       check
@@ -2487,8 +2512,8 @@ let test_reif_veripb () =
       Encoding.start_proof e3 w5;
       let bad = (Lit.bool_true "$q").Lit.v in
       let fwd5, bwd5 =
-        Encoding.reif_rows ~reifier:"$q"
-          ~cond:(Encoding.expand_int_lin_le e3 [ (1, "x") ] 1)
+        Encoding.For_tests.reif_rows ~reifier:"$q"
+          ~cond:(Encoding.For_tests.expand_int_lin_le e3 [ (1, "x") ] 1)
       in
       (* Both witnesses wrong, on purpose. *)
       let a5 = Writer.red w5 ~origin:"wrong" ~witness:[ (bad, Writer.One) ] fwd5 in
@@ -2613,9 +2638,10 @@ let test_view_encoding () =
     | Encoding.Cond l -> Lit.to_string l
   in
   check "view enc: a view's declared range is the image of the base's"
-    (Encoding.view_domain e up = (3, 8) && Encoding.view_domain e rev = (2, 7));
+    (Encoding.For_tests.view_domain e up = (3, 8)
+    && Encoding.For_tests.view_domain e rev = (2, 7));
   check "view enc: a constant's declared range is itself"
-    (Encoding.view_domain e c = (4, 4));
+    (Encoding.For_tests.view_domain e c = (4, 4));
 
   (* The trim: the constants of PROOF-FORMAT section 3 ("x >= l is the constant true,
      x >= u+1 the constant false") reach a view through the base's declaration, not
@@ -2636,7 +2662,7 @@ let test_view_encoding () =
   check_eq "view enc: view_le mirrors view_ge" ~expected:"~x_ge_3"
     ~got:(str (Encoding.view_le e up 5));
   check_eq "view enc: view_lt/view_gt are the off-by-one spellings" ~expected:"x_ge_2"
-    ~got:(str (Encoding.view_gt e up 4));
+    ~got:(str (Encoding.For_tests.view_gt e up 4));
 
   (* A constant never reaches [find], so it is never [Undeclared] and contributes
      nothing to the .opb. It is decided by comparing two integers. *)
@@ -2645,23 +2671,26 @@ let test_view_encoding () =
     && Encoding.view_ge e c 5 = Encoding.Fails
     && Encoding.view_le e c 4 = Encoding.Holds
     && Encoding.view_le e c 3 = Encoding.Fails
-    && Encoding.view_eq e c 4 = Encoding.Holds
-    && Encoding.view_ne e c 4 = Encoding.Fails);
+    && Encoding.For_tests.view_eq e c 4 = Encoding.Holds
+    && Encoding.For_tests.view_ne e c 4 = Encoding.Fails);
   check "view enc: a view of an UNDECLARED base is refused, like the variable it is"
     (match Encoding.view_ge e (Encoding.View ("nope", up3)) 5 with
     | exception Encoding.Undeclared "nope" -> true
     | _ -> false);
   check "view enc: declaring nothing extra -- a view adds no constraint to the .opb"
-    (Encoding.n_constraints e = 4 (* x's four ladder rungs, and nothing else *));
+    (Encoding.For_tests.n_constraints e = 4 (* x's four ladder rungs, and nothing else *));
   check "view enc: a view's equality needs the BASE's direct encoding, and says so"
-    (match Encoding.view_eq e up 5 with
+    (match Encoding.For_tests.view_eq e up 5 with
     | exception Encoding.No_direct_encoding "x" -> true
     | _ -> false);
   (* Composition on the encoding side agrees with the core side. *)
   check "view enc: view_shift and view_negate stay flat"
-    (Encoding.view_shift (Encoding.view_of_var "x") 3 = up
-    && Encoding.view_shift (Encoding.view_negate (Encoding.view_of_var "x")) 7 = rev
-    && Encoding.view_shift (Encoding.view_const 4) 3 = Encoding.view_const 7)
+    (Encoding.For_tests.view_shift (Encoding.For_tests.view_of_var "x") 3 = up
+    && Encoding.For_tests.view_shift
+         (Encoding.For_tests.view_negate (Encoding.For_tests.view_of_var "x"))
+         7
+       = rev
+    && Encoding.For_tests.view_shift (Encoding.view_const 4) 3 = Encoding.view_const 7)
 
 (* --------------------------------------------------------------------------
    (c) The checker's half.
@@ -2709,7 +2738,9 @@ let test_view_veripb () =
         let oc = open_out pbp in
         let w = Writer.create ~comments:true ~audit:false oc in
         Encoding.start_proof e w;
-        List.iter (fun l -> ignore (Writer.rup_clause w ~origin:"view" [ l ])) lits;
+        List.iter
+          (fun l -> ignore (Writer.For_tests.rup_clause w ~origin:"view" [ l ]))
+          lits;
         Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 1) ]));
         close_out oc;
         pbp
@@ -2870,7 +2901,7 @@ let m5_scene dir =
     String.concat " "
       (List.map Lit.to_string (Encoding.assignment_lits e [ ("x", 2); ("y", 2) ]))
   in
-  (opb, Opb.n_checker_constraints (Encoding.constraints e), sol, le, lo)
+  (opb, Opb.n_checker_constraints (Encoding.For_tests.constraints e), sol, le, lo)
 
 let test_m5_bounds_and_soli () =
   match veripb_path () with
@@ -3010,7 +3041,7 @@ let test_m5_bounds_and_soli () =
    this is what keeps that true: [Writer.objective_update] is kept because it carries the
    measurement and is what a future objective-reformulation row would reach for, but a
    caller appearing in the solver is the event this check exists to make visible. Same
-   shape as test_mutation.ml's guard on [Writer.create_mutated]. *)
+   shape as test_mutation.ml's guard on [Writer.For_tests.create_mutated]. *)
 let test_m5_no_obju_caller () =
   (* dune runs a test with its cwd inside the build directory, which holds no lib/ or
      bin/ to grep, so the SOURCE tree has to be located first -- the same problem
@@ -3104,14 +3135,15 @@ let test_m7_limits_are_options () =
          threshold at the old cap. This is the assertion that fails if someone puts the
          hardware-derived refusal back. *)
       (match m7_shipped_defaults with
-      | None, None, Some n when n = Encoding.max_order_width ->
+      | None, None, Some n when n = Encoding.For_tests.max_order_width ->
           check "M7-T1: the shipped default refuses nothing and warns at the old cap" true
       | w, d, t ->
           check
             (Printf.sprintf
                "M7-T1: shipped defaults are wrong -- width %s, direct %s, warn %s"
-               (Encoding.limit_string w) (Encoding.limit_string d)
-               (Encoding.limit_string t))
+               (Encoding.For_tests.limit_string w)
+               (Encoding.For_tests.limit_string d)
+               (Encoding.For_tests.limit_string t))
             false);
       (* Parsing. A value that is neither an integer nor `none` must RAISE. A mistyped
          budget that silently means "no budget" is the failure this row is about, and
@@ -3141,9 +3173,9 @@ let test_m7_limits_are_options () =
       Encoding.order_width_limit := None;
       Encoding.direct_values_limit := None;
       check "M7-T1: no width limit by default"
-        (Encoding.current_order_width_limit () = None);
+        (Encoding.For_tests.current_order_width_limit () = None);
       check "M7-T1: no direct-values limit by default"
-        (Encoding.current_direct_values_limit () = None);
+        (Encoding.For_tests.current_direct_values_limit () = None);
       m7_eq "M7-T1: and it renders as `unlimited`" ~expected:"unlimited"
         ~actual:(Encoding.order_width_limit_string ());
       m7_eq "M7-T1: a set limit renders as its number" ~expected:"77"
@@ -3171,7 +3203,7 @@ let test_m7_limits_are_options () =
       Encoding.direct_values_limit := None;
       m7_eq "M7-T1: max_direct_values keeps its value as the SUGGESTED limit"
         ~expected:"100000"
-        ~actual:(string_of_int Encoding.max_direct_values))
+        ~actual:(string_of_int Encoding.For_tests.max_direct_values))
 
 let test_m7_encoding_cost () =
   with_limits (fun () ->
@@ -3192,16 +3224,16 @@ let test_m7_encoding_cost () =
       m7_eq "M7-T1: the ladder total is the sum over variables" ~expected:"11"
         ~actual:(string_of_int c.Encoding.c_ladder_clauses);
       check "M7-T1: which is what the encoding actually minted"
-        (c.Encoding.c_ladder_clauses = Encoding.n_constraints e);
+        (c.Encoding.c_ladder_clauses = Encoding.For_tests.n_constraints e);
       check "M7-T1: the widest variable is named, so a reader knows what to narrow"
         (c.Encoding.c_widest = Some ("b", -4, 4));
       m7_eq "M7-T1: and its width is reported" ~expected:"8"
-        ~actual:(string_of_int (Encoding.widest_width c.Encoding.c_widest));
+        ~actual:(string_of_int (Encoding.For_tests.widest_width c.Encoding.c_widest));
       check "M7-T1: a width-0 declaration does not become the widest"
         (c.Encoding.c_widest <> Some ("c", 7, 7));
       (* The warning is a function of the threshold and nothing else. *)
       let buf = Buffer.create 64 in
-      Encoding.set_warn_sink (Buffer.add_string buf);
+      Encoding.For_tests.set_warn_sink (Buffer.add_string buf);
       Encoding.width_warn_threshold := Some 3;
       let e2 = Encoding.create () in
       Encoding.declare_int e2 "narrow" ~lo:0 ~hi:3;
@@ -3237,7 +3269,8 @@ let test_m7t8_resource_guard () =
             (Printf.sprintf
                "M7-T8: shipped defaults are wrong -- budget %s, heap %s (D-0065: the \
                 default build restricts nothing)"
-               (Encoding.limit_string b) (Encoding.limit_string h))
+               (Encoding.For_tests.limit_string b)
+               (Encoding.For_tests.limit_string h))
             false);
 
       (* ---- an ordinary model does not trip the default build ---- *)
@@ -3305,14 +3338,14 @@ let test_m7t8_resource_guard () =
       Encoding.encoding_budget := Some 15;
       let e = Encoding.create () in
       Encoding.declare_int e "x" ~lo:0 ~hi:9;
-      let before = Encoding.cost e and vars_before = Encoding.vars e in
+      let before = Encoding.cost e and vars_before = Encoding.For_tests.vars e in
       (try Encoding.declare_int e "y" ~lo:0 ~hi:9
        with Encoding.Encoding_too_large _ -> ());
       let after = Encoding.cost e in
       check "M7-T8: a refused declaration allocates nothing and leaves no trace"
         (after.Encoding.c_ladder_clauses = before.Encoding.c_ladder_clauses
         && after.Encoding.c_constraints = before.Encoding.c_constraints
-        && Encoding.vars e = vars_before
+        && Encoding.For_tests.vars e = vars_before
         && not (Encoding.is_declared e "y"));
 
       (* ---- the diagnostic ----
@@ -3359,7 +3392,7 @@ let test_m7t8_resource_guard () =
          snd
            (emitted (fun w ->
                 Writer.header w ~n_model_constraints:1;
-                ignore (Encoding.ensure_direct e w "x")))
+                ignore (Encoding.For_tests.ensure_direct e w "x")))
        with
       | Error (Encoding.Encoding_too_large o) ->
           check "M7-T8: the direct encoding is bounded by the same budget"
@@ -3383,7 +3416,7 @@ let test_m7t8_resource_guard () =
       Encoding.encoding_budget := None;
       Gc.full_major ();
       check "M7-T8: the heap reading is live after a major cycle"
-        (Encoding.heap_words_now () > 0);
+        (Encoding.For_tests.heap_words_now () > 0);
       Encoding.heap_limit_mb := Some 0;
       let hmsg =
         match
@@ -3443,27 +3476,31 @@ let test_m7t8_resource_guard () =
              the heap under it. Without (b) a guard that refused on the estimate alone
              would pass (a). *)
       Gc.full_major ();
-      Encoding.rebaseline ();
-      let budget = Encoding.mb_of_words (Encoding.heap_words_now ()) + 16 in
-      let lim = Encoding.words_of_mb budget in
+      Encoding.For_tests.rebaseline ();
+      let budget =
+        Encoding.For_tests.mb_of_words (Encoding.For_tests.heap_words_now ()) + 16
+      in
+      let lim = Encoding.For_tests.words_of_mb budget in
       (* [opaque_identity] AFTER the check, so the array is live while it runs: an
          unread local would be dead, and the collection the check forces would free it. *)
-      let kept = Array.make (Encoding.words_of_mb 32) 0 in
+      let kept = Array.make (Encoding.For_tests.words_of_mb 32) 0 in
       check "D-0200 (a): 32 MB kept past a budget 16 MB above the heap is an overrun"
-        (match Encoding.heap_overrun budget with Some w -> w > lim | None -> false);
+        (match Encoding.For_tests.heap_overrun budget with
+        | Some w -> w > lim
+        | None -> false);
       ignore (Sys.opaque_identity kept);
       Gc.full_major ();
-      Encoding.rebaseline ();
+      Encoding.For_tests.rebaseline ();
       for _ = 1 to 6 do
-        ignore (Sys.opaque_identity (Array.make (Encoding.words_of_mb 8) 0))
+        ignore (Sys.opaque_identity (Array.make (Encoding.For_tests.words_of_mb 8) 0))
       done;
       Gc.full_major ();
       check "D-0200 (b): 48 MB of garbage puts the estimate past the budget"
-        (Encoding.heap_estimate () > lim);
+        (Encoding.For_tests.heap_estimate () > lim);
       check
         "D-0200 (b): and is not refused, because the forced collection finds the heap \
          under it"
-        (Encoding.heap_overrun budget = None);
+        (Encoding.For_tests.heap_overrun budget = None);
       (* The top-level Out_of_memory arm's wording (bin/main.ml, exit 5): it names the
          exception, so a harness can tell it from the budget, and the budget in force. *)
       Encoding.heap_limit_mb := Some 4242;
@@ -3521,9 +3558,9 @@ let test_m7t11_hole_rows () =
   Encoding.declare_int_with_holes e "x" ~holes:[ 2; 4 ] ~lo:1 ~hi:5;
   let c = Encoding.cost e in
   check "M7-T11: 3 ladder rungs + 2 hole rows are 5 encoding clauses"
-    (c.Encoding.c_ladder_clauses = 5 && Encoding.n_constraints e = 5);
+    (c.Encoding.c_ladder_clauses = 5 && Encoding.For_tests.n_constraints e = 5);
   let text =
-    String.concat "\n" (List.map Opb.constr_to_string (Encoding.constraints e))
+    String.concat "\n" (List.map Opb.constr_to_string (Encoding.For_tests.constraints e))
   in
   check "M7-T11: the hole row is the MIRROR of the rung at the same value"
     (m7_contains text ~needle:"+1 ~x_ge_2 +1 x_ge_3 >= 1"
@@ -3536,7 +3573,8 @@ let test_m7t11_hole_rows () =
   | () -> check "M7-T11: a hole at the hull's bound is refused" false
   | exception Encoding.Hole_out_of_range (v, h) ->
       check "M7-T11: a hole at the hull's bound is refused, naming it" (v = "y" && h = 1));
-  check "M7-T11: the refused declaration allocated nothing" (Encoding.n_constraints e2 = 0);
+  check "M7-T11: the refused declaration allocated nothing"
+    (Encoding.For_tests.n_constraints e2 = 0);
   (* The budget, on the total including the holes. *)
   Encoding.encoding_budget := Some 5;
   let e3 = Encoding.create () in
@@ -3553,7 +3591,8 @@ let test_m7t11_hole_rows () =
       check "M7-T11: a budget of 4 refuses them -- the holes ARE counted (D-0071)"
         (o.Encoding.o_adds = 5 && o.Encoding.o_already = 0));
   check "M7-T11: the over-budget declaration allocated nothing"
-    (Encoding.n_constraints e4 = 0 && (Encoding.cost e4).Encoding.c_ladder_clauses = 0);
+    (Encoding.For_tests.n_constraints e4 = 0
+    && (Encoding.cost e4).Encoding.c_ladder_clauses = 0);
   Encoding.encoding_budget := saved
 
 (* M22-review-T5: a REDECLARATION. An identical one is a no-op; one that differs in the
@@ -3563,7 +3602,7 @@ let test_m7t11_hole_rows () =
    was a [raise Exit] under a wrapper that would have swallowed any callee's [Exit]. *)
 let test_m22t5_redeclaration () =
   let refused name ~what f e =
-    let before = Encoding.n_constraints e in
+    let before = Encoding.For_tests.n_constraints e in
     (match f e with
     | () -> check (name ^ " is refused") false
     | exception Encoding.Redeclared (v, why) ->
@@ -3572,24 +3611,26 @@ let test_m22t5_redeclaration () =
           (v = "x"
           && String.length why >= String.length what
           && String.sub why 0 (String.length what) = what));
-    check (name ^ ": the refusal added no row") (Encoding.n_constraints e = before)
+    check
+      (name ^ ": the refusal added no row")
+      (Encoding.For_tests.n_constraints e = before)
   in
   (* Identical redeclarations: no-ops, no row added. *)
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:1 ~hi:5;
   Encoding.declare_int e "x" ~lo:1 ~hi:5;
   check "M22-T5: an identical order redeclaration adds nothing"
-    (Encoding.n_constraints e = 3);
+    (Encoding.For_tests.n_constraints e = 3);
   let eh = Encoding.create () in
   Encoding.declare_int_with_holes eh "x" ~holes:[ 2; 4 ] ~lo:1 ~hi:5;
   Encoding.declare_int_with_holes eh "x" ~holes:[ 4; 2; 4 ] ~lo:1 ~hi:5;
   check "M22-T5: the same holes in another order are the same declaration"
-    (Encoding.n_constraints eh = 5);
+    (Encoding.For_tests.n_constraints eh = 5);
   let eb = Encoding.create () in
   Encoding.declare_int_bits eb "x" ~lo:0 ~hi:9;
   Encoding.declare_int_bits eb "x" ~lo:0 ~hi:9;
   check "M22-T5: an identical bits redeclaration adds nothing"
-    (Encoding.n_constraints eb = 2);
+    (Encoding.For_tests.n_constraints eb = 2);
   (* Bounds. *)
   refused "M22-T5: other bounds" ~what:"bounds"
     (fun e -> Encoding.declare_int e "x" ~lo:1 ~hi:6)
@@ -3601,7 +3642,7 @@ let test_m22t5_redeclaration () =
   refused "M22-T5: holes added to a hull declaration" ~what:"holes"
     (fun e -> Encoding.declare_int_with_holes e "x" ~holes:[ 3 ] ~lo:1 ~hi:5)
     e;
-  check "M22-T5: and the hole was not punched" (Encoding.hole_id e "x" 3 = None);
+  check "M22-T5: and the hole was not punched" (Encoding.For_tests.hole_id e "x" 3 = None);
   refused "M22-T5: holes dropped by a hull redeclaration" ~what:"holes"
     (fun e -> Encoding.declare_int e "x" ~lo:1 ~hi:5)
     eh;
@@ -3786,7 +3827,7 @@ let m7t27_fill e =
   ignore (Encoding.add_int_lin_le e [ (1, "a[1]"); (2, "y") ] 3);
   ignore (Encoding.add_int_lin_ne e [ (1, "a[1]"); (-1, "h") ] 1);
   ignore (Encoding.add_constraint e (Opb.clause [ Lit.bool_true "b"; Lit.le "y" 0 ]));
-  ignore (Encoding.add_int_lin_le_reif e [ (1, "y") ] 0 ~reifier:"b");
+  ignore (Encoding.For_tests.add_int_lin_le_reif e [ (1, "y") ] 0 ~reifier:"b");
   Encoding.set_objective e
     (Opb.objective [ (1, Lit.bool_true "lone"); (3, Lit.ge "y" 1) ])
 
@@ -3801,8 +3842,10 @@ let test_m7t27_streamed_opb_is_byte_identical () =
   let reference =
     let path = Filename.temp_file "baguette_m7t27" ".ref.opb" in
     let oc = open_out path in
-    Opb.write ?objective:(Encoding.objective e_ref) oc ~comments
-      ~constraints:(Encoding.constraints e_ref);
+    Opb.write
+      ?objective:(Encoding.For_tests.objective e_ref)
+      oc ~comments
+      ~constraints:(Encoding.For_tests.constraints e_ref);
     close_out oc;
     let ic = open_in_bin path in
     let s = really_input_string ic (in_channel_length ic) in
@@ -3827,9 +3870,9 @@ let test_m7t27_streamed_opb_is_byte_identical () =
   let e_str = m7t27_create (Encoding.Stream_rows_to rows) in
   m7t27_fill e_str;
   check "M7-T27 (b): the streamed encoding minted the same ids"
-    (Encoding.n_constraints e_str = Encoding.n_constraints e_ref);
+    (Encoding.For_tests.n_constraints e_str = Encoding.For_tests.n_constraints e_ref);
   check "M7-T27 (b): a streamed encoding has no row list to hand back"
-    (match Encoding.constraints e_str with
+    (match Encoding.For_tests.constraints e_str with
     | exception Invalid_argument _ -> true
     | _ -> false);
   let streamed =
@@ -3876,7 +3919,7 @@ let test_m7t27_streamed_opb_is_byte_identical () =
   let e_dis = m7t27_create Encoding.Discard_rows in
   m7t27_fill e_dis;
   check "M7-T27 (b): discarded rows still mint the same ids"
-    (Encoding.n_constraints e_dis = Encoding.n_constraints e_ref);
+    (Encoding.For_tests.n_constraints e_dis = Encoding.For_tests.n_constraints e_ref);
   check "M7-T27 (b): a discarded encoding refuses to write an .opb"
     (match Encoding.write_opb e_dis stdout with
     | exception Invalid_argument _ -> true
@@ -3896,7 +3939,9 @@ let test_m7t27_ladder_ids_are_arithmetic () =
   Encoding.declare_int_with_holes e "h" ~holes:[ 1; 3 ] ~lo:0 ~hi:4
   (* rungs at 1..3: ids 8..10; holes 1, 3: ids 11, 12 *);
   Encoding.declare_bool e "b" (* no rung *);
-  let rows = Array.of_list (List.map Opb.constr_to_string (Encoding.constraints e)) in
+  let rows =
+    Array.of_list (List.map Opb.constr_to_string (Encoding.For_tests.constraints e))
+  in
   check "M7-T27 (b): 12 rows" (Array.length rows = 12);
   let rung x v = Encoding.consistency_id e x v in
   check "M7-T27 (b): below the first rung there is no rung" (rung "x" (-3) = None);
@@ -3913,11 +3958,16 @@ let test_m7t27_ladder_ids_are_arithmetic () =
   check "M7-T27 (b): a bool has no rung at all" (rung "b" 0 = None && rung "b" 1 = None);
   check "M7-T27 (b): h's ladder follows x's" (rung "h" 1 = Some 8 && rung "h" 3 = Some 10);
   check "M7-T27 (b): the hole rows follow the whole ladder, ascending"
-    (Encoding.hole_id e "h" 1 = Some 11 && Encoding.hole_id e "h" 3 = Some 12);
+    (Encoding.For_tests.hole_id e "h" 1 = Some 11
+    && Encoding.For_tests.hole_id e "h" 3 = Some 12);
   check_eq "M7-T27 (b): the hole row at 3 is the row its id names"
     ~expected:"+1 ~h_ge_3 +1 h_ge_4 >= 1 ;"
-    ~got:(match Encoding.hole_id e "h" 3 with Some id -> rows.(id - 1) | None -> "none");
-  check "M7-T27 (b): a hole is not a rung" (rung "h" 1 <> Encoding.hole_id e "h" 1);
+    ~got:
+      (match Encoding.For_tests.hole_id e "h" 3 with
+      | Some id -> rows.(id - 1)
+      | None -> "none");
+  check "M7-T27 (b): a hole is not a rung"
+    (rung "h" 1 <> Encoding.For_tests.hole_id e "h" 1);
   Encoding.encoding_budget := saved
 
 (* M18-coverage-T9 (D-0271): the per-value rows of the OPTION BAGUETTE_ALLDIFF_ROWS=amo,
@@ -3932,11 +3982,13 @@ let test_d0271_amo_rows () =
   Encoding.declare_int e "v" ~lo:2 ~hi:5;
   Encoding.declare_int e "w" ~lo:1 ~hi:3;
   Encoding.declare_int e "f" ~lo:3 ~hi:3;
-  let before = Encoding.n_constraints e in
+  let before = Encoding.For_tests.n_constraints e in
   let fam = Encoding.add_all_different_amo e [ "u"; "v"; "w"; "f" ] in
-  let rows = Array.of_list (List.map Opb.constr_to_string (Encoding.constraints e)) in
+  let rows =
+    Array.of_list (List.map Opb.constr_to_string (Encoding.For_tests.constraints e))
+  in
   check "D-0271: one row per value held twice or more (1, 2, 3), not per pair"
-    (Encoding.n_constraints e - before = 3);
+    (Encoding.For_tests.n_constraints e - before = 3);
   let at k = rows.(before + k) in
   check_eq "D-0271: value 1, the lower bound of u and w"
     ~expected:"+1 u_ge_2 +1 w_ge_2 >= 1 ;" ~got:(at 0);
@@ -3946,8 +3998,8 @@ let test_d0271_amo_rows () =
     ~expected:"+1 ~u_ge_3 +1 ~v_ge_3 +1 v_ge_4 +1 ~w_ge_3 >= 3 ;" ~got:(at 2);
   check "D-0271: no derived line before start_proof" (Encoding.value_amo_id e fam 2 = None);
   check "D-0271: shared_values sweeps the ends, two disjoint ranges share nothing"
-    (Encoding.shared_values [ (0, 1_000_000); (2_000_000, 3_000_000) ] = []
-    && Encoding.shared_values [ (1, 3); (2, 5); (1, 3); (3, 3) ] = [ 1; 2; 3 ]);
+    (Encoding.For_tests.shared_values [ (0, 1_000_000); (2_000_000, 3_000_000) ] = []
+    && Encoding.For_tests.shared_values [ (1, 3); (2, 5); (1, 3); (3, 3) ] = [ 1; 2; 3 ]);
   Encoding.encoding_budget := saved
 
 (* M9-no-proof-T2 (D-0126's id rule, rule 1). The same encoding built under [Retain_rows]
@@ -3969,7 +4021,7 @@ let m9_fill e =
   let ne = Encoding.add_int_lin_ne e [ (1, "a[1]"); (-1, "h") ] 1 in
   let cl = Encoding.add_constraint e (Opb.clause [ Lit.bool_true "b"; Lit.le "y" 0 ]) in
   let eq = Encoding.add_equality e [ (1, Lit.ge "z" 1); (1, Lit.ge "y" 1) ] 1 in
-  let reif = Encoding.add_int_lin_le_reif e [ (1, "y") ] 0 ~reifier:"b" in
+  let reif = Encoding.For_tests.add_int_lin_le_reif e [ (1, "y") ] 0 ~reifier:"b" in
   let ad = Encoding.add_all_different e [ "u"; "v" ] in
   (le, ne, cl, eq, reif, ad)
 
@@ -3984,18 +4036,19 @@ let test_m9_discard_rows_mint_the_same_ids () =
         (fun x ->
           let lo, hi = Encoding.domain e x in
           List.concat_map
-            (fun v -> [ Encoding.consistency_id e x v; Encoding.hole_id e x v ])
+            (fun v -> [ Encoding.consistency_id e x v; Encoding.For_tests.hole_id e x v ])
             (List.init (hi - lo + 1) (fun i -> lo + i)))
-        (Encoding.vars e)
+        (Encoding.For_tests.vars e)
     in
     (e, doors, slots)
   in
   let e_ret, doors_ret, slots_ret = build Encoding.Retain_rows in
   let e_dis, doors_dis, slots_dis = build Encoding.Discard_rows in
   check "M9-no-proof-T2: Discard_rows mints as many ids as Retain_rows"
-    (Encoding.n_constraints e_dis = Encoding.n_constraints e_ret);
+    (Encoding.For_tests.n_constraints e_dis = Encoding.For_tests.n_constraints e_ret);
   check "M9-no-proof-T2: ...and the count is the retained rows' own"
-    (Encoding.n_constraints e_ret = List.length (Encoding.constraints e_ret));
+    (Encoding.For_tests.n_constraints e_ret
+    = List.length (Encoding.For_tests.constraints e_ret));
   check "M9-no-proof-T2: the same Encoding.cost under both sinks"
     (Encoding.cost e_dis = Encoding.cost e_ret);
   check "M9-no-proof-T2: every row door returns the same ids under both sinks"
@@ -4060,15 +4113,15 @@ let test_bits_declare () =
   check "bits: is_bits" (Encoding.is_bits e "x");
   check "bits: bit_length 9 = 4" (Encoding.bits_n e "x" = Some 4);
   check "bits: n_bits_vars" (Encoding.n_bits_vars e = 1);
-  check "bits: two rows, no ladder" (Encoding.n_constraints e = 2);
+  check "bits: two rows, no ladder" (Encoding.For_tests.n_constraints e = 2);
   check "bits: no rung" (Encoding.consistency_id e "x" 5 = None);
-  check "bits: no hole row" (Encoding.hole_id e "x" 5 = None);
+  check "bits: no hole row" (Encoding.For_tests.hole_id e "x" 5 = None);
   check "bits: ge/le answer as for any variable"
     (Encoding.ge e "x" 3 = Encoding.Holds
     && Encoding.ge e "x" 13 = Encoding.Fails
     && Encoding.ge e "x" 7 = Encoding.Cond (Lit.ge "x" 7)
     && Encoding.le e "x" 12 = Encoding.Holds);
-  let rows = List.map Opb.constr_to_string (Encoding.constraints e) in
+  let rows = List.map Opb.constr_to_string (Encoding.For_tests.constraints e) in
   check_eq "bits: @lb is the unsigned offset's lower bound"
     ~expected:"+1 x_bit_0 +2 x_bit_1 +4 x_bit_2 +8 x_bit_3 >= 0 ;" ~got:(List.nth rows 0);
   check_eq "bits: @ub bounds the offset by the width"
@@ -4098,10 +4151,10 @@ let test_bits_declare () =
         ~finally:(fun () ->
           close_out oc;
           Sys.remove tmp)
-        (fun () -> ignore (Encoding.ensure_direct e w "x")));
+        (fun () -> ignore (Encoding.For_tests.ensure_direct e w "x")));
   (* The assignment the checker is handed: the bits of (value - lo). x = 10 is 7 = 0111. *)
   check "bits: assignment_lits_of lists the bits of the offset"
-    (List.map Lit.to_string (Encoding.assignment_lits_of e "x" 10)
+    (List.map Lit.to_string (Encoding.For_tests.assignment_lits_of e "x" 10)
     = [ "x_bit_0"; "x_bit_1"; "x_bit_2"; "~x_bit_3" ])
 
 let test_bits_mixed_row () =
@@ -4109,7 +4162,7 @@ let test_bits_mixed_row () =
   Encoding.declare_int_bits e "x" ~lo:3 ~hi:12;
   Encoding.declare_int e "y" ~lo:0 ~hi:3;
   (* 2x + y <= 20 with x = 3 + X': 2X' + Y' <= 14, i.e. the checker's `>=` form. *)
-  let row = Encoding.expand_int_lin_le e [ (2, "x"); (1, "y") ] 20 in
+  let row = Encoding.For_tests.expand_int_lin_le e [ (2, "x"); (1, "y") ] 20 in
   (* [Opb.normalise] moves every negative coefficient onto the negated literal, so the
      checker's form is `2 ~x_bit_0 + ... >= 2 * 15 + 3 - 14`. *)
   check_eq "bits: the mixed row carries a*2^i on the bits beside a on the rungs"
@@ -4123,7 +4176,8 @@ let test_bits_mixed_row () =
   (* D-0130 section 6: the coefficient mass of a bits term is |a| (2^n - 1), here 2 * 15
      for x beside 1 * 3 for y. *)
   check "bits: row_magnitudes uses 2^n - 1 for a bits term"
-    (Encoding.row_magnitudes e [ (2, "x"); (1, "y") ] = ((2 * 12) + (1 * 3), (2 * 15) + 3));
+    (Encoding.For_tests.row_magnitudes e [ (2, "x"); (1, "y") ]
+    = ((2 * 12) + (1 * 3), (2 * 15) + 3));
   (* And the committing door still raises rather than wrap (I-X8): a 42-bit variable with
      a 2^22 coefficient has mass 2^22 * (2^42 - 1), past a 63-bit int. *)
   let wide = Encoding.create () in
@@ -4212,7 +4266,7 @@ let test_bits_atoms_veripb () =
       in
       let bits_terms e x =
         let n = Option.get (Encoding.bits_n e x) in
-        Encoding.bit_terms x n
+        Encoding.For_tests.bit_terms x n
       in
       let neg_bits_terms e x =
         List.map (fun (c, l) -> (c, Lit.negate l)) (bits_terms e x)
@@ -4250,7 +4304,8 @@ let test_bits_atoms_veripb () =
             Writer.set_level w 1;
             let b1, b2 = Encoding.ensure_atom e w "x" 3 in
             check "M8-T2 atoms: the pair lands at level 0 whatever the writer's level"
-              (Writer.tag_of w b1 = Some 0 && Writer.tag_of w b2 = Some 0);
+              (Writer.For_tests.tag_of w b1 = Some 0
+              && Writer.For_tests.tag_of w b2 = Some 0);
             check "M8-T2 atoms: the writer is back on the decision's level"
               (Writer.current_level w = 1);
             check "M8-T2 atoms: memoised" (Encoding.ensure_atom e w "x" 3 = (b1, b2));
@@ -4400,7 +4455,7 @@ let test_bits_atoms_veripb () =
               (st.Encoding.a_atoms = 3 && st.Encoding.a_links = 3);
             (* A consumer that walks the chain: x >= 4 and x <= 0 cannot both hold. *)
             ignore
-              (Writer.rup_clause w ~origin:"walk"
+              (Writer.For_tests.rup_clause w ~origin:"walk"
                  [ Lit.negate (Lit.ge "x" 4); Lit.ge "x" 1 ]);
             Writer.set_level w 0;
             Writer.delete_many w (Writer.live_ids w);
@@ -4438,10 +4493,10 @@ let test_bits_atoms_veripb () =
           Encoding.ensure_atom e w "x" 6);
       ignore (Encoding.ensure_atom e w "x" 2);
       check "M8-T2 atoms: has_atom"
-        (Encoding.has_atom e "x" 2 && not (Encoding.has_atom e "x" 3));
+        (Encoding.For_tests.has_atom e "x" 2 && not (Encoding.For_tests.has_atom e "x" 3));
       Encoding.close_atoms e;
       check "M8-T2 atoms: a minted atom is still answered after the close"
-        (Encoding.has_atom e "x" 2
+        (Encoding.For_tests.has_atom e "x" 2
         &&
         let _ = Encoding.ensure_atom e w "x" 2 in
         true);
@@ -4546,7 +4601,8 @@ let test_m11t7_header_by_runs () =
     in
     let counted = render (fun oc -> Encoding.write_opb ~comments:[] e oc) in
     let scanned =
-      render (fun oc -> Opb.write oc ~comments:[] ~constraints:(Encoding.constraints e))
+      render (fun oc ->
+          Opb.write oc ~comments:[] ~constraints:(Encoding.For_tests.constraints e))
     in
     if counted <> scanned then incr bad
   done;
@@ -4608,7 +4664,7 @@ let test_m11t7_output_row_is_the_reference () =
     names;
   check "m11t7: Opb.output_row writes the pre-T7 bytes" !ok
 
-(* M11-complexity-T7 (D-0143): [Encoding.expand_int_lin_le] builds the row in one pass
+(* M11-complexity-T7 (D-0143): [Encoding.For_tests.expand_int_lin_le] builds the row in one pass
    when the variables' sanitised names are distinct. Pinned against
    [expand_int_lin_le_by_steps] (substitute, [Opb.le], [Opb.normalise]) on random rows
    over order variables (a singleton and a width-1 one among them), bits variables, a
@@ -4632,9 +4688,9 @@ let test_m11t7_expand_one_pass () =
           (Random.State.int st 9 - 4, vars.(Random.State.int st (Array.length vars))))
     in
     let rhs = Random.State.int st 41 - 20 in
-    if Encoding.distinct_owners terms then incr fast else incr slow;
-    let a = Encoding.expand_int_lin_le e terms rhs
-    and b = Encoding.expand_int_lin_le_by_steps e terms rhs in
+    if Encoding.For_tests.distinct_owners terms then incr fast else incr slow;
+    let a = Encoding.For_tests.expand_int_lin_le e terms rhs
+    and b = Encoding.For_tests.expand_int_lin_le_by_steps e terms rhs in
     if not (a = b && Opb.constr_to_string a = Opb.constr_to_string b) then incr bad
   done;
   check_eq "m11t7: one-pass expansion equals the three steps on 3000 rows" ~expected:"0"
@@ -4642,9 +4698,9 @@ let test_m11t7_expand_one_pass () =
   check "m11t7: the one-pass expansion was taken" (!fast > 500);
   check "m11t7: the steps were taken" (!slow > 300);
   check "m11t7: a sanitise collision is not distinct"
-    (not (Encoding.distinct_owners [ (1, "a.b"); (2, "a_b") ]));
+    (not (Encoding.For_tests.distinct_owners [ (1, "a.b"); (2, "a_b") ]));
   check "m11t7: a zero coefficient does not count"
-    (Encoding.distinct_owners [ (0, "x"); (2, "x") ])
+    (Encoding.For_tests.distinct_owners [ (0, "x"); (2, "x") ])
 
 (* M11-complexity-T7 (D-0143): under [Discard_rows], [add_int_lin_le] counts a row from
    its variables instead of building it. The same random rows (order and bits
@@ -4666,9 +4722,9 @@ let test_m11t7_discarded_rows_count_the_same () =
   let vars = [| "x"; "a.b"; "a_b"; "one"; "w1"; "bx"; "q[1]" |] in
   let st = Random.State.make [| 4143 |] in
   let same () =
-    Encoding.n_constraints d = Encoding.n_constraints r
-    && d.Encoding.occurs.Encoding.Occurs.count = r.Encoding.occurs.Encoding.Occurs.count
-    && d.Encoding.renamed_rev = r.Encoding.renamed_rev
+    Encoding.For_tests.n_constraints d = Encoding.For_tests.n_constraints r
+    && Encoding.For_tests.occurs_count d = Encoding.For_tests.occurs_count r
+    && Encoding.For_tests.renamed_rev d = Encoding.For_tests.renamed_rev r
   in
   let bad = ref 0 in
   for i = 1 to 2000 do
@@ -4690,7 +4746,8 @@ let test_m11t7_discarded_rows_count_the_same () =
   done;
   check_eq "m11t7: a discarded row counts what a retained one records, 2000 rows"
     ~expected:"0" ~got:(string_of_int !bad);
-  check "m11t7: the renamings were exercised" (List.length r.Encoding.renamed_rev >= 2)
+  check "m11t7: the renamings were exercised"
+    (List.length (Encoding.For_tests.renamed_rev r) >= 2)
 
 (* M11-complexity-T5 (D-0145, D-0140 W2, W4, W6). Every rule the search writes is now
    assembled in the writer's buffer, with [Lit.add_int] and [Lit.add_sanitized], and
@@ -4704,7 +4761,7 @@ let test_m11t7_discarded_rows_count_the_same () =
    hit by [String.equal], not [==]), over two owners that sanitise to one name, and over
    enough distinct owners (5 000 against 16 384 slots, in three passes) that slots
    collide and entries are evicted and rebuilt. *)
-(* M20-pernode-T4 (D-0236): [Encoding.find] keeps the variable it answered last and hits
+(* M20-pernode-T4 (D-0236): [Encoding.For_tests.find] keeps the variable it answered last and hits
    when the name asked is PHYSICALLY that variable's name. Asked in every order, with the
    declared strings and with equal copies that are not those strings, it answers what the
    table answers; [Name_tbl]'s hash is [Hashtbl.hash]'s value, which is what keeps every
@@ -4724,9 +4781,10 @@ let test_m20t4_find_memo () =
       ask names.(i) i;
       ask (Bytes.to_string (Bytes.of_string names.(i))) i)
     [ 0; 1; 1; 0; 2; 3; 2; 2; 0; 3 ];
-  check "M20-T4: Encoding.find's memo answers what the table does, in any order" !ok;
+  check "M20-T4: Encoding.For_tests.find's memo answers what the table does, in any order"
+    !ok;
   check "M20-T4: an undeclared name still raises after a hit"
-    (match Encoding.find e "z" with
+    (match Encoding.For_tests.find e "z" with
     | _ -> false
     | exception Encoding.Undeclared "z" -> true);
   check "M20-T4: Name_tbl's hash is Hashtbl.hash's value"
@@ -4893,7 +4951,7 @@ let test_m11t5_writer_lines_are_the_reference () =
               exp "%% level %d" l
           | 5 ->
               let ls = List.init (Random.State.int st 4) (fun _ -> lit ()) in
-              Writer.solution w ls;
+              Writer.For_tests.solution w ls;
               exp "sol %s ;" (lits_ref ls)
           | _ ->
               let ls = List.init (1 + Random.State.int st 3) (fun _ -> lit ()) in
@@ -5059,6 +5117,107 @@ let test_m14t3_e2e_contract () =
        lines);
   Sys.remove path
 
+(* D-0290 (D-0289 option D): the .opb's reader comments under `--proof-comments`. The
+   text of each kind of line, then the file: with the switch on, the retained and the
+   streamed .opb are byte-identical, and deleting the comment lines gives back the .opb
+   written with the switch off, header included -- so no id and no count moved. *)
+let test_d0290_opb_comments () =
+  check "D-0290: bits note, lo > 0"
+    (Encoding.For_tests.bits_note "x" ~lo:1000 ~hi:1007 ~n:3
+    = "x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007");
+  check "D-0290: bits note, lo = 0 has no offset"
+    (Encoding.For_tests.bits_note "w" ~lo:0 ~hi:2 ~n:2
+    = "w = 1 w_bit_0 + 2 w_bit_1, in 0..2");
+  check "D-0290: bits note, lo < 0"
+    (Encoding.For_tests.bits_note "z" ~lo:(-3) ~hi:(-1) ~n:2
+    = "z = -3 + 1 z_bit_0 + 2 z_bit_1, in -3..-1");
+  check "D-0290: bits note names the bits as the rows do (renamed owner)"
+    (Encoding.For_tests.bits_note "a[1]" ~lo:1 ~hi:3 ~n:2
+    = Printf.sprintf "a[1] = 1 + 1 %s + 2 %s, in 1..3"
+        (Lit.to_string (Lit.bit "a[1]" 0))
+        (Lit.to_string (Lit.bit "a[1]" 1)));
+  check "D-0290: order note"
+    (Encoding.For_tests.order_note "y" ~lo:(-2) ~hi:2 = "y in -2..2, order encoding");
+  check "D-0290: linear note, unit coefficients bare"
+    (Encoding.For_tests.lin_le_note [ (1, "x"); (1, "y") ] 2005 = "x + y <= 2005");
+  check "D-0290: linear note, signs and zero dropped"
+    (Encoding.For_tests.lin_le_note [ (-1, "x"); (0, "u"); (2, "y"); (-3, "z") ] (-4)
+    = "-x + 2 y - 3 z <= -4");
+  check "D-0290: linear note, empty sum"
+    (Encoding.For_tests.lin_le_note [ (0, "u") ] 0 = "0 <= 0");
+  let saved_budget = !Encoding.encoding_budget in
+  Encoding.encoding_budget := None;
+  let saved = !Encoding.opb_comments in
+  let render on policy =
+    Encoding.opb_comments := on;
+    let e =
+      Fun.protect
+        ~finally:(fun () -> Encoding.opb_comments := saved)
+        (fun () -> m7t27_create policy)
+    in
+    m7t27_fill e;
+    Encoding.declare_int_bits e "big" ~lo:1000 ~hi:1003;
+    Encoding.declare_int_bits e "neg" ~lo:(-3) ~hi:(-1);
+    ignore (Encoding.add_int_lin_le e [ (1, "big"); (-1, "neg"); (1, "a[1]") ] 1005);
+    let path = Filename.temp_file "baguette_d0290" ".opb" in
+    let oc = open_out path in
+    Encoding.write_opb ~comments:[ "D-0290" ] e oc;
+    close_out oc;
+    let ic = open_in_bin path in
+    let s = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    Sys.remove path;
+    s
+  in
+  let streamed_path = Filename.temp_file "baguette_d0290" ".opb.rows" in
+  let off = render false Encoding.Retain_rows in
+  let on_ret = render true Encoding.Retain_rows in
+  let on_str = render true (Encoding.Stream_rows_to streamed_path) in
+  Encoding.encoding_budget := saved_budget;
+  let lines s = String.split_on_char '\n' s in
+  let has l = List.mem l (lines on_ret) in
+  check "D-0290: retained and streamed .opb with comments are byte-identical"
+    (on_ret = on_str);
+  check "D-0290: the switch off writes no reader comment"
+    (not
+       (List.exists
+          (fun l -> l = "* x + y <= 2005" || String.ends_with ~suffix:"order encoding" l)
+          (lines off)));
+  check "D-0290: a bits variable's note, lo > 0"
+    (has "* big = 1000 + 1 big_bit_0 + 2 big_bit_1, in 1000..1003");
+  check "D-0290: a bits variable's note, lo < 0"
+    (has "* neg = -3 + 1 neg_bit_0 + 2 neg_bit_1, in -3..-1");
+  check "D-0290: an order variable's note" (has "* y in -2..2, order encoding");
+  check "D-0290: a Boolean gets no note (it has no row)"
+    (not (has "* b in 0..1, order encoding"));
+  check "D-0290: a linear row's note" (has "* big - neg + a[1] <= 1005");
+  (* The note sits right before the variable's first row. *)
+  let rec before = function
+    | a :: (b :: _ as rest) ->
+        if a = "* big = 1000 + 1 big_bit_0 + 2 big_bit_1, in 1000..1003" then
+          String.length b > 2
+          && String.sub b 0 2 = "@c"
+          && String.ends_with ~suffix:">= 0 ;" b
+        else before rest
+    | _ -> false
+  in
+  check "D-0290: the bits note is just before its @lb row" (before (lines on_ret));
+  let header_and_rows s =
+    List.filter
+      (fun l ->
+        not
+          (String.length l > 2
+          && String.sub l 0 2 = "* "
+          && (String.ends_with ~suffix:"order encoding" l
+             || String.contains l '='
+                && not (String.starts_with ~prefix:"* #variable=" l)
+             || String.contains l '<')))
+      (lines s)
+  in
+  check
+    "D-0290: without its comment lines the .opb is the switch-off .opb, header included"
+    (header_and_rows on_ret = lines off)
+
 let () =
   report_checker ();
   test_lits ();
@@ -5124,6 +5283,7 @@ let () =
   test_m11t5_lazy_origin ();
   test_m11t5_wipe_order ();
   test_m14t3_e2e_contract ();
+  test_d0290_opb_comments ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

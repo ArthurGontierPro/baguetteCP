@@ -117,11 +117,11 @@ let test_model_row () =
     emitted (fun w ->
         let _, ctx, c = build_ctx w in
         let last0 = Writer.last_id w in
-        let live0 = Writer.live_count w in
+        let live0 = Writer.For_tests.live_count w in
         let id = Justify.emit ctx (Explanation.model_row c) in
         check "model_row: returns the model constraint's own id" (id = c);
         check "model_row: mints no new id" (Writer.last_id w = last0);
-        check "model_row: adds no live entry" (Writer.live_count w = live0))
+        check "model_row: adds no live entry" (Writer.For_tests.live_count w = live0))
   in
   expect_ok "model_row: no exception" r
 
@@ -151,9 +151,9 @@ let test_linear_states_its_own_terms () =
   let s =
     text (fun w ->
         let _, ctx, _ = build_ctx w in
-        ignore (Justify.emit ctx (Explanation.linear [ (1, Lit.ge "x" 2) ] 1)))
+        ignore (Justify.emit ctx (Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1)))
   in
-  let lines = List.map Writer.strip_label (String.split_on_char '\n' s) in
+  let lines = List.map Writer.For_tests.strip_label (String.split_on_char '\n' s) in
   check "linear: emits a rup of exactly its own terms and rhs, not a pol"
     (List.exists (String.equal "rup +1 x_ge_2 >= 1 ;") lines)
 
@@ -165,14 +165,14 @@ let test_memoisation () =
   let _, r =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
-        let expl = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let expl = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
         let id1 = Justify.emit ctx expl in
         let last1 = Writer.last_id w in
-        let live1 = Writer.live_count w in
+        let live1 = Writer.For_tests.live_count w in
         let id2 = Justify.emit ctx expl in
         check "memo: the same id comes back" (id1 = id2);
         check "memo: no new id minted on repeat" (Writer.last_id w = last1);
-        check "memo: no new live entry on repeat" (Writer.live_count w = live1);
+        check "memo: no new live entry on repeat" (Writer.For_tests.live_count w = live1);
         Writer.delete w id1)
   in
   expect_ok "memoisation: no exception" r
@@ -185,7 +185,7 @@ let test_deferred_linear () =
   let direct_text =
     text (fun w ->
         let _, ctx, _ = build_ctx w in
-        ignore (Justify.emit ctx (Explanation.linear [ (1, Lit.ge "x" 2) ] 1)))
+        ignore (Justify.emit ctx (Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1)))
   in
   let calls = ref 0 and expected = ref 0 in
   let deferred_text =
@@ -194,7 +194,7 @@ let test_deferred_linear () =
         let expl =
           Explanation.deferred (fun () ->
               incr calls;
-              Explanation.linear [ (1, Lit.ge "x" 2) ] 1)
+              Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1)
         in
         let id1 = Justify.emit ctx expl in
         let id2 = Justify.emit ctx expl in
@@ -212,24 +212,24 @@ let test_deferred_cut () =
   let direct_text =
     text (fun w ->
         let _, ctx, _, _ = build_two_ctx w in
-        let ex = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
-        let ey = Explanation.linear [ (1, Lit.ge "y" 1) ] 1 in
+        let ex = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let ey = Explanation.For_tests.linear [ (1, Lit.ge "y" 1) ] 1 in
         ignore (Justify.emit ctx ex);
         ignore (Justify.emit ctx ey);
-        ignore (Justify.emit ctx (Explanation.cut ex ey 1 1)))
+        ignore (Justify.emit ctx (Explanation.For_tests.cut ex ey 1 1)))
   in
   let calls = ref 0 and expected = ref 0 in
   let deferred_text =
     text (fun w ->
         let _, ctx, _, _ = build_two_ctx w in
-        let ex = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
-        let ey = Explanation.linear [ (1, Lit.ge "y" 1) ] 1 in
+        let ex = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let ey = Explanation.For_tests.linear [ (1, Lit.ge "y" 1) ] 1 in
         ignore (Justify.emit ctx ex);
         ignore (Justify.emit ctx ey);
         let d =
           Explanation.deferred (fun () ->
               incr calls;
-              Explanation.cut ex ey 1 1)
+              Explanation.For_tests.cut ex ey 1 1)
         in
         let id1 = Justify.emit ctx d in
         let id2 = Justify.emit ctx d in
@@ -259,7 +259,7 @@ let test_wipe () =
         ignore (Encoding.add_constraint e (Opb.ge [ (1, Lit.ge "x" 2) ] 1));
         Encoding.start_proof e w;
         let ctx0 = Justify.create ~writer:w ~encoding:e in
-        let expl0 = Explanation.linear [ (1, Lit.ge "x" 1) ] 1 in
+        let expl0 = Explanation.For_tests.linear [ (1, Lit.ge "x" 1) ] 1 in
         let id0 = Justify.emit ctx0 expl0 in
         (* id0 is tagged at level 0. Everything from here on is tagged at level 2. *)
         Writer.set_level w 2;
@@ -267,7 +267,7 @@ let test_wipe () =
            a view could differ in, and the memo -- which is what this test is about --
            was always shared anyway. *)
         let ctx2 = ctx0 in
-        let expl2 = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let expl2 = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
         let id2a = Justify.emit ctx2 expl2 in
         check "wipe: the level-2 id is live before the wipe" (Writer.is_live w id2a);
         Justify.wipe_level ctx2 2;
@@ -351,7 +351,7 @@ let build_linear_proof dir =
   Encoding.start_proof e w;
   ignore c_x2;
   let ctx = Justify.create ~writer:w ~encoding:e in
-  let expl = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
+  let expl = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
   let derived = Justify.emit ctx expl in
   Writer.delete w derived;
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 2) ]));
@@ -380,11 +380,11 @@ let build_cut_proof dir =
   Encoding.start_proof e w;
   ignore (c_x2, c_y1);
   let ctx = Justify.create ~writer:w ~encoding:e in
-  let ex = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
-  let ey = Explanation.linear [ (1, Lit.ge "y" 1) ] 1 in
+  let ex = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
+  let ey = Explanation.For_tests.linear [ (1, Lit.ge "y" 1) ] 1 in
   let id_x = Justify.emit ctx ex in
   let id_y = Justify.emit ctx ey in
-  let id_cut = Justify.emit ctx (Explanation.cut ex ey 1 1) in
+  let id_cut = Justify.emit ctx (Explanation.For_tests.cut ex ey 1 1) in
   Writer.delete_many w [ id_x; id_y; id_cut ];
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 2); ("y", 1) ]));
   close_out oc;
@@ -455,7 +455,7 @@ let setup_int_lin_le ~x2_lo ~rhs dir tag =
     match
       List.find_opt
         (fun (en : Store.entry) -> Var.equal en.var (Var.of_int 0))
-        (Store.trail_entries store)
+        (Store.For_tests.trail_entries store)
     with
     | Some en -> en
     | None -> failwith "setup_int_lin_le: x1's bound was never pushed"
@@ -524,14 +524,15 @@ let build_int_lin_le_gap dir =
 
 let propagate_pair (le, ge) store =
   let rec loop () =
-    let snap = Store.snapshot store in
+    let snap = Store.For_tests.snapshot store in
     match Linear.propagate le store with
     | Propagator.Conflict _ as c -> c
     | Propagator.Fixpoint -> (
         match Linear.propagate ge store with
         | Propagator.Conflict _ as c -> c
         | Propagator.Fixpoint ->
-            if Store.same_domains store snap then Propagator.Fixpoint else loop ())
+            if Store.For_tests.same_domains store snap then Propagator.Fixpoint
+            else loop ())
   in
   loop ()
 
@@ -611,7 +612,7 @@ let test_d0013_conflict () =
   (* [rule_body], not [strip_label]: under 3.0 a `pol` is introduced as `@cN pol ...`
      AND terminated with `;`, and the claim pinned here -- that some step divides by
      this coefficient -- is about the derivation, not about its name or punctuation. *)
-  let lines = List.map Writer.rule_body (String.split_on_char '\n' s) in
+  let lines = List.map Writer.For_tests.rule_body (String.split_on_char '\n' s) in
   check "D-0013: some step divides by 4 (x2's own coefficient)"
     (List.exists
        (fun l -> String.length l > 0 && l.[0] = 'p' && ends_with " 4 d" l)
@@ -639,17 +640,17 @@ let test_emit_rup_clause () =
     text (fun w ->
         let _, ctx, _ = build_ctx w in
         ignore
-          (Justify.emit_rup_clause ctx ~origin:"trace"
+          (Justify.For_tests.emit_rup_clause ctx ~origin:"trace"
              [ Lit.ge "x" 2; Lit.negate (Lit.ge "x" 3) ]))
   in
   check_eq "emit_rup_clause: writes the clause verbatim"
     ~expected:"rup +1 x_ge_2 +1 ~x_ge_3 >= 1 ;"
-    ~got:(Writer.strip_label (List.nth (String.split_on_char '\n' s) 2));
+    ~got:(Writer.For_tests.strip_label (List.nth (String.split_on_char '\n' s) 2));
   let _, r =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
-        let a = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ] in
-        let b = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ] in
+        let a = Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ] in
+        let b = Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ] in
         check "emit_rup_clause: not memoised -- one id per line, not per clause value"
           (a <> b);
         (* Both are this test's to retire: an id you receive is an id you delete. *)
@@ -659,7 +660,8 @@ let test_emit_rup_clause () =
   let _, r =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
-        ignore (Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "nosuchvar" 1 ]))
+        ignore
+          (Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "nosuchvar" 1 ]))
   in
   check "emit_rup_clause: an undeclared variable is refused here, not by veripb"
     (match r with Error (Invalid_argument _) -> true | _ -> false)
@@ -696,7 +698,8 @@ let line_labelled text id =
   let rec go = function
     | [] -> ""
     | l :: rest ->
-        if String.length l >= n && String.sub l 0 n = want then Writer.strip_label l
+        if String.length l >= n && String.sub l 0 n = want then
+          Writer.For_tests.strip_label l
         else go rest
   in
   go (String.split_on_char '\n' text)
@@ -722,7 +725,7 @@ let model_row_count text =
   let rec go = function
     | [] -> 0
     | l :: rest -> (
-        match String.split_on_char ' ' (String.trim (Writer.strip_label l)) with
+        match String.split_on_char ' ' (String.trim (Writer.For_tests.strip_label l)) with
         | "f" :: n :: _ -> ( try int_of_string (String.trim n) with _ -> go rest)
         | _ -> go rest)
   in
@@ -732,7 +735,7 @@ let model_row_count text =
    `w`, `del`, `*`, `output`, `conclusion` and the level markers mint nothing, so they
    must not advance the counter. *)
 let mints_id line =
-  let body = Writer.strip_label line in
+  let body = Writer.For_tests.strip_label line in
   List.exists
     (fun p ->
       String.length body >= String.length p && String.sub body 0 (String.length p) = p)
@@ -747,7 +750,7 @@ let line_minting_id text id =
     | l :: rest ->
         if mints_id l then (
           incr n;
-          if !n = id then Writer.strip_label l else go rest)
+          if !n = id then Writer.For_tests.strip_label l else go rest)
         else go rest
   in
   go (String.split_on_char '\n' text)
@@ -757,7 +760,7 @@ let test_index_reuses_the_right_line () =
   let s, r =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
-        let trace_id = Justify.emit_rup_clause ctx ~origin:"trace" clause in
+        let trace_id = Justify.For_tests.emit_rup_clause ctx ~origin:"trace" clause in
         let last = Writer.last_id w in
         let reused = Justify.emit ctx (Explanation.clause clause) in
         check "index: an Explanation.Clause reuses the trace line's id" (reused = trace_id);
@@ -799,7 +802,9 @@ let test_index_is_structural () =
         let ctx = Justify.create ~writer:w ~encoding:e in
         check "index: the two variables really do render to one OPB name"
           (String.equal (Lit.to_string (Lit.ge "a-b" 2)) (Lit.to_string (Lit.ge "a_b" 2)));
-        let first = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "a-b" 2 ] in
+        let first =
+          Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "a-b" 2 ]
+        in
         let last = Writer.last_id w in
         let second = Justify.emit ctx (Explanation.clause [ Lit.ge "a_b" 2 ]) in
         check "index: a different variable with the same OPB name is NOT reused"
@@ -814,7 +819,7 @@ let test_index_ignores_clause_order () =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
         let a = Lit.ge "x" 2 and b = Lit.negate (Lit.ge "x" 3) in
-        let first = Justify.emit_rup_clause ctx ~origin:"trace" [ a; b ] in
+        let first = Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ a; b ] in
         let last = Writer.last_id w in
         let reused = Justify.emit ctx (Explanation.clause [ b; a ]) in
         check "index: a clause is a set -- literal order does not matter"
@@ -830,11 +835,11 @@ let test_wipe_levels_scene () =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
         Writer.set_level w 1;
-        let l1 = Justify.emit_rup_clause ctx ~origin:"t" [ Lit.ge "x" 1 ] in
+        let l1 = Justify.For_tests.emit_rup_clause ctx ~origin:"t" [ Lit.ge "x" 1 ] in
         Writer.set_level w 2;
-        let l2 = Justify.emit_rup_clause ctx ~origin:"t" [ Lit.ge "x" 2 ] in
+        let l2 = Justify.For_tests.emit_rup_clause ctx ~origin:"t" [ Lit.ge "x" 2 ] in
         Writer.set_level w 3;
-        let l3 = Justify.emit_rup_clause ctx ~origin:"t" [ Lit.ge "x" 3 ] in
+        let l3 = Justify.For_tests.emit_rup_clause ctx ~origin:"t" [ Lit.ge "x" 3 ] in
         Justify.wipe_level ctx 2;
         check "scene: level 1 survives a wipe of 2"
           (Writer.is_live w l1 && (not (Writer.is_live w l2)) && not (Writer.is_live w l3));
@@ -860,7 +865,7 @@ let test_index_levels () =
            [Search]'s nogood -- emitted at the parent level -- from ever being answered
            with a trace line from inside the branch it closes. *)
         Writer.set_level w 2;
-        let deep = Justify.emit_rup_clause ctx ~origin:"trace" clause in
+        let deep = Justify.For_tests.emit_rup_clause ctx ~origin:"trace" clause in
         Writer.set_level w 1;
         let shallow = Justify.emit ctx (Explanation.clause clause) in
         check "index: a line at a deeper level is not reused by a shallower one"
@@ -870,7 +875,9 @@ let test_index_levels () =
            level 1, where (a) would refuse it anyway, and then at level 2 again, where
            only the wipe can be the reason. *)
         Writer.set_level w 2;
-        let deep2 = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 3 ] in
+        let deep2 =
+          Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 3 ]
+        in
         check "index: the level-2 line is live before the wipe" (Writer.is_live w deep2);
         Justify.wipe_level ctx 2;
         check "index: and gone after it" (not (Writer.is_live w deep2));
@@ -882,9 +889,13 @@ let test_index_levels () =
            written -- [emit_rup_clause] never consults the index -- and the one a later
            caller may cite is the one that survives the most backtracking. *)
         Writer.set_level w 0;
-        let outer = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 1 ] in
+        let outer =
+          Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 1 ]
+        in
         Writer.set_level w 3;
-        let inner = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 1 ] in
+        let inner =
+          Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 1 ]
+        in
         check "index: two lines can state one clause -- Trace always writes its own"
           (inner <> outer);
         let got = Justify.emit ctx (Explanation.clause [ Lit.ge "x" 1 ]) in
@@ -899,27 +910,29 @@ let test_defining_lit () =
   let _, r =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
-        let unit_id = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ] in
+        let unit_id =
+          Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ]
+        in
         let pair =
-          Justify.emit_rup_clause ctx ~origin:"trace"
+          Justify.For_tests.emit_rup_clause ctx ~origin:"trace"
             [ Lit.ge "x" 3; Lit.negate (Lit.ge "x" 1) ]
         in
         check "defining_lit: a unit line establishes its literal"
-          (Justify.defining_lit ctx (Lit.ge "x" 2) = Some unit_id);
+          (Justify.For_tests.defining_lit ctx (Lit.ge "x" 2) = Some unit_id);
         (* D-0009: a multi-literal clause establishes nothing about any one of its
            literals, so the index must not answer for its members. *)
         check "defining_lit: a member of a two-literal clause is NOT established"
-          (Justify.defining_lit ctx (Lit.ge "x" 3) = None);
+          (Justify.For_tests.defining_lit ctx (Lit.ge "x" 3) = None);
         check "defining_lit: a literal no line has stated is None"
-          (Justify.defining_lit ctx (Lit.negate (Lit.ge "x" 2)) = None);
+          (Justify.For_tests.defining_lit ctx (Lit.negate (Lit.ge "x" 2)) = None);
         check "defining_lit: the two-literal clause itself IS found"
-          (Justify.defining_line ctx [ Lit.negate (Lit.ge "x" 1); Lit.ge "x" 3 ]
+          (Justify.For_tests.defining_line ctx [ Lit.negate (Lit.ge "x" 1); Lit.ge "x" 3 ]
           = Some pair);
         (* The empty clause is deliberately not indexed: it is the root nogood's own
            claim, whose id [conclusion UNSAT] cites and [Search.solve] must not find
            answered by someone else's line. *)
         check "defining_lit: the empty clause is never indexed"
-          (Justify.defining_line ctx [] = None);
+          (Justify.For_tests.defining_line ctx [] = None);
         Writer.delete_many w [ unit_id; pair ])
   in
   expect_ok "defining_lit: no exception" r
@@ -940,7 +953,9 @@ let test_defining_summand () =
         let _, ctx, row = build_ctx w in
         let ids = ref (0, 0, 0) in
         (* The line that establishes [x >= 2], written the way [Trace] writes it. *)
-        let unit_id = Justify.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ] in
+        let unit_id =
+          Justify.For_tests.emit_rup_clause ctx ~origin:"trace" [ Lit.ge "x" 2 ]
+        in
         let before = Writer.last_id w in
         let cited =
           Justify.emit ctx
@@ -988,7 +1003,9 @@ let test_defining_summand () =
   | Error _ -> ());
   check "Defining: the line it had to mint is a one-literal rup"
     (let want = "rup +1 x_ge_3 >= 1 ;" in
-     List.exists (fun l -> Writer.strip_label l = want) (String.split_on_char '\n' s))
+     List.exists
+       (fun l -> Writer.For_tests.strip_label l = want)
+       (String.split_on_char '\n' s))
 
 let test_defining_is_data () =
   let e =
@@ -999,14 +1016,14 @@ let test_defining_is_data () =
   (* D-0035: a cited bound fact is a fact the derivation RESTS on, so it has to show up
      in the reason set exactly as a weakened one does -- a derivation that named nothing
      for it would write a trace line over too short a tail (I-P5). *)
-  check "Defining: the cited literal is in [Explanation.lits]"
-    (List.mem (Lit.ge "x" 2) (Explanation.lits e));
+  check "Defining: the cited literal is in [Explanation.For_tests.lits]"
+    (List.mem (Lit.ge "x" 2) (Explanation.For_tests.lits e));
   check "Defining: and its owner is in [owners]" (List.mem "x" (Explanation.owners e));
   (* [top_weaken_owners] is what [Store.apply] compares against the reason (D-0026). A
      cited variable owes the same account as a weakened one, and more of it. *)
   check
     "Defining: and in [top_weaken_owners], which is what Store checks the reason against"
-    (List.mem "x" (Explanation.top_weaken_owners e));
+    (List.mem "x" (Explanation.For_tests.top_weaken_owners e));
   check "Defining: to_string names it as a citation, not as an axiom"
     (Explanation.summand_to_string (Explanation.defining 3 (Lit.ge "x" 2))
     = "3*defining(x_ge_2)");
@@ -1116,7 +1133,7 @@ let build_defining_proof ~lit dir =
    in [lib/] had a claim to hand it, because [Explanation.Combine] records how a bound was
    derived and not what. This test is the same break one layer up, with the claim coming
    from where it now lives -- [Reason.justified]'s [concludes] -- through
-   [Justify.emit_concluding].
+   [Justify.For_tests.emit_concluding].
 
    M8-bits-encoding-T5 (D-0131) changed what that door writes. A conclusion that is one
    literal no longer goes out as `pol` + `ia` + `del`: it is `rup <literal> >= 1 ;`, one
@@ -1208,7 +1225,8 @@ let test_conclusion_rejects_a_weakened_pol () =
         let oc = open_out pbp in
         let mutation = Writer.Mutation.make ~site Writer.Mutation.Truncate_derivation in
         let w =
-          if truncated then Writer.create_mutated ~comments:false ~audit:true ~mutation oc
+          if truncated then
+            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
           else Writer.create ~comments:false ~audit:true oc
         in
         Encoding.start_proof e w;
@@ -1226,10 +1244,10 @@ let test_conclusion_rejects_a_weakened_pol () =
         in
         let concludes = Some (Reason.at_least ~name:"x" ~decl:0 value) in
         let id =
-          if stated then Justify.emit_concluding ctx ~concludes expl
+          if stated then Justify.For_tests.emit_concluding ctx ~concludes expl
           else Justify.emit ctx expl
         in
-        if truncated && Writer.mutation_note w = None then (
+        if truncated && Writer.For_tests.mutation_note w = None then (
           incr failures;
           Printf.printf
             "FAIL M2-L0 %s: the Truncate_derivation knob never fired at site %S, so this \
@@ -1766,7 +1784,7 @@ let test_memo_identity_m11t5 () =
   let _, r =
     emitted (fun w ->
         let _, ctx, c = build_ctx w in
-        let lin v = Explanation.linear [ (1, Lit.ge "x" v) ] 1 in
+        let lin v = Explanation.For_tests.linear [ (1, Lit.ge "x" v) ] 1 in
         (* Forty explanations, many of which share the bounded hash: a Combine of the
            same five first summands differs only past [hash_width]. *)
         let comb k =
@@ -1831,7 +1849,9 @@ let test_representations_m11t12 () =
         in
         check "m11t12 memo: 5000 values, 5000 ids, each remembered on its node"
           (List.length (List.sort_uniq Int.compare (Array.to_list ids)) = n
-          && Array.for_all2 (fun e id -> Justify.remembered ctx e = Some id) es ids);
+          && Array.for_all2
+               (fun e id -> Justify.For_tests.remembered ctx e = Some id)
+               es ids);
         Writer.set_level w 4;
         let last = Writer.last_id w in
         let again = Array.map (Justify.emit ctx) es in
@@ -1859,8 +1879,10 @@ let test_representations_m11t12 () =
         check "m11t12 memo: after the wipe exactly the level-1 nodes answer"
           (Array.for_all
              (fun ok -> ok)
-             (Array.mapi (fun i e -> Justify.remembered ctx e <> None = (lvl i = 1)) es)
-          && Justify.remembered ctx inter_e = Some inter);
+             (Array.mapi
+                (fun i e -> Justify.For_tests.remembered ctx e <> None = (lvl i = 1))
+                es)
+          && Justify.For_tests.remembered ctx inter_e = Some inter);
         Writer.set_level w 1;
         let last = Writer.last_id w in
         let back = Array.map (Justify.emit ctx) es in
@@ -1881,13 +1903,13 @@ let test_representations_m11t12 () =
         check "m11t12 claims: a sign or a swapped name is another clause"
           (c <> a && d <> a && c <> d);
         check "m11t12 claims: the index answers the set it holds"
-          (Justify.defining_line ctx [ Lit.ge "y" 2; Lit.ge "x" 1 ] = Some a
-          && Justify.defining_line ctx [ Lit.ge "x" 1 ] = None);
+          (Justify.For_tests.defining_line ctx [ Lit.ge "y" 2; Lit.ge "x" 1 ] = Some a
+          && Justify.For_tests.defining_line ctx [ Lit.ge "x" 1 ] = None);
         Writer.set_level w 2;
         Justify.wipe_level ctx 1;
         Writer.set_level w 0;
         check "m11t12 claims: the wipe empties the index"
-          (Justify.defining_line ctx [ Lit.ge "x" 1; Lit.ge "y" 2 ] = None);
+          (Justify.For_tests.defining_line ctx [ Lit.ge "x" 1; Lit.ge "y" 2 ] = None);
         Writer.delete_many w (Writer.live_ids w))
   in
   expect_ok "m11t12 representations: no exception" r
@@ -1898,7 +1920,7 @@ let test_representations_m11t12 () =
 
    - the line answers a second [emit] and a citing parent, with nothing written and
      nothing forced again;
-   - [Pb_analysis.cited_ids] and [Explanation.lits] force it again and read the same
+   - [Pb_analysis.cited_ids] and [Explanation.For_tests.lits] force it again and read the same
      derivation as a fresh copy of it;
    - another [ctx] on the same writer does not cite this one's line;
    - after the wipe of the line's level the thunk is forced again and written again, the
@@ -1952,7 +1974,7 @@ let test_release_m11t13 () =
           | Explanation.Line { cid; level; _ } -> cid = id && level = 2
           | Explanation.No_line -> false);
         check "m11t13: the tree is dropped (kept under BAGUETTE_DEBUG)"
-          (Baguette_core.Debug.enabled || not (Explanation.is_forced t));
+          (Baguette_core.Debug.enabled || not (Explanation.For_tests.is_forced t));
         Gc.full_major ();
         check "m11t13/t15: nothing holds the written tree (kept under BAGUETTE_DEBUG)"
           (Baguette_core.Debug.enabled || Weak.get watch 0 = None);
@@ -1974,11 +1996,11 @@ let test_release_m11t13 () =
           (Baguette_core.Pb_analysis.cited_ids t
           = Baguette_core.Pb_analysis.cited_ids fresh);
         check "m11t13: lits of the released thunk = of a fresh copy"
-          (Explanation.lits t = Explanation.lits fresh);
+          (Explanation.For_tests.lits t = Explanation.For_tests.lits fresh);
         check "m11t13: both readers forced it again, once each"
           (!Explanation.reforced = reforced0 + 2);
         check "m11t13: a reader does not keep the tree"
-          (Baguette_core.Debug.enabled || not (Explanation.is_forced t));
+          (Baguette_core.Debug.enabled || not (Explanation.For_tests.is_forced t));
         Writer.set_level w 1;
         let low = Explanation.deferred tree in
         let id_low = Justify.emit ctx low in
@@ -2036,7 +2058,8 @@ let test_release_m11t13 () =
           (Baguette_core.Debug.enabled || Weak.get watch 1 = None);
         check "m11t13: the nested thunk was released with its own line"
           (Justify.emit ctx inner < id_outer
-          && (Baguette_core.Debug.enabled || not (Explanation.is_forced inner)));
+          && (Baguette_core.Debug.enabled || not (Explanation.For_tests.is_forced inner))
+          );
         (* A CAPTURED node: the closure returns a tree holding [x], a value it did not
            build and which is held, and written, elsewhere. Its cell is made inside the
            thunk's emission and must stay, so that its holder still finds it. *)
@@ -2059,7 +2082,7 @@ let test_release_m11t13 () =
         check "m11t13: a captured node keeps its line, its holder finds it"
           (Justify.emit ctx x = id_tx - 1
           && Writer.last_id w = last3
-          && Justify.remembered ctx x = Some (id_tx - 1));
+          && Justify.For_tests.remembered ctx x = Some (id_tx - 1));
         (* Until M11-complexity-T15 a closure that did not give the same derivation twice
            was not released (the second forcing that told captured nodes from built ones
            saw it). There is no second forcing now outside BAGUETTE_DEBUG, which refuses
@@ -2139,7 +2162,8 @@ let test_hashcons_m11t15 () =
             outer
           in
           let answering () =
-            List.length (List.filter (fun n -> Justify.remembered ctx n <> None) !built)
+            List.length
+              (List.filter (fun n -> Justify.For_tests.remembered ctx n <> None) !built)
           in
           let c2 = copy () in
           Writer.set_level w 1;
@@ -2312,7 +2336,8 @@ let build_share_proof dir =
   Writer.set_level w 2;
   ignore (Justify.emit ctx (copy ()) : Writer.cid);
   Writer.set_level w 3;
-  ignore (Justify.emit ctx (Explanation.cut (copy ()) (copy ()) 1 2) : Writer.cid);
+  ignore
+    (Justify.emit ctx (Explanation.For_tests.cut (copy ()) (copy ()) 1 2) : Writer.cid);
   Justify.wipe_level ctx 1;
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 2); ("y", 1) ]));
   close_out oc;
@@ -2334,7 +2359,8 @@ let test_index_long_keys_m11t5 () =
         let prefix = [ Lit.ge "a" 1; Lit.ge "b" 1; Lit.ge "c" 1; Lit.ge "d" 1 ] in
         let clause v = prefix @ [ Lit.ge "z" v ] in
         let ids =
-          List.init 9 (fun v -> Justify.emit_rup_clause ctx ~origin:"t" (clause (v + 1)))
+          List.init 9 (fun v ->
+              Justify.For_tests.emit_rup_clause ctx ~origin:"t" (clause (v + 1)))
         in
         let last = Writer.last_id w in
         let found =
@@ -2368,18 +2394,18 @@ let test_intern_m21t3 () =
   check "m21t3 intern: another coefficient is built fresh"
     (Explanation.term 2 (Explanation.model_row 7)
     != Explanation.term 2 (Explanation.model_row 7));
-  let late = !Explanation.intern_below + 3 in
+  let late = !Explanation.For_tests.intern_below + 3 in
   check "m21t3 intern: an id the writer had not handed out at [create] is built fresh"
     (Explanation.term 1 (Explanation.model_row late)
     != Explanation.term 1 (Explanation.model_row late));
-  let big = Explanation.intern_cap + 5 in
+  let big = Explanation.For_tests.intern_cap + 5 in
   check "m21t3 intern: an id above the cap is built fresh, and is the same citation"
     (match Explanation.term 1 (Explanation.model_row big) with
     | Explanation.Term (1, Explanation.Model_row i) -> i = big
     | _ -> false);
   let derivation ~fresh cx cy =
     let row id =
-      if fresh then Explanation.Term (1, Explanation.Model_row id)
+      if fresh then Explanation.Term (1, Explanation.For_tests.fresh_model_row id)
       else Explanation.term 1 (Explanation.model_row id)
     in
     Explanation.combine
@@ -2413,12 +2439,12 @@ let test_intern_m21t3 () =
    clause's literals and a written [Weaken]'s pairs are the pool's; (3) the proof a
    derivation writes is the same whether its citations are shared blocks or fresh ones;
    (4) [Explanation.forget] drops a flat, never-written tree and nothing else. The rules
-   (1) and (2) apply once the table holds [Explanation.share_from] nodes, so this test runs
+   (1) and (2) apply once the table holds [Explanation.For_tests.share_from] nodes, so this test runs
    with it at 0; [test_share_threshold_d0277] checks the default. *)
 let with_share_from n f =
-  let saved = !Explanation.share_from in
-  Explanation.share_from := n;
-  Fun.protect ~finally:(fun () -> Explanation.share_from := saved) f
+  let saved = !Explanation.For_tests.share_from in
+  Explanation.For_tests.share_from := n;
+  Fun.protect ~finally:(fun () -> Explanation.For_tests.share_from := saved) f
 
 let test_share_threshold_d0277 () =
   let c = Explanation.clause [ Lit.ge "x" 2 ] in
@@ -2500,8 +2526,10 @@ let test_shared_d0277 () =
         in
         ignore (Justify.emit ctx wb : Writer.cid);
         let pair_of = function
-          | Explanation.Combine { summands = [ _; Explanation.Weaken ps ]; _ } ->
-              List.find_opt (fun (k, _) -> k = 1) ps
+          | Explanation.Combine _ as c -> (
+              match Explanation.summands_list c with
+              | [ _; Explanation.Weaken ps ] -> List.find_opt (fun (k, _) -> k = 1) ps
+              | _ -> None)
           | _ -> None
         in
         check "d0277: two written Weakens hold one pair of one content"
@@ -2520,7 +2548,8 @@ let test_shared_d0277 () =
   let flat = Explanation.deferred (fun () -> Explanation.combine [ lt (); lt () ] 1) in
   ignore (Explanation.force flat : Explanation.t);
   Explanation.forget flat;
-  check "d0277: forget drops a flat never-written tree" (not (Explanation.is_forced flat));
+  check "d0277: forget drops a flat never-written tree"
+    (not (Explanation.For_tests.is_forced flat));
   check "d0277: a forgotten thunk forces again to the same derivation"
     (Explanation.same_derivation (Explanation.force flat)
        (Explanation.combine [ lt (); lt () ] 1));
@@ -2530,7 +2559,7 @@ let test_shared_d0277 () =
   ignore (Explanation.force nested : Explanation.t);
   Explanation.forget nested;
   check "d0277: forget keeps a tree with a node below its head"
-    (Explanation.is_forced nested)
+    (Explanation.For_tests.is_forced nested)
 
 let () =
   test_model_row ();

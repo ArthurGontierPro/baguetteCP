@@ -1949,7 +1949,7 @@ let test_m7t25_element_conflict_learns () =
       check "M7-T25 a: the facts include the hole's REMOVER's, y >= 2 (D-0075)"
         (List.mem (Lit.ge "y" 2) (Reason.lits cf.Store.c_reason));
       check "M7-T25 a: the reason and the justification agree (D-0026)"
-        (Store.agreement_holds store
+        (Store.For_tests.agreement_holds store
            (Reason.because ~concludes:None
               (Reason.facts cf.Store.c_reason)
               cf.Store.c_why));

@@ -169,10 +169,10 @@ let verify_one_summand ?(strict = true) test_name store bounds idx coeff summand
   in
   (* M8-bits-encoding-T2 (D-0132 section 2.4): the summand is now the term's snapshot,
      [Explanation.Linear_term], and the weakening chain is what the ORDER arm renders it
-     as -- [Explanation.lt_axiom_lits], asserted against [Order_reason.weaken_declared]
+     as -- [Explanation.For_tests.lt_axiom_lits], asserted against [Order_reason.weaken_declared]
      literal for literal, at the row's own coefficient magnitude. *)
   let check_weaken (r : Explanation.linear_term) =
-    let lits = Explanation.lt_axiom_lits r in
+    let lits = Explanation.For_tests.lt_axiom_lits r in
     let pos = List.map snd pos_lits and negs = List.map snd neg_lits in
     expect
       (lits = pos || lits = negs)
@@ -255,7 +255,11 @@ let verify_combine ?(strict = true) test_name store bounds terms expl ~excluded 
     check (Printf.sprintf "%s: %s" test_name msg) cond
   in
   match expl with
-  | Explanation.Combine { summands = base :: rest; divisor; _ } ->
+  | Explanation.Combine { divisor; _ } as c
+    when match Explanation.summands_list c with [] -> false | _ :: _ -> true ->
+      let base, rest =
+        match Explanation.summands_list c with s :: r -> (s, r) | [] -> assert false
+      in
       let expected_divisor =
         match excluded with None -> 1 | Some idx -> abs (fst (List.nth terms idx))
       in
@@ -398,11 +402,12 @@ let test_idempotence () =
   (match Linear.propagate prop store with
   | Propagator.Conflict _ -> check "idempotence: expected Fixpoint first pass" false
   | Propagator.Fixpoint -> check "idempotence: first pass is a fixpoint result" true);
-  let snap = Store.snapshot store in
+  let snap = Store.For_tests.snapshot store in
   (match Linear.propagate prop store with
   | Propagator.Conflict _ -> check "I-P2: second propagate must not conflict" false
   | Propagator.Fixpoint -> check "I-P2: second propagate reports Fixpoint" true);
-  check "I-P2/I-P3: second propagate changed nothing" (Store.same_domains store snap)
+  check "I-P2/I-P3: second propagate changed nothing"
+    (Store.For_tests.same_domains store snap)
 
 (* -------------------------------------------------------------------- conflict *)
 
@@ -424,7 +429,7 @@ let test_conflict () =
   | Propagator.Fixpoint -> check "conflict: expected Conflict" false
   | Propagator.Conflict c ->
       let e = c.Store.c_why in
-      (* [Explanation.lits] walks into [Combine]'s [Weaken] summands but not into a
+      (* [Explanation.For_tests.lits] walks into [Combine]'s [Weaken] summands but not into a
          [Term]'s cited explanation until *that* is forced -- and here both x and y
          are cited via [placeholder_reason] (standing in for "some earlier propagator
          already established this"), which carries no literals of its own
@@ -436,7 +441,7 @@ let test_conflict () =
          a literal chain regardless of whether it was declared or derived). *)
       check "conflict: reported" true;
       check "conflict: lits does not raise"
-        (ignore (Explanation.lits e);
+        (ignore (Explanation.For_tests.lits e);
          true);
       let e' = Explanation.force e in
       if verify_combine "conflict" store bounds raw_terms e' ~excluded:None then
@@ -460,7 +465,7 @@ let check_entailment_case name coeffs rhs bounds =
   | Propagator.Fixpoint ->
       let after = Store.trail_length store in
       check (Printf.sprintf "%s: at least one pruning happened" name) (after > before);
-      let entries = Store.trail_entries store in
+      let entries = Store.For_tests.trail_entries store in
       (* [trail_entries] returns *newest first* (see store.ml): the entries this call
          added are exactly the first [after - before] of them. *)
       let new_entries = List.filteri (fun i _ -> i < after - before) entries in
@@ -565,7 +570,9 @@ let test_multi_step_chain () =
     | Propagator.Fixpoint -> (
         let after = Store.trail_length store in
         let entries =
-          List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+          List.filteri
+            (fun i _ -> i < after - before)
+            (Store.For_tests.trail_entries store)
         in
         match
           List.find_opt (fun (e : Store.entry) -> Var.equal e.var (var 1)) entries
@@ -573,13 +580,13 @@ let test_multi_step_chain () =
         | None -> check (Printf.sprintf "%s: y was pushed" name) false
         | Some e ->
             let expl = Explanation.force (Store.explanation store e) in
-            (* The Weaken cases carry real literals ([Explanation.lits] must reach
+            (* The Weaken cases carry real literals ([Explanation.For_tests.lits] must reach
                them); the cite cases legitimately may not (see test_conflict's own
                note on [Trivial]). *)
             if x_setup store = None then
               check
                 (Printf.sprintf "%s: lits reaches into the weaken chain" name)
-                (Explanation.lits expl <> []);
+                (Explanation.For_tests.lits expl <> []);
             if verify_combine name store bounds raw_terms expl ~excluded:(Some 1) then
               let max_term = rhs - others_min store raw_terms ~excluded:(Some 1) in
               let d_now = Store.get store e.var in
@@ -640,14 +647,15 @@ let test_multi_step_chain () =
    separately-justified instances, which is the property D-0011 exists to protect. *)
 let propagate_pair (le, ge) store =
   let rec loop () =
-    let snap = Store.snapshot store in
+    let snap = Store.For_tests.snapshot store in
     match Linear.propagate le store with
     | Propagator.Conflict _ as c -> c
     | Propagator.Fixpoint -> (
         match Linear.propagate ge store with
         | Propagator.Conflict _ as c -> c
         | Propagator.Fixpoint ->
-            if Store.same_domains store snap then Propagator.Fixpoint else loop ())
+            if Store.For_tests.same_domains store snap then Propagator.Fixpoint
+            else loop ())
   in
   loop ()
 
@@ -805,7 +813,7 @@ let test_new_idempotence () =
     | Propagator.Conflict _ ->
         check (Printf.sprintf "%s: expected Fixpoint first pass" name) false
     | Propagator.Fixpoint -> check (Printf.sprintf "%s: first pass is Fixpoint" name) true);
-    let snap = Store.snapshot store in
+    let snap = Store.For_tests.snapshot store in
     (match propagate prop store with
     | Propagator.Conflict _ ->
         check (Printf.sprintf "%s: second propagate must not conflict" name) false
@@ -813,7 +821,7 @@ let test_new_idempotence () =
         check (Printf.sprintf "%s: second propagate reports Fixpoint" name) true);
     check
       (Printf.sprintf "%s: second propagate changed nothing" name)
-      (Store.same_domains store snap)
+      (Store.For_tests.same_domains store snap)
   in
   run_twice "int_lin_eq"
     (fun store ->
@@ -841,7 +849,7 @@ let test_new_idempotence () =
 let check_all_entries_shape name store bounds terms before =
   let after = Store.trail_length store in
   check (Printf.sprintf "%s: at least one pruning happened" name) (after > before);
-  let entries = Store.trail_entries store in
+  let entries = Store.For_tests.trail_entries store in
   let new_entries = List.filteri (fun i _ -> i < after - before) entries in
   List.iter
     (fun (e : Store.entry) ->
@@ -937,17 +945,17 @@ let read_file path =
    of a name that was never bound -- rather than duplicated into every text pin here. *)
 let has_line text line =
   List.exists
-    (fun l -> String.equal line (Writer.strip_label l))
+    (fun l -> String.equal line (Writer.For_tests.strip_label l))
     (String.split_on_char '\n' text)
 
-(* A rule pinned by what it SAYS, through the module that wrote it. [Writer.rule_body]
+(* A rule pinned by what it SAYS, through the module that wrote it. [Writer.For_tests.rule_body]
    takes the 3.0 label off the front and the terminator off the back, so one expectation
    means the same thing under both proof formats -- the rule the orchestrator's
    2.0-to-3.0 note leaves behind: a test that reads emitted proof text goes through
    [Writer]. *)
 let has_rule text body =
   List.exists
-    (fun l -> String.equal body (Writer.rule_body l))
+    (fun l -> String.equal body (Writer.For_tests.rule_body l))
     (String.split_on_char '\n' text)
 
 (* ---------------------------------------------------------------- M1-T42, measured
@@ -1002,7 +1010,10 @@ let has_rule text body =
    [D_weaken_and_assume]. *)
 let check_pol_cites base pbp w ~row ~fact =
   let text = read_file pbp in
-  let want = Printf.sprintf "pol %s %s +" (Writer.cite w row) (Writer.cite w fact) in
+  let want =
+    Printf.sprintf "pol %s %s +" (Writer.For_tests.cite w row)
+      (Writer.For_tests.cite w fact)
+  in
   let ok = has_rule text want in
   if not ok then Printf.printf "     (actual proof text)\n%s\n" text;
   check (Printf.sprintf "%s: the pol cites the fact's id -- `%s`" base want) ok
@@ -1093,7 +1104,7 @@ let build_int_lin_eq_multi dir =
   | Propagator.Fixpoint -> ());
   let after = Store.trail_length store in
   let entries =
-    List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+    List.filteri (fun i _ -> i < after - before) (Store.For_tests.trail_entries store)
   in
   let entry =
     match
@@ -1145,7 +1156,7 @@ let build_int_le_multi dir =
   | Propagator.Fixpoint -> ());
   let after = Store.trail_length store in
   let entries =
-    List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+    List.filteri (fun i _ -> i < after - before) (Store.For_tests.trail_entries store)
   in
   let entry =
     match
@@ -1197,7 +1208,7 @@ let build_int_lt_multi dir =
   | Propagator.Fixpoint -> ());
   let after = Store.trail_length store in
   let entries =
-    List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+    List.filteri (fun i _ -> i < after - before) (Store.For_tests.trail_entries store)
   in
   let entry =
     match
@@ -1256,7 +1267,7 @@ let build_int_eq_multi dir =
   | Propagator.Fixpoint -> ());
   let after = Store.trail_length store in
   let entries =
-    List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+    List.filteri (fun i _ -> i < after - before) (Store.For_tests.trail_entries store)
   in
   let entry =
     match
@@ -1295,7 +1306,7 @@ let build_int_eq_multi dir =
 let entry_since store before v what =
   let after = Store.trail_length store in
   let entries =
-    List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+    List.filteri (fun i _ -> i < after - before) (Store.For_tests.trail_entries store)
   in
   match List.find_opt (fun (en : Store.entry) -> Var.equal en.Store.var v) entries with
   | Some en -> en
@@ -1532,7 +1543,7 @@ let test_lin_eq_pairing () =
     | Propagator.Fixpoint -> ());
     let after = Store.trail_length store in
     let entries =
-      List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+      List.filteri (fun i _ -> i < after - before) (Store.For_tests.trail_entries store)
     in
     let entry =
       match
@@ -1653,17 +1664,19 @@ let test_ne_rows () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:1 ~hi:2;
   Encoding.declare_int e "y" ~lo:1 ~hi:2;
-  let before = Encoding.n_constraints e in
+  let before = Encoding.For_tests.n_constraints e in
   let id_a, id_b = Encoding.add_int_lin_ne e [ (1, "x"); (-1, "y") ] 0 in
   check "add_int_lin_ne: exactly two ids, consecutive"
     (id_b = id_a + 1 && id_a = before + 1);
-  check "add_int_lin_ne: exactly two .opb lines" (Encoding.n_constraints e - before = 2);
+  check "add_int_lin_ne: exactly two .opb lines"
+    (Encoding.For_tests.n_constraints e - before = 2);
   (* The trap docs/PROOF-FORMAT.md section 2 records: an .opb line with '=' counts as
      TWO constraints for [f], which shifts every later id. These rows are plain '>='
      lines, and this is the assertion that says so rather than hoping. *)
   check "add_int_lin_ne: the f count still equals the id count (no '=' line)"
-    (Opb.n_checker_constraints (Encoding.constraints e) = Encoding.n_constraints e);
-  let rows = List.map Opb.constr_to_string (Encoding.constraints e) in
+    (Opb.n_checker_constraints (Encoding.For_tests.constraints e)
+    = Encoding.For_tests.n_constraints e);
+  let rows = List.map Opb.constr_to_string (Encoding.For_tests.constraints e) in
   check "add_int_lin_ne: row A is the 'sum <= c-1' side, selected by the aux bool"
     (List.nth rows (before + 0) = "+1 ~x_ge_2 +1 y_ge_2 +2 _ne0_ge_1 >= 2 ;");
   check "add_int_lin_ne: row B is the 'sum >= c+1' side"
@@ -1803,7 +1816,7 @@ let test_ne_idempotence () =
     | Propagator.Conflict _ ->
         check (Printf.sprintf "%s: expected Fixpoint first pass" name) false
     | Propagator.Fixpoint -> ());
-    let snap = Store.snapshot store in
+    let snap = Store.For_tests.snapshot store in
     (match Ne.propagate prop store with
     | Propagator.Conflict _ ->
         check (Printf.sprintf "%s: I-P2 second propagate must not conflict" name) false
@@ -1811,7 +1824,7 @@ let test_ne_idempotence () =
         check (Printf.sprintf "%s: I-P2 second propagate reports Fixpoint" name) true);
     check
       (Printf.sprintf "%s: I-P3 second propagate changed nothing" name)
-      (Store.same_domains store snap)
+      (Store.For_tests.same_domains store snap)
   in
   run "int_ne idempotence (interior hole)" [ 1; -1 ] 0 [ (0, 4); (0, 4) ] [ (1, 2) ];
   (* The pruning takes the domain from 2 values to 1, so the second pass sees every
@@ -1882,7 +1895,9 @@ let build_ne_case dir ~file ~decls ~terms ~rhs ~pre ~target ~sat ~expect_lines
     | Propagator.Fixpoint -> (
         let after = Store.trail_length store in
         let entries =
-          List.filteri (fun i _ -> i < after - before) (Store.trail_entries store)
+          List.filteri
+            (fun i _ -> i < after - before)
+            (Store.For_tests.trail_entries store)
         in
         match
           List.find_opt (fun (en : Store.entry) -> Var.equal en.var (var target)) entries
@@ -2360,7 +2375,7 @@ let test_checked_ops () =
 let test_opb_row_wraps_identically () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:3 ~hi:4;
-  let row = Encoding.expand_int_lin_le e [ (-2305843009213693952, "x") ] 0 in
+  let row = Encoding.For_tests.expand_int_lin_le e [ (-2305843009213693952, "x") ] 0 in
   let text = Opb.constr_to_string row in
   (* The true row is vacuous: -2^61 * x <= 0 holds for every x >= 0, so with x in 3..4
      every assignment satisfies it. What comes out instead FORCES x_ge_4, because the
@@ -2660,7 +2675,7 @@ let test_bool_clause_idempotence () =
     | Propagator.Conflict _ ->
         check (Printf.sprintf "bool_clause idempotence: %s (conflict)" name) true
     | Propagator.Fixpoint -> (
-        let snap = Store.snapshot store in
+        let snap = Store.For_tests.snapshot store in
         match Bool_clause.propagate prop store with
         | Propagator.Conflict _ ->
             check
@@ -2672,7 +2687,7 @@ let test_bool_clause_idempotence () =
         | Propagator.Fixpoint ->
             check
               (Printf.sprintf "bool_clause I-P2/I-P3: %s, second run moves nothing" name)
-              (Store.same_domains store snap))
+              (Store.For_tests.same_domains store snap))
   in
   let c3 = [ (0, true); (1, false); (2, true) ] in
   run "nothing fixed (two open, no inference)" c3 3 [];
@@ -2706,7 +2721,7 @@ let test_bool_clause_unit_push () =
         (Domain.lo (Store.get store (var 2)) = 1));
   check "bool_clause: the unit push wrote exactly one trail entry"
     (Store.trail_length store - before = 1);
-  let entry = List.hd (Store.trail_entries store) in
+  let entry = List.hd (Store.For_tests.trail_entries store) in
   let expl = Store.explanation store entry in
   check "bool_clause: the reason is the clause itself, in declaration order"
     (expl_lits expl = Some "a_ge_1 ~b_ge_1 c_ge_1");
@@ -2899,7 +2914,7 @@ let test_bool2int_idempotence () =
     | Propagator.Conflict _ ->
         check (Printf.sprintf "bool2int idempotence: %s (conflict)" name) true
     | Propagator.Fixpoint -> (
-        let snap = Store.snapshot store in
+        let snap = Store.For_tests.snapshot store in
         match Bool2int.propagate prop store with
         | Propagator.Conflict _ ->
             check
@@ -2911,7 +2926,7 @@ let test_bool2int_idempotence () =
         | Propagator.Fixpoint ->
             check
               (Printf.sprintf "bool2int I-P2/I-P3: %s, second run moves nothing" name)
-              (Store.same_domains store snap))
+              (Store.For_tests.same_domains store snap))
   in
   run "nothing established, x wide" 0 5 [];
   run "b true" 0 5 [ (fun st -> Store.set_lo st (var 0) 1 placeholder_pruning) ];
@@ -3037,7 +3052,7 @@ let build_bool_clause_unit dir =
   (match Bool_clause.propagate prop store with
   | Propagator.Conflict _ -> failwith "build_bool_clause_unit: conflicted"
   | Propagator.Fixpoint -> ());
-  let entry = List.hd (Store.trail_entries store) in
+  let entry = List.hd (Store.For_tests.trail_entries store) in
   let expl = Explanation.force (Store.explanation store entry) in
   write_and_emit dir "boolclause_unit" e ~expl ~model_id:row
     ~sol:[ ("a", 0); ("b", 1); ("c", 1) ]
@@ -3146,7 +3161,9 @@ let bool2int_push dir base ~pre ~wvar ~wbound ~sol =
   | Propagator.Conflict _ -> failwith (base ^ ": conflicted")
   | Propagator.Fixpoint -> ());
   let n_new = Store.trail_length store - before in
-  let entries = List.filteri (fun i _ -> i < n_new) (Store.trail_entries store) in
+  let entries =
+    List.filteri (fun i _ -> i < n_new) (Store.For_tests.trail_entries store)
+  in
   let moved (en : Store.entry) =
     match wbound with
     | Lo -> Domain.lo en.now > Domain.lo en.old
@@ -3269,7 +3286,7 @@ let build_bool2int_factless dir =
 
 let compiled_rows src =
   let t = compile_src src in
-  List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+  List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
 
 let test_bool_rows () =
   (* The encoding is normative (docs/PROOF-FORMAT.md section 3) and a silent change of
@@ -3343,7 +3360,7 @@ let test_bool_ground_rows () =
      stronger one -- the unit `+1 a_ge_1 >= 1` would be wrong, and is what a fold that
      dropped the constant instead of counting it would produce. *)
   check "bool_clause with a true constant: the row is vacuous, not the unit a"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ "+1 a_ge_1 >= 0 ;" ]);
   check "bool_clause with a true constant: no propagator is posted"
     (Engine.n_instances t.Compile.engine = 0);
@@ -3351,7 +3368,7 @@ let test_bool_ground_rows () =
     compile_src "var bool: a;\nconstraint bool_clause([a, false], []);\nsolve satisfy;\n"
   in
   check "bool_clause with a false constant: the constant simply drops"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ "+1 a_ge_1 >= 1 ;" ]);
   check "bool_clause with a false constant: the propagator is still posted"
     (Engine.n_instances t.Compile.engine = 1);
@@ -3359,7 +3376,7 @@ let test_bool_ground_rows () =
      no special case. The row is the empty sum >= 1. *)
   let t = compile_src "var bool: a;\nconstraint bool_clause([], []);\nsolve satisfy;\n" in
   check "bool_clause([], []): the row is the false empty sum"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ ">= 1 ;" ]);
   (* A variable at both polarities is a tautology and posts a vacuous row -- but the
      propagator IS posted, because no constant folded away: it simply never fires. *)
@@ -3367,7 +3384,7 @@ let test_bool_ground_rows () =
     compile_src "var bool: a;\nconstraint bool_clause([a], [a]);\nsolve satisfy;\n"
   in
   check "bool_clause(a, ~a): a tautology over one variable posts a vacuous row"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ ">= 0 ;" ])
 
 let test_bool_type_rejections () =
@@ -3491,7 +3508,7 @@ let test_no_single_row_refutes name model =
   | Some dir_models -> (
       let t = compile_src (read_file (Filename.concat dir_models model)) in
       let e = t.Compile.encoding in
-      let rows = Encoding.constraints e in
+      let rows = Encoding.For_tests.constraints e in
       let bad =
         List.filter
           (fun c -> Opb.relation c = Opb.Ge && max_attainable_lhs c < Opb.rhs c)
@@ -3623,7 +3640,7 @@ let test_ix6_justification_snapshot () =
           (fun (en : Store.entry) -> Var.equal en.Store.var (var 0))
           (List.filteri
              (fun i _ -> i < Store.trail_length store - before)
-             (Store.trail_entries store))
+             (Store.For_tests.trail_entries store))
       with
       | Some e -> e
       | None -> failwith "test_ix6: x was not pushed"
@@ -3703,7 +3720,8 @@ let test_ix6_justification_snapshot () =
 
 let rec render_deep e =
   match Explanation.force e with
-  | Explanation.Combine { summands; divisor; _ } ->
+  | Explanation.Combine { divisor; _ } as c_ ->
+      let summands = Explanation.summands_list c_ in
       Printf.sprintf "combine(%s)/%d"
         (String.concat " + "
            (List.map
@@ -3756,16 +3774,14 @@ let test_ix6_cross_conflict_snapshot () =
        [classify_conflict] tells this path from the row's own slack conflict. *)
     let is_cross =
       match Explanation.force c.Store.c_why with
-      | Explanation.Combine
-          {
-            summands = Explanation.Term (1, Explanation.Model_row _) :: summands;
-            divisor = 1;
-            _;
-          } ->
-          List.exists
-            (function
-              | Explanation.Linear_term r -> r.Explanation.lt_cited <> [] | _ -> false)
-            summands
+      | Explanation.Combine { divisor = 1; _ } as d -> (
+          match Explanation.summands_list d with
+          | Explanation.Term (1, Explanation.Model_row _) :: summands ->
+              List.exists
+                (function
+                  | Explanation.Linear_term r -> r.Explanation.lt_cited <> [] | _ -> false)
+                summands
+          | _ -> false)
       | _ -> false
     in
     (rendered, is_cross, store)
@@ -3780,7 +3796,7 @@ let test_ix6_cross_conflict_snapshot () =
      vacuous-control failure the D-0030 checks in this file also guard against. *)
   check "I-X6 cross: and another row really did take the cited bound over before forcing"
     (Domain.hi (Store.get store_b (var 0)) = 0
-    && Store.hi_reasons store_b (var 0) = [ Explanation.Model_row 902 ]);
+    && Store.hi_reasons store_b (var 0) = [ Explanation.For_tests.fresh_model_row 902 ]);
   check "I-X6 cross: the conflict's derivation cites the bound it read AT THE PUSH"
     (a = b && String.length a > 0);
   check "I-X6 cross: and not the row that took that bound over afterwards"
@@ -3927,7 +3943,7 @@ let test_d0124_empty_deferred_reason () =
         not a term that is absent from the row;
      2. each fact is the bound relevant to that term's SIGN (D-0013's case split), at the
         value the bound had when the pruning was made;
-     3. the two halves agree in the sense [Store.agreement_holds] means.
+     3. the two halves agree in the sense [Store.For_tests.agreement_holds] means.
 
    Scene: 2*x + 3*y - 2*w <= 4 over 0..5, with y's lower bound and w's upper bound each
    already moved by an earlier (placeholder) propagator, so that the row has one derived
@@ -3952,7 +3968,7 @@ let test_d0026_linear_pairing () =
       (fun (e : Store.entry) -> Var.equal e.Store.var (var 0))
       (List.filteri
          (fun i _ -> i < Store.trail_length store - before)
-         (Store.trail_entries store))
+         (Store.For_tests.trail_entries store))
   in
   match pushed with
   | [] -> check "D-0026 linear: x was pushed" false
@@ -3973,7 +3989,7 @@ let test_d0026_linear_pairing () =
         (Reason.lits e.Store.reason = [ Lit.ge "y" 2; Lit.le "w" 3 ]);
       (* (3) And the two halves are about the same pruning. *)
       check "D-0026 linear: the reason and the justification agree"
-        (Store.agreement_holds store
+        (Store.For_tests.agreement_holds store
            (Reason.because ~concludes:None (Reason.facts e.Store.reason)
               (Store.explanation store e)))
 
@@ -3994,7 +4010,7 @@ let test_d0026_all_declared () =
   match
     List.filteri
       (fun i _ -> i < Store.trail_length store - before)
-      (Store.trail_entries store)
+      (Store.For_tests.trail_entries store)
   with
   | [] -> check "D-0026 declared: something was pushed" false
   | e :: _ ->
@@ -4003,7 +4019,7 @@ let test_d0026_all_declared () =
       check "D-0026 declared: but no fact materialises, so the tail is empty"
         (Reason.lits e.Store.reason = []);
       check "D-0026 declared: and the halves still agree"
-        (Store.agreement_holds store
+        (Store.For_tests.agreement_holds store
            (Reason.because ~concludes:None (Reason.facts e.Store.reason)
               (Store.explanation store e)))
 
@@ -4055,19 +4071,19 @@ let test_d0091_element_root_defining () =
       check
         "D-0091 element: the derivation's top level cites Defining on c -- the arm IS \
          exercised (the old reverse arm required the reason to name c)"
-        (List.mem "c" (Explanation.top_weaken_owners c.Store.c_why));
+        (List.mem "c" (Explanation.For_tests.top_weaken_owners c.Store.c_why));
       check "D-0091 element: and the bound it cites is root-held in the store"
-        (Store.root_holds store (Lit.le "c" 2));
+        (Store.For_tests.root_holds store (Lit.le "c" 2));
       check "D-0091 element: the reason and the justification AGREE"
-        (Store.agreement_holds store
+        (Store.For_tests.agreement_holds store
            (Reason.because ~concludes:None (Reason.facts c.Store.c_reason) c.Store.c_why));
       match element_moved_conflict ~deeper:true with
       | None -> check "D-0091 element: the level-1 scene is a conflict too" false
       | Some (store1, c1) ->
           check "D-0091 element: one level deeper, no Defining is built"
-            (not (List.mem "c" (Explanation.top_weaken_owners c1.Store.c_why)));
+            (not (List.mem "c" (Explanation.For_tests.top_weaken_owners c1.Store.c_why)));
           check "D-0091 element: and the pair agrees there as well"
-            (Store.agreement_holds store1
+            (Store.For_tests.agreement_holds store1
                (Reason.because ~concludes:None
                   (Reason.facts c1.Store.c_reason)
                   c1.Store.c_why)))
@@ -4469,11 +4485,11 @@ let test_reif_dispatch_cases () =
         (Domain.hi (dom st 0) = 1)
   | Propagator.Conflict _ -> check "reif dispatch case 1: unexpected conflict" false);
   (* I-P3 at the interface: a second call on unchanged domains changes nothing. *)
-  let snap = Store.snapshot st in
+  let snap = Store.For_tests.snapshot st in
   (match Reif_lin_le.propagate p st with
   | Propagator.Fixpoint ->
       check "reif dispatch case 1: idempotent at the interface (I-P3)"
-        (Store.same_domains st snap)
+        (Store.For_tests.same_domains st snap)
   | Propagator.Conflict _ -> check "reif dispatch case 1: idempotence conflict" false);
 
   (* Case 2, enforce-not-hold: b false, so the BWD row is x - y >= 1. *)
@@ -4515,11 +4531,11 @@ let test_reif_dispatch_cases () =
      the big-M constants being the smallest that work is there to buy. *)
   let st = le_store () in
   let p = reif_le_of st in
-  let snap = Store.snapshot st in
+  let snap = Store.For_tests.snapshot st in
   (match Reif_lin_le.propagate p st with
   | Propagator.Fixpoint ->
       check "reif dispatch case 5: an undecided reifier prunes nothing"
-        (Store.same_domains st snap)
+        (Store.For_tests.same_domains st snap)
   | Propagator.Conflict _ -> check "reif dispatch case 5: unexpected conflict" false);
 
   (* Checking (SPEC 3.2): every variable fixed, the equivalence violated, conflict. *)
@@ -4630,8 +4646,8 @@ let test_reif_eq_names_its_reifier () =
         let why = Store.explanation st e in
         List.exists
           (fun (l : Lit.t) -> String.equal (Lit.owner l.Lit.v) "b")
-          (Explanation.lits why))
-      (Store.trail_entries st)
+          (Explanation.For_tests.lits why))
+      (Store.For_tests.trail_entries st)
   in
   check "reif eq: every nogood names the reifier's own literal" named
 
@@ -4685,7 +4701,7 @@ let build_reif_eq_nogood dir =
   (match Reif_lin_eq.propagate prop store with
   | Propagator.Conflict _ -> failwith "build_reif_eq_nogood: conflicted"
   | Propagator.Fixpoint -> ());
-  let entry = List.hd (Store.trail_entries store) in
+  let entry = List.hd (Store.For_tests.trail_entries store) in
   let expl = Explanation.force (Store.explanation store entry) in
   write_and_emit dir "reif_eq_nogood" e ~expl ~model_id:0 ~sol:reif_eq_sol
 
@@ -5188,7 +5204,7 @@ let build_arith_rounding ~claim dir =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "-7 div 2 (D-0033)" ] e oc;
   close_out oc;
-  let n = Opb.n_checker_constraints (Encoding.constraints e) in
+  let n = Opb.n_checker_constraints (Encoding.For_tests.constraints e) in
   let pbp = Filename.concat dir "round.pbp" in
   let oc = open_out pbp in
   Printf.fprintf oc
@@ -5260,16 +5276,16 @@ let build_arith_pol_break ~coeff dir =
         match
           List.find_opt
             (fun (en : Store.entry) -> Var.equal en.Store.var (Var.of_int 1))
-            (Store.trail_entries store)
+            (Store.For_tests.trail_entries store)
         with
         | Some en -> en
         | None -> failwith "build_arith_pol_break: z's bound was never pushed"
       in
       let id = Justify.emit ctx (Explanation.force (Store.explanation store entry)) in
       Writer.delete w id;
-      Writer.rule w "output NONE";
-      Writer.rule w "conclusion NONE";
-      Writer.rule w "end pseudo-Boolean proof");
+      Writer.For_tests.rule w "output NONE";
+      Writer.For_tests.rule w "conclusion NONE";
+      Writer.For_tests.rule w "end pseudo-Boolean proof");
   close_out oc;
   (opb, pbp)
 
@@ -5327,7 +5343,7 @@ let test_arith_cites_its_own_row () =
                 done;
                 !acc
               in
-              let rows = Encoding.constraints e in
+              let rows = Encoding.For_tests.constraints e in
               let row_text n =
                 if n >= 1 && n <= List.length rows then
                   Opb.constr_to_string (List.nth rows (n - 1))
@@ -5874,7 +5890,7 @@ let alldiff_conclusion_kind dir ~file src =
    3.0 label is stripped first: `@c96 pol ...` names the line's OWN id, which it does not
    cite. *)
 let pol_cited body =
-  String.split_on_char ' ' (Writer.strip_label (String.trim body))
+  String.split_on_char ' ' (Writer.For_tests.strip_label (String.trim body))
   |> List.filter_map (fun t ->
          let n = String.length t in
          if n > 2 && String.sub t 0 2 = "@c" then
@@ -5954,7 +5970,7 @@ let test_alldiff_conclusion () =
       check
         "alldiff (c): `conclusion UNSAT` cites the empty clause `rup >= 1` (D-0131's \
          root close) and the Hall DERIVATION -- a pol -- is on the page ahead of it"
-        (String.trim (Writer.strip_label (String.trim line)) = "rup >= 1 ;"
+        (String.trim (Writer.For_tests.strip_label (String.trim line)) = "rup >= 1 ;"
         && last_pol_before (String.split_on_char '\n' text_clean) label_clean <> None));
   (* ---------------------------------------------------- M4-T7, obligation (a) ----
 
@@ -5985,7 +6001,7 @@ let test_alldiff_conclusion () =
         "alldiff (a): with the bounds moved the close is the empty clause and the Hall \
          POL precedes it -- the D-0061 stand-in (a close with no derivation under it) is \
          gone"
-        (String.trim (Writer.strip_label (String.trim close)) = "rup >= 1 ;");
+        (String.trim (Writer.For_tests.strip_label (String.trim close)) = "rup >= 1 ;");
       (* Read the cited ids back out and look each one up. The bound facts this
          derivation cancels are a, b and c's lower bounds, every one of them moved to 3
          by the two int_lin_le rows, and each is cited through a UNIT line -- which is
@@ -6132,7 +6148,8 @@ let alldiff_level_scene ~root_bounds =
   (try Sys.rmdir dir with _ -> ());
   let n_defining =
     match expl with
-    | Explanation.Combine { summands; divisor = _; _ } ->
+    | Explanation.Combine { divisor = _; _ } as c_ ->
+        let summands = Explanation.summands_list c_ in
         List.length
           (List.filter (function Explanation.Defining _ -> true | _ -> false) summands)
     | _ -> -1
@@ -6870,7 +6887,7 @@ let test_regin_conclusion () =
       check
         "regin (d): `conclusion UNSAT` cites the empty clause (D-0131's root close) and \
          the REGIN derivation -- a pol -- is on the page ahead of it"
-        (String.trim (Writer.strip_label (String.trim close)) = "rup >= 1 ;"
+        (String.trim (Writer.For_tests.strip_label (String.trim close)) = "rup >= 1 ;"
         && contains_sub ~needle:" pol " (" " ^ String.trim line));
       (* Established, not asserted: the ids the pol cites are looked up, and the ones
          that are one-literal `rup`s are the lines establishing the three variables'
@@ -7252,7 +7269,7 @@ let mm_entry_of store before v =
     (fun (e : Store.entry) -> Var.equal e.Store.var v)
     (List.filteri
        (fun i _ -> i < Store.trail_length store - before)
-       (Store.trail_entries store))
+       (Store.For_tests.trail_entries store))
 
 let mm_make store ~dir m xs =
   Maxmin.make store ~dir
@@ -7294,7 +7311,7 @@ let test_maxmin_rules () =
                   (lits (Reason.lits e.Store.reason) = facts);
                 check
                   (title ^ ": D-0026, the reason and the clause agree")
-                  (Store.agreement_holds store
+                  (Store.For_tests.agreement_holds store
                      (Reason.because ~concludes:None (Reason.facts e.Store.reason) ex))))
   in
   let b3 = [ ("m", 0, 5); ("a", 0, 5); ("b", 0, 5) ] in
@@ -7413,11 +7430,11 @@ let test_maxmin_brute_force () =
                             [ Domain.lo d; Domain.hi d ])
                         cur;
                       (* I-P2. *)
-                      let snap = Store.snapshot store in
+                      let snap = Store.For_tests.snapshot store in
                       match Maxmin.propagate p store with
                       | Propagator.Conflict _ -> incr bad
                       | Propagator.Fixpoint ->
-                          if not (Store.same_domains store snap) then incr bad))
+                          if not (Store.For_tests.same_domains store snap) then incr bad))
                 boxes)
             boxes)
         boxes)
@@ -7450,7 +7467,7 @@ let build_maxmin_r3 ~clauses ~claim dir =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "m = max(a, b); a <= 2; b <= 3" ] e oc;
   close_out oc;
-  let n = Opb.n_checker_constraints (Encoding.constraints e) in
+  let n = Opb.n_checker_constraints (Encoding.For_tests.constraints e) in
   let oc = open_out pbp in
   Printf.fprintf oc
     "pseudo-Boolean proof version 3.0\n\
@@ -7551,7 +7568,7 @@ let test_bits_maxmin_rules () =
           check
             (title ^ ": n + 1 parts (one per operand, then the selector clause)")
             (List.length parts = 3);
-          let derived = sorted (Justify.resolve_clause parts) in
+          let derived = sorted (Justify.For_tests.resolve_clause parts) in
           check (title ^ ": it derives C_v, literal for literal") (derived = clause);
           check
             (title ^ ": ... the very clause the per-value twin cites")
@@ -7570,7 +7587,7 @@ let test_bits_maxmin_rules () =
               (sorted (Reason.lits e.Store.reason) = facts);
             check
               (title ^ ": D-0026, the reason and the derivation agree")
-              (Store.agreement_holds store
+              (Store.For_tests.agreement_holds store
                  (Reason.because ~concludes:None (Reason.facts e.Store.reason) ex)))
     | _ -> check (title ^ ": the outcome") false
   in
@@ -7735,10 +7752,10 @@ let test_bits_ne_rules () =
       | Explanation.Resolve { parts; _ }, Explanation.Clause { lits = twin_lits; _ } ->
           check "bits ne: two parts, the A half and the B half" (List.length parts = 2);
           check "bits ne: the derived clause is the twin's nogood, literal for literal"
-            (sorted (Justify.resolve_clause parts) = sorted twin_lits
+            (sorted (Justify.For_tests.resolve_clause parts) = sorted twin_lits
             && sorted twin_lits = [ "x_ge_4"; "y_ge_3"; "~x_ge_3"; "~y_ge_2" ]);
           check "bits ne: D-0026, the reason and the derivation agree"
-            (Store.agreement_holds store
+            (Store.For_tests.agreement_holds store
                (Reason.because ~concludes:None (Reason.facts e.Store.reason) ex))
       | _ -> check "bits ne: a Resolve against the twin's Clause" false)
   | _ -> check "bits ne: both instances pushed an entry for x" false
@@ -7866,11 +7883,12 @@ let test_bits_reif_rules () =
         check (title ^ ": two parts, the A half and the B half") (List.length parts = 2);
         check
           (title ^ ": the derived clause is the twin's nogood, literal for literal")
-          (sorted (Justify.resolve_clause parts) = sorted twin_lits
+          (sorted (Justify.For_tests.resolve_clause parts) = sorted twin_lits
           && sorted twin_lits = List.sort compare expect);
         check
           (title ^ ": D-0026, the reason and the derivation agree")
-          (Store.agreement_holds store (Reason.because ~concludes:None facts why))
+          (Store.For_tests.agreement_holds store
+             (Reason.because ~concludes:None facts why))
     | _ -> check (title ^ ": a Resolve against the twin's Clause") false
   in
   let hole = [ "x_ge_4"; "y_ge_3"; "~x_ge_3"; "~y_ge_2" ] in
@@ -8031,11 +8049,11 @@ let test_cumulative_soundness () =
                 unsound := k :: !unsound
             done)
           ranges;
-        let snap = Store.snapshot store in
+        let snap = Store.For_tests.snapshot store in
         (match Cumulative.propagate p store with
         | Propagator.Fixpoint -> ()
         | Propagator.Conflict _ -> not_idem := k :: !not_idem);
-        if not (Store.same_domains store snap) then not_idem := k :: !not_idem
+        if not (Store.For_tests.same_domains store snap) then not_idem := k :: !not_idem
   done;
   check "cumulative: I-P1, no supported start value removed (300 scenes)" (!unsound = []);
   check "cumulative: a conflict only where the box has no solution" (!refuted_sat = []);
@@ -8076,7 +8094,7 @@ let test_cumulative_checking () =
 let test_cumulative_rows () =
   let decls = [ ("sA", 0, 4); ("sB", 0, 4); ("sC", 0, 4); ("sD", 0, 6) ] in
   let _, e, _ = cumul_scene decls ~cap:2 [ (0, 3, 2); (1, 2, 1); (2, 2, 1); (3, 2, 1) ] in
-  let rows = List.map Opb.constr_to_string (Encoding.constraints e) in
+  let rows = List.map Opb.constr_to_string (Encoding.For_tests.constraints e) in
   let ladder = 3 + 3 + 3 + 5 in
   check
     (Printf.sprintf "cumulative rows: the ladder plus 7 capacity rows (got %d lines)"
@@ -8189,7 +8207,7 @@ let cumul_search_case dir ~file ~decls ~cap ~tasks ~vars ~value =
   in
   let outcome = Search.solve ~engine ~store ~ctx ~check:check_sol ~order () in
   close_out oc;
-  (outcome, opb, pbp, Encoding.n_constraints e)
+  (outcome, opb, pbp, Encoding.For_tests.n_constraints e)
 
 (* The SAT lane: five tasks, cap 2, one task at r = 2 (so the division by r_j does real
    work), searched latest-first so the first guesses are wrong. Found by a seeded
@@ -8250,7 +8268,9 @@ let test_cumulative_search () =
      after a cumulative [pol] is REFUSED when stated alone -- so the derivation ahead of
      it is load-bearing -- and the full proof below verifies. Read before [run_veripb],
      which removes its directory. *)
-  let ls = List.map Writer.strip_label (String.split_on_char '\n' (read_file pbp)) in
+  let ls =
+    List.map Writer.For_tests.strip_label (String.split_on_char '\n' (read_file pbp))
+  in
   (* Only a rup the derive-ahead path wrote -- the line right after a [pol] -- counts:
      a nogood is refused standalone by design and would make this pass vacuously. *)
   let is_ s l = String.length l > 4 && String.sub l 0 4 = s in
@@ -8621,7 +8641,7 @@ let test_linear_in_range () =
     Store.new_level st;
     ignore (Store.set_lo st (var 0) 0 placeholder_pruning);
     let row = Linear.make ~row_id:1 st [ (1, var 0); (1, var 1) ] 3 in
-    Store.backtrack_to st 0;
+    Store.For_tests.backtrack_to st 0;
     let fired =
       match Linear.propagate row st with
       | _ -> false
@@ -8727,7 +8747,7 @@ let test_regular_brute_force () =
             | _ -> None)
           words
       in
-      let before = Store.snapshot store in
+      let before = Store.For_tests.snapshot store in
       match Regular.propagate p store with
       | Propagator.Conflict _ ->
           incr conflicts;
@@ -8735,7 +8755,7 @@ let test_regular_brute_force () =
             incr bad;
             flag_bad "a conflict on a scene with a solution")
       | Propagator.Fixpoint -> (
-          if not (Store.same_domains store before) then incr changed;
+          if not (Store.For_tests.same_domains store before) then incr changed;
           let in_now (w, st) =
             List.for_all2 (fun i v -> Domain.mem (dom (var i)) v) (List.init n Fun.id) w
             && inside_flags st
@@ -8762,13 +8782,13 @@ let test_regular_brute_force () =
               (dom (var (n + k)))
           done;
           (* I-P2 *)
-          let snap = Store.snapshot store in
+          let snap = Store.For_tests.snapshot store in
           match Regular.propagate p store with
           | Propagator.Conflict _ ->
               incr bad;
               flag_bad "the second call conflicts"
           | Propagator.Fixpoint ->
-              if not (Store.same_domains store snap) then (
+              if not (Store.For_tests.same_domains store snap) then (
                 incr bad;
                 flag_bad "the second call prunes"))
     done
@@ -9030,7 +9050,7 @@ let test_inverse_brute_force () =
         sols
     in
     let from = Store.trail_length store in
-    let before = Store.snapshot store in
+    let before = Store.For_tests.snapshot store in
     let outcome = Inverse.propagate p store in
     for pos = from to Store.trail_length store - 1 do
       let e = Store.trail_entry store pos in
@@ -9047,7 +9067,7 @@ let test_inverse_brute_force () =
         audit "a conflict" (Reason.facts c.Store.c_reason) (fun _ -> false);
         if live <> [] then flag "a conflict on a scene with a solution"
     | Propagator.Fixpoint -> (
-        if not (Store.same_domains store before) then incr changed;
+        if not (Store.For_tests.same_domains store before) then incr changed;
         if not (List.for_all inside live) then flag "a solution was removed";
         for i = 1 to nf do
           let df = Store.get store (var (i - 1)) in
@@ -9061,11 +9081,12 @@ let test_inverse_brute_force () =
               flag (Printf.sprintf "f%d and g%d disagree after the call" i j)
           done
         done;
-        let snap = Store.snapshot store in
+        let snap = Store.For_tests.snapshot store in
         match Inverse.propagate p store with
         | Propagator.Conflict _ -> flag "the second call conflicts"
         | Propagator.Fixpoint ->
-            if not (Store.same_domains store snap) then flag "the second call prunes")
+            if not (Store.For_tests.same_domains store snap) then
+              flag "the second call prunes")
   done;
   if !first_bad <> "" then Printf.printf "     first violation: %s\n" !first_bad;
   check
@@ -9148,12 +9169,12 @@ let test_regular_veripb () =
     Compile.compile (Flatzinc.Builder.of_string ~file:"inst2" (regular_inst2 ()))
   in
   check "regular: instance 2 registers n * Q * runs = 3 * 4 * 4 root lemmas"
-    (Encoding.n_root_lemmas t2.Compile.encoding = 48);
+    (Encoding.For_tests.n_root_lemmas t2.Compile.encoding = 48);
   let t, outcome, opb, pbp =
     regular_solve dir ~file:"regular_nocons" (regular_nocons ())
   in
   check "regular: no-two-consecutive registers 5 * 2 * 2 root lemmas"
-    (Encoding.n_root_lemmas t.Compile.encoding = 20);
+    (Encoding.For_tests.n_root_lemmas t.Compile.encoding = 20);
   check "regular: the solver finds the one word, and the oracle accepts it"
     (match outcome with Search.Sat _ -> true | _ -> false);
   let lines = String.split_on_char '\n' (read_file pbp) in
@@ -9329,7 +9350,7 @@ let test_member_brute_force () =
         sols
     in
     let from = Store.trail_length store in
-    let before = Store.snapshot store in
+    let before = Store.For_tests.snapshot store in
     let outcome = Member.propagate p store in
     for pos = from to Store.trail_length store - 1 do
       let e = Store.trail_entry store pos in
@@ -9343,7 +9364,8 @@ let test_member_brute_force () =
       if e.Store.ahead then (
         incr ahead;
         match Explanation.force (Store.explanation store e) with
-        | Explanation.Combine { summands; divisor = m; _ } ->
+        | Explanation.Combine { divisor = m; _ } as c_ ->
+            let summands = Explanation.summands_list c_ in
             (* M7-T34: [pre], the threshold lemmas, each a [Clause] followed by the
                [Weaken] that cancels it; then the line's own summands, every coefficient
                [k] = 1 + the degree the weakening costs, divided by [k] times their
@@ -9395,7 +9417,7 @@ let test_member_brute_force () =
         audit "a conflict" (Reason.facts c.Store.c_reason) (fun _ -> false);
         if live0 <> [] then flag "a conflict on a scene with a solution"
     | Propagator.Fixpoint -> (
-        if not (Store.same_domains store before) then incr changed;
+        if not (Store.For_tests.same_domains store before) then incr changed;
         if not (List.for_all inside live0) then flag "a solution was removed";
         let live = List.filter inside sols in
         if not aliased then
@@ -9410,11 +9432,12 @@ let test_member_brute_force () =
                            (name_of k) v))
                   (Store.get store (var k)))
             (List.init nv Fun.id);
-        let snap = Store.snapshot store in
+        let snap = Store.For_tests.snapshot store in
         match Member.propagate p store with
         | Propagator.Conflict _ -> flag "the second call conflicts"
         | Propagator.Fixpoint ->
-            if not (Store.same_domains store snap) then flag "the second call prunes")
+            if not (Store.For_tests.same_domains store snap) then
+              flag "the second call prunes")
   done;
   if !first_bad <> "" then Printf.printf "     first violation: %s\n" !first_bad;
   check
@@ -9560,7 +9583,7 @@ let test_member_page_only_lemma () =
   check
     "M7-T35: a page-only lemma (Term clause + Weaken of its every negation) asks the \
      reason for nothing"
-    (Store.agreement_holds store (pruning (cancel 1 lemma)));
+    (Store.For_tests.agreement_holds store (pruning (cancel 1 lemma)));
   check "M7-T35: ... and the reason it passes with names neither b nor x"
     (not (List.mem "b" (Reason.owners (pruning (cancel 1 lemma)).Reason.reason)));
   let alone =
@@ -9574,14 +9597,14 @@ let test_member_page_only_lemma () =
          3)
   in
   check "M7-T35: the same Weaken with no lemma before it still asks for b and x"
-    (not (Store.agreement_holds store alone));
+    (not (Store.For_tests.agreement_holds store alone));
   check "M7-T35: one Weaken coefficient off: no longer a constant, still asks"
     (not
-       (Store.agreement_holds store
+       (Store.For_tests.agreement_holds store
           (pruning ((2, Lit.ge "b" 1) :: List.tl (cancel 1 lemma)))));
   check "M7-T35: one literal short: the pair is no constant, b is still asked for"
     (not
-       (Store.agreement_holds store
+       (Store.For_tests.agreement_holds store
           (pruning (List.filteri (fun i _ -> i < 2) (cancel 1 lemma)))))
 
 let member_debug_child file =
@@ -9775,7 +9798,7 @@ let test_table_brute_force () =
         sols
     in
     let from = Store.trail_length store in
-    let before = Store.snapshot store in
+    let before = Store.For_tests.snapshot store in
     let outcome = Table.propagate p store in
     for pos = from to Store.trail_length store - 1 do
       let e = Store.trail_entry store pos in
@@ -9794,7 +9817,7 @@ let test_table_brute_force () =
         audit "a conflict" (Reason.facts c.Store.c_reason) (fun _ -> false);
         if live0 <> [] then flag "a conflict on a scene with a solution"
     | Propagator.Fixpoint -> (
-        if not (Store.same_domains store before) then incr changed;
+        if not (Store.For_tests.same_domains store before) then incr changed;
         if not (List.for_all inside live0) then flag "a solution was removed";
         let live = List.filter inside sols in
         if not aliased then
@@ -9809,11 +9832,12 @@ let test_table_brute_force () =
                            (name_of k) v))
                   (Store.get store (var k)))
             (List.init nv Fun.id);
-        let snap = Store.snapshot store in
+        let snap = Store.For_tests.snapshot store in
         match Table.propagate p store with
         | Propagator.Conflict _ -> flag "the second call conflicts"
         | Propagator.Fixpoint ->
-            if not (Store.same_domains store snap) then flag "the second call prunes")
+            if not (Store.For_tests.same_domains store snap) then
+              flag "the second call prunes")
   done;
   if !first_bad <> "" then Printf.printf "     first violation: %s\n" !first_bad;
   check
@@ -10060,7 +10084,7 @@ let test_circuit_brute_force () =
         sols
     in
     let from = Store.trail_length store in
-    let before = Store.snapshot store in
+    let before = Store.For_tests.snapshot store in
     let outcome = Circuit.propagate p store in
     for at = from to Store.trail_length store - 1 do
       let e = Store.trail_entry store at in
@@ -10081,7 +10105,7 @@ let test_circuit_brute_force () =
         audit "a conflict" (Reason.facts c.Store.c_reason) (fun _ -> false);
         if live0 <> [] then flag "a conflict on a scene with a solution"
     | Propagator.Fixpoint -> (
-        if not (Store.same_domains store before) then incr changed;
+        if not (Store.For_tests.same_domains store before) then incr changed;
         if not (List.for_all inside live0) then flag "a solution was removed";
         if
           List.for_all
@@ -10090,11 +10114,12 @@ let test_circuit_brute_force () =
         then (
           incr checked;
           if List.filter inside sols = [] then flag "a fixed scope that is no solution");
-        let snap = Store.snapshot store in
+        let snap = Store.For_tests.snapshot store in
         match Circuit.propagate p store with
         | Propagator.Conflict _ -> flag "the second call conflicts"
         | Propagator.Fixpoint ->
-            if not (Store.same_domains store snap) then flag "the second call prunes")
+            if not (Store.For_tests.same_domains store snap) then
+              flag "the second call prunes")
   done;
   if !first_bad <> "" then Printf.printf "     first violation: %s\n" !first_bad;
   check
@@ -10354,7 +10379,7 @@ let m7t33_conflict_at ~title ~src ~at ~want_lit =
         = List.length (Reason.facts cf.Store.c_reason));
       check
         (title ^ ": the reason and the justification agree (D-0026)")
-        (Store.agreement_holds store
+        (Store.For_tests.agreement_holds store
            (Reason.because ~concludes:None
               (Reason.facts cf.Store.c_reason)
               cf.Store.c_why));
@@ -10492,7 +10517,7 @@ let m7t33_lane ~title ~src ~min_learned ~line ~mutants =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "M7-T33" ] c.Compile.encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints c.Compile.encoding in
+  let n_model = Encoding.For_tests.n_constraints c.Compile.encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof c.Compile.encoding writer;
@@ -10519,7 +10544,8 @@ let m7t33_lane ~title ~src ~min_learned ~line ~mutants =
   let arr = Array.of_list honest in
   let idx = ref (-1) in
   Array.iteri
-    (fun i l -> if !idx < 0 && String.equal (Writer.strip_label l) line then idx := i)
+    (fun i l ->
+      if !idx < 0 && String.equal (Writer.For_tests.strip_label l) line then idx := i)
     arr;
   if !idx < 0 then (
     check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) false;
@@ -10528,17 +10554,18 @@ let m7t33_lane ~title ~src ~min_learned ~line ~mutants =
       (fun i l ->
         if
           i > 0
-          && starts_with_str "rup " (Writer.strip_label l)
-          && starts_with_str "pol " (Writer.strip_label arr.(i - 1))
+          && starts_with_str "rup " (Writer.For_tests.strip_label l)
+          && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1))
         then
-          Printf.printf "     after a pol, line %d: %s\n" (i + 1) (Writer.strip_label l))
+          Printf.printf "     after a pol, line %d: %s\n" (i + 1)
+            (Writer.For_tests.strip_label l))
       arr)
   else
     let i = !idx in
     check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) true;
     check
       (title ^ ": a pol is written immediately ahead of it (c_ahead)")
-      (i > 0 && starts_with_str "pol " (Writer.strip_label arr.(i - 1)));
+      (i > 0 && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1)));
     (match cumul_standalone ~dir ~opb ~n:n_model line with
     | Some (false, log) ->
         check
@@ -10683,7 +10710,7 @@ let t11_conflict_at ~title ~src ~at ~want ~absent =
         = List.length (Reason.facts cf.Store.c_reason));
       check
         (title ^ ": the reason and the justification agree (D-0026)")
-        (Store.agreement_holds store
+        (Store.For_tests.agreement_holds store
            (Reason.because ~concludes:None
               (Reason.facts cf.Store.c_reason)
               cf.Store.c_why));
@@ -10736,7 +10763,7 @@ let t11_lane ~title ~src ~min_learned ~line ~counting ~mutants =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "M18-coverage-T11" ] c.Compile.encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints c.Compile.encoding in
+  let n_model = Encoding.For_tests.n_constraints c.Compile.encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof c.Compile.encoding writer;
@@ -10763,7 +10790,8 @@ let t11_lane ~title ~src ~min_learned ~line ~counting ~mutants =
   let arr = Array.of_list honest in
   let idx = ref (-1) in
   Array.iteri
-    (fun i l -> if !idx < 0 && String.equal (Writer.strip_label l) line then idx := i)
+    (fun i l ->
+      if !idx < 0 && String.equal (Writer.For_tests.strip_label l) line then idx := i)
     arr;
   (if !idx < 0 then (
      check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) false;
@@ -10771,17 +10799,18 @@ let t11_lane ~title ~src ~min_learned ~line ~counting ~mutants =
        (fun i l ->
          if
            i > 0
-           && starts_with_str "rup " (Writer.strip_label l)
-           && starts_with_str "pol " (Writer.strip_label arr.(i - 1))
+           && starts_with_str "rup " (Writer.For_tests.strip_label l)
+           && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1))
          then
-           Printf.printf "     after a pol, line %d: %s\n" (i + 1) (Writer.strip_label l))
+           Printf.printf "     after a pol, line %d: %s\n" (i + 1)
+             (Writer.For_tests.strip_label l))
        arr)
    else
      let i = !idx in
      check (Printf.sprintf "%s: the conflict line `%s` is on the page" title line) true;
      check
        (title ^ ": a pol is written immediately ahead of it (c_ahead)")
-       (i > 0 && starts_with_str "pol " (Writer.strip_label arr.(i - 1)));
+       (i > 0 && starts_with_str "pol " (Writer.For_tests.strip_label arr.(i - 1)));
      let mutated = Filename.concat dir "mutated.pbp" in
      (match cumul_standalone ~dir ~opb ~n:n_model line with
      | Some (false, log) ->
@@ -10906,7 +10935,7 @@ let ne_conflict_at ~title =
         = List.length (Reason.facts cf.Store.c_reason));
       check
         (title ^ ": the reason and the justification agree (D-0026)")
-        (Store.agreement_holds store
+        (Store.For_tests.agreement_holds store
            (Reason.because ~concludes:None
               (Reason.facts cf.Store.c_reason)
               cf.Store.c_why));
@@ -10952,7 +10981,7 @@ let ne_lane ~title ~order_line =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "M18-coverage-ne" ] c.Compile.encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints c.Compile.encoding in
+  let n_model = Encoding.For_tests.n_constraints c.Compile.encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof c.Compile.encoding writer;
@@ -10982,7 +11011,8 @@ let ne_lane ~title ~order_line =
       let arr = Array.of_list honest in
       let idx = ref (-1) in
       Array.iteri
-        (fun i l -> if !idx < 0 && String.equal (Writer.strip_label l) line then idx := i)
+        (fun i l ->
+          if !idx < 0 && String.equal (Writer.For_tests.strip_label l) line then idx := i)
         arr;
       if !idx < 0 then
         check

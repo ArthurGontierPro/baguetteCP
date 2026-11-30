@@ -276,11 +276,17 @@ let usage () =
   prerr_endline
     "                    .pbp, and stderr says so. A previous run's files of the";
   prerr_endline "                    same name are overwritten. --no-proof writes none.";
-  prerr_endline "  --proof-comments  enable the proof writer's comment lines. No shipped";
   prerr_endline
-    "                    model reaches a call site that emits one, so on every";
-  prerr_endline "                    model in test/models/ the .opb and .pbp are";
-  prerr_endline "                    byte-identical with and without it (M1-T48).";
+    "  --proof-comments  enable the proof writer's comment lines, and the .opb's";
+  prerr_endline
+    "                    reader comments (D-0290): before each variable's rows, a";
+  prerr_endline
+    "                    `* x = 1000 + 1 x_bit_0 + 2 x_bit_1, in 1000..1003` line";
+  prerr_endline
+    "                    (bits) or `* x in lo..hi, order encoding`, and before each";
+  prerr_endline
+    "                    linear row its integer form (`* x + y <= 2005`). Row ids";
+  prerr_endline "                    and the header's counts do not move. Off by default.";
   prerr_endline
     "  --all             on an optimisation model, every improving solution (printed";
   prerr_endline
@@ -2116,6 +2122,8 @@ let solve opts (m : Model.t) =
             if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ()))
   | None -> Encoding.row_sink := Encoding.Discard_rows);
   Encoding.alldiff_rows := alldiff_rows ();
+  (* D-0290: the .opb's reader comments, under the same switch as the .pbp's. *)
+  Encoding.opb_comments := opts.proof_comments;
   let compiled = Timing.phase "compile" (fun () -> Compile.compile m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in

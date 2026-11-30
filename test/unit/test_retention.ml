@@ -526,7 +526,8 @@ let test_a_level_zero_deletion_costs () =
   let w = Writer.create ~audit:false oc in
   Encoding.start_proof e w;
   let level0 = Writer.pol w ~origin:"a level-0 line" (Pol.id c_pos) in
-  check "(a) a line derived at level 0 is tagged 0" (Writer.tag_of w level0 = Some 0);
+  check "(a) a line derived at level 0 is tagged 0"
+    (Writer.For_tests.tag_of w level0 = Some 0);
   Writer.delete w level0;
   ignore (Writer.pol w ~origin:"citing it afterwards" (Pol.id level0));
   let contra = Writer.pol w ~origin:"contradiction" Pol.(sum [ id c_pos; id c_neg ]) in

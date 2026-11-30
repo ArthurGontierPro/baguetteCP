@@ -297,7 +297,7 @@ let run_model m =
   if m.needs_search then
     check
       (Printf.sprintf "%s: the search really branched" tag)
-      (Writer.opens_level 1 proof);
+      (Writer.For_tests.opens_level 1 proof);
   (* There is no xfail here any more. M1-T13 (docs/DECISIONS.md D-0018) closed the
      branching case: a branch's own propagation trace is logged, so the nogood over the
      decision literals is ordinary RUP and every model in this table verifies. The three
@@ -516,7 +516,7 @@ let test_m5_branch_and_bound () =
       ()
   in
   let live_at_end = Writer.live_ids writer in
-  let objective_ids = Writer.objective_ids writer in
+  let objective_ids = Writer.For_tests.objective_ids writer in
   close_out oc;
   let proof = read_file pbp in
   (match outcome with
@@ -889,7 +889,7 @@ let test_m5_derivation_is_load_bearing () =
                (fun l ->
                  match m5_minted l with
                  | Some (i, r) when i = id ->
-                     Some (r, String.trim (Writer.strip_label (String.trim l)))
+                     Some (r, String.trim (Writer.For_tests.strip_label (String.trim l)))
                  | _ -> None)
                lines2
             = Some ("rup", "rup >= 1 ;"));
@@ -1160,7 +1160,7 @@ let test_element_derivation_is_load_bearing () =
           check
             "M4-T3 (c): `conclusion UNSAT` cites the empty clause `rup >= 1`, D-0131's \
              root close"
-            (String.trim (Writer.strip_label (String.trim line)) = "rup >= 1 ;"));
+            (String.trim (Writer.For_tests.strip_label (String.trim line)) = "rup >= 1 ;"));
       let derivation = el_last_pol_before lines cited in
       check
         "M4-T3 (c): and the ELEMENT DERIVATION -- a pol -- is on the page ahead of the \
@@ -1226,7 +1226,7 @@ let test_element_derivation_is_load_bearing () =
             "M4-T8 (c): with the bound MOVED, `conclusion UNSAT` cites the empty clause \
              (D-0131's root close, which is also what the pre-M4-T8 Route B wrote -- the \
              difference is now in what the close RESTS on, below)"
-            (String.trim (Writer.strip_label (String.trim line)) = "rup >= 1 ;"));
+            (String.trim (Writer.For_tests.strip_label (String.trim line)) = "rup >= 1 ;"));
       let derivation = el_last_pol_before lines cited in
       check
         "M4-T8 (c): ... and element.ml's OWN pol is on the page ahead of it -- D-0064's \
@@ -1778,7 +1778,7 @@ let test_m7t27_streamed_proof_verifies () =
    (a) IN PROCESS, the id rule. The same three models compiled under [Retain_rows] with a
        real writer and under [Discard_rows] with the null writer ([Writer.create
        ~null:true]): the same answer, the same tree ([Search.stats]), the same
-       [Encoding.n_constraints] and [Encoding.cost], the same rung, hole and
+       [Encoding.For_tests.n_constraints] and [Encoding.cost], the same rung, hole and
        direct-encoding ids -- every id an [Explanation] can carry, D-0126's rule -- and
        FEWER deferred reasons materialised, which is what the mode is for.
 
@@ -1824,7 +1824,7 @@ let m9_models =
 type m9_run = {
   m9_answer : string; (* the outcome, rendered *)
   m9_tree : int list; (* nodes, decisions, conflicts, max_depth, skipped, learned, pb *)
-  m9_n : int; (* Encoding.n_constraints: ids minted by [commit] *)
+  m9_n : int; (* Encoding.For_tests.n_constraints: ids minted by [commit] *)
   m9_cost : Encoding.cost;
   m9_ids : (string * int option) list; (* every id an Explanation can carry, by name *)
   m9_later : int; (* deferred reasons materialised during this solve (D-0124) *)
@@ -1891,14 +1891,14 @@ let m9_solve ~null name src =
           (fun v ->
             [
               (Printf.sprintf "rung %s>=%d" x v, Encoding.consistency_id enc x v);
-              (Printf.sprintf "hole %s<>%d" x v, Encoding.hole_id enc x v);
+              (Printf.sprintf "hole %s<>%d" x v, Encoding.For_tests.hole_id enc x v);
               (Printf.sprintf "direct-lo %s=%d" x v, Encoding.direct_lo_id enc x v);
               (Printf.sprintf "direct-hi %s=%d" x v, Encoding.direct_hi_id enc x v);
               (Printf.sprintf "direct-fwd %s=%d" x v, Encoding.direct_fwd_id enc x v);
             ])
           (List.init (max 0 (hi - lo + 1)) (fun i -> lo + i))
         @ [ (Printf.sprintf "at-least-one %s" x, Encoding.at_least_one_id enc x) ])
-      (Encoding.vars enc)
+      (Encoding.For_tests.vars enc)
   in
   {
     m9_answer = answer;
@@ -1912,7 +1912,7 @@ let m9_solve ~null name src =
         stats.Search.n_learned;
         stats.Search.n_pb_learned;
       ];
-    m9_n = Encoding.n_constraints enc;
+    m9_n = Encoding.For_tests.n_constraints enc;
     m9_cost = Encoding.cost enc;
     m9_ids = ids;
     m9_later = later;
@@ -2020,6 +2020,68 @@ let rec m9_rm_rf p =
     Array.iter (fun f -> m9_rm_rf (Filename.concat p f)) (Sys.readdir p);
     Sys.rmdir p)
   else Sys.remove p
+
+(* D-0290: `--proof-comments` through the CLI. The .opb gains the reader comments (a bits
+   variable's offset, a linear row over the integers), the checker accepts it, and the
+   .pbp, stdout and the .opb with its comment lines removed are the bytes of the run
+   without the switch. *)
+let test_d0290_opb_comments_cli () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline "FAIL D-0290: bin/main.exe was not found above the test's cwd"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0290" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let oc = open_out (Filename.concat dir "m.fzn") in
+      output_string oc
+        "var 1000..1007: x :: output_var;\n\
+         var 1000..1003: y :: output_var;\n\
+         var -3..2: z :: output_var;\n\
+         constraint int_lin_le([1,1],[x,y],2005);\n\
+         constraint int_lin_le([2,-1],[z,x],-1000);\n\
+         solve maximize z;\n";
+      close_out oc;
+      let run pre flag =
+        let rc =
+          Sys.command
+            (Printf.sprintf "cd %s && %s m.fzn %s --proof %s > %s.out 2> %s.err"
+               (Filename.quote dir) (Filename.quote binary) flag pre pre pre)
+        in
+        let file ext = read_file (Filename.concat dir (pre ^ ext)) in
+        (rc, file ".out", file ".opb", file ".pbp")
+      in
+      let rc0, out0, opb0, pbp0 = run "off" "" in
+      let rc1, out1, opb1, pbp1 = run "on" "--proof-comments" in
+      check "D-0290 cli: both runs exit 0" (rc0 = 0 && rc1 = 0);
+      check "D-0290 cli: the same stdout and the same .pbp" (out0 = out1 && pbp0 = pbp1);
+      let lines s = String.split_on_char '\n' s in
+      let has l = List.mem l (lines opb1) in
+      check "D-0290 cli: x's offset is written"
+        (has "* x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007");
+      check "D-0290 cli: z's negative offset is written"
+        (has "* z = -3 + 1 z_bit_0 + 2 z_bit_1 + 4 z_bit_2, in -3..2");
+      check "D-0290 cli: the linear row over the integers" (has "* x + y <= 2005");
+      let notes = List.filter (fun l -> not (List.mem l (lines opb0))) (lines opb1) in
+      check "D-0290 cli: every added line is a comment, and nothing else moved"
+        (List.for_all (fun l -> String.starts_with ~prefix:"* " l) notes
+        && List.filter (fun l -> not (List.mem l notes)) (lines opb1) = lines opb0);
+      (match veripb_path () with
+      | Some v ->
+          let vrc, log =
+            m6_veripb v dir (Filename.concat dir "on.opb") (Filename.concat dir "on.pbp")
+          in
+          check "D-0290 cli: veripb accepts the commented .opb" (vrc = 0);
+          if vrc <> 0 then print_endline log
+      | None ->
+          incr failures;
+          print_endline "FAIL D-0290: veripb not found -- the proof was NOT checked");
+      m9_rm_rf dir
 
 (* D-0272: `--e2e` states all_different by PAIRWISE rows whatever BAGUETTE_ALLDIFF_ROWS
    says, because the end-to-end prefix derives baguette's rows from cake_pb_cp's pairwise
@@ -3114,12 +3176,12 @@ let test_d0263_estimate_is_a_lower_bound () =
         true,
         d0263_alldiff,
         values,
-        Encoding.words_per_direct_value ~proof:true );
+        Encoding.For_tests.words_per_direct_value ~proof:true );
       ( "a direct encoding, --no-proof",
         false,
         d0263_alldiff,
         values,
-        Encoding.words_per_direct_value ~proof:false );
+        Encoding.For_tests.words_per_direct_value ~proof:false );
       ( "int_times' case split, with the proof",
         true,
         d0263_times,
@@ -3169,7 +3231,7 @@ let test_d0263_will_not_fit () =
         && m6_says (Encoding.fit_message f) "`x` (d0263.fzn:3:12), declared over 0..9"
         && m6_says (Encoding.fit_message f) "the --max-heap-mb budget of 0 MB"
     | None -> false);
-  check "D-0263: and nothing was requested" (Encoding.direct_requested enc = []);
+  check "D-0263: and nothing was requested" (Encoding.For_tests.direct_requested enc = []);
   (* The binary: the case split, refused in the parse. *)
   match m9_binary () with
   | None ->
@@ -3253,7 +3315,7 @@ let test_d0278_row_estimate () =
   let enc = Encoding.create () in
   Encoding.declare_int enc "x" ~lo:0 ~hi:999;
   Encoding.declare_int enc "y" ~lo:0 ~hi:9;
-  let units = 999 + 9 and coeff = Encoding.words_per_row_literal in
+  let units = 999 + 9 and coeff = Encoding.For_tests.words_per_row_literal in
   let holds what v =
     let w = Obj.reachable_words (Obj.repr v) in
     check
@@ -3262,21 +3324,23 @@ let test_d0278_row_estimate () =
       (w >= coeff * units)
   in
   holds "a row (one pass)"
-    (Opb.terms (Encoding.expand_int_lin_le enc [ (1, "x"); (2, "y") ] 5));
+    (Opb.terms (Encoding.For_tests.expand_int_lin_le enc [ (1, "x"); (2, "y") ] 5));
   holds "a row naming x twice (the three steps)"
-    (Opb.terms (Encoding.expand_int_lin_le enc [ (1, "x"); (2, "y"); (1, "x") ] 5));
+    (Opb.terms
+       (Encoding.For_tests.expand_int_lin_le enc [ (1, "x"); (2, "y"); (1, "x") ] 5));
   holds "the terms of linear_terms_int_lin_le (the objective's line)"
     (fst (Encoding.linear_terms_int_lin_le enc [ (1, "x"); (2, "y") ]));
-  let saved_floor = !Encoding.row_check_floor and saved = !Encoding.heap_limit_mb in
-  Encoding.row_check_floor := 0;
+  let saved_floor = !Encoding.For_tests.row_check_floor
+  and saved = !Encoding.heap_limit_mb in
+  Encoding.For_tests.row_check_floor := 0;
   Encoding.heap_limit_mb := Some 0;
   let r =
     Fun.protect
       ~finally:(fun () ->
-        Encoding.row_check_floor := saved_floor;
+        Encoding.For_tests.row_check_floor := saved_floor;
         Encoding.heap_limit_mb := saved)
       (fun () ->
-        match Encoding.expand_int_lin_le enc [ (1, "x") ] 5 with
+        match Encoding.For_tests.expand_int_lin_le enc [ (1, "x") ] 5 with
         | _ -> None
         | exception Encoding.Will_not_fit f -> Some f)
   in
@@ -3789,6 +3853,7 @@ let () =
   test_m9_no_proof_in_process ();
   test_m9_no_proof_cli ();
   test_d0272_e2e_takes_pairs ();
+  test_d0290_opb_comments_cli ();
   test_d0272_auto_boundary ();
   test_d0276_arith_split ();
   test_m7t32_std_flags ();

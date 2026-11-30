@@ -5,21 +5,8 @@
    This is the design centre of the project. Read docs/SPEC.md section 3.3 and
    docs/ARCHITECTURE.md section 4 before changing it.
 
-   A pruning has two halves (D-0026). WHICH FACTS justify it is declarative data in
-   lib/core/reason.ml; HOW the checker is convinced is this type. It is higher-order in
-   the sense D-0026 settled the open question of D-0003 with: [Combine] with a divisor,
-   [Weaken], [Model_row], and [Term (coeff, t)] recursing into another justification --
-   an explanation taking explanations as arguments. This type does not double as the
-   reason: no propagator projects an [Explanation.t] to get the bound facts a trace line
-   negates, and [Store.entry] carries no second, closure-valued reason channel beside it
-   (M2-T8 removed it). The one function that looks across the two halves is [owners],
-   which exists so that they can be CHECKED against each other instead of kept in
-   agreement by a comment.
-
-   Do not add a constructor without a decision record (D-0026 authorises the split, not
-   a new constructor), and when one is added, extend [force], [lits] and [to_string]
-   rather than adding a catch-all case: the exhaustiveness warning is what will find
-   every site that needs updating.
+   The contract -- the two halves of a pruning, the rule on constructors, and the types
+   with what each constructor means -- is in explanation.mli (M22-review-T8, D-0293).
 
    The sections below take the constructors in the order a reader meets them:
      [Model_row], [Combine] and its summands [Term] and [Weaken]: the derivation of a
@@ -39,7 +26,9 @@
    written clause's literals and a written [Weaken]'s pairs are a pool's ("a written
    clause's literals are SHARED", above [table]), both once the table is large
    ([share_from]), and the bits arm lets go of a linear row's flat tree once its line is
-   written ([forget]). [Clause],
+   written ([forget]); and a written [Combine]'s summands are an array, the list it was
+   built with until then (D-0284, "a written [Combine]'s summands are an ARRAY", above
+   [combine]). [Clause],
    [Linear] and [Cut] are the first constructors, kept for their single-row uses; their
    comments in the type say what each renders to.
 
@@ -311,7 +300,13 @@ type t =
        whatever [ctx.model_id] happens to point at right now. See the module
        header. *)
   | Combine of {
-      mutable summands : summand list;
+      mutable pieces : summand list;
+      mutable packed : summand array;
+          (* the canonical summands, in order (D-0284): in [pieces], the list [combine]
+             was handed, until the node enters the hash-consing table, then in [packed],
+             an array of exactly as many, and [pieces] is [[]]. Exactly one of the two is
+             non-empty. Read them through [summands_iter] and its siblings; see "a written
+             [Combine]'s summands are an ARRAY" above [combine]. *)
       divisor : int;
       mutable line : line;
       hid : int;
@@ -424,6 +419,31 @@ type expl = t
    never a [Term], so [term] tells it apart by its constructor. *)
 let no_cite = Weaken []
 
+(* A [Combine]'s summands, in order, from whichever of its two fields holds them (D-0284):
+   the readers outside this module go through these and never name the fields. *)
+let combine_only f = invalid_arg ("Explanation." ^ f ^ ": not a Combine")
+
+let summands_iter f = function
+  | Combine { pieces = []; packed; _ } -> Array.iter f packed
+  | Combine { pieces; _ } -> List.iter f pieces
+  | _ -> combine_only "summands_iter"
+
+let summands_exists f = function
+  | Combine { pieces = []; packed; _ } -> Array.exists f packed
+  | Combine { pieces; _ } -> List.exists f pieces
+  | _ -> combine_only "summands_exists"
+
+let summands_for_all f = function
+  | Combine { pieces = []; packed; _ } -> Array.for_all f packed
+  | Combine { pieces; _ } -> List.for_all f pieces
+  | _ -> combine_only "summands_for_all"
+
+(* As a list: the build's own list, or one made from the array. *)
+let summands_list = function
+  | Combine { pieces = []; packed; _ } -> Array.to_list packed
+  | Combine { pieces; _ } -> pieces
+  | _ -> combine_only "summands_list"
+
 (* ------------------------------------------------------ hash-consing
 
    Every node a line can be written for is HASH-CONSED when it is built: a node whose
@@ -523,18 +543,69 @@ let summand_hash h = function
         r.lt_cited
   | Rows { first; last } -> mix (mix (mix h 6) first) last
 
-let rec summands_hash h = function
-  | [] -> h
-  | Term (c, e) :: rest -> summands_hash (mix (mix (mix h 1) c) (operand_id e)) rest
-  | s :: rest -> summands_hash (summand_hash h s) rest
+(* Over a packed node's ARRAY (D-0284): the same fold, element by element in order, as the
+   list walks below, so the same hash and the same answer. *)
+let summands_hash h (a : summand array) =
+  let h = ref h in
+  for i = 0 to Array.length a - 1 do
+    h :=
+      match Array.unsafe_get a i with
+      | Term (c, e) -> mix (mix (mix !h 1) c) (operand_id e)
+      | s -> summand_hash !h s
+  done;
+  !h
 
-let rec same_summands a b =
+let same_summands (a : summand array) (b : summand array) =
+  let n = Array.length a in
+  n = Array.length b
+  &&
+  let rec go i =
+    i = n
+    ||
+    match (Array.unsafe_get a i, Array.unsafe_get b i) with
+    | Term (c, x), Term (d, y) -> c = d && same_operand x y && go (i + 1)
+    | s, t -> (s == t || same_summand s t) && go (i + 1)
+  in
+  go 0
+
+(* The same walks over a node's [pieces] (D-0284): a build is hashed on its list, and
+   compared, list against array, with the written nodes, whose summands are packed. The
+   same folds, element by element in order, so the same hash and the same answer whatever
+   field each side holds its summands in. *)
+let rec summands_hash_l h = function
+  | [] -> h
+  | Term (c, e) :: rest -> summands_hash_l (mix (mix (mix h 1) c) (operand_id e)) rest
+  | s :: rest -> summands_hash_l (summand_hash h s) rest
+
+let same_summands_l (l : summand list) (b : summand array) =
+  let n = Array.length b in
+  let rec go i = function
+    | [] -> i = n
+    | s :: rest -> (
+        i < n
+        &&
+        match (s, Array.unsafe_get b i) with
+        | Term (c, x), Term (d, y) -> c = d && same_operand x y && go (i + 1) rest
+        | s, t -> (s == t || same_summand s t) && go (i + 1) rest)
+  in
+  go 0 l
+
+let rec same_summands_ll a b =
   match (a, b) with
   | [], [] -> true
   | Term (c, x) :: a', Term (d, y) :: b' ->
-      c = d && same_operand x y && same_summands a' b'
-  | s :: a', t :: b' -> (s == t || same_summand s t) && same_summands a' b'
+      c = d && same_operand x y && same_summands_ll a' b'
+  | s :: a', t :: b' -> (s == t || same_summand s t) && same_summands_ll a' b'
   | _ -> false
+
+(* Two nodes' summand sequences, each from the field that holds it ([same_summand] is
+   symmetric, so a list against an array is one walk either way round). *)
+let same_sequence xl xa yl ya =
+  match (xl, yl) with
+  | [], [] -> same_summands xa ya
+  | l, [] -> same_summands_l l ya
+  | [], l -> same_summands_l l xa
+  | l, m -> same_summands_ll l m
 
 let rec parts_hash h = function
   | [] -> h
@@ -558,6 +629,10 @@ let cut_hash e1 e2 c1 c2 =
   mix (mix (mix (mix 3 c1) c2) (operand_id e1)) (operand_id e2) land max_int
 
 let combine_hash summands divisor = summands_hash (mix 5 divisor) summands land max_int
+
+let combine_hash_l summands divisor =
+  summands_hash_l (mix 5 divisor) summands land max_int
+
 let resolve_hash parts = parts_hash 7 parts land max_int
 
 (* M16-file-review-T4 (D-0192): a node's [hid] IS its content hash, computed once when it
@@ -578,7 +653,8 @@ let content_hash e =
   | Clause r -> clause_hash r.lits
   | Linear r -> linear_hash r.terms r.rhs
   | Cut r -> cut_hash r.e1 r.e2 r.c1 r.c2
-  | Combine r -> combine_hash r.summands r.divisor
+  | Combine { pieces = []; packed; divisor; _ } -> combine_hash packed divisor
+  | Combine { pieces; divisor; _ } -> combine_hash_l pieces divisor
   | Resolve r -> resolve_hash r.parts
   | Model_row _ | Decision _ | Deferred _ -> 0
 
@@ -599,7 +675,7 @@ let hc_equal a b =
   | Combine x, Combine y ->
       (not (apart x.hid y.hid))
       && x.divisor = y.divisor
-      && same_summands x.summands y.summands
+      && same_sequence x.pieces x.packed y.pieces y.packed
   | Resolve x, Resolve y -> (not (apart x.hid y.hid)) && same_parts x.parts y.parts
   | _ -> false
 
@@ -738,7 +814,8 @@ let rec all_pooled = function [] -> true | l :: r -> pooled l == l && all_pooled
    literals (alldiff's literal axioms of single-holder values, D-0274 rule 3), 68 MB of
    pairs and 136 MB of literals. A [Weaken] is compared by [same_terms], by content, and
    rendered by content, so an equal list is the same summand; only a [Combine] holding a
-   [Weaken] with a pair not yet pooled gets a new summand list, equal to the old one. *)
+   [Weaken] with a pair not yet pooled has that summand replaced, in its own array (D-0284),
+   by an equal one. *)
 module Pair_pool = Hashtbl.Make (struct
   type t = int * Lit.t
 
@@ -761,18 +838,27 @@ let rec all_pairs_pooled = function
   | [] -> true
   | p :: r -> pooled_pair p == p && all_pairs_pooled r
 
-let pooled_weakens =
-  List.for_all (function Weaken ps -> all_pairs_pooled ps | _ -> true)
-
+(* A written [Combine]'s summands are its own array (D-0284, [pack] runs first), so a
+   [Weaken] with a pair not yet pooled is replaced IN PLACE by an equal one holding the
+   pool's pairs. *)
 let share_lits = function
   | Clause r -> if not (all_pooled r.lits) then r.lits <- List.map pooled r.lits
   | Combine r ->
-      if not (pooled_weakens r.summands) then
-        r.summands <-
-          List.map
-            (function Weaken ps -> Weaken (List.map pooled_pair ps) | s -> s)
-            r.summands
+      Array.iteri
+        (fun i -> function
+          | Weaken ps when not (all_pairs_pooled ps) ->
+              r.packed.(i) <- Weaken (List.map pooled_pair ps)
+          | _ -> ())
+        r.packed
   | Linear _ | Cut _ | Resolve _ | Decision _ | Model_row _ | Deferred _ -> ()
+
+(* A [Combine] entering the table moves its summands from its list to its array (D-0284):
+   the same sequence, in order. *)
+let pack = function
+  | Combine ({ pieces = _ :: _ as l; _ } as r) ->
+      r.packed <- Array.of_list l;
+      r.pieces <- []
+  | _ -> ()
 
 let table : Hc.tbl = Hc.create 4096
 
@@ -806,6 +892,7 @@ let rec hc_written e level =
   if not twin_at_or_below then hc_enter e level
 
 and hc_enter e level =
+  pack e;
   if sharing () then share_lits e;
   Hc.replace table e;
   if level >= Array.length !hc_by_level then (
@@ -928,7 +1015,7 @@ let rebuilds_to e =
   match e with
   | Clause _ | Linear _ -> Hc.holds table e
   | Cut r -> Hc.holds table e && operand_held r.e1 && operand_held r.e2
-  | Combine r -> Hc.holds table e && List.for_all summand_held r.summands
+  | Combine _ -> Hc.holds table e && summands_for_all summand_held e
   | Resolve r -> Hc.holds table e && List.for_all operand_held r.parts
   | Model_row _ | Decision _ | Deferred _ -> false
 
@@ -1291,29 +1378,41 @@ let cite_rows f lo hi =
   if lo > hi then [] else go lo [] (-1) 0 0
 
 (* The expanded sequence, for a reader that walks summands one [Term] at a time (the bits
-   arm, a test). Allocates the run's [Term]s; the hot readers walk a [Rows] in place. *)
-let expand_rows summands =
-  if List.exists (function Rows _ -> true | _ -> false) summands then
-    List.concat_map
-      (function
-        | Rows { first; last } ->
-            let step = if first < last then 1 else -1 in
-            let rec go i acc =
-              let acc = cite_row i :: acc in
-              if i = last then List.rev acc else go (i + step) acc
-            in
-            go first []
-        | s -> [ s ])
-      summands
-  else summands
+   arm, a test), as a list in the array's order. Allocates the list, and the run's
+   [Term]s; the hot readers walk the array, and a [Rows] in place. *)
+let expand_rows e =
+  let run first last acc =
+    (* the run's rows, first .. last, consed from the last one *)
+    let step = if first < last then 1 else -1 in
+    let rec go i acc =
+      let acc = cite_row i :: acc in
+      if i = first then acc else go (i - step) acc
+    in
+    go last acc
+  in
+  match e with
+  | Combine { pieces = []; packed; _ } ->
+      Array.fold_right
+        (fun s acc ->
+          match s with Rows { first; last } -> run first last acc | s -> s :: acc)
+        packed []
+  | Combine { pieces; _ } ->
+      if List.exists (function Rows _ -> true | _ -> false) pieces then
+        List.fold_right
+          (fun s acc ->
+            match s with Rows { first; last } -> run first last acc | s -> s :: acc)
+          pieces []
+      else pieces
+  | _ -> combine_only "expand_rows"
 
-(* How many summands the expanded sequence has: what [List.length] answered. *)
-let rec count_from n = function
-  | [] -> n
-  | Rows { first; last } :: rest -> count_from (n + abs (last - first) + 1) rest
-  | _ :: rest -> count_from (n + 1) rest
+(* How many summands of the expanded sequence one summand stands for, and how many the
+   whole expanded sequence has: what [List.length] answered. *)
+let summand_width = function Rows { first; last } -> abs (last - first) + 1 | _ -> 1
 
-let summand_count summands = count_from 0 summands
+let summand_count e =
+  let n = ref 0 in
+  summands_iter (fun s -> n := !n + summand_width s) e;
+  !n
 
 (* [f id] for every row of a run, in order. *)
 let iter_rows f first last =
@@ -1324,19 +1423,61 @@ let iter_rows f first last =
   in
   go first
 
+(* ------------------------------ a written [Combine]'s summands are an ARRAY (D-0284)
+
+   THE LAYOUT. A [Combine] holds its canonical summands (the pieces above, [Rows]
+   included) in one of two fields. [pieces] is the list [combine] was handed, canonical;
+   [packed] is an array of the same summands in the same order, exactly as many. A node is
+   BUILT with its list ([packed] is the shared empty array, no allocation), and when it
+   ENTERS the hash-consing table ([hc_enter], its line written) [pack] copies the list
+   into the array and drops the list. One word per summand and one header per node,
+   where a list cell is three words: on whirlpool d29 at node 75 the table's 1.38 M
+   [Combine]s held 47.7 M summands, 1 145 MB of list cells (D-0277 section 2).
+
+   THE INVARIANT. Exactly one of [pieces] and [packed] is non-empty (a [Combine] has at
+   least one summand), and [pieces = []] iff the node was packed, which happens once, at
+   its entry in the table, and is never undone (a node wiped from the table keeps its
+   array). After the pack an element of [packed] is written only by [share_lits]
+   (D-0277), with an EQUAL summand. No other value holds the array. So a node's summand
+   sequence never changes, whichever field holds it.
+
+   WHY EVERY BYTE IS THE SAME. Every reader reads the sequence through [summands_iter],
+   [summands_exists], [summands_for_all], [summands_list] or [expand_rows], which walk the
+   list or the array from the first summand to the last, the order the list was always
+   walked in: [Justify.combine_line] emits and adds the fragments left to right, the bits
+   arm reads [expand_rows], the owners walks, [cited_ids], [same_derivation] and
+   [to_string] read the same sequence. The hash is the same fold over either field
+   ([summands_hash_l] at the build, [summands_hash] for a packed node) and the table's
+   equality compares the two sequences element by element whatever field each is in
+   ([same_sequence]), so the table answers every build as it did.
+
+   WHY ONLY THE WRITTEN NODES. The first version packed every node at its build (D-0284
+   section 5): the table shrank the same, but a build of more than 256 summands (the bits
+   arm's row derivations, one [Linear_term] per term of a row of up to 400) allocated its
+   array straight in the major heap, which kept the young tree it points to alive past
+   the next minor collection; on 2013_nmseq_395 the promoted words tripled and the peak
+   RSS rose by 1 GB. The table's nodes are the ones that live (D-0277 section 2), and a
+   build the table answers, or one never written, now pays exactly what it paid before.
+
+   WHAT IT COSTS IN CLARITY. Two fields where there was one, and the readers outside this
+   module go through the five functions above instead of matching the field. The two
+   walks the table makes exist over both layouts ([summands_hash] and [summands_hash_l],
+   [same_summands], [same_summands_l] and [same_summands_ll]). A word per [Combine]: the
+   second field. *)
 let combine summands divisor =
   if divisor < 1 then invalid_arg "Explanation.combine: divisor must be >= 1";
   (match summands with
   | [] -> invalid_arg "Explanation.combine: summands must be non-empty"
   | _ -> ());
-  let summands = canonical summands in
+  let pieces = canonical summands in
   built
     (Combine
        {
-         summands;
+         pieces;
+         packed = [||];
          divisor;
          line = No_line;
-         hid = (if hashing () then combine_hash summands divisor else 0);
+         hid = (if hashing () then combine_hash_l pieces divisor else 0);
          cite = no_cite;
        })
 
@@ -1399,7 +1540,7 @@ let same_derivation a b =
     | Cut x, Cut y -> x.c1 = y.c1 && x.c2 = y.c2 && go x.e1 y.e1 && go x.e2 y.e2
     | Model_row i, Model_row j -> i = j
     | Combine x, Combine y ->
-        x.divisor = y.divisor && List.equal summand x.summands y.summands
+        x.divisor = y.divisor && List.equal summand (summands_list a) (summands_list b)
     | Resolve x, Resolve y -> List.equal go x.parts y.parts
     | _ -> false
   and summand s t =
@@ -1473,6 +1614,9 @@ and compute th =
 (* The line of a released thunk, or [No_line]. *)
 let line_of th = th.line
 
+(* Whether [th] was released (its line is written); [No_line] is not buildable outside. *)
+let is_released th = th.line <> No_line
+
 (* RELEASE [th]: record the line its derivation was written as and drop the tree (kept
    under BAGUETTE_DEBUG, see [force]). Since M11-complexity-T15 nothing else has to let go
    of the tree: every node of it carries its own line, and no table holds a node. *)
@@ -1514,9 +1658,8 @@ let forget why =
   in
   match why with
   | Deferred
-      ({ line = No_line; forced = Some (Combine { line = No_line; summands; _ }); _ } as
-       th)
-    when List.for_all flat summands ->
+      ({ line = No_line; forced = Some (Combine { line = No_line; _ } as c); _ } as th)
+    when summands_for_all flat c ->
       th.forced <- None
   | _ -> ()
 
@@ -1554,7 +1697,7 @@ let lits e =
     | Cut r ->
         go r.e1;
         go r.e2
-    | Combine r -> List.iter go_summand r.summands
+    | Combine _ as c -> summands_iter go_summand c
     | Resolve r -> List.iter go r.parts
     | Deferred _ -> assert false (* force returns a non-deferred head *)
   and go_summand = function
@@ -1608,7 +1751,7 @@ let owners e =
    the check stays where the question is well posed. *)
 let top_weaken_owners e =
   match force e with
-  | Combine { summands; _ } ->
+  | Combine _ as c ->
       List.sort_uniq String.compare
         (List.concat_map
            (function
@@ -1621,7 +1764,7 @@ let top_weaken_owners e =
              (* An uncited term is weakened out of the row (declared or assumed), and the
                 reason owes the same account of it a [Weaken] got. *)
              | Linear_term r -> if r.lt_cited = [] then [ r.lt_name ] else [])
-           summands)
+           (summands_list c))
   | _ -> []
 
 let rec to_string e =
@@ -1637,9 +1780,9 @@ let rec to_string e =
   | Cut { e1 = a; e2 = b; c1; c2; _ } ->
       Printf.sprintf "cut(%d*%s + %d*%s)" c1 (to_string a) c2 (to_string b)
   | Model_row id -> Printf.sprintf "model_row(%d)" id
-  | Combine { summands; divisor; _ } ->
+  | Combine { divisor; _ } ->
       Printf.sprintf "combine(%s)%s"
-        (String.concat " + " (List.map summand_to_string summands))
+        (String.concat " + " (List.map summand_to_string (summands_list e)))
         (if divisor = 1 then "" else Printf.sprintf " / %d" divisor)
   | Resolve { parts; _ } ->
       Printf.sprintf "resolve(%s)" (String.concat " | " (List.map to_string parts))
@@ -1737,4 +1880,27 @@ module Arena = struct
       a.len <- n)
 
   let clear a = truncate a 0
+end
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  let fresh_model_row id = Model_row id
+  let share_from = share_from
+  let linear = linear
+  let intern_cap = intern_cap
+  let intern_below = intern_below
+  let cut = cut
+  let lt_axiom_lits = lt_axiom_lits
+  let is_forced = is_forced
+  let peek = peek
+  let lits = lits
+  let top_weaken_owners = top_weaken_owners
+end
+
+(* [Justify]'s side of a node's line (the interface says why it is a submodule). *)
+module For_justify = struct
+  let line ~cid ~level ~epoch ~owner = Line { cid; level; epoch; owner }
+  let node_line = node_line
+  let set_node_line = set_node_line
+  let release = release
 end

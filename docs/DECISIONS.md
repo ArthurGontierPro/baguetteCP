@@ -38622,3 +38622,852 @@ row the floor cites nothing, as before.
 ### 6. Reverting
 
 Revert `6fccfb1b` (the writer and its tests); the models can stay, they pass either way unstopped.
+
+## D-0284  M21-memory-T4: a WRITTEN `Combine`'s summands are an array. A node is built with its list and packed when it enters the hash-consing table. Byte-identical. whirlpool d29 at node 75: its summands 1 145 -> 393 MB, the table 1 918 -> 1 176 MB, live 3 991 -> 3 250 MB, peak RSS 6 389 -> 5 717 MB; instructions per node -2.9 % to +0.24 % over 29 lane runs. Packing every build (the first version) was refused: nmseq 395's peak RSS rose by 1 GB. The line stamp and a compact table measured and not built
+
+**Status**: DONE on `wave129-summand` (agent-summand, 2026-11-30), not merged. Not [AUTONOME]: the
+user asked for this on 2026-11-30 ("si une datastructure parait mieux, il faut la tester et
+l'utiliser si elle est mieux en pratique"), `Explanation.t` keeps its constructors, and the
+change is in one constructor's fields (the user's condition in the ROADMAP row). Base: origin/main
+`d6f2086f`. Commits: `253c1ec2` (every build packed), `2e95718c` (+ a hit allocates no array),
+`e353dc21` (only the written nodes packed, the code adopted), `6abb7c53` (two comments, the
+ROADMAP row, WORKLOG), then this record's commit. Release binaries (`dune build --profile release`), md5:
+
+| tag | code | release md5 | probe md5 |
+|---|---|---|---|
+| base | origin/main `d6f2086f` | `3f75df2ce83260a133174f2997fedf37` | `961b01b0` |
+| new1 | `253c1ec2`, every build packed | `2e2d620e729e25f19db5b248c9985ad0` | `5c212380` (crashed, see section 5) |
+| new2 | `2e95718c`, + a build the table answers allocates no array | `13c7904da253fd2491db652f818b2e7a` | `0a20bfe5` |
+| new3 | `e353dc21`, only the written nodes packed (ADOPTED) | `07df6bc4e714dff57bfb8e2416138fae` | `299e88c3` |
+| final | `6abb7c53` and this record's commit (comments and documents only over new3) | `510d6b71d0f017474e14e40b85ba4ec6` (1 216 test-model runs identical to base, `cmp_final2.txt`) | |
+
+The probe is D-0277's (`memprobe_head2.patch`, `census.patch`, `tablecensus_*.patch`,
+`bench/hashcons/tparts.patch`), adapted to the array: `tparts` charges `combine.array` where it
+charged `combine.cell`, and the census walks the array (`tablecensus_main`) and counts through
+`summands_iter` (`tablecensus_lib`). The adapted patches and every script and run are in
+`/cluster/arthur/baguette-results/summand/` (README first).
+
+### 1. Context
+
+D-0277 section 6 left the summand list as the largest part of a written node: on whirlpool d29 at
+node 75 the hash-consing table's 1.38 M `Combine`s held 47.7 M summands in 1 145 MB of list
+cells, 24 bytes a summand, against 8 for an array slot; predicted about 760 MB less. It also left
+the line stamp (171 MB) and an exact compact table (D-0275 section 7a) as designs with reasons
+against them, to be re-examined with numbers.
+
+### 2. What was built (adopted: new3)
+
+THE LAYOUT. `Combine` has two fields where it had one: `pieces`, the canonical list the producer
+handed to `Explanation.combine`, and `packed`, an array of the same summands in the same order.
+A node is built with its list (`packed` is the shared empty array). When it enters the
+hash-consing table (`hc_enter`, its line written) `Explanation.pack` copies the list into the
+array and drops the list. D-0277's pooling of `Weaken` pairs then rewrites a packed element in
+place, with an equal summand.
+
+THE INVARIANT. Exactly one of the two fields is non-empty; `pieces = []` iff the node was
+packed, which happens once and is never undone. The array belongs to its node.
+
+THE READERS. Outside `explanation.ml` nothing names the fields: `summands_iter`,
+`summands_exists`, `summands_for_all`, `summands_list` and `expand_rows` read either field from
+the first summand to the last. `Justify.combine_line`, `emit_bits_combine`, `ladder_part`, the
+`Resolve` parts, `is_bits_derivation`, `Pb_analysis.cited_ids`, `Search.weakened_row_only` and
+`Store.reverse_owners` take the node instead of its list; the tests match through
+`summands_list`. 21 files matched the field before; 10 changed (5 in `lib/`, 5 tests): the
+propagators build their summand lists as before and are untouched.
+
+WHY EVERY BYTE IS THE SAME. Each reader reads the same sequence in the same order. The hash is
+the same fold over either field (`summands_hash_l` at the build, `summands_hash` over an array),
+and the table's equality compares two sequences element by element whatever field each is in
+(`same_sequence`, over `same_summands`, `same_summands_l`, `same_summands_ll`), so every build is
+answered as before. Checked: 1 216 test-model runs (304 models, free and fixed search, with and
+without proof: stdout, rc, `.opb`, `.pbp`, the `--stats` counters) identical to base for new1,
+new2 and new3; the per-node runs below identical in `.opb`, `.pbp` and stdout; the NB runs of
+section 3 the same proof sizes and stdout; both differential passes equal to the reference.
+
+### 3. The heap
+
+The instances of D-0277 and D-0265's proof kind, proof, no heap budget, `MemoryMax=48G`. NB: the
+release binary at a node limit (peak RSS of `/usr/bin/time`, at equal nodes); PB: the probe
+binary, a full major and the census at the node named (live words, the table by part, the
+`expl.hashcons` kind).
+
+| instance | node | peak RSS NB (MB) | wall NB | nodes NB | live at probe (MB) | table (MB) | its Combine summands (MB) | `expl.hashcons` (MB) |
+|---|---|---|---|---|---|---|---|---|
+| 2020_whirlpool_d29 | atnode75 | 6389 -> 5717 | 5:33.06 -> 5:27.91 | 76 -> 76 | 3991 -> 3250 | 1918 -> 1176 | 1145 -> 393 | 2167 -> 1425 |
+| 2013_nmseq_395 | atnode9 | 3554 -> 3555 | 3:56.04 -> 4:09.78 | 10 -> 10 | 1414 -> 1414 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| 2017_crosswords_grid-23.10_dict-35 | atnode30 | 5334 -> 5360 | 3:52.60 -> 3:52.39 | 31 -> 31 | 2423 -> 2422 | 0 -> 0 | 0 -> 0 | 51 -> 51 |
+| 2017_crosswords_grid-19.05_dict-80 | atnode176 | 25 773 -> 26 122 (time limit, see below) | 40:09 -> 40:06 | 176 -> 176 | 3899 -> 3899 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| 2013_black-hole_18 | atnode200 | 1319 -> 1293 | 1:30.28 -> 1:25.77 | 201 -> 201 | 321 -> 306 | 50 -> 37 | 23 -> 9 | 77 -> 63 |
+| 2020_whirlpool_d12 | atnode2000 | 2415 -> 1959 | 6:02.72 -> 6:44.28 | 2001 -> 2001 | 811 -> 738 | 8 -> 7 | 2 -> 1 | 710 -> 637 |
+
+d29 by part (MB), base against new3 (the other parts are equal, see `tables/d29_parts.md`):
+`Combine` summands 1 145 -> 393 (47.7 M summands, 8 bytes each plus a header per node), node
+blocks 182 -> 193 (the second field, 8 bytes a node), table 1 918 -> 1 176, bytes per written
+node 448 -> 275, `expl.hashcons` 2 167 -> 1 425. The prediction was 760 MB; measured 741.
+
+On d12 the live heap falls 73 MB though its table is 7 MB: d12's `expl.hashcons` kind (the trees
+the table reaches first, 637 MB) holds packed nodes beyond the table's own parts. nmseq and
+crosswords 23.10 do not change: nmseq's table is empty at node 9, and crosswords 23.10's was
+wiped (D-0277 section 2).
+
+CROSSWORDS 19 (19.05, dict-80), run alone. The probe at node 176 (reached in 225 s, before the
+first conflict) sees the same live heap (3 899 MB) and an empty table on both. The NB arm, node
+limit 176 and a 2 400 s time limit, never leaves node 176: its first conflict traces every entry
+since the root and both binaries are stopped by the time limit inside that trace. In the same 40
+minutes base wrote 43.9 GB of proof at a peak of 25 773 MB, new3 48.3 GB (10 % further into the
+trace) at 26 122 MB (+1.4 %); the promoted words 11.9 G -> 12.9 G over the same span. So at equal
+time the peak is within the progress made, and the instance is not one the array helps: its
+table is wiped at every level it backtracks, and its heap is the trace (D-0277 section 8). Both
+proofs (44 and 48 GB) were deleted after their size and md5 were taken.
+
+### 4. Time per node
+
+Instructions per node, `perf stat -e instructions:u`, (I(N) - I(1)) / (N - 1), and the GC's
+allocated words per node (`OCAMLRUNPARAM=v=0x400`), base against new3, release binaries; the
+same binary moves by about 0.2 % between budgets (D-0277 section 11).
+
+| instance | proof | search | N | M instructions per node, base | new3 | allocated words per node, base | new3 | peak RSS MB, base | new3 | output |
+|---|---|---|---|---|---|---|---|---|---|---|
+| handball12 | yes | free | 3000 | 46.966 | -1.04 % | 1032238 | +2.35 % | 712 | 705 | same |
+| handball12 | yes | fixed | 3000 | 54.675 | -1.40 % | 1112442 | +1.94 % | 652 | 647 | same |
+| handball12 | no | free | 3000 | 13.313 | -0.01 % | 251001 | +0.02 % | 304 | 301 | same |
+| handball12 | no | fixed | 3000 | 11.176 | +0.00 % | 243945 | +0.01 % | 283 | 282 | same |
+| costas13 | yes | free | 3000 | 0.707 | +0.24 % | 18792 | +2.53 % | 60 | 58 | same |
+| costas13 | yes | fixed | 3000 | 4.237 | -0.11 % | 104982 | +2.35 % | 87 | 84 | same |
+| costas13 | no | free | 3000 | 0.190 | -0.04 % | 4107 | +0.04 % | 43 | 43 | same |
+| costas13 | no | fixed | 3000 | 1.375 | -0.05 % | 26166 | +0.03 % | 51 | 51 | same |
+| blackhole9 | yes | free | 40 | 6501.915 | -0.09 % | 59622906 | +0.44 % | 1080 | 1003 | same |
+| blackhole9 | yes | fixed | 40 | 7431.170 | -0.24 % | 65946616 | +0.45 % | 1111 | 1056 | same |
+| blackhole9 | no | free | 40 | 1977.678 | -0.01 % | 33262872 | +0.00 % | 282 | 281 | same |
+| blackhole9 | no | fixed | 40 | 2165.883 | -0.00 % | 36756173 | +0.00 % | 290 | 290 | same |
+| cw0504 | yes | free | 500 | 1914.567 | -1.50 % | 57136993 | -2.47 % | 685 | 709 | same |
+| cw0504 | yes | fixed | 500 | 2785.773 | -1.51 % | 81832460 | -2.45 % | 719 | 710 | same |
+| cw0504 | no | free | 500 | 416.885 | +0.00 % | 7402781 | +0.00 % | 267 | 267 | same |
+| cw0504 | no | fixed | 500 | 615.990 | +0.00 % | 10948403 | +0.00 % | 282 | 282 | same |
+| cyclic6 | yes | free | 20000 | 2.640 | -0.79 % | 81654 | +0.66 % | 100 | 100 | same |
+| cyclic6 | yes | fixed | 20000 | 9.832 | -0.66 % | 302466 | +1.15 % | 139 | 136 | same |
+| cyclic6 | no | free | 20000 | 0.524 | -0.01 % | 10823 | +0.01 % | 63 | 61 | same |
+| cyclic6 | no | fixed | 20000 | 1.761 | +0.00 % | 32656 | +0.00 % | 79 | 79 | same |
+| rcpsp11 | yes | free | 20000 | 11.113 | -0.71 % | 290346 | +5.34 % | 189 | 175 | same |
+| rcpsp11 | yes | fixed | 20000 | 8.993 | -0.42 % | 202832 | +3.76 % | 180 | 177 | same |
+| rcpsp11 | no | free | 20000 | 2.442 | +0.00 % | 49125 | +0.00 % | 90 | 91 | same |
+| rcpsp11 | no | fixed | 20000 | 4.056 | +0.00 % | 64940 | +0.00 % | 109 | 109 | same |
+| wlp02 | yes | free | 300 | 275.452 | +0.01 % | 3543128 | +0.00 % | 2961 | 2962 | same |
+| wlp02 | no | free | 300 | 281.904 | -0.01 % | 3539759 | +0.00 % | 2688 | 2684 | same |
+| tdtsp2025 | yes | free | 100 | 5027.094 | -2.85 % | 200650937 | -3.52 % | 882 | 826 | same |
+| tdtsp2025 | no | free | 100 | 113.490 | -0.00 % | 1521297 | +0.00 % | 177 | 177 | same |
+| d12 | yes | free | 1000 | 968.911 | -0.87 % | 29481834 | +2.51 % | 2304 | 1868 | same |
+
+No line rises beyond the 1 % of the criterion; the largest rise is costas13's free search with
+the proof, +0.24 % (the pack of each written node, on a table of a few thousand nodes). The runs
+with the proof fall by up to 2.9 %: the table compares arrays where it walked lists (44.2 M hits
+on d29 in 75 nodes, each comparing every summand), and the promoted words fall with the cells.
+The allocated words rise by up to 5.3 % (rcpsp11): the pack's array per written node and
+`summands_list` on a packed node (the bits arm, the debug walks); those are minor-heap words.
+Without the proof nothing moves (the table is empty; under 0.05 %). For the record, the
+first two versions on the same runs: new1 -2.9 % to +0.68 %, new2 -3.1 % to +0.17 %.
+
+`scripts/scaling_lane.sh -j 5` on the final code: ok, every line within its threshold (H_qr72 noproof and proof, rcpsp_11 noproof, parity 48 noproof and proof).
+
+### 5. Two versions measured and not adopted
+
+NEW1, EVERY BUILD PACKED (`253c1ec2`). `combine` made the array at every build. The table is the
+same as new3's, but on 2013_nmseq_395 at 10 nodes the peak RSS rose 3 554 -> 4 581 MB: the bits
+arm's row derivations hold one `Linear_term` per term of a row (396 there), an array of more than
+256 words is allocated straight in the major heap, and its initialisation records every young
+summand it points to, so the next minor collection promotes the whole young tree, which then
+dies in the major heap. The GC's counters say it: promoted words 329 M -> 977 M, major words
+533 M -> 1 244 M, top of heap 430 M -> 554 M words. Its census probe also crashed (rc 139) at the
+probe point, a probe walker that read the array as a list (`tablecensus_main.patch`); fixed in
+the adapted patch, not a solver fault (the release binary ran every instance to its node limit).
+
+NEW2, A HIT ALLOCATES NO ARRAY (`2e95718c`). `combine` hashed the list and looked it up in the
+table before making the array (`Hc.find_combine`), so only a miss paid it. Faster than new3 on
+the alldiff runs (to -2.05 % per node on rcpsp11) but nmseq's peak is new1's (4 572 MB): the wide
+derivations are misses. Refused for that.
+
+THE ORCHESTRATOR'S METHOD, building arrays at the construction sites, was not taken: the producers
+assemble their summands with `::`, `@` and `List.concat_map` over helpers that return lists
+(alldiff, gcc and cumulative's `*_summands`, `cite_rows`), so an array built there pays an
+intermediate per piece or an imperative builder at some forty sites, and it would still put a
+wide derivation in the major heap at its build, which is new1's fault. With new3 a build pays
+exactly what it paid on main (its list), and only a node that is kept pays its array, once.
+
+### 6. The line stamp and the compact table, re-examined
+
+THE LINE (D-0277 section 6). A written node's `Line { cid; level; epoch; owner }` is 40 bytes:
+171 MB on d29 (4.27 M written nodes), 5.3 % of new3's live heap there; 5.0 MB on black-hole 18
+(125 729 nodes), 1.4 MB on d12. D-0277's shared stamp makes it 24 bytes: 68 MB on d29, 2.1 % of
+its live heap, under 0.3 % elsewhere. Moving `cid` and a stamp into the node's own fields would
+save at most the 171 MB, but a word more on every node built, written or not, and the `line`
+record is the one a thunk keeps too and `Justify.live` reads; neither is built here. The number
+that would change this is a population whose tables are as large as d29's: today it is one
+instance of eight.
+
+THE COMPACT TABLE (D-0275 section 7a). Its two reasons stand, measured on new3: a hit must return
+the stored node, which later builds cite by identity (44.2 M hits on d29 in 75 nodes), and a
+node cannot drop its tree, because whoever holds it may write it again after a wipe (1 535
+re-emissions in 30 nodes on crosswords 23.10, as in D-0277). What a table could still compact
+without dropping anything is its bucket structure, one 3-word list cell per node: 103 MB on d29,
+of which an open-addressing array at load one half would save about two thirds, 68 MB (2 %). Not
+built. The strong-hash key was not built (refused by rule, D-0277 section 6).
+
+### 7. Cost in clarity
+
+Two fields where there was one, and five reading functions instead of a field: a reader of a
+`Combine` cannot pattern-match its summands any more (the tests' shape checks match
+`summands_list`). The table's walks exist over both layouts (`summands_hash`/`_l`,
+`same_summands`/`_l`/`_ll`, `same_sequence`). A word per `Combine`. The layout, its invariant
+and the argument are in `explanation.ml`'s header and the section "a written `Combine`'s
+summands are an ARRAY" above `combine`, and in ARCHITECTURE section 4.
+
+### 8. Checked
+
+On `e353dc21` (the dev build, md5 `b55349f1`; the final commit differs by two comments), from
+`/cluster/arthur/baguette-results/summand/checks/`:
+
+| check | result |
+|---|---|
+| `dune build --root . bin/` | ok |
+| `scripts/check_fmt.sh` | clean |
+| `python3 scripts/check_test_widths.py` | no wide declared domain |
+| `dune runtest --root . --force -j 4` under `ulimit -v 4000000` | 5 839 ok, 0 FAIL, peak RSS 176 MB |
+| `scripts/run_model_tests.sh` | 304 passed, 0 failed (and the `--bits-above none` and restart passes) |
+| `scripts/free_model_tests.sh` | 304 passed |
+| `scripts/check_determinism.sh` | 608 model runs and 8 real-instance runs identical (two GC settings) |
+| `scripts/run_scp_tests.sh` | 25 passed, 0 failed |
+| diff lane `--tier all -j 5` | 393 of 393 runs equal the reference (bool 96/96, int 297/297) |
+| diff lane `--debug --tier all -j 5` | 377 of 377 runs equal (bool 96/96, int 281/281) |
+| `scripts/scaling_lane.sh -j 5` | ok, every line within its threshold |
+
+The lanes ran at `-j 5`, not 8, to keep this agent at six processes on the loaded node (the
+crosswords 19 run beside them); the parallelism moves no result.
+
+### 9. How to revert
+
+`git revert` of `e353dc21`, `2e95718c` and `253c1ec2` (in that order) gives main's list back; no
+other file depends on the fields.
+
+## D-0289  M8-bits-encoding, first step of the interval row: baguette's names and bit encoding against GCS's and cake_pb_cp's. GCS and cake share ONE spelling (`i[x][ge5]`, `i[x][b3]`, `i[x][sign]`); two's-complement bits would cost +0.9 % bits on the Challenge set and remove `--e2e`'s adder. Options A to D measured; nothing decided. Corrects D-0282 on the default encoding
+
+**Status**: STUDY, 2026-11-30, agent-interval, branch `wave134-names`. No solver code, no change to
+SPEC or PROOF-FORMAT. Report `docs/reports/2026-11-30-naming-conventions.md`, instruments and
+results `bench/interval/names/`, VeriPB 3.0.2 `d5644ca4`, solver binary md5 `68089ccf` (main
+`7a67d638`).
+
+### 1. Context
+
+The user, 2026-11-30: "je pense qu'on veut les memes conventions de noms" (as GCS), then asked how
+baguette's bits work, and found `x in 1000..1007, y in 1000..1003, x + y <= 2005` unreadable as
+`+1 ~x_bit_0 +2 ~x_bit_1 +4 ~x_bit_2 +1 ~y_bit_0 +2 ~y_bit_1 >= 5` (measured: that is the row the
+default configuration writes).
+
+### 2. What was checked
+
+- The default is bits for every eligible variable (D-0201, `encoding.ml:875`), the bits are of
+  `x - lo`, unsigned (D-0130). True.
+- GCS's prefix for a model variable is `i[name]` (`pb_base_of`, `names_and_ids_tracker.cc:1337` at
+  `20c46472`), so GCS writes `i[x][ge5]`, `i[x][eq5]`, `i[x][in1_3]`, `i[x][b3]`, `i[x][sign]`:
+  **the same spelling as cake_pb_cp**, not `x[ge5]` as the request had it. Negative values are
+  written `-3` in both. Both use two's-complement bits of x with a sign bit only when `lo < 0`.
+- VeriPB 3.0.2 accepts `[`, `]`, `-` inside a name after a leading letter or `_`, and refuses `.`,
+  `$`, `:`, `@`, `~`, `#`, `'` and a leading digit or bracket. baguette and cake sanitise FlatZinc
+  identifiers identically; no declared identifier of the 1 575 flattened Challenge instances needs it.
+- Offset against two's complement, 240 checks (lo in {0, 1000, 10^9, -w/2, -10^9}, w = 16 to 2^20):
+  every `ok` verified and every mutation refused in both; checker time negligible; bits per variable
+  equal at lo = 0 or straddling 0, 4 against 30 at lo = 10^9, w = 16. A comment line per variable:
+  +4 % checker time, RSS unchanged, at 10^6 variables.
+- Challenge set (series-20261128): 29.7 M integer declarations, 95.3 % with lo = 0, 4.1 % lo > 0,
+  0.57 % lo < 0; their bits at width >= 2 go from 46.12 M to 46.53 M (+0.88 %); per instance median
+  ratio 1.000, maximum 1.50.
+
+### 3. Options
+
+| | what | `.opb` readable? | closer to GCS / cake | files | re-recorded | measured cost |
+|---|---|---|---|---|---|---|
+| A | name only the interval literal of D-0282 (`x_in_1_3`) | no change | no | `lit.ml`, one PROOF-FORMAT sentence | nothing | none |
+| B | every name in the bracket form (`i[x][ge5]`, `i[x][eq5]`, `i[x][in1_3]`); bits keep a baguette name since they still mean `x - lo` | no: offset and normalisation untouched | the proof's atoms only; under `--e2e` a shared name is cake's variable, so `e2e.ml` must cite cake's atom rows where they exist | `lit.ml`, `text.ml`, `encoding.ml`, `e2e.ml`, `test_proof` and the unit tests that pin names, the mutation and e2e lanes' patterns, PROOF-FORMAT §3 (normative) | every proof hash of the diff lane, the e2e lane | rendering only |
+| C | B, and the bits become x's two's complement, named `i[x][b<j>]`, `i[x][sign]` | `>=` rows carry real constants (`>= 1000`); `<=` rows only if also written with signed coefficients | the `.opb`'s bits and atoms mean what cake's and GCS's mean; `--e2e`'s adder (D-0196) is no longer written | B's, plus `encoding.ml`'s bits declarations and folds, `ladder.ml`, `justify.ml`, `pb_analysis.ml`, `e2e.ml`'s T7 bridge removed, PROOF-FORMAT §3 and §3b | B's, plus every `.opb` with a bits variable of lo != 0 | +0.88 % bits on the Challenge set, up to x1.5 per instance, x7.5 on one variable at lo = 10^9 |
+| D | keep the offset; one `*` comment line per variable (`* x = 1000 + sum 2^i x_bit_i, in 1000..1007`), optionally one per row naming its FlatZinc constraint | yes, for a reader | no | `opb.ml` | nothing behind a flag; `.opb` bytes if always on (the `.pbp` does not move) | +4 % checker time at 10^6 variables, RSS unchanged |
+
+A separate lever under every option: write a `<=` row with signed coefficients (`-1 x_bit_0 ... >=
+-5`, as `@ub` already is) instead of negated literals. Under C it reads `>= -2005`.
+
+### 4. Recommendation
+
+1. D now, in `opb.ml`, always on: it is what makes the user's example readable, costs 4 % of
+   checker time at worst, and moves no proof.
+2. If the user confirms "the same conventions as GCS", take **B and C together** as one milestone,
+   not B alone. B alone renames the proof's atoms and leaves the `.opb` as it is, and gives
+   `i[x][..]` names to literals over bits that do not mean cake's bits. C's price in bits is
+   negligible on the Challenge set, and it removes the adder from `--e2e`. Do it before the
+   interval layer of D-0282 is built, so that the layer is written once, in the final names.
+3. Name the interval literal (A) in whichever scheme 2 settles: `i[x][in1_3]` if B and C are taken,
+   `x_in_1_3` otherwise.
+
+### 5. The user's decisions
+
+- whether baguette adopts GCS's and cake's names (B), and the bits with them (C): both change
+  PROOF-FORMAT §3, which is normative, and every recorded proof;
+- whether the `.opb` comments of D are always on or behind `--proof-comments`;
+- the spelling of the interval literal (A), once the above is settled.
+
+### 6. Corrections to D-0282 and its report
+
+D-0282 was written as if the order encoding were baguette's main one. It is not: since D-0201
+every eligible integer variable of width >= 2 is on bits, and the ladder holds only Booleans and
+width-1 variables, variables in the held families (element, table, all_different, gcc, cumulative
+and the others of D-0130 §3.4), variables with declared holes, and everything under
+`--bits-above none`.
+
+- Report §1 ("Today baguette names its events `x_ge_1 .. x_ge_15` (order encoding ...), or, on the
+  bits arm"): on the default configuration an eligible `x in 0..15` is `x_bit_0 .. x_bit_3`, with
+  `x_ge_v` minted in the proof on demand. The order spelling is the held variables' and
+  `--bits-above none`'s.
+- Report §4.1's count table ("order (today, ladder)", "bits (today)"): both exist today; the order
+  column describes the held variables.
+- Report §6.3 point 4 and D-0282 option (C) ("on a narrow domain the ladder gives one-`rup` bounds
+  across linear rows, which bits do not"): the premise is wrong for eligible variables, which are
+  already on bits and already prune through linear rows by `pol`. What (C) would add over the
+  default is moving the HELD variables to bits, which is (B) carried through family by family, so
+  (C) is not a separate option.
+- Report §5: the order arm's numbers stand as measurements of the ladder, i.e. of the held variables
+  and `--bits-above none`, not of a default run.
+
+What stands: the GCS findings, every measurement, the answer to "single `rup`", and the
+recommendation (B) with its staging, since its stages target exactly the held families.
+
+### 7. How to revert
+
+Nothing to revert in the solver: the branch adds a report, `bench/interval/names/` and this record.
+
+## D-0290  M8-bits-encoding, D-0289 option D: under `--proof-comments` the `.opb` carries reader comments (a bits variable's offset `lo`, an order variable's domain, each linear row over the integers). Default bytes unchanged. Open question for the user: on by default?
+
+*agent-opbcomment, 2026-11-30, branch `wave135-opbcomment`.*
+
+### 1. The problem
+
+The default encoding is the bits of `x - lo` (D-0130, D-0201), so `lo` appears nowhere in the
+`.opb`. The model `x in 1000..1007, y in 1000..1003, x + y <= 2005` was written
+
+```
+@c1 +1 x_bit_0 +2 x_bit_1 +4 x_bit_2 >= 0 ;
+@c2 -1 x_bit_0 -2 x_bit_1 -4 x_bit_2 >= -7 ;
+@c3 +1 y_bit_0 +2 y_bit_1 >= 0 ;
+@c4 -1 y_bit_0 -2 y_bit_1 >= -3 ;
+@c9 +1 ~x_bit_0 +2 ~x_bit_1 +4 ~x_bit_2 +1 ~y_bit_0 +2 ~y_bit_1 >= 5 ;
+```
+
+and nothing in the file says that x starts at 1000. The user found it unreadable (D-0289 §3,
+option D).
+
+### 2. What is written
+
+Under `--proof-comments` only (the switch that already turns on the `.pbp`'s `%` comments, which
+until now wrote nothing in the `.opb`), `lib/proof/encoding.ml` puts three kinds of `*` line in
+the `.opb`.
+
+- Before a bits variable's two bound rows: `* x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in
+  1000..1007` (`[bits_note]`). The offset is left out at `lo = 0` and written signed below 0
+  (`* z = -3 + 1 z_bit_0 + ...`). The bits are named as the rows name them (`Lit.to_string`, so
+  after a renaming), and the left-hand side is the FlatZinc name.
+- Before an order variable's ladder: `* x in 1000..1007, order encoding` (`[order_note]`), only
+  when the variable has rows, so a Boolean or a width-1 variable gets none (it would sit before
+  some other variable's row).
+- Before every row `Encoding.add_int_lin_le` commits: the row over the integers as it was given,
+  `* x + y <= 2005`, `* 2 z - w + x <= 1003` (`[lin_le_note]`). It is the row the encoding was
+  asked for, so an `int_lin_eq` shows as its two `<=` halves, and every other row `Compile` posts
+  through `add_int_lin_le` (the int_le, int_lt and int_eq family among them) shows too. It does not name the
+  FlatZinc constraint, because the encoding does not know it, and plumbing the name through
+  `Compile` was not worth the churn for a comment. Rows written by other functions (clauses,
+  `int_lin_ne`, reified rows, all_different) get no note.
+
+The same model under `--proof-comments`:
+
+```
+* x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007
+@c1 +1 x_bit_0 +2 x_bit_1 +4 x_bit_2 >= 0 ;
+@c2 -1 x_bit_0 -2 x_bit_1 -4 x_bit_2 >= -7 ;
+* y = 1000 + 1 y_bit_0 + 2 y_bit_1, in 1000..1003
+@c3 +1 y_bit_0 +2 y_bit_1 >= 0 ;
+@c4 -1 y_bit_0 -2 y_bit_1 >= -3 ;
+* x + y <= 2005
+@c9 +1 ~x_bit_0 +2 ~x_bit_1 +4 ~x_bit_2 +1 ~y_bit_0 +2 ~y_bit_1 >= 5 ;
+```
+
+and under `--bits-above none --proof-comments` the ladder is preceded by `* x in 1000..1007,
+order encoding`.
+
+Mechanism. `Encoding.opb_comments` is read once by `Encoding.create` (as `row_sink` is) and set
+by `bin/main.ml` from `--proof-comments`. A note is built lazily (a closure called only when the
+switch is on). Under the streamed sink (every CLI run with a proof) it is written to the body file
+at once, before the row. Under `Retain_rows` (tests) it is kept with the id of the row it
+precedes and `write_opb` interleaves it. Nothing in `Opb` changed.
+
+### 3. What does not move
+
+A `*` line is a comment to VeriPB 3.0.2, at the head of the file and between rows alike. The
+header's `#variable=` and `#constraint=`, every row's label and id, and the `.pbp` are the same
+with and without the switch. With the switch off the `.opb` is byte-identical to before, so no
+lane's hash moves. Checked by `test_d0290_opb_comments` (test_proof: the three texts at lo = 0,
+lo > 0, lo < 0; retained and streamed byte-identical; the `.opb` with its notes removed equals the
+switch-off `.opb`, header included) and `test_d0290_opb_comments_cli` (test_endtoend: through the
+CLI, the same stdout and `.pbp`, every added line a comment, veripb accepts the commented `.opb`).
+
+### 4. The checker's cost
+
+One run each, `BAGUETTE_NODE_LIMIT=200`, binary `ff86caff`, VeriPB 3.0.2 `d5644ca4`, node at
+load about 95. The `.pbp` is byte-identical between the two runs in each pair.
+
+| instance | `.opb` off | `.opb` on | notes | veripb off | veripb on |
+|---|---|---|---|---|---|
+| 2014_openshop_gp10-4 | 3.4 MB | 3.8 MB | 6 501 | 0.25 s | 0.17 s |
+| 2018_largescheduling_instance-0100-4 | 53.6 MB | 59.7 MB | 89 901 | 0.57 s | 0.58 s |
+| 2018_largescheduling_instance-0400-4 | 966.8 MB | 1 067.2 MB | 1 439 601 | 9.17 s (user 8.59) | 9.69 s (user 9.01) |
+
+The file grows by 10 to 13 %. On the two small files the checker's time is within one run's noise.
+On the largest (656 422 variables, 1.44 M rows, one note per row) it is +5.7 % wall and +4.9 % user,
+RSS unchanged at 3.8 GB, which agrees with D-0289's +4 % at 10^6 variables on a synthetic file. One
+run each on a node at load 95, so the last digit is not significant.
+
+### 5. Open question for the user
+
+Should these comments be on by default? For: the `.opb` becomes readable without a flag, which is
+what the user asked for, and the checker cost is nil. Against: every lane that hashes the `.opb`
+(the differential lane's reference, the determinism lane, the expected artefacts) is re-recorded
+in one commit, and the file grows by about 10 %. The option is reversible either way; this record
+keeps it behind the switch until the user says.
+
+### 6. How to revert
+
+Revert the commit `D-0290: .opb reader comments under --proof-comments` on `wave135-opbcomment`.
+With the switch off nothing depends on it.
+
+## D-0279  [AUTONOME] The held-out comparison of `BAGUETTE_ARITH_SPLIT=bits` (D-0276) against `values`, with an `off-b` noise floor, in one interleaved campaign. `bits` does not pass the rule (net +1 verified with proof, 0 without) and the default stays `values`; where `bits` acts it wins the incumbents (share 0.62 to 0.67), elsewhere it is `off` run for run
+
+**Status**: DONE (agent-compare, branch `wave125-compare3`, measurement only, no `lib/` or `bin/` change). Measured
+2026-11-30 13:40 to 18:37 UTC on fataepyc-06 (the identity check after it). Scripts, tables and runs:
+`/cluster/arthur/baguette-results/compare3/` (README first). The question (orchestrator): should `bits` become the default?
+
+### 1. Set, files, binary
+
+- Set: D-0252's 400 held-out instances (`bench/tuning/heldout.lst`). Files: D-0267's re-flattened ones, reused because
+  `git diff d3874fc8 origin/main -- mznlib` is empty.
+- Arithmetic (D-0276's `arith_widths.py` over these files, `classes.tsv`): 92 instances post an `int_times`, `int_div` or
+  `int_abs`; 45 of them have only width-0/1 `int_times`/`int_div` (Boolean products and constants, no `int_abs`), 47 the
+  rest. `bits` changes the model on 54 (50 with a case variable of width 1, 4 above 1 023: arithmetic-target 4108 and 6872,
+  multiple-constant-multiplication CHEN99_28B and XU07_28); on the other 346 it keeps the values split everywhere.
+- Binary: `make release` of `wave125-compare3`, whose `lib/`, `bin/`, `mznlib/` equal `77b38d9` (gate 153 green: check,
+  diff 393/393, debug diff 377/377, scaling, DONE), md5 `f2f86cf9` (`f2f86cf928137de003c408cd21cd2b34`). Not comparable
+  with D-0267's binary (bulk removals, gap lines, bridge halves, the alldiff size rule, memory work since): no number here
+  is compared across campaigns.
+- Smoke (`smoke.txt`, 2 000 nodes): on carpet-cutting (width 1) `off` = `off-b`, `bits` different counters and `.opb`, three
+  proofs verified; on bacp-22 (no arithmetic) the three identical, verified; on multiple-constant-multiplication XU07_28
+  (case width 2 047) `bits` reaches 2 000 nodes and verifies while `values` stops at 256 nodes on the 300 s limit.
+
+### 2. Method
+
+Arms `off` and `off-b` (`BAGUETTE_ARITH_SPLIT=values`, the default) and `bits`, each `--no-proof` and with proof, 2 400
+runs; each instance's six runs adjacent, arm order rotated, mode order alternated. D-0267's settings (300 s,
+`--stats --max-heap-mb 8192`, scope `MemoryMax=32G`, outer timeout 420 s, veripb 3.0.2 3 600 s at 32G on every complete
+answer, proof deleted once checked). At most 40 of mine; user arthur's `main*` + `veripb` count stayed between 45 and 80
+(agent-deadline and others beside it), load 24 at launch, up to 96. The rule, D-0267's, fixed before the runs: `bits` passes
+iff in BOTH modes its net verified complete answers against `off` is at least 2 AND exceeds |net(`off-b` against `off`)|,
+with a share of at least 0.47.
+
+### 3. Results on the 400 (`tables.md`)
+
+| mode | arm | complete | verified | incumbent only | share vs off | wins/losses | complete +/- vs off |
+|---|---|---|---|---|---|---|---|
+| no proof | off | 108 | | 238 | | | |
+| no proof | off-b | 108 | | 237 | 0.496 | 29+/32- | +0/-0 |
+| no proof | bits | 108 | | 240 | 0.501 | 39+/38- | +1/-1 |
+| proof | off | 91 | 86 | 245 | | | |
+| proof | off-b | 92 | 87 | 244 | 0.504 | 26+/23- | +1/-0 (nmseq 99, SAT) |
+| proof | bits | 92 | 87 | 246 | 0.514 | 40+/29- | +1/-0 |
+
+`bits` gains 2020 hoist-benchmark-for-minizinc PU_2_8_1 (MIN) in both modes and loses 2016 maximum-dag 25_06 (MAX)
+without proof. Nothing else changes status.
+
+### 4. Where `bits` can act, and where it cannot
+
+| group (instances) | mode | off complete (verified) | bits complete (verified) | bits share vs off | wins/losses | off-b share |
+|---|---|---|---|---|---|---|
+| arithmetic (92) | no proof | 24 | 24 | 0.576 | 25+/11- | 0.500 |
+| arithmetic (92) | proof | 23 (22) | 24 (23) | 0.582 | 27+/12- | 0.527 |
+| only width-0/1 (45) | no proof | 13 | 13 | 0.611 | 19+/9- | 0.467 |
+| only width-0/1 (45) | proof | 12 (11) | 13 (12) | 0.667 | 22+/7- | 0.522 |
+| arithmetic, the rest (47) | no proof | 11 | 11 | 0.543 | 6+/2- | 0.532 |
+| arithmetic, the rest (47) | proof | 11 (11) | 11 (11) | 0.500 | 5+/5- | 0.532 |
+| bits acts (54) | no proof | 13 | 13 | 0.620 | 23+/10- | 0.472 |
+| bits acts (54) | proof | 12 (11) | 13 (12) | 0.657 | 26+/9- | 0.519 |
+| bits inert (346) | no proof | 95 | 95 | 0.483 | 16+/28- | 0.500 |
+| bits inert (346) | proof | 79 (75) | 79 (75) | 0.491 | 14+/20- | 0.501 |
+
+Where `bits` acts, it wins mostly by better incumbents at 300 s (23 to 26 wins against 9 to 10 losses, where `off-b`
+is 4+/7- and 5+/3-), concentrated on the Boolean products; it adds one complete answer (hoist) and loses one without proof
+(maximum-dag). Where it cannot act it must be `off`, and it is: at 2 000 nodes (`nodecheck.txt`) the 346 inert instances give identical stdout, counters, `.opb` and `.pbp` under both splits on 331, none differ, and 15 pairs are void because a run was cut by the 300 s clock or the heap before 2 000 nodes (D-0264). In the campaign itself, the 95 inert instances that both
+arms complete without proof have equal node counts, 95 of 95; the 16+/28- and 14+/20- there are time verdicts between
+identical searches (the `off-b` floor on the same group is 25+/25- and 21+/20-).
+
+### 5. Proofs
+
+| arm | complete answers with proof | VERIFIED | unverified (veripb's 3 600 s) | REJECTED |
+|---|---|---|---|---|
+| off | 91 | 86 | 5 | 0 |
+| off-b | 92 | 87 | 5 | 0 |
+| bits | 92 | 87 | 5 | 0 |
+
+`bits` leaves no proof less checked. veripb time `bits`/`off` on the 85 instances both verify (check over 0.5 s):
+geometric mean 0.988, median 1.000; on the 11 where `bits` acts, geometric mean 0.990, from 0.57 (gfd-schedule
+n85f3d50m8k20) and 0.59 (carpet-cutting test.01) to 1.33 (mspsp hard_03) and 2.83 (maximum-dag 25_04). D-0276's ×0.94 at
+equal nodes does not show as a net gain at equal time on this set.
+
+### 6. Runs over `--time-limit` by more than 5 s (wall of the solver process)
+
+| arm | no proof | with proof |
+|---|---|---|
+| off | 3: connect_0061 +18 s, connect_0018 +27 s, vrp-submission toy_D +125 s | 2: yumi-dynamic p_7 +6 s, whirlpool d30 +6 s |
+| off-b | 3: connect_0061 +17 s, connect_0018 +104 s, vrp-submission toy_D +125 s | 1: whirlpool d30 +6 s |
+| bits | 5: connect_0061 +16 s, connect_0018 +84 s, vrp-submission toy_D +120 s, arithmetic-target 4108 +70 s, 6872 +125 s | 1: whirlpool d30 +6 s |
+
+The +120 to +125 s runs are the outer `timeout 420` killing them (rc 124). So the overrun exists under the default too
+(connect and vrp-submission, both arms, every run of them without proof), and `bits` adds the two arithmetic-target
+instances, the case variables of width 41 080 and 68 720 that it writes in binary. With proof the overruns are 6 s.
+
+### 7. The rule, applied as written
+
+| mode | `bits` net | at least 2? | `off-b` floor | net above it? | share | verdict |
+|---|---|---|---|---|---|---|
+| with proof | +1 | no | 1 | no | 0.514 | fails |
+| without proof | 0 | no | 0 | no | 0.501 | fails |
+
+**`bits` does not pass; the default stays `values`.** Read plainly: on this heterogeneous set only 54 instances in 400
+give `bits` something to do; there it is clearly better at 300 s (share 0.62 and 0.66 against a floor of 0.47 to 0.52),
+it changes two complete answers in all, it leaves every proof as checkable, and it makes two arithmetic-target runs overrun
+the time limit. The rule, written for complete answers, cannot see an incumbent effect of this size on an eighth of the
+set. The choice the data leaves for the user: keep `values` (the rule's answer), or adopt `bits` on the strength of the
+incumbent gain where it acts and the absence of any loss elsewhere, after agent-deadline's fix of the overrun.
+
+### 8. Volume
+
+3.84 TB of `.opb` + `.pbp` by the 1 200 proof runs, plus the identity check's proofs (0.43 TB), each deleted once
+checked; nothing kept. /scratch on fataepyc-06 never fell under 10.1 TB free.
+
+**Revert**: nothing to revert (no default changed, no code changed).
+## D-0291  M22-review-T10, two of its three functions: `Compile.compile` and `Builder.build_constraint` split per constraint family, every artefact byte-identical (`parse_args` left)
+
+*agent-split, 2026-11-30, branch `wave136-split`.*
+
+### 1. What changed
+
+`Compile.compile` was one function of 2 018 lines (1 384 without comments), its 44 local
+closures (`post_le`, `post_ne`, `post_all_different`, ..., `post_int_abs`) all closing over the
+same seven values. `Builder.build_constraint` was 413 lines (311 without comments): 13 shape
+helpers and one `match id with` whose arms held whole families.
+
+Both now read one explicit context record and their families are top-level functions.
+
+- `Compile.ctx` = `{ cx_m; cx_names; cx_bounds; cx_on_bits; cx_store; cx_encoding;
+  cx_e2e_pairs_said }`, built in `compile` once every variable is declared. Every value in it
+  was already computed, so building it runs nothing; `cx_e2e_pairs_said` is the one mutable
+  cell (all_different's "said it once" warning under `--e2e`). Each lifted function opens with
+  `let { cx_store = store; ...; _ } = ctx in`, so its body is the closure's body, unchanged.
+  The rest of `compile`'s body became `objective_of_model`, `note_held_back`, `e2e_define`,
+  `declare_variables`, `objective_line`, `post_constraint` (the dispatch and its `--e2e`
+  bracket, for one constraint) and `hole_instances`.
+- `Builder.ctx` = `{ ci_env; ci_item; ci_pos; ci_id }`. The shape helpers (`arity`, `cmp`,
+  `lin_terms`, `lin`, `lin_reif`, `cmp_reif`, `two_arrays`, `one_array`, `array_scalar`,
+  `arity3`, `var_bounds`, `fresh_bool`, `arith_aux_ctx`, formerly `actx`) take it, and the ten
+  multi-line arms became `build_bool_lin_eq`, `build_global_cardinality`, `build_regular`,
+  `build_inverse`, `build_member`, `build_circuit`, `build_table`, `build_cumulative`,
+  `build_array_maxmin`, `build_array_int_element`. The one-line arms stay in the dispatch.
+- No new module: the largest family (`post_inverse`) is 152 lines with its comments, which did
+  not earn a sibling file, so ARCHITECTURE section 1 and the CLAUDE.md map are unchanged.
+  `compile.ml`'s header now says where the `post_*` functions are.
+
+Sizes, lines including comments (code lines alone in brackets):
+
+| function | before | after |
+|---|---|---|
+| `Compile.compile` | 2 018 (1 384) | 102 (52) |
+| `Builder.build_constraint` | 413 (311) | 61 (45) |
+| longest in compile.ml | `compile` 2 018 | `post_inverse` 152, then `post_regular` 147, `post_circuit` 112, `post_member` 109 |
+| longest in builder.ml | `build_constraint` 413 | `infer_bounds` 191 (untouched), then `search_of_annot` 121 (untouched) |
+
+### 2. How the order was kept
+
+Variable numbering, so the proof, depends on the order in which auxiliaries are created, and
+OCaml leaves the order of a record's fields and of a function's arguments unspecified (the trap
+`lib/flatzinc/arith_aux.ml`'s header records). The lift was mechanical, by a script, so no
+expression was rewritten: each closure's body moved verbatim, `ctx` was inserted as the first
+argument of every call to a lifted name (a variable, so pure), and the only new expressions are
+the context record and its destructuring, both of which read already-computed values. Three
+closures needed no context and take none (`prop_terms`, `aff_of`, `case_of`); `~bound` became
+`~bound:(bound ctx)`, a partial application; `Arith_aux.times actx` became
+`Arith_aux.times (arith_aux_ctx ctx)`, which builds a record of closures (pure) where the old
+code built the same record once per constraint before its `match`. Statements kept their order
+(`note_held_back`, `e2e_define`, `declare_variables`, then the objective line, then the
+constraints, then the holes, exactly as before).
+
+### 3. Byte-identity evidence
+
+Base: `origin/main` at `63464c62`, binary md5 `0344231d13c836837cfa02b71e6c4df3`. For every
+`test/models/*.fzn` (307) and `test/scp/*.scp` (25), three configurations (`--fixed-search`, the
+default free search, `--fixed-search --bits-above none`), each with `--proof`: stdout, exit
+code, `.opb` and `.pbp` compared by md5. 996 runs per check, every run wrote its `.pbp`.
+
+| after commit | binary md5 | runs | differ |
+|---|---|---|---|
+| 2553122f (row helpers, all_different, gcc) | 6d96b386ab0f5893815782da2c7356eb | 996 | 0 |
+| f4b67279 (+ globals, maxmin, cumulative, element) | 1e9ba84b5a6ef1114ff4219f60fb1ca2 | 996 | 0 |
+| 311446d9 (+ Booleans, reification, arithmetic, compile's body) | 99cc5c00c4e61a007fff6c1dbb3b7c13 | 996 | 0 |
+| 35fa639e (+ Builder) | b169b0debe85f951857852f9229500c7 | 996 | 0 |
+| c2693c35 (head of the code) | 19b9639ffa4a991077b5d5df6b776ffb | 996 | 0 |
+
+A control run of the script with the same binary on both sides gave 996 equal, so the comparison
+is deterministic on these models.
+
+### 4. Checks, on the head binary 19b9639f
+
+- `dune build --root . bin/`: clean. `scripts/check_fmt.sh`: clean. `check_test_widths.py`: no
+  wide domain.
+- `dune runtest --root . --force` under `ulimit -v 4000000`: exit 0, 5 916 `ok` lines, no
+  failure, peak RSS 179 804 KB.
+- `run_model_tests.sh`: 307 models passed (and again under `--bits-above none`, and the 3
+  restart models). `free_model_tests.sh`: 307 passed, 0 failed. `check_determinism.sh`: 614
+  runs plus 8 real-instance runs identical. `run_scp_tests.sh`: 25 passed.
+- `diff_lane.sh --tier all -j 4`: 393 of 393 runs equal the reference.
+  `--debug --tier all -j 4`: 377 of 377 equal (the 16 others skipped by
+  `bench/diff/debug-skip.tsv`, as on main). Nothing re-recorded.
+- `scaling_lane.sh -j 4`: every line within its threshold (5 of 5). The change is in the
+  front end, which runs once per model, so instructions per node had no way to move.
+
+### 5. What is left
+
+`parse_args` (`bin/main.ml`, 473 lines, table-driven per the review) is not done: that file is
+held by other sessions. `Builder.infer_bounds` (191 lines) and `search_of_annot` (121) were not
+in the request.
+
+### 6. How to revert
+
+Revert the `M22-review-T10:` commits on `wave136-split` (2553122f to c2693c35). Nothing else
+depends on them.
+## D-0288  M19-config-T13: the gap lines of element and table ARE needed. Writing none (`none`) is refused by veripb on 13 model-suite runs, at a settle across the gap; writing a run's line at its first named citation (`BAGUETTE_HOLE_LINES=lazy`) passes every model, lane and debug lane with the search node for node, but veripb REFUSES one of 150 held-out proofs (2020_stable-goods_s-d6), because a hole READ by another propagator is cited at propagation time and never reaches the trace. The pre-registered rule fails; the default stays `all`; `lazy` stays a non-default measurement knob
+
+**Status**: DONE on `wave133-holes` (agent-holes, 2026-11-30), not merged. No default changed: `all` writes every byte as before (diff lanes 393/393 and debug 377/377 equal to the reference). Not `[AUTONOME]`: no default, SPEC sentence or `Explanation.t` changed.
+
+### 1. The question
+
+The user, 2026-11-30: if the checker accepts the proof the answer is correct, and a line is written when the checker NEEDS it, decided by measurement. The first case is D-0269 section 9's open question: element and table write one `rup` line per maximal removed run of a bulk entry (`~x_ge_a \/ x_ge_(b+1)`, D-0268, D-0269); D-0269 section 6 had found them not load-bearing on four models (blanked, the proofs still verified). Are they needed at all?
+
+### 2. `none`, measured first: the lines ARE needed when a bound settles across the run
+
+A first build skipped every gap line off the bits arm (binary `4926b23c`, pre-merge). `run_model_tests.sh` under it: **301 passed, 13 failed**, every failure `veripb rejected the proof` at the RUP wording, on 7 models (element_crossed_root_unsat, element_hole_unsat, gapline_{element,table}_{sat,unsat}, and circuit_opt under `--bits-above none`), each in its default and its `--bits-above none` run.
+
+The mechanism, on gapline_table_sat (line 10 of the `none` proof, `rup +1 ~z_ge_2 +1 ~d_ge_1 >= 1`): table's column z carries 1, 3 and 5, so two bulk entries remove z = 2 and z = 4 on empty reasons; z = 3 goes later by another entry. Under d = 1 the linear rows bound z to 2..4, and the bound settles across 2, 3, 4 (`Domain.settle`, I-D2), so the line claims `z <= 1`. Its RUP check assumes `z >= 2` and `d`: the linear row `sum ~z_ge_i + 10 ~d >= 1` propagates nothing until three of its four ladder literals are known, so the checker needs the chain `z_ge_2 -> z_ge_3` (the gap line of 2) `-> z_ge_4` (the line of 3) `-> z_ge_5` (the gap line of 4) to reach the conflict. A point pin (a dead tuple's DEF row, element's `i = p -> c = as[p]`) needs no gap line, because the maker's rows refute it; an INTERVAL pin from one bound does. D-0269 section 6's measurement covered only point consumers. `none` is therefore not offered: it is a value that writes rejected proofs.
+
+### 3. What was built: `BAGUETTE_HOLE_LINES=all|lazy`
+
+- `all` (default): every gap line when the trace reaches the entry, every byte as before.
+- `lazy`: a bulk entry's runs are not written when the trace reaches it. A run's line is written at its FIRST CITATION, by `Trace.owe_gap_line`: in `Trace.settle_facts` (a settle line over the hole, which is also what Analysis's folds rest on) and in Search's M1-T55 decision bridge (a decision settled over the hole). The line is written BEFORE the citing line, at the bulk entry's own level (`Writer.with_level`), so the wipe that undoes the entry retires it, and is filed under the entry's position, so `hole_line_of` names it and I-S4 records the citation as before. Its facts are the entry's reason, all earlier trail entries, so it is RUP where it lands as where it would have been in turn.
+- The bits arm (a fact owner on bits) keeps its per-value derivations in turn under both values.
+- `BAGUETTE_DEBUG=1` writes every line in turn whatever the switch says.
+- The propagators are untouched; `bin/main.ml` reads the switch before the compile (a misspelt value exits 2).
+
+Files: `lib/core/trace.ml` (the mode, `owe_gap_line`, the skip in `emit_to_page`, the header), `lib/core/search.ml` (the bridge, 8 lines, only under `lazy`), `bin/main.ml` (usage, early read), the headers of `element.ml` and `table.ml` (one paragraph each), `test/unit/test_mutation.ml` (section 4), PROOF-FORMAT section 4 (one sentence naming the switch at the gap line). Commit `415be48f`.
+
+### 4. A wrong removal is still caught
+
+`test_mutation.ml` injects the bug a broken element would make: before the search, one bulk entry (`Store.remove_interior`, element's store rule) removes c's run 4..6 on an empty reason, in `array_int_element(i, [1, 4, 6, 10], c)`. Three satisfiable models; the proof is checked under both values:
+
+| lane | answer with the wrong gap | `all`: refused at | `lazy`: refused at |
+|---|---|---|---|
+| wrong-gap-bounds (c in 2..9) | UNSAT (wrong) | line 14, the gap line `~c_ge_4 \/ c_ge_7` | line 14, element's index line `~i_ge_2 \/ i_ge_3` |
+| wrong-gap-index (i <> 1, i <> 4) | UNSAT (wrong) | line 14, the gap line | line 14, the index line |
+| wrong-gap-settle (d = 1 -> 4 <= c <= 6, d first) | SAT (right answer, wrong trace) | line 16, the gap line | line 16, the index line |
+
+All six REJECTED on the derivation at the RUP wording. Under `lazy` the first line that rests on the wrong removal is element's own root line for the index (`i = 2 -> c = 4` by element's rows, refuted only by the wrong gap), one line after where `all` refuses: the wrong pruning is still located, and BAGUETTE_DEBUG puts it on its own line. The suite: 238 mutation checks (223 before, 5 per lane). The same element-index line is the kind of consumer section 6 found unprotected on a real instance: here the wrong gap is refused there because it is WRONG; there a right gap was refused because its line was missing.
+
+### 5. The search does not move
+
+`diff_lane.sh --tier all` with the solver under `lazy` (a wrapper, since the lane unsets the caller's BAGUETTE_* variables): **338 of 393 runs equal**, 55 differ, all on the 4 lane instances that make bulk entries (fox-geese-corn 54: 14, pigment15b: 14, chessboard4: 13, evm block 6_0: 14). The items that differ: the `.pbp` hash (55), `rup/lines` (44; lazy/all 0.923 on pigment15b to 1.000, median 0.9993) and the WORK counter `later/asks` (55; +0.1 % to +2.5 %: `owe_gap_line` reads the entry's reason a second time at the citation). Stdout, the exit code, the `.opb` and every other SEARCH and WORK counter (nodes, conflicts, learned, propagator runs) are identical. The 55 changed proofs were kept and checked: **55 VERIFIED**. `--debug --tier all` under `lazy`: **377 of 377 equal to the debug reference**, `.pbp` hashes included, which is the debug guarantee measured: under BAGUETTE_DEBUG the switch writes the same bytes as the default.
+
+Model suites under `lazy` (dev binary `8fbfa49b`, pre-merge; the merge changed no line of the mechanism): `run_model_tests.sh` 307 passed, `free_model_tests.sh` 307 passed, `run_scp_tests.sh` 25 passed, every proof verified.
+
+### 6. The held-out campaign
+
+150 held-out instances posting `array_int_element` or `baguette_table` in their flattened model (grep over D-0267's re-flattened set; 22 post a table), three arms adjacent per instance with the order rotated, instances in md5 order: `all`, `all` again (`allb`, the noise floor), `lazy`. 300 s with proof, `--stats --max-heap-mb 8192`, each run and each check in its own scope `MemoryMax=16G`, veripb 3.0.2 with the series' 3 600 s limit on every complete answer (an optimum, UNSAT, or a solution of a satisfaction model), each proof deleted after its check. Release binary `fd9b72d5` (head `4219cf9b`, the merge of main after D-0284). Launched at load 89 when arthur's solver plus veripb processes fell to 53, at most 20 of mine.
+
+| arm | runs | complete | checked | VERIFIED | REJECTED | checker timeout |
+|---|---|---|---|---|---|---|
+| all | 150 | 25 | 25 | 24 | 0 | 1 |
+| allb | 150 | 25 | 25 | 24 | 0 | 1 |
+| lazy | 150 | 25 | 25 | **23** | **1** | 1 |
+
+| pair, on instances verified by both | n | veripb time ratio median (max, n > 1.5) | proof size ratio median (min, n smaller) | solver time ratio median |
+|---|---|---|---|---|
+| allb / all | 24 | 1.013 (1.098, 0) | 1.000 (1.000, 0) | 0.996 |
+| lazy / all | 23 | 0.998 (1.117, 0) | 1.000 (0.9929, 8) | 1.003 |
+| lazy / allb | 23 | 0.994 (1.118, 0) | 1.000 (0.9929, 8) | 1.023 |
+
+The timeout is 2026_sdn-chain_d10n780-7 in all three arms. **The rule fixed before the campaign** (lazy is a candidate default if it loses no verified proof beyond the all/all-b difference, its median veripb ratio is at most 1.0 and no instance is more than 1.5 times slower to check) **fails on its first clause**: the all/allb difference is 0 and lazy loses one, by a REJECTED proof, which the brief required to be 0. The other two clauses pass (0.998, worst 1.117). And what lazy saves is small where it verifies: proofs at most 0.7 % smaller on 8 of 23 instances, the median 1.000.
+
+**The rejected proof.** 2020_stable-goods_s-d6, lazy: veripb refuses line 974, `rup +1 X_INTRODUCED_844__ge_1 +1 ~X_INTRODUCED_136__ge_2 >= 1` (the `all` proof writes it as line 1099 and verifies). In `all` the line before it is the one-value gap line `~X_INTRODUCED_839__ge_1 \/ X_INTRODUCED_839__ge_2 \/ ~X_INTRODUCED_136__ge_2` that `lazy` did not write. The model posts two elements over ONE index, `X_839 = as1[X_136]` and `X_844 = as2[X_136]`; element 1 bulk-removes 1 from X_839 under `X_136 >= 2`, and the pruning of X_844 rests on that hole through the index (a pruning that READ a hole cites the hole-puncher's reason, D-0075, through `Store.remover` at propagation time). That citation never reaches the trace, so `owe_gap_line` is never asked, and unit propagation cannot recover the hole from the rows (the trace of the failed propagation is in the results). Section 2's claim that a point consumer needs no gap line is therefore false in general: it holds when the maker's rows refute the pin alone, not when the refutation needs the index's other holes. Making `lazy` sound needs the read recorded where it happens (element's, table's, regular's, inverse's and circuit's calls of `Store.remover`), which reaches outside this record's files; not done.
+
+**An incident in the campaign, and what was re-run.** After the ALARM stopped the scheduler, a continuation script meant to wait for it was "killed" by the PID the Bash tool had returned for `setsid nohup ... &`, which was the PID of a wrapper shell: the script survived and at 20:45 started a second scheduler over the whole job list beside the one over the remaining jobs. Between 20:45 and 21:00 up to about 35 of my runs ran at once (the cap was 20; the node-wide gate under 88 held, both schedulers read it), and 45 runs of 15 instances (`camp/dup-instances.lst`) were started twice and wrote the same proof files. All 45 were moved aside (`out-dup/`) and re-run cleanly with one scheduler; the tables above are after the re-run. No other experiment's process was touched. Pidfiles of later launches record the real PID (`pgrep -f` of my own script path).
+
+Results: `/cluster/arthur/baguette-results/holelines/` (README, table.tsv, tools, camp/out.tgz, the model and lane logs).
+
+### 7. Checks on the default (head `4219cf9b`, dev binary `219f3f48`; `6d76da85` after it changes a header comment and two usage lines, rechecked below)
+
+`dune build --root . bin/` ok; `check_fmt.sh` clean; `check_test_widths.py` no wide domain; `dune runtest --root . --force` 5 907 ok, 0 FAIL (238 mutation checks), peak RSS 176 MB; `run_model_tests.sh` 307 passed; `free_model_tests.sh` 307 passed; `check_determinism.sh` 614 + 8 runs identical; `run_scp_tests.sh` 25 passed; `diff_lane.sh --tier all` 393 of 393 equal; `--debug --tier all` 377 of 377 equal. Rechecked on `6d76da85` (dev binary `1ddbb516`): build ok, `check_fmt.sh` clean, `dune runtest --root . --force` 5 907 ok, 0 FAIL, `run_model_tests.sh` 307 passed.
+
+### 8. Proposed PROOF-FORMAT text, only if a sound `lazy` is built and passes the rule
+
+Section 4, after the gap line: "A run's gap line is written at its FIRST CITATION, not when the trace reaches the bulk entry: by a settle line or a decision bridge over the run, or by a pruning that read a hole of the run, immediately before the citing line and at the bulk entry's level. A run nothing cites has no line. Under BAGUETTE_DEBUG every run's line is written in turn." PROOF-FORMAT is not edited by this record (the default is unchanged and `lazy` is not sound).
+
+### 9. What it costs in clarity, and the revert
+
+One mode, one function (`owe_gap_line`), two call sites, a second moment at which a trace line can be written, and a header paragraph that says the knob is not sound. `none` is recorded here and not in the code. What it gains where it verifies is under 1 % of the proof on 8 of 23 instances, so the clarity is not paid back today.
+
+**Recommendation to the orchestrator** (no default changes either way): merge for the measurement apparatus and the mutation lanes, `lazy` documented as unsound; or revert the switch and keep the record. Revert: `git revert 6d76da85 415be48f` (the mutation lanes go with `415be48f`).
+
+**Next**, if the question is pursued: record a hole READ at the propagators' `Store.remover` calls (a mark per bulk entry), have `owe_gap_line` honour it, then re-run section 6. D-0269's statement that the element/table lines are not load-bearing holds for the four models it measured and is false in general (section 2 and section 6).
+
+## D-0288 addendum (orchestrator, 2026-11-30)  [AUTONOME] the code of `BAGUETTE_HOLE_LINES` is NOT merged; the record is, and the branch is kept
+
+**Context.** D-0288 answers D-0269's open question by measurement: the gap lines of element and table are needed. `none` is rejected by veripb on 7 models. `lazy` passes the suites and is rejected on one held-out proof (`2020_stable-goods_s-d6`, two elements over one index, a dependence the trace does not see), and where it verifies it gains nothing (proof size median 1.000, veripb 0.998).
+
+**Options.** (a) Merge the switch as a measurement knob documented as unsound, with its three mutation lanes. (b) Merge only this record and keep the code on `wave133-holes` (`048a7302`).
+
+**Choice: (b).** A switch on main that is known to write a rejected proof is a trap for the next campaign that sweeps the switches, and the measured gain that would justify carrying it is nil. The user's own suggestion for code not wanted on main is a branch (2026-11-30). What would make it worth resuming: recording the cross-propagator reads at the `Store.remover` calls (element, table, regular, inverse, circuit), which D-0288 names, and a case where the gap lines are a large share of a proof.
+
+**To revert.** Merge `origin/wave133-holes` (9 files, the default `all` is byte-identical: lanes 393 and 377 equal at `4219cf9b`).
+
+The general rule the user stated stands (a line is written when the checker needs it, by measurement): here the measurement says the checker needs them.
+
+## D-0293  M22-review-T8: interfaces for `Store`, `Explanation`, `Justify`, `Writer` and `Encoding`, so the rules stated in comments are checked by the compiler. Every artefact byte-identical, instructions per node unchanged
+
+*agent-split, 2026-11-30, branch `wave138-mli`.*
+
+### 1. Method
+
+There was no `.mli` in the tree. For each module the inferred interface came from
+`ocamlfind ocamlc -i -I <dune's byte objs dir> -open Baguette_core|Baguette_proof -w -a
+lib/<dir>/<m>.ml` against the dev build (`ocaml-print-intf` and `cmitomli` are not
+installed). One snag: `-w -a` printed `iter_rows : (int -> 'a) -> ...`, and the
+implementation's type is `(int -> unit)`, so the compiler refused it until corrected.
+A script then counted every use of each value, type, field and constructor across `lib/`,
+`bin/` and `test/` with comments stripped, through `Module.x` and the local aliases
+(`module Encoding = Baguette_proof.Encoding`, test_flatzinc's `E`). It sorted each value
+into one of three groups:
+
+- used from `lib/` or `bin/`: exported flat;
+- used only from `test/`: exported under `For_tests`, a submodule of aliases appended to
+  the `.ml` (`module For_tests = struct let x = x end`), with every test call site rewritten
+  `M.x` to `M.For_tests.x` (M22-review-T9 will move test machinery; this only names it);
+- used nowhere outside: hidden. A hidden value no code in its own file uses either fires
+  warning 32. Those 21 (3 in Store, 1 in Explanation, 7 in Writer, 11 in Encoding:
+  `implied`, `core`, `objective_update`, `gt`, `lt`, `ne`, `view_lt`, ...) stay exported
+  in a block headed "no module calls today", so nothing was deleted.
+
+Then the types were reduced by hand. The compiler was the check: `dune build @all`, tests
+included, after each module. The module header's contract paragraphs moved to the `.mli`
+(the `.ml` keeps a pointer and its implementation comments). Each interface ends its
+header with "What this interface enforces". Per-function comments stay at the
+definitions in the `.ml`.
+
+### 2. Per module
+
+| module | values before | flat after | `For_tests` | hidden | types |
+|---|---|---|---|---|---|
+| `Store` | 105 | 63 (incl. 3 new) | 22 | 23 | `t` abstract, `entry` and `conflict` private, `history` abstract, `mark` not exported |
+| `Explanation` | 128 | 46 (incl. 1 new) | 11 (incl. 1 new) | 70 | `t` private, `line` private, `thunk` abstract; `For_justify` (4) |
+| `Justify` | 67 | 11 | 6 | 50 | `ctx` private, `stated` abstract, `Claims` and `Shapes` abstract |
+| `Writer` | 104 | 47 | 15 | 42 | `t` abstract, `entry`/`run` not exported; `Mutation` and `Pol` exported |
+| `Encoding` | 231 | 105 | 61 (incl. 2 new, and `Arith`) | 67 | `t`, `ivar`, `dvar` abstract; `Occurs`, `sink`, `repr`, `choice` not exported |
+
+Rules now enforced:
+
+- `Store`. The review's example, `trace.ml` reading `store.Store.marks`, now goes through
+  `Store.trail_mark_at`, and `clause.ml`'s `store.Store.names` through `Store.names` (both
+  read the same array cell as before). `Analysis`'s memo write `e.Store.cites <- Some a` is
+  `Store.set_cites e a`, because a private record's mutable field cannot be written outside.
+  So only store.ml builds an entry or a conflict, and only `set_cites` writes one.
+- `Explanation`. The rule "only `Justify` writes and reads a node's `line`" is enforced. `line` is private, so no
+  other module can build a `Line` (or even the constant `No_line`). `t` is private, so no
+  other module can write a node's mutable `line`, `cite` or summands. The writing goes
+  through `Explanation.For_justify` (`line`, `node_line`, `set_node_line`, `release`),
+  called from justify.ml only. Justify's `Explanation.Line {...}` became
+  `For_justify.line ~cid ~level ~epoch ~owner` (pure labelled arguments). The two
+  comparisons `line_of th <> No_line` (justify.ml, trace.ml) became the new
+  `Explanation.is_released th`, the same comparison. No constructor was added or changed.
+  The only construction a private `t` broke was in tests (`Explanation.Model_row n`, three
+  sites, one of them deliberately a fresh node rather than the interned one). They use
+  `For_tests.fresh_model_row`, which is `Model_row n`.
+- `Justify`. `ctx` is private, not abstract. 72 sites in `lib/`, several in files other
+  sessions hold (probe.ml, search.ml, trace.ml), read `ctx.Justify.writer` and
+  `.encoding`. Private keeps those reads and forbids every write and every construction
+  outside `create`. Its two table modules are exported as abstract `'a t`.
+- `Writer`. `t` is abstract: the id counter, the live-id table and the level tags
+  (I-X2) are the writer's alone. One type, `entry`, has fields that are written and never
+  read; the warning 69 that exporting had silenced now fires, and it carries
+  `[@@warning "-69"]` with a comment rather than a code change.
+- `Encoding`. `t` is abstract. The heap guard's `live` cell ("nothing else may read it",
+  encoding.ml) is not exported, so nothing else can. test_proof.ml's two field reads
+  (`occurs.count`, `renamed_rev`) became `For_tests` readers.
+
+### 3. Identity and instructions
+
+Base `origin/main` fb7b9963 (gate 161's code), dev binary md5
+`19b9639ffa4a991077b5d5df6b776ffb`. The D-0291 script (every `test/models/*.fzn` and
+`test/scp/*.scp`, `--fixed-search`, default, `--fixed-search --bits-above none`, all
+`--proof`; stdout, exit code, `.opb`, `.pbp` by md5): 996 runs, 0 differences after each
+module's commit. The binaries are `e4a55191` (Store), `579c928f` (Explanation), `36cdebef`
+(Justify), `9c4270be` (Writer), `d8fd1890` (Encoding, head of the code), every one different
+from the base and from each other.
+
+No flambda (`ocamlopt -config`: `flambda: false`). The dev profile compiles with
+`-opaque` (no cross-module inlining with or without an interface). Release inlines
+through the `.cmx` whatever the interface hides, as long as the function is exported, and
+every hot accessor is (`Store.get`, `name`, `level`, `trail_entry`). So no `[@inline]` was
+needed. Measured with `scaling_lane.sh -j 4 --bin`, instructions per node early -> late:
+
+| instance | release base | release new | dev base | dev new |
+|---|---|---|---|---|
+| H_qr72 noproof | 1546943 -> 2273424 | 1547045 -> 2273544 | 1878254 -> 2748522 | 1878568 -> 2749157 |
+| H_qr72 proof | 2401198 -> 3356638 | 2402115 -> 3354686 | 2814971 -> 3928877 | 2816194 -> 3932725 |
+| rcpsp_11 noproof | 3135749 -> 5433069 | 3137647 -> 5429258 | 3929043 -> 7052458 | 3929316 -> 7050988 |
+| parity 48 noproof | 1208979 -> 1551813 | 1208992 -> 1551594 | 1521856 -> 1960269 | 1522570 -> 1960606 |
+| parity 48 proof | 3769805 -> 4076303 | 3770659 -> 4076977 | 4409272 -> 4801516 | 4412155 -> 4803345 |
+
+Every difference is within 0.1 %, of either sign. Release binaries: base `b9633c19`, new
+`35c015f0`. The gate (dev) lane: every line within its threshold.
+
+### 4. Checks, on the head binary d8fd1890 (`origin/main` moved by documents only since the branch was cut, merged before the final rebuild)
+
+- `dune build -j 4 --root . bin/ @all` (tests included): clean. `check_fmt.sh`: clean.
+  `check_test_widths.py`: no wide domain.
+- `dune runtest --root . --force` under `ulimit -v 4000000`: exit 0, 5 916 `ok`, no failure,
+  peak RSS 179 724 KB.
+- `run_model_tests.sh`: 307 passed (also under `--bits-above none`). `free_model_tests.sh`:
+  307 passed, 0 failed. `check_determinism.sh`: 614 runs plus 8 real-instance runs
+  identical. `run_scp_tests.sh`: 25 passed.
+- `diff_lane.sh --tier all -j 4`: 393 of 393 equal. `--debug`: 377 of 377 equal (16 skipped
+  by `debug-skip.tsv`, as on main). Nothing re-recorded.
+- `scaling_lane.sh -j 4` (dev, the gate): every line within its threshold.
+
+### 5. What is left
+
+- Per-function comments were not duplicated into the interfaces. They stay at the
+  definitions, and an interface's header names the rules it enforces.
+- `For_justify` and `For_tests` are conventions the compiler cannot restrict to one
+  caller, but every call to them carries the submodule's name, so a grep finds it.
+- `Writer.Mutation`, `For_tests` and the `corrupt_*` machinery are T9's to move.
+- The other modules have no interface yet (`Engine`, `Search`, `Trace`, ...).
+
+### 6. How to revert
+
+Revert the five `M22-review-T8:` module commits on `wave138-mli`. The call-site changes
+outside the five modules are in the same commits.

@@ -1048,7 +1048,7 @@ let test_t9_to_string () =
    is driven: [make] on an unsorted row of two overlapping runs (the stable merge of
    [sort_by_lit], then the summing of equal literals), [make_reference], [combine] and
    [combine_reference], a [Pol.sum] of 200 000 operands written and counted, and
-   [Store.drop_page_only_lemmas] over 200 000 summands. *)
+   [Store.For_tests.drop_page_only_lemmas] over 200 000 summands. *)
 let in_small_stack f =
   let saved = Gc.get () in
   Gc.set { saved with Gc.stack_limit = 64 * 1024 };
@@ -1109,10 +1109,11 @@ let test_d0197_long_rows_small_stack () =
         && String.ends_with ~suffix:(Printf.sprintf " %d +" n) str
     | Error _ -> false);
   let summands =
-    List.init n (fun i -> Explanation.Term (1, Explanation.Model_row (i + 1)))
+    List.init n (fun i ->
+        Explanation.Term (1, Explanation.For_tests.fresh_model_row (i + 1)))
   in
   check "D-0197: drop_page_only_lemmas over 200 000 summands, in a 512 KiB stack"
-    (match in_small_stack (fun () -> Store.drop_page_only_lemmas summands) with
+    (match in_small_stack (fun () -> Store.For_tests.drop_page_only_lemmas summands) with
     | Ok l -> List.length l = n
     | Error _ -> false)
 
