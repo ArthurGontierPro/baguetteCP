@@ -603,7 +603,13 @@ let test_proof () =
     (Search.stats_pb_rows ok.r_stats);
   cleanup ok;
   let broken =
-    run ~config:{ Search.default_config with Search.break_ladder_mult = true } fixture_src
+    run
+      ~config:
+        {
+          Search.default_config with
+          test_hooks = { Search.no_test_hooks with break_ladder_mult = true };
+        }
+      fixture_src
   in
   expect_checker ~title:"c/break" ~accepted:false broken;
   cleanup broken
