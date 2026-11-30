@@ -22,7 +22,6 @@ of it to every session and stopping at a broken line before it even reached the 
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
 | M19-config-T17 then M19-config-T16 (D-0286: probing, the cap inside a probe, a scaled budget, the order; D-0287: two propagation classes) | lib/core/probe.ml, lib/core/engine.ml, lib/core/propagator.ml (the class field only), bin/main.ml (usage text of the two switches), test/unit/test_search_strategy.ml and test_engine.ml, docs/DECISIONS.md (append), docs/ROADMAP.md (two rows), bench/tuning/ | agent-diag (worktree /scratch/arthur/wt-diag, wave131-probe then wave132-classes) | 2026-11-30 |
 | M8-bits-encoding-T4 re-measured (D-0294: `--bits-above none` against the default on the held-out set, interleaved, documents only) | docs/DECISIONS.md (append D-0294), bench/tuning/ (campaign scripts) | agent-compare (worktree /scratch/arthur/wt-compare, wave139-compare4) | 2026-11-30 |
-| M22-review-T10, last third (D-0295: `parse_args` table-driven, same usage text and same diagnostics byte for byte; and the stale header of `lib/core/search.ml` on restarts) | bin/main.ml, lib/core/search.ml (header comment only), test/unit/test_endtoend.ml (CLI checks), docs/DECISIONS.md (append D-0295), docs/ROADMAP.md (one row) | agent-split (worktree /scratch/arthur/wt-split, wave142-args) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -522,6 +521,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M22-review-T10, last third (D-0295): `parse_args` table-driven | agent-split (wave142-args) | 2026-11-30 | `cli_options`, one entry per option (names, Flag/Value, handler, env); parse_args 285 -> 133 lines, its loop 166 -> 20; usage text unchanged and held against the table by test_endtoend. 277 command lines identical to origin/main's binary, 996-run artefacts identical. search.ml header fixed (restarts are the default). M22-review-T10 DONE. NOT merged. |
 | Documentation, fourth pass (D-0256 to D-0293 into docs/REFERENCES.md, the module map, scripts/README.md, comments) | agent-docs4 (wave141-docs4) | 2026-11-30 | REFERENCES.md +36 rows, every count re-measured; the map in CLAUDE.md and ARCHITECTURE.md re-verified (five .mli, D-0263/0268/0269/0272/0276/0278/0283/0290/0291/0293, 307 models, 25 .scp); budget table re-measured; scripts/README.md: chained gates, pidfiles, the load; comments only in opb.ml, deadline.ml, builder.ml, explanation.mli, store.mli (parse trees identical) |
 | M19-config-T15 (D-0292): `rec` under `--cdcl` and the LBD after minimisation | agent-rec (wave137-rec) | 2026-11-30 | LBD already taken after minimisation; on the same conflicts `rec` lowers it 0.25 level and moves the CDCL asserting level on 0.65 % of clauses. 960-run campaign (80 inst x 6 arms x 2 modes): `rec` gains answers, time gm 0.88-0.95, intervals across 1, the rule fails under both searches. Only code: `BAGUETTE_DIAG` counters in learn.ml, diff lanes equal. NOT merged. |
 | M22-review-T8 (D-0293): `.mli` for Store, Explanation, Justify, Writer, Encoding | agent-split (wave138-mli) | 2026-11-30 | Store.t, Writer.t, Encoding.t abstract; Store.entry/conflict, Explanation.t/line, Justify.ctx private; a node's line written through Explanation.For_justify only; test-only values under For_tests. Byte-identical (996 runs x 5 modules, diff lanes equal), instructions per node within 0.1 %. NOT merged. |
@@ -811,6 +811,12 @@ section 1. Shares are inclusive, of the whole run.
 | M19-config-T13, the gap lines of element and table when the checker needs them (D-0288) | agent-holes (`wave133-holes`, not merged) | 2026-11-30 | **D-0288.** No default changed. `none` (no gap line) refused on 13 model-suite runs; `BAGUETTE_HOLE_LINES=lazy` (line at first named citation) passes models, diff lane (55 changed proofs VERIFIED, search counters equal) and debug lanes (377/377 byte-equal), but veripb refuses 1 of 150 held-out proofs (2020_stable-goods_s-d6, a hole read by a second element over one index). Rule fails; `lazy` documented as an unsound measurement knob |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-split, `wave142-args`, D-0295): M22-review-T10's last third, parse_args a table, NOT merged
+
+- `bin/main.ml`: `cli_options` lists every option (names, `Flag`/`Value`, the handler, the env variable that mirrors it); `parse_args` is a 20-line loop over it plus the unchanged post-loop checks. A new option is one entry in the table AND a paragraph in the hand-written usage text: test_endtoend's D-0295 lane fails if the two disagree.
+- Every diagnostic is byte-identical (277 command lines against origin/main's binary, 142 of them kept in test_endtoend). `test/unit/dune` now depends on `bin/main.ml` too.
+- `lib/core/search.ml`'s header now says the free search (restarts) is the default since D-0261.
 
 ### 2026-11-30 (agent-docs4, `wave141-docs4`): the fourth documentation pass, documents and comments only, NOT merged
 
