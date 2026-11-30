@@ -20,7 +20,6 @@ of it to every session and stopping at a broken line before it even reached the 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
-| M8-bits-encoding design study (D-0282: interval literals as the only events, sparse ladder as a tree of small domains; a report and hand-written proofs, NO change under lib/ or bin/) | docs/reports/2026-11-30-interval-literals.md (new), docs/DECISIONS.md (append D-0282), bench/interval/ (new) | agent-interval (worktree /scratch/arthur/wt-interval, wave127-interval) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -517,6 +516,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M8-bits-encoding design study (D-0282, interval literals) | agent-interval (wave127-interval) | 2026-11-30 | Report docs/reports/2026-11-30-interval-literals.md, bench/interval/, D-0282. Recommends an interval layer over the bits arm behind a switch, off by default; the name x_in_a_b is the user's decision. No solver code. |
 | M17-bench-series-T7 (row amended: free search first) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision: the headline comparison is free against free; see the cross-session request of the same day. |
 | M17-bench-series-T7 (row written, TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: the README comparison table against GCS and Chuffed, regenerated at each series, fair by search, with a row for instances whose globals are decomposed. GCS and Chuffed were run only in fixed search (D-0211); free arms needed. FOR THE ORCHESTRATOR. |
 | M24-enumerate (milestone opened, rows T0 to T5, all TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: useful, not vital unless the Challenge needs it, so T0 asks that first. Built on D-0280 section 4 (GCS's enumeration proof). No code. |
@@ -1917,6 +1917,12 @@ alldiff.ml is agent-alldiff's), and behind it by about 150 MB of heap per node (
 | M11-complexity-T9 | agent-learned (`wave53-learned`) | 2026-11-19 | **D-0157.** `Learned.combine` as one merge of two sorted rows, `Ladder.lift`'s rungs in one merge (`add_multiples`), `make` without a sort on sorted input (natural merge sort otherwise), each analysis row read through a memo of its own literals, per-row `to_string`/`to_linear_row`/decl cheaper. Fast paths only under a bound that rules out every `Checked` overflow of the kept references (compared under `BAGUETTE_DEBUG` and on random rows). Instructions at equal nodes, both modes: rcpsp-wet W=0 -26 %, roster W=0 -7 %, the rest within 1 %, every byte the same. Gate on `ebd1c75` (binary `0fe90d0c`): `make check` rc 0 (4 251 ok, 0 FAIL, 198 models, 97 MB), 396 model runs (default and W=0) identical to main's `64ec63e0`, lane 301/301, debug 289/289, scaling ok, nothing to re-record |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-interval, `wave127-interval`, D-0282): interval literals, a design study, NOT merged
+
+- GCS has range literals ON MAIN (`20c46472`, `dev_docs/range_literals_spec.md`, `literal-encodings.tex`), over the bits encoding with a lazy partition, coverings and containment edges; `opb-interval-atoms` (`6e3cf0ed`) puts them in the `.opb` and breaks cake_pb_cp. A tree cannot replace the `.opb`'s base (the bits ARE the dyadic tree).
+- Measured with veripb 3.0.2 at w = 16 to 2^20 (`bench/interval/`, 369 checks, 188 mutations all refused): the layer's own consistency is one `rup` each, constant in w, provided neighbouring cuts are chain-linked; a bound across a bits row stays `pol` (a `rup` verifies only with aligned constants, a coincidence), and a gap implied by element's big-M rows is one `rup` per index value plus one.
+- Recommendation (D-0282 section 4): option (B), `BAGUETTE_INTERVAL=off|wide` off by default, literals kept in the `.pbp`, then element over constants on bits, then table. Waits for the user: the name `x_in_a_b` in PROOF-FORMAT section 3, and whether to open the task.
 
 ### 2026-11-19 (agent-learned, `wave53-learned`): M11-complexity-T9, D-0157
 
