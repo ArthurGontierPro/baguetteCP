@@ -39,7 +39,9 @@
    written clause's literals and a written [Weaken]'s pairs are a pool's ("a written
    clause's literals are SHARED", above [table]), both once the table is large
    ([share_from]), and the bits arm lets go of a linear row's flat tree once its line is
-   written ([forget]). [Clause],
+   written ([forget]); and a [Combine]'s summands are an array of its canonical pieces, made
+   when the table does not answer the build (D-0284, "the summands are an ARRAY", above
+   [combine]). [Clause],
    [Linear] and [Cut] are the first constructors, kept for their single-row uses; their
    comments in the type say what each renders to.
 
@@ -552,6 +554,28 @@ let same_summands (a : summand array) (b : summand array) =
   in
   go 0
 
+(* The same two walks over the canonical LIST a build hands to [combine], before its array
+   exists (D-0284): a build the table answers is compared and returned without allocating
+   the array ([Hc.find_combine]). The same folds, element by element in order, so the same
+   hash and the same answer as the array walks above. *)
+let rec summands_hash_l h = function
+  | [] -> h
+  | Term (c, e) :: rest -> summands_hash_l (mix (mix (mix h 1) c) (operand_id e)) rest
+  | s :: rest -> summands_hash_l (summand_hash h s) rest
+
+let same_summands_l (l : summand list) (b : summand array) =
+  let n = Array.length b in
+  let rec go i = function
+    | [] -> i = n
+    | s :: rest -> (
+        i < n
+        &&
+        match (s, Array.unsafe_get b i) with
+        | Term (c, x), Term (d, y) -> c = d && same_operand x y && go (i + 1) rest
+        | s, t -> (s == t || same_summand s t) && go (i + 1) rest)
+  in
+  go 0 l
+
 let rec parts_hash h = function
   | [] -> h
   | e :: rest -> parts_hash (mix h (operand_id e)) rest
@@ -574,6 +598,10 @@ let cut_hash e1 e2 c1 c2 =
   mix (mix (mix (mix 3 c1) c2) (operand_id e1)) (operand_id e2) land max_int
 
 let combine_hash summands divisor = summands_hash (mix 5 divisor) summands land max_int
+
+let combine_hash_l summands divisor =
+  summands_hash_l (mix 5 divisor) summands land max_int
+
 let resolve_hash parts = parts_hash 7 parts land max_int
 
 (* M16-file-review-T4 (D-0192): a node's [hid] IS its content hash, computed once when it
@@ -654,6 +682,21 @@ module Hc = struct
     go t.buckets.(index t (hc_hash e))
 
   let mem t e = Option.is_some (find_opt t e)
+
+  (* [find_opt] for the [Combine] of hash [h], divisor [d] and canonical summands [l] that
+     [combine] has not built yet (D-0284): the bucket [h] selects is the one [find_opt]
+     walks for that node ([hc_hash] is its [hid], [h]), in the same order, and the first
+     node it answers is the first [hc_equal] answers. *)
+  let find_combine t h d l =
+    let rec go = function
+      | [] -> None
+      | (Combine y as x) :: r ->
+          if (not (apart h y.hid)) && y.divisor = d && same_summands_l l y.summands then
+            Some x
+          else go r
+      | _ :: r -> go r
+    in
+    go t.buckets.(index t h)
 
   let resize t =
     let old = t.buckets in
@@ -754,7 +797,8 @@ let rec all_pooled = function [] -> true | l :: r -> pooled l == l && all_pooled
    literals (alldiff's literal axioms of single-holder values, D-0274 rule 3), 68 MB of
    pairs and 136 MB of literals. A [Weaken] is compared by [same_terms], by content, and
    rendered by content, so an equal list is the same summand; only a [Combine] holding a
-   [Weaken] with a pair not yet pooled gets a new summand list, equal to the old one. *)
+   [Weaken] with a pair not yet pooled has that summand replaced, in its own array (D-0284),
+   by an equal one. *)
 module Pair_pool = Hashtbl.Make (struct
   type t = int * Lit.t
 
@@ -1340,21 +1384,61 @@ let iter_rows f first last =
   in
   go first
 
+(* ------------------------------------------------- the summands are an ARRAY (D-0284)
+
+   THE LAYOUT. A [Combine]'s [summands] is a [summand array] holding its canonical pieces
+   (the [Rows] above) in order, exactly as many as there are: one word per summand and
+   one header per node, where a list paid a three-word cell per summand. On whirlpool d29
+   at node 75 the hash-consing table's 1.38 M [Combine]s held 47.7 M summands, 1 145 MB of
+   list cells (D-0277 section 2); see D-0284 for what the array holds there.
+
+   THE INVARIANT. The array is built here, by [fresh_combine], from the canonical list and
+   nowhere else; it is never empty and never resized; no other value holds it (the list it
+   is copied from is the build's own); and after the build an element is written only by
+   [share_lits] (D-0277), with an EQUAL summand. So a node's summand sequence never changes
+   once built, as the list's did not.
+
+   WHY EVERY BYTE IS THE SAME. Every reader walks the array from index 0 up, the order it
+   walked the list in: [Justify.combine_line] emits and adds the fragments left to right,
+   [expand_rows] hands the bits arm the same expanded list, the owners walks, [cited_ids],
+   [same_derivation] and [to_string] read the same sequence. The hash and the table's
+   equality are the same folds over the same sequence ([summands_hash], [same_summands],
+   and their list twins below), so the table answers every build as before.
+
+   HOW A BUILD PAYS. The producers still hand [combine] a list, which it canonicalises,
+   hashes and looks up in the table BEFORE making the array ([Hc.find_combine]): a build
+   the table answers returns the written node and allocates no array, and only a new node
+   copies its list into its array, after which the list is garbage of the minor heap. The
+   producers were not changed to build arrays: they assemble their summands with [::], [@]
+   and [List.concat_map] over helpers that return lists (alldiff's, gcc's and cumulative's
+   [*_summands], [cite_rows]), and an array assembled the same way pays an intermediate
+   array per piece, or an imperative builder at some forty sites; D-0284 gives the
+   allocation and instruction counts of the build as it is.
+
+   WHAT IT COSTS IN CLARITY. A reader of the summands uses [Array.iter]/[Array.for_all]
+   and a test matches [[| ... |]] or converts with [Array.to_list]; the table has a second
+   lookup, [Hc.find_combine], which must answer what [Hc.find_opt] would (it walks the same
+   bucket with the same predicate), and the two walks exist twice, over the array and
+   over the list. *)
+let fresh_combine summands divisor hid =
+  Combine
+    { summands = Array.of_list summands; divisor; line = No_line; hid; cite = no_cite }
+
 let combine summands divisor =
   if divisor < 1 then invalid_arg "Explanation.combine: divisor must be >= 1";
   (match summands with
   | [] -> invalid_arg "Explanation.combine: summands must be non-empty"
   | _ -> ());
-  let summands = Array.of_list (canonical summands) in
-  built
-    (Combine
-       {
-         summands;
-         divisor;
-         line = No_line;
-         hid = (if hashing () then combine_hash summands divisor else 0);
-         cite = no_cite;
-       })
+  let summands = canonical summands in
+  let hid = if hashing () then combine_hash_l summands divisor else 0 in
+  if !hashcons && not stats_on then
+    (* [built]'s answer, looked up before the array is made: a hit allocates none *)
+    if Hc.length table = 0 then fresh_combine summands divisor hid
+    else
+      match Hc.find_combine table hid divisor summands with
+      | Some x -> x
+      | None -> fresh_combine summands divisor hid
+  else built (fresh_combine summands divisor hid)
 
 let born : (int, int) Hashtbl.t = Hashtbl.create (if stats_on then 4096 else 1)
 
