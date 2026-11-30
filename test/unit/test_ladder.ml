@@ -768,8 +768,7 @@ let run_bits ?mutation src =
   let writer =
     match mutation with
     | None -> Writer.create ~audit:true oc
-    | Some mutation ->
-        Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+    | Some mutation -> Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
   in
   Encoding.start_proof c.Compile.encoding writer;
   let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -785,7 +784,7 @@ let run_bits ?mutation src =
      Printf.printf "FAIL the run raised Audit_failed: %s\n" r);
   close_out oc;
   ( { r_stats = stats; r_dir = dir; r_opb = opb; r_pbp = pbp },
-    Writer.For_tests.mutation_fired writer,
+    Mutation.fired writer,
     c.Compile.encoding )
 
 (* test/models/bits_pb_learn_sat.fzn and bits_pb_order_pivot_sat.fzn, verbatim but for
@@ -980,14 +979,14 @@ let test_bits_breaks () =
   print_endline "\n-- D-0153 (e4): the instantiation is load-bearing -- two breaks";
   List.iter
     (fun (kind, label) ->
-      let mutation = Writer.Mutation.make ~site:"combine(4 summand(s), / 1)" kind in
+      let mutation = Mutation.make ~site:"combine(4 summand(s), / 1)" kind in
       let r, fired, _ = run_bits ~mutation learn_src in
       check (Printf.sprintf "e4/%s: the knob fired on the instantiation" label) fired;
       expect_checker ~title:("e4/" ^ label) ~accepted:false r;
       cleanup r)
     [
-      (Writer.Mutation.Swap_citation, "swap-citation");
-      (Writer.Mutation.Truncate_derivation, "truncate-derivation");
+      (Mutation.Swap_citation, "swap-citation");
+      (Mutation.Truncate_derivation, "truncate-derivation");
     ]
 
 (* M11-complexity-T9 (D-0157): [lift] adds its rungs in one merge
