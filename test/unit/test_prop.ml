@@ -169,10 +169,10 @@ let verify_one_summand ?(strict = true) test_name store bounds idx coeff summand
   in
   (* M8-bits-encoding-T2 (D-0132 section 2.4): the summand is now the term's snapshot,
      [Explanation.Linear_term], and the weakening chain is what the ORDER arm renders it
-     as -- [Explanation.lt_axiom_lits], asserted against [Order_reason.weaken_declared]
+     as -- [Explanation.For_tests.lt_axiom_lits], asserted against [Order_reason.weaken_declared]
      literal for literal, at the row's own coefficient magnitude. *)
   let check_weaken (r : Explanation.linear_term) =
-    let lits = Explanation.lt_axiom_lits r in
+    let lits = Explanation.For_tests.lt_axiom_lits r in
     let pos = List.map snd pos_lits and negs = List.map snd neg_lits in
     expect
       (lits = pos || lits = negs)
@@ -429,7 +429,7 @@ let test_conflict () =
   | Propagator.Fixpoint -> check "conflict: expected Conflict" false
   | Propagator.Conflict c ->
       let e = c.Store.c_why in
-      (* [Explanation.lits] walks into [Combine]'s [Weaken] summands but not into a
+      (* [Explanation.For_tests.lits] walks into [Combine]'s [Weaken] summands but not into a
          [Term]'s cited explanation until *that* is forced -- and here both x and y
          are cited via [placeholder_reason] (standing in for "some earlier propagator
          already established this"), which carries no literals of its own
@@ -441,7 +441,7 @@ let test_conflict () =
          a literal chain regardless of whether it was declared or derived). *)
       check "conflict: reported" true;
       check "conflict: lits does not raise"
-        (ignore (Explanation.lits e);
+        (ignore (Explanation.For_tests.lits e);
          true);
       let e' = Explanation.force e in
       if verify_combine "conflict" store bounds raw_terms e' ~excluded:None then
@@ -580,13 +580,13 @@ let test_multi_step_chain () =
         | None -> check (Printf.sprintf "%s: y was pushed" name) false
         | Some e ->
             let expl = Explanation.force (Store.explanation store e) in
-            (* The Weaken cases carry real literals ([Explanation.lits] must reach
+            (* The Weaken cases carry real literals ([Explanation.For_tests.lits] must reach
                them); the cite cases legitimately may not (see test_conflict's own
                note on [Trivial]). *)
             if x_setup store = None then
               check
                 (Printf.sprintf "%s: lits reaches into the weaken chain" name)
-                (Explanation.lits expl <> []);
+                (Explanation.For_tests.lits expl <> []);
             if verify_combine name store bounds raw_terms expl ~excluded:(Some 1) then
               let max_term = rhs - others_min store raw_terms ~excluded:(Some 1) in
               let d_now = Store.get store e.var in
@@ -3791,7 +3791,7 @@ let test_ix6_cross_conflict_snapshot () =
      vacuous-control failure the D-0030 checks in this file also guard against. *)
   check "I-X6 cross: and another row really did take the cited bound over before forcing"
     (Domain.hi (Store.get store_b (var 0)) = 0
-    && Store.hi_reasons store_b (var 0) = [ Explanation.Model_row 902 ]);
+    && Store.hi_reasons store_b (var 0) = [ Explanation.For_tests.fresh_model_row 902 ]);
   check "I-X6 cross: the conflict's derivation cites the bound it read AT THE PUSH"
     (a = b && String.length a > 0);
   check "I-X6 cross: and not the row that took that bound over afterwards"
@@ -4066,7 +4066,7 @@ let test_d0091_element_root_defining () =
       check
         "D-0091 element: the derivation's top level cites Defining on c -- the arm IS \
          exercised (the old reverse arm required the reason to name c)"
-        (List.mem "c" (Explanation.top_weaken_owners c.Store.c_why));
+        (List.mem "c" (Explanation.For_tests.top_weaken_owners c.Store.c_why));
       check "D-0091 element: and the bound it cites is root-held in the store"
         (Store.For_tests.root_holds store (Lit.le "c" 2));
       check "D-0091 element: the reason and the justification AGREE"
@@ -4076,7 +4076,7 @@ let test_d0091_element_root_defining () =
       | None -> check "D-0091 element: the level-1 scene is a conflict too" false
       | Some (store1, c1) ->
           check "D-0091 element: one level deeper, no Defining is built"
-            (not (List.mem "c" (Explanation.top_weaken_owners c1.Store.c_why)));
+            (not (List.mem "c" (Explanation.For_tests.top_weaken_owners c1.Store.c_why)));
           check "D-0091 element: and the pair agrees there as well"
             (Store.For_tests.agreement_holds store1
                (Reason.because ~concludes:None
@@ -4641,7 +4641,7 @@ let test_reif_eq_names_its_reifier () =
         let why = Store.explanation st e in
         List.exists
           (fun (l : Lit.t) -> String.equal (Lit.owner l.Lit.v) "b")
-          (Explanation.lits why))
+          (Explanation.For_tests.lits why))
       (Store.For_tests.trail_entries st)
   in
   check "reif eq: every nogood names the reifier's own literal" named

@@ -118,7 +118,7 @@ let test_conflict_carries_explanation () =
       check "conflict: explanation forces without raising"
         (match forced with Explanation.Deferred _ -> false | _ -> true);
       check "conflict: explanation mentions the literals witnessing the pruned bound"
-        (Explanation.lits forced <> [])
+        (Explanation.For_tests.lits forced <> [])
 
 (* Only watchers of a changed variable are woken: two independent constraints over
    disjoint variables, propagating one must not need to re-run the other to reach a
@@ -218,7 +218,7 @@ let test_conflict_names_its_propagator () =
       check "conflict: the conflict names the instance that reported it"
         (c.Store.c_prop = 1);
       check "conflict: and still carries its explanation"
-        (Explanation.lits (Explanation.force c.Store.c_why) <> [])
+        (Explanation.For_tests.lits (Explanation.force c.Store.c_why) <> [])
 
 (* THE BREAK, performed rather than argued: a propagator that does the real work of a
    linear row while claiming, through [Store.with_running], to be a different instance.

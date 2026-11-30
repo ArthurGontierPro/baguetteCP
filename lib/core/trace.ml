@@ -762,7 +762,7 @@ let derive_ahead (ctx : Justify.ctx) store (e : Store.entry) =
        forced again just to be asked. *)
     let why = Store.explanation store e in
     match why with
-    | Explanation.Deferred th when Explanation.line_of th <> Explanation.No_line ->
+    | Explanation.Deferred th when Explanation.is_released th ->
         ignore (Justify.emit ctx why : Writer.cid)
     | _ -> (
         match Explanation.force why with

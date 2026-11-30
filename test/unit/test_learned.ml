@@ -1109,7 +1109,8 @@ let test_d0197_long_rows_small_stack () =
         && String.ends_with ~suffix:(Printf.sprintf " %d +" n) str
     | Error _ -> false);
   let summands =
-    List.init n (fun i -> Explanation.Term (1, Explanation.Model_row (i + 1)))
+    List.init n (fun i ->
+        Explanation.Term (1, Explanation.For_tests.fresh_model_row (i + 1)))
   in
   check "D-0197: drop_page_only_lemmas over 200 000 summands, in a 512 KiB stack"
     (match in_small_stack (fun () -> Store.For_tests.drop_page_only_lemmas summands) with

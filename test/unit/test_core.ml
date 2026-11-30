@@ -305,8 +305,8 @@ let test_explanations () =
         Explanation.clause [ l ])
   in
   check "explanation: Deferred is not forced by construction"
-    (not (Explanation.is_forced e));
-  check "explanation: peeking does not force" (Explanation.peek e = None);
+    (not (Explanation.For_tests.is_forced e));
+  check "explanation: peeking does not force" (Explanation.For_tests.peek e = None);
   check "explanation: printing does not force"
     (Explanation.to_string e = "deferred[?]" && !calls = 0);
   let _ = Explanation.force e in
@@ -317,7 +317,7 @@ let test_explanations () =
     (match Explanation.force e with
     | Explanation.Clause { lits = [ l' ]; _ } -> Lit.to_string l' = "x_ge_3"
     | _ -> false);
-  check "explanation: is_forced after forcing" (Explanation.is_forced e);
+  check "explanation: is_forced after forcing" (Explanation.For_tests.is_forced e);
 
   (* A thunk may return another thunk. Forcing must drive through to a concrete head,
      and each layer must be memoised - a second force runs neither of them. *)
@@ -327,7 +327,7 @@ let test_explanations () =
         incr outer_calls;
         Explanation.deferred (fun () ->
             incr inner_calls;
-            Explanation.linear [ (1, l) ] 1))
+            Explanation.For_tests.linear [ (1, l) ] 1))
   in
   let head = Explanation.force nested in
   let head2 = Explanation.force nested in
@@ -346,36 +346,39 @@ let test_explanations () =
         incr shared_calls;
         Explanation.clause [ Lit.ge "z" 1 ])
   in
-  let combined = Explanation.cut shared shared 1 1 in
-  let _ = Explanation.lits combined in
-  let _ = Explanation.lits combined in
+  let combined = Explanation.For_tests.cut shared shared 1 1 in
+  let _ = Explanation.For_tests.lits combined in
+  let _ = Explanation.For_tests.lits combined in
   check "explanation: a shared Deferred is forced once" (!shared_calls = 1);
 
   check "explanation: lits of a cut unions both sides"
     (List.length
-       (Explanation.lits
-          (Explanation.cut (Explanation.clause [ l ])
+       (Explanation.For_tests.lits
+          (Explanation.For_tests.cut (Explanation.clause [ l ])
              (Explanation.clause [ Lit.ge "y" 1 ])
              1 1))
     = 2);
   check "explanation: lits of a cut does not double-count"
-    (List.length (Explanation.lits combined) = 1);
+    (List.length (Explanation.For_tests.lits combined) = 1);
   check "explanation: lits reaches through a Deferred"
     (List.map Lit.to_string
-       (Explanation.lits (Explanation.deferred (fun () -> Explanation.clause [ l ])))
+       (Explanation.For_tests.lits
+          (Explanation.deferred (fun () -> Explanation.clause [ l ])))
     = [ "x_ge_3" ]);
   check "explanation: lits of a linear reason are its terms"
     (List.map Lit.to_string
-       (Explanation.lits (Explanation.linear [ (2, l); (3, Lit.ge "y" 1) ] 4))
+       (Explanation.For_tests.lits
+          (Explanation.For_tests.linear [ (2, l); (3, Lit.ge "y" 1) ] 4))
     = [ "x_ge_3"; "y_ge_1" ]);
   (* M1-T31/M1-T50. [Trivial] used to sit here and mention nothing at all, which is
      what made a reason set resting on a decision name no dependency -- the omission
      D-0035 says becomes unsoundness once M2-T3 learns clauses from it. A decision's
      reason set is exactly the literal it assumed. *)
   check "explanation: a decision mentions the literal it assumed"
-    (List.map Lit.to_string (Explanation.lits (Explanation.decision l)) = [ "x_ge_3" ]);
+    (List.map Lit.to_string (Explanation.For_tests.lits (Explanation.decision l))
+    = [ "x_ge_3" ]);
   check "explanation: a model row mentions nothing"
-    (Explanation.lits (Explanation.model_row 7) = []);
+    (Explanation.For_tests.lits (Explanation.model_row 7) = []);
   check "explanation: to_string of a decision names its literal"
     (Explanation.to_string (Explanation.decision l) = "decision(x_ge_3)");
 
@@ -385,16 +388,18 @@ let test_explanations () =
   check_raises "explanation: term refuses to cite a decision" (fun () ->
       ignore (Explanation.term 2 (Explanation.decision l)));
   check_raises "explanation: cut refuses to cite a decision" (fun () ->
-      ignore (Explanation.cut (Explanation.decision l) (Explanation.clause [ l ]) 1 1));
+      ignore
+        (Explanation.For_tests.cut (Explanation.decision l) (Explanation.clause [ l ]) 1 1));
 
   check "explanation: to_string of a linear reason"
-    (Explanation.to_string (Explanation.linear [ (2, l) ] 4) = "linear(+2 x_ge_3 >= 4)");
+    (Explanation.to_string (Explanation.For_tests.linear [ (2, l) ] 4)
+    = "linear(+2 x_ge_3 >= 4)");
 
   (* Arena: the trail stores indices, so resolution and truncation are invariants. *)
   let a = Arena.create ~capacity:1 () in
   let i0 = Arena.add a (Explanation.model_row 1) in
   let i1 = Arena.add a (Explanation.clause [ l ]) in
-  let i2 = Arena.add a (Explanation.linear [ (1, l) ] 1) in
+  let i2 = Arena.add a (Explanation.For_tests.linear [ (1, l) ] 1) in
   check "arena: ids are dense" (i0 = 0 && i1 = 1 && i2 = 2);
   check "arena: it grows past its initial capacity" (Arena.length a = 3);
   check "arena: get resolves"
@@ -801,7 +806,7 @@ let test_agreement () =
 
   (* A [Weaken] summand shares NO literal with the reason (declared-width chain versus
      the current bound), so this has to compare scopes and not literals. A check written
-     over [Explanation.lits] equality would call every real [Linear] pruning a
+     over [Explanation.For_tests.lits] equality would call every real [Linear] pruning a
      disagreement. *)
   let weaken_only =
     Explanation.combine
@@ -817,7 +822,7 @@ let test_agreement () =
           [ Reason.at_least ~name:"x" ~decl:0 2 ]
           weaken_only)
     && Reason.lits_of_facts [ Reason.at_least ~name:"x" ~decl:0 2 ]
-       <> Explanation.lits weaken_only);
+       <> Explanation.For_tests.lits weaken_only);
 
   (* THE REVERSE DIRECTION, which is I-P5's: the derivation weakened [x] out of its own
      row, so the pruning depends on where [x] sits, so the reason must name it. Dropping

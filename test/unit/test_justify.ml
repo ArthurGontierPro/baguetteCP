@@ -151,7 +151,7 @@ let test_linear_states_its_own_terms () =
   let s =
     text (fun w ->
         let _, ctx, _ = build_ctx w in
-        ignore (Justify.emit ctx (Explanation.linear [ (1, Lit.ge "x" 2) ] 1)))
+        ignore (Justify.emit ctx (Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1)))
   in
   let lines = List.map Writer.strip_label (String.split_on_char '\n' s) in
   check "linear: emits a rup of exactly its own terms and rhs, not a pol"
@@ -165,7 +165,7 @@ let test_memoisation () =
   let _, r =
     emitted (fun w ->
         let _, ctx, _ = build_ctx w in
-        let expl = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let expl = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
         let id1 = Justify.emit ctx expl in
         let last1 = Writer.last_id w in
         let live1 = Writer.live_count w in
@@ -185,7 +185,7 @@ let test_deferred_linear () =
   let direct_text =
     text (fun w ->
         let _, ctx, _ = build_ctx w in
-        ignore (Justify.emit ctx (Explanation.linear [ (1, Lit.ge "x" 2) ] 1)))
+        ignore (Justify.emit ctx (Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1)))
   in
   let calls = ref 0 and expected = ref 0 in
   let deferred_text =
@@ -194,7 +194,7 @@ let test_deferred_linear () =
         let expl =
           Explanation.deferred (fun () ->
               incr calls;
-              Explanation.linear [ (1, Lit.ge "x" 2) ] 1)
+              Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1)
         in
         let id1 = Justify.emit ctx expl in
         let id2 = Justify.emit ctx expl in
@@ -212,24 +212,24 @@ let test_deferred_cut () =
   let direct_text =
     text (fun w ->
         let _, ctx, _, _ = build_two_ctx w in
-        let ex = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
-        let ey = Explanation.linear [ (1, Lit.ge "y" 1) ] 1 in
+        let ex = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let ey = Explanation.For_tests.linear [ (1, Lit.ge "y" 1) ] 1 in
         ignore (Justify.emit ctx ex);
         ignore (Justify.emit ctx ey);
-        ignore (Justify.emit ctx (Explanation.cut ex ey 1 1)))
+        ignore (Justify.emit ctx (Explanation.For_tests.cut ex ey 1 1)))
   in
   let calls = ref 0 and expected = ref 0 in
   let deferred_text =
     text (fun w ->
         let _, ctx, _, _ = build_two_ctx w in
-        let ex = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
-        let ey = Explanation.linear [ (1, Lit.ge "y" 1) ] 1 in
+        let ex = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let ey = Explanation.For_tests.linear [ (1, Lit.ge "y" 1) ] 1 in
         ignore (Justify.emit ctx ex);
         ignore (Justify.emit ctx ey);
         let d =
           Explanation.deferred (fun () ->
               incr calls;
-              Explanation.cut ex ey 1 1)
+              Explanation.For_tests.cut ex ey 1 1)
         in
         let id1 = Justify.emit ctx d in
         let id2 = Justify.emit ctx d in
@@ -259,7 +259,7 @@ let test_wipe () =
         ignore (Encoding.add_constraint e (Opb.ge [ (1, Lit.ge "x" 2) ] 1));
         Encoding.start_proof e w;
         let ctx0 = Justify.create ~writer:w ~encoding:e in
-        let expl0 = Explanation.linear [ (1, Lit.ge "x" 1) ] 1 in
+        let expl0 = Explanation.For_tests.linear [ (1, Lit.ge "x" 1) ] 1 in
         let id0 = Justify.emit ctx0 expl0 in
         (* id0 is tagged at level 0. Everything from here on is tagged at level 2. *)
         Writer.set_level w 2;
@@ -267,7 +267,7 @@ let test_wipe () =
            a view could differ in, and the memo -- which is what this test is about --
            was always shared anyway. *)
         let ctx2 = ctx0 in
-        let expl2 = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
+        let expl2 = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
         let id2a = Justify.emit ctx2 expl2 in
         check "wipe: the level-2 id is live before the wipe" (Writer.is_live w id2a);
         Justify.wipe_level ctx2 2;
@@ -351,7 +351,7 @@ let build_linear_proof dir =
   Encoding.start_proof e w;
   ignore c_x2;
   let ctx = Justify.create ~writer:w ~encoding:e in
-  let expl = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
+  let expl = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
   let derived = Justify.emit ctx expl in
   Writer.delete w derived;
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 2) ]));
@@ -380,11 +380,11 @@ let build_cut_proof dir =
   Encoding.start_proof e w;
   ignore (c_x2, c_y1);
   let ctx = Justify.create ~writer:w ~encoding:e in
-  let ex = Explanation.linear [ (1, Lit.ge "x" 2) ] 1 in
-  let ey = Explanation.linear [ (1, Lit.ge "y" 1) ] 1 in
+  let ex = Explanation.For_tests.linear [ (1, Lit.ge "x" 2) ] 1 in
+  let ey = Explanation.For_tests.linear [ (1, Lit.ge "y" 1) ] 1 in
   let id_x = Justify.emit ctx ex in
   let id_y = Justify.emit ctx ey in
-  let id_cut = Justify.emit ctx (Explanation.cut ex ey 1 1) in
+  let id_cut = Justify.emit ctx (Explanation.For_tests.cut ex ey 1 1) in
   Writer.delete_many w [ id_x; id_y; id_cut ];
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 2); ("y", 1) ]));
   close_out oc;
@@ -1000,14 +1000,14 @@ let test_defining_is_data () =
   (* D-0035: a cited bound fact is a fact the derivation RESTS on, so it has to show up
      in the reason set exactly as a weakened one does -- a derivation that named nothing
      for it would write a trace line over too short a tail (I-P5). *)
-  check "Defining: the cited literal is in [Explanation.lits]"
-    (List.mem (Lit.ge "x" 2) (Explanation.lits e));
+  check "Defining: the cited literal is in [Explanation.For_tests.lits]"
+    (List.mem (Lit.ge "x" 2) (Explanation.For_tests.lits e));
   check "Defining: and its owner is in [owners]" (List.mem "x" (Explanation.owners e));
   (* [top_weaken_owners] is what [Store.apply] compares against the reason (D-0026). A
      cited variable owes the same account as a weakened one, and more of it. *)
   check
     "Defining: and in [top_weaken_owners], which is what Store checks the reason against"
-    (List.mem "x" (Explanation.top_weaken_owners e));
+    (List.mem "x" (Explanation.For_tests.top_weaken_owners e));
   check "Defining: to_string names it as a citation, not as an axiom"
     (Explanation.summand_to_string (Explanation.defining 3 (Lit.ge "x" 2))
     = "3*defining(x_ge_2)");
@@ -1767,7 +1767,7 @@ let test_memo_identity_m11t5 () =
   let _, r =
     emitted (fun w ->
         let _, ctx, c = build_ctx w in
-        let lin v = Explanation.linear [ (1, Lit.ge "x" v) ] 1 in
+        let lin v = Explanation.For_tests.linear [ (1, Lit.ge "x" v) ] 1 in
         (* Forty explanations, many of which share the bounded hash: a Combine of the
            same five first summands differs only past [hash_width]. *)
         let comb k =
@@ -1899,7 +1899,7 @@ let test_representations_m11t12 () =
 
    - the line answers a second [emit] and a citing parent, with nothing written and
      nothing forced again;
-   - [Pb_analysis.cited_ids] and [Explanation.lits] force it again and read the same
+   - [Pb_analysis.cited_ids] and [Explanation.For_tests.lits] force it again and read the same
      derivation as a fresh copy of it;
    - another [ctx] on the same writer does not cite this one's line;
    - after the wipe of the line's level the thunk is forced again and written again, the
@@ -1953,7 +1953,7 @@ let test_release_m11t13 () =
           | Explanation.Line { cid; level; _ } -> cid = id && level = 2
           | Explanation.No_line -> false);
         check "m11t13: the tree is dropped (kept under BAGUETTE_DEBUG)"
-          (Baguette_core.Debug.enabled || not (Explanation.is_forced t));
+          (Baguette_core.Debug.enabled || not (Explanation.For_tests.is_forced t));
         Gc.full_major ();
         check "m11t13/t15: nothing holds the written tree (kept under BAGUETTE_DEBUG)"
           (Baguette_core.Debug.enabled || Weak.get watch 0 = None);
@@ -1975,11 +1975,11 @@ let test_release_m11t13 () =
           (Baguette_core.Pb_analysis.cited_ids t
           = Baguette_core.Pb_analysis.cited_ids fresh);
         check "m11t13: lits of the released thunk = of a fresh copy"
-          (Explanation.lits t = Explanation.lits fresh);
+          (Explanation.For_tests.lits t = Explanation.For_tests.lits fresh);
         check "m11t13: both readers forced it again, once each"
           (!Explanation.reforced = reforced0 + 2);
         check "m11t13: a reader does not keep the tree"
-          (Baguette_core.Debug.enabled || not (Explanation.is_forced t));
+          (Baguette_core.Debug.enabled || not (Explanation.For_tests.is_forced t));
         Writer.set_level w 1;
         let low = Explanation.deferred tree in
         let id_low = Justify.emit ctx low in
@@ -2037,7 +2037,8 @@ let test_release_m11t13 () =
           (Baguette_core.Debug.enabled || Weak.get watch 1 = None);
         check "m11t13: the nested thunk was released with its own line"
           (Justify.emit ctx inner < id_outer
-          && (Baguette_core.Debug.enabled || not (Explanation.is_forced inner)));
+          && (Baguette_core.Debug.enabled || not (Explanation.For_tests.is_forced inner))
+          );
         (* A CAPTURED node: the closure returns a tree holding [x], a value it did not
            build and which is held, and written, elsewhere. Its cell is made inside the
            thunk's emission and must stay, so that its holder still finds it. *)
@@ -2313,7 +2314,8 @@ let build_share_proof dir =
   Writer.set_level w 2;
   ignore (Justify.emit ctx (copy ()) : Writer.cid);
   Writer.set_level w 3;
-  ignore (Justify.emit ctx (Explanation.cut (copy ()) (copy ()) 1 2) : Writer.cid);
+  ignore
+    (Justify.emit ctx (Explanation.For_tests.cut (copy ()) (copy ()) 1 2) : Writer.cid);
   Justify.wipe_level ctx 1;
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits e [ ("x", 2); ("y", 1) ]));
   close_out oc;
@@ -2369,18 +2371,18 @@ let test_intern_m21t3 () =
   check "m21t3 intern: another coefficient is built fresh"
     (Explanation.term 2 (Explanation.model_row 7)
     != Explanation.term 2 (Explanation.model_row 7));
-  let late = !Explanation.intern_below + 3 in
+  let late = !Explanation.For_tests.intern_below + 3 in
   check "m21t3 intern: an id the writer had not handed out at [create] is built fresh"
     (Explanation.term 1 (Explanation.model_row late)
     != Explanation.term 1 (Explanation.model_row late));
-  let big = Explanation.intern_cap + 5 in
+  let big = Explanation.For_tests.intern_cap + 5 in
   check "m21t3 intern: an id above the cap is built fresh, and is the same citation"
     (match Explanation.term 1 (Explanation.model_row big) with
     | Explanation.Term (1, Explanation.Model_row i) -> i = big
     | _ -> false);
   let derivation ~fresh cx cy =
     let row id =
-      if fresh then Explanation.Term (1, Explanation.Model_row id)
+      if fresh then Explanation.Term (1, Explanation.For_tests.fresh_model_row id)
       else Explanation.term 1 (Explanation.model_row id)
     in
     Explanation.combine
@@ -2414,12 +2416,12 @@ let test_intern_m21t3 () =
    clause's literals and a written [Weaken]'s pairs are the pool's; (3) the proof a
    derivation writes is the same whether its citations are shared blocks or fresh ones;
    (4) [Explanation.forget] drops a flat, never-written tree and nothing else. The rules
-   (1) and (2) apply once the table holds [Explanation.share_from] nodes, so this test runs
+   (1) and (2) apply once the table holds [Explanation.For_tests.share_from] nodes, so this test runs
    with it at 0; [test_share_threshold_d0277] checks the default. *)
 let with_share_from n f =
-  let saved = !Explanation.share_from in
-  Explanation.share_from := n;
-  Fun.protect ~finally:(fun () -> Explanation.share_from := saved) f
+  let saved = !Explanation.For_tests.share_from in
+  Explanation.For_tests.share_from := n;
+  Fun.protect ~finally:(fun () -> Explanation.For_tests.share_from := saved) f
 
 let test_share_threshold_d0277 () =
   let c = Explanation.clause [ Lit.ge "x" 2 ] in
@@ -2523,7 +2525,8 @@ let test_shared_d0277 () =
   let flat = Explanation.deferred (fun () -> Explanation.combine [ lt (); lt () ] 1) in
   ignore (Explanation.force flat : Explanation.t);
   Explanation.forget flat;
-  check "d0277: forget drops a flat never-written tree" (not (Explanation.is_forced flat));
+  check "d0277: forget drops a flat never-written tree"
+    (not (Explanation.For_tests.is_forced flat));
   check "d0277: a forgotten thunk forces again to the same derivation"
     (Explanation.same_derivation (Explanation.force flat)
        (Explanation.combine [ lt (); lt () ] 1));
@@ -2533,7 +2536,7 @@ let test_shared_d0277 () =
   ignore (Explanation.force nested : Explanation.t);
   Explanation.forget nested;
   check "d0277: forget keeps a tree with a node below its head"
-    (Explanation.is_forced nested)
+    (Explanation.For_tests.is_forced nested)
 
 let () =
   test_model_row ();

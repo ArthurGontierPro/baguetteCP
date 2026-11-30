@@ -5,21 +5,8 @@
    This is the design centre of the project. Read docs/SPEC.md section 3.3 and
    docs/ARCHITECTURE.md section 4 before changing it.
 
-   A pruning has two halves (D-0026). WHICH FACTS justify it is declarative data in
-   lib/core/reason.ml; HOW the checker is convinced is this type. It is higher-order in
-   the sense D-0026 settled the open question of D-0003 with: [Combine] with a divisor,
-   [Weaken], [Model_row], and [Term (coeff, t)] recursing into another justification --
-   an explanation taking explanations as arguments. This type does not double as the
-   reason: no propagator projects an [Explanation.t] to get the bound facts a trace line
-   negates, and [Store.entry] carries no second, closure-valued reason channel beside it
-   (M2-T8 removed it). The one function that looks across the two halves is [owners],
-   which exists so that they can be CHECKED against each other instead of kept in
-   agreement by a comment.
-
-   Do not add a constructor without a decision record (D-0026 authorises the split, not
-   a new constructor), and when one is added, extend [force], [lits] and [to_string]
-   rather than adding a catch-all case: the exhaustiveness warning is what will find
-   every site that needs updating.
+   The contract -- the two halves of a pruning, the rule on constructors, and the types
+   with what each constructor means -- is in explanation.mli (M22-review-T8, D-0293).
 
    The sections below take the constructors in the order a reader meets them:
      [Model_row], [Combine] and its summands [Term] and [Weaken]: the derivation of a
@@ -1627,6 +1614,9 @@ and compute th =
 (* The line of a released thunk, or [No_line]. *)
 let line_of th = th.line
 
+(* Whether [th] was released (its line is written); [No_line] is not buildable outside. *)
+let is_released th = th.line <> No_line
+
 (* RELEASE [th]: record the line its derivation was written as and drop the tree (kept
    under BAGUETTE_DEBUG, see [force]). Since M11-complexity-T15 nothing else has to let go
    of the tree: every node of it carries its own line, and no table holds a node. *)
@@ -1890,4 +1880,27 @@ module Arena = struct
       a.len <- n)
 
   let clear a = truncate a 0
+end
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  let fresh_model_row id = Model_row id
+  let share_from = share_from
+  let linear = linear
+  let intern_cap = intern_cap
+  let intern_below = intern_below
+  let cut = cut
+  let lt_axiom_lits = lt_axiom_lits
+  let is_forced = is_forced
+  let peek = peek
+  let lits = lits
+  let top_weaken_owners = top_weaken_owners
+end
+
+(* [Justify]'s side of a node's line (the interface says why it is a submodule). *)
+module For_justify = struct
+  let line ~cid ~level ~epoch ~owner = Line { cid; level; epoch; owner }
+  let node_line = node_line
+  let set_node_line = set_node_line
+  let release = release
 end
