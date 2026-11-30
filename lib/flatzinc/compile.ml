@@ -1376,8 +1376,8 @@ let post_regular ctx pos (r : Model.regular) =
   Array.iter
     (fun f ->
       if f < 1 || f > nq then
-        Error.failf pos "builtin `%s`: the accepting state %d is outside 1..%d" builtin
-          f nq)
+        Error.failf pos "builtin `%s`: the accepting state %d is outside 1..%d" builtin f
+          nq)
     r.Model.r_final;
   if Array.length flags <> (n + 1) * nq then
     Error.failf pos
@@ -1644,9 +1644,7 @@ let post_inverse ctx pos (iv : Model.inverse) =
                 ((nx, nz, v), Encoding.add_cited_lemma encoding c)))
           (pairs is)
       in
-      let a =
-        Alldiff.make ~lemma_rows store encoding ~rows:[] (List.map Var.of_int is)
-      in
+      let a = Alldiff.make ~lemma_rows store encoding ~rows:[] (List.map Var.of_int is) in
       [
         (fun id ->
           Propagator.pack ~id (module Alldiff : Propagator.S with type t = Alldiff.t) a);
@@ -1690,9 +1688,8 @@ let post_member ctx pos (mb : Model.member) =
   let xs = Array.of_list mb.Model.mem_x and bs = Array.of_list mb.Model.mem_b in
   let n = Array.length xs in
   if Array.length bs <> n then
-    Error.failf pos
-      "builtin `%s`: %d selectors for %d positions; there must be one each" builtin
-      (Array.length bs) n;
+    Error.failf pos "builtin `%s`: %d selectors for %d positions; there must be one each"
+      builtin (Array.length bs) n;
   let letters =
     List.filter_map
       (function Model.Var i -> Some i | Model.Const _ -> None)
@@ -1860,9 +1857,7 @@ let post_table ctx pos (tb : Model.table) =
   if aliased then
     [
       (fun id ->
-        Propagator.pack ~id
-          (module Table.Aliased : Propagator.S with type t = Table.t)
-          p);
+        Propagator.pack ~id (module Table.Aliased : Propagator.S with type t = Table.t) p);
     ]
   else
     [
@@ -1890,8 +1885,8 @@ let post_circuit ctx pos (c : Model.circuit) =
   let n = Array.length xs and root = c.Model.cir_root in
   if n < 2 then Error.failf pos "builtin `%s`: fewer than two nodes" builtin;
   if Array.length ps <> n - 1 then
-    Error.failf pos "builtin `%s`: %d positions for %d nodes; there must be n - 1"
-      builtin (Array.length ps) n;
+    Error.failf pos "builtin `%s`: %d positions for %d nodes; there must be n - 1" builtin
+      (Array.length ps) n;
   let cell_of = function
     | Model.Const k -> Circuit.Fixed k
     | Model.Var i ->
@@ -2021,7 +2016,8 @@ let post_circuit ctx pos (c : Model.circuit) =
    ids handed back to the instance. The group's pick ([Maxmin.chosen]) reads the
    solution by FlatZinc name, which is all [Encoding] may see. A scope with no bits
    variable takes the per-value branch, byte for byte as before. *)
-let post_maxmin ctx pos ~(dir : Maxmin.dir) (mo : Model.operand) (xs : Model.operand list) =
+let post_maxmin ctx pos ~(dir : Maxmin.dir) (mo : Model.operand) (xs : Model.operand list)
+    =
   let { cx_on_bits = on_bits; cx_store = store; cx_encoding = encoding; _ } = ctx in
   let linear =
     List.concat_map
@@ -2036,9 +2032,7 @@ let post_maxmin ctx pos ~(dir : Maxmin.dir) (mo : Model.operand) (xs : Model.ope
     | Model.Const k -> View.const k
   in
   let on_bits_op = function Model.Var i -> on_bits.(i) | Model.Const _ -> false in
-  let selector =
-    Encoding.n_bits_vars encoding > 0 && List.exists on_bits_op (mo :: xs)
-  in
+  let selector = Encoding.n_bits_vars encoding > 0 && List.exists on_bits_op (mo :: xs) in
   let p =
     Maxmin.make
       ~shape:(if selector then `Selector else `Per_value)
@@ -2086,25 +2080,25 @@ let post_maxmin ctx pos ~(dir : Maxmin.dir) (mo : Model.operand) (xs : Model.ope
    built and posted by [Cumulative.make] itself -- one row per time point whose may-load
    exceeds the capacity, over the starts' ORDER literals, no auxiliary -- so this arm
    only maps operands and refuses negative constants with a position. *)
-let post_cumulative ctx pos (ss : Model.operand list) (ds : int array) (rs : int array) cap
-    =
+let post_cumulative ctx pos (ss : Model.operand list) (ds : int array) (rs : int array)
+    cap =
   let { cx_store = store; cx_encoding = encoding; _ } = ctx in
   if cap < 0 then
     Error.failf pos
-      "builtin `baguette_cumulative`: the capacity is %d; it must be >= 0 (mznlib \
-       routes a negative or variable capacity to std's decomposition)"
+      "builtin `baguette_cumulative`: the capacity is %d; it must be >= 0 (mznlib routes \
+       a negative or variable capacity to std's decomposition)"
       cap;
   Array.iter
     (fun d ->
       if d < 0 then
-        Error.failf pos
-          "builtin `baguette_cumulative`: a duration is %d; it must be >= 0" d)
+        Error.failf pos "builtin `baguette_cumulative`: a duration is %d; it must be >= 0"
+          d)
     ds;
   Array.iter
     (fun r ->
       if r < 0 then
-        Error.failf pos
-          "builtin `baguette_cumulative`: a resource is %d; it must be >= 0" r)
+        Error.failf pos "builtin `baguette_cumulative`: a resource is %d; it must be >= 0"
+          r)
     rs;
   let specs =
     List.mapi
@@ -2119,9 +2113,7 @@ let post_cumulative ctx pos (ss : Model.operand list) (ds : int array) (rs : int
   let p = Cumulative.make store encoding ~cap specs in
   [
     (fun id ->
-      Propagator.pack ~id
-        (module Cumulative : Propagator.S with type t = Cumulative.t)
-        p);
+      Propagator.pack ~id (module Cumulative : Propagator.S with type t = Cumulative.t) p);
   ]
 
 (* --------------------------------------------------------------- element (M4-T3)
@@ -2200,6 +2192,325 @@ let post_array_int_element ctx pos (idx : Model.operand) (values : int array)
           Propagator.pack ~id (module Element : Propagator.S with type t = Element.t) p);
       ]
 
+(* ------------------------------------------------------------- Booleans (M2) *)
+
+(* An operand a Boolean builtin requires to be Boolean. Checked *here*, not in
+   lib/flatzinc/builder.ml, because this is the first place the variable declarations
+   are in hand: the builder knows arity and shape, this knows types. Returned
+   unchanged so a caller can write [bool_operand ... op] where it would have written
+   [op] and cannot forget the check. *)
+let bool_operand ctx pos ~builtin ~what (op : Model.operand) : Model.operand =
+  let { cx_m = m; _ } = ctx in
+  (match op with
+  | Model.Const n -> if n <> 0 && n <> 1 then reject_non_bool_const pos ~builtin ~what n
+  | Model.Var i -> (
+      if i < 0 || i >= Model.nvars m then
+        Error.failf pos "internal: constraint mentions variable index %d, out of range" i
+      else
+        match (Model.var m i).Model.v_dom with
+        | Model.Dbool -> ()
+        | _ -> reject_non_bool_var pos ~builtin ~what (Model.var m i)));
+  op
+
+(* ------------------------------------------------------------- reification (M3)
+
+   Every reified builtin below is one call to [post_reif_le] or [post_reif_eq]. That
+   is roadmap M3-T4's whole claim (the author of a reification supplies only
+   enforce-hold, enforce-not-hold and entailment) made concrete on this side of the
+   boundary: the
+   five propagation cases of `b <-> C` are the dispatcher's
+   (lib/core/prop/reif.ml), and what is left here is posting the rows and choosing
+   an author. `int_ne_reif` differs from `int_eq_reif` by ONE argument, [~positive],
+   and `int_le_reif` from `int_lin_le_reif` by nothing but [difference_terms].
+
+   The degenerate cases are not an afterthought. A FlatZinc model is entitled to say
+   `int_le_reif(x, y, b)` where the declared domains already settle `x <= y`, and
+   then `b <-> C` is not a reification: it is `b = 1`. [Encoding]'s reification doors
+   refuse such a condition by name ([Encoding.Reif_constant], the check of M3-T1's
+   red-based reification definitions, which [Encoding.reif_rows] makes for the
+   identical reason) rather than emit two rows one of which
+   no longer mentions the reifier, so the decision is made HERE, from the same
+   declared bounds, and the model keeps its meaning: a unit row fixing the reifier,
+   and one [Linear] instance over it. *)
+
+(* The span of a normalised term list over the DECLARED domains -- the two numbers
+   every big-M below is computed from. Call [check_row] first: this is where the
+   products live that the arithmetic cap (M1-T23) is sized for. *)
+let term_span ctx nterms =
+  let { cx_bounds = bounds; _ } = ctx in
+  List.fold_left
+    (fun (lo, hi) (c, i) ->
+      let l, u = bounds.(i) in
+      if c >= 0 then (Checked.add lo (Checked.mul c l), Checked.add hi (Checked.mul c u))
+      else (Checked.add lo (Checked.mul c u), Checked.add hi (Checked.mul c l)))
+    (0, 0) nterms
+
+(* The reifier as a variable index, with the two things that make it one checked
+   here rather than inside [Encoding]: it is a `var bool` (a Boolean is the order
+   encoding on [0, 1], D-0007), and it does not occur in its own condition.
+   `b <-> C(b)` is not a definition -- [Encoding.reif_rows] raises
+   [Encoding.Reif_in_condition] for it -- and a term list mentioning the reifier would
+   also collide with the guard term the rows below append. *)
+let reifier_index ctx pos ~builtin nterms r =
+  let { cx_m = m; _ } = ctx in
+  match bool_operand ctx pos ~builtin ~what:"the reifier" r with
+  | Model.Const n -> Either.Left (n = 1)
+  | Model.Var ri ->
+      if List.exists (fun (_, i) -> i = ri) nterms then
+        Error.failf pos
+          "builtin `%s`: the reifier `%s` also occurs in the constraint it reifies, so \
+           `b <-> C(b)` is not a definition"
+          builtin (Model.var m ri).Model.v_name;
+      Either.Right ri
+
+(* One unit row and one [Linear] instance fixing a Boolean to [v]. The row is posted
+   because `conclusion SAT` re-checks the assignment against the .opb, so the .opb has
+   to be the model; the instance is posted because nothing else would establish the
+   value, and it justifies itself the ordinary D-0013 way over its own row (a bounds
+   conflict or pruning justified by weakening, dividing and adding). *)
+let post_fixed_bool ctx pos ri v =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let nterms = if v = 1 then [ (-1, ri) ] else [ (1, ri) ] in
+  let rhs = if v = 1 then -1 else 0 in
+  check_row ctx pos ~what:"this reified constant" nterms rhs;
+  let row_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs in
+  [ pack_linear ~mixed:None (Linear.make ~row_id store (prop_terms nterms) rhs) ]
+
+(* b <-> (sum a_i x_i <= rhs). Two rows, one instance. *)
+let post_reif_le ctx pos ~builtin ~pack nterms rhs r =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  check_row ctx pos ~what:"this reified linear inequality" nterms rhs;
+  match reifier_index ctx pos ~builtin nterms r with
+  | Either.Left true -> post_le ctx pos nterms rhs
+  | Either.Left false ->
+      post_le ctx pos (negate_terms nterms) (Checked.sub (Checked.neg rhs) 1)
+  | Either.Right ri ->
+      let lo, hi = term_span ctx nterms in
+      let k_fwd = Checked.sub hi rhs and k_bwd = Checked.add (Checked.sub rhs lo) 1 in
+      if k_fwd <= 0 then post_fixed_bool ctx pos ri 1
+      else if k_bwd <= 0 then post_fixed_bool ctx pos ri 0
+      else (
+        (* Both augmented rows, measured before either is posted -- the guard term is
+           a bool, so its contribution to the magnitude is its own coefficient. *)
+        check_row ctx pos ~what:"this reified linear inequality"
+          (nterms @ [ (k_fwd, ri) ])
+          (Checked.add rhs k_fwd);
+        check_row ctx pos ~what:"this reified linear inequality"
+          (negate_terms nterms @ [ (Checked.neg k_bwd, ri) ])
+          (Checked.sub (Checked.neg rhs) 1);
+        let fwd_id, bwd_id, k_fwd, k_bwd =
+          Encoding.add_int_lin_le_reif_rows encoding (opb_terms ctx pos nterms) rhs
+            ~reifier:(name_of ctx pos ri)
+        in
+        [
+          pack
+            (Reif_lin_le.make ~fwd_id ~bwd_id ~k_fwd ~k_bwd store (prop_terms nterms) rhs
+               ~reifier:(Var.of_int ri));
+        ])
+
+(* b <-> (sum a_i x_i = rhs) when [positive], b <-> (sum <> rhs) when not. Four rows
+   and one .opb-only auxiliary Boolean; one instance. *)
+let post_reif_eq ctx pos ~builtin ~pack ~positive nterms rhs r =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  check_row ctx pos ~what:"this reified linear equality" nterms rhs;
+  match reifier_index ctx pos ~builtin nterms r with
+  | Either.Left b ->
+      if b = positive then post_eq ctx pos nterms rhs
+      else post_ne ctx pos nterms rhs ~pack:pack_lin_ne
+  | Either.Right ri ->
+      let lo, hi = term_span ctx nterms in
+      let k_le = Checked.sub hi rhs and k_ge = Checked.sub rhs lo in
+      if k_le < 0 || k_ge < 0 then post_fixed_bool ctx pos ri (if positive then 0 else 1)
+      else if k_le = 0 && k_ge = 0 then
+        post_fixed_bool ctx pos ri (if positive then 1 else 0)
+      else
+        let g = Stdlib.max 1 in
+        check_row ctx pos ~what:"this reified linear equality"
+          (nterms @ [ (g k_le, ri) ])
+          (Checked.add rhs (g k_le));
+        check_row ctx pos ~what:"this reified linear equality"
+          (negate_terms nterms @ [ (g k_ge, ri) ])
+          (Checked.add (Checked.neg rhs) (g k_ge));
+        let r =
+          Encoding.add_int_lin_eq_reif encoding (opb_terms ctx pos nterms) rhs
+            ~reifier:(name_of ctx pos ri) ~pos:positive
+        in
+        (* M8-bits-encoding-T3 (D-0134 section 8): over a bits scope A's and B's ids are
+           the instance's, its disequality pieces derived through them
+           (lib/core/prop/reif_lin_eq.ml); otherwise dropped, as [post_ne] drops its
+           pair's. *)
+        let rows =
+          if mixed ctx nterms then
+            Some
+              {
+                Reif_lin_eq.a_id = r.Encoding.a_id;
+                b_id = r.Encoding.b_id;
+                big_a = r.Encoding.big_a;
+                big_b = r.Encoding.big_b;
+              }
+          else None
+        in
+        [
+          pack
+            (Reif_lin_eq.make ?rows ~le_id:r.Encoding.le_id ~ge_id:r.Encoding.ge_id
+               ~k_le:r.Encoding.k_le ~k_ge:r.Encoding.k_ge ~positive store
+               (prop_terms nterms) rhs ~reifier:(Var.of_int ri));
+        ]
+
+(* One clause -- a list of (operand, polarity) pairs -- as one .opb row and (unless it
+   is already satisfied) one propagator instance.
+
+   The row. A clause over Boolean variables is a linear inequality over the same
+   variables, so it goes through [Encoding.add_int_lin_le] like every other row rather
+   than through a second, clause-shaped door:
+
+       x_1 \/ ... \/ x_p \/ ~y_1 \/ ... \/ ~y_q
+     is  sum_i x_i + sum_j (1 - y_j) >= 1
+     is  -sum_i x_i + sum_j y_j <= q - 1
+
+   and the order-encoding expansion of that, over variables declared on [0, 1], is
+   literally the clause: `+1 x_1_ge_1 ... +1 ~y_1_ge_1 ... >= 1`. That is what makes
+   lib/core/prop/clause.ml's [rup] close in a single unit propagation, and it is
+   why nothing here needs [Opb.clause]: one door into the .opb means one expansion to
+   keep right.
+
+   Constants. [k] counts the *constant* literals that are true. Each of them weakens
+   the row by one, which is the same `k` appearing in the right-hand side above with
+   the constant terms folded out, so the row stays an exact statement of the
+   constraint rather than a stronger one.
+
+   When k >= 1 the clause is a tautology and **no propagator is posted**. This is the
+   one place the row and the instance deliberately part company, and the asymmetry is
+   load-bearing rather than an optimisation: a [Bool_clause.t] over the *remaining*
+   variable literals would assert that one of them is true, which the constraint does
+   not say, and would prune values that are in solutions. The row is still posted,
+   because `conclusion SAT` re-checks the assignment against the .opb and the .opb
+   should be the model; a vacuous row costs one line and says something true.
+
+   When k = 0 and there are no variable literals either, the row is the empty sum
+   `>= 1 ;` -- false -- and the propagator is [Bool_clause.make]'s empty clause, which
+   conflicts immediately with [Explanation.clause []]. That is the ground-constraint
+   argument above, reached from the Boolean side; `bool_clause([], [])` is a legal
+   unsatisfiable model and needs no special case. *)
+let post_clause ctx pos ~builtin ~what ~pack (lits : (Model.operand * bool) list) =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let k = ref 0 and vlits_rev = ref [] in
+  List.iter
+    (fun (op, positive) ->
+      match bool_operand ctx pos ~builtin ~what op with
+      | Model.Const n -> if n = 1 = positive then incr k
+      | Model.Var i -> vlits_rev := (i, positive) :: !vlits_rev)
+    lits;
+  let vlits = List.rev !vlits_rev in
+  let q = List.length (List.filter (fun (_, positive) -> not positive) vlits) in
+  let nterms =
+    normalise_terms
+      (List.map (fun (i, positive) -> ((if positive then -1 else 1), i)) vlits)
+  in
+  let rhs = !k + q - 1 in
+  check_row ctx pos ~what:"this Boolean clause" nterms rhs;
+  ignore (Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs : int);
+  if !k > 0 then []
+  else
+    [
+      pack
+        (Bool_clause.make store
+           (List.map (fun (i, positive) -> (Var.of_int i, positive)) vlits));
+    ]
+
+(* The four clause decompositions. Each posts its clauses in a fixed order, through
+   [let] bindings rather than by relying on the evaluation order of [@] or of a
+   constructor's arguments, which OCaml leaves unspecified: every [post_clause] call
+   appends a row to the .opb, so the order they run in is the order of the ids the
+   proof cites. Getting that wrong would not fail to compile and would not fail a
+   unit test -- it would shift every later id.
+
+   One instance per clause is D-0027 point 3's default (D-0011 is a rule about naming
+   rows, not about counting them, so several instances per builtin are allowed) and
+   loses nothing here: unit
+   propagation over these clauses is domain consistent for the whole reified
+   constraint, which a fused propagator could not improve on. *)
+let clause ctx ~builtin ~pack pos lits =
+  post_clause ctx pos ~builtin ~what:"every argument" ~pack lits
+
+(* r <-> (x_1 \/ ... \/ x_n):  (~r \/ x_1 \/ ... \/ x_n)  and  (r \/ ~x_i) for each i.
+   An empty [xs] leaves the unit (~r), which forces r false -- the identity of the
+   connective, with no empty-array case to write. *)
+let post_array_bool_or ctx pos xs r =
+  let builtin = "array_bool_or" and pack = pack_array_bool_or in
+  let forward =
+    clause ctx ~builtin ~pack pos ((r, false) :: List.map (fun x -> (x, true)) xs)
+  in
+  let backward =
+    List.concat_map (fun x -> clause ctx ~builtin ~pack pos [ (r, true); (x, false) ]) xs
+  in
+  forward @ backward
+
+(* r <-> (x_1 /\ ... /\ x_n):  (~r \/ x_i) for each i  and  (r \/ ~x_1 \/ ... \/ ~x_n).
+   An empty [xs] leaves the unit (r), which forces r true. *)
+let post_array_bool_and ctx pos xs r =
+  let builtin = "array_bool_and" and pack = pack_array_bool_and in
+  let forward =
+    List.concat_map (fun x -> clause ctx ~builtin ~pack pos [ (r, false); (x, true) ]) xs
+  in
+  let backward =
+    clause ctx ~builtin ~pack pos ((r, true) :: List.map (fun x -> (x, false)) xs)
+  in
+  forward @ backward
+
+let post_bool_eq ctx pos a b =
+  let builtin = "bool_eq" and pack = pack_bool_eq in
+  let fwd = clause ctx ~builtin ~pack pos [ (a, false); (b, true) ] in
+  let bwd = clause ctx ~builtin ~pack pos [ (a, true); (b, false) ] in
+  fwd @ bwd
+
+let post_bool_not ctx pos a b =
+  let builtin = "bool_not" and pack = pack_bool_not in
+  let fwd = clause ctx ~builtin ~pack pos [ (a, true); (b, true) ] in
+  let bwd = clause ctx ~builtin ~pack pos [ (a, false); (b, false) ] in
+  fwd @ bwd
+
+(* bool2int(b, x) is x = b, so it posts the two rows an equality posts -- row LE
+   `x - b <= 0` first, row GE `b - x <= 0` second, which is the order
+   lib/core/prop/bool2int.ml's header names them in and the order its worked RUP
+   checks assume.
+
+   Two instances or one. When both operands are variables the instance is
+   [Bool2int.t], whose reasons are O(1) clauses rather than D-0013's weaken-divide-add
+   [pol]; D-0028 measured what the [pol] route costs and `bool2int` is precisely where
+   a wide integer meets a Boolean, so the [Weaken] chain would be one literal per value
+   of the integer's *declared* width, per pruning, for a constraint that immediately
+   confines it to {0, 1}. When either side is a constant there is nothing to channel:
+   the constraint is an ordinary ground equality and [post_eq] already states it
+   exactly, with two [Linear] instances over a term list of length at most one. Writing
+   a Boolean special case for that would be a second implementation of `x = c`. *)
+let post_bool2int ctx pos b x =
+  let { cx_on_bits = on_bits; cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let b = bool_operand ctx pos ~builtin:"bool2int" ~what:"the first argument" b in
+  match (b, x) with
+  | Model.Var bi, Model.Var xi when on_bits.(xi) ->
+      (* M8-bits-encoding-T3 continuation: the same two rows, a [Linear] over each
+         ([Bool2int_row]'s header says why). *)
+      let nterms = normalise_terms [ (1, xi); (-1, bi) ] in
+      check_row ctx pos ~what:"this bool2int channelling" nterms 0;
+      let le_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) 0 in
+      let ge_id =
+        Encoding.add_int_lin_le encoding (opb_terms ctx pos (negate_terms nterms)) 0
+      in
+      let le, ge = Lin_eq.make ~le_id ~ge_id store (prop_terms nterms) 0 in
+      let bits_n = Encoding.bits_n encoding in
+      [ pack_bool2int_row ~bits_n le; pack_bool2int_row ~bits_n ge ]
+  | Model.Var bi, Model.Var xi ->
+      let nterms = normalise_terms [ (1, xi); (-1, bi) ] in
+      check_row ctx pos ~what:"this bool2int channelling" nterms 0;
+      ignore (Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) 0 : int);
+      ignore
+        (Encoding.add_int_lin_le encoding (opb_terms ctx pos (negate_terms nterms)) 0
+          : int);
+      [ pack_bool2int (Bool2int.make store ~b:(Var.of_int bi) ~x:(Var.of_int xi)) ]
+  | _ ->
+      let terms, rhs = difference_terms x b ~offset:0 in
+      post_eq ctx pos (normalise_terms terms) rhs
 
 (* ============================================ end of the mznlib globals (M7-T28 on) *)
 let compile (m : Model.t) : t =
@@ -2419,328 +2730,6 @@ let compile (m : Model.t) : t =
     }
   in
 
-  (* ------------------------------------------------------------- Booleans (M2) *)
-
-  (* An operand a Boolean builtin requires to be Boolean. Checked *here*, not in
-     lib/flatzinc/builder.ml, because this is the first place the variable declarations
-     are in hand: the builder knows arity and shape, this knows types. Returned
-     unchanged so a caller can write [bool_operand ... op] where it would have written
-     [op] and cannot forget the check. *)
-  let bool_operand pos ~builtin ~what (op : Model.operand) : Model.operand =
-    (match op with
-    | Model.Const n -> if n <> 0 && n <> 1 then reject_non_bool_const pos ~builtin ~what n
-    | Model.Var i -> (
-        if i < 0 || i >= Model.nvars m then
-          Error.failf pos "internal: constraint mentions variable index %d, out of range"
-            i
-        else
-          match (Model.var m i).Model.v_dom with
-          | Model.Dbool -> ()
-          | _ -> reject_non_bool_var pos ~builtin ~what (Model.var m i)));
-    op
-  in
-
-  (* ------------------------------------------------------------- reification (M3)
-
-     Every reified builtin below is one call to [post_reif_le] or [post_reif_eq]. That
-     is roadmap M3-T4's whole claim (the author of a reification supplies only
-     enforce-hold, enforce-not-hold and entailment) made concrete on this side of the
-     boundary: the
-     five propagation cases of `b <-> C` are the dispatcher's
-     (lib/core/prop/reif.ml), and what is left here is posting the rows and choosing
-     an author. `int_ne_reif` differs from `int_eq_reif` by ONE argument, [~positive],
-     and `int_le_reif` from `int_lin_le_reif` by nothing but [difference_terms].
-
-     The degenerate cases are not an afterthought. A FlatZinc model is entitled to say
-     `int_le_reif(x, y, b)` where the declared domains already settle `x <= y`, and
-     then `b <-> C` is not a reification: it is `b = 1`. [Encoding]'s reification doors
-     refuse such a condition by name ([Encoding.Reif_constant], the check of M3-T1's
-     red-based reification definitions, which [Encoding.reif_rows] makes for the
-     identical reason) rather than emit two rows one of which
-     no longer mentions the reifier, so the decision is made HERE, from the same
-     declared bounds, and the model keeps its meaning: a unit row fixing the reifier,
-     and one [Linear] instance over it. *)
-
-  (* The span of a normalised term list over the DECLARED domains -- the two numbers
-     every big-M below is computed from. Call [check_row] first: this is where the
-     products live that the arithmetic cap (M1-T23) is sized for. *)
-  let term_span nterms =
-    List.fold_left
-      (fun (lo, hi) (c, i) ->
-        let l, u = bounds.(i) in
-        if c >= 0 then (Checked.add lo (Checked.mul c l), Checked.add hi (Checked.mul c u))
-        else (Checked.add lo (Checked.mul c u), Checked.add hi (Checked.mul c l)))
-      (0, 0) nterms
-  in
-  (* The reifier as a variable index, with the two things that make it one checked
-     here rather than inside [Encoding]: it is a `var bool` (a Boolean is the order
-     encoding on [0, 1], D-0007), and it does not occur in its own condition.
-     `b <-> C(b)` is not a definition -- [Encoding.reif_rows] raises
-     [Encoding.Reif_in_condition] for it -- and a term list mentioning the reifier would
-     also collide with the guard term the rows below append. *)
-  let reifier_index pos ~builtin nterms r =
-    match bool_operand pos ~builtin ~what:"the reifier" r with
-    | Model.Const n -> Either.Left (n = 1)
-    | Model.Var ri ->
-        if List.exists (fun (_, i) -> i = ri) nterms then
-          Error.failf pos
-            "builtin `%s`: the reifier `%s` also occurs in the constraint it reifies, so \
-             `b <-> C(b)` is not a definition"
-            builtin (Model.var m ri).Model.v_name;
-        Either.Right ri
-  in
-  (* One unit row and one [Linear] instance fixing a Boolean to [v]. The row is posted
-     because `conclusion SAT` re-checks the assignment against the .opb, so the .opb has
-     to be the model; the instance is posted because nothing else would establish the
-     value, and it justifies itself the ordinary D-0013 way over its own row (a bounds
-     conflict or pruning justified by weakening, dividing and adding). *)
-  let post_fixed_bool pos ri v =
-    let nterms = if v = 1 then [ (-1, ri) ] else [ (1, ri) ] in
-    let rhs = if v = 1 then -1 else 0 in
-    check_row ctx pos ~what:"this reified constant" nterms rhs;
-    let row_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs in
-    [ pack_linear ~mixed:None (Linear.make ~row_id store (prop_terms nterms) rhs) ]
-  in
-  (* b <-> (sum a_i x_i <= rhs). Two rows, one instance. *)
-  let post_reif_le pos ~builtin ~pack nterms rhs r =
-    check_row ctx pos ~what:"this reified linear inequality" nterms rhs;
-    match reifier_index pos ~builtin nterms r with
-    | Either.Left true -> post_le ctx pos nterms rhs
-    | Either.Left false ->
-        post_le ctx pos (negate_terms nterms) (Checked.sub (Checked.neg rhs) 1)
-    | Either.Right ri ->
-        let lo, hi = term_span nterms in
-        let k_fwd = Checked.sub hi rhs and k_bwd = Checked.add (Checked.sub rhs lo) 1 in
-        if k_fwd <= 0 then post_fixed_bool pos ri 1
-        else if k_bwd <= 0 then post_fixed_bool pos ri 0
-        else (
-          (* Both augmented rows, measured before either is posted -- the guard term is
-             a bool, so its contribution to the magnitude is its own coefficient. *)
-          check_row ctx pos ~what:"this reified linear inequality"
-            (nterms @ [ (k_fwd, ri) ])
-            (Checked.add rhs k_fwd);
-          check_row ctx pos ~what:"this reified linear inequality"
-            (negate_terms nterms @ [ (Checked.neg k_bwd, ri) ])
-            (Checked.sub (Checked.neg rhs) 1);
-          let fwd_id, bwd_id, k_fwd, k_bwd =
-            Encoding.add_int_lin_le_reif_rows encoding (opb_terms ctx pos nterms) rhs
-              ~reifier:(name_of ctx pos ri)
-          in
-          [
-            pack
-              (Reif_lin_le.make ~fwd_id ~bwd_id ~k_fwd ~k_bwd store (prop_terms nterms)
-                 rhs ~reifier:(Var.of_int ri));
-          ])
-  in
-  (* b <-> (sum a_i x_i = rhs) when [positive], b <-> (sum <> rhs) when not. Four rows
-     and one .opb-only auxiliary Boolean; one instance. *)
-  let post_reif_eq pos ~builtin ~pack ~positive nterms rhs r =
-    check_row ctx pos ~what:"this reified linear equality" nterms rhs;
-    match reifier_index pos ~builtin nterms r with
-    | Either.Left b ->
-        if b = positive then post_eq ctx pos nterms rhs
-        else post_ne ctx pos nterms rhs ~pack:pack_lin_ne
-    | Either.Right ri ->
-        let lo, hi = term_span nterms in
-        let k_le = Checked.sub hi rhs and k_ge = Checked.sub rhs lo in
-        if k_le < 0 || k_ge < 0 then post_fixed_bool pos ri (if positive then 0 else 1)
-        else if k_le = 0 && k_ge = 0 then
-          post_fixed_bool pos ri (if positive then 1 else 0)
-        else
-          let g = Stdlib.max 1 in
-          check_row ctx pos ~what:"this reified linear equality"
-            (nterms @ [ (g k_le, ri) ])
-            (Checked.add rhs (g k_le));
-          check_row ctx pos ~what:"this reified linear equality"
-            (negate_terms nterms @ [ (g k_ge, ri) ])
-            (Checked.add (Checked.neg rhs) (g k_ge));
-          let r =
-            Encoding.add_int_lin_eq_reif encoding (opb_terms ctx pos nterms) rhs
-              ~reifier:(name_of ctx pos ri) ~pos:positive
-          in
-          (* M8-bits-encoding-T3 (D-0134 section 8): over a bits scope A's and B's ids are
-             the instance's, its disequality pieces derived through them
-             (lib/core/prop/reif_lin_eq.ml); otherwise dropped, as [post_ne] drops its
-             pair's. *)
-          let rows =
-            if mixed ctx nterms then
-              Some
-                {
-                  Reif_lin_eq.a_id = r.Encoding.a_id;
-                  b_id = r.Encoding.b_id;
-                  big_a = r.Encoding.big_a;
-                  big_b = r.Encoding.big_b;
-                }
-            else None
-          in
-          [
-            pack
-              (Reif_lin_eq.make ?rows ~le_id:r.Encoding.le_id ~ge_id:r.Encoding.ge_id
-                 ~k_le:r.Encoding.k_le ~k_ge:r.Encoding.k_ge ~positive store
-                 (prop_terms nterms) rhs ~reifier:(Var.of_int ri));
-          ]
-  in
-
-  (* One clause -- a list of (operand, polarity) pairs -- as one .opb row and (unless it
-     is already satisfied) one propagator instance.
-
-     The row. A clause over Boolean variables is a linear inequality over the same
-     variables, so it goes through [Encoding.add_int_lin_le] like every other row rather
-     than through a second, clause-shaped door:
-
-         x_1 \/ ... \/ x_p \/ ~y_1 \/ ... \/ ~y_q
-       is  sum_i x_i + sum_j (1 - y_j) >= 1
-       is  -sum_i x_i + sum_j y_j <= q - 1
-
-     and the order-encoding expansion of that, over variables declared on [0, 1], is
-     literally the clause: `+1 x_1_ge_1 ... +1 ~y_1_ge_1 ... >= 1`. That is what makes
-     lib/core/prop/clause.ml's [rup] close in a single unit propagation, and it is
-     why nothing here needs [Opb.clause]: one door into the .opb means one expansion to
-     keep right.
-
-     Constants. [k] counts the *constant* literals that are true. Each of them weakens
-     the row by one, which is the same `k` appearing in the right-hand side above with
-     the constant terms folded out, so the row stays an exact statement of the
-     constraint rather than a stronger one.
-
-     When k >= 1 the clause is a tautology and **no propagator is posted**. This is the
-     one place the row and the instance deliberately part company, and the asymmetry is
-     load-bearing rather than an optimisation: a [Bool_clause.t] over the *remaining*
-     variable literals would assert that one of them is true, which the constraint does
-     not say, and would prune values that are in solutions. The row is still posted,
-     because `conclusion SAT` re-checks the assignment against the .opb and the .opb
-     should be the model; a vacuous row costs one line and says something true.
-
-     When k = 0 and there are no variable literals either, the row is the empty sum
-     `>= 1 ;` -- false -- and the propagator is [Bool_clause.make]'s empty clause, which
-     conflicts immediately with [Explanation.clause []]. That is the ground-constraint
-     argument above, reached from the Boolean side; `bool_clause([], [])` is a legal
-     unsatisfiable model and needs no special case. *)
-  let post_clause pos ~builtin ~what ~pack (lits : (Model.operand * bool) list) =
-    let k = ref 0 and vlits_rev = ref [] in
-    List.iter
-      (fun (op, positive) ->
-        match bool_operand pos ~builtin ~what op with
-        | Model.Const n -> if n = 1 = positive then incr k
-        | Model.Var i -> vlits_rev := (i, positive) :: !vlits_rev)
-      lits;
-    let vlits = List.rev !vlits_rev in
-    let q = List.length (List.filter (fun (_, positive) -> not positive) vlits) in
-    let nterms =
-      normalise_terms
-        (List.map (fun (i, positive) -> ((if positive then -1 else 1), i)) vlits)
-    in
-    let rhs = !k + q - 1 in
-    check_row ctx pos ~what:"this Boolean clause" nterms rhs;
-    ignore (Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs : int);
-    if !k > 0 then []
-    else
-      [
-        pack
-          (Bool_clause.make store
-             (List.map (fun (i, positive) -> (Var.of_int i, positive)) vlits));
-      ]
-  in
-
-  (* The four clause decompositions. Each posts its clauses in a fixed order, through
-     [let] bindings rather than by relying on the evaluation order of [@] or of a
-     constructor's arguments, which OCaml leaves unspecified: every [post_clause] call
-     appends a row to the .opb, so the order they run in is the order of the ids the
-     proof cites. Getting that wrong would not fail to compile and would not fail a
-     unit test -- it would shift every later id.
-
-     One instance per clause is D-0027 point 3's default (D-0011 is a rule about naming
-     rows, not about counting them, so several instances per builtin are allowed) and
-     loses nothing here: unit
-     propagation over these clauses is domain consistent for the whole reified
-     constraint, which a fused propagator could not improve on. *)
-  let clause ~builtin ~pack pos lits =
-    post_clause pos ~builtin ~what:"every argument" ~pack lits
-  in
-
-  (* r <-> (x_1 \/ ... \/ x_n):  (~r \/ x_1 \/ ... \/ x_n)  and  (r \/ ~x_i) for each i.
-     An empty [xs] leaves the unit (~r), which forces r false -- the identity of the
-     connective, with no empty-array case to write. *)
-  let post_array_bool_or pos xs r =
-    let builtin = "array_bool_or" and pack = pack_array_bool_or in
-    let forward =
-      clause ~builtin ~pack pos ((r, false) :: List.map (fun x -> (x, true)) xs)
-    in
-    let backward =
-      List.concat_map (fun x -> clause ~builtin ~pack pos [ (r, true); (x, false) ]) xs
-    in
-    forward @ backward
-  in
-
-  (* r <-> (x_1 /\ ... /\ x_n):  (~r \/ x_i) for each i  and  (r \/ ~x_1 \/ ... \/ ~x_n).
-     An empty [xs] leaves the unit (r), which forces r true. *)
-  let post_array_bool_and pos xs r =
-    let builtin = "array_bool_and" and pack = pack_array_bool_and in
-    let forward =
-      List.concat_map (fun x -> clause ~builtin ~pack pos [ (r, false); (x, true) ]) xs
-    in
-    let backward =
-      clause ~builtin ~pack pos ((r, true) :: List.map (fun x -> (x, false)) xs)
-    in
-    forward @ backward
-  in
-
-  let post_bool_eq pos a b =
-    let builtin = "bool_eq" and pack = pack_bool_eq in
-    let fwd = clause ~builtin ~pack pos [ (a, false); (b, true) ] in
-    let bwd = clause ~builtin ~pack pos [ (a, true); (b, false) ] in
-    fwd @ bwd
-  in
-
-  let post_bool_not pos a b =
-    let builtin = "bool_not" and pack = pack_bool_not in
-    let fwd = clause ~builtin ~pack pos [ (a, true); (b, true) ] in
-    let bwd = clause ~builtin ~pack pos [ (a, false); (b, false) ] in
-    fwd @ bwd
-  in
-
-  (* bool2int(b, x) is x = b, so it posts the two rows an equality posts -- row LE
-     `x - b <= 0` first, row GE `b - x <= 0` second, which is the order
-     lib/core/prop/bool2int.ml's header names them in and the order its worked RUP
-     checks assume.
-
-     Two instances or one. When both operands are variables the instance is
-     [Bool2int.t], whose reasons are O(1) clauses rather than D-0013's weaken-divide-add
-     [pol]; D-0028 measured what the [pol] route costs and `bool2int` is precisely where
-     a wide integer meets a Boolean, so the [Weaken] chain would be one literal per value
-     of the integer's *declared* width, per pruning, for a constraint that immediately
-     confines it to {0, 1}. When either side is a constant there is nothing to channel:
-     the constraint is an ordinary ground equality and [post_eq] already states it
-     exactly, with two [Linear] instances over a term list of length at most one. Writing
-     a Boolean special case for that would be a second implementation of `x = c`. *)
-  let post_bool2int pos b x =
-    let b = bool_operand pos ~builtin:"bool2int" ~what:"the first argument" b in
-    match (b, x) with
-    | Model.Var bi, Model.Var xi when on_bits.(xi) ->
-        (* M8-bits-encoding-T3 continuation: the same two rows, a [Linear] over each
-           ([Bool2int_row]'s header says why). *)
-        let nterms = normalise_terms [ (1, xi); (-1, bi) ] in
-        check_row ctx pos ~what:"this bool2int channelling" nterms 0;
-        let le_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) 0 in
-        let ge_id =
-          Encoding.add_int_lin_le encoding (opb_terms ctx pos (negate_terms nterms)) 0
-        in
-        let le, ge = Lin_eq.make ~le_id ~ge_id store (prop_terms nterms) 0 in
-        let bits_n = Encoding.bits_n encoding in
-        [ pack_bool2int_row ~bits_n le; pack_bool2int_row ~bits_n ge ]
-    | Model.Var bi, Model.Var xi ->
-        let nterms = normalise_terms [ (1, xi); (-1, bi) ] in
-        check_row ctx pos ~what:"this bool2int channelling" nterms 0;
-        ignore (Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) 0 : int);
-        ignore
-          (Encoding.add_int_lin_le encoding (opb_terms ctx pos (negate_terms nterms)) 0
-            : int);
-        [ pack_bool2int (Bool2int.make store ~b:(Var.of_int bi) ~x:(Var.of_int xi)) ]
-    | _ ->
-        let terms, rhs = difference_terms x b ~offset:0 in
-        post_eq ctx pos (normalise_terms terms) rhs
-  in
-
   (* ---------------------------------------------------------------- arithmetic (M4)
 
      lib/core/prop/arith.ml's header is the specification of what is posted here and
@@ -2793,7 +2782,7 @@ let compile (m : Model.t) : t =
   (* `b <-> e >= k`, as the [int_lin_le_reif] `b <-> (-e <= -k)`. *)
   let post_ge_def pos ~builtin ~pack (e : Model.operand) k b =
     let terms, rhs = difference_terms (Model.Const 0) e ~offset:(Checked.neg k) in
-    post_reif_le pos ~builtin ~pack (normalise_terms terms) rhs (Model.Var b)
+    post_reif_le ctx pos ~builtin ~pack (normalise_terms terms) rhs (Model.Var b)
   in
   let post_aux_defs pos ~builtin ~pack (x : Model.operand) (y : Model.operand)
       (aux : Model.aux) =
@@ -2963,27 +2952,27 @@ let compile (m : Model.t) : t =
                 let terms, rhs = difference_terms a b ~offset:0 in
                 post_ne ctx pos (normalise_terms terms) rhs ~pack:pack_ne
             | Model.Bool_clause (ps, ns) ->
-                clause ~builtin:"bool_clause" ~pack:pack_bool_clause pos
+                clause ctx ~builtin:"bool_clause" ~pack:pack_bool_clause pos
                   (List.map (fun o -> (o, true)) ps @ List.map (fun o -> (o, false)) ns)
-            | Model.Array_bool_or (xs, r) -> post_array_bool_or pos xs r
-            | Model.Array_bool_and (xs, r) -> post_array_bool_and pos xs r
-            | Model.Bool2int (b, x) -> post_bool2int pos b x
-            | Model.Bool_eq (a, b) -> post_bool_eq pos a b
-            | Model.Bool_not (a, b) -> post_bool_not pos a b
+            | Model.Array_bool_or (xs, r) -> post_array_bool_or ctx pos xs r
+            | Model.Array_bool_and (xs, r) -> post_array_bool_and ctx pos xs r
+            | Model.Bool2int (b, x) -> post_bool2int ctx pos b x
+            | Model.Bool_eq (a, b) -> post_bool_eq ctx pos a b
+            | Model.Bool_not (a, b) -> post_bool_not ctx pos a b
             | Model.Int_lin_le_reif (terms, rhs, r) ->
-                post_reif_le pos ~builtin:"int_lin_le_reif" ~pack:pack_int_lin_le_reif
+                post_reif_le ctx pos ~builtin:"int_lin_le_reif" ~pack:pack_int_lin_le_reif
                   (normalise_terms terms) rhs r
             | Model.Int_le_reif (a, b, r) ->
                 let terms, rhs = difference_terms a b ~offset:0 in
-                post_reif_le pos ~builtin:"int_le_reif" ~pack:pack_int_le_reif
+                post_reif_le ctx pos ~builtin:"int_le_reif" ~pack:pack_int_le_reif
                   (normalise_terms terms) rhs r
             | Model.Int_eq_reif (a, b, r) ->
                 let terms, rhs = difference_terms a b ~offset:0 in
-                post_reif_eq pos ~builtin:"int_eq_reif" ~pack:pack_int_eq_reif
+                post_reif_eq ctx pos ~builtin:"int_eq_reif" ~pack:pack_int_eq_reif
                   ~positive:true (normalise_terms terms) rhs r
             | Model.Int_ne_reif (a, b, r) ->
                 let terms, rhs = difference_terms a b ~offset:0 in
-                post_reif_eq pos ~builtin:"int_ne_reif" ~pack:pack_int_ne_reif
+                post_reif_eq ctx pos ~builtin:"int_ne_reif" ~pack:pack_int_ne_reif
                   ~positive:false (normalise_terms terms) rhs r
             (* One table of shared term records per constraint (D-0276,
                [Linear.with_shared_terms]): the rows and the runs are the same. *)
@@ -2998,8 +2987,10 @@ let compile (m : Model.t) : t =
                 post_global_cardinality ctx pos xs cover counts
             | Model.Cumulative (ss, ds, rs, cap) -> post_cumulative ctx pos ss ds rs cap
             | Model.Array_int_element (i, vs, c) -> post_array_int_element ctx pos i vs c
-            | Model.Array_int_maximum (mo, xs) -> post_maxmin ctx pos ~dir:Maxmin.Max mo xs
-            | Model.Array_int_minimum (mo, xs) -> post_maxmin ctx pos ~dir:Maxmin.Min mo xs
+            | Model.Array_int_maximum (mo, xs) ->
+                post_maxmin ctx pos ~dir:Maxmin.Max mo xs
+            | Model.Array_int_minimum (mo, xs) ->
+                post_maxmin ctx pos ~dir:Maxmin.Min mo xs
             | Model.Regular r -> post_regular ctx pos r (* M7-T28, D-0146 *)
             | Model.Inverse iv -> post_inverse ctx pos iv (* M7-T28, D-0151 *)
             | Model.Member mb -> post_member ctx pos mb (* M7-T28, D-0159 *)
