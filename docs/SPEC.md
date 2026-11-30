@@ -197,6 +197,12 @@ so that a short limit still reaches the search and its proof. Such a run prints 
 when the `.opb` was complete; before that there is no model file to check a proof against,
 and stderr says the proof is INCOMPLETE or was not written. This is the one stop whose proof
 is not a checked artefact.
+*(Amended 2026-11-30, M22-review-bugs, D-0278.)* Inside the search the limit is also asked
+inside one long step, with or without a proof: a conflict's analysis and a propagator's own
+loop stop there as between two nodes (the same output, `at=analysis` or `at=propagation`). The
+tolerance is therefore the same in every phase and in both modes: a run given `--time-limit S`
+ends within S plus one second before the search, and within S plus the length of one polled
+step in it (D-0278 measures both).
 
 **The MiniZinc standard flags** *(normative, M7-T32, D-0150, 2026-11-19)*.
 `tools/baguette.msc` declares `-i -f -n -p -r -s -t -v`, and the CLI accepts them and `-a`.

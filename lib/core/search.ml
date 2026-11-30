@@ -3504,7 +3504,9 @@ and dfs engine store ctx trace stats cfg (order : order) (decisions : Lit.t list
              written are a valid prefix (see [Trace.Stopped]) and this node has written
              nothing else yet. *)
           (try Trace.emit ~stop:(inner_stop cfg) ctx trace store
-           with Trace.Stopped ->
+           with Trace.Stopped | Baguette_proof.Deadline.Stop ->
+             (* [Deadline.Stop]: a reason the trace forced polled the clock (D-0278),
+                before any line of that entry was written. *)
              stats.stopped_in_trace <- true;
              raise Limit_hit);
           state_conflict ctx trace c;
@@ -4280,7 +4282,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
   let conflict (c : Store.conflict) =
     let d = Store.level store in
     (try Trace.emit ~stop:(inner_stop cfg) ctx trace store
-     with Trace.Stopped ->
+     with Trace.Stopped | Baguette_proof.Deadline.Stop ->
        stats.stopped_in_trace <- true;
        raise Limit_hit);
     (* D-0257: every line the trail owes is on the page, the last assertion's included

@@ -108,6 +108,13 @@ let tick n =
    live ids, the retention database) half updated. The store and a propagator's own state
    may be left mid-run: nothing runs again, the search is ending.
 
+   THE SITES (D-0278 section 2): the 1UIP walk per resolution step ([Analysis]), alldiff's
+   matching once per pass, a table's position, a regular layer, a cumulative task,
+   element's interior walk and its lazy hole reasons ([Element.hole_facts], per hole: a
+   reason forced inside a propagator's run or when a trace or the walk first reads it,
+   before any of its lines). The trace and PB conflict analysis ask the search's stop
+   themselves (per trail entry, per elimination, D-0149), the engine every 128 runs.
+
    WHAT A [Stop] PRODUCES. [Engine.propagate] lets it through after clearing its queue (its
    handler for any exception), and [Search] turns it into [Limit_hit] where it lands: the
    same `limit: reached` line as a stop between two runs (`at=propagation`, or
