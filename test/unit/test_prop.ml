@@ -1664,17 +1664,19 @@ let test_ne_rows () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:1 ~hi:2;
   Encoding.declare_int e "y" ~lo:1 ~hi:2;
-  let before = Encoding.n_constraints e in
+  let before = Encoding.For_tests.n_constraints e in
   let id_a, id_b = Encoding.add_int_lin_ne e [ (1, "x"); (-1, "y") ] 0 in
   check "add_int_lin_ne: exactly two ids, consecutive"
     (id_b = id_a + 1 && id_a = before + 1);
-  check "add_int_lin_ne: exactly two .opb lines" (Encoding.n_constraints e - before = 2);
+  check "add_int_lin_ne: exactly two .opb lines"
+    (Encoding.For_tests.n_constraints e - before = 2);
   (* The trap docs/PROOF-FORMAT.md section 2 records: an .opb line with '=' counts as
      TWO constraints for [f], which shifts every later id. These rows are plain '>='
      lines, and this is the assertion that says so rather than hoping. *)
   check "add_int_lin_ne: the f count still equals the id count (no '=' line)"
-    (Opb.n_checker_constraints (Encoding.constraints e) = Encoding.n_constraints e);
-  let rows = List.map Opb.constr_to_string (Encoding.constraints e) in
+    (Opb.n_checker_constraints (Encoding.For_tests.constraints e)
+    = Encoding.For_tests.n_constraints e);
+  let rows = List.map Opb.constr_to_string (Encoding.For_tests.constraints e) in
   check "add_int_lin_ne: row A is the 'sum <= c-1' side, selected by the aux bool"
     (List.nth rows (before + 0) = "+1 ~x_ge_2 +1 y_ge_2 +2 _ne0_ge_1 >= 2 ;");
   check "add_int_lin_ne: row B is the 'sum >= c+1' side"
@@ -2373,7 +2375,7 @@ let test_checked_ops () =
 let test_opb_row_wraps_identically () =
   let e = Encoding.create () in
   Encoding.declare_int e "x" ~lo:3 ~hi:4;
-  let row = Encoding.expand_int_lin_le e [ (-2305843009213693952, "x") ] 0 in
+  let row = Encoding.For_tests.expand_int_lin_le e [ (-2305843009213693952, "x") ] 0 in
   let text = Opb.constr_to_string row in
   (* The true row is vacuous: -2^61 * x <= 0 holds for every x >= 0, so with x in 3..4
      every assignment satisfies it. What comes out instead FORCES x_ge_4, because the
@@ -3284,7 +3286,7 @@ let build_bool2int_factless dir =
 
 let compiled_rows src =
   let t = compile_src src in
-  List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+  List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
 
 let test_bool_rows () =
   (* The encoding is normative (docs/PROOF-FORMAT.md section 3) and a silent change of
@@ -3358,7 +3360,7 @@ let test_bool_ground_rows () =
      stronger one -- the unit `+1 a_ge_1 >= 1` would be wrong, and is what a fold that
      dropped the constant instead of counting it would produce. *)
   check "bool_clause with a true constant: the row is vacuous, not the unit a"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ "+1 a_ge_1 >= 0 ;" ]);
   check "bool_clause with a true constant: no propagator is posted"
     (Engine.n_instances t.Compile.engine = 0);
@@ -3366,7 +3368,7 @@ let test_bool_ground_rows () =
     compile_src "var bool: a;\nconstraint bool_clause([a, false], []);\nsolve satisfy;\n"
   in
   check "bool_clause with a false constant: the constant simply drops"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ "+1 a_ge_1 >= 1 ;" ]);
   check "bool_clause with a false constant: the propagator is still posted"
     (Engine.n_instances t.Compile.engine = 1);
@@ -3374,7 +3376,7 @@ let test_bool_ground_rows () =
      no special case. The row is the empty sum >= 1. *)
   let t = compile_src "var bool: a;\nconstraint bool_clause([], []);\nsolve satisfy;\n" in
   check "bool_clause([], []): the row is the false empty sum"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ ">= 1 ;" ]);
   (* A variable at both polarities is a tautology and posts a vacuous row -- but the
      propagator IS posted, because no constant folded away: it simply never fires. *)
@@ -3382,7 +3384,7 @@ let test_bool_ground_rows () =
     compile_src "var bool: a;\nconstraint bool_clause([a], [a]);\nsolve satisfy;\n"
   in
   check "bool_clause(a, ~a): a tautology over one variable posts a vacuous row"
-    (List.map Opb.constr_to_string (Encoding.constraints t.Compile.encoding)
+    (List.map Opb.constr_to_string (Encoding.For_tests.constraints t.Compile.encoding)
     = [ ">= 0 ;" ])
 
 let test_bool_type_rejections () =
@@ -3506,7 +3508,7 @@ let test_no_single_row_refutes name model =
   | Some dir_models -> (
       let t = compile_src (read_file (Filename.concat dir_models model)) in
       let e = t.Compile.encoding in
-      let rows = Encoding.constraints e in
+      let rows = Encoding.For_tests.constraints e in
       let bad =
         List.filter
           (fun c -> Opb.relation c = Opb.Ge && max_attainable_lhs c < Opb.rhs c)
@@ -5202,7 +5204,7 @@ let build_arith_rounding ~claim dir =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "-7 div 2 (D-0033)" ] e oc;
   close_out oc;
-  let n = Opb.n_checker_constraints (Encoding.constraints e) in
+  let n = Opb.n_checker_constraints (Encoding.For_tests.constraints e) in
   let pbp = Filename.concat dir "round.pbp" in
   let oc = open_out pbp in
   Printf.fprintf oc
@@ -5341,7 +5343,7 @@ let test_arith_cites_its_own_row () =
                 done;
                 !acc
               in
-              let rows = Encoding.constraints e in
+              let rows = Encoding.For_tests.constraints e in
               let row_text n =
                 if n >= 1 && n <= List.length rows then
                   Opb.constr_to_string (List.nth rows (n - 1))
@@ -7465,7 +7467,7 @@ let build_maxmin_r3 ~clauses ~claim dir =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "m = max(a, b); a <= 2; b <= 3" ] e oc;
   close_out oc;
-  let n = Opb.n_checker_constraints (Encoding.constraints e) in
+  let n = Opb.n_checker_constraints (Encoding.For_tests.constraints e) in
   let oc = open_out pbp in
   Printf.fprintf oc
     "pseudo-Boolean proof version 3.0\n\
@@ -8092,7 +8094,7 @@ let test_cumulative_checking () =
 let test_cumulative_rows () =
   let decls = [ ("sA", 0, 4); ("sB", 0, 4); ("sC", 0, 4); ("sD", 0, 6) ] in
   let _, e, _ = cumul_scene decls ~cap:2 [ (0, 3, 2); (1, 2, 1); (2, 2, 1); (3, 2, 1) ] in
-  let rows = List.map Opb.constr_to_string (Encoding.constraints e) in
+  let rows = List.map Opb.constr_to_string (Encoding.For_tests.constraints e) in
   let ladder = 3 + 3 + 3 + 5 in
   check
     (Printf.sprintf "cumulative rows: the ladder plus 7 capacity rows (got %d lines)"
@@ -8205,7 +8207,7 @@ let cumul_search_case dir ~file ~decls ~cap ~tasks ~vars ~value =
   in
   let outcome = Search.solve ~engine ~store ~ctx ~check:check_sol ~order () in
   close_out oc;
-  (outcome, opb, pbp, Encoding.n_constraints e)
+  (outcome, opb, pbp, Encoding.For_tests.n_constraints e)
 
 (* The SAT lane: five tasks, cap 2, one task at r = 2 (so the division by r_j does real
    work), searched latest-first so the first guesses are wrong. Found by a seeded
@@ -9167,12 +9169,12 @@ let test_regular_veripb () =
     Compile.compile (Flatzinc.Builder.of_string ~file:"inst2" (regular_inst2 ()))
   in
   check "regular: instance 2 registers n * Q * runs = 3 * 4 * 4 root lemmas"
-    (Encoding.n_root_lemmas t2.Compile.encoding = 48);
+    (Encoding.For_tests.n_root_lemmas t2.Compile.encoding = 48);
   let t, outcome, opb, pbp =
     regular_solve dir ~file:"regular_nocons" (regular_nocons ())
   in
   check "regular: no-two-consecutive registers 5 * 2 * 2 root lemmas"
-    (Encoding.n_root_lemmas t.Compile.encoding = 20);
+    (Encoding.For_tests.n_root_lemmas t.Compile.encoding = 20);
   check "regular: the solver finds the one word, and the oracle accepts it"
     (match outcome with Search.Sat _ -> true | _ -> false);
   let lines = String.split_on_char '\n' (read_file pbp) in
@@ -10515,7 +10517,7 @@ let m7t33_lane ~title ~src ~min_learned ~line ~mutants =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "M7-T33" ] c.Compile.encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints c.Compile.encoding in
+  let n_model = Encoding.For_tests.n_constraints c.Compile.encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof c.Compile.encoding writer;
@@ -10761,7 +10763,7 @@ let t11_lane ~title ~src ~min_learned ~line ~counting ~mutants =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "M18-coverage-T11" ] c.Compile.encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints c.Compile.encoding in
+  let n_model = Encoding.For_tests.n_constraints c.Compile.encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof c.Compile.encoding writer;
@@ -10979,7 +10981,7 @@ let ne_lane ~title ~order_line =
   let oc = open_out opb in
   Encoding.write_opb ~comments:[ "M18-coverage-ne" ] c.Compile.encoding oc;
   close_out oc;
-  let n_model = Encoding.n_constraints c.Compile.encoding in
+  let n_model = Encoding.For_tests.n_constraints c.Compile.encoding in
   let oc = open_out pbp in
   let writer = Writer.create ~audit:true oc in
   Encoding.start_proof c.Compile.encoding writer;

@@ -2,22 +2,8 @@
    encodings they have been given, and the constraints that keep those encodings
    consistent with one another.
 
-   docs/PROOF-FORMAT.md section 3 is normative here (the names are part of the contract),
-   and this module is the only place that is allowed to know the shape of the encoding.
-   An integer variable gets one of two encodings in the .opb:
-
-   - the *order* encoding: one Boolean `x_ge_v` per value v in (lo, hi], meaning
-     `x >= v`, and the LADDER, one clause `x_ge_(v+1) -> x_ge_v` per interior value,
-     written eagerly ([declare_int]);
-   - the *bits* encoding, for a variable declared wider than `--bits-above W` whose scope
-     is eligible: `bit_length (hi - lo)` Booleans `x_bit_i` for the offset `x - lo`, two
-     bound rows and NO ladder ([declare_int_bits]). Its order atoms `x_ge_v` keep their
-     names and are minted into the .pbp on demand, at level 0, by a `red` pair
-     ([ensure_atom]); the rows that mention it carry `a * 2^i` on `x_bit_i`
-     ([linear_terms_int_lin_le]). The default is `--bits-above 0`, so every eligible
-     variable of width 2 or more is on bits (D-0201), and `--bits-above none` puts every
-     variable on the order encoding. The bits arm was designed in D-0130 and built for
-     linear rows by M8-bits-encoding-T2 (D-0132).
+   The contract -- PROOF-FORMAT section 3 is normative here, and the two encodings an
+   integer gets -- is in encoding.mli (M22-review-T8, D-0293).
 
    The fork between the two is [ivar.repr]. On the proof side it is read by the
    declarations, the ladder ids ([consistency_id], [consistency_ids]: a bits variable
@@ -4249,3 +4235,70 @@ let view_ne t v value =
   | Holds -> Fails
   | Fails -> Holds
   | Cond l -> Cond (Lit.negate l)
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  module Arith = Arith
+
+  let occurs_count t = t.occurs.Occurs.count
+  let renamed_rev t = t.renamed_rev
+  let max_direct_values = max_direct_values
+  let find = find
+  let vars = vars
+  let n_constraints = n_constraints
+  let constraints = constraints
+  let bits_note = bits_note
+  let order_note = order_note
+  let lin_le_note = lin_le_note
+  let objective = objective
+  let max_order_width = max_order_width
+  let set_warn_sink = set_warn_sink
+  let current_order_width_limit = current_order_width_limit
+  let current_direct_values_limit = current_direct_values_limit
+  let limit_string = limit_string
+  let widest_width = widest_width
+  let heap_words_now = heap_words_now
+  let words_of_mb = words_of_mb
+  let mb_of_words = mb_of_words
+  let rebaseline = rebaseline
+  let heap_estimate = heap_estimate
+  let heap_overrun = heap_overrun
+  let words_per_direct_value = words_per_direct_value
+  let words_per_row_literal = words_per_row_literal
+  let row_check_floor = row_check_floor
+  let bit_terms = bit_terms
+  let hole_id = hole_id
+  let has_direct = has_direct
+  let eq = eq
+  let ensure_direct = ensure_direct
+  let derive_at_least_one = derive_at_least_one
+  let derive_at_most_one = derive_at_most_one
+  let retire_direct = retire_direct
+  let has_atom = has_atom
+  let direct_requested = direct_requested
+  let assignment_lits_of = assignment_lits_of
+  let n_root_lemmas = n_root_lemmas
+  let expand_int_lin_le_by_steps = expand_int_lin_le_by_steps
+  let distinct_owners = distinct_owners
+  let expand_int_lin_le = expand_int_lin_le
+  let row_magnitudes = row_magnitudes
+  let shared_values = shared_values
+  let reif_lit = reif_lit
+  let reif_fwd = reif_fwd
+  let reif_bwd = reif_bwd
+  let reif_ids = reif_ids
+  let reif_rows = reif_rows
+  let add_reif = add_reif
+  let add_int_lin_le_reif = add_int_lin_le_reif
+  let define_reif = define_reif
+  let define_reif_int_lin_le = define_reif_int_lin_le
+  let retire_reif = retire_reif
+  let reif_big_m = reif_big_m
+  let view_of_var = view_of_var
+  let view_shift = view_shift
+  let view_negate = view_negate
+  let view_domain = view_domain
+  let view_gt = view_gt
+  let view_eq = view_eq
+  let view_ne = view_ne
+end

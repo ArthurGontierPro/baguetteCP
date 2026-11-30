@@ -557,7 +557,7 @@ let test_rejections () =
 
 module E = Baguette_proof.Encoding
 
-let cap = E.max_order_width
+let cap = E.For_tests.max_order_width
 
 (* A Compile-level rejection: [src] parses, and then [Compile.compile] must refuse it,
    naming every needle and reporting a position on [line]. Distinct from [reject]
@@ -658,14 +658,14 @@ let with_width_limit lim f =
 let ladder_at_cap () =
   let e = E.create () in
   E.declare_int e "x" ~lo:0 ~hi:cap (* width-ok: M1-T54, the cap is the subject *);
-  (e, E.n_constraints e)
+  (e, E.For_tests.n_constraints e)
 
 let declare_one_over e =
   E.declare_int e "wide" ~lo:0 ~hi:(cap + 1) (* width-ok: M1-T54 refusal *);
   (* Reached only if the cap wrongly accepted, which [raises_width_too_large] reports
      as `Accepted`. The clause count is returned so that failure says how far the
      ladder got before anyone noticed. *)
-  E.n_constraints e
+  E.For_tests.n_constraints e
 
 (* ------------------------------------------------------------ the INVERSION *)
 (* The default build. No limit is set, and the declaration that M1-T54 refused is
@@ -674,7 +674,7 @@ let declare_one_over e =
 let test_width_cap_default () =
   with_width_limit None (fun () ->
       check "M7-T1: the default build sets no width limit"
-        (E.current_order_width_limit () = None);
+        (E.For_tests.current_order_width_limit () = None);
       check_str "M7-T1: and says so" ~expected:"unlimited"
         ~actual:(E.order_width_limit_string ());
       (match raises_width_too_large (fun () -> declare_one_over (E.create ())) with
@@ -714,7 +714,7 @@ let test_width_cap_default () =
                nothing: declare_int refuses before the ladder. The marker below is
                for scripts/check_test_widths.py, which reads one line at a time. *)
             E.declare_int e "huge" ~lo:min_int ~hi:max_int (* width-ok: M7-T1 *);
-            E.n_constraints e)
+            E.For_tests.n_constraints e)
       with
       | `Refused ("huge", _, _) ->
           Printf.printf
@@ -737,12 +737,12 @@ let test_width_warning () =
       let buf = Buffer.create 512 in
       let saved_sink = !E.warn_sink in
       let saved_warn = !E.width_warn_threshold in
-      E.set_warn_sink (Buffer.add_string buf);
+      E.For_tests.set_warn_sink (Buffer.add_string buf);
       E.width_warn_threshold := Some cap;
       (let e = E.create () in
        E.declare_int e "wide" ~lo:0 ~hi:(cap + 1) (* width-ok: M7-T1, the subject *));
       let msg = Buffer.contents buf in
-      E.set_warn_sink saved_sink;
+      E.For_tests.set_warn_sink saved_sink;
       E.width_warn_threshold := saved_warn;
       check "M7-T1: an over-wide declaration warns" (msg <> "");
       List.iter
@@ -762,19 +762,19 @@ let test_width_warning () =
         ];
       (* Silenceable, and silencing it is the only thing that changes. *)
       let buf2 = Buffer.create 16 in
-      E.set_warn_sink (Buffer.add_string buf2);
+      E.For_tests.set_warn_sink (Buffer.add_string buf2);
       E.width_warn_threshold := None;
       (let e = E.create () in
        E.declare_int e "wide" ~lo:0 ~hi:(cap + 1) (* width-ok: M7-T1, the subject *));
-      E.set_warn_sink saved_sink;
+      E.For_tests.set_warn_sink saved_sink;
       E.width_warn_threshold := saved_warn;
       check "M7-T1: --width-warn=none silences it" (Buffer.contents buf2 = "");
       (* And under the threshold nothing is said at all. *)
       let buf3 = Buffer.create 16 in
-      E.set_warn_sink (Buffer.add_string buf3);
+      E.For_tests.set_warn_sink (Buffer.add_string buf3);
       (let e = E.create () in
        E.declare_int e "narrow" ~lo:0 ~hi:9);
-      E.set_warn_sink saved_sink;
+      E.For_tests.set_warn_sink saved_sink;
       check "M7-T1: a narrow declaration says nothing" (Buffer.contents buf3 = ""))
 
 (* -------------------------------------------------------------- the CONTROL *)
@@ -832,7 +832,7 @@ let test_width_cap_boundary () =
   check "width cap: a refused declaration declares nothing"
     (not (E.is_declared e_trace "wide"));
   check_str "width cap: a refused declaration mints no constraint id" ~expected:"0"
-    ~actual:(string_of_int (E.n_constraints e_trace));
+    ~actual:(string_of_int (E.For_tests.n_constraints e_trace));
 
   (* The mixed-sign branch of [order_width_exceeds], where hi - lo is the width but
      neither bound is. -5000..5000 is exactly the cap; one more either way is not. *)

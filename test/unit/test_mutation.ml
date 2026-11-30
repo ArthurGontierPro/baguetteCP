@@ -664,7 +664,7 @@ let rows_that_refute_alone ~dir ~name m =
   | None -> Cannot_certify Checker.not_found_message
   | Some veripb ->
       let enc, _ = encoding_of m in
-      let rows = Encoding.constraints enc in
+      let rows = Encoding.For_tests.constraints enc in
       let n = Opb.n_checker_constraints rows in
       let opb = Filename.concat dir (name ^ "_cert.opb") in
       let accepted = ref [] in
@@ -715,7 +715,7 @@ let rows_infeasible_by_arithmetic m =
   let enc, _ = encoding_of m in
   List.filter
     (fun c -> Opb.relation c = Opb.Ge && max_attainable_lhs c < Opb.rhs c)
-    (Encoding.constraints enc)
+    (Encoding.For_tests.constraints enc)
 
 (* Assert that no single row of [m] refutes it, i.e. that an instance is fit to carry a
    mutation lane at all. Both halves must agree that there is nothing to find. *)
@@ -2745,7 +2745,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       close_out oc;
       ( { pbp; opb; fired = Writer.For_tests.mutation_fired writer },
         outcome,
-        Encoding.n_root_lemmas c.Compile.encoding )
+        Encoding.For_tests.n_root_lemmas c.Compile.encoding )
     in
     let b, outcome, n_lemmas = solve_reg ~name:"regular" () in
     check "regular: the solver solves it (the instance is what we think it is)"
@@ -2801,7 +2801,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       close_out oc;
       ( { pbp; opb; fired = Writer.For_tests.mutation_fired writer },
         outcome,
-        Encoding.n_root_lemmas c.Compile.encoding )
+        Encoding.For_tests.n_root_lemmas c.Compile.encoding )
     in
     let b, outcome, n_lemmas = solve_inv ~name:"inverse" () in
     check "inverse: the solver solves it (the instance is what we think it is)"

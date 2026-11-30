@@ -15,7 +15,7 @@
       instance and *two* rows. That last one is the asymmetric case, and so the one a
       later reader is most likely to "correct" -- compile.ml's header says why the
       single instance cites neither of its rows. Counted through [Engine.n_instances]
-      and [Encoding.n_constraints].
+      and [Encoding.For_tests.n_constraints].
 
    3. **Normalisation.** Constants folded into the right-hand side, repeated variables
       merged by summing coefficients, zero coefficients dropped -- checked both on
@@ -131,7 +131,7 @@ let test_variable_identity () =
   check "identity: every store domain is the model's declared domain" !domains_agree;
   (* The names are also what the .opb declares, and in the same order (D-0010: the
      store's initial domains and the encoding's declared domains must agree). *)
-  let encoded = Encoding.vars c.Compile.encoding in
+  let encoded = Encoding.For_tests.vars c.Compile.encoding in
   let expected = List.init (M.nvars m) (fun i -> (M.var m i).M.v_name) in
   check "identity: the encoding declares the same names, in the same order"
     (List.equal String.equal encoded expected);
@@ -151,14 +151,15 @@ let test_variable_identity () =
 (* ------------------------------------------------------- 2. one instance per row *)
 
 (* Two `var bool`s so that [declare_bool] contributes no order-consistency clauses of
-   its own (there are none for a [0,1] domain), leaving [Encoding.n_constraints] equal
+   its own (there are none for a [0,1] domain), leaving [Encoding.For_tests.n_constraints] equal
    to the number of model rows posted. *)
 let two_bools body =
   Printf.sprintf "var bool: b;\nvar bool: c;\n%s\nsolve satisfy;\n" body
 
 let instances_and_rows src =
   let c = Compile.compile (build src) in
-  (Engine.n_instances c.Compile.engine, Encoding.n_constraints c.Compile.encoding)
+  ( Engine.n_instances c.Compile.engine,
+    Encoding.For_tests.n_constraints c.Compile.encoding )
 
 let test_instance_counts () =
   let n, rows = instances_and_rows (two_bools "constraint int_lin_le([1,1],[b,c],1);") in
@@ -299,7 +300,7 @@ let test_ground_constraints () =
     (Engine.n_instances sat.Compile.engine = 2);
   check "ground: a true ground constraint is still posted as an .opb row"
     (* x in 1..3 contributes one order-consistency clause, plus two rows. *)
-    (Encoding.n_constraints sat.Compile.encoding = 3);
+    (Encoding.For_tests.n_constraints sat.Compile.encoding = 3);
   check "ground: a true ground constraint does not fail the model"
     (match Engine.propagate sat.Compile.engine sat.Compile.store with
     | Engine.Fixpoint -> true
@@ -1116,7 +1117,7 @@ let test_reified () =
      var 0..3: r;\n\
      constraint int_le_reif(x,y,r);\n\
      solve satisfy;\n";
-  (* b <-> C(b) is not a definition -- [Encoding.reif_rows] raises [Reif_in_condition]
+  (* b <-> C(b) is not a definition -- [Encoding.For_tests.reif_rows] raises [Reif_in_condition]
      for the same shape, and compile refuses it earlier, with a position. *)
   expect_rejected "reject: a reifier occurring in its own condition"
     ~needles:[ "int_lin_le_reif"; "`b`"; "not a definition" ]
@@ -1777,14 +1778,14 @@ let test_set_domain_holes () =
   check "M7-T11: a hole costs no auxiliary Boolean" (not (contains text "ne1_ge_1"));
   (* Hull 1..5 is 3 ladder rows; 2 holes are 2 more; the model row is 1. *)
   check "M7-T11: 3 ladder + 2 hole + 1 model row"
-    (Encoding.n_constraints c.Compile.encoding = 6);
+    (Encoding.For_tests.n_constraints c.Compile.encoding = 6);
   (* One [Ne] instance per hole, and one [Linear] for the model row (D-0011). *)
   check "M7-T11: one propagator instance per hole"
     (Engine.n_instances c.Compile.engine = 3);
   (* And a domain with no holes gains nothing: the mechanism is off unless asked for. *)
   let c2, text2 = opb_text "var 1..5: x;\nconstraint int_le(x,5);\nsolve satisfy;\n" in
   check "M7-T11: a range domain is unchanged -- 3 ladder + 1 model row"
-    (Encoding.n_constraints c2.Compile.encoding = 4
+    (Encoding.For_tests.n_constraints c2.Compile.encoding = 4
     && not (contains text2 "+1 ~x_ge_2 +1 x_ge_3 >= 1"))
 
 (* M7-T18 / M7-T17 (D-0082): global_cardinality with CONSTANT counts, and no direct
@@ -1918,7 +1919,7 @@ let test_gcc_constant_counts () =
       check
         "M7-T17: no variable of the gcc scope has a direct encoding (the stopgap is gone)"
         (List.for_all
-           (fun x -> not (Encoding.has_direct c.Compile.encoding x))
+           (fun x -> not (Encoding.For_tests.has_direct c.Compile.encoding x))
            [ "x1"; "x2"; "x3"; "x4" ])
 
 (* M4-T9 (D-0095): array_int_maximum / array_int_minimum and FlatZinc's int_max / int_min.
@@ -2089,7 +2090,7 @@ let test_bits_eligibility () =
         && List.length
              (List.filter
                 (fun x -> String.length x > 3 && String.sub x 0 3 = "$mx")
-                (Encoding.vars enc))
+                (Encoding.For_tests.vars enc))
            = 2))
 
 (* M8-bits-encoding-T3 (D-0134 sections 2.1, 2.5): the shape is chosen per SCOPE. A
@@ -2129,7 +2130,7 @@ solve satisfy;
         ((Encoding.cost enc).Encoding.c_choices = 1);
       (* three linear rows + three selector rows + the clause, after six bound rows *)
       check "bits maxmin: 3 linear + 3 selector rows + 1 clause beside the bound rows"
-        (Encoding.n_constraints enc = 6 + 3 + 3 + 1);
+        (Encoding.For_tests.n_constraints enc = 6 + 3 + 3 + 1);
       (* the minimum's first selector row is x - m + M b <= M, M = dhi(x) - dlo(m) = 7,
          which normalises (x = 2 + bits, m = bits) to a `>=` row whose selector
          coefficient is 7; y's is dhi(y) - dlo(m) = 3 and the constant operand's
@@ -2191,7 +2192,7 @@ solve satisfy;
       check "bits pb_row: x on bits, y (width 3) on bits, z held by alldiff"
         (Encoding.is_bits enc "x" && Encoding.is_bits enc "y"
         && not (Encoding.is_bits enc "z"));
-      let committed = Array.of_list (Encoding.constraints enc) in
+      let committed = Array.of_list (Encoding.For_tests.constraints enc) in
       let same_as_opb i =
         match Engine.row_of c.Compile.engine c.Compile.store i with
         | None -> false
@@ -2572,7 +2573,7 @@ let test_objective_line_by_sink () =
         ~finally:(fun () -> Encoding.row_sink := saved)
         (fun () -> Compile.compile (build src))
     in
-    (Encoding.objective c.Compile.encoding, c.Compile.objective <> None)
+    (Encoding.For_tests.objective c.Compile.encoding, c.Compile.objective <> None)
   in
   let discarded, searched = objective_under Encoding.Discard_rows in
   check "objective: no .opb line under Discard_rows" (discarded = None);

@@ -1778,7 +1778,7 @@ let test_m7t27_streamed_proof_verifies () =
    (a) IN PROCESS, the id rule. The same three models compiled under [Retain_rows] with a
        real writer and under [Discard_rows] with the null writer ([Writer.create
        ~null:true]): the same answer, the same tree ([Search.stats]), the same
-       [Encoding.n_constraints] and [Encoding.cost], the same rung, hole and
+       [Encoding.For_tests.n_constraints] and [Encoding.cost], the same rung, hole and
        direct-encoding ids -- every id an [Explanation] can carry, D-0126's rule -- and
        FEWER deferred reasons materialised, which is what the mode is for.
 
@@ -1824,7 +1824,7 @@ let m9_models =
 type m9_run = {
   m9_answer : string; (* the outcome, rendered *)
   m9_tree : int list; (* nodes, decisions, conflicts, max_depth, skipped, learned, pb *)
-  m9_n : int; (* Encoding.n_constraints: ids minted by [commit] *)
+  m9_n : int; (* Encoding.For_tests.n_constraints: ids minted by [commit] *)
   m9_cost : Encoding.cost;
   m9_ids : (string * int option) list; (* every id an Explanation can carry, by name *)
   m9_later : int; (* deferred reasons materialised during this solve (D-0124) *)
@@ -1891,14 +1891,14 @@ let m9_solve ~null name src =
           (fun v ->
             [
               (Printf.sprintf "rung %s>=%d" x v, Encoding.consistency_id enc x v);
-              (Printf.sprintf "hole %s<>%d" x v, Encoding.hole_id enc x v);
+              (Printf.sprintf "hole %s<>%d" x v, Encoding.For_tests.hole_id enc x v);
               (Printf.sprintf "direct-lo %s=%d" x v, Encoding.direct_lo_id enc x v);
               (Printf.sprintf "direct-hi %s=%d" x v, Encoding.direct_hi_id enc x v);
               (Printf.sprintf "direct-fwd %s=%d" x v, Encoding.direct_fwd_id enc x v);
             ])
           (List.init (max 0 (hi - lo + 1)) (fun i -> lo + i))
         @ [ (Printf.sprintf "at-least-one %s" x, Encoding.at_least_one_id enc x) ])
-      (Encoding.vars enc)
+      (Encoding.For_tests.vars enc)
   in
   {
     m9_answer = answer;
@@ -1912,7 +1912,7 @@ let m9_solve ~null name src =
         stats.Search.n_learned;
         stats.Search.n_pb_learned;
       ];
-    m9_n = Encoding.n_constraints enc;
+    m9_n = Encoding.For_tests.n_constraints enc;
     m9_cost = Encoding.cost enc;
     m9_ids = ids;
     m9_later = later;
@@ -3176,12 +3176,12 @@ let test_d0263_estimate_is_a_lower_bound () =
         true,
         d0263_alldiff,
         values,
-        Encoding.words_per_direct_value ~proof:true );
+        Encoding.For_tests.words_per_direct_value ~proof:true );
       ( "a direct encoding, --no-proof",
         false,
         d0263_alldiff,
         values,
-        Encoding.words_per_direct_value ~proof:false );
+        Encoding.For_tests.words_per_direct_value ~proof:false );
       ( "int_times' case split, with the proof",
         true,
         d0263_times,
@@ -3231,7 +3231,7 @@ let test_d0263_will_not_fit () =
         && m6_says (Encoding.fit_message f) "`x` (d0263.fzn:3:12), declared over 0..9"
         && m6_says (Encoding.fit_message f) "the --max-heap-mb budget of 0 MB"
     | None -> false);
-  check "D-0263: and nothing was requested" (Encoding.direct_requested enc = []);
+  check "D-0263: and nothing was requested" (Encoding.For_tests.direct_requested enc = []);
   (* The binary: the case split, refused in the parse. *)
   match m9_binary () with
   | None ->
@@ -3315,7 +3315,7 @@ let test_d0278_row_estimate () =
   let enc = Encoding.create () in
   Encoding.declare_int enc "x" ~lo:0 ~hi:999;
   Encoding.declare_int enc "y" ~lo:0 ~hi:9;
-  let units = 999 + 9 and coeff = Encoding.words_per_row_literal in
+  let units = 999 + 9 and coeff = Encoding.For_tests.words_per_row_literal in
   let holds what v =
     let w = Obj.reachable_words (Obj.repr v) in
     check
@@ -3324,21 +3324,23 @@ let test_d0278_row_estimate () =
       (w >= coeff * units)
   in
   holds "a row (one pass)"
-    (Opb.terms (Encoding.expand_int_lin_le enc [ (1, "x"); (2, "y") ] 5));
+    (Opb.terms (Encoding.For_tests.expand_int_lin_le enc [ (1, "x"); (2, "y") ] 5));
   holds "a row naming x twice (the three steps)"
-    (Opb.terms (Encoding.expand_int_lin_le enc [ (1, "x"); (2, "y"); (1, "x") ] 5));
+    (Opb.terms
+       (Encoding.For_tests.expand_int_lin_le enc [ (1, "x"); (2, "y"); (1, "x") ] 5));
   holds "the terms of linear_terms_int_lin_le (the objective's line)"
     (fst (Encoding.linear_terms_int_lin_le enc [ (1, "x"); (2, "y") ]));
-  let saved_floor = !Encoding.row_check_floor and saved = !Encoding.heap_limit_mb in
-  Encoding.row_check_floor := 0;
+  let saved_floor = !Encoding.For_tests.row_check_floor
+  and saved = !Encoding.heap_limit_mb in
+  Encoding.For_tests.row_check_floor := 0;
   Encoding.heap_limit_mb := Some 0;
   let r =
     Fun.protect
       ~finally:(fun () ->
-        Encoding.row_check_floor := saved_floor;
+        Encoding.For_tests.row_check_floor := saved_floor;
         Encoding.heap_limit_mb := saved)
       (fun () ->
-        match Encoding.expand_int_lin_le enc [ (1, "x") ] 5 with
+        match Encoding.For_tests.expand_int_lin_le enc [ (1, "x") ] 5 with
         | _ -> None
         | exception Encoding.Will_not_fit f -> Some f)
   in

@@ -31,7 +31,7 @@
          [break_ladder_mult], which writes one rung at the wrong multiplier while still
          claiming the right conclusion -- sound, well-formed, and not the claimed row.
      (d) the standing hazard: [Order_reason.weaken_declared] and
-         [Encoding.expand_int_lin_le] must still agree on the constant. Broken by
+         [Encoding.For_tests.expand_int_lin_le] must still agree on the constant. Broken by
          offsetting the chain from the CURRENT bound instead of the DECLARED one, which
          is the specific drift the hazard is about.
 
@@ -316,12 +316,12 @@ let test_worked_case () =
             (List.map Option.some (Ladder.cited_ids lt)
             = [ ladder_id "a" 1; ladder_id "a" 2 ]);
           (* THE SHAPE, against the constraint the encoding actually appended and not
-             against [Ladder]'s own comment. [Encoding.constraints] is in id order, so the
+             against [Ladder]'s own comment. [Encoding.For_tests.constraints] is in id order, so the
              row with id [cid] is at index [cid - 1]. If [declare_int] ever wrote the
              ladder differently, the [pol] would cite a row that does not say what this
              module assumed and the arithmetic would be wrong while still checking out as
              a well-formed derivation of something else. *)
-          let appended = Array.of_list (Encoding.constraints enc) in
+          let appended = Array.of_list (Encoding.For_tests.constraints enc) in
           List.iter2
             (fun v cid ->
               let c = appended.(cid - 1) in
@@ -611,7 +611,7 @@ let test_proof () =
 (* =================================================================== (d) *)
 
 (* Test (d): THE STANDING HAZARD. [Order_reason.weaken_declared] and
-   [Encoding.expand_int_lin_le] perform the same order-encoding substitution from opposite
+   [Encoding.For_tests.expand_int_lin_le] perform the same order-encoding substitution from opposite
    sides -- the propagator's and the .opb's -- and docs/DECISIONS.md D-0010 says in as many
    words that "the two must agree on the constant or the pieces don't combine". Nothing
    asserted it, and [Linear] cannot: [summands_of_snap] uses the chain's LITERALS and
@@ -645,7 +645,9 @@ let weaken_identity ~title ~lo ~hi ~coeff ~other_coeff =
   let enc = Encoding.create () in
   Encoding.declare_int enc "u" ~lo ~hi;
   Encoding.declare_int enc "v" ~lo:0 ~hi:3;
-  let r = Encoding.expand_int_lin_le enc [ (coeff, "u"); (other_coeff, "v") ] 7 in
+  let r =
+    Encoding.For_tests.expand_int_lin_le enc [ (coeff, "u"); (other_coeff, "v") ] 7
+  in
   let ws, k = Order_reason.weaken_declared ~coeff ~name:"u" ~decl_lo:lo ~decl_hi:hi in
   let combined = Opb.normalise (Opb.ge (Opb.terms r @ ws) (Opb.rhs r)) in
   let width = hi - lo in
@@ -665,7 +667,9 @@ let weaken_identity ~title ~lo ~hi ~coeff ~other_coeff =
 
 let test_coupling () =
   print_endline
-    "\n-- M2-L11 (d): Order_reason.weaken_declared and Encoding.expand_int_lin_le agree";
+    "\n\
+     -- M2-L11 (d): Order_reason.weaken_declared and \
+     Encoding.For_tests.expand_int_lin_le agree";
   weaken_identity ~title:"a positive coefficient" ~lo:0 ~hi:4 ~coeff:3 ~other_coeff:2;
   weaken_identity ~title:"a negative coefficient" ~lo:0 ~hi:4 ~coeff:(-3) ~other_coeff:2;
   weaken_identity ~title:"a negative declared bound" ~lo:(-2) ~hi:2 ~coeff:2
@@ -678,7 +682,7 @@ let test_coupling () =
      same drift. *)
   let c = compile worked_src in
   let enc = c.Compile.encoding in
-  let r = Encoding.expand_int_lin_le enc [ (3, "a"); (2, "b") ] 14 in
+  let r = Encoding.For_tests.expand_int_lin_le enc [ (3, "a"); (2, "b") ] 14 in
   let ws, k = Order_reason.weaken_declared ~coeff:2 ~name:"b" ~decl_lo:0 ~decl_hi:4 in
   let combined = Opb.normalise (Opb.ge (Opb.terms r @ ws) (Opb.rhs r)) in
   check "d: on the compiled 3a+2b<=14 row, b's chain leaves only a's literals"
