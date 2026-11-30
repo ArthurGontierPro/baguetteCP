@@ -1759,6 +1759,8 @@ let finish st : Model.t =
     }
 
 let of_lexer lx =
+  (* The parse ticks --time-limit's deadline (D-0278, see [Parser.tick]). *)
+  Parser.tick := Baguette_proof.Deadline.tick;
   let st = create () in
   Parser.iter_items lx (add_item st);
   finish st

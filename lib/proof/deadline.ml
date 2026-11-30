@@ -79,3 +79,75 @@ let check () =
 let tick n =
   left := !left - n;
   if !left < 0 then check ()
+
+(* --time-limit INSIDE ONE SEARCH STEP (M22-review-bugs, D-0278).
+
+   [tick] above is a backstop the search reaches only through PROOF LINES, and the search's
+   own stop ([Search.config.stop]) is asked at a node's entry, every 128 propagator runs
+   ([Engine.default_poll_runs]), between two trail entries of a conflict's trace and per
+   elimination of PB conflict analysis. What nothing asked was a step that is long WITHOUT
+   writing proof and without finishing a propagator run: the 1UIP walk ([Analysis]) on a
+   conflict whose reasons are wide rows over long bound histories ran for 100 s on
+   arithmetic-target 4108 under BAGUETTE_ARITH_SPLIT=bits with --no-proof (D-0276 section
+   7, D-0278 section 1), and a propagator's own loop (alldiff's matching, a table's tuples,
+   a cumulative's profile) is one run however long it is.
+
+   THE RULE. A loop of the search whose length is not bounded by a constant, and whose
+   iterations write no proof line, calls [poll w] with a WEIGHT, the number of elementary
+   steps just done (a fact the walk met, a tuple, a value, an edge). Every [poll_every]
+   units the search's stop is asked once ([poll_armed], installed by bin/main.ml for the
+   search: the clock against --time-limit, and a stop signal); when it says yes, [poll]
+   raises [Stop]. The engine's 128-run poll is the same rule at the granularity of whole
+   runs, and stays as it was.
+
+   WHERE [poll] MAY BE CALLED: only where the search can stop as it does between two
+   propagator runs. No proof line half written (no [poll] inside the writer: that is
+   [tick]'s place), no derivation half written (a propagator polls BEFORE it pushes a
+   pruning whose lines it writes, or between two such pushes, never between a push and
+   its lines), and no state that the stop's end of the proof reads (the trail, the writer's
+   live ids, the retention database) half updated. The store and a propagator's own state
+   may be left mid-run: nothing runs again, the search is ending.
+
+   THE SITES (D-0278 section 2): the 1UIP walk per resolution step ([Analysis]), alldiff's
+   matching once per pass, a table's position, a regular layer, a cumulative task,
+   element's interior walk and its lazy hole reasons ([Element.hole_facts], per hole: a
+   reason forced inside a propagator's run or when a trace or the walk first reads it,
+   before any of its lines). The trace and PB conflict analysis ask the search's stop
+   themselves (per trail entry, per elimination, D-0149), the engine every 128 runs.
+
+   WHAT A [Stop] PRODUCES. [Engine.propagate] lets it through after clearing its queue (its
+   handler for any exception), and [Search] turns it into [Limit_hit] where it lands: the
+   same `limit: reached` line as a stop between two runs (`at=propagation`, or
+   `at=analysis` from the 1UIP walk), the incumbent printed, NO CONCLUSION, and the proof
+   ended by [Search.conclude_stopped]. Without --time-limit the stop asked reads no clock,
+   only whether a stop signal came (SIGTERM, SIGINT, SIGXCPU: the search's own stop asks
+   the same), so a run without a limit and without a signal is the same bytes; outside the
+   search [poll_armed] is [None] (the compile, the tests). [poll] is then a subtraction, a
+   comparison and, every [poll_every] units, a reset.
+
+   GRANULARITY. [poll_every] = 4096 units. The 1UIP walk polls 256 per resolution step (a
+   clock read every 16 steps); a propagator polls once per pass, or once per position or
+   layer, weighted by the values, tuples or edges it is about to scan, so a clock read
+   bounds a few milliseconds of work at most, and one read (Unix.gettimeofday, a vDSO call)
+   costs about 30 ns. A poll per fact of the walk, or per variable of alldiff's matching,
+   measured 0.06 % and 0.3 % of instructions; at this granularity handball12 and costas13
+   pay 0.03 % and 0.05 % (D-0278 section 3, with the tolerance). *)
+
+exception Stop
+
+(* The search's stop as asked inside a step: [Some f] from the search's start to its end
+   (bin/main.ml), [None] otherwise. *)
+let poll_armed : (unit -> bool) option ref = ref None
+
+(* Units between two asks. A ref only for the test knob of bin/main.ml
+   (BAGUETTE_TEST_POLL, D-0278) and test_endtoend.ml. *)
+let poll_every = ref 4096
+let poll_left = ref 4096
+
+let poll_check () =
+  poll_left := !poll_every;
+  match !poll_armed with Some f when f () -> raise Stop | _ -> ()
+
+let poll w =
+  poll_left := !poll_left - w;
+  if !poll_left < 0 then poll_check ()

@@ -232,9 +232,9 @@ let usage () =
   prerr_endline
     "                    constraint baguette does not propagate is refused with its";
   prerr_endline
-    "                    position, never read in part; `enumerate` searches one";
+    "                    position, never read in part; `enumerate` is refused (D-0280,";
   prerr_endline
-    "                    solution, as `decide`; every variable of the file is printed";
+    "                    no enumeration yet); every variable of the file is printed";
   prerr_endline "                    as `name = value;`. --e2e is refused on a .scp.";
   prerr_endline "";
   prerr_endline
@@ -276,11 +276,17 @@ let usage () =
   prerr_endline
     "                    .pbp, and stderr says so. A previous run's files of the";
   prerr_endline "                    same name are overwritten. --no-proof writes none.";
-  prerr_endline "  --proof-comments  enable the proof writer's comment lines. No shipped";
   prerr_endline
-    "                    model reaches a call site that emits one, so on every";
-  prerr_endline "                    model in test/models/ the .opb and .pbp are";
-  prerr_endline "                    byte-identical with and without it (M1-T48).";
+    "  --proof-comments  enable the proof writer's comment lines, and the .opb's";
+  prerr_endline
+    "                    reader comments (D-0290): before each variable's rows, a";
+  prerr_endline
+    "                    `* x = 1000 + 1 x_bit_0 + 2 x_bit_1, in 1000..1003` line";
+  prerr_endline
+    "                    (bits) or `* x in lo..hi, order encoding`, and before each";
+  prerr_endline
+    "                    linear row its integer form (`* x + y <= 2005`). Row ids";
+  prerr_endline "                    and the header's counts do not move. Off by default.";
   prerr_endline
     "  --all             on an optimisation model, every improving solution (printed";
   prerr_endline
@@ -1406,6 +1412,25 @@ let node_limit () =
                v);
           exit 2)
 
+(* BAGUETTE_TEST_POLL=K, a TEST knob (D-0278): [Deadline.poll] asks its stop at every unit,
+   and the K-th ask (K >= 1) answers that the time limit has passed whatever the clock
+   says. It lets test_endtoend.ml stop a small model INSIDE a propagator's loop or a 1UIP
+   walk, which no clock can do on a model the suite can afford. Effective only with
+   --time-limit, as the stop it fakes. Anything but a positive integer is refused. *)
+let test_poll () =
+  match Sys.getenv_opt "BAGUETTE_TEST_POLL" with
+  | None -> None
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some k when k >= 1 -> Some k
+      | _ ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_TEST_POLL=%S is not a positive count (a test knob, \
+                D-0278)."
+               v);
+          exit 2)
+
 (* [Search.config.propagate_learned], BAGUETTE_PROPAGATE_LEARNED=on|off. `off` is the
    build in which every learned constraint is proof-only, written to the proof and never
    propagated, which is what this solver was before M2-L12 made learned units and
@@ -2035,6 +2060,7 @@ let report_limit opts (st : Search.stats) ~(engine : Engine.t) ~best ~signal =
        and a run overshot its limit by more than 300 s). *)
     (if st.Search.stopped_in_propagation then "propagation"
      else if st.Search.stopped_in_trace then "trace"
+     else if st.Search.stopped_in_analysis then "analysis"
      else "node")
     (if Float.is_nan !stop_fired_at then "none" else Printf.sprintf "%.2fs" !stop_fired_at)
     (Option.value ~default:"none" signal)
@@ -2093,6 +2119,8 @@ let solve opts (m : Model.t) =
             if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ()))
   | None -> Encoding.row_sink := Encoding.Discard_rows);
   Encoding.alldiff_rows := alldiff_rows ();
+  (* D-0290: the .opb's reader comments, under the same switch as the .pbp's. *)
+  Encoding.opb_comments := opts.proof_comments;
   let compiled = Timing.phase "compile" (fun () -> Compile.compile m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in
@@ -2246,6 +2274,23 @@ let solve opts (m : Model.t) =
                  Deadline.disarm ();
                  stop_now (fun () -> killed_line "time-limit") (fun () -> exit_ok));
             t_search := wall ();
+            let by_time =
+              match opts.time_limit with
+              | None -> fun () -> false
+              | Some s ->
+                  fun () ->
+                    let w = wall () in
+                    w >= s
+                    &&
+                    (if Float.is_nan !stop_fired_at then stop_fired_at := w;
+                     true)
+            in
+            let by_signal () =
+              Option.is_some !stop_signal
+              &&
+              (if Float.is_nan !stop_fired_at then stop_fired_at := wall ();
+               true)
+            in
             let config =
               {
                 Search.default_config with
@@ -2260,29 +2305,32 @@ let solve opts (m : Model.t) =
                 cdcl = opts.cdcl;
                 chrono = opts.chrono;
                 stop =
-                  (let by_time =
-                     match opts.time_limit with
-                     | None -> fun () -> false
-                     | Some s ->
-                         fun () ->
-                           let w = wall () in
-                           w >= s
-                           &&
-                           (if Float.is_nan !stop_fired_at then stop_fired_at := w;
-                            true)
-                   in
-                   let by_signal () =
-                     Option.is_some !stop_signal
-                     &&
-                     (if Float.is_nan !stop_fired_at then stop_fired_at := wall ();
-                      true)
-                   in
-                   match node_limit () with
-                   | None -> fun () -> by_signal () || by_time ()
-                   | Some n ->
-                       fun () -> stats.Search.nodes > n || by_signal () || by_time ());
+                  (match node_limit () with
+                  | None -> fun () -> by_signal () || by_time ()
+                  | Some n ->
+                      fun () -> stats.Search.nodes > n || by_signal () || by_time ());
               }
             in
+            (* The same stop, asked INSIDE one step by [Deadline.poll] (D-0278): the
+               clock and a stop signal, never the node limit, which counts nodes and so
+               cannot become true inside one (and a stop it moved would move the node-
+               limited lanes). Without --time-limit it reads no clock: only a signal. *)
+            (Deadline.poll_armed :=
+               match test_poll () with
+               | None -> Some (fun () -> by_signal () || by_time ())
+               | Some k ->
+                   Deadline.poll_every := 1;
+                   Deadline.poll_left := 1;
+                   let asked = ref 0 in
+                   Some
+                     (fun () ->
+                       incr asked;
+                       by_signal () || by_time ()
+                       || Option.is_some opts.time_limit
+                          && !asked >= k
+                          &&
+                          (if Float.is_nan !stop_fired_at then stop_fired_at := wall ();
+                           true)));
             let r =
               try
                 match compiled.Compile.objective with
@@ -2321,6 +2369,8 @@ let solve opts (m : Model.t) =
                     proof_ended := Some code);
                   raise e
             in
+            (* Nothing after the search may raise [Deadline.Stop]. *)
+            Deadline.poll_armed := None;
             Timing.emit_us := Writer.emitted_us () - e0;
             Timing.emit_lines := Writer.emitted_lines () - l0;
             Timing.have_emit := true;
@@ -2381,7 +2431,20 @@ let solve opts (m : Model.t) =
     if opts.no_proof then report_no_proof ()
     else (
       report_proof_shapes (Writer.shape_stats (Justify.writer ctx));
-      report_atoms (Encoding.atom_stats encoding)))
+      report_atoms (Encoding.atom_stats encoding)));
+  (* D-0283 (M19-config-T12), BAGUETTE_DIAG=1 only: propagator runs per COST CLASS, the
+     classes of BAGUETTE_PRIORITY=classes (Propagator.cost_class), whatever the setting, so
+     that the [off] and [classes] arms can be compared class by class. One line, stderr. *)
+  if Baguette_core.Learn.diag_on then (
+    let tbl = Engine.class_table compiled.Compile.engine in
+    let names = [| "cheap"; "row"; "learned_row"; "global" |] in
+    Printf.eprintf "diag: classes nodes=%d" stats.Search.nodes;
+    Array.iteri
+      (fun i (n, r, e) ->
+        let nm = if i < Array.length names then names.(i) else string_of_int i in
+        Printf.eprintf " %s_inst=%d %s_runs=%d %s_eff=%d" nm n nm r nm e)
+      tbl;
+    prerr_newline ())
 
 (* ------------------------------------------- MiniZinc standard flags (M7-T32) *)
 

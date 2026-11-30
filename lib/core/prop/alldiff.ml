@@ -2237,6 +2237,11 @@ let regin_scratch t store =
       go 0
     in
     let failed = ref None in
+    (* --time-limit inside the run (D-0278): once per pass, weighted by the (variable,
+       value) pairs the matching may scan; nothing is pushed before it is complete. Once
+       per pass and not per search: per variable it cost 0.3 % of costas13's
+       instructions. *)
+    Baguette_proof.Deadline.poll (n * nv);
     for i = 0 to n - 1 do
       if Option.is_none !failed then
         let seen = Array.make (Int.max 1 nv) false in
@@ -2526,6 +2531,9 @@ let cannot_prune g t store =
       g.g_owner.(v - g.g_base) <- -1;
       g.g_val.(i) <- g.g_base - 1)
   done;
+  (* D-0278: once per gate, weighted by the pairs its matching and its Tarjan pass may
+     scan; the gate pushes nothing. *)
+  Baguette_proof.Deadline.poll (n * Array.length g.g_owner);
   let saturated = ref true in
   for i = 0 to n - 1 do
     if !saturated && g.g_val.(i) < g.g_base then (

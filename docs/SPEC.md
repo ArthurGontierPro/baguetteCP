@@ -22,6 +22,21 @@ Keywords MUST / SHOULD / MAY are used in the RFC 2119 sense.
    just a non-zero exit: an exit status cannot tell a judgement from a parse error, and
    four lanes were found passing on the latter (M2-T14).
 
+**A second input, `.scp`, for the end-to-end verification** *(normative, amended 2026-11-30,
+M23-inputs-T6, D-0280, the user's decision)*. A file whose name ends in `.scp` is read as
+version 1 of the `.scp` format of CakeML's `cake_pb_cp` (D-0228, D-0230), into the same model a
+FlatZinc file becomes. It is accepted for the end-to-end verification (`--e2e`, D-0187), where
+`cake_pb_cp` reads the `.scp` and derives the pseudo-Boolean model the proof is checked against.
+Every constraint of such a file is one baguette propagates or one whose rewriting into the
+constraints of §2.1 is exact. Any other is refused with its position, and the file is never read
+in part. `decide` searches one solution, `(minimize x)` and `(maximize x)` the optimum, and
+every variable of the file is printed as `name = value;` in the order of the file. `enumerate`
+is REFUSED, because baguette does not enumerate solutions (the CLI refuses `-a` on a
+satisfaction model for the same reason), and a file that asks for every solution is not
+answered with one. Two steps are open, and until each lands the refusal stands. The first is
+enumeration itself, with its proof. The second is `--e2e` on a `.scp`, which is refused today because
+the end-to-end chain still starts from the `.fzn` and translates it with `tools/e2e/fzn2scp.py`.
+
 The proof is not a debugging aid. It is a primary output: a run that produces a correct
 answer with an unverifiable proof is a **failed run**. *(normative)*
 
@@ -197,6 +212,12 @@ so that a short limit still reaches the search and its proof. Such a run prints 
 when the `.opb` was complete; before that there is no model file to check a proof against,
 and stderr says the proof is INCOMPLETE or was not written. This is the one stop whose proof
 is not a checked artefact.
+*(Amended 2026-11-30, M22-review-bugs, D-0278.)* Inside the search the limit is also asked
+inside one long step, with or without a proof: a conflict's analysis and a propagator's own
+loop stop there as between two nodes (the same output, `at=analysis` or `at=propagation`). The
+tolerance is therefore the same in every phase and in both modes: a run given `--time-limit S`
+ends within S plus one second before the search, and within S plus the length of one polled
+step in it (D-0278 measures both).
 
 **The MiniZinc standard flags** *(normative, M7-T32, D-0150, 2026-11-19)*.
 `tools/baguette.msc` declares `-i -f -n -p -r -s -t -v`, and the CLI accepts them and `-a`.

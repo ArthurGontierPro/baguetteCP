@@ -1,0 +1,369 @@
+w	arm	model	scenario	links	variant	mint	link	prop	prop_pol	opb_bytes	pbp_bytes	rc	verdict	wall_s	rss_kb	wording
+16	order	sat	hole	-	ok	0	0	1	0	3868	132	0	V	0.00	9564	
+16	order	sat	hole	-	obo	0	0	1	0	3868	132	1	R	0.00	9556	not implied by reverse unit propagation at pbp:3
+16	order	sat	hole	-	flip	0	0	1	0	3868	131	1	R	0.00	9520	not implied by reverse unit propagation at pbp:3
+16	order	sat	eq	-	ok	0	0	1	0	3868	132	0	V	0.00	9520	
+16	order	sat	eq	-	val	0	0	1	0	3868	133	1	R	0.00	9572	not implied by reverse unit propagation at pbp:3
+16	order	sat	lin_rup	-	ok	0	0	1	0	3868	134	0	V	0.00	9496	
+16	order	sat	lin_rup	-	val	0	0	1	0	3868	134	1	R	0.00	9528	not implied by reverse unit propagation at pbp:3
+16	order	sat	lin_rup_aligned	-	ok	0	0	1	0	3868	134	0	V	0.00	9484	
+16	order	sat	lin_rup_aligned	-	val	0	0	1	0	3868	134	1	R	0.00	9524	not implied by reverse unit propagation at pbp:3
+16	order	sat	jump	-	ok	0	0	1	0	3868	132	0	V	0.00	9548	
+16	order	sat	jump	-	flip	0	0	1	0	3868	131	1	R	0.00	9524	not implied by reverse unit propagation at pbp:3
+16	order	unsat	unsat	-	oneline	0	0	1	0	3427	119	1	R	0.00	9560	not implied by reverse unit propagation at pbp:3
+16	order	unsat	unsat	-	ok	0	0	7	0	3427	249	0	V	0.00	9492	
+16	order	unsat	unsat	-	flip	0	0	7	0	3427	248	1	R	0.00	9528	not implied by reverse unit propagation at pbp:5
+16	interval	sat	hole	rup	ok	6	1	3	0	1512	715	0	V	0.00	11104	
+16	interval	sat	hole	rup	direct	6	1	1	0	1512	652	1	R	0.00	11092	not implied by reverse unit propagation at pbp:10
+16	interval	sat	hole	rup	obo	6	1	3	0	1512	715	1	R	0.00	11096	not implied by reverse unit propagation at pbp:11
+16	interval	sat	hole	rup	flip	6	1	3	0	1512	712	1	R	0.00	11068	not implied by reverse unit propagation at pbp:10
+16	interval	sat	hole	pol	ok	6	3	3	0	1512	770	0	V	0.00	11064	
+16	interval	sat	hole	pol	direct	6	3	1	0	1512	707	1	R	0.00	11104	not implied by reverse unit propagation at pbp:12
+16	interval	sat	hole	pol	obo	6	3	3	0	1512	771	1	R	0.00	11096	not implied by reverse unit propagation at pbp:13
+16	interval	sat	hole	pol	flip	6	3	3	0	1512	767	1	R	0.00	11068	not implied by reverse unit propagation at pbp:12
+16	interval	sat	hole	none	ok	6	0	3	0	1512	682	0	V	0.00	11096	
+16	interval	sat	hole	none	direct	6	0	1	0	1512	619	1	R	0.00	11064	not implied by reverse unit propagation at pbp:9
+16	interval	sat	hole	none	obo	6	0	3	0	1512	682	1	R	0.00	11104	not implied by reverse unit propagation at pbp:10
+16	interval	sat	hole	none	flip	6	0	3	0	1512	679	1	R	0.00	11128	not implied by reverse unit propagation at pbp:9
+16	interval	sat	eq	rup	ok	6	1	1	0	1512	635	0	V	0.00	11100	
+16	interval	sat	eq	rup	val	6	1	1	0	1512	651	1	R	0.00	11068	not implied by reverse unit propagation at pbp:10
+16	interval	sat	eq	pol	ok	6	3	1	0	1512	690	0	V	0.00	11076	
+16	interval	sat	eq	pol	val	6	3	1	0	1512	707	1	R	0.00	11072	not implied by reverse unit propagation at pbp:12
+16	interval	sat	eq	none	ok	6	0	1	0	1512	602	0	V	0.00	11040	
+16	interval	sat	eq	none	val	6	0	1	0	1512	617	1	R	0.00	11088	not implied by reverse unit propagation at pbp:9
+16	interval	sat	lin_rup	rup	ok	4	0	1	0	1512	524	1	R	0.00	11048	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_rup	rup	val	4	0	1	0	1512	524	1	R	0.00	11088	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_rup	pol	ok	4	0	1	0	1512	524	1	R	0.00	11124	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_rup	pol	val	4	0	1	0	1512	524	1	R	0.00	11028	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_rup	none	ok	4	0	1	0	1512	524	1	R	0.00	11124	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_rup	none	val	4	0	1	0	1512	524	1	R	0.00	11104	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_pol	rup	ok	4	0	2	1	1512	564	0	V	0.00	11076	
+16	interval	sat	lin_pol	rup	val	4	0	2	1	1512	564	1	R	0.00	11092	not syntactically implied at pbp:8
+16	interval	sat	lin_pol	pol	ok	4	0	2	1	1512	564	0	V	0.00	11124	
+16	interval	sat	lin_pol	pol	val	4	0	2	1	1512	564	1	R	0.00	11068	not syntactically implied at pbp:8
+16	interval	sat	lin_pol	none	ok	4	0	2	1	1512	564	0	V	0.00	11108	
+16	interval	sat	lin_pol	none	val	4	0	2	1	1512	564	1	R	0.00	11108	not syntactically implied at pbp:8
+16	interval	sat	lin_rup_aligned	rup	ok	4	0	1	0	1512	520	0	V	0.00	11068	
+16	interval	sat	lin_rup_aligned	rup	val	4	0	1	0	1512	520	1	R	0.00	11056	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_rup_aligned	pol	ok	4	0	1	0	1512	520	0	V	0.00	11028	
+16	interval	sat	lin_rup_aligned	pol	val	4	0	1	0	1512	520	1	R	0.00	11080	not implied by reverse unit propagation at pbp:7
+16	interval	sat	lin_rup_aligned	none	ok	4	0	1	0	1512	520	0	V	0.00	11072	
+16	interval	sat	lin_rup_aligned	none	val	4	0	1	0	1512	520	1	R	0.00	11068	not implied by reverse unit propagation at pbp:7
+16	interval	sat	jump	rup	ok	8	1	6	1	1512	1002	0	V	0.00	11076	
+16	interval	sat	jump	rup	flip	8	1	6	1	1512	1001	1	R	0.00	11036	not implied by reverse unit propagation at pbp:17
+16	interval	sat	jump	rup	nopol	8	1	4	0	1512	929	0	V	0.00	11028	
+16	interval	sat	jump	pol	ok	8	3	6	1	1512	1057	0	V	0.00	11088	
+16	interval	sat	jump	pol	flip	8	3	6	1	1512	1056	1	R	0.00	11096	not implied by reverse unit propagation at pbp:19
+16	interval	sat	jump	pol	nopol	8	3	4	0	1512	984	0	V	0.00	11072	
+16	interval	sat	jump	none	ok	8	0	6	1	1512	969	0	V	0.00	11096	
+16	interval	sat	jump	none	flip	8	0	6	1	1512	968	1	R	0.00	11068	not implied by reverse unit propagation at pbp:16
+16	interval	sat	jump	none	nopol	8	0	4	0	1512	896	0	V	0.00	11060	
+16	interval	sat	cont	rup	ok	12	5	1	0	1512	1374	0	V	0.00	11076	
+16	interval	sat	cont	rup	out	12	4	1	0	1512	1341	1	R	0.00	11104	not implied by reverse unit propagation at pbp:19
+16	interval	sat	cont	pol	ok	12	15	1	0	1512	1659	0	V	0.00	11100	
+16	interval	sat	cont	pol	out	12	12	1	0	1512	1569	1	R	0.00	11080	not implied by reverse unit propagation at pbp:27
+16	interval	sat	cont	none	ok	12	0	1	0	1512	1199	1	R	0.00	11100	not implied by reverse unit propagation at pbp:15
+16	interval	sat	cont	none	out	12	0	1	0	1512	1201	1	R	0.00	11104	not implied by reverse unit propagation at pbp:15
+16	interval	sat	cover	rup	ok	12	3	1	0	1512	1263	0	V	0.00	11064	
+16	interval	sat	cover	rup	gap	14	5	1	0	1512	1536	1	R	0.00	11020	not implied by reverse unit propagation at pbp:22
+16	interval	sat	cover	pol	ok	12	9	1	0	1512	1435	0	V	0.00	11068	
+16	interval	sat	cover	pol	gap	14	15	1	0	1512	1824	1	R	0.00	11116	not implied by reverse unit propagation at pbp:32
+16	interval	sat	cover	none	ok	12	0	1	0	1512	1157	0	V	0.00	11100	
+16	interval	sat	cover	none	gap	14	0	1	0	1512	1358	1	R	0.00	11088	not implied by reverse unit propagation at pbp:17
+16	interval	sat	tree_edges	rup	ok	16	3	4	0	1512	1633	0	V	0.00	11084	
+16	interval	sat	tree_edges	rup	sibling	18	3	4	0	1512	1738	1	R	0.00	11096	not implied by reverse unit propagation at pbp:27
+16	interval	sat	tree_edges	pol	ok	16	9	4	0	1512	1806	0	V	0.00	11080	
+16	interval	sat	tree_edges	pol	sibling	18	9	4	0	1512	1911	1	R	0.00	11064	not implied by reverse unit propagation at pbp:33
+16	interval	sat	tree_edges	none	ok	16	0	4	0	1512	1526	0	V	0.00	11100	
+16	interval	sat	tree_edges	none	sibling	18	0	4	0	1512	1631	1	R	0.00	11064	not implied by reverse unit propagation at pbp:24
+16	interval	sat	tree_noedges	rup	ok	16	3	1	0	1512	1511	0	V	0.00	11080	
+16	interval	sat	tree_noedges	rup	sibling	18	3	1	0	1512	1616	1	R	0.00	11068	not implied by reverse unit propagation at pbp:24
+16	interval	sat	tree_noedges	pol	ok	16	9	1	0	1512	1684	0	V	0.00	11112	
+16	interval	sat	tree_noedges	pol	sibling	18	9	1	0	1512	1789	1	R	0.00	11128	not implied by reverse unit propagation at pbp:30
+16	interval	sat	tree_noedges	none	ok	16	0	1	0	1512	1404	0	V	0.00	11096	
+16	interval	sat	tree_noedges	none	sibling	18	0	1	0	1512	1509	1	R	0.00	11108	not implied by reverse unit propagation at pbp:21
+16	interval	unsat	unsat	rup	ok	16	4	19	3	1383	2128	0	V	0.00	11096	
+16	interval	unsat	unsat	rup	flip	16	4	19	3	1383	2125	1	R	0.00	11120	not implied by reverse unit propagation at pbp:16
+16	interval	unsat	unsat	rup	nohole	12	4	17	3	1383	1812	0	V	0.00	11076	
+16	interval	unsat	unsat	pol	ok	16	12	19	3	1383	2346	0	V	0.00	11028	
+16	interval	unsat	unsat	pol	flip	16	12	19	3	1383	2343	1	R	0.00	11072	not implied by reverse unit propagation at pbp:18
+16	interval	unsat	unsat	pol	nohole	12	12	17	3	1383	2030	0	V	0.00	11088	
+16	interval	unsat	unsat	none	ok	16	0	19	3	1383	1998	0	V	0.00	11040	
+16	interval	unsat	unsat	none	flip	16	0	19	3	1383	1995	1	R	0.00	11072	not implied by reverse unit propagation at pbp:15
+16	interval	unsat	unsat	none	nohole	12	0	17	3	1383	1682	0	V	0.00	11036	
+1024	order	sat	hole	-	ok	0	0	1	0	287054	137	0	V	0.01	25932	
+1024	order	sat	hole	-	obo	0	0	1	0	287054	137	1	R	0.01	25924	not implied by reverse unit propagation at pbp:3
+1024	order	sat	hole	-	flip	0	0	1	0	287054	136	1	R	0.01	25968	not implied by reverse unit propagation at pbp:3
+1024	order	sat	eq	-	ok	0	0	1	0	287054	137	0	V	0.01	25924	
+1024	order	sat	eq	-	val	0	0	1	0	287054	137	1	R	0.00	25968	not implied by reverse unit propagation at pbp:3
+1024	order	sat	lin_rup	-	ok	0	0	1	0	287054	140	0	V	0.00	25904	
+1024	order	sat	lin_rup	-	val	0	0	1	0	287054	140	1	R	0.01	25896	not implied by reverse unit propagation at pbp:3
+1024	order	sat	lin_rup_aligned	-	ok	0	0	1	0	287054	140	0	V	0.01	25892	
+1024	order	sat	lin_rup_aligned	-	val	0	0	1	0	287054	140	1	R	0.01	25932	not implied by reverse unit propagation at pbp:3
+1024	order	sat	jump	-	ok	0	0	1	0	287054	138	0	V	0.01	25960	
+1024	order	sat	jump	-	flip	0	0	1	0	287054	137	1	R	0.01	25912	not implied by reverse unit propagation at pbp:3
+1024	order	unsat	unsat	-	oneline	0	0	1	0	254475	121	1	R	0.00	23884	not implied by reverse unit propagation at pbp:3
+1024	order	unsat	unsat	-	ok	0	0	7	0	254475	261	0	V	0.01	27936	
+1024	order	unsat	unsat	-	flip	0	0	7	0	254475	260	1	R	0.01	27948	not implied by reverse unit propagation at pbp:5
+1024	interval	sat	hole	rup	ok	6	1	3	0	3660	1087	0	V	0.00	11096	
+1024	interval	sat	hole	rup	direct	6	1	1	0	3660	1018	1	R	0.00	11072	not implied by reverse unit propagation at pbp:10
+1024	interval	sat	hole	rup	obo	6	1	3	0	3660	1087	1	R	0.00	11096	not implied by reverse unit propagation at pbp:11
+1024	interval	sat	hole	rup	flip	6	1	3	0	3660	1084	1	R	0.00	11096	not implied by reverse unit propagation at pbp:10
+1024	interval	sat	hole	pol	ok	6	3	3	0	3660	1147	0	V	0.00	11120	
+1024	interval	sat	hole	pol	direct	6	3	1	0	3660	1078	1	R	0.00	11040	not implied by reverse unit propagation at pbp:12
+1024	interval	sat	hole	pol	obo	6	3	3	0	3660	1147	1	R	0.00	11100	not implied by reverse unit propagation at pbp:13
+1024	interval	sat	hole	pol	flip	6	3	3	0	3660	1144	1	R	0.00	11080	not implied by reverse unit propagation at pbp:12
+1024	interval	sat	hole	none	ok	6	0	3	0	3660	1051	0	V	0.00	11104	
+1024	interval	sat	hole	none	direct	6	0	1	0	3660	982	1	R	0.00	11096	not implied by reverse unit propagation at pbp:9
+1024	interval	sat	hole	none	obo	6	0	3	0	3660	1051	1	R	0.00	11096	not implied by reverse unit propagation at pbp:10
+1024	interval	sat	hole	none	flip	6	0	3	0	3660	1048	1	R	0.00	11064	not implied by reverse unit propagation at pbp:9
+1024	interval	sat	eq	rup	ok	6	1	1	0	3660	998	0	V	0.00	11104	
+1024	interval	sat	eq	rup	val	6	1	1	0	3660	998	1	R	0.00	11132	not implied by reverse unit propagation at pbp:10
+1024	interval	sat	eq	pol	ok	6	3	1	0	3660	1056	0	V	0.00	11056	
+1024	interval	sat	eq	pol	val	6	3	1	0	3660	1056	1	R	0.00	11064	not implied by reverse unit propagation at pbp:12
+1024	interval	sat	eq	none	ok	6	0	1	0	3660	962	0	V	0.00	9584	
+1024	interval	sat	eq	none	val	6	0	1	0	3660	962	1	R	0.00	11084	not implied by reverse unit propagation at pbp:9
+1024	interval	sat	lin_rup	rup	ok	4	0	1	0	3660	900	1	R	0.00	11124	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_rup	rup	val	4	0	1	0	3660	900	1	R	0.00	11036	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_rup	pol	ok	4	0	1	0	3660	900	1	R	0.00	11100	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_rup	pol	val	4	0	1	0	3660	900	1	R	0.00	9584	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_rup	none	ok	4	0	1	0	3660	900	1	R	0.00	9580	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_rup	none	val	4	0	1	0	3660	900	1	R	0.00	11124	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_pol	rup	ok	4	0	2	1	3660	944	0	V	0.00	11116	
+1024	interval	sat	lin_pol	rup	val	4	0	2	1	3660	944	1	R	0.00	11076	not syntactically implied at pbp:8
+1024	interval	sat	lin_pol	pol	ok	4	0	2	1	3660	944	0	V	0.00	11040	
+1024	interval	sat	lin_pol	pol	val	4	0	2	1	3660	944	1	R	0.00	11096	not syntactically implied at pbp:8
+1024	interval	sat	lin_pol	none	ok	4	0	2	1	3660	944	0	V	0.00	11088	
+1024	interval	sat	lin_pol	none	val	4	0	2	1	3660	944	1	R	0.00	11060	not syntactically implied at pbp:8
+1024	interval	sat	lin_rup_aligned	rup	ok	4	0	1	0	3660	900	0	V	0.00	11096	
+1024	interval	sat	lin_rup_aligned	rup	val	4	0	1	0	3660	900	1	R	0.00	11064	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_rup_aligned	pol	ok	4	0	1	0	3660	900	0	V	0.00	11100	
+1024	interval	sat	lin_rup_aligned	pol	val	4	0	1	0	3660	900	1	R	0.00	11080	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	lin_rup_aligned	none	ok	4	0	1	0	3660	900	0	V	0.00	11076	
+1024	interval	sat	lin_rup_aligned	none	val	4	0	1	0	3660	900	1	R	0.00	11120	not implied by reverse unit propagation at pbp:7
+1024	interval	sat	jump	rup	ok	8	1	6	1	3660	1558	0	V	0.00	11108	
+1024	interval	sat	jump	rup	flip	8	1	6	1	3660	1557	1	R	0.00	11024	not implied by reverse unit propagation at pbp:17
+1024	interval	sat	jump	rup	nopol	8	1	4	0	3660	1479	0	V	0.00	11092	
+1024	interval	sat	jump	pol	ok	8	3	6	1	3660	1618	0	V	0.00	11080	
+1024	interval	sat	jump	pol	flip	8	3	6	1	3660	1617	1	R	0.00	11128	not implied by reverse unit propagation at pbp:19
+1024	interval	sat	jump	pol	nopol	8	3	4	0	3660	1539	0	V	0.00	11040	
+1024	interval	sat	jump	none	ok	8	0	6	1	3660	1522	0	V	0.00	11080	
+1024	interval	sat	jump	none	flip	8	0	6	1	3660	1521	1	R	0.00	11080	not implied by reverse unit propagation at pbp:16
+1024	interval	sat	jump	none	nopol	8	0	4	0	3660	1443	0	V	0.00	11088	
+1024	interval	sat	cont	rup	ok	12	5	1	0	3660	2165	0	V	0.00	11116	
+1024	interval	sat	cont	rup	out	12	4	1	0	3660	2127	1	R	0.00	11060	not implied by reverse unit propagation at pbp:19
+1024	interval	sat	cont	pol	ok	12	15	1	0	3660	2473	0	V	0.00	11120	
+1024	interval	sat	cont	pol	out	12	12	1	0	3660	2372	1	R	0.00	11096	not implied by reverse unit propagation at pbp:27
+1024	interval	sat	cont	none	ok	12	0	1	0	3660	1975	1	R	0.00	11064	not implied by reverse unit propagation at pbp:15
+1024	interval	sat	cont	none	out	12	0	1	0	3660	1975	1	R	0.00	11100	not implied by reverse unit propagation at pbp:15
+1024	interval	sat	cover	rup	ok	12	3	1	0	3660	1878	0	V	0.00	11112	
+1024	interval	sat	cover	rup	gap	14	5	1	0	3660	2335	1	R	0.00	11028	not implied by reverse unit propagation at pbp:22
+1024	interval	sat	cover	pol	ok	12	9	1	0	3660	2064	0	V	0.00	11096	
+1024	interval	sat	cover	pol	gap	14	15	1	0	3660	2643	1	R	0.00	11120	not implied by reverse unit propagation at pbp:32
+1024	interval	sat	cover	none	ok	12	0	1	0	3660	1764	0	V	0.00	11108	
+1024	interval	sat	cover	none	gap	14	0	1	0	3660	2145	1	R	0.00	11060	not implied by reverse unit propagation at pbp:17
+1024	interval	sat	tree_edges	rup	ok	40	16	10	0	3660	6441	0	V	0.00	11100	
+1024	interval	sat	tree_edges	rup	sibling	42	16	10	0	3660	6556	1	R	0.00	11096	not implied by reverse unit propagation at pbp:70
+1024	interval	sat	tree_edges	pol	ok	40	48	10	0	3660	7432	0	V	0.00	11068	
+1024	interval	sat	tree_edges	pol	sibling	42	48	10	0	3660	7547	1	R	0.00	11068	not implied by reverse unit propagation at pbp:102
+1024	interval	sat	tree_edges	none	ok	40	0	10	0	3660	5833	0	V	0.00	11076	
+1024	interval	sat	tree_edges	none	sibling	42	0	10	0	3660	5948	1	R	0.00	11072	not implied by reverse unit propagation at pbp:54
+1024	interval	sat	tree_noedges	rup	ok	40	16	1	0	3660	6028	0	V	0.00	11056	
+1024	interval	sat	tree_noedges	rup	sibling	42	16	1	0	3660	6143	1	R	0.00	11100	not implied by reverse unit propagation at pbp:61
+1024	interval	sat	tree_noedges	pol	ok	40	48	1	0	3660	7019	0	V	0.00	11068	
+1024	interval	sat	tree_noedges	pol	sibling	42	48	1	0	3660	7134	1	R	0.00	11108	not implied by reverse unit propagation at pbp:93
+1024	interval	sat	tree_noedges	none	ok	40	0	1	0	3660	5420	0	V	0.00	11052	
+1024	interval	sat	tree_noedges	none	sibling	42	0	1	0	3660	5535	1	R	0.00	11104	not implied by reverse unit propagation at pbp:45
+1024	interval	unsat	unsat	rup	ok	16	4	19	3	3331	3258	0	V	0.00	11100	
+1024	interval	unsat	unsat	rup	flip	16	4	19	3	3331	3255	1	R	0.00	11060	not implied by reverse unit propagation at pbp:16
+1024	interval	unsat	unsat	rup	nohole	12	4	17	3	3331	2894	0	V	0.00	11060	
+1024	interval	unsat	unsat	pol	ok	16	12	19	3	3331	3494	0	V	0.00	11100	
+1024	interval	unsat	unsat	pol	flip	16	12	19	3	3331	3491	1	R	0.00	11072	not implied by reverse unit propagation at pbp:18
+1024	interval	unsat	unsat	pol	nohole	12	12	17	3	3331	3130	0	V	0.00	11080	
+1024	interval	unsat	unsat	none	ok	16	0	19	3	3331	3114	0	V	0.00	11056	
+1024	interval	unsat	unsat	none	flip	16	0	19	3	3331	3111	1	R	0.00	11028	not implied by reverse unit propagation at pbp:15
+1024	interval	unsat	unsat	none	nohole	12	0	17	3	3331	2750	0	V	0.00	11080	
+65536	order	sat	hole	-	ok	0	0	1	0	20640317	143	0	V	0.42	355668	
+65536	order	sat	hole	-	obo	0	0	1	0	20640317	143	1	R	0.43	355664	not implied by reverse unit propagation at pbp:3
+65536	order	sat	hole	-	flip	0	0	1	0	20640317	142	1	R	0.42	355732	not implied by reverse unit propagation at pbp:3
+65536	order	sat	eq	-	ok	0	0	1	0	20640317	143	0	V	0.42	359792	
+65536	order	sat	eq	-	val	0	0	1	0	20640317	143	1	R	0.46	355660	not implied by reverse unit propagation at pbp:3
+65536	order	sat	lin_rup	-	ok	0	0	1	0	20640317	146	0	V	0.45	357740	
+65536	order	sat	lin_rup	-	val	0	0	1	0	20640317	146	1	R	0.48	355696	not implied by reverse unit propagation at pbp:3
+65536	order	sat	lin_rup_aligned	-	ok	0	0	1	0	20640317	146	0	V	0.45	357712	
+65536	order	sat	lin_rup_aligned	-	val	0	0	1	0	20640317	146	1	R	0.48	357712	not implied by reverse unit propagation at pbp:3
+65536	order	sat	jump	-	ok	0	0	1	0	20640317	144	0	V	0.45	357748	
+65536	order	sat	jump	-	flip	0	0	1	0	20640317	143	1	R	0.48	355676	not implied by reverse unit propagation at pbp:3
+65536	order	unsat	unsat	-	oneline	0	0	1	0	18303258	123	1	R	0.37	347468	not implied by reverse unit propagation at pbp:3
+65536	order	unsat	unsat	-	ok	0	0	7	0	18303258	273	0	V	0.45	376208	
+65536	order	unsat	unsat	-	flip	0	0	7	0	18303258	272	1	R	0.41	374108	not implied by reverse unit propagation at pbp:5
+65536	interval	sat	hole	rup	ok	6	1	3	0	6253	1547	0	V	0.00	11100	
+65536	interval	sat	hole	rup	direct	6	1	1	0	6253	1470	1	R	0.00	11092	not implied by reverse unit propagation at pbp:10
+65536	interval	sat	hole	rup	obo	6	1	3	0	6253	1547	1	R	0.00	11056	not implied by reverse unit propagation at pbp:11
+65536	interval	sat	hole	rup	flip	6	1	3	0	6253	1544	1	R	0.00	11044	not implied by reverse unit propagation at pbp:10
+65536	interval	sat	hole	pol	ok	6	3	3	0	6253	1613	0	V	0.00	11116	
+65536	interval	sat	hole	pol	direct	6	3	1	0	6253	1536	1	R	0.00	11120	not implied by reverse unit propagation at pbp:12
+65536	interval	sat	hole	pol	obo	6	3	3	0	6253	1613	1	R	0.00	11092	not implied by reverse unit propagation at pbp:13
+65536	interval	sat	hole	pol	flip	6	3	3	0	6253	1610	1	R	0.00	11080	not implied by reverse unit propagation at pbp:12
+65536	interval	sat	hole	none	ok	6	0	3	0	6253	1507	0	V	0.00	11112	
+65536	interval	sat	hole	none	direct	6	0	1	0	6253	1430	1	R	0.00	11068	not implied by reverse unit propagation at pbp:9
+65536	interval	sat	hole	none	obo	6	0	3	0	6253	1507	1	R	0.00	11128	not implied by reverse unit propagation at pbp:10
+65536	interval	sat	hole	none	flip	6	0	3	0	6253	1504	1	R	0.00	11100	not implied by reverse unit propagation at pbp:9
+65536	interval	sat	eq	rup	ok	6	1	1	0	6253	1440	0	V	0.00	11100	
+65536	interval	sat	eq	rup	val	6	1	1	0	6253	1440	1	R	0.00	11112	not implied by reverse unit propagation at pbp:10
+65536	interval	sat	eq	pol	ok	6	3	1	0	6253	1502	0	V	0.00	11072	
+65536	interval	sat	eq	pol	val	6	3	1	0	6253	1502	1	R	0.00	11068	not implied by reverse unit propagation at pbp:12
+65536	interval	sat	eq	none	ok	6	0	1	0	6253	1400	0	V	0.00	11076	
+65536	interval	sat	eq	none	val	6	0	1	0	6253	1400	1	R	0.00	11096	not implied by reverse unit propagation at pbp:9
+65536	interval	sat	lin_rup	rup	ok	4	0	1	0	6253	1348	1	R	0.00	11056	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_rup	rup	val	4	0	1	0	6253	1348	1	R	0.00	11064	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_rup	pol	ok	4	0	1	0	6253	1348	1	R	0.00	11080	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_rup	pol	val	4	0	1	0	6253	1348	1	R	0.00	11068	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_rup	none	ok	4	0	1	0	6253	1348	1	R	0.00	11112	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_rup	none	val	4	0	1	0	6253	1348	1	R	0.00	11080	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_pol	rup	ok	4	0	2	1	6253	1396	0	V	0.00	11128	
+65536	interval	sat	lin_pol	rup	val	4	0	2	1	6253	1396	1	R	0.00	11100	not syntactically implied at pbp:8
+65536	interval	sat	lin_pol	pol	ok	4	0	2	1	6253	1396	0	V	0.00	11100	
+65536	interval	sat	lin_pol	pol	val	4	0	2	1	6253	1396	1	R	0.00	11072	not syntactically implied at pbp:8
+65536	interval	sat	lin_pol	none	ok	4	0	2	1	6253	1396	0	V	0.00	11100	
+65536	interval	sat	lin_pol	none	val	4	0	2	1	6253	1396	1	R	0.00	11060	not syntactically implied at pbp:8
+65536	interval	sat	lin_rup_aligned	rup	ok	4	0	1	0	6253	1348	0	V	0.00	11080	
+65536	interval	sat	lin_rup_aligned	rup	val	4	0	1	0	6253	1348	1	R	0.00	11064	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_rup_aligned	pol	ok	4	0	1	0	6253	1348	0	V	0.00	11092	
+65536	interval	sat	lin_rup_aligned	pol	val	4	0	1	0	6253	1348	1	R	0.00	11076	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	lin_rup_aligned	none	ok	4	0	1	0	6253	1348	0	V	0.00	11124	
+65536	interval	sat	lin_rup_aligned	none	val	4	0	1	0	6253	1348	1	R	0.00	11040	not implied by reverse unit propagation at pbp:7
+65536	interval	sat	jump	rup	ok	8	1	6	1	6253	2240	0	V	0.00	11100	
+65536	interval	sat	jump	rup	flip	8	1	6	1	6253	2239	1	R	0.00	11108	not implied by reverse unit propagation at pbp:17
+65536	interval	sat	jump	rup	nopol	8	1	4	0	6253	2153	0	V	0.00	11096	
+65536	interval	sat	jump	pol	ok	8	3	6	1	6253	2306	0	V	0.00	11092	
+65536	interval	sat	jump	pol	flip	8	3	6	1	6253	2305	1	R	0.00	11024	not implied by reverse unit propagation at pbp:19
+65536	interval	sat	jump	pol	nopol	8	3	4	0	6253	2219	0	V	0.00	11120	
+65536	interval	sat	jump	none	ok	8	0	6	1	6253	2200	0	V	0.00	11120	
+65536	interval	sat	jump	none	flip	8	0	6	1	6253	2199	1	R	0.00	11068	not implied by reverse unit propagation at pbp:16
+65536	interval	sat	jump	none	nopol	8	0	4	0	6253	2113	0	V	0.00	11124	
+65536	interval	sat	cont	rup	ok	12	5	1	0	6253	3110	0	V	0.00	11040	
+65536	interval	sat	cont	rup	out	12	4	1	0	6253	3051	1	R	0.00	11104	not implied by reverse unit propagation at pbp:19
+65536	interval	sat	cont	pol	ok	12	15	1	0	6253	3446	0	V	0.00	11120	
+65536	interval	sat	cont	pol	out	12	12	1	0	6253	3314	1	R	0.00	11104	not implied by reverse unit propagation at pbp:27
+65536	interval	sat	cont	none	ok	12	0	1	0	6253	2902	1	R	0.00	11044	not implied by reverse unit propagation at pbp:15
+65536	interval	sat	cont	none	out	12	0	1	0	6253	2887	1	R	0.00	11096	not implied by reverse unit propagation at pbp:15
+65536	interval	sat	cover	rup	ok	12	3	1	0	6253	2614	0	V	0.00	11020	
+65536	interval	sat	cover	rup	gap	14	5	1	0	6253	3301	1	R	0.00	11092	not implied by reverse unit propagation at pbp:22
+65536	interval	sat	cover	pol	ok	12	9	1	0	6253	2816	0	V	0.00	11092	
+65536	interval	sat	cover	pol	gap	14	15	1	0	6253	3635	1	R	0.00	11108	not implied by reverse unit propagation at pbp:32
+65536	interval	sat	cover	none	ok	12	0	1	0	6253	2490	0	V	0.00	11040	
+65536	interval	sat	cover	none	gap	14	0	1	0	6253	3093	1	R	0.00	11056	not implied by reverse unit propagation at pbp:17
+65536	interval	sat	tree_edges	rup	ok	64	28	16	0	6253	14519	0	V	0.00	11044	
+65536	interval	sat	tree_edges	rup	sibling	66	28	16	0	6253	14645	1	R	0.00	11104	not implied by reverse unit propagation at pbp:112
+65536	interval	sat	tree_edges	pol	ok	64	84	16	0	6253	16411	0	V	0.00	11108	
+65536	interval	sat	tree_edges	pol	sibling	66	84	16	0	6253	16537	1	R	0.00	11104	not implied by reverse unit propagation at pbp:168
+65536	interval	sat	tree_edges	none	ok	64	0	16	0	6253	13343	0	V	0.00	11064	
+65536	interval	sat	tree_edges	none	sibling	66	0	16	0	6253	13469	1	R	0.00	11068	not implied by reverse unit propagation at pbp:84
+65536	interval	sat	tree_noedges	rup	ok	64	28	1	0	6253	13715	0	V	0.00	11092	
+65536	interval	sat	tree_noedges	rup	sibling	66	28	1	0	6253	13841	1	R	0.00	11096	not implied by reverse unit propagation at pbp:97
+65536	interval	sat	tree_noedges	pol	ok	64	84	1	0	6253	15607	0	V	0.00	11064	
+65536	interval	sat	tree_noedges	pol	sibling	66	84	1	0	6253	15733	1	R	0.00	11056	not implied by reverse unit propagation at pbp:153
+65536	interval	sat	tree_noedges	none	ok	64	0	1	0	6253	12539	0	V	0.00	11024	
+65536	interval	sat	tree_noedges	none	sibling	66	0	1	0	6253	12665	1	R	0.00	11096	not implied by reverse unit propagation at pbp:69
+65536	interval	unsat	unsat	rup	ok	16	4	19	3	5692	4608	0	V	0.00	11064	
+65536	interval	unsat	unsat	rup	flip	16	4	19	3	5692	4605	1	R	0.00	11108	not implied by reverse unit propagation at pbp:16
+65536	interval	unsat	unsat	rup	nohole	12	4	17	3	5692	4189	0	V	0.00	11068	
+65536	interval	unsat	unsat	pol	ok	16	12	19	3	5692	4861	0	V	0.00	11076	
+65536	interval	unsat	unsat	pol	flip	16	12	19	3	5692	4858	1	R	0.00	11124	not implied by reverse unit propagation at pbp:18
+65536	interval	unsat	unsat	pol	nohole	12	12	17	3	5692	4442	0	V	0.00	11096	
+65536	interval	unsat	unsat	none	ok	16	0	19	3	5692	4451	0	V	0.00	11108	
+65536	interval	unsat	unsat	none	flip	16	0	19	3	5692	4448	1	R	0.00	11104	not implied by reverse unit propagation at pbp:15
+65536	interval	unsat	unsat	none	nohole	12	0	17	3	5692	4032	0	V	0.00	11060	
+1048576	order	sat	hole	-	ok	0	0	1	0	351195779	146	0	V	8.18	5267036	
+1048576	order	sat	hole	-	obo	0	0	1	0	351195779	146	1	R	8.39	5183044	not implied by reverse unit propagation at pbp:3
+1048576	order	sat	hole	-	flip	0	0	1	0	351195779	145	1	R	8.43	5183052	not implied by reverse unit propagation at pbp:3
+1048576	order	sat	eq	-	ok	0	0	1	0	351195779	146	0	V	8.32	5283496	
+1048576	order	sat	eq	-	val	0	0	1	0	351195779	146	1	R	9.29	5230552	not implied by reverse unit propagation at pbp:3
+1048576	order	sat	lin_rup	-	ok	0	0	1	0	351195779	149	0	V	8.28	5230184	
+1048576	order	sat	lin_rup	-	val	0	0	1	0	351195779	149	1	R	10.02	5265088	not implied by reverse unit propagation at pbp:3
+1048576	order	sat	lin_rup_aligned	-	ok	0	0	1	0	351195779	149	0	V	8.91	5289692	
+1048576	order	sat	lin_rup_aligned	-	val	0	0	1	0	351195779	149	1	R	9.75	5269144	not implied by reverse unit propagation at pbp:3
+1048576	order	sat	jump	-	ok	0	0	1	0	351195779	147	0	V	8.93	5318284	
+1048576	order	sat	jump	-	flip	0	0	1	0	351195779	146	1	R	9.07	5267176	not implied by reverse unit propagation at pbp:3
+1048576	order	unsat	unsat	-	oneline	0	0	1	0	311474973	124	1	R	7.61	5077136	not implied by reverse unit propagation at pbp:3
+1048576	order	unsat	unsat	-	ok	0	0	7	0	311474973	282	0	V	8.46	5443700	
+1048576	order	unsat	unsat	-	flip	0	0	7	0	311474973	281	1	R	8.59	5445472	not implied by reverse unit propagation at pbp:5
+1048576	interval	sat	hole	rup	ok	6	1	3	0	8132	1863	0	V	0.00	11100	
+1048576	interval	sat	hole	rup	direct	6	1	1	0	8132	1782	1	R	0.00	9532	not implied by reverse unit propagation at pbp:10
+1048576	interval	sat	hole	rup	obo	6	1	3	0	8132	1863	1	R	0.00	11096	not implied by reverse unit propagation at pbp:11
+1048576	interval	sat	hole	rup	flip	6	1	3	0	8132	1860	1	R	0.00	11060	not implied by reverse unit propagation at pbp:10
+1048576	interval	sat	hole	pol	ok	6	3	3	0	8132	1932	0	V	0.00	11104	
+1048576	interval	sat	hole	pol	direct	6	3	1	0	8132	1851	1	R	0.00	11028	not implied by reverse unit propagation at pbp:12
+1048576	interval	sat	hole	pol	obo	6	3	3	0	8132	1932	1	R	0.00	11068	not implied by reverse unit propagation at pbp:13
+1048576	interval	sat	hole	pol	flip	6	3	3	0	8132	1929	1	R	0.00	11120	not implied by reverse unit propagation at pbp:12
+1048576	interval	sat	hole	none	ok	6	0	3	0	8132	1821	0	V	0.00	11064	
+1048576	interval	sat	hole	none	direct	6	0	1	0	8132	1740	1	R	0.00	11096	not implied by reverse unit propagation at pbp:9
+1048576	interval	sat	hole	none	obo	6	0	3	0	8132	1821	1	R	0.00	11080	not implied by reverse unit propagation at pbp:10
+1048576	interval	sat	hole	none	flip	6	0	3	0	8132	1818	1	R	0.00	11108	not implied by reverse unit propagation at pbp:9
+1048576	interval	sat	eq	rup	ok	6	1	1	0	8132	1747	0	V	0.00	11100	
+1048576	interval	sat	eq	rup	val	6	1	1	0	8132	1747	1	R	0.00	11080	not implied by reverse unit propagation at pbp:10
+1048576	interval	sat	eq	pol	ok	6	3	1	0	8132	1811	0	V	0.00	11080	
+1048576	interval	sat	eq	pol	val	6	3	1	0	8132	1811	1	R	0.00	11060	not implied by reverse unit propagation at pbp:12
+1048576	interval	sat	eq	none	ok	6	0	1	0	8132	1705	0	V	0.00	11028	
+1048576	interval	sat	eq	none	val	6	0	1	0	8132	1705	1	R	0.00	11128	not implied by reverse unit propagation at pbp:9
+1048576	interval	sat	lin_rup	rup	ok	4	0	1	0	8132	1662	1	R	0.00	11028	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_rup	rup	val	4	0	1	0	8132	1662	1	R	0.00	11104	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_rup	pol	ok	4	0	1	0	8132	1662	1	R	0.00	11116	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_rup	pol	val	4	0	1	0	8132	1662	1	R	0.00	11084	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_rup	none	ok	4	0	1	0	8132	1662	1	R	0.00	11068	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_rup	none	val	4	0	1	0	8132	1662	1	R	0.00	11068	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_pol	rup	ok	4	0	2	1	8132	1712	0	V	0.00	11116	
+1048576	interval	sat	lin_pol	rup	val	4	0	2	1	8132	1712	1	R	0.00	11112	not syntactically implied at pbp:8
+1048576	interval	sat	lin_pol	pol	ok	4	0	2	1	8132	1712	0	V	0.00	11112	
+1048576	interval	sat	lin_pol	pol	val	4	0	2	1	8132	1712	1	R	0.00	11120	not syntactically implied at pbp:8
+1048576	interval	sat	lin_pol	none	ok	4	0	2	1	8132	1712	0	V	0.00	11076	
+1048576	interval	sat	lin_pol	none	val	4	0	2	1	8132	1712	1	R	0.00	11100	not syntactically implied at pbp:8
+1048576	interval	sat	lin_rup_aligned	rup	ok	4	0	1	0	8132	1662	0	V	0.00	11076	
+1048576	interval	sat	lin_rup_aligned	rup	val	4	0	1	0	8132	1662	1	R	0.00	11080	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_rup_aligned	pol	ok	4	0	1	0	8132	1662	0	V	0.00	11068	
+1048576	interval	sat	lin_rup_aligned	pol	val	4	0	1	0	8132	1662	1	R	0.00	9588	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	lin_rup_aligned	none	ok	4	0	1	0	8132	1662	0	V	0.00	11044	
+1048576	interval	sat	lin_rup_aligned	none	val	4	0	1	0	8132	1662	1	R	0.00	11064	not implied by reverse unit propagation at pbp:7
+1048576	interval	sat	jump	rup	ok	8	1	6	1	8132	2710	0	V	0.00	11072	
+1048576	interval	sat	jump	rup	flip	8	1	6	1	8132	2709	1	R	0.00	11024	not implied by reverse unit propagation at pbp:17
+1048576	interval	sat	jump	rup	nopol	8	1	4	0	8132	2619	0	V	0.00	11060	
+1048576	interval	sat	jump	pol	ok	8	3	6	1	8132	2779	0	V	0.00	11088	
+1048576	interval	sat	jump	pol	flip	8	3	6	1	8132	2778	1	R	0.00	11092	not implied by reverse unit propagation at pbp:19
+1048576	interval	sat	jump	pol	nopol	8	3	4	0	8132	2688	0	V	0.00	11080	
+1048576	interval	sat	jump	none	ok	8	0	6	1	8132	2668	0	V	0.00	11124	
+1048576	interval	sat	jump	none	flip	8	0	6	1	8132	2667	1	R	0.00	11108	not implied by reverse unit propagation at pbp:16
+1048576	interval	sat	jump	none	nopol	8	0	4	0	8132	2577	0	V	0.00	11104	
+1048576	interval	sat	cont	rup	ok	12	5	1	0	8132	3791	0	V	0.00	11100	
+1048576	interval	sat	cont	rup	out	12	4	1	0	8132	3747	1	R	0.00	11068	not implied by reverse unit propagation at pbp:19
+1048576	interval	sat	cont	pol	ok	12	15	1	0	8132	4144	0	V	0.00	11100	
+1048576	interval	sat	cont	pol	out	12	12	1	0	8132	4025	1	R	0.00	11132	not implied by reverse unit propagation at pbp:27
+1048576	interval	sat	cont	none	ok	12	0	1	0	8132	3571	1	R	0.00	11108	not implied by reverse unit propagation at pbp:15
+1048576	interval	sat	cont	none	out	12	0	1	0	8132	3571	1	R	0.00	11096	not implied by reverse unit propagation at pbp:15
+1048576	interval	sat	cover	rup	ok	12	3	1	0	8132	3156	0	V	0.00	11064	
+1048576	interval	sat	cover	rup	gap	14	5	1	0	8132	4003	1	R	0.00	11116	not implied by reverse unit propagation at pbp:22
+1048576	interval	sat	cover	pol	ok	12	9	1	0	8132	3369	0	V	0.00	11112	
+1048576	interval	sat	cover	pol	gap	14	15	1	0	8132	4353	1	R	0.00	11060	not implied by reverse unit propagation at pbp:32
+1048576	interval	sat	cover	none	ok	12	0	1	0	8132	3024	0	V	0.00	11072	
+1048576	interval	sat	cover	none	gap	14	0	1	0	8132	3783	1	R	0.00	11100	not implied by reverse unit propagation at pbp:17
+1048576	interval	sat	tree_edges	rup	ok	80	36	20	0	8132	21707	0	V	0.00	11108	
+1048576	interval	sat	tree_edges	rup	sibling	82	36	20	0	8132	21837	1	R	0.00	11064	not implied by reverse unit propagation at pbp:140
+1048576	interval	sat	tree_edges	pol	ok	80	108	20	0	8132	24240	0	V	0.00	11072	
+1048576	interval	sat	tree_edges	pol	sibling	82	108	20	0	8132	24370	1	R	0.00	11068	not implied by reverse unit propagation at pbp:212
+1048576	interval	sat	tree_edges	none	ok	80	0	20	0	8132	20123	0	V	0.00	11124	
+1048576	interval	sat	tree_edges	none	sibling	82	0	20	0	8132	20253	1	R	0.00	11072	not implied by reverse unit propagation at pbp:104
+1048576	interval	sat	tree_noedges	rup	ok	80	36	1	0	8132	20609	0	V	0.00	11068	
+1048576	interval	sat	tree_noedges	rup	sibling	82	36	1	0	8132	20739	1	R	0.00	11092	not implied by reverse unit propagation at pbp:121
+1048576	interval	sat	tree_noedges	pol	ok	80	108	1	0	8132	23142	0	V	0.00	11060	
+1048576	interval	sat	tree_noedges	pol	sibling	82	108	1	0	8132	23272	1	R	0.00	11096	not implied by reverse unit propagation at pbp:193
+1048576	interval	sat	tree_noedges	none	ok	80	0	1	0	8132	19025	0	V	0.00	11072	
+1048576	interval	sat	tree_noedges	none	sibling	82	0	1	0	8132	19155	1	R	0.00	11068	not implied by reverse unit propagation at pbp:85
+1048576	interval	unsat	unsat	rup	ok	16	4	19	3	7402	5592	0	V	0.00	11100	
+1048576	interval	unsat	unsat	rup	flip	16	4	19	3	7402	5589	1	R	0.00	11104	not implied by reverse unit propagation at pbp:16
+1048576	interval	unsat	unsat	rup	nohole	12	4	17	3	7402	5132	0	V	0.00	11064	
+1048576	interval	unsat	unsat	pol	ok	16	12	19	3	7402	5858	0	V	0.00	11076	
+1048576	interval	unsat	unsat	pol	flip	16	12	19	3	7402	5855	1	R	0.00	11068	not implied by reverse unit propagation at pbp:18
+1048576	interval	unsat	unsat	pol	nohole	12	12	17	3	7402	5398	0	V	0.00	11108	
+1048576	interval	unsat	unsat	none	ok	16	0	19	3	7402	5424	0	V	0.00	11056	
+1048576	interval	unsat	unsat	none	flip	16	0	19	3	7402	5421	1	R	0.00	11088	not implied by reverse unit propagation at pbp:15
+1048576	interval	unsat	unsat	none	nohole	12	0	17	3	7402	4964	0	V	0.00	11068	

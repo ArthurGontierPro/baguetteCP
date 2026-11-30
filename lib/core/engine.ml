@@ -1087,6 +1087,22 @@ let family_table t =
       if ra <> rb then compare rb ra else compare na nb)
     rows
 
+(* For measurement (D-0283, BAGUETTE_DIAG=1): [instances, runs, effectful runs] per cost
+   class, indexed by [Propagator.cost_rank], read off the counters [family_table] reads and
+   the class byte [create]/[add] file for every instance whatever BAGUETTE_PRIORITY says.
+   Computed once, when asked; the run loop is not touched. *)
+let class_table t =
+  let a = Array.make Propagator.n_cost_classes (0, 0, 0) in
+  iter_instances t (fun (inst : Propagator.instance) ->
+      let id = inst.Propagator.id in
+      if id >= 0 && id < Bytes.length t.cls then
+        let c = cost_class_of t id in
+        let r = if id < Array.length t.runs_by_id then t.runs_by_id.(id) else 0 in
+        let e = if id < Array.length t.eff_by_id then t.eff_by_id.(id) else 0 in
+        let n, r0, e0 = a.(c) in
+        a.(c) <- (n + 1, r0 + r, e0 + e));
+  a
+
 let bump_by_id t id ~eff =
   let n = Array.length t.runs_by_id in
   if id >= n then (

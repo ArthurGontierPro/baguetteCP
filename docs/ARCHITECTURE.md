@@ -212,7 +212,7 @@ test/unit/                  25 binaries: test_core test_domain test_engine test_
   domain_helper.ml          NOT a test binary: Domain.of_list and change_of, test-only
                             constructors moved out of lib/ (M22-review-T5, D-0248)
 test/models/                264 .fzn models  test/expected/  their expected outputs
-test/scp/                   26 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
+test/scp/                   25 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
 mznlib/                     baguette's MiniZinc library: the fzn_*.mzn redefinitions that
                             route a global to a native propagator or to its decomposition
 scripts/                    checker.sh verify_proof.sh run_model_tests.sh shrink.sh
@@ -383,8 +383,18 @@ field; a clause entering the table holds the pool's literals, and a `Combine` th
 `Weaken` pairs (the literal list and the summand list are mutable for this, and only an equal
 list is ever put back); and the bits arm lets go of a linear row's flat derivation once its
 trace line is written (`Explanation.forget`). No reader asks for the identity of a `Term`, a
-literal or a pair, so the proof is the same bytes. The list of summands itself, the largest
-part left, would need an array representation read by every module that matches a `Combine`.
+literal or a pair, so the proof is the same bytes.
+
+**A written `Combine`'s summands are an array** (M21-memory-T4, D-0284). A `Combine` is built
+with the producer's canonical list (`pieces`); when it enters the hash-consing table, its line
+written, `Explanation.pack` copies the list into an array of exactly as many (`packed`), one
+word per summand where a list cell was three, and drops the list. A build the table answers, or
+one never written, pays what it paid before: packing at the build put the bits arm's wide
+derivations (over 256 summands) straight into the major heap and raised nmseq's peak by 1 GB.
+Readers go through `summands_iter`, `summands_exists`, `summands_for_all`, `summands_list` and
+`expand_rows`, which read either field from the first summand to the last, the order the list
+was walked in, so the proof is the same bytes. The layout, its invariant and the argument are
+in `explanation.ml` above `combine`.
 
 **Settled**: the question this section used to leave open, whether `Cut` and `Deferred` are
 enough or explanations should take other explanations as arguments (D-0003), was resolved by

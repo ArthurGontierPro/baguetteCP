@@ -604,6 +604,9 @@ let pass t store =
        bound. [j] is re-read between the two because a landed lower push refreshed it. *)
     let j = snaps.(idx) in
     let d = j.s_task.dur in
+    (* --time-limit inside the run (D-0278): the task's two scans, polled before either
+       pushes (the previous task's pushes are whole). *)
+    Baguette_proof.Deadline.poll (1 + (2 * Int.max 0 d));
     (match first_overloaded j (j.s_lo + d - 1) (-1) (Int.max 0 d) with
     | Some (time, row) -> push idx j row ~lower:true (time + 1)
     | None -> ());

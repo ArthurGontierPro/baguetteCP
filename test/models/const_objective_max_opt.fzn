@@ -1,0 +1,5 @@
+% D-0285: a constant, negative objective maximised, no constraint: the .opb is `min: +3 ;`
+% (a maximisation is negated) with no row. See const_objective_opt.fzn.
+var bool: b :: output_var;
+var -3..-3: X;
+solve maximize X;

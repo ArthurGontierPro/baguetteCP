@@ -401,7 +401,7 @@ test/unit/                  25 binaries: test_core test_domain test_engine test_
   domain_helper.ml          NOT a test binary: Domain.of_list and change_of, test-only
                             constructors moved out of lib/ (M22-review-T5, D-0248)
 test/models/                264 .fzn models  test/expected/  their expected outputs
-test/scp/                   26 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
+test/scp/                   25 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
 mznlib/                     baguette's MiniZinc library: the fzn_*.mzn redefinitions that
                             route a global to a native propagator or to its decomposition
 scripts/                    checker.sh verify_proof.sh run_model_tests.sh shrink.sh
@@ -600,6 +600,13 @@ slow next to Chuffed and real inefficiencies must be fixed, so "not doing it" is
 While doing it: state the new rule and why it is sound in the module header; keep one shared rule
 rather than per-propagator variants; keep the layers separate (D-0026, D-0054); measure before and
 after; say what the change costs in clarity as well as what it gains.
+
+Amended 2026-11-30 (the user): a data structure that looks better is tested, and used if it is better
+in practice. Less readable code is accepted when it is well documented (the layout and its invariant
+in the module header). And the user is not a purist of one proof line per pruning: if the checker
+accepts the proof the answer is correct, so a line is written when the checker needs it, decided by
+measurement (proofs verified, checker time), while the propagator still produces its explanation and
+the debug mode can write every line.
 
 ## The nodes are shared with the user's OTHER experiments
 

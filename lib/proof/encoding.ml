@@ -447,6 +447,17 @@ type sink_policy = Retain_rows | Stream_rows_to of string | Discard_rows
    keeps every test and every direct caller exactly as they were. *)
 let row_sink : sink_policy ref = ref Retain_rows
 
+(* D-0290 (D-0289 option D): under `--proof-comments` the .opb carries `*` comment lines
+   for a reader, and nothing else changes. One line before each variable's rows, saying
+   what its literals mean: a bits variable's offset from [lo] ([bits_note]), which is
+   written nowhere else in the file, and an order variable's domain ([order_note]); and
+   one line before each row [add_int_lin_le] commits, giving it over the integers
+   ([lin_le_note]). A comment is not a constraint: the header's `#variable=` and
+   `#constraint=` and every row's id and label are the same with and without them, and
+   with the switch off (the default) the .opb is byte-identical to what it was. Consulted
+   by [create], as [row_sink] is. *)
+let opb_comments = ref false
+
 (* The END-TO-END request (M14-e2e-verification-T3, D-0187): under `--e2e` baguette also
    writes a proof prefix that derives each of its .opb rows from cake_pb_cp's verified
    encoding of the model (lib/proof/e2e.ml). The CLI's `--e2e` sets this, before
@@ -475,6 +486,10 @@ type t = {
   occurs : Occurs.t; (* the distinct variable names of every committed row *)
   mutable renamed_rev : string list; (* `name x -> x'` comments, newest first *)
   renamed_seen : unit Names.t;
+  notes : bool; (* [!opb_comments] when [t] was created (D-0290) *)
+  mutable notes_rev : (int * string) list;
+      (* Under [Retain]: the `*` comment lines, newest first, each with the id of the row
+         it precedes. Under [Stream] a note goes straight to the body (D-0290). *)
   mutable n : int; (* ids 1..n have been assigned *)
   mutable objective : Opb.objective option;
   mutable n_aux : int;
@@ -602,6 +617,8 @@ let create () =
     occurs = Occurs.create ();
     renamed_rev = [];
     renamed_seen = Names.create 8;
+    notes = !opb_comments;
+    notes_rev = [];
     n = 0;
     objective = None;
     n_aux = 0;
@@ -706,6 +723,58 @@ let commit t c =
       invalid_arg "Encoding.add_constraint: the .opb has already been written (I-X5)");
   (match t.e2e with Some e -> E2e.row e ~id:t.n c | None -> ());
   t.n
+
+(* D-0290: the text of the `*` comment lines (without the `* `), pure so that
+   test/unit/test_proof.ml can pin them. [bits_note]: x is lo plus its weighted bits,
+   the offset written first and omitted at 0 --
+     x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007
+   with the bits named as the rows name them ([Lit.to_string], so after any renaming). *)
+let bits_note x ~lo ~hi ~n =
+  let b = Buffer.create 64 in
+  Buffer.add_string b x;
+  Buffer.add_string b " = ";
+  if lo <> 0 then Printf.bprintf b "%d + " lo;
+  for i = 0 to n - 1 do
+    if i > 0 then Buffer.add_string b " + ";
+    Printf.bprintf b "%d %s" (1 lsl i) (Lit.to_string (Lit.bit x i))
+  done;
+  Printf.bprintf b ", in %d..%d" lo hi;
+  Buffer.contents b
+
+(* An order variable: x = lo + the number of its true rungs x_ge_v, lo < v <= hi. *)
+let order_note x ~lo ~hi = Printf.sprintf "%s in %d..%d, order encoding" x lo hi
+
+(* A linear row over the integers, as the model states it: [sum a_i x_i <= rhs] with
+   unit coefficients written bare and zero ones dropped, e.g. `x + y <= 2005`,
+   `2 x - y <= 3`. An empty sum is `0`. *)
+let lin_le_note terms rhs =
+  let b = Buffer.create 64 in
+  let first = ref true in
+  List.iter
+    (fun (a, x) ->
+      if a <> 0 then (
+        let m = abs a in
+        if !first then (if a < 0 then Buffer.add_char b '-')
+        else Buffer.add_string b (if a < 0 then " - " else " + ");
+        if m <> 1 then Printf.bprintf b "%d " m;
+        Buffer.add_string b x;
+        first := false))
+    terms;
+  if !first then Buffer.add_char b '0';
+  Printf.bprintf b " <= %d" rhs;
+  Buffer.contents b
+
+(* Put a comment line before the next row committed. Only under [t.notes]; the caller
+   builds the text lazily ([f ()]), so the switch off costs one test. *)
+let note t f =
+  if t.notes then
+    match t.sink with
+    | Retain _ -> t.notes_rev <- (t.n + 1, f ()) :: t.notes_rev
+    | Stream { oc; _ } ->
+        output_string oc "* ";
+        output_string oc (f ());
+        output_char oc '\n'
+    | Discard | Written -> ()
 
 (* Append a constraint to the .opb and hand back the id [f] will give it.
 
@@ -1375,10 +1444,30 @@ let refuse_heap ~limit w =
    even pay for the alarm. *)
 let alarm : Gc.alarm option ref = ref None
 
+let resident_words () =
+  match open_in "/proc/self/statm" with
+  | exception Sys_error _ -> None
+  | ic -> (
+      let l = try input_line ic with End_of_file -> "" in
+      close_in_noerr ic;
+      match String.split_on_char ' ' l with
+      | _ :: rss :: _ -> (
+          match int_of_string_opt rss with
+          | Some pages -> Some (pages * (4096 / word_bytes))
+          | None -> None)
+      | _ -> None)
+
+(* The resident memory before the model was read (the binary, the runtime, the minor heap):
+   [install_heap_guard] records it, and [poll_heap] charges the budget with what came
+   after. Without it a small budget would be charged with the process itself: the 8 MB
+   budget of test_endtoend.ml's D-0200 lane was refused at 13 MB resident. *)
+let resident_offset = ref 0
+
 let install_heap_guard () =
   match !heap_limit_mb with
   | None -> ()
   | Some limit ->
+      resident_offset := Option.value (resident_words ()) ~default:0;
       let check () =
         (* D-0200: the end of a cycle is the moment the snapshot is fresh, so it is also
            the moment the estimate's base is taken. *)
@@ -1409,12 +1498,47 @@ let install_heap_guard () =
    reaches. [forcing] makes a tick that lands inside its own forced collection a no-op. *)
 let heap_poll_seconds = 0.1
 
+(* THE MEMORY THE PROCESS HOLDS (D-0278). [heap_overrun] reads the heap OCaml counts in
+   use. That is not what the address space holds: OCaml 5.1 keeps the pools a sweep frees
+   mapped, and they are not in [heap_words]. On 2017 crosswords 19.05 (--max-heap-mb 8192
+   under `ulimit -v` 10 GiB) this poll logged [heap_words] at 7 049 to 8 060 MB after a
+   forced cycle at 142 s, every reading under the budget and D-0200's estimate with it,
+   while the resident memory went 8 191 -> 8 945 MB and the address space 9 484 ->
+   10 238 MB, where the run died (`allocation failure during minor GC`, 156 s; main the
+   same, D-0277 section 8). No allocation jumped past a poll: what passed the budget was
+   memory the heap had freed and kept.
+
+   So the poll also reads the RESIDENT memory ([resident_words], /proc/self/statm, pages
+   of 4 KiB) and refuses the run when it is past the budget. Not [top_heap_words]: that is
+   a high-water mark, and a large array allocated and freed (given back with munmap) would
+   then refuse every later poll. Not in [heap_overrun], which the declaration check calls
+   per declaration (a file read each) and test_proof.ml's D-0200 test pins. The resident
+   set also counts the binary, the runtime and C buffers: what the process held when the
+   guard was installed ([resident_offset]) is taken off, and what C buffers add later is
+   charged (174 MB over the heap on crosswords at 99 s, so this reading refuses a little
+   earlier than the heap figure would): a change under --max-heap-mb only, no default
+   (D-0065). A system without /proc reads nothing here. *)
 let poll_heap () =
   match !heap_limit_mb with
   | None -> ()
   | Some _ when !forcing -> ()
   | Some limit -> (
-      match heap_overrun limit with None -> () | Some w -> refuse_heap ~limit w)
+      match heap_overrun limit with
+      | Some w -> refuse_heap ~limit w
+      | None -> (
+          match resident_words () with
+          | Some r when r - !resident_offset > words_of_mb limit ->
+              let r = r - !resident_offset in
+              if not !refusing then
+                !warn_sink
+                  (Printf.sprintf
+                     "baguette: the process holds %d MB more resident than at its start, \
+                      past the heap budget; the heap in use is %d MB, the rest is memory \
+                      the collector freed and keeps mapped (D-0278).\n"
+                     (mb_of_words r)
+                     (mb_of_words (heap_words ())));
+              refuse_heap ~limit r
+          | _ -> ()))
 
 (* What an [Out_of_memory] that reached bin/main.ml's top level says (D-0200): a single
    allocation the runtime could not map, typically one large array, which no reading of
@@ -1611,6 +1735,84 @@ let reserve ~what ~why ?(where = fun () -> "") ~blo ~bhi ~units ~per_unit () =
              f_from = source_name src;
            })
   | _ -> ()
+
+(* ONE ROW over a wide ORDER-encoded variable (M22-review-bugs, D-0278), the shape D-0263's
+   section 6 left out. The order encoding spells such a row with one literal per value,
+   and the row is built IN FULL, as a list, before it is streamed to the .opb: per
+   literal a cons cell, a (coefficient, literal) pair, the literal's record and its
+   [Ge] block, 12 words (and the three steps of [expand_int_lin_le] for a row that names a
+   variable twice build two more lists on the way). An all_different that
+   keeps a 2^24-wide variable on the order encoding writes such rows for a disequality, a
+   maximum or the objective, and the fuzz lane's `wide` stream found two default runs and
+   one under BAGUETTE_ARITH_SPLIT=bits killed by the runtime at `ulimit -v 4000000` (exit
+   134) instead of refused.
+
+   THE RULE is [reserve]'s, for a TRANSIENT item: before the row's literals exist, a LOWER
+   bound of its words, [words_per_row_literal] per literal (the 12 counted above, which
+   is what the finished list holds; test_endtoend.ml measures a built row's reachable
+   words against it, in both paths and for [linear_terms_int_lin_le]), plus what an
+   earlier row still alive holds ([row_held]), is added to what is reserved, and the run is
+   refused (exit 5, [Will_not_fit]) when the sum exceeds [available]. The row is not
+   added to the running total: it is garbage once written. The objective line, which is
+   held until the .opb's header is written, IS reserved ([reserve_objective]). Rows under
+   [row_check_floor] literals are not checked (a few MB, and the check would cost a call
+   per wide block on every model); the bound stays a lower bound.
+
+   WHAT IT DOES NOT CATCH (D-0278 section 6). The finished list is not the whole peak: the
+   row's rendered text, the garbage of a row just written and the collector's headroom
+   come on top, and on the three fuzz models the run dies at `ulimit -v 4000000` with a
+   counted lower bound of 1.3 to 2.1 GB, below the 3.9 GB it has. A bound that refused
+   them would not be a lower bound. Streaming a row's literals without the list (lazy
+   order literals, M18-coverage-T9) removes the peak itself. *)
+let words_per_row_literal = 12
+let row_check_floor = ref (1 lsl 16)
+
+(* Words of rows already built and still alive while the next one is built: the first
+   row of [expand_int_lin_ne]'s pair while the second is. *)
+let row_held = ref 0
+
+let check_row ~what ~blo ~bhi ~units ~per_unit =
+  if units >= !row_check_floor then
+    let words = if units > max_int / per_unit then max_int else units * per_unit in
+    let words = if words > max_int - !row_held then max_int else words + !row_held in
+    match available () with
+    | Some src
+      when words > (bytes_of src / word_bytes) - !reserved_words
+           || words > max_int - !reserved_words ->
+        raise
+          (Will_not_fit
+             {
+               f_what = what;
+               f_why =
+                 "one row over it on the order encoding (one literal per value, built \
+                  before it is written, D-0278)";
+               f_where = "";
+               f_lo = blo;
+               f_hi = bhi;
+               f_units = units;
+               f_per_unit = per_unit;
+               f_total =
+                 (if words > max_int - !reserved_words then max_int
+                  else !reserved_words + words);
+               f_avail = bytes_of src;
+               f_from = source_name src;
+             })
+    | _ -> ()
+
+(* D-0278: the objective line is one literal per value of an order-encoded objective
+   and, unlike a row, it is HELD until the .opb's header is written ([write_opb]), so its
+   lower bound is RESERVED (added to the running total) before it is built, at a row's
+   [words_per_row_literal]. A bits objective is [n] literals and reserves nothing worth
+   the name. Called by [Compile] when the line will be built (not under `--no-proof`). *)
+let reserve_objective t x =
+  let v = find t x in
+  match v.repr with
+  | Order ->
+      reserve ~what:x ~why:"the objective line over it (one literal per value, D-0278)"
+        ~blo:v.lo ~bhi:v.hi
+        ~units:(max 0 (v.hi - v.lo))
+        ~per_unit:words_per_row_literal ()
+  | Bits _ -> ()
 
 let fit_message f =
   let mb w =
@@ -1817,6 +2019,9 @@ let mint_order t x ~holes ~lo ~hi =
       t.n <- t.n + ladder;
       assert (t.n = v.ladder_base + ladder - 1)
   | Retain _ | Stream _ | Written ->
+      (* D-0290: only for a variable that has rows here, so a Boolean (no rung) and a
+         width-1 variable get none. *)
+      if clauses >= 1 then note t (fun () -> order_note x ~lo ~hi);
       for value = lo + 1 to hi - 1 do
         let c = Opb.clause [ Lit.negate (Lit.ge x (value + 1)); Lit.ge x value ] in
         let id = commit t c in
@@ -1907,6 +2112,7 @@ let mint_bits t x ~lo ~hi =
   (match t.e2e with
   | Some e -> E2e.declare_bits e x ~lo ~hi ~n ~bit:(fun i -> Lit.to_string (Lit.bit x i))
   | None -> ());
+  note t (fun () -> bits_note x ~lo ~hi ~n);
   let lb_row = commit t (Opb.ge terms 0) in
   let ub_row = commit t (Opb.le terms width) in
   assert (ub_row = lb_row + 1);
@@ -2574,7 +2780,27 @@ let write_opb ?(comments = []) t oc =
   Opb.write_header ?objective:t.objective oc ~nvars ~n_constraints:t.n
     ~renames:(List.rev t.renamed_rev) ~comments;
   match t.sink with
-  | Retain rev -> List.iteri (fun i c -> Opb.output_row oc (i + 1) c) (List.rev rev)
+  | Retain rev ->
+      (* D-0290: each note before the row whose id it carries; ascending ids, and a note
+         left over (none is, a note precedes a commit) after the last row. *)
+      let notes = ref (List.rev t.notes_rev) in
+      let flush upto =
+        let rec go () =
+          match !notes with
+          | (id, s) :: rest when id <= upto ->
+              Printf.fprintf oc "* %s\n" s;
+              notes := rest;
+              go ()
+          | _ -> ()
+        in
+        go ()
+      in
+      List.iteri
+        (fun i c ->
+          flush (i + 1);
+          Opb.output_row oc (i + 1) c)
+        (List.rev rev);
+      flush max_int
   | Stream { path; oc = body } ->
       (* The body is complete on disk; splice it in after the header, 1 MiB at a time,
          and let go of it. The copy is the price of a header whose counts are only
@@ -2847,6 +3073,8 @@ let start_proof t w =
    O(k^2 w) cons cells for an output of k w terms. Same blocks, same order, so the same
    list (M11-complexity-T7, D-0143). *)
 let linear_terms_int_lin_le t terms =
+  (* The row's literals so far, for [check_row] (D-0278) before a wide block exists. *)
+  let units = ref 0 in
   let blocks, const =
     List.fold_left
       (fun (acc, const) (a, x) ->
@@ -2857,7 +3085,11 @@ let linear_terms_int_lin_le t terms =
           let vterms =
             match v.repr with
             | Order ->
-                List.init (max 0 (v.hi - v.lo)) (fun i -> (a, Lit.ge x (v.lo + 1 + i)))
+                let w = max 0 (v.hi - v.lo) in
+                units := !units + w;
+                check_row ~what:x ~blo:v.lo ~bhi:v.hi ~units:!units
+                  ~per_unit:words_per_row_literal;
+                List.init w (fun i -> (a, Lit.ge x (v.lo + 1 + i)))
             | Bits { n; _ } ->
                 (* D-0130 section 6: the same fold of [a * lo] into
                    the constant, and [a * 2^i] on bit i in place of [a] on every rung. One
@@ -2937,6 +3169,8 @@ let expand_int_lin_le t terms rhs =
         moved := !moved + c;
         (-c, Lit.negate l) :: acc)
     in
+    (* The row's literals so far, for [check_row] (D-0278) before a wide block exists. *)
+    let units = ref 0 in
     let rec back acc = function
       | [] -> acc
       | (a, _) :: rest when a = 0 -> back acc rest
@@ -2945,6 +3179,9 @@ let expand_int_lin_le t terms rhs =
           let acc = ref acc in
           (match v.repr with
           | Order ->
+              units := !units + max 0 (v.hi - v.lo);
+              check_row ~what:x ~blo:v.lo ~bhi:v.hi ~units:!units
+                ~per_unit:words_per_row_literal;
               for value = v.hi downto v.lo + 1 do
                 acc := push (-a) (Lit.ge x value) !acc
               done
@@ -3068,6 +3305,11 @@ let discard_shape_ok t terms =
        terms
 
 let count_discarded_row t terms =
+  (* --time-limit before the search under `--no-proof` (D-0278): a discarded row is never
+     written, so [Opb.output_row]'s tick never sees it, and 2018_largescheduling
+     instance-0800-4 spent 52 s of a 30 s limit counting such rows. The weight is a
+     committed row's (64) per term: the work here is per term (a name and a range). *)
+  Deadline.tick (64 * List.length terms);
   List.iter
     (fun (a, x) ->
       if a <> 0 then
@@ -3089,7 +3331,9 @@ let add_int_lin_le t terms rhs =
   match t.sink with
   | Discard when discard_shape_ok t terms -> count_discarded_row t terms
   | Discard | Retain _ | Stream _ | Written ->
-      add_constraint t (expand_int_lin_le t terms rhs)
+      let c = expand_int_lin_le t terms rhs in
+      note t (fun () -> lin_le_note terms rhs);
+      add_constraint t c
 
 (* ---------------------------------------------------------------------------
    Disequalities (M1-T9): int_ne and int_lin_ne
@@ -3437,9 +3681,24 @@ let expand_int_lin_ne t terms rhs ~aux =
   let big_a = u - rhs + 1 in
   let big_b = rhs + 1 - l in
   let row_a = expand_int_lin_le t (terms @ [ (-big_a, aux) ]) (rhs - 1) in
+  (* D-0278: [row_a] is alive while [row_b] is built, so [check_row] counts it. Only a
+     row past the floor is measured (its length is a walk). *)
+  let held =
+    match row_a.Opb.terms with
+    | [] -> 0
+    | ts ->
+        let k = List.length ts in
+        if k >= !row_check_floor then k * words_per_row_literal else 0
+  in
+  row_held := held;
   (* sum >= L + big_b * b  is  -sum + big_b * b <= -L. *)
   let row_b =
-    expand_int_lin_le t (List.map (fun (a, x) -> (-a, x)) terms @ [ (big_b, aux) ]) (-l)
+    Fun.protect
+      ~finally:(fun () -> row_held := 0)
+      (fun () ->
+        expand_int_lin_le t
+          (List.map (fun (a, x) -> (-a, x)) terms @ [ (big_b, aux) ])
+          (-l))
   in
   (row_a, row_b)
 

@@ -15,10 +15,15 @@ The rank range is the best and worst rank over the sixteen editions in the FIXED
 against that year's official entrants by `tools/compare/challenge_rank.py` (a `-f` arm is scored in
 that category too, so the rows compare). The entrants number 6 to 13 per edition. An arm without
 proof (`--no-proof`) is UNVERIFIED, and its counts are what the harness printed, not checked ones.
-Arms: A default with proof, B `-f` with proof, C default `--no-proof`, D `-f --no-proof`.
+Arms: A default with proof, B the other search with proof, C default `--no-proof`, D the other search `--no-proof`.
+**The default changed with D-0261.** Up to D-0227 the default was the fixed search and B and D ran `-f`. From
+D-0266 on the default is the free search and B and D run `--fixed-search`. So the same SEARCH is in column B up
+to D-0227 and in column A from D-0266 on (and D, then C, without proof). Each cell of a row from D-0266 on says
+which search it is.
 
-| Date | Record | Commit | Binary | Differing settings | A (default, proof) | B (`-f`, proof) | C (default, `--no-proof`) | D (`-f`, `--no-proof`) |
+| Date | Record | Commit | Binary | Differing settings | A (default, proof) | B (other search, proof) | C (default, `--no-proof`) | D (other search, `--no-proof`) |
 |---|---|---|---|---|---|---|---|---|
+| 2026-11-28 to 29 | D-0266, series-20261128 | `676ebd0` (main after gate 141, the free search as default) | `aedfd1c6` | D-0227's settings, fataepyc-07, PAR 22 per arm, 88 in all, `CHECK_STOPPED=0`; flattened again with this commit's mznlib (757 of 1 575 differ, the same 25 fail) | free search: 375 / 105 / 55 / 6 573 / 2 to 8 | `--fixed-search`: 339 / 81 / 61 / 4 771 / 4 to 11 | free search: 452 / 122 / 40 / 7 204 / 2 to 6 (unverified) | `--fixed-search`: 413 / 97 / 40 / 5 364 / 2 to 9 (unverified) |
 | 2026-11-26 to 27 | D-0227, series-20261126 | `73b4cab` (main `6c9cf97` plus the series branch, no change under `lib/` or `bin/`) | `fa2d4ee4` | D-0203's settings, fataepyc-07, PAR 22 per arm, 88 in all; `CHECK_STOPPED=0` | 311 / 79 / 65 / 4 442 / 4 to 11 | 356 / 98 / 55 / 6 277 / 2 to 8 | 352 / 92 / 44 / 4 922 / 2 to 10 (unverified) | 419 / 111 / 41 / 6 803 / 2 to 7 (unverified) |
 | 2026-11-24 to 25 | D-0229, series-20261124-fnoproof, main | `36e8cc0` | `ef2f76c8` | D-0203's settings, fataepyc-04, 46 in parallel beside the next row | not run | not run | not run | 420 / 112 / 84 / 6 590 / 2 to 7 (unverified) |
 | 2026-11-24 to 25 | D-0229, series-20261124-fnoproof, reference | `e1971f6` | `f244c35a` | D-0203's settings and flattened files, fataepyc-04, 46 in parallel beside the previous row | not run | not run | not run | 401 / 108 / 125 / 6 288 / 2 to 8 (unverified) |
@@ -68,5 +73,6 @@ the lane prints. A row whose lane failed says why in Settings.
 
 | Date | Record | Commit | Binary | Settings | alldiff | element | linear | clauses | sat3 | cumulative |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-11-28 | D-0266 | `f5ebf475` (the series branch: main `d2e66b6`, the same source as `676ebd0`, plus a WORKLOG claim) | `aedfd1c6` (release, the series binary) | fataepyc-06, -j 8, 542 s; lane rc 0, 36 proofs verified | 196 / 122 / 222 / 147 | 92.6 / 38.1 / 88.8 / 37.6 | 153 / 143 / 182 / 174 | 57.3 / 30.4 / 51.6 / 26.7 | 13.2 / 9.22 / 12.5 / 8.64 | 94.6 / 17.9 / 135 / 18.1 |
 | 2026-11-27 | D-0256 | `3e60e8c` (main; the branch adds only the lane) | `c79a6b06` (release) | fataepyc-06, -j 8, 389 s; lane rc 1: costas14's `--cdcl` proof REJECTED | 196 / 122 / 222 / 147 | 92.6 / 38.1 / 88.8 / 37.6 | 153 / 143 / 182 / 174 | 57.3 / 30.4 / 51.6 / 26.7 | 13.2 / 9.22 / 12.5 / 8.64 | 94.6 / 17.9 / 135 / 18.1 |
 | 2026-11-23 | D-0207 (by hand, before the lane) | `3dc1a81` | `f244c35a` (release) | the same files; default only; per node on the same tree, cumulative not given | 503 / 416 / not run / not run | 115 / 59 / not run / not run | 592 / 581 / not run / not run | 66 / 37 / not run / not run | not run | not given |

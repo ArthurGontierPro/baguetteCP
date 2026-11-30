@@ -470,6 +470,9 @@ let kill_pass store t =
     Array.fill t.mask 0 (Array.length t.mask) 0;
     let a = Int.max lo t.cmin.(i)
     and b = Int.min hi (t.cmin.(i) + Array.length t.sup.(i) - 1) in
+    (* --time-limit inside the run (D-0278): position [i]'s values and its words of
+       tuples, polled before any of its kills (the previous position's are whole). *)
+    Baguette_proof.Deadline.poll (Int.max 0 (b - a + 1) + Array.length t.live);
     for v = a to b do
       if mem v then Array.iter (fun k -> bit_set t.mask k) (supports t i v)
     done;
