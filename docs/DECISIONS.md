@@ -38940,3 +38940,105 @@ recommendation (B) with its staging, since its stages target exactly the held fa
 ### 7. How to revert
 
 Nothing to revert in the solver: the branch adds a report, `bench/interval/names/` and this record.
+
+## D-0290  M8-bits-encoding, D-0289 option D: under `--proof-comments` the `.opb` carries reader comments (a bits variable's offset `lo`, an order variable's domain, each linear row over the integers). Default bytes unchanged. Open question for the user: on by default?
+
+*agent-opbcomment, 2026-11-30, branch `wave135-opbcomment`.*
+
+### 1. The problem
+
+The default encoding is the bits of `x - lo` (D-0130, D-0201), so `lo` appears nowhere in the
+`.opb`. The model `x in 1000..1007, y in 1000..1003, x + y <= 2005` was written
+
+```
+@c1 +1 x_bit_0 +2 x_bit_1 +4 x_bit_2 >= 0 ;
+@c2 -1 x_bit_0 -2 x_bit_1 -4 x_bit_2 >= -7 ;
+@c3 +1 y_bit_0 +2 y_bit_1 >= 0 ;
+@c4 -1 y_bit_0 -2 y_bit_1 >= -3 ;
+@c9 +1 ~x_bit_0 +2 ~x_bit_1 +4 ~x_bit_2 +1 ~y_bit_0 +2 ~y_bit_1 >= 5 ;
+```
+
+and nothing in the file says that x starts at 1000. The user found it unreadable (D-0289 §3,
+option D).
+
+### 2. What is written
+
+Under `--proof-comments` only (the switch that already turns on the `.pbp`'s `%` comments, which
+until now wrote nothing in the `.opb`), `lib/proof/encoding.ml` puts three kinds of `*` line in
+the `.opb`.
+
+- Before a bits variable's two bound rows: `* x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in
+  1000..1007` (`[bits_note]`). The offset is left out at `lo = 0` and written signed below 0
+  (`* z = -3 + 1 z_bit_0 + ...`). The bits are named as the rows name them (`Lit.to_string`, so
+  after a renaming), and the left-hand side is the FlatZinc name.
+- Before an order variable's ladder: `* x in 1000..1007, order encoding` (`[order_note]`), only
+  when the variable has rows, so a Boolean or a width-1 variable gets none (it would sit before
+  some other variable's row).
+- Before every row `Encoding.add_int_lin_le` commits: the row over the integers as it was given,
+  `* x + y <= 2005`, `* 2 z - w + x <= 1003` (`[lin_le_note]`). It is the row the encoding was
+  asked for, so an `int_lin_eq` shows as its two `<=` halves, and every other row `Compile` posts
+  through `add_int_lin_le` (the int_le, int_lt and int_eq family among them) shows too. It does not name the
+  FlatZinc constraint, because the encoding does not know it, and plumbing the name through
+  `Compile` was not worth the churn for a comment. Rows written by other functions (clauses,
+  `int_lin_ne`, reified rows, all_different) get no note.
+
+The same model under `--proof-comments`:
+
+```
+* x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007
+@c1 +1 x_bit_0 +2 x_bit_1 +4 x_bit_2 >= 0 ;
+@c2 -1 x_bit_0 -2 x_bit_1 -4 x_bit_2 >= -7 ;
+* y = 1000 + 1 y_bit_0 + 2 y_bit_1, in 1000..1003
+@c3 +1 y_bit_0 +2 y_bit_1 >= 0 ;
+@c4 -1 y_bit_0 -2 y_bit_1 >= -3 ;
+* x + y <= 2005
+@c9 +1 ~x_bit_0 +2 ~x_bit_1 +4 ~x_bit_2 +1 ~y_bit_0 +2 ~y_bit_1 >= 5 ;
+```
+
+and under `--bits-above none --proof-comments` the ladder is preceded by `* x in 1000..1007,
+order encoding`.
+
+Mechanism. `Encoding.opb_comments` is read once by `Encoding.create` (as `row_sink` is) and set
+by `bin/main.ml` from `--proof-comments`. A note is built lazily (a closure called only when the
+switch is on). Under the streamed sink (every CLI run with a proof) it is written to the body file
+at once, before the row. Under `Retain_rows` (tests) it is kept with the id of the row it
+precedes and `write_opb` interleaves it. Nothing in `Opb` changed.
+
+### 3. What does not move
+
+A `*` line is a comment to VeriPB 3.0.2, at the head of the file and between rows alike. The
+header's `#variable=` and `#constraint=`, every row's label and id, and the `.pbp` are the same
+with and without the switch. With the switch off the `.opb` is byte-identical to before, so no
+lane's hash moves. Checked by `test_d0290_opb_comments` (test_proof: the three texts at lo = 0,
+lo > 0, lo < 0; retained and streamed byte-identical; the `.opb` with its notes removed equals the
+switch-off `.opb`, header included) and `test_d0290_opb_comments_cli` (test_endtoend: through the
+CLI, the same stdout and `.pbp`, every added line a comment, veripb accepts the commented `.opb`).
+
+### 4. The checker's cost
+
+One run each, `BAGUETTE_NODE_LIMIT=200`, binary `ff86caff`, VeriPB 3.0.2 `d5644ca4`, node at
+load about 95. The `.pbp` is byte-identical between the two runs in each pair.
+
+| instance | `.opb` off | `.opb` on | notes | veripb off | veripb on |
+|---|---|---|---|---|---|
+| 2014_openshop_gp10-4 | 3.4 MB | 3.8 MB | 6 501 | 0.25 s | 0.17 s |
+| 2018_largescheduling_instance-0100-4 | 53.6 MB | 59.7 MB | 89 901 | 0.57 s | 0.58 s |
+| 2018_largescheduling_instance-0400-4 | 966.8 MB | 1 067.2 MB | 1 439 601 | 9.17 s (user 8.59) | 9.69 s (user 9.01) |
+
+The file grows by 10 to 13 %. On the two small files the checker's time is within one run's noise.
+On the largest (656 422 variables, 1.44 M rows, one note per row) it is +5.7 % wall and +4.9 % user,
+RSS unchanged at 3.8 GB, which agrees with D-0289's +4 % at 10^6 variables on a synthetic file. One
+run each on a node at load 95, so the last digit is not significant.
+
+### 5. Open question for the user
+
+Should these comments be on by default? For: the `.opb` becomes readable without a flag, which is
+what the user asked for, and the checker cost is nil. Against: every lane that hashes the `.opb`
+(the differential lane's reference, the determinism lane, the expected artefacts) is re-recorded
+in one commit, and the file grows by about 10 %. The option is reversible either way; this record
+keeps it behind the switch until the user says.
+
+### 6. How to revert
+
+Revert the commit `D-0290: .opb reader comments under --proof-comments` on `wave135-opbcomment`.
+With the switch off nothing depends on it.

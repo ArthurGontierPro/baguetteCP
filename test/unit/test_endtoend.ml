@@ -2021,6 +2021,68 @@ let rec m9_rm_rf p =
     Sys.rmdir p)
   else Sys.remove p
 
+(* D-0290: `--proof-comments` through the CLI. The .opb gains the reader comments (a bits
+   variable's offset, a linear row over the integers), the checker accepts it, and the
+   .pbp, stdout and the .opb with its comment lines removed are the bytes of the run
+   without the switch. *)
+let test_d0290_opb_comments_cli () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline "FAIL D-0290: bin/main.exe was not found above the test's cwd"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0290" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let oc = open_out (Filename.concat dir "m.fzn") in
+      output_string oc
+        "var 1000..1007: x :: output_var;\n\
+         var 1000..1003: y :: output_var;\n\
+         var -3..2: z :: output_var;\n\
+         constraint int_lin_le([1,1],[x,y],2005);\n\
+         constraint int_lin_le([2,-1],[z,x],-1000);\n\
+         solve maximize z;\n";
+      close_out oc;
+      let run pre flag =
+        let rc =
+          Sys.command
+            (Printf.sprintf "cd %s && %s m.fzn %s --proof %s > %s.out 2> %s.err"
+               (Filename.quote dir) (Filename.quote binary) flag pre pre pre)
+        in
+        let file ext = read_file (Filename.concat dir (pre ^ ext)) in
+        (rc, file ".out", file ".opb", file ".pbp")
+      in
+      let rc0, out0, opb0, pbp0 = run "off" "" in
+      let rc1, out1, opb1, pbp1 = run "on" "--proof-comments" in
+      check "D-0290 cli: both runs exit 0" (rc0 = 0 && rc1 = 0);
+      check "D-0290 cli: the same stdout and the same .pbp" (out0 = out1 && pbp0 = pbp1);
+      let lines s = String.split_on_char '\n' s in
+      let has l = List.mem l (lines opb1) in
+      check "D-0290 cli: x's offset is written"
+        (has "* x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007");
+      check "D-0290 cli: z's negative offset is written"
+        (has "* z = -3 + 1 z_bit_0 + 2 z_bit_1 + 4 z_bit_2, in -3..2");
+      check "D-0290 cli: the linear row over the integers" (has "* x + y <= 2005");
+      let notes = List.filter (fun l -> not (List.mem l (lines opb0))) (lines opb1) in
+      check "D-0290 cli: every added line is a comment, and nothing else moved"
+        (List.for_all (fun l -> String.starts_with ~prefix:"* " l) notes
+        && List.filter (fun l -> not (List.mem l notes)) (lines opb1) = lines opb0);
+      (match veripb_path () with
+      | Some v ->
+          let vrc, log =
+            m6_veripb v dir (Filename.concat dir "on.opb") (Filename.concat dir "on.pbp")
+          in
+          check "D-0290 cli: veripb accepts the commented .opb" (vrc = 0);
+          if vrc <> 0 then print_endline log
+      | None ->
+          incr failures;
+          print_endline "FAIL D-0290: veripb not found -- the proof was NOT checked");
+      m9_rm_rf dir
+
 (* D-0272: `--e2e` states all_different by PAIRWISE rows whatever BAGUETTE_ALLDIFF_ROWS
    says, because the end-to-end prefix derives baguette's rows from cake_pb_cp's pairwise
    statement, and says so ONCE on stderr. A model with two all_different scopes, solved
@@ -3789,6 +3851,7 @@ let () =
   test_m9_no_proof_in_process ();
   test_m9_no_proof_cli ();
   test_d0272_e2e_takes_pairs ();
+  test_d0290_opb_comments_cli ();
   test_d0272_auto_boundary ();
   test_d0276_arith_split ();
   test_m7t32_std_flags ();

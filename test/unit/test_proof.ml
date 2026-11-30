@@ -5059,6 +5059,105 @@ let test_m14t3_e2e_contract () =
        lines);
   Sys.remove path
 
+(* D-0290 (D-0289 option D): the .opb's reader comments under `--proof-comments`. The
+   text of each kind of line, then the file: with the switch on, the retained and the
+   streamed .opb are byte-identical, and deleting the comment lines gives back the .opb
+   written with the switch off, header included -- so no id and no count moved. *)
+let test_d0290_opb_comments () =
+  check "D-0290: bits note, lo > 0"
+    (Encoding.bits_note "x" ~lo:1000 ~hi:1007 ~n:3
+    = "x = 1000 + 1 x_bit_0 + 2 x_bit_1 + 4 x_bit_2, in 1000..1007");
+  check "D-0290: bits note, lo = 0 has no offset"
+    (Encoding.bits_note "w" ~lo:0 ~hi:2 ~n:2 = "w = 1 w_bit_0 + 2 w_bit_1, in 0..2");
+  check "D-0290: bits note, lo < 0"
+    (Encoding.bits_note "z" ~lo:(-3) ~hi:(-1) ~n:2
+    = "z = -3 + 1 z_bit_0 + 2 z_bit_1, in -3..-1");
+  check "D-0290: bits note names the bits as the rows do (renamed owner)"
+    (Encoding.bits_note "a[1]" ~lo:1 ~hi:3 ~n:2
+    = Printf.sprintf "a[1] = 1 + 1 %s + 2 %s, in 1..3"
+        (Lit.to_string (Lit.bit "a[1]" 0))
+        (Lit.to_string (Lit.bit "a[1]" 1)));
+  check "D-0290: order note"
+    (Encoding.order_note "y" ~lo:(-2) ~hi:2 = "y in -2..2, order encoding");
+  check "D-0290: linear note, unit coefficients bare"
+    (Encoding.lin_le_note [ (1, "x"); (1, "y") ] 2005 = "x + y <= 2005");
+  check "D-0290: linear note, signs and zero dropped"
+    (Encoding.lin_le_note [ (-1, "x"); (0, "u"); (2, "y"); (-3, "z") ] (-4)
+    = "-x + 2 y - 3 z <= -4");
+  check "D-0290: linear note, empty sum" (Encoding.lin_le_note [ (0, "u") ] 0 = "0 <= 0");
+  let saved_budget = !Encoding.encoding_budget in
+  Encoding.encoding_budget := None;
+  let saved = !Encoding.opb_comments in
+  let render on policy =
+    Encoding.opb_comments := on;
+    let e =
+      Fun.protect
+        ~finally:(fun () -> Encoding.opb_comments := saved)
+        (fun () -> m7t27_create policy)
+    in
+    m7t27_fill e;
+    Encoding.declare_int_bits e "big" ~lo:1000 ~hi:1003;
+    Encoding.declare_int_bits e "neg" ~lo:(-3) ~hi:(-1);
+    ignore (Encoding.add_int_lin_le e [ (1, "big"); (-1, "neg"); (1, "a[1]") ] 1005);
+    let path = Filename.temp_file "baguette_d0290" ".opb" in
+    let oc = open_out path in
+    Encoding.write_opb ~comments:[ "D-0290" ] e oc;
+    close_out oc;
+    let ic = open_in_bin path in
+    let s = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    Sys.remove path;
+    s
+  in
+  let streamed_path = Filename.temp_file "baguette_d0290" ".opb.rows" in
+  let off = render false Encoding.Retain_rows in
+  let on_ret = render true Encoding.Retain_rows in
+  let on_str = render true (Encoding.Stream_rows_to streamed_path) in
+  Encoding.encoding_budget := saved_budget;
+  let lines s = String.split_on_char '\n' s in
+  let has l = List.mem l (lines on_ret) in
+  check "D-0290: retained and streamed .opb with comments are byte-identical"
+    (on_ret = on_str);
+  check "D-0290: the switch off writes no reader comment"
+    (not
+       (List.exists
+          (fun l -> l = "* x + y <= 2005" || String.ends_with ~suffix:"order encoding" l)
+          (lines off)));
+  check "D-0290: a bits variable's note, lo > 0"
+    (has "* big = 1000 + 1 big_bit_0 + 2 big_bit_1, in 1000..1003");
+  check "D-0290: a bits variable's note, lo < 0"
+    (has "* neg = -3 + 1 neg_bit_0 + 2 neg_bit_1, in -3..-1");
+  check "D-0290: an order variable's note" (has "* y in -2..2, order encoding");
+  check "D-0290: a Boolean gets no note (it has no row)"
+    (not (has "* b in 0..1, order encoding"));
+  check "D-0290: a linear row's note" (has "* big - neg + a[1] <= 1005");
+  (* The note sits right before the variable's first row. *)
+  let rec before = function
+    | a :: (b :: _ as rest) ->
+        if a = "* big = 1000 + 1 big_bit_0 + 2 big_bit_1, in 1000..1003" then
+          String.length b > 2
+          && String.sub b 0 2 = "@c"
+          && String.ends_with ~suffix:">= 0 ;" b
+        else before rest
+    | _ -> false
+  in
+  check "D-0290: the bits note is just before its @lb row" (before (lines on_ret));
+  let header_and_rows s =
+    List.filter
+      (fun l ->
+        not
+          (String.length l > 2
+          && String.sub l 0 2 = "* "
+          && (String.ends_with ~suffix:"order encoding" l
+             || String.contains l '='
+                && not (String.starts_with ~prefix:"* #variable=" l)
+             || String.contains l '<')))
+      (lines s)
+  in
+  check
+    "D-0290: without its comment lines the .opb is the switch-off .opb, header included"
+    (header_and_rows on_ret = lines off)
+
 let () =
   report_checker ();
   test_lits ();
@@ -5124,6 +5223,7 @@ let () =
   test_m11t5_lazy_origin ();
   test_m11t5_wipe_order ();
   test_m14t3_e2e_contract ();
+  test_d0290_opb_comments ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
