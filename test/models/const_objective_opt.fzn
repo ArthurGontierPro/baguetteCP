@@ -1,0 +1,8 @@
+% D-0285: a constant objective and no constraint, so the .opb is `min: +4 ;` with no row.
+% The fuzz `limit` stream's 3001_450 (D-0278 section 6): stopped at its first node, its
+% proof ended `conclusion BOUNDS 4 INF`, which veripb rejected (nothing in an empty
+% database implies even a trivial bound). test_endtoend.ml stops it; here it runs out.
+var bool: b0 :: output_var;
+var bool: b2 :: output_var;
+var 4..4: X;
+solve minimize X;

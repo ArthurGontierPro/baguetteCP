@@ -2012,8 +2012,27 @@ let interrupted_verdict t =
      nothing is claimed. *)
   | Floor_and_incumbent _ when Option.is_some !e2e_soli -> No_conclusion
   | Floor_and_incumbent { floor; incumbent } ->
-      Bounds
-        { lower = Some floor; lower_id = None; upper = incumbent; upper_assignment = [] }
+      (* THE FLOOR OVER AN EMPTY MODEL (D-0285). The floor is the objective's declared
+         bound, so `obj >= floor` is TRIVIAL (its literals have non-negative
+         coefficients and the constant is the floor). veripb checks an unhinted lower
+         bound by looking for a constraint of the database that syntactically implies
+         it, and a trivial constraint is implied by any one, but by none when the
+         database is EMPTY: `f 0`, then nothing derived or everything derived deleted
+         (conclude_stopped). That is a model with no row at all, e.g. `solve minimize X`
+         with X declared `4..4` and nothing else, whose .opb is `min: +4 ;`; veripb 3.0.2
+         rejected its `conclusion BOUNDS 4 INF` (the fuzz `limit` stream, D-0278 section
+         6). So with no model row the floor cites a line of its own, `rup >= 0`, the
+         trivial constraint, which the conclusion discharges: it claims nothing the
+         checker has to take on trust, and every proof with a model row is the bytes it
+         was. *)
+      let lower_id =
+        if t.n_model = 0 && not t.null then
+          Some
+            (rup t ~origin:"D-0285: the trivial constraint the floor cites (no model row)"
+               (Opb.ge [] 0))
+        else None
+      in
+      Bounds { lower = Some floor; lower_id; upper = incumbent; upper_assignment = [] }
 
 let set_stop_verdict t f = t.stop_verdict <- f
 

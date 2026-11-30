@@ -3361,6 +3361,115 @@ let test_d0278_heap_budget () =
         (Array.to_list (Sys.readdir dir));
       Sys.rmdir dir
 
+(* ===================================== D-0285: a stopped run over an EMPTY database ====
+
+   veripb checks an unhinted `conclusion BOUNDS <floor> ...` by looking for a constraint of
+   the database that syntactically implies `obj >= floor`. The floor is the objective's
+   declared bound, so that constraint is trivial and any row implies it, but no row exists
+   when the model has none (a constant objective and free Booleans, or a two-value
+   objective alone: no ladder clause). Stopped at its first node, such a run ended
+   `conclusion BOUNDS 4 INF` and was REJECTED (the fuzz `limit` stream, D-0278 section 6).
+   Now the floor cites a trivial `rup >= 0` of its own when there is no model row. Checked:
+   the binary stopped at its first and second node entry (node limits 0 and 1) on three
+   such models, with and without --fixed-search, veripb accepting each stopped proof as BOUNDS; and the writer's own
+   ending at node 0 (before the search, [conclude_interrupted]) over `min: +4 ;` alone. *)
+let d0285_models =
+  [
+    ( "constant objective",
+      "var bool: b0;\nvar bool: b2;\nvar 4..4: X;\nsolve minimize X;\n" );
+    ("constant objective, maximised", "var bool: b;\nvar -3..-3: X;\nsolve maximize X;\n");
+    ("two-value objective alone", "var 4..5: X :: output_var;\nsolve maximize X;\n");
+  ]
+
+let test_d0285_empty_database () =
+  match (m9_binary (), veripb_path ()) with
+  | None, _ ->
+      incr failures;
+      print_endline
+        "FAIL D-0285: bin/main.exe was not found, the stopped runs were NOT run"
+  | _, None ->
+      incr failures;
+      print_endline "FAIL D-0285: no veripb, the stopped proofs were NOT checked"
+  | Some binary, Some veripb ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0285" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let file f = Filename.concat dir f in
+      List.iter
+        (fun (what, src) ->
+          let oc = open_out (file "m.fzn") in
+          output_string oc src;
+          close_out oc;
+          List.iter
+            (fun (nodes, search) ->
+              let rc =
+                Sys.command
+                  (Printf.sprintf
+                     "BAGUETTE_NODE_LIMIT=%d timeout 60 %s %s --proof %s %s > %s 2> %s"
+                     nodes (Filename.quote binary) search
+                     (Filename.quote (file "p"))
+                     (Filename.quote (file "m.fzn"))
+                     (Filename.quote (file "out"))
+                     (Filename.quote (file "err")))
+              in
+              let o = read_file (file "out") and e = read_file (file "err") in
+              let opb = read_file (file "p.opb") in
+              let tag =
+                Printf.sprintf "D-0285 (%s, node limit %d%s)" what nodes
+                  (if search = "" then "" else ", " ^ search)
+              in
+              check
+                (Printf.sprintf "%s: stopped, exit 0, nothing claimed" tag)
+                (rc = 0 && m6_says e "limit: reached" && not (m6_says o "=========="));
+              check
+                (Printf.sprintf "%s: the .opb has no row" tag)
+                (m6_says opb "#constraint= 0");
+              let vrc, vout = m6_veripb veripb dir (file "p.opb") (file "p.pbp") in
+              check
+                (Printf.sprintf "%s: veripb accepts the stopped proof as BOUNDS" tag)
+                (vrc = 0 && m6_says vout "s VERIFIED BOUNDS");
+              if vrc <> 0 then print_endline vout)
+            [ (0, ""); (1, "--fixed-search"); (1, "") ])
+        d0285_models;
+      (* Node 0: the writer ends a proof before the search ([conclude_interrupted], the
+         D-0263 stop) over an .opb with no row. *)
+      let oc = open_out (file "w.opb") in
+      output_string oc "* #variable= 0 #constraint= 0\nmin: +4 ;\n";
+      close_out oc;
+      let poc = open_out (file "w.pbp") in
+      let w = Writer.create ~audit:true poc in
+      Writer.header w ~n_model_constraints:0;
+      Writer.set_stop_verdict w (fun () ->
+          Writer.Floor_and_incumbent { floor = 4; incumbent = None });
+      Writer.conclude_interrupted w;
+      close_out poc;
+      let pbp = read_file (file "w.pbp") in
+      check "D-0285 (node 0): the floor cites its own trivial line"
+        (m6_says pbp "@c1 rup >= 0 ;" && m6_says pbp "conclusion BOUNDS 4 : @c1 INF ;");
+      let vrc, vout = m6_veripb veripb dir (file "w.opb") (file "w.pbp") in
+      check "D-0285 (node 0): veripb accepts it, BOUNDS 4 <= obj <= INF"
+        (vrc = 0 && m6_says vout "BOUNDS 4 <= obj <= INF");
+      if vrc <> 0 then print_endline vout;
+      (* And a model WITH a row writes what it always wrote: no extra line. *)
+      let poc = open_out (file "x.pbp") in
+      let w = Writer.create ~audit:true poc in
+      Writer.header w ~n_model_constraints:1;
+      Writer.set_stop_verdict w (fun () ->
+          Writer.Floor_and_incumbent { floor = 4; incumbent = None });
+      Writer.conclude_interrupted w;
+      close_out poc;
+      let pbp = read_file (file "x.pbp") in
+      check "D-0285: with a model row the floor cites nothing, as before"
+        (m6_says pbp "conclusion BOUNDS 4 INF ;" && not (m6_says pbp "rup"));
+      List.iter
+        (fun f -> Sys.remove (Filename.concat dir f))
+        (Array.to_list (Sys.readdir dir));
+      Sys.rmdir dir
+
 let test_d0278_poll () =
   match (m9_binary (), veripb_path ()) with
   | None, _ ->
@@ -3695,6 +3804,7 @@ let () =
   test_d0278_row_estimate ();
   test_d0278_poll ();
   test_d0278_heap_budget ();
+  test_d0285_empty_database ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
