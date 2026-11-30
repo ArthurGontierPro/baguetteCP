@@ -21,7 +21,6 @@ of it to every session and stopping at a broken line before it even reached the 
 |---|---|---|---|
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
 | M19-config-T12 (D-0283: diagnosis per switch and per instance of `rec`, `classes`, `probe`; counters behind BAGUETTE_STATS only if the campaign data is silent) | docs/DECISIONS.md (append D-0283), docs/ROADMAP.md (one row), bench/tuning/ (a diagnosis folder), lib/core/learn.ml, lib/core/probe.ml, lib/core/engine.ml (counters only, byte-identical output without the stats switch) | agent-diag (worktree /scratch/arthur/wt-diag, wave128-diag) | 2026-11-30 |
-| M21-memory-T4 (D-0284: the explanation data structures D-0277 left as designs, tested and adopted if better) | lib/core/explanation.ml, lib/core/justify.ml, the propagators' explanation construction sites as needed, test/unit/ (their tests), docs/DECISIONS.md (append D-0284), docs/ROADMAP.md (one row), docs/ARCHITECTURE.md section 4 if the layout changes | agent-summand (worktree /scratch/arthur/wt-summand, wave129-summand) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -518,6 +517,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M21-memory-T4 (D-0284, a written Combine's summands as an array) | agent-summand (wave129-summand) | 2026-11-30 | Adopted, byte-identical: a Combine is built with its list and packed into an array when it enters the hash-consing table. whirlpool d29 at node 75 table 1 918 -> 1 176 MB, live 3 991 -> 3 250 MB, peak RSS 6 389 -> 5 717 MB; instructions per node -2.9 % to +0.24 %. Packing every build refused (nmseq peak +1 GB). Line stamp and compact table measured, not built. Not merged |
 | M8-bits-encoding design study (D-0282, interval literals) | agent-interval (wave127-interval) | 2026-11-30 | Report docs/reports/2026-11-30-interval-literals.md, bench/interval/, D-0282. Recommends an interval layer over the bits arm behind a switch, off by default; the name x_in_a_b is the user's decision. No solver code. |
 | M17-bench-series-T7 (row amended: free search first) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision: the headline comparison is free against free; see the cross-session request of the same day. |
 | M17-bench-series-T7 (row written, TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: the README comparison table against GCS and Chuffed, regenerated at each series, fair by search, with a row for instances whose globals are decomposed. GCS and Chuffed were run only in fixed search (D-0211); free arms needed. FOR THE ORCHESTRATOR. |
@@ -794,6 +794,11 @@ section 1. Shares are inclusive, of the whole run.
 | M21-memory-T3, the arith kind of D-0265: the int_times / int_div case split (D-0276) | agent-casesplit (`wave122-casesplit`, not merged) | 2026-11-29 | **D-0276 [AUTONOME].** (A) byte-identical, -10 to -17.5 % words a case value; (B) `BAGUETTE_ARITH_SPLIT=bits` (default `values`): the three arithmetic-target instances search with verified incumbents, 36 arithmetic tuning instances complete 5 -> 8; default left to the user |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-summand, M21-memory-T4, D-0284): a written `Combine`'s summands are an array, `wave129-summand`, NOT merged
+
+- ADOPTED, no switch: a `Combine` is built with its canonical list (`pieces`) and packed into an array (`packed`) when it enters the hash-consing table. Readers outside `explanation.ml` go through `summands_iter`/`_exists`/`_for_all`/`_list` and `expand_rows`; `Justify`'s combine emitters take the node. Byte-identical (1 216 test-model runs x 3 versions, both diff passes, the per-node runs' `.opb`/`.pbp`). whirlpool d29 at node 75: table 1 918 -> 1 176 MB, live 3 991 -> 3 250 MB, peak RSS 6 389 -> 5 717 MB; instructions per node -2.9 % to +0.24 % on 29 lane runs.
+- Packing every build was measured and refused: an array over 256 words is allocated in the major heap and promotes its young tree (nmseq 395 peak RSS +1 GB). The line stamp and a compact bucket structure were measured (68 MB each on d29, little elsewhere) and not built; D-0284 section 6 has the numbers. FOR THE MERGE: `lib/core/search.ml` (one hunk in `weakened_row_only`), `store.ml`, `pb_analysis.ml` have one small hunk each; `justify.ml` changes the signatures of `combine_line`, `emit_combine`, `emit_bits_combine`, `ladder_part`. Results in `/cluster/arthur/baguette-results/summand/`.
 
 ### 2026-11-30 (laptop-spec, M23-inputs-T6, D-0280): `.scp` in SPEC section 1, `enumerate` refused, ON MAIN
 

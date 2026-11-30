@@ -556,8 +556,8 @@ let summand_hash h = function
         r.lt_cited
   | Rows { first; last } -> mix (mix (mix h 6) first) last
 
-(* Over the summand ARRAY (D-0284): the same fold, element by element in order, as the
-   list walks it replaces, so the same hash and the same answer. *)
+(* Over a packed node's ARRAY (D-0284): the same fold, element by element in order, as the
+   list walks below, so the same hash and the same answer. *)
 let summands_hash h (a : summand array) =
   let h = ref h in
   for i = 0 to Array.length a - 1 do
@@ -1465,7 +1465,7 @@ let iter_rows f first last =
    ([same_sequence]), so the table answers every build as it did.
 
    WHY ONLY THE WRITTEN NODES. The first version packed every node at its build (D-0284
-   section 3): the table shrank the same, but a build of more than 256 summands (the bits
+   section 5): the table shrank the same, but a build of more than 256 summands (the bits
    arm's row derivations, one [Linear_term] per term of a row of up to 400) allocated its
    array straight in the major heap, which kept the young tree it points to alive past
    the next minor collection; on 2013_nmseq_395 the promoted words tripled and the peak
