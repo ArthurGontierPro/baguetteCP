@@ -522,6 +522,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M19-config (D-0279, third held-out campaign: BAGUETTE_ARITH_SPLIT=bits against values) | agent-compare (`wave125-compare3`, not merged) | 2026-11-30 | **D-0279 [AUTONOME].** 400 held-out instances, off / off-b / bits x two modes, 300 s, fataepyc-06: bits does not pass the rule (net +1 verified with proof, 0 without), the default stays values; where bits acts (54 instances) its share is 0.62 / 0.66; inert elsewhere (331 identical at 2 000 nodes, 15 void, 0 different); no proof rejected; 4.27 TB written and deleted. `/cluster/arthur/baguette-results/compare3/`. |
 | M8-bits-encoding, first step of the interval row (D-0289, names and bit encoding) | agent-interval (wave134-names) | 2026-11-30 | Report docs/reports/2026-11-30-naming-conventions.md, bench/interval/names/, D-0289 (options A to D measured, corrections to D-0282). No solver code. |
 | M22-review-bugs, a stopped run's conclusion over a model with no row (D-0285) | agent-deadline (`wave130-conclusion`, not merged) | 2026-11-30 | **D-0285.** veripb checks an unhinted `conclusion BOUNDS <floor> ...` against the database, and an EMPTY one (`f 0`: a constant objective and free Booleans, or a two-value objective alone) implies nothing; the floor now cites a trivial `rup >= 0` of its own when the model has no row (`Writer.interrupted_verdict`), every other proof the same bytes. Neighbours 110 of 110 VERIFIED (38 rejected before). Checks: runtest 5 892 ok 0 FAIL, 307+307 model tests, determinism, diff lanes 393/393 and 377/377 equal, fuzz limit 2 000 models 0 disagreements. |
 | M21-memory-T4 (D-0284, a written Combine's summands as an array) | agent-summand (wave129-summand) | 2026-11-30 | Adopted, byte-identical: a Combine is built with its list and packed into an array when it enters the hash-consing table. whirlpool d29 at node 75 table 1 918 -> 1 176 MB, live 3 991 -> 3 250 MB, peak RSS 6 389 -> 5 717 MB; instructions per node -2.9 % to +0.24 %. Packing every build refused (nmseq peak +1 GB). Line stamp and compact table measured, not built. Not merged |
@@ -804,6 +805,12 @@ section 1. Shares are inclusive, of the whole run.
 | M8-bits-encoding, D-0289 option D: `.opb` reader comments under `--proof-comments` (D-0290) | agent-opbcomment (`wave135-opbcomment`, not merged) | 2026-11-30 | **D-0290.** A bits variable's `x = lo + 1 x_bit_0 + ...`, an order variable's domain, each `add_int_lin_le` row over the integers, as `*` lines before their rows; default `.opb` byte-identical, checker +5 % on a 1 GB `.opb`. Open: on by default? |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-compare, `wave125-compare3`, D-0279): `bits` against `values` on the held-out set, not merged
+
+`bits` does not pass the rule: net +1 verified complete answer with proof, 0 without, against an `off-b` floor of 1 and 0. The default stays `values`. On the 54 instances where `bits` changes the model, its share against `off` is 0.62 and 0.66, from better incumbents at 300 s, against a floor of 0.47 to 0.52. On the other 346 it is `off` byte for byte at 2 000 nodes (331 identical, 15 void, none different).
+Proofs: 86/87/87 VERIFIED per arm, 5 unverified each, 0 rejected; veripb time `bits`/`off` 0.988. Overruns of `--time-limit` past 5 s also happen under the default: connect_0061, connect_0018 and vrp toy_D without proof, the worst killed at 420 s. `bits` adds the two arithmetic-target runs (+70 s, +125 s). Whether to adopt `bits` for its incumbent gain is the user's choice (D-0279 section 7).
+
 
 ### 2026-11-30 (agent-opbcomment, `wave135-opbcomment`, D-0290): `.opb` reader comments under `--proof-comments`, NOT merged
 
