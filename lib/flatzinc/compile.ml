@@ -1996,6 +1996,211 @@ let post_circuit ctx pos (c : Model.circuit) =
         p);
   ]
 
+(* ------------------------------------------------------------ maximum, minimum (M4-T9)
+
+   `array_int_maximum(m, xs)` / `array_int_minimum(m, xs)`, as lib/core/prop/maxmin.ml's
+   header splits it (D-0095, a propagator over one clause row per threshold):
+
+     - the CONJUNCTIVE half, one ordinary `int_lin_le` row and [Linear] instance per
+       operand: `x_i - m <= 0` for a maximum, `m - x_i <= 0` for a minimum. These are
+       the model rows R1/R2 are justified against, by [Linear]'s pol and nothing new;
+     - the DISJUNCTIVE half, the per-value clause family [Maxmin.rows] lists, one
+       `>= 1` row each over ORDER literals the .opb already has, and one [Maxmin]
+       instance whose every explanation is one of those rows restated.
+
+   Constants are views ([View.const]) on the propagator side and folded right-hand
+   sides on the row side, so `int_max(x, 3, m)` needs no case of its own. Rows are
+   posted in a fixed order -- linear rows in operand order, then the clauses in
+   increasing threshold -- because the order they are appended is the order of the ids
+   the proof cites.
+
+   When a variable of the scope is on the bits encoding, the disjunctive half is the
+   SELECTOR shape instead (M8-bits-encoding-T3, D-0134 sections 2.1, 2.5) -- one big-M
+   row per operand over a fresh `$mxN` and one clause over the selectors, posted by
+   [Encoding.add_choice] from [Maxmin.selector_rows] after the linear rows, and the
+   ids handed back to the instance. The group's pick ([Maxmin.chosen]) reads the
+   solution by FlatZinc name, which is all [Encoding] may see. A scope with no bits
+   variable takes the per-value branch, byte for byte as before. *)
+let post_maxmin ctx pos ~(dir : Maxmin.dir) (mo : Model.operand) (xs : Model.operand list) =
+  let { cx_on_bits = on_bits; cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let linear =
+    List.concat_map
+      (fun x ->
+        let a, b = match dir with Maxmin.Max -> (x, mo) | Maxmin.Min -> (mo, x) in
+        let terms, rhs = difference_terms a b ~offset:0 in
+        post_le ctx pos (normalise_terms terms) rhs)
+      xs
+  in
+  let view = function
+    | Model.Var i -> View.of_var (Var.of_int i)
+    | Model.Const k -> View.const k
+  in
+  let on_bits_op = function Model.Var i -> on_bits.(i) | Model.Const _ -> false in
+  let selector =
+    Encoding.n_bits_vars encoding > 0 && List.exists on_bits_op (mo :: xs)
+  in
+  let p =
+    Maxmin.make
+      ~shape:(if selector then `Selector else `Per_value)
+      store ~dir (view mo) (List.map view xs)
+  in
+  if selector then
+    match Maxmin.selector_rows p with
+    | [] -> () (* the disjunction holds by declaration; no rule fires *)
+    | srs ->
+        let rows =
+          List.map
+            (fun (r : Maxmin.selector_row) ->
+              (r.Maxmin.sr_terms, r.Maxmin.sr_big_m, r.Maxmin.sr_rhs))
+            srs
+        in
+        (* Every term is +-1 and M_i = dhi(m) - dlo(x_i), so each row's magnitude
+           is a few declared bounds, inside [Checked.limit]'s envelope (path 1) by
+           the declaration cap; [Encoding.add_int_lin_le]'s own guard backs it. *)
+        let ids, clause = Encoding.add_choice encoding ~rows ~pick:(Maxmin.chosen p) in
+        Maxmin.attach_selectors p ~rows:ids ~clause
+  else
+    List.iter
+      (fun lits ->
+        ignore
+          (Encoding.add_constraint encoding (Opb.ge (List.map (fun l -> (1, l)) lits) 1)
+            : int))
+      (Maxmin.rows p);
+  let pack id =
+    match dir with
+    | Maxmin.Max ->
+        Propagator.pack ~id
+          (module Maxmin.Maximum : Propagator.S with type t = Maxmin.t)
+          p
+    | Maxmin.Min ->
+        Propagator.pack ~id
+          (module Maxmin.Minimum : Propagator.S with type t = Maxmin.t)
+          p
+  in
+  linear @ [ pack ]
+
+(* ------------------------------------------------------------- cumulative (M4-T10)
+
+   `baguette_cumulative(s, d, r, cap)` (D-0096: time-table filtering over capacity
+   rows on the order literals; disjunctive is its unit case). The capacity rows are
+   built and posted by [Cumulative.make] itself -- one row per time point whose may-load
+   exceeds the capacity, over the starts' ORDER literals, no auxiliary -- so this arm
+   only maps operands and refuses negative constants with a position. *)
+let post_cumulative ctx pos (ss : Model.operand list) (ds : int array) (rs : int array) cap
+    =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  if cap < 0 then
+    Error.failf pos
+      "builtin `baguette_cumulative`: the capacity is %d; it must be >= 0 (mznlib \
+       routes a negative or variable capacity to std's decomposition)"
+      cap;
+  Array.iter
+    (fun d ->
+      if d < 0 then
+        Error.failf pos
+          "builtin `baguette_cumulative`: a duration is %d; it must be >= 0" d)
+    ds;
+  Array.iter
+    (fun r ->
+      if r < 0 then
+        Error.failf pos
+          "builtin `baguette_cumulative`: a resource is %d; it must be >= 0" r)
+    rs;
+  let specs =
+    List.mapi
+      (fun i s ->
+        ( (match s with
+          | Model.Const n -> Cumulative.Fixed n
+          | Model.Var v -> Cumulative.Start (Var.of_int v)),
+          ds.(i),
+          rs.(i) ))
+      ss
+  in
+  let p = Cumulative.make store encoding ~cap specs in
+  [
+    (fun id ->
+      Propagator.pack ~id
+        (module Cumulative : Propagator.S with type t = Cumulative.t)
+        p);
+  ]
+
+(* --------------------------------------------------------------- element (M4-T3)
+
+   `array_int_element(idx, as, c)`, with `as` a constant array and a 1-BASED index.
+
+   THE INDEX IS A VIEW (D-0058): [View.shift (View.of_var idx) (-1)] is the 0-based
+   array offset, and lib/core/prop/element.ml prunes through it straight into [idx]'s
+   own domain. There is no auxiliary variable and no channelling row -- which is the
+   whole of what views (+-x + k, M4-T0) bought and what the aux-variable shape would
+   have cost, since a channel is a bounds-consistent step and element's [Domain] claim
+   would not survive one.
+
+   A CONSTANT INDEX is decomposed here and never reaches the propagator, so that module
+   has one degenerate case instead of two: in range it is the equality `c = as[k]`,
+   which the ordinary [post_eq] path posts with the rows and the propagators every
+   equality has; out of range it is the empty row `0 <= -1`, the same ground
+   contradiction [post_ne] gives `x - x <> 0` (lib/core/prop/ne.ml's `ne_self_unsat`),
+   refuted by one [pol] over a row the .opb really holds. A constant RESULT is not
+   decomposed: it is a [View.Const], which the propagator and [Encoding.view_ge] both
+   handle as the arithmetic they already are.
+
+   ONE [request_direct] CALL, and the one that is NOT here is the measured half.
+
+   The index's is ordinary and required: element.ml names [idx]'s [direct_lo_id],
+   [direct_hi_id] and [at_least_one_id] in every derivation, and D-0058 is explicit that
+   a view's `=` is the BASE's, so the request is for [idx] itself and never for the
+   view.
+
+   The RESULT gets none, because its trace lines are RUP against this constraint's own
+   rows with no derivation ahead of them. That is the [Ne] situation, and the reason
+   element is a [Single_row] family rather than a [Needs_derivation] one in the
+   classification test/unit/test_trace.ml and lib/core/prop/element.ml use. Leaving
+   the call out saves the result's whole direct encoding -- width-proportional, which
+   is exactly the cost D-0028 and D-0058 measure.
+
+   It was requested here at first, on the argument that lib/core/trace.ml's
+   [derive_ahead] gated on [Encoding.has_direct] of the PRUNED variable (it no longer
+   does: M7-T17, D-0082) and that a result pruning would therefore need its [pol]
+   written out ahead of its trace line (I-X10: every trace line a propagator emits is
+   RUP against the .opb plus the lines before it; D-0040, where a pruning is not RUP
+   on its own, an explicit derivation is written ahead of its line). MEASURED
+   2026-09-21: dropping the call reddens NOTHING -- all six element models and a scene
+   built specifically to need it (an index HOLE punched by an `int_ne`, so the result's
+   pruning rests on something [Reason.t] cannot state) verify unchanged. An argument for
+   a proof line that no proof needs is the thing this project's rules are about; it is
+   recorded here rather than deleted so the next reader does not make it again. *)
+let post_array_int_element ctx pos (idx : Model.operand) (values : int array)
+    (res : Model.operand) =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  match idx with
+  | Model.Const k ->
+      if k < 1 || k > Array.length values then post_le ctx pos [] (-1)
+      else
+        let terms, rhs = difference_terms res (Model.Const values.(k - 1)) ~offset:0 in
+        post_eq ctx pos (normalise_terms terms) rhs
+  | Model.Var i ->
+      let iname = name_of ctx pos i in
+      let index = View.shift (View.of_var (Var.of_int i)) (-1) in
+      let result =
+        match res with
+        | Model.Const c -> View.const c
+        | Model.Var j -> View.of_var (Var.of_int j)
+      in
+      Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding iname;
+      let rows =
+        Element.post_rows encoding ~index_name:iname
+          ~imap:(Option.get (View.map_of index))
+          ~result:(View.to_encoding store result)
+          ~values
+          ~positions:(Element.declared_positions store ~pos:index)
+      in
+      let p = Element.make store encoding ~rows ~pos:index ~res:result ~values in
+      [
+        (fun id ->
+          Propagator.pack ~id (module Element : Propagator.S with type t = Element.t) p);
+      ]
+
+
 (* ============================================ end of the mznlib globals (M7-T28 on) *)
 let compile (m : Model.t) : t =
   (* The objective (branch and bound, M5-T1), resolved to a model variable index and a
@@ -2212,208 +2417,6 @@ let compile (m : Model.t) : t =
       cx_encoding = encoding;
       cx_e2e_pairs_said = ref false;
     }
-  in
-
-  (* ------------------------------------------------------------ maximum, minimum (M4-T9)
-
-     `array_int_maximum(m, xs)` / `array_int_minimum(m, xs)`, as lib/core/prop/maxmin.ml's
-     header splits it (D-0095, a propagator over one clause row per threshold):
-
-       - the CONJUNCTIVE half, one ordinary `int_lin_le` row and [Linear] instance per
-         operand: `x_i - m <= 0` for a maximum, `m - x_i <= 0` for a minimum. These are
-         the model rows R1/R2 are justified against, by [Linear]'s pol and nothing new;
-       - the DISJUNCTIVE half, the per-value clause family [Maxmin.rows] lists, one
-         `>= 1` row each over ORDER literals the .opb already has, and one [Maxmin]
-         instance whose every explanation is one of those rows restated.
-
-     Constants are views ([View.const]) on the propagator side and folded right-hand
-     sides on the row side, so `int_max(x, 3, m)` needs no case of its own. Rows are
-     posted in a fixed order -- linear rows in operand order, then the clauses in
-     increasing threshold -- because the order they are appended is the order of the ids
-     the proof cites.
-
-     When a variable of the scope is on the bits encoding, the disjunctive half is the
-     SELECTOR shape instead (M8-bits-encoding-T3, D-0134 sections 2.1, 2.5) -- one big-M
-     row per operand over a fresh `$mxN` and one clause over the selectors, posted by
-     [Encoding.add_choice] from [Maxmin.selector_rows] after the linear rows, and the
-     ids handed back to the instance. The group's pick ([Maxmin.chosen]) reads the
-     solution by FlatZinc name, which is all [Encoding] may see. A scope with no bits
-     variable takes the per-value branch, byte for byte as before. *)
-  let post_maxmin pos ~(dir : Maxmin.dir) (mo : Model.operand) (xs : Model.operand list) =
-    let linear =
-      List.concat_map
-        (fun x ->
-          let a, b = match dir with Maxmin.Max -> (x, mo) | Maxmin.Min -> (mo, x) in
-          let terms, rhs = difference_terms a b ~offset:0 in
-          post_le ctx pos (normalise_terms terms) rhs)
-        xs
-    in
-    let view = function
-      | Model.Var i -> View.of_var (Var.of_int i)
-      | Model.Const k -> View.const k
-    in
-    let on_bits_op = function Model.Var i -> on_bits.(i) | Model.Const _ -> false in
-    let selector =
-      Encoding.n_bits_vars encoding > 0 && List.exists on_bits_op (mo :: xs)
-    in
-    let p =
-      Maxmin.make
-        ~shape:(if selector then `Selector else `Per_value)
-        store ~dir (view mo) (List.map view xs)
-    in
-    if selector then
-      match Maxmin.selector_rows p with
-      | [] -> () (* the disjunction holds by declaration; no rule fires *)
-      | srs ->
-          let rows =
-            List.map
-              (fun (r : Maxmin.selector_row) ->
-                (r.Maxmin.sr_terms, r.Maxmin.sr_big_m, r.Maxmin.sr_rhs))
-              srs
-          in
-          (* Every term is +-1 and M_i = dhi(m) - dlo(x_i), so each row's magnitude
-             is a few declared bounds, inside [Checked.limit]'s envelope (path 1) by
-             the declaration cap; [Encoding.add_int_lin_le]'s own guard backs it. *)
-          let ids, clause = Encoding.add_choice encoding ~rows ~pick:(Maxmin.chosen p) in
-          Maxmin.attach_selectors p ~rows:ids ~clause
-    else
-      List.iter
-        (fun lits ->
-          ignore
-            (Encoding.add_constraint encoding (Opb.ge (List.map (fun l -> (1, l)) lits) 1)
-              : int))
-        (Maxmin.rows p);
-    let pack id =
-      match dir with
-      | Maxmin.Max ->
-          Propagator.pack ~id
-            (module Maxmin.Maximum : Propagator.S with type t = Maxmin.t)
-            p
-      | Maxmin.Min ->
-          Propagator.pack ~id
-            (module Maxmin.Minimum : Propagator.S with type t = Maxmin.t)
-            p
-    in
-    linear @ [ pack ]
-  in
-  (* ------------------------------------------------------------- cumulative (M4-T10)
-
-     `baguette_cumulative(s, d, r, cap)` (D-0096: time-table filtering over capacity
-     rows on the order literals; disjunctive is its unit case). The capacity rows are
-     built and posted by [Cumulative.make] itself -- one row per time point whose may-load
-     exceeds the capacity, over the starts' ORDER literals, no auxiliary -- so this arm
-     only maps operands and refuses negative constants with a position. *)
-  let post_cumulative pos (ss : Model.operand list) (ds : int array) (rs : int array) cap
-      =
-    if cap < 0 then
-      Error.failf pos
-        "builtin `baguette_cumulative`: the capacity is %d; it must be >= 0 (mznlib \
-         routes a negative or variable capacity to std's decomposition)"
-        cap;
-    Array.iter
-      (fun d ->
-        if d < 0 then
-          Error.failf pos
-            "builtin `baguette_cumulative`: a duration is %d; it must be >= 0" d)
-      ds;
-    Array.iter
-      (fun r ->
-        if r < 0 then
-          Error.failf pos
-            "builtin `baguette_cumulative`: a resource is %d; it must be >= 0" r)
-      rs;
-    let specs =
-      List.mapi
-        (fun i s ->
-          ( (match s with
-            | Model.Const n -> Cumulative.Fixed n
-            | Model.Var v -> Cumulative.Start (Var.of_int v)),
-            ds.(i),
-            rs.(i) ))
-        ss
-    in
-    let p = Cumulative.make store encoding ~cap specs in
-    [
-      (fun id ->
-        Propagator.pack ~id
-          (module Cumulative : Propagator.S with type t = Cumulative.t)
-          p);
-    ]
-  in
-  (* --------------------------------------------------------------- element (M4-T3)
-
-     `array_int_element(idx, as, c)`, with `as` a constant array and a 1-BASED index.
-
-     THE INDEX IS A VIEW (D-0058): [View.shift (View.of_var idx) (-1)] is the 0-based
-     array offset, and lib/core/prop/element.ml prunes through it straight into [idx]'s
-     own domain. There is no auxiliary variable and no channelling row -- which is the
-     whole of what views (+-x + k, M4-T0) bought and what the aux-variable shape would
-     have cost, since a channel is a bounds-consistent step and element's [Domain] claim
-     would not survive one.
-
-     A CONSTANT INDEX is decomposed here and never reaches the propagator, so that module
-     has one degenerate case instead of two: in range it is the equality `c = as[k]`,
-     which the ordinary [post_eq] path posts with the rows and the propagators every
-     equality has; out of range it is the empty row `0 <= -1`, the same ground
-     contradiction [post_ne] gives `x - x <> 0` (lib/core/prop/ne.ml's `ne_self_unsat`),
-     refuted by one [pol] over a row the .opb really holds. A constant RESULT is not
-     decomposed: it is a [View.Const], which the propagator and [Encoding.view_ge] both
-     handle as the arithmetic they already are.
-
-     ONE [request_direct] CALL, and the one that is NOT here is the measured half.
-
-     The index's is ordinary and required: element.ml names [idx]'s [direct_lo_id],
-     [direct_hi_id] and [at_least_one_id] in every derivation, and D-0058 is explicit that
-     a view's `=` is the BASE's, so the request is for [idx] itself and never for the
-     view.
-
-     The RESULT gets none, because its trace lines are RUP against this constraint's own
-     rows with no derivation ahead of them. That is the [Ne] situation, and the reason
-     element is a [Single_row] family rather than a [Needs_derivation] one in the
-     classification test/unit/test_trace.ml and lib/core/prop/element.ml use. Leaving
-     the call out saves the result's whole direct encoding -- width-proportional, which
-     is exactly the cost D-0028 and D-0058 measure.
-
-     It was requested here at first, on the argument that lib/core/trace.ml's
-     [derive_ahead] gated on [Encoding.has_direct] of the PRUNED variable (it no longer
-     does: M7-T17, D-0082) and that a result pruning would therefore need its [pol]
-     written out ahead of its trace line (I-X10: every trace line a propagator emits is
-     RUP against the .opb plus the lines before it; D-0040, where a pruning is not RUP
-     on its own, an explicit derivation is written ahead of its line). MEASURED
-     2026-09-21: dropping the call reddens NOTHING -- all six element models and a scene
-     built specifically to need it (an index HOLE punched by an `int_ne`, so the result's
-     pruning rests on something [Reason.t] cannot state) verify unchanged. An argument for
-     a proof line that no proof needs is the thing this project's rules are about; it is
-     recorded here rather than deleted so the next reader does not make it again. *)
-  let post_array_int_element pos (idx : Model.operand) (values : int array)
-      (res : Model.operand) =
-    match idx with
-    | Model.Const k ->
-        if k < 1 || k > Array.length values then post_le ctx pos [] (-1)
-        else
-          let terms, rhs = difference_terms res (Model.Const values.(k - 1)) ~offset:0 in
-          post_eq ctx pos (normalise_terms terms) rhs
-    | Model.Var i ->
-        let iname = name_of ctx pos i in
-        let index = View.shift (View.of_var (Var.of_int i)) (-1) in
-        let result =
-          match res with
-          | Model.Const c -> View.const c
-          | Model.Var j -> View.of_var (Var.of_int j)
-        in
-        Encoding.request_direct ~where:(fun () -> Pos.to_string pos) encoding iname;
-        let rows =
-          Element.post_rows encoding ~index_name:iname
-            ~imap:(Option.get (View.map_of index))
-            ~result:(View.to_encoding store result)
-            ~values
-            ~positions:(Element.declared_positions store ~pos:index)
-        in
-        let p = Element.make store encoding ~rows ~pos:index ~res:result ~values in
-        [
-          (fun id ->
-            Propagator.pack ~id (module Element : Propagator.S with type t = Element.t) p);
-        ]
   in
 
   (* ------------------------------------------------------------- Booleans (M2) *)
@@ -2993,10 +2996,10 @@ let compile (m : Model.t) : t =
             | Model.All_different xs -> post_all_different ctx pos xs
             | Model.Global_cardinality (xs, cover, counts) ->
                 post_global_cardinality ctx pos xs cover counts
-            | Model.Cumulative (ss, ds, rs, cap) -> post_cumulative pos ss ds rs cap
-            | Model.Array_int_element (i, vs, c) -> post_array_int_element pos i vs c
-            | Model.Array_int_maximum (mo, xs) -> post_maxmin pos ~dir:Maxmin.Max mo xs
-            | Model.Array_int_minimum (mo, xs) -> post_maxmin pos ~dir:Maxmin.Min mo xs
+            | Model.Cumulative (ss, ds, rs, cap) -> post_cumulative ctx pos ss ds rs cap
+            | Model.Array_int_element (i, vs, c) -> post_array_int_element ctx pos i vs c
+            | Model.Array_int_maximum (mo, xs) -> post_maxmin ctx pos ~dir:Maxmin.Max mo xs
+            | Model.Array_int_minimum (mo, xs) -> post_maxmin ctx pos ~dir:Maxmin.Min mo xs
             | Model.Regular r -> post_regular ctx pos r (* M7-T28, D-0146 *)
             | Model.Inverse iv -> post_inverse ctx pos iv (* M7-T28, D-0151 *)
             | Model.Member mb -> post_member ctx pos mb (* M7-T28, D-0159 *)
