@@ -2009,10 +2009,10 @@ let test_m7t25_learned_verifies () =
    conflict line then claims "i = 2 is impossible" outright, which the derivation ahead of
    it does not support, and 3.0.2 refuses it in its own words. *)
 let test_m7t25_break_hole_facts () =
-  Baguette_core.Element.break_hole_facts := true;
+  Baguette_core.Element.For_tests.break_hole_facts := true;
   let r, dir, opb, pbp =
     Fun.protect
-      ~finally:(fun () -> Baguette_core.Element.break_hole_facts := false)
+      ~finally:(fun () -> Baguette_core.Element.For_tests.break_hole_facts := false)
       (fun () -> run ~annotated:true el_hole_src)
   in
   ignore r;
