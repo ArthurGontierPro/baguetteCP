@@ -817,7 +817,7 @@ let drop_page_only_lemmas summands =
    requires the reason to name. *)
 let reverse_owners t e =
   match Explanation.force e with
-  | Explanation.Combine { summands; divisor = _; _ } ->
+  | Explanation.Combine _ as c ->
       List.sort_uniq String.compare
         (List.concat_map
            (function
@@ -826,7 +826,7 @@ let reverse_owners t e =
                  if root_holds t l then [] else [ Lit.owner l.Lit.v ]
              | Explanation.Term _ | Explanation.Rows _ -> []
              | Explanation.Linear_term r -> if r.lt_cited = [] then [ r.lt_name ] else [])
-           (drop_page_only_lemmas summands))
+           (drop_page_only_lemmas (Explanation.summands_list c)))
   | _ -> []
 
 (* The predicate, public and unconditional, so that a test can assert it directly rather

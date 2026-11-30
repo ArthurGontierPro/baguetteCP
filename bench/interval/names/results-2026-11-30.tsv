@@ -1,0 +1,245 @@
+enc	lo_kind	lo	w	bits_per_var	case	opb_bytes	pbp_bytes	rc	verdict	wall_s	rss_kb	wording
+off	zero	0	16	4	prop.ok	465	546	0	V	0.00	11068	
+off	zero	0	16	4	prop.flip	465	735	1	R	0.00	11068	not syntactically implied
+off	zero	0	16	4	reif.ok	465	307	0	V	0.00	11132	
+off	zero	0	16	4	reif.flip	465	316	1	R	0.00	11060	not implied by reverse unit propagation
+off	zero	0	16	4	prop.ok.cmt	537	546	0	V	0.00	11056	
+off	zero	0	16	4	unsat.ok	442	119	0	V	0.00	11100	
+tc	zero	0	16	4	prop.ok	497	610	0	V	0.00	11068	
+tc	zero	0	16	4	prop.flip	497	825	1	R	0.00	11076	not syntactically implied
+tc	zero	0	16	4	reif.ok	497	336	0	V	0.00	11096	
+tc	zero	0	16	4	reif.flip	497	345	1	R	0.00	11096	not implied by reverse unit propagation
+tc	zero	0	16	4	prop.ok.cmt	559	610	0	V	0.00	11096	
+tc	zero	0	16	4	unsat.ok	474	119	0	V	0.00	11064	
+off	k1000	1000	16	4	prop.ok	465	586	0	V	0.00	11048	
+off	k1000	1000	16	4	prop.flip	465	787	1	R	0.00	11076	not syntactically implied
+off	k1000	1000	16	4	reif.ok	465	328	0	V	0.00	11100	
+off	k1000	1000	16	4	reif.flip	465	330	1	R	0.00	11056	not implied by reverse unit propagation
+off	k1000	1000	16	4	prop.ok.cmt	553	586	0	V	0.00	11104	
+off	k1000	1000	16	4	unsat.ok	442	119	0	V	0.00	9524	
+tc	k1000	1000	16	10	prop.ok	1190	998	0	V	0.00	11068	
+tc	k1000	1000	16	10	prop.flip	1190	1399	1	R	0.00	11036	not syntactically implied
+tc	k1000	1000	16	10	reif.ok	1190	533	0	V	0.00	11020	
+tc	k1000	1000	16	10	reif.flip	1190	533	1	R	0.00	11108	not implied by reverse unit propagation
+tc	k1000	1000	16	10	prop.ok.cmt	1262	998	0	V	0.00	11120	
+tc	k1000	1000	16	10	unsat.ok	1155	119	0	V	0.00	9544	
+off	g1e9	1000000000	16	4	prop.ok	465	682	0	V	0.00	11076	
+off	g1e9	1000000000	16	4	prop.flip	465	919	1	R	0.00	11072	not syntactically implied
+off	g1e9	1000000000	16	4	reif.ok	465	370	0	V	0.00	11076	
+off	g1e9	1000000000	16	4	reif.flip	465	372	1	R	0.00	11088	not implied by reverse unit propagation
+off	g1e9	1000000000	16	4	prop.ok.cmt	589	682	0	V	0.00	11064	
+off	g1e9	1000000000	16	4	unsat.ok	442	119	0	V	0.00	11064	
+tc	g1e9	1000000000	16	30	prop.ok	4291	2654	0	V	0.00	11104	
+tc	g1e9	1000000000	16	30	prop.flip	4291	3871	1	R	0.00	11116	not syntactically implied
+tc	g1e9	1000000000	16	30	reif.ok	4291	1355	0	V	0.00	11048	
+tc	g1e9	1000000000	16	30	reif.flip	4291	1355	1	R	0.00	11108	not implied by reverse unit propagation
+tc	g1e9	1000000000	16	30	prop.ok.cmt	4387	2654	0	V	0.00	11044	
+tc	g1e9	1000000000	16	30	unsat.ok	4218	119	0	V	0.00	11100	
+off	straddle	-8	16	4	prop.ok	465	546	0	V	0.00	11056	
+off	straddle	-8	16	4	prop.flip	465	729	1	R	0.00	11068	not syntactically implied
+off	straddle	-8	16	4	reif.ok	465	307	0	V	0.00	11096	
+off	straddle	-8	16	4	reif.flip	465	309	1	R	0.00	11112	not implied by reverse unit propagation
+off	straddle	-8	16	4	prop.ok.cmt	539	546	0	V	0.00	11064	
+off	straddle	-8	16	4	unsat.ok	442	119	0	V	0.00	9564	
+tc	straddle	-8	16	4	prop.ok	511	618	0	V	0.00	11116	
+tc	straddle	-8	16	4	prop.flip	511	831	1	R	0.00	11116	not syntactically implied
+tc	straddle	-8	16	4	reif.ok	511	340	0	V	0.00	11072	
+tc	straddle	-8	16	4	reif.flip	511	342	1	R	0.00	11072	not implied by reverse unit propagation
+tc	straddle	-8	16	4	prop.ok.cmt	573	618	0	V	0.00	11068	
+tc	straddle	-8	16	4	unsat.ok	490	119	0	V	0.00	9508	
+off	n1e9	-1000000000	16	4	prop.ok	465	682	0	V	0.00	11088	
+off	n1e9	-1000000000	16	4	prop.flip	465	919	1	R	0.00	11068	not syntactically implied
+off	n1e9	-1000000000	16	4	reif.ok	465	370	0	V	0.00	11072	
+off	n1e9	-1000000000	16	4	reif.flip	465	372	1	R	0.00	11056	not implied by reverse unit propagation
+off	n1e9	-1000000000	16	4	prop.ok.cmt	593	682	0	V	0.00	11116	
+off	n1e9	-1000000000	16	4	unsat.ok	442	119	0	V	0.00	11076	
+tc	n1e9	-1000000000	16	31	prop.ok	4479	2748	0	V	0.00	11088	
+tc	n1e9	-1000000000	16	31	prop.flip	4479	4012	1	R	0.00	11036	not syntactically implied
+tc	n1e9	-1000000000	16	31	reif.ok	4479	1402	0	V	0.00	11068	
+tc	n1e9	-1000000000	16	31	reif.flip	4479	1402	1	R	0.00	11116	not implied by reverse unit propagation
+tc	n1e9	-1000000000	16	31	prop.ok.cmt	4577	2748	0	V	0.00	11124	
+tc	n1e9	-1000000000	16	31	unsat.ok	4406	119	0	V	0.00	9512	
+off	zero	0	1024	10	prop.ok	1105	894	0	V	0.00	11072	
+off	zero	0	1024	10	prop.flip	1105	1251	1	R	0.00	11060	not syntactically implied
+off	zero	0	1024	10	reif.ok	1105	485	0	V	0.00	11060	
+off	zero	0	1024	10	reif.flip	1105	485	1	R	0.00	11108	not implied by reverse unit propagation
+off	zero	0	1024	10	prop.ok.cmt	1181	894	0	V	0.00	11116	
+off	zero	0	1024	10	unsat.ok	1070	119	0	V	0.00	9564	
+tc	zero	0	1024	10	prop.ok	1185	982	0	V	0.00	11116	
+tc	zero	0	1024	10	prop.flip	1185	1377	1	R	0.00	11068	not syntactically implied
+tc	zero	0	1024	10	reif.ok	1185	526	0	V	0.00	11080	
+tc	zero	0	1024	10	reif.flip	1185	526	1	R	0.00	11116	not implied by reverse unit propagation
+tc	zero	0	1024	10	prop.ok.cmt	1251	982	0	V	0.00	11064	
+tc	zero	0	1024	10	unsat.ok	1150	119	0	V	0.00	9532	
+off	k1000	1000	1024	10	prop.ok	1105	910	0	V	0.00	11080	
+off	k1000	1000	1024	10	prop.flip	1105	1273	1	R	0.00	11116	not syntactically implied
+off	k1000	1000	1024	10	reif.ok	1105	492	0	V	0.00	11068	
+off	k1000	1000	1024	10	reif.flip	1105	492	1	R	0.00	9576	not implied by reverse unit propagation
+off	k1000	1000	1024	10	prop.ok.cmt	1193	910	0	V	0.00	11104	
+off	k1000	1000	1024	10	unsat.ok	1070	119	0	V	0.00	11064	
+tc	k1000	1000	1024	11	prop.ok	1328	1068	0	V	0.00	11068	
+tc	k1000	1000	1024	11	prop.flip	1328	1504	1	R	0.00	11072	not syntactically implied
+tc	k1000	1000	1024	11	reif.ok	1328	568	0	V	0.00	11068	
+tc	k1000	1000	1024	11	reif.flip	1328	568	1	R	0.00	11088	not implied by reverse unit propagation
+tc	k1000	1000	1024	11	prop.ok.cmt	1400	1068	0	V	0.00	11068	
+tc	k1000	1000	1024	11	unsat.ok	1290	119	0	V	0.00	9556	
+off	g1e9	1000000000	1024	10	prop.ok	1105	1006	0	V	0.00	11064	
+off	g1e9	1000000000	1024	10	prop.flip	1105	1405	1	R	0.00	11100	not syntactically implied
+off	g1e9	1000000000	1024	10	reif.ok	1105	534	0	V	0.00	11076	
+off	g1e9	1000000000	1024	10	reif.flip	1105	534	1	R	0.00	11068	not implied by reverse unit propagation
+off	g1e9	1000000000	1024	10	prop.ok.cmt	1229	1006	0	V	0.00	11080	
+off	g1e9	1000000000	1024	10	unsat.ok	1070	119	0	V	0.00	9488	
+tc	g1e9	1000000000	1024	30	prop.ok	4291	2654	0	V	0.00	11056	
+tc	g1e9	1000000000	1024	30	prop.flip	4291	3871	1	R	0.00	11080	not syntactically implied
+tc	g1e9	1000000000	1024	30	reif.ok	4291	1355	0	V	0.00	11068	
+tc	g1e9	1000000000	1024	30	reif.flip	4291	1355	1	R	0.00	11096	not implied by reverse unit propagation
+tc	g1e9	1000000000	1024	30	prop.ok.cmt	4387	2654	0	V	0.00	11124	
+tc	g1e9	1000000000	1024	30	unsat.ok	4218	119	0	V	0.00	9488	
+off	straddle	-512	1024	10	prop.ok	1105	902	0	V	0.00	11080	
+off	straddle	-512	1024	10	prop.flip	1105	1259	1	R	0.00	11076	not syntactically implied
+off	straddle	-512	1024	10	reif.ok	1105	471	0	V	0.00	11040	
+off	straddle	-512	1024	10	reif.flip	1105	471	1	R	0.00	11096	not implied by reverse unit propagation
+off	straddle	-512	1024	10	prop.ok.cmt	1191	902	0	V	0.00	11116	
+off	straddle	-512	1024	10	unsat.ok	1070	119	0	V	0.00	9584	
+tc	straddle	-512	1024	10	prop.ok	1199	998	0	V	0.00	11132	
+tc	straddle	-512	1024	10	prop.flip	1199	1397	1	R	0.00	11104	not syntactically implied
+tc	straddle	-512	1024	10	reif.ok	1199	516	0	V	0.00	11040	
+tc	straddle	-512	1024	10	reif.flip	1199	516	1	R	0.00	11084	not implied by reverse unit propagation
+tc	straddle	-512	1024	10	prop.ok.cmt	1269	998	0	V	0.00	11128	
+tc	straddle	-512	1024	10	unsat.ok	1166	119	0	V	0.00	9552	
+off	n1e9	-1000000000	1024	10	prop.ok	1105	1006	0	V	0.00	11092	
+off	n1e9	-1000000000	1024	10	prop.flip	1105	1405	1	R	0.00	11040	not syntactically implied
+off	n1e9	-1000000000	1024	10	reif.ok	1105	534	0	V	0.00	11100	
+off	n1e9	-1000000000	1024	10	reif.flip	1105	534	1	R	0.00	11096	not implied by reverse unit propagation
+off	n1e9	-1000000000	1024	10	prop.ok.cmt	1233	1006	0	V	0.00	11084	
+off	n1e9	-1000000000	1024	10	unsat.ok	1070	119	0	V	0.00	9556	
+tc	n1e9	-1000000000	1024	31	prop.ok	4479	2748	0	V	0.00	11108	
+tc	n1e9	-1000000000	1024	31	prop.flip	4479	4012	1	R	0.00	11108	not syntactically implied
+tc	n1e9	-1000000000	1024	31	reif.ok	4479	1402	0	V	0.00	11096	
+tc	n1e9	-1000000000	1024	31	reif.flip	4479	1402	1	R	0.00	11108	not implied by reverse unit propagation
+tc	n1e9	-1000000000	1024	31	prop.ok.cmt	4577	2748	0	V	0.00	11096	
+tc	n1e9	-1000000000	1024	31	unsat.ok	4406	119	0	V	0.00	9484	
+off	zero	0	65536	16	prop.ok	1881	1322	0	V	0.00	11072	
+off	zero	0	65536	16	prop.flip	1881	1889	1	R	0.00	11108	not syntactically implied
+off	zero	0	65536	16	reif.ok	1881	697	0	V	0.00	11076	
+off	zero	0	65536	16	reif.flip	1881	697	1	R	0.00	9504	not implied by reverse unit propagation
+off	zero	0	65536	16	prop.ok.cmt	1959	1322	0	V	0.00	11068	
+off	zero	0	65536	16	unsat.ok	1833	119	0	V	0.00	9484	
+tc	zero	0	65536	16	prop.ok	2009	1434	0	V	0.00	11100	
+tc	zero	0	65536	16	prop.flip	2009	2051	1	R	0.00	11096	not syntactically implied
+tc	zero	0	65536	16	reif.ok	2009	750	0	V	0.00	11096	
+tc	zero	0	65536	16	reif.flip	2009	750	1	R	0.00	11072	not implied by reverse unit propagation
+tc	zero	0	65536	16	prop.ok.cmt	2077	1434	0	V	0.00	11040	
+tc	zero	0	65536	16	unsat.ok	1961	119	0	V	0.00	9556	
+off	k1000	1000	65536	16	prop.ok	1881	1322	0	V	0.00	11112	
+off	k1000	1000	65536	16	prop.flip	1881	1889	1	R	0.00	11100	not syntactically implied
+off	k1000	1000	65536	16	reif.ok	1881	697	0	V	0.00	11028	
+off	k1000	1000	65536	16	reif.flip	1881	697	1	R	0.00	11028	not implied by reverse unit propagation
+off	k1000	1000	65536	16	prop.ok.cmt	1971	1322	0	V	0.00	11100	
+off	k1000	1000	65536	16	unsat.ok	1833	119	0	V	0.00	9548	
+tc	k1000	1000	65536	17	prop.ok	2165	1506	0	V	0.00	11064	
+tc	k1000	1000	65536	17	prop.flip	2165	2158	1	R	0.00	11100	not syntactically implied
+tc	k1000	1000	65536	17	reif.ok	2165	785	0	V	0.00	11124	
+tc	k1000	1000	65536	17	reif.flip	2165	785	1	R	0.00	11040	not implied by reverse unit propagation
+tc	k1000	1000	65536	17	prop.ok.cmt	2239	1506	0	V	0.00	11108	
+tc	k1000	1000	65536	17	unsat.ok	2116	119	0	V	0.00	9536	
+off	g1e9	1000000000	65536	16	prop.ok	1881	1402	0	V	0.00	11100	
+off	g1e9	1000000000	65536	16	prop.flip	1881	1999	1	R	0.00	11112	not syntactically implied
+off	g1e9	1000000000	65536	16	reif.ok	1881	732	0	V	0.00	11112	
+off	g1e9	1000000000	65536	16	reif.flip	1881	732	1	R	0.00	11076	not implied by reverse unit propagation
+off	g1e9	1000000000	65536	16	prop.ok.cmt	2005	1402	0	V	0.00	11092	
+off	g1e9	1000000000	65536	16	unsat.ok	1833	119	0	V	0.00	9548	
+tc	g1e9	1000000000	65536	30	prop.ok	4291	2654	0	V	0.00	11096	
+tc	g1e9	1000000000	65536	30	prop.flip	4291	3871	1	R	0.00	11100	not syntactically implied
+tc	g1e9	1000000000	65536	30	reif.ok	4291	1355	0	V	0.00	11092	
+tc	g1e9	1000000000	65536	30	reif.flip	4291	1355	1	R	0.00	11068	not implied by reverse unit propagation
+tc	g1e9	1000000000	65536	30	prop.ok.cmt	4387	2654	0	V	0.00	11028	
+tc	g1e9	1000000000	65536	30	unsat.ok	4218	119	0	V	0.00	9564	
+off	straddle	-32768	65536	16	prop.ok	1881	1330	0	V	0.00	11104	
+off	straddle	-32768	65536	16	prop.flip	1881	1897	1	R	0.00	11128	not syntactically implied
+off	straddle	-32768	65536	16	reif.ok	1881	669	0	V	0.00	11032	
+off	straddle	-32768	65536	16	reif.flip	1881	669	1	R	0.00	11088	not implied by reverse unit propagation
+off	straddle	-32768	65536	16	prop.ok.cmt	1979	1330	0	V	0.00	11052	
+off	straddle	-32768	65536	16	unsat.ok	1833	119	0	V	0.00	11108	
+tc	straddle	-32768	65536	16	prop.ok	2015	1446	0	V	0.00	11160	
+tc	straddle	-32768	65536	16	prop.flip	2015	2065	1	R	0.00	11076	not syntactically implied
+tc	straddle	-32768	65536	16	reif.ok	2015	724	0	V	0.00	11068	
+tc	straddle	-32768	65536	16	reif.flip	2015	724	1	R	0.00	11124	not implied by reverse unit propagation
+tc	straddle	-32768	65536	16	prop.ok.cmt	2093	1446	0	V	0.00	11116	
+tc	straddle	-32768	65536	16	unsat.ok	1969	119	0	V	0.00	9552	
+off	n1e9	-1000000000	65536	16	prop.ok	1881	1402	0	V	0.00	11072	
+off	n1e9	-1000000000	65536	16	prop.flip	1881	1999	1	R	0.00	11032	not syntactically implied
+off	n1e9	-1000000000	65536	16	reif.ok	1881	732	0	V	0.00	11108	
+off	n1e9	-1000000000	65536	16	reif.flip	1881	732	1	R	0.00	11088	not implied by reverse unit propagation
+off	n1e9	-1000000000	65536	16	prop.ok.cmt	2009	1402	0	V	0.00	11104	
+off	n1e9	-1000000000	65536	16	unsat.ok	1833	119	0	V	0.00	9524	
+tc	n1e9	-1000000000	65536	31	prop.ok	4479	2748	0	V	0.00	11060	
+tc	n1e9	-1000000000	65536	31	prop.flip	4479	4012	1	R	0.00	11100	not syntactically implied
+tc	n1e9	-1000000000	65536	31	reif.ok	4479	1402	0	V	0.00	11040	
+tc	n1e9	-1000000000	65536	31	reif.flip	4479	1402	1	R	0.00	11068	not implied by reverse unit propagation
+tc	n1e9	-1000000000	65536	31	prop.ok.cmt	4577	2748	0	V	0.00	11104	
+tc	n1e9	-1000000000	65536	31	unsat.ok	4406	119	0	V	0.00	9492	
+off	zero	0	1048576	20	prop.ok	2442	1622	0	V	0.00	11072	
+off	zero	0	1048576	20	prop.flip	2442	2337	1	R	0.00	11116	not syntactically implied
+off	zero	0	1048576	20	reif.ok	2442	846	0	V	0.00	11048	
+off	zero	0	1048576	20	reif.flip	2442	846	1	R	0.00	11104	not implied by reverse unit propagation
+off	zero	0	1048576	20	prop.ok.cmt	2524	1622	0	V	0.00	11068	
+off	zero	0	1048576	20	unsat.ok	2388	119	0	V	0.00	9560	
+tc	zero	0	1048576	20	prop.ok	2602	1750	0	V	0.00	11072	
+tc	zero	0	1048576	20	prop.flip	2602	2523	1	R	0.00	11080	not syntactically implied
+tc	zero	0	1048576	20	reif.ok	2602	907	0	V	0.00	11096	
+tc	zero	0	1048576	20	reif.flip	2602	907	1	R	0.00	11124	not implied by reverse unit propagation
+tc	zero	0	1048576	20	prop.ok.cmt	2674	1750	0	V	0.00	11096	
+tc	zero	0	1048576	20	unsat.ok	2548	119	0	V	0.00	11076	
+off	k1000	1000	1048576	20	prop.ok	2442	1622	0	V	0.00	11084	
+off	k1000	1000	1048576	20	prop.flip	2442	2337	1	R	0.00	11108	not syntactically implied
+off	k1000	1000	1048576	20	reif.ok	2442	846	0	V	0.00	11148	
+off	k1000	1000	1048576	20	reif.flip	2442	846	1	R	0.00	11116	not implied by reverse unit propagation
+off	k1000	1000	1048576	20	prop.ok.cmt	2536	1622	0	V	0.00	11124	
+off	k1000	1000	1048576	20	unsat.ok	2388	119	0	V	0.00	9500	
+tc	k1000	1000	1048576	21	prop.ok	2780	1832	0	V	0.00	11068	
+tc	k1000	1000	1048576	21	prop.flip	2780	2646	1	R	0.00	11072	not syntactically implied
+tc	k1000	1000	1048576	21	reif.ok	2780	948	0	V	0.00	11108	
+tc	k1000	1000	1048576	21	reif.flip	2780	948	1	R	0.00	11032	not implied by reverse unit propagation
+tc	k1000	1000	1048576	21	prop.ok.cmt	2858	1832	0	V	0.00	11060	
+tc	k1000	1000	1048576	21	unsat.ok	2723	119	0	V	0.00	9524	
+off	g1e9	1000000000	1048576	20	prop.ok	2442	1686	0	V	0.00	11092	
+off	g1e9	1000000000	1048576	20	prop.flip	2442	2425	1	R	0.00	11100	not syntactically implied
+off	g1e9	1000000000	1048576	20	reif.ok	2442	874	0	V	0.00	11108	
+off	g1e9	1000000000	1048576	20	reif.flip	2442	874	1	R	0.00	11028	not implied by reverse unit propagation
+off	g1e9	1000000000	1048576	20	prop.ok.cmt	2566	1686	0	V	0.00	11112	
+off	g1e9	1000000000	1048576	20	unsat.ok	2388	119	0	V	0.00	9488	
+tc	g1e9	1000000000	1048576	30	prop.ok	4291	2654	0	V	0.00	11056	
+tc	g1e9	1000000000	1048576	30	prop.flip	4291	3871	1	R	0.00	11072	not syntactically implied
+tc	g1e9	1000000000	1048576	30	reif.ok	4291	1355	0	V	0.00	11060	
+tc	g1e9	1000000000	1048576	30	reif.flip	4291	1355	1	R	0.00	11080	not implied by reverse unit propagation
+tc	g1e9	1000000000	1048576	30	prop.ok.cmt	4387	2654	0	V	0.00	11028	
+tc	g1e9	1000000000	1048576	30	unsat.ok	4218	119	0	V	0.00	9488	
+off	straddle	-524288	1048576	20	prop.ok	2442	1630	0	V	0.00	11076	
+off	straddle	-524288	1048576	20	prop.flip	2442	2345	1	R	0.00	11068	not syntactically implied
+off	straddle	-524288	1048576	20	reif.ok	2442	811	0	V	0.00	11108	
+off	straddle	-524288	1048576	20	reif.flip	2442	811	1	R	0.00	11096	not implied by reverse unit propagation
+off	straddle	-524288	1048576	20	prop.ok.cmt	2546	1630	0	V	0.00	11080	
+off	straddle	-524288	1048576	20	unsat.ok	2388	119	0	V	0.00	9484	
+tc	straddle	-524288	1048576	20	prop.ok	2608	1762	0	V	0.00	11080	
+tc	straddle	-524288	1048576	20	prop.flip	2608	2537	1	R	0.00	11064	not syntactically implied
+tc	straddle	-524288	1048576	20	reif.ok	2608	874	0	V	0.00	11068	
+tc	straddle	-524288	1048576	20	reif.flip	2608	874	1	R	0.00	11076	not implied by reverse unit propagation
+tc	straddle	-524288	1048576	20	prop.ok.cmt	2690	1762	0	V	0.00	11104	
+tc	straddle	-524288	1048576	20	unsat.ok	2556	119	0	V	0.00	9508	
+off	n1e9	-1000000000	1048576	20	prop.ok	2442	1686	0	V	0.00	11108	
+off	n1e9	-1000000000	1048576	20	prop.flip	2442	2425	1	R	0.00	11076	not syntactically implied
+off	n1e9	-1000000000	1048576	20	reif.ok	2442	874	0	V	0.00	11104	
+off	n1e9	-1000000000	1048576	20	reif.flip	2442	874	1	R	0.00	11108	not implied by reverse unit propagation
+off	n1e9	-1000000000	1048576	20	prop.ok.cmt	2570	1686	0	V	0.00	11120	
+off	n1e9	-1000000000	1048576	20	unsat.ok	2388	119	0	V	0.00	11112	
+tc	n1e9	-1000000000	1048576	31	prop.ok	4479	2748	0	V	0.00	11040	
+tc	n1e9	-1000000000	1048576	31	prop.flip	4479	4012	1	R	0.00	11072	not syntactically implied
+tc	n1e9	-1000000000	1048576	31	reif.ok	4479	1402	0	V	0.00	11096	
+tc	n1e9	-1000000000	1048576	31	reif.flip	4479	1402	1	R	0.00	11104	not implied by reverse unit propagation
+tc	n1e9	-1000000000	1048576	31	prop.ok.cmt	4577	2748	0	V	0.00	11096	
+tc	n1e9	-1000000000	1048576	31	unsat.ok	4406	119	0	V	0.00	11104	
+off	many	1000	16	4	many100000	14511160	103	0	V	0.20	161112	
+off	many	1000	16	4	many100000.cmt	19888940	103	0	V	0.21	161148	
+off	many	1000	16	4	many1000000	153111162	104	0	V	2.60	1609124	
+off	many	1000	16	4	many1000000.cmt	208888942	104	0	V	2.71	1609164	
