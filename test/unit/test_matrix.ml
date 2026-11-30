@@ -518,10 +518,10 @@ let classify_conflict obs store e =
             List.exists
               (fun c ->
                 match Explanation.force c with
-                | Explanation.Combine
-                    { summands = Explanation.Term (1, Explanation.Model_row r') :: _; _ }
-                  ->
-                    r' = row
+                | Explanation.Combine { summands; _ } -> (
+                    match Array.to_list summands with
+                    | Explanation.Term (1, Explanation.Model_row r') :: _ -> r' = row
+                    | _ -> false)
                 | _ -> false)
               r.Explanation.lt_cited
         | _ -> false)
@@ -529,16 +529,14 @@ let classify_conflict obs store e =
   in
   match Explanation.force e with
   | Explanation.Clause { lits = _; _ } -> obs.ne_conflict <- true
-  | Explanation.Combine
-      {
-        summands = Explanation.Term (1, Explanation.Model_row row) :: _ as summands;
-        divisor = 1;
-        _;
-      } ->
-      if same_row_cited row summands then obs.cross_conflict <- true
-      else (
-        obs.slack_conflict <- true;
-        if Store.level store = 0 then obs.root_slack <- true)
+  | Explanation.Combine { summands; divisor = 1; _ } -> (
+      match Array.to_list summands with
+      | Explanation.Term (1, Explanation.Model_row row) :: _ as summands ->
+          if same_row_cited row summands then obs.cross_conflict <- true
+          else (
+            obs.slack_conflict <- true;
+            if Store.level store = 0 then obs.root_slack <- true)
+      | _ -> ())
   | _ -> ()
 
 (* M1-T31/M1-T50: a decision's trail entry carries [Explanation.Decision l], and [l]

@@ -1149,29 +1149,34 @@ let combine_line ~emit ctx summands divisor =
      constraint int_le(s, x);` at the ROOT (exit 2 on a legal model, found 2026-10-01).
      A [Combine] left with no summand, or with no fragment at all, is still refused
      below. *)
-  let summands =
-    List.filter
-      (function
-        | Explanation.Weaken [] -> false
-        | Explanation.Linear_term r ->
-            (* A fixed variable, uncited: the same empty chain as [Weaken []]. *)
-            not (r.Explanation.lt_cited = [] && Explanation.lt_width r <= 0)
-        | _ -> true)
-      summands
+  let keep = function
+    | Explanation.Weaken [] -> false
+    | Explanation.Linear_term r ->
+        (* A fixed variable, uncited: the same empty chain as [Weaken []]. *)
+        not (r.Explanation.lt_cited = [] && Explanation.lt_width r <= 0)
+    | _ -> true
   in
-  (match summands with
-  | [] -> invalid_arg "Justify.emit: Combine must have at least one summand"
-  | _ -> ());
-  let frags = List.concat_map (emit_summand ~emit ctx) summands in
+  (* The kept summands, left to right over the array (D-0284): each one's fragments
+     emitted and added in order, as [List.concat_map] then [List.fold_left Pol.add] did,
+     and the count of expanded summands taken on the way. *)
+  let expr = ref None and n = ref 0 in
+  Array.iter
+    (fun s ->
+      if keep s then (
+        n := !n + Explanation.summand_width s;
+        List.iter
+          (fun f -> expr := Some (match !expr with None -> f | Some a -> Pol.add a f))
+          (emit_summand ~emit ctx s)))
+    summands;
   let expr =
-    match frags with
-    | [] -> invalid_arg "Justify.emit: Combine must have at least one summand"
-    | f :: rest -> List.fold_left Pol.add f rest
+    match !expr with
+    | None -> invalid_arg "Justify.emit: Combine must have at least one summand"
+    | Some e -> e
   in
   let expr = if divisor <= 1 then expr else Pol.div expr divisor in
   (* The count now, so that the origin, which the audit keeps for as long as the line
      is live, holds two integers and not the summands. *)
-  (expr, combine_origin ctx (Explanation.summand_count summands) divisor)
+  (expr, combine_origin ctx !n divisor)
 
 let emit_combine ~emit ~claim ctx summands divisor =
   let expr, origin = combine_line ~emit ctx summands divisor in
@@ -1291,7 +1296,7 @@ let emit_bits_resolve ctx ~origin ~(concludes : Reason.fact option) parts =
     List.exists
       (fun p ->
         match Explanation.force p with
-        | Explanation.Combine { summands; _ } -> List.exists (order_summand ctx) summands
+        | Explanation.Combine { summands; _ } -> Array.exists (order_summand ctx) summands
         | _ -> false)
       parts
   in
@@ -1382,7 +1387,7 @@ let resolve_clause parts =
     (fun e ->
       match Explanation.force e with
       | Explanation.Combine { summands; divisor = _; _ } ->
-          List.iter
+          Array.iter
             (function
               | Explanation.Linear_term r -> (
                   match Explanation.lt_lit r with
@@ -1561,7 +1566,7 @@ let emit_bits_combine ctx ~origin ~(concludes : Reason.fact option) summands div
   let wide_claim =
     match claim_lit with Some l -> wide_order ctx (Lit.owner l.Lit.v) | None -> false
   in
-  if wide_claim || List.exists (order_summand ctx) summands then (
+  if wide_claim || Array.exists (order_summand ctx) summands then (
     (* D-0270 section 3: the ladder rule. A bits claim's atom line, or a wide order
        claim's bridge half, is multiplied by the divisor instead of added after a
        division. The terms at their declared bounds are free under the negated clause, so
@@ -1647,7 +1652,7 @@ let rec is_bits_derivation (e : Explanation.t) =
     | Explanation.Weaken _ | Explanation.Defining _ -> false
   in
   match Explanation.force e with
-  | Explanation.Combine { summands; divisor = _; _ } -> List.for_all summand summands
+  | Explanation.Combine { summands; divisor = _; _ } -> Array.for_all summand summands
   | Explanation.Resolve { parts; _ } ->
       List.for_all
         (fun p ->

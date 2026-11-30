@@ -307,8 +307,11 @@ let classify obs store e =
   if clause_folded_into_pol e then obs.clause_in_pol <- true;
   match Explanation.force e with
   | Explanation.Combine
-      { summands = [ Explanation.Term (1, _); Explanation.Term (1, _) ]; divisor = 1; _ }
-    ->
+      {
+        summands = [| Explanation.Term (1, _); Explanation.Term (1, _) |];
+        divisor = 1;
+        _;
+      } ->
       obs.cross_conflict <- true
   | _ -> ()
 

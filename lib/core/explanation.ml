@@ -311,7 +311,11 @@ type t =
        whatever [ctx.model_id] happens to point at right now. See the module
        header. *)
   | Combine of {
-      mutable summands : summand list;
+      summands : summand array;
+          (* the canonical summands, in order, exactly as many as pieces (D-0284): built
+             by [combine] only, owned by this node, never empty, never resized; an
+             element is written after the build only by [share_lits] (D-0277), with an
+             equal summand. See "the summands are an ARRAY" above [combine]. *)
       divisor : int;
       mutable line : line;
       hid : int;
@@ -523,18 +527,30 @@ let summand_hash h = function
         r.lt_cited
   | Rows { first; last } -> mix (mix (mix h 6) first) last
 
-let rec summands_hash h = function
-  | [] -> h
-  | Term (c, e) :: rest -> summands_hash (mix (mix (mix h 1) c) (operand_id e)) rest
-  | s :: rest -> summands_hash (summand_hash h s) rest
+(* Over the summand ARRAY (D-0284): the same fold, element by element in order, as the
+   list walks it replaces, so the same hash and the same answer. *)
+let summands_hash h (a : summand array) =
+  let h = ref h in
+  for i = 0 to Array.length a - 1 do
+    h :=
+      match Array.unsafe_get a i with
+      | Term (c, e) -> mix (mix (mix !h 1) c) (operand_id e)
+      | s -> summand_hash !h s
+  done;
+  !h
 
-let rec same_summands a b =
-  match (a, b) with
-  | [], [] -> true
-  | Term (c, x) :: a', Term (d, y) :: b' ->
-      c = d && same_operand x y && same_summands a' b'
-  | s :: a', t :: b' -> (s == t || same_summand s t) && same_summands a' b'
-  | _ -> false
+let same_summands (a : summand array) (b : summand array) =
+  let n = Array.length a in
+  n = Array.length b
+  &&
+  let rec go i =
+    i = n
+    ||
+    match (Array.unsafe_get a i, Array.unsafe_get b i) with
+    | Term (c, x), Term (d, y) -> c = d && same_operand x y && go (i + 1)
+    | s, t -> (s == t || same_summand s t) && go (i + 1)
+  in
+  go 0
 
 let rec parts_hash h = function
   | [] -> h
@@ -761,17 +777,17 @@ let rec all_pairs_pooled = function
   | [] -> true
   | p :: r -> pooled_pair p == p && all_pairs_pooled r
 
-let pooled_weakens =
-  List.for_all (function Weaken ps -> all_pairs_pooled ps | _ -> true)
-
+(* A [Combine]'s summands are its own array (D-0284), so a [Weaken] with a pair not yet
+   pooled is replaced IN PLACE by an equal one holding the pool's pairs. *)
 let share_lits = function
   | Clause r -> if not (all_pooled r.lits) then r.lits <- List.map pooled r.lits
   | Combine r ->
-      if not (pooled_weakens r.summands) then
-        r.summands <-
-          List.map
-            (function Weaken ps -> Weaken (List.map pooled_pair ps) | s -> s)
-            r.summands
+      Array.iteri
+        (fun i -> function
+          | Weaken ps when not (all_pairs_pooled ps) ->
+              r.summands.(i) <- Weaken (List.map pooled_pair ps)
+          | _ -> ())
+        r.summands
   | Linear _ | Cut _ | Resolve _ | Decision _ | Model_row _ | Deferred _ -> ()
 
 let table : Hc.tbl = Hc.create 4096
@@ -928,7 +944,7 @@ let rebuilds_to e =
   match e with
   | Clause _ | Linear _ -> Hc.holds table e
   | Cut r -> Hc.holds table e && operand_held r.e1 && operand_held r.e2
-  | Combine r -> Hc.holds table e && List.for_all summand_held r.summands
+  | Combine r -> Hc.holds table e && Array.for_all summand_held r.summands
   | Resolve r -> Hc.holds table e && List.for_all operand_held r.parts
   | Model_row _ | Decision _ | Deferred _ -> false
 
@@ -1291,29 +1307,29 @@ let cite_rows f lo hi =
   if lo > hi then [] else go lo [] (-1) 0 0
 
 (* The expanded sequence, for a reader that walks summands one [Term] at a time (the bits
-   arm, a test). Allocates the run's [Term]s; the hot readers walk a [Rows] in place. *)
-let expand_rows summands =
-  if List.exists (function Rows _ -> true | _ -> false) summands then
-    List.concat_map
-      (function
-        | Rows { first; last } ->
-            let step = if first < last then 1 else -1 in
-            let rec go i acc =
-              let acc = cite_row i :: acc in
-              if i = last then List.rev acc else go (i + step) acc
-            in
-            go first []
-        | s -> [ s ])
-      summands
-  else summands
+   arm, a test), as a list in the array's order. Allocates the list, and the run's
+   [Term]s; the hot readers walk the array, and a [Rows] in place. *)
+let expand_rows (summands : summand array) =
+  Array.fold_right
+    (fun s acc ->
+      match s with
+      | Rows { first; last } ->
+          (* the run's rows, first .. last, consed from the last one *)
+          let step = if first < last then 1 else -1 in
+          let rec go i acc =
+            let acc = cite_row i :: acc in
+            if i = first then acc else go (i - step) acc
+          in
+          go last acc
+      | s -> s :: acc)
+    summands []
 
-(* How many summands the expanded sequence has: what [List.length] answered. *)
-let rec count_from n = function
-  | [] -> n
-  | Rows { first; last } :: rest -> count_from (n + abs (last - first) + 1) rest
-  | _ :: rest -> count_from (n + 1) rest
+(* How many summands of the expanded sequence one summand stands for, and how many the
+   whole expanded sequence has: what [List.length] answered. *)
+let summand_width = function Rows { first; last } -> abs (last - first) + 1 | _ -> 1
 
-let summand_count summands = count_from 0 summands
+let summand_count (summands : summand array) =
+  Array.fold_left (fun n s -> n + summand_width s) 0 summands
 
 (* [f id] for every row of a run, in order. *)
 let iter_rows f first last =
@@ -1329,7 +1345,7 @@ let combine summands divisor =
   (match summands with
   | [] -> invalid_arg "Explanation.combine: summands must be non-empty"
   | _ -> ());
-  let summands = canonical summands in
+  let summands = Array.of_list (canonical summands) in
   built
     (Combine
        {
@@ -1399,7 +1415,9 @@ let same_derivation a b =
     | Cut x, Cut y -> x.c1 = y.c1 && x.c2 = y.c2 && go x.e1 y.e1 && go x.e2 y.e2
     | Model_row i, Model_row j -> i = j
     | Combine x, Combine y ->
-        x.divisor = y.divisor && List.equal summand x.summands y.summands
+        x.divisor = y.divisor
+        && Array.length x.summands = Array.length y.summands
+        && Array.for_all2 summand x.summands y.summands
     | Resolve x, Resolve y -> List.equal go x.parts y.parts
     | _ -> false
   and summand s t =
@@ -1516,7 +1534,7 @@ let forget why =
   | Deferred
       ({ line = No_line; forced = Some (Combine { line = No_line; summands; _ }); _ } as
        th)
-    when List.for_all flat summands ->
+    when Array.for_all flat summands ->
       th.forced <- None
   | _ -> ()
 
@@ -1554,7 +1572,7 @@ let lits e =
     | Cut r ->
         go r.e1;
         go r.e2
-    | Combine r -> List.iter go_summand r.summands
+    | Combine r -> Array.iter go_summand r.summands
     | Resolve r -> List.iter go r.parts
     | Deferred _ -> assert false (* force returns a non-deferred head *)
   and go_summand = function
@@ -1621,7 +1639,7 @@ let top_weaken_owners e =
              (* An uncited term is weakened out of the row (declared or assumed), and the
                 reason owes the same account of it a [Weaken] got. *)
              | Linear_term r -> if r.lt_cited = [] then [ r.lt_name ] else [])
-           summands)
+           (Array.to_list summands))
   | _ -> []
 
 let rec to_string e =
@@ -1639,7 +1657,7 @@ let rec to_string e =
   | Model_row id -> Printf.sprintf "model_row(%d)" id
   | Combine { summands; divisor; _ } ->
       Printf.sprintf "combine(%s)%s"
-        (String.concat " + " (List.map summand_to_string summands))
+        (String.concat " + " (List.map summand_to_string (Array.to_list summands)))
         (if divisor = 1 then "" else Printf.sprintf " / %d" divisor)
   | Resolve { parts; _ } ->
       Printf.sprintf "resolve(%s)" (String.concat " | " (List.map to_string parts))

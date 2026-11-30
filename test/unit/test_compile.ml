@@ -1378,7 +1378,7 @@ let cites_defining_le (e : Baguette_core.Explanation.t) ~name ~bound =
           | Baguette_core.Explanation.Defining (_, l) ->
               Baguette_proof.Lit.equal l (Baguette_proof.Lit.le name bound)
           | _ -> false)
-        summands
+        (Array.to_list summands)
   | _ -> false
 
 let test_element_defining_level_rule () =

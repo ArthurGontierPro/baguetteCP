@@ -255,7 +255,8 @@ let verify_combine ?(strict = true) test_name store bounds terms expl ~excluded 
     check (Printf.sprintf "%s: %s" test_name msg) cond
   in
   match expl with
-  | Explanation.Combine { summands = base :: rest; divisor; _ } ->
+  | Explanation.Combine { summands; divisor; _ } when Array.length summands > 0 ->
+      let base = summands.(0) and rest = List.tl (Array.to_list summands) in
       let expected_divisor =
         match excluded with None -> 1 | Some idx -> abs (fst (List.nth terms idx))
       in
@@ -3718,7 +3719,7 @@ let rec render_deep e =
                 | (Explanation.Weaken _ | Explanation.Defining _ | Explanation.Rows _) as
                   w ->
                     Explanation.summand_to_string w)
-              summands))
+              (Array.to_list summands)))
         divisor
   | Explanation.Cut { e1 = a; e2 = b; c1; c2; _ } ->
       Printf.sprintf "cut(%d*%s + %d*%s)" c1 (render_deep a) c2 (render_deep b)
@@ -3756,16 +3757,14 @@ let test_ix6_cross_conflict_snapshot () =
        [classify_conflict] tells this path from the row's own slack conflict. *)
     let is_cross =
       match Explanation.force c.Store.c_why with
-      | Explanation.Combine
-          {
-            summands = Explanation.Term (1, Explanation.Model_row _) :: summands;
-            divisor = 1;
-            _;
-          } ->
-          List.exists
-            (function
-              | Explanation.Linear_term r -> r.Explanation.lt_cited <> [] | _ -> false)
-            summands
+      | Explanation.Combine { summands; divisor = 1; _ } -> (
+          match Array.to_list summands with
+          | Explanation.Term (1, Explanation.Model_row _) :: summands ->
+              List.exists
+                (function
+                  | Explanation.Linear_term r -> r.Explanation.lt_cited <> [] | _ -> false)
+                summands
+          | _ -> false)
       | _ -> false
     in
     (rendered, is_cross, store)
@@ -6134,7 +6133,9 @@ let alldiff_level_scene ~root_bounds =
     match expl with
     | Explanation.Combine { summands; divisor = _; _ } ->
         List.length
-          (List.filter (function Explanation.Defining _ -> true | _ -> false) summands)
+          (List.filter
+             (function Explanation.Defining _ -> true | _ -> false)
+             (Array.to_list summands))
     | _ -> -1
   in
   (Store.level store, n_defining)
@@ -9371,7 +9372,7 @@ let test_member_brute_force () =
                   pre (s + List.length l - 1) rest
               | rest -> (s, rest)
             in
-            let s, rest = pre 0 summands in
+            let s, rest = pre 0 (Array.to_list summands) in
             let k = s + 1 in
             let clauses = ref 0 and rows = ref 0 in
             List.iter

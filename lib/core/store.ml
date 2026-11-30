@@ -826,7 +826,7 @@ let reverse_owners t e =
                  if root_holds t l then [] else [ Lit.owner l.Lit.v ]
              | Explanation.Term _ | Explanation.Rows _ -> []
              | Explanation.Linear_term r -> if r.lt_cited = [] then [ r.lt_name ] else [])
-           (drop_page_only_lemmas summands))
+           (drop_page_only_lemmas (Array.to_list summands)))
   | _ -> []
 
 (* The predicate, public and unconditional, so that a test can assert it directly rather

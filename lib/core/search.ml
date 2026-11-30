@@ -2238,7 +2238,7 @@ let weakened_row_only (e : Explanation.t) =
           (Explanation.expand_rows summands)
       in
       List.length rows = 1
-      && List.for_all
+      && Array.for_all
            (function
              | Explanation.Weaken _ -> true
              (* An uncited term is the declared-range weakening (D-0132 section 2.4, the

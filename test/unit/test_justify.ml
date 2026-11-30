@@ -2500,7 +2500,7 @@ let test_shared_d0277 () =
         in
         ignore (Justify.emit ctx wb : Writer.cid);
         let pair_of = function
-          | Explanation.Combine { summands = [ _; Explanation.Weaken ps ]; _ } ->
+          | Explanation.Combine { summands = [| _; Explanation.Weaken ps |]; _ } ->
               List.find_opt (fun (k, _) -> k = 1) ps
           | _ -> None
         in
