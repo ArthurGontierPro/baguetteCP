@@ -459,10 +459,53 @@ type min_diag = {
   mutable md_root : int;
   mutable md_rec : int;
   mutable md_cpu : float;
+  md_lbd_raw : int array;
+  md_lbd : int array;
+  mutable md_asrt_moved : int;
+  mutable md_asrt_drop : int;
 }
 
 let min_diag =
-  { md_clauses = 0; md_shortened = 0; md_lits = 0; md_root = 0; md_rec = 0; md_cpu = 0. }
+  {
+    md_clauses = 0;
+    md_shortened = 0;
+    md_lits = 0;
+    md_root = 0;
+    md_rec = 0;
+    md_cpu = 0.;
+    md_lbd_raw = Array.make 17 0;
+    md_lbd = Array.make 17 0;
+    md_asrt_moved = 0;
+    md_asrt_drop = 0;
+  }
+
+(* M19-config-T15 (D-0292), under BAGUETTE_DIAG=1 only: for each learned clause, the LBD
+   and the asserting level (second-highest level, the one [Search.cdcl] jumps to) of the
+   clause WITHOUT the selected rules (the 1UIP cut through [minimise_with], what [off]
+   learns from this same conflict) against the clause as learned. The LBD itself needs no
+   recomputation: [l_lbd] is already read off the minimised clause. *)
+let lbd_of (levelled : (Lit.t * 'a) list) =
+  List.length (List.sort_uniq Int.compare (List.map snd levelled))
+
+let second_level (levelled : (Lit.t * int) list) =
+  snd
+    (List.fold_left
+       (fun (a, b) (_, l) -> if l > a then (l, a) else if l > b then (a, l) else (a, b))
+       (-1, -1) levelled)
+
+let diag_shadow policy raw (levelled : (Lit.t * int) list) =
+  let d = min_diag in
+  let unmin = minimise_with policy (Analysis.lits_levelled raw) in
+  let bump h n =
+    let n = if n > 16 then 16 else n in
+    h.(n) <- h.(n) + 1
+  in
+  bump d.md_lbd_raw (lbd_of unmin);
+  bump d.md_lbd (lbd_of levelled);
+  let s0 = second_level unmin and s1 = second_level levelled in
+  if s0 <> s1 then (
+    d.md_asrt_moved <- d.md_asrt_moved + 1;
+    d.md_asrt_drop <- d.md_asrt_drop + (s0 - s1))
 
 let () =
   if diag_on then
@@ -473,7 +516,10 @@ let () =
            cpu=%.3f\n\
            %!"
           (minimisation_name !minimisation)
-          d.md_clauses d.md_shortened d.md_lits d.md_root d.md_rec d.md_cpu)
+          d.md_clauses d.md_shortened d.md_lits d.md_root d.md_rec d.md_cpu;
+        let h a = String.concat "," (Array.to_list (Array.map string_of_int a)) in
+        Printf.eprintf "diag: lbd raw=%s min=%s asserting_moved=%d asserting_drop=%d\n%!"
+          (h d.md_lbd_raw) (h d.md_lbd) d.md_asrt_moved d.md_asrt_drop)
 
 (* ------------------------------------------------------------- the learned object *)
 
@@ -604,7 +650,8 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
               min_stats.ms_learned <- min_stats.ms_learned + List.length ls;
               bump_hist min_stats.ms_hist_after (List.length ls));
             if ls = [] then None
-            else
+            else (
+              if diag_on then diag_shadow policy raw levelled;
               let cl = Learned.of_clause ls in
               Some
                 {
@@ -616,7 +663,7 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
                   l_levelled = levelled;
                   l_lbd = List.length (List.sort_uniq Int.compare (List.map snd levelled));
                   l_min_supports = mr.Analysis.mr_supports;
-                })
+                }))
 
 (* Put the learned clause on the page as a `rup` at level 0, through [Learned.introduce]
    (M2-L1), so that the backjump that follows does not wipe it.
