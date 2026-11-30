@@ -12,10 +12,10 @@ Written in OCaml 5, single-threaded, deterministic.
 
 | Area | What baguette has |
 |---|---|
-| Input | FlatZinc over integers and Booleans (`docs/SPEC.md` §2.1), directly or through MiniZinc with its own library `mznlib/` |
+| Input | FlatZinc over integers and Booleans (`docs/SPEC.md` §2.1), directly or through MiniZinc with its own library `mznlib/`. Also `.scp`, the format of CakeML's `cake_pb_cp` (D-0230), for the end-to-end verification. A `.scp` that asks for `enumerate` is refused, because baguette does not enumerate solutions (D-0280) |
 | Problems | satisfaction, minimisation, maximisation, every improving solution (`-i`, or `-a` on an optimisation model) |
 | Proof | VeriPB 3.0, checked by VeriPB 3.0.2. The proof covers the encoding, every propagation, every learned constraint and the final claim (UNSAT, a solution, or optimality bounds) |
-| End-to-end verification | under `--e2e`, the proof can also be checked against the `.opb` produced by `cake_pb_cp`, CakeML's verified encoder, so the encoding of the model is no longer trusted. At the last recorded run (D-0201), 197 of the 207 test models of that day verified this way and 10 were skipped (`make e2e`). The suite has 264 models since |
+| End-to-end verification | under `--e2e`, the proof can also be checked against the `.opb` produced by `cake_pb_cp`, CakeML's verified encoder, so the encoding of the model is no longer trusted. At the last recorded run (D-0276), 269 of the 304 test models verified this way and 35 were skipped (`make e2e`) |
 | Integer encoding | order encoding, or a binary (bits) encoding for wide domains. Bits is the default (`--bits-above 0`), `--bits-above none` gives the order encoding everywhere |
 | Linear and arithmetic | `int_lin_le`, `int_lin_eq`, `int_lin_ne` and their reified forms, `int_le`, `int_lt`, `int_eq`, `int_ne` and their reified forms, `int_times`, `int_div`, `int_mod`, `int_abs`, `int_min`, `int_max` |
 | Booleans | `bool_clause`, `array_bool_and`, `array_bool_or`, `bool_eq`, `bool_not`, `bool2int`, and the rest of the Boolean family through `mznlib` |
@@ -192,10 +192,10 @@ one is searched first-fail with the smallest value first. There are no restarts.
 fixed search of the MiniZinc Challenge, and it was the default until D-0261.
 
 On either search, `--search`, `--restarts` and `--phase-saving` replace their own part of it.
-The free search is stronger in aggregate (the Challenge table above: 356 verified optima and
-UNSAT answers against 311), but not on every model, because a good annotation can lose its proof of
-optimality under it (31 instances of that series). Both
-write a proof the checker verifies.
+The free search is stronger in aggregate (the Challenge series above, D-0266: 375 verified optima
+and UNSAT answers against 339), but not on every model, because a good annotation can lose its proof
+of optimality under it. In that series 41 instances end optimal under `--fixed-search` and at the
+time limit under the default, and 82 the other way round. Both write a proof the checker verifies.
 
 `--cdcl` replaces the default depth-first search with the CDCL loop of lazy clause
 generation: after a conflict, the learned clause sends the search back to the level where it
@@ -207,6 +207,10 @@ An `all_different` is stated in the `.opb` by one clause per pair of variables a
 value while that table has at most 16 000 000 rows, and by one at-most-one row per value above
 (`BAGUETTE_ALLDIFF_ROWS=auto`, the default, D-0272 amendment); `pairs` and `amo` force one
 form, and `--e2e` uses the pairwise rows.
+
+`BAGUETTE_ARITH_SPLIT=bits` gives the case variable of `int_times` and `int_div` a binary split
+(one Boolean per bit) instead of one guard Boolean and one group of rows per value, which is
+`values`, the default (D-0276).
 
 `BAGUETTE_PROBE=root` probes at the root before the first decision: each bound literal of a
 small domain is tried on its own, and one that fails is asserted negated at level 0, with
