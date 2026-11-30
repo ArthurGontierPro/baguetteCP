@@ -19,7 +19,6 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M23-inputs-T6 (D-0280: SPEC section 1 admits `.scp` for the end-to-end verification; `enumerate` REFUSED until baguette enumerates, the user's decision of 2026-11-30) | docs/SPEC.md (section 1 only), docs/DECISIONS.md (append D-0280), docs/ROADMAP.md (one row), lib/scp/reader.ml, bin/main.ml (usage text line on `.scp` only), test/unit/test_scp.ml, test/scp/frame_enumerate_sat.scp and its expected (removed) | laptop-spec (Opus, laptop) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -507,6 +506,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M23-inputs-T6 (D-0280: `.scp` in SPEC section 1 for the end-to-end verification, `enumerate` refused) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision. SPEC section 1 paragraph, `reader.ml` refuses `enumerate` (exit 2), usage text, unit test, `frame_enumerate_sat` removed. Laptop checks: test_scp 54 ok, `run_scp_tests.sh` 25/25 VERIFIED. The node gate is the orchestrator's next one. D-0280 section 4 reads GCS's enumeration proof. |
 | M17-bench-series (D-0266, the Challenge series on main `676ebd0` after D-0261) | agent-series3 (`wave111-series3`, not merged) | 2026-11-30 | **D-0266 [AUTONOME].** Binary `aedfd1c6`, fataepyc-07, re-flattened (757 of 1 575 differ outside comments, same 25 fail). Letters follow the default: A free+proof 375 + 105 verified (D-0227's B 356 + 98), B `--fixed-search`+proof 339 + 81 (D-0227's A 311 + 79), C 452 + 122, D 413 + 97 unverified. Score 6 573 / 4 771 / 7 204 / 5 364. 0 rejected. 28.4 TB of proof written and deleted. README section and HISTORY rows (series and factor lane) regenerated |
 | M21-memory-T3, the proof kind and the heap budget (D-0277) | agent-hashcons (`wave123-hashcons`, not merged) | 2026-11-29 | **D-0277 [AUTONOME].** Byte-identical (1 216/1 216 test-model runs per commit, both diff lanes equal, no work counter moved): a node's citation at coefficient 1 is one block (`cite` field), written clauses and `Weaken`s hold a pool's literals and pairs (from 2^16 table nodes), and the bits arm forgets a linear row's flat tree once written. d29 table 3 229 -> 1 918 MB at node 75; nmseq's refusal was a real 7.9 GB live peak in its first trace, now gone (refused 3 -> 0 with proof). Budget and GC parameters unchanged. |
 | M21-memory-T3, the reasons kind (D-0275) | agent-reasons (`wave121-reasons`, not merged) | 2026-11-29 | **D-0275 [AUTONOME].** Byte-identical: `Explanation.Rows` (a run of row citations is one summand in `combine`'s canonical form), `Reason.Rebuilt` (gcc reads its reason and snapshot back from the trail cut), element's closures keep sorted arrays and make a value's derivation thunk at first forcing. 1 216/1 216 test-model runs, diff lane 393/393 and debug 377/377, no work counter moved. At 8 GiB, 300 s: refused with proof 7 -> 4 of 8, without 3 -> 1; tuning set -23.5 % live. Hash-consing table (agent-whirl's request): measured, design only (section 7a). Files: explanation.ml, justify.ml, reason.ml, store.ml, search.ml, pb_analysis.ml, prop/element.ml, prop/gcc.ml, prop/cumulative.ml, five tests, bench/reasons/ |
@@ -778,6 +778,11 @@ section 1. Shares are inclusive, of the whole run.
 | M21-memory-T3, the arith kind of D-0265: the int_times / int_div case split (D-0276) | agent-casesplit (`wave122-casesplit`, not merged) | 2026-11-29 | **D-0276 [AUTONOME].** (A) byte-identical, -10 to -17.5 % words a case value; (B) `BAGUETTE_ARITH_SPLIT=bits` (default `values`): the three arithmetic-target instances search with verified incumbents, 36 arithmetic tuning instances complete 5 -> 8; default left to the user |
 
 ## Handoff notes
+
+### 2026-11-30 (laptop-spec, M23-inputs-T6, D-0280): `.scp` in SPEC section 1, `enumerate` refused, ON MAIN
+
+- The user's decision: `.scp` is accepted for the end-to-end verification, and `enumerate` must enumerate, so it is REFUSED (exit 2, with its position) until baguette enumerates. The commit touches SPEC section 1, `lib/scp/reader.ml`, the usage text in `bin/main.ml` (lines 235-236 only, no overlap with `wave124-deadline`'s hunks), `test_scp.ml`, and removes `test/scp/frame_enumerate_sat` (25 `.scp` models now).
+- Checked on the laptop only (test_scp 54 ok, `run_scp_tests.sh` 25/25 VERIFIED, fmt clean). FOR THE ORCHESTRATOR: the next gate covers it, and no FlatZinc artefact can move. D-0280 section 4 summarises GCS's enumeration proof (`solx` over preserved variables, blocking-clause deletion, `--force-checked-deletion`). The user wants that read before any enumeration row is added.
 
 ### 2026-11-30 (agent-series3, `wave111-series3`, D-0266): the Challenge series on main `676ebd0`, the free search as default, NOT merged
 
