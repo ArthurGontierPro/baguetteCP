@@ -32,7 +32,7 @@ type t = private
   | Decision of Baguette_proof.Lit.t
     (* An assumption the search made: [lit] holds *because we said so*, on this
        branch only. Nothing derives it, so it has no constraint id and can never be
-       a [pol] operand -- see the module header. *)
+       a [pol] operand -- see explanation.ml's header. *)
   | Clause of {
       mutable lits : Baguette_proof.Lit.t list;
       mutable line : line;
@@ -59,7 +59,7 @@ type t = private
     }
     (* Linear combination: c1 * e1 + c2 * e2, the cutting-planes workhorse. Kept for
        existing single-row uses; D-0013's cross-row, divided combination is
-       [Combine], below -- see the module header. *)
+       [Combine], below -- see explanation.ml's header. *)
   | Model_row of int
     (* The id (a Baguette_proof.Writer.cid) of a model constraint already loaded by
        the checker's [f] rule, named explicitly rather than resolved through
@@ -116,17 +116,18 @@ and summand =
     (* coeff * (recursively emit this explanation and cite its resulting id). *)
   | Weaken of (int * Baguette_proof.Lit.t) list
     (* sum of coeff_i * axiom(lit_i): weakens a variable's contribution out of the
-       row it is added to. See the module header -- never meaningful outside a
+       row it is added to. See explanation.ml's header -- never meaningful outside a
        [Combine]'s summand list. *)
   | Defining of int * Baguette_proof.Lit.t
-    (* coeff * the id of the line that ESTABLISHES this literal -- D-0009's missing
-       half, resolved by [Justify.defining_lit] and always a UNIT line. Cancels the
+    (* coeff * the id of the line that ESTABLISHES this literal -- the half D-0009 found
+       missing (a bound fact in a [pol] is cited by a constraint id, not a literal),
+       resolved by [Justify.defining_lit] and always a UNIT line. Cancels the
        same term [Weaken] would and keeps the degree. Like [Weaken], it is not a [t]:
-       see the module header. *)
+       see explanation.ml's header. *)
   | Linear_term of linear_term
   (* One term of [Linear]'s row, as the snapshot it took of it (M8-bits-encoding-T2,
-     D-0132 section 2.4 -- the module header says why). Like [Weaken] and [Defining] it
-     is not a [t]; it is rendered only inside a [Combine]. *)
+     D-0132 section 2.4 -- explanation.ml's header says why). Like [Weaken] and
+     [Defining] it is not a [t]; it is rendered only inside a [Combine]. *)
   | Rows of { first : int; last : int }
 (* D-0275 (M21-memory-T3): a RUN of row citations at coefficient 1, [Term (1, Model_row
    first)], [Term (1, Model_row (first + s))], ..., [Term (1, Model_row last)], with the

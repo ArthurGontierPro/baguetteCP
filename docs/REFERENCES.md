@@ -2,7 +2,7 @@
 
 An index of every decision record (`D-`), roadmap task (`M`) and invariant (`I-`) cited in
 the comments of `lib/`, `bin/` and `mznlib/`, with one line saying what each is about, so that a reader
-meeting a reference in a comment does not have to open `docs/DECISIONS.md` (2.4 MB) to know
+meeting a reference in a comment does not have to open `docs/DECISIONS.md` (3.0 MB) to know
 what it refers to. The line is the record's title, the task's roadmap row or the invariant's
 first line, shortened; the record itself remains the authority. "Cited" counts the mentions
 in the code, `.ml`, `.mli`, `.mzn` and `dune` files alike, as `grep -o` counts them.
@@ -211,7 +211,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0260 | 15 | A gcc cover that repeats a value got a rejected proof; the cover is merged at the front end |
 | D-0261 | 7 | D-0259 implemented: the free search is the default, --fixed-search keeps the fixed one |
 | D-0262 | 6 | The end-to-end defects the fuzz lane found: --e2e defines a selector by its position in the constraint |
-| D-0263 | 32 | --time-limit honoured before the search (limit plus 1 s, lib/proof/deadline.ml), a heap estimate refused before allocation (exit 5) |
+| D-0263 | 33 | --time-limit honoured before the search (limit plus 1 s, lib/proof/deadline.ml), a heap estimate refused before allocation (exit 5) |
 | D-0264 | 1 | The two non-reproducible Challenge proofs were runs cut by an asynchronous stop (SIGTERM, heap budget); no solver change |
 | D-0265 | 6 | What fills the heap of the refused third, and whether lazy literals would remove it: four kinds (element, alldiff, model, reasons) |
 | D-0268 | 22 | Element (and table) remove a run of unsupported interior values in ONE store change, Store.remove_interior |
@@ -230,7 +230,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0284 | 12 | A written Combine's summands are an array, packed when the node enters the hash-consing table |
 | D-0285 | 2 | A stopped optimisation run over a model with no row writes a trivial rup >= 0 for its floor in conclusion BOUNDS |
 | D-0289 | 1 | baguette's variable names and bit encoding against GCS's and cake_pb_cp's |
-| D-0290 | 8 | Under --proof-comments the .opb carries reader comments (a bits variable's offset, an order variable's domain) |
+| D-0290 | 9 | Under --proof-comments the .opb carries reader comments (a bits variable's offset, an order variable's domain) |
 | D-0291 | 3 | Compile.compile and Builder.build_constraint split per constraint family (Compile.ctx, Builder.ctx), byte-identical |
 | D-0293 | 11 | Interfaces (.mli) for Store, Explanation, Justify, Writer and Encoding, so the rules in comments are checked by the compiler |
 

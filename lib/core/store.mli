@@ -7,7 +7,8 @@
    it concludes. All four go through [apply], which pushes a trail [entry] recording the
    old and new domain, those three halves, and the propagator instance that made the
    change (stamped from the slot the engine sets around each run, so no mutator takes an
-   id; see [with_running]). Every change therefore carries its explanation (I-P4).
+   id; see [with_running]). Every change therefore carries its explanation (invariant
+   I-P4, enforced by the mutators' types: none takes an optional reason).
 
    One more mutator, the BULK RULE ([remove_interior], D-0268): several interior values
    of one variable removed by ONE entry, with one reason shared by every value and a
