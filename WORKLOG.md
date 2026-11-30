@@ -19,11 +19,11 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M22-review-T8 (D-0293): `.mli` for Store, Explanation, Justify, Writer, Encoding | agent-split (wave138-mli) | 2026-11-30 | Store.t, Writer.t, Encoding.t abstract; Store.entry/conflict, Explanation.t/line, Justify.ctx private; a node's line written through Explanation.For_justify only; test-only values under For_tests. Byte-identical (996 runs x 5 modules, diff lanes equal), instructions per node within 0.1 %. NOT merged. |
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
 | M19-config-T17 then M19-config-T16 (D-0286: probing, the cap inside a probe, a scaled budget, the order; D-0287: two propagation classes) | lib/core/probe.ml, lib/core/engine.ml, lib/core/propagator.ml (the class field only), bin/main.ml (usage text of the two switches), test/unit/test_search_strategy.ml and test_engine.ml, docs/DECISIONS.md (append), docs/ROADMAP.md (two rows), bench/tuning/ | agent-diag (worktree /scratch/arthur/wt-diag, wave131-probe then wave132-classes) | 2026-11-30 |
 | M19-config-T13 (D-0288: a switch that stops writing the hole lines of element and table, measured) | lib/core/prop/element.ml, lib/core/prop/table.ml, lib/core/trace.ml (the line emission only), lib/core/search.ml, test/unit/test_mutation.ml, bin/main.ml (usage text of the switch), their unit tests, docs/DECISIONS.md (append D-0288), docs/ROADMAP.md (one row), bench/tuning/ | agent-holes (worktree /scratch/arthur/wt-holelines, wave133-holes) | 2026-11-30 |
 | M19-config-T15 (D-0292: `rec` under `--cdcl`, the LBD recomputed after minimisation; measurement, switches only) | lib/core/learn.ml, lib/core/retention.ml (the LBD of a minimised clause only), test/unit/test_learn.ml, docs/DECISIONS.md (append D-0292), docs/ROADMAP.md (one row), bench/tuning/ | agent-rec (worktree /scratch/arthur/wt-rec, wave137-rec) | 2026-11-30 |
-| M22-review-T8 (D-0293: `.mli` for `Store`, `Explanation`, `Justify`, `Writer`, `Encoding`; byte-identical) | lib/core/store.mli, lib/core/explanation.mli, lib/core/justify.mli, lib/proof/writer.mli, lib/proof/encoding.mli (new), the five `.ml` only where a comment moves to the interface, docs/DECISIONS.md (append D-0293), docs/ROADMAP.md (one row) | agent-split (worktree /scratch/arthur/wt-split, wave138-mli) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -807,6 +807,12 @@ section 1. Shares are inclusive, of the whole run.
 | M8-bits-encoding, D-0289 option D: `.opb` reader comments under `--proof-comments` (D-0290) | agent-opbcomment (`wave135-opbcomment`, not merged) | 2026-11-30 | **D-0290.** A bits variable's `x = lo + 1 x_bit_0 + ...`, an order variable's domain, each `add_int_lin_le` row over the integers, as `*` lines before their rows; default `.opb` byte-identical, checker +5 % on a 1 GB `.opb`. Open: on by default? |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-split, `wave138-mli`, D-0293): M22-review-T8, interfaces for the five central modules, NOT merged
+
+- `lib/core/{store,explanation,justify}.mli`, `lib/proof/{writer,encoding}.mli`. Abstract: `Store.t`, `Writer.t`, `Encoding.t` (and `history`, `thunk`, `ivar`, `dvar`); private: `Store.entry`, `Store.conflict`, `Explanation.t`, `Explanation.line`, `Justify.ctx`. A node's line is built and written only through `Explanation.For_justify`; `Encoding.live` is no longer exported.
+- A value only tests use is `M.For_tests.x` now. A session that needs a hidden function in lib/ adds it to the `.mli` (a merge that fails with "Unbound value M.x" is this, not a bug). New accessors: `Store.names`, `Store.trail_mark_at`, `Store.set_cites`, `Explanation.is_released`.
+- Byte-identical on 996 runs after each module, diff lanes equal; instructions per node within 0.1 % in dev and release (no flambda).
 
 ### 2026-11-30 (agent-compare, `wave125-compare3`, D-0279): `bits` against `values` on the held-out set, not merged
 
