@@ -1211,34 +1211,9 @@ let forced_at = ref neg_infinity
    from refusing in the middle of [heap_overrun] with no o_what to give. *)
 let forcing = ref false
 
-(* THE HEAP THE PROCESS HOLDS (D-0278). The estimate above bounds the heap OCaml counts as
-   in use ([heap_words]), and the refusal reads that figure at a cycle end. Neither is what
-   the address space holds: OCaml 5.1 keeps the pools a sweep frees MAPPED, so the mapped
-   heap is [top_heap_words], the largest heap so far, and it does not come down. On 2017
-   crosswords 19.05 (--max-heap-mb 8192 under `ulimit -v` 10 GiB) a poll every 0.1 s of
-   CPU logged [heap_words] at 7 049 to 8 060 MB after a forced cycle at 142 s, every
-   reading under the budget, while [top_heap_words] went 8 171 -> 8 924 MB, the RSS with it
-   (8 191 -> 8 945), and the address space 9 484 -> 10 238 MB, where the run died
-   (`allocation failure during minor GC`, 156 s; main the same at 157 s, D-0277 section 8).
-   No allocation jumped past a poll: the heap OCaml counted stayed under the budget, and
-   what passed it was the memory it had freed and kept.
-
-   So the budget is read on [top_heap_words] FIRST: past it, the run is refused, with no
-   forced cycle (a cycle frees words into pools the process keeps; it cannot bring the
-   mapped heap back under). Below it the estimate and the cycle-end rule of D-0200 are
-   unchanged. [top_heap_words] is a live figure (the log above saw it move between two
-   cycle ends at every poll) and costs a [Gc.quick_stat]. What this changes, under
-   --max-heap-mb only: a run whose live heap churns under its budget while the heap it has
-   mapped passes it is refused when it passes it, where it used to go on until the address
-   space ran out (or, under a wide address space, to its time limit: crosswords 19 under
-   the harness's 16 GiB was refused nowhere and stopped by TERM at 365 s). *)
-let top_heap_words () = (Gc.quick_stat ()).Gc.top_heap_words
-
 let heap_overrun limit =
   let lim = words_of_mb limit in
-  let top = top_heap_words () in
-  if top > lim then Some top
-  else if heap_estimate () <= lim then None
+  if heap_estimate () <= lim then None
   else if live_major_words () -. !forced_at < float_of_int (lim / 16) then None
   else (
     forcing := true;
@@ -1434,12 +1409,57 @@ let install_heap_guard () =
    reaches. [forcing] makes a tick that lands inside its own forced collection a no-op. *)
 let heap_poll_seconds = 0.1
 
+(* THE MEMORY THE PROCESS HOLDS (D-0278). [heap_overrun] reads the heap OCaml counts in
+   use. That is not what the address space holds: OCaml 5.1 keeps the pools a sweep frees
+   mapped, and they are not in [heap_words]. On 2017 crosswords 19.05 (--max-heap-mb 8192
+   under `ulimit -v` 10 GiB) this poll logged [heap_words] at 7 049 to 8 060 MB after a
+   forced cycle at 142 s, every reading under the budget and D-0200's estimate with it,
+   while the resident memory went 8 191 -> 8 945 MB and the address space 9 484 ->
+   10 238 MB, where the run died (`allocation failure during minor GC`, 156 s; main the
+   same, D-0277 section 8). No allocation jumped past a poll: what passed the budget was
+   memory the heap had freed and kept.
+
+   So the poll also reads the RESIDENT memory ([resident_words], /proc/self/statm, pages
+   of 4 KiB) and refuses the run when it is past the budget. Not [top_heap_words]: that is
+   a high-water mark, and a large array allocated and freed (given back with munmap) would
+   then refuse every later poll. Not in [heap_overrun], which the declaration check calls
+   per declaration (a file read each) and test_proof.ml's D-0200 test pins. The resident
+   set also counts the binary, the minor heap and C buffers (174 MB on crosswords at 99 s),
+   so this reading refuses a little earlier than the heap figure would: a change under
+   --max-heap-mb only, no default (D-0065). A system without /proc reads nothing here. *)
+let resident_words () =
+  match open_in "/proc/self/statm" with
+  | exception Sys_error _ -> None
+  | ic -> (
+      let l = try input_line ic with End_of_file -> "" in
+      close_in_noerr ic;
+      match String.split_on_char ' ' l with
+      | _ :: rss :: _ -> (
+          match int_of_string_opt rss with
+          | Some pages -> Some (pages * (4096 / word_bytes))
+          | None -> None)
+      | _ -> None)
+
 let poll_heap () =
   match !heap_limit_mb with
   | None -> ()
   | Some _ when !forcing -> ()
   | Some limit -> (
-      match heap_overrun limit with None -> () | Some w -> refuse_heap ~limit w)
+      match heap_overrun limit with
+      | Some w -> refuse_heap ~limit w
+      | None -> (
+          match resident_words () with
+          | Some r when r > words_of_mb limit ->
+              if not !refusing then
+                !warn_sink
+                  (Printf.sprintf
+                     "baguette: the process holds %d MB resident, past the heap budget; \
+                      the heap in use is %d MB, the rest is memory the collector freed \
+                      and keeps mapped (D-0278).\n"
+                     (mb_of_words r)
+                     (mb_of_words (heap_words ())));
+              refuse_heap ~limit r
+          | _ -> ()))
 
 (* What an [Out_of_memory] that reached bin/main.ml's top level says (D-0200): a single
    allocation the runtime could not map, typically one large array, which no reading of
