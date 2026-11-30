@@ -147,12 +147,25 @@ let default_poll_runs = 128
    the FIFO; [classes] is the cost-class queue of the header, run by [loops_by_class] in
    [propagate]. Anything else is refused at startup rather than read as [off]: a
    misspelt switch in a campaign would otherwise measure the default twice. *)
-let priority_default =
+(* [two] (D-0287) is the same loop with two queues instead of four: every class but
+   [Learned_row] and [Global] in the first, in the FIFO's own order (the seed in id order,
+   then the wakes as they come, exactly as [off] runs them), learned PB rows and globals in
+   the second, run only when the first is empty. D-0283 measured why: a node is 10 to 22 %
+   cheaper where a global runs and deferring it is the gain, while ordering [Cheap] before
+   [Row] buys nothing and multiplies the cheap runs. [class_queue] is the map from a
+   class's rank to its queue. *)
+let classes_map = [| 0; 1; 2; 3 |]
+let two_map = [| 0; 0; 1; 1 |]
+
+let priority_default, class_queue_default =
   match Sys.getenv_opt "BAGUETTE_PRIORITY" with
-  | None | Some ("" | "off") -> false
-  | Some "classes" -> true
+  | None | Some ("" | "off") -> (false, classes_map)
+  | Some "classes" -> (true, classes_map)
+  | Some "two" -> (true, two_map)
   | Some s ->
-      failwith (Printf.sprintf "BAGUETTE_PRIORITY=%s: expected off or classes (D-0246)" s)
+      failwith
+        (Printf.sprintf
+           "BAGUETTE_PRIORITY=%s: expected off, classes or two (D-0246, D-0287)" s)
 
 (* ------------------------------------------------------------------ triggers *)
 
@@ -473,6 +486,9 @@ type t = {
   mutable priority : bool;
       (** run the queue by cost class (the header's cost-class queue). Set from
           BAGUETTE_PRIORITY at [create]; tests set it with [set_priority]. *)
+  mutable class_queue : int array;
+      (** class rank -> the queue it runs in under [priority]: [classes_map] (four
+          queues) or [two_map] (two, D-0287). *)
   mutable cls : Bytes.t;
       (** id -> [Propagator.cost_rank] of its class, written at [create] and [add]
           whatever [priority] says, so switching it on later is exact. *)
@@ -1035,6 +1051,7 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       removed = Flags.make (Array.length triggers);
       pending = [];
       priority = priority_default;
+      class_queue = class_queue_default;
       cls;
       declined = [];
     }
@@ -1064,6 +1081,12 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
 
 let set_incremental t b = t.incremental <- b
 let set_priority t b = t.priority <- b
+
+(* The tests' door to [two] (D-0287): [set_two t true] is BAGUETTE_PRIORITY=two. *)
+let set_two t b =
+  t.priority <- b;
+  t.class_queue <- (if b then two_map else classes_map)
+
 let priority t = t.priority
 let cost_class_of t id = Char.code (Bytes.get t.cls id)
 let n_instances t = t.count
@@ -2394,9 +2417,16 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     let queue = Queue.create () in
     (* Under [classes], one FIFO per cost class, and [queue] stays empty; under [off], no
        class queue and [queue] is the FIFO. *)
-    let prio = t.priority in
+    let cq = t.class_queue in
+    (* Under [two] (D-0287) [queue] is the FIFO of every instance but the deferred ones,
+       run exactly as under [off], and [queues] is one queue, the deferred learned PB rows
+       and globals; [prio] is then false, so the four-class loop is not taken. *)
+    let two = t.priority && cq == two_map in
+    let prio = t.priority && not two in
+    let deferred id = two && cq.(Char.code (Bytes.unsafe_get t.cls id)) = 1 in
     let queues =
-      if prio then Array.init Propagator.n_cost_classes (fun _ -> Queue.create ())
+      if two then [| Queue.create () |]
+      else if prio then Array.init Propagator.n_cost_classes (fun _ -> Queue.create ())
       else [||]
     in
     let enqueue =
@@ -2404,6 +2434,10 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
           Queue.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
+      else if two then (fun id ->
+        if (not in_queue.(id)) && id >= 0 && id < n then (
+          in_queue.(id) <- true;
+          Queue.push id (if deferred id then queues.(0) else queue)))
       else fun id ->
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
@@ -2546,17 +2580,34 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           let id = heap_pop t in
           pass_clean id;
           cursor := id + 1;
-          dirty.(id) <- false;
-          t.ctr.c_seeded <- t.ctr.c_seeded + 1;
-          run_one id
+          if deferred id then
+            (* [two]: a deferred seed waits in its queue with its [dirty] mark, as a
+               seed does under [classes]. *)
+            enqueue id
+          else (
+            dirty.(id) <- false;
+            t.ctr.c_seeded <- t.ctr.c_seeded + 1;
+            run_one id)
         done;
         if Option.is_none !conflict then (
           pass_clean n;
           cursor := n);
-        while Option.is_none !conflict && not (Queue.is_empty queue) do
-          let id = Queue.pop queue in
-          in_queue.(id) <- false;
-          run_one id
+        let go = ref true in
+        while !go && Option.is_none !conflict do
+          if not (Queue.is_empty queue) then (
+            let id = Queue.pop queue in
+            in_queue.(id) <- false;
+            run_one id)
+          else if two && not (Queue.is_empty queues.(0)) then (
+            (* [two]: the deferred queue runs one instance only when the FIFO is empty,
+               and what that run wakes goes back to the FIFO first. *)
+            let id = Queue.pop queues.(0) in
+            in_queue.(id) <- false;
+            if dirty.(id) then (
+              dirty.(id) <- false;
+              t.ctr.c_seeded <- t.ctr.c_seeded + 1);
+            run_one id)
+          else go := false
         done)
     in
     (* A [Conflict] leaves the seed slots past the cursor and the queue's

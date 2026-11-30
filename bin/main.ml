@@ -563,8 +563,12 @@ let usage () =
     "  BAGUETTE_MINIMISE=off|root|local|rec|rec-nofilter  which minimisation rules";
   prerr_endline "                    trim a learned clause (D-0241). Default off.";
   prerr_endline
-    "  BAGUETTE_PRIORITY=off|classes  classes runs cheap propagators first, in four";
-  prerr_endline "                    cost classes (D-0246). Default off: one FIFO queue.";
+    "  BAGUETTE_PRIORITY=off|classes|two  classes runs cheap propagators first, in";
+  prerr_endline
+    "                    four cost classes (D-0246); two runs globals and learned";
+  prerr_endline
+    "                    PB rows after the FIFO of the others (D-0287). Default";
+  prerr_endline "                    off: one FIFO queue.";
   prerr_endline
     "  BAGUETTE_PROBE=off|root|degree  root tries each bound literal of a small";
   prerr_endline
