@@ -9,8 +9,8 @@ freely — but changes to §4 (explanations) need a decision record.
 
 This block is the same text as the map in `CLAUDE.md`, "Where things are". If you add,
 move or remove a module, change both, and check them against `ls lib/*/ lib/core/prop/`
-rather than against the propagators alone. *Verified against the tree on 2026-11-27
-(M22-review-T4, D-0253).* History in one line: the map drifted for months before
+rather than against the propagators alone. *Verified against the tree on 2026-11-30
+(the fourth documentation pass; first by M22-review-T4, D-0253).* History in one line: the map drifted for months before
 2026-09-18, listing three propagators that did not exist yet and missing eleven modules,
 and the first re-verification missed the six learning modules of `lib/core`'s root.
 
@@ -22,11 +22,13 @@ lib/flatzinc/   Baguette_flatzinc
   ast.ml                    FlatZinc syntax tree, restricted to SPEC 2.1
   lexer.ml parser.ml        hand-written scanner + recursive descent (D-0006)
   model.ml                  the front end's output: vars, domains, constraints
-  builder.ml                ast -> Model.t, and the normative rules of SPEC 2.1
+  builder.ml                ast -> Model.t, and the normative rules of SPEC 2.1; one
+                            function per builtin family over a [ctx] (D-0291)
   arith_aux.ml              the arithmetic family's sign and ladder Booleans, shared by
                             builder.ml and lib/scp/reader.ml (M23-inputs-T4, D-0230)
   compile.ml                Model.t -> store + PB encoding + propagator instances;
-                            this is the flatzinc -> core edge
+                            this is the flatzinc -> core edge. One [post_*] function per
+                            constraint family over a [ctx] record (D-0291)
   output.ml                 solution printing in FlatZinc output format
 
 lib/scp/        Baguette_scp (M23-inputs, D-0228 section 14, D-0230)
@@ -40,15 +42,19 @@ lib/core/       Baguette_core
   var.ml                    variable identity (abstract int)
   domain.ml                 bounds pair + lazily allocated hole set, a VERSION of a
                             per-variable hole log since D-0222 (ARCH §2)
-  store.ml                  backtrackable store: domains + undo trail (ARCH §3)
+  store.ml store.mli        backtrackable store: domains + undo trail (ARCH §3). The
+                            bulk mutator [remove_interior] removes a run of interior values
+                            in ONE trail entry, one trace line per removed gap (D-0268,
+                            D-0269)
   reason.ml                 WHICH FACTS justify a pruning, as declarative data, and
                             [justified], the one value a mutator takes (D-0026)
   explanation.ml    *****   THE Explanation ADT: HOW the checker is convinced, as a
                             cutting-planes expression over model rows and facts
                             (D-0026, M2-T8). Read SPEC §3.3 + ARCH §4 first. Check
                             `## Active claims` before touching this file. No new
-                            constructor without a decision record.
-  justify.ml                Explanation.t -> VeriPB rules -> constraint id. Lives in
+                            constructor without a decision record. explanation.mli makes [t]
+                            private: only the smart constructors build it (D-0293)
+  justify.ml justify.mli    Explanation.t -> VeriPB rules -> constraint id. Lives in
                             core, not proof, because proof cannot see Explanation.
   trace.ml                  records what a branch learned so its nogood is plain RUP
                             (D-0018, M1-T13)
@@ -82,14 +88,16 @@ lib/core/       Baguette_core
   view.ml                   VIEWS (+-x + k) and constants-as-variables, as a RENDERING
                             onto the base's order literals -- no PB variables of its
                             own, no name, so no sanitize table (M4-T0, D-0058)
-  propagator.ml             the PROPAGATOR module type (288 lines — read it whole)
+  propagator.ml             the PROPAGATOR module type (300 lines — read it whole)
   engine.ml                 propagate-to-fixpoint loop and the queue (ARCH §5). The
                             queue is FIFO; BAGUETTE_PRIORITY=classes runs cheap
                             propagators first (four cost classes), off by default
-                            (D-0246)
+                            (D-0246). BAGUETTE_DIAG=1 prints its counters, and learn.ml's,
+                            at exit (D-0283)
   search.ml                 DFS, branching, backtracking, every step proof-logged.
-                            Restarts are opt-in (SPEC 3.4, D-0137): NRestart t unwinds
-                            to level t and re-enters that node, no new proof rule.
+                            Restarts are the DEFAULT since D-0261 (SPEC 3.4: the free
+                            search, `--fixed-search` for the annotation alone): NRestart t
+                            unwinds to level t and re-enters that node, no new proof rule.
                             CDCL loop `Search.cdcl` beside `dfs`: `--cdcl` or
                             BAGUETTE_CDCL=1, OFF by default (D-0219). With it, `--chrono
                             T` (BAGUETTE_CHRONO=T) backjumps one level instead of more
@@ -116,16 +124,20 @@ lib/core/       Baguette_core
     arith.ml                int_times / int_div / int_abs. The CASE SPLIT LIVES IN THE
                             MODEL: guarded linear rows over M3-reified Booleans, so every
                             pruning is Linear's and no Explanation constructor was needed
-                            (M4-T4b, D-0060)
+                            (M4-T4b, D-0060). BAGUETTE_ARITH_SPLIT=bits splits on the case
+                            variable's bits instead of its values (default `values`, D-0276)
     alldiff.ml              all_different_int, DOMAIN consistent, two stages: Hall
                             intervals on the bounds with the multi-row Hall justification
                             (M4-T1, D-0061), then a maximum matching that prunes values
-                            (M4-T2), skipped when it cannot prune (D-0215)
+                            (M4-T2), skipped when it cannot prune (D-0215). Its .opb
+                            rows: pairwise up to 16 000 000 rows a scope, one per VALUE above
+                            (BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo, D-0272 amendment)
     gcc.ml                  global_cardinality by interval CAPACITY -- alldiff generalised;
                             counting rows over the ORDER encoding (M7-T16, D-0078)
     element.ml              array_int_element over a constant array, DOMAIN consistent.
                             The index is a VIEW, not an auxiliary (D-0058), and the
-                            pruning is an interior hole in its own domain (M4-T3)
+                            pruning is an interior hole in its own domain (M4-T3), a
+                            run of them one [Store.remove_interior] (D-0268)
     maxmin.ml               array_int_maximum / array_int_minimum (and int_max/int_min as
                             the two-element case), BOUNDS consistent over one clause row per
                             value; minimum is maximum over negated views (M4-T9, D-0095).
@@ -181,9 +193,14 @@ lib/core/       Baguette_core
 
 lib/proof/      Baguette_proof
   lit.ml                    encoding literals; naming is NORMATIVE (PROOF-FORMAT §3)
-  encoding.ml               which variable has which encoding; channelling
-  opb.ml                    writes the .opb model file
-  writer.ml                 writes the .pbp proof; owns the constraint-id counter
+  encoding.ml encoding.mli  which variable has which encoding; channelling. BITS for
+                            every eligible variable of width 2 or more by default
+                            (`--bits-above 0`, D-0201), `--bits-above none` the order
+                            encoding everywhere. The heap budget's refusal reads resident
+                            memory (D-0278)
+  opb.ml                    writes the .opb model file; under --proof-comments the .opb
+                            also carries `*` reader comments (D-0290)
+  writer.ml writer.mli      writes the .pbp proof; owns the constraint-id counter
                             (I-X2: an id you receive is an id you must delete)
   text.ml                   one line's bytes, for writer.ml and opb.ml: integers and
                             literal names written in place, each variable's name prefix
@@ -197,7 +214,9 @@ lib/proof/      Baguette_proof
   checker.ml                resolves which veripb to use; mirrors scripts/checker.sh
   deadline.ml               --time-limit BEFORE the search: the parse, compile, .opb and
                             start_proof tick a weight, one clock read per 2^20 units, at the
-                            limit plus 1 s; the search polls its own stop (M22-review-bugs, D-0263)
+                            limit plus 1 s (D-0263); and [poll], the stop asked INSIDE one
+                            long search step that writes no proof: the 1UIP walk, a
+                            propagator's own loop (D-0278)
 
 test/unit/                  25 binaries: test_core test_domain test_engine test_prop
                             test_proof test_justify test_trace test_flatzinc
@@ -211,14 +230,16 @@ test/unit/                  25 binaries: test_core test_domain test_engine test_
                             BAGUETTE_TEST_HEAP_CAP_ANNOUNCE=1
   domain_helper.ml          NOT a test binary: Domain.of_list and change_of, test-only
                             constructors moved out of lib/ (M22-review-T5, D-0248)
-test/models/                264 .fzn models  test/expected/  their expected outputs
+test/models/                307 .fzn models  test/expected/  their expected outputs
 test/scp/                   25 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
 mznlib/                     baguette's MiniZinc library: the fzn_*.mzn redefinitions that
                             route a global to a native propagator or to its decomposition
 scripts/                    checker.sh verify_proof.sh run_model_tests.sh shrink.sh
                             mutate_proof.sh check_test_widths.py check_fmt.sh
                             check_determinism.sh check_unlimited.sh bootstrap.sh; the lanes
-                            (diff, scaling, e2e, sym, fuzz)_lane.sh; compare_run.sh and
+                            (diff, scaling, e2e, sym, fuzz, factor)_lane.sh;
+                            free_model_tests.sh and fzn_fix_solution.py (`make
+                            models-free`); compare_run.sh and
                             corpus_run.sh (Challenge and corpus runs) with their
                             *_selftest.sh; run_scp_tests.sh (the .scp models, `make scp`).
                             scripts/README.md is the operating manual for the node

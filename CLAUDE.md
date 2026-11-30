@@ -12,8 +12,8 @@ A constraint programming solver with VeriPB proof logging and higher-order expla
 
 ## Context budget — read this before you open a file
 
-`docs/` is **3.1 MB ≈ 780k tokens** and `WORKLOG.md` alone is ~745 KB ≈ 185k tokens (measured
-2026-11-27; `du -sh docs; wc -c WORKLOG.md docs/*.md` re-measures, and the sizes below grow
+`docs/` is **3.8 MB ≈ 950k tokens** and `WORKLOG.md` alone is ~885 KB ≈ 220k tokens (measured
+2026-11-30; `du -sh docs; wc -c WORKLOG.md docs/*.md` re-measures, and the sizes below grow
 with every wave). Reading them "to be thorough" costs more than the work you were dispatched
 to do, and a session that spends its context on reading has none left for the task. So the
 rule is:
@@ -22,17 +22,17 @@ rule is:
 
 | File | Size | How to read it |
 |---|---|---|
-| `WORKLOG.md` | ~745 KB | **The `SessionStart` hook already printed `## Active claims` for you.** Do not re-read the file to get it. For other sections: `sed -n '/^## Cross-session requests/,/^## Completed/p' WORKLOG.md`, or `tail -60` for the latest handoff notes. |
-| `docs/DECISIONS.md` | 2.4 MB | Never whole. `grep -n 'D-0028' docs/DECISIONS.md` then `sed -n '<start>,<end>p'`. To catch up: `grep -n '^## D-' docs/DECISIONS.md \| tail -20`. |
-| `docs/ROADMAP.md` | ~410 KB | Never whole. `grep -n -A8 'M1-T31' docs/ROADMAP.md` for your task's row. |
-| `docs/PROOF-FORMAT.md` | 78 KB | By section, and the sections are stable: §1 the checker, §2 **historical** (the 2.0 grammar D-0046 removed — do not read it for the contract), §2a **the contract**: the 3.0 rules, the `pol` operators and the traps, §3 encoding (normative), §4 per-propagator justification, §5 backtracking/deletion, §6 debugging a rejected proof. Find §4 with `grep -n '^## 4\.' docs/PROOF-FORMAT.md` rather than a pinned line range. |
+| `WORKLOG.md` | ~885 KB | **The `SessionStart` hook already printed `## Active claims` for you.** Do not re-read the file to get it. For other sections: `sed -n '/^## Cross-session requests/,/^## Completed/p' WORKLOG.md`, or `tail -60` for the latest handoff notes. |
+| `docs/DECISIONS.md` | 3.0 MB | Never whole. `grep -n 'D-0028' docs/DECISIONS.md` then `sed -n '<start>,<end>p'`. To catch up: `grep -n '^## D-' docs/DECISIONS.md \| tail -20`. |
+| `docs/ROADMAP.md` | ~440 KB | Never whole. `grep -n -A8 'M1-T31' docs/ROADMAP.md` for your task's row. |
+| `docs/PROOF-FORMAT.md` | 90 KB | By section, and the sections are stable: §1 the checker, §2 **historical** (the 2.0 grammar D-0046 removed — do not read it for the contract), §2a **the contract**: the 3.0 rules, the `pol` operators and the traps, §3 encoding (normative), §4 per-propagator justification, §5 backtracking/deletion, §6 debugging a rejected proof. Find §4 with `grep -n '^## 4\.' docs/PROOF-FORMAT.md` rather than a pinned line range. |
 | `docs/GCS-COMPARISON.md` | 29 KB | Background. Read only if the task is explicitly about the comparison. |
-| `docs/SPEC.md` | 39 KB | Normative. Read the relevant section whole; §2.1 is the FlatZinc subset, §3.2 consistency levels, §3.3 explanations. |
-| `docs/INVARIANTS.md` | 20 KB | Read whole before touching `lib/core/`. |
-| `docs/ARCHITECTURE.md` | 26 KB | Read whole if you are changing structure. Its §1 module map is the same text as the map below (**re-verified against the tree on 2026-11-27**). |
-| `docs/GLOSSARY.md` | 4 KB | Read whole if the vocabulary is new to you. |
+| `docs/SPEC.md` | 43 KB | Normative. Read the relevant section whole; §2.1 is the FlatZinc subset, §3.2 consistency levels, §3.3 explanations. |
+| `docs/INVARIANTS.md` | 23 KB | Read whole before touching `lib/core/`. |
+| `docs/ARCHITECTURE.md` | 35 KB | Read whole if you are changing structure. Its §1 module map is the same text as the map below (**re-verified against the tree on 2026-11-30**). |
+| `docs/GLOSSARY.md` | 10 KB | Read whole if the vocabulary is new to you. |
 | `docs/EXPLANATION-REVIEW.md` | 11 KB | A report of 2026-09-18 comparing the explanation mechanism with the literature. Background only. |
-| `docs/REFERENCES.md` | 48 KB | One line per `D-`, `M` and `I-` reference the code cites. `grep -n 'D-0216' docs/REFERENCES.md` before opening DECISIONS.md. |
+| `docs/REFERENCES.md` | 55 KB | One line per `D-`, `M` and `I-` reference the code cites. `grep -n 'D-0216' docs/REFERENCES.md` before opening DECISIONS.md. |
 
 **Module headers are the cheapest documentation in this repo.** Every module in `lib/`
 opens with a comment stating what it is, its consistency level, and which spec section
@@ -208,11 +208,13 @@ lib/flatzinc/   Baguette_flatzinc
   ast.ml                    FlatZinc syntax tree, restricted to SPEC 2.1
   lexer.ml parser.ml        hand-written scanner + recursive descent (D-0006)
   model.ml                  the front end's output: vars, domains, constraints
-  builder.ml                ast -> Model.t, and the normative rules of SPEC 2.1
+  builder.ml                ast -> Model.t, and the normative rules of SPEC 2.1; one
+                            function per builtin family over a [ctx] (D-0291)
   arith_aux.ml              the arithmetic family's sign and ladder Booleans, shared by
                             builder.ml and lib/scp/reader.ml (M23-inputs-T4, D-0230)
   compile.ml                Model.t -> store + PB encoding + propagator instances;
-                            this is the flatzinc -> core edge
+                            this is the flatzinc -> core edge. One [post_*] function per
+                            constraint family over a [ctx] record (D-0291)
   output.ml                 solution printing in FlatZinc output format
 
 lib/scp/        Baguette_scp (M23-inputs, D-0228 section 14, D-0230)
@@ -226,15 +228,19 @@ lib/core/       Baguette_core
   var.ml                    variable identity (abstract int)
   domain.ml                 bounds pair + lazily allocated hole set, a VERSION of a
                             per-variable hole log since D-0222 (ARCH §2)
-  store.ml                  backtrackable store: domains + undo trail (ARCH §3)
+  store.ml store.mli        backtrackable store: domains + undo trail (ARCH §3). The
+                            bulk mutator [remove_interior] removes a run of interior values
+                            in ONE trail entry, one trace line per removed gap (D-0268,
+                            D-0269)
   reason.ml                 WHICH FACTS justify a pruning, as declarative data, and
                             [justified], the one value a mutator takes (D-0026)
   explanation.ml    *****   THE Explanation ADT: HOW the checker is convinced, as a
                             cutting-planes expression over model rows and facts
                             (D-0026, M2-T8). Read SPEC §3.3 + ARCH §4 first. Check
                             `## Active claims` before touching this file. No new
-                            constructor without a decision record.
-  justify.ml                Explanation.t -> VeriPB rules -> constraint id. Lives in
+                            constructor without a decision record. explanation.mli makes [t]
+                            private: only the smart constructors build it (D-0293)
+  justify.ml justify.mli    Explanation.t -> VeriPB rules -> constraint id. Lives in
                             core, not proof, because proof cannot see Explanation.
   trace.ml                  records what a branch learned so its nogood is plain RUP
                             (D-0018, M1-T13)
@@ -268,11 +274,12 @@ lib/core/       Baguette_core
   view.ml                   VIEWS (+-x + k) and constants-as-variables, as a RENDERING
                             onto the base's order literals -- no PB variables of its
                             own, no name, so no sanitize table (M4-T0, D-0058)
-  propagator.ml             the PROPAGATOR module type (288 lines — read it whole)
+  propagator.ml             the PROPAGATOR module type (300 lines — read it whole)
   engine.ml                 propagate-to-fixpoint loop and the queue (ARCH §5). The
                             queue is FIFO; BAGUETTE_PRIORITY=classes runs cheap
                             propagators first (four cost classes), off by default
-                            (D-0246)
+                            (D-0246). BAGUETTE_DIAG=1 prints its counters, and learn.ml's,
+                            at exit (D-0283)
   search.ml                 DFS, branching, backtracking, every step proof-logged.
                             Restarts are the DEFAULT since D-0261 (SPEC 3.4: the free
                             search, `--fixed-search` for the annotation alone): NRestart t
@@ -303,7 +310,8 @@ lib/core/       Baguette_core
     arith.ml                int_times / int_div / int_abs. The CASE SPLIT LIVES IN THE
                             MODEL: guarded linear rows over M3-reified Booleans, so every
                             pruning is Linear's and no Explanation constructor was needed
-                            (M4-T4b, D-0060)
+                            (M4-T4b, D-0060). BAGUETTE_ARITH_SPLIT=bits splits on the case
+                            variable's bits instead of its values (default `values`, D-0276)
     alldiff.ml              all_different_int, DOMAIN consistent, two stages: Hall
                             intervals on the bounds with the multi-row Hall justification
                             (M4-T1, D-0061), then a maximum matching that prunes values
@@ -314,7 +322,8 @@ lib/core/       Baguette_core
                             counting rows over the ORDER encoding (M7-T16, D-0078)
     element.ml              array_int_element over a constant array, DOMAIN consistent.
                             The index is a VIEW, not an auxiliary (D-0058), and the
-                            pruning is an interior hole in its own domain (M4-T3)
+                            pruning is an interior hole in its own domain (M4-T3), a
+                            run of them one [Store.remove_interior] (D-0268)
     maxmin.ml               array_int_maximum / array_int_minimum (and int_max/int_min as
                             the two-element case), BOUNDS consistent over one clause row per
                             value; minimum is maximum over negated views (M4-T9, D-0095).
@@ -370,9 +379,14 @@ lib/core/       Baguette_core
 
 lib/proof/      Baguette_proof
   lit.ml                    encoding literals; naming is NORMATIVE (PROOF-FORMAT §3)
-  encoding.ml               which variable has which encoding; channelling
-  opb.ml                    writes the .opb model file
-  writer.ml                 writes the .pbp proof; owns the constraint-id counter
+  encoding.ml encoding.mli  which variable has which encoding; channelling. BITS for
+                            every eligible variable of width 2 or more by default
+                            (`--bits-above 0`, D-0201), `--bits-above none` the order
+                            encoding everywhere. The heap budget's refusal reads resident
+                            memory (D-0278)
+  opb.ml                    writes the .opb model file; under --proof-comments the .opb
+                            also carries `*` reader comments (D-0290)
+  writer.ml writer.mli      writes the .pbp proof; owns the constraint-id counter
                             (I-X2: an id you receive is an id you must delete)
   text.ml                   one line's bytes, for writer.ml and opb.ml: integers and
                             literal names written in place, each variable's name prefix
@@ -386,7 +400,9 @@ lib/proof/      Baguette_proof
   checker.ml                resolves which veripb to use; mirrors scripts/checker.sh
   deadline.ml               --time-limit BEFORE the search: the parse, compile, .opb and
                             start_proof tick a weight, one clock read per 2^20 units, at the
-                            limit plus 1 s; the search polls its own stop (M22-review-bugs, D-0263)
+                            limit plus 1 s (D-0263); and [poll], the stop asked INSIDE one
+                            long search step that writes no proof: the 1UIP walk, a
+                            propagator's own loop (D-0278)
 
 test/unit/                  25 binaries: test_core test_domain test_engine test_prop
                             test_proof test_justify test_trace test_flatzinc
@@ -400,14 +416,16 @@ test/unit/                  25 binaries: test_core test_domain test_engine test_
                             BAGUETTE_TEST_HEAP_CAP_ANNOUNCE=1
   domain_helper.ml          NOT a test binary: Domain.of_list and change_of, test-only
                             constructors moved out of lib/ (M22-review-T5, D-0248)
-test/models/                264 .fzn models  test/expected/  their expected outputs
+test/models/                307 .fzn models  test/expected/  their expected outputs
 test/scp/                   25 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
 mznlib/                     baguette's MiniZinc library: the fzn_*.mzn redefinitions that
                             route a global to a native propagator or to its decomposition
 scripts/                    checker.sh verify_proof.sh run_model_tests.sh shrink.sh
                             mutate_proof.sh check_test_widths.py check_fmt.sh
                             check_determinism.sh check_unlimited.sh bootstrap.sh; the lanes
-                            (diff, scaling, e2e, sym, fuzz)_lane.sh; compare_run.sh and
+                            (diff, scaling, e2e, sym, fuzz, factor)_lane.sh;
+                            free_model_tests.sh and fzn_fix_solution.py (`make
+                            models-free`); compare_run.sh and
                             corpus_run.sh (Challenge and corpus runs) with their
                             *_selftest.sh; run_scp_tests.sh (the .scp models, `make scp`).
                             scripts/README.md is the operating manual for the node
