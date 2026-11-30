@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M23-inputs-T6 (D-0280: SPEC section 1 admits `.scp` for the end-to-end verification; `enumerate` REFUSED until baguette enumerates, the user's decision of 2026-11-30) | docs/SPEC.md (section 1 only), docs/DECISIONS.md (append D-0280), docs/ROADMAP.md (one row), lib/scp/reader.ml, bin/main.ml (usage text line on `.scp` only), test/unit/test_scp.ml, test/scp/frame_enumerate_sat.scp and its expected (removed) | laptop-spec (Opus, laptop) | 2026-11-30 |
 
 ## Cross-session requests
 
