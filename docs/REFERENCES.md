@@ -5,9 +5,11 @@ the comments of `lib/`, `bin/` and `mznlib/`, with one line saying what each is 
 meeting a reference in a comment does not have to open `docs/DECISIONS.md` (2.4 MB) to know
 what it refers to. The line is the record's title, the task's roadmap row or the invariant's
 first line, shortened; the record itself remains the authority. "Cited" counts the mentions
-in the code.
+in the code, `.ml`, `.mli`, `.mzn` and `dune` files alike, as `grep -o` counts them.
 
-A snapshot of 2026-11-27 (M22-review-T4, D-0253, extended by D-0254). A reference added to the code since then
+A snapshot of 2026-11-30 (M22-review-T4: D-0253 made it, D-0254 extended it, the fourth
+documentation pass of 2026-11-30 added the 36 references cited since, D-0256 to D-0293, I-X11
+and five tasks, and re-counted every row). A reference added to the code since then
 is not here: `grep -n '^## D-0123' docs/DECISIONS.md`, `grep -n 'M6-T22' docs/ROADMAP.md`
 and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 
@@ -19,11 +21,11 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0004 | 2 | all_different justification strategy |
 | D-0007 | 23 | Booleans use the order encoding on [0, 1] |
 | D-0008 | 4 | Backtracking uses proof levels, not per-reason deletion |
-| D-0009 | 42 | A bound fact in a pol needs a constraint id, not a literal |
+| D-0009 | 43 | A bound fact in a pol needs a constraint id, not a literal |
 | D-0010 | 28 | A bound fact is a chain of order literals, not one literal |
 | D-0011 | 22 | One propagator instance, one model row |
 | D-0012 | 3 | A branch nogood is not RUP-derivable from the model rows alone |
-| D-0013 | 53 | How a bounds conflict is justified: weaken, divide, add |
+| D-0013 | 56 | How a bounds conflict is justified: weaken, divide, add |
 | D-0014 | 2 | Decision-free lemmas strengthen a branch nogood, but do not yet close it |
 | D-0015 | 5 | Explanation gets a divisor, a named row, and a weaken-only summand |
 | D-0017 | 2 | A SAT run's nogoods are checked too, so SAT proofs fail as well |
@@ -35,7 +37,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0023 | 14 | Proof format: VeriPB 3.0, and the Rust checker of record |
 | D-0024 | 11 | VeriPB 3.0 deletes the level stack, so the writer keeps the tags |
 | D-0025 | 2 | The 3.0 default is on, and what the test flip actually cost |
-| D-0026 | 65 | D-0003 resolved: reasons are data, justifications are cutting planes |
+| D-0026 | 66 | D-0003 resolved: reasons are data, justifications are cutting planes |
 | D-0027 | 5 | D-0011 is a rule about naming rows, not about counting them |
 | D-0028 | 34 | A justification's size is proportional to declared domain width |
 | D-0029 | 41 | An arithmetic limit, enforced at compile time, and why declining to prune is not an option |
@@ -62,11 +64,11 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0057 | 5 | Reification: big-M int_lin_le rows, one dispatcher, and int_eq_reif without p ∧ q |
 | D-0058 | 15 | A view is a rendering onto its base's literals, not a variable with literals of its own |
 | D-0059 | 3 | The consistency tag is now checked, and today it does no separating work |
-| D-0060 | 5 | int_times / int_div / int_abs: the case split lives in the model, not in the proof |
-| D-0061 | 7 | The Hall derivation: the ADT carried it, and the one place it could not |
+| D-0060 | 11 | int_times / int_div / int_abs: the case split lives in the model, not in the proof |
+| D-0061 | 8 | The Hall derivation: the ADT carried it, and the one place it could not |
 | D-0062 | 1 | M2-L6's PB analysis costs an order of magnitude on width, and that is accepted |
 | D-0064 | 16 | Explanation.Defining: the ADT can now ask for a constraint id, and D-0044's table breaks at nine |
-| D-0065 | 8 | The hardware limits become options, defaulting off — and D-0041's objection is answered, not ignored |
+| D-0065 | 10 | The hardware limits become options, defaulting off — and D-0041's objection is answered, not ignored |
 | D-0066 | 5 | rup is vacuous over a contradictory database, and 26 lanes may be testing nothing |
 | D-0068 | 5 | The first full corpus run: 8 proofs verified, and the blocker is not what anyone predicted |
 | D-0070 | 4 | The level-0 nogood RUP defect: a decision that settles past a hole, and a filter that cannot see it |
@@ -80,7 +82,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0079 | 2 | The wave-30 corpus run: 58 verified, 0 rejected, and the blocker is now TIME |
 | D-0080 | 10 | Where the 300 s go: a stopped run is now a checked proof, and the time is in quadratic bookkeeping, not in search |
 | D-0082 | 16 | Derive-ahead is a property of the PROPAGATOR (M7-T17), and a constant gcc count is a VIEW (M7-T18) |
-| D-0083 | 14 | The ten corpus refusals: indomain is indomain_min, anti_first_fail is first_fail reversed, and an undomained var int gets the domain its constraints ... |
+| D-0083 | 15 | The ten corpus refusals: indomain is indomain_min, anti_first_fail is first_fail reversed, and an undomained var int gets the domain its constraints ... |
 | D-0084 | 13 | The 26 corpus rejections: a derivation one propagator EMBEDS in another, in two families |
 | D-0085 | 9 | D-0080's levers #3-#6 shipped as constant-factor changes: every artefact byte-identical, the learned-PB-row work is the one that moves locally |
 | D-0086 | 7 | Three root-conflict defects from the sweep: the root trace is gated on a WALK, a hole has one currency, a telescope stops at the declared top |
@@ -100,32 +102,32 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0121 | 2 | M7-T26, the sixteen editions side by side: last or next to last everywhere, and the wall is width and heap, not search |
 | D-0122 | 3 | M7-T26, what the 1 600 Challenge instances ask for, against what baguette propagates natively; and a word on the comparison itself |
 | D-0123 | 7 | M7-T27, the wall is memory, in three places, and the objective's width is not one of them |
-| D-0124 | 30 | M7-T27 (a): a Linear pruning's reason is materialised LATER, from the trail's history, not snapshotted per term at the push |
+| D-0124 | 31 | M7-T27 (a): a Linear pruning's reason is materialised LATER, from the trail's history, not snapshotted per term at the push |
 | D-0126 | 14 | M9-no-proof-T1: a solve-without-proof mode exists, as a measurement instrument |
 | D-0127 | 13 | M8-bits-encoding-T0: RUP, pol and elaboration measured on the checker alone, in the order and the bits encodings |
 | D-0128 | 5 | M7-T27 (d): the front end streams -- family A was the token array, and the fix is a window with one lexeme of lookahead, items built as they are ... |
 | D-0130 | 56 | M8-bits-encoding-T1: the bits encoding above a threshold -- the substrate contract, the on-demand atom, the mixed row, and how a bits pruning is ... |
-| D-0131 | 24 | M8-bits-encoding-T5: the order arm's ladder walks are written as rup, the root closes on its trace, and where pol stays and why |
-| D-0132 | 37 | M8-bits-encoding-T2: the bits encoding for Linear -- the design as it will be built, the checker facts measured first, and what deviates from D-0130 |
-| D-0134 | 49 | M8-bits-encoding-T3: the full substrate -- maxmin over bits by SELECTOR rows and one Resolve step, the checker facts measured first, and the step ... |
+| D-0131 | 25 | M8-bits-encoding-T5: the order arm's ladder walks are written as rup, the root closes on its trace, and where pol stays and why |
+| D-0132 | 40 | M8-bits-encoding-T2: the bits encoding for Linear -- the design as it will be built, the checker facts measured first, and what deviates from D-0130 |
+| D-0134 | 51 | M8-bits-encoding-T3: the full substrate -- maxmin over bits by SELECTOR rows and one Resolve step, the checker facts measured first, and the step ... |
 | D-0136 | 8 | M6-T21: the --time-limit overshoot was the stop's own sweep, quadratic in the learned constraints |
 | D-0137 | 48 | M10-search-strategy-T1: restarts, phase saving and an activity heuristic, behind flags -- a restart is the backjump this solver already writes, taken ... |
 | D-0138 | 16 | M6-T22: the per-node cost on the XOR codes was the engine asking every learned clause about every variable it names |
 | D-0139 | 37 | M10-search-strategy-T4: retention re-measured, the learned database made evictable (Retention.gate, the lock rule, three LBD tiers), and why the ... |
 | D-0140 | 39 | M11-complexity-T1: the inventory of the costs that grow with the run, measured on six instances at four node budgets, ranked, and split into the ... |
-| D-0142 | 29 | M11-complexity-T3: batch 1 of the complexity pass (engine, store, propagators), and first the I-P7 alarm on integer instances, which was two debug ... |
-| D-0143 | 9 | M11-complexity-T7: the setup before node 1 was the .opb's name pipeline, three lists and two string tables per term of every linear row |
+| D-0142 | 28 | M11-complexity-T3: batch 1 of the complexity pass (engine, store, propagators), and first the I-P7 alarm on integer instances, which was two debug ... |
+| D-0143 | 8 | M11-complexity-T7: the setup before node 1 was the .opb's name pipeline, three lists and two string tables per term of every linear row |
 | D-0144 | 15 | M11-complexity-T4 part 1: learning and PB analysis without their quadratic lists, the trail walk of falsified_before replaced by the bound history |
 | D-0145 | 30 | M11-complexity-T5: batch 3 of the complexity pass, trace, justification and proof writing, profiled with frame pointers |
-| D-0146 | 49 | M7-T28 first steps and M7-T29's gcc half: the closed gcc forms were never decomposed, a repeated gcc variable is copied away in the model, and ... |
-| D-0148 | 6 | M7-T31: a factless pruning that settled over a hole is not a root of the decision closure |
-| D-0149 | 13 | M6-T23: the --time-limit overshoot on cargo and cable was the stop never being asked, inside a PB analysis and inside a conflict's trace, and not the ... |
+| D-0146 | 50 | M7-T28 first steps and M7-T29's gcc half: the closed gcc forms were never decomposed, a repeated gcc variable is copied away in the model, and ... |
+| D-0148 | 5 | M7-T31: a factless pruning that settled over a hole is not a root of the decision closure |
+| D-0149 | 14 | M6-T23: the --time-limit overshoot on cargo and cable was the stop never being asked, inside a PB analysis and inside a conflict's trace, and not the ... |
 | D-0150 | 9 | M7-T32: the MiniZinc standard flags. tools/baguette.msc declares -i -f -n -p -r -s -t -v, each maps onto an option the CLI already had, every ... |
 | D-0151 | 31 | M7-T28 continued: regular's reasons on the letters (every tail recurses into the dead flags' own lines, so a learned clause names cells and not ... |
 | D-0152 | 22 | M11-complexity-T4 part 2: search, analysis and retention without their per-node and per-conflict scans |
 | D-0153 | 18 | M8-bits-encoding: PB conflict analysis over rows with a bits term -- every bits block is INSTANTIATED through its atom's bridge before the analysis ... |
 | D-0154 | 2 | The user's decisions of 2026-11-19: the default search stays the fixed one, as in the MiniZinc Challenge |
-| D-0155 | 9 | M11-complexity-T8: Element's fact deduplication hashed and linear, and the other per-pruning scans of element.ml gone |
+| D-0155 | 10 | M11-complexity-T8: Element's fact deduplication hashed and linear, and the other per-pruning scans of element.ml gone |
 | D-0156 | 12 | M7-T33: all_different's two pigeonholes carry their facts under a decision, derived ahead of the conflict line, so 1UIP learning resolves from them |
 | D-0157 | 14 | M11-complexity-T9: the learned PB row's arithmetic without its sorts -- Learned.combine as one merge of two sorted rows, Ladder.lift's rungs in one ... |
 | D-0158 | 5 | M11-complexity-T10: the memo's identical copies cannot share an entry without changing the proof's bytes |
@@ -158,7 +160,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0197 | 11 | hotfix: the "Stack overflow" on the ATSP instances (D-0194 §7) was Learned.make recursing once per term on a 32-million-term PB row |
 | D-0198 | 4 | M6-T2 re-scoped: the trail and the domains are 0.5 to 4.5 % of the words allocated, so no Bigarray/Bytes move |
 | D-0199 | 2 | M8-bits-encoding-T4 continuation: a middle W (64 or 100) wins back 4 of order's 14 lost complete answers and none of the 10 nfc, and loses 4 of the ... |
-| D-0200 | 13 | hotfix: the M7-T8 heap budget was read only at the end of a major cycle, so a growing heap could reach the address-space limit between two readings |
+| D-0200 | 17 | hotfix: the M7-T8 heap budget was read only at the end of a major cycle, so a growing heap could reach the address-space limit between two readings |
 | D-0201 | 5 | D-0199 applied: the default is --bits-above 0. Every eligible integer variable is on the bits encoding, and --bits-above none gives back the order ... |
 | D-0202 | 1 | M10-search-strategy-T5: the codes set under -f and under BAGUETTE_RETENTION=tiered. -f solves o7k2 def (27 s against a timeout) and costs 2x on QR |
 | D-0206 | 18 | M18-coverage-T1: table as a native propagator over one SELECTOR per tuple, the tuples in the .opb as one row each, every pruning one rup |
@@ -172,20 +174,20 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0216 | 10 | M11-complexity-T18: black-hole's root cost under native table was alldiff rebuilding its Hall derivations at every pruning, 8.3 M pairwise ... |
 | D-0217 | 16 | M18-coverage-T3: circuit as a native propagator over MTZ position variables |
 | D-0218 | 6 | M21-memory-T1/T2: where the heap goes. OCaml's own representation costs a factor 2.5 to 4 on record-heavy kinds and the GC's free space a factor 1.5 ... |
-| D-0219 | 17 | M19-config-T10: learning that drives the search. The CDCL loop of lazy clause generation (1UIP clause, backjump to its asserting level, the clause ... |
+| D-0219 | 18 | M19-config-T10: learning that drives the search. The CDCL loop of lazy clause generation (1UIP clause, backjump to its asserting level, the clause ... |
 | D-0220 | 13 | M18-coverage-T4: bin_packing_load, bin_packing_capa and bin_packing through mznlib, std's rows without the bool2int copies |
 | D-0221 | 5 | M19-config-T5 (review T12): the retention default measured on the tuning set and on 42 heap refusals |
 | D-0222 | 23 | M21-memory-T3 (fix 2 of D-0218): a hole set is a VERSION of a per-variable hole log, trailed by value |
-| D-0223 | 6 | M21-memory-T3 (fix 4 of D-0218): what kept written explanations alive on tdtsp is not the hash-consing table but the INNER thunk of Element's ... |
+| D-0223 | 7 | M21-memory-T3 (fix 4 of D-0218): what kept written explanations alive on tdtsp is not the hash-consing table but the INNER thunk of Element's ... |
 | D-0224 | 9 | M19-config-T11, then T2 to T4 measured on the CDCL loop: chronological backtracking for long jumps under --cdcl (--chrono N), with the asserted ... |
 | D-0225 | 10 | M6-T24: an interrupted run ends its proof. A signal or the heap budget closes it where it stands, and an optimisation run concludes BOUNDS <declared ... |
 | D-0226 | 48 | M21-memory-T3 fix 1, the learned-row layout, and a PB size guard (M19-config-T5 re-measured) |
-| D-0228 | 17 | M23-inputs: a relational Problem between the readers and the solver, .scp as a second input, every other language translated to .scp outside the ... |
-| D-0230 | 15 | M23-inputs-T1..T5: the .scp reader, lib/scp/. What it reads, what it refuses and why, the choices D-0228 section 14 left open, and the lanes that ... |
+| D-0228 | 18 | M23-inputs: a relational Problem between the readers and the solver, .scp as a second input, every other language translated to .scp outside the ... |
+| D-0230 | 16 | M23-inputs-T1..T5: the .scp reader, lib/scp/. What it reads, what it refuses and why, the choices D-0228 section 14 left open, and the lanes that ... |
 | D-0231 | 3 | M22-review-bugs: regular with a constant letter outside its symbols no longer crashes, and cumulative's overload conflict writes the clearing of its ... |
 | D-0232 | 8 | M18-coverage-T8: why regular completes so little. The census counts a satisfaction model's SAT as an incumbent (28 of 103 are complete, not 2) |
 | D-0233 | 12 | M18-coverage-T7: alldifferent_except_0 as at most one indicator per non-zero value (Chuffed's shape) in place of std's gcc, nvalue without the ... |
-| D-0234 | 11 | M18-coverage-T11: global_cardinality's conflicts carry their facts under a decision, derived ahead, as all_different's do since D-0156, and its ... |
+| D-0234 | 12 | M18-coverage-T11: global_cardinality's conflicts carry their facts under a decision, derived ahead, as all_different's do since D-0156, and its ... |
 | D-0235 | 14 | M20-pernode-T4 on all_different: a call stops paying for what cannot have changed |
 | D-0236 | 15 | M20-pernode-T4, the learning path: a name is hashed once where it was hashed per use |
 | D-0237 | 1 | M22-review-bugs: a factless root conflict's derivation may mint atoms, so close_root_conflict closes the atoms after it |
@@ -194,24 +196,53 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0240 | 11 | M18-coverage-T6: sort, arg_sort, arg_max and arg_min stay on std's decompositions |
 | D-0241 | 8 | M19-config-T6, clause minimisation: learned clauses lose their root-level literals (ROOT) and the literals the kept ones re-derive (RECURSIVE, ... |
 | D-0242 | 11 | M20-pernode-T4 on all_different, second pass: a stage 1 pass that would move nothing is answered by counting, and the derivations a tight set ... |
-| D-0243 | 11 | M20-pernode-T4 on the engine's wake path: the static wake index as flat int arrays walked without closures, the default advisor answered without its ... |
+| D-0243 | 12 | M20-pernode-T4 on the engine's wake path: the static wake index as flat int arrays walked without closures, the default advisor answered without its ... |
 | D-0245 | 5 | M20-pernode-T4 on conflict analysis: Store.var_named answers through a direct-mapped memo of 4 096 cells, and Analysis.locate reads it as an int |
 | D-0246 | 6 | M19-config-T9, propagator priorities: a cost-class queue behind BAGUETTE_PRIORITY=off\|classes (four classes, cheapest first, as Gecode and Chuffed) |
 | D-0247 | 11 | M18-coverage-T14: global_cardinality with variable counts goes to std's count decomposition in mznlib (route b), constant counts stay native |
 | D-0248 | 2 | M22-review-T5: a proof write that fails (Sys_error: missing directory, full disk) ends with one line on stderr and a new exit status, 6 |
 | D-0250 | 9 | M19-config-T8, probing at the root: a bound literal of a small domain that fails under propagation is a failed one-decision node, its unit nogood ... |
 | D-0254 | 1 | M22-review-T4, second documentation pass: the remaining modules' comments, docs/REFERENCES.md extended, and the four findings of D-0253 settled (a ... |
-| D-0255 | 6 | Reserved for agent-gccsum, the follow-ups of D-0247 (a native rule between the counts, low_up routed or strengthened); the record is not in docs/DECISIONS.md yet |
+| D-0255 | 16 | Reserved for agent-gccsum, the follow-ups of D-0247 (a native rule between the counts, low_up routed or strengthened); the record is not in docs/DECISIONS.md yet |
+| D-0256 | 2 | The per-node instruction factor against Gecode as a lane, scripts/factor_lane.sh |
+| D-0257 | 15 | Retention deleted a learned clause a line still to be written rested on (--cdcl); the clause is held until that line is written (I-X11) |
+| D-0258 | 2 | The fuzz lane's six new streams (globals, search configurations, -i, cut runs, end-to-end, wide domains) |
+| D-0259 | 1 | The free search (-f) becomes the default, the fixed search stays behind a flag |
+| D-0260 | 15 | A gcc cover that repeats a value got a rejected proof; the cover is merged at the front end |
+| D-0261 | 7 | D-0259 implemented: the free search is the default, --fixed-search keeps the fixed one |
+| D-0262 | 6 | The end-to-end defects the fuzz lane found: --e2e defines a selector by its position in the constraint |
+| D-0263 | 32 | --time-limit honoured before the search (limit plus 1 s, lib/proof/deadline.ml), a heap estimate refused before allocation (exit 5) |
+| D-0264 | 1 | The two non-reproducible Challenge proofs were runs cut by an asynchronous stop (SIGTERM, heap budget); no solver change |
+| D-0265 | 6 | What fills the heap of the refused third, and whether lazy literals would remove it: four kinds (element, alldiff, model, reasons) |
+| D-0268 | 22 | Element (and table) remove a run of unsupported interior values in ONE store change, Store.remove_interior |
+| D-0269 | 16 | A bulk removal writes ONE trace line per maximal removed gap, ~x_ge_a \/ x_ge_(b+1), not one per value |
+| D-0270 | 22 | An order fact cites only the ONE bridge half it needs, written at its first citation, not both halves at the start |
+| D-0271 | 12 | all_different's .opb rows as one at-most-one row per value instead of one clause per pair and value |
+| D-0272 | 10 | all_different's model rows: a size rule (auto) picks pairwise or one row per value; BAGUETTE_ALLDIFF_ROWS |
+| D-0273 | 20 | A model held in 23 to 46 % less live heap, byte-identical (scopes kept once, shared row arrays) |
+| D-0274 | 15 | The hash-consing table held every written all_different derivation at a live level; four rules in alldiff.ml cut it tenfold |
+| D-0275 | 27 | A trail entry keeps only what the solver will need: a run of row citations packed, reasons shared |
+| D-0276 | 21 | The int_times / int_div case split in fewer words, and a binary split of the case variable, BAGUETTE_ARITH_SPLIT |
+| D-0277 | 15 | What a WRITTEN explanation keeps: a node's citation is one shared block, a written node drops its children |
+| D-0278 | 36 | The search's stop is polled inside a long step (Deadline.poll), and the heap budget reads resident memory |
+| D-0280 | 4 | SPEC section 1 admits .scp for the end-to-end verification; enumerate is refused until baguette enumerates |
+| D-0283 | 3 | Why rec, classes and probe gain nothing; their counters behind BAGUETTE_DIAG |
+| D-0284 | 12 | A written Combine's summands are an array, packed when the node enters the hash-consing table |
+| D-0285 | 2 | A stopped optimisation run over a model with no row writes a trivial rup >= 0 for its floor in conclusion BOUNDS |
+| D-0289 | 1 | baguette's variable names and bit encoding against GCS's and cake_pb_cp's |
+| D-0290 | 8 | Under --proof-comments the .opb carries reader comments (a bits variable's offset, an order variable's domain) |
+| D-0291 | 3 | Compile.compile and Builder.build_constraint split per constraint family (Compile.ctx, Builder.ctx), byte-identical |
+| D-0293 | 11 | Interfaces (.mli) for Store, Explanation, Justify, Writer and Encoding, so the rules in comments are checked by the compiler |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 
 | Id | Cited | What it is about |
 |---|---|---|
-| M1-T1 | 1 | Domain with bounds + lazy holes, unit tested |
+| M1-T1 | 2 | Domain with bounds + lazy holes, unit tested |
 | M1-T10 | 3 | DFS search with first-fail, decisions logged in the proof |
 | M1-T12 | 3 | Make the D-0013 derivation real: Combine/Weaken/Model_row + the root conflict |
 | M1-T13 | 4 | The branching half of D-0013: justify a conflict reached under decisions |
-| M1-T14 | 1 | Wire the CLI: .fzn in, solution + proof out |
+| M1-T14 | 2 | Wire the CLI: .fzn in, solution + proof out |
 | M1-T17 | 11 | Fix the three int_ne composition bugs M1-T16 pinned |
 | M1-T18 | 5 | Adopt the Rust VeriPB 3.0.2 checker while still emitting format 2.0 |
 | M1-T19 | 1 | Migrate proof emission to format 3.0 |
@@ -232,10 +263,10 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | M1-T39 | 1 | Delete Writer.pol_raw, or document why it stays |
 | M1-T4 | 1 | Order encoding in lib/proof/lit.ml, .opb writer |
 | M1-T42 | 2 | test_prop.ml's integer veripb builders hold their setup facts as .opb model rows |
-| M1-T44 | 10 | A correct UNSAT answer whose proof the checker rejects (I-X7). Reproduced by the orchestrator through the CLI |
+| M1-T44 | 11 | A correct UNSAT answer whose proof the checker rejects (I-X7). Reproduced by the orchestrator through the CLI |
 | M1-T45 | 8 | Reclaim the 0.4% of branching shapes random_order's hole guard refuses |
 | M1-T47 | 6 | Separate proof *emission* time from propagation time |
-| M1-T48 | 2 | --proof-comments is a no-op on all 29 models — untested by construction |
+| M1-T48 | 1 | --proof-comments is a no-op on all 29 models — untested by construction |
 | M1-T49 | 4 | The gate cannot see "timings are off unless asked" |
 | M1-T5 | 1 | writer.ml: rule emission, constraint ids, audit mode |
 | M1-T50 | 14 | linear.ml cites its own row twice when the fact came from a decision |
@@ -270,10 +301,10 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | M11-complexity-T12 | 7 | What a proved run keeps alive once a line is written (D-0164 §7): on 2011_black-hole_9 with --proof at node 40, 2.66 GB live |
 | M11-complexity-T13 | 14 | Drop a forced explanation once its line is written (D-0166 §5 option B, D-0167 item 6) |
 | M11-complexity-T14 | 5 | The cost per node against Gecode on the same tree (codes-cp note of 2026-11-20 in WORKLOG) |
-| M11-complexity-T15 | 15 | Spike: explanations as a hash-consed DAG whose nodes carry the id of the line they wrote (D-0140 J1) |
+| M11-complexity-T15 | 16 | Spike: explanations as a hash-consed DAG whose nodes carry the id of the line they wrote (D-0140 J1) |
 | M11-complexity-T17 | 8 | Learned clauses that cannot prune (D-0169): on codes QR48 under the fixed search, learned clauses run 177 times per node and prune nothing (0.00 ... |
 | M11-complexity-T18 | 2 | black-hole's root cost under native table (D-0206's finding: black-hole_10 4.5x more instructions at the root, black-hole_14 past --time-limit 300 by ... |
-| M11-complexity-T3 | 15 | Batch 1, engine, store and propagators |
+| M11-complexity-T3 | 14 | Batch 1, engine, store and propagators |
 | M11-complexity-T4 | 17 | Batch 2, search, analysis, learning and retention |
 | M11-complexity-T5 | 15 | Batch 3, trace, justification and proof writing |
 | M11-complexity-T7 | 11 | Setup: the cost before the first node (D-0140 §8.4, item X1): openshop spends 762 G instructions (112 s) before node 1, with or without the proof, in ... |
@@ -290,15 +321,18 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | M16-file-review-T5 | 8 | The front end and setup: lexer.ml, parser.ml, builder.ml, compile.ml, output.ml (the cost before node 1; D-0143) |
 | M18-coverage-T1 | 14 | table (135 instances, 52 refused): a native GAC propagator (compact-table, as Gecode, OR-tools and Chuffed have), each pruning justified from the ... |
 | M18-coverage-T11 | 6 | gcc's conflicts carry their facts, as alldiff's do since M7-T33 (D-0156) |
-| M18-coverage-T14 | 9 | global_cardinality with variable counts counts windows, not domains |
+| M18-coverage-T14 | 12 | global_cardinality with variable counts counts windows, not domains |
 | M18-coverage-T2 | 6 | diffn (155): pairwise non-overlap plus the two cumulative relaxations (Chuffed and Gecode do this), reusing cumulative.ml's time-table and its ... |
 | M18-coverage-T3 | 13 | circuit, subcircuit (127): alldiff plus the no-subtour check (Chuffed's and Gecode's), the subtour cut justified in the proof. Design record first |
 | M18-coverage-T4 | 10 | bin_packing_load, bin_packing, _capa (85, 40 refused): the load sums as linear rows plus the capacity reasoning (Shaw's propagator, or the cumulative ... |
 | M18-coverage-T5 | 9 | The ordering and symmetry-breaking globals: lex_*, value_precede(_chain), seq_precede_chain, increasing and its family (~350 instance mentions) |
 | M18-coverage-T6 | 8 | sort, arg_sort, arg_max (155): the decomposition is a sorting network or a big-M family; a native sort (bounds consistent, Mehlhorn and Thiel) |
 | M18-coverage-T7 | 10 | The cheap ones: alldifferent_except_0 (37, 3 % complete) as alldiff over the non-zero values, all_equal, nvalue (already 52 %, measure before ... |
+| M18-coverage-T9 | 8 | The refused third: measure which encodings fill the heap and remove them |
+| M19-config-T1 | 4 | The default configuration re-decided by measurement: fixed search against -f |
 | M19-config-T10 | 8 | Learning that drives the search (FIRST in this milestone's priority) |
 | M19-config-T11 | 6 | Chronological backtracking for long jumps under the CDCL loop (Nadel and Ryvchin, SAT 2018), or trail saving |
+| M19-config-T12 | 2 | Why rec, classes and probe gain nothing: a diagnosis per switch and per instance |
 | M19-config-T6 | 5 | Conflict analysis: recursive clause minimisation (MiniSat), Pumpkin's CPIP stopping criterion, extended nogood propagation and per-variable atom ... |
 | M19-config-T8 | 2 | The root: probing (failed literals), equality merging into views, the LP relaxation (M13-codes-leads-T1, whose spike measured it and did not build it) |
 | M19-config-T9 | 2 | The propagation engine: propagator priorities (cheap first, as Gecode and Chuffed), idempotence, staged propagation |
@@ -330,12 +364,15 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | M20-pernode-T3 | 2 | Compiler and runtime: flambda with -O3, unsafe array access in the measured hot loops (with the BAGUETTE_DEBUG checks kept), the GC settings per ... |
 | M20-pernode-T4 | 19 | Data structures on the hot path: domains (sparse sets or bitsets for small domains), watched literals for clauses and PB rows, the event queue, the ... |
 | M20-pernode-T5 | 4 | Proof writing: its share of the time (T1), buffered output without Printf, shorter lines, and deleting dead lines earlier |
-| M21-memory-T3 | 14 | The fixes the numbers point at, one per kind, each measured on the refused instances (how many become attempts at 16 GiB) |
+| M21-memory-T3 | 40 | The fixes the numbers point at, one per kind, each measured on the refused instances (how many become attempts at 16 GiB) |
 | M22-review-T1 | 2 | An overflow in the front end's constant fold: builder.ml's lin_terms folded a constant operand of int_lin_* into the right-hand side with an ... |
+| M22-review-T10 | 3 | Split the long functions: Compile.compile, parse_args, Builder.build_constraint, per family |
 | M22-review-T11 | 1 | Process-wide state into explicit values: Encoding's limits, row sink and e2e request into a configuration, the hash-consing table owned per solve ... |
 | M22-review-T2 | 1 | cumulative misses an overload among fixed tasks: Cumulative.make set ground only for a row with no movable term, and pass reads only the times inside ... |
 | M22-review-T5 | 7 | Three latent defects: Encoding.declare_int_gen's redeclaration check ignores holes and representation and uses raise Exit under a shadowing wrapper |
 | M22-review-T6 | 1 | Comments that are false, and the header rule: the seven listed in the report corrected |
+| M22-review-T8 | 11 | Interfaces: .mli for Store, Explanation, Justify, Writer and Encoding |
+| M22-review-T9 | 1 | Test machinery out of the production modules (Writer.Mutation, corrupt_*, the break_* fields) |
 | M23-inputs-T1 | 1 | lib/scp/sexp.ml: text to a tree of atoms and lists, every node with its position |
 | M23-inputs-T2 | 2 | lib/scp/reader.ml, the frame and the arithmetic: version 1, variables, decide/enumerate/minimize/maximize, lin_*, comparisons, and/or, conditions, ... |
 | M23-inputs-T4 | 2 | Globals with auxiliary variables: regular, table, circuit, in on variables, multiply, divide |
@@ -354,7 +391,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | M4-T9 | 15 | array_int_maximum / array_int_minimum as a propagator, and int_max/int_min through it — 94 corpus models name maximum/minimum, all decomposed today ... |
 | M5-T1 | 20 | Branch and bound, obju / o / core rules DONE 2026-09-21 (agent-bb). A branch-and-bound bound is exactly an M2-L12 global unit |
 | M5-T2 | 4 | conclusion BOUNDS for proved optimality DONE 2026-09-21 (agent-bb). conclusion BOUNDS 2  |
-| M6-T10 | 4 | D-0080's lever #2 and the wall clock: Justify's memo as identity buckets under a shallow hash (bench/m6t9/justify-memo.patch, costas prefix 15.32 s → ... |
+| M6-T10 | 5 | D-0080's lever #2 and the wall clock: Justify's memo as identity buckets under a shallow hash (bench/m6t9/justify-memo.patch, costas prefix 15.32 s → ... |
 | M6-T11 | 10 | D-0080's levers #3, #5, #6: Analysis.scan_support compares names as STRINGS (~60 % on prize-collecting) → Var.equal |
 | M6-T12 | 2 | Two tidy-ups M6-T9 asked for: a Writer.No_conclusion verdict so Search.conclude_stopped is one call instead of a hand-written epilogue |
 | M6-T13 | 7 | D-0085's two leftovers and one mznlib line: (i) Search does per-node work over ALL variables (Search.unfixed, a Hashtbl.replace per variable under ... |
@@ -380,7 +417,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | M7-T16 | 12 | A global_cardinality propagator — the global M7-T15 had to decompose |
 | M7-T17 | 9 | Trace.derive_ahead fires on a property of the PROPAGATOR, not of the encoding — the per-entry flag trace.ml's own comment names |
 | M7-T18 | 9 | global_cardinality with CONSTANT counts — 9 corpus instances refused with *"the count at position 0 is a constant"* |
-| M7-T19 | 8 | The ten front-end refusals the wave-30 run left: value choice indomain (4 instances), variable selection anti_first_fail (2), var int with no domain ... |
+| M7-T19 | 9 | The ten front-end refusals the wave-30 run left: value choice indomain (4 instances), variable selection anti_first_fail (2), var int with no domain ... |
 | M7-T2 | 9 | Honour search annotations |
 | M7-T21 | 8 | 26 proofs the checker rejects, hidden until --time-limit let them be checked (D-0080): 23 are ONE shape, rup +1 ~<v>_eq_<k> >= 1  |
 | M7-T22 | 5 | The root-conflict defects M7-T21's sweep found, and the sweep as a standing instrument |
@@ -390,18 +427,18 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | M7-T27 | 27 | The wall is memory, in three places, and the objective's width is not one of them (D-0123). The recount of the 543 Challenge refusals |
 | M7-T28 | 44 | The decomposed globals that kill the search, in payoff order (D-0122) |
 | M7-T29 | 6 | Two small front-end refusals from the editions (D-0121): fzn_global_cardinality with the same variable twice (gcc.ml's tally assumption |
-| M7-T31 | 6 | A branch nogood the checker refuses under restarts with phase saving and a dynamic order (first thought to be the ASSIGNMENT decision of D-0077 |
+| M7-T31 | 5 | A branch nogood the checker refuses under restarts with phase saving and a dynamic order (first thought to be the ASSIGNMENT decision of D-0077 |
 | M7-T32 | 9 | The MiniZinc standard flags, as the Challenge calls a solver: tools/baguette.msc declares "stdFlags" |
 | M7-T33 | 11 | alldiff conflicts carry no facts, so nothing is learned from them |
 | M7-T34 | 4 | member without width-proportional rows (D-0159 §5, D-0167 item 2) |
 | M7-T35 | 1 | Six member models stop under BAGUETTE_DEBUG on the D-0026 agreement check, on main too (found by M16-file-review-T1, D-0186 §6) |
 | M7-T6 | 5 | A correct answer whose proof the checker rejects — pre-existing, reproducer shipped |
 | M7-T7 | 1 | Skip constants in a search array instead of refusing the model |
-| M7-T8 | 21 | A graceful resource guard: an over-large encoding must diagnose, not Fatal error |
+| M7-T8 | 22 | A graceful resource guard: an over-large encoding must diagnose, not Fatal error |
 | M7-T9 | 8 | The four missing search strategies: smallest, largest, indomain_split, indomain_median |
 | M8-T2 | 2 | Encoding, rows and Linear only: encoding.ml/lit.ml/opb.ml for a bits variable, expand_int_lin_le over mixed terms, linear.ml's justification through ... |
-| M8-bits-encoding-T2 | 33 | Encoding, rows and Linear only: encoding.ml/lit.ml/opb.ml for a bits variable, expand_int_lin_le over mixed terms, linear.ml's justification through ... |
-| M8-bits-encoding-T3 | 28 | The full substrate: Weaken, Order_reason's chains, Ladder for PB conflict analysis (or the clause fallback, measured), trace lines that today rely on ... |
+| M8-bits-encoding-T2 | 34 | Encoding, rows and Linear only: encoding.ml/lit.ml/opb.ml for a bits variable, expand_int_lin_le over mixed terms, linear.ml's justification through ... |
+| M8-bits-encoding-T3 | 29 | The full substrate: Weaken, Order_reason's chains, Ladder for PB conflict analysis (or the clause fallback, measured), trace lines that today rely on ... |
 | M8-bits-encoding-T5 | 11 | The cheap half (D-0127): emit the order arm's ladder-walk justifications as rup, not as the Θ(w)-token pol fold |
 | M9-no-proof-T2 | 12 | Implement: Compile with the encoding half skipped (ids still counted), bin/main.ml with no Writer/Justify, --stats saying so |
 | M9-no-proof-T4 | 2 | The audit: every computation that serves only the proof and still runs under --no-proof, in the code merged since D-0135 (bits atoms and PB analysis ... |
@@ -412,30 +449,31 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | Id | Cited | What it is about |
 |---|---|---|
 | I-D1 | 9 | lo <= hi for every unfixed variable; a domain with lo > hi is failure and |
-| I-D2 | 16 | lo and hi are themselves in the domain — holes are never at the bounds. |
+| I-D2 | 17 | lo and hi are themselves in the domain — holes are never at the bounds. |
 | I-D3 | 19 | A domain only ever shrinks within a decision level. |
 | I-M1 | 1 | A failing test is information. The expected outputs in test/expected/ and the |
 | I-P1 | 7 | Soundness: a propagator removes only values that cannot extend to a solution of |
 | I-P2 | 31 | Fixpoint: when engine.propagate returns without failure, running any |
 | I-P3 | 3 | Checking: with all variables fixed, a propagator reports failure iff the |
-| I-P4 | 19 | Every change carries an explanation. Enforced by the type — the function that |
+| I-P4 | 20 | Every change carries an explanation. Enforced by the type — the function that |
 | I-P5 | 19 | *(merged into I-P4 by M2-T8 — kept for its history, which is the reason the |
 | I-P6 | 13 | One snapshot, every deduction (M6-T19). A pass photographs the store once (its |
 | I-P7 | 22 | An advisor answers for a wake it drops (M6-T20, D-0104). An instance's |
-| I-S1 | 15 | Every solution printed satisfies every constraint — re-checked independently by |
+| I-S1 | 16 | Every solution printed satisfies every constraint — re-checked independently by |
 | I-S2 | 2 | The search is complete: =====UNSATISFIABLE===== is only printed after the |
 | I-S3 | 2 | Decision level on return from search equals the level on entry. |
 | I-S4 | 62 | A trace line that cites a hole is supported only while that hole's own line is |
-| I-T1 | 17 | backtrack_to l restores every domain to exactly its state when level l was |
-| I-T2 | 13 | Trail entries are strictly ordered by level; the level marks are monotone. |
-| I-T3 | 6 | Every trail entry has an explanation index that resolves. No orphan reasons. |
+| I-T1 | 20 | backtrack_to l restores every domain to exactly its state when level l was |
+| I-T2 | 14 | Trail entries are strictly ordered by level; the level marks are monotone. |
+| I-T3 | 9 | Every trail entry has an explanation index that resolves. No orphan reasons. |
 | I-T4 | 4 | Every trail entry names the propagator instance that made it, in entry.prop, |
 | I-X10 | 37 | Every trace line a propagator emits is RUP against the .opb plus the lines |
-| I-X2 | 60 | Constraint ids are deleted exactly once. Checked at conclusion time under |
+| I-X11 | 7 | A learned constraint stays on the page while a line not yet written may rest on |
+| I-X2 | 63 | Constraint ids are deleted exactly once. Checked at conclusion time under |
 | I-X3 | 12 | Proof state mirrors solver state: a reason that has been deleted from the proof |
 | I-X4 | 2 | The proof is append-only and never rewound. Backtracking in the solver becomes |
 | I-X5 | 11 | The .opb is written before any .pbp rule references it, and its constraint |
-| I-X6 | 70 | A Deferred explanation's thunk closes over a snapshot and never reads live |
+| I-X6 | 71 | A Deferred explanation's thunk closes over a snapshot and never reads live |
 | I-X7 | 3 | What conclusion UNSAT cites is a line the checker has itself established is a |
 | I-X8 | 19 | No row is committed to the .opb whose arithmetic wrapped. |
-| I-X9 | 10 | An explanation justifies the bound as recorded on the trail, not the bound |
+| I-X9 | 11 | An explanation justifies the bound as recorded on the trail, not the bound |
