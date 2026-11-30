@@ -43,6 +43,7 @@ module Propagator = Baguette_core.Propagator
 module Linear = Baguette_core.Linear
 module Ne = Baguette_core.Ne
 module Engine = Baguette_core.Engine
+module Oracle = Baguette_core.Oracle
 module Debug = Baguette_core.Debug
 
 (* M1-T53: the inner heap guard; see mem_guard.ml for what it cannot see. *)
@@ -106,14 +107,14 @@ let propagate_for engine store =
   match Engine.propagate engine store with
   | Engine.Fixpoint -> `Fixpoint
   | Engine.Conflict _ -> `Conflict
-  | exception Engine.Weaker_than_declared v -> `Caught v
+  | exception Oracle.Weaker_than_declared v -> `Caught v
 
-let names_of (vs : Engine.violation list) =
-  List.map (fun (v : Engine.violation) -> (v.Engine.vi_var_name, v.Engine.vi_value)) vs
+let names_of (vs : Oracle.violation list) =
+  List.map (fun (v : Oracle.violation) -> (v.Oracle.vi_var_name, v.Oracle.vi_value)) vs
 
-let describe_unexpected label (vs : Engine.violation list) =
+let describe_unexpected label (vs : Oracle.violation list) =
   List.iter
-    (fun v -> Printf.printf "     %s: %s\n" label (Engine.violation_to_string v))
+    (fun v -> Printf.printf "     %s: %s\n" label (Oracle.violation_to_string v))
     vs
 
 (* ===================================================================== *)
@@ -213,7 +214,7 @@ let test_the_break_is_caught () =
          lane's claim is proved more strongly this way than by the hand call below: it was
          the ENGINE that caught it, on the hot path, at the node. *)
       check "2. THE BREAK: the gated hook in Engine.propagate refuses the fixpoint"
-        (v.Engine.vi_var_name = "x" || v.Engine.vi_var_name = "y")
+        (v.Oracle.vi_var_name = "x" || v.Oracle.vi_var_name = "y")
   | `Fixpoint ->
       let vs = Engine.check_consistency engine store in
       (* x = 1 has no y to match it and y = 2 has no x; a domain-consistent propagator
@@ -226,7 +227,7 @@ let test_the_break_is_caught () =
          the search that produced it, which is the one thing they cannot replay. *)
       (match vs with
       | v :: _ ->
-          let s = Engine.violation_to_string v in
+          let s = Oracle.violation_to_string v in
           let has sub =
             let n = String.length sub and m = String.length s in
             let rec go i = i + n <= m && (String.sub s i n = sub || go (i + 1)) in
@@ -240,7 +241,7 @@ let test_the_break_is_caught () =
          a bug to be weaker than declared. *)
       let quiet = relabel inst Propagator.Checking in
       check "2c. control: the same broken propagator declaring Checking is NOT a finding"
-        (Engine.check_instance_consistency quiet store = [])
+        (Oracle.check_instance_consistency quiet store = [])
 
 (* ===================================================================== *)
 (* 3. THE NE LANE. Obligation (c).                                       *)
@@ -287,7 +288,7 @@ let test_ne_declares_value_and_passes () =
       (* 3c: and it is in fact domain consistent here, which is what its header claims.
          Measured, not assumed. *)
       check "3c. on distinct variables Ne is stronger than it declares (header's claim)"
-        (Engine.check_instance_consistency (relabel inst Propagator.Domain) store = [])
+        (Oracle.check_instance_consistency (relabel inst Propagator.Domain) store = [])
 
 let test_ne_control_would_have_been_caught () =
   (* 2x <> 4, x in 0..3, duplicates NOT merged. *)
@@ -308,7 +309,7 @@ let test_ne_control_would_have_been_caught () =
       check "3b. declaring Value, the genuinely value-consistent scene PASSES"
         (as_declared = []);
       let as_domain =
-        Engine.check_instance_consistency (relabel inst Propagator.Domain) store
+        Oracle.check_instance_consistency (relabel inst Propagator.Domain) store
       in
       check
         "3b-CONTROL. THE SAME INSTANCE relabelled Domain is CAUGHT, naming x = 2 -- the \
@@ -391,7 +392,7 @@ let test_bounds_is_bounds_z () =
       check "4. bounds(Z): an interval propagator declaring Bounds reports nothing"
         (as_bounds = []);
       let as_domain =
-        Engine.check_instance_consistency (relabel inst Propagator.Domain) store
+        Oracle.check_instance_consistency (relabel inst Propagator.Domain) store
       in
       check
         "4-CONTROL. the same scene under the Domain obligation DOES report -- the \
@@ -422,11 +423,11 @@ let test_no_obligation_levels () =
   | `Caught _ | `Fixpoint -> ());
   let () =
     check "5a. Value carries no support obligation"
-      (Engine.check_instance_consistency (relabel inst Propagator.Value) store = []);
+      (Oracle.check_instance_consistency (relabel inst Propagator.Value) store = []);
     check "5b. Checking carries no support obligation"
-      (Engine.check_instance_consistency (relabel inst Propagator.Checking) store = []);
+      (Oracle.check_instance_consistency (relabel inst Propagator.Checking) store = []);
     check "5c. and Domain on the very same instance still reports"
-      (Engine.check_instance_consistency (relabel inst Propagator.Domain) store <> [])
+      (Oracle.check_instance_consistency (relabel inst Propagator.Domain) store <> [])
   in
   ()
 
@@ -453,9 +454,9 @@ let test_a_skip_is_counted_not_passed () =
     let propagate = Eq_lazy.propagate
   end in
   let inst = pack_eq 0 (module Wide : Propagator.S with type t = Wide.t) p in
-  Engine.reset_oracle_stats ();
-  let vs = Engine.check_instance_consistency inst store in
-  let _, checked, tuples, skipped = Engine.oracle_stats () in
+  Oracle.reset_oracle_stats ();
+  let vs = Oracle.check_instance_consistency inst store in
+  let _, checked, tuples, skipped = Oracle.oracle_stats () in
   check "6a. an over-budget instance reports no violation ..." (vs = []);
   check "6b. ... and enumerates nothing, so the silence is not evidence" (tuples = 0);
   check "6c. ... and is COUNTED as a skip, which is how a reader can tell"
@@ -523,10 +524,10 @@ let test_real_propagators_meet_their_levels () =
   match Engine.propagate engine store with
   | Engine.Conflict _ -> fail "lane 8: the scene conflicted, so it tests nothing"
   | Engine.Fixpoint ->
-      Engine.reset_oracle_stats ();
+      Oracle.reset_oracle_stats ();
       let vs = Engine.check_consistency engine store in
       describe_unexpected "lane 8" vs;
-      let _, checked, tuples, skipped = Engine.oracle_stats () in
+      let _, checked, tuples, skipped = Oracle.oracle_stats () in
       (* The count is the anti-vacuity guard. "No violations" over zero instance-checks is
          the failure this reports as a pass, so the checks are asserted to have happened. *)
       check "8-pre: the lane actually enumerated (it is not vacuously green)"
@@ -588,7 +589,7 @@ let test_shipped_bounds_is_not_separable_today () =
       check "9a. int_lin_le meets its declared Bounds"
         (Engine.check_consistency engine store = []);
       let as_domain =
-        Engine.check_instance_consistency (relabel inst Propagator.Domain) store
+        Oracle.check_instance_consistency (relabel inst Propagator.Domain) store
       in
       describe_unexpected "lane 9" as_domain;
       check

@@ -35,6 +35,7 @@ module Justify = Baguette_core.Justify
 module Ne = Baguette_core.Ne
 module Trace = Baguette_core.Trace
 module Engine = Baguette_core.Engine
+module Oracle = Baguette_core.Oracle
 module Search = Baguette_core.Search
 module Checked = Baguette_core.Checked
 
@@ -6490,7 +6491,7 @@ let test_regin_consistency_oracle () =
     (dom = [ 1; 4 ]);
   if vios <> [] then
     Printf.printf "     %s\n"
-      (String.concat "\n     " (List.map Engine.violation_to_string vios));
+      (String.concat "\n     " (List.map Oracle.violation_to_string vios));
   check
     "regin (b): the M2-T10 oracle checks all_different_int AT DOMAIN and finds no \
      violation"
@@ -6504,7 +6505,7 @@ let test_regin_consistency_oracle () =
     (List.exists
        (fun v ->
          contains_sub ~needle:"declares domain but is WEAKER than that"
-           (Engine.violation_to_string v))
+           (Oracle.violation_to_string v))
        vios)
 
 (* --------------------------------------------------------------- (e) THE STAGING *)

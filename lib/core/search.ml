@@ -4640,7 +4640,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
      model: printing this whenever the oracle was on failed all 57 models for printing it.
      The oracle checks silently; this says how much it checked. See lib/core/debug.ml. *)
   if Debug.consistency_enabled && Debug.consistency_trace then (
-    let nodes, checks, tuples, skipped = Engine.oracle_stats () in
+    let nodes, checks, tuples, skipped = Oracle.oracle_stats () in
     Printf.eprintf
       "M2-T10 consistency oracle: %d fixpoints audited, %d instance-checks, %d oracle \
        tuples, %d instance-checks SKIPPED over the %d-tuple cap%s\n\
@@ -4653,7 +4653,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
        met" from "nothing carrying an obligation was ever reached". A run whose CHECKED
        list is empty has audited nothing however many fixpoints it visited, and the second
        list is what says which families that was and at which level -- [Value] and
-       [Checking] owe no support, deliberately (see [Engine.check_consistency]'s header),
+       [Checking] owe no support, deliberately (see lib/core/oracle.ml's header),
        so they belong on a line of their own and not in a failure. *)
     let show label rows =
       if rows = [] then Printf.eprintf "M2-T10   %s: (none)\n%!" label
@@ -4661,8 +4661,8 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
         Printf.eprintf "M2-T10   %s: %s\n%!" label
           (String.concat ", " (List.map (fun (n, c) -> Printf.sprintf "%s x%d" n c) rows))
     in
-    show "CHECKED" (Engine.oracle_checked_families ());
-    show "no obligation at its level" (Engine.oracle_unobliged_families ()));
+    show "CHECKED" (Oracle.oracle_checked_families ());
+    show "no obligation at its level" (Oracle.oracle_unobliged_families ()));
   (result, trace, stats)
 
 (* ------------------------------------------------- the end-of-search sweeps (I-X2)

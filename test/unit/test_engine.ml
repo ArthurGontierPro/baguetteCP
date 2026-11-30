@@ -17,6 +17,7 @@ module Propagator = Baguette_core.Propagator
 module Linear = Baguette_core.Linear
 module Ne = Baguette_core.Ne
 module Engine = Baguette_core.Engine
+module Oracle = Baguette_core.Oracle
 module Justify = Baguette_core.Justify
 module Search = Baguette_core.Search
 module Lit = Baguette_proof.Lit
@@ -564,14 +565,14 @@ let test_hole_wake_starved_is_caught () =
      evidence available that it catches a starved propagator it was not built against.
      See [Engine.check_consistency] and test/unit/test_consistency.ml. *)
   match Engine.propagate engine store with
-  | exception Engine.Weaker_than_declared v ->
+  | exception Oracle.Weaker_than_declared v ->
       let _, _, masked = Engine.stats () in
       check "starved: the mask really did drop a wake" (masked > 0);
       check
         "starved: under BAGUETTE_CONSISTENCY the M2-T10 oracle refuses the \
          fixpoint,          naming the unsupported value"
-        (v.Engine.vi_var_name = "y" && v.Engine.vi_value = 2
-        && v.Engine.vi_declared = Propagator.Domain)
+        (v.Oracle.vi_var_name = "y" && v.Oracle.vi_value = 2
+        && v.Oracle.vi_declared = Propagator.Domain)
   | exception Engine.Not_at_fixpoint msg ->
       let _, _, masked = Engine.stats () in
       check "starved: the mask really did drop a wake" (masked > 0);

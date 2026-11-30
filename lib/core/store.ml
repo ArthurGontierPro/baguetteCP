@@ -203,7 +203,7 @@ type t = {
          (D-0222). *)
   names : string array;
   (* The name -> variable index behind [var_named] and [name_rep], built on first use
-     rather than in [create], because [Engine.oracle_accepts] builds a scratch store per
+     rather than in [create], because [Oracle.oracle_accepts] builds a scratch store per
      tuple and never asks for a name. Names are fixed at creation ([names] is a private
      copy nothing writes), so the index never goes stale. Added by M6-T11 (D-0085, a pass
      of constant-factor savings on conflict analysis, every artefact byte-identical). *)
