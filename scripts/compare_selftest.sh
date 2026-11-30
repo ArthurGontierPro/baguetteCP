@@ -334,7 +334,7 @@ expect_row "Solution found, not proved optimal, proof verified" 2
 expect_row "Solution found, not proved optimal, proof not verified" 3
 expect_row "Solution found, the proof records another value" 1
 expect_row "Timeout at 1 200 s, no solution" 2
-expect_row "Refused, memory budget reached" 1
+expect_row "Refused by the solver (its memory budget, or a model it does not take)" 1
 expect_row "**Proofs rejected by VeriPB**" 1
 
 # Every status the harness can assign that this corpus reaches, listed once.
