@@ -918,9 +918,17 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
               Propagator.r_cid = row_id;
             }
         in
-        Propagator.pack ~id ~row
-          (module Pb.Learned_pb : Propagator.S with type t = Pb.t)
-          p)
+        (* BAGUETTE_PB_WAKE or its diagnosis: the row with the start of its last run and
+           an advisor (D-0287); otherwise the engine's default, every byte as before. *)
+        if Pb.since_wanted then
+          let s = { Pb.row = p; last = None } in
+          Propagator.pack ~id ~row ~advise:(Pb.since_advisor s)
+            (module Pb.Learned_pb_since : Propagator.S with type t = Pb.since)
+            s
+        else
+          Propagator.pack ~id ~row
+            (module Pb.Learned_pb : Propagator.S with type t = Pb.t)
+            p)
       (Pb.of_terms store ~decl ~degree:(degree + bump) (raw_terms t))
 
 (* The declared-domain lookup an [Encoding] provides, in the shape [pb_instance] wants.

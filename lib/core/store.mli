@@ -119,6 +119,10 @@ val history : t -> history
 val history_name : history -> int -> string
 val history_upto : history -> int
 val check_history : history -> unit
+
+(* Whether the trail still holds every entry the history saw, unchanged ([check_history]
+   without the raise); [Pb]'s since-last-run wake asks it (D-0287). *)
+val history_live : history -> bool
 val lo_support_at : history -> int -> int
 val hi_support_at : history -> int -> int
 val lo_at : history -> int -> int

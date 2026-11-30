@@ -570,6 +570,13 @@ let usage () =
     "                    PB rows after the FIFO of the others (D-0287). Default";
   prerr_endline "                    off: one FIFO queue.";
   prerr_endline
+    "  BAGUETTE_PB_WAKE=all|false|new  which wakes run a learned PB row: all, or only";
+  prerr_endline
+    "                    a change that falsified one of its literals (false: now; new:";
+  prerr_endline
+    "                    since its last run). Default all (D-0287). Counted under";
+  prerr_endline "                    BAGUETTE_PB_WAKE_DIAG=1.";
+  prerr_endline
     "  BAGUETTE_PROBE=off|root|degree  root tries each bound literal of a small";
   prerr_endline
     "                    domain before the first decision and asserts the negation";
