@@ -232,9 +232,9 @@ let usage () =
   prerr_endline
     "                    constraint baguette does not propagate is refused with its";
   prerr_endline
-    "                    position, never read in part; `enumerate` searches one";
+    "                    position, never read in part; `enumerate` is refused (D-0280,";
   prerr_endline
-    "                    solution, as `decide`; every variable of the file is printed";
+    "                    no enumeration yet); every variable of the file is printed";
   prerr_endline "                    as `name = value;`. --e2e is refused on a .scp.";
   prerr_endline "";
   prerr_endline

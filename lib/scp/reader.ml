@@ -20,8 +20,10 @@
 
    THE FRAME. `( (version 1) (variables (name lb ub) ...) (constraints (name kw args...)
    ...) (prob_type decide | enumerate | (minimize x) | (maximize x)) )`, the four
-   sections in that order. `enumerate` is read as `decide`: one solution is searched
-   (D-0228 section 14, cake accepts a proof that exhibits one). The file is walked token
+   sections in that order. `enumerate` is REFUSED with its position (SPEC 1, D-0280, the
+   user's decision of 2026-11-30): baguette does not enumerate, and a file that asks for
+   every solution is not answered with one. Until D-0280 it was read as `decide` (D-0228
+   section 14, cake accepting a proof that exhibits one solution). The file is walked token
    by token and [Sexp.read] is called once per variable and once per constraint, so a
    constraint is converted while the next one is still text (D-0230 section 2).
 
@@ -1022,7 +1024,10 @@ let of_lexer lx : Model.t =
   expect_atom lx "prob_type" "as the fourth section";
   let objective =
     match Sexp.read lx with
-    | Sexp.Atom (("decide" | "enumerate"), _) -> Model.Satisfy
+    | Sexp.Atom ("decide", _) -> Model.Satisfy
+    | Sexp.Atom ("enumerate", p) ->
+        Error.failf p
+          "enumerate is refused: baguette does not enumerate solutions (SPEC 1, D-0280)"
     | Sexp.List ([ Sexp.Atom ((("minimize" | "maximize") as d), _); Sexp.Atom (x, xp) ], _)
       ->
         let op = Model.Var (lookup st xp x) in

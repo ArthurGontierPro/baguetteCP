@@ -37941,3 +37941,74 @@ sentence. It now adds the flags in both modes ("without proof under `--fixed-sea
 
 Tables, drivers, the watcher's log, `monitor.log` and the analysis scripts: `/cluster/arthur/baguette-results/series-20261128/`
 (its `README.md` lists them).
+
+## D-0280  M23-inputs-T6: SPEC section 1 admits `.scp` for the end-to-end verification, and `enumerate` is refused until baguette enumerates (the user's decision of 2026-11-30)
+
+**Status**: DONE. Decided by the user on 2026-11-30, written by the laptop session `laptop-spec`.
+Touches `docs/SPEC.md` section 1 (one paragraph), `lib/scp/reader.ml` (the header and the
+`prob_type` match), `bin/main.ml` (two lines of the usage text), `test/unit/test_scp.ml`,
+`test/scp/` (one model and its output removed), the module maps (26 to 25 `.scp` models).
+
+### 1. Context
+
+D-0230 merged the `.scp` reader with a SPEC sentence proposed in its section 6 and not written,
+so the code read an input SPEC section 1 did not name. That proposal read `enumerate` as `decide`
+and searched one solution (D-0228 section 14: cake accepts a proof that exhibits one).
+
+### 2. The decision
+
+- `.scp` is accepted beside FlatZinc, and SPEC states what it is for: the end-to-end
+  verification (`--e2e`, D-0187), where `cake_pb_cp` reads the `.scp` itself.
+- `enumerate` must enumerate. Baguette does not enumerate (`-a` is refused on a satisfaction
+  model, `bin/main.ml` header), so `enumerate` is REFUSED with its position rather than
+  answered with one solution. A file that asks for every solution and gets one has been
+  answered a different question.
+- SPEC names the two open steps without claiming them: enumeration with its proof, and
+  `--e2e` on a `.scp` (still refused, D-0230 section 3, because the chain starts from the
+  `.fzn` through `tools/e2e/fzn2scp.py`).
+
+### 3. Checked
+
+On the laptop, build into a private directory: `dune build` of `lib/`, `bin/`, `test_scp.exe` and
+`@fmt` clean; `test_scp.exe` 54 ok, 0 FAIL (the new `reader: enumerate is refused (D-0280)`
+included); `scripts/run_scp_tests.sh` 25 passed, 0 failed, every proof VERIFIED. A one-variable
+`enumerate` file exits 2 with `4:12: error: enumerate is refused: ...`. No FlatZinc path is
+touched, so the model tests and the lanes cannot move; the gate on the node is the
+orchestrator's. `tools/scp/random_lane.py` still generates `enumerate` for about 17 % of its
+files, which it now counts under a `refused` bucket (exit 2 is not a failure there);
+`tools/e2e/scpsem.py` keeps reading `enumerate` as `decide`, since as an oracle it describes the
+solution set, which is the same.
+
+### 4. For the enumeration step: what GCS does (read on 2026-11-30, `ciaranm/glasgow-constraint-solver`)
+
+Enumeration with a proof is on GCS's `main`, not only on a branch:
+- `glasgow_scp_solver --all --prove` re-emits the `.scp` with `(prob_type enumerate)`, and its
+  chain (`verified_encodings/run_scp_chain.bash`) runs `cake_pb_cp` on the `.scp`, `veripb
+  --force-checked-deletion ... --elaborate` to a core, then `cake_pb_cp` on that core, which
+  answers `s VERIFIED` with the enumeration.
+- Each solution is logged with `solx` over the PRESERVED variables: VeriPB adds the blocking
+  clause to the core set and counts the solution. The search goes on past it; a fully explored
+  subtree has every leaf a conflict (a dead end or an excluded solution), so the ordinary
+  backtrack nogood stays RUP. That also holds across restarts with no special blocking clause
+  (`dev_docs/restarts-nogoods-weighting.md`, point 3).
+- The blocking clauses are deleted again (`dev_docs/solution-clause-deletion.md`): the `solx` is
+  recorded at the leaf's level and the backtrack clause out of that leaf, moved to core, pays
+  for its deletion. A core deletion whose check fails is only a warning in VeriPB, which then
+  drops its equi-enumerable guarantee and still prints `s VERIFIED`, so GCS checks every proof
+  with `--force-checked-deletion`. Measured there: 4x verification time on a 33 000-solution
+  enumeration without the deletion.
+- On the unmerged branch `solution-deletion-narrow-closure` (August 2026): under restarts the
+  deletion is switched off, because a restart forgets levels without writing their backtrack
+  clauses, and the blocking constraints stay. Baguette restarts by default since D-0261, so the
+  same question arises.
+
+What baguette would need, from this reading and not yet measured: the `.opb` declares the
+preserved variables (the `Writer` note that `solx` needs a preserved set), a search that goes on
+past a solution (`Search.solve` stops at the first), `solx` lines, a conclusion for a complete
+enumeration, every enumeration proof checked with `--force-checked-deletion`, and the `-a` flag
+in the `.msc`. No row and no milestone was added: the user asked to read GCS first.
+
+### 5. How to revert
+
+Revert the commit that carries this record. The reader then reads `enumerate` as `decide` again
+and the SPEC paragraph goes with it.

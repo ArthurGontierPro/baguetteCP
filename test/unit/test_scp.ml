@@ -188,19 +188,21 @@ let () =
     (fun () -> rd (doc "(x 0 3)" "" "(minimize y)"));
   check_error "reader: text after the problem" ~at:(4, 22) ~frag:"after the end"
     (fun () -> rd (doc "(x 0 3)" "" "decide" ^ " x"));
+  check_error "reader: enumerate is refused (D-0280)" ~at:(4, 12)
+    ~frag:"does not enumerate" (fun () -> rd (doc "(x 0 3)" "" "enumerate"));
   check_error "reader: a variable named like an integer" ~at:(2, 13)
     ~frag:"reads as an integer" (fun () -> rd (doc "(-3 0 3)" "" "decide"));
   check_error "reader: a `;` comment" ~at:(3, 14) ~frag:"comment" (fun () ->
       rd (doc "(x 0 3)" "; c\n" "decide"));
   (* the accepted forms *)
   let m =
-    rd (doc "(x 0 3) (y -2 5) (b 0 1)" "(c1 lin_less_equal (2 x 3 y 4 5) 7)" "enumerate")
+    rd (doc "(x 0 3) (y -2 5) (b 0 1)" "(c1 lin_less_equal (2 x 3 y 4 5) 7)" "decide")
   in
   check "reader: a 0..1 variable is a Dbool, the others a range"
     (m.M.vars.(2).M.v_dom = M.Dbool && m.M.vars.(1).M.v_dom = M.Drange (-2, 5));
   check "reader: lin_less_equal folds its constant (7 - 4*5)"
     (ks m = [ M.Int_lin_le ([ (2, 0); (3, 1) ], -13) ]);
-  check "reader: enumerate is decide" (m.M.objective = M.Satisfy);
+  check "reader: decide is satisfaction" (m.M.objective = M.Satisfy);
   check "reader: every variable of the file is printed, in order"
     (m.M.output
     = [
