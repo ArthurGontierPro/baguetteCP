@@ -58,6 +58,19 @@ before you kill. In practice:
 - **Detached runs**: `(nohup setsid bash run.sh > run.log 2>&1 < /dev/null & echo $! > run.pid)`,
   then poll from fresh shells. `timeout`'s children survive a group kill, so a script that may
   need killing writes its own `$$` to a pidfile.
+- **A pidfile holds the PID of the process that must stop**, the loop or the script itself, and
+  not of a wrapper shell (`bash -c '...'`, an `ssh` session, a `nohup` that has not yet exec'd)
+  around it. Killing a wrapper leaves its child running: on 2026-11-30 an agent's scheduler ran
+  twice because the PID it had recorded and killed was the wrapper's. After writing the pidfile,
+  check it with `ps -o pid,pgid,args -p "$(cat run.pid)"`: the line must name your script. To
+  stop a script and everything it started, kill its own process group by number,
+  `kill -- -"$(cat run.pid)"` (the `setsid` above makes the script its group's leader), never by
+  name.
+- **Wait for the load before a campaign.** Read `uptime` and `ps -u arthur` first, and count the
+  runs already going against the 92 below. When campaigns already fill the node, do not start
+  yours alongside: wait until the load falls, or ask the orchestrator. A gate or a build that
+  has to run anyway uses the fewest jobs that will do (`-j 2` for a build that only checks a
+  binary).
 - **The user's own node rules come first.** They live in the global `~/.claude/CLAUDE.md` on the
   cluster's home ("Sur les nœuds de calcul"): at most 92 runs in parallel in all, each under a real
   memory limit (`systemd-run --user --scope -p MemoryMax=32G ...`); no `make -j` above 16; look at
@@ -93,6 +106,31 @@ binary. It does, in order:
    ("gate NN recorded").
 
 Launch it detached (section 3) and poll `gateNN.status`.
+
+**Gates are chained.** Since late November 2026 a new gate does not start while the previous one
+runs. It is launched through a two-line `/scratch/arthur/chainNN.sh`, which waits for the line
+`DONE` in the previous gate's `.status`, checking once a minute, then `exec`s `gateNN.sh` pinned
+to cores 84-95 (`taskset -c 84-95`), its output in `gateNN.log`:
+
+```sh
+while ! grep -q '^DONE' /scratch/arthur/gate160.status 2>/dev/null; do sleep 60; done
+cd /scratch/arthur && exec taskset -c 84-95 bash gate161.sh > gate161.log 2>&1
+```
+
+What follows from it:
+
+- **A gate clones the hub when it STARTS, not when it is queued.** It tests whatever `main` is
+  on `/cluster/arthur/baguette.git` at that moment, so push the merge before its gate's turn
+  comes, and read `gateNN.head` (the clone's `git log --oneline -1`) to know what was gated.
+  Two merges pushed while one gate waits are gated together by the next.
+- **The comparison binary is the previous gate's clone** (`OLD=` in the script). Do not delete
+  that clone while a later gate waits on it.
+- **`DONE` is written whatever the verdicts**: a failed `make check` or lane still ends with
+  `DONE`, so read the `rc=` lines, not the `DONE`. The one exit without it is a failed clone
+  (`clone failed` alone in the status), and then every later chain waits for ever: write the
+  `DONE` by hand after recording the failure, or relaunch the chain.
+- The chain's PID is the gate's once it has `exec`ed, so one pidfile (the chain's `$!`) stops
+  either, by its process group (section 3).
 
 ## 5. Re-recording a reference
 
