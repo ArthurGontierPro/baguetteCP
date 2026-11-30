@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M24-enumerate (open the milestone, rows only, the user's request of 2026-11-30) | docs/ROADMAP.md (append the M24-enumerate section at the end) | laptop-spec (Opus, laptop) | 2026-11-30 |
 
 ## Cross-session requests
 
