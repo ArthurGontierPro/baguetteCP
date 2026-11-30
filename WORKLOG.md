@@ -19,6 +19,7 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
+| M17-bench-series-T7 (row only: free search first, the user's decision) | docs/ROADMAP.md (the M17-bench-series-T7 row) | laptop-spec (Opus, laptop) | 2026-11-30 |
 
 ## Cross-session requests
 
