@@ -39042,3 +39042,116 @@ keeps it behind the switch until the user says.
 
 Revert the commit `D-0290: .opb reader comments under --proof-comments` on `wave135-opbcomment`.
 With the switch off nothing depends on it.
+
+## D-0279  [AUTONOME] The held-out comparison of `BAGUETTE_ARITH_SPLIT=bits` (D-0276) against `values`, with an `off-b` noise floor, in one interleaved campaign. `bits` does not pass the rule (net +1 verified with proof, 0 without) and the default stays `values`; where `bits` acts it wins the incumbents (share 0.62 to 0.67), elsewhere it is `off` run for run
+
+**Status**: DONE (agent-compare, branch `wave125-compare3`, measurement only, no `lib/` or `bin/` change). Measured
+2026-11-30 13:40 to 18:37 UTC on fataepyc-06 (the identity check after it). Scripts, tables and runs:
+`/cluster/arthur/baguette-results/compare3/` (README first). The question (orchestrator): should `bits` become the default?
+
+### 1. Set, files, binary
+
+- Set: D-0252's 400 held-out instances (`bench/tuning/heldout.lst`). Files: D-0267's re-flattened ones, reused because
+  `git diff d3874fc8 origin/main -- mznlib` is empty.
+- Arithmetic (D-0276's `arith_widths.py` over these files, `classes.tsv`): 92 instances post an `int_times`, `int_div` or
+  `int_abs`; 45 of them have only width-0/1 `int_times`/`int_div` (Boolean products and constants, no `int_abs`), 47 the
+  rest. `bits` changes the model on 54 (50 with a case variable of width 1, 4 above 1 023: arithmetic-target 4108 and 6872,
+  multiple-constant-multiplication CHEN99_28B and XU07_28); on the other 346 it keeps the values split everywhere.
+- Binary: `make release` of `wave125-compare3`, whose `lib/`, `bin/`, `mznlib/` equal `77b38d9` (gate 153 green: check,
+  diff 393/393, debug diff 377/377, scaling, DONE), md5 `f2f86cf9` (`f2f86cf928137de003c408cd21cd2b34`). Not comparable
+  with D-0267's binary (bulk removals, gap lines, bridge halves, the alldiff size rule, memory work since): no number here
+  is compared across campaigns.
+- Smoke (`smoke.txt`, 2 000 nodes): on carpet-cutting (width 1) `off` = `off-b`, `bits` different counters and `.opb`, three
+  proofs verified; on bacp-22 (no arithmetic) the three identical, verified; on multiple-constant-multiplication XU07_28
+  (case width 2 047) `bits` reaches 2 000 nodes and verifies while `values` stops at 256 nodes on the 300 s limit.
+
+### 2. Method
+
+Arms `off` and `off-b` (`BAGUETTE_ARITH_SPLIT=values`, the default) and `bits`, each `--no-proof` and with proof, 2 400
+runs; each instance's six runs adjacent, arm order rotated, mode order alternated. D-0267's settings (300 s,
+`--stats --max-heap-mb 8192`, scope `MemoryMax=32G`, outer timeout 420 s, veripb 3.0.2 3 600 s at 32G on every complete
+answer, proof deleted once checked). At most 40 of mine; user arthur's `main*` + `veripb` count stayed between 45 and 80
+(agent-deadline and others beside it), load 24 at launch, up to 96. The rule, D-0267's, fixed before the runs: `bits` passes
+iff in BOTH modes its net verified complete answers against `off` is at least 2 AND exceeds |net(`off-b` against `off`)|,
+with a share of at least 0.47.
+
+### 3. Results on the 400 (`tables.md`)
+
+| mode | arm | complete | verified | incumbent only | share vs off | wins/losses | complete +/- vs off |
+|---|---|---|---|---|---|---|---|
+| no proof | off | 108 | | 238 | | | |
+| no proof | off-b | 108 | | 237 | 0.496 | 29+/32- | +0/-0 |
+| no proof | bits | 108 | | 240 | 0.501 | 39+/38- | +1/-1 |
+| proof | off | 91 | 86 | 245 | | | |
+| proof | off-b | 92 | 87 | 244 | 0.504 | 26+/23- | +1/-0 (nmseq 99, SAT) |
+| proof | bits | 92 | 87 | 246 | 0.514 | 40+/29- | +1/-0 |
+
+`bits` gains 2020 hoist-benchmark-for-minizinc PU_2_8_1 (MIN) in both modes and loses 2016 maximum-dag 25_06 (MAX)
+without proof. Nothing else changes status.
+
+### 4. Where `bits` can act, and where it cannot
+
+| group (instances) | mode | off complete (verified) | bits complete (verified) | bits share vs off | wins/losses | off-b share |
+|---|---|---|---|---|---|---|
+| arithmetic (92) | no proof | 24 | 24 | 0.576 | 25+/11- | 0.500 |
+| arithmetic (92) | proof | 23 (22) | 24 (23) | 0.582 | 27+/12- | 0.527 |
+| only width-0/1 (45) | no proof | 13 | 13 | 0.611 | 19+/9- | 0.467 |
+| only width-0/1 (45) | proof | 12 (11) | 13 (12) | 0.667 | 22+/7- | 0.522 |
+| arithmetic, the rest (47) | no proof | 11 | 11 | 0.543 | 6+/2- | 0.532 |
+| arithmetic, the rest (47) | proof | 11 (11) | 11 (11) | 0.500 | 5+/5- | 0.532 |
+| bits acts (54) | no proof | 13 | 13 | 0.620 | 23+/10- | 0.472 |
+| bits acts (54) | proof | 12 (11) | 13 (12) | 0.657 | 26+/9- | 0.519 |
+| bits inert (346) | no proof | 95 | 95 | 0.483 | 16+/28- | 0.500 |
+| bits inert (346) | proof | 79 (75) | 79 (75) | 0.491 | 14+/20- | 0.501 |
+
+Where `bits` acts, it wins mostly by better incumbents at 300 s (23 to 26 wins against 9 to 10 losses, where `off-b`
+is 4+/7- and 5+/3-), concentrated on the Boolean products; it adds one complete answer (hoist) and loses one without proof
+(maximum-dag). Where it cannot act it must be `off`, and it is: at 2 000 nodes (`nodecheck.txt`) the 346 inert instances give identical stdout, counters, `.opb` and `.pbp` under both splits on 331, none differ, and 15 pairs are void because a run was cut by the 300 s clock or the heap before 2 000 nodes (D-0264). In the campaign itself, the 95 inert instances that both
+arms complete without proof have equal node counts, 95 of 95; the 16+/28- and 14+/20- there are time verdicts between
+identical searches (the `off-b` floor on the same group is 25+/25- and 21+/20-).
+
+### 5. Proofs
+
+| arm | complete answers with proof | VERIFIED | unverified (veripb's 3 600 s) | REJECTED |
+|---|---|---|---|---|
+| off | 91 | 86 | 5 | 0 |
+| off-b | 92 | 87 | 5 | 0 |
+| bits | 92 | 87 | 5 | 0 |
+
+`bits` leaves no proof less checked. veripb time `bits`/`off` on the 85 instances both verify (check over 0.5 s):
+geometric mean 0.988, median 1.000; on the 11 where `bits` acts, geometric mean 0.990, from 0.57 (gfd-schedule
+n85f3d50m8k20) and 0.59 (carpet-cutting test.01) to 1.33 (mspsp hard_03) and 2.83 (maximum-dag 25_04). D-0276's ×0.94 at
+equal nodes does not show as a net gain at equal time on this set.
+
+### 6. Runs over `--time-limit` by more than 5 s (wall of the solver process)
+
+| arm | no proof | with proof |
+|---|---|---|
+| off | 3: connect_0061 +18 s, connect_0018 +27 s, vrp-submission toy_D +125 s | 2: yumi-dynamic p_7 +6 s, whirlpool d30 +6 s |
+| off-b | 3: connect_0061 +17 s, connect_0018 +104 s, vrp-submission toy_D +125 s | 1: whirlpool d30 +6 s |
+| bits | 5: connect_0061 +16 s, connect_0018 +84 s, vrp-submission toy_D +120 s, arithmetic-target 4108 +70 s, 6872 +125 s | 1: whirlpool d30 +6 s |
+
+The +120 to +125 s runs are the outer `timeout 420` killing them (rc 124). So the overrun exists under the default too
+(connect and vrp-submission, both arms, every run of them without proof), and `bits` adds the two arithmetic-target
+instances, the case variables of width 41 080 and 68 720 that it writes in binary. With proof the overruns are 6 s.
+
+### 7. The rule, applied as written
+
+| mode | `bits` net | at least 2? | `off-b` floor | net above it? | share | verdict |
+|---|---|---|---|---|---|---|
+| with proof | +1 | no | 1 | no | 0.514 | fails |
+| without proof | 0 | no | 0 | no | 0.501 | fails |
+
+**`bits` does not pass; the default stays `values`.** Read plainly: on this heterogeneous set only 54 instances in 400
+give `bits` something to do; there it is clearly better at 300 s (share 0.62 and 0.66 against a floor of 0.47 to 0.52),
+it changes two complete answers in all, it leaves every proof as checkable, and it makes two arithmetic-target runs overrun
+the time limit. The rule, written for complete answers, cannot see an incumbent effect of this size on an eighth of the
+set. The choice the data leaves for the user: keep `values` (the rule's answer), or adopt `bits` on the strength of the
+incumbent gain where it acts and the absence of any loss elsewhere, after agent-deadline's fix of the overrun.
+
+### 8. Volume
+
+3.84 TB of `.opb` + `.pbp` by the 1 200 proof runs, plus the identity check's proofs (0.43 TB), each deleted once
+checked; nothing kept. /scratch on fataepyc-06 never fell under 10.1 TB free.
+
+**Revert**: nothing to revert (no default changed, no code changed).
