@@ -284,7 +284,7 @@ let clause_folded_into_pol e =
     | Explanation.Cut { e1 = a; e2 = b; c1 = _; c2 = _; _ } ->
         go ~in_pol:true a;
         go ~in_pol:true b
-    | Explanation.Combine { summands; divisor = _; _ } ->
+    | Explanation.Combine { divisor = _; _ } as c_ ->
         List.iter
           (function
             | Explanation.Term (_, e) -> go ~in_pol:true e
@@ -296,7 +296,7 @@ let clause_folded_into_pol e =
             | Explanation.Defining _ -> ()
             (* D-0275: a run of model rows, read expanded below *)
             | Explanation.Rows _ -> ())
-          (Explanation.expand_rows summands)
+          (Explanation.expand_rows c_)
     | _ -> ()
   in
   go ~in_pol:false e;
@@ -306,10 +306,10 @@ let classify obs store e =
   if Store.level store = 0 then obs.root_conflict <- true;
   if clause_folded_into_pol e then obs.clause_in_pol <- true;
   match Explanation.force e with
-  | Explanation.Combine
-      { summands = [ Explanation.Term (1, _); Explanation.Term (1, _) ]; divisor = 1; _ }
-    ->
-      obs.cross_conflict <- true
+  | Explanation.Combine { divisor = 1; _ } as c -> (
+      match Explanation.summands_list c with
+      | [ Explanation.Term (1, _); Explanation.Term (1, _) ] -> obs.cross_conflict <- true
+      | _ -> ())
   | _ -> ()
 
 module Probe_linear = struct

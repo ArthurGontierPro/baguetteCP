@@ -38622,3 +38622,228 @@ row the floor cites nothing, as before.
 ### 6. Reverting
 
 Revert `6fccfb1b` (the writer and its tests); the models can stay, they pass either way unstopped.
+
+## D-0284  M21-memory-T4: a WRITTEN `Combine`'s summands are an array. A node is built with its list and packed when it enters the hash-consing table. Byte-identical. whirlpool d29 at node 75: its summands 1 145 -> 393 MB, the table 1 918 -> 1 176 MB, live 3 991 -> 3 250 MB, peak RSS 6 389 -> 5 717 MB; instructions per node -2.9 % to +0.24 % over 29 lane runs. Packing every build (the first version) was refused: nmseq 395's peak RSS rose by 1 GB. The line stamp and a compact table measured and not built
+
+**Status**: DONE on `wave129-summand` (agent-summand, 2026-11-30), not merged. Not [AUTONOME]: the
+user asked for this on 2026-11-30 ("si une datastructure parait mieux, il faut la tester et
+l'utiliser si elle est mieux en pratique"), `Explanation.t` keeps its constructors, and the
+change is in one constructor's fields (the user's condition in the ROADMAP row). Base: origin/main
+`d6f2086f`. Commits: `253c1ec2` (every build packed), `2e95718c` (+ a hit allocates no array),
+`e353dc21` (only the written nodes packed, the code adopted), `6abb7c53` (two comments, the
+ROADMAP row, WORKLOG), then this record's commit. Release binaries (`dune build --profile release`), md5:
+
+| tag | code | release md5 | probe md5 |
+|---|---|---|---|
+| base | origin/main `d6f2086f` | `3f75df2ce83260a133174f2997fedf37` | `961b01b0` |
+| new1 | `253c1ec2`, every build packed | `2e2d620e729e25f19db5b248c9985ad0` | `5c212380` (crashed, see section 5) |
+| new2 | `2e95718c`, + a build the table answers allocates no array | `13c7904da253fd2491db652f818b2e7a` | `0a20bfe5` |
+| new3 | `e353dc21`, only the written nodes packed (ADOPTED) | `07df6bc4e714dff57bfb8e2416138fae` | `299e88c3` |
+| final | `6abb7c53` and this record's commit (comments and documents only over new3) | `510d6b71d0f017474e14e40b85ba4ec6` (1 216 test-model runs identical to base, `cmp_final2.txt`) | |
+
+The probe is D-0277's (`memprobe_head2.patch`, `census.patch`, `tablecensus_*.patch`,
+`bench/hashcons/tparts.patch`), adapted to the array: `tparts` charges `combine.array` where it
+charged `combine.cell`, and the census walks the array (`tablecensus_main`) and counts through
+`summands_iter` (`tablecensus_lib`). The adapted patches and every script and run are in
+`/cluster/arthur/baguette-results/summand/` (README first).
+
+### 1. Context
+
+D-0277 section 6 left the summand list as the largest part of a written node: on whirlpool d29 at
+node 75 the hash-consing table's 1.38 M `Combine`s held 47.7 M summands in 1 145 MB of list
+cells, 24 bytes a summand, against 8 for an array slot; predicted about 760 MB less. It also left
+the line stamp (171 MB) and an exact compact table (D-0275 section 7a) as designs with reasons
+against them, to be re-examined with numbers.
+
+### 2. What was built (adopted: new3)
+
+THE LAYOUT. `Combine` has two fields where it had one: `pieces`, the canonical list the producer
+handed to `Explanation.combine`, and `packed`, an array of the same summands in the same order.
+A node is built with its list (`packed` is the shared empty array). When it enters the
+hash-consing table (`hc_enter`, its line written) `Explanation.pack` copies the list into the
+array and drops the list. D-0277's pooling of `Weaken` pairs then rewrites a packed element in
+place, with an equal summand.
+
+THE INVARIANT. Exactly one of the two fields is non-empty; `pieces = []` iff the node was
+packed, which happens once and is never undone. The array belongs to its node.
+
+THE READERS. Outside `explanation.ml` nothing names the fields: `summands_iter`,
+`summands_exists`, `summands_for_all`, `summands_list` and `expand_rows` read either field from
+the first summand to the last. `Justify.combine_line`, `emit_bits_combine`, `ladder_part`, the
+`Resolve` parts, `is_bits_derivation`, `Pb_analysis.cited_ids`, `Search.weakened_row_only` and
+`Store.reverse_owners` take the node instead of its list; the tests match through
+`summands_list`. 21 files matched the field before; 10 changed (5 in `lib/`, 5 tests): the
+propagators build their summand lists as before and are untouched.
+
+WHY EVERY BYTE IS THE SAME. Each reader reads the same sequence in the same order. The hash is
+the same fold over either field (`summands_hash_l` at the build, `summands_hash` over an array),
+and the table's equality compares two sequences element by element whatever field each is in
+(`same_sequence`, over `same_summands`, `same_summands_l`, `same_summands_ll`), so every build is
+answered as before. Checked: 1 216 test-model runs (304 models, free and fixed search, with and
+without proof: stdout, rc, `.opb`, `.pbp`, the `--stats` counters) identical to base for new1,
+new2 and new3; the per-node runs below identical in `.opb`, `.pbp` and stdout; the NB runs of
+section 3 the same proof sizes and stdout; both differential passes equal to the reference.
+
+### 3. The heap
+
+The instances of D-0277 and D-0265's proof kind, proof, no heap budget, `MemoryMax=48G`. NB: the
+release binary at a node limit (peak RSS of `/usr/bin/time`, at equal nodes); PB: the probe
+binary, a full major and the census at the node named (live words, the table by part, the
+`expl.hashcons` kind).
+
+| instance | node | peak RSS NB (MB) | wall NB | nodes NB | live at probe (MB) | table (MB) | its Combine summands (MB) | `expl.hashcons` (MB) |
+|---|---|---|---|---|---|---|---|---|
+| 2020_whirlpool_d29 | atnode75 | 6389 -> 5717 | 5:33.06 -> 5:27.91 | 76 -> 76 | 3991 -> 3250 | 1918 -> 1176 | 1145 -> 393 | 2167 -> 1425 |
+| 2013_nmseq_395 | atnode9 | 3554 -> 3555 | 3:56.04 -> 4:09.78 | 10 -> 10 | 1414 -> 1414 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| 2017_crosswords_grid-23.10_dict-35 | atnode30 | 5334 -> 5360 | 3:52.60 -> 3:52.39 | 31 -> 31 | 2423 -> 2422 | 0 -> 0 | 0 -> 0 | 51 -> 51 |
+| 2017_crosswords_grid-19.05_dict-80 | atnode176 | 25 773 -> 26 122 (time limit, see below) | 40:09 -> 40:06 | 176 -> 176 | 3899 -> 3899 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| 2013_black-hole_18 | atnode200 | 1319 -> 1293 | 1:30.28 -> 1:25.77 | 201 -> 201 | 321 -> 306 | 50 -> 37 | 23 -> 9 | 77 -> 63 |
+| 2020_whirlpool_d12 | atnode2000 | 2415 -> 1959 | 6:02.72 -> 6:44.28 | 2001 -> 2001 | 811 -> 738 | 8 -> 7 | 2 -> 1 | 710 -> 637 |
+
+d29 by part (MB), base against new3 (the other parts are equal, see `tables/d29_parts.md`):
+`Combine` summands 1 145 -> 393 (47.7 M summands, 8 bytes each plus a header per node), node
+blocks 182 -> 193 (the second field, 8 bytes a node), table 1 918 -> 1 176, bytes per written
+node 448 -> 275, `expl.hashcons` 2 167 -> 1 425. The prediction was 760 MB; measured 741.
+
+On d12 the live heap falls 73 MB though its table is 7 MB: d12's `expl.hashcons` kind (the trees
+the table reaches first, 637 MB) holds packed nodes beyond the table's own parts. nmseq and
+crosswords 23.10 do not change: nmseq's table is empty at node 9, and crosswords 23.10's was
+wiped (D-0277 section 2).
+
+CROSSWORDS 19 (19.05, dict-80), run alone. The probe at node 176 (reached in 225 s, before the
+first conflict) sees the same live heap (3 899 MB) and an empty table on both. The NB arm, node
+limit 176 and a 2 400 s time limit, never leaves node 176: its first conflict traces every entry
+since the root and both binaries are stopped by the time limit inside that trace. In the same 40
+minutes base wrote 43.9 GB of proof at a peak of 25 773 MB, new3 48.3 GB (10 % further into the
+trace) at 26 122 MB (+1.4 %); the promoted words 11.9 G -> 12.9 G over the same span. So at equal
+time the peak is within the progress made, and the instance is not one the array helps: its
+table is wiped at every level it backtracks, and its heap is the trace (D-0277 section 8). Both
+proofs (44 and 48 GB) were deleted after their size and md5 were taken.
+
+### 4. Time per node
+
+Instructions per node, `perf stat -e instructions:u`, (I(N) - I(1)) / (N - 1), and the GC's
+allocated words per node (`OCAMLRUNPARAM=v=0x400`), base against new3, release binaries; the
+same binary moves by about 0.2 % between budgets (D-0277 section 11).
+
+| instance | proof | search | N | M instructions per node, base | new3 | allocated words per node, base | new3 | peak RSS MB, base | new3 | output |
+|---|---|---|---|---|---|---|---|---|---|---|
+| handball12 | yes | free | 3000 | 46.966 | -1.04 % | 1032238 | +2.35 % | 712 | 705 | same |
+| handball12 | yes | fixed | 3000 | 54.675 | -1.40 % | 1112442 | +1.94 % | 652 | 647 | same |
+| handball12 | no | free | 3000 | 13.313 | -0.01 % | 251001 | +0.02 % | 304 | 301 | same |
+| handball12 | no | fixed | 3000 | 11.176 | +0.00 % | 243945 | +0.01 % | 283 | 282 | same |
+| costas13 | yes | free | 3000 | 0.707 | +0.24 % | 18792 | +2.53 % | 60 | 58 | same |
+| costas13 | yes | fixed | 3000 | 4.237 | -0.11 % | 104982 | +2.35 % | 87 | 84 | same |
+| costas13 | no | free | 3000 | 0.190 | -0.04 % | 4107 | +0.04 % | 43 | 43 | same |
+| costas13 | no | fixed | 3000 | 1.375 | -0.05 % | 26166 | +0.03 % | 51 | 51 | same |
+| blackhole9 | yes | free | 40 | 6501.915 | -0.09 % | 59622906 | +0.44 % | 1080 | 1003 | same |
+| blackhole9 | yes | fixed | 40 | 7431.170 | -0.24 % | 65946616 | +0.45 % | 1111 | 1056 | same |
+| blackhole9 | no | free | 40 | 1977.678 | -0.01 % | 33262872 | +0.00 % | 282 | 281 | same |
+| blackhole9 | no | fixed | 40 | 2165.883 | -0.00 % | 36756173 | +0.00 % | 290 | 290 | same |
+| cw0504 | yes | free | 500 | 1914.567 | -1.50 % | 57136993 | -2.47 % | 685 | 709 | same |
+| cw0504 | yes | fixed | 500 | 2785.773 | -1.51 % | 81832460 | -2.45 % | 719 | 710 | same |
+| cw0504 | no | free | 500 | 416.885 | +0.00 % | 7402781 | +0.00 % | 267 | 267 | same |
+| cw0504 | no | fixed | 500 | 615.990 | +0.00 % | 10948403 | +0.00 % | 282 | 282 | same |
+| cyclic6 | yes | free | 20000 | 2.640 | -0.79 % | 81654 | +0.66 % | 100 | 100 | same |
+| cyclic6 | yes | fixed | 20000 | 9.832 | -0.66 % | 302466 | +1.15 % | 139 | 136 | same |
+| cyclic6 | no | free | 20000 | 0.524 | -0.01 % | 10823 | +0.01 % | 63 | 61 | same |
+| cyclic6 | no | fixed | 20000 | 1.761 | +0.00 % | 32656 | +0.00 % | 79 | 79 | same |
+| rcpsp11 | yes | free | 20000 | 11.113 | -0.71 % | 290346 | +5.34 % | 189 | 175 | same |
+| rcpsp11 | yes | fixed | 20000 | 8.993 | -0.42 % | 202832 | +3.76 % | 180 | 177 | same |
+| rcpsp11 | no | free | 20000 | 2.442 | +0.00 % | 49125 | +0.00 % | 90 | 91 | same |
+| rcpsp11 | no | fixed | 20000 | 4.056 | +0.00 % | 64940 | +0.00 % | 109 | 109 | same |
+| wlp02 | yes | free | 300 | 275.452 | +0.01 % | 3543128 | +0.00 % | 2961 | 2962 | same |
+| wlp02 | no | free | 300 | 281.904 | -0.01 % | 3539759 | +0.00 % | 2688 | 2684 | same |
+| tdtsp2025 | yes | free | 100 | 5027.094 | -2.85 % | 200650937 | -3.52 % | 882 | 826 | same |
+| tdtsp2025 | no | free | 100 | 113.490 | -0.00 % | 1521297 | +0.00 % | 177 | 177 | same |
+| d12 | yes | free | 1000 | 968.911 | -0.87 % | 29481834 | +2.51 % | 2304 | 1868 | same |
+
+No line rises beyond the 1 % of the criterion; the largest rise is costas13's free search with
+the proof, +0.24 % (the pack of each written node, on a table of a few thousand nodes). The runs
+with the proof fall by up to 2.9 %: the table compares arrays where it walked lists (44.2 M hits
+on d29 in 75 nodes, each comparing every summand), and the promoted words fall with the cells.
+The allocated words rise by up to 5.3 % (rcpsp11): the pack's array per written node and
+`summands_list` on a packed node (the bits arm, the debug walks); those are minor-heap words.
+Without the proof nothing moves (the table is empty; under 0.05 %). For the record, the
+first two versions on the same runs: new1 -2.9 % to +0.68 %, new2 -3.1 % to +0.17 %.
+
+`scripts/scaling_lane.sh -j 5` on the final code: ok, every line within its threshold (H_qr72 noproof and proof, rcpsp_11 noproof, parity 48 noproof and proof).
+
+### 5. Two versions measured and not adopted
+
+NEW1, EVERY BUILD PACKED (`253c1ec2`). `combine` made the array at every build. The table is the
+same as new3's, but on 2013_nmseq_395 at 10 nodes the peak RSS rose 3 554 -> 4 581 MB: the bits
+arm's row derivations hold one `Linear_term` per term of a row (396 there), an array of more than
+256 words is allocated straight in the major heap, and its initialisation records every young
+summand it points to, so the next minor collection promotes the whole young tree, which then
+dies in the major heap. The GC's counters say it: promoted words 329 M -> 977 M, major words
+533 M -> 1 244 M, top of heap 430 M -> 554 M words. Its census probe also crashed (rc 139) at the
+probe point, a probe walker that read the array as a list (`tablecensus_main.patch`); fixed in
+the adapted patch, not a solver fault (the release binary ran every instance to its node limit).
+
+NEW2, A HIT ALLOCATES NO ARRAY (`2e95718c`). `combine` hashed the list and looked it up in the
+table before making the array (`Hc.find_combine`), so only a miss paid it. Faster than new3 on
+the alldiff runs (to -2.05 % per node on rcpsp11) but nmseq's peak is new1's (4 572 MB): the wide
+derivations are misses. Refused for that.
+
+THE ORCHESTRATOR'S METHOD, building arrays at the construction sites, was not taken: the producers
+assemble their summands with `::`, `@` and `List.concat_map` over helpers that return lists
+(alldiff, gcc and cumulative's `*_summands`, `cite_rows`), so an array built there pays an
+intermediate per piece or an imperative builder at some forty sites, and it would still put a
+wide derivation in the major heap at its build, which is new1's fault. With new3 a build pays
+exactly what it paid on main (its list), and only a node that is kept pays its array, once.
+
+### 6. The line stamp and the compact table, re-examined
+
+THE LINE (D-0277 section 6). A written node's `Line { cid; level; epoch; owner }` is 40 bytes:
+171 MB on d29 (4.27 M written nodes), 5.3 % of new3's live heap there; 5.0 MB on black-hole 18
+(125 729 nodes), 1.4 MB on d12. D-0277's shared stamp makes it 24 bytes: 68 MB on d29, 2.1 % of
+its live heap, under 0.3 % elsewhere. Moving `cid` and a stamp into the node's own fields would
+save at most the 171 MB, but a word more on every node built, written or not, and the `line`
+record is the one a thunk keeps too and `Justify.live` reads; neither is built here. The number
+that would change this is a population whose tables are as large as d29's: today it is one
+instance of eight.
+
+THE COMPACT TABLE (D-0275 section 7a). Its two reasons stand, measured on new3: a hit must return
+the stored node, which later builds cite by identity (44.2 M hits on d29 in 75 nodes), and a
+node cannot drop its tree, because whoever holds it may write it again after a wipe (1 535
+re-emissions in 30 nodes on crosswords 23.10, as in D-0277). What a table could still compact
+without dropping anything is its bucket structure, one 3-word list cell per node: 103 MB on d29,
+of which an open-addressing array at load one half would save about two thirds, 68 MB (2 %). Not
+built. The strong-hash key was not built (refused by rule, D-0277 section 6).
+
+### 7. Cost in clarity
+
+Two fields where there was one, and five reading functions instead of a field: a reader of a
+`Combine` cannot pattern-match its summands any more (the tests' shape checks match
+`summands_list`). The table's walks exist over both layouts (`summands_hash`/`_l`,
+`same_summands`/`_l`/`_ll`, `same_sequence`). A word per `Combine`. The layout, its invariant
+and the argument are in `explanation.ml`'s header and the section "a written `Combine`'s
+summands are an ARRAY" above `combine`, and in ARCHITECTURE section 4.
+
+### 8. Checked
+
+On `e353dc21` (the dev build, md5 `b55349f1`; the final commit differs by two comments), from
+`/cluster/arthur/baguette-results/summand/checks/`:
+
+| check | result |
+|---|---|
+| `dune build --root . bin/` | ok |
+| `scripts/check_fmt.sh` | clean |
+| `python3 scripts/check_test_widths.py` | no wide declared domain |
+| `dune runtest --root . --force -j 4` under `ulimit -v 4000000` | 5 839 ok, 0 FAIL, peak RSS 176 MB |
+| `scripts/run_model_tests.sh` | 304 passed, 0 failed (and the `--bits-above none` and restart passes) |
+| `scripts/free_model_tests.sh` | 304 passed |
+| `scripts/check_determinism.sh` | 608 model runs and 8 real-instance runs identical (two GC settings) |
+| `scripts/run_scp_tests.sh` | 25 passed, 0 failed |
+| diff lane `--tier all -j 5` | 393 of 393 runs equal the reference (bool 96/96, int 297/297) |
+| diff lane `--debug --tier all -j 5` | 377 of 377 runs equal (bool 96/96, int 281/281) |
+| `scripts/scaling_lane.sh -j 5` | ok, every line within its threshold |
+
+The lanes ran at `-j 5`, not 8, to keep this agent at six processes on the loaded node (the
+crosswords 19 run beside them); the parallelism moves no result.
+
+### 9. How to revert
+
+`git revert` of `e353dc21`, `2e95718c` and `253c1ec2` (in that order) gives main's list back; no
+other file depends on the fields.
