@@ -1739,3 +1739,13 @@ let emit_concluding ctx ~(concludes : Reason.fact option) (e : Explanation.t) : 
       | Explanation.Deferred _
       | Explanation.Resolve { parts = _; _ } ->
           emit ctx e)
+
+(* The internals the unit tests reach (the interface says so). *)
+module For_tests = struct
+  let defining_line = defining_line
+  let defining_lit = defining_lit
+  let remembered = remembered
+  let emit_rup_clause = emit_rup_clause
+  let resolve_clause = resolve_clause
+  let emit_concluding = emit_concluding
+end

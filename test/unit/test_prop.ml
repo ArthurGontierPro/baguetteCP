@@ -7563,7 +7563,7 @@ let test_bits_maxmin_rules () =
           check
             (title ^ ": n + 1 parts (one per operand, then the selector clause)")
             (List.length parts = 3);
-          let derived = sorted (Justify.resolve_clause parts) in
+          let derived = sorted (Justify.For_tests.resolve_clause parts) in
           check (title ^ ": it derives C_v, literal for literal") (derived = clause);
           check
             (title ^ ": ... the very clause the per-value twin cites")
@@ -7747,7 +7747,7 @@ let test_bits_ne_rules () =
       | Explanation.Resolve { parts; _ }, Explanation.Clause { lits = twin_lits; _ } ->
           check "bits ne: two parts, the A half and the B half" (List.length parts = 2);
           check "bits ne: the derived clause is the twin's nogood, literal for literal"
-            (sorted (Justify.resolve_clause parts) = sorted twin_lits
+            (sorted (Justify.For_tests.resolve_clause parts) = sorted twin_lits
             && sorted twin_lits = [ "x_ge_4"; "y_ge_3"; "~x_ge_3"; "~y_ge_2" ]);
           check "bits ne: D-0026, the reason and the derivation agree"
             (Store.For_tests.agreement_holds store
@@ -7878,7 +7878,7 @@ let test_bits_reif_rules () =
         check (title ^ ": two parts, the A half and the B half") (List.length parts = 2);
         check
           (title ^ ": the derived clause is the twin's nogood, literal for literal")
-          (sorted (Justify.resolve_clause parts) = sorted twin_lits
+          (sorted (Justify.For_tests.resolve_clause parts) = sorted twin_lits
           && sorted twin_lits = List.sort compare expect);
         check
           (title ^ ": D-0026, the reason and the derivation agree")
