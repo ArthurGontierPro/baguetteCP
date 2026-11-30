@@ -19,7 +19,6 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M17-bench-series-T7 (row only: the comparison table in the README, fair by search) | docs/ROADMAP.md (one row in M17-bench-series) | laptop-spec (Opus, laptop) | 2026-11-30 |
 
 ## Cross-session requests
 
@@ -507,6 +506,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M17-bench-series-T7 (row written, TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: the README comparison table against GCS and Chuffed, regenerated at each series, fair by search, with a row for instances whose globals are decomposed. GCS and Chuffed were run only in fixed search (D-0211); free arms needed. FOR THE ORCHESTRATOR. |
 | M24-enumerate (milestone opened, rows T0 to T5, all TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: useful, not vital unless the Challenge needs it, so T0 asks that first. Built on D-0280 section 4 (GCS's enumeration proof). No code. |
 | M23-inputs-T6 (D-0280: `.scp` in SPEC section 1 for the end-to-end verification, `enumerate` refused) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision. SPEC section 1 paragraph, `reader.ml` refuses `enumerate` (exit 2), usage text, unit test, `frame_enumerate_sat` removed. Laptop checks: test_scp 54 ok, `run_scp_tests.sh` 25/25 VERIFIED. The node gate is the orchestrator's next one. D-0280 section 4 reads GCS's enumeration proof. |
 | M17-bench-series (D-0266, the Challenge series on main `676ebd0` after D-0261) | agent-series3 (`wave111-series3`, not merged) | 2026-11-30 | **D-0266 [AUTONOME].** Binary `aedfd1c6`, fataepyc-07, re-flattened (757 of 1 575 differ outside comments, same 25 fail). Letters follow the default: A free+proof 375 + 105 verified (D-0227's B 356 + 98), B `--fixed-search`+proof 339 + 81 (D-0227's A 311 + 79), C 452 + 122, D 413 + 97 unverified. Score 6 573 / 4 771 / 7 204 / 5 364. 0 rejected. 28.4 TB of proof written and deleted. README section and HISTORY rows (series and factor lane) regenerated |
