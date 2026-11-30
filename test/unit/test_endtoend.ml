@@ -3839,6 +3839,709 @@ let test_m22t5_write_failure_cli () =
            did not run";
       m9_rm_rf dir
 
+(* D-0295 (M22-review-T10): the command line as a table ([cli_options] in bin/main.ml).
+   Two checks. (a) Every command line below exits as origin/main's binary did when the
+   table was written, with the same first stderr line (the refusal's own message; a
+   `limit:` line up to its clock readings) and the usage text exactly when it printed it:
+   options alone, with a bad or a missing value, repeated, the contradictions in both
+   orders, unknown options, two models, no model, and the environment variables with good
+   and bad values. Expected values were taken from that base binary (D-0295 section 3),
+   on this lane's own two models. (b) The table and the hand-written usage text name the
+   same options: every name in the table but `-h` and `--help` is in the usage text, and
+   every option the usage text names is in the table. *)
+let d0295_sat_src = m7t32_sat_src
+let d0295_opt_src = fz_optimisation_model
+
+let d0295_cli_cases =
+  [
+    ("", "--proof-comments --proof pp s.fzn", 0, "", false);
+    ("", "--proof-comments --proof pp o.fzn", 0, "", false);
+    ("", "--proof-comments", 2, "", true);
+    ( "",
+      "--all s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ("", "--all o.fzn", 0, "", false);
+    ("", "--all", 2, "", true);
+    ("", "--no-proof s.fzn", 0, "", false);
+    ("", "--no-proof o.fzn", 0, "", false);
+    ("", "--no-proof", 2, "", true);
+    ("", "--e2e --proof pp s.fzn", 0, "", false);
+    ("", "--e2e --proof pp o.fzn", 0, "", false);
+    ( "",
+      "--e2e",
+      2,
+      "baguette: --e2e writes a proof to be checked against cake_pb_cp's .opb, so it \
+       needs --proof PREFIX.",
+      false );
+    ("", "--fixed-search s.fzn", 0, "", false);
+    ("", "--fixed-search o.fzn", 0, "", false);
+    ("", "--fixed-search", 2, "", true);
+    ("", "--phase-saving s.fzn", 0, "", false);
+    ("", "--phase-saving o.fzn", 0, "", false);
+    ("", "--phase-saving", 2, "", true);
+    ("", "--reuse-trail s.fzn", 0, "", false);
+    ("", "--reuse-trail", 2, "", true);
+    ("", "--cdcl", 2, "", true);
+    ( "",
+      "-a s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ("", "-a", 2, "", true);
+    ("", "-i", 2, "", true);
+    ("", "-f", 2, "", true);
+    ( "",
+      "-v s.fzn",
+      0,
+      "baguette: -v: search=alternate restarts=luby:100 phase-saving=true \
+       time-limit=none threads=1 improving-solutions=every-one (printed anyway)",
+      false );
+    ( "",
+      "-v o.fzn",
+      0,
+      "baguette: -v: search=alternate restarts=luby:100 phase-saving=true \
+       time-limit=none threads=1 improving-solutions=every-one (printed anyway)",
+      false );
+    ("", "-v", 2, "", true);
+    ("", "-h s.fzn", 2, "", true);
+    ("", "-h o.fzn", 2, "", true);
+    ("", "-h", 2, "", true);
+    ("", "--help s.fzn", 2, "", true);
+    ("", "--help o.fzn", 2, "", true);
+    ("", "--help", 2, "", true);
+    ("", "s.fzn --proof", 2, "", true);
+    ( "",
+      "--max-order-width abc s.fzn",
+      2,
+      "--max-order-width: \"abc\" is not a limit. Give a non-negative integer, or `none` \
+       for no limit.",
+      true );
+    ( "",
+      "--max-order-width -1 s.fzn",
+      2,
+      "--max-order-width: \"-1\" is not a limit. Give a non-negative integer, or `none` \
+       for no limit.",
+      true );
+    ("", "s.fzn --max-order-width", 2, "", true);
+    ( "",
+      "--max-direct-values x s.fzn",
+      2,
+      "--max-direct-values: \"x\" is not a limit. Give a non-negative integer, or `none` \
+       for no limit.",
+      true );
+    ("", "s.fzn --max-direct-values", 2, "", true);
+    ( "",
+      "--width-warn 1e3 s.fzn",
+      2,
+      "--width-warn: \"1e3\" is not a limit. Give a non-negative integer, or `none` for \
+       no limit.",
+      true );
+    ("", "s.fzn --width-warn", 2, "", true);
+    ( "",
+      "--max-encoding-clauses many s.fzn",
+      2,
+      "--max-encoding-clauses: \"many\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ("", "s.fzn --max-encoding-clauses", 2, "", true);
+    ( "",
+      "--max-heap-mb -5 s.fzn",
+      2,
+      "--max-heap-mb: \"-5\" is not a limit. Give a non-negative integer, or `none` for \
+       no limit.",
+      true );
+    ("", "s.fzn --max-heap-mb", 2, "", true);
+    ( "",
+      "--bits-above w s.fzn",
+      2,
+      "--bits-above: \"w\" is not a limit. Give a non-negative integer, or `none` for no \
+       limit.",
+      true );
+    ("", "s.fzn --bits-above", 2, "", true);
+    ("", "--time-limit 0 s.fzn", 0, "limit: reached time-limit=0s", false);
+    ( "",
+      "--time-limit -1 s.fzn",
+      2,
+      "--time-limit: \"-1\" is not a number of seconds. Give a non-negative number.",
+      true );
+    ( "",
+      "--time-limit inf s.fzn",
+      2,
+      "--time-limit: \"inf\" is not a number of seconds. Give a non-negative number.",
+      true );
+    ( "",
+      "--time-limit nan s.fzn",
+      2,
+      "--time-limit: \"nan\" is not a number of seconds. Give a non-negative number.",
+      true );
+    ( "",
+      "--time-limit abc s.fzn",
+      2,
+      "--time-limit: \"abc\" is not a number of seconds. Give a non-negative number.",
+      true );
+    ("", "s.fzn --time-limit", 2, "", true);
+    ( "",
+      "--restarts bogus s.fzn",
+      2,
+      "--restarts: \"bogus\" is not a restart policy: none | luby[:U] | geom[:U[:F]] | \
+       lbd[:W[:K]] | stable[:U]",
+      true );
+    ( "",
+      "--restarts luby:x s.fzn",
+      2,
+      "--restarts: the Luby unit \"x\" is not an integer >= 1",
+      true );
+    ("", "s.fzn --restarts", 2, "", true);
+    ( "",
+      "--search random s.fzn",
+      2,
+      "--search: \"random\" is not annotation, activity or alternate",
+      true );
+    ("", "s.fzn --search", 2, "", true);
+    ("", "--cdcl --chrono -1 s.fzn", 2, "--chrono: \"-1\" is not a level count >= 0", true);
+    ("", "--cdcl --chrono x s.fzn", 2, "--chrono: \"x\" is not a level count >= 0", true);
+    ("", "s.fzn --chrono", 2, "", true);
+    ( "",
+      "--chrono 0 --chrono 0 s.fzn",
+      2,
+      "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
+       needs --cdcl (or BAGUETTE_CDCL=1).",
+      false );
+    ( "",
+      "-n 3 s.fzn",
+      3,
+      "baguette: -n 3 on a satisfaction model is not implemented: the search stops at \
+       the first solution, and the proof has no shape yet for \"no other solution\" \
+       (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run without it.",
+      false );
+    ("", "-n 0 s.fzn", 2, "-n: \"0\" is not a positive integer.", true);
+    ("", "-n x s.fzn", 2, "-n: \"x\" is not a positive integer.", true);
+    ("", "s.fzn -n", 2, "", true);
+    ("", "-t 0 s.fzn", 0, "limit: reached time-limit=0s", false);
+    ( "",
+      "-t -5 s.fzn",
+      2,
+      "-t: \"-5\" is not a time limit in milliseconds (a non-negative integer).",
+      true );
+    ( "",
+      "-t 1.5 s.fzn",
+      2,
+      "-t: \"1.5\" is not a time limit in milliseconds (a non-negative integer).",
+      true );
+    ("", "s.fzn -t", 2, "", true);
+    ("", "-r x s.fzn", 2, "-r: \"x\" is not an integer seed.", true);
+    ("", "s.fzn -r", 2, "", true);
+    ("", "-p 0 s.fzn", 2, "-p: \"0\" is not a positive integer.", true);
+    ("", "-p x s.fzn", 2, "-p: \"x\" is not a positive integer.", true);
+    ("", "s.fzn -p", 2, "", true);
+    ( "",
+      "--no-proof --proof pp s.fzn",
+      2,
+      "baguette: --no-proof and --proof PREFIX contradict each other: one asks for no \
+       proof and the other for where to write it. Give one of them.",
+      false );
+    ( "",
+      "--proof pp --no-proof s.fzn",
+      2,
+      "baguette: --no-proof and --proof PREFIX contradict each other: one asks for no \
+       proof and the other for where to write it. Give one of them.",
+      false );
+    ( "",
+      "--no-proof --proof pp o.fzn",
+      2,
+      "baguette: --no-proof and --proof PREFIX contradict each other: one asks for no \
+       proof and the other for where to write it. Give one of them.",
+      false );
+    ( "",
+      "--proof pp --no-proof o.fzn",
+      2,
+      "baguette: --no-proof and --proof PREFIX contradict each other: one asks for no \
+       proof and the other for where to write it. Give one of them.",
+      false );
+    ( "",
+      "-f --fixed-search s.fzn",
+      2,
+      "baguette: -f (the free search) and --fixed-search (the fixed search) contradict \
+       each other. Give one.",
+      false );
+    ( "",
+      "--fixed-search -f s.fzn",
+      2,
+      "baguette: -f (the free search) and --fixed-search (the fixed search) contradict \
+       each other. Give one.",
+      false );
+    ( "",
+      "-f --fixed-search o.fzn",
+      2,
+      "baguette: -f (the free search) and --fixed-search (the fixed search) contradict \
+       each other. Give one.",
+      false );
+    ( "",
+      "--fixed-search -f o.fzn",
+      2,
+      "baguette: -f (the free search) and --fixed-search (the fixed search) contradict \
+       each other. Give one.",
+      false );
+    ( "",
+      "--e2e --no-proof s.fzn",
+      2,
+      "baguette: --e2e writes a proof to be checked against cake_pb_cp's .opb, so it \
+       needs --proof PREFIX.",
+      false );
+    ( "",
+      "--no-proof --e2e s.fzn",
+      2,
+      "baguette: --e2e writes a proof to be checked against cake_pb_cp's .opb, so it \
+       needs --proof PREFIX.",
+      false );
+    ( "",
+      "--e2e --no-proof o.fzn",
+      2,
+      "baguette: --e2e writes a proof to be checked against cake_pb_cp's .opb, so it \
+       needs --proof PREFIX.",
+      false );
+    ( "",
+      "--no-proof --e2e o.fzn",
+      2,
+      "baguette: --e2e writes a proof to be checked against cake_pb_cp's .opb, so it \
+       needs --proof PREFIX.",
+      false );
+    ( "",
+      "-a -n 2 s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ( "",
+      "-n 2 -a s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ( "",
+      "-i -a s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ( "",
+      "-a -i s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ( "",
+      "--all -i s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ( "",
+      "-i --all s.fzn",
+      3,
+      "baguette: every solution (-a, --all) on a satisfaction model is not implemented: \
+       the search stops at the first solution, and the proof has no shape yet for \"no \
+       other solution\" (VeriPB's solx needs a preserved set; M7-T32, D-0150). Re-run \
+       without it.",
+      false );
+    ( "",
+      "--max-order-width 2 --bits-above none s.fzn",
+      3,
+      "s.fzn:1:1: error: variable `a` is declared over 1..4, a width of 3, and \
+       baguette's limit is 2. Every integer variable is given the order encoding \
+       eagerly, so a declared width of w costs w-1 ladder clauses in the .opb before any \
+       constraint is posted, and makes every justification that cancels this variable's \
+       contribution Theta(w) literals long. Measured: two variables declared 0..999999 \
+       produce a 156 MB .opb and a single 29.8 MB proof line, for a model that is \
+       infeasible by inspection -- a proof the checker accepts and nobody can store or \
+       review. This model is legal FlatZinc; the limit is baguette's, and refusing is \
+       deliberate rather than a defect. Narrow the declared domain, or rescale the model \
+       so the same question fits a smaller one. M7-T1: this refusal is OFF by default; \
+       you are seeing it because a width limit was asked for with --max-order-width or \
+       BAGUETTE_MAX_ORDER_WIDTH.",
+      false );
+    ( "",
+      "--bits-above none --max-order-width 2 s.fzn",
+      3,
+      "s.fzn:1:1: error: variable `a` is declared over 1..4, a width of 3, and \
+       baguette's limit is 2. Every integer variable is given the order encoding \
+       eagerly, so a declared width of w costs w-1 ladder clauses in the .opb before any \
+       constraint is posted, and makes every justification that cancels this variable's \
+       contribution Theta(w) literals long. Measured: two variables declared 0..999999 \
+       produce a 156 MB .opb and a single 29.8 MB proof line, for a model that is \
+       infeasible by inspection -- a proof the checker accepts and nobody can store or \
+       review. This model is legal FlatZinc; the limit is baguette's, and refusing is \
+       deliberate rather than a defect. Narrow the declared domain, or rescale the model \
+       so the same question fits a smaller one. M7-T1: this refusal is OFF by default; \
+       you are seeing it because a width limit was asked for with --max-order-width or \
+       BAGUETTE_MAX_ORDER_WIDTH.",
+      false );
+    ( "",
+      "--max-order-width 2 --bits-above none o.fzn",
+      3,
+      "o.fzn:1:1: error: variable `x` is declared over 0..5, a width of 5, and \
+       baguette's limit is 2. Every integer variable is given the order encoding \
+       eagerly, so a declared width of w costs w-1 ladder clauses in the .opb before any \
+       constraint is posted, and makes every justification that cancels this variable's \
+       contribution Theta(w) literals long. Measured: two variables declared 0..999999 \
+       produce a 156 MB .opb and a single 29.8 MB proof line, for a model that is \
+       infeasible by inspection -- a proof the checker accepts and nobody can store or \
+       review. This model is legal FlatZinc; the limit is baguette's, and refusing is \
+       deliberate rather than a defect. Narrow the declared domain, or rescale the model \
+       so the same question fits a smaller one. M7-T1: this refusal is OFF by default; \
+       you are seeing it because a width limit was asked for with --max-order-width or \
+       BAGUETTE_MAX_ORDER_WIDTH.",
+      false );
+    ( "",
+      "--bits-above none --max-order-width 2 o.fzn",
+      3,
+      "o.fzn:1:1: error: variable `x` is declared over 0..5, a width of 5, and \
+       baguette's limit is 2. Every integer variable is given the order encoding \
+       eagerly, so a declared width of w costs w-1 ladder clauses in the .opb before any \
+       constraint is posted, and makes every justification that cancels this variable's \
+       contribution Theta(w) literals long. Measured: two variables declared 0..999999 \
+       produce a 156 MB .opb and a single 29.8 MB proof line, for a model that is \
+       infeasible by inspection -- a proof the checker accepts and nobody can store or \
+       review. This model is legal FlatZinc; the limit is baguette's, and refusing is \
+       deliberate rather than a defect. Narrow the declared domain, or rescale the model \
+       so the same question fits a smaller one. M7-T1: this refusal is OFF by default; \
+       you are seeing it because a width limit was asked for with --max-order-width or \
+       BAGUETTE_MAX_ORDER_WIDTH.",
+      false );
+    ( "",
+      "-v -f s.fzn",
+      0,
+      "baguette: -v: search=alternate restarts=luby:100 phase-saving=true \
+       time-limit=none threads=1 improving-solutions=every-one (printed anyway)",
+      false );
+    ( "",
+      "-f -v s.fzn",
+      0,
+      "baguette: -v: search=alternate restarts=luby:100 phase-saving=true \
+       time-limit=none threads=1 improving-solutions=every-one (printed anyway)",
+      false );
+    ( "",
+      "-v -f o.fzn",
+      0,
+      "baguette: -v: search=alternate restarts=luby:100 phase-saving=true \
+       time-limit=none threads=1 improving-solutions=every-one (printed anyway)",
+      false );
+    ( "",
+      "-f -v o.fzn",
+      0,
+      "baguette: -v: search=alternate restarts=luby:100 phase-saving=true \
+       time-limit=none threads=1 improving-solutions=every-one (printed anyway)",
+      false );
+    ("", "--bogus s.fzn", 2, "unknown option: --bogus", true);
+    ("", "-x s.fzn", 2, "unknown option: -x", true);
+    ("", "- s.fzn", 2, "unknown option: -", true);
+    ("", "-- s.fzn", 2, "unknown option: --", true);
+    ("", "--PROOF pp s.fzn", 2, "unknown option: --PROOF", true);
+    ("", "--proof=pp s.fzn", 2, "unknown option: --proof=pp", true);
+    ("", "s.fzn o.fzn", 2, "", true);
+    ("", "s.fzn extra", 2, "", true);
+    ("", "", 2, "", true);
+    ("", "nosuch.fzn", 2, "no such file: nosuch.fzn", false);
+    ("", "-q", 2, "unknown option: -q", true);
+    ("", "'' s.fzn", 2, "", true);
+    ("", "--time-limit", 2, "", true);
+    ("", "-n", 2, "", true);
+    ( "BAGUETTE_MAX_ORDER_WIDTH=abc",
+      "s.fzn",
+      2,
+      "BAGUETTE_MAX_ORDER_WIDTH: \"abc\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_MAX_ORDER_WIDTH=abc",
+      "o.fzn",
+      2,
+      "BAGUETTE_MAX_ORDER_WIDTH: \"abc\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_MAX_DIRECT_VALUES=x",
+      "s.fzn",
+      2,
+      "BAGUETTE_MAX_DIRECT_VALUES: \"x\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_MAX_DIRECT_VALUES=x",
+      "o.fzn",
+      2,
+      "BAGUETTE_MAX_DIRECT_VALUES: \"x\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_WIDTH_WARN=bad",
+      "s.fzn",
+      2,
+      "BAGUETTE_WIDTH_WARN: \"bad\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_WIDTH_WARN=bad",
+      "o.fzn",
+      2,
+      "BAGUETTE_WIDTH_WARN: \"bad\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_BITS_ABOVE=q",
+      "s.fzn",
+      2,
+      "BAGUETTE_BITS_ABOVE: \"q\" is not a limit. Give a non-negative integer, or `none` \
+       for no limit.",
+      true );
+    ( "BAGUETTE_BITS_ABOVE=q",
+      "o.fzn",
+      2,
+      "BAGUETTE_BITS_ABOVE: \"q\" is not a limit. Give a non-negative integer, or `none` \
+       for no limit.",
+      true );
+    ( "BAGUETTE_MAX_ENCODING_CLAUSES=1",
+      "s.fzn",
+      5,
+      "baguette: the encoding budget is exhausted, and nothing further was allocated \
+       (M7-T8).",
+      false );
+    ( "BAGUETTE_MAX_ENCODING_CLAUSES=1",
+      "o.fzn",
+      5,
+      "baguette: the encoding budget is exhausted, and nothing further was allocated \
+       (M7-T8).",
+      false );
+    ( "BAGUETTE_MAX_ENCODING_CLAUSES=zz",
+      "s.fzn",
+      2,
+      "BAGUETTE_MAX_ENCODING_CLAUSES: \"zz\" is not a limit. Give a non-negative \
+       integer, or `none` for no limit.",
+      true );
+    ( "BAGUETTE_MAX_ENCODING_CLAUSES=zz",
+      "o.fzn",
+      2,
+      "BAGUETTE_MAX_ENCODING_CLAUSES: \"zz\" is not a limit. Give a non-negative \
+       integer, or `none` for no limit.",
+      true );
+    ( "BAGUETTE_MAX_HEAP_MB=-1",
+      "s.fzn",
+      2,
+      "BAGUETTE_MAX_HEAP_MB: \"-1\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_MAX_HEAP_MB=-1",
+      "o.fzn",
+      2,
+      "BAGUETTE_MAX_HEAP_MB: \"-1\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_CDCL=yes",
+      "s.fzn",
+      2,
+      "baguette: BAGUETTE_CDCL=\"yes\" is not a setting. Use 1 or 0.",
+      false );
+    ( "BAGUETTE_CDCL=yes",
+      "o.fzn",
+      2,
+      "baguette: BAGUETTE_CDCL=\"yes\" is not a setting. Use 1 or 0.",
+      false );
+    ( "BAGUETTE_CHRONO=2",
+      "s.fzn",
+      2,
+      "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
+       needs --cdcl (or BAGUETTE_CDCL=1).",
+      false );
+    ( "BAGUETTE_CHRONO=2",
+      "o.fzn",
+      2,
+      "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
+       needs --cdcl (or BAGUETTE_CDCL=1).",
+      false );
+    ( "BAGUETTE_CHRONO=x",
+      "s.fzn",
+      2,
+      "baguette: BAGUETTE_CHRONO=\"x\" is not a setting. Use a level count >= 0 or off.",
+      false );
+    ( "BAGUETTE_CHRONO=x",
+      "o.fzn",
+      2,
+      "baguette: BAGUETTE_CHRONO=\"x\" is not a setting. Use a level count >= 0 or off.",
+      false );
+    ( "BAGUETTE_PRIORITY=bogus",
+      "s.fzn",
+      2,
+      "Fatal error: exception Failure(\"BAGUETTE_PRIORITY=bogus: expected off or classes \
+       (D-0246)\")",
+      false );
+    ( "BAGUETTE_PRIORITY=bogus",
+      "o.fzn",
+      2,
+      "Fatal error: exception Failure(\"BAGUETTE_PRIORITY=bogus: expected off or classes \
+       (D-0246)\")",
+      false );
+    ( "BAGUETTE_MINIMISE=bogus",
+      "s.fzn",
+      2,
+      "baguette: BAGUETTE_MINIMISE=\"bogus\" is not a setting. Use off, root, local, rec \
+       or rec-nofilter.",
+      false );
+    ( "BAGUETTE_MINIMISE=bogus",
+      "o.fzn",
+      2,
+      "baguette: BAGUETTE_MINIMISE=\"bogus\" is not a setting. Use off, root, local, rec \
+       or rec-nofilter.",
+      false );
+    ( "BAGUETTE_MAX_ORDER_WIDTH=abc",
+      "--max-order-width 50 s.fzn",
+      2,
+      "BAGUETTE_MAX_ORDER_WIDTH: \"abc\" is not a limit. Give a non-negative integer, or \
+       `none` for no limit.",
+      true );
+    ( "BAGUETTE_MAX_ORDER_WIDTH=5",
+      "--max-order-width abc s.fzn",
+      2,
+      "--max-order-width: \"abc\" is not a limit. Give a non-negative integer, or `none` \
+       for no limit.",
+      true );
+  ]
+
+let test_d0295_cli_table () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline "FAIL D-0295: bin/main.exe was not found above the test's cwd"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0295" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let write name src =
+        let oc = open_out (Filename.concat dir name) in
+        output_string oc src;
+        close_out oc
+      in
+      write "s.fzn" d0295_sat_src;
+      write "o.fzn" d0295_opt_src;
+      let out = Filename.concat dir "out" and err = Filename.concat dir "err" in
+      let bad = ref 0 in
+      List.iter
+        (fun (env, args, rc_ref, first_ref, usage_ref) ->
+          let rc =
+            Sys.command
+              (Printf.sprintf "cd %s && env %s %s %s > %s 2> %s" (Filename.quote dir) env
+                 (Filename.quote binary) args (Filename.quote out) (Filename.quote err))
+          in
+          let e = read_file err in
+          let first =
+            match String.index_opt e '\n' with Some i -> String.sub e 0 i | None -> e
+          in
+          let first_ok =
+            if first_ref = "" then
+              if usage_ref then String.starts_with ~prefix:"usage: " first else first = ""
+            else if String.starts_with ~prefix:"limit: " first_ref then
+              String.starts_with ~prefix:first_ref first
+            else first = first_ref
+          in
+          let usage = count_substring ("\n" ^ e) "\nusage: baguette " > 0 in
+          if not (rc = rc_ref && first_ok && usage = usage_ref) then (
+            incr bad;
+            Printf.printf
+              "  D-0295: [%s] %s: exit %d (want %d), stderr's first line %S (want %S), \
+               usage %b (want %b)\n"
+              env args rc rc_ref first first_ref usage usage_ref))
+        d0295_cli_cases;
+      Array.iter (fun f -> Sys.remove (Filename.concat dir f)) (Sys.readdir dir);
+      Sys.rmdir dir;
+      check
+        (Printf.sprintf
+           "D-0295: %d command lines exit and refuse as origin/main's binary did"
+           (List.length d0295_cli_cases))
+        (!bad = 0);
+      (* (b) bin/main.ml beside the binary: dune copies the source next to it. *)
+      let src = Filename.concat (Filename.dirname binary) "main.ml" in
+      if not (Sys.file_exists src) then (
+        incr failures;
+        Printf.printf "FAIL D-0295: %s not found, the table was NOT checked\n" src)
+      else
+        let text = read_file src in
+        let rec find sub i =
+          if i + String.length sub > String.length text then raise Not_found
+          else if String.sub text i (String.length sub) = sub then i
+          else find sub (i + 1)
+        in
+        let between a b =
+          let i = find a 0 in
+          String.sub text i (find b i - i)
+        in
+        let usage = between "let usage () =" "exit exit_usage" in
+        let table = between "let cli_options =" "let cli_option_named" in
+        let is_name_char c =
+          (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-'
+        in
+        let is_letter c = c >= 'a' && c <= 'z' in
+        (* The option starting at [k] (`-x` or `--word`), if one does. *)
+        let option_at s k =
+          let n = String.length s in
+          let start = if k + 1 < n && s.[k + 1] = '-' then k + 2 else k + 1 in
+          if s.[k] <> '-' || start >= n || not (is_letter s.[start]) then None
+          else
+            let j = ref start in
+            while !j < n && is_name_char s.[!j] do
+              incr j
+            done;
+            Some (String.sub s k (!j - k), !j)
+        in
+        let collect s ~before ~after =
+          let acc = ref [] in
+          for k = 1 to String.length s - 1 do
+            if before s.[k - 1] then
+              match option_at s k with
+              | Some (o, j) when after s j -> acc := o :: !acc
+              | _ -> ()
+          done;
+          List.sort_uniq compare !acc
+        in
+        (* In the usage text, an option is `-x` or `--word` after a space or a `[`, and a
+           single-dash one is one letter. In the table, a name is a whole string literal. *)
+        let in_usage =
+          List.filter
+            (fun o -> String.length o = 2 || o.[1] = '-')
+            (collect usage ~before:(fun c -> c = ' ' || c = '[') ~after:(fun _ _ -> true))
+        in
+        let in_table =
+          collect table
+            ~before:(fun c -> c = '"')
+            ~after:(fun s j -> j < String.length s && s.[j] = '"')
+        in
+        let missing = List.filter (fun o -> not (List.mem o in_usage)) in_table in
+        let missing = List.filter (fun o -> o <> "-h" && o <> "--help") missing in
+        let extra = List.filter (fun o -> not (List.mem o in_table)) in_usage in
+        check
+          (Printf.sprintf
+             "D-0295: the table's %d names and the usage text's %d options agree"
+             (List.length in_table) (List.length in_usage))
+          (missing = [] && extra = [] && List.length in_table >= 30);
+        if missing <> [] || extra <> [] then
+          Printf.printf
+            "  in the table, not the usage: %s\n  in the usage, not the table: %s\n"
+            (String.concat " " missing) (String.concat " " extra)
+
 let () =
   print_endline "";
   List.iter run_model models;
@@ -3870,6 +4573,7 @@ let () =
   test_d0278_poll ();
   test_d0278_heap_budget ();
   test_d0285_empty_database ();
+  test_d0295_cli_table ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

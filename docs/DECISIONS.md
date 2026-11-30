@@ -39732,3 +39732,99 @@ Files: `bench/tuning/rec/` (`select.py`, `instances.lst`, `mkjobs.py`, `job.sh`,
 `results.md`). Runs, binary, md5 and check logs in `/cluster/arthur/baguette-results/rec/`.
 
 **Revert**: `git revert` of `7150a8c7` (the counters). Nothing else in the solver changed.
+
+## D-0295  M22-review-T10, the last third: `parse_args` a loop over one table of options; the usage text kept as written; every diagnostic byte-identical
+
+*agent-split, 2026-11-30, branch `wave142-args`. With D-0291 (compile, build_constraint) this
+closes M22-review-T10.*
+
+### 1. The table
+
+`bin/main.ml` now has `cli_options : cli_option list`, one entry per option:
+
+```ocaml
+type arity = Flag of (cli -> unit) | Value of (cli -> string -> unit)
+type cli_option = { names : string list; arity : arity; env : string option }
+```
+
+- `names` lists the spellings (`[ "-h"; "--help" ]` is the one entry with two).
+- `arity` is `Flag`, or `Value`, which takes the next word and parses and stores it.
+  The handlers are the old match arms' bodies, word for word, refusals included.
+- `env` names the environment variable that mirrors the option: the six encoding limits,
+  `BAGUETTE_CDCL` and `BAGUETTE_CHRONO`. It is documentation. The variables are still read
+  where they always were, `Encoding.limits_from_env` before the loop and
+  `Search.default_config`. Since nothing reads the field at run time, the type carries
+  `[@@warning "-69"]`.
+- `cli` is a record of mutable fields that replaces the 25 local refs.
+- Two shorthands keep the table compact: `limit name env ref` for the six `set_limit`
+  options and `int_value` for the MiniZinc flags' integers (the old `int_arg`).
+
+The loop: a name in the table runs its handler. A `Value` with no next word is
+`usage ()`, as every arm did. Any other word starting with `-` is `unknown option: %s`, and
+any other word is the model (a second one is `usage ()`). The checks after the loop (`-f`
+against `--fixed-search`, the default search, `--chrono` without `--cdcl`, `--no-proof`
+with `--proof`, `--e2e` without `--proof`) are unchanged, as are the MiniZinc flags and
+their interplay.
+
+| | before | after |
+|---|---|---|
+| `parse_args` | 285 lines (the loop 166) | 133 (the loop 20; the rest is the record's initial values, the post-loop checks, the result record) |
+| `cli_options` | n/a | 96, with the comments that were on the arms |
+| `usage` | 386 | 386, unchanged |
+
+### 2. The usage text is not generated
+
+It is 386 lines of hand-wrapped prose. It mixes the options with the environment variables,
+the MiniZinc section, the `.scp` paragraph and explanations that refer to several options at
+once (`THE RULE` under `--fixed-search`). Other documents quote it. A per-entry help string
+can reproduce the option paragraphs but not the order, the shared paragraphs or the
+synopsis's wrapping, so a generated text would not be the same bytes. It stays as written,
+and its lines did not move (agent-diag's `BAGUETTE_PRIORITY` line merges textually).
+`test_endtoend.ml` holds the two together instead. Every name in the table but `-h` and
+`--help` must appear in the usage text, and every option the usage text names (`-x` or
+`--word` after a space or a `[`) must be in the table: 32 names, 30 options. A break was
+measured: renaming `--reuse-trail` in the table fails the check, naming both sides. The
+test reads `bin/main.ml` beside the binary, so `test/unit/dune` now depends on it too.
+
+### 3. Identity evidence
+
+Base: `origin/main` d27bcb27, binary md5 `7de976a4353edc6739b83570a7e7ccfa`. New: `e8ba0f1c0c88c19245f7b02565819ec0`.
+
+- **Command lines.** `cli_ident.sh` (277 command lines from `cli_cases.py`, each run in its
+  own directory beside a satisfaction model, an optimisation model and a `.scp`) compares
+  stdout, stderr and exit code. The lines cover every option alone with each model and
+  without one, every valued option with good, bad and empty values, with its value missing
+  and repeated, 16 contradicting or interacting pairs in both orders and on both models,
+  unknown options (`--bogus`, `-x`, `-`, `--`, `--PROOF`, `--proof=pp`), two models, no
+  model, the `.scp`, and ten environment variables with good and bad values, alone and
+  against the flag that mirrors them. Base exits: 150 x 0, 114 x 2, 11 x 3, 2 x 5.
+  **277 of 277 identical.** Digits are normalised on the `--time`/`--stats`/`-s` lines that
+  carry clock readings, and on a `limit:` line's.
+- **Artefacts.** The 996-run script (every model and `.scp`, three searches, stdout, exit,
+  `.opb`, `.pbp`): 0 differences.
+- **Test lane.** `test_endtoend.ml`'s D-0295 lane keeps 142 of those lines (the ones
+  without clock readings and without the `.scp`, with 20 successful runs). The expected
+  exit code, first stderr line and presence of the usage text were taken from the base
+  binary on the lane's own two models.
+
+### 4. Checks, on the head binary e8ba0f1c
+
+- `dune build -j 4 --root . bin/ @all` (tests included): clean. `check_fmt.sh`: clean.
+  `check_test_widths.py`: no wide domain.
+- `dune runtest --root . --force` under `ulimit -v 4000000`: exit 0, 6 342 `ok` (the D-0295
+  lane's two among them), no failure, peak RSS 179 804 KB.
+- `run_model_tests.sh`: 307 passed. `free_model_tests.sh`: 307 passed, 0 failed.
+  `check_determinism.sh`: 614 runs plus 8 real-instance runs identical.
+  `run_scp_tests.sh`: 25 passed.
+- `diff_lane.sh --tier all -j 4`: 393 of 393 equal. `--debug`: 377 of 377 equal (16 skipped
+  by `debug-skip.tsv`, as on main). Nothing re-recorded.
+
+### 5. Also in this branch
+
+`lib/core/search.ml`'s header said "restarts off unless asked for". Since D-0261 the free
+search (restarts, phase saving, the alternating order) is the default and
+`--fixed-search` gives the annotation alone. The comment was corrected; no code changed.
+
+### 6. How to revert
+
+Revert the `M22-review-T10:` commits of `wave142-args`. Nothing else depends on them.
