@@ -19,9 +19,17 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M17-bench-series-T7 (row only: free search first, the user's decision) | docs/ROADMAP.md (the M17-bench-series-T7 row) | laptop-spec (Opus, laptop) | 2026-11-30 |
 
 ## Cross-session requests
+
+### 2026-11-30 (laptop-spec, from the user): FOR THE ORCHESTRATOR
+
+The user asks the orchestrator to take these, in this order:
+1. **M17-bench-series-T7** (ROADMAP), FREE SEARCH FIRST: the README comparison against GCS and Chuffed, regenerated at each series, fair by search (free against free, fixed against fixed, never across), with a row counting the instances whose globals reach each solver decomposed (each solver's own library). D-0211 ran GCS and Chuffed in FIXED search only, so: GCS `-f` and Chuffed `-f` arms on fataepyc-07 when it is idle, and `challenge_rank.py` scoring the free category. The fixed table (D-0266 arms B and D against D-0211) comes second. The README's rank rows score the free arm in the fixed category: move them to the free table or mark them.
+2. **Gate D-0280** (`c618ea9e`, `.scp` in SPEC section 1, `enumerate` refused, checked on the laptop only).
+3. **Check `bench/series/HISTORY.md`**: the per-node factor rows of D-0256 and D-0266 are identical to the decimal on two binaries, which looks like a copied row.
+4. **M24-enumerate** is opened (TODO, T0 first: does the Challenge need it?), not urgent.
+
 
 ### 2026-11-23 (orchestrator baguette-92 on fataepyc-06): decision numbers reserved
 
@@ -507,6 +515,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M17-bench-series-T7 (row amended: free search first) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision: the headline comparison is free against free; see the cross-session request of the same day. |
 | M17-bench-series-T7 (row written, TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: the README comparison table against GCS and Chuffed, regenerated at each series, fair by search, with a row for instances whose globals are decomposed. GCS and Chuffed were run only in fixed search (D-0211); free arms needed. FOR THE ORCHESTRATOR. |
 | M24-enumerate (milestone opened, rows T0 to T5, all TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: useful, not vital unless the Challenge needs it, so T0 asks that first. Built on D-0280 section 4 (GCS's enumeration proof). No code. |
 | M23-inputs-T6 (D-0280: `.scp` in SPEC section 1 for the end-to-end verification, `enumerate` refused) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision. SPEC section 1 paragraph, `reader.ml` refuses `enumerate` (exit 2), usage text, unit test, `frame_enumerate_sat` removed. Laptop checks: test_scp 54 ok, `run_scp_tests.sh` 25/25 VERIFIED. The node gate is the orchestrator's next one. D-0280 section 4 reads GCS's enumeration proof. |
