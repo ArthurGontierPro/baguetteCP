@@ -21,7 +21,6 @@ of it to every session and stopping at a broken line before it even reached the 
 |---|---|---|---|
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
 | M19-config-T12 (D-0283: diagnosis per switch and per instance of `rec`, `classes`, `probe`; counters behind BAGUETTE_STATS only if the campaign data is silent) | docs/DECISIONS.md (append D-0283), docs/ROADMAP.md (one row), bench/tuning/ (a diagnosis folder), lib/core/learn.ml, lib/core/probe.ml, lib/core/engine.ml (counters only, byte-identical output without the stats switch) | agent-diag (worktree /scratch/arthur/wt-diag, wave128-diag) | 2026-11-30 |
-| M22-review-bugs (D-0285: the stopped run's conclusion on a constant objective, rejected by veripb, D-0278 section 6) | `lib/core/search.ml` (`conclude_stopped` and the objective bound only), `lib/proof/writer.ml` (`interrupted_verdict`), `lib/flatzinc/compile.ml` (the objective line only), `test/models/` (new models), `test/unit/test_endtoend.ml` (one test) | agent-deadline, branch `wave130-conclusion` | 2026-11-30 |
 | M21-memory-T4 (D-0284: the explanation data structures D-0277 left as designs, tested and adopted if better) | lib/core/explanation.ml, lib/core/justify.ml, the propagators' explanation construction sites as needed, test/unit/ (their tests), docs/DECISIONS.md (append D-0284), docs/ROADMAP.md (one row), docs/ARCHITECTURE.md section 4 if the layout changes | agent-summand (worktree /scratch/arthur/wt-summand, wave129-summand) | 2026-11-30 |
 
 ## Cross-session requests
@@ -516,11 +515,13 @@ section 1. Shares are inclusive, of the whole run.
 - **(agent-casesplit, 2026-11-29, D-0276 section 7)** Under `--no-proof` a run can overrun `--time-limit` by more than 60 s: D-0263's backstop is ticked by proof lines only, so one long search step without a proof is not interrupted (arithmetic-target 4108 and 8657 under `BAGUETTE_ARITH_SPLIT=bits`, `limit: killed signal=TERM phase=search` at 365 s). Owner: whoever holds `lib/proof/deadline.ml` / the search's poll.
   - **Closed 2026-11-30 by agent-deadline (D-0278, `wave124-deadline`, not merged):** the 1UIP walk now asks the clock (`Deadline.poll`), as do the propagators' long loops, the parse and the `--no-proof` compile. arithmetic-target 4108 under bits `-t 30 --no-proof`: 131.5 s -> 30.2 s (`at=analysis`). The bits MEMCAP (2202_100) is measured and NOT closed: D-0278 section 6.
 - **2026-11-30, agent-deadline (D-0278 section 6), for whoever owns the stopped run's conclusion (`lib/core/search.ml` `conclude_stopped`, `lib/proof/writer.ml` `interrupted_verdict`):** the fuzz `limit` stream found a proof veripb REJECTS on main `f2f86cf9` as on D-0278: `solve minimize X` with X declared `4..4` (a constant objective), stopped at node 1 (`-t 1` or `BAGUETTE_NODE_LIMIT=0`); the `.opb` is `min: +4 ;` with no constraint and the proof ends `conclusion BOUNDS 4 INF`, rejected at that line ("not syntactically implied"). Model and proof in `/cluster/arthur/baguette-results/deadline/fuzz/3001_450_PROOF-REJECTED_t1ms/`. Not fixed by D-0278.
+  - **Answered 2026-11-30 by agent-deadline (D-0285, `wave130-conclusion`, not merged):** veripb checks an unhinted lower bound against the database and an empty one implies nothing; the floor now cites a trivial `rup >= 0` when the model has no row (`Writer.interrupted_verdict`). The fuzz `limit` stream reran with 0 rejected.
 
 ## Completed
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M22-review-bugs, a stopped run's conclusion over a model with no row (D-0285) | agent-deadline (`wave130-conclusion`, not merged) | 2026-11-30 | **D-0285.** veripb checks an unhinted `conclusion BOUNDS <floor> ...` against the database, and an EMPTY one (`f 0`: a constant objective and free Booleans, or a two-value objective alone) implies nothing; the floor now cites a trivial `rup >= 0` of its own when the model has no row (`Writer.interrupted_verdict`), every other proof the same bytes. Neighbours 110 of 110 VERIFIED (38 rejected before). Checks: runtest 5 892 ok 0 FAIL, 307+307 model tests, determinism, diff lanes 393/393 and 377/377 equal, fuzz limit 2 000 models 0 disagreements. |
 | M8-bits-encoding design study (D-0282, interval literals) | agent-interval (wave127-interval) | 2026-11-30 | Report docs/reports/2026-11-30-interval-literals.md, bench/interval/, D-0282. Recommends an interval layer over the bits arm behind a switch, off by default; the name x_in_a_b is the user's decision. No solver code. |
 | M17-bench-series-T7 (row amended: free search first) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's decision: the headline comparison is free against free; see the cross-session request of the same day. |
 | M17-bench-series-T7 (row written, TODO) | laptop-spec (Opus, laptop, on main) | 2026-11-30 | The user's request: the README comparison table against GCS and Chuffed, regenerated at each series, fair by search, with a row for instances whose globals are decomposed. GCS and Chuffed were run only in fixed search (D-0211); free arms needed. FOR THE ORCHESTRATOR. |
@@ -798,6 +799,11 @@ section 1. Shares are inclusive, of the whole run.
 | M21-memory-T3, the arith kind of D-0265: the int_times / int_div case split (D-0276) | agent-casesplit (`wave122-casesplit`, not merged) | 2026-11-29 | **D-0276 [AUTONOME].** (A) byte-identical, -10 to -17.5 % words a case value; (B) `BAGUETTE_ARITH_SPLIT=bits` (default `values`): the three arithmetic-target instances search with verified incumbents, 36 arithmetic tuning instances complete 5 -> 8; default left to the user |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-deadline, `wave130-conclusion`, D-0285): a stopped run over a model with no row, NOT merged
+
+- Commit `6fccfb1b`: with no model row (`f 0`) a stopped run's floor cites `@cK rup >= 0`, discharged by the conclusion. The cause was the empty database, not the constant: a two-value objective declared alone was rejected the same way. Proofs of models with a row are unchanged (both diff lanes equal).
+- Tests: three models (`const_objective_opt`, `const_objective_max_opt`, `objective_alone_width2_opt`) and D-0285 in `test_endtoend.ml` (30 checks). Work and neighbours in `/scratch/arthur/conc-work/` (`neigh.sh`, `variants.sh`).
 
 ### 2026-11-30 (laptop-spec, M23-inputs-T6, D-0280): `.scp` in SPEC section 1, `enumerate` refused, ON MAIN
 

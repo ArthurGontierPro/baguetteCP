@@ -38328,3 +38328,90 @@ Each piece is its own commit on `wave124-deadline`: `d25b5958` (`Deadline.poll` 
 budget's resident reading and its test; behaviour under `--max-heap-mb`), `5294102b` (tests), `4b9824ca` (the fuzz `limit`
 stream). Reverting `190f2a05`, `b4d5d11e` and `f1c71c8e`'s encoding.ml hunk restores D-0200's budget exactly; nothing here changes
 the default configuration's answers or bytes (section 4).
+
+## D-0285  M22-review-bugs: a stopped optimisation run over a model with NO ROW ended `conclusion BOUNDS <floor> INF` and veripb rejected it, because an unhinted lower bound is checked against the database and an empty database implies nothing, not even a trivial bound; the floor now cites a trivial `rup >= 0` of its own when the model has no row, and every other proof is the bytes it was
+
+**Status**: DONE on `wave130-conclusion` (agent-deadline, 2026-11-30, fataepyc-06), cut from main `7b8a3627`, not
+merged. Work in `/scratch/arthur/conc-work/`. Not `[AUTONOME]`: no default behaviour, normative sentence or
+`Explanation.t` changes; a rejected proof is a bug.
+
+### 1. The defect and its cause
+
+The fuzz `limit` stream of D-0278 (section 6 there, model 3001_450): `var bool: b0; var bool: b2; var 4..4: X; solve
+minimize X;` stopped at its first node (`-t 1`, or `BAGUETTE_NODE_LIMIT=0`). The `.opb` is `min: +4 ;` and nothing else
+(`#constraint= 0`); the proof is `f 0`, `output NONE`, `conclusion BOUNDS 4 INF`, rejected at the conclusion:
+"Constraint not syntactically implied by any constraint in the database".
+
+The claim is not wrong: the floor is the objective's declared bound (`Writer.interrupted_verdict`, M6-T24), so
+`obj >= 4` is trivial (here `0 >= 0` once the constant is moved). What fails is how veripb 3.0.2 checks an UNHINTED
+lower bound: it looks for a constraint of the database that syntactically implies the bound constraint, and a trivial
+constraint is implied by any constraint but by none when there is none. Measured on hand-made files (`variants.sh`):
+
+| `.opb` | proof | veripb |
+|---|---|---|
+| `min: +4 ;`, no row | `conclusion BOUNDS 4 INF` | rejected (the defect) |
+| the same | `@c1 rup >= 0 ;` then `conclusion BOUNDS 4 INF` | VERIFIED `BOUNDS 4 <= obj <= INF` |
+| the same | `@c1 rup >= 0 ;` then `conclusion BOUNDS 4 : @c1 INF` | VERIFIED |
+| the same | `conclusion BOUNDS 3 INF` | rejected (a weaker floor is no help) |
+| `min: +4 ;` and one trivial row `+1 x_a >= 0` | `conclusion BOUNDS 4 INF` | VERIFIED |
+| `min: +1 x_ge_1 +4 ;`, no row (a VARIABLE objective) | `conclusion BOUNDS 4 INF` | rejected |
+
+So the constant objective is not the cause, the EMPTY DATABASE is: a two-value objective declared alone (`var 4..5: X;
+solve minimize X;`, one order literal and no ladder clause) is rejected the same way. A finished run is not affected:
+its floor cites the last `soli` line (`conclusion BOUNDS 4 : @c1 4`, VERIFIED). A stopped run with any model row is not
+affected: the row implies the trivial bound (conclude_stopped deletes derived ids before the conclusion, never the
+model rows).
+
+### 2. The fix (`Writer.interrupted_verdict`)
+
+When the writer loaded no model row (`n_model = 0`, i.e. `f 0`), the floor cites a line of its own: `rup >= 0`, the
+trivial constraint, written just before `output NONE` and discharged by the conclusion as the `soli` id of a finished run
+is (I-X2's audit passes). It derives nothing the checker takes on trust and claims nothing new: the bound is the one the
+run already claimed, now checkable. Under `--no-proof` (the null writer) and with any model row nothing changes, so every
+proof of a model with a row is the same bytes (section 4). One site, `lib/proof/writer.ml`; `conclude_stopped` and
+`conclude_interrupted` both end through it.
+
+### 3. The neighbours (`neigh.sh`, 11 models x 5 stops x 2 searches, every proof through veripb)
+
+Constant objective minimised (the fuzz model), maximised, alone, negative and maximised; an objective fixed by a
+constraint the front end keeps (`int_eq(X, 4)`, `int_lin_eq([1],[X],4)`: rows in the `.opb`); a two-value objective
+alone minimised, maximised, beside a free Boolean; a constant objective beside one clause; a three-value objective
+(one ladder clause). Stops: none, `BAGUETTE_NODE_LIMIT` 0, 1, 2, `-t 1`; `--fixed-search` and the default.
+
+| binary | VERIFIED | rejected |
+|---|---|---|
+| D-0278's final (`65601cb8`, main's code here) | 72 of 110 | 38, every one over `f 0`, stopped (constant objectives and two-value objectives alike) |
+| D-0285 | **110 of 110** | 0 |
+
+The unstopped runs verify their optimum on both binaries; two_max stopped at node limit 2 AFTER an incumbent verifies
+`BOUNDS -5 <= obj <= -4` on both (its `soli` line is still in the database). The stop before the search (D-0263, node 0,
+`Writer.conclude_interrupted`) is the same function, tested in-process.
+
+### 4. Checks
+
+On `6fccfb1b` (dev `4a15ffbd`), `/scratch/arthur/conc-work/g1/`:
+
+| check | result |
+|---|---|
+| `dune build --root . bin/`, `check_fmt.sh`, `check_test_widths.py` | ok, ok, ok |
+| `dune runtest --root . --force` (`ulimit -v 4000000`) | 5 892 ok, 0 FAIL |
+| `scripts/run_model_tests.sh` | 307 passed (the three new models with them), proofs verified |
+| `scripts/free_model_tests.sh` | 307 passed, 0 failed |
+| `scripts/check_determinism.sh` | 614 model runs and 8 real-instance runs identical |
+| `scripts/diff_lane.sh --tier all -j 6` | 393 of 393 equal the reference (no lane instance has an empty model) |
+| `... --debug` | 377 of 377 equal |
+| fuzz `limit` stream, 2 000 models, seed 2 (D-0278's draw, which found 3001_450) | 0 disagreements over 2 000 models (1 633 stopped with the proof, 463 stopped under --no-proof, every proof checked); with -j 2 the lane drew them as one chunk (3000), not D-0278's chunk 3001 where 3001_450 was, which is now test/models/const_objective_opt.fzn and test_endtoend.ml's first case |
+
+`-j 6` and not 8 for the lanes: the fuzz stream ran beside them with 2 jobs, the node at about 90 of 96.
+
+### 5. Tests
+
+`test/models/const_objective_opt.fzn` (the fuzz model), `const_objective_max_opt.fzn`, `objective_alone_width2_opt.fzn`
+with their expected outputs (unstopped runs). `test_endtoend.ml` D-0285 (30 checks): the three models stopped at node
+limits 0 and 1, with and without `--fixed-search`: exit 0, a `limit:` line, no `==========`, an `.opb` with no row, veripb
+`VERIFIED BOUNDS`; the writer's own ending at node 0 over `min: +4 ;` cites `@c1 rup >= 0` and verifies; and with a model
+row the floor cites nothing, as before.
+
+### 6. Reverting
+
+Revert `6fccfb1b` (the writer and its tests); the models can stay, they pass either way unstopped.
