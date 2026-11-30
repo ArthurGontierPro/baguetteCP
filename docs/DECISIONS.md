@@ -39253,3 +39253,97 @@ in the request.
 
 Revert the `M22-review-T10:` commits on `wave136-split` (2553122f to c2693c35). Nothing else
 depends on them.
+## D-0288  M19-config-T13: the gap lines of element and table ARE needed. Writing none (`none`) is refused by veripb on 13 model-suite runs, at a settle across the gap; writing a run's line at its first named citation (`BAGUETTE_HOLE_LINES=lazy`) passes every model, lane and debug lane with the search node for node, but veripb REFUSES one of 150 held-out proofs (2020_stable-goods_s-d6), because a hole READ by another propagator is cited at propagation time and never reaches the trace. The pre-registered rule fails; the default stays `all`; `lazy` stays a non-default measurement knob
+
+**Status**: DONE on `wave133-holes` (agent-holes, 2026-11-30), not merged. No default changed: `all` writes every byte as before (diff lanes 393/393 and debug 377/377 equal to the reference). Not `[AUTONOME]`: no default, SPEC sentence or `Explanation.t` changed.
+
+### 1. The question
+
+The user, 2026-11-30: if the checker accepts the proof the answer is correct, and a line is written when the checker NEEDS it, decided by measurement. The first case is D-0269 section 9's open question: element and table write one `rup` line per maximal removed run of a bulk entry (`~x_ge_a \/ x_ge_(b+1)`, D-0268, D-0269); D-0269 section 6 had found them not load-bearing on four models (blanked, the proofs still verified). Are they needed at all?
+
+### 2. `none`, measured first: the lines ARE needed when a bound settles across the run
+
+A first build skipped every gap line off the bits arm (binary `4926b23c`, pre-merge). `run_model_tests.sh` under it: **301 passed, 13 failed**, every failure `veripb rejected the proof` at the RUP wording, on 7 models (element_crossed_root_unsat, element_hole_unsat, gapline_{element,table}_{sat,unsat}, and circuit_opt under `--bits-above none`), each in its default and its `--bits-above none` run.
+
+The mechanism, on gapline_table_sat (line 10 of the `none` proof, `rup +1 ~z_ge_2 +1 ~d_ge_1 >= 1`): table's column z carries 1, 3 and 5, so two bulk entries remove z = 2 and z = 4 on empty reasons; z = 3 goes later by another entry. Under d = 1 the linear rows bound z to 2..4, and the bound settles across 2, 3, 4 (`Domain.settle`, I-D2), so the line claims `z <= 1`. Its RUP check assumes `z >= 2` and `d`: the linear row `sum ~z_ge_i + 10 ~d >= 1` propagates nothing until three of its four ladder literals are known, so the checker needs the chain `z_ge_2 -> z_ge_3` (the gap line of 2) `-> z_ge_4` (the line of 3) `-> z_ge_5` (the gap line of 4) to reach the conflict. A point pin (a dead tuple's DEF row, element's `i = p -> c = as[p]`) needs no gap line, because the maker's rows refute it; an INTERVAL pin from one bound does. D-0269 section 6's measurement covered only point consumers. `none` is therefore not offered: it is a value that writes rejected proofs.
+
+### 3. What was built: `BAGUETTE_HOLE_LINES=all|lazy`
+
+- `all` (default): every gap line when the trace reaches the entry, every byte as before.
+- `lazy`: a bulk entry's runs are not written when the trace reaches it. A run's line is written at its FIRST CITATION, by `Trace.owe_gap_line`: in `Trace.settle_facts` (a settle line over the hole, which is also what Analysis's folds rest on) and in Search's M1-T55 decision bridge (a decision settled over the hole). The line is written BEFORE the citing line, at the bulk entry's own level (`Writer.with_level`), so the wipe that undoes the entry retires it, and is filed under the entry's position, so `hole_line_of` names it and I-S4 records the citation as before. Its facts are the entry's reason, all earlier trail entries, so it is RUP where it lands as where it would have been in turn.
+- The bits arm (a fact owner on bits) keeps its per-value derivations in turn under both values.
+- `BAGUETTE_DEBUG=1` writes every line in turn whatever the switch says.
+- The propagators are untouched; `bin/main.ml` reads the switch before the compile (a misspelt value exits 2).
+
+Files: `lib/core/trace.ml` (the mode, `owe_gap_line`, the skip in `emit_to_page`, the header), `lib/core/search.ml` (the bridge, 8 lines, only under `lazy`), `bin/main.ml` (usage, early read), the headers of `element.ml` and `table.ml` (one paragraph each), `test/unit/test_mutation.ml` (section 4), PROOF-FORMAT section 4 (one sentence naming the switch at the gap line). Commit `415be48f`.
+
+### 4. A wrong removal is still caught
+
+`test_mutation.ml` injects the bug a broken element would make: before the search, one bulk entry (`Store.remove_interior`, element's store rule) removes c's run 4..6 on an empty reason, in `array_int_element(i, [1, 4, 6, 10], c)`. Three satisfiable models; the proof is checked under both values:
+
+| lane | answer with the wrong gap | `all`: refused at | `lazy`: refused at |
+|---|---|---|---|
+| wrong-gap-bounds (c in 2..9) | UNSAT (wrong) | line 14, the gap line `~c_ge_4 \/ c_ge_7` | line 14, element's index line `~i_ge_2 \/ i_ge_3` |
+| wrong-gap-index (i <> 1, i <> 4) | UNSAT (wrong) | line 14, the gap line | line 14, the index line |
+| wrong-gap-settle (d = 1 -> 4 <= c <= 6, d first) | SAT (right answer, wrong trace) | line 16, the gap line | line 16, the index line |
+
+All six REJECTED on the derivation at the RUP wording. Under `lazy` the first line that rests on the wrong removal is element's own root line for the index (`i = 2 -> c = 4` by element's rows, refuted only by the wrong gap), one line after where `all` refuses: the wrong pruning is still located, and BAGUETTE_DEBUG puts it on its own line. The suite: 238 mutation checks (223 before, 5 per lane). The same element-index line is the kind of consumer section 6 found unprotected on a real instance: here the wrong gap is refused there because it is WRONG; there a right gap was refused because its line was missing.
+
+### 5. The search does not move
+
+`diff_lane.sh --tier all` with the solver under `lazy` (a wrapper, since the lane unsets the caller's BAGUETTE_* variables): **338 of 393 runs equal**, 55 differ, all on the 4 lane instances that make bulk entries (fox-geese-corn 54: 14, pigment15b: 14, chessboard4: 13, evm block 6_0: 14). The items that differ: the `.pbp` hash (55), `rup/lines` (44; lazy/all 0.923 on pigment15b to 1.000, median 0.9993) and the WORK counter `later/asks` (55; +0.1 % to +2.5 %: `owe_gap_line` reads the entry's reason a second time at the citation). Stdout, the exit code, the `.opb` and every other SEARCH and WORK counter (nodes, conflicts, learned, propagator runs) are identical. The 55 changed proofs were kept and checked: **55 VERIFIED**. `--debug --tier all` under `lazy`: **377 of 377 equal to the debug reference**, `.pbp` hashes included, which is the debug guarantee measured: under BAGUETTE_DEBUG the switch writes the same bytes as the default.
+
+Model suites under `lazy` (dev binary `8fbfa49b`, pre-merge; the merge changed no line of the mechanism): `run_model_tests.sh` 307 passed, `free_model_tests.sh` 307 passed, `run_scp_tests.sh` 25 passed, every proof verified.
+
+### 6. The held-out campaign
+
+150 held-out instances posting `array_int_element` or `baguette_table` in their flattened model (grep over D-0267's re-flattened set; 22 post a table), three arms adjacent per instance with the order rotated, instances in md5 order: `all`, `all` again (`allb`, the noise floor), `lazy`. 300 s with proof, `--stats --max-heap-mb 8192`, each run and each check in its own scope `MemoryMax=16G`, veripb 3.0.2 with the series' 3 600 s limit on every complete answer (an optimum, UNSAT, or a solution of a satisfaction model), each proof deleted after its check. Release binary `fd9b72d5` (head `4219cf9b`, the merge of main after D-0284). Launched at load 89 when arthur's solver plus veripb processes fell to 53, at most 20 of mine.
+
+| arm | runs | complete | checked | VERIFIED | REJECTED | checker timeout |
+|---|---|---|---|---|---|---|
+| all | 150 | 25 | 25 | 24 | 0 | 1 |
+| allb | 150 | 25 | 25 | 24 | 0 | 1 |
+| lazy | 150 | 25 | 25 | **23** | **1** | 1 |
+
+| pair, on instances verified by both | n | veripb time ratio median (max, n > 1.5) | proof size ratio median (min, n smaller) | solver time ratio median |
+|---|---|---|---|---|
+| allb / all | 24 | 1.013 (1.098, 0) | 1.000 (1.000, 0) | 0.996 |
+| lazy / all | 23 | 0.998 (1.117, 0) | 1.000 (0.9929, 8) | 1.003 |
+| lazy / allb | 23 | 0.994 (1.118, 0) | 1.000 (0.9929, 8) | 1.023 |
+
+The timeout is 2026_sdn-chain_d10n780-7 in all three arms. **The rule fixed before the campaign** (lazy is a candidate default if it loses no verified proof beyond the all/all-b difference, its median veripb ratio is at most 1.0 and no instance is more than 1.5 times slower to check) **fails on its first clause**: the all/allb difference is 0 and lazy loses one, by a REJECTED proof, which the brief required to be 0. The other two clauses pass (0.998, worst 1.117). And what lazy saves is small where it verifies: proofs at most 0.7 % smaller on 8 of 23 instances, the median 1.000.
+
+**The rejected proof.** 2020_stable-goods_s-d6, lazy: veripb refuses line 974, `rup +1 X_INTRODUCED_844__ge_1 +1 ~X_INTRODUCED_136__ge_2 >= 1` (the `all` proof writes it as line 1099 and verifies). In `all` the line before it is the one-value gap line `~X_INTRODUCED_839__ge_1 \/ X_INTRODUCED_839__ge_2 \/ ~X_INTRODUCED_136__ge_2` that `lazy` did not write. The model posts two elements over ONE index, `X_839 = as1[X_136]` and `X_844 = as2[X_136]`; element 1 bulk-removes 1 from X_839 under `X_136 >= 2`, and the pruning of X_844 rests on that hole through the index (a pruning that READ a hole cites the hole-puncher's reason, D-0075, through `Store.remover` at propagation time). That citation never reaches the trace, so `owe_gap_line` is never asked, and unit propagation cannot recover the hole from the rows (the trace of the failed propagation is in the results). Section 2's claim that a point consumer needs no gap line is therefore false in general: it holds when the maker's rows refute the pin alone, not when the refutation needs the index's other holes. Making `lazy` sound needs the read recorded where it happens (element's, table's, regular's, inverse's and circuit's calls of `Store.remover`), which reaches outside this record's files; not done.
+
+**An incident in the campaign, and what was re-run.** After the ALARM stopped the scheduler, a continuation script meant to wait for it was "killed" by the PID the Bash tool had returned for `setsid nohup ... &`, which was the PID of a wrapper shell: the script survived and at 20:45 started a second scheduler over the whole job list beside the one over the remaining jobs. Between 20:45 and 21:00 up to about 35 of my runs ran at once (the cap was 20; the node-wide gate under 88 held, both schedulers read it), and 45 runs of 15 instances (`camp/dup-instances.lst`) were started twice and wrote the same proof files. All 45 were moved aside (`out-dup/`) and re-run cleanly with one scheduler; the tables above are after the re-run. No other experiment's process was touched. Pidfiles of later launches record the real PID (`pgrep -f` of my own script path).
+
+Results: `/cluster/arthur/baguette-results/holelines/` (README, table.tsv, tools, camp/out.tgz, the model and lane logs).
+
+### 7. Checks on the default (head `4219cf9b`, dev binary `219f3f48`; `6d76da85` after it changes a header comment and two usage lines, rechecked below)
+
+`dune build --root . bin/` ok; `check_fmt.sh` clean; `check_test_widths.py` no wide domain; `dune runtest --root . --force` 5 907 ok, 0 FAIL (238 mutation checks), peak RSS 176 MB; `run_model_tests.sh` 307 passed; `free_model_tests.sh` 307 passed; `check_determinism.sh` 614 + 8 runs identical; `run_scp_tests.sh` 25 passed; `diff_lane.sh --tier all` 393 of 393 equal; `--debug --tier all` 377 of 377 equal. Rechecked on `6d76da85` (dev binary `1ddbb516`): build ok, `check_fmt.sh` clean, `dune runtest --root . --force` 5 907 ok, 0 FAIL, `run_model_tests.sh` 307 passed.
+
+### 8. Proposed PROOF-FORMAT text, only if a sound `lazy` is built and passes the rule
+
+Section 4, after the gap line: "A run's gap line is written at its FIRST CITATION, not when the trace reaches the bulk entry: by a settle line or a decision bridge over the run, or by a pruning that read a hole of the run, immediately before the citing line and at the bulk entry's level. A run nothing cites has no line. Under BAGUETTE_DEBUG every run's line is written in turn." PROOF-FORMAT is not edited by this record (the default is unchanged and `lazy` is not sound).
+
+### 9. What it costs in clarity, and the revert
+
+One mode, one function (`owe_gap_line`), two call sites, a second moment at which a trace line can be written, and a header paragraph that says the knob is not sound. `none` is recorded here and not in the code. What it gains where it verifies is under 1 % of the proof on 8 of 23 instances, so the clarity is not paid back today.
+
+**Recommendation to the orchestrator** (no default changes either way): merge for the measurement apparatus and the mutation lanes, `lazy` documented as unsound; or revert the switch and keep the record. Revert: `git revert 6d76da85 415be48f` (the mutation lanes go with `415be48f`).
+
+**Next**, if the question is pursued: record a hole READ at the propagators' `Store.remover` calls (a mark per bulk entry), have `owe_gap_line` honour it, then re-run section 6. D-0269's statement that the element/table lines are not load-bearing holds for the four models it measured and is false in general (section 2 and section 6).
+
+## D-0288 addendum (orchestrator, 2026-11-30)  [AUTONOME] the code of `BAGUETTE_HOLE_LINES` is NOT merged; the record is, and the branch is kept
+
+**Context.** D-0288 answers D-0269's open question by measurement: the gap lines of element and table are needed. `none` is rejected by veripb on 7 models. `lazy` passes the suites and is rejected on one held-out proof (`2020_stable-goods_s-d6`, two elements over one index, a dependence the trace does not see), and where it verifies it gains nothing (proof size median 1.000, veripb 0.998).
+
+**Options.** (a) Merge the switch as a measurement knob documented as unsound, with its three mutation lanes. (b) Merge only this record and keep the code on `wave133-holes` (`048a7302`).
+
+**Choice: (b).** A switch on main that is known to write a rejected proof is a trap for the next campaign that sweeps the switches, and the measured gain that would justify carrying it is nil. The user's own suggestion for code not wanted on main is a branch (2026-11-30). What would make it worth resuming: recording the cross-propagator reads at the `Store.remover` calls (element, table, regular, inverse, circuit), which D-0288 names, and a case where the gap lines are a large share of a proof.
+
+**To revert.** Merge `origin/wave133-holes` (9 files, the default `all` is byte-identical: lanes 393 and 377 equal at `4219cf9b`).
+
+The general rule the user stated stands (a line is written when the checker needs it, by measurement): here the measurement says the checker needs them.
+
