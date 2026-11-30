@@ -3288,6 +3288,79 @@ let test_d0278_row_estimate () =
         && m6_says (Encoding.fit_message f) "the --max-heap-mb budget of 0 MB"
     | None -> false)
 
+(* D-0278, the heap budget under a tight address space: a model whose heap grows with its
+   size (2 000 variables over 0..9, 40 000 three-term rows; 77 MB of RSS answered) run under
+   `ulimit -v` 1 GB with a 16 MB budget must be refused cleanly, exit 5 with the budget's
+   wording and no runtime abort, with and without the proof; and answered without a
+   budget. The reading that crosswords 19 slipped past (D-0277 section 8) needs gigabytes
+   to show; this is the contract's shape at a size the suite affords. *)
+let d0278_heap_src =
+  let b = Buffer.create (1 lsl 21) in
+  for i = 0 to 1999 do
+    Buffer.add_string b (Printf.sprintf "var 0..9: x%d;\n" i)
+  done;
+  for j = 0 to 39999 do
+    Buffer.add_string b
+      (Printf.sprintf "constraint int_lin_le([1,2,3],[x%d,x%d,x%d],%d);\n" (j mod 2000)
+         (((j * 7) + 1) mod 2000)
+         (((j * 13) + 2) mod 2000)
+         (30 + (j mod 7)))
+  done;
+  Buffer.add_string b "solve satisfy;\n";
+  Buffer.contents b
+
+let test_d0278_heap_budget () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline "FAIL D-0278: bin/main.exe was not found, the heap budget was NOT run"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0278h" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let file f = Filename.concat dir f in
+      let fzn = file "m.fzn" in
+      let oc = open_out fzn in
+      output_string oc d0278_heap_src;
+      close_out oc;
+      let run flags =
+        let rc =
+          Sys.command
+            (Printf.sprintf "(ulimit -v 1000000; timeout 120 %s %s %s > %s 2> %s)"
+               (Filename.quote binary) flags (Filename.quote fzn)
+               (Filename.quote (file "out"))
+               (Filename.quote (file "err")))
+        in
+        (rc, read_file (file "out"), read_file (file "err"))
+      in
+      List.iter
+        (fun (what, flags) ->
+          let rc, _, e = run ("--max-heap-mb 16 " ^ flags) in
+          check
+            (Printf.sprintf
+               "D-0278: under ulimit -v 1 GB a 16 MB budget refuses it, %s (exit %d)" what
+               rc)
+            (rc = 5
+            && m6_says e "the heap budget is exhausted"
+            && not (m6_says ("\n" ^ e) "\nFatal error"));
+          if rc <> 5 then Printf.printf "  stderr:\n%s" e)
+        [
+          ("with the proof", Printf.sprintf "--proof %s" (Filename.quote (file "p")));
+          ("--no-proof", "--no-proof");
+        ];
+      let rc, o, _ = run "--no-proof" in
+      check
+        (Printf.sprintf "D-0278: without a budget the same model is answered (exit %d)" rc)
+        (rc = 0 && m6_says o "----------");
+      List.iter
+        (fun f -> Sys.remove (Filename.concat dir f))
+        (Array.to_list (Sys.readdir dir));
+      Sys.rmdir dir
+
 let test_d0278_poll () =
   match (m9_binary (), veripb_path ()) with
   | None, _ ->
@@ -3621,6 +3694,7 @@ let () =
   test_d0263_will_not_fit ();
   test_d0278_row_estimate ();
   test_d0278_poll ();
+  test_d0278_heap_budget ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
