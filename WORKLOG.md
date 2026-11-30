@@ -19,7 +19,6 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M17-bench-series (D-0266, the Challenge series on main after D-0261, re-flattened, fataepyc-07) | docs/DECISIONS.md (D-0266 at the end), README.md (performance section), bench/series/HISTORY.md (one row), docs/ROADMAP.md (M17-bench-series notes), WORKLOG.md | agent-series3 (`wave111-series3`, not merged) | 2026-11-28 |
 
 ## Cross-session requests
 
@@ -507,6 +506,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M17-bench-series (D-0266, the Challenge series on main `676ebd0` after D-0261) | agent-series3 (`wave111-series3`, not merged) | 2026-11-30 | **D-0266 [AUTONOME].** Binary `aedfd1c6`, fataepyc-07, re-flattened (757 of 1 575 differ outside comments, same 25 fail). Letters follow the default: A free+proof 375 + 105 verified (D-0227's B 356 + 98), B `--fixed-search`+proof 339 + 81 (D-0227's A 311 + 79), C 452 + 122, D 413 + 97 unverified. Score 6 573 / 4 771 / 7 204 / 5 364. 0 rejected. 28.4 TB of proof written and deleted. README section and HISTORY rows (series and factor lane) regenerated |
 | M21-memory-T3, the proof kind and the heap budget (D-0277) | agent-hashcons (`wave123-hashcons`, not merged) | 2026-11-29 | **D-0277 [AUTONOME].** Byte-identical (1 216/1 216 test-model runs per commit, both diff lanes equal, no work counter moved): a node's citation at coefficient 1 is one block (`cite` field), written clauses and `Weaken`s hold a pool's literals and pairs (from 2^16 table nodes), and the bits arm forgets a linear row's flat tree once written. d29 table 3 229 -> 1 918 MB at node 75; nmseq's refusal was a real 7.9 GB live peak in its first trace, now gone (refused 3 -> 0 with proof). Budget and GC parameters unchanged. |
 | M21-memory-T3, the reasons kind (D-0275) | agent-reasons (`wave121-reasons`, not merged) | 2026-11-29 | **D-0275 [AUTONOME].** Byte-identical: `Explanation.Rows` (a run of row citations is one summand in `combine`'s canonical form), `Reason.Rebuilt` (gcc reads its reason and snapshot back from the trail cut), element's closures keep sorted arrays and make a value's derivation thunk at first forcing. 1 216/1 216 test-model runs, diff lane 393/393 and debug 377/377, no work counter moved. At 8 GiB, 300 s: refused with proof 7 -> 4 of 8, without 3 -> 1; tuning set -23.5 % live. Hash-consing table (agent-whirl's request): measured, design only (section 7a). Files: explanation.ml, justify.ml, reason.ml, store.ml, search.ml, pb_analysis.ml, prop/element.ml, prop/gcc.ml, prop/cumulative.ml, five tests, bench/reasons/ |
 | M21-memory-T3, the whirlpools' heap with proof (D-0274) | agent-whirl (`wave120-whirl`, not merged) | 2026-11-28 | **D-0274 [AUTONOME].** The heap was the hash-consing table holding every written all_different derivation at a live level (d21: 55 M `rup` pairs and 1.5 M ladder chains in 26 nodes). Four rules in alldiff.ml under the rows per value only (joins of the needed values, at-least-one lines of O(w) operands, the window counting, shared base and chains); pairwise form byte-identical (608/608, diff lane 393/393). At 300 s with proof under 8 GiB: d21 656 nodes (main refused at 47), d29 75 (31), d30 68 (32), ghoulomb 2 210 (187) |
@@ -777,6 +777,12 @@ section 1. Shares are inclusive, of the whole run.
 | M21-memory-T3, the arith kind of D-0265: the int_times / int_div case split (D-0276) | agent-casesplit (`wave122-casesplit`, not merged) | 2026-11-29 | **D-0276 [AUTONOME].** (A) byte-identical, -10 to -17.5 % words a case value; (B) `BAGUETTE_ARITH_SPLIT=bits` (default `values`): the three arithmetic-target instances search with verified incumbents, 36 arithmetic tuning instances complete 5 -> 8; default left to the user |
 
 ## Handoff notes
+
+### 2026-11-30 (agent-series3, `wave111-series3`, D-0266): the Challenge series on main `676ebd0`, the free search as default, NOT merged
+
+- Arm letters follow the DEFAULT, so A and C are now the free search and compare with D-0227's B and D. Net complete answers against the same search in D-0227: +26, +30, +44, +66, nodes per second x1.35 to x1.68, 1 to 5 complete answers lost per arm (near the limit). The free default stays ahead of `--fixed-search` by 60 verified answers and 1 802 points.
+- Results, drivers and a README in `/cluster/arthur/baguette-results/series-20261128/`. The flattened files stay on fataepyc-07 `/scratch/arthur/series-20261128/flat/` (13 GB) as the base of the next flatten comparison. No proof remains.
+- The next series should run on main after D-0268 to D-0277 (memory work aimed at the 55 to 61 refusals with proof). `tools/compare/readme_table.py` now names the flags of a `--no-proof` arm in the score sentence.
 
 ### 2026-11-29 (agent-hashcons, `wave123-hashcons`, D-0277): what a written explanation keeps, and the nmseq refusal, byte-identical, NOT merged
 
