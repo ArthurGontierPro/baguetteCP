@@ -601,6 +601,13 @@ While doing it: state the new rule and why it is sound in the module header; kee
 rather than per-propagator variants; keep the layers separate (D-0026, D-0054); measure before and
 after; say what the change costs in clarity as well as what it gains.
 
+Amended 2026-11-30 (the user): a data structure that looks better is tested, and used if it is better
+in practice. Less readable code is accepted when it is well documented (the layout and its invariant
+in the module header). And the user is not a purist of one proof line per pruning: if the checker
+accepts the proof the answer is correct, so a line is written when the checker needs it, decided by
+measurement (proofs verified, checker time), while the propagator still produces its explanation and
+the debug mode can write every line.
+
 ## The nodes are shared with the user's OTHER experiments
 
 Since November 2026 baguette's runs go to `fataepyc-06` (git remote `node06`, bare repo
