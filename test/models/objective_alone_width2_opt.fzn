@@ -1,0 +1,5 @@
+% D-0285: a VARIABLE objective over two values and nothing else: one order literal and no
+% ladder clause, so the .opb has no row either, and a stopped run's floor needed its own
+% line as the constant objective's did. The defect was the empty database, not the constant.
+var 4..5: X :: output_var;
+solve maximize X;
