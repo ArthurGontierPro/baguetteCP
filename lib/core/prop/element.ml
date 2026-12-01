@@ -1062,15 +1062,9 @@ let fact_acc seed =
   List.iter (fun f -> Fact_tbl.replace seen f ()) seed;
   { seen; rev = List.rev seed }
 
-(* --time-limit per fact (D-0305): [hole_facts] below asks the stop per hole (D-0278),
-   and one hole's remover can carry thousands of facts, each hashed here (2017 crosswords
-   19.05: 2.2 s between two asks, inside this loop). Every caller is building a reason,
-   forced inside a run or when the reason is first read, before any line of it is
-   written, so a stop here leaves nothing half done (lib/proof/deadline.ml's rule). *)
 let add_to acc fs =
   List.iter
     (fun f ->
-      Baguette_proof.Deadline.poll 1;
       if not (Fact_tbl.mem acc.seen f) then (
         Fact_tbl.add acc.seen f ();
         acc.rev <- f :: acc.rev))
