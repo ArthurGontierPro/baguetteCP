@@ -574,21 +574,28 @@ let usage () =
     "                    PB rows after the FIFO of the others (D-0287). Default";
   prerr_endline "                    off: one FIFO queue.";
   prerr_endline
-    "  BAGUETTE_PB_WAKE=all|false|new  which wakes run a learned PB row: all, or only";
+    "  BAGUETTE_PB_WAKE=all|false|new|slack  which wakes run a learned PB row: all,";
   prerr_endline
-    "                    a change that falsified one of its literals (false: now; new:";
+    "                    or only a change that falsified one of its literals (false:";
   prerr_endline
-    "                    since its last run). Default all (D-0287). Counted under";
-  prerr_endline "                    BAGUETTE_PB_WAKE_DIAG=1.";
+    "                    now; new: since its last run, D-0287), or (slack) one after";
   prerr_endline
-    "  BAGUETTE_PROBE=off|root|degree  root tries each bound literal of a small";
+    "                    which its slack is below its largest open coefficient";
+  prerr_endline
+    "                    (D-0300). Default all. Counted under BAGUETTE_PB_WAKE_DIAG=1.";
+  prerr_endline
+    "  BAGUETTE_PROBE=off|root|degree|yield  root tries each bound literal of a small";
   prerr_endline
     "                    domain before the first decision and asserts the negation";
   prerr_endline
     "                    of one that fails (failed-literal probing, D-0250); degree";
   prerr_endline
     "                    probes the variables read by most constraints first, its";
-  prerr_endline "                    CPU cap 1 % of --time-limit (D-0286). Default off.";
+  prerr_endline
+    "                    CPU cap 1 % of --time-limit (D-0286); yield is root ended";
+  prerr_endline
+    "                    after BAGUETTE_PROBE_YIELD (300) probes in a row without a";
+  prerr_endline "                    failure (D-0300). Default off.";
   prerr_endline "                    BAGUETTE_PROBE_BUDGET (propagator runs, 5000000),";
   prerr_endline "                    BAGUETTE_PROBE_CPU (seconds, 10; 0 for none) and";
   prerr_endline
