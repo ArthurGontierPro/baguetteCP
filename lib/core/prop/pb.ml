@@ -1144,10 +1144,6 @@ let wake_diag =
   | Some ("1" | "on") -> true
   | _ -> false
 
-let diag_asks = ref 0
-let diag_asks_false = ref 0
-let diag_asks_new = ref 0
-
 let () =
   if wake_diag then
     at_exit (fun () ->
@@ -1157,7 +1153,7 @@ let () =
           | Wake_all -> "all"
           | Wake_false -> "false"
           | Wake_new -> "new")
-          !diag_asks !diag_asks_false !diag_asks_new)
+          Counters.c.pb_asks Counters.c.pb_asks_false Counters.c.pb_asks_new)
 
 (* A learned row with the start of its last run, for [new] and the diagnosis: the same
    family name, the same run, the history taken before it. *)
@@ -1185,11 +1181,11 @@ let since_new store s v =
 let since_advisor s : Propagator.advisor =
   let ask store v =
     if wake_diag then (
-      incr diag_asks;
+      Counters.c.pb_asks <- Counters.c.pb_asks + 1;
       let f = falsified_on store s.row v in
-      if f then incr diag_asks_false;
+      if f then Counters.c.pb_asks_false <- Counters.c.pb_asks_false + 1;
       let n = f && since_new store s v in
-      if n then incr diag_asks_new;
+      if n then Counters.c.pb_asks_new <- Counters.c.pb_asks_new + 1;
       match wake_mode with Wake_all -> true | Wake_false -> f | Wake_new -> n)
     else
       match wake_mode with
