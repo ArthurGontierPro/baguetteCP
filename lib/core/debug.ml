@@ -36,7 +36,7 @@ let consistency_enabled =
 
 (* The tuple budget per (instance, variable, value) support search. An instance whose
    scope is too wide for brute force is SKIPPED and counted, never quietly passed: see
-   [Engine.oracle_skipped]. The default is deliberately small -- the 15 GB of RAM of the
+   [Oracle.oracle_skipped]. The default is deliberately small -- the 15 GB of RAM of the
    laptop is shared by every session running there, and an unbounded product over domains
    is exactly the shape that reaches the ceiling. Raise it for a deliberate, explained
    audit. *)
@@ -56,7 +56,7 @@ let consistency_cap =
    the oracle most needs to run over the one suite it could not run over.
 
    BAGUETTE_CONSISTENCY therefore CHECKS and stays silent; BAGUETTE_CONSISTENCY_TRACE
-   additionally reports. Reading the counters directly ([Engine.oracle_stats]) is the
+   additionally reports. Reading the counters directly ([Oracle.oracle_stats]) is the
    third way and is what test/unit/test_consistency.ml uses. *)
 let consistency_trace =
   match Sys.getenv_opt "BAGUETTE_CONSISTENCY_TRACE" with

@@ -39828,3 +39828,69 @@ search (restarts, phase saving, the alternating order) is the default and
 ### 6. How to revert
 
 Revert the `M22-review-T10:` commits of `wave142-args`. Nothing else depends on them.
+## D-0296  M22-review-T9: test machinery out of the production modules. The mutation knobs and the consistency oracle move to their own modules, the seven break fields and the median knob become one `Search.test_hooks` record, `Element.break_hole_facts` goes into `Element.For_tests`. Every artefact byte-identical, every lane's count unchanged
+
+**Context.** The code review of 2026-11-23 (`docs/reports/2026-11-23-code-review.md`, T9) listed five
+pieces of test machinery living inside production modules. D-0293 gave five modules `.mli` files with
+`For_tests` submodules; this record extends that convention. Branch `wave143-testmach`, worktree
+`/scratch/arthur/wt-testmach`, base `origin/main` `18679a52`.
+
+### 1. Per item
+
+| Item | Where it was | Where it is | Hook or move | Lines out of the production module |
+|---|---|---|---|---|
+| `Writer.Mutation`, the knob state, `corrupt_pol`/`corrupt_claim` and their walks (`rewrite_first`, `first_operand`, `cited_ids`, `apply_to_pol`, `knob_for`, `contains_sub`), `create_mutated`, `mutation_note`, `mutation_fired`, `mutation_plan` | `lib/proof/writer.ml` (2085 lines) | `test/unit/mutation.ml` (336 lines, a helper module like `mem_guard.ml`, not a test binary) | Both: the corruptions MOVE to the test tree; the writer keeps ONE hook, an immutable field `hook : hook option` (`{banner; on_pol; on_claim}`), `None` from `create`, filled only by `Writer.For_tests.create_hooked`. `corrupt_pol`/`corrupt_claim` stay as two three-line dispatchers, and `citable_ids` stays because it reads the writer's private tags | writer.ml 2085 -> 1819 (-266); `mutation_plan` (no caller) deleted |
+| The six `break_*` fields and `backjump_on_pb` of `Search.config` | `type config`, `default_config`, eight reads `cfg.break_*` | `type test_hooks` in `lib/core/search.ml`, one field `config.test_hooks`, `no_test_hooks` all off; the comments moved with the fields | Hook: the breaks inject a fault in the real search, so they stay reachable, in one record that defaults to none | 7 fields and 7 default lines out of `config`; the reads are `cfg.test_hooks.break_*` |
+| `BAGUETTE_TEST_VALUE_CHOICE` | read in `Search.search_core`, every solve | read once where `default_config` is built, into `test_hooks.median_values`; `search_core` reads the boolean | Part of the hook | the env read leaves `search_core` |
+| `Element.break_hole_facts` | a top-level `ref` in `lib/core/prop/element.ml` | `Element.For_tests.break_hole_facts` | Hook, unchanged in kind: a propagator does not see `Search.config`, so it stays a global, named as test-only | 0 (renamed and documented) |
+| The consistency oracle (M2-T10) | `lib/core/engine.ml` 1820-2137 | `lib/core/oracle.ml` (328 lines; the moved code and comment unchanged under a new header) | Move. `Engine.check_consistency`/`_exn` stay (they walk the engine's instances and scopes) and call `Oracle.check_instance_consistency` | engine.ml 2633 -> 2321 (-312) |
+
+**The median knob, and why not the CLI.** The review asked for `BAGUETTE_TEST_VALUE_CHOICE` to be read
+"where the CLI builds the order". It cannot be applied there: the median wraps the order LAST, after
+`phased`, which `search_core` builds from the config (`phased (median o)` and `median (phased o)` are
+different searches). So the knob is a boolean of the hook record, read once where `default_config` is
+built, as `BAGUETTE_CDCL` is. That keeps it effective for every caller building on `default_config` (the
+unit suites as well as `main.exe`) and keeps this row out of `bin/main.ml`, which agent-split holds. It
+stays a TEST knob (main.ml's usage says so), not a supported one. One change of behaviour, on a misspelt
+value only: `exit 2` with `baguette: BAGUETTE_TEST_VALUE_CHOICE="bogus": the only value is `median``,
+where it was an uncaught `Invalid_argument` (also exit 2).
+
+**What keeps a knob out of a normal run** (the five points of the old `module Mutation` comment) is now
+said of `hook` in writer.ml and holds the same way: the field is immutable, `create` builds `None`, only
+`For_tests.create_hooked` fills it, it reads no environment, and every hooked proof carries the
+`DELIBERATELY CORRUPTED PROOF` banner (its parenthesis now names `Writer.For_tests.create_hooked`).
+test_mutation.ml's grep guard is STRONGER: it refuses `create_hooked` as well as `create_mutated` under
+`lib/` and `bin/`.
+
+**Not done, found on the way.** `Alldiff.pair_builds` and `Alldiff.amo_reuse` (globals for
+test_endtoend's D-0216 lane), `Learn.Weakest` and `Learn.Min_break_unchecked` (break variants of
+swappable components, CLI-unreachable) are test machinery the review did not list. The same treatment
+fits each (`For_tests` for the first two); left for a later row.
+
+### 2. Evidence
+
+Base binary `origin/main` `7de976a4`. After each commit, every `test/models/*.fzn` and `test/scp/*.scp`
+(332 models) under `--fixed-search`, `--fixed-search --bits-above none` and the free default, with
+`--proof`: exit code, stdout, `.opb`, `.pbp` by md5, 996 runs, all identical:
+
+| Commit | Item | New binary | Identity |
+|---|---|---|---|
+| `3c756736` | mutation knobs | `b30ac442` | 996/996 |
+| `63b6b5c5` | test_hooks, median | `dd069ef3` | 996/996; and under `BAGUETTE_TEST_VALUE_CHOICE=median` 307/307 models identical to base, the knob changing the proof on 102 of them |
+| `77cea94c` | Element.For_tests | `231062c4` | 996/996 |
+| `6a1d2a9e` | oracle.ml | `4263f79e` | 996/996; and under `BAGUETTE_CONSISTENCY=1 BAGUETTE_CONSISTENCY_TRACE=1` 307/307 identical, the oracle's stderr report included |
+
+**The lanes' counts.** `dune runtest --root . --force` under 4 GB, before (base) and after: 6340 ok, 0
+FAIL both; the sorted `ok` lines differ only in three check names that quote the old door
+(`Writer.For_tests.create_mutated` -> `create_hooked`, `Writer.Mutation.Truncate_derivation` ->
+`Mutation.Truncate_derivation`) and in the M6-T24 SIGTERM bound, which is a clock-cut proof (`-57` /
+`-56`). Mutation suite 223 checks both, test_consistency 29 both, and every suite's `check`/`expect_`
+call count in the source is unchanged (test_mutation 110, test_learn 171, test_pb 57, test_ladder 67,
+test_consistency 32, test_proof 374, test_justify 195, test_engine 183, test_prop 644). Peak RSS 180 MB.
+
+**Checks on the last commit** (`4263f79e`): `dune build --root . bin/ test/` clean; `check_fmt.sh`
+clean; `check_test_widths.py` clean; `run_model_tests.sh` 307 passed; `free_model_tests.sh` 307 passed;
+`check_determinism.sh` 614 model runs and 8 instance runs identical; `run_scp_tests.sh` 25 passed;
+`scaling_lane.sh -j 4` ok, every line within its threshold (instructions per node, the gate); `diff_lane.sh --tier all -j 4` 393 of 393 runs equal the reference, `--debug` 377 of 377 (never re-recorded).
+
+**Revert**: `git revert` of the four commits, in reverse order; each stands alone.

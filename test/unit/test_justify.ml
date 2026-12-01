@@ -1223,10 +1223,10 @@ let test_conclusion_rejects_a_weakened_pol () =
         let e, opb, c1, c2, c3 = conclusion_break_opb dir name ~unsat in
         let pbp = Filename.concat dir (name ^ ".pbp") in
         let oc = open_out pbp in
-        let mutation = Writer.Mutation.make ~site Writer.Mutation.Truncate_derivation in
+        let mutation = Mutation.make ~site Mutation.Truncate_derivation in
         let w =
           if truncated then
-            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+            Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
           else Writer.create ~comments:false ~audit:true oc
         in
         Encoding.start_proof e w;
@@ -1247,7 +1247,7 @@ let test_conclusion_rejects_a_weakened_pol () =
           if stated then Justify.For_tests.emit_concluding ctx ~concludes expl
           else Justify.emit ctx expl
         in
-        if truncated && Writer.For_tests.mutation_note w = None then (
+        if truncated && Mutation.note w = None then (
           incr failures;
           Printf.printf
             "FAIL M2-L0 %s: the Truncate_derivation knob never fired at site %S, so this \

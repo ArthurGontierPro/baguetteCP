@@ -1729,10 +1729,9 @@ let test_pol_states_its_conclusion () =
         let opb, c1, c2, c3, v = pol_claim_opb dir name in
         let pbp = Filename.concat dir (name ^ ".pbp") in
         let oc = open_out pbp in
-        let mutation = Writer.Mutation.make ~site Writer.Mutation.Truncate_derivation in
+        let mutation = Mutation.make ~site Mutation.Truncate_derivation in
         let w =
-          if truncated then Writer.For_tests.create_mutated ~mutation oc
-          else Writer.create oc
+          if truncated then Mutation.create_mutated ~mutation oc else Writer.create oc
         in
         Writer.header w ~n_model_constraints:c3;
         let expr = Pol.(div (add (id c1) (id c2)) 2) in
@@ -1742,9 +1741,9 @@ let test_pol_states_its_conclusion () =
           else Writer.pol w ~origin:site expr
         in
         (* The corruption must actually have happened, or every verdict below is about
-           a proof nobody broke. [mutation_note] is the writer's own record of whether
+           a proof nobody broke. [Mutation.note] is the knob's own record of whether
            the knob found a site it could corrupt. *)
-        if truncated && Writer.For_tests.mutation_note w = None then (
+        if truncated && Mutation.note w = None then (
           incr failures;
           Printf.printf
             "FAIL M1-T51 %s: the Truncate_derivation knob never fired at site %S, so \
@@ -3041,7 +3040,7 @@ let test_m5_bounds_and_soli () =
    this is what keeps that true: [Writer.objective_update] is kept because it carries the
    measurement and is what a future objective-reformulation row would reach for, but a
    caller appearing in the solver is the event this check exists to make visible. Same
-   shape as test_mutation.ml's guard on [Writer.For_tests.create_mutated]. *)
+   shape as test_mutation.ml's guard on [Writer.For_tests.create_hooked]. *)
 let test_m5_no_obju_caller () =
   (* dune runs a test with its cwd inside the build directory, which holds no lib/ or
      bin/ to grep, so the SOURCE tree has to be located first -- the same problem

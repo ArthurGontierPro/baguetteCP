@@ -1525,8 +1525,8 @@ let phased (ph : Phase.t) (o : order) : order =
    purpose: a sweep over the model suite and the lane corpus that takes the assignment
    shape everywhere, under any order and any strategy, without re-flattening a model.
    It is reached only through the environment variable BAGUETTE_TEST_VALUE_CHOICE=median,
-   read once per solve in [search_core] beside BAGUETTE_DEBUG's family, and it is NOT a
-   command-line flag: SPEC 3.4 fixes the value choice a model gets, and this changes it.
+   read once where [default_config] is built, into [test_hooks.median_values] (D-0296),
+   and it is NOT a command-line flag: SPEC 3.4 fixes the value choice a model gets, and this changes it.
    Unset, the order is the same value, so a default run cannot see it. It wraps both
    forms of [o], as [phased] does, and it goes on last, after [phased], so the median
    is the value every decision takes. It was built for M7-T31, a branch nogood the
@@ -1837,14 +1837,17 @@ type search_mode =
   | Activity_order (* [activity_order], every run *)
   | Alternate (* the annotation and the activity order, switching at each restart *)
 
-type config = {
-  learn : bool;
-  policy : Learn.policy;
+(* THE TEST HOOKS (M22-review-T9, D-0296): every switch of this module that exists only for
+   a test, in ONE record, [config.test_hooks], which is [no_test_hooks] -- every field off --
+   for every caller but a test that names one. Seven are BREAKS: each makes the search write
+   a proof the checker must refuse (or, [backjump_on_pb], a clause it cannot re-derive), and
+   the lane that sets it asserts the rejection's wording. None is reachable from the
+   command line. They were seven fields of [config] until D-0296; a reader of [config] now
+   sees the solver's knobs, and a reader of this record sees everything a test can break.
+   The eighth, [median_values], is not a break: it is the median sweep's value choice
+   (BAGUETTE_TEST_VALUE_CHOICE=median, read where [default_config] is built). *)
+type test_hooks = {
   break_i_s4 : bool;
-  pb : bool;
-  reduction : Reduce.t;
-  pb_criterion : Pb_analysis.criterion;
-  pb_ladder : bool;
   break_ladder_mult : bool;
   break_pb_degree : bool;
       (* The break for learned PB rows that propagate (M2-L13). Registers the learned PB
@@ -1855,13 +1858,6 @@ type config = {
          over-strong propagator still returns UNSAT on an unsatisfiable model -- so the
          only oracle for it is the checker, and this is what puts the checker in front of
          one. test/unit/test_pb.ml runs it and asserts the REJECTION's wording. *)
-  retention : Retention.policy;
-      (* Which learned constraints the retention database keeps (M2-L4).
-         [Retention.keep_all] is the pre-M2-L4 behaviour and test (c)'s "policy off" side;
-         [Retention.default] is the policy, [tiered] since D-0226, and the measurement
-         that chose it is in lib/core/retention.ml's header. Swappable for the same reason
-         [reduction] and [pb_criterion] are (D-0044): the interesting alternatives are not
-         parameterisations of one another. *)
   backjump_on_pb : bool;
       (* A BREAK: backjump on the levels the learned PB row names. M2-L15 re-did the
          calculation after M2-L13 and exists to refuse this. OFF.
@@ -1879,16 +1875,6 @@ type config = {
          Wrong on purpose and NOT CLI-reachable, exactly as [break_i_s4],
          [break_ladder_mult] and [break_pb_degree] are. test/unit/test_pb.ml runs it and
          asserts the rejection's wording. *)
-  bnb : bnb option;
-      (* Branch and bound (M5-T1). [None] is a satisfaction search and is every pre-M5
-         caller's behaviour unchanged: [dfs] returns [NSat] at the first solution exactly
-         as it always did. [Some] turns the same tree into a branch-and-bound search --
-         see [type bnb] above and [record_improving] below.
-
-         It lives on [config] rather than being threaded as an argument because that is
-         what [config] is: the record that says how this solve behaves. It is NOT one of
-         the swappable components D-0044 is about, and it is not a break lane; it is the
-         one field here that carries mutable state, which [type bnb] justifies. *)
   break_assign_clause : bool;
       (* The FIRST BREAK of the assignment decision (M7-T12, D-0077: its sibling is
          discharged by a derived clause). OFF.
@@ -1928,6 +1914,49 @@ type config = {
          Wrong on purpose and NOT CLI-reachable, exactly as [break_i_s4],
          [break_ladder_mult], [break_pb_degree] and [backjump_on_pb] are.
          test/unit/test_learn.ml runs it over a SAT model and asserts the rejection. *)
+  median_values : bool;
+      (* [median_values] wraps the order last, after [phased], so every decision takes
+         [indomain_median]'s value (M7-T31, D-0148). Set from BAGUETTE_TEST_VALUE_CHOICE=median
+         by [default_config]; see [median_values] above. Sound: the proof is still valid,
+         only the value choice SPEC 3.4 fixes is changed, which is why it is a test knob. *)
+}
+
+let no_test_hooks =
+  {
+    break_i_s4 = false;
+    break_ladder_mult = false;
+    break_pb_degree = false;
+    backjump_on_pb = false;
+    break_assign_clause = false;
+    break_assign_facts = false;
+    break_bridge_levels = false;
+    median_values = false;
+  }
+
+type config = {
+  learn : bool;
+  policy : Learn.policy;
+  pb : bool;
+  reduction : Reduce.t;
+  pb_criterion : Pb_analysis.criterion;
+  pb_ladder : bool;
+  retention : Retention.policy;
+      (* Which learned constraints the retention database keeps (M2-L4).
+         [Retention.keep_all] is the pre-M2-L4 behaviour and test (c)'s "policy off" side;
+         [Retention.default] is the policy, [tiered] since D-0226, and the measurement
+         that chose it is in lib/core/retention.ml's header. Swappable for the same reason
+         [reduction] and [pb_criterion] are (D-0044): the interesting alternatives are not
+         parameterisations of one another. *)
+  bnb : bnb option;
+      (* Branch and bound (M5-T1). [None] is a satisfaction search and is every pre-M5
+         caller's behaviour unchanged: [dfs] returns [NSat] at the first solution exactly
+         as it always did. [Some] turns the same tree into a branch-and-bound search --
+         see [type bnb] above and [record_improving] below.
+
+         It lives on [config] rather than being threaded as an argument because that is
+         what [config] is: the record that says how this solve behaves. It is NOT one of
+         the swappable components D-0044 is about, and it is not a break lane; it is the
+         one field here that carries mutable state, which [type bnb] justifies. *)
   stop : unit -> bool;
       (* The stop predicate (M6-T9). Asked once at the entry of every node; [true] stops
          the search there and [solve]/[optimise] end the proof with `conclusion NONE` and
@@ -2018,26 +2047,23 @@ type config = {
          (chronological backtracking for long jumps, Nadel and Ryvchin 2018, the literal
          recorded at that level). [None] (the default): D-0219's loop exactly. Ignored by
          [dfs]. BAGUETTE_CHRONO=T, or the CLI's --chrono T. *)
+  test_hooks : test_hooks;
+      (* The switches that exist only for tests ([type test_hooks]). [no_test_hooks] in
+         every caller but a break lane; [default_config] sets [median_values] from
+         BAGUETTE_TEST_VALUE_CHOICE. *)
 }
 
 let default_config =
   {
     learn = true;
     policy = Learn.Strongest;
-    break_i_s4 = false;
     pb = true;
     pb_ladder = true;
-    break_ladder_mult = false;
-    break_pb_degree = false;
     reduction = Reduce.round_to_one;
     pb_criterion = Pb_analysis.assertive_slack;
     retention = Retention.default;
-    backjump_on_pb = false;
     propagate_learned = true;
     rest_satisfied = false;
-    break_assign_clause = false;
-    break_assign_facts = false;
-    break_bridge_levels = false;
     bnb = None;
     stop = (fun () -> false);
     stop_poll_runs = Engine.default_poll_runs;
@@ -2070,6 +2096,23 @@ let default_config =
                     0 or off."
                    v);
               exit 2));
+    test_hooks =
+      {
+        no_test_hooks with
+        median_values =
+          (* Read here, once, so that every caller building on [default_config] gets it,
+             as BAGUETTE_CDCL is; anything but unset or `median` fails the same way. *)
+          (match Sys.getenv_opt "BAGUETTE_TEST_VALUE_CHOICE" with
+          | None | Some "" -> false
+          | Some "median" -> true
+          | Some v ->
+              prerr_endline
+                (Printf.sprintf
+                   "baguette: BAGUETTE_TEST_VALUE_CHOICE=%S: the only value is `median` \
+                    (D-0148)."
+                   v);
+              exit 2);
+      };
   }
 
 let no_learning = { default_config with learn = false; pb = false }
@@ -2753,7 +2796,7 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
         ~ladder_id:
           (if cfg.pb_ladder then Encoding.consistency_id ctx.Justify.encoding
            else fun _ _ -> None)
-        ~break_ladder:cfg.break_ladder_mult ~reduction:cfg.reduction
+        ~break_ladder:cfg.test_hooks.break_ladder_mult ~reduction:cfg.reduction
         ~criterion:cfg.pb_criterion
     with
     | Pb_analysis.Fallback f ->
@@ -2803,7 +2846,7 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
            call a constraint the next line is about to give a consumer. *)
         if cfg.propagate_learned then
           register_learned_pb engine store ctx stats
-            ~bump:(if cfg.break_pb_degree then 1 else 0)
+            ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
             ~cid ~row:t.Pb_analysis.row;
         ignore (Retention.reduce stats.db ctx);
         Some (t.Pb_analysis.levels, t.Pb_analysis.asserting_level))
@@ -3374,7 +3417,7 @@ let rec learn_at_conflict ?(closure = true) engine store ctx trace stats cfg
     | None -> None
     | Some l -> (
         (* The break: the `w` first, the derivation second. *)
-        if cfg.break_i_s4 then Justify.wipe_level ctx (Store.level store);
+        if cfg.test_hooks.break_i_s4 then Justify.wipe_level ctx (Store.level store);
         (* I-S4 is about lines on the page, and under
            `--no-proof` [Trace] writes none, so [Learn.supports] could only walk the cut
            and the folds to find nothing. [] is what it would have answered (D-0161). *)
@@ -3441,7 +3484,7 @@ let rec learn_at_conflict ?(closure = true) engine store ctx trace stats cfg
         | Some (pb, asserting_level) when closure ->
             pb_level_verdict stats ~closure:levels ~pb ~asserting_level
         | Some _ | None -> ());
-        match (cfg.backjump_on_pb, pb_levels) with
+        match (cfg.test_hooks.backjump_on_pb, pb_levels) with
         | false, _ | _, None -> Some (l, levels)
         | true, Some (pb, _) ->
             (* THE BREAK. See [config.backjump_on_pb]: the row's levels are not a
@@ -3573,7 +3616,9 @@ and dfs engine store ctx trace stats cfg (order : order) (decisions : Lit.t list
                           fun lit -> Lit_tbl.mem tbl (Lit.negate lit)
                     in
                     let kept (lit, l) =
-                      in_ls l || ((not cfg.break_bridge_levels) && negated_protected lit)
+                      in_ls l
+                      || (not cfg.test_hooks.break_bridge_levels)
+                         && negated_protected lit
                     in
                     minimise stats cfg.policy (List.filter kept all)
               in
@@ -3920,7 +3965,7 @@ and branch_assign engine store ctx trace stats cfg order decisions (a : assign) 
           | (_, lv') :: _, rest -> rest @ [ (lit, Stdlib.max lv lv') ]
         in
         let halves =
-          if cfg.break_assign_clause then [ (neg_ge, p) ]
+          if cfg.test_hooks.break_assign_clause then [ (neg_ge, p) ]
           else [ (neg_ge, p); (neg_le, p) ]
         in
         let joined = List.fold_left add [] (base @ halves) in
@@ -3935,10 +3980,13 @@ and branch_assign engine store ctx trace stats cfg order decisions (a : assign) 
       (* The hole, as an ordinary logged pruning of the node it is punched at. *)
       let decl = Learned.decl_of_encoding ctx.Justify.encoding in
       let facts =
-        if cfg.break_assign_facts then Reason.none
+        if cfg.test_hooks.break_assign_facts then Reason.none
         else List.filter_map (fact_of_decision decl) decisions
       in
-      if (not cfg.break_assign_facts) && List.length facts <> List.length decisions then
+      if
+        (not cfg.test_hooks.break_assign_facts)
+        && List.length facts <> List.length decisions
+      then
         failwith
           "Search.branch_assign: an active decision literal does not convert to a reason \
            fact, so the hole's trace line would understate what it rests on (D-0075). \
@@ -4539,15 +4587,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
         in
         match st.st_phase with Some ph -> phased ph order | None -> order)
   in
-  let order =
-    match Sys.getenv_opt "BAGUETTE_TEST_VALUE_CHOICE" with
-    | Some "median" -> median_values order
-    | None | Some "" -> order
-    | Some other ->
-        invalid_arg
-          (Printf.sprintf
-             "BAGUETTE_TEST_VALUE_CHOICE=%s: the only value is `median` (D-0148)" other)
-  in
+  let order = if config.test_hooks.median_values then median_values order else order in
   let result =
     try
       match probe_root engine store ctx trace stats config with
@@ -4602,7 +4642,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
      model: printing this whenever the oracle was on failed all 57 models for printing it.
      The oracle checks silently; this says how much it checked. See lib/core/debug.ml. *)
   if Debug.consistency_enabled && Debug.consistency_trace then (
-    let nodes, checks, tuples, skipped = Engine.oracle_stats () in
+    let nodes, checks, tuples, skipped = Oracle.oracle_stats () in
     Printf.eprintf
       "M2-T10 consistency oracle: %d fixpoints audited, %d instance-checks, %d oracle \
        tuples, %d instance-checks SKIPPED over the %d-tuple cap%s\n\
@@ -4615,7 +4655,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
        met" from "nothing carrying an obligation was ever reached". A run whose CHECKED
        list is empty has audited nothing however many fixpoints it visited, and the second
        list is what says which families that was and at which level -- [Value] and
-       [Checking] owe no support, deliberately (see [Engine.check_consistency]'s header),
+       [Checking] owe no support, deliberately (see lib/core/oracle.ml's header),
        so they belong on a line of their own and not in a failure. *)
     let show label rows =
       if rows = [] then Printf.eprintf "M2-T10   %s: (none)\n%!" label
@@ -4623,8 +4663,8 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
         Printf.eprintf "M2-T10   %s: %s\n%!" label
           (String.concat ", " (List.map (fun (n, c) -> Printf.sprintf "%s x%d" n c) rows))
     in
-    show "CHECKED" (Engine.oracle_checked_families ());
-    show "no obligation at its level" (Engine.oracle_unobliged_families ()));
+    show "CHECKED" (Oracle.oracle_checked_families ());
+    show "no obligation at its level" (Oracle.oracle_unobliged_families ()));
   (result, trace, stats)
 
 (* ------------------------------------------------- the end-of-search sweeps (I-X2)
