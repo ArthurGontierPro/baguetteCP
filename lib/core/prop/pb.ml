@@ -314,22 +314,10 @@ type scratch = {
   mutable max_open : int;
       (* The largest [osum] of the snapshot, or [max_int] when a group's open sum would
          not fit (then the fast exit of [pass] is not taken). *)
-  mutable last_slack : int;
-      (* The slack of the last [pass]'s snapshot, beside its [max_open]: what
-         BAGUETTE_PB_WAKE=slack keeps of a learned row's run (D-0300). Written by every
-         [pass], read only right after the [propagate] that wrote it. *)
 }
 
 let scratch =
-  {
-    st = [||];
-    eff = [||];
-    gbest = [||];
-    n_open = 0;
-    osum = [||];
-    max_open = 0;
-    last_slack = 0;
-  }
+  { st = [||]; eff = [||]; gbest = [||]; n_open = 0; osum = [||]; max_open = 0 }
 
 let ensure_scratch n =
   if Array.length scratch.st < n then (
@@ -1041,7 +1029,6 @@ and pass t store =
   let w = layout t in
   let n = t.n_terms in
   let slack = snapshot store t w in
-  scratch.last_slack <- slack;
   if slack < 0 then conflict_of t store
   else if scratch.n_open = 0 || (slack >= scratch.max_open && scratch.max_open < max_int)
   then Propagator.Fixpoint
@@ -1132,14 +1119,19 @@ end
    A row's terms never change after [finish], so the index is built once, at the first
    ask ([windex]), and kept with the advisor's record ([since]); [all] never builds one.
 
-     [wvar]    the row's distinct variables, ascending (an ask finds [v] by binary search)
+     [wvar]    the row's distinct variables, ascending
+     [wslot]   [v]'s position in [wvar], by an open-addressing table (linear probing, at
+               most half full, [j + 1] per variable, 0 empty): an ask finds [v] in O(1)
+               expected (a binary search over [wvar] was 8 % of nfc's instructions)
      [wfirst]  variable [j]'s POSITIVE terms are [wterm.(wfirst.(2j)) ..
                wterm.(wfirst.(2j+1) - 1)], its NEGATIVE ones [wterm.(wfirst.(2j+1)) ..
                wterm.(wfirst.(2j+2) - 1)]
      [wterm]   term indices, each of those runs by threshold ASCENDING (ties by index)
 
    Invariant: every term index appears exactly once in [wterm], in the run of its own
-   (variable, polarity), and each run is sorted. Checked by [check_windex] when it is
+   (variable, polarity), and each run is sorted; [wslot] finds every variable of [wvar]
+   at its position. [wplain] is [plain_sums] of the row (no sum of its coefficients
+   overflows). Checked by [check_windex] when it is
    built, under BAGUETTE_DEBUG.
 
    [new] then needs ONE literal per polarity. A positive `x >= k` is false iff [hi < k],
@@ -1166,11 +1158,10 @@ end
 
    At the end of a run that reached its fixpoint ([settle]) the row keeps:
      [last]       the history of that moment (after the run's own entries);
-     [slack0]     the slack of the run's last pass, and [maxo0] the largest open
-                  ladder-effective coefficient of that pass ([snapshot]'s [max_open]);
-                  [slack0 = unknown] when the row is a clause (degree 1, [quiet] answers
-                  without a pass), when its sums may overflow ([layout]'s [plain] false)
-                  or when [max_open] overflowed;
+     [slack0]     the slack then, and [maxo0] the largest open ladder-effective
+                  coefficient then ([snapshot]'s [max_open]), both read off the index in
+                  one walk (a clause's run makes no pass to take them from); [slack0 =
+                  unknown] when the row's sums may overflow ([wplain] false);
      [slo], [shi] each variable's bounds then, and [cnt] = 0, [dec] = 0.
    An ask on [v] (variable [j]) while [last] is live counts [dec_j], the coefficients of
    v's terms false now and not at [last] (positive: [hi < k <= shi.(j)]; negative:
@@ -1194,8 +1185,9 @@ end
    (falsified since the run ended). Under BAGUETTE_DEBUG every declined ask is re-run by
    the engine's [check_declined] (I-P7 read literally), for every mode.
 
-   What it costs: four ints per variable of the row and the index, only under the switch;
-   a run of the row writes [slo], [shi], [cnt] (O(variables), beside the pass's O(terms)).
+   What it costs, only under the switch: the index (one int per term, about five per
+   variable) and three ints per variable for the counter; a run of the row adds [settle]'s
+   walk, O(terms), beside the pass's own.
    It declines more than [new]: a falsified literal whose coefficient the slack can
    absorb no longer runs the row. It is not exact in bytes either (a later run, as for
    [new]). *)
@@ -1257,9 +1249,31 @@ let () =
 
 (* ------------------------------------------------------------------ the index *)
 
-type windex = { wvar : int array; wfirst : int array; wterm : int array }
+type windex = {
+  wvar : int array;
+  wfirst : int array;
+  wterm : int array;
+  wslot : int array;
+  wplain : bool;
+}
 
-let no_windex = { wvar = [||]; wfirst = [| 0 |]; wterm = [||] }
+let no_windex =
+  { wvar = [||]; wfirst = [| 0 |]; wterm = [||]; wslot = [| 0 |]; wplain = false }
+
+(* [wslot]'s hash of a variable: Fibonacci hashing onto its power-of-two length. *)
+let[@inline] slot_of x m = ((x * 0x1E3779B97F4A7C15) lsr 20) land (m - 1)
+
+(* The position of [x] in [wvar], or -1: [wslot] is an open-addressing table, linear
+   probing, of [j + 1] for each variable [j] (0 is an empty slot), at most half full. *)
+let find_var w x =
+  let m = Array.length w.wslot in
+  let rec go p =
+    let e = Array.unsafe_get w.wslot p in
+    if e = 0 then -1
+    else if Array.unsafe_get w.wvar (e - 1) = x then e - 1
+    else go ((p + 1) land (m - 1))
+  in
+  go (slot_of x m)
 
 let check_windex t w =
   let n = t.n_terms and nv = Array.length w.wvar in
@@ -1284,7 +1298,11 @@ let check_windex t w =
           done
         done
       done;
-      !ok && Array.for_all Fun.id seen)
+      !ok && Array.for_all Fun.id seen
+      &&
+      let found = ref true in
+      Array.iteri (fun j x -> if find_var w x <> j then found := false) w.wvar;
+      !found)
 
 let windex_of t =
   let n = t.n_terms in
@@ -1319,18 +1337,22 @@ let windex_of t =
       wfirst.((2 * !j) + 1) <- p;
       wfirst.(2 * !j) <- p)
   done;
-  let w = { wvar; wfirst; wterm = ord } in
+  let m = ref 4 in
+  while !m < 2 * !nv do
+    m := 2 * !m
+  done;
+  let wslot = Array.make !m 0 in
+  Array.iteri
+    (fun j x ->
+      let p = ref (slot_of x !m) in
+      while wslot.(!p) <> 0 do
+        p := (!p + 1) land (!m - 1)
+      done;
+      wslot.(!p) <- j + 1)
+    wvar;
+  let w = { wvar; wfirst; wterm = ord; wslot; wplain = plain_sums t.coef t.degree } in
   if Debug.enabled then check_windex t w;
   w
-
-(* The position of [x] in [wvar], or -1. *)
-let find_var w x =
-  let lo = ref 0 and hi = ref (Array.length w.wvar) in
-  while !lo < !hi do
-    let mid = (!lo + !hi) lsr 1 in
-    if Array.unsafe_get w.wvar mid < x then lo := mid + 1 else hi := mid
-  done;
-  if !lo < Array.length w.wvar && Array.unsafe_get w.wvar !lo = x then !lo else -1
 
 (* In a run [a, b) of [wterm] sorted by threshold ascending, the first position whose
    threshold is greater than [c] ([b] when none). *)
@@ -1386,24 +1408,42 @@ let windex s =
     s.cnt <- Array.make nv 0;
     w
 
-(* [slack]'s end of a run that reached its fixpoint: the history after it, the slack and
-   [max_open] of its last pass, every variable's bounds, the counts at zero. *)
+(* [slack]'s end of a run that reached its fixpoint: the history after it, every
+   variable's bounds, the counts at zero, and the slack and the largest open effective
+   coefficient NOW, read off the index in one walk: a term of either polarity on [x] with
+   threshold [k] is open iff [lo < k <= hi], false iff [hi < k] (positive) or [k <= lo]
+   (negative); a (variable, polarity) run of the index is a group of [layout], so its open
+   sum is the group's [osum] and their largest is [snapshot]'s [max_open]. Computed here
+   rather than taken from the run's last pass, because a clause's run ([quiet]) makes no
+   pass. [unknown] when the row's sums may overflow ([plain_sums]). *)
 let settle s store =
   let w = windex s in
   let t = s.row in
   s.last <- Some (Store.history store);
+  let slack = ref (-t.degree) and mx = ref 0 in
   for j = 0 to Array.length w.wvar - 1 do
     let d = Store.get store (Array.unsafe_get w.wvar j) in
-    Array.unsafe_set s.slo j d.Domain.lo;
-    Array.unsafe_set s.shi j d.Domain.hi;
-    Array.unsafe_set s.cnt j 0
+    let lo = d.Domain.lo and hi = d.Domain.hi in
+    Array.unsafe_set s.slo j lo;
+    Array.unsafe_set s.shi j hi;
+    Array.unsafe_set s.cnt j 0;
+    for pol = 0 to 1 do
+      let o = ref 0 in
+      for p = w.wfirst.((2 * j) + pol) to w.wfirst.((2 * j) + pol + 1) - 1 do
+        let i = Array.unsafe_get w.wterm p in
+        let k = Array.unsafe_get t.kv i and c = Array.unsafe_get t.coef i in
+        if lo < k && k <= hi then (
+          o := !o + c;
+          slack := !slack + c)
+        else if (pol = 0 && k <= lo) || (pol = 1 && hi < k) then slack := !slack + c
+      done;
+      if !o > !mx then mx := !o
+    done
   done;
   s.dec <- 0;
-  (* At degree > 1 [propagate] is [pass], whose last snapshot is this run's; [quiet]
-     answers a clause without one. *)
-  if t.degree > 1 && (layout t).plain && scratch.max_open < max_int then (
-    s.slack0 <- scratch.last_slack;
-    s.maxo0 <- scratch.max_open)
+  if w.wplain then (
+    s.slack0 <- !slack;
+    s.maxo0 <- !mx)
   else s.slack0 <- unknown
 
 module Learned_pb_since = struct
