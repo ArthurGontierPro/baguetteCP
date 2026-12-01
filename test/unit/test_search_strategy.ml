@@ -1093,6 +1093,76 @@ let lns_pbp ~extra ~honest_tail =
        else [ "@z rup >= 1 ;"; "output NONE ;"; "conclusion BOUNDS 5 : @z 5 ;" ])
     @ [ "end pseudo-Boolean proof ;"; "" ])
 
+(* The stale pick, on a store driven by hand (D-0303 section 4). A first child fixes the
+   first prefix variable and one variable outside the prefix; its sibling fixes the first
+   prefix variable the other way and the SECOND prefix variable: same level, same trail
+   length. The pick cached at the first child names the second prefix variable, fixed in
+   the sibling; handing it back is what crashed [Search.branch_split]. The sibling's pick
+   must be [None] (it is back in the prefix: exhausted) or an unfixed variable. *)
+let test_guide_stale_pick () =
+  let module G = Baguette_core.Guide in
+  let n = 4 in
+  let fresh () =
+    Store.create
+      ~names:(Array.init n (Printf.sprintf "g%d"))
+      ~domains:(Array.make n (Domain.make 0 1))
+  in
+  let why = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
+  let saved = !G.unit in
+  G.unit := 1;
+  let guide () =
+    let g = G.create G.Lns n in
+    G.on_solution g (List.init n (fun i -> (Var.of_int i, 1)));
+    G.on_restart g ~luby:true;
+    g
+  in
+  (* A dry run on a guide drawn the same way (the seed is a constant) names the prefix. *)
+  let prefix =
+    let g = guide () and store = fresh () in
+    match G.pick g store ~node:1 with
+    | Some (v1, _) -> (
+        Store.new_level store;
+        ignore (Store.fix store v1 1 why);
+        match G.pick g store ~node:2 with Some (v2, _) -> Some (v1, v2) | None -> None)
+    | None -> None
+  in
+  (match prefix with
+  | None -> check "D-0303 stale pick: the neighbourhood fixes two of four variables" false
+  | Some (v1, v2) ->
+      let w =
+        List.find
+          (fun i -> Var.to_int v1 <> i && Var.to_int v2 <> i)
+          (List.init n (fun i -> i))
+      in
+      let g = guide () and store = fresh () in
+      ignore (G.pick g store ~node:1);
+      (* the first child: v1 decided, w propagated, then the order is asked *)
+      Store.new_level store;
+      ignore (Store.fix store v1 1 why);
+      ignore (Store.fix store (Var.of_int w) 0 why);
+      let tl = Store.trail_length store in
+      let p1 = G.pick g store ~node:2 in
+      check "D-0303 stale pick: the first child's pick is the second prefix variable"
+        (match p1 with Some (v, _) -> v = v2 | None -> false);
+      (* its sibling: v1 the other way, v2 propagated *)
+      Store.backtrack store;
+      Store.new_level store;
+      ignore (Store.fix store v1 0 why);
+      ignore (Store.fix store v2 1 why);
+      check "D-0303 stale pick: the sibling has the first child's level and trail length"
+        (Store.trail_length store = tl && Store.level store = 1);
+      let p2 = G.pick g store ~node:3 in
+      check "D-0303 stale pick: the sibling's pick is not the first child's, now fixed"
+        (match p2 with
+        | None -> true
+        | Some (v, s) ->
+            let d = Store.get store v in
+            (not (Domain.is_fixed d)) && Domain.mem d s);
+      check "D-0303 stale pick: the sibling is read as the neighbourhood exhausted"
+        (p2 = None);
+      Store.backtrack store);
+  G.unit := saved
+
 let test_opt_guide () =
   check "D-0303: BAGUETTE_OPT is off unless set"
     (Sys.getenv_opt "BAGUETTE_OPT" <> None
@@ -1188,6 +1258,32 @@ let test_opt_guide () =
             && contains stopped.verdict "VERIFIED"))
         [ ("phase", Baguette_core.Guide.Phase); ("lns", Baguette_core.Guide.Lns) ])
     [ ("knap", knap_src, "OPT 17"); ("assign", assign_src, "OPT 11") ];
+  (* Neighbourhoods of every size from one conflict up, on three models, under lns: each
+     run answers as the guide off does and verifies. (The stale pick of D-0303 section 4
+     does not occur on models this small; [test_guide_stale_pick] drives it by hand.) *)
+  List.iter
+    (fun u ->
+      Baguette_core.Guide.unit := u;
+      List.iter
+        (fun (name, src) ->
+          let off =
+            solve_with dir
+              (Printf.sprintf "%s_u%d_off" name u)
+              src
+              (free Baguette_core.Guide.Off)
+          in
+          let r =
+            solve_with dir
+              (Printf.sprintf "%s_u%d_lns" name u)
+              src
+              (free Baguette_core.Guide.Lns)
+          in
+          check
+            (Printf.sprintf "D-0303 %s lns unit %d: %s as off, %s" name u r.answer
+               r.verdict)
+            (r.answer = off.answer && contains r.verdict "VERIFIED" && r.live = 0))
+        [ ("knap", knap_src); ("assign", assign_src); ("queens6opt", queens ~opt:true 6) ])
+    [ 1; 3; 5 ];
   Baguette_core.Guide.unit := saved_unit;
   (* The hand-written pair. *)
   let opb = Filename.concat dir "lns.opb" in
@@ -1228,6 +1324,7 @@ let test_opt_guide () =
 
 let () =
   print_endline "";
+  test_guide_stale_pick ();
   test_opt_guide ();
   test_probe ();
   test_probe_budget ();
