@@ -87,6 +87,8 @@
 #             is OFF and the annotation is honoured. Restarts are Chuffed's default.
 #   gcs       -i on optimisation only; no -f; --restarts left at its default 0 (off);
 #             --prove --proof-files-basename <base> when GCS_PROVE=1 (default)
+# COMPETITOR_FREE=1 adds -f to both (their free search, the Challenge's free category;
+# M17-bench-series-T7, D-0281). baguette's own search is set by its flags, not by this.
 # SPEC 3.4 forbids baguette restarts, so the comparison is annotation-driven on all
 # three. `ulimit -f` exists because GCS's proofs are LARGE -- 12 GB in two minutes on
 # 2010_bacp_bacp-8 when it was first tried here -- and 16 jobs of that fill a disk.
@@ -151,6 +153,7 @@
 #   CHUFFED     (default fzn-chuffed beside minizinc)
 #   GCS         fzn-glasgow            (default: PATH); GCS_MSC_DIR its .msc dir
 #               (default: the binary's directory). GCS_PROVE=1|0 (default 1)
+#   COMPETITOR_FREE  1: Chuffed and GCS run with -f (free search); default 0
 #   BAGUETTE_MZN_ID / CHUFFED_MZN_ID / GCS_MZN_ID   the solver ids flattened for
 #   EXTRA_MSC_DIR  prepended to MZN_SOLVER_PATH (the self-test's shims)
 #   ONLY        a file of instance ids; KEEP=1 keeps every artefact; DATA_TRIES (4)
@@ -188,6 +191,7 @@ CHUFFED="${CHUFFED:-}"
 GCS="${GCS:-fzn-glasgow}"
 GCS_MSC_DIR="${GCS_MSC_DIR:-}"
 GCS_PROVE="${GCS_PROVE:-1}"
+COMPETITOR_FREE="${COMPETITOR_FREE:-0}"
 BAGUETTE_MZN_ID="${BAGUETTE_MZN_ID:-org.baguette.baguette}"
 CHUFFED_MZN_ID="${CHUFFED_MZN_ID:-org.chuffed.chuffed}"
 GCS_MZN_ID="${GCS_MZN_ID:-com.github.ciaranm.glasgow-constraint-solver}"
@@ -540,11 +544,13 @@ solve_one() {
     chuffed)
       cmd=("$CHUFFED")
       [ "$sense" = sat ] || cmd+=(-a)
+      [ "$COMPETITOR_FREE" = 1 ] && cmd+=(-f)
       cmd+=("$fzn")
       ;;
     gcs)
       cmd=("$GCS")
       [ "$sense" = sat ] || cmd+=(-i)
+      [ "$COMPETITOR_FREE" = 1 ] && cmd+=(-f)
       [ "$GCS_PROVE" = 1 ] && cmd+=(--prove --proof-files-basename "$L")
       cmd+=("$fzn")
       ;;
@@ -702,6 +708,7 @@ write_conf() {
     echo "gcs_md5=$(hash_of "$GCS")"
     echo "gcs_commit=$(git -C "$(dirname "$GCS")" rev-parse --short HEAD 2>/dev/null || echo -)"
     echo "gcs_prove=$GCS_PROVE"
+    echo "competitor_free=$COMPETITOR_FREE"
     echo "compat=$COMPAT ${COMPAT_MZN} $(hash_of "$COMPAT_MZN")"
     echo "instances=${INSTANCES:--} $(hash_of "$INSTANCES")"
     echo "veripb=$VERIPB $("$VERIPB" --version 2>/dev/null | tail -1)"
@@ -717,7 +724,7 @@ main() {
     cp -f "$OUT/run.conf" "$OUT/run.conf.prev"
   fi
   write_conf
-  export OUT MZN BAGUETTE CHUFFED GCS GCS_PROVE MEM_KB PROOF_CAP_KB SOLVE_TIMEOUT
+  export OUT MZN BAGUETTE CHUFFED GCS GCS_PROVE COMPETITOR_FREE MEM_KB PROOF_CAP_KB SOLVE_TIMEOUT
   export FLATTEN_TIMEOUT CHECK_TIMEOUT CHECK_STOPPED CHECK_MEM_KB PRE_RUN KEEP DATA_TRIES SOLVERS PAIR_SOLVERS TOOL VERIPB
   export BAGUETTE_MZN_ID CHUFFED_MZN_ID GCS_MZN_ID COMPAT COMPAT_MZN PAIRS CORPUS INSTANCES
   export -f pair_one solve_one flatten_with check_input emit_input_failures instance_id

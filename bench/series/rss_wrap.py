@@ -6,10 +6,22 @@ import os, signal, sys
 out = sys.argv[1]
 for s in (signal.SIGTERM, signal.SIGINT, signal.SIGXFSZ):
     signal.signal(s, signal.SIG_IGN)
+parent = os.getpid()
 pid = os.fork()
 if pid == 0:
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGXFSZ):
         signal.signal(s, signal.SIG_DFL)
+    # D-0281: the child dies with this wrapper. Two GCS runs of the free campaign outlived their
+    # `timeout -k 30`: the wrapper was killed (no .rss written, wall 1 230 s), the solver went on as an
+    # orphan for 30 min and 5 h, writing 0.26 and 6.1 TB of proof that the harness had already unlinked.
+    # PR_SET_PDEATHSIG (1) sends SIGKILL to the child when its parent exits, however it exits.
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL, 0, 0, 0)
+    except (OSError, AttributeError):
+        pass
+    if os.getppid() != parent:
+        os._exit(137)
     os.execv(sys.argv[2], sys.argv[2:])
 while True:
     try:

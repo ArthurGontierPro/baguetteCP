@@ -4,7 +4,9 @@ A series is the sixteen MiniZinc Challenge editions (2011 to 2026, 1 600 instanc
 solver binary in arms. A row is produced by `bench/series/run_series.sh` (the clone, the release
 build and its md5, the arms, `read_series.sh` for the tables), then
 `tools/compare/readme_table.py SERIES_DIR` writes the README's performance section from the same
-tables. Add the row here in the same commit as the regenerated README section.
+tables. Add the row here in the same commit as the regenerated README section. Since D-0281 the section opens
+with one comparison table per search against GCS and Chuffed (`--free-competitors`, `--fixed-competitors`); the
+command of its last regeneration is `/cluster/arthur/baguette-results/readme/regen.sh`.
 
 **A number is copied from the series' decision record (or its published tables), never recomputed
 by hand.** An empty cell means the record does not give that number in that form. Do not fill it
@@ -42,6 +44,8 @@ logs no proof and its counts are what it printed.
 
 | Date | Record | Solver | Binary | Settings | Cell |
 |---|---|---|---|---|---|
+| 2026-11-30 to 12-01 | D-0281, readme-free | GCS `-f`, proof | `fzn-glasgow` `ebffdc08` | D-0211's settings and instances with `-f` (free search), fataepyc-07, PAR 32; score and ranks in the FREE category | 91 / 27 / 5 / 6 739 / 10 to 24 (179 / 56 printed; 113 TIMEOUT-CHECK) |
+| 2026-11-30 | D-0281, readme-free | Chuffed `-f`, no proof | bundle 2.10.1 `d3079869` | the same, PAR 40; FREE category | 789 / 171 / 0 / 21 071 / 1 to 4 (unverified) |
 | 2026-11-24 to 25 | D-0211, node07-gcs | GCS, proof | `fzn-glasgow` `ebffdc08` | D-0203's settings and instances, fataepyc-07, PAR 32 | 97 / 44 / 5 / 2 792 / 6 to 12 (210 / 69 printed; 135 TIMEOUT-CHECK) |
 | 2026-11-24 | D-0211, node07-gcs | Chuffed, no proof | bundle 2.10.1 `d3079869` | the same, PAR 40 | 634 / 136 / 0 / 8 466 / 1 to 4 (unverified) |
 
@@ -76,3 +80,16 @@ the lane prints. A row whose lane failed says why in Settings.
 | 2026-11-28 | D-0266 | `f5ebf475` (the series branch: main `d2e66b6`, the same source as `676ebd0`, plus a WORKLOG claim) | `aedfd1c6` (release, the series binary) | fataepyc-06, -j 8, 542 s; lane rc 0, 36 proofs verified | 196 / 122 / 222 / 147 | 92.6 / 38.1 / 88.8 / 37.6 | 153 / 143 / 182 / 174 | 57.3 / 30.4 / 51.6 / 26.7 | 13.2 / 9.22 / 12.5 / 8.64 | 94.6 / 17.9 / 135 / 18.1 |
 | 2026-11-27 | D-0256 | `3e60e8c` (main; the branch adds only the lane) | `c79a6b06` (release) | fataepyc-06, -j 8, 389 s; lane rc 1: costas14's `--cdcl` proof REJECTED | 196 / 122 / 222 / 147 | 92.6 / 38.1 / 88.8 / 37.6 | 153 / 143 / 182 / 174 | 57.3 / 30.4 / 51.6 / 26.7 | 13.2 / 9.22 / 12.5 / 8.64 | 94.6 / 17.9 / 135 / 18.1 |
 | 2026-11-23 | D-0207 (by hand, before the lane) | `3dc1a81` | `f244c35a` (release) | the same files; default only; per node on the same tree, cumulative not given | 503 / 416 / not run / not run | 115 / 59 / not run / not run | 592 / 581 / not run / not run | 66 / 37 / not run / not run | not run | not given |
+
+The rows of D-0266 and D-0256 are equal to the three digits shown, on two binaries. Checked by D-0281
+(2026-11-30): neither was copied. Each is the row its own lane printed, D-0266's in
+`/cluster/arthur/baguette-results/series-20261128/factor.log` (binary `aedfd1c6`, commit `f5ebf475`, 542 s)
+and D-0256's in `/scratch/arthur/factor-runs/run2/factor.txt` on fataepyc-06 (binary `c79a6b06`, 389 s;
+copied to `/cluster/arthur/baguette-results/readme/factor_d0256_run2.txt`). D-0266's lane compares each of
+its 36 lines with the reference recorded on `c79a6b06`, and the instructions per unit moved by 0.22 % at
+most (rcpsp11_66, `--cdcl` with proof), with the same node and failure counts except sat3_200_3 under `--cdcl`
+(3 357 nodes and 2 490 failures against 3 358 and 2 491). The lane runs every
+configuration under `--fixed-search` (pinned in `6b127c2c`, M19-config-T1), so D-0261's change of the
+default does not reach it, and nothing merged between `3e60e8c` and `676ebd0` changed the per-node work on
+these nine instances. The one difference between the two runs is a verdict: costas14's `--cdcl` proof,
+REJECTED on `c79a6b06`, is VERIFIED on `aedfd1c6` (D-0257).

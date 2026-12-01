@@ -41278,3 +41278,120 @@ run more than 100 times a node (96 here), where per-node cost falls by a fifth t
 changed.
 
 **Revert**: the record and `bench/tuning/slack400/` are documents; the `pb.ml` comment is `dca15b24`.
+## D-0281  M17-bench-series-T7: the README's comparison, one table per search. GCS `-f` and Chuffed `-f` on the sixteen editions (fataepyc-07, 2026-11-30 to 12-01), baguette's free arms of D-0266 against them, its fixed arms against D-0211's. Free search, verified complete answers: baguette 480, GCS 118; summed free-category score 13 503 against 6 739 (Chuffed without proof 21 071)
+
+**Status**: DONE on `wave126-readme` (agent-readme, 2026-11-30 to 12-01), not merged. The user's request of
+2026-11-30 (ROADMAP M17-bench-series-T7): the README's headline comparison is free search against free
+search, never across searches, and the fixed table follows. Nothing in the solver changes.
+
+### 1. What was run
+
+Two new arms on fataepyc-07 with D-0211's settings, `-f` added and nothing else changed: GCS `fzn-glasgow`
+md5 `ebffdc08` with `--prove` (arm G, PAR 32), and Chuffed of the MiniZinc 2.10.1 bundle md5 `d3079869`
+(arm H, PAR 40). 1 200 s, 16 GiB address space, a `MemoryMax=32G` scope per run, no proof cap, veripb 64G
+and 3 600 s, 2 000 GB floor, the instances and data pinned by D-0203's flatten (`node07-64g/flat`, the same
+pairs as D-0266's: the `.lst` fixes the data), each solver re-flattening with its own library. Harness:
+this branch at `c0c5b39f`, i.e. main `0799a010` plus `COMPETITOR_FREE=1` in `scripts/compare_run.sh` (`-f`
+for Chuffed and GCS), adapted by D-0210's `node07-adapt.sh` and `node07-fixgate.sh`. Run 2026-11-30 14:36 to
+2026-12-01 18:45 UTC (Chuffed done 2026-11-30). The node was idle apart from the user's two `veripb` and a
+session of another project, which were not touched. Tables, ranks, the census and the drivers:
+`/cluster/arthur/baguette-results/readme/` (`free-d0281/`, `fixed-d0211/`, `regen.sh`).
+
+baguette's columns are not re-run: D-0266's arms A (free, proof) and C (free, `--no-proof`) in the free
+table, B and D (`--fixed-search`) in the fixed one, binary `aedfd1c6`, 2026-11-28/29.
+
+### 2. The tables (README, `tools/compare/readme_table.py`)
+
+| Free search | baguette, proof | GCS `-f`, proof | baguette `--no-proof` | Chuffed `-f` |
+|---|---|---|---|---|
+| complete answers | 525 | 235 | 574 (unverified) | 960 (unverified) |
+| of which verified | 480 | 118 | | |
+| of which VeriPB timeout / failure | 45 / 0 | 113 / 4 | | |
+| timeout with a solution / without | 812 / 183 | 700 / 596 | 798 / 163 | 541 / 65 |
+| not flattened / refused by the solver | 25 / 1 | 19 / 5 | 25 / 1 | 19 / 0 |
+| memory: clean refusal / crash | 54 / 0 | 0 / 39 | 39 / 0 | 0 / 7 |
+| crash | 0 | 6 | 0 | 8 |
+| proofs rejected | 0 | 0 | | |
+| summed score, free category / rank range | 13 503 / 3 to 15 | 6 739 / 10 to 24 | 14 797 / 2 to 12 | 21 071 / 1 to 4 |
+
+| Fixed search | baguette, proof | GCS, proof | baguette `--no-proof` | Chuffed |
+|---|---|---|---|---|
+| complete answers (verified) | 455 (420) | 279 (141) | 510 (unverified) | 770 (unverified) |
+| summed score, fixed category | 4 771 | 2 792 | 5 364 | 8 466 |
+
+The decomposed-globals row (instances whose model calls a global the solver's library has no `fzn_`
+redefinition for, `challenge_globals.py --mznlib`): baguette 554 (mznlib at `676ebd0`), GCS 70, Chuffed 612.
+
+### 3. What the comparison says, and what it does not
+
+- Verified answer for verified answer (`verified_overlap.txt`): free search, baguette 480 and GCS 118, 103 in
+  both, 377 in baguette only, 15 in GCS only; fixed search 420 and 141, 127, 293 and 14. GCS verifies fewer
+  answers under `-f` than under the annotation (118 against 141; 86 in both, 32 free only, 55 fixed only).
+- GCS does not learn in either run: its `--restarts`, which keeps nogoods across restarts, is 0 by default and
+  was not set. Chuffed and baguette learn. The free table compares the solvers as they are configured by
+  default with `-f`, not a learning GCS.
+- About half of GCS's complete answers cannot be checked within 3 600 s (113 of 235 free, 135 of 279 fixed),
+  against 45 of 525 and 35 of 455 for baguette. GCS wrote 164.4 TB of proof over the free campaign (VERIFIED
+  352 GB over 118 proofs, TIMEOUT-CHECK 4.3 TB, unchecked 159.4 TB), all deleted; none is left.
+- The decomposed row is a lower bound of decomposition, not a measure of it: a redefinition can itself be a
+  decomposition (baguette's `bin_packing`, `diffn`, `nvalue`, `lex`), a global counts as native for a library
+  that has an `fzn_` file for it, and a global the census does not list is not seen. The census learnt three
+  routes of MiniZinc 2.10's std here (`count` is `count_eq`, `lex_greater(eq)` is `lex_less(eq)`,
+  `alldifferent_except_0` is `alldifferent_except`) and Chuffed's redefinition of `array_int_maximum` and
+  `_minimum` as calls to its own predicates.
+- The 2011 to 2014 editions had a limit of 900 s; all four columns ran 1 200 s.
+
+### 4. Item 4 of the request: the rank rows
+
+`read_series.sh` ranked an arm in the free category only when its flags said `-f`, so D-0266's default arms,
+which run the free search, were ranked in the FIXED category as `rank_A_` and `rank_C_`, and the README's rank
+table printed them there. The README now prints each arm's rank in the table of its search, in that search's
+category (`rank_Afree_` and `rank_Cfree_`, which D-0266's analysis had written). `read_series.sh` now treats
+an arm without `--fixed-search` as free when another arm has it, and `readme_table.py` picks a rank file by
+the category named inside it, so a series after this one gets both. The two notes sentences that still quote
+fixed-category scores of the free arm (6 573 against 4 771, D-0227's comparison) say so.
+
+### 5. The per-node factor rows of HISTORY (item 5)
+
+The D-0266 and D-0256 rows are equal to three digits on two binaries. Neither was copied: each is the row its
+own lane printed (`series-20261128/factor.log`, binary `aedfd1c6`; `/scratch/arthur/factor-runs/run2/
+factor.txt` on fataepyc-06, binary `c79a6b06`, copied to `readme/factor_d0256_run2.txt`). D-0266's lane
+compares its 36 lines with the reference recorded on `c79a6b06`: instructions per unit moved by 0.22 % at most,
+and the trees are the same except sat3_200_3 under `--cdcl` (3 357 against 3 358 nodes). The lane pins
+`--fixed-search` (`6b127c2c`), so D-0261's default does not reach it. The one difference is costas14's
+`--cdcl` proof, rejected on `c79a6b06` and verified on `aedfd1c6` (D-0257). HISTORY says so under the table.
+
+### 6. A harness defect found by the campaign: a solver that outlives its wrapper
+
+At 22:19 on 2026-11-30 `/scratch` on fataepyc-07 was at 2 030 GB free while the run directory held 1.9 TB.
+Two `fzn-glasgow` of this campaign (2025 tower 070-02, 2022 tower 070-09) were orphans (PPID 1), 5 h and 30
+min old, writing to proofs the harness had already unlinked (6.07 TB and 0.26 TB). Their rows say TIMEOUT at
+1 230.0 s with no `.rss`: `timeout -k 30` had killed the RSS wrapper, and the solver went on. They were killed
+by PID (mine, under `/scratch/arthur/readme-free/`), and the disk went back to 7.7 TB free. The cause of the
+solver escaping the process-group SIGKILL is not established: the same chain killed GCS normally on a small
+instance. The fix does not depend on it: `bench/series/rss_wrap.py` sets `PR_SET_PDEATHSIG` (SIGKILL) in the
+child before `exec`, tested on 07 (wrapper SIGKILLed, child gone), and installed atomically for the rest of
+the campaign at 22:23. The watcher reported orphans every 10 minutes afterwards and found none; the lowest free
+space after the fix was 6 844 GB. Whether D-0211's campaign had such orphans is not known (its p90 unchecked
+proof was 208 GB, max 405 GB, which a 1 200 s run at GCS's rate can write). Rows are not affected: an orphan's
+row was written at 1 230 s like any timeout.
+
+### 7. README staleness corrected (item 6)
+
+The Search paragraph quoted D-0227 (356 against 311 verified optima and UNSAT, 31 instances). From D-0266's
+tables: 375 against 339, and 41 instances optimal under `--fixed-search` and at the time limit under the
+default (82 the other way; the same measure gives D-0227's 31). The Input row now names `.scp` and its
+`enumerate` refusal (D-0280), the end-to-end row the last recorded lane (D-0276: 269 of 304 verified, 35
+skipped), and `BAGUETTE_ARITH_SPLIT` has its sentence (D-0276). The notes say the series binary predates
+D-0268 to D-0277 and D-0272's size rule.
+
+### 8. Tools changed
+
+`scripts/compare_run.sh` (`COMPETITOR_FREE`), `tools/compare/readme_table.py` (the comparison tables,
+`--free-competitors`, `--fixed-competitors`, `--globals`; the series table's refusal row renamed, since it
+counts a front-end refusal too), `tools/compare/challenge_globals.py` (the `# decomposed:` line, the std
+routes), `bench/series/read_series.sh` (free default arms, `globals_baguette.txt`), `bench/series/rss_wrap.py`
+(section 6), `scripts/compare_selftest.sh` (the renamed row). Without the new options `readme_table.py` writes
+the section it wrote before, byte for byte but for that row's label (checked on D-0266's tables).
+
+**Revert**: the branch's commits; nothing in `lib/` or `bin/`.
