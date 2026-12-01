@@ -3510,6 +3510,102 @@ let d0285_models =
     ("two-value objective alone", "var 4..5: X :: output_var;\nsolve maximize X;\n");
   ]
 
+(* ===================================== D-0299: the stop between a derivation's lines ====
+
+   Since D-0299 [Justify] polls before each node it writes, so a stop can land between two
+   lines of a derivation written ahead of a trace line, or of a conflict line. The binary's
+   knob BAGUETTE_TEST_POLL=K makes the K-th ask of the search's stop say yes; K = 1, 2, ...
+   up to the first run that is not stopped therefore lands a stop at EVERY ask of one run,
+   each point of each derivation among them. On alldiff_search_unsat (four variables,
+   Hall derivations ahead of its trace lines): every run exits 0, a stopped one claims
+   nothing, every proof is accepted by veripb (NO CONCLUSION when stopped, UNSATISFIABLE
+   when not), and some stops land in the trace (`at=trace`, D-0278 had none there). *)
+let d0299_src =
+  "var 1..4: a :: output_var;\n\
+   var 1..4: b :: output_var;\n\
+   var 1..4: c :: output_var;\n\
+   var 1..4: d :: output_var;\n\
+   constraint int_lin_le([1,1,1,1],[a,b,c,d],9);\n\
+   constraint all_different_int([a, b, c, d]);\n\
+   solve satisfy;\n"
+
+let test_d0299_stop_inside_derivation () =
+  match (m9_binary (), veripb_path ()) with
+  | None, _ ->
+      incr failures;
+      print_endline "FAIL D-0299: bin/main.exe was not found, the stops were NOT run"
+  | _, None ->
+      incr failures;
+      print_endline "FAIL D-0299: no veripb, the stopped proofs were NOT checked"
+  | Some binary, Some veripb ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0299" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let file f = Filename.concat dir f in
+      let oc = open_out (file "m.fzn") in
+      output_string oc d0299_src;
+      close_out oc;
+      let stopped = ref 0
+      and in_trace = ref 0
+      and bad = ref []
+      and finished = ref false in
+      let k = ref 1 in
+      while (not !finished) && !k <= 2000 do
+        let rc =
+          Sys.command
+            (Printf.sprintf
+               "BAGUETTE_TEST_POLL=%d timeout 60 %s --time-limit 1000 --proof %s %s > %s \
+                2> %s"
+               !k (Filename.quote binary)
+               (Filename.quote (file "p"))
+               (Filename.quote (file "m.fzn"))
+               (Filename.quote (file "out"))
+               (Filename.quote (file "err")))
+        in
+        let o = read_file (file "out") and e = read_file (file "err") in
+        let is_stopped = m6_says e "limit: reached" in
+        let vrc, vout = m6_veripb veripb dir (file "p.opb") (file "p.pbp") in
+        let ok =
+          rc = 0 && vrc = 0
+          &&
+          if is_stopped then
+            m6_says o "=====UNKNOWN====="
+            && (not (m6_says o "UNSATISFIABLE"))
+            && m6_says vout "VERIFIED NO CONCLUSION"
+          else
+            m6_says o "=====UNSATISFIABLE=====" && m6_says vout "VERIFIED UNSATISFIABLE"
+        in
+        if not ok then bad := !k :: !bad;
+        if is_stopped then (
+          incr stopped;
+          if m6_says e " at=trace " then incr in_trace)
+        else finished := true;
+        incr k
+      done;
+      check
+        (Printf.sprintf
+           "D-0299: a stop at every ask of one run (%d stopped runs), then one unstopped"
+           !stopped)
+        (!finished && !stopped > 0);
+      check
+        (Printf.sprintf
+           "D-0299: every proof accepted, stopped ones as NO CONCLUSION and claiming \
+            nothing (bad K: %s)"
+           (String.concat "," (List.rev_map string_of_int !bad)))
+        (!bad = []);
+      check
+        (Printf.sprintf "D-0299: stops land inside the trace's lines (%d at=trace)"
+           !in_trace)
+        (!in_trace > 0);
+      List.iter
+        (fun f -> Sys.remove (Filename.concat dir f))
+        (Array.to_list (Sys.readdir dir));
+      Sys.rmdir dir
+
 let test_d0285_empty_database () =
   match (m9_binary (), veripb_path ()) with
   | None, _ ->
@@ -3633,17 +3729,31 @@ let test_d0278_poll () =
         in
         (rc, read_file (file "out"), read_file (file "err"))
       in
-      (* K = 1: the first ask, inside the root's first propagator loop that polls; K = 3:
-         inside the first conflict's 1UIP walk (both measured on this model). *)
+      (* K = 1: the first ask, inside the root's first propagator loop that polls. For the
+         first conflict's 1UIP walk, the smallest K whose stop lands there: how many asks
+         come before the walk depends on every polling site (D-0299 added the lines of a
+         derivation and of a trace entry, under the proof only), so it is searched for,
+         in each mode, rather than pinned. *)
       List.iter
-        (fun (k, at) ->
+        (fun (k_fixed, at) ->
           List.iter
             (fun proof ->
               let flags =
                 if proof then Printf.sprintf "--time-limit 1000 --proof %s" (file "p")
                 else "--time-limit 1000 --no-proof"
               in
-              let rc, o, e = run (Printf.sprintf "BAGUETTE_TEST_POLL=%d" k) flags in
+              let attempt k = (k, run (Printf.sprintf "BAGUETTE_TEST_POLL=%d" k) flags) in
+              let k, (rc, o, e) =
+                match k_fixed with
+                | Some k -> attempt k
+                | None ->
+                    let rec find k =
+                      let ((_, (_, _, e)) as r) = attempt k in
+                      if k >= 64 || m6_says e (Printf.sprintf " at=%s " at) then r
+                      else find (k + 1)
+                    in
+                    find 1
+              in
               let what =
                 Printf.sprintf "D-0278 (K=%d, %s)" k
                   (if proof then "proof" else "no proof")
@@ -3668,7 +3778,7 @@ let test_d0278_poll () =
                   (vrc = 0 && m6_says vout "VERIFIED NO CONCLUSION");
                 if vrc <> 0 then print_endline vout))
             [ true; false ])
-        [ (1, "propagation"); (3, "analysis") ];
+        [ (Some 1, "propagation"); (None, "analysis") ];
       (* Without --time-limit the knob stops nothing: the run answers as it always did. *)
       let rc, o, e = run "BAGUETTE_TEST_POLL=1" "--no-proof" in
       let rc0, o0, _ = run "" "--no-proof" in
@@ -4638,6 +4748,7 @@ let () =
   test_d0278_poll ();
   test_d0278_heap_budget ();
   test_d0285_empty_database ();
+  test_d0299_stop_inside_derivation ();
   test_d0295_cli_table ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;

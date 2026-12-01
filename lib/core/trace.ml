@@ -592,6 +592,7 @@ type dedup = {
 let dedup_of racc = { racc; n = List.length racc; seen = None }
 
 let dedup_add d l =
+  Baguette_proof.Deadline.poll 1;
   match d.seen with
   | Some h ->
       if not (Hashtbl.mem h l) then (
@@ -678,6 +679,10 @@ let settle_facts t store ~before ~var holes base =
             match Store.remover store ~before ~var v with
             | None -> rcited
             | Some e -> (
+                (* D-0299: a settle over many holes is the bulk of one line's cost: each
+                   hole's remover brings its facts, deduplicated one by one, polled per
+                   fact in [dedup_add] (8.5 to 9.3 s in one trace entry on 2011
+                   black-hole_14, D-0299 section 1). *)
                 List.iter (dedup_add d) (Reason.lits e.Store.reason);
                 match hole_line_of t e v with
                 | None -> rcited
@@ -821,127 +826,144 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
      in this loop opens or closes a level. *)
   let n_levels = Store.level store in
   let lv = ref (Store.level_of_index store t.n_done) in
-  for i = t.n_done to n - 1 do
-    (* Asked at every entry: one entry's lines (its derivation ahead included) are the
-       latency. At every 64th, cable's 120 s limit fired at 123.88 s (D-0149). *)
-    if stop () then (
-      if !at <> saved then Writer.set_level ctx.Justify.writer saved;
-      raise Stopped);
-    while !lv < n_levels && mark_at store !lv <= i do
-      incr lv
+  (* A [Deadline.Stop] raised inside one entry's lines -- between two lines of its
+     derivation ahead ([Justify]), between two of its own lines, or within a settle
+     (D-0299) -- leaves with every line on the page whole, the writer back on its level,
+     the entry's remaining lines never written. It is re-raised as [Deadline.Stop], not
+     as [Stopped]: a trace emitted by a caller that passes no [stop] (the root's conflict,
+     the probe, an improving solution's bound) does not catch [Stopped], and the search
+     lands [Deadline.Stop] wherever it comes from (the sweep of every test model under
+     BAGUETTE_TEST_POLL found 149 runs ending on an uncaught [Stopped] otherwise). *)
+  try
+    for i = t.n_done to n - 1 do
+      (* Asked at every entry: one entry's lines (its derivation ahead included) are the
+         latency. At every 64th, cable's 120 s limit fired at 123.88 s (D-0149). *)
+      if stop () then (
+        if !at <> saved then Writer.set_level ctx.Justify.writer saved;
+        raise Stopped);
+      while !lv < n_levels && mark_at store !lv <= i do
+        incr lv
+      done;
+      let opens = !lv > 0 && mark_at store (!lv - 1) = i in
+      Debug.check "M11-T5: Trace's level cursor agrees with Store.level_of_index"
+        (fun () ->
+          !lv = Store.level_of_index store i && opens = Store.is_level_start store i);
+      let e = Store.trail_entry store i in
+      remember t i e;
+      (* A thunk forced here was built by the entry's propagator: credit it there in the
+         explanation statistics (per-producer node counts, M11-complexity-T15). *)
+      if Explanation.stats_on then Explanation.producer := e.Store.prop;
+      if not opens then
+        let name = Store.name store e.Store.var in
+        (* [claims] first: a change that claims nothing writes nothing and must not force
+           the [facts] thunk to find that out. "Lazy where it is expensive" cuts here too.
+           Since M1-T56 an interior hole does get a claim, so the cases this skips are the
+           ones where the whole change is invisible to the encoding -- a bound that was
+           already the declared one. *)
+        (* A bulk entry (D-0268, [Store.remove_interior]) always claims something (its
+           holes are interior), and whether its lines are per gap or per value (D-0269)
+           depends on the bits arm, which reads the reason: so its reason is read first and
+           its value list is never built. Every other entry keeps "claims first". *)
+        let bulk = Option.is_some e.Store.per_value in
+        match if bulk then [] else lines ctx.Justify.encoding e name with
+        | [] when not bulk -> ()
+        | pre ->
+            (* One materialisation of the reason serves both the facts of the line and
+               (M8-bits-encoding-T2) the scope the bits-arm decision reads. *)
+            let all_facts = Reason.facts e.Store.reason in
+            let facts = Reason.lits_of_facts all_facts in
+            let bits = bits_arm ctx.Justify.encoding ~claim_owner:name all_facts in
+            let cs =
+              if bulk then lines ~gaps:(not bits) ctx.Justify.encoding e name else pre
+            in
+            let level = !lv in
+            (* The level is set here rather than inside the loop below so that the
+               derivation and the line it precedes are tagged together; the loop's own
+               [set_level] is then a no-op on the first claim and still does its job for a
+               settle that spans levels. *)
+            if !at <> level then (
+              Writer.set_level ctx.Justify.writer level;
+              at := level);
+            derive_ahead ctx store e;
+            (* M8-bits-encoding-T2: the BITS arm. A [Linear] pruning over a row with a
+               bits term -- and, since M8-bits-encoding-T3 (D-0134, maxmin over bits by
+               selector rows and one Resolve step), a choice derivation such as maxmin's
+               over its selector rows -- writes its derivation as ONE `pol` deriving
+               exactly its trace clause ([Justify.emit_bits_pruning]); when the line this
+               module would have written IS that clause (the usual case) the `ia`'s id is
+               the line, else the ordinary `rup` follows it and is RUP in sequence. An
+               entry whose claim is a bits atom but whose justification is a [Clause] -- a
+               global unit from `soli` (D-0130 section 9), whose bridge is already on the
+               page -- keeps its `rup`. *)
+            (* A bulk entry (D-0268, [Store.remove_interior]) has one derivation per hole;
+               on the bits arm it keeps one line per hole (D-0269: the gap line is written
+               off the bits arm only), each decided against its own derivation, as each
+               merged entry's line was against its entry's; every other entry has one
+               derivation for its lines. *)
+            let per_hole = bits && bulk in
+            let derived =
+              if bits && not per_hole then
+                bits_derived ctx ~name ~facts e (Store.explanation store e)
+              else None
+            in
+            List.iter
+              (fun { claim; settled_over; hole } ->
+                (* D-0299: between two lines of one entry, each whole on the page. *)
+                Baguette_proof.Deadline.poll 64;
+                let derived =
+                  match hole with
+                  | Hole v when per_hole ->
+                      bits_derived ctx ~name ~facts e
+                        (Store.removal_explanation store e v)
+                  | _ -> derived
+                in
+                let facts, cited =
+                  settle_facts t store ~before:i ~var:e.Store.var settled_over facts
+                in
+                if !at <> level then (
+                  Writer.set_level ctx.Justify.writer level;
+                  at := level);
+                (* Rendered only if read (D-0145, D-0140 J6): by the writer's audit naming
+                   a leaked id, or by the mutation knob. It was a [Printf] and a rendering
+                   of the claim per trace line. It holds the claim and a count, not the
+                   facts: the audit keeps it while the line is live. *)
+                let n_facts = List.length facts in
+                let origin () =
+                  Printf.sprintf "trace: %s from %d fact(s)%s"
+                    (String.concat " \\/ " (List.map Lit.to_string claim))
+                    n_facts
+                    (match settled_over with
+                    | [] -> ""
+                    | vs ->
+                        Printf.sprintf ", settled over %s"
+                          (String.concat "," (List.map string_of_int vs)))
+                in
+                let cid =
+                  match derived with
+                  | Some (dcid, dclause)
+                    when same_clause dclause (clause_of ~claim ~facts) ->
+                      dcid
+                  | _ -> emit_line_lazy ctx ~origin ~claim ~facts
+                in
+                record t ~level cid;
+                t.line_ids.(i) <-
+                  { w_hole = hole; w_cid = cid; w_level = level } :: t.line_ids.(i);
+                (* I-S4's edges, one per hole line this line rests on. Recorded after the
+                   line is on the page so [citing] is a real id, and before the next
+                   iteration so the order matches the proof. *)
+                List.iter
+                  (fun (v, w) ->
+                    record_citation t ctx.Justify.writer ~citing:cid ~citing_level:level
+                      ~cited:w.w_cid ~cited_level:w.w_level ~hole:v)
+                  cited)
+              cs
     done;
-    let opens = !lv > 0 && mark_at store (!lv - 1) = i in
-    Debug.check "M11-T5: Trace's level cursor agrees with Store.level_of_index" (fun () ->
-        !lv = Store.level_of_index store i && opens = Store.is_level_start store i);
-    let e = Store.trail_entry store i in
-    remember t i e;
-    (* A thunk forced here was built by the entry's propagator: credit it there in the
-       explanation statistics (per-producer node counts, M11-complexity-T15). *)
-    if Explanation.stats_on then Explanation.producer := e.Store.prop;
-    if not opens then
-      let name = Store.name store e.Store.var in
-      (* [claims] first: a change that claims nothing writes nothing and must not force
-         the [facts] thunk to find that out. "Lazy where it is expensive" cuts here too.
-         Since M1-T56 an interior hole does get a claim, so the cases this skips are the
-         ones where the whole change is invisible to the encoding -- a bound that was
-         already the declared one. *)
-      (* A bulk entry (D-0268, [Store.remove_interior]) always claims something (its
-         holes are interior), and whether its lines are per gap or per value (D-0269)
-         depends on the bits arm, which reads the reason: so its reason is read first and
-         its value list is never built. Every other entry keeps "claims first". *)
-      let bulk = Option.is_some e.Store.per_value in
-      match if bulk then [] else lines ctx.Justify.encoding e name with
-      | [] when not bulk -> ()
-      | pre ->
-          (* One materialisation of the reason serves both the facts of the line and
-             (M8-bits-encoding-T2) the scope the bits-arm decision reads. *)
-          let all_facts = Reason.facts e.Store.reason in
-          let facts = Reason.lits_of_facts all_facts in
-          let bits = bits_arm ctx.Justify.encoding ~claim_owner:name all_facts in
-          let cs =
-            if bulk then lines ~gaps:(not bits) ctx.Justify.encoding e name else pre
-          in
-          let level = !lv in
-          (* The level is set here rather than inside the loop below so that the
-             derivation and the line it precedes are tagged together; the loop's own
-             [set_level] is then a no-op on the first claim and still does its job for a
-             settle that spans levels. *)
-          if !at <> level then (
-            Writer.set_level ctx.Justify.writer level;
-            at := level);
-          derive_ahead ctx store e;
-          (* M8-bits-encoding-T2: the BITS arm. A [Linear] pruning over a row with a
-             bits term -- and, since M8-bits-encoding-T3 (D-0134, maxmin over bits by
-             selector rows and one Resolve step), a choice derivation such as maxmin's
-             over its selector rows -- writes its derivation as ONE `pol` deriving
-             exactly its trace clause ([Justify.emit_bits_pruning]); when the line this
-             module would have written IS that clause (the usual case) the `ia`'s id is
-             the line, else the ordinary `rup` follows it and is RUP in sequence. An
-             entry whose claim is a bits atom but whose justification is a [Clause] -- a
-             global unit from `soli` (D-0130 section 9), whose bridge is already on the
-             page -- keeps its `rup`. *)
-          (* A bulk entry (D-0268, [Store.remove_interior]) has one derivation per hole;
-             on the bits arm it keeps one line per hole (D-0269: the gap line is written
-             off the bits arm only), each decided against its own derivation, as each
-             merged entry's line was against its entry's; every other entry has one
-             derivation for its lines. *)
-          let per_hole = bits && bulk in
-          let derived =
-            if bits && not per_hole then
-              bits_derived ctx ~name ~facts e (Store.explanation store e)
-            else None
-          in
-          List.iter
-            (fun { claim; settled_over; hole } ->
-              let derived =
-                match hole with
-                | Hole v when per_hole ->
-                    bits_derived ctx ~name ~facts e (Store.removal_explanation store e v)
-                | _ -> derived
-              in
-              let facts, cited =
-                settle_facts t store ~before:i ~var:e.Store.var settled_over facts
-              in
-              if !at <> level then (
-                Writer.set_level ctx.Justify.writer level;
-                at := level);
-              (* Rendered only if read (D-0145, D-0140 J6): by the writer's audit naming
-                 a leaked id, or by the mutation knob. It was a [Printf] and a rendering
-                 of the claim per trace line. It holds the claim and a count, not the
-                 facts: the audit keeps it while the line is live. *)
-              let n_facts = List.length facts in
-              let origin () =
-                Printf.sprintf "trace: %s from %d fact(s)%s"
-                  (String.concat " \\/ " (List.map Lit.to_string claim))
-                  n_facts
-                  (match settled_over with
-                  | [] -> ""
-                  | vs ->
-                      Printf.sprintf ", settled over %s"
-                        (String.concat "," (List.map string_of_int vs)))
-              in
-              let cid =
-                match derived with
-                | Some (dcid, dclause) when same_clause dclause (clause_of ~claim ~facts)
-                  ->
-                    dcid
-                | _ -> emit_line_lazy ctx ~origin ~claim ~facts
-              in
-              record t ~level cid;
-              t.line_ids.(i) <-
-                { w_hole = hole; w_cid = cid; w_level = level } :: t.line_ids.(i);
-              (* I-S4's edges, one per hole line this line rests on. Recorded after the
-                 line is on the page so [citing] is a real id, and before the next
-                 iteration so the order matches the proof. *)
-              List.iter
-                (fun (v, w) ->
-                  record_citation t ctx.Justify.writer ~citing:cid ~citing_level:level
-                    ~cited:w.w_cid ~cited_level:w.w_level ~hole:v)
-                cited)
-            cs
-  done;
-  if Explanation.stats_on then Explanation.producer := -1;
-  if !at <> saved then Writer.set_level ctx.Justify.writer saved
+    if Explanation.stats_on then Explanation.producer := -1;
+    if !at <> saved then Writer.set_level ctx.Justify.writer saved
+  with Baguette_proof.Deadline.Stop as e ->
+    if Explanation.stats_on then Explanation.producer := -1;
+    if !at <> saved then Writer.set_level ctx.Justify.writer saved;
+    raise e
 
 (* M9-no-proof-T2 (D-0126): under `--no-proof` the writer is null and this module writes
    nothing -- the trail is not walked, no reason is materialised for a line's facts, no

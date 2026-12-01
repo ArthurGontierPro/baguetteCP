@@ -816,6 +816,16 @@ let memoized ctx (e : Explanation.t) (write : unit -> Writer.cid) : Writer.cid =
       if memo_stats_on then tally.ms_hits <- tally.ms_hits + 1;
       cid
   | None ->
+      (* --time-limit BETWEEN THE LINES OF A DERIVATION (M11-complexity-T19, D-0299). A
+         trace asks the search's stop once per trail entry (D-0149), and one entry's
+         derivation written ahead ran 8.8 s on 2011 black-hole_14 (D-0299 section 1).
+         This node is about to be written; its children, if any, are written and
+         remembered, each a whole line. A [Deadline.Stop] here abandons the derivation
+         with every line on the page whole and cited by nothing later (the search is
+         ending), no id issued without its line ([Writer] mints and writes in one call),
+         and the stopped run's ending deletes every live id (I-X2) and concludes as for
+         any stop. 256 units: a clock read every 16 nodes written. *)
+      Baguette_proof.Deadline.poll 256;
       let cid = write () in
       remember ctx e cid;
       cid

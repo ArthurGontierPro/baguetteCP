@@ -291,6 +291,11 @@ let lift ?(stop = fun () -> false) ~(row : Learned.t) ~(pivot : Lit.t)
               match path ~positive ~v ~k with
               | [] -> ()
               | ws ->
+                  (* --time-limit inside the fold (D-0299): a term far from the pivot
+                     walks a chain of rungs, millions on a liner-sf objective, where one
+                     lift ran 10 to 12 s between two asks of the stop. Nothing is written
+                     before the lift returns. *)
+                  Baguette_proof.Deadline.poll (List.length ws);
                   (* Either the whole chain is available or the term is not lifted. *)
                   if List.for_all (fun w -> Option.is_some (ladder_id name w)) ws then
                     List.iter (fun w -> bump w tm.Learned.coeff) ws)
