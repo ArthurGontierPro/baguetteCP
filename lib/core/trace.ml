@@ -828,8 +828,12 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
   let lv = ref (Store.level_of_index store t.n_done) in
   (* A [Deadline.Stop] raised inside one entry's lines -- between two lines of its
      derivation ahead ([Justify]), between two of its own lines, or within a settle
-     (D-0299) -- leaves as [Stopped] does: every line on the page whole, the writer back on
-     its level, the entry's remaining lines never written. *)
+     (D-0299) -- leaves with every line on the page whole, the writer back on its level,
+     the entry's remaining lines never written. It is re-raised as [Deadline.Stop], not
+     as [Stopped]: a trace emitted by a caller that passes no [stop] (the root's conflict,
+     the probe, an improving solution's bound) does not catch [Stopped], and the search
+     lands [Deadline.Stop] wherever it comes from (the sweep of every test model under
+     BAGUETTE_TEST_POLL found 149 runs ending on an uncaught [Stopped] otherwise). *)
   try
     for i = t.n_done to n - 1 do
       (* Asked at every entry: one entry's lines (its derivation ahead included) are the
@@ -956,10 +960,10 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
     done;
     if Explanation.stats_on then Explanation.producer := -1;
     if !at <> saved then Writer.set_level ctx.Justify.writer saved
-  with Baguette_proof.Deadline.Stop ->
+  with Baguette_proof.Deadline.Stop as e ->
     if Explanation.stats_on then Explanation.producer := -1;
     if !at <> saved then Writer.set_level ctx.Justify.writer saved;
-    raise Stopped
+    raise e
 
 (* M9-no-proof-T2 (D-0126): under `--no-proof` the writer is null and this module writes
    nothing -- the trail is not walked, no reason is materialised for a line's facts, no
