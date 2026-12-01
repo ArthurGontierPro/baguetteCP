@@ -1,0 +1,22 @@
+% D-0303 (M19-config-T7): five tasks on five slots, all different, minimising the summed cost
+% read off a constant table per task (array_int_element). Several improving solutions before
+% the optimum; the incumbent guide's second model (test/unit/test_search_strategy.ml restates it).
+var 1..5: s1 :: output_var;
+var 1..5: s2 :: output_var;
+var 1..5: s3 :: output_var;
+var 1..5: s4 :: output_var;
+var 1..5: s5 :: output_var;
+var 2..7: k1;
+var 2..7: k2;
+var 2..7: k3;
+var 2..7: k4;
+var 2..7: k5;
+var 5..35: cost :: output_var;
+constraint all_different_int([s1,s2,s3,s4,s5]);
+constraint array_int_element(s1,[4,2,7,5,3],k1);
+constraint array_int_element(s2,[3,6,2,4,7],k2);
+constraint array_int_element(s3,[5,4,3,6,2],k3);
+constraint array_int_element(s4,[2,7,5,3,6],k4);
+constraint array_int_element(s5,[6,2,4,3,5],k5);
+constraint int_lin_eq([1,1,1,1,1,-1],[k1,k2,k3,k4,k5,cost],0);
+solve minimize cost;

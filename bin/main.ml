@@ -126,6 +126,7 @@ module Search = Baguette_core.Search
 module Retention = Baguette_core.Retention
 module Restart = Baguette_core.Restart
 module Phase = Baguette_core.Phase
+module Guide = Baguette_core.Guide
 module Activity = Baguette_core.Activity
 module Justify = Baguette_core.Justify
 module Writer = Baguette_proof.Writer
@@ -583,6 +584,12 @@ let usage () =
     "                    which its slack is below its largest open coefficient";
   prerr_endline
     "                    (D-0300). Default all. Counted under BAGUETTE_PB_WAKE_DIAG=1.";
+  prerr_endline
+    "  BAGUETTE_OPT=off|phase|lns  an optimisation under the free search: phase takes";
+  prerr_endline
+    "                    the incumbent's value first, lns adds neighbourhoods around it";
+  prerr_endline
+    "                    between restarts (D-0303); off by default, no proof rule.";
   prerr_endline
     "  BAGUETTE_PROBE=off|root|degree|yield  root tries each bound literal of a small";
   prerr_endline
@@ -1757,7 +1764,20 @@ let report_strategy opts (st : Search.stats) =
         Printf.eprintf "stats: %-10s %10d vals   %s\n" "phases" (Phase.n_saves ph)
           "values saved at a level's undo (--phase-saving)";
         Printf.eprintf "stats: %-10s %10d decs   %s\n" "phase-used" (Phase.n_used ph)
-          "decisions whose value a saved phase chose")
+          "decisions whose value a saved phase chose");
+  (* BAGUETTE_OPT (D-0303): printed only when the guide was built. *)
+  match Search.stats_guide st with
+  | None -> ()
+  | Some g ->
+      Printf.eprintf "stats: %-10s %10d decs   %s\n" "opt-phase" (Guide.n_phase_used g)
+        (Printf.sprintf "values the incumbent chose (BAGUETTE_OPT=%s, D-0303)"
+           (Guide.mode_to_string (Guide.mode g)));
+      Printf.eprintf "stats: %-10s %10d nbhds  %s\n" "opt-lns" (Guide.n_nb g)
+        (Printf.sprintf
+           "neighbourhoods: %d improved, %d exhausted, %d out of budget; %d variables \
+            fixed; fraction now %.2f"
+           (Guide.n_improved g) (Guide.n_exhausted g) (Guide.n_budget g) (Guide.n_fixed g)
+           (Guide.fraction g))
 
 (* [Search.stats] rendered on stderr, one `stats: ` line each, under --stats: the
    search-tree counters (M1-T36: a real node counter in Search) and the learning
