@@ -1072,3 +1072,129 @@ module Learned_pb = struct
   let vars = vars
   let propagate = propagate
 end
+
+(* --------------------------------------------------------------------------------
+   WHEN a learned row is woken (M19-config-T16, D-0287).
+
+   A learned row declares BOUNDS and no advisor, so the engine wakes it on every bound
+   move of every variable it names, in either direction and past any threshold. A run can
+   only change something when a literal of the row has become FALSE since the row's last
+   run: the slack falls only then (a literal turning true leaves it as it was), and a run
+   ends at its own fixpoint ([propagate] reruns itself while it moved something). D-0283
+   measured 22.8 runs per node at the median and a domain changed on 0.1 % of them; on
+   nfc the rows run 900 to 1 600 times a node.
+
+   BAGUETTE_PB_WAKE selects an advisor (I-P7: it may decline a wake only if, every change
+   since the last run having been declined, a run now would change nothing):
+   - [all], the default: none, every wake as before, every byte as before.
+   - [false]: [falsified_on], a change of [v] is wanted iff some literal of the row on [v]
+     is false NOW. A literal false now was falsified by a change of [v] asked while it was
+     false, so if every change since the last run was declined, the falsified set is the
+     one the last run saw: same slack, nothing open the run did not already force. It
+     cannot tell a literal falsified long ago from one falsified just now.
+   - [new]: [falsified_since], wanted iff some literal of the row on [v] is false now AND
+     the trail entry that made it false ([Store.hi_below], [Store.lo_at_least]) is at or
+     after the start of the row's last run, while the trail still holds that start
+     ([Store.history_live]; otherwise yes). Every literal falsified since the last run is
+     then asked yes at the change that falsified it, which is the I-P7 argument above.
+   Both keep the FIXPOINT. Neither keeps the ORDER in general: the engine queues an
+   instance at the first wake it accepts, and an advisor can move that later; hence a
+   switch, off by default. Under BAGUETTE_PB_WAKE_DIAG=1 every ask of a learned row is classified
+   and the counts printed at exit (with or without the switch): asks, those with a literal
+   of the row on [v] false, those with one falsified since the last run. *)
+let falsified_on store t v =
+  let x = Var.to_int v in
+  let rec go i =
+    i < t.n_terms
+    && ((Var.to_int (Array.unsafe_get t.xv i) = x && falsified_at store t i) || go (i + 1))
+  in
+  go 0
+
+(* The trail position that made term [i] false (it is false now). *)
+let falsified_by store t i =
+  let x = Var.to_int (Array.unsafe_get t.xv i) and k = Array.unsafe_get t.kv i in
+  if positive_at t i then Store.hi_below store x k else Store.lo_at_least store x k
+
+let falsified_since store t ~upto v =
+  let x = Var.to_int v in
+  let rec go i =
+    i < t.n_terms
+    && (Var.to_int (Array.unsafe_get t.xv i) = x
+        && falsified_at store t i
+        && falsified_by store t i >= upto
+       || go (i + 1))
+  in
+  go 0
+
+type wake = Wake_all | Wake_false | Wake_new
+
+let wake_mode =
+  match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
+  | None | Some ("" | "all") -> Wake_all
+  | Some "false" -> Wake_false
+  | Some "new" -> Wake_new
+  | Some s ->
+      prerr_endline
+        (Printf.sprintf
+           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false or new." s);
+      exit 2
+
+let wake_diag =
+  match Sys.getenv_opt "BAGUETTE_PB_WAKE_DIAG" with
+  | Some ("1" | "on") -> true
+  | _ -> false
+
+let () =
+  if wake_diag then
+    at_exit (fun () ->
+        Printf.eprintf
+          "diag: learned_pb_wakes mode=%s asks=%d with_false=%d with_new=%d\n%!"
+          (match wake_mode with
+          | Wake_all -> "all"
+          | Wake_false -> "false"
+          | Wake_new -> "new")
+          Counters.c.pb_asks Counters.c.pb_asks_false Counters.c.pb_asks_new)
+
+(* A learned row with the start of its last run, for [new] and the diagnosis: the same
+   family name, the same run, the history taken before it. *)
+type since = { row : t; mutable last : Store.history option }
+
+module Learned_pb_since = struct
+  type t = since
+
+  let name = Learned_pb.name
+  let consistency = consistency
+  let vars s = vars s.row
+
+  let propagate s store =
+    s.last <- Some (Store.history store);
+    propagate s.row store
+end
+
+let since_new store s v =
+  match s.last with
+  | Some h when Store.history_live h ->
+      falsified_since store s.row ~upto:(Store.history_upto h) v
+  | Some _ | None -> falsified_on store s.row v
+
+(* The advisor of a row packed as [Learned_pb_since]. *)
+let since_advisor s : Propagator.advisor =
+  let ask store v =
+    if wake_diag then (
+      Counters.c.pb_asks <- Counters.c.pb_asks + 1;
+      let f = falsified_on store s.row v in
+      if f then Counters.c.pb_asks_false <- Counters.c.pb_asks_false + 1;
+      let n = f && since_new store s v in
+      if n then Counters.c.pb_asks_new <- Counters.c.pb_asks_new + 1;
+      match wake_mode with Wake_all -> true | Wake_false -> f | Wake_new -> n)
+    else
+      match wake_mode with
+      | Wake_all -> true
+      | Wake_false -> falsified_on store s.row v
+      | Wake_new -> since_new store s v
+  in
+  { Propagator.ask; watched = None }
+
+(* Whether [Learned.pb_instance] packs [Learned_pb_since] with [since_advisor] (the switch
+   or the diagnosis) or [Learned_pb] with the engine's default. *)
+let since_wanted = wake_diag || wake_mode <> Wake_all

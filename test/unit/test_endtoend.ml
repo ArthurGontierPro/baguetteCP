@@ -4448,14 +4448,14 @@ let d0295_cli_cases =
     ( "BAGUETTE_PRIORITY=bogus",
       "s.fzn",
       2,
-      "Fatal error: exception Failure(\"BAGUETTE_PRIORITY=bogus: expected off or classes \
-       (D-0246)\")",
+      "Fatal error: exception Failure(\"BAGUETTE_PRIORITY=bogus: expected off, classes \
+       or two (D-0246, D-0287)\")",
       false );
     ( "BAGUETTE_PRIORITY=bogus",
       "o.fzn",
       2,
-      "Fatal error: exception Failure(\"BAGUETTE_PRIORITY=bogus: expected off or classes \
-       (D-0246)\")",
+      "Fatal error: exception Failure(\"BAGUETTE_PRIORITY=bogus: expected off, classes \
+       or two (D-0246, D-0287)\")",
       false );
     ( "BAGUETTE_MINIMISE=bogus",
       "s.fzn",

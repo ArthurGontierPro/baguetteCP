@@ -2785,7 +2785,7 @@ let test_d0246_cost_classes () =
 
 (* Instance 0 is Global, 1 is Row, 2 and 3 are Cheap; 3 lowers [a] on its first run, which
    wakes 0, 1 and 2. Off: the seed in id order, then the FIFO. Classes: cheapest first. *)
-let prio_scene priority =
+let prio_scene ?(two = false) priority =
   let a = var 0 and b = var 1 and c = var 2 in
   let store = mk_store [ ("a", 0, 4); ("b", 0, 4); ("c", 0, 4) ] in
   let insts =
@@ -2806,6 +2806,7 @@ let prio_scene priority =
   in
   let e = Engine.create insts in
   Engine.set_priority e priority;
+  if two then Engine.set_two e true;
   prio_log := [];
   let r = Engine.propagate e store in
   (r, List.rev !prio_log, Domain.hi (Store.get store a), e, store)
@@ -2827,6 +2828,26 @@ let test_d0246_classes_order () =
   ignore (Engine.propagate e store);
   check "D-0246: classes leaves no mark behind (a quiet second call runs nothing)"
     (!prio_log = [])
+
+(* D-0287, BAGUETTE_PRIORITY=two on the same scene: the seed in id order as under off but
+   the Global instance 0 deferred; the FIFO of the others as under off (1, 2, 3, then the
+   wakes 1 and 2); the deferred 0 last, once (its wake was deduplicated). *)
+let test_d0287_two_order () =
+  let r_two, log_two, hi_two, e, store = prio_scene ~two:true true in
+  check
+    "D-0287: two runs every non-deferred instance in the FIFO's order, the global last"
+    (log_two = [ 1; 2; 3; 1; 2; 0 ]);
+  check "D-0287: two reaches the fixpoint with the same domain"
+    (r_two = Engine.Fixpoint && hi_two = 3);
+  check "D-0287: two counts each seeded run once (four slots seeded)"
+    ((Engine.counters e).Engine.c_seeded = 4 && (Engine.counters e).Engine.c_runs = 6);
+  prio_log := [];
+  ignore (Engine.propagate e store);
+  check "D-0287: two leaves no mark behind (a quiet second call runs nothing)"
+    (!prio_log = []);
+  let _, log_off, _, _, _ = prio_scene false in
+  check "D-0287: with the deferred instance removed from both logs, two's order is off's"
+    (List.filter (fun i -> i <> 0) log_two = List.filter (fun i -> i <> 0) log_off)
 
 (* The same fixpoint on a real propagator scene: two linear rows, off and on. *)
 let test_d0246_same_fixpoint_linear () =
@@ -2905,6 +2926,7 @@ let () =
   test_d0246_cost_classes ();
   test_d0246_classes_order ();
   test_d0246_same_fixpoint_linear ();
+  test_d0287_two_order ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

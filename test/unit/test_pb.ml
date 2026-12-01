@@ -926,7 +926,49 @@ let test_pass_layout () =
       ("[x>=2] first", [ (big - 1, Lit.ge "x" 2); (big + 1, Lit.ge "x" 1) ]);
     ]
 
+(* ---------------------------------------------------------------------------
+   D-0287 (M19-config-T16): BAGUETTE_PB_WAKE=new's question, [Pb.since_new]: is a literal
+   of the row on [v] false now, falsified at or after the start of the row's last run,
+   while the trail still holds that start? Row 1*[x>=3] + 1*[y>=1] + 1*[z>=1] >= 1. *)
+let test_since_wake () =
+  print_endline "\n-- D-0287: the since-last-run wake of a learned row";
+  let boxes = [ ("x", (0, 4)); ("y", (0, 1)); ("z", (0, 1)) ] in
+  let store = store_of boxes in
+  let decl = decl_of boxes in
+  let terms = [ (1, Lit.ge "x" 3); (1, Lit.ge "y" 1); (1, Lit.ge "z" 1) ] in
+  let row = Option.get (Pb.of_terms store ~decl ~degree:1 terms) in
+  let s = { Pb.row; last = None } in
+  let x = Var.of_int 0 and y = Var.of_int 1 and z = Var.of_int 2 in
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  check "D-0287: before any run, nothing false on x: not wanted"
+    (not (Pb.since_new store s x));
+  ignore (Pb.Learned_pb_since.propagate s store);
+  Store.new_level store;
+  ignore (Store.set_hi store x 2 (decide (Lit.le "x" 2)));
+  check "D-0287: [x>=3] falsified after the last run: x is wanted"
+    (Pb.since_new store s x);
+  check "D-0287: nothing false on y: not wanted" (not (Pb.since_new store s y));
+  ignore (Pb.Learned_pb_since.propagate s store);
+  check "D-0287: after a run that saw it, the same falsified literal is not wanted"
+    (not (Pb.since_new store s x));
+  Store.new_level store;
+  ignore (Store.set_lo store y 1 (decide (Lit.ge "y" 1)));
+  check "D-0287: a literal turned TRUE is not wanted" (not (Pb.since_new store s y));
+  ignore (Store.set_hi store z 0 (decide (Lit.le "z" 0)));
+  check "D-0287: [z>=1] falsified since: z is wanted" (Pb.since_new store s z);
+  Store.backtrack store;
+  Store.backtrack store;
+  Store.new_level store;
+  ignore (Store.set_hi store x 2 (decide (Lit.le "x" 2)));
+  check
+    "D-0287: once the trail was unwound below the last run's start, a false literal is \
+     wanted again"
+    (Pb.since_new store s x)
+
 let () =
+  test_since_wake ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();
