@@ -40515,7 +40515,7 @@ under the knob (307 models x 12 values of K, `sweep2/`): 3 684 runs, every one e
 polls and how its stop leaves, the lift's poll, D-0278's test), `8729ec17` (PB analysis's lookups). Revert `b14ba88e`
 with `9ef1ad8f`; the others revert alone.
 
-## D-0303  [AUTONOME] M19-config-T7: optimisation. Where baguette stands on the 1 389 optimisation instances of the sixteen editions (series D-0266, 1 200 s): with proof it proves 360 optimal, has a solution on 1 204, and of the 848 points it loses to Chuffed 270 are proofs of optimality Chuffed has and it lacks, 216 incumbents worse than Chuffed's, 286 time, 76 no solution. The proof story of each lever on paper, LNS's checked on a hand-written pair (an abandoned neighbourhood then a conclusion VERIFIED; three mutations refused as not RUP). Built: `BAGUETTE_OPT=off|phase|lns` (lib/core/guide.ml), solution-guided phase and LNS neighbourhoods between the free search's restarts, ended by the existing restart, no new proof rule, off by default. The campaign is section 4
+## D-0303  [AUTONOME] M19-config-T7: optimisation. Where baguette stands on the 1 389 optimisation instances of the sixteen editions (series D-0266, 1 200 s): with proof it proves 360 optimal, has a solution on 1 204, and of the 848 points it loses to Chuffed 270 are proofs of optimality Chuffed has and it lacks, 216 incumbents worse than Chuffed's, 286 time, 76 no solution. The proof story of each lever on paper, LNS's checked on a hand-written pair (an abandoned neighbourhood then a conclusion VERIFIED; three mutations refused as not RUP). Built: `BAGUETTE_OPT=off|phase|lns` (lib/core/guide.ml), solution-guided phase and LNS neighbourhoods between the free search's restarts, ended by the existing restart, no new proof rule, off by default. On the 348 optimisation instances of the held-out set at 300 s, lns against its control wins 0.615 (no proof) and 0.643 (proof) of the objective comparisons, complete answers net 0 and +2, 0 rejected: a candidate default by the rule fixed before the runs; phase alone is noise
 
 **Status**: DONE on `wave151-opt` (agent-opt, 2026-12-01, fataepyc-06), cut from main `6dc05e62`, not merged.
 Tables, scripts and the hand-written proofs in `/cluster/arthur/baguette-results/opt/`, run outputs in
@@ -40662,5 +40662,101 @@ No new proof rule, no `Explanation` constructor, no new line kind (the unit lane
 
 ### 4. The campaign
 
-Running (started 2026-12-01 05:55:58 UTC on fataepyc-06, release binary md5 `019922365b0f5b3580d119e7c305ca09`,
-commit `c39e5354`); this section is written when it ends.
+**The rule, fixed before the runs** (the coordinator's message, in this record before any run): X is a candidate
+default iff, in BOTH modes, (a) its share of wins on the best objective against off, on the instances neither
+completes (ties a half), is above off-b's share by at least 0.05; (b) its net complete answers against off
+(VERIFIED ones with proof) are not below -|net(off-b)|; (c) 0 REJECTED proofs. No default is changed here.
+
+**Set and harness.** The 348 optimisation instances of the 400 held-out ones (`bench/tuning/heldout.lst`, D-0267's
+flattened files, `solve minimize|maximize`), 300 s, `--stats --max-heap-mb 8192`, own scope `MemoryMax=16G`, veripb
+on every complete answer (timeout 3600 s, 16G), each proof deleted after its check. Each instance's runs adjacent,
+the arm order rotated per instance, the mode order alternated (`tools/mkjobs.py`). stdout through `tools/stamp.py`,
+which times every `----------`. Scripts in `/cluster/arthur/baguette-results/opt/tools/`, tables
+`campaign1.txt`, `campaign2_vs_offc.txt`, `campaign2_vs_off.txt` beside them.
+
+**Two campaigns, because the first found a bug.** Campaign 1 (arms off, off-b, phase, lns; 2 784 runs, binary md5
+`019922365b0f5b3580d119e7c305ca09`, commit `c39e5354`, 05:56 to 16:59 UTC) ran 93 lns runs into an
+`Invalid_argument` from `Search.branch_split` (exit 2, no proof written, so nothing rejected): the guide's
+same-node cache was keyed on (level, trail length), which a split's second child can share with its first, and it
+handed back a pick whose variable the sibling had fixed. Fixed in `0a2202af` (the search's node counter in the key,
+and the cached pick re-validated against the live domain), with a regression that drives the case by hand on a
+store and FAILS under the old key (`test_guide_stale_pick`, `b2735fd5`). Campaign 1's off, off-b and phase runs are
+unaffected (no neighbourhood ever starts there, `pick` returns at its first test). Campaign 2 re-ran lns with the
+fix beside a fresh control `offc` (BAGUETTE_OPT=off, the same code as off) interleaved the same way (1 392 runs,
+binary md5 `37b7f96c557383848197ef26b36a9bee`, commit `0a2202af`, 17:04 to 22:42 UTC).
+
+**What the node carried** (arthur's `main*` + `veripb` processes at each launch, mine included; 1-minute load from
+each run's `uptime`). Campaign 1 started under the coordinator's relaxed condition (at most 66 processes, then at
+most 20 of mine and a pause at 88; first launch at 65): node median 77 (min 13, max 87), load median 96 (34 to
+103), beside D-0301's campaign of 40 and other agents' runs. Campaign 2 ran on a nearly idle node: median 19 (1 to
+25), load median 35 (16 to 41). The load moves the answers: offc (campaign 2) against off (campaign 1), the same
+code, wins the objective comparison 0.585 without proof and 0.595 with, and has its first solution 0.84 times as
+soon. So **an arm is read only against the control of its own campaign**: lns against offc, phase against off. The
+noise floor of the rule is campaign 1's off-b against off (shares 0.517 and 0.496, net 0 and 0).
+
+| mode | arm (control) | complete | verified | rejected | has a solution | best-objective share (n; w/l/t) | complete +/- | net | first solution: median s, gm ratio |
+|---|---|---|---|---|---|---|---|---|---|
+| no proof | off-b (off) | 79 | - | 0 | 315 | 0.517 (236; 13/5/218) | +0/-0 | 0 | 0.49, 0.997 |
+| no proof | phase (off) | 77 | - | 0 | 314 | 0.528 (230; 92/79/59) | +6/-8 | -2 | 0.54, 1.008 |
+| no proof | lns (offc) | 80 | - | 0 | 317 | **0.615** (230; 113/60/57) | +7/-7 | 0 | 0.42, 1.003 |
+| proof | off-b (off) | 67 | 64 | 0 | 307 | 0.496 (243; 12/14/217) | +1/-1 | 0 | 0.86, 0.991 |
+| proof | phase (off) | 69 | 66 | 0 | 307 | 0.498 (238; 86/87/65) | +6/-4 | +2 | 0.90, 0.994 |
+| proof | lns (offc) | 70 | 68 | 0 | 310 | **0.643** (235; 121/54/60) | +9/-7 | +2 | 0.72, 0.994 |
+
+(The controls: off 79 complete / 314 with a solution without proof, 67 complete, 64 verified with proof; offc 80 /
+316, and 69 complete, 66 verified.)
+
+**The rule.** lns: (a) 0.615 >= 0.517 + 0.05 and 0.643 >= 0.496 + 0.05; (b) net 0 >= 0 and +2 >= 0; (c) 0 rejected:
+**lns PASSES, a candidate default, in both modes.** phase: (a) 0.528 < 0.567 and 0.498 < 0.546, (b) -2 without
+proof: **phase FAILS**; the incumbent's value as the value choice does nothing measurable on its own (as many wins as
+losses). The first lns, with the crash, had the same objective shares (0.619, 0.641) and lost 20 and 13 complete
+answers; the crash was the whole of that loss.
+
+**Where lns wins and loses** (against offc, wins/losses over the two modes): fast-food, pattern-set-mining, opd,
+mrcpsp, rcpsp-wet, traveling-tppv, neighbours, team-assignment, prize-collecting, jp-encoding, openshop +3/-0 each;
+nside, elitserien, carpet-cutting -3 each, zephyrus-2016, workforce-alloc, portal -2. The complete answers it gains:
+depot-placement ts225_6, cargo challenge10, seat-moving (two), evm-super-compilation, steelmillslab 19_5,
+community-detection-2021, pattern-set-mining, mario medium_1; it loses filters ewf_1_1 / ewf_1_2, on-call-rostering,
+java-auto-gen binpack_11, project-planning, mario easy_4 and four others, one or two per mode.
+
+**Time to the first solution** is unchanged by either switch (geometric-mean ratio 0.99 to 1.01 against its
+control): the first solution comes before any incumbent, so before the guide does anything; the median is 0.4 to
+0.9 s. The incumbents' timelines are in each run's `.sols` (`/scratch/arthur/opt*/out/`).
+
+**How the neighbourhoods end** (campaign 2, 673 lns runs that printed the line): 766 155 neighbourhoods, a median
+of 449 a run; 11 104 improved (1.4 %), 734 920 exhausted (96 %), 20 131 out of budget. Most end at once: the prefix
+at the incumbent's values contradicts the bound, or the free part is refuted within a few conflicts, and the
+fraction then sits at its floor of 0.1. The gain comes from the 1.4 % that improve.
+
+**Volume.** 4.40 TB of `.opb` + `.pbp` written in campaign 1 and 1.49 TB in campaign 2, each proof deleted after its
+check; no proof left (`proofs/` empty), no REJECTED, no ALARM.
+
+### 5. The checks (head `b2735fd5`, the switch off unless named)
+
+`dune build --root . bin/ test/` rc 0; `scripts/check_fmt.sh` clean; `check_test_widths.py` no wide domain; `dune
+runtest --root . --force` 6 409 ok, 0 FAIL, peak RSS 180 MB; `run_model_tests.sh` 309 passed; `free_model_tests.sh`
+309 passed under each of BAGUETTE_OPT=off, phase and lns; `check_determinism.sh` 618 + 8 runs identical, and again
+under lns; `diff_lane.sh --tier all -j 6` 393 of 393 equal, `--debug` 377 of 377 equal (the reference of
+2026-11-28, not re-recorded). New in the suite: two models (`opt_guide_knap_opt`, `opt_guide_assign_opt`) with
+expected outputs, and in `test_search_strategy.ml` the guide's lane (each mode on both models: same optimum,
+VERIFIED, I-X2, M1-T36, no new rule kind, neighbourhoods started and ended; a stopped run of each, its BOUNDS
+VERIFIED; lns over units 1, 3, 5 on three models; the stale pick by hand) and section 2's pair with its three
+mutations. `--stats` gains two lines when the guide is built (`opt-phase`, `opt-lns`), `--help` one paragraph; no
+pinned text moved.
+
+### 6. Proposed next, for the user
+
+| option | consequence |
+|---|---|
+| A. `BAGUETTE_OPT=lns` becomes the default of the free search | +0.10 to +0.15 of the objective comparisons on the instances neither arm completes, complete answers unchanged within the floor, no proof rule; the fixed search untouched. A Challenge series afterwards (the user's rule of 2026-11-23) |
+| B. keep it off, tune first | the 96 % of neighbourhoods exhausted at once suggest a prefix drawn over the ANNOTATION'S variables only (not every store variable, auxiliaries included) and a fraction adapted on improvement rate; measure again |
+| C. core-guided bounding (section 2 (d)) | the proof loss (270 of 848 points against Chuffed) is the larger one; a task of its own (assumptions on the objective's terms, counter rows with `red` definitions) |
+
+Recommendation: A, in its own commit (revert = that commit), then B as a follow-up measured against it, and C as the
+next M19-config row. This record changes no default.
+
+### 7. Reverting
+
+The switch is off by default, so nothing needs reverting for a default run. To remove it: `830a7dc2` (guide.ml, the
+search's hooks, the tests, the models), `c39e5354` (the unfiltered draw, the module maps), `0a2202af` (the cache
+fix) and `b2735fd5` (its regression), together.
