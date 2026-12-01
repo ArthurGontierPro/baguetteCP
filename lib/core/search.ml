@@ -3554,12 +3554,20 @@ and dfs engine store ctx trace stats cfg (order : order) (decisions : Lit.t list
                 before any line of that entry was written. *)
              stats.stopped_in_trace <- true;
              raise Limit_hit);
-          state_conflict ctx trace c;
           (* And then the bridge for any decision on this path that settled past a hole
              (M1-T55), which is the step the nogood's own [rup] needs and would otherwise
              be left to find for itself. It goes after the trace (D-0021) and before
-             the nogood, at the nogood's own level, so the same [w] retires both. *)
-          let protected = bridges ctx trace stats store decisions in
+             the nogood, at the nogood's own level, so the same [w] retires both. The
+             conflict line and the bridges are the conflict's own lines, written through
+             [Justify]: a stop between their lines (D-0299) is the trace's. *)
+          let protected =
+            try
+              state_conflict ctx trace c;
+              bridges ctx trace stats store decisions
+            with Baguette_proof.Deadline.Stop ->
+              stats.stopped_in_trace <- true;
+              raise Limit_hit
+          in
           let learned = learn_at_conflict engine store ctx trace stats cfg c in
           stats.lo_pending <-
             Some
@@ -4339,8 +4347,13 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        (or it was dropped by this conflict before the fixpoint), so the clause it rested
        on may be evicted from here on. *)
     Retention.release_held stats.db;
-    state_conflict ctx trace c;
-    ignore (bridges ctx trace stats store !decisions : Lit.t list);
+    (try
+       state_conflict ctx trace c;
+       ignore (bridges ctx trace stats store !decisions : Lit.t list)
+     with Baguette_proof.Deadline.Stop ->
+       (* D-0299: a stop between the conflict's own lines is the trace's. *)
+       stats.stopped_in_trace <- true;
+       raise Limit_hit);
     let learned = learn_at_conflict ~closure:false engine store ctx trace stats cfg c in
     let levelled =
       match learned with

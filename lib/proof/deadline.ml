@@ -152,9 +152,17 @@ let poll_armed : (unit -> bool) option ref = ref None
 let poll_every = ref 4096
 let poll_left = ref 4096
 
+(* ONE-SHOT (D-0299): the poll that raises [Stop] disarms itself first. Since D-0299 a
+   [Justify] derivation polls between its lines, and what runs after a stop -- the
+   stopped run's own proof ending (deletions, the conclusion), a probe's census -- must
+   not be stopped again half way by a poll that still says yes. *)
 let poll_check () =
   poll_left := !poll_every;
-  match !poll_armed with Some f when f () -> raise Stop | _ -> ()
+  match !poll_armed with
+  | Some f when f () ->
+      poll_armed := None;
+      raise Stop
+  | _ -> ()
 
 let poll w =
   poll_left := !poll_left - w;
