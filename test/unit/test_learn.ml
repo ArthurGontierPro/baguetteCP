@@ -1989,6 +1989,91 @@ let test_m7t25_element_conflict_learns () =
   close_out oc;
   try Sys.remove path with _ -> ()
 
+(* D-0305 (M11-complexity-T20): the stop is asked in two places D-0299 measured and
+   left. The same conflict as (a), with [Deadline.poll] armed to ask at every unit and to
+   record WHO asked (the call stack of each ask, read by function name; the suites are
+   built with debug information). An ask must come from [Engine.row_of] once a row is
+   built and from the closure's walk through the [scope_of] [Learn.at_conflict] hands
+   it; and when the stop says yes at the first ask of [Engine.row_of], [Deadline.Stop]
+   leaves it, the poll disarmed (D-0299's one-shot). That a run stopped there ends with an accepted proof is test_endtoend.ml's
+   sweep of every ask (D-0299), which meets these asks too. *)
+let test_d0305_stop_asked () =
+  let module Deadline = Baguette_proof.Deadline in
+  let c = Compile.compile (F.Builder.of_string ~file:"test" el_hole_src) in
+  let store = c.Compile.store and engine = c.Compile.engine in
+  let path = Filename.temp_file "baguette_d0305" ".pbp" in
+  let oc = open_out path in
+  Encoding.start_proof c.Compile.encoding (Writer.create oc);
+  let stacks = ref [] in
+  let saved_every = !Deadline.poll_every in
+  let arm answer =
+    Deadline.poll_every := 0;
+    Deadline.poll_left := 0;
+    Deadline.poll_armed :=
+      Some
+        (fun () ->
+          stacks := Printexc.raw_backtrace_to_string (Printexc.get_callstack 8) :: !stacks;
+          answer)
+  in
+  let disarm () =
+    Deadline.poll_armed := None;
+    Deadline.poll_every := saved_every;
+    Deadline.poll_left := saved_every
+  in
+  let contains s sub =
+    let n = String.length s and m = String.length sub in
+    let rec go i = i + m <= n && (String.sub s i m = sub || go (i + 1)) in
+    go 0
+  in
+  let asked_from name = List.exists (fun s -> contains s name) !stacks in
+  Fun.protect ~finally:disarm (fun () ->
+      arm false;
+      ignore (Engine.propagate engine store);
+      let y = Option.get (Store.var_named store "y") in
+      let decide f lit =
+        Store.new_level store;
+        ignore
+          (f (Reason.because ~concludes:None Reason.none (Explanation.decision lit))
+            : Store.outcome)
+      in
+      decide (Store.set_lo store y 2) (Lit.ge "y" 2);
+      ignore (Engine.propagate engine store);
+      decide (Store.set_hi store y 2) (Lit.negate (Lit.ge "y" 3));
+      (match Engine.propagate engine store with
+      | Engine.Fixpoint -> check "D-0305: deciding y = 2 reaches a conflict" false
+      | Engine.Conflict cf ->
+          stacks := [];
+          let l =
+            Learn.at_conflict store cf ~scope_of:(Engine.scope engine)
+              ~decl:(Learned.decl_of_encoding c.Compile.encoding)
+          in
+          check "D-0305: the conflict is learned from with the poll armed"
+            (Option.is_some l);
+          check
+            "D-0305: the stop is asked inside the closure's walk (Learn.at_conflict's \
+             scope_of)"
+            (asked_from "polled_scope_of"));
+      stacks := [];
+      let ids = List.init (Engine.n_instances engine) Fun.id in
+      let with_row =
+        List.filter (fun i -> Option.is_some (Engine.row_of engine store i)) ids
+      in
+      check "D-0305: an instance of the model exposes a row" (with_row <> []);
+      check "D-0305: the stop is asked once a row is built (Engine.row_of)"
+        (asked_from "Engine.row_of");
+      arm true;
+      let stopped =
+        match Engine.row_of engine store (List.hd with_row) with
+        | _ -> false
+        | exception Deadline.Stop -> true
+      in
+      check "D-0305: a stop that says yes there leaves Engine.row_of as Deadline.Stop"
+        stopped;
+      check "D-0305: and the poll that raised is disarmed (one-shot, D-0299)"
+        (Option.is_none !Deadline.poll_armed));
+  close_out oc;
+  try Sys.remove path with _ -> ()
+
 (* (b) The learned clauses are on the page as `rup` lines and the proof VERIFIES, on SAT
    models (D-0053: over a contradictory database a rup proves nothing). *)
 let test_m7t25_learned_verifies () =
@@ -2082,6 +2167,7 @@ let () =
   test_m7t12_hole_tail_break ();
   test_m7t12_backjump_through_assignment ();
   test_m7t25_element_conflict_learns ();
+  test_d0305_stop_asked ();
   test_m7t25_learned_verifies ();
   test_m7t25_break_hole_facts ();
   if !failures > 0 then (
