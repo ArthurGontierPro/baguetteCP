@@ -40297,3 +40297,122 @@ Base `origin/main` 82518e0f, binary `0faddbc5db5df5f89d976b58ae3352e9`. New `a76
 ### 6. How to revert
 
 Revert the `M22-review-T13:` commits on `wave145-proofpath`.
+
+## D-0294  [AUTONOME] Is the order encoding still useful? On the 400 held-out instances, one interleaved campaign: `--bits-above none` (order) loses 14 complete answers without proof and 18 verified with proof against the all-bits default, is 1.39 times slower where both finish and wins 0.33 of the incumbent comparisons; it completes three instances nothing else completes (two nfc, one fox-geese-corn). `--bits-above 64` is within the noise on answers and slower to check. The default stays
+
+**Status**: DONE (agent-compare, branch `wave139-compare4`, measurement only, no `lib/` or `bin/` change). Measured
+2026-11-30 21:24 to 2026-12-01 04:06 UTC on fataepyc-06. Scripts, tables and runs:
+`/cluster/arthur/baguette-results/compare4/` (README first). The question (the user, 2026-11-30): was all-bits tested,
+and is the order encoding still useful? A decision on aligning names and bits with GCS (D-0289) depends on it. The only
+earlier measurements, D-0175 and D-0199, predate the free search (D-0261) and D-0268 to D-0285.
+
+### 1. Set, files, binary
+
+- Set: D-0252's 400 held-out instances. Files: D-0267's re-flattened ones (`git diff d3874fc8 origin/main -- mznlib` is
+  empty, so no re-flatten). `widths.tsv`: per instance the int variables, the widest domain, the variables wider than 64.
+- Binary: `make release` of origin/main `ba034d1e`, md5 `b9633c19` (`b9633c194d29b256b80eca0900572d40`); it contains
+  D-0278's `--time-limit` fix (merge `7b8a3627`) and D-0284 (merge `fc92bc70`).
+- Smoke (`smoke.txt`, 2 000 nodes): the two default arms identical on all three instances; on 2016 nfc_18_3_5 `order`
+  completes in 1 335 nodes where the bits arms stop at the limit; bacp-22 identical in all four; 12 proofs, 12 VERIFIED.
+
+### 2. Method and the rule (written in the README before the runs)
+
+Arms `def` and `defb` (the default, `--bits-above 0` since D-0201), `order` (`--bits-above none`), `w64`
+(`--bits-above 64`, D-0199's middle value), each `--no-proof` and with proof: 3 200 runs, each instance's eight
+adjacent, arm order rotated, mode order alternated. D-0267's settings (300 s, `--stats --max-heap-mb 8192`, scope
+`MemoryMax=32G`, outer timeout 420 s, veripb 3.0.2 3 600 s at 32G on every complete answer, proof deleted once checked).
+At most 40 of mine, launches paused at 88 `main*` + `veripb` of user arthur (the count ran 26 to 78; another campaign of
+24 runs and small lanes beside it). The scheduler is a setsid session leader whose PID is in `sched.pid`.
+
+For an arm X against `def`, in each mode: (1) net verified complete answers, passes iff above |net(`defb`)|; (2) on
+instances both complete, the geometric-mean ratio X/def of solve time and of instructions with a 95 % bootstrap interval,
+WORSE iff the time interval lies above 1; (3) on optimisation instances neither completes, X's share of wins on the best
+objective at 300 s, WORSE iff below `defb`'s by more than 0.03; (4) heap-budget stops (exit 5), refusals, memory-scope
+kills, outer timeouts, reported; (5) with proof, VERIFIED / unverified / REJECTED, veripb time ratio and proof size ratio
+on commonly verified instances, WORSE iff a rejection, a veripb time interval above 1, or more unverified complete
+answers than `def` beyond the `defb` difference. X replaces the default iff (1) passes in both modes and X is WORSE on none
+of (2), (3), (5).
+
+### 3. Without proof (400 instances, `tables.md`)
+
+| arm | complete | incumbent only | share vs def | wins/losses | (1) complete +/- | net |
+|---|---|---|---|---|---|---|
+| default | 108 | 238 | | | | |
+| default-b | 107 | 238 | 0.480 | 21+/37- | +0/-1 | -1 |
+| order | 94 | 234 | 0.349 | 43+/164- | +3/-17 | **-14** |
+| w64 | 105 | 241 | 0.475 | 46+/66- | +0/-3 | -3 |
+
+| arm | (2) time ratio, both complete | instructions ratio | (3) objective share, neither completes (n) | (4) exit 5 | outer timeout |
+|---|---|---|---|---|---|
+| default | | | | 6 | 0 |
+| default-b | 0.992 [0.969, 1.013] n=107 | 1.000 | 0.480 (272) | 6 | 0 |
+| order | **1.393 [1.122, 1.815]** n=91 | 1.500 [1.187, 2.006] | **0.333** (269: 23+/113-/133=) | **19** | 2 |
+| w64 | 1.009 [0.959, 1.065] n=105 | 1.011 [0.964, 1.066] | 0.489 (272) | 6 | 0 |
+
+### 4. With proof (400 instances)
+
+| arm | complete | VERIFIED | unverified | REJECTED | share vs def | wins/losses | (1) verified +/- | net |
+|---|---|---|---|---|---|---|---|---|
+| default | 91 | 86 | 5 | 0 | | | | |
+| default-b | 92 | 87 | 5 | 0 | 0.495 | 22+/26- | +1/-0 | +1 |
+| order | 77 | 68 | **9** | 0 | 0.396 | 68+/151- | +3/-21 | **-18** |
+| w64 | 88 | 83 | 5 | 0 | 0.514 | 64+/53- | +0/-3 | -3 |
+
+| arm | (2) time ratio | instructions ratio | (3) objective share (n) | (4) exit 5 | (5) veripb time ratio | proof size ratio |
+|---|---|---|---|---|---|---|
+| default-b | 1.010 [0.984, 1.038] n=86 | 1.000 | 0.490 (286) | 6 | 0.996 [0.979, 1.013] | 1.000 |
+| order | 1.247 [0.944, 1.720] n=65 | 1.429 [1.039, 2.079] | **0.375** (283) | **15** | **2.292 [1.468, 3.649]** n=65 | 1.457 [1.045, 2.094] |
+| w64 | 0.945 [0.891, 1.004] n=83 | 0.939 [0.892, 0.994] | 0.505 (286) | 6 | **1.149 [1.067, 1.245]** n=83 | 0.909 [0.856, 0.960] |
+
+No proof was REJECTED in any arm. Proof volume: 5.34 TB of `.opb` + `.pbp`, every proof deleted after its check.
+
+### 5. The verdict under the rule
+
+| arm | (1) no proof / proof | (2) | (3) | (5) | verdict |
+|---|---|---|---|---|---|
+| order | -14 / -18, not beyond | WORSE without proof | WORSE in both modes | WORSE (veripb 2.29x, 4 more unverified) | the default stays |
+| w64 | -3 / -3, not beyond | not worse | not worse | WORSE (veripb 1.15x) | the default stays |
+
+**The default stays all-bits.** `w64` is the default within the noise everywhere but in what it costs the checker
+(veripb 1.15 times longer, proofs 0.91 the size) and three lost answers, two of them radiation (MIN).
+
+### 6. Where the order encoding still wins, and why
+
+Only three instances in 400 are completed by `order` and by no other arm, the same in both modes:
+2016 nfc_18_3_5 (MIN, 35 int variables, widest domain 859, 24 wider than 64), 2022 nfc_30_5_12 (60, 1 849, 45) and
+2019 fox-geese-corn foxgeesecorn_54 (MAX, 71, 2 263, 43). They are small models whose objective and a handful of
+variables have wide domains: the order encoding's ladder lets the bound propagate a literal per value, which the
+binary encoding's bits only reach through the sum rows, and on a model this small the order encoding's width costs
+nothing. That is D-0199's finding for nfc unchanged (all 10 nfc there were order's).
+
+D-0199's ten families on this set (`families0199.txt`):
+
+| family (held-out instances) | order against the default |
+|---|---|
+| nfc (2) | order completes both, in both modes; the default has an incumbent only |
+| fox-geese-corn (3) | order completes foxgeesecorn_54; better incumbent on fgc_20_20_22_00; mixed on foxgeesecorn_17 |
+| mapping (2) | worse incumbent on both (726 against 744, 1 159 against 1 386), both modes: no longer order's |
+| is (2) | both complete in all arms; time verdicts split |
+| nside (3) | worse incumbent in 5 of 6 comparisons |
+| hrc (2) | equal on exp1-1-5145; exp2-1-4795 completes in both without proof (order slower), better incumbent with proof |
+| java-auto-gen (2) | equal |
+| sdn-chain (3) | both complete where they complete, order slower or equal |
+| proteindesign12, work-task-variation | not in the held-out set |
+
+Beyond these, `order` wins more verdicts than it loses in 34 families (`tables.md`), almost all by one or two
+incumbent or time verdicts (tpp, nmseq, rectangle-packing, bnn-planner, stripboard, oocsp_racks, seat-moving, vrplc ...),
+which is the size of the `defb` floor; it loses more than it wins in 85 families and ties in 60. It loses 23 complete
+answers (fast-food, wwtpp-real, filters, cargo (2), road-cons (2), train, maximum-dag (2), zephyrus, steelmillslab,
+radiation, stable-goods, ATSP, rect-euler both modes; l2p, league, soccer-computational, carpet-cutting, test-scheduling,
+community-detection-2021, zephyrus-2016 in one mode), hits the heap budget 15 to 19 times against 6, and its proofs take
+2.3 times as long to check.
+
+### 7. What this means for D-0289
+
+All-bits is now tested on a heterogeneous held-out set under the free search: it is the better default by a wide margin
+(14 to 18 complete answers, 0.35 to 0.40 of the pairwise share for order). The order encoding remains useful only as an
+option for small models with a few wide-domain variables where the bound of the objective drives the search (nfc,
+fox-geese-corn): three instances in 400. Aligning names and bits with GCS (D-0289) costs the solver nothing measurable on
+this set if `--bits-above none` stays available for those.
+
+**Revert**: nothing to revert (no default changed, no code changed).
