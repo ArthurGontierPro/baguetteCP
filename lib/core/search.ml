@@ -409,6 +409,10 @@ type strat = {
   st_activity : Activity.t option;
       (* the activity scores (M10-T3, the VSIDS-style activity order), when the order is
          [Activity_order] or [Alternate] *)
+  st_guide : Guide.t option;
+      (* The incumbent as a guide (BAGUETTE_OPT=phase|lns, D-0303, lib/core/guide.ml): the
+         solution phase and the neighbourhoods. [None] unless the switch is on and the
+         solve is an optimisation, and then nothing below reads it. *)
   st_reuse : bool;
       (* Partial restarts by the trail-reuse rule (D-0137 section 1.1: a restart keeps the
          decisions the activity order would take again); only ever [true] with
@@ -1009,6 +1013,9 @@ let stats_phase s =
 let stats_activity s =
   match s.strat with Some { st_activity = Some a; _ } -> Some a | _ -> None
 
+let stats_guide s =
+  match s.strat with Some { st_guide = Some g; _ } -> Some g | _ -> None
+
 (* Does this pair of counts satisfy the identity? [exhausted] is whether the search
    closed its whole tree. Public because [solve] checks it only under BAGUETTE_DEBUG and
    the tests must be able to check it always. A CDCL run answers [true]: it builds no
@@ -1514,6 +1521,36 @@ let phased (ph : Phase.t) (o : order) : order =
   | Some st ->
       Ephemeron.K1.Bucket.add staged_orders full (fun store ->
           Option.map (apply store) (st store))
+  | None -> ());
+  full
+
+(* ------------------------------ the incumbent as a guide (D-0303, M19-config-T7)
+
+   [guided g o] is [o] with two changes, both of the kind [phased] makes (lib/core/guide.ml
+   says why the proof does not see them): while a neighbourhood's prefix is being placed
+   the decision is the next prefix variable at its incumbent value, and otherwise the
+   VALUE of [o]'s decision is the incumbent's when it is still in the domain. The value
+   becomes the one-literal split of [value_decision], as a saved phase does. It goes on
+   after [phased], so the incumbent's value wins over the saved one. *)
+let guided (g : Guide.t) (o : order) : order =
+  let pick store =
+    match Guide.pick g store with
+    | Some (v, s) -> Some (value_decision store v s)
+    | None -> None
+  in
+  let phase store c =
+    let v = match c with Split d -> d.d_var | Assign a -> a.a_var in
+    match Guide.incumbent g store v with None -> c | Some s -> value_decision store v s
+  in
+  let full store cands =
+    match pick store with Some c -> c | None -> phase store (o store cands)
+  in
+  (match staged_of o with
+  | Some st ->
+      Ephemeron.K1.Bucket.add staged_orders full (fun store ->
+          match pick store with
+          | Some c -> Some c
+          | None -> Option.map (phase store) (st store))
   | None -> ());
   full
 
@@ -2039,6 +2076,12 @@ type config = {
          that every caller building on [default_config] gets it), and so does the CLI's
          --cdcl. Forces the learned clause's consumer on whatever
          [propagate_learned] says. *)
+  opt : Guide.mode;
+      (* The incumbent as a search guide (D-0303, M19-config-T7, lib/core/guide.ml):
+         [Phase] takes the incumbent's value first, [Lns] adds neighbourhoods between the
+         free search's restarts. Read from BAGUETTE_OPT here, [Off] by default, and only
+         ever acting on an optimisation under the free search (it needs restarts and a
+         [strat]); under `--fixed-search` it is ignored. *)
   chrono : int option;
       (* Chronological backtracking for long jumps (D-0224, M19-config-T11), under [cdcl]
          only. [Some t]: when the backjump to the
@@ -2082,6 +2125,7 @@ let default_config =
           prerr_endline
             (Printf.sprintf "baguette: BAGUETTE_CDCL=%S is not a setting. Use 1 or 0." v);
           exit 2);
+    opt = Guide.mode_of_env ();
     chrono =
       (* The same discipline: a non-negative integer, or unset/off. *)
       (match Sys.getenv_opt "BAGUETTE_CHRONO" with
@@ -3164,6 +3208,9 @@ let record_improving ctx store stats (b : bnb) (asn : assignment) : [ `Continue 
     in
     b.b_soli_ids <- cid :: b.b_soli_ids;
     b.b_best <- Some (asn, value);
+    (match stats.strat with
+    | Some { st_guide = Some g; _ } -> Guide.on_solution g asn
+    | _ -> ());
     cid
   in
   let at_limit, lit =
@@ -3300,7 +3347,7 @@ let reuse_target (a : Activity.t) store (decisions : Lit.t list) =
 let restart_after_conflict stats store (c : Store.conflict) decisions =
   match stats.strat with
   | None -> None
-  | Some st ->
+  | Some st -> (
       let lbd = st.st_lbd in
       st.st_lbd <- None;
       (match st.st_activity with
@@ -3308,13 +3355,26 @@ let restart_after_conflict stats store (c : Store.conflict) decisions =
           if lbd = None then Activity.bump_facts a store (Reason.facts c.Store.c_reason);
           Activity.decay a
       | None -> ());
-      Restart.on_conflict st.st_restart ~lbd;
-      if lbd <> None && Restart.due st.st_restart then (
-        Restart.on_restart st.st_restart;
-        match st.st_activity with
-        | Some a when st.st_reuse -> Some (Stdlib.max 0 (reuse_target a store decisions))
-        | Some _ | None -> Some 0)
-      else None
+      match st.st_guide with
+      | Some g when Guide.active g ->
+          (* Inside a neighbourhood (D-0303): its conflicts are not the Luby schedule's,
+             and its end is a restart to level 0 by the path below, no new line. *)
+          if Guide.on_conflict g && lbd <> None then (
+            Guide.on_restart g store ~luby:false;
+            Some 0)
+          else None
+      | guide ->
+          Restart.on_conflict st.st_restart ~lbd;
+          if lbd <> None && Restart.due st.st_restart then (
+            Restart.on_restart st.st_restart;
+            (match guide with
+            | Some g -> Guide.on_restart g store ~luby:true
+            | None -> ());
+            match st.st_activity with
+            | Some a when st.st_reuse ->
+                Some (Stdlib.max 0 (reuse_target a store decisions))
+            | Some _ | None -> Some 0)
+          else None)
 
 let close_restarted ctx ~lvl =
   Writer.set_level ctx.Justify.writer (lvl - 1);
@@ -4586,6 +4646,10 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
               (match mode with
               | Annotated -> None
               | Activity_order | Alternate -> Some (Activity.create n));
+            st_guide =
+              (match (config.opt, config.bnb) with
+              | Guide.Off, _ | _, None -> None
+              | m, Some _ -> Some (Guide.create m n));
             st_reuse = config.reuse_trail && mode = Activity_order;
             st_lbd = None;
           });
@@ -4603,7 +4667,8 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
                 ~annotation:order
                 ~activity:(activity_order a ~value:(annotated_value order))
         in
-        match st.st_phase with Some ph -> phased ph order | None -> order)
+        let order = match st.st_phase with Some ph -> phased ph order | None -> order in
+        match st.st_guide with Some g -> guided g order | None -> order)
   in
   let order = if config.test_hooks.median_values then median_values order else order in
   let result =

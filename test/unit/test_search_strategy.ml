@@ -290,7 +290,12 @@ let solve_with dir name src (config : Search.config) =
            stops at that solution without closing the tree ([record_improving]'s
            [`Proved]), so only the bound half of M1-T36 is owed. *)
         | Search.Opt (_, v) -> (Printf.sprintf "OPT %d" v, false)
-        | Search.Opt_unsat -> ("UNSAT", true))
+        | Search.Opt_unsat -> ("UNSAT", true)
+        (* A stopped optimisation (D-0303's lane): the proof is closed by
+           [conclude_stopped] before the exception, so it is checked like any other. *)
+        | exception Search.Stopped { best = Some (_, v) } ->
+            (Printf.sprintf "STOPPED %d" v, false)
+        | exception Search.Stopped { best = None } -> ("STOPPED", false))
   in
   let live = List.length (Writer.live_ids writer) in
   close_out poc;
@@ -1005,8 +1010,225 @@ let test_probe_budget () =
   P.set_variant saved_variant;
   P.set_mode saved
 
+(* ------------------------------------ M19-config-T7 (D-0303): the incumbent as a guide
+
+   BAGUETTE_OPT=phase|lns (lib/core/guide.ml). Three lanes:
+
+   - the two models of test/models/opt_guide_*_opt.fzn, restated here, under the free search
+     with Luby restarts of unit 1 and the guide's unit at 2, so that neighbourhoods start
+     on models of ten variables: same optimum as the guide off, VERIFIED, every id deleted,
+     M1-T36's identity, no rule kind the run without the guide lacks, and under lns at
+     least one neighbourhood started and one ended by a restart;
+   - a STOPPED run of each mode (the stop after a few nodes, once an incumbent exists): its
+     `conclusion BOUNDS` is VERIFIED;
+   - D-0303 section 2's hand-written pair: an abandoned neighbourhood then a later
+     conclusion, VERIFIED; and three mutations, each REFUSED at its line with the full RUP
+     wording over a database that is still satisfiable there (D-0066: the refusal is a
+     judgement, not the vacuity of a contradictory database). *)
+let knap_src =
+  "var 0..1: x1 :: output_var;\n\
+   var 0..1: x2 :: output_var;\n\
+   var 0..1: x3 :: output_var;\n\
+   var 0..1: x4 :: output_var;\n\
+   var 0..1: x5 :: output_var;\n\
+   var 0..1: x6 :: output_var;\n\
+   var 0..1: x7 :: output_var;\n\
+   var 0..1: x8 :: output_var;\n\
+   var 0..1: x9 :: output_var;\n\
+   var 0..1: x10 :: output_var;\n\
+   var 0..37: value :: output_var;\n\
+   constraint int_lin_le([4,5,6,3,7,4,5,6,2,4],[x1,x2,x3,x4,x5,x6,x7,x8,x9,x10],20);\n\
+   constraint \
+   int_lin_eq([3,4,5,2,6,3,4,5,2,3,-1],[x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,value],0);\n\
+   solve maximize value;\n"
+
+let assign_src =
+  "var 1..5: s1 :: output_var;\n\
+   var 1..5: s2 :: output_var;\n\
+   var 1..5: s3 :: output_var;\n\
+   var 1..5: s4 :: output_var;\n\
+   var 1..5: s5 :: output_var;\n\
+   var 2..7: k1;\n\
+   var 2..7: k2;\n\
+   var 2..7: k3;\n\
+   var 2..7: k4;\n\
+   var 2..7: k5;\n\
+   var 5..35: cost :: output_var;\n\
+   constraint all_different_int([s1,s2,s3,s4,s5]);\n\
+   constraint array_int_element(s1,[4,2,7,5,3],k1);\n\
+   constraint array_int_element(s2,[3,6,2,4,7],k2);\n\
+   constraint array_int_element(s3,[5,4,3,6,2],k3);\n\
+   constraint array_int_element(s4,[2,7,5,3,6],k4);\n\
+   constraint array_int_element(s5,[6,2,4,3,5],k5);\n\
+   constraint int_lin_eq([1,1,1,1,1,-1],[k1,k2,k3,k4,k5,cost],0);\n\
+   solve minimize cost;\n"
+
+(* D-0303 section 2, verbatim: the model, the honest proof, and the three mutations. *)
+let lns_opb =
+  "* #variable= 4 #constraint= 2\n\
+   min: +3 x1 +2 x2 +2 x3 +1 x4 ;\n\
+   +1 x1 +1 x2 +1 x3 +1 x4 >= 2 ;\n\
+   +1 x1 +1 x2 >= 1 ;\n"
+
+let lns_pbp ~extra ~honest_tail =
+  String.concat "\n"
+    ([
+       "pseudo-Boolean proof version 3.0";
+       "f 2 ;";
+       "@s1 soli x1 ~x2 x3 ~x4 ;";
+       "% neighbourhood 1 fixes x1 = 1, never written; its trace line names no decision";
+       "@t1 rup +1 ~x1 +1 ~x2 >= 1 ;";
+     ]
+    @ extra
+    @ (if honest_tail then
+         [
+           "% neighbourhood 1 abandoned by a restart: nothing written";
+           "@s2 soli ~x1 x2 ~x3 x4 ;";
+           "% neighbourhood 2 fixes x1 = 1 and is exhausted: a real RUP nogood";
+           "@n2 rup +1 ~x1 >= 1 ;";
+           "@z rup >= 1 ;";
+           "output NONE ;";
+           "conclusion BOUNDS 3 : @z 3 ;";
+         ]
+       else [ "@z rup >= 1 ;"; "output NONE ;"; "conclusion BOUNDS 5 : @z 5 ;" ])
+    @ [ "end pseudo-Boolean proof ;"; "" ])
+
+let test_opt_guide () =
+  check "D-0303: BAGUETTE_OPT is off unless set"
+    (Sys.getenv_opt "BAGUETTE_OPT" <> None
+    || Search.default_config.Search.opt = Baguette_core.Guide.Off);
+  let dir = Filename.temp_file "baguette_opt" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let saved_unit = !Baguette_core.Guide.unit in
+  Baguette_core.Guide.unit := 2;
+  let free m =
+    {
+      Search.default_config with
+      Search.restarts = Restart.Luby 1;
+      Search.phase_saving = true;
+      Search.search = Search.Alternate;
+      Search.opt = m;
+    }
+  in
+  List.iter
+    (fun (name, src, answer) ->
+      let off = solve_with dir (name ^ "_off") src (free Baguette_core.Guide.Off) in
+      check
+        (Printf.sprintf "D-0303 %s off: %s, %s" name off.answer off.verdict)
+        (off.answer = answer && contains off.verdict "VERIFIED");
+      check
+        (Printf.sprintf "D-0303 %s off: no guide is built" name)
+        (Search.stats_guide off.stats = None);
+      let kinds = rule_kinds off.proof in
+      List.iter
+        (fun (mname, m) ->
+          let tag = Printf.sprintf "%s_%s" name mname in
+          let r = solve_with dir tag src (free m) in
+          check
+            (Printf.sprintf "D-0303 %s %s: same optimum (%s)" name mname r.answer)
+            (r.answer = answer);
+          check
+            (Printf.sprintf "D-0303 %s %s: VERIFIED (%s)" name mname r.verdict)
+            (contains r.verdict "VERIFIED");
+          check
+            (Printf.sprintf "D-0303 %s %s: every id deleted (I-X2)" name mname)
+            (r.live = 0);
+          check (Printf.sprintf "D-0303 %s %s: M1-T36's identity" name mname) r.consistent;
+          let extra =
+            List.filter (fun k -> not (List.mem k kinds)) (rule_kinds r.proof)
+          in
+          check
+            (Printf.sprintf "D-0303 %s %s: no rule kind the guide-off proof lacks%s" name
+               mname
+               (if extra = [] then "" else ": " ^ String.concat "," extra))
+            (extra = []);
+          (match Search.stats_guide r.stats with
+          | None ->
+              check (Printf.sprintf "D-0303 %s %s: the guide is built" name mname) false
+          | Some g ->
+              check
+                (Printf.sprintf
+                   "D-0303 %s %s: the incumbent chose values (%d, %d prefixes)" name mname
+                   (Baguette_core.Guide.n_phase_used g)
+                   (Baguette_core.Guide.n_nb g))
+                (Baguette_core.Guide.n_phase_used g + Baguette_core.Guide.n_nb g > 0);
+              if m = Baguette_core.Guide.Lns && name = "knap" then
+                check
+                  (Printf.sprintf
+                     "D-0303 %s lns: neighbourhoods started (%d) and ended (%d)" name
+                     (Baguette_core.Guide.n_nb g)
+                     (Baguette_core.Guide.n_improved g
+                     + Baguette_core.Guide.n_exhausted g
+                     + Baguette_core.Guide.n_budget g))
+                  (Baguette_core.Guide.n_nb g > 0
+                  && Baguette_core.Guide.n_improved g
+                     + Baguette_core.Guide.n_exhausted g
+                     + Baguette_core.Guide.n_budget g
+                     > 0));
+          (* The stopped run: the stop fires half-way through the guide-off run's nodes,
+             past the first incumbent on both models. *)
+          let asks = ref 0 and at = Stdlib.max 2 (off.stats.Search.nodes / 2) in
+          let stopped =
+            solve_with dir (tag ^ "_stop") src
+              {
+                (free m) with
+                Search.stop =
+                  (fun () ->
+                    incr asks;
+                    !asks > at);
+                Search.stop_poll_runs = 0;
+              }
+          in
+          check
+            (Printf.sprintf "D-0303 %s %s stopped: %s, %s" name mname stopped.answer
+               stopped.verdict)
+            (String.length stopped.answer >= 7
+            && String.sub stopped.answer 0 7 = "STOPPED"
+            && contains stopped.verdict "VERIFIED"))
+        [ ("phase", Baguette_core.Guide.Phase); ("lns", Baguette_core.Guide.Lns) ])
+    [ ("knap", knap_src, "OPT 17"); ("assign", assign_src, "OPT 11") ];
+  Baguette_core.Guide.unit := saved_unit;
+  (* The hand-written pair. *)
+  let opb = Filename.concat dir "lns.opb" in
+  let oc = open_out opb in
+  output_string oc lns_opb;
+  close_out oc;
+  let verify name pbp_text =
+    let pbp = Filename.concat dir (name ^ ".pbp") in
+    let oc = open_out pbp in
+    output_string oc pbp_text;
+    close_out oc;
+    match Baguette_proof.Checker.find () with
+    | None -> "NO CHECKER"
+    | Some vp ->
+        let log = pbp ^ ".log" in
+        ignore
+          (Sys.command
+             (Printf.sprintf "%s %s %s > %s 2>&1" (Filename.quote vp) (Filename.quote opb)
+                (Filename.quote pbp) (Filename.quote log)));
+        read_file log
+  in
+  let honest = verify "lns" (lns_pbp ~extra:[] ~honest_tail:true) in
+  check "D-0303 section 2: abandoned neighbourhood, later conclusion: VERIFIED BOUNDS 3"
+    (contains honest "VERIFIED BOUNDS 3 <= obj <= 3");
+  List.iter
+    (fun (name, extra, tail, line) ->
+      let out = verify name (lns_pbp ~extra ~honest_tail:tail) in
+      check
+        (Printf.sprintf "D-0303 section 2: %s is refused as not RUP at line %d" name line)
+        ((not (contains out "VERIFIED"))
+        && contains out rup_wording
+        && contains out (Printf.sprintf "%s.pbp:%d" name line)))
+    [
+      ("claim_exhausted", [ "@bad rup +1 ~x1 >= 1 ;" ], true, 6);
+      ("decision_as_fact", [ "@bad rup +1 x1 >= 1 ;" ], true, 6);
+      ("conclude_at_abandon", [], false, 6);
+    ]
+
 let () =
   print_endline "";
+  test_opt_guide ();
   test_probe ();
   test_probe_budget ();
   test_cdcl_loop ();
