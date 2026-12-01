@@ -40069,3 +40069,88 @@ base on its five lines; `diff_lane.sh --tier all -j 4` 393 of 393 equal the refe
 
 **Revert**: `git revert` of `3bb37b57` (stage 3), `ab7634f4` (counters), `4366e1e5` (configuration);
 each stands alone in that order.
+
+## D-0298  M22-review-T13: a MiniZinc run's default proof is `./baguette-proof-YYYYMMDD-HHMMSS-PID.opb/.pbp` (the user's decision of 2026-11-23)
+
+*agent-split, 2026-12-01, branch `wave145-proofpath`.*
+
+### 1. What changed
+
+A run without `--proof` on MiniZinc's temporary model wrote `./baguette-proof.opb` and
+`.pbp`. Two MiniZinc runs in one directory therefore overwrote each other's proofs. The user
+decided on 2026-11-23 (ROADMAP M22-review-T13, report 3/T13) that such a run writes
+`./baguette-proof-YYYYMMDD-HHMMSS-PID.opb` and `.pbp`. YYYYMMDD-HHMMSS is the local time at
+the start of the run and PID is the process id. The run names the file on stderr as before.
+A direct run keeps `./MODEL.opb/.pbp`, and `--proof` and `--no-proof` are unchanged.
+
+- **Detection, unchanged.** It is `mzn_temp_model` in `bin/main.ml`: the model's basename
+  starts with `mznfile` and ends with `.fzn`. That is the temporary file MiniZinc 2.10.1
+  passes as the last argument. tools/baguette.msc passes nothing that marks the run, and
+  D-0163 measured that neither argv nor the environment does.
+- **The name.** Only `default_proof_prefix` changed:
+  `Printf.sprintf "baguette-proof-%04d%02d%02d-%02d%02d%02d-%d"` over
+  `Unix.localtime (Unix.time ())` and `Unix.getpid ()`, taken when the arguments are read
+  (the first thing the run does). Two runs in one directory never share a name, even started
+  in the same second, because no two live processes share a PID. Measured: two runs started
+  together wrote `baguette-proof-20261201-015822-3476168` and `-3476169`, where the base
+  binary wrote one pair.
+- **Documentation.** The usage text's three lines on it (same place; the formatter split
+  one source line, so later usage lines moved down one line in the source), the comment
+  above `default_proof_prefix`, SPEC 4.1's sentence (and its trailing "still the user's to
+  confirm", now "decided by the user on 2026-11-23"), and tools/baguette.msc's description of
+  `--proof`. README.md is held by another session. Its two lines are a cross-session request
+  in WORKLOG.
+
+### 2. Harnesses that read a default proof
+
+None does. I searched `scripts/`, `tools/` and the selftests for `baguette-proof` and for
+every MiniZinc or baguette invocation:
+
+| harness | how it runs baguette | change |
+|---|---|---|
+| `scripts/compare_run.sh` | flattens with `minizinc -c`, runs `main.exe --proof "$L"` | none |
+| `scripts/corpus_run.sh` | runs `main.exe --proof "$L"`, or with `--no-proof` in SOLVER_ARGS | none |
+| `scripts/sym_lane.sh` | `--proof "$D/..."` on its own `.fzn` | none |
+| `scripts/fuzz_lane.sh`, `tools/fuzz/{fuzz,fuzz2,streams}.py` | `minizinc --solver ... --proof PREFIX`, or `--no-proof` | none |
+| `tools/e2e/fzn_solutions.py` | runs Gecode or CP-SAT only | none |
+| `tools/compare/compare.py` | reads the harnesses' outputs, no proof path | none |
+| `scripts/compare_selftest.sh`, `corpus_selftest.sh` | stub solvers, `--proof` | none |
+
+Every harness already names its proof, which is the rule D-0163 set, so nothing had to
+change.
+
+### 3. Tests
+
+`test_endtoend.ml`'s M9-no-proof-T5 lane (d) now checks the SHAPE of the name, not the
+clock. The cwd must hold exactly `baguette-proof-<8 digits>-<6 digits>-<digits>.opb` and
+`.pbp`, veripb must accept them, and stderr must name both by their full path. The new (d')
+starts two runs together in one directory and requires two pairs of files, both verified.
+On the base binary (d) fails on the name and (d') finds one pair.
+
+### 4. Identity evidence
+
+Base `origin/main` 82518e0f, binary `0faddbc5db5df5f89d976b58ae3352e9`. New `a761eb093f40117ef691b226c0358553`.
+
+- **Artefacts.** The 996-run script (every model and `.scp`, three searches, all with
+  `--proof`): 0 differences.
+- **Command lines.** D-0295's 277 command lines: 191 identical. The 86 others are exactly
+  the runs that print the usage text, and each differs from the base only by the three
+  usage lines above (stdout and exit code identical, and stderr equal once those three
+  lines are substituted). None of the 277 runs a `mznfile*.fzn`, so none exercises the
+  default itself; the test lane above does.
+
+### 5. Checks, on the head binary a761eb09
+
+- `dune build -j 4 --root . bin/ @all` (tests included): clean. `check_fmt.sh`: clean.
+  `check_test_widths.py`: no wide domain.
+- `dune runtest --root . --force` under `ulimit -v 4000000`: exit 0, 6 343 `ok` (the new (d')
+  among them), no failure, peak RSS 178 228 KB.
+- `run_model_tests.sh`: 307 passed. `free_model_tests.sh`: 307 passed, 0 failed.
+  `check_determinism.sh`: 614 plus 8 runs identical. `run_scp_tests.sh`: 25 passed.
+  `compare_selftest.sh`: PASS. `corpus_selftest.sh`: PASS.
+- `diff_lane.sh --tier all -j 4`: 393 of 393 equal. `--debug`: 377 of 377 equal (16 skipped
+  by `debug-skip.tsv`, as on main). Nothing re-recorded.
+
+### 6. How to revert
+
+Revert the `M22-review-T13:` commits on `wave145-proofpath`.
