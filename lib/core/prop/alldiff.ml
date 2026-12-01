@@ -795,11 +795,14 @@ let cite id = Explanation.term 1 (model_row id)
 (* D-0216, for test_endtoend's regression lane: how many pairwise at-most-one nodes were
    built, and a switch that turns [reuse] off so the lane can compare the proof both ways.
    Neither is read by the solver. *)
-let pair_builds = ref 0
 let amo_reuse = ref true
 
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
+
 let pair_amo t sx sz v =
-  incr pair_builds;
+  tally.pair_builds <- tally.pair_builds + 1;
   let halves s =
     List.filter_map Fun.id
       [ Encoding.direct_lo_id t.enc s.s_name v; Encoding.direct_hi_id t.enc s.s_name v ]
@@ -1054,17 +1057,15 @@ let excl t s v =
    (test/unit/test_prop.ml's Regin sweep is the caller). Two int refs, incremented where
    the choice is made, is the only thing that can say so exactly -- reading it off the
    .pbp is a proxy, and a proxy that silently stops matching is worse than no check. *)
-let root_hole_cancels = ref 0
-let deep_hole_cancels = ref 0
 
 let exclude_summand t s v g =
   match g with
   | Gone_below | Gone_above -> Explanation.term 1 (excl t s v)
   | Gone_hole_root ->
-      incr root_hole_cancels;
+      tally.root_hole_cancels <- tally.root_hole_cancels + 1;
       Explanation.defining 1 (Lit.ne s.s_name v)
   | Gone_hole r ->
-      incr deep_hole_cancels;
+      tally.deep_hole_cancels <- tally.deep_hole_cancels + 1;
       Explanation.term 1
         (Explanation.clause (Lit.ne s.s_name v :: List.map Lit.negate (Reason.lits r)))
 
@@ -1219,7 +1220,6 @@ let covered vals halls =
 type 'a memo = { mutable m_val : 'a option; mutable m_seen : int }
 
 let memo () = { m_val = None; m_seen = -1 }
-let memo_hits = ref 0
 let memo_epoch () = if !amo_reuse then Explanation.reuse_epoch () else -1
 
 let alo_lines ?(window = false) t ~vals ~halls memo =
@@ -1232,7 +1232,7 @@ let alo_lines ?(window = false) t ~vals ~halls memo =
                &&
                (memo.m_seen <- epoch;
                 true)) ->
-      incr memo_hits;
+      tally.memo_hits <- tally.memo_hits + 1;
       nodes
   | _ ->
       let keep = mem_of vals in
@@ -1932,7 +1932,6 @@ let pass_scan t store ~lo0 ~hi0 =
    unchanged.
    BAGUETTE_DEBUG runs the scan behind every skip and requires it to move nothing. *)
 (* How many passes [pass] skipped, for test_prop's lane; not read by the solver. *)
-let quiet_skips = ref 0
 
 (* THE HALL-FREE TEST (D-0242). Whether [pass_scan] on the bound vector
    [lo]/[hi] would move nothing and raise nothing, decided by counting alone, with no
@@ -1998,7 +1997,6 @@ let hall_free ~by_lo ~by_hi lo hi =
   !free
 
 (* How many passes [hall_free] answered without a scan, for test_prop's lanes. *)
-let hall_free_skips = ref 0
 
 let pass t store =
   Propagator.count_pass ();
@@ -2017,7 +2015,7 @@ let pass t store =
     incr i
   done;
   if !quiet then (
-    incr quiet_skips;
+    tally.quiet_skips <- tally.quiet_skips + 1;
     Debug.check "I-P2 (D-0235): stage 1 skipped a pass on quiet bounds" (fun () ->
         match pass_scan t store ~lo0 ~hi0 with
         | moved -> not moved
@@ -2028,7 +2026,7 @@ let pass t store =
     sort_by hi0 t.by_hi;
     let moved =
       if t.quiet_on && hall_free ~by_lo:t.by_lo ~by_hi:t.by_hi lo0 hi0 then (
-        incr hall_free_skips;
+        tally.hall_free_skips <- tally.hall_free_skips + 1;
         Debug.check "I-P2 (D-0242): stage 1 found the bounds Hall-free" (fun () ->
             match pass_scan t store ~lo0 ~hi0 with
             | moved -> not moved

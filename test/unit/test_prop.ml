@@ -16,6 +16,7 @@
    D-0010 shows is the one a green suite can otherwise miss entirely. *)
 
 module Domain = Baguette_core.Domain
+module Counters = Baguette_core.Counters
 module Store = Baguette_core.Store
 module Var = Baguette_core.Var
 module Explanation = Baguette_core.Explanation
@@ -6740,7 +6741,7 @@ let quiet_random_scene rnd =
 let test_alldiff_quiet_random () =
   let rnd = Random.State.make [| 235 |] in
   let bad = ref 0 in
-  Alldiff.quiet_skips := 0;
+  Counters.c.quiet_skips <- 0;
   for _ = 1 to 400 do
     if not (quiet_random_scene rnd) then incr bad
   done;
@@ -6749,9 +6750,9 @@ let test_alldiff_quiet_random () =
        "alldiff (g) D-0235: over 400 random scenes stage 1 with the quiet-bounds skip \
         prunes exactly what it prunes without it, trail entry for trail entry (%d passes \
         skipped, %d scenes disagreeing)"
-       !Alldiff.quiet_skips !bad)
+       Counters.c.quiet_skips !bad)
     (!bad = 0);
-  check "alldiff (g) D-0235: the scenes exercise the skip" (!Alldiff.quiet_skips > 100)
+  check "alldiff (g) D-0235: the scenes exercise the skip" (Counters.c.quiet_skips > 100)
 
 (* ------------------------------------------- (h) THE HALL-FREE TEST (D-0242) *)
 
@@ -7185,7 +7186,7 @@ let test_regin_random_proofs () =
       for i = 0 to n - 1 do
         let src, coeffs, rhs, doms = regin_random_src rnd in
         let file = Printf.sprintf "sweep%d" i in
-        let deep_before = !Alldiff.deep_hole_cancels in
+        let deep_before = Counters.c.deep_hole_cancels in
         let outcome, opb, pbp, _, text, _ = alldiff_conclusion_kind dir ~file src in
         let want = regin_brute doms coeffs rhs in
         (match outcome with Search.Unsat -> incr unsat | _ -> incr sat);
@@ -7213,7 +7214,7 @@ let test_regin_random_proofs () =
           let out = really_input_string ic (in_channel_length ic) in
           close_in ic;
           bad_proof := (src, String.trim out) :: !bad_proof);
-        if !Alldiff.deep_hole_cancels > deep_before then incr deep_hole;
+        if Counters.c.deep_hole_cancels > deep_before then incr deep_hole;
         Sys.readdir dir
         |> Array.iter (fun f -> try Sys.remove (Filename.concat dir f) with _ -> ())
       done;

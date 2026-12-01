@@ -149,10 +149,10 @@ let () =
 
 (* Counters, so a run can say how much it actually audited. [reset_oracle_stats] is for
    tests that measure one scene; [propagate] never resets. *)
-let oracle_nodes = ref 0
-let oracle_checks = ref 0
-let oracle_tuples = ref 0
-let oracle_skipped = ref 0
+
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
 
 (* Per propagator FAMILY, because the totals alone cannot tell "every declared level was
    met" from "no propagator carrying an obligation was ever reached". test_random.ml's
@@ -161,8 +161,8 @@ let oracle_skipped = ref 0
    [Value] would report a clean audit over zero checks. The two tables below are what let
    a reader tell the two apart -- one counts instances actually enumerated, the other
    counts instances passed over BECAUSE THEIR LEVEL OWES NOTHING, by name and by level. *)
-let oracle_checked : (string, int) Hashtbl.t = Hashtbl.create 16
-let oracle_unobliged : (string, int) Hashtbl.t = Hashtbl.create 16
+let oracle_checked = tally.oracle_checked
+let oracle_unobliged = tally.oracle_unobliged
 
 let bump tbl key =
   Hashtbl.replace tbl key (1 + Option.value ~default:0 (Hashtbl.find_opt tbl key))
@@ -170,14 +170,16 @@ let bump tbl key =
 let histogram tbl = List.sort compare (Hashtbl.fold (fun k n acc -> (k, n) :: acc) tbl [])
 
 let reset_oracle_stats () =
-  oracle_nodes := 0;
-  oracle_checks := 0;
-  oracle_tuples := 0;
-  oracle_skipped := 0;
+  tally.oracle_nodes <- 0;
+  tally.oracle_checks <- 0;
+  tally.oracle_tuples <- 0;
+  tally.oracle_skipped <- 0;
   Hashtbl.reset oracle_checked;
   Hashtbl.reset oracle_unobliged
 
-let oracle_stats () = (!oracle_nodes, !oracle_checks, !oracle_tuples, !oracle_skipped)
+let oracle_stats () =
+  (tally.oracle_nodes, tally.oracle_checks, tally.oracle_tuples, tally.oracle_skipped)
+
 let oracle_checked_families () = histogram oracle_checked
 let oracle_unobliged_families () = histogram oracle_unobliged
 
@@ -203,7 +205,7 @@ let oracle_accepts (inst : Propagator.instance) ~names ~base ~(scope : Var.t arr
   let domains = Array.copy base in
   Array.iteri (fun k v -> domains.(Var.to_int v) <- Domain.singleton tuple.(k)) scope;
   let scratch = Store.create ~names ~domains in
-  incr oracle_tuples;
+  tally.oracle_tuples <- tally.oracle_tuples + 1;
   match
     Store.with_running scratch inst.Propagator.id (fun () -> inst.Propagator.run scratch)
   with
@@ -289,10 +291,10 @@ let check_instance_consistency ?scope (inst : Propagator.instance) (store : Stor
             1 sizes
         in
         if product > Debug.consistency_cap then (
-          incr oracle_skipped;
+          tally.oracle_skipped <- tally.oracle_skipped + 1;
           [])
         else (
-          incr oracle_checks;
+          tally.oracle_checks <- tally.oracle_checks + 1;
           bump oracle_checked (Printf.sprintf "%s (%s)" inst.Propagator.inst_name level);
           let scene = oracle_scene ~names ~base ~scope in
           let out = ref [] in

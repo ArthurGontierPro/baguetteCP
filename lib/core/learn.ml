@@ -382,7 +382,7 @@ let minimisation =
    clause, its width as the 1UIP walk left it, what each rule WOULD remove from it (taken
    on the same cut whatever the setting, so one run measures every arm), what [minimise]
    below removes from it, and its width as learned. Off, none of it is computed. *)
-type min_stats = {
+type min_stats = Counters.min_stats = {
   mutable ms_clauses : int;
   mutable ms_lits : int; (* literals of the cut's clause, before any rule *)
   mutable ms_root : int; (* ... false at the root *)
@@ -406,20 +406,8 @@ let min_stats_level =
 let min_stats_on = min_stats_level > 0
 let hist_buckets = 66
 
-let min_stats =
-  {
-    ms_clauses = 0;
-    ms_lits = 0;
-    ms_root = 0;
-    ms_rec = 0;
-    ms_rec_nofilter = 0;
-    ms_local = 0;
-    ms_dominated = 0;
-    ms_learned = 0;
-    ms_hist_before = Array.make hist_buckets 0;
-    ms_hist_after = Array.make hist_buckets 0;
-  }
-
+(* The value lives in [Counters] with the other counters (D-0297). *)
+let min_stats = Counters.c.min_stats
 let bump_hist h w = h.(min w (hist_buckets - 1)) <- h.(min w (hist_buckets - 1)) + 1
 
 let print_min_stats () =
@@ -452,7 +440,7 @@ let () = if min_stats_on then at_exit print_min_stats
 let diag_on =
   match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
 
-type min_diag = {
+type min_diag = Counters.min_diag = {
   mutable md_clauses : int;
   mutable md_shortened : int;
   mutable md_lits : int;
@@ -465,19 +453,7 @@ type min_diag = {
   mutable md_asrt_drop : int;
 }
 
-let min_diag =
-  {
-    md_clauses = 0;
-    md_shortened = 0;
-    md_lits = 0;
-    md_root = 0;
-    md_rec = 0;
-    md_cpu = 0.;
-    md_lbd_raw = Array.make 17 0;
-    md_lbd = Array.make 17 0;
-    md_asrt_moved = 0;
-    md_asrt_drop = 0;
-  }
+let min_diag = Counters.c.min_diag
 
 (* M19-config-T15 (D-0292), under BAGUETTE_DIAG=1 only: for each learned clause, the LBD
    and the asserting level (second-highest level, the one [Search.cdcl] jumps to) of the

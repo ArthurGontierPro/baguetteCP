@@ -225,7 +225,12 @@ let wakes_on trig (c : Domain.change) =
    the one thing that must not also be invisible is whether the mask fires at all. These
    are process-global rather than per-engine because the interesting question is asked of
    a whole solve, across every engine a run builds. Three [incr]s on the fixpoint loop's
-   hot path, which is noise next to a propagator call. *)
+   hot path, which is noise next to a propagator call.
+
+   They stay three refs of this module and did not join [Counters] (D-0297): [incr] on a
+   ref is one read-modify-write instruction, a record field's update is a load, an add
+   and a store, and these are on the wake loop's path. Measured: the three as [Counters]
+   fields cost 0.03 to 0.12 % instructions per node on the scaling lane's five lines. *)
 let runs = ref 0
 let wakes = ref 0
 let masked_wakes = ref 0
@@ -1827,7 +1832,7 @@ let check_claim (inst : Propagator.instance) (store : Store.t) : unit =
    this AT A FIXPOINT: mid-pass the answer is meaningless, because a propagator that has
    not been woken yet has not been given the chance the level promises. *)
 let check_consistency (t : t) (store : Store.t) : Oracle.violation list =
-  incr Oracle.oracle_nodes;
+  Counters.c.oracle_nodes <- Counters.c.oracle_nodes + 1;
   let acc = ref [] in
   iter_instances t (fun inst ->
       let scope =

@@ -1518,9 +1518,6 @@ let fresh_mark () =
 (* How many times a RELEASED thunk was forced again (M11-complexity-T13), for
    [BAGUETTE_MEMO_STATS]: [reforced_emit] counts the forcings [Justify] made to write the
    derivation again after its line was wiped, [reforced] every one. *)
-let reforced = ref 0
-let reforced_emit = ref 0
-let released = ref 0
 
 (* [same_derivation a b]: [a] and [b] are the same derivation -- the question
    BAGUETTE_DEBUG asks of a thunk's tree and a second forcing of it when [Justify]
@@ -1559,6 +1556,10 @@ let same_derivation a b =
   in
   go a b
 
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
+
 (* Force to a non-deferred head. Nested [Deferred] is allowed: a thunk may return another
    thunk, and memoisation records the fully forced result at each level.
 
@@ -1584,7 +1585,7 @@ let rec force = function
               th.forced <- Some e;
               e)
       | Line { cid; _ } ->
-          incr reforced;
+          tally.reforced <- tally.reforced + 1;
           let e = compute th in
           (match th.forced with
           | Some original when not (same_derivation original e) ->
@@ -1622,7 +1623,7 @@ let is_released th = th.line <> No_line
    of the tree: every node of it carries its own line, and no table holds a node. *)
 let release th (l : line) =
   (match l with No_line -> invalid_arg "Explanation.release: no line" | Line _ -> ());
-  if th.line = No_line then incr released;
+  if th.line = No_line then tally.released <- tally.released + 1;
   th.line <- l;
   if not Debug.enabled then th.forced <- None
 

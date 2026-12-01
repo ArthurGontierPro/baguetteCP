@@ -125,7 +125,10 @@ and later = { compute : unit -> fact list; empty : bool }
    the CLI under --stats and pinned by test_analysis.ml, which asks the same conflict
    twice and requires the second ask not to move it. A process-wide counter and not a
    per-store one, as [Store.history] reads are: a count, not state. *)
-let materialisations = ref 0
+
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
 
 (* THE one place a stored reason becomes the facts it stands for. A [Later] reads its
    history here and nowhere else, and raises ([Store.check_history]) if that history has
@@ -133,7 +136,7 @@ let materialisations = ref 0
 let facts = function
   | Facts l -> l
   | Later l ->
-      incr materialisations;
+      tally.materialisations <- tally.materialisations + 1;
       l.compute ()
   | Rebuilt l -> l.compute ()
 

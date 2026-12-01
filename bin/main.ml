@@ -1770,15 +1770,15 @@ let report_stats (st : Search.stats) ~exhausted =
   Printf.eprintf "stats: %-10s %10d cls    %s\n" "learned" st.Search.n_learned
     "1UIP clauses derived and put on the page, level 0 (M2-L3, D-0044 fork ii)";
   Printf.eprintf "stats: %-10s %10d asks   %s\n" "later"
-    !Baguette_core.Reason.materialisations
+    Baguette_core.Counters.c.materialisations
     "deferred reasons materialised (D-0124): trace once per entry, 1UIP, and the closure";
   Printf.eprintf "stats: %-10s %10d memos  %s\n" "cites"
-    !Baguette_core.Analysis.memo_entries
+    Baguette_core.Counters.c.memo_entries
     (Printf.sprintf
        "citation memos built for the decision closure (M7-T27 a3), %d ints = %.1f MB in \
         all"
-       !Baguette_core.Analysis.memo_ints
-       (float_of_int !Baguette_core.Analysis.memo_ints *. 8. /. 1048576.));
+       Baguette_core.Counters.c.memo_ints
+       (float_of_int Baguette_core.Counters.c.memo_ints *. 8. /. 1048576.));
   Printf.eprintf "stats: %-10s %10d cls    %s\n" "convertible" st.Search.n_converts
     "...of which Learned.to_linear_row would accept, i.e. could propagate. MEASURED ONLY";
   Printf.eprintf "stats: %-10s %10s        %s\n" "retention"
@@ -2000,13 +2000,13 @@ let report_engine_counters ?families (c : Engine.counters) ~nodes =
      changes they made. I-P6 (M6-T19): a pass photographs the store once and makes
      every deduction from that one snapshot. Before M6-T19 a pass restarted after every
      pruning, so passes = deductions + calls. *)
-  let pc = Baguette_core.Propagator.pass_counters in
+  let pc = Baguette_core.Counters.c in
   Printf.eprintf
     "stats: %-10s %10d snaps  passes of alldiff/cumulative/gcc/element, one snapshot \
      each (M6-T19, I-P6)\n"
-    "passes" pc.Baguette_core.Propagator.passes;
+    "passes" pc.Baguette_core.Counters.passes;
   Printf.eprintf "stats: %-10s %10d chgs   ...domain changes those passes made\n"
-    "deductions" pc.Baguette_core.Propagator.deductions;
+    "deductions" pc.Baguette_core.Counters.deductions;
   Printf.eprintf "stats: %-10s %10d wakes  watcher wakes delivered to the queue\n" "wakes"
     c.Engine.c_wakes;
   Printf.eprintf "stats: %-10s %10d wakes  ...dropped by the M2-T5 trigger mask\n"

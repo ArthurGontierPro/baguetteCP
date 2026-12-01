@@ -38,6 +38,7 @@ module Encoding = Baguette_proof.Encoding
 module Writer = Baguette_proof.Writer
 module Var = Baguette_core.Var
 module Domain = Baguette_core.Domain
+module Counters = Baguette_core.Counters
 module Store = Baguette_core.Store
 module Propagator = Baguette_core.Propagator
 module Linear = Baguette_core.Linear
@@ -1867,7 +1868,7 @@ let m9_solve ~null name src =
     String.concat " "
       (List.map (fun (v, x) -> Printf.sprintf "%s=%d" (Store.name store v) x) asn)
   in
-  let later0 = !Baguette_core.Reason.materialisations in
+  let later0 = Baguette_core.Counters.c.materialisations in
   let answer =
     match compiled.Baguette_flatzinc.Compile.objective with
     | None -> (
@@ -1891,7 +1892,7 @@ let m9_solve ~null name src =
               (String.concat "; " (List.rev !printed))
         | Search.Opt_unsat -> "OPT_UNSAT")
   in
-  let later = !Baguette_core.Reason.materialisations - later0 in
+  let later = Baguette_core.Counters.c.materialisations - later0 in
   close_out oc;
   if not null then Sys.remove path;
   let ids =
@@ -3667,10 +3668,10 @@ let test_d0216_amo_reuse () =
   let run reuse =
     Explanation.set_hashcons true;
     Alldiff.amo_reuse := reuse;
-    Alldiff.pair_builds := 0;
+    Counters.c.pair_builds <- 0;
     let name = if reuse then "reuse" else "rebuild" in
     let opb, proof, outcome = el_solve dir name d0216_src in
-    (opb, proof, outcome, !Alldiff.pair_builds)
+    (opb, proof, outcome, Counters.c.pair_builds)
   in
   Fun.protect
     ~finally:(fun () ->
@@ -3742,10 +3743,10 @@ let test_d0242_alo_reuse () =
   let run reuse =
     Explanation.set_hashcons true;
     Alldiff.amo_reuse := reuse;
-    Alldiff.memo_hits := 0;
+    Counters.c.memo_hits <- 0;
     let name = if reuse then "reuse" else "rebuild" in
     let opb, proof, outcome = el_solve dir name d0242_src in
-    (opb, proof, outcome, !Alldiff.memo_hits)
+    (opb, proof, outcome, Counters.c.memo_hits)
   in
   Fun.protect
     ~finally:(fun () ->

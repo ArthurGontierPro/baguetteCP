@@ -204,9 +204,6 @@ val summand_width : summand -> int
 val iter_rows : (int -> unit) -> int -> int -> unit
 val combine : summand list -> int -> t
 val deferred : (unit -> t) -> t
-val reforced : int ref
-val reforced_emit : int ref
-val released : int ref
 val same_derivation : t -> t -> bool
 val force : t -> t
 val reforce : thunk -> t
