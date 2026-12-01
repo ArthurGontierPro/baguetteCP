@@ -1532,9 +1532,9 @@ let phased (ph : Phase.t) (o : order) : order =
    VALUE of [o]'s decision is the incumbent's when it is still in the domain. The value
    becomes the one-literal split of [value_decision], as a saved phase does. It goes on
    after [phased], so the incumbent's value wins over the saved one. *)
-let guided (g : Guide.t) (o : order) : order =
+let guided ~(node : unit -> int) (g : Guide.t) (o : order) : order =
   let pick store =
-    match Guide.pick g store with
+    match Guide.pick g store ~node:(node ()) with
     | Some (v, s) -> Some (value_decision store v s)
     | None -> None
   in
@@ -4666,7 +4666,9 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
                 ~activity:(activity_order a ~value:(annotated_value order))
         in
         let order = match st.st_phase with Some ph -> phased ph order | None -> order in
-        match st.st_guide with Some g -> guided g order | None -> order)
+        match st.st_guide with
+        | Some g -> guided ~node:(fun () -> stats.nodes) g order
+        | None -> order)
   in
   let order = if config.test_hooks.median_values then median_values order else order in
   let result =

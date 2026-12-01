@@ -59,8 +59,13 @@
    A node at a level <= the last prefix level, once the prefix is placed, is the second
    child of a prefix decision or below it ([Search.branch_split] reopens the same level for
    the second child), i.e. the free part under the whole prefix is closed. The order is
-   asked twice at some nodes (the staged form, then the full one); the pair (level,
-   trail length) recognises the same node. *)
+   asked twice at some nodes (the staged form, then the full one); the search's node
+   counter, with the level and the trail length, recognises the same node. The level and
+   the trail length alone do NOT: the second child of a split reopens the same level, and
+   its trail can have the length the first child's had, so a pick cached at the first
+   child was handed back at the second with its variable fixed there (an
+   [Invalid_argument] from [Search.branch_split] on 93 runs of D-0303's first campaign).
+   A cached pick is also re-validated against the live domain before it is returned. *)
 
 type mode = Off | Phase | Lns
 
@@ -105,7 +110,7 @@ type t = {
       (* it ended (improved or exhausted): restart at the next learning conflict *)
   mutable placed : bool; (* its prefix is placed *)
   mutable last_level : int;
-  mutable last_node : int * int;
+  mutable last_node : int * int * int;
   mutable last_pick : (Var.t * int) option;
   mutable nb_conflicts : int;
   mutable window_left : int;
@@ -135,7 +140,7 @@ let create mode n =
     over = false;
     placed = false;
     last_level = -1;
-    last_node = (-1, -1);
+    last_node = (-1, -1, -1);
     last_pick = None;
     nb_conflicts = 0;
     window_left = 0;
@@ -204,7 +209,7 @@ let start t =
   t.over <- false;
   t.placed <- false;
   t.last_level <- -1;
-  t.last_node <- (-1, -1);
+  t.last_node <- (-1, -1, -1);
   t.last_pick <- None;
   t.nb_conflicts <- 0;
   t.improved_now <- false;
@@ -234,16 +239,22 @@ let on_restart t ~luby =
       t.window_left <- !unit * Restart.luby t.windows);
     if t.window_left > 0 then start t)
 
-(* The next prefix decision: a variable of the prefix and its incumbent value, or [None]
+(* The next prefix decision ([node] is the search's node counter): a variable of the prefix and its incumbent value, or [None]
    when the prefix is placed, or no neighbourhood is running. Tracks exhaustion (the
    header's rule). *)
-let pick t store =
+let still_valid store = function
+  | None -> true
+  | Some (v, s) ->
+      let d = Store.get store v in
+      (not (Domain.is_fixed d)) && Domain.mem d s
+
+let pick t store ~node =
   if (not t.active) || t.over then None
   else
     let lvl = Store.level store and tl = Store.trail_length store in
-    if (lvl, tl) = t.last_node then t.last_pick
+    if (node, lvl, tl) = t.last_node && still_valid store t.last_pick then t.last_pick
     else (
-      t.last_node <- (lvl, tl);
+      t.last_node <- (node, lvl, tl);
       let r =
         if lvl <= t.last_level then (
           t.exhausted_now <- true;
