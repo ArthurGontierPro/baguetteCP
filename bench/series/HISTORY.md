@@ -42,6 +42,8 @@ logs no proof and its counts are what it printed.
 
 | Date | Record | Solver | Binary | Settings | Cell |
 |---|---|---|---|---|---|
+| 2026-11-30 to 12-01 | D-0281, readme-free | GCS `-f`, proof | `fzn-glasgow` `ebffdc08` | D-0211's settings and instances with `-f` (free search), fataepyc-07, PAR 32; score and ranks in the FREE category | 91 / 27 / 5 / 6 739 / 10 to 24 (179 / 56 printed; 113 TIMEOUT-CHECK) |
+| 2026-11-30 | D-0281, readme-free | Chuffed `-f`, no proof | bundle 2.10.1 `d3079869` | the same, PAR 40; FREE category | 789 / 171 / 0 / 21 071 / 1 to 4 (unverified) |
 | 2026-11-24 to 25 | D-0211, node07-gcs | GCS, proof | `fzn-glasgow` `ebffdc08` | D-0203's settings and instances, fataepyc-07, PAR 32 | 97 / 44 / 5 / 2 792 / 6 to 12 (210 / 69 printed; 135 TIMEOUT-CHECK) |
 | 2026-11-24 | D-0211, node07-gcs | Chuffed, no proof | bundle 2.10.1 `d3079869` | the same, PAR 40 | 634 / 136 / 0 / 8 466 / 1 to 4 (unverified) |
 
