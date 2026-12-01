@@ -40290,7 +40290,7 @@ Base `origin/main` 82518e0f, binary `0faddbc5db5df5f89d976b58ae3352e9`. New `a76
 - **After merging `origin/main` 87f3a753** (agent-diag's D-0287 and others, which touched
   bin/main.ml's usage text): base `1be33d50aa9fe1510a52c85293cafa10`, new
   `d8effc6099e3d72e4dc2164d39e17dda`. 996 runs, 0 differences. Build, fmt, widths,
-  `runtest --force` (6 352 ok, 0 FAIL), both model suites (307 and 307), determinism, scp
+  `runtest --force` (6 355 ok, 0 FAIL), both model suites (307 and 307), determinism, scp
   25, both selftests, and the diff lane 393/393 were rerun and all passed. The `--debug`
   lane was not rerun after this merge; it ran on the code before it (377/377).
 
