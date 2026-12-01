@@ -1349,7 +1349,21 @@ let scope t id =
    lib/core/pb_analysis.ml is shown the engine through two narrow functions rather than
    being handed the instance array. *)
 let row_of t store id =
-  if id >= 0 && id < t.count then t.instances.(id).Propagator.inst_row store else None
+  if id >= 0 && id < t.count then (
+    let r = t.instances.(id).Propagator.inst_row store in
+    (* --time-limit after the row is built (D-0305, the shared rule of
+       lib/proof/deadline.ml): an instance builds its row in one call, one term per rung
+       of each variable's DECLARED domain, 22.5 M terms and over a second for the
+       objective row of 2014 liner-sf tp7_0. PB analysis, the only caller, has written
+       nothing when it asks for a row, and already lets a [Deadline.Stop] through from
+       its own literal lookups (D-0299), so the stop asked here, weighted by the terms
+       just built, leaves as that one does (`at=analysis`) before the row is sorted and
+       combined. *)
+    (match r with
+    | Some row -> Baguette_proof.Deadline.poll (List.length row.Propagator.r_terms)
+    | None -> ());
+    r)
+  else None
 
 (* The builtin name instance [id] was packed under, for a diagnostic that has to say
    WHICH propagator family declined to expose a row. "<unknown>" rather than a raise: a

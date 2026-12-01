@@ -126,6 +126,11 @@ let tick n =
    entry and per fact a settle deduplicates, PB analysis per literal it looks up and
    [Ladder.lift] per term of its fold. A stop between two lines leaves every written line
    whole, and the poll disarms itself when it raises (below).
+   Since D-0305 (M11-complexity-T20), three more, each where a gap between two asks was
+   measured: [Engine.row_of] once the instance's row is built, weighted by its terms (PB
+   analysis has written nothing then); the closure's walk ([Analysis.dependency_levels]),
+   per fact it locates, through the [scope_of] that [Learn.at_conflict] hands it; and
+   element's reasons per fact deduplicated ([Element.add_to]), inside one hole.
 
    WHAT A [Stop] PRODUCES. [Engine.propagate] lets it through after clearing its queue (its
    handler for any exception), and [Search] turns it into [Limit_hit] where it lands: the

@@ -610,7 +610,24 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
         in
         if min_stats_on then measure_minimisation store raw policy;
         let cut = mr.Analysis.mr_cut in
-        match if closure then Analysis.dependency_levels store c ~scope_of else Ok [] with
+        (* --time-limit inside the closure's walk (D-0305, the shared rule of
+           lib/proof/deadline.ml). [Analysis.analyse] asks the stop per resolution step
+           (D-0278); [Analysis.dependency_levels] did not, and on 2014 liner-sf tp7_10 it
+           ran for over 2 s between two asks: an entry whose citations are not memoised
+           yet locates the support of every fact of its reason and of its holes'
+           removers. That walk calls [scope_of] once per fact it locates (its attribution
+           check), so the stop is asked there, 16 units a fact: a clock read every 256
+           facts. The walk writes no proof and its scratch is stamped per walk
+           ([Analysis.Cells]), so a [Deadline.Stop] leaves nothing half done; it leaves
+           this function as the 1UIP walk's does and [Search] lands it (`at=analysis`). *)
+        let polled_scope_of id =
+          Baguette_proof.Deadline.poll 16;
+          scope_of id
+        in
+        match
+          if closure then Analysis.dependency_levels store c ~scope_of:polled_scope_of
+          else Ok []
+        with
         | Error _ -> None
         | Ok levels ->
             (* One minimisation, read two ways. [Analysis.lits_levelled] is
