@@ -923,7 +923,8 @@ let cross_conflict t store (tm : term) snaps =
    the backtrack would only have [check_history] to answer with. *)
 let prune_term t store mins ~slack idx (tm : term) =
   let m = t.arith in
-  let max_term = add m mins.(idx) slack in
+  (* [idx < n <= length mins]: [walk] below calls with [idx < n], [mins_for n]. D-0302. *)
+  let max_term = add m (Array.unsafe_get mins idx) slack in
   let d = Store.get store tm.x in
   (* A FIXED term cannot move, so its two divisions are not made (D-0190). With [lo = hi =
      v] and [slack >= 0] (this walk runs only then), a positive coefficient gives [new_hi
@@ -978,12 +979,16 @@ let propagate t store =
   let arr = t.arr in
   let n = Array.length arr in
   let mins = mins_for n in
+  (* The reads below are unchecked (D-0302, M20-pernode-T3): every index is below [n =
+     length arr], and [mins_for n] is at least [n] long. BAGUETTE_DEBUG checks the second. *)
+  if Debug.enabled && Array.length mins < n then
+    invalid_arg "Linear.propagate: short scratch";
   for i = 0 to n - 1 do
-    mins.(i) <- term_min_in m store arr.(i)
+    Array.unsafe_set mins i (term_min_in m store (Array.unsafe_get arr i))
   done;
   let total_min = ref 0 in
   for i = 0 to n - 1 do
-    total_min := add m !total_min mins.(i)
+    total_min := add m !total_min (Array.unsafe_get mins i)
   done;
   let total_min = !total_min in
   let slack = sub m t.rhs total_min in
@@ -996,7 +1001,7 @@ let propagate t store =
     let rec walk idx =
       if idx = n then Propagator.Fixpoint
       else
-        let tm = arr.(idx) in
+        let tm = Array.unsafe_get arr idx in
         if tm.coeff = 0 then walk (idx + 1)
         else
           match prune_term t store mins ~slack idx tm with
