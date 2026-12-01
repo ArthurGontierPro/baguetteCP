@@ -41035,3 +41035,143 @@ proof. It is the only arm better than the floor on incumbents in both modes, whi
 intervals are too wide (to 1.18) for that.
 
 **Revert**: nothing to revert (no default changed, no code changed).
+
+## D-0305  M11-complexity-T20: the stop asked outside the trace. Of the three latencies D-0299 left, one is cut (the closure's walk on liner-sf tp7_10, 3.25 -> 2.02 s), one is cut by a fifth (the conflict row on tp7_0, 6.71 -> 5.36 s, the rest is in files this task did not hold), and the third is not a place a poll can reach (crosswords 19.05, 2.2 s, is one forced collection of the major heap). Without a limit the same bytes (both diff lanes equal); with one, no proof rejected; +0.10 to +0.13 % of instructions without proof
+
+**Status**: DONE on `wave153-stop` (agent-stop, 2026-12-01, fataepyc-06), cut from main `03a184a2`, not merged. Runs and
+scripts in `/scratch/arthur/wt-stop-runs/`, kept in `/cluster/arthur/baguette-results/stop/`. Not `[AUTONOME]`: no
+default, normative sentence or `Explanation.t` changes.
+
+### 1. The measurement (method, and main's numbers)
+
+D-0299's probe was not kept, so it was written again (`probe.py`, never committed, applied to a disposable clone). Every
+ask of the search's stop goes through bin/main.ml's clock closure, which records the time since the previous ask and,
+for a gap over 0.5 s, the call stack of the ask that ends it. A `SIGPROF` handler (every 0.25 s of CPU) prints the call
+stack of the code running inside a gap once the gap is 1 s old and every further second, so each gap is attributed to
+functions and lines, not to a pair of labels. Each instance once, release profile, with the proof, `-t 300`,
+`ulimit -v` 16 GiB, `--max-heap-mb 8192`, MemoryMax 32G, the proof deleted after the run, four runs at a time at load 60
+to 70. Binaries (md5 of the release build, then of the same source with the probe): main `03a184a2` is `8d7b9b86` and
+`13dc9ba4`, the branch `3aa42e96` is `29128935` and `bc425fac`.
+
+| instance | main `03a184a2`: worst gap, where | `3aa42e96`: worst gap, where |
+|---|---|---|
+| liner-sf tp7_0 | 6.71 s, the conflict row of PB analysis: `Linear.pb_row` 1.1 s, `Learned.of_pb_row` (sort, merge) 4 s, `Ladder.instantiate` 1 s | 5.36 s, the same without the row's construction |
+| liner-sf tp7_10 | 3.25 s, `Analysis.dependency_levels` (`cites_of`, `locate`), then the conflict row | 2.02 s, one reason forced inside the walk (`Linear.snapshot_at`); 1.35 s on a second run |
+| liner-sf tp7_12 | 3.24 s, one `pol` line of `Justify.combine_line` built and written | 1.99 s, the same lines; 2.17 s on a second run |
+| crosswords 19.05 | 2.15 s, `Gc.major` forced by `Encoding.heap_overrun` | 2.19 s, the same |
+
+Gaps over 2 s, main then the branch: tp7_0 3 and 2, tp7_10 1 and 1 (0 on the second run), tp7_12 5 and 0 (2 on the
+second run), crosswords 1 and 1. tp7_10, tp7_12 and crosswords end on the heap budget at 156 to 215 s in both builds,
+tp7_0 at its limit (wall 301.2 and 301.5 s).
+
+What the stacks say about D-0299's three attributions.
+
+- **The 6.3 s "in `Engine.row_of`"** is the whole setup of the conflict row in `Pb_analysis.analyse`, of which
+  `Engine.row_of` (one call of the instance's `Linear.pb_row`, 22.5 M terms) is the first second. The other five are
+  `Learned.make`'s sort and merge of that list (learned.ml lines 243 to 288), `Ladder.instantiate`'s `Learned.combine`
+  and `Pb_analysis.lits_array`.
+- **The 3 s "inside the 1UIP walk"** is not `Analysis.analyse`, which polls per step since D-0278. On tp7_10 it is the
+  closure's walk, `Analysis.dependency_levels`, which asked nothing. On tp7_12 no walk is involved: the gaps are single
+  `pol` lines, built by `Justify.combine_line` and written by `Writer.pol_lazy`, each over 2 s.
+- **The 2.3 s "in the element propagator's reasons"** is one collection of the major heap. The heap budget's poll
+  (`Encoding.poll_heap`, on `SIGVTALRM`) forces `Gc.major` to confirm an overrun, on a heap of about 8 GiB, ten seconds
+  before the run is refused. It lands in `Element.hole_facts` because that is where this run spends its time, and
+  D-0299's labels could only name the asks around it.
+
+### 2. The rule, and what was added
+
+The shared rule is D-0278's and is unchanged (lib/proof/deadline.ml): a loop of the search whose length is not bounded
+by a constant and whose iterations write no proof line calls `Deadline.poll` with a weight, the clock is read every
+4 096 units, and the call sits where the search can stop as it does between two propagator runs. Two calls are added.
+
+- `Engine.row_of` asks once the instance's row is built, weighted by its terms. PB analysis, its only caller, has
+  written nothing at that point and already lets a `Deadline.Stop` through from its literal lookups (D-0299), so the
+  stop leaves as that one does, `at=analysis`, before the row is sorted and instantiated.
+- `Learn.at_conflict` hands `Analysis.dependency_levels` a `scope_of` that asks first, 16 units a call. The walk calls
+  `scope_of` once per fact it locates (its attribution check), so the clock is read every 256 facts. The walk writes
+  no proof, its scratch (`Analysis.Cells`) is stamped per walk and a citation memo is stored only when complete, so a
+  stop leaves nothing half done, and `Search.learn_at_conflict` lands it as the 1UIP walk's (`at=analysis`).
+
+Both headers state it (`deadline.ml`'s list of sites, a comment at each call).
+
+A third call was written and taken back out: one unit per fact in `Element.add_to`, on D-0299's reading of the
+crosswords gap. The asks of that run went from 9 766 to 117 129 and its worst gap stayed at 2.11 s, because the gap is
+the collection. `element.ml` is as on main.
+
+### 3. What is left, and why
+
+- **tp7_0, 5.4 s.** The sort and merge of a 22.5 M-term row are in `Learned.make` (learned.ml), reached from
+  pb_analysis.ml, and the instantiation is in ladder.ml. None was among this task's files. A poll per run of
+  `sort_by_lit` and per term of `merge_equal_lits` would cut it. Not building the row at all is M18-coverage-T9's
+  subject (lazy order literals).
+- **tp7_0, 4.65 s, a second gap of both builds.** `Element.hole_expl` builds its derivation over the result's ladder,
+  one `res_rung` per rung through `Explanation.cite_rows`, for a result 1.3 M wide. It is a deferred explanation, forced
+  by `Justify` here but also by store.ml, trace.ml, search.ml and pb_analysis.ml. A stop raised inside a forced
+  explanation would need each of those sites read first, so it was measured and left.
+- **tp7_12, 2 to 3 s.** One `pol` line. `Justify` asks before each node (D-0299) and the writer may not be stopped
+  inside a line.
+- **tp7_10, 2.0 s.** One reason forced inside the walk, a `Linear.snapshot_at` over `Store.reasons_under` (linear.ml,
+  store.ml).
+- **crosswords, 2.2 s.** `Gc.major` is not interruptible. A cheaper confirmation of the overrun is D-0200's subject.
+
+### 4. Without a limit, the same bytes, and the cost
+
+On `3aa42e96`, dev binary `96a6c935`, in the worktree (`gate/`): `dune build --root . bin/ test/`, `check_fmt.sh` and
+`check_test_widths.py` ok; `dune runtest --root . --force` under `ulimit -v 4000000` 6 508 ok, 0 FAIL;
+`run_model_tests.sh` 307 passed, proofs verified; `check_determinism.sh` 614 model runs and 8 real-instance runs
+identical; `diff_lane.sh --tier all -j 12` 393 of 393 runs equal the reference and `--debug` 377 of 377. Nothing
+re-recorded. Without a limit the poll reads no clock (D-0278).
+
+The scaling lane (`scaling_lane.sh --enforce`, dev profile, instructions per node of the late segment, main `d676fb96`
+then the branch `96a6c935`), every line within its threshold:
+
+| line | main | branch | |
+|---|---|---|---|
+| QR72 no proof | 2 753 323 | 2 755 647 | +0.08 % |
+| QR72 proof | 3 934 361 | 3 937 306 | +0.07 % |
+| rcpsp_11 no proof | 7 034 400 | 7 041 910 | +0.11 % |
+| parity-learning no proof | 1 944 039 | 1 944 866 | +0.04 % |
+| parity-learning proof | 4 786 421 | 4 788 070 | +0.03 % |
+
+The growth late minus early moves by +192, +2 011, +4 834, -1 474 and +565 instructions per node.
+
+Instructions at 3 000 nodes (`perf stat -e instructions:u`, release, one repetition, the same stdout and `.pbp` md5 in
+every pair, `cost/cost.txt`), main `8d7b9b86` then the branch `29128935`, without a limit: handball12 +0.13 % with
+`--no-proof` and +0.04 % with the proof, costas13 +0.12 % and +0.03 %, bacp-22 +0.10 % and +0.04 %. With
+`--time-limit 100000` on the branch against main without a limit: +0.19 % and +0.18 %, +0.15 % and +0.22 %, +0.12 % and
++0.21 %, of which D-0263's tick per proof line is part, as in D-0299. By call, on two binaries with one of the two
+taken out (costas13 and bacp-22, `--no-proof`): `Engine.row_of`'s ask +0.014 % and +0.015 %, the closure's
+`scope_of` +0.110 % and +0.073 %. The second is a closure call per located fact, which is the granularity that cuts the
+gap (a step of that walk is one entry's citations, thousands of facts on tp7_10). It is the larger price for the
+smaller gain of the two and reverts alone.
+
+### 5. With a limit
+
+`test_learn.ml` D-0305 (6 checks): on the element conflict of M7-T25, with `Deadline.poll` armed in the process to ask
+at every unit and to record the call stack of each ask, an ask comes from `Engine.row_of` and one from the `scope_of`
+of `Learn.at_conflict`; a stop that says yes leaves `Engine.row_of` as `Deadline.Stop` and the poll is disarmed.
+
+Under the knob BAGUETTE_TEST_POLL, release binary `29128935`, every proof checked by veripb. Eight models with learned
+clauses and PB rows at EVERY K from 1 to the first run not stopped (`sweepA/`): 702 runs, 694 stopped (308
+`at=analysis`, 219 `at=propagation`, 167 `at=trace`), every one exit 0 and VERIFIED NO CONCLUSION, the 8 last ones
+VERIFIED with their answer. Every test model at 12 values of K (D-0278's `sweep.sh`, `sweepB/`): 3 684 runs, every one
+exit 0 and every proof accepted, 1 622 stopped (318 `at=analysis`, 597 `at=propagation`, 707 `at=trace`), no stopped run
+printing `==========` or UNSATISFIABLE.
+
+The four instances stopped by a real limit with the proof kept (`real1/`), limits placed in the windows of the gaps
+above: crosswords 19.05 at 100 s ended by the backstop inside one step (`killed signal=time-limit`, wall 104.2 s) and its proof
+is VERIFIED BOUNDS. tp7_0 at 135 s stopped `at=analysis`, fired at 139.42 s, that is inside the 5.4 s that remain; its
+proof is 2.3 GB and veripb was still reading it after 35 minutes at 14 GB when this record was written, so nothing is
+claimed for it (the verdict lands in `/scratch/arthur/wt-stop-runs/real1/liner_tp7_0.res`). tp7_10 at 168 s stopped
+`at=analysis`, fired at 168.39 s, and tp7_12 at 150 s `at=trace`, fired at 150.11 s; veripb was killed by the 32 GiB
+memory cap after 2.6 minutes on each of these two proofs (5.1 and 4.1 GB), so they are not checked. Since the large
+proofs are out of the checker's reach under the cap, the diff lane's corpus was run under real limits (`limits/`): 25
+instances at 2, 5 and 10 s, 75 runs, every one exit 0 and every proof accepted, 68 stopped (34 `at=trace`, 21
+`at=propagation`, 12 `at=node`, 1 `at=analysis`), worst overrun 0.20 s. The fuzz `limit` stream (`fuzz_lane.sh -j 2 -n 1000 --seed 2 --streams limit`, binary `96a6c935`): 0 disagreements, 821
+runs stopped with the proof and 232 under `--no-proof`, every proof checked.
+
+### 6. Reverting
+
+`5d33e8eb` holds the two calls (and element's, which `3aa42e96` takes back out), `3aa42e96` the test and the header's final text. To drop the closure's ask alone,
+give `Analysis.dependency_levels` back the plain `scope_of` in `Learn.at_conflict`; to drop the row's, restore
+`Engine.row_of`'s one line. Neither changes an artefact.
