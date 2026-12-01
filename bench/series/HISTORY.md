@@ -4,7 +4,9 @@ A series is the sixteen MiniZinc Challenge editions (2011 to 2026, 1 600 instanc
 solver binary in arms. A row is produced by `bench/series/run_series.sh` (the clone, the release
 build and its md5, the arms, `read_series.sh` for the tables), then
 `tools/compare/readme_table.py SERIES_DIR` writes the README's performance section from the same
-tables. Add the row here in the same commit as the regenerated README section.
+tables. Add the row here in the same commit as the regenerated README section. Since D-0281 the section opens
+with one comparison table per search against GCS and Chuffed (`--free-competitors`, `--fixed-competitors`); the
+command of its last regeneration is `/cluster/arthur/baguette-results/readme/regen.sh`.
 
 **A number is copied from the series' decision record (or its published tables), never recomputed
 by hand.** An empty cell means the record does not give that number in that form. Do not fill it
