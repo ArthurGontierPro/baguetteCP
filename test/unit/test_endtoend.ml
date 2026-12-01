@@ -2692,8 +2692,9 @@ let test_m7t32_std_flags () =
          stderr is empty (M1-T49) and nothing appears beside the model;
      (b) a second run overwrites them with the same bytes and leaves nothing else;
      (c) a model without the .fzn extension keeps its whole name: ./bare.opb;
-     (d) MiniZinc's temporary `mznfile*.fzn` gives ./baguette-proof.opb and .pbp, which
-         veripb accepts, and stderr names both by their full path;
+     (d) MiniZinc's temporary `mznfile*.fzn` gives ./baguette-proof-YYYYMMDD-HHMMSS-PID.opb
+         and .pbp (D-0298), which veripb accepts, and stderr names both by their full path;
+         two such runs started together in one directory keep two proofs;
      (e) a model the front end refuses (exit 2) leaves no file at all. *)
 let test_m9t5_default_keeps_proof () =
   match (m9_binary (), veripb_path ()) with
@@ -2763,20 +2764,65 @@ let test_m9t5_default_keeps_proof () =
       check
         (tag ^ " (c): a model without .fzn keeps its whole name: ./bare.opb, ./bare.pbp")
         (rc = 0 && sorted cwd_c = [ "bare.opb"; "bare.pbp" ]);
-      (* (d) *)
+      (* (d) M22-review-T13, D-0298: the name is baguette-proof-YYYYMMDD-HHMMSS-PID. The
+         test checks its shape, not the clock: eight digits, six digits, a process id. *)
       let mzn = write "mznfileQ1w2E3.fzn" m7t32_sat_src in
+      let is_digits s = s <> "" && String.for_all (fun c -> c >= '0' && c <= '9') s in
+      (* The stem of a default MiniZinc proof file, if [f] is one. *)
+      let mzn_stem f =
+        let base = Filename.remove_extension f in
+        let ext = Filename.extension f in
+        match String.split_on_char '-' base with
+        | [ "baguette"; "proof"; date; time; pid ]
+          when (ext = ".opb" || ext = ".pbp")
+               && String.length date = 8
+               && is_digits date
+               && String.length time = 6
+               && is_digits time && is_digits pid ->
+            Some base
+        | _ -> None
+      in
+      let stems cwd = List.sort_uniq compare (List.filter_map mzn_stem (sorted cwd)) in
       let cwd_d = m9_fresh_dir dir "d" in
       let rc, _, err = m9_run binary ~cwd:cwd_d mzn in
+      let stem = match stems cwd_d with [ s ] -> s | _ -> "" in
       check
-        (tag ^ " (d): MiniZinc's temporary model gives ./baguette-proof.opb and .pbp")
-        (rc = 0 && sorted cwd_d = [ "baguette-proof.opb"; "baguette-proof.pbp" ]);
-      check (tag ^ " (d): ...which veripb accepts") (verifies cwd_d "baguette-proof");
+        (tag
+       ^ " (d): MiniZinc's temporary model gives \
+          ./baguette-proof-YYYYMMDD-HHMMSS-PID.opb and .pbp, and nothing else")
+        (rc = 0 && stem <> "" && sorted cwd_d = [ stem ^ ".opb"; stem ^ ".pbp" ]);
+      if stem = "" then Printf.printf "  files: %s\n" (String.concat " " (sorted cwd_d));
+      check (tag ^ " (d): ...which veripb accepts") (stem <> "" && verifies cwd_d stem);
       check
         (tag ^ " (d): ...and stderr names both by their full path")
-        (m6_says err (Filename.concat cwd_d "baguette-proof.opb")
-        && m6_says err (Filename.concat cwd_d "baguette-proof.pbp"));
-      if not (m6_says err (Filename.concat cwd_d "baguette-proof.opb")) then
+        (stem <> ""
+        && m6_says err (Filename.concat cwd_d (stem ^ ".opb"))
+        && m6_says err (Filename.concat cwd_d (stem ^ ".pbp")));
+      if stem = "" || not (m6_says err (Filename.concat cwd_d (stem ^ ".opb"))) then
         Printf.printf "  stderr:\n%s" err;
+      (* (d') Two MiniZinc runs started together in one directory, in the same second in
+         practice: the process id keeps their proofs apart, two pairs, both checked. Before
+         D-0298 both wrote ./baguette-proof.opb and .pbp, and one proof was lost. *)
+      let cwd_d2 = m9_fresh_dir dir "d2" in
+      let rc2 =
+        Sys.command
+          (Printf.sprintf
+             "cd %s && { %s %s > out1 2> err1 & %s %s > out2 2> err2 & wait; }"
+             (Filename.quote cwd_d2) (Filename.quote binary) mzn (Filename.quote binary)
+             mzn)
+      in
+      List.iter
+        (fun f -> Sys.remove (Filename.concat cwd_d2 f))
+        [ "out1"; "err1"; "out2"; "err2" ];
+      let two = stems cwd_d2 in
+      check
+        (tag ^ " (d'): two runs started together in one directory keep two proofs")
+        (rc2 = 0
+        && List.length two = 2
+        && List.length (sorted cwd_d2) = 4
+        && List.for_all (verifies cwd_d2) two);
+      if List.length two <> 2 then
+        Printf.printf "  files: %s\n" (String.concat " " (sorted cwd_d2));
       (* (e) *)
       let bad = write "bad.fzn" "this is not flatzinc;\n" in
       let cwd_e = m9_fresh_dir dir "e" in

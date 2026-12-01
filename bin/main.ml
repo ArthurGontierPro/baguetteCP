@@ -275,10 +275,11 @@ let usage () =
   prerr_endline
     "                    .fzn (M9-no-proof-T5). Under MiniZinc, whose .fzn is a";
   prerr_endline
-    "                    temporary mznfile*.fzn, it is ./baguette-proof.opb and";
+    "                    temporary mznfile*.fzn, it is ./baguette-proof-YYYYMMDD-";
   prerr_endline
-    "                    .pbp, and stderr says so. A previous run's files of the";
-  prerr_endline "                    same name are overwritten. --no-proof writes none.";
+    "                    HHMMSS-PID.opb and .pbp, named on stderr. Otherwise an";
+  prerr_endline
+    "                    earlier run's files are overwritten. --no-proof writes none.";
   prerr_endline
     "  --proof-comments  enable the proof writer's comment lines, and the .opb's";
   prerr_endline
@@ -633,11 +634,13 @@ let set_limit what r v = r := parse_limit what v
 
 (* Where a run without --proof writes its proof (M9-no-proof-T5, D-0163). It is decided
    here and nowhere else. The user decided on 2026-11-19 that such a run writes its proof
-   and KEEPS it. The DIRECTORY is still the user's to confirm: what follows is the
-   proposal on record, and changing it is an edit to [default_proof_prefix] alone.
+   and KEEPS it, and on 2026-11-23 where it goes (D-0298): the current directory, under
+   the model's name, or under a name of its own for a MiniZinc run. Changing it is an edit
+   to [default_proof_prefix] alone.
 
      baguette DIR/foo.fzn            ->  ./foo.opb and ./foo.pbp, in the CURRENT directory
-     baguette /tmp/mznfileXYZ.fzn    ->  ./baguette-proof.opb and .pbp, and a stderr note
+     baguette /tmp/mznfileXYZ.fzn    ->  ./baguette-proof-20261201-093000-4242.opb and
+                                         .pbp, and a stderr note
 
    The result is a PREFIX, as --proof's argument is: the run appends .opb and .pbp. Only a
    `.fzn` extension is dropped, so no model file is ever its own proof's name (`foo` gives
@@ -646,14 +649,18 @@ let set_limit what r v = r := parse_limit what v
    The second line is the MiniZinc case. `minizinc --solver baguette m.mzn` flattens to a
    temporary `mznfile<random>.fzn` and passes only that path after the flags (measured on
    MiniZinc 2.10.1: neither the argv, the environment nor the .fzn names the .mzn), so a
-   name from the model would be a new meaningless name on every run. A fixed name in the
-   current directory is the next best thing, and the note on stderr gives its full path
-   because the user never typed it. `--proof PREFIX` and `--no-proof` are both extraFlags
-   of tools/baguette.msc, so a MiniZinc user can name the proof or skip it.
+   name from the model would be a new meaningless name on every run. The name is
+   `baguette-proof-YYYYMMDD-HHMMSS-PID` instead (M22-review-T13, D-0298, the user's
+   decision of 2026-11-23): the local time when the arguments are read and the process
+   id, so two MiniZinc runs in one directory, even started in the same second, never
+   write over each other (until D-0298 both wrote ./baguette-proof.opb and .pbp). The
+   note on stderr gives its full path because the user never typed it. `--proof PREFIX`
+   and `--no-proof` are both extraFlags of tools/baguette.msc, so a MiniZinc user can
+   name the proof or skip it.
 
-   A file of the same name is OVERWRITTEN, as `--proof PREFIX` always has done, because
-   it is the output of a previous run, like a compiler's. Two runs of the same model, or
-   two MiniZinc runs, in the same directory at the same time therefore write over each
+   A direct run's file of the same name is OVERWRITTEN, as `--proof PREFIX` always has
+   done, because it is the output of a previous run, like a compiler's. Two direct runs
+   of the same model in the same directory at the same time therefore write over each
    other; give each its own --proof. *)
 let mzn_temp_model model =
   let b = Filename.basename model in
@@ -661,7 +668,11 @@ let mzn_temp_model model =
 
 let default_proof_prefix model =
   let b = Filename.basename model in
-  if mzn_temp_model model then "baguette-proof"
+  if mzn_temp_model model then
+    let t = Unix.localtime (Unix.time ()) in
+    Printf.sprintf "baguette-proof-%04d%02d%02d-%02d%02d%02d-%d" (t.Unix.tm_year + 1900)
+      (t.Unix.tm_mon + 1) t.Unix.tm_mday t.Unix.tm_hour t.Unix.tm_min t.Unix.tm_sec
+      (Unix.getpid ())
   else if Filename.check_suffix b ".fzn" then Filename.chop_suffix b ".fzn"
   else b
 

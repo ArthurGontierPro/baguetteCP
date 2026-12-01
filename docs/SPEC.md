@@ -503,13 +503,15 @@ Both are required; VeriPB is invoked as `veripb PREFIX.opb PREFIX.pbp`.
 - `DIR/foo.fzn` gives `./foo.opb` and `./foo.pbp`, in the **current directory**. Only a
   `.fzn` extension is dropped, so a model is never its own proof's name.
 - Under MiniZinc the model is a temporary `mznfile*.fzn` whose name means nothing, and
-  MiniZinc does not pass the `.mzn`'s. PREFIX is then `./baguette-proof`, and the run says
-  on stderr where the two files are. `--proof` and `--no-proof` are extra flags of
+  MiniZinc does not pass the `.mzn`'s. PREFIX is then `./baguette-proof-YYYYMMDD-HHMMSS-PID`
+  (the local time at the start of the run and its process id, so that two runs in one
+  directory never share a name; D-0298), and the run says on stderr where the two files
+  are. `--proof` and `--no-proof` are extra flags of
   `tools/baguette.msc`, so `minizinc --solver baguette --proof out` names the proof.
 
 A file of the same name from an earlier run is overwritten, as a compiler overwrites its
-output. The rule is one function, `default_proof_prefix` in `bin/main.ml`. *The directory is
-the proposal on record and is still the user's to confirm.*
+output. The rule is one function, `default_proof_prefix` in `bin/main.ml`. *Where the proof
+goes was decided by the user on 2026-11-23 (D-0298).*
 
 ### 4.2 Encoding
 
