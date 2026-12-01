@@ -3360,16 +3360,14 @@ let restart_after_conflict stats store (c : Store.conflict) decisions =
           (* Inside a neighbourhood (D-0303): its conflicts are not the Luby schedule's,
              and its end is a restart to level 0 by the path below, no new line. *)
           if Guide.on_conflict g && lbd <> None then (
-            Guide.on_restart g store ~luby:false;
+            Guide.on_restart g ~luby:false;
             Some 0)
           else None
       | guide ->
           Restart.on_conflict st.st_restart ~lbd;
           if lbd <> None && Restart.due st.st_restart then (
             Restart.on_restart st.st_restart;
-            (match guide with
-            | Some g -> Guide.on_restart g store ~luby:true
-            | None -> ());
+            (match guide with Some g -> Guide.on_restart g ~luby:true | None -> ());
             match st.st_activity with
             | Some a when st.st_reuse ->
                 Some (Stdlib.max 0 (reuse_target a store decisions))

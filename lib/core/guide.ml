@@ -185,9 +185,9 @@ let on_conflict t =
   t.window_left <- t.window_left - 1;
   t.over || t.nb_conflicts >= !unit
 
-let start t store =
+let start t =
   let n = Array.length t.perm in
-  (* A partial Fisher-Yates draw of [k] distinct variables, unfixed at the root. *)
+  (* A partial Fisher-Yates draw of [k] distinct variables. *)
   let k = int_of_float (t.fraction *. float_of_int n) in
   let k = Stdlib.max 0 (Stdlib.min n k) in
   for i = 0 to k - 1 do
@@ -196,11 +196,9 @@ let start t store =
     t.perm.(i) <- t.perm.(j);
     t.perm.(j) <- x
   done;
-  t.fixed <-
-    Array.of_list
-      (List.filter
-         (fun i -> not (Domain.is_fixed (Store.get store (Var.of_int i))))
-         (Array.to_list (Array.sub t.perm 0 k)));
+  (* Not filtered here: the store is still at the conflict's level. [pick] skips a
+     variable fixed when its turn comes. *)
+  t.fixed <- Array.sub t.perm 0 k;
   t.cursor <- 0;
   t.active <- true;
   t.over <- false;
@@ -228,13 +226,13 @@ let finish t =
 
 (* A restart is being taken. [luby]: it is the Luby schedule's (a window opens); else it
    is a neighbourhood's own end. Starts the next neighbourhood when there is one to start. *)
-let on_restart t store ~luby =
+let on_restart t ~luby =
   finish t;
   if t.mode = Lns && t.has_inc then (
     if luby then (
       t.windows <- t.windows + 1;
       t.window_left <- !unit * Restart.luby t.windows);
-    if t.window_left > 0 then start t store)
+    if t.window_left > 0 then start t)
 
 (* The next prefix decision: a variable of the prefix and its incumbent value, or [None]
    when the prefix is placed, or no neighbourhood is running. Tracks exhaustion (the

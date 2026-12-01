@@ -108,6 +108,10 @@ lib/core/       Baguette_core
                             read when its level is undone (M10-T2, D-0137)
   activity.ml               the activity heuristic: VSIDS score per variable,
                             learned-clause bumps, EVSIDS decay (M10-T3, D-0137)
+  guide.ml                  the INCUMBENT as a search guide in an optimisation, under the
+                            free search: its value first (BAGUETTE_OPT=phase), and LNS
+                            neighbourhoods between restarts (lns), ended by a restart; no
+                            proof rule. Off by default (M19-config-T7, D-0303)
   probe.ml                  PROBING at the root (failed literals): each bound literal of a
                             small domain pushed on level 1 and propagated; a failure is a
                             failed one-decision node, its nogood filed at level 0 and its
