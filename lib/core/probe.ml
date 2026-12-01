@@ -199,8 +199,11 @@ let budget () =
 let width_cap () = int_env "BAGUETTE_PROBE_WIDTH" default_width_cap
 
 (* [yield]'s K (the header's "The yield stop"): the pass ends after this many probes in a
-   row without a failed literal. BAGUETTE_PROBE_YIELD overrides it; 0 is no stop. *)
-let default_yield = 200
+   row without a failed literal. BAGUETTE_PROBE_YIELD overrides it; 0 is no stop. 300 is
+   the knee of D-0300's census of [root] on D-0286's 81 instances: the median instance
+   keeps 96 % of its failed literals for 47 % of its probes (200: 83 % for 31 %; 500: all
+   for 56 %), and an instance with no failure stops after 300 probes. *)
+let default_yield = 300
 let yield_override : int option ref = ref None
 let set_yield k = yield_override := Some k
 

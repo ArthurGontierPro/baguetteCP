@@ -1130,8 +1130,8 @@ end
 
    Invariant: every term index appears exactly once in [wterm], in the run of its own
    (variable, polarity), and each run is sorted; [wslot] finds every variable of [wvar]
-   at its position. [wplain] is [plain_sums] of the row (no sum of its coefficients
-   overflows). Checked by [check_windex] when it is
+   at its position. [wcum.(p)] is the sum of the coefficients of [wterm.(0 .. p - 1)].
+   [wplain] is [plain_sums] of the row (no sum of its coefficients overflows). Checked by [check_windex] when it is
    built, under BAGUETTE_DEBUG.
 
    [new] then needs ONE literal per polarity. A positive `x >= k` is false iff [hi < k],
@@ -1162,11 +1162,17 @@ end
                   coefficient then ([snapshot]'s [max_open]), both read off the index in
                   one walk (a clause's run makes no pass to take them from); [slack0 =
                   unknown] when the row's sums may overflow ([wplain] false);
-     [slo], [shi] each variable's bounds then, and [cnt] = 0, [dec] = 0.
+     per variable its bounds then (as the last asked ones, [alo], [ahi]) and the first
+     position of its positive run above that [hi] ([bhi]) and of its negative run
+     above that [lo] ([blo]); [cnt] = 0, [dec] = 0.
    An ask on [v] (variable [j]) while [last] is live counts [dec_j], the coefficients of
-   v's terms false now and not at [last] (positive: [hi < k <= shi.(j)]; negative:
-   [slo.(j) < k <= lo]), in O(terms on v); then [dec += dec_j - cnt.(j)], [cnt.(j) <-
-   dec_j], and the change is wanted iff [slack0 - dec < maxo0].
+   v's terms false now and not at [last] (positive: [hi < k <= hi then]; negative: [lo
+   then < k <= lo]): one binary search per polarity between the fixed ends, and a
+   difference of [wcum], the coefficients' prefix sums along [wterm]; nothing at all when
+   v's bounds are the ones its last ask saw ([alo], [ahi]: the engine asks once per trail
+   entry, and the entries of one walk on [v] all see its final bounds). Then [dec +=
+   dec_j - cnt.(j)], [cnt.(j) <- dec_j], and the change is wanted iff [slack0 - dec <
+   maxo0].
 
    Why declining keeps the fixpoint. While [last] is live the trail since it has only
    grown or been cut back to a point at or after it, so every domain now is inside its
@@ -1185,8 +1191,8 @@ end
    (falsified since the run ended). Under BAGUETTE_DEBUG every declined ask is re-run by
    the engine's [check_declined] (I-P7 read literally), for every mode.
 
-   What it costs, only under the switch: the index (one int per term, about five per
-   variable) and three ints per variable for the counter; a run of the row adds [settle]'s
+   What it costs, only under the switch: the index (two ints per term, about five per
+   variable) and six ints per variable for the counter; a run of the row adds [settle]'s
    walk, O(terms), beside the pass's own.
    It declines more than [new]: a falsified literal whose coefficient the slack can
    absorb no longer runs the row. It is not exact in bytes either (a later run, as for
@@ -1254,11 +1260,19 @@ type windex = {
   wfirst : int array;
   wterm : int array;
   wslot : int array;
+  wcum : int array;
   wplain : bool;
 }
 
 let no_windex =
-  { wvar = [||]; wfirst = [| 0 |]; wterm = [||]; wslot = [| 0 |]; wplain = false }
+  {
+    wvar = [||];
+    wfirst = [| 0 |];
+    wterm = [||];
+    wslot = [| 0 |];
+    wcum = [| 0 |];
+    wplain = false;
+  }
 
 (* [wslot]'s hash of a variable: Fibonacci hashing onto its power-of-two length. *)
 let[@inline] slot_of x m = ((x * 0x1E3779B97F4A7C15) lsr 20) land (m - 1)
@@ -1350,7 +1364,13 @@ let windex_of t =
       done;
       wslot.(!p) <- j + 1)
     wvar;
-  let w = { wvar; wfirst; wterm = ord; wslot; wplain = plain_sums t.coef t.degree } in
+  let wcum = Array.make (n + 1) 0 in
+  for p = 0 to n - 1 do
+    wcum.(p + 1) <- wcum.(p) + t.coef.(ord.(p))
+  done;
+  let w =
+    { wvar; wfirst; wterm = ord; wslot; wcum; wplain = plain_sums t.coef t.degree }
+  in
   if Debug.enabled then check_windex t w;
   w
 
@@ -1377,8 +1397,10 @@ type since = {
   mutable slack0 : int;
   mutable maxo0 : int;
   mutable dec : int;
-  mutable slo : int array;
-  mutable shi : int array;
+  mutable bhi : int array;
+  mutable blo : int array;
+  mutable alo : int array;
+  mutable ahi : int array;
   mutable cnt : int array;
 }
 
@@ -1392,8 +1414,10 @@ let since_of row =
     slack0 = unknown;
     maxo0 = 0;
     dec = 0;
-    slo = [||];
-    shi = [||];
+    bhi = [||];
+    blo = [||];
+    alo = [||];
+    ahi = [||];
     cnt = [||];
   }
 
@@ -1403,8 +1427,10 @@ let windex s =
     let w = windex_of s.row in
     s.idx <- w;
     let nv = Array.length w.wvar in
-    s.slo <- Array.make nv 0;
-    s.shi <- Array.make nv 0;
+    s.bhi <- Array.make nv 0;
+    s.blo <- Array.make nv 0;
+    s.alo <- Array.make nv 0;
+    s.ahi <- Array.make nv 0;
     s.cnt <- Array.make nv 0;
     w
 
@@ -1424,14 +1450,22 @@ let settle s store =
   for j = 0 to Array.length w.wvar - 1 do
     let d = Store.get store (Array.unsafe_get w.wvar j) in
     let lo = d.Domain.lo and hi = d.Domain.hi in
-    Array.unsafe_set s.slo j lo;
-    Array.unsafe_set s.shi j hi;
+    Array.unsafe_set s.alo j lo;
+    Array.unsafe_set s.ahi j hi;
     Array.unsafe_set s.cnt j 0;
+    (* The first position of each run whose threshold is above [hi] (positive) or [lo]
+       (negative): [since_slack]'s fixed ends. *)
+    Array.unsafe_set s.bhi j w.wfirst.((2 * j) + 1);
+    Array.unsafe_set s.blo j w.wfirst.((2 * j) + 2);
     for pol = 0 to 1 do
       let o = ref 0 in
       for p = w.wfirst.((2 * j) + pol) to w.wfirst.((2 * j) + pol + 1) - 1 do
         let i = Array.unsafe_get w.wterm p in
         let k = Array.unsafe_get t.kv i and c = Array.unsafe_get t.coef i in
+        if pol = 0 && k > hi && Array.unsafe_get s.bhi j = w.wfirst.((2 * j) + 1) then
+          Array.unsafe_set s.bhi j p;
+        if pol = 1 && k > lo && Array.unsafe_get s.blo j = w.wfirst.((2 * j) + 2) then
+          Array.unsafe_set s.blo j p;
         if lo < k && k <= hi then (
           o := !o + c;
           slack := !slack + c)
@@ -1533,26 +1567,25 @@ let since_slack store s v =
   | Some h when Store.history_live h ->
       if s.slack0 = unknown then false_since store t w j x d ~upto:(Store.history_upto h)
       else
-        let p0 = w.wfirst.(2 * j)
-        and p1 = w.wfirst.((2 * j) + 1)
-        and p2 = w.wfirst.((2 * j) + 2) in
         let hi = d.Domain.hi and lo = d.Domain.lo in
-        let shi = Array.unsafe_get s.shi j and slo = Array.unsafe_get s.slo j in
-        let dj = ref 0 in
-        (* Positive, false now and not then: hi < k <= shi; ascending, so from the first
-           k above hi while k <= shi. Negative: slo < k <= lo. *)
-        let p = ref (first_above t w p0 p1 hi) in
-        while !p < p1 && Array.unsafe_get t.kv (Array.unsafe_get w.wterm !p) <= shi do
-          dj := !dj + Array.unsafe_get t.coef (Array.unsafe_get w.wterm !p);
-          incr p
-        done;
-        let p = ref (first_above t w p1 p2 slo) in
-        while !p < p2 && Array.unsafe_get t.kv (Array.unsafe_get w.wterm !p) <= lo do
-          dj := !dj + Array.unsafe_get t.coef (Array.unsafe_get w.wterm !p);
-          incr p
-        done;
-        s.dec <- s.dec + !dj - Array.unsafe_get s.cnt j;
-        Array.unsafe_set s.cnt j !dj;
+        if lo <> Array.unsafe_get s.alo j || hi <> Array.unsafe_get s.ahi j then (
+          (* v's bounds moved since its last ask: recount. Positive terms false now and
+             not then are hi < k <= hi at [last], the positions [first_above hi, bhi);
+             negative ones lo at [last] < k <= lo, [blo, first_above lo). Their
+             coefficients are a difference of [wcum]. *)
+          Array.unsafe_set s.alo j lo;
+          Array.unsafe_set s.ahi j hi;
+          let p0 = w.wfirst.(2 * j) and p2 = w.wfirst.((2 * j) + 2) in
+          let bhi = Array.unsafe_get s.bhi j and blo = Array.unsafe_get s.blo j in
+          let c = w.wcum in
+          let dj =
+            Array.unsafe_get c bhi
+            - Array.unsafe_get c (first_above t w p0 bhi hi)
+            + Array.unsafe_get c (first_above t w blo p2 lo)
+            - Array.unsafe_get c blo
+          in
+          s.dec <- s.dec + dj - Array.unsafe_get s.cnt j;
+          Array.unsafe_set s.cnt j dj);
         s.slack0 - s.dec < s.maxo0
   | Some _ | None -> any_false t w j d
 
