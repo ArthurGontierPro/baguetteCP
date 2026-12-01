@@ -39894,3 +39894,88 @@ clean; `check_test_widths.py` clean; `run_model_tests.sh` 307 passed; `free_mode
 `scaling_lane.sh -j 4` ok, every line within its threshold (instructions per node, the gate); `diff_lane.sh --tier all -j 4` 393 of 393 runs equal the reference, `--debug` 377 of 377 (never re-recorded).
 
 **Revert**: `git revert` of the four commits, in reverse order; each stands alone.
+
+## D-0297  M22-review-T11: process-wide state into explicit values. Stage 1, the inventory of every top-level mutable value under lib/ and bin/, classified
+
+**Context.** The code review of 2026-11-23 (`docs/reports/2026-11-23-code-review.md`, T11) counted 56
+top-level mutable globals and asked for three moves: `Encoding`'s limits, row sink and e2e request into a
+configuration, the hash-consing table owned per solve through `Justify.ctx`, the counters into a stats
+record. The goal it states: two solves in one process share nothing, and tests stop resetting globals by
+hand. Branch `wave144-state` from `origin/main` `fba0a27b`. This record is written in stages, each its own
+section and its own commits; a stage that could not be made byte-identical, or that cost instructions, is
+said so here and the work stops there.
+
+### 1. The inventory
+
+`scripts/state_inventory.py lib bin` (new, checked in so the table can be re-measured) lists every
+top-level binding (a `let` at column 0, or at column 2 inside a `module X = struct`) whose right-hand side
+is a `ref`, an `Atomic`, a `Hashtbl` or any `X.create` table, an `Array.make`/`init`, a `Bytes`, `Buffer`,
+`Queue`, `Stack`, `Weak` or `Ephemeron`, or a record literal. On `fba0a27b` it prints 150 lines: 112
+mutable cells and tables, one `Bytes.init` (`Lit.ident_table`, written once at start-up and only read, so
+a constant), and 37 record literals, of which 8 have a type with a `mutable` field (checked by
+`recmut`-style lookup of `mutable <field>` in the same file; the 29 others are constant records:
+criteria, policies, default configurations, sentinels). The review's 56 counted `ref`s; the table below
+has 121 entries because it counts tables, arrays and mutable records too, and `bin/`.
+
+Classes: **config** (set once at start-up, from the CLI or the environment, read during the solve),
+**solve** (per-solve state: changes during a solve and describes it), **stat** (a counter or statistic,
+written by the solver, read by a report or a test), **hook** (a test hook or a callback another module
+installs), **cache** (scratch buffers and memo tables whose contents change no output), **const**
+(mutable by type, never mutated after initialisation).
+
+| Module | Binding (line on `fba0a27b`) | Class | Note |
+|---|---|---|---|
+| proof/checker | `cached` 44 | cache | the resolved veripb path |
+| proof/deadline | `armed` 59, `on_reached` 80, `poll_armed` 147 | hook | the CLI installs the stop and its action |
+| proof/deadline | `every` 66, `poll_every` 152 | config | the tick periods |
+| proof/deadline | `left` 67, `poll_left` 153 | solve | their countdowns |
+| proof/encoding | `row_sink` 434, `opb_comments` 445, `e2e_request` 453 | config | read by `create` only |
+| proof/encoding | `order_width_limit` 875, `direct_values_limit` 876, `width_warn_threshold` 882, `bits_above` 930, `encoding_budget` 1131, `alldiff_rows` 3530, `alldiff_threshold` 3540 | config | CLI and `BAGUETTE_*`; some read before `create` (`Compile`'s eligibility checks) |
+| proof/encoding | `warn_sink` 886 | hook | where a width warning goes (stderr; a test's buffer) |
+| proof/encoding | `heap_limit_mb` 1134 | config | the process's heap cap; the Gc alarm that enforces it is process-wide |
+| proof/encoding | `live` 590 | solve | the encoding being built, for the heap guard's message and `alldiff_per_value` |
+| proof/encoding | `base_heap` 1224, `base_major` 1225, `forced_at` 1238, `forcing` 1267, `refusing` 1395, `alarm` 1431, `resident_offset` 1450, `reserved_words` 1614, `row_check_floor` 1754, `row_held` 1758 | solve | the heap guard's state, one per process by nature (one heap, one Gc alarm) |
+| proof/encoding | `resource_exit` 1394 | hook | what a refusal does (exit 5; a test's exception) |
+| proof/lit | `int_scratch` 111 | cache | a 24-byte buffer |
+| proof/lit | `ident_table` 50 | const | `Bytes.init` at start-up |
+| proof/opb | `row_buf` 287 | cache | the row writer's buffer |
+| proof/text | `names` 137 | cache | the name-prefix cache (content-only, D-0209) |
+| proof/text | `dummy` 131 | const | the empty slot |
+| proof/writer | `emit_clock` 524 | config | `--stats`'s emission timing |
+| proof/writer | `emit_us` 525, `emit_lines` 526 | stat | |
+| proof/writer | `e2e_soli` 803 | hook | `--e2e`'s solution renderer |
+| core/analysis | `memo_entries` 1337, `memo_ints` 1338 | stat | |
+| core/analysis | `scratch` 1457 | cache | the cut's marks, reset per use |
+| core/domain | `popcount8` 143 | const | a table |
+| core/domain | `forks` 576 | stat | |
+| core/engine | `runs` 229, `wakes` 230, `masked_wakes` 231 | stat | the run counters |
+| core/engine | `wake_scratch` 1478 | cache | |
+| core/explanation | `hashcons` 475, `share_from` 871 | config | `BAGUETTE_HASHCONS`; the sharing threshold (a test lowers it) |
+| core/explanation | `hid_counter` 483, `lit_pool` 798, `pair_pool` 826, `table` 863, `hc_by_level` 873, `hc_hi` 874, `intern_below` 1097, `cited_rows` 1098, `marks` 1512 | solve | the hash-consing table and its satellites (stage 3) |
+| core/explanation | `producer` 928, `producer_name` 929 | solve + hook | which propagator is building, for the stats |
+| core/explanation | `hc_by` 931, `born` 1484, `reforced` 1521, `reforced_emit` 1522, `released` 1523 | stat | `BAGUETTE_MEMO_STATS` |
+| core/justify | `ms_lookups` 303, `ms_hits` 304, `ms_line_hits` 305, `ms_level_misses` 306 | stat | `BAGUETTE_MEMO_STATS` |
+| core/justify | `serials` 439 | solve | numbers each `ctx`, so a memo line names its writer; process-wide on purpose (two ctx must differ) |
+| core/learn | `minimisation` 364 | config | `BAGUETTE_MINIMISE` |
+| core/learn | `min_stats` 409, `min_diag` 468 | stat | `BAGUETTE_MINIMISE_STATS`, `BAGUETTE_DIAG` (records with mutable fields) |
+| core/oracle | `oracle_nodes` 152, `oracle_checks` 153, `oracle_tuples` 154, `oracle_skipped` 155, `oracle_checked` 164, `oracle_unobliged` 165 | stat | `BAGUETTE_CONSISTENCY` |
+| core/probe | `current` 126, `time_limit` 144, `budget_override` 171 | config | `BAGUETTE_PROBE`, the CLI's limit, a test's budget |
+| core/probe | `last` 232 | stat | the last probe's census |
+| core/propagator | `pass_counters` 298 | stat | |
+| core/reason | `materialisations` 128 | stat | |
+| core/retention | `trace_every` 783, `trace_heap` 788 | config | `BAGUETTE_RETENTION_TRACE*` |
+| core/search | `staged_orders` 1377, `staged_cache` 1381, `sequence_phases` 1395 | cache | ephemerons keyed by the order closure |
+| core/store | `dummy_entry` 311 | const | a sentinel |
+| core/prop/alldiff | `pair_builds` 798, `root_hole_cancels` 1057, `deep_hole_cancels` 1058, `memo_hits` 1222, `quiet_skips` 1935, `hall_free_skips` 2001 | stat | |
+| core/prop/alldiff | `amo_reuse` 799 | hook | test_endtoend's D-0216 lane |
+| core/prop/element | `For_tests.break_hole_facts` 1181 | hook | D-0296 |
+| core/prop/linear | `mins_scratch` 224 | cache | |
+| core/prop/linear | `term_share` 248 | solve | the shared-term table of one compile |
+| core/prop/pb | `scratch` 319, `interned` 446 | cache | a run's scratch; the interned literal arrays |
+| flatzinc/arith_aux | `mode` 53, `bits_above` 55 | config | `BAGUETTE_ARITH_SPLIT`, `--bits-above` for the builder |
+| flatzinc/builder | `builtin_names` 201 | const | filled at initialisation |
+| flatzinc/parser | `tick` 44 | hook | the deadline's tick |
+| bin/main | `Timing.on`, `main_start`, `startup`, `phases`, `emit_us`, `emit_lines`, `have_emit`, `current` 1055-1102 | stat | `--stats`'s phase timing |
+| bin/main | `proof_ended` 1558, `stop_fired_at` 2019, `deadline_ended` 2026 | solve | the run's ending, read by the signal handler |
+
+Totals: config 24, solve 29, stat 42, hook 9, cache 12, const 5, 121 in all (`producer_name` is counted as solve).
