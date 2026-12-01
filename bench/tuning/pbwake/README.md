@@ -9,6 +9,7 @@ The record is D-0300 in `docs/DECISIONS.md`. Runs, binaries and tables: `/cluste
 | `a.lst`, `b.lst` | D-0287's 72 instances (part A) and D-0286's 81 (part B) |
 | `mkjobs.py`, `job.sh`, `pidexec.sh`, `sched.sh` | the campaign: part A arms `off`, `offb`, `pw` (`BAGUETTE_PB_WAKE=slack`), `pwt` (`pw` with `BAGUETTE_PRIORITY=two`); part B arms `off`, `offb`, `root`, `yld` (`BAGUETTE_PROBE=yield`); `off` and `offb` shared by the 60 instances of both sets; both modes, 300 s, interleaved; started under 60 solver and checker processes of user arthur, at most 24 at once, the total held under 88; each run's `.pid` is the PID of its `timeout` |
 | `analyse.py`, `tables.md` | the tables and the coordinator's rule (no verified answer lost beyond the `off`/`offb` floor; a solved-instance gm under 0.97 with an interval below 1, in both modes) |
+| `supp.py`, `supp.md` | the pass's own numbers the campaign did not record (it ran without `BAGUETTE_PROBE_STATS`): the instances `off` solves in under 20 s rerun under `root` and `yield` with the census, and the pass alone on the 81 under `yield` |
 | `checks.sh` | the branch's checks, then the model suites under the new switch values with `BAGUETTE_DEBUG=1` |
 
 ```sh
