@@ -40846,3 +40846,192 @@ a property of probing (other root domains, another first solution), every proof 
 text): build clean, runtest 6 499 ok, 0 FAIL, peak 180 MB, `run_model_tests.sh` 307 passed.
 **Revert**: `git revert` of the `M19-config-T16`/`T17` commits of `wave147-pbwake`; with both switches unset nothing
 moves (`all` and `off` are byte-identical to main: the ten `.pbp` above, the diff lane, determinism).
+
+## D-0301  [AUTONOME] `BAGUETTE_MINIMISE=rec`, `BAGUETTE_PRIORITY=two` and both on the 400 held-out instances, one interleaved campaign with an `off-b` floor: none is a candidate default. Each gains a few complete answers above the floor and is faster on the median instance it solves (0.90 to 0.98), but no time interval excludes 1; `rec+two` wins the incumbents (share 0.55) and is not additive in time
+
+**Status**: DONE (agent-compare, branch `wave148-compare5`, measurement only, no `lib/` or `bin/` change). Measured
+2026-12-01 04:09 to 13:14 UTC on fataepyc-06. Scripts, tables and runs: `/cluster/arthur/baguette-results/compare5/`
+(README first). Why: D-0292 (`rec`, 80 instances) and D-0287 (`two`, 72 instances) left both switches the closest to
+paying on samples too small to conclude; the user's standing question (2026-11-30) is why these techniques do not pay.
+
+### 1. Set, files, binary
+
+- D-0252's 400 held-out instances; D-0267's re-flattened files (mznlib unchanged since `d3874fc8`, no re-flatten).
+- Binary: `make release` of origin/main `87cf2574`, md5 `cdb9129b` (`cdb9129b5c1ca87b608b23ba4883bece`); it contains
+  D-0287 (merge `e858a83e`) and D-0286.
+- Smoke (`smoke.txt`, 2 000 nodes, three instances): every arm exits 0 (the settings are accepted), `off` and `off-b`
+  identical counters, each switch different counters, the `.opb` identical across arms, 15 proofs VERIFIED.
+
+### 2. Method and the rule (README, written before the runs)
+
+Arms `off` and `off-b` (`BAGUETTE_MINIMISE=off`, `BAGUETTE_PRIORITY=off`: the default), `rec`, `two`, `rec+two`, each
+`--no-proof` and with proof, 4 000 runs, each instance's ten adjacent, arm order rotated, mode order alternated; D-0294's
+settings (300 s, scope `MemoryMax=32G`, veripb 3 600 s, proofs deleted once checked), at most 40 of mine, launches paused
+at 88 `main*` + `veripb` of user arthur (agent-pbwake's campaign and lanes beside it; the count ran 30 to 87, load to 101).
+D-0294's measures (1) to (5) and thresholds for "worse". An arm is a CANDIDATE DEFAULT iff in BOTH modes: (1) net >=
+-floor; (2) geometric-mean time ratio < 0.97 with the 95 % bootstrap interval's upper end below 1; not WORSE on (3), (4),
+(5).
+
+### 3. Without proof (400 instances, `tables.md`)
+
+(400 instances)
+
+| arm | complete | verified | incumbent only | share vs off | wins/losses | (1) complete +/- | net |
+|---|---|---|---|---|---|---|---|
+| off | 106 | - | 237 | 0.500 | 0+/0- | +0/-0 | +0 |
+| off-b | 106 | - | 239 | 0.497 | 26+/28- | +0/-0 | +0 |
+| rec | 110 | - | 230 | 0.516 | 130+/117- | +10/-6 | +4 |
+| two | 105 | - | 234 | 0.517 | 105+/91- | +6/-7 | -1 |
+| rec+two | 110 | - | 229 | 0.546 | 141+/104- | +12/-8 | +4 |
+
+floor |net(off-b)| = 0
+
+(2) both complete: geometric-mean ratio arm/off, 95 % bootstrap interval
+
+| arm | solve time | instructions |
+|---|---|---|
+| off-b | 1.024 [0.995, 1.055] n=106 | 1.000 [1.000, 1.000] n=106 |
+| rec | 0.979 [0.813, 1.175] n=100 | 0.947 [0.796, 1.135] n=100 |
+| two | 0.906 [0.798, 1.023] n=99 | 0.895 [0.787, 1.008] n=99 |
+| rec+two | 0.920 [0.781, 1.088] n=98 | 0.898 [0.764, 1.061] n=98 |
+
+(3) optimisation instances neither completes: share of wins on the best objective at 300 s
+
+| arm | instances | wins/losses/ties | share |
+|---|---|---|---|
+| off-b | 274 | 10/5/259 | 0.509 |
+| rec | 267 | 85/80/102 | 0.509 |
+| two | 268 | 65/66/137 | 0.498 |
+| rec+two | 263 | 94/70/99 | 0.546 |
+
+(4) stops on resources
+
+| arm | exit 5 (heap budget) | rc 137 (memory scope) | outer timeout rc 124 |
+|---|---|---|---|
+| off | 6 | 0 | 0 |
+| off-b | 6 | 0 | 0 |
+| rec | 6 | 0 | 1 |
+| two | 6 | 0 | 0 |
+| rec+two | 6 | 0 | 1 |
+
+complete answers gained (+) and lost (-) against off:
+- off-b: none
+- rec: +2011_depot-placement_ts225_6 (depot-placement, MIN); +2013_ghoulomb_4-9-10 (ghoulomb, MIN); +2014_fillomino_7x7_0 (fillomino, SAT); +2017_mario_mario_medium_1 (mario, MAX); +2017_steelmillslab_bench_19_5 (steelmillslab, MIN); +2021_pentominoes-zayenz_size_10_tiles_10_seed_17_strategy_target (pentominoes-zayenz, SAT); +2021_perfect_square_195 (perfect_square, SAT); +2023_evm-super-compilation_isolated_block_6_0_input (evm-super-compilation, MIN); +2023_kidney-exchange_3_20_0.30_4 (kidney-exchange, MAX); +2025_products-and-shelves_ps-25-01 (products-and-shelves, MIN); -2011_costas-array_16 (costas-array, SAT); -2011_pentominoes_07 (pentominoes, SAT); -2013_l2p_l2p13 (l2p, MIN); -2013_pentominoes-int_07 (pentominoes-int, SAT); -2016_elitserien_handball20 (elitserien, MIN); -2023_sudoku_fixed_sudoku_p20 (sudoku_fixed, SAT)
+- two: +2011_depot-placement_ts225_6 (depot-placement, MIN); +2013_ghoulomb_4-9-10 (ghoulomb, MIN); +2013_l2p_l2p2 (l2p, MIN); +2015_p1f_15 (p1f, MIN); +2017_steelmillslab_bench_19_5 (steelmillslab, MIN); +2023_evm-super-compilation_isolated_block_6_0_input (evm-super-compilation, MIN); -2012_filters_ewf_1_1 (filters, MIN); -2012_tpp_tpp_7_5_20_1 (tpp, MIN); -2013_pentominoes-int_04 (pentominoes-int, SAT); -2013_pentominoes-int_07 (pentominoes-int, SAT); -2016_filters_ewf_1_2 (filters, MIN); -2017_steelmillslab_bench_13_0 (steelmillslab, MIN); -2023_sudoku_fixed_sudoku_p20 (sudoku_fixed, SAT)
+- rec+two: +2013_ghoulomb_4-9-10 (ghoulomb, MIN); +2013_l2p_l2p2 (l2p, MIN); +2014_fillomino_7x7_0 (fillomino, SAT); +2015_p1f_15 (p1f, MIN); +2017_ma-path-finding_ins_g16_p10_a20 (ma-path-finding, MIN); +2017_steelmillslab_bench_19_5 (steelmillslab, MIN); +2018_seat-moving_sm-20-20-00 (seat-moving, MIN); +2019_fox-geese-corn_foxgeesecorn_54 (fox-geese-corn, MAX); +2019_kidney-exchange_3_25_0.20_3 (kidney-exchange, MAX); +2023_evm-super-compilation_isolated_block_6_0_input (evm-super-compilation, MIN); +2023_kidney-exchange_3_20_0.30_4 (kidney-exchange, MAX); +2025_products-and-shelves_ps-25-01 (products-and-shelves, MIN); -2011_pentominoes_07 (pentominoes, SAT); -2012_filters_ewf_1_1 (filters, MIN); -2013_nonogram_dom_10 (nonogram, SAT); -2013_pentominoes-int_04 (pentominoes-int, SAT); -2013_pentominoes-int_07 (pentominoes-int, SAT); -2017_steelmillslab_bench_13_0 (steelmillslab, MIN); -2017_steelmillslab_bench_16_10 (steelmillslab, MIN); -2023_sudoku_fixed_sudoku_p20 (sudoku_fixed, SAT)
+
+rule, rec, --no-proof: (1) net +4, floor 0 [ok]; (2) time 0.979 [0.813, 1.175] n=100 [FAILS]; (3) share 0.509 against off-b 0.509 [ok]; (4) 6 against 6 [ok] => fails this mode
+
+rule, two, --no-proof: (1) net -1, floor 0 [FAILS]; (2) time 0.906 [0.798, 1.023] n=99 [FAILS]; (3) share 0.498 against off-b 0.509 [ok]; (4) 6 against 6 [ok] => fails this mode
+
+rule, rec+two, --no-proof: (1) net +4, floor 0 [ok]; (2) time 0.920 [0.781, 1.088] n=98 [FAILS]; (3) share 0.546 against off-b 0.509 [ok]; (4) 6 against 6 [ok] => fails this mode
+
+### 4. With proof
+
+(400 instances)
+
+| arm | complete | verified | incumbent only | share vs off | wins/losses | (1) complete +/- | net |
+|---|---|---|---|---|---|---|---|
+| off | 89 | 84 | 246 | 0.500 | 0+/0- | +0/-0 | +0 |
+| off-b | 90 | 85 | 244 | 0.495 | 23+/27- | +1/-0 | +1 |
+| rec | 92 | 87 | 240 | 0.492 | 116+/122- | +9/-6 | +3 |
+| two | 92 | 87 | 240 | 0.534 | 102+/75- | +5/-2 | +3 |
+| rec+two | 91 | 88 | 242 | 0.552 | 140+/98- | +9/-5 | +4 |
+
+floor |net(off-b)| = 1
+
+(2) both complete: geometric-mean ratio arm/off, 95 % bootstrap interval
+
+| arm | solve time | instructions |
+|---|---|---|
+| off-b | 1.004 [0.974, 1.036] n=84 | 1.000 [1.000, 1.000] n=84 |
+| rec | 0.931 [0.814, 1.081] n=78 | 0.921 [0.811, 1.062] n=78 |
+| two | 0.902 [0.785, 1.019] n=82 | 0.906 [0.787, 1.029] n=82 |
+| rec+two | 0.955 [0.816, 1.132] n=79 | 0.973 [0.834, 1.152] n=79 |
+
+(3) optimisation instances neither completes: share of wins on the best objective at 300 s
+
+| arm | instances | wins/losses/ties | share |
+|---|---|---|---|
+| off-b | 286 | 6/12/268 | 0.490 |
+| rec | 280 | 78/93/109 | 0.473 |
+| two | 283 | 68/56/159 | 0.521 |
+| rec+two | 280 | 99/71/110 | 0.550 |
+
+(4) stops on resources
+
+| arm | exit 5 (heap budget) | rc 137 (memory scope) | outer timeout rc 124 |
+|---|---|---|---|
+| off | 6 | 0 | 0 |
+| off-b | 6 | 0 | 0 |
+| rec | 6 | 0 | 0 |
+| two | 6 | 0 | 0 |
+| rec+two | 6 | 0 | 0 |
+
+(5) proofs
+
+| arm | complete answers | VERIFIED | unverified | REJECTED | veripb time ratio | proof size ratio |
+|---|---|---|---|---|---|---|
+| off | 89 | 84 | 5 | 0 |  |  |
+| off-b | 90 | 85 | 5 | 0 | 1.013 [0.990, 1.038] n=84 | 1.000 [1.000, 1.000] n=84 |
+| rec | 92 | 87 | 5 | 0 | 0.951 [0.829, 1.106] n=78 | 0.921 [0.815, 1.056] n=78 |
+| two | 92 | 87 | 5 | 0 | 0.902 [0.781, 1.026] n=82 | 0.912 [0.794, 1.032] n=82 |
+| rec+two | 91 | 88 | 3 | 0 | 0.971 [0.825, 1.155] n=79 | 0.977 [0.840, 1.153] n=79 |
+
+complete answers gained (+) and lost (-) against off:
+- off-b: +2025_mondoku_12-12-8 (mondoku, MIN)
+- rec: +2011_depot-placement_ts225_6 (depot-placement, MIN); +2011_solbat_sb_13_13_5_3 (solbat, SAT); +2012_filters_ewf_1_1 (filters, MIN); +2013_nonogram_dom_10 (nonogram, SAT); +2016_java-auto-gen_binpack_11 (java-auto-gen, MIN); +2016_maximum-dag_25_06 (maximum-dag, MAX); +2017_steelmillslab_bench_19_5 (steelmillslab, MIN); +2021_opt-cryptoanalysis_r4 (opt-cryptoanalysis, MIN); +2025_products-and-shelves_ps-25-01 (products-and-shelves, MIN); -2011_costas-array_16 (costas-array, SAT); -2013_l2p_l2p13 (l2p, MIN); -2017_steelmillslab_bench_16_10 (steelmillslab, MIN); -2019_rotating-workforce_Example1242 (rotating-workforce, SAT); -2021_ATSP_instance10_0p25 (ATSP, MIN); -2026_sdn-chain_d26n600-5 (sdn-chain, MIN)
+- two: +2011_depot-placement_ts225_6 (depot-placement, MIN); +2011_solbat_sb_13_13_5_3 (solbat, SAT); +2016_elitserien_handball20 (elitserien, MIN); +2023_evm-super-compilation_isolated_block_6_0_input (evm-super-compilation, MIN); +2025_mondoku_12-12-8 (mondoku, MIN); -2016_filters_ewf_1_2 (filters, MIN); -2017_steelmillslab_bench_13_0 (steelmillslab, MIN)
+- rec+two: +2011_pentominoes_05 (pentominoes, SAT); +2016_java-auto-gen_binpack_11 (java-auto-gen, MIN); +2016_maximum-dag_25_06 (maximum-dag, MAX); +2017_steelmillslab_bench_19_5 (steelmillslab, MIN); +2018_seat-moving_sm-20-20-00 (seat-moving, MIN); +2020_pentominoes_05 (pentominoes, SAT); +2023_evm-super-compilation_isolated_block_6_0_input (evm-super-compilation, MIN); +2025_mondoku_12-12-8 (mondoku, MIN); +2025_products-and-shelves_ps-25-01 (products-and-shelves, MIN); -2013_l2p_l2p13 (l2p, MIN); -2016_filters_ewf_1_2 (filters, MIN); -2017_steelmillslab_bench_13_0 (steelmillslab, MIN); -2017_steelmillslab_bench_16_10 (steelmillslab, MIN); -2021_ATSP_instance10_0p25 (ATSP, MIN)
+
+rule, rec, with proof: (1) net +3, floor 1 [ok]; (2) time 0.931 [0.814, 1.081] n=78 [FAILS]; (3) share 0.473 against off-b 0.490 [ok]; (4) 6 against 6 [ok]; (5) ok => fails this mode
+
+rule, two, with proof: (1) net +3, floor 1 [ok]; (2) time 0.902 [0.785, 1.019] n=82 [FAILS]; (3) share 0.521 against off-b 0.490 [ok]; (4) 6 against 6 [ok]; (5) ok => fails this mode
+
+rule, rec+two, with proof: (1) net +4, floor 1 [ok]; (2) time 0.955 [0.816, 1.132] n=79 [FAILS]; (3) share 0.550 against off-b 0.490 [ok]; (4) 6 against 6 [ok]; (5) ok => fails this mode
+
+### 5. The verdict under the rule
+
+| arm | no proof: (1) net / floor, (2) time [interval], (3) share / off-b | with proof: same, and (5) | candidate |
+|---|---|---|---|
+| rec | +4 / 0, 0.979 [0.813, 1.175], 0.509 / 0.509 | +3 / 1, 0.931 [0.814, 1.081], 0.473 / 0.490, not worse | no: (2) |
+| two | -1 / 0 (fails), 0.906 [0.798, 1.023], 0.498 / 0.509 | +3 / 1, 0.902 [0.785, 1.019], 0.521 / 0.490, not worse | no: (1) without proof, (2) |
+| rec+two | +4 / 0, 0.920 [0.781, 1.088], 0.546 / 0.509 | +4 / 1, 0.955 [0.816, 1.132], 0.552 / 0.490, not worse | no: (2) |
+
+**No arm is a candidate default; nothing changes.** The binding criterion is (2): every arm's time interval crosses 1.
+
+### 6. Why they do not pay (the user's question), families, additivity
+
+**What each gains.** Every arm keeps the resource stops of `off` (6 heap-budget stops each, none killed by the memory
+scope) and every proof checkable (no rejection, 3 to 5 unverified at veripb's 3 600 s against 5). Above the floor, each
+gains 3 to 4 complete answers in a mode, but the gains are mostly the same few edge instances (depot-placement ts225_6,
+ghoulomb 4-9-10, steelmillslab bench_19_5, evm-super-compilation block_6_0, products-and-shelves ps-25-01, mondoku
+12-12-8), and each also loses 2 to 8 (filters ewf_1_1/1_2, steelmillslab bench_13_0, l2p13, costas-array 16,
+pentominoes-int, sudoku p20). On the instances both complete, the geometric-mean time is 0.90 to 0.98 of `off`'s,
+with intervals from about 0.78 to 1.18: the median instance is faster, and the spread across instances is wider than the
+gain. That is the answer to "why they do not pay" on this set: a 2 to 10 % saving per node on an instance that the
+search tree, not the node cost, decides; the trees change under either switch (wins/losses 102+/75- to 141+/104-
+against `off-b`'s 23+/27-), so each switch moves many instances both ways and the net is small.
+
+**Where each wins and loses most** (sum of verdicts against `off`, the family's instances in brackets):
+
+- `rec`: wins team-assignment, kidney-exchange, lot-sizing, tiny-cvrp, pattern-set-mining, smelt, test-scheduling (+3/3
+  each in one mode or both); loses spot5, sdn-chain, stochastic-vrp, java-routing, pentominoes (-3/3). Families won/lost
+  60/61 without proof, 56/59 with proof: no lean.
+- `two`: wins kidney-exchange, physician-scheduling, celar, nside (+3/3), cargo, nonogram, tpp; loses java-routing (-3/3),
+  cyclic-rcpsp, filters, pentominoes-int, rectangle-packing, ship-schedule, traveling-tppv, concert-hall-cap, vaccine (-2).
+  Families won/lost 46/37 and 53/35: `two` leans favourable, by its cheaper node on global-heavy models (D-0287).
+- `rec+two`: wins fast-food, seat-moving, team-assignment, test-scheduling, fox-geese-corn, celar (+3/3); loses spot5,
+  sdn-chain, yumi-static (-3/3), depot-placement, filters, amaze, l2p, openshop (-2). Families won/lost 61/50 and 71/51,
+  the best incumbent share of the campaign (0.546 and 0.552 against `off-b`'s 0.509 and 0.490).
+
+**Is `rec+two` additive?** Not in time: on the instances all four complete, `rec` 0.984 and `two` 0.927 multiply to
+0.912 against `rec+two`'s 0.900 without proof (additive), but 0.931 x 0.887 = 0.826 against 0.898 with proof (a third of
+the product's gain). Not in answers: +4 and -1 make +3 against +4 without proof; +3 and +3 make +6 against +4 with
+proof. It is the only arm better than the floor on incumbents in both modes, which the rule does not reward.
+
+**What would make one pay.** `two`'s time interval misses 1 by 0.02 in both modes (upper ends 1.023 and 1.019), on 99 and
+82 instances: a larger set, or one weighted toward global-heavy families, would decide it; `rec`'s and `rec+two`'s
+intervals are too wide (to 1.18) for that.
+
+**Revert**: nothing to revert (no default changed, no code changed).
