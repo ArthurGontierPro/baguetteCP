@@ -30,7 +30,7 @@ CAP := $(if $(filter none unlimited 0,$(MEM_CAP_KB)),:,ulimit -v $(MEM_CAP_KB)) 
 # Passed down so a script invoked from a recipe agrees with the recipe.
 export BAGUETTE_MEM_CAP_KB = $(MEM_CAP_KB)
 
-.PHONY: build release test unit models models-free scp check fmt fmt-check lint determinism unlimit selftests clean proof bootstrap bench diff scaling factor e2e sym
+.PHONY: build release release-flambda test unit models models-free scp check fmt fmt-check lint determinism unlimit selftests clean proof bootstrap bench diff scaling factor e2e sym
 
 build:
 	dune build
@@ -51,6 +51,18 @@ build:
 release:
 	dune build --root . --profile release --build-dir _build_release bin/main.exe
 	@md5sum _build_release/default/bin/main.exe
+
+# M20-pernode-T3 (D-0302). The same release profile built on the FLAMBDA switch, where the
+# root `dune` file's -O3 takes effect: 8.6 % fewer instructions than `make release` in geometric
+# mean on twelve lane instances, same stdout, .opb and .pbp, a 15 MB binary where release is 9 MB
+# and a 15 s build where release is 6 s. Its own build directory, so it fights neither `_build/` nor
+# `_build_release/`. The switch: `scripts/bootstrap.sh --flambda`. On the plain switch -O3 is
+# ignored without a word, so `make release` writes the bytes it wrote before.
+#
+#   make release-flambda   ->   _build_release_flambda/default/bin/main.exe
+release-flambda:
+	opam exec --switch=baguette-flambda -- dune build --root . --profile release --build-dir _build_release_flambda bin/main.exe
+	@md5sum _build_release_flambda/default/bin/main.exe
 
 unit:
 	$(CAP) dune runtest --force
@@ -169,7 +181,7 @@ bootstrap:
 
 clean:
 	dune clean
-	rm -rf test/out _build_release
+	rm -rf test/out _build_release _build_release_flambda
 
 # Measurement, deliberately NOT a dependency of `check`: a benchmark that gates a
 # commit becomes a flaky test. M3-T5. Pass arguments through, e.g.

@@ -200,6 +200,12 @@ own lock, so it does not fight the dev `_build/`, and `dune build`, `make check`
   gate. The scaling lane's baseline was measured on dev: compare a release run only with a release
   run.
 - **Every series records the binary's md5** (`make release` prints it), and says it is release.
+- **The flambda build** (M20-pernode-T3, D-0302). `make release-flambda` builds the same release
+  profile on the `baguette-flambda` switch (`scripts/bootstrap.sh --flambda`), where the root `dune`
+  file's `-O3` takes effect: 8.6 % fewer instructions than `make release` in geometric mean on twelve
+  lane instances, same stdout, `.opb` and `.pbp`, into `_build_release_flambda/`. On the `baguette`
+  switch `-O3` is ignored and `make release` writes the bytes it wrote before. `bench/series/run_series.sh`
+  still builds on `baguette`; whether the series move to the flambda binary is D-0302's open question.
 
 ## 9. The end-to-end lane (M14-e2e-verification-T2, D-0176)
 

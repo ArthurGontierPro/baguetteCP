@@ -1,0 +1,12 @@
+; M20-pernode-T3 (D-0302). The RELEASE profile (`make release`, D-0171) asks for flambda's
+; -O3. Built on a flambda switch (`make release-flambda`, `scripts/bootstrap.sh --flambda`)
+; that is 8.6 % fewer instructions than `make release` in geometric mean on twelve lane
+; instances under both searches with and without proof, 3.8 to 12.0 % per run, and the same
+; stdout, .opb and .pbp on every test model. On the plain `baguette` switch ocamlopt ignores
+; -O3 without a word and writes the same bytes as before. The dev profile, which `dune
+; build`, `make check` and the gate use, is untouched.
+
+(env
+ (release
+  (ocamlopt_flags
+   (:standard -O3))))

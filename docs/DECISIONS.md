@@ -40514,3 +40514,154 @@ under the knob (307 models x 12 values of K, `sweep2/`): 3 684 runs, every one e
 `ccbc505c` (Justify, the one-shot poll, the conflict lines' landing, the test), `9ef1ad8f` and `b14ba88e` (the trace's
 polls and how its stop leaves, the lift's poll, D-0278's test), `8729ec17` (PB analysis's lookups). Revert `b14ba88e`
 with `9ef1ad8f`; the others revert alone.
+
+## D-0302  M20-pernode-T3, what was left: flambda -O3 is 8.6 % fewer instructions than `make release` in geometric mean (3.8 to 12.0 % per run), byte-identical, kept as `make release-flambda` on a second switch; bounds checks dropped in `Linear.propagate` and `Store.push_hist`, 1.1 % more, byte-identical; the GC parameters are measured and left as they are
+
+**Status**: DONE (agent-flambda, branch `wave150-flambda`). Measured 2026-12-01 on fataepyc-06 at load 75 to 85, in
+user-mode instructions (`perf stat -e instructions:u`), never in wall time. Scripts, per-run tables and the proposed
+`engine.ml` hunk: `/cluster/arthur/baguette-results/flambda/` (`tables.txt` holds every comparison below, run by run).
+
+### 1. Method
+
+TWELVE diff-lane instances at their lane node budget (`BAGUETTE_NODE_LIMIT`, `bench/diff/corpus.tsv`): QR48, QR72,
+parity-learning 48_24_6.2, opd 08_28_14, rcpsp_12, perfect_square_102, bacp-22, amaze 2012-06-29, filters dct_2_2,
+grid-colouring 13_11, tc-graph-color k5_05, diameterc-mst. FOUR modes each: `--fixed-search` and the default free search,
+each with `--proof` and with `--no-proof`. So 48 runs per binary, under `ulimit -v 4000000` (the lane's cap), 6 at a time.
+Each run's stdout, `.opb` and `.pbp` are hashed, and every comparison below found them equal ("byte-identical" means
+this). The criterion of the task: adopt what gains at least 1 % in geometric mean with no run worse by more than 1 %.
+
+The IDENTITY RUN (`idrun.sh`): every `test/models/*.fzn` (307) and `test/scp/*.scp` (25) under `--fixed-search`, the
+default search and `--fixed-search --bits-above none`, all with `--proof`, so 996 runs per binary, exit code and md5 of
+stdout, `.opb` and `.pbp`. The final release binary on the `baguette` switch (md5 `29620cef`) and the final flambda
+binary (`3da1162c`) each give the same 996 lines as main's release binary (`cdb9129b`): 0 differences, every run exit 0.
+
+### 2. Flambda
+
+The `baguette` switch is not flambda (`ocamlopt -config`: `flambda: false`), so a SECOND switch was made,
+`baguette-flambda` (`ocaml-variants.5.1.1+options` with `ocaml-option-flambda`, and dune 3.24.2 as on `baguette`, the
+only package the solver needs). The `baguette` switch was not touched. Each variant was built from main's source with the
+release profile, the flags through `OCAMLPARAM`, into its own build directory (build time at `-j 8` at load 80).
+
+| variant | binary | build | instructions, geometric mean of 48 | worst run | best run |
+|---|---|---|---|---|---|
+| main, `make release` (`baguette`) | 9.1 MB | 6 s | (base) | | |
+| flambda, no flag (-O1) | 12.2 MB | 9 s | -2.6 % | +2.5 % | -6.4 % |
+| **flambda `-O3`** | **15.0 MB** | **15 s** | **-8.5 %** | **-3.7 %** | **-11.9 %** |
+| `-O3 -unbox-closures` | 15.7 MB | 20 s | -8.0 % | -1.7 % | -12.4 % |
+| `-O3 -unbox-closures -inline 200` | 18.3 MB | 26 s | -8.0 % | -1.0 % | -12.5 % |
+| `-O3 -unboxed-types` | the `-O3` binary, same md5 | | | | |
+
+By mode, `-O3`: fixed search -7.1 % without proof and -10.4 % with, free search -6.5 % and -10.0 %. The proof side
+gains most, the writer and the justification being the code with the most small cross-module calls. Peak RSS +8 % in
+geometric mean on these runs (20 to 120 MB), which is the 6 MB of larger text mapped: it does not grow with the run.
+Float-free code did not move: every artefact is the same.
+
+So `-O3` alone is taken: the extra flags cost build time and size and gain nothing more in the mean.
+
+WHAT IS ADOPTED. A root `dune` file sets `(env (release (ocamlopt_flags (:standard -O3))))`. On the `baguette` switch
+ocamlopt ignores `-O3` WITHOUT A WARNING (checked on 5.1.1: rc 0, no output) and `make release` writes the same bytes
+as without the file (same md5, checked). The dev profile, `dune build`, `make check` and the gate are untouched.
+`make release-flambda` builds the release profile on `baguette-flambda` (`opam exec --switch=baguette-flambda`) into
+`_build_release_flambda/`; `scripts/bootstrap.sh --flambda` makes the switch (about ten minutes); `scripts/README.md`
+section 8 says both. With the code of section 3, the flambda binary is 8.6 % fewer instructions than `make release`
+of the same commit (fixed -7.2 / -10.5 %, free -6.6 / -10.1 %, worst run -3.8 % perfect_square fixed no proof, best
+-12.0 %) and 9.6 % fewer than main's release binary.
+
+THE SCALING LANE (`scripts/scaling_lane.sh --report`, its baseline is the dev profile's, so the two binaries are
+compared with each other only and nothing is ratcheted): the late segment's instructions per node, release
+(`29620cef`) to flambda (`3da1162c`): QR72 no proof 2 276 330 -> 2 080 571 (-8.6 %), with proof 3 354 691 -> 2 987 690
+(-10.9 %), rcpsp_11 5 408 897 -> 5 059 505 (-6.5 %), parity-learning 1 534 782 -> 1 410 763 (-8.1 %), with proof
+4 060 600 -> 3 603 785 (-11.3 %). The growth (late - early) falls by 5.7 to 11.4 % on every line: flambda makes no
+per-node cost grow with the database.
+
+LEFT TO THE ORCHESTRATOR. The series and every harness build on the `baguette` switch: `bench/series/run_series.sh`
+line 99 runs `dune build --root . --profile release ...` with the dune on the PATH. For a series to use the flambda
+binary, that line would run under `opam exec --switch=baguette-flambda --` (or the series would take
+`_build_release_flambda/`), the switch would have to exist on every node a series builds on (fataepyc-07 shares the home
+directory, so `~/.opam` and the switch are already there), and `bench/series/HISTORY.md` would need a row saying the
+binary changed build, since the speed column would move by about 9 % with no change to the solver. That decision is
+not taken here.
+
+### 3. Unsafe array access
+
+THE BOUND, global `-unsafe` (measurement only, not adopted): -8.3 % on the `baguette` switch (fixed -11.4 / -6.3 %,
+free -10.2 / -5.3 %, no proof / proof), and -16.7 % with `-O3` on flambda, against main's release binary. Byte-identical.
+
+WHERE. `perf record` on instructions of main's release binary and the `-unsafe` one, QR72, rcpsp_12, amaze and
+tc-graph-color, with and without proof, the samples per symbol differenced. D-0207's ranking is about per-node cost by
+family, not about bounds checks, so it was not used. The checks spread thin: no symbol holds more than 11 % of the gain.
+The largest are `Linear.prune_term`/`propagate`/`walk` (19 %, much of it `Store.get` inlined), `Engine` (heap, sort and
+wake walk, 28 %), `Pb.falsified_at` (8 %, its own reads are already unsafe since D-0226: what is left is `Store.get`),
+`Trace.emit_to_page_inner` (8 %), `Analysis.Cells.find` (5 %), `Store.push_hist` and the support walks (5 %).
+
+WHAT A KEPT DEBUG CHECK COSTS, measured: a per-access `if Debug.enabled then ...` costs as much as the bounds check it
+replaces. A first version made `Store.get`, `lo_support`, `hi_support` and the support walk unchecked with a
+BAGUETTE_DEBUG range check at each access, and `Analysis.Cells.find` likewise: +5.5 % instructions, because
+`Store.get` grew past the non-flambda inliner's threshold and was called 230 times where it had been inlined
+everywhere; with the failure moved to an `[@inline never]` function it was still +2.2 % (grid-colouring +7.5 %, its
+`Search.unfixed` loop calling `get` per variable). OCaml's check is a compare of the index against the header and a
+branch; `Debug.enabled` is a load of a global and a branch. So an unchecked read only pays where the debug check can be
+made ONCE for many reads, outside a loop, or where one checked read covers the others.
+
+ADOPTED (two sites, one comment each saying why the index is in range):
+
+- `Linear.propagate` (three loops over the row) and `Linear.prune_term`: every index is below `n = length arr`, and
+  `mins_for n` is at least `n` long; BAGUETTE_DEBUG checks the second once per run.
+- `Store.push_hist`: one checked read (`hn.(i)`) where there were five; `h` has `hn`'s length (`create`), and the row is
+  long enough once grown; BAGUETTE_DEBUG checks the length agreement.
+
+Gain: -1.10 % in geometric mean on `baguette` (fixed -1.5 / -0.6 %, free -1.6 / -0.6 %, no proof / proof; worst run
+-0.13 %, best -3.3 %), -1.20 % under flambda `-O3`. No run worse. Byte-identical (section 1).
+
+MEASURED AND NOT ADOPTED, for whoever decides:
+
+1. `Store.get`, `lo_support`, `hi_support` unchecked WITHOUT a per-access debug check: a further -1.8 % (worst -0.5 %,
+   best -3.8 %). The index is a `Var.t`, in range by construction only if no `Var.of_int` (53 call sites) mints one
+   out of range; an out-of-range read would then be memory corruption where it is today an `Invalid_argument`. A
+   debug check at a coarser place (a propagator's scope at registration in `Engine.add`) would keep BAGUETTE_DEBUG's
+   coverage of the propagators but not of search or analysis. A change to the memory-safety contract of the store: not
+   taken without the orchestrator.
+2. `engine.ml` (agent-pbwake's file this wave): `sift_min`, `sort_desc_uniq`'s loops, `heap_up`, `heap_down` unchecked,
+   with one debug check per sort (`len <= length a`) and per push (`heap_len < length heap`). A further -0.8 % (worst
+   -0.03 %, best -2.9 %), byte-identical. The hunk is `engine-unsafe-heap.patch` in the results directory, to be applied
+   once `engine.ml` is free.
+3. `pb.ml`, `trace.ml`, `justify.ml` were not touched (other sessions' files); their share is mostly `Store.get` (item 1)
+   and byte writing in `Trace.emit_to_page_inner`.
+
+### 4. GC parameters
+
+On main's release binary, under the 32 GB cap of the corpus scripts, where D-0198's default minor heap is 4 M words
+(`space_overhead` 120). Explicit `OCAMLRUNPARAM` against that default:
+
+| setting | instructions | peak RSS |
+|---|---|---|
+| `s=256k` (OCaml's own default) | +10.0 % (worst +22.3 %, rcpsp_12 free proof) | -31.9 % |
+| `s=1M` | +3.5 % | -29.9 % |
+| `s=8M` | -0.9 % (best -3.2 %) | +50.0 % |
+| `o=80` | +1.1 % | -4.7 % |
+| `o=200` | -0.8 % (best -2.3 %) | +6.0 % |
+
+No setting wins on both axes, and none by more than 1 % in instructions, so nothing is proposed and no default changes.
+Per family the spread is small (no family gains more than 3.2 % from any setting). The RSS figures are on runs of 20 to
+120 MB, where the nursery itself is a large part of the resident set; they say nothing about the large runs of D-0277,
+whose peak is live data. The same comparison also measures D-0198's choice: under the 4 GB cap (about 490 k words) a run
+costs 5.8 % more instructions than under the 32 GB cap (4 M words), for 33 % less RSS.
+
+### 5. Checks (the final source, `baguette` switch, dev profile)
+
+`dune build --root . bin/ test/` clean; `scripts/check_fmt.sh` and `scripts/check_test_widths.py` pass;
+`dune runtest --root . --force` exit 0, 6355 `ok` lines, no failure; `scripts/run_model_tests.sh` 307 models passed (and again on the order encoding and with restarts);
+`scripts/free_model_tests.sh` 307 passed, 0 failed, 0 skipped; `scripts/check_determinism.sh` 614 model runs and 8
+real-instance runs identical; `scripts/diff_lane.sh --tier all -j 4` 393 of 393 runs equal the reference, and with
+`--debug` 377 of 377 (the skips of `bench/diff/debug-skip.tsv`). Nothing re-recorded.
+
+### 6. What it costs in clarity
+
+The flambda part costs nothing in the source: one `dune` file of four lines, one Makefile target, one bootstrap option.
+It costs a second switch to keep in step with the first (same OCaml, same dune) and a binary 64 % larger whose build
+takes two and a half times as long. The unsafe part is five reads in `linear.ml` and four in `store.ml`, each under a
+comment that states its range argument; a broken invariant there becomes a wrong read in release instead of an
+exception, which BAGUETTE_DEBUG still turns back into an exception.
+
+**Revert**: the source commit (`M20-pernode-T3: bounds checks ...`) for section 3; the root `dune` file, the
+`release-flambda` target and the bootstrap option for section 2. Neither changes an artefact.

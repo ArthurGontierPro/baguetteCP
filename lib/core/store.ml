@@ -619,15 +619,26 @@ let push_entry t e =
   t.trail_len <- t.trail_len + 1
 
 (* Push trail position [at] onto variable [i]'s history [h]/[hn]. Positions only grow
-   along the trail, so the history stays sorted. *)
+   along the trail, so the history stays sorted.
+
+   One bounds check where there were four (D-0302): [hn.(i)] is checked, [h] has [hn]'s
+   length ([create] makes both per variable), and [n < length row] once the row has grown.
+   BAGUETTE_DEBUG checks the length agreement. *)
 let push_hist (h : int array array) (hn : int array) i at =
   let n = hn.(i) in
-  if n = Array.length h.(i) then (
-    let bigger = Array.make (Stdlib.max 4 (2 * n)) no_support in
-    Array.blit h.(i) 0 bigger 0 n;
-    h.(i) <- bigger);
-  h.(i).(n) <- at;
-  hn.(i) <- n + 1
+  if Debug.enabled && Array.length h <> Array.length hn then
+    invalid_arg "Store.push_hist: a history and its lengths differ in size";
+  let row = Array.unsafe_get h i in
+  let row =
+    if n < Array.length row then row
+    else
+      let bigger = Array.make (Stdlib.max 4 (2 * n)) no_support in
+      Array.blit row 0 bigger 0 n;
+      Array.unsafe_set h i bigger;
+      bigger
+  in
+  Array.unsafe_set row n at;
+  Array.unsafe_set hn i (n + 1)
 
 let push_mark t m =
   if t.n_levels = Array.length t.marks then (
