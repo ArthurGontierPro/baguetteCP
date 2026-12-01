@@ -2,7 +2,15 @@
 # One-time setup of the OCaml toolchain for baguette.
 # Safe to re-run: every step checks before acting.
 #
-#   scripts/bootstrap.sh            (no arguments)
+#   scripts/bootstrap.sh            the `baguette` switch: dev, gate, every test
+#   scripts/bootstrap.sh --flambda  ALSO the `baguette-flambda` switch (D-0302)
+#
+# --flambda creates a second switch, `baguette-flambda`: OCaml 5.1.1 built with flambda
+# (ocaml-variants.5.1.1+options + ocaml-option-flambda) and dune alone, the only package
+# the solver needs. It is for `make release-flambda`, the release profile with
+# the root `dune` file's -O3 in effect: 8.6 % fewer instructions than `make release` in geometric mean on
+# twelve lane instances (D-0302). It never replaces `baguette`: the dev profile, `make
+# check` and the gate build there. Building the switch takes about ten minutes.
 #
 # Installs opam into ~/.local/bin if it is missing, creates the opam switch `baguette` on
 # OCaml 5.1.1, installs dune, menhir, ocamlformat 0.26.1 and ocaml-lsp-server (at most 16
@@ -11,7 +19,15 @@
 # place; any failing step stops the script with that step's status (set -e).
 set -euo pipefail
 
+FLAMBDA=0
+case "${1:-}" in
+  --flambda) FLAMBDA=1 ;;
+  "") ;;
+  *) echo "usage: scripts/bootstrap.sh [--flambda]" >&2; exit 2 ;;
+esac
+
 SWITCH_NAME="baguette"
+FLAMBDA_SWITCH="baguette-flambda"
 OCAML_VERSION="5.1.1"
 # At most 16 parallel jobs: the compute nodes are shared and their rule is no -j above 16
 # (CLAUDE.md, "The nodes are shared"). OPAMJOBS also bounds the dune builds opam runs.
@@ -53,6 +69,19 @@ eval "$(opam env --switch=${SWITCH_NAME})"
 
 say "installing build and dev dependencies"
 opam install -y -j "${JOBS}" dune menhir ocamlformat.0.26.1 ocaml-lsp-server
+
+if [ "${FLAMBDA}" = 1 ]; then
+  if ! opam switch list --short | grep -qx "${FLAMBDA_SWITCH}"; then
+    say "creating switch ${FLAMBDA_SWITCH} (OCaml ${OCAML_VERSION} with flambda)"
+    opam switch create "${FLAMBDA_SWITCH}" --no-switch -y -j "${JOBS}" \
+      --packages="ocaml-variants.${OCAML_VERSION}+options,ocaml-option-flambda"
+  fi
+  # The same dune as the main switch, so both build the tree the same way.
+  opam install --switch="${FLAMBDA_SWITCH}" -y -j "${JOBS}" \
+    "dune.$(opam exec --switch=${SWITCH_NAME} -- dune --version)"
+  opam exec --switch="${FLAMBDA_SWITCH}" -- ocamlopt -config | grep -qx 'flambda: true'
+  say "switch ${FLAMBDA_SWITCH} has flambda: make release-flambda"
+fi
 
 say "checking veripb"
 # scripts/checker.sh is the single source of truth for which checker this project
