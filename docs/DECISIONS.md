@@ -40514,3 +40514,153 @@ under the knob (307 models x 12 values of K, `sweep2/`): 3 684 runs, every one e
 `ccbc505c` (Justify, the one-shot poll, the conflict lines' landing, the test), `9ef1ad8f` and `b14ba88e` (the trace's
 polls and how its stop leaves, the lift's poll, D-0278's test), `8729ec17` (PB analysis's lookups). Revert `b14ba88e`
 with `9ef1ad8f`; the others revert alone.
+
+## D-0303  [AUTONOME] M19-config-T7: optimisation. Where baguette stands on the 1 389 optimisation instances of the sixteen editions (series D-0266, 1 200 s): with proof it proves 360 optimal, has a solution on 1 204, and of the 848 points it loses to Chuffed 270 are proofs of optimality Chuffed has and it lacks, 216 incumbents worse than Chuffed's, 286 time, 76 no solution. The proof story of each lever on paper, LNS's checked on a hand-written pair (an abandoned neighbourhood then a conclusion VERIFIED; three mutations refused as not RUP). Built: `BAGUETTE_OPT=off|phase|lns` (lib/core/guide.ml), solution-guided phase and LNS neighbourhoods between the free search's restarts, ended by the existing restart, no new proof rule, off by default. The campaign is section 4
+
+**Status**: DONE on `wave151-opt` (agent-opt, 2026-12-01, fataepyc-06), cut from main `6dc05e62`, not merged.
+Tables, scripts and the hand-written proofs in `/cluster/arthur/baguette-results/opt/`, run outputs in
+`/scratch/arthur/opt/`. `[AUTONOME]` only in that the switch's design was decided here; no default, normative
+sentence or `Explanation.t` changes.
+
+### 1. Where baguette stands, from the series that exist (no new run)
+
+`step1_standing.py` over D-0266's four arms at 1 200 s (A = the default with proof, B = `--fixed-search` with
+proof, C = the default `--no-proof`, D = `--fixed-search --no-proof`) and D-0211's GCS and Chuffed, on the 1 389
+optimisation instances of the 1 600 (kind MIN/MAX in `bench/challenge/YEAR.lst`). The BEST KNOWN objective is the
+best of every official entrant of the edition (every category, `mznc-archive/results/YEAR.json`) and of the six
+arms; 25 instances have none. A proof arm's OPT counts as proved only when VERIFIED. Gap = |obj - best| /
+max(1, |best|), over the instances where the arm has an incumbent and no proof.
+
+| arm | proved optimal | has a solution | incumbent only | at the best known | gap <= 1 % | gap <= 10 % | median gap |
+|---|---|---|---|---|---|---|---|
+| A (default, proof) | 360 | 1 204 | 844 | 197 | 249 | 393 | 0.121 |
+| B (fixed, proof) | 323 | 1 124 | 801 | 145 | 172 | 281 | 0.268 |
+| C (default, no proof) | 437 | 1 235 | 798 | 169 | 225 | 379 | 0.113 |
+| D (fixed, no proof) | 395 | 1 144 | 749 | 121 | 152 | 263 | 0.275 |
+| GCS | 91 | 957 | 866 | 211 | 245 | 363 | 0.191 |
+| Chuffed | 611 | 1 225 | 614 | 83 | 110 | 211 | 0.283 |
+
+The three numbers: **with proof baguette proves optimality on 26 % of the optimisation instances (360 of 1 389),
+has a solution on 87 % (1 204), and its 844 incumbents sit at a median 12 % from the best known** (197 at it).
+
+Points lost to Chuffed, one point per instance (the Challenge's pairwise rule without the half point for the worse
+incumbent; time split on floored seconds), split by CAUSE: `none` baguette has no solution and Chuffed has one;
+`proof` Chuffed proved optimality and baguette has an incumbent; `incumbent` both have incumbents and Chuffed's is
+better; `time` both complete (or equal incumbents) and Chuffed is faster.
+
+| arm | won | lost | none | proof | incumbent | time |
+|---|---|---|---|---|---|---|
+| A | 432.0 | 848.0 | 76.0 | 270.0 | 216.0 | 286.0 |
+| B | 162.6 | 1 077.4 | 116.0 | 250.0 | 368.0 | 343.4 |
+| C | 508.3 | 781.7 | 55.0 | 214.0 | 195.0 | 317.7 |
+| D | 220.0 | 1 021.0 | 97.0 | 186.0 | 346.0 | 392.0 |
+| GCS | 112.7 | 1 120.3 | 276.0 | 398.0 | 344.0 | 102.3 |
+
+So **the share of the score lost to incumbents worse than Chuffed's is 216 of A's 848 lost points (25 %, 16 % of the
+1 389 available)**, behind the proofs of optimality (270, 32 %) and time (286, 34 %). Both levers matter, and in the
+same proportion with and without the proof (C: 195 incumbent, 214 proof). The free search already cut the
+incumbent loss of the fixed one by 41 % (B 368 -> A 216). Of A's 185 instances without a solution, C has one on 31 (the
+proof's cost) and Chuffed on 76.
+
+By family (A against Chuffed, `step1_standing.txt` has all): the PROOF loss is concentrated on elitserien 13,
+is 11, tdtsp 10, prize-collecting 9, groupsplitter 8, depot-placement 8, proteindesign12 7, opd 6, radiation 6; the
+INCUMBENT loss on neighbours 10, jp-encoding 10, carpet-cutting 9, traveling-tppv 8, train 8, groupsplitter 7,
+triangular 7, lot-sizing 6. The widest median gaps of A's incumbents are celar 23.3, gbac 13.0, physician-scheduling
+4.8, vrp 2.7, warehouse 2.0, cable-tree-wiring 1.8 (relative to the best known; a gap above 1 is an incumbent more
+than twice the best).
+
+The time of the first solution and the incumbents' timeline are NOT in the series: the solver prints no timestamp
+and the harness kept none (`.out` holds the solutions and `----------`, `.err` only the final `limit:` line). The
+campaign of section 4 records them (`stamp.py`).
+
+### 2. The proof story of each lever, on paper
+
+The rule every lever is held to is the one search.ml's header states: a decision is never a fact; every line
+written under a decision is either a decision-free trace line (globally valid) or a nogood naming the decisions
+(RUP over the trace); a restart (D-0137) is a backjump to level 0 that writes no nogood, the learned constraint
+being on the page; and an improving solution is `soli`, whose improving constraint the checker builds itself.
+
+(a) **Objective-first branching and solution-guided phase.** Both change WHICH decision is taken and nothing else:
+the variable (objective first) or the value (the incumbent's). The decision is a one-literal split
+([value_decision], the shape phase saving already uses, D-0137 section 3), so the lines written are of the same
+kinds, each valid on its own. No proof change. Phase saving alone does not do solution-guided phase: it saves the
+value a variable had when its level was UNDONE, which after the first restart is the last dive's, not the
+incumbent's (lib/core/phase.ml); the guide keeps the incumbent's values apart and takes them first.
+
+(b) **A restart that keeps the bound and changes the order.** This is what the free search's restarts already are:
+the branch-and-bound bound is a global unit from `soli` (search.ml, `type bnb`), applied at every node, so it
+survives the restart; the order alternates (D-0261). No proof change.
+
+(c) **LNS.** A neighbourhood is a PREFIX of decisions (a part of the variables at their incumbent values) followed
+by the ordinary search, under a conflict budget. Taken as decisions, the fixed part enters the proof only as
+literals of nogoods. Three endings:
+  - IMPROVED: the solution is logged by `soli` exactly as anywhere else; its improving constraint is the
+    checker's, valid globally whatever the neighbourhood.
+  - ABANDONED (budget): a restart to level 0 by the existing path. Nothing is written for the branch, so nothing
+    claims that the neighbourhood was searched; the lines it left are trace lines (valid without the decisions) and
+    learned clauses (RUP, valid without them). No line depends on the fixed part as a fact, so nothing has to be
+    deleted beyond what the restart already wipes.
+  - EXHAUSTED: the DFS comes back into the prefix, and the nogood it writes ("not all of these fixed values") is an
+    ordinary RUP nogood: true, because the free part has been refuted under the bound.
+So LNS is a plain consequence of what exists: an order and a restart schedule. The hand-written pair
+(`/cluster/arthur/baguette-results/opt/hand/`, restated in test/unit/test_search_strategy.ml):
+
+```
+lns.opb:   min: +3 x1 +2 x2 +2 x3 +1 x4 ;   +1 x1 +1 x2 +1 x3 +1 x4 >= 2 ;   +1 x1 +1 x2 >= 1 ;
+lns.pbp:   @s1 soli x1 ~x2 x3 ~x4 ;          % incumbent cost 5: the checker adds cost <= 4
+           @t1 rup +1 ~x1 +1 ~x2 >= 1 ;      % neighbourhood 1 fixes x1 = 1; its trace line names no decision
+                                             % neighbourhood 1 abandoned: nothing written
+           @s2 soli ~x1 x2 ~x3 x4 ;          % the free search finds cost 3: cost <= 2
+           @n2 rup +1 ~x1 >= 1 ;             % neighbourhood 2 fixes x1 = 1, exhausted: a real nogood
+           @z rup >= 1 ;   output NONE ;   conclusion BOUNDS 3 : @z 3 ;
+```
+
+veripb 3.0.2: `s VERIFIED BOUNDS 3 <= obj <= 3`. Three mutations, each over a database that is still SATISFIABLE at
+the mutated line ({x1, x4} at cost 4, or {x2, x4} at cost 3, satisfies it), so the refusal is a judgement and not
+D-0066's vacuity; each refused at its line with *"The constraint is not implied by reverse unit propagation (RUP)
+from core and derived database."*:
+  - `claim_exhausted`: after @t1, `rup +1 ~x1 >= 1` (neighbourhood 1 claimed exhausted, though {x1, x4} at cost 4
+    improves): refused at line 7 (line 6 in the test's copy, which has one comment less).
+  - `decision_as_fact`: after @t1, `rup +1 x1 >= 1` (the fixed part written as a fact): refused at line 7.
+  - `conclude_at_abandon`: the abandoned neighbourhood read as the end, `rup >= 1` and `BOUNDS 5` with no s2: refused
+    at the `rup >= 1`, line 11.
+
+(d) **Core-guided lower bounding (OLL).** A core is a set of objective terms that cannot all stay at their lower
+bounds under the current bound: found by assuming each at its bound (decisions) and failing, it is a nogood, so a
+RUP line like any other. The reformulation introduces a counter over the core (OLL's totaliser outputs): each
+output is a fresh literal defined by two `red` lines with the witness `o -> 0` and `o -> 1`, exactly the
+definitions baguette already writes for an order literal created mid-proof (`@c12 red ... +4 ~y_ge_4 >= 4 :
+y_ge_4 -> 0 ;`). The lower bound is then a `pol`: the definitions summed with the core clauses and the objective's
+definition row give `obj >= lb` over the objective variable, which baguette's objective IS (a single variable's
+encoding, `type bnb`), so `conclusion BOUNDS lb : @id ub` cites it. VeriPB 3.0 needs nothing new: no `obju`
+(PROOF-FORMAT section 2a's trap: it needs an explicit subproof), because the objective is not rewritten, only a
+bound on it derived. Two cautions carried from the traps: the `red` lines must be checked over a SATISFIABLE model
+(D-0053: over a contradictory database a `red` is accepted with a wrong witness), and the cores must be
+load-bearing for the bound's `pol`, not merely RUP (D-0066). Not built here: it needs assumption-based solving
+(decisions on the objective's terms ordered by stratification) and a counter's rows in the encoding, a task of its
+own.
+
+### 3. What was built: `BAGUETTE_OPT=off|phase|lns`
+
+`lib/core/guide.ml` (new) and a few lines of search.ml (`config.opt`, `strat.st_guide`, [guided] after [phased], the
+neighbourhood's branch in [restart_after_conflict], the incumbent recorded in [record_improving]); bin/main.ml two
+`--stats` lines and one usage paragraph. It acts only on an optimisation under the free search (it needs restarts
+and a `strat`); under `--fixed-search` it is never built, so the fixed category is unchanged.
+
+- `phase`: the value of the order's decision is the incumbent's when still in the domain (after the saved phase,
+  so it wins over it).
+- `lns`: `phase`, plus, after every Luby restart once an incumbent exists, a window of 100 x luby(w) conflicts in
+  which neighbourhoods follow one another: a prefix of a FRACTION of the store variables drawn by a generator seeded
+  with a constant (deterministic), each decided at its incumbent value, then the ordinary order. A neighbourhood ends
+  at the first conflict that learns after an improvement, after the search came back into its prefix (exhausted),
+  or after 100 conflicts (budget), by a restart to level 0 through the existing path. Its conflicts are not counted
+  by the Luby schedule, so the free runs keep their lengths. The fraction starts at 0.5, -0.05 on exhausted, +0.05
+  on budget, within [0.1, 0.95].
+- `off` (the default): no guide is built; every byte equal (section 5's lanes).
+
+No new proof rule, no `Explanation` constructor, no new line kind (the unit lane checks the rule kinds).
+
+### 4. The campaign
+
+Running (started 2026-12-01 05:55:58 UTC on fataepyc-06, release binary md5 `019922365b0f5b3580d119e7c305ca09`,
+commit `c39e5354`); this section is written when it ends.
