@@ -1436,43 +1436,43 @@ let windex s =
 
 (* [slack]'s end of a run that reached its fixpoint: the history after it, every
    variable's bounds, the counts at zero, and the slack and the largest open effective
-   coefficient NOW, read off the index in one walk: a term of either polarity on [x] with
-   threshold [k] is open iff [lo < k <= hi], false iff [hi < k] (positive) or [k <= lo]
-   (negative); a (variable, polarity) run of the index is a group of [layout], so its open
-   sum is the group's [osum] and their largest is [snapshot]'s [max_open]. Computed here
-   rather than taken from the run's last pass, because a clause's run ([quiet]) makes no
-   pass. [unknown] when the row's sums may overflow ([plain_sums]). *)
+   coefficient NOW, read off the index. A term of either polarity on [x] with threshold
+   [k] is open iff [lo < k <= hi]; a positive one is true iff [k <= lo] and false iff
+   [hi < k], a negative one true iff [hi < k] and false iff [k <= lo]. Each run being
+   sorted, that is two boundaries per run, [first_above lo] and [first_above hi], and
+   every sum a difference of [wcum]: O(log) per (variable, polarity) rather than a walk
+   of the row (the walk was 10 to 14 % of a triangular node). A (variable, polarity) run
+   is a group of [layout], so its open sum is the group's [osum] and their largest is
+   [snapshot]'s [max_open]. Computed here rather than taken from the run's last pass,
+   because a clause's run ([quiet]) makes no pass. [unknown] when the row's sums may
+   overflow ([wplain]). *)
 let settle s store =
   let w = windex s in
-  let t = s.row in
+  let t = s.row and c = w.wcum in
   s.last <- Some (Store.history store);
   let slack = ref (-t.degree) and mx = ref 0 in
   for j = 0 to Array.length w.wvar - 1 do
     let d = Store.get store (Array.unsafe_get w.wvar j) in
     let lo = d.Domain.lo and hi = d.Domain.hi in
+    let p0 = Array.unsafe_get w.wfirst (2 * j)
+    and p1 = Array.unsafe_get w.wfirst ((2 * j) + 1)
+    and p2 = Array.unsafe_get w.wfirst ((2 * j) + 2) in
     Array.unsafe_set s.alo j lo;
     Array.unsafe_set s.ahi j hi;
     Array.unsafe_set s.cnt j 0;
-    (* The first position of each run whose threshold is above [hi] (positive) or [lo]
-       (negative): [since_slack]'s fixed ends. *)
-    Array.unsafe_set s.bhi j w.wfirst.((2 * j) + 1);
-    Array.unsafe_set s.blo j w.wfirst.((2 * j) + 2);
-    for pol = 0 to 1 do
-      let o = ref 0 in
-      for p = w.wfirst.((2 * j) + pol) to w.wfirst.((2 * j) + pol + 1) - 1 do
-        let i = Array.unsafe_get w.wterm p in
-        let k = Array.unsafe_get t.kv i and c = Array.unsafe_get t.coef i in
-        if pol = 0 && k > hi && Array.unsafe_get s.bhi j = w.wfirst.((2 * j) + 1) then
-          Array.unsafe_set s.bhi j p;
-        if pol = 1 && k > lo && Array.unsafe_get s.blo j = w.wfirst.((2 * j) + 2) then
-          Array.unsafe_set s.blo j p;
-        if lo < k && k <= hi then (
-          o := !o + c;
-          slack := !slack + c)
-        else if (pol = 0 && k <= lo) || (pol = 1 && hi < k) then slack := !slack + c
-      done;
-      if !o > !mx then mx := !o
-    done
+    (* Positive: true [p0, a), open [a, b), false [b, p1). Negative: false [p1, a'),
+       open [a', b'), true [b', p2). [b] and [a'] are [since_slack]'s fixed ends. *)
+    let a = first_above t w p0 p1 lo in
+    let b = first_above t w a p1 hi in
+    let a' = first_above t w p1 p2 lo in
+    let b' = first_above t w a' p2 hi in
+    Array.unsafe_set s.bhi j b;
+    Array.unsafe_set s.blo j a';
+    let cu p = Array.unsafe_get c p in
+    slack := !slack + (cu b - cu p0) + (cu p2 - cu a');
+    let o = cu b - cu a and o' = cu b' - cu a' in
+    if o > !mx then mx := o;
+    if o' > !mx then mx := o'
   done;
   s.dec <- 0;
   if w.wplain then (
