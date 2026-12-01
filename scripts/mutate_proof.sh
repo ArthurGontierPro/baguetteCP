@@ -125,7 +125,7 @@ drop-line      delete one emitted derivation step entirely -- `pol`, `rup`, `red
                not assigned to a constraint ID"), and it exits 5, not 0.
                This knob is kept because the classification is worth asserting,
                but it does NOT test a derivation and must not be counted as if it did.
-               Writer.Mutation.Truncate_derivation is the replacement that does: it emits
+               Mutation.Truncate_derivation (test/unit/mutation.ml) is the replacement that does: it emits
                the step with its derivation thrown away but its LABEL still bound, so
                every later citation parses and the checker has to judge the step.
 EOF

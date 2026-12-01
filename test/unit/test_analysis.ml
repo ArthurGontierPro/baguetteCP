@@ -24,6 +24,7 @@
    oracle's search space, and 5^5 = 3125 is the whole of it. *)
 
 module Domain = Baguette_core.Domain
+module Counters = Baguette_core.Counters
 module Store = Baguette_core.Store
 module Var = Baguette_core.Var
 module Reason = Baguette_core.Reason
@@ -1112,11 +1113,11 @@ let test_memo_matches_the_walk_on_a_bound_split () =
                 model5 a && facts_hold store (Analysis.facts t) a))));
   check "(f) scene 5: BREAK: a per-entry union of levels names {2, 1}, a strict superset"
     (union_levels store c = [ 2; 1 ]);
-  let before = !Reason.materialisations in
+  let before = Counters.c.materialisations in
   let memo = agrees "scene 5" store all c in
   check "(f) scene 5: the memoised answer is [2]" (memo = Ok [ 2 ]);
   check "(f) scene 5: the first ask materialised the deferred reasons it walked"
-    (!Reason.materialisations > before);
+    (Counters.c.materialisations > before);
   check "(f) scene 5: w >= 1 now carries one citation: x >= 2's decision, level 1, a root"
     (match e1.Store.cites with
     | Some [| ct |] ->
@@ -1124,10 +1125,10 @@ let test_memo_matches_the_walk_on_a_bound_split () =
         && Analysis.cite_level ct = 1
         && Analysis.cite_root ct && Analysis.cite_is_lower ct
     | _ -> false);
-  let before = !Reason.materialisations in
+  let before = Counters.c.materialisations in
   check "(f) scene 5: asked again, the same answer and NO reason materialised"
     (Analysis.dependency_levels store c ~scope_of:(vars_of_table all) = Ok [ 2 ]
-    && !Reason.materialisations = before)
+    && Counters.c.materialisations = before)
 
 (* Scene 6: scene 5, then backjump to level 1 and conflict again through e1. The rows run
    in the other order at the new level 2, so the conflict is Rz's cross conflict on
@@ -1164,10 +1165,10 @@ let test_memo_survives_a_backjump () =
       check "(f) scene 6: the memoised answer after the backjump is [2]" (memo = Ok [ 2 ]);
       check "(f) scene 6: w >= 1's memo was reused, not rebuilt"
         (match (e1.Store.cites, cites1) with Some a, Some b -> a == b | _ -> false);
-      let before = !Reason.materialisations in
+      let before = Counters.c.materialisations in
       check "(f) scene 6: asked again, nothing is materialised"
         (Analysis.dependency_levels store c' ~scope_of:(vars_of_table all) = Ok [ 2 ]
-        && !Reason.materialisations = before));
+        && Counters.c.materialisations = before));
   ()
 
 (* ===================================================================== *)

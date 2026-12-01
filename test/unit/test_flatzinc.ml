@@ -21,7 +21,9 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
 
 module M = F.Model
 
@@ -621,7 +623,7 @@ let raises_width_too_large f =
    below goes through this positional wrapper. That keeps the lint aimed at the two
    real declarations in this file rather than at thirteen predicate calls -- the point
    of a lint nobody has learned to wave through. *)
-let width_over lo hi = E.order_width_exceeds ~lo ~hi
+let width_over lo hi = E.order_width_exceeds (E.For_tests.default ()) ~lo ~hi
 
 (* ------------------------------------------------------------------ M7-T1
    The cap became an OPTION, so this block became a pair: an INVERSION and a CONTROL.
@@ -643,9 +645,12 @@ let width_over lo hi = E.order_width_exceeds ~lo ~hi
    Deleting either half would leave a reader unable to tell which one moved. *)
 
 let with_width_limit lim f =
-  let saved = !E.order_width_limit in
-  E.order_width_limit := lim;
-  Fun.protect ~finally:(fun () -> E.order_width_limit := saved) f
+  let saved = (E.For_tests.default ()).E.order_width_limit in
+  E.For_tests.update_default (fun c -> { c with E.order_width_limit = lim });
+  Fun.protect
+    ~finally:(fun () ->
+      E.For_tests.update_default (fun c -> { c with E.order_width_limit = saved }))
+    f
 
 (* The only two [declare_int] calls in this file, and the only two lines in the tree
    that ask for a wide ladder on purpose. Both are marked for the width lint, because
@@ -674,9 +679,9 @@ let declare_one_over e =
 let test_width_cap_default () =
   with_width_limit None (fun () ->
       check "M7-T1: the default build sets no width limit"
-        (E.For_tests.current_order_width_limit () = None);
+        ((E.For_tests.default ()).E.order_width_limit = None);
       check_str "M7-T1: and says so" ~expected:"unlimited"
-        ~actual:(E.order_width_limit_string ());
+        ~actual:(E.order_width_limit_string (E.For_tests.default ()));
       (match raises_width_too_large (fun () -> declare_one_over (E.create ())) with
       | `Accepted ->
           Printf.printf
@@ -736,14 +741,14 @@ let test_width_warning () =
   with_width_limit None (fun () ->
       let buf = Buffer.create 512 in
       let saved_sink = !E.warn_sink in
-      let saved_warn = !E.width_warn_threshold in
+      let saved_warn = (E.For_tests.default ()).E.width_warn_threshold in
       E.For_tests.set_warn_sink (Buffer.add_string buf);
-      E.width_warn_threshold := Some cap;
+      E.For_tests.update_default (fun c -> { c with E.width_warn_threshold = Some cap });
       (let e = E.create () in
        E.declare_int e "wide" ~lo:0 ~hi:(cap + 1) (* width-ok: M7-T1, the subject *));
       let msg = Buffer.contents buf in
       E.For_tests.set_warn_sink saved_sink;
-      E.width_warn_threshold := saved_warn;
+      E.For_tests.update_default (fun c -> { c with E.width_warn_threshold = saved_warn });
       check "M7-T1: an over-wide declaration warns" (msg <> "");
       List.iter
         (fun needle ->
@@ -763,11 +768,11 @@ let test_width_warning () =
       (* Silenceable, and silencing it is the only thing that changes. *)
       let buf2 = Buffer.create 16 in
       E.For_tests.set_warn_sink (Buffer.add_string buf2);
-      E.width_warn_threshold := None;
+      E.For_tests.update_default (fun c -> { c with E.width_warn_threshold = None });
       (let e = E.create () in
        E.declare_int e "wide" ~lo:0 ~hi:(cap + 1) (* width-ok: M7-T1, the subject *));
       E.For_tests.set_warn_sink saved_sink;
-      E.width_warn_threshold := saved_warn;
+      E.For_tests.update_default (fun c -> { c with E.width_warn_threshold = saved_warn });
       check "M7-T1: --width-warn=none silences it" (Buffer.contents buf2 = "");
       (* And under the threshold nothing is said at all. *)
       let buf3 = Buffer.create 16 in

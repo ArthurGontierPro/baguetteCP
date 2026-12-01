@@ -462,7 +462,13 @@ let test_break_degree () =
   check_verified "e: CONTROL -- the honest build's proof is ACCEPTED" honest;
   cleanup honest;
   let broken =
-    run ~config:{ Search.default_config with break_pb_degree = true } php_src
+    run
+      ~config:
+        {
+          Search.default_config with
+          test_hooks = { Search.no_test_hooks with break_pb_degree = true };
+        }
+      php_src
   in
   (match veripb broken with
   | None -> ()
@@ -645,7 +651,15 @@ let test_break_backjump_on_pb () =
   print_endline "\n-- M2-L15 (c): the break -- backjumping on the PB row's levels";
   let honest = run php_src in
   check_verified "c: CONTROL -- the closure-driven backjump's proof is ACCEPTED" honest;
-  let broken = run ~config:{ Search.default_config with backjump_on_pb = true } php_src in
+  let broken =
+    run
+      ~config:
+        {
+          Search.default_config with
+          test_hooks = { Search.no_test_hooks with backjump_on_pb = true };
+        }
+      php_src
+  in
   check "c: the break really did take a different set on this model"
     (broken.r_stats.Search.n_level_narrower > 0);
   (* The two facts that make the checker the only oracle. *)

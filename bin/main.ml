@@ -169,6 +169,9 @@ type options = {
       (* --e2e: the proof is written to be checked against the .opb of cake_pb_cp, the
          verified CakeML encoder, and its prefix derives this run's .opb from that one
          (M14-e2e-verification-T3, D-0187) *)
+  encoding : Encoding.config;
+      (* the encoding's limits, from the command line and the environment (D-0297);
+         [solve] adds the row sink, the e2e request, the alldiff rows and the comments *)
 }
 
 (* Exit statuses. Each names a kind of outcome a harness must tell apart from the
@@ -617,14 +620,16 @@ let usage () =
 (* A limit from the command line or the environment. A value that is neither an integer
    nor `none` is a usage error and not a silent `none`, because a mistyped budget that
    quietly means "no budget" is exactly the failure a budget exists to stop. *)
-let set_limit what r v =
+let parse_limit what v =
   match Encoding.limit_of_string ~what v with
-  | l -> r := l
+  | l -> l
   | exception Encoding.Bad_limit (what, v) ->
       Printf.eprintf
         "%s: %S is not a limit. Give a non-negative integer, or `none` for no limit.\n"
         what v;
       usage ()
+
+let set_limit what r v = r := parse_limit what v
 
 (* Where a run without --proof writes its proof (M9-no-proof-T5, D-0163). It is decided
    here and nowhere else. The user decided on 2026-11-19 that such a run writes its proof
@@ -672,220 +677,255 @@ let default_proof_prefix model =
    itself and reads as "no change"; CLAUDE.md records that trap twice (a before/after
    that used the same binary on both sides). The same rule holds for the
    contradictions checked after the loop: --no-proof with --proof, --chrono without
-   --cdcl, --e2e without --proof. *)
+   --cdcl, --e2e without --proof.
+
+   THE TABLE (M22-review-T10, D-0295). Every option is one entry of [cli_options]: its
+   names, its arity ([Flag], or [Value] taking the next word), what it does with the
+   value, and the environment variable that mirrors it, if any. [parse_args] is a loop
+   over it: an entry's [Value] with no next word is a usage error, a word that names no
+   entry and starts with `-` is an unknown option, and any other word is the model. The
+   environment variables are read where they always were ([Encoding.limits_from_env]
+   before the loop, BAGUETTE_CDCL and BAGUETTE_CHRONO in [Search.default_config]); the
+   [env] field names them so that the table says which flag a variable mirrors.
+
+   The usage text above is NOT generated from the table. It is hand-wrapped prose that
+   interleaves options, environment variables and explanations, other documents quote it,
+   and no per-entry help string reproduces it byte for byte; so it stays as written, and
+   test_endtoend.ml checks that every name in the table but `-h` and `--help` appears in
+   it and that every option it names is in the table. *)
+
+(* What the loop has read so far: one field per option, [options] before the defaults
+   of the search are filled in. *)
+type cli = {
+  mutable c_model : string option;
+  mutable c_proof_prefix : string option;
+  mutable c_proof_comments : bool;
+  mutable c_all_solutions : bool;
+  mutable c_time : bool;
+  mutable c_stats : bool;
+  mutable c_time_limit : float option;
+  mutable c_no_proof : bool;
+  mutable c_restarts : Restart.policy;
+  mutable c_phase_saving : bool;
+  mutable c_search : Search.search_mode;
+  mutable c_reuse_trail : bool;
+  mutable c_cdcl : bool;
+  mutable c_chrono : int option;
+  (* [c_restarts_given] and [c_search_given] let the default search fill only what was
+     not asked for explicitly, in either order on the command line (M7-T32, D-0261). *)
+  mutable c_restarts_given : bool;
+  mutable c_search_given : bool;
+  mutable c_intermediate : bool;
+  mutable c_n_solutions : int option;
+  mutable c_free_search : bool;
+  mutable c_fixed_search : bool;
+  mutable c_seed : int option;
+  mutable c_threads : int option;
+  mutable c_mzn_stats : bool;
+  mutable c_verbose : bool;
+  mutable c_e2e : bool;
+  mutable c_encoding : Encoding.config;
+}
+
+type arity = Flag of (cli -> unit) | Value of (cli -> string -> unit)
+
+type cli_option = {
+  names : string list;
+  arity : arity;
+  env : string option;
+      (* Documentation the compiler keeps honest about its shape: nothing reads it at run
+         time (the variables are read where they always were, see above); the test that
+         holds the table against the usage text reads it from this file. *)
+}
+[@@warning "-69"]
+
+(* A standard flag's integer argument. Malformed is a usage error, as everywhere in this
+   parser. *)
+let int_value flag ~ok ~what v =
+  match int_of_string_opt v with
+  | Some n when ok n -> n
+  | _ ->
+      Printf.eprintf "%s: %S is not %s.\n" flag v what;
+      usage ()
+
+let flag names f = { names; arity = Flag f; env = None }
+let value ?env names f = { names; arity = Value f; env }
+
+(* A limit (`set_limit`'s parse and refusal), mirrored by [env]: into a process-wide ref
+   ([limit], the heap cap alone), or into the encoding's configuration ([enc_limit],
+   D-0297). *)
+let limit name env r = value ~env [ name ] (fun _ v -> set_limit name r v)
+
+let enc_limit name env set =
+  value ~env [ name ] (fun c v -> c.c_encoding <- set c.c_encoding (parse_limit name v))
+
+(* The options, in the order the usage text's synopsis gives them, then the MiniZinc
+   standard flags. *)
+let cli_options =
+  [
+    value [ "--proof" ] (fun c v -> c.c_proof_prefix <- Some v);
+    flag [ "--no-proof" ] (fun c -> c.c_no_proof <- true);
+    flag [ "--proof-comments" ] (fun c -> c.c_proof_comments <- true);
+    flag [ "--e2e" ] (fun c -> c.c_e2e <- true);
+    flag [ "--all" ] (fun c -> c.c_all_solutions <- true);
+    flag [ "--time" ] (fun c -> c.c_time <- true);
+    flag [ "--stats" ] (fun c -> c.c_stats <- true);
+    (* The encoding's width limits. The two refusals are off by default since M7-T1
+       turned the old hard caps into options (D-0065: the hardware limits become
+       options, defaulting off); --width-warn is a warning and defaults to the old cap,
+       10000. They go into the encoding's configuration, [Encoding.config] (D-0297), which
+       [Compile.compile] is given. *)
+    enc_limit "--max-order-width" "BAGUETTE_MAX_ORDER_WIDTH" (fun e l ->
+        { e with Encoding.order_width_limit = l });
+    enc_limit "--max-direct-values" "BAGUETTE_MAX_DIRECT_VALUES" (fun e l ->
+        { e with Encoding.direct_values_limit = l });
+    enc_limit "--width-warn" "BAGUETTE_WIDTH_WARN" (fun e l ->
+        { e with Encoding.width_warn_threshold = l });
+    (* The two resource budgets (M7-T8, exit 5 when exceeded). Default none, per D-0065.
+       The clause budget is the encoding's; the heap cap stays a process-wide ref, read by
+       the Gc alarm, because the heap is the process's. *)
+    enc_limit "--max-encoding-clauses" "BAGUETTE_MAX_ENCODING_CLAUSES" (fun e l ->
+        { e with Encoding.encoding_budget = l });
+    limit "--max-heap-mb" "BAGUETTE_MAX_HEAP_MB" Encoding.heap_limit_mb;
+    (* The threshold above which an integer goes on the bits encoding, its binary digits
+       instead of one Boolean per value (M8-bits-encoding-T2, D-0130 section 10). The
+       same shape, consulted by [Compile] at every declaration; [set_limit] gives it
+       `none`'s spelling and the typo refusal of the other five. *)
+    enc_limit "--bits-above" "BAGUETTE_BITS_ABOVE" (fun e l ->
+        { e with Encoding.bits_above = l });
+    value [ "--time-limit" ] (fun c v ->
+        match float_of_string_opt v with
+        | Some s when s >= 0. && Float.is_finite s -> c.c_time_limit <- Some s
+        | _ ->
+            Printf.eprintf
+              "--time-limit: %S is not a number of seconds. Give a non-negative number.\n"
+              v;
+            usage ());
+    flag [ "--fixed-search" ] (fun c -> c.c_fixed_search <- true);
+    (* The search strategies (M10-search-strategy-T2 and T3, D-0137). A malformed policy
+       is a usage error, never a silent `none`. *)
+    value [ "--restarts" ] (fun c v ->
+        match Restart.of_string v with
+        | Ok p ->
+            c.c_restarts <- p;
+            c.c_restarts_given <- true
+        | Error msg ->
+            Printf.eprintf "--restarts: %s\n" msg;
+            usage ());
+    flag [ "--phase-saving" ] (fun c -> c.c_phase_saving <- true);
+    value [ "--search" ] (fun c v ->
+        (match v with
+        | "annotation" -> c.c_search <- Search.Annotated
+        | "activity" -> c.c_search <- Search.Activity_order
+        | "alternate" -> c.c_search <- Search.Alternate
+        | other ->
+            Printf.eprintf "--search: %S is not annotation, activity or alternate\n" other;
+            usage ());
+        c.c_search_given <- true);
+    flag [ "--reuse-trail" ] (fun c -> c.c_reuse_trail <- true);
+    {
+      names = [ "--cdcl" ];
+      arity = Flag (fun c -> c.c_cdcl <- true);
+      env = Some "BAGUETTE_CDCL";
+    };
+    value ~env:"BAGUETTE_CHRONO" [ "--chrono" ] (fun c v ->
+        match int_of_string_opt v with
+        | Some t when t >= 0 -> c.c_chrono <- Some t
+        | _ ->
+            Printf.eprintf "--chrono: %S is not a level count >= 0\n" v;
+            usage ());
+    (* The MiniZinc standard flags (M7-T32, D-0150), mapped as the header says. *)
+    flag [ "-a" ] (fun c -> c.c_all_solutions <- true);
+    flag [ "-i" ] (fun c -> c.c_intermediate <- true);
+    value [ "-n" ] (fun c v ->
+        c.c_n_solutions <-
+          Some (int_value "-n" ~ok:(fun n -> n >= 1) ~what:"a positive integer" v));
+    flag [ "-f" ] (fun c -> c.c_free_search <- true);
+    value [ "-t" ] (fun c v ->
+        let ms =
+          int_value "-t"
+            ~ok:(fun n -> n >= 0)
+            ~what:"a time limit in milliseconds (a non-negative integer)" v
+        in
+        c.c_time_limit <- Some (float_of_int ms /. 1000.));
+    value [ "-r" ] (fun c v ->
+        c.c_seed <- Some (int_value "-r" ~ok:(fun _ -> true) ~what:"an integer seed" v));
+    value [ "-p" ] (fun c v ->
+        c.c_threads <-
+          Some (int_value "-p" ~ok:(fun n -> n >= 1) ~what:"a positive integer" v));
+    flag [ "-s" ] (fun c ->
+        c.c_stats <- true;
+        c.c_mzn_stats <- true);
+    flag [ "-v" ] (fun c -> c.c_verbose <- true);
+    flag [ "-h"; "--help" ] (fun _ -> usage ());
+  ]
+
+let cli_option_named arg = List.find_opt (fun o -> List.mem arg o.names) cli_options
+
 let parse_args argv =
-  (try Encoding.limits_from_env ()
-   with Encoding.Bad_limit (what, v) ->
-     Printf.eprintf
-       "%s: %S is not a limit. Give a non-negative integer, or `none` for no limit.\n"
-       what v;
-     usage ());
-  let model = ref None in
-  let proof_prefix = ref None in
-  let proof_comments = ref false in
-  let all_solutions = ref false in
-  let time = ref false in
-  let stats = ref false in
-  let time_limit = ref None in
-  let no_proof = ref false in
-  let restarts = ref Restart.No_restarts in
-  let phase_saving = ref false in
-  let search = ref Search.Annotated in
-  let reuse_trail = ref false in
-  let cdcl = ref Search.default_config.Search.cdcl in
-  let chrono = ref Search.default_config.Search.chrono in
-  (* [restarts_given] and [search_given] let `-f` fill only what was not asked for
-     explicitly, in either order on the command line (the standard flags, M7-T32). *)
-  let restarts_given = ref false and search_given = ref false in
-  let intermediate = ref false in
-  let n_solutions = ref None in
-  let free_search = ref false in
-  let fixed_search = ref false in
-  let seed = ref None in
-  let threads = ref None in
-  let mzn_stats = ref false in
-  let verbose = ref false in
-  let e2e = ref false in
-  (* A standard flag's integer argument. Malformed is a usage error, as everywhere in
-     this parser. *)
-  let int_arg flag ~ok ~what i =
-    if i + 1 >= Array.length argv then usage ();
-    match int_of_string_opt argv.(i + 1) with
-    | Some n when ok n -> n
-    | _ ->
-        Printf.eprintf "%s: %S is not %s.\n" flag argv.(i + 1) what;
-        usage ()
+  let env_encoding =
+    try Encoding.limits_from_env Encoding.default_config
+    with Encoding.Bad_limit (what, v) ->
+      Printf.eprintf
+        "%s: %S is not a limit. Give a non-negative integer, or `none` for no limit.\n"
+        what v;
+      usage ()
   in
+  let c =
+    {
+      c_model = None;
+      c_proof_prefix = None;
+      c_proof_comments = false;
+      c_all_solutions = false;
+      c_time = false;
+      c_stats = false;
+      c_time_limit = None;
+      c_no_proof = false;
+      c_restarts = Restart.No_restarts;
+      c_phase_saving = false;
+      c_search = Search.Annotated;
+      c_reuse_trail = false;
+      c_cdcl = Search.default_config.Search.cdcl;
+      c_chrono = Search.default_config.Search.chrono;
+      c_restarts_given = false;
+      c_search_given = false;
+      c_intermediate = false;
+      c_n_solutions = None;
+      c_free_search = false;
+      c_fixed_search = false;
+      c_seed = None;
+      c_threads = None;
+      c_mzn_stats = false;
+      c_verbose = false;
+      c_e2e = false;
+      c_encoding = env_encoding;
+    }
+  in
+  let n = Array.length argv in
   let rec go i =
-    if i >= Array.length argv then ()
-    else
-      match argv.(i) with
-      | "--proof" ->
-          if i + 1 >= Array.length argv then usage ();
-          proof_prefix := Some argv.(i + 1);
-          go (i + 2)
-      | "--proof-comments" ->
-          proof_comments := true;
+    if i < n then
+      let arg = argv.(i) in
+      match cli_option_named arg with
+      | Some { arity = Flag f; _ } ->
+          f c;
           go (i + 1)
-      | "--all" ->
-          all_solutions := true;
-          go (i + 1)
-      | "--time" ->
-          time := true;
-          go (i + 1)
-      | "--stats" ->
-          stats := true;
-          go (i + 1)
-      | "--no-proof" ->
-          no_proof := true;
-          go (i + 1)
-      | "--e2e" ->
-          e2e := true;
-          go (i + 1)
-      (* The opt-in search strategies (M10-search-strategy-T2 and T3, D-0137). A
-         malformed policy is a usage error, never a silent `none`. *)
-      | "--restarts" ->
-          if i + 1 >= Array.length argv then usage ();
-          (match Restart.of_string argv.(i + 1) with
-          | Ok p ->
-              restarts := p;
-              restarts_given := true
-          | Error msg ->
-              Printf.eprintf "--restarts: %s\n" msg;
-              usage ());
+      | Some { arity = Value f; _ } ->
+          if i + 1 >= n then usage ();
+          f c argv.(i + 1);
           go (i + 2)
-      | "--phase-saving" ->
-          phase_saving := true;
-          go (i + 1)
-      | "--fixed-search" ->
-          fixed_search := true;
-          go (i + 1)
-      | "--search" ->
-          if i + 1 >= Array.length argv then usage ();
-          (match argv.(i + 1) with
-          | "annotation" -> search := Search.Annotated
-          | "activity" -> search := Search.Activity_order
-          | "alternate" -> search := Search.Alternate
-          | other ->
-              Printf.eprintf "--search: %S is not annotation, activity or alternate\n"
-                other;
-              usage ());
-          search_given := true;
-          go (i + 2)
-      | "--reuse-trail" ->
-          reuse_trail := true;
-          go (i + 1)
-      | "--cdcl" ->
-          cdcl := true;
-          go (i + 1)
-      | "--chrono" ->
-          if i + 1 >= Array.length argv then usage ();
-          (match int_of_string_opt argv.(i + 1) with
-          | Some t when t >= 0 -> chrono := Some t
-          | _ ->
-              Printf.eprintf "--chrono: %S is not a level count >= 0\n" argv.(i + 1);
-              usage ());
-          go (i + 2)
-      | "--time-limit" ->
-          if i + 1 >= Array.length argv then usage ();
-          (match float_of_string_opt argv.(i + 1) with
-          | Some s when s >= 0. && Float.is_finite s -> time_limit := Some s
-          | _ ->
-              Printf.eprintf
-                "--time-limit: %S is not a number of seconds. Give a non-negative number.\n"
-                argv.(i + 1);
-              usage ());
-          go (i + 2)
-      (* The encoding's width limits. The two refusals are off by default since M7-T1
-         turned the old hard caps into options (D-0065: the hardware limits become
-         options, defaulting off); --width-warn is a warning and defaults to the old
-         cap, 10000. They set Encoding's refs rather than riding in [options], because
-         the front end consults them during [Compile.compile] and the .opb writer
-         consults them again later. There is no single call site to thread them
-         through, and a ref that the CLI sets once, before anything is compiled, is
-         honest about that. *)
-      | "--max-order-width" ->
-          if i + 1 >= Array.length argv then usage ();
-          set_limit "--max-order-width" Encoding.order_width_limit argv.(i + 1);
-          go (i + 2)
-      | "--max-direct-values" ->
-          if i + 1 >= Array.length argv then usage ();
-          set_limit "--max-direct-values" Encoding.direct_values_limit argv.(i + 1);
-          go (i + 2)
-      | "--width-warn" ->
-          if i + 1 >= Array.length argv then usage ();
-          set_limit "--width-warn" Encoding.width_warn_threshold argv.(i + 1);
-          go (i + 2)
-      (* The two resource budgets (M7-T8, exit 5 when exceeded), set as refs for the
-         same reason: they are consulted deep inside [Compile] and again by the Gc
-         alarm, with no single call site to thread through. Default none, per
-         D-0065. *)
-      | "--max-encoding-clauses" ->
-          if i + 1 >= Array.length argv then usage ();
-          set_limit "--max-encoding-clauses" Encoding.encoding_budget argv.(i + 1);
-          go (i + 2)
-      | "--max-heap-mb" ->
-          if i + 1 >= Array.length argv then usage ();
-          set_limit "--max-heap-mb" Encoding.heap_limit_mb argv.(i + 1);
-          go (i + 2)
-      (* The threshold above which an integer goes on the bits encoding, its binary
-         digits instead of one Boolean per value (M8-bits-encoding-T2, D-0130 section
-         10). The same shape, consulted by [Compile] at every declaration; [set_limit]
-         gives it `none`'s spelling and the typo refusal of the other five. *)
-      | "--bits-above" ->
-          if i + 1 >= Array.length argv then usage ();
-          set_limit "--bits-above" Encoding.bits_above argv.(i + 1);
-          go (i + 2)
-      (* The MiniZinc standard flags (M7-T32, D-0150), mapped as the header says. *)
-      | "-a" ->
-          all_solutions := true;
-          go (i + 1)
-      | "-i" ->
-          intermediate := true;
-          go (i + 1)
-      | "-n" ->
-          n_solutions :=
-            Some (int_arg "-n" ~ok:(fun n -> n >= 1) ~what:"a positive integer" i);
-          go (i + 2)
-      | "-f" ->
-          free_search := true;
-          go (i + 1)
-      | "-t" ->
-          let ms =
-            int_arg "-t"
-              ~ok:(fun n -> n >= 0)
-              ~what:"a time limit in milliseconds (a non-negative integer)" i
-          in
-          time_limit := Some (float_of_int ms /. 1000.);
-          go (i + 2)
-      | "-r" ->
-          seed := Some (int_arg "-r" ~ok:(fun _ -> true) ~what:"an integer seed" i);
-          go (i + 2)
-      | "-p" ->
-          threads :=
-            Some (int_arg "-p" ~ok:(fun n -> n >= 1) ~what:"a positive integer" i);
-          go (i + 2)
-      | "-s" ->
-          stats := true;
-          mzn_stats := true;
-          go (i + 1)
-      | "-v" ->
-          verbose := true;
-          go (i + 1)
-      | "-h" | "--help" -> usage ()
-      | arg when String.length arg > 0 && arg.[0] = '-' ->
+      | None when String.length arg > 0 && arg.[0] = '-' ->
           Printf.eprintf "unknown option: %s\n" arg;
           usage ()
-      | arg ->
-          if !model <> None then usage ();
-          model := Some arg;
+      | None ->
+          if c.c_model <> None then usage ();
+          c.c_model <- Some arg;
           go (i + 1)
   in
   go 1;
   (* `-f` and --fixed-search name the two bases a search is built on (M19-config-T1,
      D-0261), and a silent choice between them would leave a run whose flag was never in
      force, as --no-proof and --proof below: a usage error, exit 2. *)
-  if !free_search && !fixed_search then (
+  if c.c_free_search && c.c_fixed_search then (
     prerr_endline
       "baguette: -f (the free search) and --fixed-search (the fixed search) contradict \
        each other. Give one.";
@@ -896,17 +936,17 @@ let parse_args argv =
      restarts on D-0137's unit of 100 conflicts (section 0, [Restart.default_unit]).
      --fixed-search keeps the fixed search instead. An explicit --search or --restarts
      wins wherever it sits on the line. *)
-  if not !fixed_search then (
-    if not !search_given then search := Search.Alternate;
-    (if not !restarts_given then
-       restarts :=
-         match Restart.of_string "luby" with
-         | Ok p -> p
-         | Error msg -> failwith ("Restart.of_string \"luby\": " ^ msg));
-    phase_saving := true);
+  if not c.c_fixed_search then (
+    if not c.c_search_given then c.c_search <- Search.Alternate;
+    if not c.c_restarts_given then
+      c.c_restarts <-
+        (match Restart.of_string "luby" with
+        | Ok p -> p
+        | Error msg -> failwith ("Restart.of_string \"luby\": " ^ msg));
+    c.c_phase_saving <- true);
   (* --chrono sets a threshold of the CDCL loop (M19-config-T11, D-0224). Under the
      default search it would be silently ignored, so it is refused. *)
-  if !chrono <> None && not !cdcl then (
+  if c.c_chrono <> None && not c.c_cdcl then (
     prerr_endline
       "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
        needs --cdcl (or BAGUETTE_CDCL=1).";
@@ -914,49 +954,50 @@ let parse_args argv =
   (* The two flags contradict each other, and a silent choice between them would leave
      a measurement whose flag was never in force (M9-no-proof-T2). A usage error, exit
      2, and no file is touched. *)
-  if !no_proof && !proof_prefix <> None then (
+  if c.c_no_proof && c.c_proof_prefix <> None then (
     prerr_endline
       "baguette: --no-proof and --proof PREFIX contradict each other: one asks for no \
        proof and the other for where to write it. Give one of them.";
     exit exit_usage);
-  if !e2e && !proof_prefix = None then (
+  if c.c_e2e && c.c_proof_prefix = None then (
     prerr_endline
       "baguette: --e2e writes a proof to be checked against cake_pb_cp's .opb, so it \
        needs --proof PREFIX.";
     exit exit_usage);
-  match !model with
+  match c.c_model with
   | None -> usage ()
   | Some m ->
       (* M9-no-proof-T5: from here on [proof_prefix] is [None] only under --no-proof. *)
       let proof_prefix, proof_note =
-        match !proof_prefix with
+        match c.c_proof_prefix with
         | Some p -> (Some p, false)
-        | None when !no_proof -> (None, false)
+        | None when c.c_no_proof -> (None, false)
         | None -> (Some (default_proof_prefix m), mzn_temp_model m)
       in
       {
         model = m;
         proof_prefix;
         proof_note;
-        proof_comments = !proof_comments;
-        all_solutions = !all_solutions;
-        time = !time;
-        stats = !stats;
-        time_limit = !time_limit;
-        no_proof = !no_proof;
-        restarts = !restarts;
-        phase_saving = !phase_saving;
-        search = !search;
-        reuse_trail = !reuse_trail;
-        cdcl = !cdcl;
-        chrono = !chrono;
-        intermediate = !intermediate;
-        n_solutions = !n_solutions;
-        seed = !seed;
-        threads = !threads;
-        mzn_stats = !mzn_stats;
-        verbose = !verbose;
-        e2e = !e2e;
+        proof_comments = c.c_proof_comments;
+        all_solutions = c.c_all_solutions;
+        time = c.c_time;
+        stats = c.c_stats;
+        time_limit = c.c_time_limit;
+        no_proof = c.c_no_proof;
+        restarts = c.c_restarts;
+        phase_saving = c.c_phase_saving;
+        search = c.c_search;
+        reuse_trail = c.c_reuse_trail;
+        cdcl = c.c_cdcl;
+        chrono = c.c_chrono;
+        intermediate = c.c_intermediate;
+        n_solutions = c.c_n_solutions;
+        seed = c.c_seed;
+        threads = c.c_threads;
+        mzn_stats = c.c_mzn_stats;
+        verbose = c.c_verbose;
+        e2e = c.c_e2e;
+        encoding = c.c_encoding;
       }
 
 (* ------------------------------------- --time: the solver's own CPU phases (M1-T35) *)
@@ -1355,22 +1396,24 @@ let pb_analysis () =
    pins the rule with small domains), not a tuning one. Read once, here, before the
    compile. *)
 let alldiff_rows () =
-  (match Sys.getenv_opt "BAGUETTE_ALLDIFF_T" with
-  | None -> ()
-  | Some v -> (
-      match int_of_string_opt v with
-      | Some n when n >= 0 -> Encoding.alldiff_threshold := n
-      | _ ->
-          prerr_endline
-            (Printf.sprintf
-               "baguette: BAGUETTE_ALLDIFF_T=%S is not a row count (a non-negative \
-                integer)."
-               v);
-          exit 2));
+  let threshold =
+    match Sys.getenv_opt "BAGUETTE_ALLDIFF_T" with
+    | None -> Encoding.default_alldiff_threshold
+    | Some v -> (
+        match int_of_string_opt v with
+        | Some n when n >= 0 -> n
+        | _ ->
+            prerr_endline
+              (Printf.sprintf
+                 "baguette: BAGUETTE_ALLDIFF_T=%S is not a row count (a non-negative \
+                  integer)."
+                 v);
+            exit 2)
+  in
   match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
-  | None | Some "auto" -> Encoding.Auto
-  | Some "pairs" -> Encoding.Pairs
-  | Some "amo" -> Encoding.Amo
+  | None | Some "auto" -> (Encoding.Auto, threshold)
+  | Some "pairs" -> (Encoding.Pairs, threshold)
+  | Some "amo" -> (Encoding.Amo, threshold)
   | Some v ->
       prerr_endline
         (Printf.sprintf
@@ -1487,7 +1530,7 @@ let rest_satisfied () =
 
    Its text is written for a reader who has not read D-0028 (a justification's size is
    proportional to the declared domain width), by the same rule as the warning. *)
-let report_encoding_cost (c : Encoding.cost) =
+let report_encoding_cost config (c : Encoding.cost) =
   prerr_endline
     "stats: encoding cost (M7-T1). Baguette writes every integer variable out as one";
   prerr_endline
@@ -1509,13 +1552,13 @@ let report_encoding_cost (c : Encoding.cost) =
         "stats: %-10s %10d wide   `%s` over %d..%d -- the one to narrow first\n" "widest"
         (hi - lo) x lo hi);
   Printf.eprintf "stats: %-10s %10s        --max-order-width, --width-warn\n" "limits"
-    (Encoding.order_width_limit_string ());
+    (Encoding.order_width_limit_string config);
   (* M7-T8. The two budgets whose exhaustion is exit 5, printed beside the total they
      bound so a reader comparing "ladder + direct" against "budget" is reading two
      numbers in the same units, on adjacent lines. *)
   Printf.eprintf
     "stats: %-10s %10s        --max-encoding-clauses (bounds ladder+direct)\n" "budget"
-    (Encoding.encoding_budget_string ());
+    (Encoding.encoding_budget_string config);
   Printf.eprintf "stats: %-10s %10s        --max-heap-mb (MB of OCaml heap)\n" "heap"
     (Encoding.heap_limit_string ());
   (* How many variables went on the bits encoding (M8-bits-encoding-T2, D-0130 section
@@ -1525,7 +1568,7 @@ let report_encoding_cost (c : Encoding.cost) =
   Printf.eprintf
     "stats: %-10s %10d vars   bits-encoded (--bits-above %s); held back: %s\n" "bits"
     c.Encoding.c_bits_vars
-    (Encoding.bits_above_string ())
+    (Encoding.bits_above_string config)
     (match c.Encoding.c_held_back with
     | [] -> "none"
     | hs -> String.concat ", " (List.map (fun (f, n) -> Printf.sprintf "%s: %d" f n) hs));
@@ -1738,15 +1781,15 @@ let report_stats (st : Search.stats) ~exhausted =
   Printf.eprintf "stats: %-10s %10d cls    %s\n" "learned" st.Search.n_learned
     "1UIP clauses derived and put on the page, level 0 (M2-L3, D-0044 fork ii)";
   Printf.eprintf "stats: %-10s %10d asks   %s\n" "later"
-    !Baguette_core.Reason.materialisations
+    Baguette_core.Counters.c.materialisations
     "deferred reasons materialised (D-0124): trace once per entry, 1UIP, and the closure";
   Printf.eprintf "stats: %-10s %10d memos  %s\n" "cites"
-    !Baguette_core.Analysis.memo_entries
+    Baguette_core.Counters.c.memo_entries
     (Printf.sprintf
        "citation memos built for the decision closure (M7-T27 a3), %d ints = %.1f MB in \
         all"
-       !Baguette_core.Analysis.memo_ints
-       (float_of_int !Baguette_core.Analysis.memo_ints *. 8. /. 1048576.));
+       Baguette_core.Counters.c.memo_ints
+       (float_of_int Baguette_core.Counters.c.memo_ints *. 8. /. 1048576.));
   Printf.eprintf "stats: %-10s %10d cls    %s\n" "convertible" st.Search.n_converts
     "...of which Learned.to_linear_row would accept, i.e. could propagate. MEASURED ONLY";
   Printf.eprintf "stats: %-10s %10s        %s\n" "retention"
@@ -1968,13 +2011,13 @@ let report_engine_counters ?families (c : Engine.counters) ~nodes =
      changes they made. I-P6 (M6-T19): a pass photographs the store once and makes
      every deduction from that one snapshot. Before M6-T19 a pass restarted after every
      pruning, so passes = deductions + calls. *)
-  let pc = Baguette_core.Propagator.pass_counters in
+  let pc = Baguette_core.Counters.c in
   Printf.eprintf
     "stats: %-10s %10d snaps  passes of alldiff/cumulative/gcc/element, one snapshot \
      each (M6-T19, I-P6)\n"
-    "passes" pc.Baguette_core.Propagator.passes;
+    "passes" pc.Baguette_core.Counters.passes;
   Printf.eprintf "stats: %-10s %10d chgs   ...domain changes those passes made\n"
-    "deductions" pc.Baguette_core.Propagator.deductions;
+    "deductions" pc.Baguette_core.Counters.deductions;
   Printf.eprintf "stats: %-10s %10d wakes  watcher wakes delivered to the queue\n" "wakes"
     c.Engine.c_wakes;
   Printf.eprintf "stats: %-10s %10d wakes  ...dropped by the M2-T5 trigger mask\n"
@@ -2120,25 +2163,39 @@ let solve opts (m : Model.t) =
      uncaught exception with the body half-written: the .opb is INCOMPLETE then anyway
      (the warning of [exit_out_of_resource]), and the body should not outlive it. The
      same holds for the --e2e prefix file. *)
-  (match opts.proof_prefix with
-  | Some prefix ->
-      let rows = prefix ^ ".opb.rows" in
-      Encoding.row_sink := Encoding.Stream_rows_to rows;
-      at_exit (fun () ->
-          if Sys.file_exists rows then try Sys.remove rows with Sys_error _ -> ());
-      if opts.e2e then (
-        let pre = prefix ^ ".e2e-prefix" in
-        Encoding.e2e_request := Some pre;
+  let row_sink, e2e_request =
+    match opts.proof_prefix with
+    | Some prefix ->
+        let rows = prefix ^ ".opb.rows" in
         at_exit (fun () ->
-            if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ()))
-  | None -> Encoding.row_sink := Encoding.Discard_rows);
-  Encoding.alldiff_rows := alldiff_rows ();
-  (* D-0290: the .opb's reader comments, under the same switch as the .pbp's. *)
-  Encoding.opb_comments := opts.proof_comments;
-  let compiled = Timing.phase "compile" (fun () -> Compile.compile m) in
+            if Sys.file_exists rows then try Sys.remove rows with Sys_error _ -> ());
+        let e2e_request =
+          if opts.e2e then (
+            let pre = prefix ^ ".e2e-prefix" in
+            at_exit (fun () ->
+                if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ());
+            Some pre)
+          else None
+        in
+        (Encoding.Stream_rows_to rows, e2e_request)
+    | None -> (Encoding.Discard_rows, None)
+  in
+  let alldiff_rows, alldiff_threshold = alldiff_rows () in
+  let encoding_config =
+    {
+      opts.encoding with
+      Encoding.row_sink;
+      e2e_request;
+      alldiff_rows;
+      alldiff_threshold;
+      (* D-0290: the .opb's reader comments, under the same switch as the .pbp's. *)
+      opb_comments = opts.proof_comments;
+    }
+  in
+  let compiled = Timing.phase "compile" (fun () -> Compile.compile ~encoding_config m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in
-  if opts.stats then report_encoding_cost (Encoding.cost encoding);
+  if opts.stats then report_encoding_cost encoding_config (Encoding.cost encoding);
   (* The MiniZinc case of [default_proof_prefix] names a file the user never typed, so
      say where it is. Printed after the model is read, so a refused model names no file
      it did not write. *)
@@ -2757,7 +2814,7 @@ let () =
              past the width limit in force, which is %s (D-0041, I-X8; M7-T1 made it an \
              option, default none).\n"
             x lo hi
-            (Encoding.order_width_limit_string ());
+            (Encoding.order_width_limit_string opts.encoding);
           prerr_endline
             "  lib/flatzinc/compile.ml checks every declared width against that same \
              limit and";

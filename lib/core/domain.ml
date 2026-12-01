@@ -573,7 +573,10 @@ let settle d =
    bitset, which is what every removal paid before D-0222. *)
 (* How many removals forked a log, for the test that a store never does (every removal
    it makes is from its own newest version, because [undo] truncates). *)
-let forks = ref 0
+
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
 
 let with_hole d v =
   match d.holes with
@@ -585,7 +588,7 @@ let with_hole d v =
         let lg =
           if is_newest h then lg
           else (
-            incr forks;
+            tally.forks <- tally.forks + 1;
             fresh_log ~base:lg.base ~span:lg.span ~bits:(materialise h))
         in
         Some { d with holes = Some (push lg i v) }

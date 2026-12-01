@@ -5,6 +5,7 @@
    the class of bug that is otherwise only visible as a rejected proof, hours later. *)
 
 module Domain = Baguette_core.Domain
+module Counters = Baguette_core.Counters
 module Store = Baguette_core.Store
 module Var = Baguette_core.Var
 module Explanation = Baguette_core.Explanation
@@ -1914,14 +1915,14 @@ let d0222_walk ~photo_forks =
          photos := (!rlen, Store.For_tests.snapshot s, Array.copy cur) :: !photos
        else
          let r = cur.(x) in
-         let forks0 = !Domain.forks in
+         let forks0 = Counters.c.forks in
          let refr, out =
            if k < 75 then (r_remove r v, Store.remove s (Var.of_int x) v why)
            else if k < 85 then (r_set_lo r v, Store.set_lo s (Var.of_int x) v why)
            else if k < 95 then (r_set_hi r v, Store.set_hi s (Var.of_int x) v why)
            else (r_fix r v, Store.fix s (Var.of_int x) v why)
          in
-         if (not photo_forks) && !Domain.forks <> forks0 then
+         if (not photo_forks) && Counters.c.forks <> forks0 then
            fail
              (Printf.sprintf "run %d: the store forked a log (an undo did not truncate)"
                 run);

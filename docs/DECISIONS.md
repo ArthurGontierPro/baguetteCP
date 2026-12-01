@@ -39598,3 +39598,474 @@ identical; `diff_lane.sh --tier all -j 8` 393 of 393 and `--debug` 377 of 377 ru
 re-recorded). Before the merge (`37f94d6d`) the same counts but runtest 6 316 ok.
 
 **Revert**: `git revert 37f94d6d` (the fix and `degree` are one commit); with `BAGUETTE_PROBE` unset nothing moves.
+## D-0292  M19-config-T15: `rec` under both searches, its LBD and its asserting level measured on the same conflicts. The two channels D-0283 named are narrow because of what the minimisation removes, under either search. The rule fixed before the runs does not pass under either search. No default changes, the `BAGUETTE_DIAG=1` counters are the only code
+
+### 1. Context
+
+D-0283 found that `BAGUETTE_MINIMISE=rec` removes 22.5 % of a learned clause's literals for 1.7 % of the run and gains
+little, and gave two reasons. The default search backjumps on the decision closure (`Learn.levels`), so a shorter
+clause jumps no further. And 84 % of the minimised clauses keep an LBD above 6, so the `tiered` retention (D-0226)
+evicts them. The user's line (2026-11-30) is that these techniques stay and are made to pay. This record tests both
+reasons, and runs `rec` under `--cdcl` (D-0219), where the jump is the clause's asserting level.
+
+### 2. Is the LBD taken before or after minimisation?
+
+After, and over the minimised clause's literals. `Learn.at_conflict` sets `l_lbd` from `levelled`, the clause after
+`Analysis.minimise_cut` and after `minimise_with` (lib/core/learn.ml, the `l_lbd` field's comment says why, since
+M2-L4), and `Retention.add` reads `Learn.lbd` in both searches (the PB row carries the LBD of the clause of its
+conflict). So no recomputation was missing, and D-0283's 84 % is already a figure after minimisation. What
+baguette does not have is Glucose's DYNAMIC update, the LBD recomputed when a clause takes part in a later analysis.
+lib/core/retention.ml records that absence (it needs a hook in lib/core/analysis.ml). It is a separate lever,
+not measured here.
+
+The new counters (`diag: lbd`, `BAGUETTE_DIAG=1` only, stderr) take, for every learned clause, the LBD and the
+second-highest level of the clause WITHOUT the selected rules (the 1UIP cut through `minimise_with`, what `off`
+would learn from the same conflict) and of the clause as learned. Same conflicts, so the comparison carries no
+tree perturbation. On the campaign's 78 instances with at least 100 learned clauses (`rec` arms, no proof):
+
+| search | LBD <= 2 without / with `rec` | LBD <= 6 without / with | mean LBD (16 = 16+) | clauses whose asserting level moved | levels dropped when it moved |
+|---|---|---|---|---|---|
+| default | 1.1 % / 1.4 % | 13.2 % / 15.0 % | 12.14 / 11.90 | 1.44 % | 4.29 |
+| `--cdcl` | 1.6 % / 2.0 % | 18.5 % / 21.0 % | 11.57 / 11.30 | 0.65 % | 1.35 |
+
+`rec` removes a fifth of the literals and lowers the LBD by a quarter of a level. The share the `tiered` policy
+keeps (LBD at most 6) grows by 2 points out of 13 to 18. A likely reason, consistent with these numbers and not
+proved here, is the rule itself. A literal is removed when the other literals of the clause imply it, and the
+abstract-level filter only follows reasons whose levels the clause already names, so a removal lowers the LBD only
+when it takes the last literal of its level. The 84 % of D-0283 is therefore a property of the clauses the 1UIP
+cut produces here (their mean LBD is 12 before any minimisation), and not something minimisation could fix.
+
+### 3. Under `--cdcl`, does `rec` jump further?
+
+On the same conflict, almost never. The asserting level moves on 0.65 % of the clauses, by 1.35 levels on average.
+Across runs (`BAGUETTE_CDCL_STATS=1`, levels skipped below d - 1 per resume, no proof, 78 runs per arm):
+
+| arm | mean jump, pooled | median per instance | resumes that skip a level | instances where the arm jumps further / shorter / same (against `off`) |
+|---|---|---|---|---|
+| `--cdcl` off | 1.263 | 0.988 | 20.3 % | - |
+| `--cdcl` off again | 1.253 | 0.976 | 20.3 % | 13 / 7 / 58 |
+| `--cdcl` rec | 1.431 | 1.064 | 19.5 % | 47 / 27 / 4 |
+| default off | 0.259 | 0.117 | 5.8 % | - |
+| default off again | 0.252 | 0.117 | 5.6 % | 13 / 12 / 53 |
+| default rec | 0.254 | 0.110 | 4.8 % | 35 / 40 / 3 |
+
+Under `--cdcl` the `rec` runs jump 13 % further on average, and further on 47 instances against 27. Since the same
+conflict's asserting level almost never moves, that is the tree being different (other conflicts), not the clause's
+channel. Under the default search the jump does not move, as D-0283 said.
+
+### 4. The campaign
+
+80 instances: D-0283's 60 (`bench/tuning/diag/instances.lst`) and 20 from `bench/tuning/heldout.lst` whose family
+the 60 lack (sha1 order of the family, then of the id, `bench/tuning/rec/select.py`, fixed before the runs). Six
+arms (default `off`, `off` again, `rec`, `--cdcl` `off`, `off` again, `rec`, all else default) x two modes, each
+instance's twelve runs adjacent with the arm order rotated (D-0267's interleave), 300 s, `--stats --max-heap-mb
+8192`, `BAGUETTE_DIAG=1 BAGUETTE_CDCL_STATS=1` in every arm, scope `MemoryMax=16G`, at most 24 at once and none
+launched while arthur's solver and veripb processes reached 88 (the campaign waited for under 60 to start), veripb
+3.0.2 at 3 600 s on every complete answer, proofs deleted after their check. 960 runs, 2026-11-30 19:44 to 22:52 UTC,
+release binary `2d9589fc76470f955c41613e529d135a` (`wave137-rec` at `7150a8c7`, main `26263806` with D-0278 plus the
+counters). 186 proofs VERIFIED, 0 rejected, 9 checks timed out at 3 600 s (pentominoes 07, pentominoes-int 04,
+pentominoes-zayenz, rotating-workforce Example1242, in several arms). **1 265 GB of proof written** and deleted, the
+largest 11.4 GB (perfect_square 195). No answer disagrees across arms.
+
+Complete answers (verified with proof), and on instances both arms complete the ratio ARM / `off`, geometric mean
+with its 95 % bootstrap interval over instances (n). Last column, optimisation instances neither completes, best
+objective at 300 s, arm better / `off` better / equal:
+
+| search | mode | arm | complete | both / only off / only arm | time | instructions | unfinished |
+|---|---|---|---|---|---|---|---|
+| default | no proof | off again | 40 (off 39) | 39 / 0 / 1 | 1.029 [1.006, 1.056] (39) | 1.000 [1.000, 1.000] | 1 / 2 / 33 |
+| default | no proof | rec | 44 | 35 / 4 / 9 | 0.939 [0.603, 1.498] (35) | 0.912 [0.596, 1.442] | 8 / 15 / 7 |
+| default | proof | off again | 28 (off 30) | 28 / 2 / 0 | 0.964 [0.929, 1.000] (28) | 1.000 [1.000, 1.000] | 3 / 1 / 38 |
+| default | proof | rec | 31 | 26 / 4 / 5 | 0.883 [0.619, 1.272] (26) | 0.879 [0.623, 1.258] | 13 / 13 / 12 |
+| `--cdcl` | no proof | off again | 44 (off 44) | 44 / 0 / 0 | 1.015 [0.976, 1.058] (44) | 1.000 [1.000, 1.000] | 1 / 1 / 32 |
+| `--cdcl` | no proof | rec | 45 | 39 / 5 / 6 | 0.950 [0.746, 1.227] (39) | 0.948 [0.748, 1.227] | 8 / 11 / 9 |
+| `--cdcl` | proof | off again | 32 (off 32) | 32 / 0 / 0 | 1.011 [0.969, 1.057] (32) | 1.000 [1.000, 1.000] | 1 / 2 / 37 |
+| `--cdcl` | proof | rec | 33 | 28 / 4 / 5 | 0.892 [0.716, 1.130] (28) | 0.879 [0.721, 1.091] | 14 / 11 / 11 |
+
+The two `off` arms agree to the instruction on every common instance. The two answers the second default `off`
+loses with proof are time-limit edges (nonogram dom_10 at 271 s, binpack 11 at 289 s, both past 300 s the second
+time), so the noise floor with proof is load near the limit. `rec`'s gains and losses are spread,
+not a family. costas-array 16 is lost in all four cells, kidney-exchange 3_20_0.30 gained in three. On unfinished
+optimisation instances `rec` moves the best objective on two thirds of them, in both directions, where the noise arm
+moves three in forty.
+
+### 5. The rule, fixed before the runs
+
+`rec` is a candidate default under a search if, against `off` under that search, in both modes, (a) it loses no
+complete verified answer beyond the noise floor (n(rec) >= n(off) - |n(off) - n(off again)|), and (b) its
+geometric-mean time ratio on commonly solved instances is under 0.97 with an interval wholly under 1.
+
+- Default search: (a) passes in both modes (+5 and +1 answers). (b) fails, 0.939 [0.60, 1.50] and 0.883 [0.62, 1.27].
+  **The rule does not pass.**
+- `--cdcl`: (a) passes in both modes (+1 and +1). (b) fails, 0.950 [0.75, 1.23] and 0.892 [0.72, 1.13].
+  **The rule does not pass.**
+
+The point estimates are on the side of `rec` in all four cells (5 to 12 %), as in D-0283. The intervals are the
+instance-to-instance spread of a perturbed tree (instructions carry no load noise, the noise arm is exactly 1.000), and
+they are narrower under `--cdcl` (about +-25 %) than under the default search (about +-45 %). At that spread an
+effect of 10 % needs several hundred commonly solved instances to exclude 1.
+
+### 6. What this says about making `rec` pay
+
+Neither channel is closed by the search. Both are narrow because of what the rule removes. A literal implied by the
+rest of the clause sits, almost always, at a level the clause keeps, so neither the LBD nor the second-highest level
+moves. What `rec` does buy is a shorter clause on the same levels, which is cheaper to propagate and to write. That
+gain is per node and small (D-0283 section 4). The levers that act on the retention and the jump directly are
+elsewhere. Proposed, not opened:
+
+1. Glucose's dynamic LBD, the LBD recomputed when a learned clause takes part in an analysis (the hook in
+   lib/core/analysis.ml that retention.ml says is missing). It acts on the tier, which is where the 84 % is.
+2. If `rec` is to be judged again, judge it under `--cdcl` and with proof, where both its point estimate (0.89) and
+   its interval are tightest, on a set of instances both arms solve in 10 to 300 s, rather than on more instances of
+   the present mix.
+
+### 7. Checks
+
+`dune build --root . bin/ test/` clean after merging main `c45e1999` (D-0293's interfaces, nothing hidden is used,
+no `.mli` changed). `check_fmt.sh` clean. `check_test_widths.py` clean. `dune runtest --root . --force` under 4 GB:
+5 916 ok, 0 FAIL, peak RSS 180 MB. `run_model_tests.sh` 307 passed. `free_model_tests.sh` 307 passed, 0 failed.
+`check_determinism.sh` 614 model runs and 8 instance runs identical. `diff_lane.sh --tier all -j 6` 393 of 393 runs
+equal the reference, `--debug` 377 of 377. Unset, `BAGUETTE_DIAG` costs one boolean test per learned clause more
+than before. Set, the shadow costs one `minimise_with` over the unminimised cut per learned clause, in every arm.
+
+Files: `bench/tuning/rec/` (`select.py`, `instances.lst`, `mkjobs.py`, `job.sh`, `sched.sh`, `analyse.py`,
+`results.md`). Runs, binary, md5 and check logs in `/cluster/arthur/baguette-results/rec/`.
+
+**Revert**: `git revert` of `7150a8c7` (the counters). Nothing else in the solver changed.
+
+## D-0295  M22-review-T10, the last third: `parse_args` a loop over one table of options; the usage text kept as written; every diagnostic byte-identical
+
+*agent-split, 2026-11-30, branch `wave142-args`. With D-0291 (compile, build_constraint) this
+closes M22-review-T10.*
+
+### 1. The table
+
+`bin/main.ml` now has `cli_options : cli_option list`, one entry per option:
+
+```ocaml
+type arity = Flag of (cli -> unit) | Value of (cli -> string -> unit)
+type cli_option = { names : string list; arity : arity; env : string option }
+```
+
+- `names` lists the spellings (`[ "-h"; "--help" ]` is the one entry with two).
+- `arity` is `Flag`, or `Value`, which takes the next word and parses and stores it.
+  The handlers are the old match arms' bodies, word for word, refusals included.
+- `env` names the environment variable that mirrors the option: the six encoding limits,
+  `BAGUETTE_CDCL` and `BAGUETTE_CHRONO`. It is documentation. The variables are still read
+  where they always were, `Encoding.limits_from_env` before the loop and
+  `Search.default_config`. Since nothing reads the field at run time, the type carries
+  `[@@warning "-69"]`.
+- `cli` is a record of mutable fields that replaces the 25 local refs.
+- Two shorthands keep the table compact: `limit name env ref` for the six `set_limit`
+  options and `int_value` for the MiniZinc flags' integers (the old `int_arg`).
+
+The loop: a name in the table runs its handler. A `Value` with no next word is
+`usage ()`, as every arm did. Any other word starting with `-` is `unknown option: %s`, and
+any other word is the model (a second one is `usage ()`). The checks after the loop (`-f`
+against `--fixed-search`, the default search, `--chrono` without `--cdcl`, `--no-proof`
+with `--proof`, `--e2e` without `--proof`) are unchanged, as are the MiniZinc flags and
+their interplay.
+
+| | before | after |
+|---|---|---|
+| `parse_args` | 285 lines (the loop 166) | 133 (the loop 20; the rest is the record's initial values, the post-loop checks, the result record) |
+| `cli_options` | n/a | 96, with the comments that were on the arms |
+| `usage` | 386 | 386, unchanged |
+
+### 2. The usage text is not generated
+
+It is 386 lines of hand-wrapped prose. It mixes the options with the environment variables,
+the MiniZinc section, the `.scp` paragraph and explanations that refer to several options at
+once (`THE RULE` under `--fixed-search`). Other documents quote it. A per-entry help string
+can reproduce the option paragraphs but not the order, the shared paragraphs or the
+synopsis's wrapping, so a generated text would not be the same bytes. It stays as written,
+and its lines did not move (agent-diag's `BAGUETTE_PRIORITY` line merges textually).
+`test_endtoend.ml` holds the two together instead. Every name in the table but `-h` and
+`--help` must appear in the usage text, and every option the usage text names (`-x` or
+`--word` after a space or a `[`) must be in the table: 32 names, 30 options. A break was
+measured: renaming `--reuse-trail` in the table fails the check, naming both sides. The
+test reads `bin/main.ml` beside the binary, so `test/unit/dune` now depends on it too.
+
+### 3. Identity evidence
+
+Base: `origin/main` d27bcb27, binary md5 `7de976a4353edc6739b83570a7e7ccfa`. New: `e8ba0f1c0c88c19245f7b02565819ec0`.
+
+- **Command lines.** `cli_ident.sh` (277 command lines from `cli_cases.py`, each run in its
+  own directory beside a satisfaction model, an optimisation model and a `.scp`) compares
+  stdout, stderr and exit code. The lines cover every option alone with each model and
+  without one, every valued option with good, bad and empty values, with its value missing
+  and repeated, 16 contradicting or interacting pairs in both orders and on both models,
+  unknown options (`--bogus`, `-x`, `-`, `--`, `--PROOF`, `--proof=pp`), two models, no
+  model, the `.scp`, and ten environment variables with good and bad values, alone and
+  against the flag that mirrors them. Base exits: 150 x 0, 114 x 2, 11 x 3, 2 x 5.
+  **277 of 277 identical.** Digits are normalised on the `--time`/`--stats`/`-s` lines that
+  carry clock readings, and on a `limit:` line's.
+- **Artefacts.** The 996-run script (every model and `.scp`, three searches, stdout, exit,
+  `.opb`, `.pbp`): 0 differences.
+- **Test lane.** `test_endtoend.ml`'s D-0295 lane keeps 142 of those lines (the ones
+  without clock readings and without the `.scp`, with 20 successful runs). The expected
+  exit code, first stderr line and presence of the usage text were taken from the base
+  binary on the lane's own two models.
+
+### 4. Checks, on the head binary e8ba0f1c
+
+- `dune build -j 4 --root . bin/ @all` (tests included): clean. `check_fmt.sh`: clean.
+  `check_test_widths.py`: no wide domain.
+- `dune runtest --root . --force` under `ulimit -v 4000000`: exit 0, 6 342 `ok` (the D-0295
+  lane's two among them), no failure, peak RSS 179 804 KB.
+- `run_model_tests.sh`: 307 passed. `free_model_tests.sh`: 307 passed, 0 failed.
+  `check_determinism.sh`: 614 runs plus 8 real-instance runs identical.
+  `run_scp_tests.sh`: 25 passed.
+- `diff_lane.sh --tier all -j 4`: 393 of 393 equal. `--debug`: 377 of 377 equal (16 skipped
+  by `debug-skip.tsv`, as on main). Nothing re-recorded.
+
+### 5. Also in this branch
+
+`lib/core/search.ml`'s header said "restarts off unless asked for". Since D-0261 the free
+search (restarts, phase saving, the alternating order) is the default and
+`--fixed-search` gives the annotation alone. The comment was corrected; no code changed.
+
+### 6. How to revert
+
+Revert the `M22-review-T10:` commits of `wave142-args`. Nothing else depends on them.
+## D-0296  M22-review-T9: test machinery out of the production modules. The mutation knobs and the consistency oracle move to their own modules, the seven break fields and the median knob become one `Search.test_hooks` record, `Element.break_hole_facts` goes into `Element.For_tests`. Every artefact byte-identical, every lane's count unchanged
+
+**Context.** The code review of 2026-11-23 (`docs/reports/2026-11-23-code-review.md`, T9) listed five
+pieces of test machinery living inside production modules. D-0293 gave five modules `.mli` files with
+`For_tests` submodules; this record extends that convention. Branch `wave143-testmach`, worktree
+`/scratch/arthur/wt-testmach`, base `origin/main` `18679a52`.
+
+### 1. Per item
+
+| Item | Where it was | Where it is | Hook or move | Lines out of the production module |
+|---|---|---|---|---|
+| `Writer.Mutation`, the knob state, `corrupt_pol`/`corrupt_claim` and their walks (`rewrite_first`, `first_operand`, `cited_ids`, `apply_to_pol`, `knob_for`, `contains_sub`), `create_mutated`, `mutation_note`, `mutation_fired`, `mutation_plan` | `lib/proof/writer.ml` (2085 lines) | `test/unit/mutation.ml` (336 lines, a helper module like `mem_guard.ml`, not a test binary) | Both: the corruptions MOVE to the test tree; the writer keeps ONE hook, an immutable field `hook : hook option` (`{banner; on_pol; on_claim}`), `None` from `create`, filled only by `Writer.For_tests.create_hooked`. `corrupt_pol`/`corrupt_claim` stay as two three-line dispatchers, and `citable_ids` stays because it reads the writer's private tags | writer.ml 2085 -> 1819 (-266); `mutation_plan` (no caller) deleted |
+| The six `break_*` fields and `backjump_on_pb` of `Search.config` | `type config`, `default_config`, eight reads `cfg.break_*` | `type test_hooks` in `lib/core/search.ml`, one field `config.test_hooks`, `no_test_hooks` all off; the comments moved with the fields | Hook: the breaks inject a fault in the real search, so they stay reachable, in one record that defaults to none | 7 fields and 7 default lines out of `config`; the reads are `cfg.test_hooks.break_*` |
+| `BAGUETTE_TEST_VALUE_CHOICE` | read in `Search.search_core`, every solve | read once where `default_config` is built, into `test_hooks.median_values`; `search_core` reads the boolean | Part of the hook | the env read leaves `search_core` |
+| `Element.break_hole_facts` | a top-level `ref` in `lib/core/prop/element.ml` | `Element.For_tests.break_hole_facts` | Hook, unchanged in kind: a propagator does not see `Search.config`, so it stays a global, named as test-only | 0 (renamed and documented) |
+| The consistency oracle (M2-T10) | `lib/core/engine.ml` 1820-2137 | `lib/core/oracle.ml` (328 lines; the moved code and comment unchanged under a new header) | Move. `Engine.check_consistency`/`_exn` stay (they walk the engine's instances and scopes) and call `Oracle.check_instance_consistency` | engine.ml 2633 -> 2321 (-312) |
+
+**The median knob, and why not the CLI.** The review asked for `BAGUETTE_TEST_VALUE_CHOICE` to be read
+"where the CLI builds the order". It cannot be applied there: the median wraps the order LAST, after
+`phased`, which `search_core` builds from the config (`phased (median o)` and `median (phased o)` are
+different searches). So the knob is a boolean of the hook record, read once where `default_config` is
+built, as `BAGUETTE_CDCL` is. That keeps it effective for every caller building on `default_config` (the
+unit suites as well as `main.exe`) and keeps this row out of `bin/main.ml`, which agent-split holds. It
+stays a TEST knob (main.ml's usage says so), not a supported one. One change of behaviour, on a misspelt
+value only: `exit 2` with `baguette: BAGUETTE_TEST_VALUE_CHOICE="bogus": the only value is `median``,
+where it was an uncaught `Invalid_argument` (also exit 2).
+
+**What keeps a knob out of a normal run** (the five points of the old `module Mutation` comment) is now
+said of `hook` in writer.ml and holds the same way: the field is immutable, `create` builds `None`, only
+`For_tests.create_hooked` fills it, it reads no environment, and every hooked proof carries the
+`DELIBERATELY CORRUPTED PROOF` banner (its parenthesis now names `Writer.For_tests.create_hooked`).
+test_mutation.ml's grep guard is STRONGER: it refuses `create_hooked` as well as `create_mutated` under
+`lib/` and `bin/`.
+
+**Not done, found on the way.** `Alldiff.pair_builds` and `Alldiff.amo_reuse` (globals for
+test_endtoend's D-0216 lane), `Learn.Weakest` and `Learn.Min_break_unchecked` (break variants of
+swappable components, CLI-unreachable) are test machinery the review did not list. The same treatment
+fits each (`For_tests` for the first two); left for a later row.
+
+### 2. Evidence
+
+Base binary `origin/main` `7de976a4`. After each commit, every `test/models/*.fzn` and `test/scp/*.scp`
+(332 models) under `--fixed-search`, `--fixed-search --bits-above none` and the free default, with
+`--proof`: exit code, stdout, `.opb`, `.pbp` by md5, 996 runs, all identical:
+
+| Commit | Item | New binary | Identity |
+|---|---|---|---|
+| `3c756736` | mutation knobs | `b30ac442` | 996/996 |
+| `63b6b5c5` | test_hooks, median | `dd069ef3` | 996/996; and under `BAGUETTE_TEST_VALUE_CHOICE=median` 307/307 models identical to base, the knob changing the proof on 102 of them |
+| `77cea94c` | Element.For_tests | `231062c4` | 996/996 |
+| `6a1d2a9e` | oracle.ml | `4263f79e` | 996/996; and under `BAGUETTE_CONSISTENCY=1 BAGUETTE_CONSISTENCY_TRACE=1` 307/307 identical, the oracle's stderr report included |
+
+**The lanes' counts.** `dune runtest --root . --force` under 4 GB, before (base) and after: 6340 ok, 0
+FAIL both; the sorted `ok` lines differ only in three check names that quote the old door
+(`Writer.For_tests.create_mutated` -> `create_hooked`, `Writer.Mutation.Truncate_derivation` ->
+`Mutation.Truncate_derivation`) and in the M6-T24 SIGTERM bound, which is a clock-cut proof (`-57` /
+`-56`). Mutation suite 223 checks both, test_consistency 29 both, and every suite's `check`/`expect_`
+call count in the source is unchanged (test_mutation 110, test_learn 171, test_pb 57, test_ladder 67,
+test_consistency 32, test_proof 374, test_justify 195, test_engine 183, test_prop 644). Peak RSS 180 MB.
+
+**Checks on the last commit** (`4263f79e`): `dune build --root . bin/ test/` clean; `check_fmt.sh`
+clean; `check_test_widths.py` clean; `run_model_tests.sh` 307 passed; `free_model_tests.sh` 307 passed;
+`check_determinism.sh` 614 model runs and 8 instance runs identical; `run_scp_tests.sh` 25 passed;
+`scaling_lane.sh -j 4` ok, every line within its threshold (instructions per node, the gate); `diff_lane.sh --tier all -j 4` 393 of 393 runs equal the reference, `--debug` 377 of 377 (never re-recorded).
+
+**Revert**: `git revert` of the four commits, in reverse order; each stands alone.
+
+## D-0297  M22-review-T11: process-wide state into explicit values. Stage 1, the inventory of every top-level mutable value under lib/ and bin/, classified
+
+**Context.** The code review of 2026-11-23 (`docs/reports/2026-11-23-code-review.md`, T11) counted 56
+top-level mutable globals and asked for three moves: `Encoding`'s limits, row sink and e2e request into a
+configuration, the hash-consing table owned per solve through `Justify.ctx`, the counters into a stats
+record. The goal it states: two solves in one process share nothing, and tests stop resetting globals by
+hand. Branch `wave144-state` from `origin/main` `fba0a27b`. This record is written in stages, each its own
+section and its own commits; a stage that could not be made byte-identical, or that cost instructions, is
+said so here and the work stops there.
+
+### 1. The inventory
+
+`scripts/state_inventory.py lib bin` (new, checked in so the table can be re-measured) lists every
+top-level binding (a `let` at column 0, or at column 2 inside a `module X = struct`) whose right-hand side
+is a `ref`, an `Atomic`, a `Hashtbl` or any `X.create` table, an `Array.make`/`init`, a `Bytes`, `Buffer`,
+`Queue`, `Stack`, `Weak` or `Ephemeron`, or a record literal. On `fba0a27b` it prints 150 lines: 112
+mutable cells and tables, one `Bytes.init` (`Lit.ident_table`, written once at start-up and only read, so
+a constant), and 37 record literals, of which 8 have a type with a `mutable` field (checked by
+`recmut`-style lookup of `mutable <field>` in the same file; the 29 others are constant records:
+criteria, policies, default configurations, sentinels). The review's 56 counted `ref`s; the table below
+has 121 entries because it counts tables, arrays and mutable records too, and `bin/`.
+
+Classes: **config** (set once at start-up, from the CLI or the environment, read during the solve),
+**solve** (per-solve state: changes during a solve and describes it), **stat** (a counter or statistic,
+written by the solver, read by a report or a test), **hook** (a test hook or a callback another module
+installs), **cache** (scratch buffers and memo tables whose contents change no output), **const**
+(mutable by type, never mutated after initialisation).
+
+| Module | Binding (line on `fba0a27b`) | Class | Note |
+|---|---|---|---|
+| proof/checker | `cached` 44 | cache | the resolved veripb path |
+| proof/deadline | `armed` 59, `on_reached` 80, `poll_armed` 147 | hook | the CLI installs the stop and its action |
+| proof/deadline | `every` 66, `poll_every` 152 | config | the tick periods |
+| proof/deadline | `left` 67, `poll_left` 153 | solve | their countdowns |
+| proof/encoding | `row_sink` 434, `opb_comments` 445, `e2e_request` 453 | config | read by `create` only |
+| proof/encoding | `order_width_limit` 875, `direct_values_limit` 876, `width_warn_threshold` 882, `bits_above` 930, `encoding_budget` 1131, `alldiff_rows` 3530, `alldiff_threshold` 3540 | config | CLI and `BAGUETTE_*`; some read before `create` (`Compile`'s eligibility checks) |
+| proof/encoding | `warn_sink` 886 | hook | where a width warning goes (stderr; a test's buffer) |
+| proof/encoding | `heap_limit_mb` 1134 | config | the process's heap cap; the Gc alarm that enforces it is process-wide |
+| proof/encoding | `live` 590 | solve | the encoding being built, for the heap guard's message and `alldiff_per_value` |
+| proof/encoding | `base_heap` 1224, `base_major` 1225, `forced_at` 1238, `forcing` 1267, `refusing` 1395, `alarm` 1431, `resident_offset` 1450, `reserved_words` 1614, `row_check_floor` 1754, `row_held` 1758 | solve | the heap guard's state, one per process by nature (one heap, one Gc alarm) |
+| proof/encoding | `resource_exit` 1394 | hook | what a refusal does (exit 5; a test's exception) |
+| proof/lit | `int_scratch` 111 | cache | a 24-byte buffer |
+| proof/lit | `ident_table` 50 | const | `Bytes.init` at start-up |
+| proof/opb | `row_buf` 287 | cache | the row writer's buffer |
+| proof/text | `names` 137 | cache | the name-prefix cache (content-only, D-0209) |
+| proof/text | `dummy` 131 | const | the empty slot |
+| proof/writer | `emit_clock` 524 | config | `--stats`'s emission timing |
+| proof/writer | `emit_us` 525, `emit_lines` 526 | stat | |
+| proof/writer | `e2e_soli` 803 | hook | `--e2e`'s solution renderer |
+| core/analysis | `memo_entries` 1337, `memo_ints` 1338 | stat | |
+| core/analysis | `scratch` 1457 | cache | the cut's marks, reset per use |
+| core/domain | `popcount8` 143 | const | a table |
+| core/domain | `forks` 576 | stat | |
+| core/engine | `runs` 229, `wakes` 230, `masked_wakes` 231 | stat | the run counters |
+| core/engine | `wake_scratch` 1478 | cache | |
+| core/explanation | `hashcons` 475, `share_from` 871 | config | `BAGUETTE_HASHCONS`; the sharing threshold (a test lowers it) |
+| core/explanation | `hid_counter` 483, `lit_pool` 798, `pair_pool` 826, `table` 863, `hc_by_level` 873, `hc_hi` 874, `intern_below` 1097, `cited_rows` 1098, `marks` 1512 | solve | the hash-consing table and its satellites (stage 3) |
+| core/explanation | `producer` 928, `producer_name` 929 | solve + hook | which propagator is building, for the stats |
+| core/explanation | `hc_by` 931, `born` 1484, `reforced` 1521, `reforced_emit` 1522, `released` 1523 | stat | `BAGUETTE_MEMO_STATS` |
+| core/justify | `ms_lookups` 303, `ms_hits` 304, `ms_line_hits` 305, `ms_level_misses` 306 | stat | `BAGUETTE_MEMO_STATS` |
+| core/justify | `serials` 439 | solve | numbers each `ctx`, so a memo line names its writer; process-wide on purpose (two ctx must differ) |
+| core/learn | `minimisation` 364 | config | `BAGUETTE_MINIMISE` |
+| core/learn | `min_stats` 409, `min_diag` 468 | stat | `BAGUETTE_MINIMISE_STATS`, `BAGUETTE_DIAG` (records with mutable fields) |
+| core/oracle | `oracle_nodes` 152, `oracle_checks` 153, `oracle_tuples` 154, `oracle_skipped` 155, `oracle_checked` 164, `oracle_unobliged` 165 | stat | `BAGUETTE_CONSISTENCY` |
+| core/probe | `current` 126, `time_limit` 144, `budget_override` 171 | config | `BAGUETTE_PROBE`, the CLI's limit, a test's budget |
+| core/probe | `last` 232 | stat | the last probe's census |
+| core/propagator | `pass_counters` 298 | stat | |
+| core/reason | `materialisations` 128 | stat | |
+| core/retention | `trace_every` 783, `trace_heap` 788 | config | `BAGUETTE_RETENTION_TRACE*` |
+| core/search | `staged_orders` 1377, `staged_cache` 1381, `sequence_phases` 1395 | cache | ephemerons keyed by the order closure |
+| core/store | `dummy_entry` 311 | const | a sentinel |
+| core/prop/alldiff | `pair_builds` 798, `root_hole_cancels` 1057, `deep_hole_cancels` 1058, `memo_hits` 1222, `quiet_skips` 1935, `hall_free_skips` 2001 | stat | |
+| core/prop/alldiff | `amo_reuse` 799 | hook | test_endtoend's D-0216 lane |
+| core/prop/element | `For_tests.break_hole_facts` 1181 | hook | D-0296 |
+| core/prop/linear | `mins_scratch` 224 | cache | |
+| core/prop/linear | `term_share` 248 | solve | the shared-term table of one compile |
+| core/prop/pb | `scratch` 319, `interned` 446 | cache | a run's scratch; the interned literal arrays |
+| flatzinc/arith_aux | `mode` 53, `bits_above` 55 | config | `BAGUETTE_ARITH_SPLIT`, `--bits-above` for the builder |
+| flatzinc/builder | `builtin_names` 201 | const | filled at initialisation |
+| flatzinc/parser | `tick` 44 | hook | the deadline's tick |
+| bin/main | `Timing.on`, `main_start`, `startup`, `phases`, `emit_us`, `emit_lines`, `have_emit`, `current` 1055-1102 | stat | `--stats`'s phase timing |
+| bin/main | `proof_ended` 1558, `stop_fired_at` 2019, `deadline_ended` 2026 | solve | the run's ending, read by the signal handler |
+
+Totals: config 24, solve 29, stat 42, hook 9, cache 12, const 5, 121 in all (`producer_name` is counted as solve).
+
+### 2. Stage 2: the encoding's configuration and the counters
+
+**The encoding's configuration** (`4366e1e5`). Ten refs of `lib/proof/encoding.ml` (`row_sink`,
+`opb_comments`, `e2e_request`, `order_width_limit`, `direct_values_limit`, `width_warn_threshold`,
+`bits_above`, `encoding_budget`, `alldiff_rows`, `alldiff_threshold`) become one immutable value,
+`Encoding.config`, with `Encoding.default_config`. bin/main.ml builds it: `Encoding.limits_from_env` now
+takes and returns a config (the environment first, as before), the CLI's `enc_limit` options update it
+(flags after the environment, as before), and `solve` adds the row sink, the e2e request, the alldiff
+rows (`BAGUETTE_ALLDIFF_ROWS`, `BAGUETTE_ALLDIFF_T`) and `--proof-comments`. It is passed to
+`Compile.compile ~encoding_config`, which reads its eligibility half (`wants_bits`, `order_width_exceeds`
+take it) before the encoding exists and gives it to `Encoding.create ?config`; from there it is
+`t.config`. The `*_string` readers take it. Environment variables keep their names and meanings.
+
+Stayed refs, and why: `heap_limit_mb` (the heap and the Gc alarm enforcing it belong to the process),
+`warn_sink` (a hook, `For_tests.set_warn_sink`), `live` and the heap guard's state (one heap). One new
+ref, `implicit_config`: what a caller passing no config gets, `default_config` unless a suite replaced it.
+bin/main.ml always passes one, so a normal run never reads it; the eight suites that run on the order
+encoding set it once, and every test that set a ref goes through `Encoding.For_tests.default`,
+`set_default`, `update_default` or `with_default` (132 lines of nine suites, rewritten by one mechanical
+rule per shape; no assertion changed).
+
+**The counters** (`ab7634f4`). 23 counter refs (domain `forks`, reason `materialisations`, analysis
+`memo_entries`/`memo_ints`, justify `ms_*`, explanation `reforced`/`reforced_emit`/`released`, propagator
+`passes`/`deductions`, alldiff's six, oracle's four and its two tables) and learn.ml's two stats records
+(`min_stats`, `min_diag`, D-0283's and D-0292's BAGUETTE_DIAG counters; the types moved, learn.ml
+re-exports them) are fields of one record, `Counters.c` (new module `lib/core/counters.ml`), with one
+`Counters.reset`. A writing module reads it through a local alias (`let tally = Counters.c`).
+
+Stayed refs, and why: `Engine.runs`, `wakes`, `masked_wakes`. Measured first as fields of the record:
++0.03 % to +0.12 % late instructions per node on the scaling lane (rcpsp_11 7 052 084 -> 7 061 422 with
+every counter in the record, 7 059 681 with the aliases), because `incr` on a ref is one
+read-modify-write and a field update a load, an add and a store, on the wake loop's path. With those
+three back in engine.ml the lane is within -0.038 % to +0.006 % of base. The per-engine counters of
+D-0283 (`runs_by_id`, `eff_by_id`, `t.ctr`) were already explicit values of `Engine.t`.
+
+**Not moved, plumbing not short.** `Arith_aux.mode`/`bits_above` (the builder's, read during the parse by
+builder.ml and the .scp reader), `Probe.current`/`time_limit`/`budget_override`, `Learn.minimisation`,
+`Retention.trace_*`, `Explanation.hashcons`/`share_from`, `Writer.emit_clock`, `Deadline`'s polls: each is
+read in a module that sees no configuration value today, and each is one ref set once at start-up.
+
+### 3. Stage 3: the hash-consing table per solve
+
+(`3bb37b57`) The table, its index of written nodes by level and its level high-water mark (three
+process-wide values of explanation.ml) become one value, `Explanation.solve_tables` (abstract outside
+the module). `Justify.create` makes a fresh one (`Explanation.For_justify.fresh_tables`) and holds it in
+`ctx.hc_tables`; a pointer, `cur`, names the one every build uses, so two solves in one process, each
+with its own context, share no node through the table. A process makes one context per solve, so the
+current one is always the solve's. The literal and pair pools stay process-wide: content-only, and
+emptied at any time already. No `Explanation` constructor was added. Measured alone, against the
+stage-2 binary: scaling lane late instructions per node -0.010 % to +0.031 %; `perf stat -e
+instructions:u` on five lane instances (bacp-22, openshop gp10-4, grid-colouring 13_11, perfect_square
+102, tc-graph-color k5_05) at 3 000 nodes, fixed search, with the proof: +0.000 % to +0.015 %, every
+stdout identical.
+
+### 4. The inventory after
+
+`scripts/state_inventory.py lib bin` on the last commit: 85 mutable top-level values (78 cells and
+tables, `Lit.ident_table`, 6 records with mutable fields), from 121. Out: the ten configuration refs of
+encoding.ml, three of explanation.ml's table, 23 counters, the oracle's two tables, three stats records.
+In: `Encoding.implicit_config`, `Explanation.cur`, `Counters.c`.
+
+### 5. Evidence
+
+Base `origin/main` `fba0a27b`, binary `7340d0f4`. After each commit: the 996 runs of D-0296's identity
+(332 models x fixed / fixed + `--bits-above none` / free, with `--proof`: exit, stdout, `.opb`, `.pbp`),
+307 models under `BAGUETTE_TEST_VALUE_CHOICE=median`, 307 under `BAGUETTE_CONSISTENCY=1` with its trace,
+114 knob runs (every encoding limit by flag and by environment, `--stats`, `--e2e`, `--no-proof`,
+`--proof-comments`, `BAGUETTE_ALLDIFF_ROWS`/`_T`, malformed values, `--max-heap-mb 1`), and from stage 2b
+30 runs of the counter reports (`BAGUETTE_MEMO_STATS`, `_MINIMISE_STATS`, `_DIAG`, `_DEBUG`,
+`_CONSISTENCY`, each with `--stats`, stderr compared with the clock masked); stage 3 also 307 models under
+`BAGUETTE_HASHCONS=0`. All identical at every commit (binaries `b831ed39`, `f5a6163f`, `c34d750e`). Every
+suite's ok count, each binary run alone, equal to base at every commit: 6342 in all (analysis 147, clause
+41, compile 834, consistency 29, core 306, domain 28, endtoend 424, engine 155, flatzinc 344, interval
+94, justify 206, ladder 149, learned 50, learn 221, matrix 289, mutation 223, output 68, pb 62, proof 524,
+prop 922, random 12, retention 178, scp 54, search_strategy 729, trace 253).
+
+**Final checks** on the last code commit (binary `0faddbc5`, the stage-3 code with two comments reworded;
+its 996 + 307 + 307 identity runs repeated, identical): `dune build --root . bin/ test/` clean;
+`check_fmt.sh` clean; `check_test_widths.py` clean; `dune runtest --root . --force` under 4 GB 6342 ok,
+0 FAIL, peak RSS 178 MB (sorted ok lines equal to base but for the clock-cut SIGINT/SIGTERM bounds, -57/-56,
+and one heap measurement in a check name, D-0263's "--no-proof costs 34 live words per unit" now 35: the
+encoding's configuration record is a fixed few words more per compile); `run_model_tests.sh` 307 passed;
+`free_model_tests.sh` 307 passed; `check_determinism.sh` 614 model runs and 8 instance runs identical;
+`run_scp_tests.sh` 25 passed; `scaling_lane.sh -j 4` ok, late instructions per node -0.023 % to +0.023 % of
+base on its five lines; `diff_lane.sh --tier all -j 4` 393 of 393 equal the reference, `--debug` 377 of
+377 (never re-recorded).
+
+**Revert**: `git revert` of `3bb37b57` (stage 3), `ab7634f4` (counters), `4366e1e5` (configuration);
+each stands alone in that order.

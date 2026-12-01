@@ -36,5 +36,7 @@
  ; M9-no-proof-T2: test_endtoend's CLI lane runs bin/main.exe, so `dune runtest` must
  ; build it first -- without this line the lane would test whatever binary happened to be
  ; on disk, which is the stale-binary trap CLAUDE.md records twice.
- (deps ../../bin/main.exe)
+ ; D-0295: test_endtoend holds bin/main.ml's option table against its usage text, so the
+ ; source is a dependency too and dune copies it beside the binary.
+ (deps ../../bin/main.exe ../../bin/main.ml)
  (libraries baguette_core baguette_proof baguette_flatzinc baguette_scp))

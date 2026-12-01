@@ -231,8 +231,8 @@ let pack (type a) ?(row = no_row) ?(advise = no_advisor) ?(idempotent = false) ~
    alldiff, cumulative, gcc, element); [deductions] counts the domain changes those passes
    made. Before M6-T19 every deduction cost its own pass, so [passes] was [deductions]
    plus one per call; the ratio now is what that task bought. Printed on stderr under
-   --stats by bin/main.ml, never on stdout, so the determinism gate does not see them. *)
-type pass_counters = { mutable passes : int; mutable deductions : int }
+   --stats by bin/main.ml, never on stdout, so the determinism gate does not see them.
+   They are [Counters.c.passes] and [Counters.c.deductions] since D-0297. *)
 
 (* ------------------------------------------------------ cost classes
 
@@ -295,6 +295,8 @@ let cost_of_family ~name consistency =
 let cost_class (inst : instance) ~arity =
   if arity <= 2 then Cheap else cost_of_family ~name:inst.inst_name inst.inst_consistency
 
-let pass_counters = { passes = 0; deductions = 0 }
-let count_pass () = pass_counters.passes <- pass_counters.passes + 1
-let count_deduction () = pass_counters.deductions <- pass_counters.deductions + 1
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
+let count_pass () = tally.passes <- tally.passes + 1
+let count_deduction () = tally.deductions <- tally.deductions + 1

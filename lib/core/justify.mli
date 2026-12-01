@@ -36,6 +36,7 @@ type ctx = private {
   mutable epoch : int;
   mutable wiped_at : int array;
   mutable line_hi : int;
+  hc_tables : Explanation.solve_tables;
 }
 (** The rendering context. Private: every module reads [writer] and [encoding] (and may
     read the rest), only [create] builds one, and only this module writes its mutable

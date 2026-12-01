@@ -1334,8 +1334,10 @@ let cite store ~check ~before fact =
 (* [memo_entries]/[memo_ints] count the memos built and the ints they hold, over the run:
    an upper bound on what the memo ever held live (a memo dies with its entry), printed
    under --stats as `cites` so that the memory question is answered by a number. *)
-let memo_entries = ref 0
-let memo_ints = ref 0
+
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
 
 (* The citations of the entry at [p]: its memo, or computed once and stored. The holes
    follow [analyse]'s rule: the reasons of the holes the entry's bound move settled over,
@@ -1372,8 +1374,8 @@ let cites_of store ~check p =
       if Domain.hi e.Store.now < Domain.hi e.Store.old then
         fold (Store.settled_over_hi e.Store.old ~cur:(Domain.hi e.Store.now));
       let a = Array.of_list (List.rev !out) in
-      incr memo_entries;
-      memo_ints := !memo_ints + Array.length a;
+      tally.memo_entries <- tally.memo_entries + 1;
+      tally.memo_ints <- tally.memo_ints + Array.length a;
       Store.set_cites e a;
       a
 

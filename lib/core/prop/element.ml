@@ -1167,11 +1167,19 @@ let shares_index t =
    none. Root-established residue that [residue_cancel] cancels is still listed: a root
    fact is harmless on a tail (Analysis drops root nodes from every cut), and listing it
    keeps this function free of a second copy of the cancellation rule. *)
-(* A BREAK, for test/unit/test_learn.ml alone: drop the result hole's remover's facts
-   from the conflict's reason, which is the D-0075 mistake made again on this line. The
-   conflict line then claims more than the derivation ahead of it supports, and 3.0.2
-   refuses it (test/models/element_learn_hole_sat.fzn). Never set outside that lane. *)
-let break_hole_facts = ref false
+(* This module's one test hook (M22-review-T9, D-0296), in a [For_tests] submodule as the
+   D-0293 convention names them; nothing in lib/ or bin/ sets it.
+
+   [break_hole_facts] is a BREAK, for test/unit/test_learn.ml alone: drop the result
+   hole's remover's facts from the conflict's reason, which is the D-0075 mistake made
+   again on this line. The conflict line then claims more than the derivation ahead of it
+   supports, and 3.0.2 refuses it (test/models/element_learn_hole_sat.fzn). Never set
+   outside that lane. A global rather than a [Search.test_hooks] field because a
+   propagator does not see the search's config; the read is one load per hole arm of a
+   conflict's reason. *)
+module For_tests = struct
+  let break_hole_facts = ref false
+end
 
 let conflict_facts t fr =
   let n = Array.length t.values in
@@ -1194,7 +1202,8 @@ let conflict_facts t fr =
       else if not (res_mem t fr w) then
         match View.base_var t.res with
         | None -> []
-        | Some rv -> if !break_hole_facts then [] else remover_facts fr.h ~var:rv w
+        | Some rv ->
+            if !For_tests.break_hole_facts then [] else remover_facts fr.h ~var:rv w
       else
         let bp = base_of t p in
         if bp < dlo then [ Reason.at_least ~name:t.iname ~decl:t.idlo dlo ]

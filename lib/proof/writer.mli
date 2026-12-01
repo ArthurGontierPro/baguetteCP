@@ -14,9 +14,10 @@
 
    What this interface enforces (M22-review-T8, D-0293): [t] is abstract, so no module
    outside writer.ml reads or writes the id counter, the live-id table or the level
-   tags; the line assembly and the mutation knob's walks are hidden. [Mutation] stays
-   exported for test_mutation.ml (M22-review-T9 will move it). The syntax notes and how
-   a line is assembled are in writer.ml. *)
+   tags; the line assembly is hidden. The mutation knobs live in test/unit/mutation.ml
+   since M22-review-T9 (D-0296) and reach the writer through ONE door, [hook], which only
+   [For_tests.create_hooked] fills. The syntax notes and how a line is assembled are in
+   writer.ml. *)
 
 type cid = int
 
@@ -45,23 +46,17 @@ module Pol : sig
   val tokens : t -> int
 end
 
-module Mutation : sig
-  type kind =
-    | Perturb_coefficient
-    | Swap_citation
-    | Truncate_derivation
-    | Drop_literal
-    | Strengthen_rhs
-
-  type t = { kind : kind; site : string; occurrence : int }
-
-  val kind_name : kind -> string
-  val all_kinds : kind list
-  val corrupts_pol : kind -> bool
-  val corrupts_claim : kind -> bool
-  val make : ?occurrence:int -> site:string -> kind -> t
-  val describe : t -> string
-end
+type hook = {
+  banner : string;
+  on_pol : citable:(unit -> cid list) -> origin:(unit -> string) -> Pol.t -> Pol.t;
+      (** [citable] is the ids a step may cite: the model rows and the live derived ids *)
+  on_claim : origin:(unit -> string) -> Opb.constr -> Opb.constr;
+}
+(** The test hook (M22-review-T9, D-0296): what a mutation lane may do to the proof the
+    real writer writes. [on_pol] rewrites every `pol` before it is written, [on_claim]
+    every [rup]/[red] claim, and [banner] is stamped on the proof as an unconditional
+    `DELIBERATELY CORRUPTED PROOF` comment. A writer [create] built has none, and cannot
+    be given one. *)
 
 type stop_verdict =
   | Nothing_known
@@ -148,7 +143,6 @@ val conclude_interrupted : t -> unit
     Kept exported for the callers they were written for; nothing in lib/, bin/ or test/
     uses them at M22-review-T8 (D-0293). *)
 
-val mutation_plan : t -> Mutation.t option
 val model_ids : t -> int list
 val level_marker : int -> string
 val implied : t -> origin:string -> hint:int -> Opb.constr -> cid
@@ -160,11 +154,7 @@ val objective_update :
 
 (** Internals the unit tests reach; nothing in lib/ or bin/ may use them. *)
 module For_tests : sig
-  val create_mutated :
-    ?comments:bool -> ?audit:bool -> mutation:Mutation.t -> out_channel -> t
-
-  val mutation_note : t -> string option
-  val mutation_fired : t -> bool
+  val create_hooked : ?comments:bool -> ?audit:bool -> hook:hook -> out_channel -> t
   val cite : 'a -> int -> string
   val live_count : t -> int
   val objective_ids : t -> cid list

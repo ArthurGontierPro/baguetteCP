@@ -75,7 +75,7 @@
      lin_unsat/drop-line   3.0: "The label `@c13` is not assigned to a constraint ID"
      root_unsat/drop-line  2.0: "Accessing the database out of bound with index 3"
 
-   [Writer.Mutation] is the replacement: typed corruptions applied next to the
+   [Mutation] (test/unit/mutation.ml) is the replacement: typed corruptions applied next to the
    derivation, selected by the [~origin] every rule emission already carries. In
    particular [Truncate_derivation] is what `drop-line` was trying to be -- the step
    is emitted with its derivation thrown away but its label still BOUND, so every
@@ -142,7 +142,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 let checks = ref 0
 
@@ -520,8 +523,7 @@ let solve_to_proof ?mutation ?(bits = false) ~dir ~name m =
   let writer =
     match mutation with
     | None -> Writer.create ~comments:false ~audit:true oc
-    | Some mutation ->
-        Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+    | Some mutation -> Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
   in
   Encoding.start_proof enc writer;
   (* M1-T31: no ambient row to install, so no thunk to fail. *)
@@ -541,7 +543,7 @@ let solve_to_proof ?mutation ?(bits = false) ~dir ~name m =
   in
   let outcome = Search.solve ~engine ~store ~ctx ~check:(independent_check m) () in
   close_out oc;
-  ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
+  ({ pbp; opb; fired = Mutation.fired writer }, outcome)
 
 (* -- root_unsat -----------------------------------------------------------------
    test/models/trivial_unsat.fzn's model: x in 1..3 with x <= 0. Propagation refutes
@@ -848,8 +850,7 @@ let branch_trace ?mutation ?(name = "branch_trace") ~dir () =
   let w =
     match mutation with
     | None -> Writer.create ~comments:false ~audit:true oc
-    | Some mutation ->
-        Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+    | Some mutation -> Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
   in
   Encoding.start_proof enc w;
   (* The decision level, and the fact that arrives under it. *)
@@ -867,7 +868,7 @@ let branch_trace ?mutation ?(name = "branch_trace") ~dir () =
   Writer.wipe_level w 1;
   Writer.conclusion w (Writer.Sat (Encoding.assignment_lits enc [ ("x", 2); ("y", 1) ]));
   close_out oc;
-  { pbp; opb; fired = Writer.For_tests.mutation_fired w }
+  { pbp; opb; fired = Mutation.fired w }
 
 (* ------------------------------------------------------------------ *)
 (* Lanes through the emitter (M1-T26)                                  *)
@@ -923,7 +924,7 @@ let verdict_name = function
   | Rejected_unevaluated -> "rejected-without-judging-the-derivation"
   | Unchecked -> "NOTHING CHECKED"
 
-(* The banner [Writer.header] stamps on any proof built by [create_mutated]. Asserted
+(* The banner [Writer.header] stamps on any proof built by [Mutation.create_mutated]. Asserted
    on every emitter lane: a corrupted proof that did not say so could be mistaken for a
    real one, and a clean proof that did would mean the stamp had stopped meaning
    anything. *)
@@ -950,8 +951,7 @@ let emitter_lane c ~build ~expect ~knob name =
     fail
       "%s: the knob %s found no site it could corrupt, so the proof this lane checked is \
        HONEST. Nothing was tested -- fix the site, do not read the checker's answer."
-      lane
-      (Writer.Mutation.describe knob))
+      lane (Mutation.describe knob))
   else if not (contains (read_file b.pbp) corruption_banner) then (
     incr checks;
     fail "%s: a corrupted proof was emitted without the %S banner" lane corruption_banner)
@@ -972,7 +972,7 @@ let emitter_lane c ~build ~expect ~knob name =
            about the propagator, not about this harness: record it in docs/DECISIONS.md. \
            Do not weaken the lane to make it pass."
           lane;
-        Printf.printf "       knob: %s\n" (Writer.Mutation.describe knob);
+        Printf.printf "       knob: %s\n" (Mutation.describe knob);
         show out
     | Rejected_on_derivation, `Known_slack _ ->
         incr checks;
@@ -1040,7 +1040,7 @@ let emitter_lane c ~build ~expect ~knob name =
    [Truncate_derivation], which corrupts the same step with its label still bound. *)
 let drop_line_is_a_grammar_lane =
   "deleting a step un-defines the label every later citation names, so veripb stops at \
-   the grammar; Writer.Mutation.Truncate_derivation is the lane that judges this step's \
+   the grammar; Mutation.Truncate_derivation is the lane that judges this step's \
    derivation"
 
 (* ------------------------------------------------------------------ *)
@@ -1850,7 +1850,7 @@ let regular_lane c ~build ~knob name =
   if not b.fired then (
     incr checks;
     fail "%s: the knob %s found no site it could corrupt -- nothing was tested" lane
-      (Writer.Mutation.describe knob))
+      (Mutation.describe knob))
   else
     let v, out = check_proof b in
     let rejected = v = Rejected_on_derivation in
@@ -2234,7 +2234,7 @@ let run () =
        BAGUETTE_ROOT to the checkout when building into a --build-dir outside it."
   else
     let dir = tmpdir () in
-    let knob = Writer.Mutation.make in
+    let knob = Mutation.make in
     (* Where the emitter knobs aim. A site is a substring of the [~origin] the rule
        emission already carries, so a lane NAMES the derivation it corrupts instead of
        hunting for it in the text. The chain site names the claim literal outright: if
@@ -2308,10 +2308,10 @@ let run () =
         mutation_lane c ~proof:b.pbp ~expect:`Rejects "rup-drop-lit";
         mutation_lane c ~proof:b.pbp ~expect:`Rejects "rhs-const";
         emitter_lane c ~build:build_branch ~expect:`Rejects
-          ~knob:(knob ~site:site_branch_trace Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:site_branch_trace Mutation.Drop_literal)
           "drop-literal";
         emitter_lane c ~build:build_branch ~expect:`Rejects
-          ~knob:(knob ~site:site_branch_trace Writer.Mutation.Strengthen_rhs)
+          ~knob:(knob ~site:site_branch_trace Mutation.Strengthen_rhs)
           "strengthen-rhs");
 
     (* -- the real branch proof (D-0018 / M1-T13) ------------------------------ *)
@@ -2343,10 +2343,10 @@ let run () =
         mutation_lane c ~proof:b.pbp ~expect:`Rejects "rup-drop-lit";
         mutation_lane c ~proof:b.pbp ~expect:`Rejects "rhs-const";
         emitter_lane c ~build:build_chain ~expect:`Rejects
-          ~knob:(knob ~site:site_chain_branch_claim Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:site_chain_branch_claim Mutation.Drop_literal)
           "drop-literal";
         emitter_lane c ~build:build_chain ~expect:`Rejects
-          ~knob:(knob ~site:site_chain_branch_claim Writer.Mutation.Strengthen_rhs)
+          ~knob:(knob ~site:site_chain_branch_claim Mutation.Strengthen_rhs)
           "strengthen-rhs");
 
     (* -- M8-bits-encoding-T2: the bits arm's lines (D-0130 section 11, D-0132) ------
@@ -2379,19 +2379,19 @@ let run () =
       (fun c ->
         (* the division or a bridge's multiplier perturbed in a bits-arm pol *)
         emitter_lane c ~build:build_bits ~expect:`Rejects
-          ~knob:(knob ~site:"bits trace" Writer.Mutation.Perturb_coefficient)
+          ~knob:(knob ~site:"bits trace" Mutation.Perturb_coefficient)
           "pol-coeff";
         (* B2 cited where B1 belongs (or the row for a bridge): a different live id *)
         emitter_lane c ~build:build_bits ~expect:`Rejects
-          ~knob:(knob ~site:"bits trace" Writer.Mutation.Swap_citation)
+          ~knob:(knob ~site:"bits trace" Mutation.Swap_citation)
           "pol-cite";
         (* the derivation thrown away, the label kept: the ia must refuse *)
         emitter_lane c ~build:build_bits ~expect:`Rejects
-          ~knob:(knob ~site:"bits trace" Writer.Mutation.Truncate_derivation)
+          ~knob:(knob ~site:"bits trace" Mutation.Truncate_derivation)
           "truncate";
         (* a sparse-chain link citing the wrong definition *)
         emitter_lane c ~build:build_bits ~expect:`Rejects
-          ~knob:(knob ~site:"link " Writer.Mutation.Swap_citation)
+          ~knob:(knob ~site:"link " Mutation.Swap_citation)
           "link-cite");
 
     (* The pair's lane needs an atom whose value the rows do NOT decide (D-0127's caveat,
@@ -2423,7 +2423,7 @@ let run () =
       (fun c ->
         (* the pair's degree raised by one: B1's goal under its own witness fails *)
         emitter_lane c ~build:build_bits_sat ~expect:`Rejects
-          ~knob:(knob ~site:"atom " Writer.Mutation.Strengthen_rhs)
+          ~knob:(knob ~site:"atom " Mutation.Strengthen_rhs)
           "atom-rhs");
 
     (* -- M8-bits-encoding-T3: maxmin's SELECTOR shape (D-0134) ---------------------
@@ -2449,10 +2449,12 @@ solve :: int_search([a, b, c, m], input_order, indomain_min, complete) satisfy;
 |}
     in
     let solve_bits_src src ?mutation ~name () =
-      let saved = !Encoding.bits_above in
-      Encoding.bits_above := Some 0;
+      let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = Some 0 });
       Fun.protect
-        ~finally:(fun () -> Encoding.bits_above := saved)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.bits_above = saved }))
         (fun () ->
           let m = F.Builder.of_string ~file:name src in
           let c = Compile.compile m in
@@ -2466,7 +2468,7 @@ solve :: int_search([a, b, c, m], input_order, indomain_min, complete) satisfy;
             match mutation with
             | None -> Writer.create ~comments:false ~audit:true oc
             | Some mutation ->
-                Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+                Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
           in
           Encoding.start_proof c.Compile.encoding writer;
           let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2476,7 +2478,7 @@ solve :: int_search([a, b, c, m], input_order, indomain_min, complete) satisfy;
               ?order:c.Compile.order ()
           in
           close_out oc;
-          ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome))
+          ({ pbp; opb; fired = Mutation.fired writer }, outcome))
     in
     let b, outcome = solve_bits_src mm_src ~name:"bits_maxmin" () in
     check "bits_maxmin: the solver solves it (the instance is what we think it is)"
@@ -2489,13 +2491,13 @@ solve :: int_search([a, b, c, m], input_order, indomain_min, complete) satisfy;
       ~declares:[ "pol-cite"; "truncate"; "drop-literal" ]
       (fun c ->
         emitter_lane c ~build:build_mm ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Swap_citation)
+          ~knob:(knob ~site:"[resolve]" Mutation.Swap_citation)
           "pol-cite";
         emitter_lane c ~build:build_mm ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Truncate_derivation)
+          ~knob:(knob ~site:"[resolve]" Mutation.Truncate_derivation)
           "truncate";
         emitter_lane c ~build:build_mm ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"[resolve]" Mutation.Drop_literal)
           "drop-literal");
 
     (* -- M8-bits-encoding-T3: int_ne / int_lin_ne over bits (D-0134 section 6) ------
@@ -2528,13 +2530,13 @@ solve :: int_search([z, x, y], input_order, indomain_max, complete) satisfy;
       ~declares:[ "pol-cite"; "truncate"; "drop-literal" ]
       (fun c ->
         emitter_lane c ~build:build_ne ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Swap_citation)
+          ~knob:(knob ~site:"[resolve]" Mutation.Swap_citation)
           "pol-cite";
         emitter_lane c ~build:build_ne ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Truncate_derivation)
+          ~knob:(knob ~site:"[resolve]" Mutation.Truncate_derivation)
           "truncate";
         emitter_lane c ~build:build_ne ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"[resolve]" Mutation.Drop_literal)
           "drop-literal");
 
     (* -- M8-bits-encoding-T3 continuation: int_eq_reif / int_ne_reif over bits
@@ -2625,16 +2627,16 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
            solution (b = 0, y = 2, x = 3) makes exactly one of its literals true, so the
            strengthened clause is false on a solution and cannot be implied. *)
         emitter_lane c ~build:build_reif ~expect:`Rejects
-          ~knob:(knob ~site:"1UIP learned clause" Writer.Mutation.Strengthen_rhs)
+          ~knob:(knob ~site:"1UIP learned clause" Mutation.Strengthen_rhs)
           "learned-rhs";
         emitter_lane c ~build:build_reif ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Swap_citation)
+          ~knob:(knob ~site:"[resolve]" Mutation.Swap_citation)
           "pol-cite";
         emitter_lane c ~build:build_reif ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Truncate_derivation)
+          ~knob:(knob ~site:"[resolve]" Mutation.Truncate_derivation)
           "truncate";
         emitter_lane c ~build:build_reif ~expect:`Rejects
-          ~knob:(knob ~site:"[resolve]" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"[resolve]" Mutation.Drop_literal)
           "drop-literal");
 
     (* -- the harness's own guards -------------------------------------------- *)
@@ -2658,7 +2660,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        pol-cite lane. *)
     let already_corrupt =
       build_triple ~name:"control_guard"
-        ~mutation:(knob ~site:"trace:" Writer.Mutation.Strengthen_rhs)
+        ~mutation:(knob ~site:"trace:" Mutation.Strengthen_rhs)
     in
     check "harness: the emitter really did corrupt the control-guard instance"
       already_corrupt.fired;
@@ -2675,7 +2677,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        believes the checker. *)
     let missed =
       build_triple ~name:"no_site"
-        ~mutation:(knob ~site:"no-such-derivation" Writer.Mutation.Perturb_coefficient)
+        ~mutation:(knob ~site:"no-such-derivation" Mutation.Perturb_coefficient)
     in
     check "harness: an emitter knob whose site matches nothing does not fire"
       (not missed.fired);
@@ -2691,8 +2693,9 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       (not (contains (read_file b.pbp) corruption_banner));
 
     (* And the knob cannot fire in a normal run because nothing in the shipped code can
-       ask it to. [Writer.For_tests.create_mutated] is the only door, it reads no environment
-       variable, and no module under lib/ or bin/ names it. Asserted rather than
+       ask it to. [Writer.For_tests.create_hooked] is the only door ([Mutation.create_mutated]
+       is its one caller), it reads no environment variable, and no module under lib/ or
+       bin/ names either. Asserted rather than
        asserted-in-a-comment: the day a propagator reaches for it "temporarily", this
        goes red. The writer is excluded because it is the definition site. *)
     (match script with
@@ -2702,13 +2705,13 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         let rc =
           Sys.command
             (Printf.sprintf
-               "grep -rn create_mutated %s %s --include=*.ml 2>/dev/null | grep -v \
-                writer[.]ml > /dev/null"
+               "grep -rn -e create_hooked -e create_mutated %s %s --include=*.ml \
+                2>/dev/null | grep -v writer[.]ml > /dev/null"
                (Filename.quote (Filename.concat root "lib"))
                (Filename.quote (Filename.concat root "bin")))
         in
         check
-          "harness: nothing under lib/ or bin/ names Writer.For_tests.create_mutated, so \
+          "harness: nothing under lib/ or bin/ names Writer.For_tests.create_hooked, so \
            no normal run can arm a knob"
           (rc <> 0));
 
@@ -2733,7 +2736,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
         | Some mutation ->
-            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+            Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2743,7 +2746,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ( { pbp; opb; fired = Writer.For_tests.mutation_fired writer },
+      ( { pbp; opb; fired = Mutation.fired writer },
         outcome,
         Encoding.For_tests.n_root_lemmas c.Compile.encoding )
     in
@@ -2761,10 +2764,10 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       ~declares:[ "lemma-rhs"; "death-fact"; "no-lemmas" ]
       (fun c ->
         regular_lane c ~build:build_reg
-          ~knob:(knob ~site:"root lemma (D-0146)" Writer.Mutation.Strengthen_rhs)
+          ~knob:(knob ~site:"root lemma (D-0146)" Mutation.Strengthen_rhs)
           "lemma-rhs";
         regular_lane c ~build:build_reg
-          ~knob:(knob ~site:"trace: ~s2_4_ge_1" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"trace: ~s2_4_ge_1" Mutation.Drop_literal)
           "death-fact";
         regular_no_lemmas_lane c ~proof:b.pbp ~opb:b.opb ~n_lemmas);
 
@@ -2789,7 +2792,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
         | Some mutation ->
-            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+            Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2799,7 +2802,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ( { pbp; opb; fired = Writer.For_tests.mutation_fired writer },
+      ( { pbp; opb; fired = Mutation.fired writer },
         outcome,
         Encoding.For_tests.n_root_lemmas c.Compile.encoding )
     in
@@ -2820,10 +2823,10 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       ~declares:[ "channel-fact"; "lemma-rhs" ]
       (fun c ->
         regular_lane c ~build:build_inv
-          ~knob:(knob ~site:"trace: g2_ge_2 from 1 fact" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"trace: g2_ge_2 from 1 fact" Mutation.Drop_literal)
           "channel-fact";
         regular_lane c ~build:build_inv
-          ~knob:(knob ~site:"root lemma (D-0146)" Writer.Mutation.Strengthen_rhs)
+          ~knob:(knob ~site:"root lemma (D-0146)" Mutation.Strengthen_rhs)
           "lemma-rhs");
 
     (* -- M7-T28: member (D-0159) -------------------------------------------------------
@@ -2847,7 +2850,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
         | Some mutation ->
-            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+            Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2857,7 +2860,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
+      ({ pbp; opb; fired = Mutation.fired writer }, outcome)
     in
     let b, outcome = solve_mem ~name:"member" () in
     check "member: the solver solves it (the instance is what we think it is)"
@@ -2868,10 +2871,10 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       ~declares:[ "death-fact"; "gap-lemma"; "no-ahead" ]
       (fun c ->
         regular_lane c ~build:build_mem
-          ~knob:(knob ~site:"trace: ~b4_ge_1" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"trace: ~b4_ge_1" Mutation.Drop_literal)
           "death-fact";
         regular_lane c ~build:build_mem
-          ~knob:(knob ~site:"clause(~b3_ge_1 ~y_ge_2 y_ge_3" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"clause(~b3_ge_1 ~y_ge_2 y_ge_3" Mutation.Drop_literal)
           "gap-lemma";
         member_no_ahead_lane c ~proof:b.pbp ~opb:b.opb);
 
@@ -2894,7 +2897,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
         | Some mutation ->
-            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+            Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -2904,7 +2907,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
+      ({ pbp; opb; fired = Mutation.fired writer }, outcome)
     in
     let b, outcome = solve_tab ~name:"table" () in
     check "table: the solver solves it (the instance is what we think it is)"
@@ -2915,13 +2918,13 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       ~declares:[ "kill-fact"; "set-fact"; "enforce-fact" ]
       (fun c ->
         regular_lane c ~build:build_tab
-          ~knob:(knob ~site:"trace: ~s2_ge_1" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"trace: ~s2_ge_1" Mutation.Drop_literal)
           "kill-fact";
         regular_lane c ~build:build_tab
-          ~knob:(knob ~site:"trace: s1_ge_1" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"trace: s1_ge_1" Mutation.Drop_literal)
           "set-fact";
         regular_lane c ~build:build_tab
-          ~knob:(knob ~site:"trace: ~x2_ge_2" Writer.Mutation.Drop_literal)
+          ~knob:(knob ~site:"trace: ~x2_ge_2" Mutation.Drop_literal)
           "enforce-fact");
 
     (* -- M18-coverage-T3: circuit (D-0217) -------------------------------------------
@@ -3027,7 +3030,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         match mutation with
         | None -> Writer.create ~comments:true ~audit:true oc
         | Some mutation ->
-            Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+            Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
       in
       Encoding.start_proof c.Compile.encoding writer;
       let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -3037,7 +3040,7 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
           ?order:c.Compile.order ()
       in
       close_out oc;
-      ({ pbp; opb; fired = Writer.For_tests.mutation_fired writer }, outcome)
+      ({ pbp; opb; fired = Mutation.fired writer }, outcome)
     in
     let b, outcome = solve_diffn ~name:"diffn" () in
     check "diffn: the solver solves it (the instance is what we think it is)"
@@ -3048,10 +3051,10 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
       ~declares:[ "relax-truncate"; "relax-swap" ]
       (fun c ->
         regular_lane c ~build:build_diffn
-          ~knob:(knob ~site:"combine(" Writer.Mutation.Truncate_derivation)
+          ~knob:(knob ~site:"combine(" Mutation.Truncate_derivation)
           "relax-truncate";
         regular_lane c ~build:build_diffn
-          ~knob:(knob ~site:"combine(" Writer.Mutation.Swap_citation)
+          ~knob:(knob ~site:"combine(" Mutation.Swap_citation)
           "relax-swap");
 
     (* -- M7-T34: member over big-M rows (D-0170) -----------------------------------------
@@ -3233,10 +3236,12 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
     let b, outcome =
       (* The bits encoding at its CLI default (`--bits-above 0`, D-0201); this harness
          runs with it off (the first lines of the file). *)
-      let saved = !Encoding.bits_above in
-      Encoding.bits_above := Some 0;
+      let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = Some 0 });
       Fun.protect
-        ~finally:(fun () -> Encoding.bits_above := saved)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.bits_above = saved }))
         (fun () -> solve_src ~name:"ladder-mixed" ladder_mixed_src)
     in
     check "ladder-mixed: the solver solves it (the instance is what we think it is)"
@@ -3397,11 +3402,14 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        A corruption NOT here, measured: dropping one channelling half from value 1's line
        verifies, because it leaves x0_ge_2 where ~x0_eq_1 stood, and x0_ge_2 implies
        ~x0_eq_1: the corrupted line is a STRONGER line the model also implies. *)
-    let saved_rows = !Encoding.alldiff_rows in
-    Encoding.alldiff_rows := Encoding.Amo;
+    let saved_rows = (Encoding.For_tests.default ()).Encoding.alldiff_rows in
+    Encoding.For_tests.update_default (fun c ->
+        { c with Encoding.alldiff_rows = Encoding.Amo });
     let b, outcome =
       Fun.protect
-        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.alldiff_rows = saved_rows }))
         (fun () ->
           solve_src ~name:"alldiff-amo"
             (String.concat ""
@@ -3533,11 +3541,14 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        `x0 <> 1 \/ x4 <> 1` (`+1 x0_ge_2 +1 x4_ge_2 >= 1`) of the .opb weakened to `>= 0`
        (pairs-row-degree) or with `x0_ge_2` negated (pairs-row-flip), each refused at a
        later line at the RUP wording. *)
-    let saved_rows = !Encoding.alldiff_rows in
-    Encoding.alldiff_rows := Encoding.Pairs;
+    let saved_rows = (Encoding.For_tests.default ()).Encoding.alldiff_rows in
+    Encoding.For_tests.update_default (fun c ->
+        { c with Encoding.alldiff_rows = Encoding.Pairs });
     let bp, outcome_p =
       Fun.protect
-        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.alldiff_rows = saved_rows }))
         (fun () ->
           solve_src ~name:"alldiff-pairs"
             (String.concat ""
@@ -3610,11 +3621,14 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        coefficient in the base line off by one, and the base line without the second
        Hall variable's at-least-one line (each leaves a literal a root unit falsifies, so
        unit propagation repairs it). *)
-    let saved_rows = !Encoding.alldiff_rows in
-    Encoding.alldiff_rows := Encoding.Amo;
+    let saved_rows = (Encoding.For_tests.default ()).Encoding.alldiff_rows in
+    Encoding.For_tests.update_default (fun c ->
+        { c with Encoding.alldiff_rows = Encoding.Amo });
     let bg, outcome_g =
       Fun.protect
-        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.alldiff_rows = saved_rows }))
         (fun () ->
           solve_src ~name:"alldiff-amo-need"
             (String.concat ""

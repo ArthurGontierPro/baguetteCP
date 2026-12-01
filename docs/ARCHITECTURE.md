@@ -116,6 +116,12 @@ lib/core/       Baguette_core
   checked.ml                checked integer arithmetic + the overflow cap (M1-T23)
   interval.ml               interval arithmetic: mul, square, div of bounds (M4-T4a)
   debug.ml                  BAGUETTE_DEBUG-gated invariant checks
+  oracle.ml                 the CONSISTENCY ORACLE (BAGUETTE_CONSISTENCY, M2-T10): does a
+                            propagator at a fixpoint prune as strongly as its declared
+                            level; brute force, moved out of engine.ml (M22-review-T9, D-0296)
+  counters.ml               the core's COUNTERS for the reports and the tests, one record
+                            [Counters.c] with one [reset] (M22-review-T11, D-0297); the
+                            engine's run and wake counters stay refs of engine.ml (hot path)
   prop/                     one module per constraint family:
     pb.ml                   the LEARNED PB ROW AS A PROPAGATOR: counter/slack over
                             Lit.t, reading LIVE domains and the order ladder. The
@@ -230,6 +236,9 @@ test/unit/                  25 binaries: test_core test_domain test_engine test_
                             BAGUETTE_TEST_HEAP_CAP_ANNOUNCE=1
   domain_helper.ml          NOT a test binary: Domain.of_list and change_of, test-only
                             constructors moved out of lib/ (M22-review-T5, D-0248)
+  mutation.ml               NOT a test binary: the typed proof corruptions (Mutation.make,
+                            create_mutated, fired) the mutation lanes apply through the
+                            writer's one hook, moved out of writer.ml (M22-review-T9, D-0296)
 test/models/                307 .fzn models  test/expected/  their expected outputs
 test/scp/                   25 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
 mznlib/                     baguette's MiniZinc library: the fzn_*.mzn redefinitions that

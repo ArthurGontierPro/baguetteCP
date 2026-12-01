@@ -41,7 +41,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 
 let check name cond =
@@ -663,13 +666,25 @@ let test_i_s4_ordering () =
   if Baguette_core.Debug.enabled then
     check "b BREAK (BAGUETTE_DEBUG): the debug gate stops the run on the I-S4 violation"
       (match
-         run ~config:{ Search.default_config with Search.break_i_s4 = true } settle_src
+         run
+           ~config:
+             {
+               Search.default_config with
+               test_hooks = { Search.no_test_hooks with break_i_s4 = true };
+             }
+           settle_src
        with
       | exception Failure m -> String.length m > 0
       | _ -> false)
   else
     let rb, dirb, opbb, pbpb =
-      run ~config:{ Search.default_config with Search.break_i_s4 = true } settle_src
+      run
+        ~config:
+          {
+            Search.default_config with
+            test_hooks = { Search.no_test_hooks with break_i_s4 = true };
+          }
+        settle_src
     in
     check "b BREAK: the solver's own I-S4 check reports the violation"
       (Search.stats_i_s4_broken rb.r_stats <> []);
@@ -1544,7 +1559,11 @@ let test_settle_bridge_survives_the_filter () =
   (* The break: filter the nogood by [Learn.levels] alone, as this module did before. *)
   let b, bdir, bopb, bpbp =
     run
-      ~config:{ Search.default_config with Search.break_bridge_levels = true }
+      ~config:
+        {
+          Search.default_config with
+          test_hooks = { Search.no_test_hooks with break_bridge_levels = true };
+        }
       settle_src
   in
   check
@@ -1800,7 +1819,11 @@ let test_m7t12_clause_break () =
   let log = ref [] in
   let r, dir, opb, pbp =
     run
-      ~config:{ Search.default_config with break_assign_clause = true }
+      ~config:
+        {
+          Search.default_config with
+          test_hooks = { Search.no_test_hooks with break_assign_clause = true };
+        }
       ~order:(median_order log) median_sat_src
   in
   check "M7-T12 (b): the break does not change the ANSWER -- only the proof is wrong"
@@ -1840,7 +1863,11 @@ let test_m7t12_hole_tail_break () =
   let log = ref [] in
   let _, dir, opb, pbp =
     run
-      ~config:{ Search.default_config with break_assign_facts = true }
+      ~config:
+        {
+          Search.default_config with
+          test_hooks = { Search.no_test_hooks with break_assign_facts = true };
+        }
       ~order:(median_order log) median_nested_src
   in
   expect_rejected
@@ -1985,10 +2012,10 @@ let test_m7t25_learned_verifies () =
    conflict line then claims "i = 2 is impossible" outright, which the derivation ahead of
    it does not support, and 3.0.2 refuses it in its own words. *)
 let test_m7t25_break_hole_facts () =
-  Baguette_core.Element.break_hole_facts := true;
+  Baguette_core.Element.For_tests.break_hole_facts := true;
   let r, dir, opb, pbp =
     Fun.protect
-      ~finally:(fun () -> Baguette_core.Element.break_hole_facts := false)
+      ~finally:(fun () -> Baguette_core.Element.For_tests.break_hole_facts := false)
       (fun () -> run ~annotated:true el_hole_src)
   in
   ignore r;

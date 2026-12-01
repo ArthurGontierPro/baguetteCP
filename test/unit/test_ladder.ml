@@ -63,7 +63,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 
 let check name cond =
@@ -603,7 +606,13 @@ let test_proof () =
     (Search.stats_pb_rows ok.r_stats);
   cleanup ok;
   let broken =
-    run ~config:{ Search.default_config with Search.break_ladder_mult = true } fixture_src
+    run
+      ~config:
+        {
+          Search.default_config with
+          test_hooks = { Search.no_test_hooks with break_ladder_mult = true };
+        }
+      fixture_src
   in
   expect_checker ~title:"c/break" ~accepted:false broken;
   cleanup broken
@@ -748,9 +757,12 @@ let test_coupling () =
           tell that from a parse error. *)
 
 let with_bits_above w f =
-  let saved = !Encoding.bits_above in
-  Encoding.bits_above := w;
-  Fun.protect ~finally:(fun () -> Encoding.bits_above := saved) f
+  let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = w });
+  Fun.protect
+    ~finally:(fun () ->
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = saved }))
+    f
 
 (* [run], at a threshold, in the model's own search order (D-0134 section 5.5: without it
    the scene the model was written for is not the one searched), and through a mutated
@@ -768,8 +780,7 @@ let run_bits ?mutation src =
   let writer =
     match mutation with
     | None -> Writer.create ~audit:true oc
-    | Some mutation ->
-        Writer.For_tests.create_mutated ~comments:false ~audit:true ~mutation oc
+    | Some mutation -> Mutation.create_mutated ~comments:false ~audit:true ~mutation oc
   in
   Encoding.start_proof c.Compile.encoding writer;
   let ctx = Justify.create ~writer ~encoding:c.Compile.encoding in
@@ -785,7 +796,7 @@ let run_bits ?mutation src =
      Printf.printf "FAIL the run raised Audit_failed: %s\n" r);
   close_out oc;
   ( { r_stats = stats; r_dir = dir; r_opb = opb; r_pbp = pbp },
-    Writer.For_tests.mutation_fired writer,
+    Mutation.fired writer,
     c.Compile.encoding )
 
 (* test/models/bits_pb_learn_sat.fzn and bits_pb_order_pivot_sat.fzn, verbatim but for
@@ -980,14 +991,14 @@ let test_bits_breaks () =
   print_endline "\n-- D-0153 (e4): the instantiation is load-bearing -- two breaks";
   List.iter
     (fun (kind, label) ->
-      let mutation = Writer.Mutation.make ~site:"combine(4 summand(s), / 1)" kind in
+      let mutation = Mutation.make ~site:"combine(4 summand(s), / 1)" kind in
       let r, fired, _ = run_bits ~mutation learn_src in
       check (Printf.sprintf "e4/%s: the knob fired on the instantiation" label) fired;
       expect_checker ~title:("e4/" ^ label) ~accepted:false r;
       cleanup r)
     [
-      (Writer.Mutation.Swap_citation, "swap-citation");
-      (Writer.Mutation.Truncate_derivation, "truncate-derivation");
+      (Mutation.Swap_citation, "swap-citation");
+      (Mutation.Truncate_derivation, "truncate-derivation");
     ]
 
 (* M11-complexity-T9 (D-0157): [lift] adds its rungs in one merge

@@ -429,28 +429,89 @@ type sink =
 
 type sink_policy = Retain_rows | Stream_rows_to of string | Discard_rows
 
-(* Consulted by [create]. The CLI sets it before [Compile.compile]; the library default
-   keeps every test and every direct caller exactly as they were. *)
-let row_sink : sink_policy ref = ref Retain_rows
+(* How [add_all_different] writes a scope's .opb rows: see [alldiff_per_value]. *)
+type alldiff_rows = Auto | Pairs | Amo
 
-(* D-0290 (D-0289 option D): under `--proof-comments` the .opb carries `*` comment lines
-   for a reader, and nothing else changes. One line before each variable's rows, saying
-   what its literals mean: a bits variable's offset from [lo] ([bits_note]), which is
-   written nowhere else in the file, and an order variable's domain ([order_note]); and
-   one line before each row [add_int_lin_le] commits, giving it over the integers
-   ([lin_le_note]). A comment is not a constraint: the header's `#variable=` and
-   `#constraint=` and every row's id and label are the same with and without them, and
-   with the switch off (the default) the .opb is byte-identical to what it was. Consulted
-   by [create], as [row_sink] is. *)
-let opb_comments = ref false
+(* THE ENCODING'S CONFIGURATION (M22-review-T11, D-0297): every setting the CLI or the
+   environment gives the encoding, in ONE immutable value. bin/main.ml builds it from the
+   command line and [limits_from_env], and hands it to [Compile.compile], which reads its
+   eligibility half before the encoding exists and gives it to [create]; from there it is
+   [t.config]. Until D-0297 these were ten process-wide refs. Each field's meaning is
+   stated where it is read; [default_config] is the shipped default of each.
 
-(* The END-TO-END request (M14-e2e-verification-T3, D-0187): under `--e2e` baguette also
-   writes a proof prefix that derives each of its .opb rows from cake_pb_cp's verified
-   encoding of the model (lib/proof/e2e.ml). The CLI's `--e2e` sets this, before
-   [Compile.compile], to the path of the file the prefix is written to while the .opb is
-   built; [start_proof] copies it into the proof. [None], the default, is every byte as
-   before. *)
-let e2e_request : string option ref = ref None
+   [row_sink]          where a committed row goes ([create]).
+   [opb_comments]      D-0290 (D-0289 option D): under `--proof-comments` the .opb carries
+                       `*` comment lines for a reader, and nothing else changes. One line
+                       before each variable's rows, saying what its literals mean: a bits
+                       variable's offset from [lo] ([bits_note]), which is written nowhere
+                       else in the file, and an order variable's domain ([order_note]); and
+                       one line before each row [add_int_lin_le] commits, giving it over the
+                       integers ([lin_le_note]). A comment is not a constraint: the header's
+                       `#variable=` and `#constraint=` and every row's id and label are the
+                       same with and without them, and with the switch off (the default)
+                       the .opb is byte-identical to what it was.
+   [e2e_request]       the END-TO-END request (M14-e2e-verification-T3, D-0187): under
+                       `--e2e` baguette also writes a proof prefix that derives each of its
+                       .opb rows from cake_pb_cp's verified encoding of the model
+                       (lib/proof/e2e.ml); this is the path of the file the prefix is
+                       written to while the .opb is built, and [start_proof] copies it into
+                       the proof. [None], the default, is every byte as before.
+   [order_width_limit], [direct_values_limit], [width_warn_threshold]: the width limits
+                       of M7-T1 ([order_width_exceeds], [check_direct_size], [mint_order]).
+   [bits_above]        the bits threshold ([wants_bits]).
+   [encoding_budget]   the clause budget of M7-T8 ([check_encoding_budget]).
+   [alldiff_rows], [alldiff_threshold]: the all_different rows rule (D-0272 amendment).
+
+   Two settings stay process-wide refs, on purpose: [heap_limit_mb], because the heap and
+   the Gc alarm that enforces it belong to the process, and [warn_sink], a hook. *)
+type config = {
+  row_sink : sink_policy;
+  opb_comments : bool;
+  e2e_request : string option;
+  order_width_limit : int option;
+  direct_values_limit : int option;
+  width_warn_threshold : int option;
+  bits_above : int option;
+  encoding_budget : int option;
+  alldiff_rows : alldiff_rows;
+  alldiff_threshold : int;
+}
+
+(* The old hard cap on an order ladder's width, now only the default warning threshold
+   (see [width_warn_threshold] below, M7-T1). *)
+let max_order_width = 10_000
+
+(* The pairwise table above which `auto` takes the per-value rows (D-0272 amendment, where
+   it is measured): 16 M rows. With proof the pairwise form holds about 0.46 GB of heap per
+   million rows (ghoulomb 4-9-20: 3.3 GB at 7.2 M, 5-7-22: 5.9 GB at 12.9 M, at 200 nodes),
+   so 16 M rows is where it stops fitting the 8 GiB a series run gives it; no all_different
+   of the Challenge alldiff instances, the lanes or the test models lies between 12.9 M and
+   42.8 M (the smallest refused scope), so any value in that interval picks the same forms.
+   bin/main.ml can lower it for the boundary test (BAGUETTE_ALLDIFF_T, test-only). *)
+let default_alldiff_threshold = 16_000_000
+
+let default_config =
+  {
+    row_sink = Retain_rows;
+    opb_comments = false;
+    e2e_request = None;
+    order_width_limit = None;
+    direct_values_limit = None;
+    (* starts at the old cap on purpose, see [width_warn_threshold] below *)
+    width_warn_threshold = Some max_order_width;
+    (* [Some 0] is the DEFAULT since D-0199/D-0201, see [bits_above] below *)
+    bits_above = Some 0;
+    encoding_budget = None;
+    alldiff_rows = Auto;
+    alldiff_threshold = default_alldiff_threshold;
+  }
+
+(* What a caller that passes no configuration gets: [default_config], unless a test suite
+   replaced it with [For_tests.set_default] (the eight suites that run on the order
+   encoding do, at start-up). bin/main.ml always passes one, so a normal run never reads
+   this. The one process-wide value left of the ten. *)
+let implicit_config = ref default_config
+let resolve_config = function Some c -> c | None -> !implicit_config
 
 (* One all_different scope posted with a row per VALUE (D-0271, [add_all_different_amo]):
    its variables in the order given, and per value held by two or more of them, the value
@@ -458,6 +519,7 @@ let e2e_request : string option ref = ref None
 type amo_family = { af_index : int; af_names : string list; af_rows : (int * cid) list }
 
 type t = {
+  config : config; (* the configuration it was created with, D-0297 *)
   ints : ivar Names.t;
   taken : unit Names.t;
       (* [Lit.sanitize k] for every key [k] of [ints], kept beside it where [ints] grows
@@ -472,7 +534,7 @@ type t = {
   occurs : Occurs.t; (* the distinct variable names of every committed row *)
   mutable renamed_rev : string list; (* `name x -> x'` comments, newest first *)
   renamed_seen : unit Names.t;
-  notes : bool; (* [!opb_comments] when [t] was created (D-0290) *)
+  notes : bool; (* [config.opb_comments] (D-0290) *)
   mutable notes_rev : (int * string) list;
       (* Under [Retain]: the `*` comment lines, newest first, each with the id of the row
          it precedes. Under [Stream] a note goes straight to the body (D-0290). *)
@@ -589,21 +651,22 @@ and choice = { ch_sels : string list; ch_pick : (string -> int) -> int }
    is describing the one it is currently filling. *)
 let live : t option ref = ref None
 
-let create () =
+let create config =
   {
+    config;
     ints = Names.create 64;
     taken = Names.create 64;
     decl_rev = [];
     found_last = None;
     sink =
-      (match !row_sink with
+      (match config.row_sink with
       | Retain_rows -> Retain []
       | Discard_rows -> Discard
       | Stream_rows_to path -> Stream { path; oc = open_out path });
     occurs = Occurs.create ();
     renamed_rev = [];
     renamed_seen = Names.create 8;
-    notes = !opb_comments;
+    notes = config.opb_comments;
     notes_rev = [];
     n = 0;
     objective = None;
@@ -633,11 +696,13 @@ let create () =
     amo_fams_rev = [];
     n_amo_fams = 0;
     amo_ids = Hashtbl.create 16;
-    e2e = Option.map E2e.create !e2e_request;
+    e2e = Option.map E2e.create config.e2e_request;
   }
 
-let create () =
-  let t = create () in
+let config t = t.config
+
+let create ?config () =
+  let t = create (resolve_config config) in
   live := Some t;
   t
 
@@ -866,20 +931,18 @@ let objective t = t.objective
    clauses. That gap is deliberate and left open rather than papered over here -- an
    aggregate budget is a different check in a different place, with the awkward property
    that it must name a variable to blame for a total nobody variable caused. *)
-let max_order_width = 10_000
+(* [max_order_width] is defined with [default_config] above. *)
 
 (* ---------------------------------------------------------------------------
-   The live limits. [None] is the default and means "do not refuse". (M7-T1)
+   The live limits, [config.order_width_limit] and [config.direct_values_limit]. [None]
+   is the default and means "do not refuse". (M7-T1)
+
+   [config.width_warn_threshold] is the threshold at which an accepted-but-expensive
+   declaration REPORTS itself. It starts at the old cap on purpose: 10 000 is where the
+   artefacts stopped fitting in a code review, which is exactly the fact worth telling
+   someone, and is now the only job that number does by default. [None] silences the
+   warning.
    --------------------------------------------------------------------------- *)
-
-let order_width_limit : int option ref = ref None
-let direct_values_limit : int option ref = ref None
-
-(* The threshold at which an accepted-but-expensive declaration REPORTS itself. It
-   starts at the old cap on purpose: 10 000 is where the artefacts stopped fitting in
-   a code review, which is exactly the fact worth telling someone, and is now the only
-   job that number does by default. [None] silences the warning. *)
-let width_warn_threshold : int option ref = ref (Some max_order_width)
 
 (* Where a warning goes. A ref so a test can capture it; the default writes to stderr,
    never to stdout -- stdout is the FlatZinc solution stream and nothing may share it. *)
@@ -889,11 +952,9 @@ let warn_sink : (string -> unit) ref =
       flush stderr)
 
 let set_warn_sink f = warn_sink := f
-let current_order_width_limit () = !order_width_limit
-let current_direct_values_limit () = !direct_values_limit
 let limit_string = function None -> "unlimited" | Some n -> string_of_int n
-let order_width_limit_string () = limit_string !order_width_limit
-let direct_values_limit_string () = limit_string !direct_values_limit
+let order_width_limit_string config = limit_string config.order_width_limit
+let direct_values_limit_string config = limit_string config.direct_values_limit
 
 (* "none" / "unlimited" / "off" / "" clear a limit; a non-negative integer sets one.
    Anything else raises, because a mistyped budget that silently means "no budget" is
@@ -926,22 +987,22 @@ let limit_of_string ~what s =
    by rule ([wants_bits]), so `0` and `1` are the same set. [Some 0] is the DEFAULT since
    D-0199/D-0201 (every eligible variable on bits). [None] (`--bits-above none`) is the
    order encoding everywhere, the solver before D-0201 byte for byte. Eligibility by
-   scope is [Compile]'s and is checked there; this ref answers the width half only. *)
-let bits_above : int option ref = ref (Some 0)
+   scope is [Compile]'s and is checked there; [config.bits_above] answers the width half
+   only. *)
+let bits_above_string config =
+  match config.bits_above with None -> "none" | Some n -> string_of_int n
 
-let bits_above_string () =
-  match !bits_above with None -> "none" | Some n -> string_of_int n
-
-let limits_from_env () =
-  let get name r =
-    match Sys.getenv_opt name with
-    | None -> ()
-    | Some v -> r := limit_of_string ~what:name v
+let limits_from_env config =
+  let get name v =
+    match Sys.getenv_opt name with None -> v | Some s -> limit_of_string ~what:name s
   in
-  get "BAGUETTE_MAX_ORDER_WIDTH" order_width_limit;
-  get "BAGUETTE_MAX_DIRECT_VALUES" direct_values_limit;
-  get "BAGUETTE_WIDTH_WARN" width_warn_threshold;
-  get "BAGUETTE_BITS_ABOVE" bits_above
+  {
+    config with
+    order_width_limit = get "BAGUETTE_MAX_ORDER_WIDTH" config.order_width_limit;
+    direct_values_limit = get "BAGUETTE_MAX_DIRECT_VALUES" config.direct_values_limit;
+    width_warn_threshold = get "BAGUETTE_WIDTH_WARN" config.width_warn_threshold;
+    bits_above = get "BAGUETTE_BITS_ABOVE" config.bits_above;
+  }
 
 (* [lo <= hi] is a precondition. [hi - lo] is not always representable -- min_int..0 is
    a legal pair of 63-bit ints whose width is not one -- so the comparison never
@@ -964,8 +1025,8 @@ let width_opt ~lo ~hi =
   else None
 
 (* The width half of eligibility: declared width >= 2 and above the threshold. *)
-let wants_bits ~lo ~hi =
-  match (!bits_above, width_opt ~lo ~hi) with
+let wants_bits config ~lo ~hi =
+  match (config.bits_above, width_opt ~lo ~hi) with
   | Some k, Some w -> w >= 2 && w > k
   | _ -> false
 
@@ -977,18 +1038,20 @@ let wants_bits ~lo ~hi =
       unconditional, and it is what stops a limitless [declare_int] sitting in a 2^64
       loop. M7-T1 did not remove it and must not.
    2. a limit has been ASKED FOR and this exceeds it. Off by default. *)
-let order_width_exceeds ~lo ~hi =
+let order_width_exceeds config ~lo ~hi =
   match width_opt ~lo ~hi with
   | None -> true
   | Some _ -> (
-      match !order_width_limit with None -> false | Some n -> width_exceeds ~lo ~hi n)
+      match config.order_width_limit with
+      | None -> false
+      | Some n -> width_exceeds ~lo ~hi n)
 
 (* The direct encoding's limit, same shape. [size <= 0] means [hi - lo + 1] wrapped,
    which is the representability refusal again and is not optional. *)
-let check_direct_size x size =
+let check_direct_size config x size =
   if size <= 0 then raise (Direct_too_large (x, size))
   else
-    match !direct_values_limit with
+    match config.direct_values_limit with
     | Some n when size > n -> raise (Direct_too_large (x, size))
     | _ -> ()
 
@@ -1120,15 +1183,14 @@ let widest_width = function None -> 0 | Some (_, lo, hi) -> hi - lo
    reader can act on. "Out of memory" tells a reader nothing; "`q` over 1..1000000 is
    the widest declared domain; narrow it first" tells them what to type. *)
 
-(* The budget, in encoding clauses-and-values. [None] is the DEFAULT and means no
-   budget, per D-0065: the default build refuses nothing, the accepted language is
+(* The budget, [config.encoding_budget], in encoding clauses-and-values. [None] is the
+   DEFAULT and means no budget, per D-0065: the default build refuses nothing, the accepted language is
    fixed and maximal, and a limit that exists because a machine is small is an option.
    There is no measurement that would justify a default here -- the number would be a
    property of whichever node the measuring was done on, which is the whole reason
    D-0065 removed the last one. What IS measured is the cost of having the guard: the
    85-model suite of the time had no encoding over 3000 clauses, and the check is one
    comparison per declaration, so an unset budget changes no artefact and no timing. *)
-let encoding_budget : int option ref = ref None
 
 (* The heap watch, in MB of OCaml heap. [None] is the default, same argument. *)
 let heap_limit_mb : int option ref = ref None
@@ -1322,7 +1384,7 @@ let heap_message o =
    which ocamlformat moves off the line it has to sit on. *)
 let check_encoding_budget t ~what ~kind ~blo ~bhi ~adds =
   let lo = blo and hi = bhi in
-  match !encoding_budget with
+  match t.config.encoding_budget with
   | None -> ()
   | Some limit ->
       let already = encoding_size t in
@@ -1827,19 +1889,19 @@ let fit_message f =
    the SAME entry point rather than a second
    one bin/main.ml would have to remember to call. A budget nobody reads is a budget
    nobody has. *)
-let limits_from_env () =
-  limits_from_env ();
-  let get name r =
-    match Sys.getenv_opt name with
-    | None -> ()
-    | Some v -> r := limit_of_string ~what:name v
+let limits_from_env config =
+  let config = limits_from_env config in
+  let get name v =
+    match Sys.getenv_opt name with None -> v | Some s -> limit_of_string ~what:name s
   in
-  get "BAGUETTE_MAX_ENCODING_CLAUSES" encoding_budget;
-  get "BAGUETTE_MAX_HEAP_MB" heap_limit_mb
+  heap_limit_mb := get "BAGUETTE_MAX_HEAP_MB" !heap_limit_mb;
+  {
+    config with
+    encoding_budget = get "BAGUETTE_MAX_ENCODING_CLAUSES" config.encoding_budget;
+  }
 
-let current_encoding_budget () = !encoding_budget
 let current_heap_limit_mb () = !heap_limit_mb
-let encoding_budget_string () = limit_string !encoding_budget
+let encoding_budget_string config = limit_string config.encoding_budget
 let heap_limit_string () = limit_string !heap_limit_mb
 
 (* The warning that replaced the width refusal (M7-T1).
@@ -1955,7 +2017,7 @@ let mint_order t x ~holes ~lo ~hi =
   (match t.widest with
   | Some (_, wlo, whi) when whi - wlo >= width -> ()
   | _ -> t.widest <- Some (x, lo, hi));
-  (match !width_warn_threshold with
+  (match t.config.width_warn_threshold with
   | Some n when width_exceeds ~lo ~hi n -> warn_wide_declaration x ~lo ~hi ~clauses:ladder
   | _ -> ());
   let v =
@@ -2026,7 +2088,7 @@ let declare_int_gen t x ~holes ~lo ~hi =
   (* Before the Hashtbl and before the ladder: a refused declaration leaves no trace
      in [t] and costs no allocation (M1-T54), still true of the two refusals that
      survive M7-T1 -- a width that is not representable, and a limit someone asked for. *)
-  if order_width_exceeds ~lo ~hi then raise (Width_too_large (x, lo, hi));
+  if order_width_exceeds t.config ~lo ~hi then raise (Width_too_large (x, lo, hi));
   (* Sorted and deduplicated so the .opb is byte-identical whatever order the caller
      produced the holes in (the determinism gate), and so a redeclaration compares them
      as a set. *)
@@ -2236,7 +2298,7 @@ let ensure_direct t w x =
   | Some d -> d
   | None ->
       let size = v.hi - v.lo + 1 in
-      check_direct_size x size;
+      check_direct_size t.config x size;
       (* M7-T8, the same pair, before the [red] loop that materialises the values. *)
       check_encoding_budget t ~what:x ~kind:"direct-encoding values" ~blo:v.lo ~bhi:v.hi
         ~adds:size;
@@ -2603,7 +2665,7 @@ let bound_lines t w x =
 let request_direct ?where t x =
   let v = find t x in
   let size = v.hi - v.lo + 1 in
-  check_direct_size x size;
+  check_direct_size t.config x size;
   (* D-0263: reserved at the first request, before [start_proof] materialises it. *)
   if not (Names.mem t.direct_wanted x) then
     reserve ~what:x ~why:"a direct encoding (all_different, element or inverse)" ?where
@@ -3525,19 +3587,10 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
    over the DIRECT literals, sum_{x in S} ~x_eq_v >= |S| - 1 for S in P_v. [start_proof]
    derives it once per value, for S = P_v ([derive_value_amo]), and [value_amo_id]
    hands its id out; alldiff narrows it to S, or rests rup pairs on it (alldiff.ml). *)
-type alldiff_rows = Auto | Pairs | Amo
+(* [type alldiff_rows] is defined with [type config] above; the rule reads
+   [config.alldiff_rows] and [config.alldiff_threshold]. *)
 
-let alldiff_rows : alldiff_rows ref = ref Auto
-
-(* The pairwise table above which `auto` takes the per-value rows (D-0272 amendment, where
-   it is measured): 16 M rows. With proof the pairwise form holds about 0.46 GB of heap per
-   million rows (ghoulomb 4-9-20: 3.3 GB at 7.2 M, 5-7-22: 5.9 GB at 12.9 M, at 200 nodes),
-   so 16 M rows is where it stops fitting the 8 GiB a series run gives it; no all_different
-   of the Challenge alldiff instances, the lanes or the test models lies between 12.9 M and
-   42.8 M (the smallest refused scope), so any value in that interval picks the same forms.
-   A ref so bin/main.ml can lower it for the boundary test (BAGUETTE_ALLDIFF_T, test-only). *)
-let default_alldiff_threshold = 16_000_000
-let alldiff_threshold = ref default_alldiff_threshold
+(* [default_alldiff_threshold] is defined with [default_config] above. *)
 
 (* The values held by two or more of [ivs]'s declared ranges, ascending, by a sweep
    over the ranges' ends rather than a walk of their union (two wide disjoint ranges
@@ -3589,10 +3642,10 @@ let pairwise_rows t (names : string list) =
 
 (* THE RULE (see [add_all_different]'s header): does this scope get the per-value rows? *)
 let alldiff_per_value t (names : string list) =
-  match !alldiff_rows with
+  match t.config.alldiff_rows with
   | Pairs -> false
   | Amo -> true
-  | Auto -> pairwise_rows t names > !alldiff_threshold
+  | Auto -> pairwise_rows t names > t.config.alldiff_threshold
 
 let add_all_different_amo t (names : string list) : amo_family =
   let vs = List.map (fun x -> (x, find t x)) names in
@@ -4253,8 +4306,18 @@ module For_tests = struct
   let objective = objective
   let max_order_width = max_order_width
   let set_warn_sink = set_warn_sink
-  let current_order_width_limit = current_order_width_limit
-  let current_direct_values_limit = current_direct_values_limit
+
+  (* The configuration a caller that passes none gets ([implicit_config]): a suite sets it
+     once (the eight that run on the order encoding) or around one test. *)
+  let default () = !implicit_config
+  let set_default c = implicit_config := c
+  let update_default f = implicit_config := f !implicit_config
+
+  let with_default f k =
+    let saved = !implicit_config in
+    implicit_config := f saved;
+    Fun.protect ~finally:(fun () -> implicit_config := saved) k
+
   let limit_string = limit_string
   let widest_width = widest_width
   let heap_words_now = heap_words_now
