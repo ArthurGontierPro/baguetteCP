@@ -995,6 +995,10 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
     match Lit_tbl.find_opt !fat_memo l with
     | Some i -> i
     | None ->
+        (* --time-limit per literal looked up (D-0299): the conflict row's slack, read
+           before the first elimination, looks up every literal of a row that can hold
+           millions (a liner-sf objective: 9.6 s between two asks of the stop). *)
+        Baguette_proof.Deadline.poll 1;
         let i = falsified_at_with ~var_named store l in
         Lit_tbl.add !fat_memo l i;
         i
