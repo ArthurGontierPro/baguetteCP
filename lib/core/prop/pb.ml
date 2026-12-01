@@ -314,10 +314,22 @@ type scratch = {
   mutable max_open : int;
       (* The largest [osum] of the snapshot, or [max_int] when a group's open sum would
          not fit (then the fast exit of [pass] is not taken). *)
+  mutable last_slack : int;
+      (* The slack of the last [pass]'s snapshot, beside its [max_open]: what
+         BAGUETTE_PB_WAKE=slack keeps of a learned row's run (D-0300). Written by every
+         [pass], read only right after the [propagate] that wrote it. *)
 }
 
 let scratch =
-  { st = [||]; eff = [||]; gbest = [||]; n_open = 0; osum = [||]; max_open = 0 }
+  {
+    st = [||];
+    eff = [||];
+    gbest = [||];
+    n_open = 0;
+    osum = [||];
+    max_open = 0;
+    last_slack = 0;
+  }
 
 let ensure_scratch n =
   if Array.length scratch.st < n then (
@@ -1029,6 +1041,7 @@ and pass t store =
   let w = layout t in
   let n = t.n_terms in
   let slack = snapshot store t w in
+  scratch.last_slack <- slack;
   if slack < 0 then conflict_of t store
   else if scratch.n_open = 0 || (slack >= scratch.max_open && scratch.max_open < max_int)
   then Propagator.Fixpoint
@@ -1074,7 +1087,7 @@ module Learned_pb = struct
 end
 
 (* --------------------------------------------------------------------------------
-   WHEN a learned row is woken (M19-config-T16, D-0287).
+   WHEN a learned row is woken (M19-config-T16, D-0287; the index and [slack], D-0300).
 
    A learned row declares BOUNDS and no advisor, so the engine wakes it on every bound
    move of every variable it names, in either direction and past any threshold. A run can
@@ -1092,16 +1105,117 @@ end
      false, so if every change since the last run was declined, the falsified set is the
      one the last run saw: same slack, nothing open the run did not already force. It
      cannot tell a literal falsified long ago from one falsified just now.
-   - [new]: [falsified_since], wanted iff some literal of the row on [v] is false now AND
-     the trail entry that made it false ([Store.hi_below], [Store.lo_at_least]) is at or
+   - [new]: [since_new], wanted iff some literal of the row on [v] is false now AND the
+     trail entry that made it false ([Store.hi_below], [Store.lo_at_least]) is at or
      after the start of the row's last run, while the trail still holds that start
-     ([Store.history_live]; otherwise yes). Every literal falsified since the last run is
-     then asked yes at the change that falsified it, which is the I-P7 argument above.
-   Both keep the FIXPOINT. Neither keeps the ORDER in general: the engine queues an
-   instance at the first wake it accepts, and an advisor can move that later; hence a
-   switch, off by default. Under BAGUETTE_PB_WAKE_DIAG=1 every ask of a learned row is classified
-   and the counts printed at exit (with or without the switch): asks, those with a literal
-   of the row on [v] false, those with one falsified since the last run. *)
+     ([Store.history_live]; otherwise as [false]). Every literal falsified since the last
+     run is then asked yes at the change that falsified it, which is the I-P7 argument
+     above.
+   - [slack] (D-0300): the counter of PB solvers. The row keeps the slack and the largest
+     open effective coefficient its last run ended with, and the coefficients of what has
+     been falsified since; a change is wanted iff that slack, so lowered, is below that
+     coefficient. See "The slack counter" below.
+   [new] and [slack] keep the FIXPOINT. None of the three keeps the ORDER in general: the
+   engine queues an instance at the first wake it accepts, and an advisor can move that
+   later; hence a switch, off by default. Under BAGUETTE_PB_WAKE_DIAG=1 every ask of a
+   learned row is classified and the counts printed at exit (with or without the switch):
+   asks, those with a literal of the row on [v] false, those with one falsified since the
+   last run.
+
+   ---------------------------------------------------------------------------
+   The INDEX: an ask costs the terms of the variable that moved (D-0300)
+   ---------------------------------------------------------------------------
+
+   An ask is a wake (the engine asks the advisor once per trail entry per watcher), so
+   it is as frequent as the runs [all] pays, and D-0287's [new] scanned the WHOLE row on
+   every ask, twice: it removed two thirds of the runs and cost 8 to 12 % more per node.
+   A row's terms never change after [finish], so the index is built once, at the first
+   ask ([windex]), and kept with the advisor's record ([since]); [all] never builds one.
+
+     [wvar]    the row's distinct variables, ascending
+     [wslot]   [v]'s position in [wvar], by an open-addressing table (linear probing, at
+               most half full, [j + 1] per variable, 0 empty): an ask finds [v] in O(1)
+               expected (a binary search over [wvar] was 8 % of nfc's instructions)
+     [wfirst]  variable [j]'s POSITIVE terms are [wterm.(wfirst.(2j)) ..
+               wterm.(wfirst.(2j+1) - 1)], its NEGATIVE ones [wterm.(wfirst.(2j+1)) ..
+               wterm.(wfirst.(2j+2) - 1)]
+     [wterm]   term indices, each of those runs by threshold ASCENDING (ties by index)
+
+   Invariant: every term index appears exactly once in [wterm], in the run of its own
+   (variable, polarity), and each run is sorted; [wslot] finds every variable of [wvar]
+   at its position. [wcum.(p)] is the sum of the coefficients of [wterm.(0 .. p - 1)].
+   [wplain] is [plain_sums] of the row (no sum of its coefficients overflows). Checked by [check_windex] when it is
+   built, under BAGUETTE_DEBUG.
+
+   [new] then needs ONE literal per polarity. A positive `x >= k` is false iff [hi < k],
+   and of the false ones the one with the SMALLEST [k] was falsified LAST (an upper bound
+   that falls crosses the larger thresholds first, so [Store.hi_below] is non-increasing
+   in [k]); a negative `x <= k - 1` is false iff [lo >= k], and the one with the LARGEST
+   such [k] was falsified last. "Some false literal on [v] falsified since [upto]" is
+   therefore "that one literal was", a binary search in each run and at most two history
+   searches, where D-0287 scanned the row. Same answer on every ask, so the same run
+   order and the same bytes as D-0287's [new]; under BAGUETTE_DEBUG each answer is
+   compared with the scan ([falsified_since], [falsified_on]), which stays for that.
+
+   ---------------------------------------------------------------------------
+   The slack counter ([slack], D-0300)
+   ---------------------------------------------------------------------------
+
+   The classical alternative of PB solvers (the slack/counter propagation of Chai and
+   Kuehlmann's Galena and of RoundingSat, Elffers and Nordstrom IJCAI 2018: a constraint
+   is looked at only when its slack falls below its largest unassigned coefficient). A
+   backtracking counter must be undone with the trail, which this module refuses (the
+   header's "No state across calls"); here it is never undone, it is THROWN AWAY: every
+   number below is relative to the trail as it stood when the last run ended, and is read
+   only while [Store.history_live] says that trail is still there.
+
+   At the end of a run that reached its fixpoint ([settle]) the row keeps:
+     [last]       the history of that moment (after the run's own entries);
+     [slack0]     the slack then, and [maxo0] the largest open ladder-effective
+                  coefficient then ([snapshot]'s [max_open]). At degree > 1 the run's
+                  last [pass] computed both ([scratch.last_slack], [scratch.max_open]);
+                  a clause's run makes no pass ([quiet]), so for it they are read off
+                  the index, two boundaries per run of it and differences of [wcum].
+                  [slack0 = unknown] when the row's sums may overflow ([wplain] false);
+     per variable its bounds then ([slo], [shi], and as the last asked ones [alo],
+     [ahi]); the first position of its positive run above that [hi] ([bhi]) and of its
+     negative run above that [lo] ([blo]), found at the first ask that needs them
+     ([bhi] = -1 until then) or by the clause's walk; [cnt] = 0, [dec] = 0.
+   Measured on D-0287's ten instances (D-0300 section 2): a [settle] that read the
+   slack off the index for every row cost 10 to 22 % of a triangular node, more than
+   the pass it follows, hence the pass's numbers where there is a pass.
+   An ask on [v] (variable [j]) while [last] is live counts [dec_j], the coefficients of
+   v's terms false now and not at [last] (positive: [hi < k <= hi then]; negative: [lo
+   then < k <= lo]): one binary search per polarity between the fixed ends, and a
+   difference of [wcum], the coefficients' prefix sums along [wterm]; nothing at all when
+   v's bounds are the ones its last ask saw ([alo], [ahi]: the engine asks once per trail
+   entry, and the entries of one walk on [v] all see its final bounds). Then [dec +=
+   dec_j - cnt.(j)], [cnt.(j) <- dec_j], and the change is wanted iff [slack0 - dec <
+   maxo0].
+
+   Why declining keeps the fixpoint. While [last] is live the trail since it has only
+   grown or been cut back to a point at or after it, so every domain now is inside its
+   domain at [last]. (a) [dec] is at least the true fall of the slack: a bound of [v]
+   that moved since [v]'s last ask moved by a push, and every push that moves a bound of a
+   variable of the row is asked (I-P7's premise; the row's own pushes happen inside its
+   run, before [last]), so [cnt.(j)] was counted on a domain no wider than the current
+   one and is at least [dec_j] now; a backtrack can only lower the truth below the count,
+   which makes the test answer yes more, never less. So the true slack is at least
+   [slack0 - dec]. (b) A term open now was open at [last] (its domain was wider), so the
+   largest open effective coefficient now is at most [maxo0]. With [slack0 - dec >=
+   maxo0 >= 0], the slack now is non-negative and at least every open effective
+   coefficient: [pass] would find no conflict and nothing forceable ([snapshot]'s
+   [max_open] note: forceable iff [slack < max_open]). When [last] is not live, the
+   answer is [false]'s; when [slack0] is unknown, it is [new]'s question asked of [last]
+   (falsified since the run ended). Under BAGUETTE_DEBUG every declined ask is re-run by
+   the engine's [check_declined] (I-P7 read literally), for every mode.
+
+   What it costs, only under the switch: the index (two ints per term, about five per
+   variable) and six ints per variable for the counter; a run of the row adds [settle]'s
+   walk, O(terms), beside the pass's own.
+   It declines more than [new]: a falsified literal whose coefficient the slack can
+   absorb no longer runs the row. It is not exact in bytes either (a later run, as for
+   [new]). *)
 let falsified_on store t v =
   let x = Var.to_int v in
   let rec go i =
@@ -1126,17 +1240,19 @@ let falsified_since store t ~upto v =
   in
   go 0
 
-type wake = Wake_all | Wake_false | Wake_new
+type wake = Wake_all | Wake_false | Wake_new | Wake_slack
 
 let wake_mode =
   match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
   | None | Some ("" | "all") -> Wake_all
   | Some "false" -> Wake_false
   | Some "new" -> Wake_new
+  | Some "slack" -> Wake_slack
   | Some s ->
       prerr_endline
         (Printf.sprintf
-           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false or new." s);
+           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false, new or slack."
+           s);
       exit 2
 
 let wake_diag =
@@ -1152,12 +1268,261 @@ let () =
           (match wake_mode with
           | Wake_all -> "all"
           | Wake_false -> "false"
-          | Wake_new -> "new")
+          | Wake_new -> "new"
+          | Wake_slack -> "slack")
           Counters.c.pb_asks Counters.c.pb_asks_false Counters.c.pb_asks_new)
 
-(* A learned row with the start of its last run, for [new] and the diagnosis: the same
-   family name, the same run, the history taken before it. *)
-type since = { row : t; mutable last : Store.history option }
+(* ------------------------------------------------------------------ the index *)
+
+type windex = {
+  wvar : int array;
+  wfirst : int array;
+  wterm : int array;
+  wslot : int array;
+  wcum : int array;
+  wplain : bool;
+}
+
+let no_windex =
+  {
+    wvar = [||];
+    wfirst = [| 0 |];
+    wterm = [||];
+    wslot = [| 0 |];
+    wcum = [| 0 |];
+    wplain = false;
+  }
+
+(* [wslot]'s hash of a variable: Fibonacci hashing onto its power-of-two length. *)
+let[@inline] slot_of x m = ((x * 0x1E3779B97F4A7C15) lsr 20) land (m - 1)
+
+(* The position of [x] in [wvar], or -1: [wslot] is an open-addressing table, linear
+   probing, of [j + 1] for each variable [j] (0 is an empty slot), at most half full. *)
+let find_var w x =
+  let m = Array.length w.wslot in
+  let rec go p =
+    let e = Array.unsafe_get w.wslot p in
+    if e = 0 then -1
+    else if Array.unsafe_get w.wvar (e - 1) = x then e - 1
+    else go ((p + 1) land (m - 1))
+  in
+  go (slot_of x m)
+
+let check_windex t w =
+  let n = t.n_terms and nv = Array.length w.wvar in
+  let seen = Array.make n false in
+  Debug.check "D-0300: the index lists every term once, in its own sorted run" (fun () ->
+      Array.length w.wterm = n
+      && Array.length w.wfirst = (2 * nv) + 1
+      && w.wfirst.(2 * nv) = n
+      &&
+      let ok = ref true in
+      for j = 0 to nv - 1 do
+        if j > 0 && w.wvar.(j - 1) >= w.wvar.(j) then ok := false;
+        for pol = 0 to 1 do
+          for p = w.wfirst.((2 * j) + pol) to w.wfirst.((2 * j) + pol + 1) - 1 do
+            let i = w.wterm.(p) in
+            if seen.(i) then ok := false;
+            seen.(i) <- true;
+            if Var.to_int t.xv.(i) <> w.wvar.(j) || positive_at t i <> (pol = 0) then
+              ok := false;
+            if p > w.wfirst.((2 * j) + pol) && t.kv.(w.wterm.(p - 1)) > t.kv.(i) then
+              ok := false
+          done
+        done
+      done;
+      !ok && Array.for_all Fun.id seen
+      &&
+      let found = ref true in
+      Array.iteri (fun j x -> if find_var w x <> j then found := false) w.wvar;
+      !found)
+
+let windex_of t =
+  let n = t.n_terms in
+  let key i = (2 * Var.to_int t.xv.(i)) + if positive_at t i then 0 else 1 in
+  let ord = Array.init n Fun.id in
+  Array.sort
+    (fun a b ->
+      let c = Int.compare (key a) (key b) in
+      if c <> 0 then c
+      else
+        let c = Int.compare t.kv.(a) t.kv.(b) in
+        if c <> 0 then c else Int.compare a b)
+    ord;
+  let nv = ref 0 in
+  Array.iteri
+    (fun p i ->
+      if p = 0 || Var.to_int t.xv.(ord.(p - 1)) <> Var.to_int t.xv.(i) then incr nv)
+    ord;
+  let wvar = Array.make !nv 0 and wfirst = Array.make ((2 * !nv) + 1) n in
+  (* Fill each variable's two run starts from the back, so that an empty run starts
+     where the next one does. *)
+  let j = ref !nv in
+  for p = n - 1 downto 0 do
+    let i = ord.(p) in
+    let x = Var.to_int t.xv.(i) in
+    if p = n - 1 || Var.to_int t.xv.(ord.(p + 1)) <> x then (
+      decr j;
+      wvar.(!j) <- x;
+      wfirst.((2 * !j) + 1) <- wfirst.((2 * !j) + 2));
+    if positive_at t i then wfirst.(2 * !j) <- p
+    else (
+      wfirst.((2 * !j) + 1) <- p;
+      wfirst.(2 * !j) <- p)
+  done;
+  let m = ref 4 in
+  while !m < 2 * !nv do
+    m := 2 * !m
+  done;
+  let wslot = Array.make !m 0 in
+  Array.iteri
+    (fun j x ->
+      let p = ref (slot_of x !m) in
+      while wslot.(!p) <> 0 do
+        p := (!p + 1) land (!m - 1)
+      done;
+      wslot.(!p) <- j + 1)
+    wvar;
+  let wcum = Array.make (n + 1) 0 in
+  for p = 0 to n - 1 do
+    wcum.(p + 1) <- wcum.(p) + t.coef.(ord.(p))
+  done;
+  let w =
+    { wvar; wfirst; wterm = ord; wslot; wcum; wplain = plain_sums t.coef t.degree }
+  in
+  if Debug.enabled then check_windex t w;
+  w
+
+(* In a run [a, b) of [wterm] sorted by threshold ascending, the first position whose
+   threshold is greater than [c] ([b] when none). *)
+let first_above t w a b c =
+  let lo = ref a and hi = ref b in
+  while !lo < !hi do
+    let mid = (!lo + !hi) lsr 1 in
+    if Array.unsafe_get t.kv (Array.unsafe_get w.wterm mid) > c then hi := mid
+    else lo := mid + 1
+  done;
+  !lo
+
+(* ------------------------------------------------------------------ the record *)
+
+(* A learned row with what its advisor keeps between two runs: [last], the history of the
+   start of the last run ([new], [false] ignores it) or of its end ([slack]); the index,
+   built at the first ask; and [slack]'s counter (the section above). *)
+type since = {
+  row : t;
+  mutable last : Store.history option;
+  mutable idx : windex;
+  mutable slack0 : int;
+  mutable maxo0 : int;
+  mutable dec : int;
+  mutable slo : int array;
+  mutable shi : int array;
+  mutable bhi : int array;
+  mutable blo : int array;
+  mutable alo : int array;
+  mutable ahi : int array;
+  mutable cnt : int array;
+}
+
+let unknown = min_int
+
+let since_of row =
+  {
+    row;
+    last = None;
+    idx = no_windex;
+    slack0 = unknown;
+    maxo0 = 0;
+    dec = 0;
+    slo = [||];
+    shi = [||];
+    bhi = [||];
+    blo = [||];
+    alo = [||];
+    ahi = [||];
+    cnt = [||];
+  }
+
+let windex s =
+  if s.idx != no_windex || s.row.n_terms = 0 then s.idx
+  else
+    let w = windex_of s.row in
+    s.idx <- w;
+    let nv = Array.length w.wvar in
+    s.slo <- Array.make nv 0;
+    s.shi <- Array.make nv 0;
+    s.bhi <- Array.make nv 0;
+    s.blo <- Array.make nv 0;
+    s.alo <- Array.make nv 0;
+    s.ahi <- Array.make nv 0;
+    s.cnt <- Array.make nv 0;
+    w
+
+(* [slack]'s end of a run that reached its fixpoint (the section above, "The slack
+   counter"): the history after it, every variable's bounds, the counts at zero, and the
+   slack and the largest open effective coefficient NOW. At degree > 1 they are the last
+   pass's. For a clause they are read off the index: a term of either polarity on [x]
+   with threshold [k] is open iff [lo < k <= hi]; a positive one is true iff [k <= lo]
+   and false iff [hi < k], a negative one true iff [hi < k] and false iff [k <= lo]. Each
+   run being sorted, that is two boundaries per run and every sum a difference of [wcum].
+   A (variable, polarity) run is a group of [layout], so its open sum is the group's
+   [osum] and their largest is [snapshot]'s [max_open]. [unknown] when the row's sums may
+   overflow ([wplain]) or the pass's [max_open] did. *)
+let settle s store =
+  let w = windex s in
+  let t = s.row and c = w.wcum in
+  s.last <- Some (Store.history store);
+  s.dec <- 0;
+  let nv = Array.length w.wvar in
+  if t.degree > 1 then (
+    (* [propagate] was [pass], whose last snapshot is this state: its slack and its
+       [max_open] are the numbers, and only the bounds are left to record. *)
+    for j = 0 to nv - 1 do
+      let d = Store.get store (Array.unsafe_get w.wvar j) in
+      let lo = d.Domain.lo and hi = d.Domain.hi in
+      Array.unsafe_set s.slo j lo;
+      Array.unsafe_set s.shi j hi;
+      Array.unsafe_set s.alo j lo;
+      Array.unsafe_set s.ahi j hi;
+      Array.unsafe_set s.bhi j (-1);
+      Array.unsafe_set s.cnt j 0
+    done;
+    if w.wplain && scratch.max_open < max_int then (
+      s.slack0 <- scratch.last_slack;
+      s.maxo0 <- scratch.max_open)
+    else s.slack0 <- unknown)
+  else
+    let slack = ref (-t.degree) and mx = ref 0 in
+    for j = 0 to nv - 1 do
+      let d = Store.get store (Array.unsafe_get w.wvar j) in
+      let lo = d.Domain.lo and hi = d.Domain.hi in
+      let p0 = Array.unsafe_get w.wfirst (2 * j)
+      and p1 = Array.unsafe_get w.wfirst ((2 * j) + 1)
+      and p2 = Array.unsafe_get w.wfirst ((2 * j) + 2) in
+      Array.unsafe_set s.slo j lo;
+      Array.unsafe_set s.shi j hi;
+      Array.unsafe_set s.alo j lo;
+      Array.unsafe_set s.ahi j hi;
+      Array.unsafe_set s.cnt j 0;
+      (* Positive: true [p0, a), open [a, b), false [b, p1). Negative: false [p1, a'),
+         open [a', b'), true [b', p2). *)
+      let a = first_above t w p0 p1 lo in
+      let b = first_above t w a p1 hi in
+      let a' = first_above t w p1 p2 lo in
+      let b' = first_above t w a' p2 hi in
+      Array.unsafe_set s.bhi j b;
+      Array.unsafe_set s.blo j a';
+      let cu p = Array.unsafe_get c p in
+      slack := !slack + (cu b - cu p0) + (cu p2 - cu a');
+      let o = cu b - cu a and o' = cu b' - cu a' in
+      if o > !mx then mx := o;
+      if o' > !mx then mx := o'
+    done;
+    if w.wplain then (
+      s.slack0 <- !slack;
+      s.maxo0 <- !mx)
+    else s.slack0 <- unknown
 
 module Learned_pb_since = struct
   type t = since
@@ -1167,31 +1532,132 @@ module Learned_pb_since = struct
   let vars s = vars s.row
 
   let propagate s store =
-    s.last <- Some (Store.history store);
-    propagate s.row store
+    match wake_mode with
+    | Wake_slack -> (
+        match propagate s.row store with
+        | Propagator.Fixpoint as r ->
+            settle s store;
+            r
+        | Propagator.Conflict _ as r ->
+            s.last <- None;
+            r)
+    | Wake_all | Wake_false | Wake_new ->
+        s.last <- Some (Store.history store);
+        propagate s.row store
 end
 
+(* ------------------------------------------------------------------ the asks *)
+
+(* [falsified_on] through the index: is a literal on variable [j] false now? The smallest
+   positive threshold is false first, the largest negative one. *)
+let any_false t w j (d : Domain.t) =
+  let p0 = w.wfirst.(2 * j)
+  and p1 = w.wfirst.((2 * j) + 1)
+  and p2 = w.wfirst.((2 * j) + 2) in
+  (p1 > p0 && t.kv.(w.wterm.(p1 - 1)) > d.Domain.hi)
+  || (p2 > p1 && t.kv.(w.wterm.(p1)) <= d.Domain.lo)
+
+(* [falsified_since] through the index: the literal of each polarity falsified LAST (the
+   section above), asked of the history. *)
+let false_since store t w j x (d : Domain.t) ~upto =
+  let p0 = w.wfirst.(2 * j)
+  and p1 = w.wfirst.((2 * j) + 1)
+  and p2 = w.wfirst.((2 * j) + 2) in
+  (let q = first_above t w p0 p1 d.Domain.hi in
+   q < p1 && Store.hi_below store x t.kv.(w.wterm.(q)) >= upto)
+  ||
+  let q = first_above t w p1 p2 d.Domain.lo in
+  q > p1 && Store.lo_at_least store x t.kv.(w.wterm.(q - 1)) >= upto
+
 let since_new store s v =
+  let x = Var.to_int v in
+  let r =
+    let w = windex s in
+    let j = find_var w x in
+    j >= 0
+    &&
+    let d = Store.get store x in
+    match s.last with
+    | Some h when Store.history_live h ->
+        false_since store s.row w j x d ~upto:(Store.history_upto h)
+    | Some _ | None -> any_false s.row w j d
+  in
+  if Debug.enabled then
+    Debug.check "D-0300: the indexed since-last-run ask is the scan's" (fun () ->
+        r
+        =
+        match s.last with
+        | Some h when Store.history_live h ->
+            falsified_since store s.row ~upto:(Store.history_upto h) v
+        | Some _ | None -> falsified_on store s.row v);
+  r
+
+(* [falsified_on] through the index. *)
+let false_now store s v =
+  let x = Var.to_int v in
+  let w = windex s in
+  let j = find_var w x in
+  j >= 0 && any_false s.row w j (Store.get store x)
+
+(* [slack]'s ask (the section above). *)
+let since_slack store s v =
+  let x = Var.to_int v in
+  let w = windex s in
+  let j = find_var w x in
+  j >= 0
+  &&
+  let t = s.row and d = Store.get store x in
   match s.last with
   | Some h when Store.history_live h ->
-      falsified_since store s.row ~upto:(Store.history_upto h) v
-  | Some _ | None -> falsified_on store s.row v
+      if s.slack0 = unknown then false_since store t w j x d ~upto:(Store.history_upto h)
+      else
+        let hi = d.Domain.hi and lo = d.Domain.lo in
+        if lo <> Array.unsafe_get s.alo j || hi <> Array.unsafe_get s.ahi j then (
+          (* v's bounds moved since its last ask: recount. Positive terms false now and
+             not then are hi < k <= hi at [last], the positions [first_above hi, bhi);
+             negative ones lo at [last] < k <= lo, [blo, first_above lo). Their
+             coefficients are a difference of [wcum]. *)
+          Array.unsafe_set s.alo j lo;
+          Array.unsafe_set s.ahi j hi;
+          let p0 = w.wfirst.(2 * j)
+          and p1 = w.wfirst.((2 * j) + 1)
+          and p2 = w.wfirst.((2 * j) + 2) in
+          if Array.unsafe_get s.bhi j < 0 then (
+            Array.unsafe_set s.bhi j (first_above t w p0 p1 (Array.unsafe_get s.shi j));
+            Array.unsafe_set s.blo j (first_above t w p1 p2 (Array.unsafe_get s.slo j)));
+          let bhi = Array.unsafe_get s.bhi j and blo = Array.unsafe_get s.blo j in
+          let c = w.wcum in
+          let dj =
+            Array.unsafe_get c bhi
+            - Array.unsafe_get c (first_above t w p0 bhi hi)
+            + Array.unsafe_get c (first_above t w blo p2 lo)
+            - Array.unsafe_get c blo
+          in
+          s.dec <- s.dec + dj - Array.unsafe_get s.cnt j;
+          Array.unsafe_set s.cnt j dj);
+        s.slack0 - s.dec < s.maxo0
+  | Some _ | None -> any_false t w j d
 
 (* The advisor of a row packed as [Learned_pb_since]. *)
 let since_advisor s : Propagator.advisor =
   let ask store v =
     if wake_diag then (
       Counters.c.pb_asks <- Counters.c.pb_asks + 1;
-      let f = falsified_on store s.row v in
+      let f = false_now store s v in
       if f then Counters.c.pb_asks_false <- Counters.c.pb_asks_false + 1;
       let n = f && since_new store s v in
       if n then Counters.c.pb_asks_new <- Counters.c.pb_asks_new + 1;
-      match wake_mode with Wake_all -> true | Wake_false -> f | Wake_new -> n)
+      match wake_mode with
+      | Wake_all -> true
+      | Wake_false -> f
+      | Wake_new -> n
+      | Wake_slack -> since_slack store s v)
     else
       match wake_mode with
       | Wake_all -> true
-      | Wake_false -> falsified_on store s.row v
+      | Wake_false -> false_now store s v
       | Wake_new -> since_new store s v
+      | Wake_slack -> since_slack store s v
   in
   { Propagator.ask; watched = None }
 

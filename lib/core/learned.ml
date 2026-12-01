@@ -921,7 +921,7 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
         (* BAGUETTE_PB_WAKE or its diagnosis: the row with the start of its last run and
            an advisor (D-0287); otherwise the engine's default, every byte as before. *)
         if Pb.since_wanted then
-          let s = { Pb.row = p; last = None } in
+          let s = Pb.since_of p in
           Propagator.pack ~id ~row ~advise:(Pb.since_advisor s)
             (module Pb.Learned_pb_since : Propagator.S with type t = Pb.since)
             s

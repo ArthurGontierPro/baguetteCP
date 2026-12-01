@@ -937,7 +937,7 @@ let test_since_wake () =
   let decl = decl_of boxes in
   let terms = [ (1, Lit.ge "x" 3); (1, Lit.ge "y" 1); (1, Lit.ge "z" 1) ] in
   let row = Option.get (Pb.of_terms store ~decl ~degree:1 terms) in
-  let s = { Pb.row; last = None } in
+  let s = Pb.since_of row in
   let x = Var.of_int 0 and y = Var.of_int 1 and z = Var.of_int 2 in
   let decide lit =
     Reason.because ~concludes:None Reason.none (Explanation.decision lit)
@@ -967,8 +967,114 @@ let test_since_wake () =
      wanted again"
     (Pb.since_new store s x)
 
+(* ---------------------------------------------------------------------------
+   D-0300 (M19-config-T16 continued): the learned row's terms indexed by variable, and
+   BAGUETTE_PB_WAKE=slack. Random rows over ladders of both polarities, random pushes
+   and pops; after each push the asks of the pushed variable:
+   - the indexed [since_new] and [false_now] answer what the scans answer;
+   - a declined [since_slack] (and a declined [since_new]) means a run now changes
+     nothing: I-P7 read literally, as the engine's BAGUETTE_DEBUG check reads it.
+   A run that an ask wanted is made and [settle]d, as the engine would. *)
+let test_wake_index_random () =
+  print_endline "\n-- D-0300: the wake index and the slack counter on random rows";
+  let boxes = [ ("x", (0, 5)); ("y", (0, 5)); ("z", (0, 3)); ("u", (0, 1)) ] in
+  let decl = decl_of boxes in
+  let rng = Random.State.make [| 0x0300 |] in
+  let trials = 1500 in
+  let index_same = ref true and slack_sound = ref true and new_sound = ref true in
+  let asks = ref 0 and slack_no = ref 0 and new_no = ref 0 and slack_only_no = ref 0 in
+  let runs = ref 0 and pops = ref 0 in
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  for _ = 1 to trials do
+    let n = 2 + Random.State.int rng 9 in
+    let raw =
+      List.init n (fun _ ->
+          let nm, (lo, hi) = List.nth boxes (Random.State.int rng 4) in
+          let k = lo + 1 + Random.State.int rng (hi - lo) in
+          let l = if Random.State.bool rng then Lit.ge nm k else Lit.le nm (k - 1) in
+          (1 + Random.State.int rng 3, l))
+    in
+    let total = List.fold_left (fun s (c, _) -> s + c) 0 raw in
+    let degree = 1 + Random.State.int rng (Int.max 1 (total / 2)) in
+    let store = store_of boxes in
+    match Pb.of_terms store ~decl ~degree raw with
+    | None -> ()
+    | Some row ->
+        let s = Pb.since_of row in
+        let run () =
+          incr runs;
+          match Pb.propagate row store with
+          | Propagator.Fixpoint ->
+              Pb.settle s store;
+              true
+          | Propagator.Conflict _ -> false
+        in
+        (* A declined ask: a run now must change nothing. *)
+        let idle () =
+          let before = Store.trail_length store in
+          match Pb.propagate row store with
+          | Propagator.Fixpoint -> Store.trail_length store = before
+          | Propagator.Conflict _ -> false
+        in
+        if run () then
+          let alive = ref true and step = ref 0 in
+          while !alive && !step < 14 do
+            incr step;
+            if Store.level store > 0 && Random.State.int rng 4 = 0 then (
+              incr pops;
+              Store.backtrack store)
+            else
+              let i = Random.State.int rng 4 in
+              let v = Var.of_int i in
+              let d = Store.get store v in
+              let lo = Domain.lo d and hi = Domain.hi d in
+              if lo < hi then (
+                Store.new_level store;
+                let nm = fst (List.nth boxes i) in
+                let c = lo + Random.State.int rng (hi - lo) in
+                if Random.State.bool rng then
+                  ignore (Store.set_hi store v c (decide (Lit.le nm c)))
+                else ignore (Store.set_lo store v (c + 1) (decide (Lit.ge nm (c + 1))));
+                incr asks;
+                let scan_new =
+                  match s.Pb.last with
+                  | Some h when Store.history_live h ->
+                      Pb.falsified_since store row ~upto:(Store.history_upto h) v
+                  | Some _ | None -> Pb.falsified_on store row v
+                in
+                let a_new = Pb.since_new store s v in
+                if
+                  a_new <> scan_new
+                  || Pb.false_now store s v <> Pb.falsified_on store row v
+                then index_same := false;
+                let a_slack = Pb.since_slack store s v in
+                if not a_new then incr new_no;
+                if not a_slack then incr slack_no;
+                if a_new && not a_slack then incr slack_only_no;
+                if (not a_slack) || not a_new then (
+                  let ok = idle () in
+                  if (not a_slack) && not ok then slack_sound := false;
+                  if (not a_new) && not ok then new_sound := false);
+                if a_slack then alive := run ())
+          done
+  done;
+  check "D-0300: the indexed asks answer what the scans answer, on every ask" !index_same;
+  check "D-0300: a declined slack ask is a run that changes nothing (I-P7)" !slack_sound;
+  check "D-0300: a declined since-the-run-ended ask is a run that changes nothing"
+    !new_sound;
+  (* The draw has to reach the cases, or the checks above are cheap. *)
+  Printf.printf
+    "     %d asks, %d declined by new, %d by slack (%d of them new would run), %d runs, \
+     %d pops\n"
+    !asks !new_no !slack_no !slack_only_no !runs !pops;
+  check "D-0300: the draw reaches declines only the slack counter makes, and pops"
+    (!slack_only_no > 100 && !pops > 100 && !new_no > 100)
+
 let () =
   test_since_wake ();
+  test_wake_index_random ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();

@@ -7,8 +7,9 @@
    D-0018 (why a failed one-decision node's nogood is RUP), D-0077 (the level-0 clause a
    pruning rests on, and who retires it), docs/SPEC.md 3.4 (the search).
 
-   Opt-in: BAGUETTE_PROBE=off|root, read once ([mode]); [off], the default, never calls
-   [root] and leaves the search byte-identical to a build without this module.
+   Opt-in: BAGUETTE_PROBE=off|root|degree|yield, read once ([mode]); [off], the default,
+   never calls [root] and leaves the search byte-identical to a build without this module.
+   [yield] is [root] with the YIELD STOP (D-0300, below).
 
    ---------------------------------------------------------------------------
    The rule
@@ -83,6 +84,23 @@
    What it does not do (D-0250 section 7)
    ---------------------------------------------------------------------------
 
+   ---------------------------------------------------------------------------
+   The yield stop (BAGUETTE_PROBE=yield, D-0300)
+   ---------------------------------------------------------------------------
+
+   D-0286 measured the pass at about 2 s whatever the instance, 1.7 times the instructions
+   of the instances solved in under 20 s, while its failures come early: a pass that has
+   gone [K] probes in a row without a failed literal is unlikely to find many more, and
+   what it would find costs the probes in between. Under [yield] the pass ENDS when [K]
+   probes in a row survived ([yield_k], BAGUETTE_PROBE_YIELD overrides it; the count runs
+   across passes and restarts at 0 at every failure; a probe the budget abandoned counts
+   for nothing, the pass ends there anyway). The stop is a count, so it is deterministic,
+   and it is between two probes, where the budget is asked: the root is the fixpoint it was
+   after the last probe, as when the budget ends the pass. Soundness is unchanged (fewer
+   probes, each the node it was). [K]'s default is chosen from D-0300's census of where the
+   failures of [root] fall in its pass (section 4 of the record). [root] and [degree] never
+   read it.
+
    No necessary assignments (a literal implied by both polarities of a Boolean): its
    proof needs the two implications as clauses, so the SURVIVING level's trace written as
    well, which is not the failed-node shape and costs a trace walk per survivor. No
@@ -107,19 +125,21 @@ type mode = Off | Root
    rule of SAT probing (probe the literals with the most implications first) read on a CP
    model, where the implications are the propagators. It is fixed at the root, so the order
    is a stable sort of store order by an integer: deterministic. *)
-type variant = Store_order | Degree
+type variant = Store_order | Degree | Yield
 
 let mode_of_env_full () =
   match Sys.getenv_opt "BAGUETTE_PROBE" with
   | None | Some ("" | "off") -> (Off, Store_order)
   | Some "root" -> (Root, Store_order)
   | Some "degree" -> (Root, Degree)
+  | Some "yield" -> (Root, Yield)
   | Some v ->
       (* The discipline of BAGUETTE_CDCL: a misspelt switch FAILS rather than silently
          running the default. *)
       prerr_endline
         (Printf.sprintf
-           "baguette: BAGUETTE_PROBE=%S is not a setting. Use off, root or degree." v);
+           "baguette: BAGUETTE_PROBE=%S is not a setting. Use off, root, degree or yield."
+           v);
       exit 2
 
 let mode_of_env () = fst (mode_of_env_full ())
@@ -178,6 +198,23 @@ let budget () =
 
 let width_cap () = int_env "BAGUETTE_PROBE_WIDTH" default_width_cap
 
+(* [yield]'s K (the header's "The yield stop"): the pass ends after this many probes in a
+   row without a failed literal. BAGUETTE_PROBE_YIELD overrides it; 0 is no stop. 300 is
+   the knee of D-0300's census of [root] on D-0286's 81 instances: the median instance
+   keeps 96 % of its failed literals for 47 % of its probes (200: 83 % for 31 %; 500: all
+   for 56 %), and an instance with no failure stops after 300 probes. *)
+let default_yield = 300
+let yield_override : int option ref = ref None
+let set_yield k = yield_override := Some k
+
+let yield_k () =
+  match variant () with
+  | Store_order | Degree -> 0
+  | Yield -> (
+      match !yield_override with
+      | Some k -> k
+      | None -> int_env "BAGUETTE_PROBE_YIELD" default_yield)
+
 (* The CPU cap in seconds: BAGUETTE_PROBE_CPU when set; else, under [Degree] with a time
    limit, 1 % of it (3 s at 300 s: D-0283 measured a median pass of 1.9 s, the cap binding
    at 10 s on the heavy ones, and the pass costing most of the run on the instances solved
@@ -225,6 +262,10 @@ type census = {
       (** probes the budget cut INSIDE their propagation or their trace (D-0286): 0 or 1 *)
   mutable abandoned_in : string;  (** "propagation" or "trace", "" when none *)
   mutable cap : float;  (** the CPU cap in force, seconds *)
+  mutable yield_hit : bool;  (** [yield] ended the pass (D-0300) *)
+  mutable fails_at : int list;
+      (** the [probed] count at each failure, newest first: where the failures fall in
+          the pass, D-0300's census *)
   mutable units : Writer.cid list;
       (** the level-0 unit clauses written, newest first: the tests flip them *)
 }
@@ -240,13 +281,16 @@ let report c =
   if stats_enabled () then
     Printf.eprintf
       "probe: candidates=%d probed=%d failed=%d passes=%d runs=%d cpu=%.3f budget_hit=%b \
-       refuted=%b stopped=%b abandoned=%d%s cap=%.2f order=%s\n\
+       refuted=%b stopped=%b abandoned=%d%s cap=%.2f order=%s yield=%d yield_hit=%b\n\
+       probe_fails: %s\n\
        %!"
       c.candidates c.probed c.failed c.passes c.runs c.cpu c.budget_hit c.refuted
       c.stopped c.abandoned
       (if c.abandoned_in = "" then "" else "@" ^ c.abandoned_in)
       c.cap
-      (match variant () with Store_order -> "store" | Degree -> "degree")
+      (match variant () with Store_order | Yield -> "store" | Degree -> "degree")
+      (yield_k ()) c.yield_hit
+      (String.concat "," (List.rev_map string_of_int c.fails_at))
 
 let propagate ~stop ~poll_runs engine store =
   match
@@ -336,6 +380,7 @@ let probe_one ~engine ~store ~(ctx : Justify.ctx) ~trace ~stop ~pstop ~over ~pru
           census.units <- cid :: census.units;
           leave ();
           census.failed <- census.failed + 1;
+          census.fails_at <- census.probed :: census.fails_at;
           let because = Reason.because ~concludes:None Reason.none unit in
           (match
              match side with
@@ -368,6 +413,8 @@ let rec root ~engine ~store ~(ctx : Justify.ctx) ~trace ~stop ~poll_runs ~hooks 
       abandoned = 0;
       abandoned_in = "";
       cap = cpu_cap ();
+      yield_hit = false;
+      fails_at = [];
       units = [];
     }
   in
@@ -428,10 +475,11 @@ and pass ~engine ~store ~ctx ~trace ~stop ~poll_runs ~hooks census runs0 ~finish
       (* Store order, or by degree most first (a stable sort, so ties keep store order). *)
       let order = Array.init n Fun.id in
       (match variant () with
-      | Store_order -> ()
+      | Store_order | Yield -> ()
       | Degree ->
           let deg = Array.init n (fun i -> Engine.degree engine (Var.of_int i)) in
           Array.stable_sort (fun a b -> compare deg.(b) deg.(a)) order);
+      let yield_k = yield_k () and dry = ref 0 in
       try
         let again = ref true in
         while !again do
@@ -447,12 +495,17 @@ and pass ~engine ~store ~ctx ~trace ~stop ~poll_runs ~hooks census runs0 ~finish
                       census.budget_hit <- true;
                       raise (Done Fixpoint));
                     if stop () then raise Stopped;
+                    if yield_k > 0 && !dry >= yield_k then (
+                      census.yield_hit <- true;
+                      raise (Done Fixpoint));
                     match
                       probe_one ~engine ~store ~ctx ~trace ~stop ~pstop ~over ~prun
                         ~poll_runs ~hooks census v side
                     with
-                    | `Survived -> ()
-                    | `Failed -> again := true
+                    | `Survived -> incr dry
+                    | `Failed ->
+                        dry := 0;
+                        again := true
                     | `Over ->
                         census.budget_hit <- true;
                         raise (Done Fixpoint)

@@ -1005,10 +1005,70 @@ let test_probe_budget () =
   P.set_variant saved_variant;
   P.set_mode saved
 
+(* ------------------------------------- M19-config-T17 continued (D-0300): the yield stop
+
+   [Yield] is [Root] that ends the pass after K probes in a row survived. On each model,
+   over K = 0 (no stop) to 6: the answer, a VERIFIED proof, every id deleted; K = 0 probes
+   exactly what [Root] probes; a pass the stop ended ends on K survivors in a row after its
+   last failure; and a larger K never probes less. *)
+let test_probe_yield () =
+  let module P = Baguette_core.Probe in
+  let dir = Filename.temp_file "baguette_probe_yield" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let saved = P.mode () and saved_variant = P.variant () in
+  P.set_mode P.Root;
+  let run name src =
+    P.last := None;
+    let r = solve_with dir name src Search.default_config in
+    (r, Option.get !P.last)
+  in
+  let hits = ref 0 in
+  List.iter
+    (fun (name, src, answer) ->
+      P.set_variant P.Store_order;
+      let _, root = run (name ^ "_root") src in
+      P.set_variant P.Yield;
+      let prev = ref 0 in
+      List.iter
+        (fun k ->
+          P.set_yield k;
+          let tag = Printf.sprintf "%s, yield %d" name k in
+          let r, c = run (Printf.sprintf "%s_y%d" name k) src in
+          check (tag ^ ": the answer") (r.answer = answer);
+          check (tag ^ ": the proof is VERIFIED") (contains r.verdict "VERIFIED");
+          check (tag ^ ": every id deleted (I-X2)") (r.live = 0 || answer = "UNSAT");
+          check (tag ^ ": M1-T36's identity") r.consistent;
+          if k = 0 then
+            check
+              (tag ^ ": no stop probes what root probes")
+              (c.P.probed = root.P.probed && c.P.failed = root.P.failed
+             && not c.P.yield_hit);
+          if c.P.yield_hit then (
+            incr hits;
+            let last = match c.P.fails_at with f :: _ -> f | [] -> 0 in
+            check
+              (tag ^ ": the stop came after K survivors in a row")
+              (c.P.probed - last = k));
+          check (tag ^ ": a larger K probes no less") (k = 0 || c.P.probed >= !prev);
+          if k > 0 then prev := c.P.probed)
+        [ 0; 1; 2; 3; 4; 6 ])
+    [
+      ("probe_chain", probe_chain, "SAT");
+      ("probe_sat", probe_sat, "SAT");
+      ("probe_bool", probe_bool, "SAT");
+      ("probe_unsat", probe_unsat, "UNSAT");
+    ];
+  check "D-0300: the yield stop ended some pass" (!hits > 0);
+  P.yield_override := None;
+  P.set_variant saved_variant;
+  P.set_mode saved
+
 let () =
   print_endline "";
   test_probe ();
   test_probe_budget ();
+  test_probe_yield ();
   test_cdcl_loop ();
   test_learned_kinds ();
   test_level_set ();
