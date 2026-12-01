@@ -168,6 +168,11 @@ and line = private
 
 type expl = t
 
+type solve_tables
+(** The hash-consing table of one solve and its index by level (D-0297): a [Justify.ctx]
+    owns one, [For_justify.fresh_tables] makes it, and it is the one every build uses until
+    the next is made. *)
+
 val summands_iter : (summand -> unit) -> t -> unit
 val summands_exists : (summand -> bool) -> t -> bool
 val summands_for_all : (summand -> bool) -> t -> bool
@@ -246,6 +251,7 @@ module For_justify : sig
   val node_line : t -> line
   val set_node_line : t -> line -> unit
   val release : thunk -> line -> unit
+  val fresh_tables : unit -> solve_tables
 end
 
 (** Internals the unit tests reach; nothing in lib/ or bin/ may use them. *)

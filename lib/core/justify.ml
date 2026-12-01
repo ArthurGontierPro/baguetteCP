@@ -424,6 +424,8 @@ type ctx = {
   mutable epoch : int;
   mutable wiped_at : int array;
   mutable line_hi : int;
+  hc_tables : Explanation.solve_tables;
+      (* the hash-consing table of this solve (D-0297), [Explanation.For_justify.fresh_tables] *)
       (* What tells whether a line a thunk or a node remembers is still on the page
          ([live]). [epoch] counts this [ctx]'s wipes; [wiped_at.(l)] is the epoch of the
          last wipe that reached level [l] (0 if none), stamped by [wipe_level] for every
@@ -459,6 +461,8 @@ let create ~writer ~encoding =
     epoch = 0;
     wiped_at = Array.make 16 0;
     line_hi = -1;
+    (* This solve's hash-consing table, made current from here on (D-0297). *)
+    hc_tables = Explanation.For_justify.fresh_tables ();
   }
 
 (* The writer a [ctx] emits through. [Learned] needs it to put a constraint on the page

@@ -860,7 +860,24 @@ let pack = function
       r.pieces <- []
   | _ -> ()
 
-let table : Hc.tbl = Hc.create 4096
+(* THE TABLES OF ONE SOLVE (M22-review-T11, D-0297): the hash-consing table and its index of
+   the written nodes by level. A [Justify.ctx] owns one
+   ([For_justify.fresh_tables], called by [Justify.create], which makes it the current
+   one); [cur] points at the tables in use, so two solves in one process, each with its
+   own context, share no node through them. Until D-0297 these were three process-wide
+   values. The literal and pair pools above stay process-wide: they are content-only and
+   may be emptied at any time, so sharing them between solves changes nothing. Every
+   lookup reads [!cur], one load more than the global did: measured within +0.03 %
+   instructions per node on the scaling lane and +0.015 % on five lane instances. *)
+type solve_tables = { tbl : Hc.tbl; mutable by_level : t list array; mutable hi : int }
+
+let new_tables () = { tbl = Hc.create 4096; by_level = Array.make 64 []; hi = -1 }
+let cur = ref (new_tables ())
+
+let fresh_tables () =
+  let t = new_tables () in
+  cur := t;
+  t
 
 (* WHEN the memory rules of D-0277 apply: once the table holds [!share_from] written nodes.
    They are content only, so applying them or not changes no byte, and what they save is
@@ -869,13 +886,11 @@ let table : Hc.tbl = Hc.create 4096
    free search with the proof, +0.85 % instructions per node with the rules always on, a
    table of a few thousand nodes). A ref so that a test can apply them to a small table. *)
 let share_from = ref (1 lsl 16)
-let[@inline] sharing () = Hc.length table >= !share_from
-let hc_by_level : t list array ref = ref (Array.make 64 [])
-let hc_hi = ref (-1)
+let[@inline] sharing () = Hc.length !cur.tbl >= !share_from
 
 let rec hc_written e level =
   let twin_at_or_below =
-    match Hc.find_opt table e with
+    match Hc.find_opt !cur.tbl e with
     | Some x when x != e -> (
         match x with
         | Clause { line = Line { level = l; _ }; _ }
@@ -894,28 +909,28 @@ let rec hc_written e level =
 and hc_enter e level =
   pack e;
   if sharing () then share_lits e;
-  Hc.replace table e;
-  if level >= Array.length !hc_by_level then (
+  Hc.replace !cur.tbl e;
+  if level >= Array.length !cur.by_level then (
     let a = Array.make (2 * (level + 1)) [] in
-    Array.blit !hc_by_level 0 a 0 (Array.length !hc_by_level);
-    hc_by_level := a);
-  !hc_by_level.(level) <- e :: !hc_by_level.(level);
-  if level > !hc_hi then hc_hi := level
+    Array.blit !cur.by_level 0 a 0 (Array.length !cur.by_level);
+    !cur.by_level <- a);
+  !cur.by_level.(level) <- e :: !cur.by_level.(level);
+  if level > !cur.hi then !cur.hi <- level
 
 let hc_wipe level =
-  for l = level to !hc_hi do
-    List.iter (fun e -> Hc.remove_node table e) !hc_by_level.(l);
-    !hc_by_level.(l) <- []
+  for l = level to !cur.hi do
+    List.iter (fun e -> Hc.remove_node !cur.tbl e) !cur.by_level.(l);
+    !cur.by_level.(l) <- []
   done;
-  if !hc_hi >= level then hc_hi := level - 1
+  if !cur.hi >= level then !cur.hi <- level - 1
 
 (* For a test that needs both modes in one process: switch, and forget every written
    node (a node written under the other mode must not answer a build under this one). *)
 let set_hashcons on =
   hashcons := on;
-  Hc.reset table;
-  hc_by_level := Array.make 64 [];
-  hc_hi := -1
+  Hc.reset !cur.tbl;
+  !cur.by_level <- Array.make 64 [];
+  !cur.hi <- -1
 
 (* BAGUETTE_MEMO_STATS: how many nodes of each constructor were built, and how many of
    those builds were IDENTICAL to a node still reachable (a hash-consing hit), per
@@ -960,13 +975,13 @@ let count key hit =
 let built e =
   if !hashcons then (
     let e' =
-      if Hc.length table = 0 then e
-      else match Hc.find_opt table e with Some x -> x | None -> e
+      if Hc.length !cur.tbl = 0 then e
+      else match Hc.find_opt !cur.tbl e with Some x -> x | None -> e
     in
     if stats_on then count (producer_label () ^ "\t" ^ tag e) (e' != e);
     e')
   else if stats_on then (
-    count (producer_label () ^ "\t" ^ tag e) (Hc.mem table e);
+    count (producer_label () ^ "\t" ^ tag e) (Hc.mem !cur.tbl e);
     e)
   else e
 
@@ -997,10 +1012,10 @@ let built e =
    caller re-checks only after a node left. Nothing here changes what a build returns, so
    the bytes are the builds' bytes. *)
 let reuse_epoch () =
-  if !hashcons && (not stats_on) && Hc.length table > 0 then table.Hc.epoch else -1
+  if !hashcons && (not stats_on) && Hc.length !cur.tbl > 0 then !cur.tbl.Hc.epoch else -1
 
 let operand_held = function
-  | (Clause _ | Linear _ | Cut _ | Combine _ | Resolve _) as e -> Hc.holds table e
+  | (Clause _ | Linear _ | Cut _ | Combine _ | Resolve _) as e -> Hc.holds !cur.tbl e
   | Model_row _ -> true
   | Decision _ | Deferred _ -> false
 
@@ -1013,10 +1028,10 @@ let rebuilds_to e =
   reuse_epoch () >= 0
   &&
   match e with
-  | Clause _ | Linear _ -> Hc.holds table e
-  | Cut r -> Hc.holds table e && operand_held r.e1 && operand_held r.e2
-  | Combine _ -> Hc.holds table e && summands_for_all summand_held e
-  | Resolve r -> Hc.holds table e && List.for_all operand_held r.parts
+  | Clause _ | Linear _ -> Hc.holds !cur.tbl e
+  | Cut r -> Hc.holds !cur.tbl e && operand_held r.e1 && operand_held r.e2
+  | Combine _ -> Hc.holds !cur.tbl e && summands_for_all summand_held e
+  | Resolve r -> Hc.holds !cur.tbl e && List.for_all operand_held r.parts
   | Model_row _ | Decision _ | Deferred _ -> false
 
 let () =
@@ -1050,7 +1065,7 @@ let clause lits =
    lib/core/prop/pb.ml's [expl_all] is the one caller: a model clause that never prunes
    never builds its clause. Outside that state the caller must build with [clause] now,
    because WHEN a node is built decides which node [built] answers. *)
-let built_is_identity () = (not stats_on) && ((not !hashcons) || Hc.length table = 0)
+let built_is_identity () = (not stats_on) && ((not !hashcons) || Hc.length !cur.tbl = 0)
 
 let fresh_clause lits =
   Clause
@@ -1904,4 +1919,5 @@ module For_justify = struct
   let node_line = node_line
   let set_node_line = set_node_line
   let release = release
+  let fresh_tables = fresh_tables
 end
