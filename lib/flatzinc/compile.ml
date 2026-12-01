@@ -467,7 +467,7 @@ let reject_declared_bound (v : Model.var) lo hi =
    come through here gets; this is the one a person holding a .fzn gets, and it says
    plainly that the limit is baguette's rather than FlatZinc's, because the model is
    legal and the refusal is a deliberate choice about proof size. *)
-let reject_declared_width (v : Model.var) lo hi =
+let reject_declared_width config (v : Model.var) lo hi =
   Error.failf v.Model.v_pos
     "variable `%s` is declared over %d..%d, a width of %d, and baguette's limit is %s. \
      Every integer variable is given the order encoding eagerly, so a declared width of \
@@ -481,7 +481,7 @@ let reject_declared_width (v : Model.var) lo hi =
      M7-T1: this refusal is OFF by default; you are seeing it because a width limit was \
      asked for with --max-order-width or BAGUETTE_MAX_ORDER_WIDTH."
     v.Model.v_name lo hi (hi - lo)
-    (Encoding.order_width_limit_string ())
+    (Encoding.order_width_limit_string config)
 
 let reject_row pos ~what ~magnitude =
   Error.failf pos
@@ -2698,7 +2698,7 @@ let note_held_back ctx held =
   Array.iteri
     (fun i (_ : Model.var) ->
       let lo, hi = bounds.(i) in
-      if Encoding.wants_bits ~lo ~hi then
+      if Encoding.wants_bits (Encoding.config encoding) ~lo ~hi then
         match Hashtbl.find_opt held i with
         | Some fs -> List.iter (Encoding.note_held_back encoding) (List.rev fs)
         | None -> ())
@@ -2801,7 +2801,7 @@ let objective_line ctx objective_var =
          that sink never writes, and its length is the objective's width: one term
          per rung, 52 million on wmsmc-int, where building it was the whole setup
          (140 G instructions of 140 G). *)
-      (match !Encoding.row_sink with
+      (match (Encoding.config encoding).Encoding.row_sink with
       | Encoding.Discard_rows -> ()
       | Encoding.Retain_rows | Encoding.Stream_rows_to _ ->
           Encoding.reserve_objective encoding name;
@@ -2967,7 +2967,9 @@ let hole_instances ctx =
         (holes_of_domain v))
     (Array.to_list (Array.mapi (fun i v -> (i, v)) m.Model.vars))
 
-let compile (m : Model.t) : t =
+let compile ?encoding_config (m : Model.t) : t =
+  (* The encoding's configuration (D-0297): bin/main.ml's, or the default. *)
+  let config = Encoding.resolve_config encoding_config in
   let objective_var = objective_of_model m in
   let search_order = order_of_model m in
   check_name_collisions m;
@@ -3017,15 +3019,15 @@ let compile (m : Model.t) : t =
       (fun i (v : Model.var) ->
         let lo, hi = bounds.(i) in
         (match v.Model.v_dom with Model.Dbool -> false | _ -> true)
-        && Encoding.wants_bits ~lo ~hi
+        && Encoding.wants_bits config ~lo ~hi
         && not (Hashtbl.mem held i))
       m.Model.vars
   in
   Array.iteri
     (fun i (v : Model.var) ->
       let lo, hi = bounds.(i) in
-      if (not on_bits.(i)) && Encoding.order_width_exceeds ~lo ~hi then
-        reject_declared_width v lo hi)
+      if (not on_bits.(i)) && Encoding.order_width_exceeds config ~lo ~hi then
+        reject_declared_width config v lo hi)
     m.Model.vars;
   let names = Array.map (fun (v : Model.var) -> v.Model.v_name) m.Model.vars in
   (* The store gets the HULL, holes and all, and the holes are then taken out by a
@@ -3045,7 +3047,7 @@ let compile (m : Model.t) : t =
   let store =
     Store.create ~names ~domains:(Array.map (fun (lo, hi) -> Domain.make lo hi) bounds)
   in
-  let encoding = Encoding.create () in
+  let encoding = Encoding.create ~config () in
   let ctx =
     {
       cx_m = m;

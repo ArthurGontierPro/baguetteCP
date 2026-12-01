@@ -40,10 +40,30 @@ exception Unrepresentable of string
 exception Equality_in_opb
 
 type sink_policy = Retain_rows | Stream_rows_to of string | Discard_rows
+type alldiff_rows = Auto | Pairs | Amo
 
-val row_sink : sink_policy ref
-val opb_comments : bool ref
-val e2e_request : string option ref
+type config = {
+  row_sink : sink_policy;
+  opb_comments : bool;
+  e2e_request : string option;
+  order_width_limit : int option;
+  direct_values_limit : int option;
+  width_warn_threshold : int option;
+  bits_above : int option;
+  encoding_budget : int option;
+  alldiff_rows : alldiff_rows;
+  alldiff_threshold : int;
+}
+(** The encoding's configuration (M22-review-T11, D-0297), one immutable value: bin/main.ml
+    builds it, [Compile.compile] reads its eligibility half and gives it to [create]. Each
+    field is described in encoding.ml. *)
+
+val default_config : config
+val default_alldiff_threshold : int
+
+val resolve_config : config option -> config
+(** [Some c] is [c]; [None] is [default_config], or what a test suite set with
+    [For_tests.set_default]. bin/main.ml always passes one. *)
 
 type amo_family = { af_index : int; af_names : string list; af_rows : (int * cid) list }
 
@@ -58,26 +78,23 @@ type ivar
 type dvar
 (** A variable's direct encoding (its value literals and their rows). Abstract. *)
 
-val create : unit -> t
+val create : ?config:config -> unit -> t
+val config : t -> config
 val is_declared : t -> string -> bool
 val order_width : t -> string -> int
 val domain : t -> string -> int * int
 val add_constraint : t -> Opb.constr -> int
 val add_equality : t -> Opb.term list -> int -> int * int
 val set_objective : t -> Opb.objective -> unit
-val order_width_limit : int option ref
-val direct_values_limit : int option ref
-val width_warn_threshold : int option ref
 val warn_sink : (string -> unit) ref
-val order_width_limit_string : unit -> string
+val order_width_limit_string : config -> string
 
 exception Bad_limit of string * string
 
 val limit_of_string : what:string -> string -> int option
-val bits_above : int option ref
-val bits_above_string : unit -> string
-val wants_bits : lo:int -> hi:int -> bool
-val order_width_exceeds : lo:int -> hi:int -> bool
+val bits_above_string : config -> string
+val wants_bits : config -> lo:int -> hi:int -> bool
+val order_width_exceeds : config -> lo:int -> hi:int -> bool
 
 type cost = {
   c_ladder_clauses : int;
@@ -106,7 +123,6 @@ type atom_stats = {
 val atom_stats : t -> atom_stats
 val note_bits_pruning : t -> unit
 val note_bits_ladder : t -> rup:bool -> unit
-val encoding_budget : int option ref
 val heap_limit_mb : int option ref
 val exit_resource : int
 
@@ -164,9 +180,9 @@ val reserve :
 
 val reserve_objective : t -> string -> unit
 val fit_message : fit -> string
-val limits_from_env : unit -> unit
+val limits_from_env : config -> config
 val current_heap_limit_mb : unit -> int option
-val encoding_budget_string : unit -> string
+val encoding_budget_string : config -> string
 val heap_limit_string : unit -> string
 val declare_int : t -> string -> lo:int -> hi:int -> unit
 val declare_int_with_holes : t -> string -> holes:int list -> lo:int -> hi:int -> unit
@@ -209,11 +225,6 @@ val add_int_lin_le : t -> (int * string) list -> int -> int
 val ne_clause_lits : name:string -> decl_lo:int -> decl_hi:int -> int -> Lit.t list
 val ne_clause : t -> string -> int -> Lit.t list
 val add_all_different : t -> string list -> ((string * string * int) * cid) list
-
-type alldiff_rows = Auto | Pairs | Amo
-
-val alldiff_rows : alldiff_rows ref
-val alldiff_threshold : int ref
 val alldiff_per_value : t -> string list -> bool
 val add_all_different_amo : t -> string list -> amo_family
 val value_amo_id : t -> amo_family -> int -> Writer.cid option
@@ -259,8 +270,7 @@ val view_le : t -> view -> int -> cond
     Kept exported for the callers they were written for; nothing in lib/, bin/ or test/
     uses them at M22-review-T8 (D-0293). *)
 
-val direct_values_limit_string : unit -> string
-val current_encoding_budget : unit -> int option
+val direct_values_limit_string : config -> string
 val gt : t -> string -> int -> cond
 val lt : t -> string -> int -> cond
 val ne : t -> string -> int -> cond
@@ -296,8 +306,10 @@ module For_tests : sig
   val objective : t -> Opb.objective option
   val max_order_width : int
   val set_warn_sink : (string -> unit) -> unit
-  val current_order_width_limit : unit -> int option
-  val current_direct_values_limit : unit -> int option
+  val default : unit -> config
+  val set_default : config -> unit
+  val update_default : (config -> config) -> unit
+  val with_default : (config -> config) -> (unit -> 'a) -> 'a
   val limit_string : int option -> string
   val widest_width : ('a * int * int) option -> int
   val heap_words_now : unit -> int

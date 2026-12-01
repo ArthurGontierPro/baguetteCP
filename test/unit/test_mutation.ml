@@ -142,7 +142,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 let checks = ref 0
 
@@ -2446,10 +2449,12 @@ solve :: int_search([a, b, c, m], input_order, indomain_min, complete) satisfy;
 |}
     in
     let solve_bits_src src ?mutation ~name () =
-      let saved = !Encoding.bits_above in
-      Encoding.bits_above := Some 0;
+      let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = Some 0 });
       Fun.protect
-        ~finally:(fun () -> Encoding.bits_above := saved)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.bits_above = saved }))
         (fun () ->
           let m = F.Builder.of_string ~file:name src in
           let c = Compile.compile m in
@@ -3231,10 +3236,12 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
     let b, outcome =
       (* The bits encoding at its CLI default (`--bits-above 0`, D-0201); this harness
          runs with it off (the first lines of the file). *)
-      let saved = !Encoding.bits_above in
-      Encoding.bits_above := Some 0;
+      let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = Some 0 });
       Fun.protect
-        ~finally:(fun () -> Encoding.bits_above := saved)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.bits_above = saved }))
         (fun () -> solve_src ~name:"ladder-mixed" ladder_mixed_src)
     in
     check "ladder-mixed: the solver solves it (the instance is what we think it is)"
@@ -3395,11 +3402,14 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        A corruption NOT here, measured: dropping one channelling half from value 1's line
        verifies, because it leaves x0_ge_2 where ~x0_eq_1 stood, and x0_ge_2 implies
        ~x0_eq_1: the corrupted line is a STRONGER line the model also implies. *)
-    let saved_rows = !Encoding.alldiff_rows in
-    Encoding.alldiff_rows := Encoding.Amo;
+    let saved_rows = (Encoding.For_tests.default ()).Encoding.alldiff_rows in
+    Encoding.For_tests.update_default (fun c ->
+        { c with Encoding.alldiff_rows = Encoding.Amo });
     let b, outcome =
       Fun.protect
-        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.alldiff_rows = saved_rows }))
         (fun () ->
           solve_src ~name:"alldiff-amo"
             (String.concat ""
@@ -3531,11 +3541,14 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        `x0 <> 1 \/ x4 <> 1` (`+1 x0_ge_2 +1 x4_ge_2 >= 1`) of the .opb weakened to `>= 0`
        (pairs-row-degree) or with `x0_ge_2` negated (pairs-row-flip), each refused at a
        later line at the RUP wording. *)
-    let saved_rows = !Encoding.alldiff_rows in
-    Encoding.alldiff_rows := Encoding.Pairs;
+    let saved_rows = (Encoding.For_tests.default ()).Encoding.alldiff_rows in
+    Encoding.For_tests.update_default (fun c ->
+        { c with Encoding.alldiff_rows = Encoding.Pairs });
     let bp, outcome_p =
       Fun.protect
-        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.alldiff_rows = saved_rows }))
         (fun () ->
           solve_src ~name:"alldiff-pairs"
             (String.concat ""
@@ -3608,11 +3621,14 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
        coefficient in the base line off by one, and the base line without the second
        Hall variable's at-least-one line (each leaves a literal a root unit falsifies, so
        unit propagation repairs it). *)
-    let saved_rows = !Encoding.alldiff_rows in
-    Encoding.alldiff_rows := Encoding.Amo;
+    let saved_rows = (Encoding.For_tests.default ()).Encoding.alldiff_rows in
+    Encoding.For_tests.update_default (fun c ->
+        { c with Encoding.alldiff_rows = Encoding.Amo });
     let bg, outcome_g =
       Fun.protect
-        ~finally:(fun () -> Encoding.alldiff_rows := saved_rows)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.alldiff_rows = saved_rows }))
         (fun () ->
           solve_src ~name:"alldiff-amo-need"
             (String.concat ""

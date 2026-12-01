@@ -63,7 +63,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 
 let check name cond =
@@ -754,9 +757,12 @@ let test_coupling () =
           tell that from a parse error. *)
 
 let with_bits_above w f =
-  let saved = !Encoding.bits_above in
-  Encoding.bits_above := w;
-  Fun.protect ~finally:(fun () -> Encoding.bits_above := saved) f
+  let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = w });
+  Fun.protect
+    ~finally:(fun () ->
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = saved }))
+    f
 
 (* [run], at a threshold, in the model's own search order (D-0134 section 5.5: without it
    the scene the model was written for is not the one searched), and through a mutated

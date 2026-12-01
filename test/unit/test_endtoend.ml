@@ -58,7 +58,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 
 let check name cond =
@@ -1736,11 +1739,14 @@ let test_m7t27_streamed_proof_verifies () =
       Sys.remove dir;
       Sys.mkdir dir 0o700;
       let rows = Filename.concat dir "streamed.opb.rows" in
-      let saved = !Encoding.row_sink in
-      Encoding.row_sink := Encoding.Stream_rows_to rows;
+      let saved = (Encoding.For_tests.default ()).Encoding.row_sink in
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.row_sink = Encoding.Stream_rows_to rows });
       let opb, pbp, outcome =
         Fun.protect
-          ~finally:(fun () -> Encoding.row_sink := saved)
+          ~finally:(fun () ->
+            Encoding.For_tests.update_default (fun c ->
+                { c with Encoding.row_sink = saved }))
           (fun () ->
             let opb, pbp, outcome = el_solve dir "streamed" m7t27_src in
             (opb, pbp, outcome))
@@ -1755,7 +1761,7 @@ let test_m7t27_streamed_proof_verifies () =
       ignore pbp;
       let opb_ref, _, _ = el_solve dir "retained" m7t27_src in
       check "M7-T27 (b) e2e: the ambient policy was restored"
-        (!Encoding.row_sink = Encoding.Retain_rows);
+        ((Encoding.For_tests.default ()).Encoding.row_sink = Encoding.Retain_rows);
       let streamed = read_file opb and retained = read_file opb_ref in
       check "M7-T27 (b) e2e: the streamed .opb is byte-identical to the retained one"
         (streamed = retained);
@@ -1831,12 +1837,17 @@ type m9_run = {
 }
 
 let m9_solve ~null name src =
-  let saved = !Encoding.row_sink in
-  Encoding.row_sink := if null then Encoding.Discard_rows else Encoding.Retain_rows;
+  let saved = (Encoding.For_tests.default ()).Encoding.row_sink in
+  Encoding.For_tests.update_default (fun c ->
+      {
+        c with
+        Encoding.row_sink = (if null then Encoding.Discard_rows else Encoding.Retain_rows);
+      });
   let m = Baguette_flatzinc.Builder.of_string ~file:name src in
   let compiled =
     Fun.protect
-      ~finally:(fun () -> Encoding.row_sink := saved)
+      ~finally:(fun () ->
+        Encoding.For_tests.update_default (fun c -> { c with Encoding.row_sink = saved }))
       (fun () -> Baguette_flatzinc.Compile.compile m)
   in
   let enc = compiled.Baguette_flatzinc.Compile.encoding in
@@ -3124,16 +3135,23 @@ let d0263_live build =
 (* What bin/main.ml builds before the search, with the proof (rows streamed, a writer on
    a file) or without (rows discarded, a null writer). *)
 let d0263_build ?(bits = Some 0) ~proof dir src () =
-  let saved_sink = !Encoding.row_sink and saved_bits = !Encoding.bits_above in
-  Encoding.row_sink :=
-    if proof then Encoding.Stream_rows_to (Filename.concat dir "p.opb.rows")
-    else Encoding.Discard_rows;
+  let saved_sink = (Encoding.For_tests.default ()).Encoding.row_sink
+  and saved_bits = (Encoding.For_tests.default ()).Encoding.bits_above in
+  Encoding.For_tests.update_default (fun c ->
+      {
+        c with
+        Encoding.row_sink =
+          (if proof then Encoding.Stream_rows_to (Filename.concat dir "p.opb.rows")
+           else Encoding.Discard_rows);
+      });
   (* the binary's default, unless asked; this file runs at `none` (its header) *)
-  Encoding.bits_above := bits;
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = bits });
   Fun.protect
     ~finally:(fun () ->
-      Encoding.row_sink := saved_sink;
-      Encoding.bits_above := saved_bits)
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.row_sink = saved_sink });
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.bits_above = saved_bits }))
     (fun () ->
       let m = Baguette_flatzinc.Builder.of_string ~file:"d0263.fzn" src in
       let compiled = Baguette_flatzinc.Compile.compile m in

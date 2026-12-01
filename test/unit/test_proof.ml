@@ -23,16 +23,18 @@ let () = Mem_guard.install ()
    build whose SHIPPED DEFAULT was still the refusal. Measured that gap by putting the
    cap back: scripts/check_unlimited.sh reddened and not one unit assertion did. *)
 let m7_shipped_defaults =
-  ( !Encoding.order_width_limit,
-    !Encoding.direct_values_limit,
-    !Encoding.width_warn_threshold )
+  ( (Encoding.For_tests.default ()).Encoding.order_width_limit,
+    (Encoding.For_tests.default ()).Encoding.direct_values_limit,
+    (Encoding.For_tests.default ()).Encoding.width_warn_threshold )
 
 (* M7-T8, for exactly the same reason and it is not duplication: these are two more
    refs whose SHIPPED value no other assertion in this file can see, because every
    assertion about them sets them first. D-0065's own session found that gap inside the
    row written to prevent it; this is the cheap insurance against finding it a third
    time. Sampled before any test runs. *)
-let m7t8_shipped_defaults = (!Encoding.encoding_budget, !Encoding.heap_limit_mb)
+let m7t8_shipped_defaults =
+  ((Encoding.For_tests.default ()).Encoding.encoding_budget, !Encoding.heap_limit_mb)
+
 let failures = ref 0
 
 let check name cond =
@@ -3110,21 +3112,25 @@ let m7_contains ~needle hay =
   n = 0 || go 0
 
 let with_limits f =
-  let sw = !Encoding.order_width_limit
-  and sd = !Encoding.direct_values_limit
-  and sn = !Encoding.width_warn_threshold
+  let sw = (Encoding.For_tests.default ()).Encoding.order_width_limit
+  and sd = (Encoding.For_tests.default ()).Encoding.direct_values_limit
+  and sn = (Encoding.For_tests.default ()).Encoding.width_warn_threshold
   and ss = !Encoding.warn_sink
   (* M7-T8's two, restored by the same helper: a lane that left a budget set behind it
      would make every later lane in this file quietly conditional on it. *)
-  and sb = !Encoding.encoding_budget
+  and sb = (Encoding.For_tests.default ()).Encoding.encoding_budget
   and sh = !Encoding.heap_limit_mb in
   Fun.protect
     ~finally:(fun () ->
-      Encoding.order_width_limit := sw;
-      Encoding.direct_values_limit := sd;
-      Encoding.width_warn_threshold := sn;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.order_width_limit = sw });
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.direct_values_limit = sd });
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.width_warn_threshold = sn });
       Encoding.warn_sink := ss;
-      Encoding.encoding_budget := sb;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.encoding_budget = sb });
       Encoding.heap_limit_mb := sh)
     f
 
@@ -3169,19 +3175,23 @@ let test_m7_limits_are_options () =
          would make -3 the only negative that is an error. That is precisely the trap. *)
 
       (* The default. *)
-      Encoding.order_width_limit := None;
-      Encoding.direct_values_limit := None;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.order_width_limit = None });
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.direct_values_limit = None });
       check "M7-T1: no width limit by default"
-        (Encoding.For_tests.current_order_width_limit () = None);
+        ((Encoding.For_tests.default ()).Encoding.order_width_limit = None);
       check "M7-T1: no direct-values limit by default"
-        (Encoding.For_tests.current_direct_values_limit () = None);
+        ((Encoding.For_tests.default ()).Encoding.direct_values_limit = None);
       m7_eq "M7-T1: and it renders as `unlimited`" ~expected:"unlimited"
-        ~actual:(Encoding.order_width_limit_string ());
+        ~actual:(Encoding.order_width_limit_string (Encoding.For_tests.default ()));
       m7_eq "M7-T1: a set limit renders as its number" ~expected:"77"
         ~actual:
-          (Encoding.order_width_limit := Some 77;
-           Encoding.order_width_limit_string ());
-      Encoding.order_width_limit := None;
+          (Encoding.For_tests.update_default (fun c ->
+               { c with Encoding.order_width_limit = Some 77 });
+           Encoding.order_width_limit_string (Encoding.For_tests.default ()));
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.order_width_limit = None });
 
       (* The direct encoding, which had the second number. Under no limit a domain
          far past [max_direct_values] is requested without complaint; under a limit of
@@ -3191,7 +3201,8 @@ let test_m7_limits_are_options () =
       Encoding.declare_int e "d" ~lo:0 ~hi:5;
       check "M7-T1: request_direct is accepted with no limit"
         (match Encoding.request_direct e "d" with _ -> true | exception _ -> false);
-      Encoding.direct_values_limit := Some 1;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.direct_values_limit = Some 1 });
       let e2 = Encoding.create () in
       Encoding.declare_int e2 "d" ~lo:0 ~hi:5;
       check "M7-T1: and refused under --max-direct-values=1"
@@ -3199,15 +3210,18 @@ let test_m7_limits_are_options () =
         | _ -> false
         | exception Encoding.Direct_too_large ("d", 6) -> true
         | exception _ -> false);
-      Encoding.direct_values_limit := None;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.direct_values_limit = None });
       m7_eq "M7-T1: max_direct_values keeps its value as the SUGGESTED limit"
         ~expected:"100000"
         ~actual:(string_of_int Encoding.For_tests.max_direct_values))
 
 let test_m7_encoding_cost () =
   with_limits (fun () ->
-      Encoding.order_width_limit := None;
-      Encoding.width_warn_threshold := None;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.order_width_limit = None });
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.width_warn_threshold = None });
       let e = Encoding.create () in
       let c0 = Encoding.cost e in
       check "M7-T1: an empty encoding cost nothing" (c0.Encoding.c_ladder_clauses = 0);
@@ -3233,7 +3247,8 @@ let test_m7_encoding_cost () =
       (* The warning is a function of the threshold and nothing else. *)
       let buf = Buffer.create 64 in
       Encoding.For_tests.set_warn_sink (Buffer.add_string buf);
-      Encoding.width_warn_threshold := Some 3;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.width_warn_threshold = Some 3 });
       let e2 = Encoding.create () in
       Encoding.declare_int e2 "narrow" ~lo:0 ~hi:3;
       check "M7-T1: at the threshold, nothing is said" (Buffer.contents buf = "");
@@ -3273,7 +3288,8 @@ let test_m7t8_resource_guard () =
             false);
 
       (* ---- an ordinary model does not trip the default build ---- *)
-      Encoding.encoding_budget := None;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.encoding_budget = None });
       Encoding.heap_limit_mb := None;
       let ordinary () =
         let e = Encoding.create () in
@@ -3299,7 +3315,8 @@ let test_m7t8_resource_guard () =
          seventeen is not: the bound is on the TOTAL, which is the number no
          per-variable cap ever saw (max_order_width's own comment says so). *)
       let build_two budget =
-        Encoding.encoding_budget := budget;
+        Encoding.For_tests.update_default (fun c ->
+            { c with Encoding.encoding_budget = budget });
         let e = Encoding.create () in
         Encoding.declare_int e "x" ~lo:0 ~hi:9;
         Encoding.declare_int e "y" ~lo:0 ~hi:9;
@@ -3334,7 +3351,8 @@ let test_m7t8_resource_guard () =
          The refusal happens before [t] is touched, so the encoding is exactly what it
          was. This is the property that makes the diagnostic trustworthy: there is no
          half-built ladder behind it and nothing to unwind. *)
-      Encoding.encoding_budget := Some 15;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.encoding_budget = Some 15 });
       let e = Encoding.create () in
       Encoding.declare_int e "x" ~lo:0 ~hi:9;
       let before = Encoding.cost e and vars_before = Encoding.For_tests.vars e in
@@ -3381,7 +3399,8 @@ let test_m7t8_resource_guard () =
          [ensure_direct] materialises hi - lo + 1 values with [red] and is the other
          thing in this module that grows without a per-variable cap in the default
          build. Same budget, same exception, same "before the loop" placement. *)
-      Encoding.encoding_budget := Some 9;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.encoding_budget = Some 9 });
       let e = Encoding.create () in
       Encoding.declare_int e "x" ~lo:0 ~hi:5;
       (* five ladder clauses so far; the direct encoding wants six more values *)
@@ -3412,7 +3431,8 @@ let test_m7t8_resource_guard () =
          this switch (OCaml 5.1.1 native, measured 2026-09-23 -- see encoding.ml), so
          this forces one first. Asserting the reading is non-zero is not a formality:
          without it, the lane below would pass against a guard that could never fire. *)
-      Encoding.encoding_budget := None;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.encoding_budget = None });
       Gc.full_major ();
       check "M7-T8: the heap reading is live after a major cycle"
         (Encoding.For_tests.heap_words_now () > 0);
@@ -3525,9 +3545,10 @@ let test_m7t8_resource_guard () =
         (match Encoding.limit_of_string ~what:"--max-heap-mb" "8GB" with
         | _ -> false
         | exception Encoding.Bad_limit _ -> true);
-      Encoding.encoding_budget := Some 4242;
+      Encoding.For_tests.update_default (fun c ->
+          { c with Encoding.encoding_budget = Some 4242 });
       check_eq "M7-T8: the budget reports itself for --stats" ~expected:"4242"
-        ~got:(Encoding.encoding_budget_string ());
+        ~got:(Encoding.encoding_budget_string (Encoding.For_tests.default ()));
       Encoding.heap_limit_mb := None;
       check_eq "M7-T8: an unset heap budget reports itself as unlimited"
         ~expected:"unlimited"
@@ -3551,8 +3572,8 @@ let test_m7t8_resource_guard () =
       budget of 4 does not -- and the one that does not must leave the encoding
       untouched, the property every other refusal in [declare_int] has. *)
 let test_m7t11_hole_rows () =
-  let saved = !Encoding.encoding_budget in
-  Encoding.encoding_budget := None;
+  let saved = (Encoding.For_tests.default ()).Encoding.encoding_budget in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = None });
   let e = Encoding.create () in
   Encoding.declare_int_with_holes e "x" ~holes:[ 2; 4 ] ~lo:1 ~hi:5;
   let c = Encoding.cost e in
@@ -3575,13 +3596,15 @@ let test_m7t11_hole_rows () =
   check "M7-T11: the refused declaration allocated nothing"
     (Encoding.For_tests.n_constraints e2 = 0);
   (* The budget, on the total including the holes. *)
-  Encoding.encoding_budget := Some 5;
+  Encoding.For_tests.update_default (fun c ->
+      { c with Encoding.encoding_budget = Some 5 });
   let e3 = Encoding.create () in
   (match Encoding.declare_int_with_holes e3 "x" ~holes:[ 2; 4 ] ~lo:1 ~hi:5 with
   | () -> check "M7-T11: a budget of 5 admits 3 rungs and 2 holes" true
   | exception Encoding.Encoding_too_large _ ->
       check "M7-T11: a budget of 5 admits 3 rungs and 2 holes" false);
-  Encoding.encoding_budget := Some 4;
+  Encoding.For_tests.update_default (fun c ->
+      { c with Encoding.encoding_budget = Some 4 });
   let e4 = Encoding.create () in
   (match Encoding.declare_int_with_holes e4 "x" ~holes:[ 2; 4 ] ~lo:1 ~hi:5 with
   | () ->
@@ -3592,7 +3615,7 @@ let test_m7t11_hole_rows () =
   check "M7-T11: the over-budget declaration allocated nothing"
     (Encoding.For_tests.n_constraints e4 = 0
     && (Encoding.cost e4).Encoding.c_ladder_clauses = 0);
-  Encoding.encoding_budget := saved
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = saved })
 
 (* M22-review-T5: a REDECLARATION. An identical one is a no-op; one that differs in the
    bounds, the holes or the representation is [Redeclared], naming what differs, and
@@ -3805,9 +3828,12 @@ let test_interrupted () =
 (* Build the same encoding under [policy], with the ambient setting restored whatever
    happens: every other test in this binary relies on the default. *)
 let m7t27_create policy =
-  let saved = !Encoding.row_sink in
-  Encoding.row_sink := policy;
-  Fun.protect ~finally:(fun () -> Encoding.row_sink := saved) Encoding.create
+  let saved = (Encoding.For_tests.default ()).Encoding.row_sink in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.row_sink = policy });
+  Fun.protect
+    ~finally:(fun () ->
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.row_sink = saved }))
+    Encoding.create
 
 (* One of everything the header is computed from: a renamed owner ("a[1]"), a bool
    whose only name comes from a MODEL row (no rung mentions it), a bool no row mentions
@@ -3831,8 +3857,8 @@ let m7t27_fill e =
     (Opb.objective [ (1, Lit.bool_true "lone"); (3, Lit.ge "y" 1) ])
 
 let test_m7t27_streamed_opb_is_byte_identical () =
-  let saved = !Encoding.encoding_budget in
-  Encoding.encoding_budget := None;
+  let saved = (Encoding.For_tests.default ()).Encoding.encoding_budget in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = None });
   let comments = [ "M7-T27 (b)" ] in
   (* The reference: the rows as a list, counted and written by [Opb.write], which is
      the code path every .opb in test/expected/ was produced by. *)
@@ -3924,14 +3950,14 @@ let test_m7t27_streamed_opb_is_byte_identical () =
     | exception Invalid_argument _ -> true
     | () -> false);
   check "M7-T27 (b): the ambient policy is back to the default"
-    (!Encoding.row_sink = Encoding.Retain_rows);
-  Encoding.encoding_budget := saved
+    ((Encoding.For_tests.default ()).Encoding.row_sink = Encoding.Retain_rows);
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = saved })
 
 (* The rung ids are an arithmetic progression from the declaration's first id, and the
    hole rows follow the whole ladder; both read back against the rows themselves. *)
 let test_m7t27_ladder_ids_are_arithmetic () =
-  let saved = !Encoding.encoding_budget in
-  Encoding.encoding_budget := None;
+  let saved = (Encoding.For_tests.default ()).Encoding.encoding_budget in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = None });
   let e = Encoding.create () in
   Encoding.declare_int e "p" ~lo:0 ~hi:3 (* rungs at 1, 2: ids 1, 2 *);
   Encoding.declare_int e "x" ~lo:(-3) ~hi:3 (* rungs at -2..2: ids 3..7 *);
@@ -3967,15 +3993,15 @@ let test_m7t27_ladder_ids_are_arithmetic () =
       | None -> "none");
   check "M7-T27 (b): a hole is not a rung"
     (rung "h" 1 <> Encoding.For_tests.hole_id e "h" 1);
-  Encoding.encoding_budget := saved
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = saved })
 
 (* M18-coverage-T9 (D-0271): the per-value rows of the OPTION BAGUETTE_ALLDIFF_ROWS=amo,
    read back as text. u, w over 1..3 and v over 2..5 and f fixed at 3: value 1 is held by u
    and w only, 2 by u, v, w, 3 by all four (f contributes nothing and counts), 4 and 5 by v
    alone (no row). Each holder's pair is [ne_clause_lits], constant halves dropped. *)
 let test_d0271_amo_rows () =
-  let saved = !Encoding.encoding_budget in
-  Encoding.encoding_budget := None;
+  let saved = (Encoding.For_tests.default ()).Encoding.encoding_budget in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = None });
   let e = Encoding.create () in
   Encoding.declare_int e "u" ~lo:1 ~hi:3;
   Encoding.declare_int e "v" ~lo:2 ~hi:5;
@@ -3999,7 +4025,7 @@ let test_d0271_amo_rows () =
   check "D-0271: shared_values sweeps the ends, two disjoint ranges share nothing"
     (Encoding.For_tests.shared_values [ (0, 1_000_000); (2_000_000, 3_000_000) ] = []
     && Encoding.For_tests.shared_values [ (1, 3); (2, 5); (1, 3); (3, 3) ] = [ 1; 2; 3 ]);
-  Encoding.encoding_budget := saved
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = saved })
 
 (* M9-no-proof-T2 (D-0126's id rule, rule 1). The same encoding built under [Retain_rows]
    and under [Discard_rows] -- the sink `--no-proof` and every run without --proof use,
@@ -4025,8 +4051,8 @@ let m9_fill e =
   (le, ne, cl, eq, reif, ad)
 
 let test_m9_discard_rows_mint_the_same_ids () =
-  let saved = !Encoding.encoding_budget in
-  Encoding.encoding_budget := None;
+  let saved = (Encoding.For_tests.default ()).Encoding.encoding_budget in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = None });
   let build policy =
     let e = m7t27_create policy in
     let doors = m9_fill e in
@@ -4056,7 +4082,7 @@ let test_m9_discard_rows_mint_the_same_ids () =
     (slots_dis = slots_ret);
   check "M9-no-proof-T2: the control -- the declarations have holes, so hole rows exist"
     (List.exists Option.is_some slots_ret);
-  Encoding.encoding_budget := saved
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = saved })
 
 (* ------------------------------------------------------------------ *)
 (* M8-bits-encoding-T2 (D-0130 sections 4-6 and 11, D-0132): the bits  *)
@@ -4064,9 +4090,12 @@ let test_m9_discard_rows_mint_the_same_ids () =
 (* ------------------------------------------------------------------ *)
 
 let with_bits_above w f =
-  let saved = !Encoding.bits_above in
-  Encoding.bits_above := w;
-  Fun.protect ~finally:(fun () -> Encoding.bits_above := saved) f
+  let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = w });
+  Fun.protect
+    ~finally:(fun () ->
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = saved }))
+    f
 
 let test_bits_naming () =
   (* PROOF-FORMAT section 3's third name: `x_bit_i`, bit i of (x - lo). *)
@@ -4095,15 +4124,17 @@ let test_bits_naming () =
   raises "bits: --bits-above refuses a typo" (fun () ->
       Encoding.limit_of_string ~what:"--bits-above" "zero");
   check "bits: wants_bits is false at the default"
-    (with_bits_above None (fun () -> not (Encoding.wants_bits ~lo:0 ~hi:1000)));
+    (with_bits_above None (fun () ->
+         not (Encoding.wants_bits (Encoding.For_tests.default ()) ~lo:0 ~hi:1000)));
   check "bits: wants_bits at 0 -- width 2 yes, width 1 and 0 no (D-0130 section 3.4)"
     (with_bits_above (Some 0) (fun () ->
-         Encoding.wants_bits ~lo:0 ~hi:2
-         && (not (Encoding.wants_bits ~lo:0 ~hi:1))
-         && not (Encoding.wants_bits ~lo:7 ~hi:7)));
+         Encoding.wants_bits (Encoding.For_tests.default ()) ~lo:0 ~hi:2
+         && (not (Encoding.wants_bits (Encoding.For_tests.default ()) ~lo:0 ~hi:1))
+         && not (Encoding.wants_bits (Encoding.For_tests.default ()) ~lo:7 ~hi:7)));
   check "bits: wants_bits at k is strictly wider than k"
     (with_bits_above (Some 8) (fun () ->
-         Encoding.wants_bits ~lo:0 ~hi:9 && not (Encoding.wants_bits ~lo:0 ~hi:8)))
+         Encoding.wants_bits (Encoding.For_tests.default ()) ~lo:0 ~hi:9
+         && not (Encoding.wants_bits (Encoding.For_tests.default ()) ~lo:0 ~hi:8)))
 
 let test_bits_declare () =
   let e = Encoding.create () in
@@ -5082,9 +5113,9 @@ let test_m14t3_e2e_contract () =
   check_eq "e2e: scp_name" ~expected:"q_1_" ~got:(E.scp_name "q[1]");
   check "e2e: off by default" (not (Encoding.e2e_on (Encoding.create ())));
   let path = Filename.temp_file "baguette_e2e" ".prefix" in
-  Encoding.e2e_request := Some path;
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.e2e_request = Some path });
   let t = Encoding.create () in
-  Encoding.e2e_request := None;
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.e2e_request = None });
   check "e2e: on when requested" (Encoding.e2e_on t);
   Encoding.declare_int t "x" ~lo:0 ~hi:2;
   Encoding.declare_int t "y" ~lo:0 ~hi:2;
@@ -5144,14 +5175,16 @@ let test_d0290_opb_comments () =
     = "-x + 2 y - 3 z <= -4");
   check "D-0290: linear note, empty sum"
     (Encoding.For_tests.lin_le_note [ (0, "u") ] 0 = "0 <= 0");
-  let saved_budget = !Encoding.encoding_budget in
-  Encoding.encoding_budget := None;
-  let saved = !Encoding.opb_comments in
+  let saved_budget = (Encoding.For_tests.default ()).Encoding.encoding_budget in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.encoding_budget = None });
+  let saved = (Encoding.For_tests.default ()).Encoding.opb_comments in
   let render on policy =
-    Encoding.opb_comments := on;
+    Encoding.For_tests.update_default (fun c -> { c with Encoding.opb_comments = on });
     let e =
       Fun.protect
-        ~finally:(fun () -> Encoding.opb_comments := saved)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.opb_comments = saved }))
         (fun () -> m7t27_create policy)
     in
     m7t27_fill e;
@@ -5172,7 +5205,8 @@ let test_d0290_opb_comments () =
   let off = render false Encoding.Retain_rows in
   let on_ret = render true Encoding.Retain_rows in
   let on_str = render true (Encoding.Stream_rows_to streamed_path) in
-  Encoding.encoding_budget := saved_budget;
+  Encoding.For_tests.update_default (fun c ->
+      { c with Encoding.encoding_budget = saved_budget });
   let lines s = String.split_on_char '\n' s in
   let has l = List.mem l (lines on_ret) in
   check "D-0290: retained and streamed .opb with comments are byte-identical"

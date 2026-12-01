@@ -62,7 +62,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 
 (* Stands in for "some earlier derivation already established this", which is what
@@ -9900,10 +9903,13 @@ let test_table_veripb () =
   let dir = Filename.temp_file "baguette_table" "" in
   Sys.remove dir;
   Sys.mkdir dir 0o700;
-  let saved = !Baguette_proof.Encoding.bits_above in
+  let saved =
+    (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
+  in
   List.iter
     (fun (enc, bits) ->
-      Baguette_proof.Encoding.bits_above := bits;
+      Baguette_proof.Encoding.For_tests.update_default (fun c ->
+          { c with Baguette_proof.Encoding.bits_above = bits });
       let solve file src = regular_solve dir ~file:(file ^ "_" ^ enc) src in
       let _, outcome, opb, pbp = solve "table_holes" table_holes_src in
       check
@@ -9926,7 +9932,8 @@ let test_table_veripb () =
         ~name:(Printf.sprintf "table (%s): the chained scene's refutation verifies" enc)
         ~build:(fun _ -> (opb, pbp)))
     [ ("order", None); ("bits", Some 0) ];
-  Baguette_proof.Encoding.bits_above := saved
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = saved })
 
 (* The test/models/table_*.fzn under BAGUETTE_DEBUG=1, through member's child (it solves
    any file): every D-0026 agreement check, every honoured idempotence claim. *)
@@ -10221,10 +10228,13 @@ let test_circuit_veripb () =
   let dir = Filename.temp_file "baguette_circuit" "" in
   Sys.remove dir;
   Sys.mkdir dir 0o700;
-  let saved = !Baguette_proof.Encoding.bits_above in
+  let saved =
+    (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
+  in
   List.iter
     (fun (enc, bits) ->
-      Baguette_proof.Encoding.bits_above := bits;
+      Baguette_proof.Encoding.For_tests.update_default (fun c ->
+          { c with Baguette_proof.Encoding.bits_above = bits });
       let solve file src = regular_solve dir ~file:(file ^ "_" ^ enc) src in
       let _, outcome, opb, pbp = solve "circuit_sat" circuit_sat_src in
       check
@@ -10257,7 +10267,8 @@ let test_circuit_veripb () =
             ~build:(fun _ -> (opb, pbp)))
         [ ("root_unsat", [ 1; 2; 3 ]); ("noroot_unsat", [ 4; 5; 6 ]) ])
     [ ("order", None); ("bits", Some 0) ];
-  Baguette_proof.Encoding.bits_above := saved
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = saved })
 
 (* The test/models/circuit_*.fzn under BAGUETTE_DEBUG=1, through member's child (it
    solves any file): every D-0026 agreement check, every advisor answer (I-P7). *)
@@ -10896,9 +10907,16 @@ let ne_conflict_src =
    solve :: int_search([k,x,y], input_order, indomain_min, complete) satisfy;\n"
 
 let with_bits bits f =
-  let saved = !Baguette_proof.Encoding.bits_above in
-  Baguette_proof.Encoding.bits_above := bits;
-  Fun.protect ~finally:(fun () -> Baguette_proof.Encoding.bits_above := saved) f
+  let saved =
+    (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
+  in
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = bits });
+  Fun.protect
+    ~finally:(fun () ->
+      Baguette_proof.Encoding.For_tests.update_default (fun c ->
+          { c with Baguette_proof.Encoding.bits_above = saved }))
+    f
 
 (* (a) Driven by hand: decide k <= 1 at level 1 and look at the conflict. *)
 let ne_conflict_at ~title =

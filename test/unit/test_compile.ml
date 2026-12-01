@@ -64,7 +64,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 
 let check name cond =
@@ -2014,9 +2017,12 @@ let test_maxmin () =
    threshold and restore it, because every other test in this binary runs at the
    default and must keep seeing the order encoding. *)
 let with_bits_above w f =
-  let saved = !Encoding.bits_above in
-  Encoding.bits_above := w;
-  Fun.protect ~finally:(fun () -> Encoding.bits_above := saved) f
+  let saved = (Encoding.For_tests.default ()).Encoding.bits_above in
+  Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = w });
+  Fun.protect
+    ~finally:(fun () ->
+      Encoding.For_tests.update_default (fun c -> { c with Encoding.bits_above = saved }))
+    f
 
 let bits_scope_model =
   {|
@@ -2566,11 +2572,13 @@ let test_circuit_models () =
 let test_objective_line_by_sink () =
   let src = "var 0..5: x;\nconstraint int_le(x, 3);\nsolve maximize x;\n" in
   let objective_under sink =
-    let saved = !Encoding.row_sink in
-    Encoding.row_sink := sink;
+    let saved = (Encoding.For_tests.default ()).Encoding.row_sink in
+    Encoding.For_tests.update_default (fun c -> { c with Encoding.row_sink = sink });
     let c =
       Fun.protect
-        ~finally:(fun () -> Encoding.row_sink := saved)
+        ~finally:(fun () ->
+          Encoding.For_tests.update_default (fun c ->
+              { c with Encoding.row_sink = saved }))
         (fun () -> Compile.compile (build src))
     in
     (Encoding.For_tests.objective c.Compile.encoding, c.Compile.objective <> None)
