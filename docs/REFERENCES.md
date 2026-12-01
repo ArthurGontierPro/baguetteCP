@@ -233,6 +233,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0290 | 9 | Under --proof-comments the .opb carries reader comments (a bits variable's offset, an order variable's domain) |
 | D-0291 | 3 | Compile.compile and Builder.build_constraint split per constraint family (Compile.ctx, Builder.ctx), byte-identical |
 | D-0293 | 11 | Interfaces (.mli) for Store, Explanation, Justify, Writer and Encoding, so the rules in comments are checked by the compiler |
+| D-0302 | 7 | flambda -O3 in the release profile (`make release-flambda`), bounds checks dropped in Linear.propagate and Store.push_hist, GC parameters measured and left |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 
