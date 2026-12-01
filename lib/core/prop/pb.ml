@@ -314,10 +314,22 @@ type scratch = {
   mutable max_open : int;
       (* The largest [osum] of the snapshot, or [max_int] when a group's open sum would
          not fit (then the fast exit of [pass] is not taken). *)
+  mutable last_slack : int;
+      (* The slack of the last [pass]'s snapshot, beside its [max_open]: what
+         BAGUETTE_PB_WAKE=slack keeps of a learned row's run (D-0300). Written by every
+         [pass], read only right after the [propagate] that wrote it. *)
 }
 
 let scratch =
-  { st = [||]; eff = [||]; gbest = [||]; n_open = 0; osum = [||]; max_open = 0 }
+  {
+    st = [||];
+    eff = [||];
+    gbest = [||];
+    n_open = 0;
+    osum = [||];
+    max_open = 0;
+    last_slack = 0;
+  }
 
 let ensure_scratch n =
   if Array.length scratch.st < n then (
@@ -1029,6 +1041,7 @@ and pass t store =
   let w = layout t in
   let n = t.n_terms in
   let slack = snapshot store t w in
+  scratch.last_slack <- slack;
   if slack < 0 then conflict_of t store
   else if scratch.n_open = 0 || (slack >= scratch.max_open && scratch.max_open < max_int)
   then Propagator.Fixpoint
@@ -1159,12 +1172,18 @@ end
    At the end of a run that reached its fixpoint ([settle]) the row keeps:
      [last]       the history of that moment (after the run's own entries);
      [slack0]     the slack then, and [maxo0] the largest open ladder-effective
-                  coefficient then ([snapshot]'s [max_open]), both read off the index in
-                  one walk (a clause's run makes no pass to take them from); [slack0 =
-                  unknown] when the row's sums may overflow ([wplain] false);
-     per variable its bounds then (as the last asked ones, [alo], [ahi]) and the first
-     position of its positive run above that [hi] ([bhi]) and of its negative run
-     above that [lo] ([blo]); [cnt] = 0, [dec] = 0.
+                  coefficient then ([snapshot]'s [max_open]). At degree > 1 the run's
+                  last [pass] computed both ([scratch.last_slack], [scratch.max_open]);
+                  a clause's run makes no pass ([quiet]), so for it they are read off
+                  the index, two boundaries per run of it and differences of [wcum].
+                  [slack0 = unknown] when the row's sums may overflow ([wplain] false);
+     per variable its bounds then ([slo], [shi], and as the last asked ones [alo],
+     [ahi]); the first position of its positive run above that [hi] ([bhi]) and of its
+     negative run above that [lo] ([blo]), found at the first ask that needs them
+     ([bhi] = -1 until then) or by the clause's walk; [cnt] = 0, [dec] = 0.
+   Measured on D-0287's ten instances (D-0300 section 2): a [settle] that read the
+   slack off the index for every row cost 10 to 22 % of a triangular node, more than
+   the pass it follows, hence the pass's numbers where there is a pass.
    An ask on [v] (variable [j]) while [last] is live counts [dec_j], the coefficients of
    v's terms false now and not at [last] (positive: [hi < k <= hi then]; negative: [lo
    then < k <= lo]): one binary search per polarity between the fixed ends, and a
@@ -1397,6 +1416,8 @@ type since = {
   mutable slack0 : int;
   mutable maxo0 : int;
   mutable dec : int;
+  mutable slo : int array;
+  mutable shi : int array;
   mutable bhi : int array;
   mutable blo : int array;
   mutable alo : int array;
@@ -1414,6 +1435,8 @@ let since_of row =
     slack0 = unknown;
     maxo0 = 0;
     dec = 0;
+    slo = [||];
+    shi = [||];
     bhi = [||];
     blo = [||];
     alo = [||];
@@ -1427,6 +1450,8 @@ let windex s =
     let w = windex_of s.row in
     s.idx <- w;
     let nv = Array.length w.wvar in
+    s.slo <- Array.make nv 0;
+    s.shi <- Array.make nv 0;
     s.bhi <- Array.make nv 0;
     s.blo <- Array.make nv 0;
     s.alo <- Array.make nv 0;
@@ -1434,51 +1459,70 @@ let windex s =
     s.cnt <- Array.make nv 0;
     w
 
-(* [slack]'s end of a run that reached its fixpoint: the history after it, every
-   variable's bounds, the counts at zero, and the slack and the largest open effective
-   coefficient NOW, read off the index. A term of either polarity on [x] with threshold
-   [k] is open iff [lo < k <= hi]; a positive one is true iff [k <= lo] and false iff
-   [hi < k], a negative one true iff [hi < k] and false iff [k <= lo]. Each run being
-   sorted, that is two boundaries per run, [first_above lo] and [first_above hi], and
-   every sum a difference of [wcum]: O(log) per (variable, polarity) rather than a walk
-   of the row (the walk was 10 to 14 % of a triangular node). A (variable, polarity) run
-   is a group of [layout], so its open sum is the group's [osum] and their largest is
-   [snapshot]'s [max_open]. Computed here rather than taken from the run's last pass,
-   because a clause's run ([quiet]) makes no pass. [unknown] when the row's sums may
-   overflow ([wplain]). *)
+(* [slack]'s end of a run that reached its fixpoint (the section above, "The slack
+   counter"): the history after it, every variable's bounds, the counts at zero, and the
+   slack and the largest open effective coefficient NOW. At degree > 1 they are the last
+   pass's. For a clause they are read off the index: a term of either polarity on [x]
+   with threshold [k] is open iff [lo < k <= hi]; a positive one is true iff [k <= lo]
+   and false iff [hi < k], a negative one true iff [hi < k] and false iff [k <= lo]. Each
+   run being sorted, that is two boundaries per run and every sum a difference of [wcum].
+   A (variable, polarity) run is a group of [layout], so its open sum is the group's
+   [osum] and their largest is [snapshot]'s [max_open]. [unknown] when the row's sums may
+   overflow ([wplain]) or the pass's [max_open] did. *)
 let settle s store =
   let w = windex s in
   let t = s.row and c = w.wcum in
   s.last <- Some (Store.history store);
-  let slack = ref (-t.degree) and mx = ref 0 in
-  for j = 0 to Array.length w.wvar - 1 do
-    let d = Store.get store (Array.unsafe_get w.wvar j) in
-    let lo = d.Domain.lo and hi = d.Domain.hi in
-    let p0 = Array.unsafe_get w.wfirst (2 * j)
-    and p1 = Array.unsafe_get w.wfirst ((2 * j) + 1)
-    and p2 = Array.unsafe_get w.wfirst ((2 * j) + 2) in
-    Array.unsafe_set s.alo j lo;
-    Array.unsafe_set s.ahi j hi;
-    Array.unsafe_set s.cnt j 0;
-    (* Positive: true [p0, a), open [a, b), false [b, p1). Negative: false [p1, a'),
-       open [a', b'), true [b', p2). [b] and [a'] are [since_slack]'s fixed ends. *)
-    let a = first_above t w p0 p1 lo in
-    let b = first_above t w a p1 hi in
-    let a' = first_above t w p1 p2 lo in
-    let b' = first_above t w a' p2 hi in
-    Array.unsafe_set s.bhi j b;
-    Array.unsafe_set s.blo j a';
-    let cu p = Array.unsafe_get c p in
-    slack := !slack + (cu b - cu p0) + (cu p2 - cu a');
-    let o = cu b - cu a and o' = cu b' - cu a' in
-    if o > !mx then mx := o;
-    if o' > !mx then mx := o'
-  done;
   s.dec <- 0;
-  if w.wplain then (
-    s.slack0 <- !slack;
-    s.maxo0 <- !mx)
-  else s.slack0 <- unknown
+  let nv = Array.length w.wvar in
+  if t.degree > 1 then (
+    (* [propagate] was [pass], whose last snapshot is this state: its slack and its
+       [max_open] are the numbers, and only the bounds are left to record. *)
+    for j = 0 to nv - 1 do
+      let d = Store.get store (Array.unsafe_get w.wvar j) in
+      let lo = d.Domain.lo and hi = d.Domain.hi in
+      Array.unsafe_set s.slo j lo;
+      Array.unsafe_set s.shi j hi;
+      Array.unsafe_set s.alo j lo;
+      Array.unsafe_set s.ahi j hi;
+      Array.unsafe_set s.bhi j (-1);
+      Array.unsafe_set s.cnt j 0
+    done;
+    if w.wplain && scratch.max_open < max_int then (
+      s.slack0 <- scratch.last_slack;
+      s.maxo0 <- scratch.max_open)
+    else s.slack0 <- unknown)
+  else
+    let slack = ref (-t.degree) and mx = ref 0 in
+    for j = 0 to nv - 1 do
+      let d = Store.get store (Array.unsafe_get w.wvar j) in
+      let lo = d.Domain.lo and hi = d.Domain.hi in
+      let p0 = Array.unsafe_get w.wfirst (2 * j)
+      and p1 = Array.unsafe_get w.wfirst ((2 * j) + 1)
+      and p2 = Array.unsafe_get w.wfirst ((2 * j) + 2) in
+      Array.unsafe_set s.slo j lo;
+      Array.unsafe_set s.shi j hi;
+      Array.unsafe_set s.alo j lo;
+      Array.unsafe_set s.ahi j hi;
+      Array.unsafe_set s.cnt j 0;
+      (* Positive: true [p0, a), open [a, b), false [b, p1). Negative: false [p1, a'),
+         open [a', b'), true [b', p2). *)
+      let a = first_above t w p0 p1 lo in
+      let b = first_above t w a p1 hi in
+      let a' = first_above t w p1 p2 lo in
+      let b' = first_above t w a' p2 hi in
+      Array.unsafe_set s.bhi j b;
+      Array.unsafe_set s.blo j a';
+      let cu p = Array.unsafe_get c p in
+      slack := !slack + (cu b - cu p0) + (cu p2 - cu a');
+      let o = cu b - cu a and o' = cu b' - cu a' in
+      if o > !mx then mx := o;
+      if o' > !mx then mx := o'
+    done;
+    if w.wplain then (
+      s.slack0 <- !slack;
+      s.maxo0 <- !mx)
+    else s.slack0 <- unknown
 
 module Learned_pb_since = struct
   type t = since
@@ -1575,7 +1619,12 @@ let since_slack store s v =
              coefficients are a difference of [wcum]. *)
           Array.unsafe_set s.alo j lo;
           Array.unsafe_set s.ahi j hi;
-          let p0 = w.wfirst.(2 * j) and p2 = w.wfirst.((2 * j) + 2) in
+          let p0 = w.wfirst.(2 * j)
+          and p1 = w.wfirst.((2 * j) + 1)
+          and p2 = w.wfirst.((2 * j) + 2) in
+          if Array.unsafe_get s.bhi j < 0 then (
+            Array.unsafe_set s.bhi j (first_above t w p0 p1 (Array.unsafe_get s.shi j));
+            Array.unsafe_set s.blo j (first_above t w p1 p2 (Array.unsafe_get s.slo j)));
           let bhi = Array.unsafe_get s.bhi j and blo = Array.unsafe_get s.blo j in
           let c = w.wcum in
           let dj =
