@@ -4,6 +4,7 @@
 #   bench/series/run_series.sh --name NAME --commit REV --par N [--arm LABEL:proof|noproof:FLAGS ...]
 #                              [--repo URL] [--dir DIR] [--results DIR] [--phase PHASE]
 #                              [--list FILE] [--solve-timeout S] [--pair-all]
+#                              [--flambda] [--arm-env LABEL:VAR=VALUE ...]
 #
 # An arm is `LABEL:proof:FLAGS` (a proof is logged and veripb checks it) or `LABEL:noproof:FLAGS`
 # (`--no-proof`; the answers are UNVERIFIED). FLAGS are baguette's, e.g. `-f`, may be empty.
@@ -21,6 +22,14 @@
 # --pair-all       flatten with the Chuffed and GCS libraries too, as compare_run.sh does by default.
 #                  Not needed here (every arm is baguette), so it is off: the data file of an instance
 #                  comes from bench/challenge/<year>.lst anyway.
+#
+# --flambda       build with the recipe of `make release-flambda` (D-0302: the switch `baguette-flambda`,
+#                  -O3, into _build_release_flambda/) and not the one of `make release`. Same proofs byte
+#                  for byte, about 9 % fewer instructions, so series.conf says `build=` and a series built
+#                  this way is compared in speed only with another one built this way (D-0306).
+# --arm-env        an environment variable for ONE arm, exported by its shim before the solver starts
+#                  (e.g. `--arm-env S:BAGUETTE_PB_WAKE=slack`); repeat it for more. VALUE has no space or
+#                  quote. series.conf records each as `arm_env=`; the `arm=` lines keep their three fields.
 #
 # Phases, each idempotent, in order (--phase runs one of them):
 #   setup    clone at REV, build the release binary (dune -j 16, the recipe of `make release`),
@@ -46,8 +55,8 @@
 # writes DIR/pid, each arm driver DIR/<LABEL>.pid, the monitor DIR/monitor.pid. To stop a series,
 # `kill $(cat DIR/pid DIR/*.pid)`, nothing else, and `ps` first.
 set -u
-NAME=""; COMMIT=""; PAR=""; REPO=/cluster/arthur/baguette.git; DIR=""; RESULTS=""; PHASE=all; LIST=""; SOLVE_T=1200; PAIR_ALL=0
-ARMS=()
+NAME=""; COMMIT=""; PAR=""; REPO=/cluster/arthur/baguette.git; DIR=""; RESULTS=""; PHASE=all; LIST=""; SOLVE_T=1200; PAIR_ALL=0; FLAMBDA=0
+ARMS=(); ARM_ENVS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
@@ -61,6 +70,8 @@ while [ $# -gt 0 ]; do
     --list) LIST="$2"; shift 2 ;;
     --solve-timeout) SOLVE_T="$2"; shift 2 ;;
     --pair-all) PAIR_ALL=1; shift ;;
+    --flambda) FLAMBDA=1; shift ;;
+    --arm-env) ARM_ENVS+=("$2"); shift 2 ;;
     *) echo "run_series: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -96,18 +107,30 @@ phase_setup() {
   eval "$(opam env --switch=baguette)"
   if [ ! -x "$DIR/bin/main.exe" ]; then
     # The recipe of `make release`, with dune's jobs capped at 16 (the user's make -j rule).
-    ( cd "$SRC" && dune build --root . --profile release --build-dir _build_release -j 16 bin/main.exe ) \
-      > "$DIR/log/build.log" 2>&1 || { echo "build failed, see $DIR/log/build.log" >&2; exit 1; }
+    # With --flambda, the recipe of `make release-flambda` (D-0302), under the same cap.
+    if [ "$FLAMBDA" = 1 ]; then
+      ( cd "$SRC" && opam exec --switch=baguette-flambda -- dune build --root . --profile release --build-dir _build_release_flambda -j 16 bin/main.exe ) \
+        > "$DIR/log/build.log" 2>&1 || { echo "build failed, see $DIR/log/build.log" >&2; exit 1; }
+      built="$SRC/_build_release_flambda/default/bin/main.exe"
+    else
+      ( cd "$SRC" && dune build --root . --profile release --build-dir _build_release -j 16 bin/main.exe ) \
+        > "$DIR/log/build.log" 2>&1 || { echo "build failed, see $DIR/log/build.log" >&2; exit 1; }
+      built="$SRC/_build_release/default/bin/main.exe"
+    fi
     mkdir -p "$DIR/bin"
-    cp "$SRC/_build_release/default/bin/main.exe" "$DIR/bin/main.exe"
+    cp "$built" "$DIR/bin/main.exe"
   fi
   md5sum "$DIR/bin/main.exe" | cut -d' ' -f1 > "$DIR/bin/binary.md5"
   cp "$SRC/bench/series/space_gate.sh" "$SRC/bench/series/rss_wrap.py" "$SRC/bench/series/veripb_wrap.sh" "$SRC/bench/series/solver_wrap.sh" "$DIR/bin/"
   for a in "${ARMS[@]}"; do
     l=$(arm_field "$a" 1); p=$(arm_field "$a" 2); f=$(printf '%s' "$a" | cut -d: -f3-)
+    envs=""
+    for e in ${ARM_ENVS[@]+"${ARM_ENVS[@]}"}; do
+      [ "${e%%:*}" = "$l" ] && envs="${envs}export ${e#*:}"$'\n'
+    done
     cat > "$DIR/bin/baguette-$l.sh" <<SHIM
 #!/bin/bash
-export SERIES_BIN=$DIR/bin/main.exe SERIES_FLAGS="$f" SERIES_RSS_WRAP=$DIR/bin/rss_wrap.py
+${envs}export SERIES_BIN=$DIR/bin/main.exe SERIES_FLAGS="$f" SERIES_RSS_WRAP=$DIR/bin/rss_wrap.py
 export SERIES_PROOF=$([ "$p" = proof ] && echo 1 || echo 0)
 exec $DIR/bin/solver_wrap.sh "\$@"
 SHIM
@@ -124,6 +147,7 @@ FO
     echo "commit=$(git -C "$SRC" rev-parse HEAD)"
     echo "subject=$(git -C "$SRC" log -1 --format=%s | cut -c1-120)"
     echo "binary_md5=$(cat "$DIR/bin/binary.md5")"
+    echo "build=$([ "$FLAMBDA" = 1 ] && echo "release-flambda (switch baguette-flambda, -O3, D-0302)" || echo "release (switch baguette)")"
     echo "par=$PAR"
     echo "total_par=$TOTAL"
     echo "solve_timeout=$SOLVE_T"
@@ -137,6 +161,7 @@ FO
     echo "veripb=$($HOME/.cargo/bin/veripb --version 2>&1 | tail -1)"
     echo "host=$(hostname)"
     for a in "${ARMS[@]}"; do echo "arm=$a"; done
+    for e in ${ARM_ENVS[@]+"${ARM_ENVS[@]}"}; do echo "arm_env=$e"; done
   } > "$DIR/series.conf.new"
   # The start date is that of the FIRST setup, so a resumed series keeps it.
   if [ -f "$DIR/series.conf" ]; then grep '^started=' "$DIR/series.conf" >> "$DIR/series.conf.new"
