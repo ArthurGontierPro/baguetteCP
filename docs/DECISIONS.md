@@ -39894,3 +39894,178 @@ clean; `check_test_widths.py` clean; `run_model_tests.sh` 307 passed; `free_mode
 `scaling_lane.sh -j 4` ok, every line within its threshold (instructions per node, the gate); `diff_lane.sh --tier all -j 4` 393 of 393 runs equal the reference, `--debug` 377 of 377 (never re-recorded).
 
 **Revert**: `git revert` of the four commits, in reverse order; each stands alone.
+
+## D-0297  M22-review-T11: process-wide state into explicit values. Stage 1, the inventory of every top-level mutable value under lib/ and bin/, classified
+
+**Context.** The code review of 2026-11-23 (`docs/reports/2026-11-23-code-review.md`, T11) counted 56
+top-level mutable globals and asked for three moves: `Encoding`'s limits, row sink and e2e request into a
+configuration, the hash-consing table owned per solve through `Justify.ctx`, the counters into a stats
+record. The goal it states: two solves in one process share nothing, and tests stop resetting globals by
+hand. Branch `wave144-state` from `origin/main` `fba0a27b`. This record is written in stages, each its own
+section and its own commits; a stage that could not be made byte-identical, or that cost instructions, is
+said so here and the work stops there.
+
+### 1. The inventory
+
+`scripts/state_inventory.py lib bin` (new, checked in so the table can be re-measured) lists every
+top-level binding (a `let` at column 0, or at column 2 inside a `module X = struct`) whose right-hand side
+is a `ref`, an `Atomic`, a `Hashtbl` or any `X.create` table, an `Array.make`/`init`, a `Bytes`, `Buffer`,
+`Queue`, `Stack`, `Weak` or `Ephemeron`, or a record literal. On `fba0a27b` it prints 150 lines: 112
+mutable cells and tables, one `Bytes.init` (`Lit.ident_table`, written once at start-up and only read, so
+a constant), and 37 record literals, of which 8 have a type with a `mutable` field (checked by
+`recmut`-style lookup of `mutable <field>` in the same file; the 29 others are constant records:
+criteria, policies, default configurations, sentinels). The review's 56 counted `ref`s; the table below
+has 121 entries because it counts tables, arrays and mutable records too, and `bin/`.
+
+Classes: **config** (set once at start-up, from the CLI or the environment, read during the solve),
+**solve** (per-solve state: changes during a solve and describes it), **stat** (a counter or statistic,
+written by the solver, read by a report or a test), **hook** (a test hook or a callback another module
+installs), **cache** (scratch buffers and memo tables whose contents change no output), **const**
+(mutable by type, never mutated after initialisation).
+
+| Module | Binding (line on `fba0a27b`) | Class | Note |
+|---|---|---|---|
+| proof/checker | `cached` 44 | cache | the resolved veripb path |
+| proof/deadline | `armed` 59, `on_reached` 80, `poll_armed` 147 | hook | the CLI installs the stop and its action |
+| proof/deadline | `every` 66, `poll_every` 152 | config | the tick periods |
+| proof/deadline | `left` 67, `poll_left` 153 | solve | their countdowns |
+| proof/encoding | `row_sink` 434, `opb_comments` 445, `e2e_request` 453 | config | read by `create` only |
+| proof/encoding | `order_width_limit` 875, `direct_values_limit` 876, `width_warn_threshold` 882, `bits_above` 930, `encoding_budget` 1131, `alldiff_rows` 3530, `alldiff_threshold` 3540 | config | CLI and `BAGUETTE_*`; some read before `create` (`Compile`'s eligibility checks) |
+| proof/encoding | `warn_sink` 886 | hook | where a width warning goes (stderr; a test's buffer) |
+| proof/encoding | `heap_limit_mb` 1134 | config | the process's heap cap; the Gc alarm that enforces it is process-wide |
+| proof/encoding | `live` 590 | solve | the encoding being built, for the heap guard's message and `alldiff_per_value` |
+| proof/encoding | `base_heap` 1224, `base_major` 1225, `forced_at` 1238, `forcing` 1267, `refusing` 1395, `alarm` 1431, `resident_offset` 1450, `reserved_words` 1614, `row_check_floor` 1754, `row_held` 1758 | solve | the heap guard's state, one per process by nature (one heap, one Gc alarm) |
+| proof/encoding | `resource_exit` 1394 | hook | what a refusal does (exit 5; a test's exception) |
+| proof/lit | `int_scratch` 111 | cache | a 24-byte buffer |
+| proof/lit | `ident_table` 50 | const | `Bytes.init` at start-up |
+| proof/opb | `row_buf` 287 | cache | the row writer's buffer |
+| proof/text | `names` 137 | cache | the name-prefix cache (content-only, D-0209) |
+| proof/text | `dummy` 131 | const | the empty slot |
+| proof/writer | `emit_clock` 524 | config | `--stats`'s emission timing |
+| proof/writer | `emit_us` 525, `emit_lines` 526 | stat | |
+| proof/writer | `e2e_soli` 803 | hook | `--e2e`'s solution renderer |
+| core/analysis | `memo_entries` 1337, `memo_ints` 1338 | stat | |
+| core/analysis | `scratch` 1457 | cache | the cut's marks, reset per use |
+| core/domain | `popcount8` 143 | const | a table |
+| core/domain | `forks` 576 | stat | |
+| core/engine | `runs` 229, `wakes` 230, `masked_wakes` 231 | stat | the run counters |
+| core/engine | `wake_scratch` 1478 | cache | |
+| core/explanation | `hashcons` 475, `share_from` 871 | config | `BAGUETTE_HASHCONS`; the sharing threshold (a test lowers it) |
+| core/explanation | `hid_counter` 483, `lit_pool` 798, `pair_pool` 826, `table` 863, `hc_by_level` 873, `hc_hi` 874, `intern_below` 1097, `cited_rows` 1098, `marks` 1512 | solve | the hash-consing table and its satellites (stage 3) |
+| core/explanation | `producer` 928, `producer_name` 929 | solve + hook | which propagator is building, for the stats |
+| core/explanation | `hc_by` 931, `born` 1484, `reforced` 1521, `reforced_emit` 1522, `released` 1523 | stat | `BAGUETTE_MEMO_STATS` |
+| core/justify | `ms_lookups` 303, `ms_hits` 304, `ms_line_hits` 305, `ms_level_misses` 306 | stat | `BAGUETTE_MEMO_STATS` |
+| core/justify | `serials` 439 | solve | numbers each `ctx`, so a memo line names its writer; process-wide on purpose (two ctx must differ) |
+| core/learn | `minimisation` 364 | config | `BAGUETTE_MINIMISE` |
+| core/learn | `min_stats` 409, `min_diag` 468 | stat | `BAGUETTE_MINIMISE_STATS`, `BAGUETTE_DIAG` (records with mutable fields) |
+| core/oracle | `oracle_nodes` 152, `oracle_checks` 153, `oracle_tuples` 154, `oracle_skipped` 155, `oracle_checked` 164, `oracle_unobliged` 165 | stat | `BAGUETTE_CONSISTENCY` |
+| core/probe | `current` 126, `time_limit` 144, `budget_override` 171 | config | `BAGUETTE_PROBE`, the CLI's limit, a test's budget |
+| core/probe | `last` 232 | stat | the last probe's census |
+| core/propagator | `pass_counters` 298 | stat | |
+| core/reason | `materialisations` 128 | stat | |
+| core/retention | `trace_every` 783, `trace_heap` 788 | config | `BAGUETTE_RETENTION_TRACE*` |
+| core/search | `staged_orders` 1377, `staged_cache` 1381, `sequence_phases` 1395 | cache | ephemerons keyed by the order closure |
+| core/store | `dummy_entry` 311 | const | a sentinel |
+| core/prop/alldiff | `pair_builds` 798, `root_hole_cancels` 1057, `deep_hole_cancels` 1058, `memo_hits` 1222, `quiet_skips` 1935, `hall_free_skips` 2001 | stat | |
+| core/prop/alldiff | `amo_reuse` 799 | hook | test_endtoend's D-0216 lane |
+| core/prop/element | `For_tests.break_hole_facts` 1181 | hook | D-0296 |
+| core/prop/linear | `mins_scratch` 224 | cache | |
+| core/prop/linear | `term_share` 248 | solve | the shared-term table of one compile |
+| core/prop/pb | `scratch` 319, `interned` 446 | cache | a run's scratch; the interned literal arrays |
+| flatzinc/arith_aux | `mode` 53, `bits_above` 55 | config | `BAGUETTE_ARITH_SPLIT`, `--bits-above` for the builder |
+| flatzinc/builder | `builtin_names` 201 | const | filled at initialisation |
+| flatzinc/parser | `tick` 44 | hook | the deadline's tick |
+| bin/main | `Timing.on`, `main_start`, `startup`, `phases`, `emit_us`, `emit_lines`, `have_emit`, `current` 1055-1102 | stat | `--stats`'s phase timing |
+| bin/main | `proof_ended` 1558, `stop_fired_at` 2019, `deadline_ended` 2026 | solve | the run's ending, read by the signal handler |
+
+Totals: config 24, solve 29, stat 42, hook 9, cache 12, const 5, 121 in all (`producer_name` is counted as solve).
+
+### 2. Stage 2: the encoding's configuration and the counters
+
+**The encoding's configuration** (`4366e1e5`). Ten refs of `lib/proof/encoding.ml` (`row_sink`,
+`opb_comments`, `e2e_request`, `order_width_limit`, `direct_values_limit`, `width_warn_threshold`,
+`bits_above`, `encoding_budget`, `alldiff_rows`, `alldiff_threshold`) become one immutable value,
+`Encoding.config`, with `Encoding.default_config`. bin/main.ml builds it: `Encoding.limits_from_env` now
+takes and returns a config (the environment first, as before), the CLI's `enc_limit` options update it
+(flags after the environment, as before), and `solve` adds the row sink, the e2e request, the alldiff
+rows (`BAGUETTE_ALLDIFF_ROWS`, `BAGUETTE_ALLDIFF_T`) and `--proof-comments`. It is passed to
+`Compile.compile ~encoding_config`, which reads its eligibility half (`wants_bits`, `order_width_exceeds`
+take it) before the encoding exists and gives it to `Encoding.create ?config`; from there it is
+`t.config`. The `*_string` readers take it. Environment variables keep their names and meanings.
+
+Stayed refs, and why: `heap_limit_mb` (the heap and the Gc alarm enforcing it belong to the process),
+`warn_sink` (a hook, `For_tests.set_warn_sink`), `live` and the heap guard's state (one heap). One new
+ref, `implicit_config`: what a caller passing no config gets, `default_config` unless a suite replaced it.
+bin/main.ml always passes one, so a normal run never reads it; the eight suites that run on the order
+encoding set it once, and every test that set a ref goes through `Encoding.For_tests.default`,
+`set_default`, `update_default` or `with_default` (132 lines of nine suites, rewritten by one mechanical
+rule per shape; no assertion changed).
+
+**The counters** (`ab7634f4`). 23 counter refs (domain `forks`, reason `materialisations`, analysis
+`memo_entries`/`memo_ints`, justify `ms_*`, explanation `reforced`/`reforced_emit`/`released`, propagator
+`passes`/`deductions`, alldiff's six, oracle's four and its two tables) and learn.ml's two stats records
+(`min_stats`, `min_diag`, D-0283's and D-0292's BAGUETTE_DIAG counters; the types moved, learn.ml
+re-exports them) are fields of one record, `Counters.c` (new module `lib/core/counters.ml`), with one
+`Counters.reset`. A writing module reads it through a local alias (`let tally = Counters.c`).
+
+Stayed refs, and why: `Engine.runs`, `wakes`, `masked_wakes`. Measured first as fields of the record:
++0.03 % to +0.12 % late instructions per node on the scaling lane (rcpsp_11 7 052 084 -> 7 061 422 with
+every counter in the record, 7 059 681 with the aliases), because `incr` on a ref is one
+read-modify-write and a field update a load, an add and a store, on the wake loop's path. With those
+three back in engine.ml the lane is within -0.038 % to +0.006 % of base. The per-engine counters of
+D-0283 (`runs_by_id`, `eff_by_id`, `t.ctr`) were already explicit values of `Engine.t`.
+
+**Not moved, plumbing not short.** `Arith_aux.mode`/`bits_above` (the builder's, read during the parse by
+builder.ml and the .scp reader), `Probe.current`/`time_limit`/`budget_override`, `Learn.minimisation`,
+`Retention.trace_*`, `Explanation.hashcons`/`share_from`, `Writer.emit_clock`, `Deadline`'s polls: each is
+read in a module that sees no configuration value today, and each is one ref set once at start-up.
+
+### 3. Stage 3: the hash-consing table per solve
+
+(`3bb37b57`) The table, its index of written nodes by level and its level high-water mark (three
+process-wide values of explanation.ml) become one value, `Explanation.solve_tables` (abstract outside
+the module). `Justify.create` makes a fresh one (`Explanation.For_justify.fresh_tables`) and holds it in
+`ctx.hc_tables`; a pointer, `cur`, names the one every build uses, so two solves in one process, each
+with its own context, share no node through the table. A process makes one context per solve, so the
+current one is always the solve's. The literal and pair pools stay process-wide: content-only, and
+emptied at any time already. No `Explanation` constructor was added. Measured alone, against the
+stage-2 binary: scaling lane late instructions per node -0.010 % to +0.031 %; `perf stat -e
+instructions:u` on five lane instances (bacp-22, openshop gp10-4, grid-colouring 13_11, perfect_square
+102, tc-graph-color k5_05) at 3 000 nodes, fixed search, with the proof: +0.000 % to +0.015 %, every
+stdout identical.
+
+### 4. The inventory after
+
+`scripts/state_inventory.py lib bin` on the last commit: 85 mutable top-level values (78 cells and
+tables, `Lit.ident_table`, 6 records with mutable fields), from 121. Out: the ten configuration refs of
+encoding.ml, three of explanation.ml's table, 23 counters, the oracle's two tables, three stats records.
+In: `Encoding.implicit_config`, `Explanation.cur`, `Counters.c`.
+
+### 5. Evidence
+
+Base `origin/main` `fba0a27b`, binary `7340d0f4`. After each commit: the 996 runs of D-0296's identity
+(332 models x fixed / fixed + `--bits-above none` / free, with `--proof`: exit, stdout, `.opb`, `.pbp`),
+307 models under `BAGUETTE_TEST_VALUE_CHOICE=median`, 307 under `BAGUETTE_CONSISTENCY=1` with its trace,
+114 knob runs (every encoding limit by flag and by environment, `--stats`, `--e2e`, `--no-proof`,
+`--proof-comments`, `BAGUETTE_ALLDIFF_ROWS`/`_T`, malformed values, `--max-heap-mb 1`), and from stage 2b
+30 runs of the counter reports (`BAGUETTE_MEMO_STATS`, `_MINIMISE_STATS`, `_DIAG`, `_DEBUG`,
+`_CONSISTENCY`, each with `--stats`, stderr compared with the clock masked); stage 3 also 307 models under
+`BAGUETTE_HASHCONS=0`. All identical at every commit (binaries `b831ed39`, `f5a6163f`, `c34d750e`). Every
+suite's ok count, each binary run alone, equal to base at every commit: 6342 in all (analysis 147, clause
+41, compile 834, consistency 29, core 306, domain 28, endtoend 424, engine 155, flatzinc 344, interval
+94, justify 206, ladder 149, learned 50, learn 221, matrix 289, mutation 223, output 68, pb 62, proof 524,
+prop 922, random 12, retention 178, scp 54, search_strategy 729, trace 253).
+
+**Final checks** on the last code commit (binary `0faddbc5`, the stage-3 code with two comments reworded;
+its 996 + 307 + 307 identity runs repeated, identical): `dune build --root . bin/ test/` clean;
+`check_fmt.sh` clean; `check_test_widths.py` clean; `dune runtest --root . --force` under 4 GB 6342 ok,
+0 FAIL, peak RSS 178 MB (sorted ok lines equal to base but for the clock-cut SIGINT/SIGTERM bounds, -57/-56,
+and one heap measurement in a check name, D-0263's "--no-proof costs 34 live words per unit" now 35: the
+encoding's configuration record is a fixed few words more per compile); `run_model_tests.sh` 307 passed;
+`free_model_tests.sh` 307 passed; `check_determinism.sh` 614 model runs and 8 instance runs identical;
+`run_scp_tests.sh` 25 passed; `scaling_lane.sh -j 4` ok, late instructions per node -0.023 % to +0.023 % of
+base on its five lines; `diff_lane.sh --tier all -j 4` 393 of 393 equal the reference, `--debug` 377 of
+377 (never re-recorded).
+
+**Revert**: `git revert` of `3bb37b57` (stage 3), `ab7634f4` (counters), `4366e1e5` (configuration);
+each stands alone in that order.

@@ -300,20 +300,18 @@ let memo_stats_on =
   | Some ("1" | "true" | "yes" | "on") -> true
   | _ -> false
 
-let ms_lookups = ref 0
-let ms_hits = ref 0
-let ms_line_hits = ref 0
-let ms_level_misses = ref 0
+(* The counters this module writes (lib/core/counters.ml, D-0297), read through a
+   module-local alias so an update costs what [incr] on a local ref did. *)
+let tally = Counters.c
 
 let () =
   if memo_stats_on then
     at_exit (fun () ->
-        Printf.eprintf "baguette: memo lookups=%d hits=%d level_misses=%d\n" !ms_lookups
-          !ms_hits !ms_level_misses;
+        Printf.eprintf "baguette: memo lookups=%d hits=%d level_misses=%d\n"
+          tally.ms_lookups tally.ms_hits tally.ms_level_misses;
         Printf.eprintf
           "baguette: thunks released=%d line_hits=%d reforced=%d (to write again %d)\n"
-          !Explanation.released !ms_line_hits !Explanation.reforced
-          !Explanation.reforced_emit)
+          tally.released tally.ms_line_hits tally.reforced tally.reforced_emit)
 
 (* An integer mix and its finaliser, which hash the claim index's packed keys ([Claims])
    and the [Combine] shapes ([Shapes]) without allocating (M11-complexity-T5, D-0145). A
@@ -426,6 +424,8 @@ type ctx = {
   mutable epoch : int;
   mutable wiped_at : int array;
   mutable line_hi : int;
+  hc_tables : Explanation.solve_tables;
+      (* the hash-consing table of this solve (D-0297), [Explanation.For_justify.fresh_tables] *)
       (* What tells whether a line a thunk or a node remembers is still on the page
          ([live]). [epoch] counts this [ctx]'s wipes; [wiped_at.(l)] is the epoch of the
          last wipe that reached level [l] (0 if none), stamped by [wipe_level] for every
@@ -461,6 +461,8 @@ let create ~writer ~encoding =
     epoch = 0;
     wiped_at = Array.make 16 0;
     line_hi = -1;
+    (* This solve's hash-consing table, made current from here on (D-0297). *)
+    hc_tables = Explanation.For_justify.fresh_tables ();
   }
 
 (* The writer a [ctx] emits through. [Learned] needs it to put a constraint on the page
@@ -790,7 +792,7 @@ let node_answer ctx (e : Explanation.t) =
       | Some _ as hit when !Explanation.hashcons ->
           if level <= Writer.current_level ctx.writer then hit
           else (
-            if memo_stats_on then incr ms_level_misses;
+            if memo_stats_on then tally.ms_level_misses <- tally.ms_level_misses + 1;
             None)
       | hit -> hit)
 
@@ -808,10 +810,10 @@ let remembered ctx (e : Explanation.t) = node_answer ctx e
 (* Run [write] and remember its line on [e], unless [e]'s line answers. [e] is never a
    [Deferred]: a thunk's line is kept on the thunk ([emit]'s [Deferred] arm). *)
 let memoized ctx (e : Explanation.t) (write : unit -> Writer.cid) : Writer.cid =
-  if memo_stats_on then incr ms_lookups;
+  if memo_stats_on then tally.ms_lookups <- tally.ms_lookups + 1;
   match node_answer ctx e with
   | Some cid ->
-      if memo_stats_on then incr ms_hits;
+      if memo_stats_on then tally.ms_hits <- tally.ms_hits + 1;
       cid
   | None ->
       let cid = write () in
@@ -1454,7 +1456,7 @@ let rec emit ctx (e : Explanation.t) : Writer.cid =
   | Explanation.Deferred th -> (
       match live_line ctx th with
       | Some cid ->
-          if memo_stats_on then incr ms_line_hits;
+          if memo_stats_on then tally.ms_line_hits <- tally.ms_line_hits + 1;
           cid
       | None -> emit_thunk ctx e th)
   (* A [Resolve] (M8-bits-encoding-T3; D-0134 section 2.6, and its deviation in
@@ -1499,7 +1501,7 @@ let rec emit ctx (e : Explanation.t) : Writer.cid =
 and emit_thunk ctx e (th : Explanation.thunk) =
   let again = Explanation.is_released th in
   let tree = Explanation.force e in
-  if again then incr Explanation.reforced_emit;
+  if again then tally.reforced_emit <- tally.reforced_emit + 1;
   let cid = emit ctx tree in
   if Debug.enabled && not (Explanation.same_derivation tree (Explanation.reforce th)) then
     failwith

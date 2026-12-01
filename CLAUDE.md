@@ -305,6 +305,9 @@ lib/core/       Baguette_core
   oracle.ml                 the CONSISTENCY ORACLE (BAGUETTE_CONSISTENCY, M2-T10): does a
                             propagator at a fixpoint prune as strongly as its declared
                             level; brute force, moved out of engine.ml (M22-review-T9, D-0296)
+  counters.ml               the core's COUNTERS for the reports and the tests, one record
+                            [Counters.c] with one [reset] (M22-review-T11, D-0297); the
+                            engine's run and wake counters stay refs of engine.ml (hot path)
   prop/                     one module per constraint family:
     pb.ml                   the LEARNED PB ROW AS A PROPAGATOR: counter/slack over
                             Lit.t, reading LIVE domains and the order ladder. The

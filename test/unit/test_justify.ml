@@ -11,6 +11,7 @@ module Writer = Baguette_proof.Writer
 module Pol = Baguette_proof.Writer.Pol
 module Encoding = Baguette_proof.Encoding
 module Explanation = Baguette_core.Explanation
+module Counters = Baguette_core.Counters
 module Reason = Baguette_core.Reason
 module Justify = Baguette_core.Justify
 module Var = Baguette_core.Var
@@ -1978,7 +1979,7 @@ let test_release_m11t13 () =
         Gc.full_major ();
         check "m11t13/t15: nothing holds the written tree (kept under BAGUETTE_DEBUG)"
           (Baguette_core.Debug.enabled || Weak.get watch 0 = None);
-        let reforced0 = !Explanation.reforced in
+        let reforced0 = Counters.c.reforced in
         let last1 = Writer.last_id w in
         check "m11t13: the line answers a second emit, nothing written"
           (Justify.emit ctx t = id && Writer.last_id w = last1);
@@ -1990,7 +1991,7 @@ let test_release_m11t13 () =
         let _ = Justify.emit ctx parent in
         check "m11t13: a citing parent writes its own line only"
           (Writer.last_id w = last1 + 1);
-        check "m11t13: neither forced the thunk again" (!Explanation.reforced = reforced0);
+        check "m11t13: neither forced the thunk again" (Counters.c.reforced = reforced0);
         let fresh = Explanation.deferred tree in
         check "m11t13: cited_ids of the released thunk = of a fresh copy"
           (Baguette_core.Pb_analysis.cited_ids t
@@ -1998,7 +1999,7 @@ let test_release_m11t13 () =
         check "m11t13: lits of the released thunk = of a fresh copy"
           (Explanation.For_tests.lits t = Explanation.For_tests.lits fresh);
         check "m11t13: both readers forced it again, once each"
-          (!Explanation.reforced = reforced0 + 2);
+          (Counters.c.reforced = reforced0 + 2);
         check "m11t13: a reader does not keep the tree"
           (Baguette_core.Debug.enabled || not (Explanation.For_tests.is_forced t));
         Writer.set_level w 1;
@@ -2008,7 +2009,7 @@ let test_release_m11t13 () =
         Justify.wipe_level ctx 2;
         Writer.set_level w 2;
         let last2 = Writer.last_id w in
-        let again0 = !Explanation.reforced_emit in
+        let again0 = Counters.c.reforced_emit in
         let id3 = Justify.emit ctx t in
         rewritten := id3;
         check
@@ -2016,7 +2017,7 @@ let test_release_m11t13 () =
            again, two lines"
           (id3 > last2
           && Writer.last_id w = last2 + 2
-          && !Explanation.reforced_emit = again0 + 1);
+          && Counters.c.reforced_emit = again0 + 1);
         check "m11t13: ... once: the new line answers"
           (Justify.emit ctx t = id3 && Writer.last_id w = last2 + 2);
         check "m11t13: a line below the wipe still answers"

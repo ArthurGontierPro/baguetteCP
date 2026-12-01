@@ -169,6 +169,9 @@ type options = {
       (* --e2e: the proof is written to be checked against the .opb of cake_pb_cp, the
          verified CakeML encoder, and its prefix derives this run's .opb from that one
          (M14-e2e-verification-T3, D-0187) *)
+  encoding : Encoding.config;
+      (* the encoding's limits, from the command line and the environment (D-0297);
+         [solve] adds the row sink, the e2e request, the alldiff rows and the comments *)
 }
 
 (* Exit statuses. Each names a kind of outcome a harness must tell apart from the
@@ -606,14 +609,16 @@ let usage () =
 (* A limit from the command line or the environment. A value that is neither an integer
    nor `none` is a usage error and not a silent `none`, because a mistyped budget that
    quietly means "no budget" is exactly the failure a budget exists to stop. *)
-let set_limit what r v =
+let parse_limit what v =
   match Encoding.limit_of_string ~what v with
-  | l -> r := l
+  | l -> l
   | exception Encoding.Bad_limit (what, v) ->
       Printf.eprintf
         "%s: %S is not a limit. Give a non-negative integer, or `none` for no limit.\n"
         what v;
       usage ()
+
+let set_limit what r v = r := parse_limit what v
 
 (* Where a run without --proof writes its proof (M9-no-proof-T5, D-0163). It is decided
    here and nowhere else. The user decided on 2026-11-19 that such a run writes its proof
@@ -708,6 +713,7 @@ type cli = {
   mutable c_mzn_stats : bool;
   mutable c_verbose : bool;
   mutable c_e2e : bool;
+  mutable c_encoding : Encoding.config;
 }
 
 type arity = Flag of (cli -> unit) | Value of (cli -> string -> unit)
@@ -734,8 +740,13 @@ let int_value flag ~ok ~what v =
 let flag names f = { names; arity = Flag f; env = None }
 let value ?env names f = { names; arity = Value f; env }
 
-(* An encoding limit (`set_limit`'s parse and refusal), mirrored by [env]. *)
+(* A limit (`set_limit`'s parse and refusal), mirrored by [env]: into a process-wide ref
+   ([limit], the heap cap alone), or into the encoding's configuration ([enc_limit],
+   D-0297). *)
 let limit name env r = value ~env [ name ] (fun _ v -> set_limit name r v)
+
+let enc_limit name env set =
+  value ~env [ name ] (fun c v -> c.c_encoding <- set c.c_encoding (parse_limit name v))
 
 (* The options, in the order the usage text's synopsis gives them, then the MiniZinc
    standard flags. *)
@@ -751,24 +762,26 @@ let cli_options =
     (* The encoding's width limits. The two refusals are off by default since M7-T1
        turned the old hard caps into options (D-0065: the hardware limits become
        options, defaulting off); --width-warn is a warning and defaults to the old cap,
-       10000. They set Encoding's refs rather than riding in [options], because the front
-       end consults them during [Compile.compile] and the .opb writer consults them again
-       later. There is no single call site to thread them through, and a ref that the CLI
-       sets once, before anything is compiled, is honest about that. *)
-    limit "--max-order-width" "BAGUETTE_MAX_ORDER_WIDTH" Encoding.order_width_limit;
-    limit "--max-direct-values" "BAGUETTE_MAX_DIRECT_VALUES" Encoding.direct_values_limit;
-    limit "--width-warn" "BAGUETTE_WIDTH_WARN" Encoding.width_warn_threshold;
-    (* The two resource budgets (M7-T8, exit 5 when exceeded), set as refs for the same
-       reason: they are consulted deep inside [Compile] and again by the Gc alarm, with no
-       single call site to thread through. Default none, per D-0065. *)
-    limit "--max-encoding-clauses" "BAGUETTE_MAX_ENCODING_CLAUSES"
-      Encoding.encoding_budget;
+       10000. They go into the encoding's configuration, [Encoding.config] (D-0297), which
+       [Compile.compile] is given. *)
+    enc_limit "--max-order-width" "BAGUETTE_MAX_ORDER_WIDTH" (fun e l ->
+        { e with Encoding.order_width_limit = l });
+    enc_limit "--max-direct-values" "BAGUETTE_MAX_DIRECT_VALUES" (fun e l ->
+        { e with Encoding.direct_values_limit = l });
+    enc_limit "--width-warn" "BAGUETTE_WIDTH_WARN" (fun e l ->
+        { e with Encoding.width_warn_threshold = l });
+    (* The two resource budgets (M7-T8, exit 5 when exceeded). Default none, per D-0065.
+       The clause budget is the encoding's; the heap cap stays a process-wide ref, read by
+       the Gc alarm, because the heap is the process's. *)
+    enc_limit "--max-encoding-clauses" "BAGUETTE_MAX_ENCODING_CLAUSES" (fun e l ->
+        { e with Encoding.encoding_budget = l });
     limit "--max-heap-mb" "BAGUETTE_MAX_HEAP_MB" Encoding.heap_limit_mb;
     (* The threshold above which an integer goes on the bits encoding, its binary digits
        instead of one Boolean per value (M8-bits-encoding-T2, D-0130 section 10). The
        same shape, consulted by [Compile] at every declaration; [set_limit] gives it
        `none`'s spelling and the typo refusal of the other five. *)
-    limit "--bits-above" "BAGUETTE_BITS_ABOVE" Encoding.bits_above;
+    enc_limit "--bits-above" "BAGUETTE_BITS_ABOVE" (fun e l ->
+        { e with Encoding.bits_above = l });
     value [ "--time-limit" ] (fun c v ->
         match float_of_string_opt v with
         | Some s when s >= 0. && Float.is_finite s -> c.c_time_limit <- Some s
@@ -839,12 +852,14 @@ let cli_options =
 let cli_option_named arg = List.find_opt (fun o -> List.mem arg o.names) cli_options
 
 let parse_args argv =
-  (try Encoding.limits_from_env ()
-   with Encoding.Bad_limit (what, v) ->
-     Printf.eprintf
-       "%s: %S is not a limit. Give a non-negative integer, or `none` for no limit.\n"
-       what v;
-     usage ());
+  let env_encoding =
+    try Encoding.limits_from_env Encoding.default_config
+    with Encoding.Bad_limit (what, v) ->
+      Printf.eprintf
+        "%s: %S is not a limit. Give a non-negative integer, or `none` for no limit.\n"
+        what v;
+      usage ()
+  in
   let c =
     {
       c_model = None;
@@ -872,6 +887,7 @@ let parse_args argv =
       c_mzn_stats = false;
       c_verbose = false;
       c_e2e = false;
+      c_encoding = env_encoding;
     }
   in
   let n = Array.length argv in
@@ -970,6 +986,7 @@ let parse_args argv =
         mzn_stats = c.c_mzn_stats;
         verbose = c.c_verbose;
         e2e = c.c_e2e;
+        encoding = c.c_encoding;
       }
 
 (* ------------------------------------- --time: the solver's own CPU phases (M1-T35) *)
@@ -1368,22 +1385,24 @@ let pb_analysis () =
    pins the rule with small domains), not a tuning one. Read once, here, before the
    compile. *)
 let alldiff_rows () =
-  (match Sys.getenv_opt "BAGUETTE_ALLDIFF_T" with
-  | None -> ()
-  | Some v -> (
-      match int_of_string_opt v with
-      | Some n when n >= 0 -> Encoding.alldiff_threshold := n
-      | _ ->
-          prerr_endline
-            (Printf.sprintf
-               "baguette: BAGUETTE_ALLDIFF_T=%S is not a row count (a non-negative \
-                integer)."
-               v);
-          exit 2));
+  let threshold =
+    match Sys.getenv_opt "BAGUETTE_ALLDIFF_T" with
+    | None -> Encoding.default_alldiff_threshold
+    | Some v -> (
+        match int_of_string_opt v with
+        | Some n when n >= 0 -> n
+        | _ ->
+            prerr_endline
+              (Printf.sprintf
+                 "baguette: BAGUETTE_ALLDIFF_T=%S is not a row count (a non-negative \
+                  integer)."
+                 v);
+            exit 2)
+  in
   match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
-  | None | Some "auto" -> Encoding.Auto
-  | Some "pairs" -> Encoding.Pairs
-  | Some "amo" -> Encoding.Amo
+  | None | Some "auto" -> (Encoding.Auto, threshold)
+  | Some "pairs" -> (Encoding.Pairs, threshold)
+  | Some "amo" -> (Encoding.Amo, threshold)
   | Some v ->
       prerr_endline
         (Printf.sprintf
@@ -1500,7 +1519,7 @@ let rest_satisfied () =
 
    Its text is written for a reader who has not read D-0028 (a justification's size is
    proportional to the declared domain width), by the same rule as the warning. *)
-let report_encoding_cost (c : Encoding.cost) =
+let report_encoding_cost config (c : Encoding.cost) =
   prerr_endline
     "stats: encoding cost (M7-T1). Baguette writes every integer variable out as one";
   prerr_endline
@@ -1522,13 +1541,13 @@ let report_encoding_cost (c : Encoding.cost) =
         "stats: %-10s %10d wide   `%s` over %d..%d -- the one to narrow first\n" "widest"
         (hi - lo) x lo hi);
   Printf.eprintf "stats: %-10s %10s        --max-order-width, --width-warn\n" "limits"
-    (Encoding.order_width_limit_string ());
+    (Encoding.order_width_limit_string config);
   (* M7-T8. The two budgets whose exhaustion is exit 5, printed beside the total they
      bound so a reader comparing "ladder + direct" against "budget" is reading two
      numbers in the same units, on adjacent lines. *)
   Printf.eprintf
     "stats: %-10s %10s        --max-encoding-clauses (bounds ladder+direct)\n" "budget"
-    (Encoding.encoding_budget_string ());
+    (Encoding.encoding_budget_string config);
   Printf.eprintf "stats: %-10s %10s        --max-heap-mb (MB of OCaml heap)\n" "heap"
     (Encoding.heap_limit_string ());
   (* How many variables went on the bits encoding (M8-bits-encoding-T2, D-0130 section
@@ -1538,7 +1557,7 @@ let report_encoding_cost (c : Encoding.cost) =
   Printf.eprintf
     "stats: %-10s %10d vars   bits-encoded (--bits-above %s); held back: %s\n" "bits"
     c.Encoding.c_bits_vars
-    (Encoding.bits_above_string ())
+    (Encoding.bits_above_string config)
     (match c.Encoding.c_held_back with
     | [] -> "none"
     | hs -> String.concat ", " (List.map (fun (f, n) -> Printf.sprintf "%s: %d" f n) hs));
@@ -1751,15 +1770,15 @@ let report_stats (st : Search.stats) ~exhausted =
   Printf.eprintf "stats: %-10s %10d cls    %s\n" "learned" st.Search.n_learned
     "1UIP clauses derived and put on the page, level 0 (M2-L3, D-0044 fork ii)";
   Printf.eprintf "stats: %-10s %10d asks   %s\n" "later"
-    !Baguette_core.Reason.materialisations
+    Baguette_core.Counters.c.materialisations
     "deferred reasons materialised (D-0124): trace once per entry, 1UIP, and the closure";
   Printf.eprintf "stats: %-10s %10d memos  %s\n" "cites"
-    !Baguette_core.Analysis.memo_entries
+    Baguette_core.Counters.c.memo_entries
     (Printf.sprintf
        "citation memos built for the decision closure (M7-T27 a3), %d ints = %.1f MB in \
         all"
-       !Baguette_core.Analysis.memo_ints
-       (float_of_int !Baguette_core.Analysis.memo_ints *. 8. /. 1048576.));
+       Baguette_core.Counters.c.memo_ints
+       (float_of_int Baguette_core.Counters.c.memo_ints *. 8. /. 1048576.));
   Printf.eprintf "stats: %-10s %10d cls    %s\n" "convertible" st.Search.n_converts
     "...of which Learned.to_linear_row would accept, i.e. could propagate. MEASURED ONLY";
   Printf.eprintf "stats: %-10s %10s        %s\n" "retention"
@@ -1981,13 +2000,13 @@ let report_engine_counters ?families (c : Engine.counters) ~nodes =
      changes they made. I-P6 (M6-T19): a pass photographs the store once and makes
      every deduction from that one snapshot. Before M6-T19 a pass restarted after every
      pruning, so passes = deductions + calls. *)
-  let pc = Baguette_core.Propagator.pass_counters in
+  let pc = Baguette_core.Counters.c in
   Printf.eprintf
     "stats: %-10s %10d snaps  passes of alldiff/cumulative/gcc/element, one snapshot \
      each (M6-T19, I-P6)\n"
-    "passes" pc.Baguette_core.Propagator.passes;
+    "passes" pc.Baguette_core.Counters.passes;
   Printf.eprintf "stats: %-10s %10d chgs   ...domain changes those passes made\n"
-    "deductions" pc.Baguette_core.Propagator.deductions;
+    "deductions" pc.Baguette_core.Counters.deductions;
   Printf.eprintf "stats: %-10s %10d wakes  watcher wakes delivered to the queue\n" "wakes"
     c.Engine.c_wakes;
   Printf.eprintf "stats: %-10s %10d wakes  ...dropped by the M2-T5 trigger mask\n"
@@ -2133,25 +2152,39 @@ let solve opts (m : Model.t) =
      uncaught exception with the body half-written: the .opb is INCOMPLETE then anyway
      (the warning of [exit_out_of_resource]), and the body should not outlive it. The
      same holds for the --e2e prefix file. *)
-  (match opts.proof_prefix with
-  | Some prefix ->
-      let rows = prefix ^ ".opb.rows" in
-      Encoding.row_sink := Encoding.Stream_rows_to rows;
-      at_exit (fun () ->
-          if Sys.file_exists rows then try Sys.remove rows with Sys_error _ -> ());
-      if opts.e2e then (
-        let pre = prefix ^ ".e2e-prefix" in
-        Encoding.e2e_request := Some pre;
+  let row_sink, e2e_request =
+    match opts.proof_prefix with
+    | Some prefix ->
+        let rows = prefix ^ ".opb.rows" in
         at_exit (fun () ->
-            if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ()))
-  | None -> Encoding.row_sink := Encoding.Discard_rows);
-  Encoding.alldiff_rows := alldiff_rows ();
-  (* D-0290: the .opb's reader comments, under the same switch as the .pbp's. *)
-  Encoding.opb_comments := opts.proof_comments;
-  let compiled = Timing.phase "compile" (fun () -> Compile.compile m) in
+            if Sys.file_exists rows then try Sys.remove rows with Sys_error _ -> ());
+        let e2e_request =
+          if opts.e2e then (
+            let pre = prefix ^ ".e2e-prefix" in
+            at_exit (fun () ->
+                if Sys.file_exists pre then try Sys.remove pre with Sys_error _ -> ());
+            Some pre)
+          else None
+        in
+        (Encoding.Stream_rows_to rows, e2e_request)
+    | None -> (Encoding.Discard_rows, None)
+  in
+  let alldiff_rows, alldiff_threshold = alldiff_rows () in
+  let encoding_config =
+    {
+      opts.encoding with
+      Encoding.row_sink;
+      e2e_request;
+      alldiff_rows;
+      alldiff_threshold;
+      (* D-0290: the .opb's reader comments, under the same switch as the .pbp's. *)
+      opb_comments = opts.proof_comments;
+    }
+  in
+  let compiled = Timing.phase "compile" (fun () -> Compile.compile ~encoding_config m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in
-  if opts.stats then report_encoding_cost (Encoding.cost encoding);
+  if opts.stats then report_encoding_cost encoding_config (Encoding.cost encoding);
   (* The MiniZinc case of [default_proof_prefix] names a file the user never typed, so
      say where it is. Printed after the model is read, so a refused model names no file
      it did not write. *)
@@ -2770,7 +2803,7 @@ let () =
              past the width limit in force, which is %s (D-0041, I-X8; M7-T1 made it an \
              option, default none).\n"
             x lo hi
-            (Encoding.order_width_limit_string ());
+            (Encoding.order_width_limit_string opts.encoding);
           prerr_endline
             "  lib/flatzinc/compile.ml checks every declared width against that same \
              limit and";

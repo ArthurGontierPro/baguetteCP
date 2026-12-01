@@ -16,6 +16,7 @@
    D-0010 shows is the one a green suite can otherwise miss entirely. *)
 
 module Domain = Baguette_core.Domain
+module Counters = Baguette_core.Counters
 module Store = Baguette_core.Store
 module Var = Baguette_core.Var
 module Explanation = Baguette_core.Explanation
@@ -62,7 +63,10 @@ let () = Mem_guard.install ()
    rungs, ladder rows and order-encoding counts -- which stopped being the default when
    D-0199 made it `--bits-above 0`. Pinned before any test runs, so every scene keeps the
    encoding it was measured on; a bits test sets its own W and restores this one. *)
-let () = Baguette_proof.Encoding.bits_above := None
+let () =
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = None })
+
 let failures = ref 0
 
 (* Stands in for "some earlier derivation already established this", which is what
@@ -6737,7 +6741,7 @@ let quiet_random_scene rnd =
 let test_alldiff_quiet_random () =
   let rnd = Random.State.make [| 235 |] in
   let bad = ref 0 in
-  Alldiff.quiet_skips := 0;
+  Counters.c.quiet_skips <- 0;
   for _ = 1 to 400 do
     if not (quiet_random_scene rnd) then incr bad
   done;
@@ -6746,9 +6750,9 @@ let test_alldiff_quiet_random () =
        "alldiff (g) D-0235: over 400 random scenes stage 1 with the quiet-bounds skip \
         prunes exactly what it prunes without it, trail entry for trail entry (%d passes \
         skipped, %d scenes disagreeing)"
-       !Alldiff.quiet_skips !bad)
+       Counters.c.quiet_skips !bad)
     (!bad = 0);
-  check "alldiff (g) D-0235: the scenes exercise the skip" (!Alldiff.quiet_skips > 100)
+  check "alldiff (g) D-0235: the scenes exercise the skip" (Counters.c.quiet_skips > 100)
 
 (* ------------------------------------------- (h) THE HALL-FREE TEST (D-0242) *)
 
@@ -7182,7 +7186,7 @@ let test_regin_random_proofs () =
       for i = 0 to n - 1 do
         let src, coeffs, rhs, doms = regin_random_src rnd in
         let file = Printf.sprintf "sweep%d" i in
-        let deep_before = !Alldiff.deep_hole_cancels in
+        let deep_before = Counters.c.deep_hole_cancels in
         let outcome, opb, pbp, _, text, _ = alldiff_conclusion_kind dir ~file src in
         let want = regin_brute doms coeffs rhs in
         (match outcome with Search.Unsat -> incr unsat | _ -> incr sat);
@@ -7210,7 +7214,7 @@ let test_regin_random_proofs () =
           let out = really_input_string ic (in_channel_length ic) in
           close_in ic;
           bad_proof := (src, String.trim out) :: !bad_proof);
-        if !Alldiff.deep_hole_cancels > deep_before then incr deep_hole;
+        if Counters.c.deep_hole_cancels > deep_before then incr deep_hole;
         Sys.readdir dir
         |> Array.iter (fun f -> try Sys.remove (Filename.concat dir f) with _ -> ())
       done;
@@ -9900,10 +9904,13 @@ let test_table_veripb () =
   let dir = Filename.temp_file "baguette_table" "" in
   Sys.remove dir;
   Sys.mkdir dir 0o700;
-  let saved = !Baguette_proof.Encoding.bits_above in
+  let saved =
+    (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
+  in
   List.iter
     (fun (enc, bits) ->
-      Baguette_proof.Encoding.bits_above := bits;
+      Baguette_proof.Encoding.For_tests.update_default (fun c ->
+          { c with Baguette_proof.Encoding.bits_above = bits });
       let solve file src = regular_solve dir ~file:(file ^ "_" ^ enc) src in
       let _, outcome, opb, pbp = solve "table_holes" table_holes_src in
       check
@@ -9926,7 +9933,8 @@ let test_table_veripb () =
         ~name:(Printf.sprintf "table (%s): the chained scene's refutation verifies" enc)
         ~build:(fun _ -> (opb, pbp)))
     [ ("order", None); ("bits", Some 0) ];
-  Baguette_proof.Encoding.bits_above := saved
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = saved })
 
 (* The test/models/table_*.fzn under BAGUETTE_DEBUG=1, through member's child (it solves
    any file): every D-0026 agreement check, every honoured idempotence claim. *)
@@ -10221,10 +10229,13 @@ let test_circuit_veripb () =
   let dir = Filename.temp_file "baguette_circuit" "" in
   Sys.remove dir;
   Sys.mkdir dir 0o700;
-  let saved = !Baguette_proof.Encoding.bits_above in
+  let saved =
+    (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
+  in
   List.iter
     (fun (enc, bits) ->
-      Baguette_proof.Encoding.bits_above := bits;
+      Baguette_proof.Encoding.For_tests.update_default (fun c ->
+          { c with Baguette_proof.Encoding.bits_above = bits });
       let solve file src = regular_solve dir ~file:(file ^ "_" ^ enc) src in
       let _, outcome, opb, pbp = solve "circuit_sat" circuit_sat_src in
       check
@@ -10257,7 +10268,8 @@ let test_circuit_veripb () =
             ~build:(fun _ -> (opb, pbp)))
         [ ("root_unsat", [ 1; 2; 3 ]); ("noroot_unsat", [ 4; 5; 6 ]) ])
     [ ("order", None); ("bits", Some 0) ];
-  Baguette_proof.Encoding.bits_above := saved
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = saved })
 
 (* The test/models/circuit_*.fzn under BAGUETTE_DEBUG=1, through member's child (it
    solves any file): every D-0026 agreement check, every advisor answer (I-P7). *)
@@ -10896,9 +10908,16 @@ let ne_conflict_src =
    solve :: int_search([k,x,y], input_order, indomain_min, complete) satisfy;\n"
 
 let with_bits bits f =
-  let saved = !Baguette_proof.Encoding.bits_above in
-  Baguette_proof.Encoding.bits_above := bits;
-  Fun.protect ~finally:(fun () -> Baguette_proof.Encoding.bits_above := saved) f
+  let saved =
+    (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
+  in
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = bits });
+  Fun.protect
+    ~finally:(fun () ->
+      Baguette_proof.Encoding.For_tests.update_default (fun c ->
+          { c with Baguette_proof.Encoding.bits_above = saved }))
+    f
 
 (* (a) Driven by hand: decide k <= 1 at level 1 and look at the conflict. *)
 let ne_conflict_at ~title =
