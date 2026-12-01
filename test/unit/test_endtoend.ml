@@ -3683,20 +3683,31 @@ let test_d0278_poll () =
         in
         (rc, read_file (file "out"), read_file (file "err"))
       in
-      (* K = 1: the first ask, inside the root's first propagator loop that polls; K = 8
-         with the proof and 3 without: inside the first conflict's 1UIP walk (measured on
-         this model; since D-0299 [Justify] asks between the lines it writes, under the
-         proof only, so the walk's K is not the same in both modes). *)
+      (* K = 1: the first ask, inside the root's first propagator loop that polls. For the
+         first conflict's 1UIP walk, the smallest K whose stop lands there: how many asks
+         come before the walk depends on every polling site (D-0299 added the lines of a
+         derivation and of a trace entry, under the proof only), so it is searched for,
+         in each mode, rather than pinned. *)
       List.iter
-        (fun (k_proof, k_noproof, at) ->
+        (fun (k_fixed, at) ->
           List.iter
             (fun proof ->
-              let k = if proof then k_proof else k_noproof in
               let flags =
                 if proof then Printf.sprintf "--time-limit 1000 --proof %s" (file "p")
                 else "--time-limit 1000 --no-proof"
               in
-              let rc, o, e = run (Printf.sprintf "BAGUETTE_TEST_POLL=%d" k) flags in
+              let attempt k = (k, run (Printf.sprintf "BAGUETTE_TEST_POLL=%d" k) flags) in
+              let k, (rc, o, e) =
+                match k_fixed with
+                | Some k -> attempt k
+                | None ->
+                    let rec find k =
+                      let ((_, (_, _, e)) as r) = attempt k in
+                      if k >= 64 || m6_says e (Printf.sprintf " at=%s " at) then r
+                      else find (k + 1)
+                    in
+                    find 1
+              in
               let what =
                 Printf.sprintf "D-0278 (K=%d, %s)" k
                   (if proof then "proof" else "no proof")
@@ -3721,7 +3732,7 @@ let test_d0278_poll () =
                   (vrc = 0 && m6_says vout "VERIFIED NO CONCLUSION");
                 if vrc <> 0 then print_endline vout))
             [ true; false ])
-        [ (1, 1, "propagation"); (8, 3, "analysis") ];
+        [ (Some 1, "propagation"); (None, "analysis") ];
       (* Without --time-limit the knob stops nothing: the run answers as it always did. *)
       let rc, o, e = run "BAGUETTE_TEST_POLL=1" "--no-proof" in
       let rc0, o0, _ = run "" "--no-proof" in

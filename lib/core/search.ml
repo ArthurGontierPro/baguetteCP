@@ -2799,6 +2799,11 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
         ~break_ladder:cfg.test_hooks.break_ladder_mult ~reduction:cfg.reduction
         ~criterion:cfg.pb_criterion
     with
+    | exception Baguette_proof.Deadline.Stop ->
+        (* D-0299: a lift polled inside its fold over the row ([Ladder.lift]); the analysis
+           has written nothing. *)
+        stats.stopped_in_analysis <- true;
+        raise Limit_hit
     | Pb_analysis.Fallback f ->
         stats.n_pb_fallback <- stats.n_pb_fallback + 1;
         if List.length stats.pb_fallback_rev < pb_reason_cap then
