@@ -1161,9 +1161,9 @@ end
    The slack counter ([slack], D-0300)
    ---------------------------------------------------------------------------
 
-   The classical alternative of PB solvers (the slack/counter propagation of Chai and
-   Kuehlmann's Galena and of RoundingSat, Elffers and Nordstrom IJCAI 2018: a constraint
-   is looked at only when its slack falls below its largest unassigned coefficient). A
+   COUNTER propagation of PB solvers (Devriendt, "Watched Propagation of 0-1 Integer Linear
+   Constraints", CP 2020, doi 10.1007/978-3-030-58475-7_10: the slack kept as literals are
+   assigned, the constraint looked at when it falls below the largest open coefficient). A
    backtracking counter must be undone with the trail, which this module refuses (the
    header's "No state across calls"); here it is never undone, it is THROWN AWAY: every
    number below is relative to the trail as it stood when the last run ended, and is read
