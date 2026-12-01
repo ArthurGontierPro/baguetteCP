@@ -40069,3 +40069,102 @@ base on its five lines; `diff_lane.sh --tier all -j 4` 393 of 393 equal the refe
 
 **Revert**: `git revert` of `3bb37b57` (stage 3), `ab7634f4` (counters), `4366e1e5` (configuration);
 each stands alone in that order.
+
+## D-0299  M11-complexity-T19: the stop asked inside one trace entry's lines. Measured first: on current main the worst time between two asks of the stop, with the proof, was 8.8 s inside one trace entry on black-hole_14 (21 gaps over 2 s) and 6.6 s on black-hole_16, so it still mattered after D-0216. Now the trace asks between the lines of one entry and per settled fact, `Justify` before each node of a derivation it writes, and a stop there leaves as the trace's own stop: black-hole_14's worst gap 8.8 -> 1.0 s. Without a limit the same bytes (both diff lanes equal); with one, no proof rejected
+
+**Status**: DONE on `wave146-tracestop` (agent-deadline, 2026-12-01, fataepyc-06), cut from main `82518e0f`, not
+merged. Work and probes in `/scratch/arthur/t19-work/`. Not `[AUTONOME]`: no default, normative sentence or
+`Explanation.t` changes.
+
+### 1. The measurement (method, and main's numbers)
+
+A probe build (never committed, `probe_t19.py`): every ask of the search's stop is labelled with its site (`node` at a
+node's entry, `engine` every 128 propagator runs, `trace` per trail entry, `pb` per PB elimination, `probe`, and `poll`
+for D-0278's `Deadline.poll`), and bin/main.ml's clock closure, which every ask goes through, records the time since
+the previous ask, the pair of sites around the longest gap, and how many gaps passed 0.25, 0.5, 1 and 2 s per pair. A
+second probe adds marks between the trace and PB analysis (`probe_marks.py`). Each instance once, with the proof, `-t 300`,
+16 GiB, `--max-heap-mb 8192`, MemoryMax 32G, the proof deleted after the run, the big ones one at a time.
+
+| instance | main `82518e0f` | final |
+|---|---|---|
+| black-hole_14 | 8.8 s (`trace->trace`), 21 over 2 s; ends 300.4 s, `at=trace fired=300.04s` | 1.0 s (`poll->m-learn-at`), 0 over 2 s; ends 300.4 s, `at=trace fired=300.00s` |
+| black-hole_16 | 6.6 s (`trace->trace`), 13 over 2 s; ends 301.3 s, `killed signal=time-limit` | 0.5 s (`m-sc->m-learn-at`), 0 over 2 s; ends 300.4 s, `at=trace fired=300.00s` |
+| magc_n40 | 4.1 s (`trace->trace`), 8 over 2 s; ends 302.8 s, `killed signal=time-limit` | 2.5 s (`trace->poll`), 4 over 2 s; ends 303.7 s, `killed signal=time-limit` |
+| liner_tp7_0 | 9.8 s (`trace->pb`), 2 over 2 s; ends 301.7 s, `killed signal=time-limit` | 6.3 s (`m-reduced->poll`), 3 over 2 s; ends 301.5 s, `at=trace fired=300.82s` |
+| liner_tp7_10 | 3.3 s (`poll->pb`), 1 over 2 s; ends 191.9 s, `killed signal=heap-budget` | 3.3 s (`poll->m-learn-at`), 1 over 2 s; ends 191.3 s, `killed signal=heap-budget` |
+| liner_tp7_12 | 2.2 s (`poll->pb`), 1 over 2 s; ends 207.4 s, `killed signal=heap-budget` | 2.8 s (`poll->poll`), 5 over 2 s; ends 210.6 s, `killed signal=heap-budget` |
+| crosswords19 | 2.3 s (`poll->poll`), 1 over 2 s; ends 167.6 s, `killed signal=heap-budget` | 2.3 s (`poll->poll`), 1 over 2 s; ends 165.4 s, `killed signal=heap-budget` |
+| mapf_g16_p20 | 1.4 s (`engine->node`), 0 over 2 s; ends 108.8 s, `killed signal=heap-budget` | 1.4 s (`engine->node`), 0 over 2 s; ends 106.1 s, `killed signal=heap-budget` |
+| mapf_g24 | 0.8 s (`engine->node`), 0 over 2 s; ends 254.6 s, `` | 0.9 s (`engine->node`), 0 over 2 s; ends 245.7 s, `` |
+| nmseq_478 | 0.4 s (`trace->trace`), 0 over 2 s; ends 302.1 s, `killed signal=time-limit` | 0.4 s (`trace->trace`), 0 over 2 s; ends 302.0 s, `killed signal=time-limit` |
+
+Main's two long trace gaps are what T19 named: black-hole_14 and black-hole_16 spend up to 8.8 and 6.6 s inside ONE
+trace entry. A profile with call graphs (`perf --call-graph dwarf` at 95 to 115 s) put that time in `Trace.settle_facts`,
+not in `Justify`: a settle over a variable's holes takes each hole's remover's facts and deduplicates them one by one
+(`dedup_add`, `Lit.compare`, the table's hashing), thousands of facts for one line. A first fix that polled only in
+`Justify` (each node written) left the gap at 8.4 s; polling per hole left it at 9.3 s (few holes, each long); per fact,
+it fell to 1.0 s.
+
+The other gaps over 1 s are NOT in the trace, and stay: liner-sf tp7_0's 9.8 s was between the last trace ask and PB
+analysis's first one, which the marks split: 9.6 s from `Retention.reduce` to the start of the elimination loop, that is
+the conflict row (a 22.5 M-rung objective) built and its slack read. Polling the literal lookups of that slack took it
+to 6.3 s; the rest is the row's construction (`Engine.row_of`, engine.ml, another agent's file). tp7_10 and tp7_12
+(3.3, 2.8 s, refused by the heap budget at 190 to 210 s in both builds) are inside the 1UIP walk between its polls, a
+walk over the same rows; mapf g16_p20 (1.4 s) is between an engine ask and a node entry; magc n40 (2.5 s after, 4.1 s
+before) is the start of one trace entry before its first poll (the entry's reason forced). All are wide-row cases, the
+ones lazy order literals (M18-coverage-T9) address; they are measured here and left.
+
+### 2. The rule
+
+The trace's per-entry ask (D-0149) stays; inside an entry `Deadline.poll` (D-0278's shared call) is asked:
+
+- before each claim line of the entry (64 units) and per fact deduplicated by a settle (`dedup_add`, 1 unit);
+- by `Justify.memoized` before each node it writes (256 units: a clock read every 16 nodes), so between the lines of a
+  derivation written ahead of a trace line, of a conflict line, of a bridge;
+- in PB analysis, per literal whose position it looks up (`falsified_at`, 1 unit), and in `Ladder.lift`'s fold per
+  term, weighted by the rungs its chain walks.
+
+A `Deadline.Stop` raised in the trace's loop leaves as `Trace.Stopped` (the writer's level restored, `at=trace`); one
+raised in the conflict line or the bridges lands as the trace's too, one in PB analysis as the analysis's
+(`at=analysis`). The poll now DISARMS itself when it raises (one-shot): what runs after a stop, the stopped run's ending
+and a probe's census, must not be stopped again half way.
+
+Why the page stays valid. A poll is never inside `Writer` (which mints an id and writes its line in one call), so every
+id issued has its line; a stop between two lines leaves every written line whole and RUP where it stands (each rests on
+the model and earlier lines); what is abandoned (the rest of a derivation, the entry's remaining lines, the nogood) was
+never written, so nothing on the page cites it, and nothing is written after the stop but the stopped run's ending,
+which deletes every live id (I-X2's audit passes, as `test_endtoend` checks through veripb) and concludes NONE or BOUNDS.
+A derivation abandoned half way is not cited later because there is no later: the search ends. The nodes `Justify`
+remembered stay remembered on their lines, all of them written.
+
+### 3. Without a limit, the same bytes; the cost
+
+On `b14ba88e` (dev `c21da0de`), `/scratch/arthur/t19-work/g3/`: `dune build --root . bin/ test/`, `check_fmt.sh` and
+`check_test_widths.py` ok; `dune runtest --root . --force` (`ulimit -v 4000000`) 6 345 ok, 0 FAIL; `run_model_tests.sh`
+307 passed, proofs verified; `free_model_tests.sh` 307 passed, 0 failed; `run_scp_tests.sh` 25 passed; determinism 614
+model runs and 8 real-instance runs identical; `diff_lane.sh --tier all -j 6` 393 of 393 equal the reference (stdout,
+every work counter, proof hashes) and `--debug` 377 of 377. Without a limit the poll asks no clock (D-0278) and nothing
+moves. The last commit, `deadline.ml`'s header, is a comment written after these checks;
+the build and `check_fmt.sh` were rerun on it.
+
+Instructions at 3 000 nodes (`perf stat -e instructions:u`, release, main `e0e0df05` against `3cda6ae2` = `8729ec17`,
+one repetition, the same stdout and `.pbp` md5 every time; `costc/cost.txt`): without a limit handball12 +0.01 % with
+`--no-proof`, +0.07 % with the proof; costas13 +0.02 % / +0.10 %; bacp-22 +0.02 % / +0.03 %. With `--time-limit 100000`
+and the proof +0.22 %, +0.29 %, +0.19 %, of which D-0263's tick per proof line under a limit is part (main pays it too and
+the "main" column ran without a limit). The new polls cost under the proof only: the trace and `Justify` write nothing
+under `--no-proof`.
+
+### 4. Tests
+
+`test_endtoend.ml` D-0299 (3 checks): on alldiff_search_unsat, BAGUETTE_TEST_POLL=K for every K from 1 to the first run
+that is not stopped, so a stop at EVERY ask of one run, each point of each derivation and settle among them: every run
+exit 0, a stopped one printing `=====UNKNOWN=====` and claiming nothing, every proof accepted by veripb (NO CONCLUSION,
+or UNSATISFIABLE for the last), and stops at `at=trace` (D-0278 had none there). D-0278's knob test now searches its K for
+the 1UIP walk in each mode (the number of asks before the walk depends on every polling site). The whole model suite
+under the knob (307 models x 12 values of K, `sweep2/`): 3 684 runs, every one exit 0 and every proof accepted, 149 stopped `at=analysis`, 629 `at=propagation`, 756 `at=trace` (the first sweep, before `b14ba88e`, found 149 runs dying on an uncaught `Trace.Stopped`: a trace emitted without a `stop` by the root's conflict or the probe; the trace now re-raises `Deadline.Stop`, which the search lands from anywhere), and no stopped run printed `==========` or UNSATISFIABLE. The fuzz `limit` stream: 2 000 models, seed 2 (the draw of D-0285's check, one chunk at -j 2), 0 disagreements: 1 664 runs stopped with the proof, 476 under --no-proof, every proof checked, nothing claimed by a stopped run (fuzz binary c21da0de = b14ba88e).
+
+### 5. Reverting
+
+`ccbc505c` (Justify, the one-shot poll, the conflict lines' landing, the test), `9ef1ad8f` and `b14ba88e` (the trace's
+polls and how its stop leaves, the lift's poll, D-0278's test), `8729ec17` (PB analysis's lookups). Revert `b14ba88e`
+with `9ef1ad8f`; the others revert alone.

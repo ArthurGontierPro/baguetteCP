@@ -121,6 +121,11 @@ let tick n =
    reason forced inside a propagator's run or when a trace or the walk first reads it,
    before any of its lines). The trace and PB conflict analysis ask the search's stop
    themselves (per trail entry, per elimination, D-0149), the engine every 128 runs.
+   Since D-0299 (M11-complexity-T19), inside one trace entry too: [Justify] before each
+   node it writes (between the lines of a derivation), the trace before each line of an
+   entry and per fact a settle deduplicates, PB analysis per literal it looks up and
+   [Ladder.lift] per term of its fold. A stop between two lines leaves every written line
+   whole, and the poll disarms itself when it raises (below).
 
    WHAT A [Stop] PRODUCES. [Engine.propagate] lets it through after clearing its queue (its
    handler for any exception), and [Search] turns it into [Limit_hit] where it lands: the
