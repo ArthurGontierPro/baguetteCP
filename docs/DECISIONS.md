@@ -40297,3 +40297,184 @@ Base `origin/main` 82518e0f, binary `0faddbc5db5df5f89d976b58ae3352e9`. New `a76
 ### 6. How to revert
 
 Revert the `M22-review-T13:` commits on `wave145-proofpath`.
+## D-0300  M19-config-T16 and T17 continued: the learned PB row's terms indexed by variable (`BAGUETTE_PB_WAKE=new` at main's cost of `all`) and the slack counter (`BAGUETTE_PB_WAKE=slack`, 0.81 / 0.89 of the instructions per node where nothing completes); the probing pass ended after K probes in a row without a failure (`BAGUETTE_PROBE=yield`). Neither passes the rule; no default changes
+
+**Status**: DONE on `wave147-pbwake` (agent-pbwake, 2026-12-01), not merged. Base: origin/main `bf6ad798`. Touches
+`lib/core/prop/pb.ml` (the wake section at the bottom, one field of the pass's scratch and one line of `pass`),
+`lib/core/learned.ml` (one line: `Pb.since_of`), `lib/core/probe.ml` (`yield`, the census fields), `bin/main.ml`
+(usage lines), `test/unit/test_pb.ml`, `test/unit/test_search_strategy.ml`. Scripts and tables `bench/tuning/pbwake/`;
+runs, binaries and tables `/cluster/arthur/baguette-results/pbwake/`. No pinned refusal text changed (neither switch
+has one in `test_endtoend.ml`).
+
+### 1. Why D-0287's `new` cost more than it saved
+
+D-0287's advisor scanned the whole row on every ask, twice, and an ask is a wake (one per trail entry per
+watcher). Measured again on the release binary of main (`bf6ad798`) on D-0287's ten instances at 3 000 nodes
+(`pre.md`): `new` costs 1.51 times the instructions per node of `all` (gm, 0.95 to 2.36), where D-0287 measured
+1.08 to 1.12 on unfinished campaign runs.
+
+### 2. What was built (all in `pb.ml`'s header, "The INDEX" and "The slack counter")
+
+- **The index** (`windex`, built at the first ask of a row, kept in the advisor's record, never under `all`): the
+  row's distinct variables, an open-addressing table from a variable to its position (O(1) expected; a binary
+  search was 8 % of an nfc node), each variable's positive and negative terms sorted by threshold, and the prefix
+  sums of the coefficients along that order. Invariant (checked when built, under `BAGUETTE_DEBUG`): every term
+  once, in the sorted run of its (variable, polarity); the table finds every variable.
+- **`new` through the index**: of the false literals of one polarity on `v` the one falsified LAST is the
+  smallest positive threshold above `hi` (the largest negative one at most `lo`), so "some literal falsified since
+  the run" is a question about that one literal: a binary search per run and at most two history searches.
+  Same answer on every ask (under `BAGUETTE_DEBUG` each answer is compared with D-0287's scan), hence the same
+  bytes: the `.pbp` of `new` equals main's `new` on all ten instances, and `all` equals main's `all`.
+- **`slack`, the counter of PB solvers** (Galena, RoundingSat: look at a constraint only when its slack falls
+  below its largest unassigned coefficient). The row keeps, at the end of each run that reached its fixpoint,
+  the slack and the largest open ladder-effective coefficient (the pass's own numbers at degree > 1, read off
+  the index for a clause, which makes no pass), the history of that moment and each variable's bounds; an ask on
+  `v` adds the coefficients of v's terms falsified since (two prefix sums; nothing when v's bounds are the ones
+  its last ask saw) and wants a run iff the slack so lowered is below that coefficient. The counter is never
+  undone: it is thrown away with the trail (`Store.history_live` false: the answer is `false`'s). Why declining
+  keeps the fixpoint: the header's argument (every bound push is asked, so the count is at least the true fall;
+  a term open now was open then). Measured cost of the layout: a `settle` that read the slack off the index for
+  every row was 10 to 22 % of a triangular node, more than the pass it follows; taking the pass's numbers made
+  triangular n17 0.75 -> 0.57 of `all`.
+
+### 3. The ten instances at 3 000 nodes (`pre.md`, release binaries, `--no-proof`)
+
+| arm | instructions per node / main's `all`, gm (min, max) | learned-row runs per node, e.g. nfc 30_5_12, rcpsp-wet, diameterc |
+|---|---|---|
+| main's `new` | 1.507 (0.953, 2.361) | 136, 88, 459 |
+| `new` (indexed) | 1.024 (0.793, 1.865) | 136, 88, 459 |
+| `slack` | **0.822** (0.572, 1.707) | 31, 17.5, 13.8 (all: 1 589, 332, 611) |
+
+The worst case of both is nfc 18_3_5 (1.86, 1.71): its tree under either narrower wake asks the rows 2.2 times
+as often per node as under `all` (22 M asks against 10 M at 3 001 nodes), so the asks, not the runs, cost.
+
+### 4. The probing census and K (`census.md`)
+
+`root` alone (`BAGUETTE_NODE_LIMIT=1`, `BAGUETTE_PROBE_STATS=1`, which now prints the probe count at each
+failure) on D-0286's 81 instances. Failures do not come early: the longest run of probes without a failure before
+the last failure is in the hundreds to thousands (ship-schedule 4Ships 491, cargo 07 437, network_50 4 361), and on
+most instances the budget, not exhaustion, ends the pass. A stop of K, simulated on the recorded sequence (the pass
+is deterministic up to it):
+
+| K | probes made, median | failed literals kept, median | on the 17 instances `off` solves in under 20 s: probes, failures kept |
+|---|---|---|---|
+| 100 | 0.088 | 0.453 | 0.270, 0.745 |
+| 200 | 0.311 | 0.832 | 0.486, 0.750 |
+| **300** | **0.474** | **0.963** | 0.509, 0.750 |
+| 500 | 0.555 | 1.000 | 0.797, 1.000 |
+
+K = 300 is the knee overall (BAGUETTE_PROBE_YIELD overrides it).
+
+### 5. The campaign
+
+One binary, `470baca8` (`3993ee00898070d83c099937f41fea4f`, release build; `7a08952c` after it changes only the
+usage text). Part A on D-0287's 72 instances: `off`, `offb`, `pw` = `BAGUETTE_PB_WAKE=slack`, `pwt` = `pw` with
+`BAGUETTE_PRIORITY=two`. Part B on D-0286's 81: `off`, `offb`, `root`, `yld` = `BAGUETTE_PROBE=yield`. The 60
+instances of both sets ran `off` and `offb` once. Both modes, 300 s, `--stats --max-heap-mb 8192`,
+`BAGUETTE_DIAG=1`, `MemoryMax=16G`, interleaved (an instance's runs adjacent, arms rotated, modes alternated),
+984 runs, 2026-12-01 03:32 to 06:41 UTC; started with user arthur's solver and checker processes at 48, at most 24
+of mine, the total at a launch at most 83; each run's pidfile holds its `timeout`. 162 proofs VERIFIED, **none
+rejected**, 4 checks killed at the 16 GB scope (ma-path-finding g24_p10_a05, as in D-0286). 1.28 TB of proof written
+and deleted. The campaign ran without `BAGUETTE_PROBE_STATS`; the pass's numbers come from a supplement (section 7).
+
+### 6. Part A: `slack` and `slack` with `two` (`tables.md`)
+
+| arm, no proof / with proof | complete | verified | verified +/- vs `off` (floor 1 / 2) | learned-row runs per node (median) |
+|---|---|---|---|---|
+| `off` | 35 / 23 | 23 | | 121 / 143 |
+| `offb` | 36 / 25 | 25 | +1/-0, +2/-0 | 121 / 149 |
+| `slack` | 36 / 23 | 23 | +2/-1, +2/-2 | 13 / 11 |
+| `slack` + `two` | 36 / 25 | 25 | **+5/-4**, +4/-2 | 3.8 / 3.2 |
+
+Instances both arms complete, ARM / `off`, geometric mean [95 % bootstrap] (n, same tree), then instructions per
+node on instances neither completes:
+
+| arm | no proof: wall | instructions | nodes | with proof: wall | instructions | nodes | instr/node, neither complete: no proof / proof |
+|---|---|---|---|---|---|---|---|
+| `offb` | 0.991 (35, 35) | 1.000 | 1.000 | 1.010 (23, 23) | 1.000 | 1.000 | 0.998 / 1.005 |
+| `slack` | 0.891 [0.72, 1.05] (34, 21) | **0.885 [0.73, 1.02]** | 0.951 | 0.885 [0.68, 1.05] (21, 13) | **0.865 [0.68, 1.01]** | 0.913 | **0.806 [0.717, 0.896]** / **0.886 [0.821, 0.947]** |
+| `slack` + `two` | 0.842 [0.56, 1.21] (31, 13) | 0.808 [0.55, 1.12] | 0.934 | 0.778 [0.47, 1.25] (21, 11) | 0.771 [0.48, 1.23] | 0.896 | 0.787 [0.701, 0.878] / 0.872 [0.806, 0.938] |
+| `slack` + `two` / `slack` | 0.981 | 0.961 | 1.018 | 0.923 | 0.950 | 0.989 | 0.997 / 1.007 |
+
+For comparison, D-0287 on the same 72 instances: `new` per node 1.125 / 1.076 (dearer), solved 0.953 / 0.903;
+`two` per node 0.842 / 0.911.
+
+The rule: `slack` loses nothing beyond the floor in either mode, and its solved-instance gm is under 0.97 in both
+(0.885 / 0.865) but the 95 % interval reaches 1.02 / 1.01: **not a candidate**, by the width of the interval
+(34 and 21 instances, 13 and 8 of them on another tree). `slack` + `two` loses 4 verified answers without proof
+against a floor of 1, and its intervals are wider: not a candidate.
+
+
+### 7. Part B: `yield` (K = 300) beside `root` (`tables.md`, `supp.md`)
+
+| arm, no proof / with proof | complete | verified | verified +/- vs `off` (floor 1 / 2) |
+|---|---|---|---|
+| `off` | 42 / 29 | 28 | |
+| `offb` | 43 / 31 | 30 | +1/-0, +2/-0 |
+| `root` | 42 / 28 | 27 | +3/-3, +2/-3 |
+| `yield` | 42 / 30 | 29 | +2/-2, +2/-1 |
+
+| pair | no proof: instructions, both complete (n) | nodes | instr/node, neither complete | with proof: instructions (n) | nodes | instr/node, neither complete |
+|---|---|---|---|---|---|---|
+| `root` / `off` | 1.083 [0.72, 1.58] (39) | 0.630 | 1.056 [1.00, 1.13] | 0.869 [0.52, 1.36] (26) | 0.466 | 1.032 [0.99, 1.08] |
+| `yield` / `off` | 1.029 [0.80, 1.26] (40) | 0.833 | 1.056 [1.01, 1.12] | 1.031 [0.81, 1.27] (28) | 0.852 | 1.040 [1.01, 1.08] |
+| `yield` / `root` | 0.960 [0.68, 1.44] (40) | 1.323 | 1.001 | 1.182 [0.83, 1.92] (27) | 1.762 | 1.007 |
+
+The campaign ran without `BAGUETTE_PROBE_STATS`, so the pass's own numbers come from a supplement on the same
+binary (`supp.md`, 145 runs): the instances `off` solves in under 20 s rerun under `root` and `yield` with the
+census, and the pass alone (`BAGUETTE_NODE_LIMIT=1`) on the 81 under `yield`, beside section 4's `root`.
+
+| on the instances `off` solves in under 20 s (17 / 15) | share of the run in the pass, median [q1, q3] | pass CPU, median | failed literals, median | instructions / `off`, gm | nodes / `off`, gm |
+|---|---|---|---|---|---|
+| `root`, no proof | 0.617 [0.41, 0.72] | 2.18 s | 113 | 1.666 | 0.479 |
+| `yield`, no proof | 0.203 [0.06, 0.52] | 0.62 s | 14 | 1.471 | 0.873 |
+| `root`, proof | 0.483 [0.24, 0.64] | 2.96 s | 20 | 1.112 | 0.383 |
+| `yield`, proof | 0.184 [0.03, 0.40] | 1.06 s | 14 | 1.348 | 0.955 |
+
+On all 81 (the pass alone, no proof): `root` 1.88 s [1.22, 3.68], 4 844 probes, the budget ending 52 passes;
+`yield` 0.63 s [0.12, 1.83], 580 probes, the stop ending 64. Per instance `yield` / `root`: probes 0.43, failed
+literals 0.96 (median of instances with a failure), pass CPU 0.46.
+
+The rule: `yield` loses 2 verified answers without proof against a floor of 1 and its solved gm is 1.03 in both
+modes: **not a candidate**. `root` (main's) is not one either (-3 / -3).
+
+
+### 8. Conclusions
+
+- **The index makes `new` cost what D-0287 said it would**: main's `new` was 1.51 times `all` per node at 3 000
+  nodes, the indexed `new` 1.02, with the same bytes. It was not put in the campaign because `slack` dominates it
+  (0.82 on the same ten instances, a fifth to a tenth of `new`'s runs).
+- **`slack` makes the learned PB row pay where nothing completes**: 0.81 of the instructions per node without
+  proof and 0.89 with, both intervals below 1, no verified answer lost beyond the floor, the learned rows running
+  about ten times less (13 runs per node against 121). On solved instances the gain is the same size (0.885,
+  0.865) but the free search's tree perturbation (13 of 34 and 8 of 21 trees change) spreads the ratios, and the
+  interval reaches 1.02 / 1.01, so the rule as fixed does not pass. It is the arm worth the 400-instance held-out
+  comparison (D-0267's protocol, `off`, `offb`, `slack`), where n closes the interval; that is the coordinator's
+  decision. `two` on top adds nothing per node (1.00) and costs 4 answers without proof.
+- **The yield stop cuts the pass, and with it what the pass was for.** On the instances solved in under 20 s it
+  takes the pass from 62 % of the run to 20 % (from 48 % to 18 % with proof), but the failures there keep coming
+  after long runs of survivors (section 4), so the stop keeps 14 failed literals where `root` finds 113 and the
+  node saving falls from 0.48 to 0.87. The net is 1.47 times `off`'s instructions instead of 1.67 without proof,
+  and worse than `root` with proof (1.35 against 1.11). A count of dry probes is the wrong signal for probing on
+  these models; what would make probing pay is not measured here (the shape of the census suggests ordering the
+  probes, D-0286's `degree` did not help, or probing only the side of a bound that failed before).
+- No default changes. `BAGUETTE_PB_WAKE=slack` and `BAGUETTE_PROBE=yield` stay as switches.
+
+### 9. Checks
+
+On `470baca8` (the campaign's code), `bench/tuning/pbwake/checks.sh`: `dune build --root . bin/ test/` clean;
+`check_fmt.sh` clean; `check_test_widths.py` no wide domain; `dune runtest --root . --force` under 4 GB 6 499 ok,
+0 FAIL, peak RSS 180 MB (the new checks: `test_pb.ml`'s 1 500 random rows, 11 116 asks, the indexed asks equal to
+the scans and every declined `slack` ask a run that changes nothing, three mutations of the counter caught (the decline test, the open sum, the prefix count);
+`test_search_strategy.ml`'s yield stop over K = 0 to 6 on four models, proofs verified); `run_model_tests.sh` 307
+passed; `free_model_tests.sh` 307 passed, 0 failed; `check_determinism.sh` 614 model runs and 8 instance runs
+identical; `diff_lane.sh --tier all -j 6` 393 of 393 and `--debug` 377 of 377 runs equal to the reference (not
+re-recorded). With `BAGUETTE_DEBUG=1` (every declined wake re-run by the engine's I-P7 check, the index compared
+with the scan): `run_model_tests.sh` and `free_model_tests.sh` 307 and 307 under `slack` and under `new`,
+`free_model_tests.sh` 307 under `slack` with `two`, `run_model_tests.sh` 307 under `yield` with K = 1; with K = 200
+(the whole pass on these models) 301 passed and 6 printed another sequence of solutions (argmin_opt, argsort_opt,
+bits_search_sat, count_rel_sat, opt_max_sat, opt_min_sat), the same 6 as `BAGUETTE_PROBE=root` on the same code:
+a property of probing (other root domains, another first solution), every proof verified. On `7a08952c` (usage
+text): build clean, runtest 6 499 ok, 0 FAIL, peak 180 MB, `run_model_tests.sh` 307 passed.
+**Revert**: `git revert` of the `M19-config-T16`/`T17` commits of `wave147-pbwake`; with both switches unset nothing
+moves (`all` and `off` are byte-identical to main: the ten `.pbp` above, the diff lane, determinism).
