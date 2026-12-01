@@ -41161,8 +41161,8 @@ printing `==========` or UNSATISFIABLE.
 The four instances stopped by a real limit with the proof kept (`real1/`), limits placed in the windows of the gaps
 above: crosswords 19.05 at 100 s ended by the backstop inside one step (`killed signal=time-limit`, wall 104.2 s) and its proof
 is VERIFIED BOUNDS. tp7_0 at 135 s stopped `at=analysis`, fired at 139.42 s, that is inside the 5.4 s that remain; its
-proof is 2.3 GB and veripb was still reading it after 30 minutes at 14 GB when this record was written, so nothing is
-claimed for it (the verdict lands in `/scratch/arthur/wt-stop-runs/real1/liner_tp7_0.res`). tp7_10 at 168 s stopped
+proof is 2.3 GB and veripb accepts it (VERIFIED BOUNDS 0 <= obj <= 346429, over 30 minutes, 14 GB).
+tp7_10 at 168 s stopped
 `at=analysis`, fired at 168.39 s, and tp7_12 at 150 s `at=trace`, fired at 150.11 s; veripb was killed by the 32 GiB
 memory cap after 2.6 minutes on each of these two proofs (5.1 and 4.1 GB), so they are not checked. Since the large
 proofs are out of the checker's reach under the cap, the diff lane's corpus was run under real limits (`limits/`): 25
