@@ -40069,3 +40069,140 @@ base on its five lines; `diff_lane.sh --tier all -j 4` 393 of 393 equal the refe
 
 **Revert**: `git revert` of `3bb37b57` (stage 3), `ab7634f4` (counters), `4366e1e5` (configuration);
 each stands alone in that order.
+
+## D-0287  [AUTONOME] M19-config-T16: two propagation classes (`BAGUETTE_PRIORITY=two`: globals and learned PB rows after the FIFO of the others) and the wake of a learned PB row (`BAGUETTE_PB_WAKE=all|false|new`). `two` keeps the cheaper node of the globals and drops the extra cheap runs; the narrower wake is exact in its fixpoint but not in its order and costs more than it saves as built. Neither passes the rule; no default changes
+
+**Status**: DONE on `wave132-classes` (agent-diag, 2026-12-01), not merged. Base: origin/main `08ef2ce9`, then
+merged with `90533d93` (D-0295, D-0296, D-0297: the queue change kept on top of main's engine, the three new counters
+in `Counters`). Touches `lib/core/engine.ml` (the class map and the two-queue loop), `lib/core/prop/pb.ml` (the wake
+advisors), `lib/core/learned.ml` (which module a learned row is packed with), `lib/core/store.mli`
+(`history_live`, one line), `lib/core/counters.ml` (three fields), `bin/main.ml` (usage text),
+`test/unit/test_engine.ml`, `test/unit/test_pb.ml`, `test/unit/test_endtoend.ml` (the pinned refusal of
+`BAGUETTE_PRIORITY=bogus` now names `two`). Scripts and tables `bench/tuning/classes/`; runs and binaries
+`/cluster/arthur/baguette-results/classes-d0287/`.
+
+### 1. `BAGUETTE_PRIORITY=two`
+
+D-0283 section 4: under `classes` a node is 10 to 22 % cheaper where a global runs (deferring it), and up to 11 %
+dearer where none does, because `Cheap` before `Row` multiplies the cheap runs. `two` keeps the first and drops the
+second: instances of class `Learned_row` and `Global` wait in one deferred queue, every other instance runs in
+EXACTLY the FIFO's order (`Engine.propagate`'s `loops`: the seed in id order, a deferred seed queued with its mark;
+then the FIFO; the deferred queue runs one instance only when the FIFO is empty, and what it wakes goes to the FIFO
+first). `classes` is untouched, so D-0246, D-0252, D-0267 and D-0283 stay reproducible. Checked: a first version
+that reused the four-class loop with a two-entry map changed the proof of 22 of the 177 test models that post no
+global, because that loop queues every seed before running any (a wake of a pending seed is then deduplicated, where
+the FIFO marks it); with the FIFO's own loop the models without a global or a learned PB row are byte-identical to
+`off` (`test_engine.ml`: the logged order with the deferred instance removed is `off`'s). Soundness is D-0246's
+argument (each pruning carries its own justification; the loop ends only with every queue empty).
+
+### 2. Why learned PB rows run 22.8 times a node, and a narrower wake
+
+A learned PB row declares BOUNDS and no advisor, so it is woken by every bound move of every variable it names, in
+either direction, past any threshold. A run can change something only when a literal of the row has become false
+since its last run (the slack falls only then; a run ends at its own fixpoint). Counted with
+`BAGUETTE_PB_WAKE_DIAG=1` on the ten held-out instances where learned rows run most (3 000 nodes, `pbwake.md`):
+of the wakes delivered under the default, a literal of the row on the moved variable is false in 29 to 95 % (nfc
+51 %, city-position 29 %), and one was falsified SINCE the row's last run in only 3 to 63 % (city-position 3 %, nfc
+30_5_12 7 %, nfc 18_3_5 16 %, triangular 27 to 30 %, mknap 56 %, diameterc-mst 63 %). The rest are the wakes a run
+cannot use: a move of a variable whose literals are all open or true, or a further move past a literal already false.
+
+`BAGUETTE_PB_WAKE` gives the row an advisor (I-P7):
+- `false`: wanted iff a literal of the row on `v` is false now. It cannot tell an old falsification from a new one,
+  so on nfc it declines half the asks but runs fall only 14 to 23 %.
+- `new`: wanted iff a literal on `v` is false now AND the entry that made it false (`Store.hi_below`,
+  `Store.lo_at_least`) is at or after the start of the row's last run, while the trail still holds that start
+  (`Store.history_live`, added to the interface with a one-line contract; otherwise as `false`). The row is packed as
+  `Pb.Learned_pb_since`, which records the history at each run. Learned-row runs per node at 3 000 nodes: nfc 30_5_12
+  1 589 -> 136, nfc 18_3_5 891 -> 222, city-position 389 -> 14, rcpsp-wet j60 332 -> 88, triangular 566 -> 346.
+
+**Exact?** The FIXPOINT is the same (I-P7: every literal falsified since the last run is asked yes at the change that
+falsified it, so a declined run would find the slack it found). Checked under `BAGUETTE_DEBUG=1`, whose
+`check_advise` re-runs every declined wake and raises if it moves anything: `run_model_tests.sh` 307 passed and
+`free_model_tests.sh` 307 passed under `new`, every proof verified, no invariant fired; `test_pb.ml` pins the
+advisor's answers (falsified after the last run, before it, a literal turned true, a trail unwound below the run's
+start). The ORDER is not the same: the engine queues an instance at the first wake it accepts, which the advisor can
+move later, so the proof bytes differ on all 10 instances of `pbwake.md` and the printed solutions on 4. Hence a switch,
+default `all`, every byte as before.
+
+### 3. The campaign
+
+72 held-out instances (D-0283's 60 plus the 12 where learned rows ran most under D-0267's `off`), five arms (`off`,
+`offb`, `cls` = `classes`, `two`, `new` = `BAGUETTE_PB_WAKE=new`), `--no-proof` and with proof, 720 runs,
+interleaved as D-0267, 300 s, `--stats --max-heap-mb 8192`, `BAGUETTE_DIAG=1` in every arm, `MemoryMax=16G`. Started
+only once user arthur's solver and checker processes were under 60 (2026-11-30 22:50 UTC, beside D-0292's and D-0294's
+campaigns), at most 20 at once, a launch held at 87; each run's pidfile holds the PID of the `timeout` that runs it
+(`pidexec.sh`, exec'd, because `systemd-run` expands `$` in its arguments). Finished 2026-12-01 01:25 UTC. Binary
+`0ada975d` (`0ada975df1c64b8b4c651a8defe68a97`), the release build of `2390d42f` (before the merge with `90533d93`,
+which D-0295 to D-0297 state byte-identical). 115 proofs VERIFIED, none rejected, 1 check timed out (pentominoes 07,
+`offb`). 0.90 TB of proof written and deleted.
+
+| arm, no proof / with proof | complete | verified | verified +/- vs `off` | learned-row runs/node (median) |
+|---|---|---|---|---|
+| `off` | 35 / 23 | 23 | | 121 / 133 |
+| `offb` | 35 / 24 | 23 | +0/-0, +0/-0 | 121 / 137 |
+| `classes` | 34 / 21 | 21 | +7/-8, +3/-5 | 41 / 28 |
+| `two` | 35 / 27 | 27 | +5/-5, **+6/-2** | 30 / 31 |
+| `new` | 32 / 21 | 21 | +0/-3, +0/-2 | 52 / 39 |
+
+Instances both arms complete, ARM / `off`, geometric mean [95 % bootstrap] (n, same tree):
+
+| arm | no proof: wall | instructions | nodes | with proof: wall | instructions | nodes |
+|---|---|---|---|---|---|---|
+| `offb` | 1.025 [1.00, 1.05] (35, 35) | 1.000 | 1.000 | 1.002 (23, 23) | 1.000 | 1.000 |
+| `classes` | 1.240 [0.77, 2.08] (27, 1) | 1.174 | 1.343 | 1.026 (18, 1) | 0.952 | 1.053 |
+| `two` | **0.802 [0.53, 1.17]** (30, 13) | 0.809 [0.56, 1.13] | 0.931 | **0.828 [0.51, 1.31]** (21, 11) | 0.812 [0.52, 1.26] | 0.930 |
+| `new` | 0.935 [0.81, 1.06] (32, 21) | 0.953 [0.84, 1.06] | 0.948 | 0.911 [0.75, 1.07] (21, 14) | 0.903 [0.77, 1.04] | 0.910 |
+| `two` / `classes` | 0.680 [0.47, 0.96] | 0.726 [0.53, 0.98] | 0.724 | 0.784 | 0.829 | 0.823 |
+
+Instructions per node on instances neither completes: `classes` 0.876 / 0.928, **`two` 0.842 [0.771, 0.913] /
+0.911 [0.853, 0.969]**, `new` 1.125 [1.01, 1.26] / 1.076 [1.00, 1.15]. Split by whether a global runs at least once
+per node: `classes` 0.80 / 0.80 with globals and 0.91 / 0.98 without; `two` 0.76 / 0.83 with and 0.83 / 0.95
+without (the learned rows deferred too). Runs per node against `off`: `two` cheap x1.15, row x1.14, learned rows
+x0.31, globals x0.41; `classes` cheap x1.60, row x0.77.
+
+### 4. The rule (the coordinator's, 2026-11-30)
+
+Against `off` in both modes: no verified complete answer lost beyond the `off`/`offb` floor (here 0 in both modes),
+and on instances both solve a geometric-mean wall or instruction ratio under 0.97 with its 95 % interval excluding 1.
+
+| arm | verified lost (floor 0) | best ratio under 0.97 with an interval below 1? | candidate |
+|---|---|---|---|
+| `classes` | -8 / -5 | no (1.17, 0.95, intervals across 1) | no |
+| `two` | -5 / -2 | no (0.80 and 0.81, intervals 0.53 to 1.31) | no |
+| `new` | -3 / -2 | no (0.94, 0.90, intervals to 1.07) | no |
+
+### 5. Conclusions
+
+- **`two` does what D-0283 asked**: the per-node gain of `classes` where globals run is kept (0.76 to 0.83) and
+  the cost where none runs is gone (0.83 to 0.95, where `classes` gave up to 1.11 in D-0283), the learned rows run
+  three times less, and it beats `classes` head to head (instructions 0.73 [0.53, 0.98] without proof). With proof
+  it gains the most verified answers of any arm (+6/-2). It fails the rule because the free search's tree
+  perturbation (17 of 30 solved trees change) spreads the solved-instance ratios over 0.5 to 1.3, so 21 to 30
+  instances cannot pin a 20 % gain, and because any change of tree flips some answers at the 300 s edge on a set
+  chosen for its large moves (the floor of 0 counts no such flip for `offb`, whose trees are identical). The per-node
+  gain on unfinished instances is significant in both modes. Whether that earns `two` a place in the 400-instance
+  held-out comparison, where the interval can close, is the coordinator's decision; on this evidence it is the only
+  one of the three worth it.
+- **`new` is exact in its fixpoint and slower as built**: it removes two thirds of the learned-row runs but its
+  advisor scans the whole row on every ask (twice, plus a binary search), and asks are wakes, so a node costs 8 to
+  12 % more. An index of the row's terms by variable would make an ask O(terms on v); not built.
+- **Not exact in bytes**, so neither the narrower wake nor `two` can be a no-switch change.
+
+**Proposed** (not opened): `two` on the held-out set (D-0267's protocol, `off`, `offb`, `two`); `new` with a
+per-variable term index, measured again before any campaign.
+
+### 6. Checks
+
+On the tip merged with origin/main `90533d93` (`51a7c5fd`, plus the pinned refusal of `test_endtoend.ml`):
+`dune build --root . bin/ test/` clean; `check_fmt.sh` clean; `check_test_widths.py` no wide domain; `dune runtest
+--root . --force` under 4 GB 6 354 ok, 0 FAIL, peak RSS 180 MB (the first run failed one check, D-0295's pinned
+refusal text of `BAGUETTE_PRIORITY=bogus`, which now names `two`: the row was updated, the 141 others are unchanged);
+`run_model_tests.sh` 307 passed; `free_model_tests.sh` 307 passed, 0 failed; `check_determinism.sh` 614 model runs
+and 8 instance runs identical; `diff_lane.sh --tier all -j 8` 393 of 393 and `--debug` 377 of 377 runs equal to the
+reference (not re-recorded). Under `two` and under `new`, with
+`BAGUETTE_DEBUG=1`: `run_model_tests.sh` 307 passed and `free_model_tests.sh` 307 passed each, every proof verified.
+Before the merge (`2390d42f`): runtest 6 352 ok, 0 FAIL, peak RSS 178 MB; models 307; free 307; determinism 614 + 8;
+diff lane 393/393 and debug 377/377 equal to the reference (not re-recorded).
+
+**Revert**: `git revert` of `15229dfc` (`two`), `2390d42f` and `51a7c5fd` (the wake and its counters); with both
+switches unset nothing moves.

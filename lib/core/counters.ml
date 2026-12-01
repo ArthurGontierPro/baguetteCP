@@ -86,6 +86,11 @@ type t = {
   mutable oracle_skipped : int;
   oracle_checked : (string, int) Hashtbl.t;
   oracle_unobliged : (string, int) Hashtbl.t;
+  (* prop/pb.ml, BAGUETTE_PB_WAKE_DIAG (D-0287): asks of a learned row's advisor, those with a
+     literal of the row on the variable false, those with one falsified since its last run *)
+  mutable pb_asks : int;
+  mutable pb_asks_false : int;
+  mutable pb_asks_new : int;
   (* learn.ml: BAGUETTE_MINIMISE_STATS and BAGUETTE_DIAG *)
   min_stats : min_stats;
   min_diag : min_diag;
@@ -118,6 +123,9 @@ let c =
     oracle_skipped = 0;
     oracle_checked = Hashtbl.create 16;
     oracle_unobliged = Hashtbl.create 16;
+    pb_asks = 0;
+    pb_asks_false = 0;
+    pb_asks_new = 0;
     min_stats =
       {
         ms_clauses = 0;
@@ -173,6 +181,9 @@ let reset () =
   c.oracle_skipped <- 0;
   Hashtbl.reset c.oracle_checked;
   Hashtbl.reset c.oracle_unobliged;
+  c.pb_asks <- 0;
+  c.pb_asks_false <- 0;
+  c.pb_asks_new <- 0;
   let s = c.min_stats in
   s.ms_clauses <- 0;
   s.ms_lits <- 0;
