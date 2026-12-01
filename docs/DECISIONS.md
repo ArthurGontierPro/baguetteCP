@@ -40846,3 +40846,106 @@ a property of probing (other root domains, another first solution), every proof 
 text): build clean, runtest 6 499 ok, 0 FAIL, peak 180 MB, `run_model_tests.sh` 307 passed.
 **Revert**: `git revert` of the `M19-config-T16`/`T17` commits of `wave147-pbwake`; with both switches unset nothing
 moves (`all` and `off` are byte-identical to main: the ten `.pbp` above, the diff lane, determinism).
+## D-0304  M19-config-T16: `BAGUETTE_PB_WAKE=slack` on the 400 held-out instances, compare5's protocol and rule. Not a candidate default: net answers +3 / +2, instructions 0.94 [0.88, 0.99] / 0.95 [0.88, 1.01] on solved instances, but solve time 0.97 [0.90, 1.03] / 1.02 [0.93, 1.09]; the gain is where learned PB rows run more than 100 times a node. No default changes
+
+*agent-pbwake, 2026-12-01, branch `wave152-slack400` cut from origin/main `8c6eb08e` (D-0300 merged). Documents and
+campaign scripts, plus one header comment in `lib/core/prop/pb.ml` (section 5). Runs, tables and tools:
+`/cluster/arthur/baguette-results/slack400/`; the tools and tables also in `bench/tuning/slack400/`.*
+
+### 1. Protocol (compare5's, D-0301, copied so that the records compare)
+
+Arms `off` and `offb` (`BAGUETTE_PB_WAKE=all`, the default) and `slack` (`BAGUETTE_PB_WAKE=slack`), each `--no-proof`
+and with proof, 300 s, `--stats --max-heap-mb 8192`, `MemoryMax=32G` scopes, veripb 3600 s on every complete answer,
+the proof deleted after its check. D-0252's 400 held-out instances (compare5's `heldout.lst`), D-0267's flattened files
+reused (no mznlib commit since d3874fc8). 2 400 runs in one interleaved list (an instance's six runs adjacent, arms
+rotated, modes alternated, instances in md5 order). Binary: release build on the plain `baguette` switch (no flambda)
+of `9f196389` = origin/main `8c6eb08e` plus a WORKLOG claim, md5 `8d7b9b865cdd73992897474f8bda74f1`. compare5's tools
+copied (`job.sh` adds a pidfile holding the `timeout` that runs the solver, and veripb's; `sched.sh` caps mine at 24,
+starts when arthur's main*+veripb are at or under 64, pauses launches at 88). Smoke test first (`smoke.txt`: three
+instances at 2 000 nodes, `off` and `offb` identical counters and `.opb`, `slack` accepted, nine proofs verified).
+Started 2026-12-01 06:55 UTC at 60 such processes beside agent-compare's and agent-opt's campaigns, finished 15:08.
+3.71 TB of proof written and deleted; no REJECTED proof. The rule is compare5's, written before the runs: candidate
+iff in BOTH modes (1) net verified complete answers >= -floor, (2) solve time gm < 0.97 with the interval's upper end
+below 1, and not WORSE on (3) best-objective share, (4) resource stops, (5) proofs.
+
+### 2. The results (`tables.md`)
+
+| measure | no proof | with proof |
+|---|---|---|
+| complete (verified) answers, off / off-b / slack | 107 / 107 / 110 | 89 (83) / 89 (84) / 90 (85) |
+| (1) net against off, floor | **+3** (+4 -1), floor 0 | **+2** (+4 -2), floor 1 |
+| (2) solve time, both complete | 0.966 [0.899, 1.028] n=106: **fails** | 1.017 [0.932, 1.089] n=81: **fails** |
+| (2) instructions, both complete | 0.937 [0.879, 0.991] | 0.953 [0.880, 1.006] |
+| instructions per node, neither completes (not in the rule) | 0.912 [0.880, 0.945] n=280 | 0.957 [0.932, 0.984] n=292 |
+| (3) best-objective share, unfinished optimisation | 0.489 against off-b 0.513: not worse (within 0.03) | 0.509 against 0.503 |
+| (4) exit 5 / rc 137, off / slack | 7 / 7, 0 / 0 | 6 / 6, 0 / 0 |
+| (5) verified / unverified / rejected; veripb time; proof size | | 85 / 5 / 0 (off 83 / 6 / 0); 0.952 [0.881, 1.012]; 0.972 [0.902, 1.027] |
+
+**Verdict: not a candidate default**, on (2) in both modes. Everything else passes: more answers than `off` in both
+modes, the best-objective share and the resource stops within the floor, no rejection, veripb no slower. Answers
+gained: depot-placement ts225_6, fillomino 7x7_0, steelmillslab 19_5, sudoku_fixed p20 (which off-b also gains) without
+proof; depot-placement ts225_6, solbat 13_13_5_3, nmseq 99, minimal-decision-sets breast-cancer 4 with proof. Lost:
+costas-array 16 in both modes, steelmillslab 13_0 with proof. Unverified: mostly the same veripb kills in every
+arm (pentominoes 05, smelt 2, ma-path-finding g24; pentominoes-int 07 under off alone).
+
+Why the instructions move and the time barely does: on the 106 solved instances most solve in seconds, where a run is
+dominated by the parse, the compile and the encoding (51 of the 106 have no learned PB row at all), and the
+wall time with proof also pays writing the proof. The instructions ratio 0.94 is significant without proof; the time
+ratio needs about 0.03 more.
+
+### 3. Where `slack` gains: the learned PB rows per node
+
+Binned by the learned-row runs per node of `off`'s run (`stats: learned_pb`, printed by every `--stats` run, so no extra
+runs were needed), slack / off:
+
+| off's learned-row runs per node | instances | no proof: instr/node, neither completes | with proof | slack's runs per node, median |
+|---|---|---|---|---|
+| 0 | 149 / 160 | 0.998 [0.985, 1.007] | 0.992 [0.971, 1.004] | 0 |
+| (0, 10] | 73 / 80 | 0.989 [0.974, 1.005] | 0.989 [0.971, 1.008] | 0.3 |
+| (10, 100] | 82 / 74 | 0.965 [0.908, 1.031] | 0.988 [0.943, 1.045] | 5.0 / 3.7 |
+| (100, 1000] | 67 / 66 | **0.810 [0.740, 0.884]** | 0.958 [0.871, 1.064] | 21.6 / 25.0 |
+| > 1000 | 29 / 20 | **0.647 [0.531, 0.838]** | **0.634 [0.566, 0.708]** | 115 |
+
+The gain is where the learned rows ran: a third cheaper node above 1 000 runs a node, a fifth between 100 and 1 000 (with
+proof the proof writing dilutes it), nothing below 100. More than a third of the held-out set (149 of 400) has no learned PB row at all
+(learned clauses go to the clause propagator, which `slack` does not touch). On the solved instances the same bins give
+time ratios whose intervals all cross 1 (n = 2 to 51); the instances with no learned row give 0.993 without proof and
+1.058 [1.004, 1.120] with proof, where `slack` cannot act: that is the wall-clock noise with proof on this busy node,
+beside off-b's 1.019.
+
+### 4. Families (sum of verdicts against off; 2 or 3 instances each, so each line is one or two instances)
+
+- No proof: wins physician-scheduling +3/3, seat-moving +2/3, vrplc +2/2, harmony +2/3, pattern-set-mining +1/3; loses
+  pentominoes -2/3, prize-collecting -2/3, filters -2/2, project-planning -2/3, celar -2/3; families won/lost 35/35
+  (off-b against off: 30/21).
+- With proof: wins harmony +3/3, tpp +2/2, cargo +2/3, nmseq +2/2, code-generator +2/2; loses fast-food -3/3,
+  prize-collecting -3/3, rectangle-packing -3/3, mapping -2/2, radiation -2/2; families won/lost 31/34 (off-b 19/23).
+
+harmony wins and prize-collecting loses in both modes; the rest changes with the mode, as the tree perturbation of the
+free search does. The family split is not where the effect is; the learned-row bins are (section 3).
+
+### 5. The citation of D-0300
+
+D-0300 (and the header of `lib/core/prop/pb.ml`) attributed the slack counter "to Chai and Kuehlmann's Galena and to
+RoundingSat", from memory. Checked with the web tools: Chai and Kuehlmann, "A fast pseudo-Boolean constraint solver",
+IEEE TCAD 24(3):305-317, 2005, is Galena, but I could not read whether it uses counter propagation, so that attribution
+is withdrawn. The source now cited is Jo Devriendt, "Watched Propagation of 0-1 Integer Linear Constraints", CP 2020,
+LNCS 12333, pp. 160-176, doi 10.1007/978-3-030-58475-7_10, which names COUNTER propagation of PB constraints (the slack
+kept as literals are assigned) and compares it with watched propagation. `pb.ml`'s header sentence was rewritten to that
+(three comment lines; the line count is unchanged, but the rebuilt binary is not byte-identical to the campaign's,
+which is origin/main's).
+
+### 6. What next
+
+`slack` is not worse than `off` on any measure, and better on answers, instructions and per-node cost; it misses the
+rule by its solve time on mostly short instances. Whether to make it the default anyway (it changes the search, so the
+lanes would be re-recorded) is the orchestrator's and the user's decision; this record changes no default. A
+measure that would separate the effect better: the same comparison restricted to the instances where learned PB rows
+run more than 100 times a node (96 here), where per-node cost falls by a fifth to a third.
+
+### 7. Checks
+
+`dune build --root . bin/ test/` clean on `dca15b24` (the comment); `check_fmt.sh` clean. Nothing else in the solver
+changed.
+
+**Revert**: the record and `bench/tuning/slack400/` are documents; the `pb.ml` comment is `dca15b24`.

@@ -1,0 +1,9 @@
+2020_pillars-and-planks_p-d2 off rc=0 counters=2e888faa nodes=2001 opb=a18541b1 verified=1 rejected=0
+2020_pillars-and-planks_p-d2 offb rc=0 counters=2e888faa nodes=2001 opb=a18541b1 verified=1 rejected=0
+2020_pillars-and-planks_p-d2 slack rc=0 counters=73f1616b nodes=2001 opb=a18541b1 verified=1 rejected=0
+2022_rotating-workforce-scheduling_rws-instance-e-100-s-2 off rc=0 counters=537d0cd6 nodes=2001 opb=ee8ed3a5 verified=1 rejected=0
+2022_rotating-workforce-scheduling_rws-instance-e-100-s-2 offb rc=0 counters=537d0cd6 nodes=2001 opb=ee8ed3a5 verified=1 rejected=0
+2022_rotating-workforce-scheduling_rws-instance-e-100-s-2 slack rc=0 counters=09cda006 nodes=2001 opb=ee8ed3a5 verified=1 rejected=0
+2011_bacp_bacp-22 off rc=0 counters=8ee06469 nodes=563 opb=d5f6cf09 verified=1 rejected=0
+2011_bacp_bacp-22 offb rc=0 counters=8ee06469 nodes=563 opb=d5f6cf09 verified=1 rejected=0
+2011_bacp_bacp-22 slack rc=0 counters=544beffb nodes=563 opb=d5f6cf09 verified=1 rejected=0

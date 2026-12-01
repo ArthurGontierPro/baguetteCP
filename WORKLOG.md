@@ -22,7 +22,6 @@ of it to every session and stopping at a broken line before it even reached the 
 | M17-bench-series-T7 (D-0281: README comparison fair by search, free first; GCS `-f` and Chuffed `-f` arms on fataepyc-07; HISTORY factor rows checked) | README.md, bench/series/ (HISTORY.md, a new competitor run folder, series.conf), tools/compare/ (readme_table.py, challenge_rank.py, challenge_globals.py), docs/DECISIONS.md (append D-0281), docs/ROADMAP.md (one row) | agent-readme (worktree /scratch/arthur/wt-readme, wave126-readme) | 2026-11-30 |
 | M19-config-T15 and T16, the held-out comparison (D-0301: `two`, `rec` and both on the 400 held-out instances, interleaved, the richer rule; documents only) | docs/DECISIONS.md (append D-0301), bench/tuning/ (campaign scripts) | agent-compare (worktree /scratch/arthur/wt-compare, wave148-compare5) | 2026-12-01 |
 | M19-config-T7 (D-0303: optimisation; measurement of the incumbents from the series, the proof story of each lever, and the cheapest lever behind a switch, default unchanged) | lib/core/search.ml (the optimisation loop and its branching only), a new module under lib/core/ if a lever needs one (lib/core/dune, the two module maps), bin/main.ml (one option or env line), test/unit/test_search_strategy.ml, test/models/ (new small optimisation models), docs/DECISIONS.md (append D-0303), docs/ROADMAP.md (one row), bench/tuning/ | agent-opt (worktree /scratch/arthur/wt-opt, wave151-opt) | 2026-12-01 |
-| M19-config-T16, the held-out comparison of `slack` (D-0304: interleaved on the 400 held-out instances, the richer rule; documents only) | docs/DECISIONS.md (append D-0304), bench/tuning/ (campaign scripts), lib/core/prop/pb.ml (one header comment: the citation D-0300 made from memory) | agent-pbwake (worktree /scratch/arthur/wt-pbwake, wave152-slack400) | 2026-12-01 |
 
 ## Cross-session requests
 
@@ -523,6 +522,7 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M19-config-T16, held-out comparison of `BAGUETTE_PB_WAKE=slack` (D-0304) | agent-pbwake (wave152-slack400) | 2026-12-01 | 2 400 runs, compare5's rule: net +3 / +2, instructions 0.94 / 0.95, time 0.97 [0.90, 1.03] / 1.02 [0.93, 1.09]: not a candidate; the gain sits where learned PB rows run over 100 times a node; pb.ml's citation corrected (Devriendt CP 2020). No default changes |
 | M20-pernode-T3, what was left (D-0302): flambda -O3, unsafe array access, GC settings | agent-flambda (`wave150-flambda`, not merged) | 2026-12-01 | flambda -O3: -8.6 % instructions vs `make release` (geomean of 48 lane runs, every run better), byte-identical, kept as `make release-flambda` on a second switch `baguette-flambda`; series still on `baguette` (orchestrator's call). Unchecked reads in `Linear.propagate` and `Store.push_hist`: -1.1 %. GC: nothing wins on both axes, unchanged. 996 model runs identical per binary; gate green |
 | M22-review-T12 audited (item by item against D-0208, D-0209, D-0212, D-0214, D-0215, D-0219, D-0226) and a census of stale rows | agent-audit (`wave149-audit`, not merged) | 2026-12-01 | Docs only, docs/ROADMAP.md: T12 IN PROGRESS with a record per item (5 of 7 done, watches measured and not taken, CDCL built but off by default); M6-T24 DONE except per-edition limits (D-0225); M22-review-T4 DONE (module map, D-0254). No other row provable. |
 | M8-bits-encoding-T4 re-measured (D-0294: `--bits-above none` against the default on the held-out set, interleaved, documents only) | agent-compare (`wave139-compare4`, not merged) | 2026-12-01 | **D-0294 [AUTONOME].** 400 held-out instances, def / def-b / order / w64 x two modes, 300 s, fataepyc-06: the default (all bits) stays; order -14 complete without proof and -18 verified with proof, 1.39x slower, objective share 0.33, veripb 2.3x; it alone completes 2 nfc and 1 fox-geese-corn; w64 within the noise on answers, veripb 1.15x. No proof rejected, 5.34 TB written and deleted. `/cluster/arthur/baguette-results/compare4/`. |
@@ -822,6 +822,12 @@ section 1. Shares are inclusive, of the whole run.
 | M19-config-T17 then T16: probing inside its budget (D-0286) and two propagation classes, the learned PB row's wake (D-0287) | agent-diag (`wave131-probe` merged; `wave132-classes` not merged) | 2026-12-01 | **D-0286** merged. **D-0287 [AUTONOME]**: `BAGUETTE_PRIORITY=two` (globals and learned PB rows after the FIFO of the others) and `BAGUETTE_PB_WAKE=all|false|new` (a learned row woken only by a change that falsified one of its literals), both off by default, every byte as before (diff 393/393, debug 377/377). Neither passes the rule; `two` is the one worth a held-out comparison |
 
 ## Handoff notes
+
+### 2026-12-01 (agent-pbwake, `wave152-slack400`, D-0304): `slack` on the 400 held-out instances, NOT merged
+
+- 2 400 runs (off, off-b, slack x both modes, 300 s), compare5's tools and rule; results `/cluster/arthur/baguette-results/slack400/` and `bench/tuning/slack400/`. Not a candidate: solve time 0.966 [0.899, 1.028] / 1.017 [0.932, 1.089] fails (2) in both modes; everything else passes or is better (net +3 / +2, instructions 0.937 / 0.953, no rejection, veripb 0.95).
+- The gain is per node where learned PB rows run a lot (0.81 for 100-1 000 runs a node, 0.65 above); 149 of the 400 have no learned PB row. A default change would be the user's call; the comparison restricted to those 96 instances would measure it better.
+- `lib/core/prop/pb.ml`: one header comment, the counter propagation now cited to Devriendt (CP 2020) instead of D-0300's unchecked Galena/RoundingSat attribution.
 
 ### 2026-12-01 (agent-flambda, `wave150-flambda`, D-0302): M20-pernode-T3 finished, NOT merged
 
