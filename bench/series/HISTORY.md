@@ -6,7 +6,9 @@ build and its md5, the arms, `read_series.sh` for the tables), then
 `tools/compare/readme_table.py SERIES_DIR` writes the README's performance section from the same
 tables. Add the row here in the same commit as the regenerated README section. Since D-0281 the section opens
 with one comparison table per search against GCS and Chuffed (`--free-competitors`, `--fixed-competitors`); the
-command of its last regeneration is `/cluster/arthur/baguette-results/readme/regen.sh`.
+command of its last regeneration is `/cluster/arthur/baguette-results/series4/readme/regen.sh` (D-0306, and
+the one before it, of D-0281, is `/cluster/arthur/baguette-results/readme/regen.sh`). A series without a
+`--fixed-search` arm leaves the fixed table on the last series that had one (`--fixed-series`).
 
 **A number is copied from the series' decision record (or its published tables), never recomputed
 by hand.** An empty cell means the record does not give that number in that form. Do not fill it
@@ -25,6 +27,7 @@ which search it is.
 
 | Date | Record | Commit | Binary | Differing settings | A (default, proof) | B (other search, proof) | C (default, `--no-proof`) | D (other search, `--no-proof`) |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-01 to 02 | D-0306, series4 | `9b600d7d` (main; the series commit `c3cba2be` adds harness options only) | `33fd8985` (**flambda**, D-0302; the plain release build `8d7b9b86` writes the same proofs on 10 test models) | D-0266's settings, fataepyc-04, 92 in all; arms A and C only; A's editions 2026 and 2025 with `CHECK_STOPPED=1`, the others 0; A run by several drivers (D-0306 section 3); flattened again (1 575, the same 25 fail); one checker memory death at 64 GB, on a stopped run | free search: 374 / 104 / 46 / 6 612 / 2 to 8 | not run | free search: 457 / 123 / 28 / 7 255 / 1 to 6 (unverified) | not run |
 | 2026-11-28 to 29 | D-0266, series-20261128 | `676ebd0` (main after gate 141, the free search as default) | `aedfd1c6` | D-0227's settings, fataepyc-07, PAR 22 per arm, 88 in all, `CHECK_STOPPED=0`; flattened again with this commit's mznlib (757 of 1 575 differ, the same 25 fail) | free search: 375 / 105 / 55 / 6 573 / 2 to 8 | `--fixed-search`: 339 / 81 / 61 / 4 771 / 4 to 11 | free search: 452 / 122 / 40 / 7 204 / 2 to 6 (unverified) | `--fixed-search`: 413 / 97 / 40 / 5 364 / 2 to 9 (unverified) |
 | 2026-11-26 to 27 | D-0227, series-20261126 | `73b4cab` (main `6c9cf97` plus the series branch, no change under `lib/` or `bin/`) | `fa2d4ee4` | D-0203's settings, fataepyc-07, PAR 22 per arm, 88 in all; `CHECK_STOPPED=0` | 311 / 79 / 65 / 4 442 / 4 to 11 | 356 / 98 / 55 / 6 277 / 2 to 8 | 352 / 92 / 44 / 4 922 / 2 to 10 (unverified) | 419 / 111 / 41 / 6 803 / 2 to 7 (unverified) |
 | 2026-11-24 to 25 | D-0229, series-20261124-fnoproof, main | `36e8cc0` | `ef2f76c8` | D-0203's settings, fataepyc-04, 46 in parallel beside the next row | not run | not run | not run | 420 / 112 / 84 / 6 590 / 2 to 7 (unverified) |
