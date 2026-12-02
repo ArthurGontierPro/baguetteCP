@@ -41641,9 +41641,9 @@ The switch is off by default, so nothing needs reverting for a default run. To r
 search's hooks, the tests, the models), `c39e5354` (the unfiltered draw, the module maps), `0a2202af` (the cache
 fix) and `b2735fd5` (its regression), together.
 
-## D-0307  M19-config-T7 continued: the neighbourhoods of `BAGUETTE_OPT=lns`. Why 96 % ended at once, and `lns2`, the tuned variant. The comparison on held-out instances is section 4
+## D-0307  M19-config-T7 continued: the neighbourhoods of `BAGUETTE_OPT=lns`. 96 % ended at once because the prefix, drawn from EVERY store variable, put introduced variables at their incumbent values and contradicted the cut before it was placed (83 %). `lns2` draws it from the search annotation's variables and gives each neighbourhood 30 conflicts. On the 348 optimisation instances of the held-out set at 300 s: best-objective share 0.741 / 0.728 (floor 0.508), net complete +4 / +3 verified, time where both finish 1.09 / 1.08 (intervals across 1), 0 rejected: a candidate default, and it beats `lns` (head to head 0.616 / 0.611, net +6 / +3), which fails the richer rule on time. No default changed
 
-**Status**: in progress on `wave155-lnstune` (agent-opt, 2026-12-01/02, fataepyc-06), cut from main `686b2745`. Tuning
+**Status**: DONE on `wave155-lnstune` (agent-opt, 2026-12-01/02, fataepyc-06), cut from main `686b2745`, not merged. Tuning
 material in `/cluster/arthur/baguette-results/opt/tune/` (scripts, `b1.txt` to `b3.txt`), runs in `/scratch/arthur/lnstune/`.
 No default, normative sentence or `Explanation.t` changes; `lns` as merged stays reachable, the tuned variant is its own
 value `lns2`.
@@ -41723,3 +41723,63 @@ files), 300 s, both modes, arms `off`, `offb` (off again, the floor), `lns` (as 
 X is a CANDIDATE DEFAULT iff (a), (b), (e) hold and (c), (d) are not WORSE, in both modes.
 `lns2` BEATS `lns` iff in both modes its head-to-head share against `lns` is at least 0.55 + |share(off-b vs off) - 0.5|
 and its net complete answers against `lns` are at least -|net(off-b)|.
+
+### 4. The comparison (held-out, 2 784 runs, 2026-12-02 01:49 to 07:28 UTC)
+
+Harness `/cluster/arthur/baguette-results/opt/cmp/tools/` (campaign 2 of D-0303's, MAXP 40, 16G scopes, veripb on every
+complete answer, each proof deleted after its check: 4.74 TB written, none left, no ALARM). Binary md5
+`5a0cd8268de94223a1fd8ca5de608a8c` (commit `72f5ef15`). The node carried a median of 38 of arthur's solver and checker
+processes at each launch (6 to 45, mine included), 1-minute load median 54 (21 to 59). A first launch at 01:17 ran
+nothing (the copied `job.sh` had lost its execute bit; no run, no output) and was moved to `failed-launch-1/`. Tables:
+`cmp/comparison.txt`.
+
+| mode | arm | complete | verified | has a solution | best-objective share vs off (n; w/l/t) | complete +/- | net | time where both complete, 95 % | stops |
+|---|---|---|---|---|---|---|---|---|---|
+| no proof | off | 79 | - | 315 | - | - | - | - | 6 |
+| no proof | off-b | 78 | - | 316 | 0.508 (237; 11/7/219) | +0/-1 | -1 | 1.001 [0.988, 1.016] | 6 |
+| no proof | lns | 77 | - | 314 | 0.620 (229; 115/60/54) | +7/-9 | -2 | **1.249 [1.025, 1.507]** | 6 |
+| no proof | lns2 | 83 | - | 316 | **0.741** (228; 143/33/52) | +9/-5 | +4 | 1.092 [0.894, 1.325] | 6 |
+| proof | off | 69 | 66 | 310 | - | - | - | - | 5 |
+| proof | off-b | 68 | 65 | 310 | 0.508 (244; 12/8/224) | +0/-1 | -1 | 1.008 [0.987, 1.030] | 5 |
+| proof | lns | 69 | 66 | 310 | 0.643 (237; 121/53/63) | +7/-7 | 0 | **1.258 [1.044, 1.527]** | 5 |
+| proof | lns2 | 72 | 69 | 310 | **0.728** (237; 140/32/65) | +7/-4 | +3 | 1.079 [0.888, 1.304] | 5 |
+
+0 REJECTED in every arm. Time to the first solution unchanged (geometric-mean ratio 0.997 to 1.006).
+
+**The rule** (floor: off-b's share 0.508 and |net| 1, in both modes; threshold share 0.558):
+- `lns2`: (a) 0.741 and 0.728 PASS; (b) +4 and +3 PASS; (c) the intervals contain 1, not WORSE; (d) 6 = 6 and 5 = 5;
+  (e) 0 rejected. **A candidate default in both modes.**
+- `lns` as merged: (a) PASS (0.620, 0.643, as in D-0303); (b) -2 without proof FAILS against the floor of 1; (c) WORSE in
+  both modes, 1.25 and 1.26 with intervals above 1: where both finish it is a quarter slower, the neighbourhoods taking
+  half the conflicts the proof of optimality needed. D-0303's rule had no time criterion, so this is the first time it
+  is measured; read the same way, D-0303's campaign 2 gives 1.26 [1.04, 1.51] too. **Not a candidate under this rule.**
+- **`lns2` beats `lns`**: head to head 0.616 (91/37/104) and 0.611 (94/41/103), threshold 0.558; net complete +6 and +3.
+
+Neighbourhoods (from `--stats`): `lns` 716 059, improved 1.5 %, exhausted 95.8 %, budget 2.7 %; `lns2` 398 116, improved
+3.0 %, exhausted 51.5 %, budget 45.5 %. By family, `lns2` against off: pattern-set-mining, opd, rcpsp-wet, neighbours,
+seat-moving, team-assignment, openshop, spot5, test-scheduling, gfd-schedule +3 each in one mode or both; nside,
+elitserien -3, workforce-alloc, portal, compression, sdn-chain, bnn-planner -2.
+
+### 5. Checks (head `49d193cf`; `d1a25adc` after it changes the two module maps only), the switch off unless named
+
+`dune build --root . bin/ test/` rc 0; `check_fmt.sh` clean; `check_test_widths.py` no wide domain; `dune runtest
+--root . --force` 6 583 ok, 0 FAIL, peak RSS 180 MB; `run_model_tests.sh` 309 passed; `free_model_tests.sh` 309 passed
+under each of off, phase, lns and lns2; `check_determinism.sh` 618 + 8 identical, and 618 under lns2; `diff_lane.sh --tier
+all -j 6` 393 of 393 equal, `--debug` 377 of 377 equal (not re-recorded). The unit lane runs lns2 beside lns (each mode on
+both models, a stopped run, units 1, 3, 5 on three models). `--help` names lns2; `BAGUETTE_DIAG=1` prints one `diag: lns`
+line when the guide is built; no pinned text moved.
+
+### 6. For the user
+
+| option | consequence |
+|---|---|
+| A. `BAGUETTE_OPT=lns2` becomes the free search's default | +0.23 of the objective comparisons against off on instances neither completes, +3 / +4 complete answers, time where both finish within the noise, no proof rule; the fixed search untouched. Re-record the diff lane in its own commit, then a Challenge series |
+| B. keep off, retire `lns` | `lns` fails the richer rule (time) and `lns2` dominates it; removing `lns` would simplify guide.ml, but D-0303's measurements cite it |
+| C. next lever | the time cost of `lns2` (1.08 to 1.09, not significant) and the proofs of optimality: core-guided bounding (D-0303 section 2 (d)) |
+
+Recommendation: A in its own commit after the paper's series (D-0306) ends, then C. This record changes no default.
+
+### 7. Reverting
+
+Off by default. To remove `lns2` and the diagnosis: `93806ae7`, `72f5ef15`, `d1a25adc` (and the record's `49d193cf`).
+
