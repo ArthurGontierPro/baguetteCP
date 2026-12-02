@@ -1,7 +1,7 @@
 (* guide.ml: the INCUMBENT as a search guide in an optimisation run -- solution-guided
    phase and large neighbourhood search (LNS) interleaved with the free search's
    restarts, on one thread. Built by M19-config-T7 under docs/DECISIONS.md D-0303, behind
-   BAGUETTE_OPT=off|phase|lns, OFF by default: with it off no [t] exists and the search
+   BAGUETTE_OPT=off|phase|lns|lns2 (lns2: D-0307), OFF by default: with it off no [t] exists and the search
    takes not one extra branch.
 
    Consistency level: none -- this is not a propagator. Governing records: D-0303 (what
@@ -54,6 +54,20 @@
    The prefix is drawn from every store variable by a generator seeded with a constant,
    so a run is deterministic (scripts/check_determinism.sh).
 
+   LNS2 (`BAGUETTE_OPT=lns2`, D-0307) differs in two things, both measured on the tuning set:
+   the prefix is drawn from the variables of the model's SEARCH ANNOTATION (every store
+   variable when there is none), and a neighbourhood's budget is 30 conflicts (3/10 of
+   [unit]). Why: under `lns`, 96 % of the neighbourhoods were exhausted and 83 % before
+   their prefix was even placed, after about 97 prefix decisions; a random fraction of
+   EVERY store variable puts introduced variables (sums, reified Booleans, the objective's
+   own definitions) at their incumbent values, and that with the cut "better than the
+   incumbent" is refuted at once. Over the search variables the auxiliaries follow from
+   the prefix by propagation instead: 9 % exhausted in the prefix, 10 % improved instead
+   of 2 %. A walk of the variable-constraint graph from a random variable, or from the
+   objective's constraints, was measured too and was no better than the random draw
+   (D-0307 section 2). Same prefix, same end, same proof story: only which variables and
+   how long.
+
    EXHAUSTION is read from the levels of the nodes the order is asked at. During a dive
    each node is one level deeper than the last; the prefix takes levels [entry+1, L].
    A node at a level <= the last prefix level, once the prefix is placed, is the second
@@ -67,15 +81,20 @@
    [Invalid_argument] from [Search.branch_split] on 93 runs of D-0303's first campaign).
    A cached pick is also re-validated against the live domain before it is returned. *)
 
-type mode = Off | Phase | Lns
+type mode = Off | Phase | Lns | Lns2
 
 let mode_of_string = function
   | "" | "off" -> Some Off
   | "phase" -> Some Phase
   | "lns" -> Some Lns
+  | "lns2" -> Some Lns2
   | _ -> None
 
-let mode_to_string = function Off -> "off" | Phase -> "phase" | Lns -> "lns"
+let mode_to_string = function
+  | Off -> "off"
+  | Phase -> "phase"
+  | Lns -> "lns"
+  | Lns2 -> "lns2"
 
 (* BAGUETTE_OPT, read once by [Search.default_config]; anything else FAILS (exit 2), the
    discipline of the other measurement knobs. *)
@@ -88,7 +107,8 @@ let mode_of_env () =
       | None ->
           prerr_endline
             (Printf.sprintf
-               "baguette: BAGUETTE_OPT=%S is not a setting. Use off, phase or lns." v);
+               "baguette: BAGUETTE_OPT=%S is not a setting. Use off, phase, lns or lns2."
+               v);
           exit 2)
 
 (* The conflicts of one neighbourhood's budget and of a window's unit. A reference so that
@@ -97,8 +117,62 @@ let mode_of_env () =
 let unit = ref 100
 let seed = 0x0303
 
+(* lns2's neighbourhood budget (D-0307): 30 conflicts at the default [unit], chosen on the
+   tuning set among 15, 30, 50, 100 and 300. *)
+let budget2 () = Stdlib.max 1 (!unit * 3 / 10)
+
+(* BAGUETTE_DIAG=1 (D-0307): why a neighbourhood ends. Counted always (a few increments per
+   neighbourhood); the O(store) count of free variables at placement only under the
+   switch. Printed by bin/main.ml as one `diag: lns` line. *)
+let diag_on =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
+
+type diag = {
+  mutable d_planned : int; (* prefix variables drawn, summed *)
+  mutable d_dec : int; (* prefix decisions taken (new nodes where [pick] answered) *)
+  mutable d_skip_fixed : int;
+      (* prefix variables already fixed at their turn, by propagation (not by their own
+         earlier decision: an interior value takes two) *)
+  mutable d_dec_vars : int; (* prefix variables decided (one or two decisions each) *)
+  mutable d_skip_excl : int; (* prefix variables whose incumbent value was gone *)
+  mutable d_placed : int; (* neighbourhoods whose prefix was placed *)
+  mutable d_ex_prefix : int; (* exhausted before the prefix was placed *)
+  mutable d_ex_free : int; (* exhausted after: the free part refuted *)
+  mutable d_free_at_place : int; (* unfixed store variables at placement, summed (diag) *)
+  mutable d_obj_fixed_at_place : int;
+      (* placements where the objective was fixed (diag) *)
+  mutable d_obj_width_at_place : int; (* its width hi - lo there, summed (diag) *)
+  d_conf : int array; (* conflicts at the end: 0, 1, 2-5, 6-20, 21-100, > 100 *)
+  mutable d_dec_at_ex_prefix : int;
+      (* prefix decisions before an exhaustion in the prefix *)
+}
+
+let diag_create () =
+  {
+    d_planned = 0;
+    d_dec = 0;
+    d_skip_fixed = 0;
+    d_dec_vars = 0;
+    d_skip_excl = 0;
+    d_placed = 0;
+    d_ex_prefix = 0;
+    d_ex_free = 0;
+    d_free_at_place = 0;
+    d_obj_fixed_at_place = 0;
+    d_obj_width_at_place = 0;
+    d_conf = Array.make 6 0;
+    d_dec_at_ex_prefix = 0;
+  }
+
 type t = {
   mode : mode;
+  obj : Var.t option; (* the objective variable, for the diagnosis only *)
+  diag : diag;
+  mutable nb_dec : int; (* this neighbourhood's prefix decisions *)
+  mutable cur_decided : bool; (* the variable at the cursor was decided at least once *)
+  mutable cands : int array;
+      (* lns2: the variables a prefix is drawn from, set once by [set_structure] (the
+         search's variables); every store variable until then *)
   inc : int array; (* the incumbent's value of each store variable *)
   mutable has_inc : bool;
   rng : Random.State.t;
@@ -127,9 +201,14 @@ type t = {
   mutable exhausted_now : bool;
 }
 
-let create mode n =
+let create ?obj mode n =
   {
     mode;
+    obj;
+    diag = diag_create ();
+    nb_dec = 0;
+    cur_decided = false;
+    cands = Array.init n (fun i -> i);
     inc = Array.make n 0;
     has_inc = false;
     rng = Random.State.make [| seed |];
@@ -188,13 +267,32 @@ let incumbent t store v =
 let on_conflict t =
   t.nb_conflicts <- t.nb_conflicts + 1;
   t.window_left <- t.window_left - 1;
-  t.over || t.nb_conflicts >= !unit
+  t.over || t.nb_conflicts >= if t.mode = Lns2 then budget2 () else !unit
+
+(* lns2: the candidates, the variables of the model's search annotation when it has one
+   (Search reads them off the annotation's phases); an empty array keeps every store
+   variable. *)
+let set_structure t ~(cands : int array) = if Array.length cands > 0 then t.cands <- cands
+
+(* lns2's draw: a random FRACTION of the candidates, in random order (a partial
+   Fisher-Yates over a copy). *)
+let draw2 t =
+  let p = Array.copy t.cands in
+  let nc = Array.length p in
+  let k = Stdlib.max 0 (Stdlib.min nc (int_of_float (t.fraction *. float_of_int nc))) in
+  for i = 0 to k - 1 do
+    let j = i + Random.State.int t.rng (nc - i) in
+    let x = p.(i) in
+    p.(i) <- p.(j);
+    p.(j) <- x
+  done;
+  Array.sub p 0 k
 
 let start t =
   let n = Array.length t.perm in
   (* A partial Fisher-Yates draw of [k] distinct variables. *)
   let k = int_of_float (t.fraction *. float_of_int n) in
-  let k = Stdlib.max 0 (Stdlib.min n k) in
+  let k = Stdlib.max 0 (Stdlib.min n (if t.mode = Lns2 then 0 else k)) in
   for i = 0 to k - 1 do
     let j = i + Random.State.int t.rng (n - i) in
     let x = t.perm.(i) in
@@ -203,7 +301,7 @@ let start t =
   done;
   (* Not filtered here: the store is still at the conflict's level. [pick] skips a
      variable fixed when its turn comes. *)
-  t.fixed <- Array.sub t.perm 0 k;
+  t.fixed <- (if t.mode = Lns2 then draw2 t else Array.sub t.perm 0 k);
   t.cursor <- 0;
   t.active <- true;
   t.over <- false;
@@ -215,10 +313,23 @@ let start t =
   t.improved_now <- false;
   t.exhausted_now <- false;
   t.n_nb <- t.n_nb + 1;
+  t.nb_dec <- 0;
+  t.cur_decided <- false;
+  t.diag.d_planned <- t.diag.d_planned + Array.length t.fixed;
   t.n_fixed <- t.n_fixed + Array.length t.fixed
+
+let conf_bucket c =
+  if c = 0 then 0
+  else if c = 1 then 1
+  else if c <= 5 then 2
+  else if c <= 20 then 3
+  else if c <= 100 then 4
+  else 5
 
 let finish t =
   if t.active then (
+    let b = conf_bucket t.nb_conflicts in
+    t.diag.d_conf.(b) <- t.diag.d_conf.(b) + 1;
     if t.improved_now then t.n_improved <- t.n_improved + 1
     else if t.exhausted_now then (
       t.n_exhausted <- t.n_exhausted + 1;
@@ -233,7 +344,7 @@ let finish t =
    is a neighbourhood's own end. Starts the next neighbourhood when there is one to start. *)
 let on_restart t ~luby =
   finish t;
-  if t.mode = Lns && t.has_inc then (
+  if (t.mode = Lns || t.mode = Lns2) && t.has_inc then (
     if luby then (
       t.windows <- t.windows + 1;
       t.window_left <- !unit * Restart.luby t.windows);
@@ -248,6 +359,21 @@ let still_valid store = function
       let d = Store.get store v in
       (not (Domain.is_fixed d)) && Domain.mem d s
 
+let placement_diag t store =
+  let free = ref 0 in
+  for i = 0 to Store.n_vars store - 1 do
+    if not (Domain.is_fixed (Store.get store (Var.of_int i))) then incr free
+  done;
+  t.diag.d_free_at_place <- t.diag.d_free_at_place + !free;
+  match t.obj with
+  | None -> ()
+  | Some o ->
+      let d = Store.get store o in
+      if Domain.is_fixed d then
+        t.diag.d_obj_fixed_at_place <- t.diag.d_obj_fixed_at_place + 1;
+      t.diag.d_obj_width_at_place <-
+        t.diag.d_obj_width_at_place + (Domain.hi d - Domain.lo d)
+
 let pick t store ~node =
   if (not t.active) || t.over then None
   else
@@ -257,6 +383,10 @@ let pick t store ~node =
       t.last_node <- (node, lvl, tl);
       let r =
         if lvl <= t.last_level then (
+          if t.placed then t.diag.d_ex_free <- t.diag.d_ex_free + 1
+          else (
+            t.diag.d_ex_prefix <- t.diag.d_ex_prefix + 1;
+            t.diag.d_dec_at_ex_prefix <- t.diag.d_dec_at_ex_prefix + t.nb_dec);
           t.exhausted_now <- true;
           t.over <- true;
           None)
@@ -265,15 +395,26 @@ let pick t store ~node =
           let rec scan () =
             if t.cursor >= Array.length t.fixed then (
               t.placed <- true;
+              t.diag.d_placed <- t.diag.d_placed + 1;
+              if diag_on then placement_diag t store;
               None)
             else
               let v = Var.of_int t.fixed.(t.cursor) in
               let d = Store.get store v in
               let s = t.inc.(t.fixed.(t.cursor)) in
               if Domain.is_fixed d || not (Domain.mem d s) then (
+                if t.cur_decided then t.diag.d_dec_vars <- t.diag.d_dec_vars + 1
+                else if Domain.is_fixed d then
+                  t.diag.d_skip_fixed <- t.diag.d_skip_fixed + 1
+                else t.diag.d_skip_excl <- t.diag.d_skip_excl + 1;
+                t.cur_decided <- false;
                 t.cursor <- t.cursor + 1;
                 scan ())
-              else Some (v, s)
+              else (
+                t.nb_dec <- t.nb_dec + 1;
+                t.cur_decided <- true;
+                t.diag.d_dec <- t.diag.d_dec + 1;
+                Some (v, s))
           in
           let r = scan () in
           t.last_level <- lvl;
@@ -289,3 +430,16 @@ let n_budget t = t.n_budget
 let n_fixed t = t.n_fixed
 let n_phase_used t = t.n_phase_used
 let fraction t = t.fraction
+
+(* The `diag: lns` line's fields, for bin/main.ml. *)
+let diag_line t =
+  let d = t.diag in
+  Printf.sprintf
+    "nbhds=%d improved=%d exhausted=%d budget=%d ex_prefix=%d ex_free=%d placed=%d \
+     planned=%d dec=%d dec_vars=%d skip_fixed=%d skip_excl=%d dec_at_ex_prefix=%d \
+     free_at_place=%d obj_fixed_at_place=%d obj_width_at_place=%d conf0=%d conf1=%d \
+     conf2_5=%d conf6_20=%d conf21_100=%d conf100p=%d fraction=%.2f"
+    t.n_nb t.n_improved t.n_exhausted t.n_budget d.d_ex_prefix d.d_ex_free d.d_placed
+    d.d_planned d.d_dec d.d_dec_vars d.d_skip_fixed d.d_skip_excl d.d_dec_at_ex_prefix
+    d.d_free_at_place d.d_obj_fixed_at_place d.d_obj_width_at_place d.d_conf.(0)
+    d.d_conf.(1) d.d_conf.(2) d.d_conf.(3) d.d_conf.(4) d.d_conf.(5) t.fraction

@@ -41768,3 +41768,146 @@ In the fixed category (the number `HISTORY.md` carries): A 6 612, ranks 2 to 8 (
 ```
 
 **Revert**: nothing in the solver changed. The harness options are `c3cba2be`; `ada3ccad` is agent-readme's fix.
+
+## D-0307  M19-config-T7 continued: the neighbourhoods of `BAGUETTE_OPT=lns`. 96 % ended at once because the prefix, drawn from EVERY store variable, put introduced variables at their incumbent values and contradicted the cut before it was placed (83 %). `lns2` draws it from the search annotation's variables and gives each neighbourhood 30 conflicts. On the 348 optimisation instances of the held-out set at 300 s: best-objective share 0.741 / 0.728 (floor 0.508), net complete +4 / +3 verified, time where both finish 1.09 / 1.08 (intervals across 1), 0 rejected: a candidate default, and it beats `lns` (head to head 0.616 / 0.611, net +6 / +3), which fails the richer rule on time. No default changed
+
+**Status**: DONE on `wave155-lnstune` (agent-opt, 2026-12-01/02, fataepyc-06), cut from main `686b2745`, not merged. Tuning
+material in `/cluster/arthur/baguette-results/opt/tune/` (scripts, `b1.txt` to `b3.txt`), runs in `/scratch/arthur/lnstune/`.
+No default, normative sentence or `Explanation.t` changes; `lns` as merged stays reachable, the tuned variant is its own
+value `lns2`.
+
+### 1. Why the neighbourhoods ended at once
+
+Counters under `BAGUETTE_DIAG=1` (one `diag: lns` line at exit, guide.ml's `diag`): per neighbourhood, whether it was
+exhausted before its prefix was placed (`ex_prefix`) or after (`ex_free`), the prefix variables decided, those fixed by
+propagation when their turn came, those whose incumbent value was gone, the decisions before an exhaustion in the
+prefix, the free store variables and the objective's width at placement, and the conflicts it used. Measured on the
+172 optimisation instances of the TUNING set (`bench/tuning/set.lst`, flattened with main's mznlib by
+`tune/flatten.sh`), `lns` as merged, 120 s, no proof:
+
+| | `lns` as merged |
+|---|---|
+| neighbourhoods (a run) | 125 553 (743) |
+| improved / exhausted / budget | 2.0 % / 96.3 % / 1.7 % |
+| exhausted BEFORE the prefix was placed / after | 83.1 % / 13.5 % |
+| prefix placed | 16.8 % |
+| prefix drawn (variables) | 715 |
+| of them: decided / fixed by propagation at their turn / value gone / not reached | 14 % / 38 % / 0.1 % / 48 % |
+| prefix decisions before an exhaustion in the prefix | 96 |
+| conflicts at the end: 2-5 / 6-20 / 21-100 | 56 % / 40 % / 4 % |
+| at placement: objective already fixed | 11 % |
+
+So the neighbourhoods are not too small (the free part is not the whole problem: the fraction sat at its floor of 0.1,
+fixing only a tenth of the store, and was still refuted) and the budget is not the limit (2 to 20 conflicts). They
+end because THE PREFIX ITSELF CONTRADICTS THE CUT: a random part of EVERY store variable puts introduced variables
+(partial sums, reified Booleans, the objective's own definitions) at their incumbent values, and with "better than the
+incumbent" that is refuted after about a hundred prefix decisions, before the prefix is even placed (83 %). The
+evidence that it is the choice of variables and not their number: the same draw over the search annotation's
+variables (section 2's `l2rand`) is exhausted in its prefix 9 % of the time.
+
+### 2. Tuning (tuning set only, 172 instances, 120 s, no proof, one binary per batch)
+
+Each arm against `off` on the final objective (instances where neither completes and one has a solution; ties a
+half) and complete answers. Noise measured twice: `off` against a second `off` 0.449 (0 wins, 8 losses, all ties
+otherwise), and the same `lns2` arm run twice 0.520. Batch binaries `e8a319c3`, `5dfe51d5`, `a6eadb20` (only the knobs
+and the diagnosis differ).
+
+| arm | what | share vs off | complete +/- | improved | ex_prefix |
+|---|---|---|---|---|---|
+| `lns` | as merged | 0.639 to 0.658 | +3/-1 | 2.0 % | 83 % |
+| graph, all variables | BFS of the variable-constraint graph over every store variable | 0.675 | +5/-2 | 3.3 % | 69 % |
+| graph, search variables | the same over the annotation's variables, budget 100 | 0.684 | +7/-1 | 9.0 % | 16 % |
+| objective graph | BFS seeded at a variable sharing a constraint with the objective, budget 100 / 30 | 0.677 / 0.627 | +7/-1, +5/-1 | 8.8 % / 4.0 % | 16 % / 19 % |
+| random, search variables | budget 100 (twice) | 0.741 / 0.734 | +6/-0 | 9.7 % | 9 % |
+| | budget 15 / 30 / 50 | 0.747 / 0.715 / 0.766 | +7/-1, +8/-0, +5/-1 | 3.2 / 4.7 / 6.5 % | 15 / 12 / 10 % |
+| | budget 300 (graph) | 0.639 | +6/-1 | 16 % | 15 % |
+| | start size 0.3 / 0.7, cap 200 (graph) | 0.671 / 0.658 / 0.684 | | | |
+
+What is taken from where: the walk "pick a random variable, then all the variables connected by some constraint to
+the first one, and so on" is OR-tools CP-SAT's `VariableGraphNeighborhoodGenerator` (`ortools/sat/cp_model_lns.h`,
+read 2026-12-01), and its neighbourhood "difficulty", 0.0 the empty neighbourhood and 1.0 the full problem, "dynamically
+adjusted depending on whether or not we can solve the subproblem in a given time limit", is what D-0303's fraction
+already did; the header does not give the update rule, so none is claimed from it. Measured here, the walk is no better
+than a random draw once the draw is over the search variables, so it is not kept.
+
+**Kept, as `BAGUETTE_OPT=lns2`**: the prefix is a random fraction of the SEARCH ANNOTATION'S variables (every store
+variable when the model has no annotation), the neighbourhood budget 30 conflicts (3/10 of D-0303's unit), everything
+else as `lns` (the window, the size adaptation, the end by restart). Chosen among budgets 15 to 100, all within the noise
+on the objective, for its complete answers (+8/-0) and its head-to-head with `lns` (0.649, +6/-0, the best of the
+arms). The proof story is D-0303's unchanged: a prefix of decisions, the existing restart, no new rule, no `Explanation`
+constructor.
+
+### 3. The rule, fixed before the held-out runs
+
+One interleaved comparison on the 348 optimisation instances of the held-out set (D-0303's list, D-0267's flattened
+files), 300 s, both modes, arms `off`, `offb` (off again, the floor), `lns` (as merged) and `lns2`, binary md5
+`5a0cd8268de94223a1fd8ca5de608a8c` (commit `72f5ef15`). For X in {lns, lns2} against off, in EACH mode:
+  (a) best-objective share on the instances neither completes (ties a half) at least off-b's share + 0.05;
+  (b) net complete answers (VERIFIED with proof) at least -|net(off-b)|;
+  (c) solve time where both complete: geometric-mean ratio X/off with a 95 % bootstrap interval (2 000 resamples); WORSE
+      iff the interval lies entirely above 1;
+  (d) resource stops (exit 5, rc 137): WORSE iff X's count exceeds off's by more than |off-b - off|;
+  (e) 0 REJECTED proofs.
+X is a CANDIDATE DEFAULT iff (a), (b), (e) hold and (c), (d) are not WORSE, in both modes.
+`lns2` BEATS `lns` iff in both modes its head-to-head share against `lns` is at least 0.55 + |share(off-b vs off) - 0.5|
+and its net complete answers against `lns` are at least -|net(off-b)|.
+
+### 4. The comparison (held-out, 2 784 runs, 2026-12-02 01:49 to 07:28 UTC)
+
+Harness `/cluster/arthur/baguette-results/opt/cmp/tools/` (campaign 2 of D-0303's, MAXP 40, 16G scopes, veripb on every
+complete answer, each proof deleted after its check: 4.74 TB written, none left, no ALARM). Binary md5
+`5a0cd8268de94223a1fd8ca5de608a8c` (commit `72f5ef15`). The node carried a median of 38 of arthur's solver and checker
+processes at each launch (6 to 45, mine included), 1-minute load median 54 (21 to 59). A first launch at 01:17 ran
+nothing (the copied `job.sh` had lost its execute bit; no run, no output) and was moved to `failed-launch-1/`. Tables:
+`cmp/comparison.txt`.
+
+| mode | arm | complete | verified | has a solution | best-objective share vs off (n; w/l/t) | complete +/- | net | time where both complete, 95 % | stops |
+|---|---|---|---|---|---|---|---|---|---|
+| no proof | off | 79 | - | 315 | - | - | - | - | 6 |
+| no proof | off-b | 78 | - | 316 | 0.508 (237; 11/7/219) | +0/-1 | -1 | 1.001 [0.988, 1.016] | 6 |
+| no proof | lns | 77 | - | 314 | 0.620 (229; 115/60/54) | +7/-9 | -2 | **1.249 [1.025, 1.507]** | 6 |
+| no proof | lns2 | 83 | - | 316 | **0.741** (228; 143/33/52) | +9/-5 | +4 | 1.092 [0.894, 1.325] | 6 |
+| proof | off | 69 | 66 | 310 | - | - | - | - | 5 |
+| proof | off-b | 68 | 65 | 310 | 0.508 (244; 12/8/224) | +0/-1 | -1 | 1.008 [0.987, 1.030] | 5 |
+| proof | lns | 69 | 66 | 310 | 0.643 (237; 121/53/63) | +7/-7 | 0 | **1.258 [1.044, 1.527]** | 5 |
+| proof | lns2 | 72 | 69 | 310 | **0.728** (237; 140/32/65) | +7/-4 | +3 | 1.079 [0.888, 1.304] | 5 |
+
+0 REJECTED in every arm. Time to the first solution unchanged (geometric-mean ratio 0.997 to 1.006).
+
+**The rule** (floor: off-b's share 0.508 and |net| 1, in both modes; threshold share 0.558):
+- `lns2`: (a) 0.741 and 0.728 PASS; (b) +4 and +3 PASS; (c) the intervals contain 1, not WORSE; (d) 6 = 6 and 5 = 5;
+  (e) 0 rejected. **A candidate default in both modes.**
+- `lns` as merged: (a) PASS (0.620, 0.643, as in D-0303); (b) -2 without proof FAILS against the floor of 1; (c) WORSE in
+  both modes, 1.25 and 1.26 with intervals above 1: where both finish it is a quarter slower, the neighbourhoods taking
+  half the conflicts the proof of optimality needed. D-0303's rule had no time criterion, so this is the first time it
+  is measured; read the same way, D-0303's campaign 2 gives 1.26 [1.04, 1.51] too. **Not a candidate under this rule.**
+- **`lns2` beats `lns`**: head to head 0.616 (91/37/104) and 0.611 (94/41/103), threshold 0.558; net complete +6 and +3.
+
+Neighbourhoods (from `--stats`): `lns` 716 059, improved 1.5 %, exhausted 95.8 %, budget 2.7 %; `lns2` 398 116, improved
+3.0 %, exhausted 51.5 %, budget 45.5 %. By family, `lns2` against off: pattern-set-mining, opd, rcpsp-wet, neighbours,
+seat-moving, team-assignment, openshop, spot5, test-scheduling, gfd-schedule +3 each in one mode or both; nside,
+elitserien -3, workforce-alloc, portal, compression, sdn-chain, bnn-planner -2.
+
+### 5. Checks (head `49d193cf`; `d1a25adc` after it changes the two module maps only), the switch off unless named
+
+`dune build --root . bin/ test/` rc 0; `check_fmt.sh` clean; `check_test_widths.py` no wide domain; `dune runtest
+--root . --force` 6 583 ok, 0 FAIL, peak RSS 180 MB; `run_model_tests.sh` 309 passed; `free_model_tests.sh` 309 passed
+under each of off, phase, lns and lns2; `check_determinism.sh` 618 + 8 identical, and 618 under lns2; `diff_lane.sh --tier
+all -j 6` 393 of 393 equal, `--debug` 377 of 377 equal (not re-recorded). The unit lane runs lns2 beside lns (each mode on
+both models, a stopped run, units 1, 3, 5 on three models). `--help` names lns2; `BAGUETTE_DIAG=1` prints one `diag: lns`
+line when the guide is built; no pinned text moved.
+
+### 6. For the user
+
+| option | consequence |
+|---|---|
+| A. `BAGUETTE_OPT=lns2` becomes the free search's default | +0.23 of the objective comparisons against off on instances neither completes, +3 / +4 complete answers, time where both finish within the noise, no proof rule; the fixed search untouched. Re-record the diff lane in its own commit, then a Challenge series |
+| B. keep off, retire `lns` | `lns` fails the richer rule (time) and `lns2` dominates it; removing `lns` would simplify guide.ml, but D-0303's measurements cite it |
+| C. next lever | the time cost of `lns2` (1.08 to 1.09, not significant) and the proofs of optimality: core-guided bounding (D-0303 section 2 (d)) |
+
+Recommendation: A in its own commit after the paper's series (D-0306) ends, then C. This record changes no default.
+
+### 7. Reverting
+
+Off by default. To remove `lns2` and the diagnosis: `93806ae7`, `72f5ef15`, `d1a25adc` (and the record's `49d193cf`).
+

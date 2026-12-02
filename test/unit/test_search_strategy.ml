@@ -1282,7 +1282,7 @@ let test_opt_guide () =
                    (Baguette_core.Guide.n_phase_used g)
                    (Baguette_core.Guide.n_nb g))
                 (Baguette_core.Guide.n_phase_used g + Baguette_core.Guide.n_nb g > 0);
-              if m = Baguette_core.Guide.Lns && name = "knap" then
+              if m <> Baguette_core.Guide.Phase && name = "knap" then
                 check
                   (Printf.sprintf
                      "D-0303 %s lns: neighbourhoods started (%d) and ended (%d)" name
@@ -1315,7 +1315,11 @@ let test_opt_guide () =
             (String.length stopped.answer >= 7
             && String.sub stopped.answer 0 7 = "STOPPED"
             && contains stopped.verdict "VERIFIED"))
-        [ ("phase", Baguette_core.Guide.Phase); ("lns", Baguette_core.Guide.Lns) ])
+        [
+          ("phase", Baguette_core.Guide.Phase);
+          ("lns", Baguette_core.Guide.Lns);
+          ("lns2", Baguette_core.Guide.Lns2);
+        ])
     [ ("knap", knap_src, "OPT 17"); ("assign", assign_src, "OPT 11") ];
   (* Neighbourhoods of every size from one conflict up, on three models, under lns: each
      run answers as the guide off does and verifies. (The stale pick of D-0303 section 4
@@ -1331,16 +1335,16 @@ let test_opt_guide () =
               src
               (free Baguette_core.Guide.Off)
           in
-          let r =
-            solve_with dir
-              (Printf.sprintf "%s_u%d_lns" name u)
-              src
-              (free Baguette_core.Guide.Lns)
-          in
-          check
-            (Printf.sprintf "D-0303 %s lns unit %d: %s as off, %s" name u r.answer
-               r.verdict)
-            (r.answer = off.answer && contains r.verdict "VERIFIED" && r.live = 0))
+          List.iter
+            (fun (mname, m) ->
+              let r =
+                solve_with dir (Printf.sprintf "%s_u%d_%s" name u mname) src (free m)
+              in
+              check
+                (Printf.sprintf "D-0303 %s %s unit %d: %s as off, %s" name mname u
+                   r.answer r.verdict)
+                (r.answer = off.answer && contains r.verdict "VERIFIED" && r.live = 0))
+            [ ("lns", Baguette_core.Guide.Lns); ("lns2", Baguette_core.Guide.Lns2) ])
         [ ("knap", knap_src); ("assign", assign_src); ("queens6opt", queens ~opt:true 6) ])
     [ 1; 3; 5 ];
   Baguette_core.Guide.unit := saved_unit;
