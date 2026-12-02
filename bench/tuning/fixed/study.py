@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M19-config-T14 (D-0309): read a study campaign. study.py OUTDIR LIST ARM [ARM ...] [--long]
+"""M19-config-T14 (D-0309): read a study campaign. study.py OUTDIR LIST ARM [ARM ...] [--long] [--md]
 
 One block per instance, one row per arm: complete or not, solve time, the final objective, the time
 of the first solution, the number of improving solutions, the objective at 1, 10 and 60 s (from
@@ -107,7 +107,7 @@ def main(argv):
     base = "fixed" if "fixed" in arms else arms[0]
     print("\nPer family against `%s`: complete / gm time ratio arm/%s where both complete (n) / objective W-L-T where neither completes" % (base, base))
     print("family\t" + "\t".join(arms))
-    tot = {a: [0, [], 0, 0, 0] for a in arms}
+    cells = {}
     for f in fams + ["ALL"]:
         row = [f]
         for a in arms:
@@ -134,7 +134,14 @@ def main(argv):
                         w += better; l += not better
             g = math.exp(sum(math.log(r) for r in rs) / len(rs)) if rs else None
             row.append("%d / %s (%d) / %d-%d-%d" % (c, fmt(g, "%.2f"), len(rs), w, l, t))
+            cells[(f, a)] = ("%d, %s" % (c, fmt(g, "%.2f")) if rs else "%d" % c) + (" ; %d-%d-%d" % (w, l, t) if w + l + t else "")
         print("\t".join(row))
+    if "--md" in argv:
+        print("\ncell: complete answers, gm time ratio against %s where both complete ; objective W-L-T where neither completes\n" % base)
+        print("| family | " + " | ".join(arms) + " |")
+        print("|---|" + "---|" * len(arms))
+        for f in fams + ["ALL"]:
+            print("| %s | " % f + " | ".join(cells[(f, a)] for a in arms) + " |")
 
 
 if __name__ == "__main__":
