@@ -1,0 +1,165 @@
+diff --git a/veripb-propagator/src/propagation_engine.rs b/veripb-propagator/src/propagation_engine.rs
+index 8d6a1c1c..2d0f6149 100644
+--- a/veripb-propagator/src/propagation_engine.rs
++++ b/veripb-propagator/src/propagation_engine.rs
+@@ -12,6 +12,52 @@ use crate::{
+     trail::{Propagation, Reason, Trail},
+ };
+ 
++// D-0311 instrumentation (baguette, diagnosis only): where the engine's time goes.
++use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++pub static T_N_INIT: AtomicU64 = AtomicU64::new(0);
++pub static T_NS_INIT: AtomicU64 = AtomicU64::new(0);
++pub static T_N_POISON: AtomicU64 = AtomicU64::new(0);
++pub static T_N_REBUILD: AtomicU64 = AtomicU64::new(0);
++pub static T_NS_REBUILD: AtomicU64 = AtomicU64::new(0);
++pub static T_POPPED: AtomicU64 = AtomicU64::new(0);
++pub static T_N_ADDED: AtomicU64 = AtomicU64::new(0);
++pub static T_NS_ADDED: AtomicU64 = AtomicU64::new(0);
++pub static T_N_RUP: AtomicU64 = AtomicU64::new(0);
++pub static T_NS_RUP: AtomicU64 = AtomicU64::new(0);
++pub static T_N_SOL: AtomicU64 = AtomicU64::new(0);
++pub static T_NS_SOL: AtomicU64 = AtomicU64::new(0);
++pub static T_POPPED_NOW: AtomicU64 = AtomicU64::new(0);
++pub static T_PROPS: AtomicU64 = AtomicU64::new(0);
++pub static T_TRAIL: AtomicU64 = AtomicU64::new(0);
++pub static T_LAST: AtomicU64 = AtomicU64::new(0);
++pub static T_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
++pub fn t_dump(force: bool) {
++    let start = T_START.get_or_init(std::time::Instant::now);
++    let now = start.elapsed().as_secs();
++    if !force && now < T_LAST.load(Relaxed) + 30 {
++        return;
++    }
++    T_LAST.store(now, Relaxed);
++    eprintln!(
++        "D0311 t={} props={} init n={} s={:.1} poison n={} rebuild n={} s={:.1} popped={} added n={} s={:.1} rup n={} s={:.1} sol n={} s={:.1} trail={}",
++        now,
++        T_PROPS.load(Relaxed),
++        T_N_INIT.load(Relaxed),
++        T_NS_INIT.load(Relaxed) as f64 / 1e9,
++        T_N_POISON.load(Relaxed),
++        T_N_REBUILD.load(Relaxed),
++        T_NS_REBUILD.load(Relaxed) as f64 / 1e9,
++        T_POPPED.load(Relaxed),
++        T_N_ADDED.load(Relaxed),
++        T_NS_ADDED.load(Relaxed) as f64 / 1e9,
++        T_N_RUP.load(Relaxed),
++        T_NS_RUP.load(Relaxed) as f64 / 1e9,
++        T_N_SOL.load(Relaxed),
++        T_NS_SOL.load(Relaxed) as f64 / 1e9,
++        T_TRAIL.load(Relaxed)
++    );
++}
++
+ pub const CORE_CLAUSES_CARD: usize = 0;
+ pub const CORE_GENERAL: usize = 1;
+ pub const DERIVED_CLAUSES_CARD: usize = 2;
+@@ -456,6 +502,38 @@ impl PropagationEngine {
+         num_vars: usize,
+         only_core: bool,
+         collect_hints: bool,
++    ) -> PropagationResult {
++        let poisoned = self.saved_reason_detached;
++        let added = self.added;
++        let before = self.trail.len();
++        let t = std::time::Instant::now();
++        let r = self.init_trail_inner(num_vars, only_core, collect_hints);
++        let ns = t.elapsed().as_nanos() as u64;
++        T_N_INIT.fetch_add(1, Relaxed);
++        T_NS_INIT.fetch_add(ns, Relaxed);
++        if poisoned {
++            T_N_POISON.fetch_add(1, Relaxed);
++            let m = T_POPPED_NOW.swap(0, Relaxed);
++            if m > 0 {
++                T_N_REBUILD.fetch_add(1, Relaxed);
++                T_NS_REBUILD.fetch_add(ns, Relaxed);
++                T_POPPED.fetch_add(m, Relaxed);
++            }
++        } else if added {
++            T_N_ADDED.fetch_add(1, Relaxed);
++            T_NS_ADDED.fetch_add(ns, Relaxed);
++        }
++        let _ = before;
++        T_TRAIL.store(self.trail.len() as u64, Relaxed);
++        t_dump(false);
++        r
++    }
++
++    fn init_trail_inner(
++        &mut self,
++        num_vars: usize,
++        only_core: bool,
++        collect_hints: bool,
+     ) -> PropagationResult {
+         self.resize_sets(num_vars);
+         self.trail.resize(num_vars);
+@@ -483,7 +561,9 @@ impl PropagationEngine {
+ 
+         // 2. Rebuild trail if invalid.
+         let mut propagate = if self.saved_reason_detached {
++            let len_before_unpoison = self.trail.len();
+             if self.unpoison(only_core) {
++                T_POPPED_NOW.store((len_before_unpoison - self.trail.len()).max(1) as u64, Relaxed);
+                 // Note: unpoison (indirectly) calls reset_watch, making sure that every watcher again considers each literal for propagation.
+ 
+                 // Ensure that we do not miss a propagation if removed propagations did actually satisfy a constraint that propagates now.
+@@ -588,6 +668,30 @@ impl PropagationEngine {
+         only_core: bool,
+         collect_hints: bool,
+         trace_failed: bool,
++    ) -> Result<PropagationResult, PropagatorError> {
++        let t = std::time::Instant::now();
++        let r = self.reverse_unit_propagation_check_inner(
++            var_names,
++            assumptions,
++            conclusion,
++            only_core,
++            collect_hints,
++            trace_failed,
++        );
++        T_N_RUP.fetch_add(1, Relaxed);
++        T_NS_RUP.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
++        r
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    fn reverse_unit_propagation_check_inner(
++        &mut self,
++        var_names: &VarNameManager,
++        assumptions: &[Rc<DBConstraint>],
++        conclusion: Option<&Rc<DBConstraint>>,
++        only_core: bool,
++        collect_hints: bool,
++        trace_failed: bool,
+     ) -> Result<PropagationResult, PropagatorError> {
+         if collect_hints {
+             self.rup_hints.clear();
+@@ -643,6 +747,7 @@ impl PropagationEngine {
+             PropagationResult::Unknown
+         };
+ 
++        T_PROPS.fetch_add((self.trail.len() - self.saved_level.level.min(self.trail.len())) as u64, Relaxed);
+         self.temp_propagation_set.clear();
+         // Restore trail to previous level.
+         self.load_level();
+@@ -742,6 +847,19 @@ impl PropagationEngine {
+         literals: &Vec<Lit>,
+         var_names: &VarNameManager,
+         trace_failed: bool,
++    ) -> Result<Assignment<BooleanVar>, PropagatorError> {
++        let t = std::time::Instant::now();
++        let r = self.propagate_solution_inner(literals, var_names, trace_failed);
++        T_N_SOL.fetch_add(1, Relaxed);
++        T_NS_SOL.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
++        r
++    }
++
++    fn propagate_solution_inner(
++        &mut self,
++        literals: &Vec<Lit>,
++        var_names: &VarNameManager,
++        trace_failed: bool,
+     ) -> Result<Assignment<BooleanVar>, PropagatorError> {
+         // Reset the trail without considering the assignment.
+         if self.init_trail(var_names.len(), false, false).is_conflict() {
