@@ -542,9 +542,10 @@ let bits_arm (enc : Encoding.t) ~claim_owner (facts : Reason.fact list) =
    clause, derived by the cutting-planes steps the explanation states, and the checker verifies
    the `ia` against the `pol`. A bulk entry (D-0268) keeps its gap lines, and an entry whose
    explanation is anything else (a [Clause]: table, regular, the Boolean families) keeps its
-   `rup`: this switch changes no line it cannot derive. *)
+   `rup`: this switch changes no line it cannot derive. A reference and not a constant so that
+   test_trace.ml can run one model both ways; nothing else writes it. *)
 let pol_everywhere =
-  lazy (match Sys.getenv_opt "BAGUETTE_TRACE_POL" with Some "1" -> true | _ -> false)
+  ref (match Sys.getenv_opt "BAGUETTE_TRACE_POL" with Some "1" -> true | _ -> false)
 
 (* The shape BAGUETTE_TRACE_POL renders: [Linear]'s own, ONE model row and its terms, or a
    [Resolve] of such parts and model rows (the reified pair). Narrower than
@@ -957,7 +958,7 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
             let derived =
               if bits && not per_hole then
                 bits_derived ctx ~name ~facts e (Store.explanation store e)
-              else if (not bulk) && (not e.Store.ahead) && Lazy.force pol_everywhere then
+              else if (not bulk) && (not e.Store.ahead) && !pol_everywhere then
                 let why = Store.explanation store e in
                 if linear_shape why then bits_derived ctx ~name ~facts e why else None
               else None
@@ -1065,7 +1066,7 @@ let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
          (fun f -> bits_owner ctx.Justify.encoding (Reason.fact_owner f))
          all_facts
           && Justify.is_bits_derivation c.Store.c_why
-    || Lazy.force pol_everywhere
+    || !pol_everywhere
        && (not c.Store.c_ahead)
        && Reason.lits_of_facts all_facts <> []
        && linear_shape c.Store.c_why

@@ -2374,6 +2374,92 @@ let test_m11t5_resync_and_levels () =
     (refuses (fun () -> Trace.emitted_ids bare)
     && refuses (fun () -> Trace.citations bare))
 
+(* ------------------------------------------------- D-0311: BAGUETTE_TRACE_POL
+
+   M11-complexity-T22. Three 0..1 variables under four linear rows with no solution: every
+   pruning is [Linear]'s, over ORDER variables (a Boolean is an order variable of one rung), so
+   with the switch off each one's trace line is a `rup`, and with it on each is the bits arm's
+   `pol` pinned by `ia`. Both proofs are checked by veripb, and the switch must change neither the
+   answer nor (off) a byte: the off run is compared with a second off run taken after the on
+   run, so a switch left on would show. *)
+let d0311_source =
+  {|
+var 0..1: a :: output_var;
+var 0..1: b :: output_var;
+var 0..1: c :: output_var;
+constraint int_lin_le([1,1,1],[a,b,c],1);
+constraint int_lin_le([-1,-1],[a,b],-1);
+constraint int_lin_le([-1,-1],[b,c],-1);
+constraint int_lin_le([-1,-1],[a,c],-1);
+solve satisfy;
+|}
+
+let test_d0311_trace_pol () =
+  let tag = "D-0311 BAGUETTE_TRACE_POL" in
+  let run on =
+    let dir = Filename.temp_file "baguette_trace_pol" "" in
+    Sys.remove dir;
+    Sys.mkdir dir 0o700;
+    let opb = Filename.concat dir "model.opb" in
+    let pbp = Filename.concat dir "model.pbp" in
+    let m = F.Builder.of_string ~file:"d0311_trace_pol" d0311_source in
+    let comp = F.Compile.compile m in
+    let encoding = comp.F.Compile.encoding in
+    let oc = open_out opb in
+    Encoding.write_opb ~comments:[ tag ] encoding oc;
+    close_out oc;
+    let oc = open_out pbp in
+    let writer = Writer.create ~audit:true oc in
+    Encoding.start_proof encoding writer;
+    let ctx = Justify.create ~writer ~encoding in
+    let trace = Trace.create ~history:true () in
+    let saved = !Trace.pol_everywhere in
+    Trace.pol_everywhere := on;
+    let outcome =
+      Fun.protect
+        ~finally:(fun () -> Trace.pol_everywhere := saved)
+        (fun () ->
+          Search.solve ~engine:comp.F.Compile.engine ~store:comp.F.Compile.store ~ctx
+            ~check:(fun _ -> true)
+            ~trace ())
+    in
+    close_out oc;
+    let proof = read_file pbp in
+    let count kind =
+      List.length
+        (List.filter
+           (fun l ->
+             match String.split_on_char ' ' l with
+             | lab :: k :: _ -> starts_with "@c" lab && k = kind
+             | _ -> false)
+           (lines_of proof))
+    in
+    (outcome, proof, count "rup", count "pol", count "ia", run_veripb ~dir ~opb proof)
+  in
+  let o_off, p_off, rup_off, _, ia_off, v_off = run false in
+  let o_on, _, rup_on, pol_on, ia_on, v_on = run true in
+  let _, p_off2, _, _, _, _ = run false in
+  check (tag ^ ": UNSAT with the switch off") (o_off = Search.Unsat);
+  check (tag ^ ": UNSAT with the switch on") (o_on = Search.Unsat);
+  check (tag ^ ": off, the linear prunings are rup lines") (rup_off > 0);
+  check
+    (Printf.sprintf "%s: on, they are pol lines pinned by ia (%d pol, %d ia; off %d ia)" tag
+       pol_on ia_on ia_off)
+    (pol_on > 0 && ia_on > ia_off);
+  (* The rup count is not compared: the bits arm writes each variable's bridge and bound
+     lemma once, as rup lines (tautologies the checker accepts without propagating), so a
+     model this small has more rup lines with the switch on (14) than off (11). *)
+  ignore (rup_on : int);
+  check (tag ^ ": off again, the proof is the first off proof byte for byte") (p_off = p_off2);
+  (match (v_off, v_on) with
+  | Some a, Some b ->
+      check (tag ^ ": veripb accepts the proof with the switch off") a;
+      check (tag ^ ": veripb accepts the proof with the switch on") b;
+      if not b then Printf.printf "  veripb said:\n%s\n" !last_veripb_log
+  | _ ->
+      incr failures;
+      Printf.printf "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag)
+
 let () =
   print_endline "";
   (match veripb with
@@ -2412,6 +2498,7 @@ let () =
   test_is4_gate ();
   test_m6t15_position_of ();
   test_m11t5_resync_and_levels ();
+  test_d0311_trace_pol ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
