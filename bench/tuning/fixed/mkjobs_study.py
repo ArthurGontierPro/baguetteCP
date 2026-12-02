@@ -17,6 +17,8 @@ and, on a binary that has D-0309's two switches, the free search with
   pval     BAGUETTE_PHASE_VARS=unannotated              the annotation's value choice kept on its variables
   both     the two together            both2  the two and lns2
   actvars  --search activity with BAGUETTE_ACTIVITY_VARS=search
+  pact     BAGUETTE_PHASE_VARS=activity-runs            a saved phase on the activity runs only
+  bothact  vars with pact            bothNoPB, bothactNoPB  both and bothact with BAGUETTE_PB_ANALYSIS=off
 and the cost of a conflict, separated from the order that reaches it:
   fixedNoPB, freeNoPB, annRPNoPB    fixed, free and annRP with BAGUETTE_PB_ANALYSIS=off (the clause path only)
 """
@@ -36,6 +38,10 @@ ARMS = {
     "both": ("BAGUETTE_ACTIVITY_VARS=search,BAGUETTE_PHASE_VARS=unannotated", ""),
     "both2": ("BAGUETTE_ACTIVITY_VARS=search,BAGUETTE_PHASE_VARS=unannotated,BAGUETTE_OPT=lns2", ""),
     "actvars": ("BAGUETTE_ACTIVITY_VARS=search", "--search;activity"),
+    "pact": ("BAGUETTE_PHASE_VARS=activity-runs", ""),
+    "bothact": ("BAGUETTE_ACTIVITY_VARS=search,BAGUETTE_PHASE_VARS=activity-runs", ""),
+    "bothNoPB": ("BAGUETTE_ACTIVITY_VARS=search,BAGUETTE_PHASE_VARS=unannotated,BAGUETTE_PB_ANALYSIS=off", ""),
+    "bothactNoPB": ("BAGUETTE_ACTIVITY_VARS=search,BAGUETTE_PHASE_VARS=activity-runs,BAGUETTE_PB_ANALYSIS=off", ""),
     "fixedNoPB": ("BAGUETTE_PB_ANALYSIS=off", "--fixed-search"),
     "freeNoPB": ("BAGUETTE_PB_ANALYSIS=off", ""),
     "annRPNoPB": ("BAGUETTE_PB_ANALYSIS=off", "--search;annotation"),
