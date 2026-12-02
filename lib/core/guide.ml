@@ -1,7 +1,7 @@
 (* guide.ml: the INCUMBENT as a search guide in an optimisation run -- solution-guided
    phase and large neighbourhood search (LNS) interleaved with the free search's
    restarts, on one thread. Built by M19-config-T7 under docs/DECISIONS.md D-0303, behind
-   BAGUETTE_OPT=off|phase|lns, OFF by default: with it off no [t] exists and the search
+   BAGUETTE_OPT=off|phase|lns|lns2 (lns2: D-0307), OFF by default: with it off no [t] exists and the search
    takes not one extra branch.
 
    Consistency level: none -- this is not a propagator. Governing records: D-0303 (what
@@ -54,6 +54,20 @@
    The prefix is drawn from every store variable by a generator seeded with a constant,
    so a run is deterministic (scripts/check_determinism.sh).
 
+   LNS2 (`BAGUETTE_OPT=lns2`, D-0307) differs in two things, both measured on the tuning set:
+   the prefix is drawn from the variables of the model's SEARCH ANNOTATION (every store
+   variable when there is none), and a neighbourhood's budget is 30 conflicts (3/10 of
+   [unit]). Why: under `lns`, 96 % of the neighbourhoods were exhausted and 83 % before
+   their prefix was even placed, after about 97 prefix decisions; a random fraction of
+   EVERY store variable puts introduced variables (sums, reified Booleans, the objective's
+   own definitions) at their incumbent values, and that with the cut "better than the
+   incumbent" is refuted at once. Over the search variables the auxiliaries follow from
+   the prefix by propagation instead: 9 % exhausted in the prefix, 10 % improved instead
+   of 2 %. A walk of the variable-constraint graph from a random variable, or from the
+   objective's constraints, was measured too and was no better than the random draw
+   (D-0307 section 2). Same prefix, same end, same proof story: only which variables and
+   how long.
+
    EXHAUSTION is read from the levels of the nodes the order is asked at. During a dive
    each node is one level deeper than the last; the prefix takes levels [entry+1, L].
    A node at a level <= the last prefix level, once the prefix is placed, is the second
@@ -93,7 +107,8 @@ let mode_of_env () =
       | None ->
           prerr_endline
             (Printf.sprintf
-               "baguette: BAGUETTE_OPT=%S is not a setting. Use off, phase or lns." v);
+               "baguette: BAGUETTE_OPT=%S is not a setting. Use off, phase, lns or lns2."
+               v);
           exit 2)
 
 (* The conflicts of one neighbourhood's budget and of a window's unit. A reference so that
@@ -102,15 +117,9 @@ let mode_of_env () =
 let unit = ref 100
 let seed = 0x0303
 
-(* TUNING KNOBS of lns2 (D-0307), read once; temporary, for the tuning runs. *)
-let knob name default =
-  match Sys.getenv_opt name with Some v when v <> "" -> v | _ -> default
-
-let k_cands = knob "BAGUETTE_LNS2_CANDS" "search" (* search | all *)
-let k_select = knob "BAGUETTE_LNS2_SELECT" "graph" (* graph | random | objgraph *)
-let k_cap = int_of_string (knob "BAGUETTE_LNS2_CAP" "50")
-let k_budget = int_of_string (knob "BAGUETTE_LNS2_BUDGET" "100")
-let k_start = float_of_string (knob "BAGUETTE_LNS2_START" "0.5")
+(* lns2's neighbourhood budget (D-0307): 30 conflicts at the default [unit], chosen on the
+   tuning set among 15, 30, 50, 100 and 300. *)
+let budget2 () = Stdlib.max 1 (!unit * 3 / 10)
 
 (* BAGUETTE_DIAG=1 (D-0307): why a neighbourhood ends. Counted always (a few increments per
    neighbourhood); the O(store) count of free variables at placement only under the
@@ -161,17 +170,9 @@ type t = {
   diag : diag;
   mutable nb_dec : int; (* this neighbourhood's prefix decisions *)
   mutable cur_decided : bool; (* the variable at the cursor was decided at least once *)
-  (* lns2's structure, set once by [set_structure]: the candidate variables, each
-     variable's constraints (those of scope <= the cap) and the constraints' scopes, and
-     the stamps of one draw. *)
   mutable cands : int array;
-  mutable adj : int array array;
-  mutable cscope : int array array;
-  mutable vstamp : int array;
-  mutable cstamp : int array;
-  mutable stamp : int;
-  mutable obj_seeds : int array;
-      (* objgraph: the variables sharing a constraint with the objective *)
+      (* lns2: the variables a prefix is drawn from, set once by [set_structure] (the
+         search's variables); every store variable until then *)
   inc : int array; (* the incumbent's value of each store variable *)
   mutable has_inc : bool;
   rng : Random.State.t;
@@ -208,12 +209,6 @@ let create ?obj mode n =
     nb_dec = 0;
     cur_decided = false;
     cands = Array.init n (fun i -> i);
-    adj = [||];
-    cscope = [||];
-    vstamp = Array.make n 0;
-    cstamp = [||];
-    stamp = 0;
-    obj_seeds = [||];
     inc = Array.make n 0;
     has_inc = false;
     rng = Random.State.make [| seed |];
@@ -229,7 +224,7 @@ let create ?obj mode n =
     nb_conflicts = 0;
     window_left = 0;
     windows = 0;
-    fraction = (if mode = Lns2 then 1.0 -. k_start else 0.5);
+    fraction = 0.5;
     n_nb = 0;
     n_improved = 0;
     n_exhausted = 0;
@@ -272,119 +267,26 @@ let incumbent t store v =
 let on_conflict t =
   t.nb_conflicts <- t.nb_conflicts + 1;
   t.window_left <- t.window_left - 1;
-  t.over || t.nb_conflicts >= if t.mode = Lns2 then k_budget else !unit
+  t.over || t.nb_conflicts >= if t.mode = Lns2 then budget2 () else !unit
 
-(* lns2: the candidates (the search's variables, or every store variable) and the model's
-   constraint scopes, from which the variable-constraint graph is built once, over the
-   constraints whose scope is at most the cap. *)
-let set_structure t ~(cands : int array) ~(scopes : int array array) =
-  let n = Array.length t.vstamp in
-  if k_cands = "search" && Array.length cands > 0 then t.cands <- cands;
-  (match t.obj with
-  | Some o when k_select = "objgraph" ->
-      let o = Var.to_int o in
-      let acc = Hashtbl.create 64 in
-      Array.iter
-        (fun sc ->
-          if Array.exists (fun v -> v = o) sc then
-            Array.iter (fun v -> if v <> o then Hashtbl.replace acc v ()) sc)
-        scopes;
-      t.obj_seeds <- Array.of_seq (Hashtbl.to_seq_keys acc);
-      Array.sort Int.compare t.obj_seeds
-  | _ -> ());
-  if k_select = "graph" || k_select = "objgraph" then (
-    let deg = Array.make n 0 in
-    Array.iter
-      (fun sc ->
-        if Array.length sc <= k_cap then
-          Array.iter (fun v -> if v >= 0 && v < n then deg.(v) <- deg.(v) + 1) sc)
-      scopes;
-    let adj = Array.map (fun d -> Array.make d 0) deg in
-    let fill = Array.make n 0 in
-    Array.iteri
-      (fun c sc ->
-        if Array.length sc <= k_cap then
-          Array.iter
-            (fun v ->
-              if v >= 0 && v < n then (
-                adj.(v).(fill.(v)) <- c;
-                fill.(v) <- fill.(v) + 1))
-            sc)
-      scopes;
-    t.adj <- adj;
-    t.cscope <- scopes;
-    t.cstamp <- Array.make (Array.length scopes) 0)
+(* lns2: the candidates, the variables of the model's search annotation when it has one
+   (Search reads them off the annotation's phases); an empty array keeps every store
+   variable. *)
+let set_structure t ~(cands : int array) = if Array.length cands > 0 then t.cands <- cands
 
-let shuffle rng (a : int array) =
-  for i = Array.length a - 1 downto 1 do
-    let j = Random.State.int rng (i + 1) in
-    let x = a.(i) in
-    a.(i) <- a.(j);
-    a.(j) <- x
-  done
-
-(* lns2's draw: FREE [m] candidates, the rest of the candidates is the prefix (shuffled).
-   [graph]: a breadth-first walk of the variable-constraint graph from a random candidate,
-   restarted from another random one when it runs dry (OR-tools CP-SAT's
-   VariableGraphNeighborhoodGenerator, cp_model_lns.h: "pick a random variable, then all the
-   variable connected by some constraint to the first one, and so on"); [random]: [m] random
-   candidates. *)
+(* lns2's draw: a random FRACTION of the candidates, in random order (a partial
+   Fisher-Yates over a copy). *)
 let draw2 t =
-  let cands = t.cands in
-  let nc = Array.length cands in
-  let m = int_of_float ((1.0 -. t.fraction) *. float_of_int nc) in
-  let m = Stdlib.max 1 (Stdlib.min nc m) in
-  t.stamp <- t.stamp + 1;
-  let st = t.stamp in
-  let iscand = t.vstamp in
-  (* [vstamp]: [st] = freed, [-st] = a candidate not freed (so membership is one load) *)
-  Array.iter (fun v -> iscand.(v) <- -st) cands;
-  let freed = ref 0 in
-  (if (k_select = "graph" || k_select = "objgraph") && Array.length t.adj > 0 then (
-     let q = Queue.create () in
-     let seen = Hashtbl.create 64 in
-     let push v =
-       if not (Hashtbl.mem seen v) then (
-         Hashtbl.replace seen v ();
-         Queue.add v q)
-     in
-     if k_select = "objgraph" && Array.length t.obj_seeds > 0 then
-       push t.obj_seeds.(Random.State.int t.rng (Array.length t.obj_seeds));
-     while !freed < m do
-       if Queue.is_empty q then (
-         (* every candidate seen so far is freed, and [!freed < m <= nc]: an unseen one
-            exists; scan for it from a random offset *)
-         let o = Random.State.int t.rng nc in
-         let i = ref 0 in
-         while Hashtbl.mem seen cands.((o + !i) mod nc) do
-           incr i
-         done;
-         push cands.((o + !i) mod nc));
-       let v = Queue.pop q in
-       if iscand.(v) = -st then (
-         iscand.(v) <- st;
-         incr freed);
-       Array.iter
-         (fun c ->
-           if t.cstamp.(c) <> st then (
-             t.cstamp.(c) <- st;
-             Array.iter push t.cscope.(c)))
-         t.adj.(v)
-     done)
-   else
-     let p = Array.copy cands in
-     for i = 0 to m - 1 do
-       let j = i + Random.State.int t.rng (nc - i) in
-       let x = p.(i) in
-       p.(i) <- p.(j);
-       p.(j) <- x;
-       iscand.(p.(i)) <- st
-     done);
-  let fixed =
-    Array.of_list (List.filter (fun v -> iscand.(v) <> st) (Array.to_list cands))
-  in
-  shuffle t.rng fixed;
-  fixed
+  let p = Array.copy t.cands in
+  let nc = Array.length p in
+  let k = Stdlib.max 0 (Stdlib.min nc (int_of_float (t.fraction *. float_of_int nc))) in
+  for i = 0 to k - 1 do
+    let j = i + Random.State.int t.rng (nc - i) in
+    let x = p.(i) in
+    p.(i) <- p.(j);
+    p.(j) <- x
+  done;
+  Array.sub p 0 k
 
 let start t =
   let n = Array.length t.perm in

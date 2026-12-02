@@ -1335,16 +1335,16 @@ let test_opt_guide () =
               src
               (free Baguette_core.Guide.Off)
           in
-          let r =
-            solve_with dir
-              (Printf.sprintf "%s_u%d_lns" name u)
-              src
-              (free Baguette_core.Guide.Lns)
-          in
-          check
-            (Printf.sprintf "D-0303 %s lns unit %d: %s as off, %s" name u r.answer
-               r.verdict)
-            (r.answer = off.answer && contains r.verdict "VERIFIED" && r.live = 0))
+          List.iter
+            (fun (mname, m) ->
+              let r =
+                solve_with dir (Printf.sprintf "%s_u%d_%s" name u mname) src (free m)
+              in
+              check
+                (Printf.sprintf "D-0303 %s %s unit %d: %s as off, %s" name mname u
+                   r.answer r.verdict)
+                (r.answer = off.answer && contains r.verdict "VERIFIED" && r.live = 0))
+            [ ("lns", Baguette_core.Guide.Lns); ("lns2", Baguette_core.Guide.Lns2) ])
         [ ("knap", knap_src); ("assign", assign_src); ("queens6opt", queens ~opt:true 6) ])
     [ 1; 3; 5 ];
   Baguette_core.Guide.unit := saved_unit;
