@@ -8,8 +8,10 @@
 set -u
 JOBS="$1"; PIDF="$2"; shift 2
 N=$(wc -l < "$JOBS")
-CNT="$PIDF.next"
-echo 1 > "$CNT"
+# POOL_COUNTER=FILE shares one queue between several pools started at different times (CPUs
+# that become free later join it): the counter is created once and never reset.
+CNT="${POOL_COUNTER:-$PIDF.next}"
+[ -n "${POOL_COUNTER:-}" ] && [ -s "$CNT" ] || echo 1 > "$CNT"
 echo $$ > "$PIDF"
 worker() {
   local cpu="$1" i line

@@ -4,7 +4,8 @@
 # NAME is the series' instance name (the flattened file is $W/fzn/NAME.baguette.fzn), TAG names
 # the configuration (the output is $W/run/TAG/NAME.*), BIN the solver, and the VAR=VALUE words are
 # exported for the solver alone (the candidate switches). Settings of D-0310: 1 200 s, 16 GiB of
-# address space, --max-heap-mb 8192, MemoryMax=32G. Pinned to $CPU (pool.sh). Writes
+# address space, --max-heap-mb 8192, MemoryMax=32G (SOLVE_TIMEOUT=300 in the environment gives the
+# tuning set's limit). Pinned to $CPU (pool.sh). Writes
 # NAME.out, NAME.err, NAME.gen (rc, wall seconds, sizes, the binary's md5), NAME.kinds (kinds.awk).
 set -u
 W=/scratch/arthur/check
@@ -20,7 +21,7 @@ start=$(date +%s.%N)
 (
   for kv in "$@"; do export "$kv"; done
   ulimit -v 16777216
-  exec timeout -k 30 1200 systemd-run --user --scope -q -p MemoryMax=32G \
+  exec timeout -k 30 "${SOLVE_TIMEOUT:-1200}" systemd-run --user --scope -q -p MemoryMax=32G \
     taskset -c "${CPU:-100}" "$bin" --stats --max-heap-mb 8192 --proof "$L" "$fzn"
 ) > "$L.out" 2> "$L.err"
 rc=$?
