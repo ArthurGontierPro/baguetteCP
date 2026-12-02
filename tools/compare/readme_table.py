@@ -6,6 +6,7 @@ series).
 
     readme_table.py SERIES_DIR [--record D-0203] [--previous TEXT] [--notes FILE] [--readme README.md]
                     [--free-competitors DIR] [--fixed-competitors DIR] [--globals FILE]
+                    [--fixed-series DIR --fixed-record D-0266]
 
 --record names the decision record the section cites for the series (default `D-????`).
 
@@ -37,6 +38,12 @@ A competitor DIR holds series.conf (`record=`, `date=` or `date_<L>=` per arm, `
 challenge_rank.py counts it UNK), rank_<L>_<YEAR>.txt (challenge_rank.py --solver=<solver>, the
 category named inside the file), and globals_<solver>.txt. A baguette arm's rank file is the one
 among rank_<L>free_, rank_<L>_ and rank_<L>fd_<YEAR>.txt whose text names the category.
+A SERIES WITHOUT A FIXED ARM (D-0306, arms A and C only). Its series.conf says `default_search=free`,
+since no `--fixed-search` arm is there to say it. --fixed-series DIR is then the older series whose
+`--fixed-search` arms fill baguette's columns of the fixed table, each column named with that series'
+binary and dates and with --fixed-record; --globals is read for both. Without --fixed-series a
+--fixed-competitors table needs a fixed arm in SERIES_DIR, as before. A `build=` line of series.conf
+that names flambda makes the opening sentence say "flambda binary" where it says "release binary".
 The row "decomposed" is the `# decomposed:` line of challenge_globals.py run with --mznlib set to
 that solver's library (globals_<solver>.txt; baguette's from --globals, default
 SERIES_DIR/globals_baguette.txt).
@@ -70,6 +77,8 @@ def conf(tdir):
             c["arms"].append(dict(label=label, proof=proof == "proof", flags=flags.strip()))
         else:
             c[k] = v
+    for a in c["arms"]:
+        a["default_search"] = c.get("default_search")
     return c
 
 
@@ -268,6 +277,8 @@ def arm_search(a, arms):
         return "fixed"
     if " -f " in f:
         return "free"
+    if a.get("default_search") in ("free", "fixed"):
+        return a["default_search"]
     return "free" if any("--fixed-search" in b["flags"] for b in arms) else "fixed"
 
 
@@ -477,7 +488,8 @@ def comparison_section(tdir, c, search, comp_dir, globals_path, record):
     return L
 
 
-def section(tdir, record, previous, notes, free_dir=None, fixed_dir=None, globals_path=None):
+def section(tdir, record, previous, notes, free_dir=None, fixed_dir=None, globals_path=None,
+            fixed_series=None, fixed_record=None):
     c = conf(tdir)
     arms = c["arms"]
     data = {a["label"]: rows_of(tdir, a["label"]) for a in arms}
@@ -487,16 +499,20 @@ def section(tdir, record, previous, notes, free_dir=None, fixed_dir=None, global
     L.append("All sixteen editions of the MiniZinc Challenge (2011 to 2026, 1 600 instances, %s flattened), "
              "run with the Challenge's own settings: 1 200 s per instance, 16 GiB of memory, one thread, on an "
              "AMD EPYC 7643. An answer with a proof counts only when VeriPB verifies the proof. Measured on %s "
-             "(`docs/DECISIONS.md` %s, release binary `%s`, commit `%s`)." % (
-                 fmt(n), date.replace("-", "-", 1), record, c.get("binary_md5", "?")[:8], c.get("commit", "?")[:7]))
+             "(`docs/DECISIONS.md` %s, %s binary `%s`, commit `%s`)." % (
+                 fmt(n), date.replace("-", "-", 1), record, "flambda" if "flambda" in c.get("build", "") else "release",
+                 c.get("binary_md5", "?")[:8], c.get("commit", "?")[:7]))
     L.append("")
     if globals_path is None and os.path.exists(os.path.join(tdir, "globals_baguette.txt")):
         globals_path = os.path.join(tdir, "globals_baguette.txt")
     for search, d in (("free", free_dir), ("fixed", fixed_dir)):
-        if d:
+        if d and search == "fixed" and fixed_series:
+            ft = os.path.join(fixed_series, "tables") if os.path.exists(os.path.join(fixed_series, "tables", "series.conf")) else fixed_series
+            L += comparison_section(ft, conf(ft), search, d, globals_path, fixed_record or "D-????")
+        elif d:
             L += comparison_section(tdir, c, search, d, globals_path, record)
     if free_dir or fixed_dir:
-        L.append("### The series: baguette's four arms")
+        L.append("### The series: baguette's %s arms" % {2: "two", 3: "three", 4: "four"}.get(len(arms), str(len(arms))))
         L.append("")
     L += tab
     L.append("")
@@ -576,16 +592,18 @@ def main(argv):
     d = argv[0]
     tdir = os.path.join(d, "tables") if os.path.exists(os.path.join(d, "tables", "series.conf")) else d
     opt = {"--record": "D-????", "--previous": None, "--notes": None, "--readme": None,
-           "--free-competitors": None, "--fixed-competitors": None, "--globals": None}
+           "--free-competitors": None, "--fixed-competitors": None, "--globals": None,
+           "--fixed-series": None, "--fixed-record": None}
     i = 1
     while i < len(argv):
         opt[argv[i]] = argv[i + 1]
         i += 2
     for k in opt:
-        if k not in ("--record", "--previous", "--notes", "--readme", "--free-competitors", "--fixed-competitors", "--globals"):
+        if k not in ("--record", "--previous", "--notes", "--readme", "--free-competitors", "--fixed-competitors", "--globals",
+                     "--fixed-series", "--fixed-record"):
             raise SystemExit("readme_table: unknown option %s" % k)
     s = section(tdir, opt["--record"], opt["--previous"], opt["--notes"], opt["--free-competitors"],
-                opt["--fixed-competitors"], opt["--globals"])
+                opt["--fixed-competitors"], opt["--globals"], opt["--fixed-series"], opt["--fixed-record"])
     if opt["--readme"]:
         t = open(opt["--readme"]).read()
         m = re.search(r"^## Performance on the MiniZinc Challenge\n.*?(?=^## )", t, re.S | re.M)
