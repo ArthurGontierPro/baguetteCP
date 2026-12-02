@@ -15,6 +15,7 @@ N=$1; E=$2; F=${3//;/ }; Z=$4
 mkdir -p $C/out $C/proofs
 o=$C/out/$N
 [ -f $o.done ] && exit 0
+mkdir $o.lock 2>/dev/null || exit 0   # a second scheduler on the same list (the tail, reversed) must not run it twice
 OBJ=$(grep -m1 '^solve' $Z | sed -n 's/.*\(minimize\|maximize\) \([A-Za-z0-9_]*\) *;.*/\2/p')
 [ -z "$OBJ" ] && OBJ=-
 uptime > $o.load
@@ -44,3 +45,4 @@ if [ -n "$PF" ]; then
 fi
 if [ -n "$STUDY" ]; then tail -c 20000 $o.stdout > $o.stdout.tail && mv $o.stdout.tail $o.stdout; fi
 touch $o.done
+rmdir $o.lock
