@@ -19,7 +19,7 @@ On fataepyc-06. The record is `docs/DECISIONS.md` D-0309. This directory holds t
 One interleaved comparison on the 400 instances of `bench/tuning/heldout.lst` (D-0267's flattened files), 300 s.
 Arms `off`, `offb` (off again, the floor) and `both` (`BAGUETTE_ACTIVITY_VARS=search` with
 `BAGUETTE_PHASE_VARS=unannotated`), each `--no-proof` and with proof. Arms `vars` and `pval` (each switch
-alone) run `--no-proof` only and are information: they get no verdict. For `both` against `off`, in EACH mode:
+alone) run `--no-proof` only and are information: they get no verdict. For `both` (and `nopb`, see below) against `off`, in EACH mode:
 
 - (a) best-objective share on the instances neither completes (ties a half) at least off-b's share + 0.05;
 - (b) net complete answers (VERIFIED with proof) at least -|net(off-b)|;
@@ -30,5 +30,9 @@ alone) run `--no-proof` only and are information: they get no verdict. For `both
 
 `both` is a CANDIDATE DEFAULT iff (a), (b), (e) hold and (c), (d) are not WORSE, in both modes. A candidate
 changes no default here.
+
+Arm `nopb` (`BAGUETTE_PB_ANALYSIS=off`, an existing switch, the default search otherwise) was added two minutes
+after the first launch, when the study's third batch showed that the cost of PB conflict analysis is a third
+mechanism. No held-out result had been read. It runs in both modes and is judged by the same rule.
 
 The switches were chosen on `study.lst` alone. The held-out set was not run before this rule was committed.
