@@ -47,16 +47,68 @@
    could make stale: a saved value is a HINT, checked against the live domain each time it
    is used, so a value that has since been pruned away simply is not offered. *)
 
+(* ---------------------------------------------------------------------------
+   The scope switch (M19-config-T14, D-0309): BAGUETTE_PHASE_VARS=all|unannotated
+   ---------------------------------------------------------------------------
+
+   [all], the default, is the text above: a saved value replaces the value choice of
+   every variable, the annotation's included. Under [unannotated] the variables the
+   model's search annotation names keep the annotation's own value choice (its
+   [indomain_max], say) on every run, and a saved value is offered for the others only.
+   It is a measurement switch for the question "does the free search lose the
+   annotation's value order to phase saving", OFF by default, and it changes a value
+   choice only, so the proof does not see it. Anything else FAILS (exit 2). *)
+type vars = All_vars | Unannotated
+
+let vars_of_string = function
+  | "all" -> Some All_vars
+  | "unannotated" -> Some Unannotated
+  | _ -> None
+
+let vars_of_env () =
+  match Sys.getenv_opt "BAGUETTE_PHASE_VARS" with
+  | None -> All_vars
+  | Some v -> (
+      match vars_of_string v with
+      | Some m -> m
+      | None ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_PHASE_VARS=%S is not a setting. Use all or \
+                unannotated."
+               v);
+          exit 2)
+
 type t = {
   value : int array;
   has : Bytes.t; (* '\001' where [value] holds a saved value *)
   mutable n_saves : int;
       (* values written, over the run: a measurement, read by --stats *)
   mutable n_used : int; (* decisions whose value a saved phase chose *)
+  vars : vars;
+  mutable annotated : Bytes.t option;
+      (* [Some m] under [Unannotated] once [set_annotated] has run: m.[i] = '\001' iff
+         the annotation names variable i, whose saved value [saved] then withholds *)
 }
 
-let create n_vars =
-  { value = Array.make n_vars 0; has = Bytes.make n_vars '\000'; n_saves = 0; n_used = 0 }
+let create ?(vars = All_vars) n_vars =
+  {
+    value = Array.make n_vars 0;
+    has = Bytes.make n_vars '\000';
+    n_saves = 0;
+    n_used = 0;
+    vars;
+    annotated = None;
+  }
+
+(* The annotation's variables, as store indices. Kept only under [Unannotated]. *)
+let set_annotated t (vs : int list) =
+  match t.vars with
+  | All_vars -> ()
+  | Unannotated ->
+      let m = Bytes.make (Array.length t.value) '\000' in
+      List.iter (fun i -> if i >= 0 && i < Bytes.length m then Bytes.set m i '\001') vs;
+      t.annotated <- Some m
 
 (* Before [Store.backtrack store]: record every variable the current level fixed. *)
 let save_level t store =
@@ -80,6 +132,8 @@ let save_level t store =
 let saved t store v =
   let i = Var.to_int v in
   if i < 0 || i >= Array.length t.value || Bytes.get t.has i = '\000' then None
+  else if match t.annotated with Some m -> Bytes.get m i = '\001' | None -> false then
+    None
   else
     let s = t.value.(i) in
     if Domain.mem (Store.get store v) s then Some s else None

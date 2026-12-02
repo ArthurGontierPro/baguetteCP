@@ -4639,11 +4639,13 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
         Some
           {
             st_restart = Restart.create policy;
-            st_phase = (if ps then Some (Phase.create n) else None);
+            st_phase =
+              (if ps then Some (Phase.create ~vars:(Phase.vars_of_env ()) n) else None);
             st_activity =
               (match mode with
               | Annotated -> None
-              | Activity_order | Alternate -> Some (Activity.create n));
+              | Activity_order | Alternate ->
+                  Some (Activity.create ~vars:(Activity.vars_of_env ()) n));
             st_guide =
               (match (config.opt, config.bnb) with
               | Guide.Off, _ | _, None -> None
@@ -4664,6 +4666,16 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
                    (List.concat_map
                       (fun p -> Array.to_list (Array.map Var.to_int p.p_vars))
                       phases)))
+  | _ -> ());
+  (* D-0309: the annotation's variables, for BAGUETTE_ACTIVITY_VARS=search and
+     BAGUETTE_PHASE_VARS=unannotated (both no-ops under their default, all). *)
+  (match (stats.strat, Ephemeron.K1.Bucket.find sequence_phases order) with
+  | Some st, Some phases ->
+      let vs =
+        List.concat_map (fun p -> Array.to_list (Array.map Var.to_int p.p_vars)) phases
+      in
+      Option.iter (fun a -> Activity.set_search_vars a vs) st.st_activity;
+      Option.iter (fun ph -> Phase.set_annotated ph vs) st.st_phase
   | _ -> ());
   let order =
     match stats.strat with
