@@ -2443,22 +2443,25 @@ let test_d0311_trace_pol () =
   check (tag ^ ": UNSAT with the switch on") (o_on = Search.Unsat);
   check (tag ^ ": off, the linear prunings are rup lines") (rup_off > 0);
   check
-    (Printf.sprintf "%s: on, they are pol lines pinned by ia (%d pol, %d ia; off %d ia)" tag
-       pol_on ia_on ia_off)
+    (Printf.sprintf "%s: on, they are pol lines pinned by ia (%d pol, %d ia; off %d ia)"
+       tag pol_on ia_on ia_off)
     (pol_on > 0 && ia_on > ia_off);
   (* The rup count is not compared: the bits arm writes each variable's bridge and bound
      lemma once, as rup lines (tautologies the checker accepts without propagating), so a
      model this small has more rup lines with the switch on (14) than off (11). *)
   ignore (rup_on : int);
-  check (tag ^ ": off again, the proof is the first off proof byte for byte") (p_off = p_off2);
-  (match (v_off, v_on) with
+  check
+    (tag ^ ": off again, the proof is the first off proof byte for byte")
+    (p_off = p_off2);
+  match (v_off, v_on) with
   | Some a, Some b ->
       check (tag ^ ": veripb accepts the proof with the switch off") a;
       check (tag ^ ": veripb accepts the proof with the switch on") b;
       if not b then Printf.printf "  veripb said:\n%s\n" !last_veripb_log
   | _ ->
       incr failures;
-      Printf.printf "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag)
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
 
 let () =
   print_endline "";

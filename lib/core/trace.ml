@@ -1065,9 +1065,8 @@ let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
     && List.exists
          (fun f -> bits_owner ctx.Justify.encoding (Reason.fact_owner f))
          all_facts
-          && Justify.is_bits_derivation c.Store.c_why
-    || !pol_everywhere
-       && (not c.Store.c_ahead)
+    && Justify.is_bits_derivation c.Store.c_why
+    || !pol_everywhere && (not c.Store.c_ahead)
        && Reason.lits_of_facts all_facts <> []
        && linear_shape c.Store.c_why
   in
