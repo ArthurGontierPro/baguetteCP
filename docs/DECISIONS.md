@@ -42105,3 +42105,104 @@ On `wave157-heap` in `/scratch/arthur/wt-heap`: `scripts/check_fmt.sh` clean, th
 
 **Revert**: revert the commit `M11-complexity-T21: the heap budget's resident reading refuses only within a sixteenth of
 the address-space limit (D-0308)` of `wave157-heap`. That restores D-0278's rule exactly.
+
+## D-0310  M17-bench-series: the proof arm of the paper's series run again with D-0308's fix (flambda `363c9154` of main `0dec27a`, fataepyc-04, 6.8 h). Verified 371 + 103 = 474 (D-0306: 374 + 104 = 478, D-0266: 375 + 105 = 480); free category, summed score 13 810 (13 620, 13 503), ranks 3 to 13. Refusals 46 -> 19. No proof rejected, two checker memory deaths
+
+**Status**: **MEASUREMENT**. Recorded 2026-12-02 (agent-series4, branch `wave159-series5`). Nothing under `lib/` or `bin/`
+changes. `tools/compare/readme_table.py` learns `record_<L>=`, `binary_md5_<L>=` and `date_<L>=` in `series.conf` (a
+column taken from another series names it), `README.md`'s performance section is regenerated and
+`bench/series/HISTORY.md` gets its row. Everything is in `/cluster/arthur/baguette-results/series5/`: the scripts,
+`campaign.log`, `watch.log`, `run/A/<YEAR>/` (rows and logs, no proof), `tables/`, `readme/` (`regen.sh`), `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Solver | flambda build `363c9154eee9fed6ccdce9b5aab6563e` of main `0dec27a9` (the claim commit on `2c768d5b`, the merge of D-0308). The plain release build of the same commit is `8ec382be`; on the 10 test models of D-0306 stdout, `.opb` and `.pbp` are the same bytes |
+| Arm | A only: proof, default flags (the free search). The `--no-proof` arm was not run again: the README's column stays D-0306's arm C (`33fd8985`, without D-0308) |
+| Flatten | not redone: `mznlib` and `tools/baguette.msc` are unchanged since D-0306's commit `c3cba2be` (checked by `01_setup.sh`), so the run hard-links D-0306's 1 575 flattened files |
+| Settings | D-0306's and D-0266's: 1 200 s, 16 GiB address space, heap budget 8 GiB, `MemoryMax=32G`, no proof cap, veripb in a 64 GB cgroup with 3 600 s, 2 000 GB floor. `CHECK_STOPPED=0` in every edition (read back from `run.conf`) and 28 big-proof slots |
+| Drivers | sixteen, one edition each, from the first minute: 6 workers, 5 for 2024, 2023, 2018 and 2015, so 92 processes (`driver.sh`, the environment of `run_series.sh`'s `arm_driver`). Not `run_series.sh --phase run`, whose one driver per arm idles in each edition's tail (D-0306 section 3) |
+| Time | 2026-12-02 09:20 to 16:08 UTC, 6.8 h. Maximum 92 solver or checker processes, `/scratch` free never under 10 890 GB |
+| Volume | 16.3 TB of `.opb` and `.pbp` written, deleted as checked. The 474 verified complete answers are 633 GB |
+| Alarm | one false one: at 10:01 the watcher took a solver of the series in its teardown (`[main.exe]`, no command line) for another experiment and held the launches for under a minute. The rule now ignores processes without a command line |
+
+### 2. Result (1 575 flattened)
+
+| | D-0310 | D-0306 A | D-0266 A |
+|---|---|---|---|
+| OPT or UNSAT (verified) | 410 (371) | 407 (374) | 407 (375) |
+| SAT on a satisfaction model (verified) | 116 (103) | 117 (104) | 118 (105) |
+| **verified complete answers** | **474** | 478 | 480 |
+| complete, check hit 3 600 s | 52 | 46 | 45 |
+| incumbent, not proved optimal | 833 | 825 | 812 |
+| REFUSED | 19 | 46 | 55 |
+| REJECTED | 0 | 0 | 0 |
+| checker memory death | 2 | 1 | 0 |
+| ended before 1 200 s with an incumbent and no optimality claim | 31 | 72 | 49 |
+| summed score, free category | 13 810 | 13 620 | 13 503 |
+| summed score, fixed category (the number of `HISTORY.md`) | 6 703 | 6 612 | 6 573 |
+
+**No proof was rejected.** The two `CHECK-ERROR` rows are checker memory deaths at the 64 GB cgroup, on
+`2014_liner-sf-repositioning_fm3_5` (21.8 GB of proof, killed after 354 s) and `2022_ma-path-finding_ins_g32_p20_a10`
+(43.6 GB, 220 s). Both runs had ended early with an incumbent, and D-0306 refused both instances. The 19 refusals:
+16 heap budget, 2 without an error line, 1 declaration error.
+
+### 3. Rank per edition in the free category (`challenge_rank.py --category=free --all`, main's `tools/compare/`)
+
+| edition | rank / entrants | score | above | below | D-0306 | D-0266 |
+|---|---|---|---|---|---|---|
+| 2026 | 13 / 27 | 1 091.0 | scip | qiuqi-mixsolver | 14 | 15 |
+| 2025 | 8 / 21 | 1 099.8 | izplus | gecode-fd | 8 | 10 |
+| 2024 | 9 / 22 | 1 160.6 | choco-solver (cp) | scip | 9 | 9 |
+| 2023 | 5 / 18 | 961.7 | gurobi | izplus | 5 | 5 |
+| 2022 | 11 / 19 | 803.4 | cplex | sicstus-fd | 12 | 13 |
+| 2021 | 9 / 17 | 639.1 | choco-solver 4.10.7 | gecode-fd | 9 | 10 |
+| 2020 | 8 / 17 | 664.7 | choco | flatzingo | 8 | 8 |
+| 2019 | 4 / 14 | 681.6 | izplus | picatsat | 4 | 5 |
+| 2018 | 8 / 15 | 635.8 | izplus | gecode-fd | 8 | 8 |
+| 2017 | 12 / 22 | 964.2 | jacop-fd | or-tools-cp | 12 | 12 |
+| 2016 | 12 / 23 | 995.3 | Mistral | MZN/SCIP | 10 | 10 |
+| 2015 | 11 / 19 | 767.8 | MinisatID | MZN/CPLEX | 11 | 12 |
+| 2014 | 5 / 17 | 799.1 | Choco | HaifaCSP | 6 | 5 |
+| 2013 | 4 / 18 | 877.1 | or_tools | izplus | 4 | 4 |
+| 2012 | 3 / 17 | 952.5 | g12_cpx | g12_lazyfd | 3 | 3 |
+| 2011 | 6 / 14 | 716.5 | smt | jacop | 5 | 5 |
+| **sum** | | **13 810** | | | 13 620 | 13 503 |
+
+### 4. Against D-0306, instance by instance (`tables/arms_vs_d0306.txt` and `.tsv`)
+
+**What D-0308 changed, as measured here.** Of D-0306's 72 runs that ended early with an incumbent, 39 now run to the
+1 200 s limit, 8 reach OPT, 17 still end early with their check at the hour and 8 still end early with a verified
+incumbent. Of the 8 OPT, 1 is verified (`2017_road-cons_road_26`, 252 s) and 7 have a check that hits 3 600 s, so they
+are not counted. That is where the six more check timeouts come from (46 -> 52). 27 instances D-0306 refused are
+attempted here, none the other way: 6 end early with an incumbent, 21 run to the limit, and 13 incumbents exist only here
+(`ma-path-finding` 4, `groupsplitter` 2, and seven others).
+
+**Verified answers gained: 1.** `2017_road-cons_road_26`.
+
+**Verified answers lost: 5, all timeouts here that D-0306 found after 1 050 s or more.**
+`2012_solbat_sb_14_14_6_4` (1 183 s), `2012_pattern-set-mining-k1_ionosphere` (1 158 s), `2012_tpp_tpp_7_5_20_1`
+(1 127 s), `2020_skill-allocation_3m_3` (1 065 s), `2017_hrc_exp2-1-4795` (1 056 s). The last two were gains of D-0306
+over D-0266.
+
+**Speed.** On the 473 instances complete in both, the median wall time is 1.03 of D-0306's (sums 54 585 s ->
+57 716 s) and nodes per second 0.97; peak RSS 1.00. Per instance D-0310 wins 109, loses 212 and ties 1 254. This run
+held 92 processes from start to end, where D-0306's watcher counted 13 to 90 while arm A ran. The series cannot separate that load from an effect of the commits between `9b600d7d` and `0dec27a9`.
+The families with 4 losses or more and no win: `2012_nonogram` 5, `fast-food` (2011), `solbat` (2012, 2016),
+`tpp` (2012, 2016), `steelmillslab` (2019) 4 each. With a win: `wordpress` (2022) and `groupsplitter` (2025) 5 wins and
+no loss each.
+
+**Reading.** The fix does what D-0308 said on the refusals and the early stops (46 -> 19 refused, 72 -> 31 early
+stops, +190 points in the free category). It does not raise the verified count on this run: +1 and -5, the five
+being answers found in the last 150 s of the limit, on a busier node. Four answers on 1 575 are inside the noise
+D-0252 and D-0267 measured (about 12).
+
+### 5. README and HISTORY
+
+`README.md`'s section is regenerated by `/cluster/arthur/baguette-results/series5/readme/regen.sh`: the free table's
+proof column is this series, its `--no-proof` column D-0306's arm C with its own record, binary and dates in the
+header, the fixed table D-0266's arms, GCS and Chuffed D-0281 and D-0211. baguette against GCS on verified answers in
+the free search: 474 and 118, 103 in both, 371 in baguette only, 15 in GCS only.
+
+**Revert**: nothing in the solver changed. `git revert` this branch's commit restores the README of D-0306.
