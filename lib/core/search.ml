@@ -4647,10 +4647,30 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
             st_guide =
               (match (config.opt, config.bnb) with
               | Guide.Off, _ | _, None -> None
-              | m, Some _ -> Some (Guide.create m n));
+              | m, Some b -> Some (Guide.create ~obj:b.b_obj.o_var m n));
             st_reuse = config.reuse_trail && mode = Activity_order;
             st_lbd = None;
           });
+  (* lns2 (D-0307): the candidates are the annotation's variables when there is one, and
+     the variable-constraint graph is the model's instances, read once here. *)
+  (match stats.strat with
+  | Some { st_guide = Some g; _ } when Guide.mode g = Guide.Lns2 ->
+      let cands =
+        match Ephemeron.K1.Bucket.find sequence_phases order with
+        | None -> [||]
+        | Some phases ->
+            Array.of_list
+              (List.sort_uniq Int.compare
+                 (List.concat_map
+                    (fun p -> Array.to_list (Array.map Var.to_int p.p_vars))
+                    phases))
+      in
+      let scopes =
+        Array.init (Engine.n_instances engine) (fun id ->
+            match Engine.scope engine id with Some sc -> sc | None -> [||])
+      in
+      Guide.set_structure g ~cands ~scopes
+  | _ -> ());
   let order =
     match stats.strat with
     | None -> order

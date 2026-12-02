@@ -2546,6 +2546,11 @@ let solve opts (m : Model.t) =
   (* D-0283 (M19-config-T12), BAGUETTE_DIAG=1 only: propagator runs per COST CLASS, the
      classes of BAGUETTE_PRIORITY=classes (Propagator.cost_class), whatever the setting, so
      that the [off] and [classes] arms can be compared class by class. One line, stderr. *)
+  (* D-0307: why the neighbourhoods of BAGUETTE_OPT=lns end, when the guide was built. *)
+  (if Baguette_core.Learn.diag_on then
+     match Search.stats_guide stats with
+     | Some g -> Printf.eprintf "diag: lns %s\n" (Guide.diag_line g)
+     | None -> ());
   if Baguette_core.Learn.diag_on then (
     let tbl = Engine.class_table compiled.Compile.engine in
     let names = [| "cheap"; "row"; "learned_row"; "global" |] in
