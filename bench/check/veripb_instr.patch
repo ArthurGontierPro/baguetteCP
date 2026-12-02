@@ -1,3 +1,66 @@
+diff --git a/veripb-checker/src/rules/rup.rs b/veripb-checker/src/rules/rup.rs
+index 8dfe511e..91565cda 100644
+--- a/veripb-checker/src/rules/rup.rs
++++ b/veripb-checker/src/rules/rup.rs
+@@ -6,6 +6,11 @@ use veripb_rules::RUPRule;
+ 
+ use crate::prelude::*;
+ 
++thread_local! {
++    static D0311_DUR: std::cell::RefCell<Option<Option<std::io::BufWriter<std::fs::File>>>> =
++        const { std::cell::RefCell::new(None) };
++}
++
+ fn trace_failed_with_hints(
+     rup_rule: &RUPRule,
+     database: &Database,
+@@ -59,18 +64,34 @@ impl Checkable for RUPRule {
+             None => {
+                 // Do unit propagation check to see if constraint is implied.
+                 database.update_propagation_index(&mut context.propagation_engine)?;
+-                if context
+-                    .propagation_engine
+-                    .reverse_unit_propagation_check(
+-                        &context.var_names,
+-                        &[],
+-                        Some(&self.constraint),
+-                        context.only_core,
+-                        context.elaborator.is_some(),
+-                        context.config.trace_failed,
+-                    )?
+-                    .is_conflict()
+-                {
++                // D-0311 (baguette, diagnosis only): one u32 of microseconds per UNHINTED rup
++                // line, in the order of the proof, to the file $D0311_DUR.
++                let d0311_t = std::time::Instant::now();
++                let d0311_r = context.propagation_engine.reverse_unit_propagation_check(
++                    &context.var_names,
++                    &[],
++                    Some(&self.constraint),
++                    context.only_core,
++                    context.elaborator.is_some(),
++                    context.config.trace_failed,
++                )?;
++                let d0311_us = d0311_t.elapsed().as_micros().min(u32::MAX as u128) as u32;
++                D0311_DUR.with(|d| {
++                    let mut d = d.borrow_mut();
++                    if d.is_none() {
++                        *d = Some(
++                            std::env::var("D0311_DUR")
++                                .ok()
++                                .and_then(|p| std::fs::File::create(p).ok())
++                                .map(std::io::BufWriter::new),
++                        );
++                    }
++                    if let Some(Some(w)) = d.as_mut() {
++                        use std::io::Write;
++                        let _ = w.write_all(&d0311_us.to_le_bytes());
++                    }
++                });
++                if d0311_r.is_conflict() {
+                     if let Some(elaborator) = context.elaborator.as_mut() {
+                         elaborator.write_rup_step(
+                             &self.constraint.constraint,
 diff --git a/veripb-propagator/src/propagation_engine.rs b/veripb-propagator/src/propagation_engine.rs
 index 8d6a1c1c..2d0f6149 100644
 --- a/veripb-propagator/src/propagation_engine.rs

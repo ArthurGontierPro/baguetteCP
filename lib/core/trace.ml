@@ -529,6 +529,59 @@ let bits_arm (enc : Encoding.t) ~claim_owner (facts : Reason.fact list) =
   && (bits_owner enc claim_owner
      || List.exists (fun f -> bits_owner enc (Reason.fact_owner f)) facts)
 
+(* M11-complexity-T22 (D-0311): BAGUETTE_TRACE_POL=1, OFF by default. The entry of an ORDER-only
+   row whose explanation is a derivation the bits arm can render ([Justify.is_bits_derivation]:
+   the row as [Model_row], every other summand a [Linear_term] or a run of rows, or a [Resolve] of
+   such parts) gets that derivation as its line, a `pol` pinned by `ia`, where it had a `rup`.
+
+   Why: veripb checks a `rup` without hints by unit propagation over its WHOLE database from the
+   negation of the line, and on the 52 complete answers of D-0310 whose check hits the hour that
+   propagation is 64 to 100 % of the checker's time, carried by few lines (on a prefix of
+   sdn-chain, 1 % of the rup lines are 68 % of it, 30 to 96 ms each). A `pol` names the rows and
+   costs the checker their length. Sound for the reason the bits arm is: the line is the same
+   clause, derived by the cutting-planes steps the explanation states, and the checker verifies
+   the `ia` against the `pol`. A bulk entry (D-0268) keeps its gap lines, and an entry whose
+   explanation is anything else (a [Clause]: table, regular, the Boolean families) keeps its
+   `rup`: this switch changes no line it cannot derive. *)
+let pol_everywhere =
+  lazy (match Sys.getenv_opt "BAGUETTE_TRACE_POL" with Some "1" -> true | _ -> false)
+
+(* The shape BAGUETTE_TRACE_POL renders: [Linear]'s own, ONE model row and its terms, or a
+   [Resolve] of such parts and model rows (the reified pair). Narrower than
+   [Justify.is_bits_derivation], which also takes a run of rows ([Explanation.Rows]) and several
+   rows: the counting families (gcc, count, circuit, cumulative and diffn's relaxations) build
+   those, their variables are held back from the bits encoding so that they never reach the bits
+   arm, and on the order arm their rendering is refused by veripb or by [Justify] itself
+   (measured: 12 test models of those families failed under the wider test). An entry or a
+   conflict made under [Store.deriving_ahead] is left alone too: cumulative's capacity rows are
+   over window indicators, a model row and terms in shape but not a unary sum of its variables,
+   and the `ia` of its line is refused (disjunctive_sat, diffn_nonstrict_sat). *)
+let linear_shape (e : Explanation.t) =
+  let one (c : Explanation.t) =
+    let rows = ref 0 and ok = ref true in
+    Explanation.summands_iter
+      (function
+        | Explanation.Term (_, t) -> (
+            match Explanation.force t with
+            | Explanation.Model_row _ -> incr rows
+            | _ -> ok := false)
+        | Explanation.Linear_term _ -> ()
+        | _ -> ok := false)
+      c;
+    !ok && !rows = 1
+  in
+  match Explanation.force e with
+  | Explanation.Combine _ as c -> one c
+  | Explanation.Resolve { parts; _ } ->
+      List.for_all
+        (fun p ->
+          match Explanation.force p with
+          | Explanation.Model_row _ -> true
+          | Explanation.Combine _ as c -> one c
+          | _ -> false)
+        parts
+  | _ -> false
+
 let same_clause a b =
   List.equal Lit.equal (List.sort_uniq Lit.compare a) (List.sort_uniq Lit.compare b)
 
@@ -904,6 +957,9 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
             let derived =
               if bits && not per_hole then
                 bits_derived ctx ~name ~facts e (Store.explanation store e)
+              else if (not bulk) && (not e.Store.ahead) && Lazy.force pol_everywhere then
+                let why = Store.explanation store e in
+                if linear_shape why then bits_derived ctx ~name ~facts e why else None
               else None
             in
             List.iter
@@ -1003,11 +1059,16 @@ let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
      conflict always has a line. The scope read is the reason's, declared terms
      included, so a factless conflict still says which row it is about. *)
   let bits =
+    (* BAGUETTE_TRACE_POL (D-0311): an order-only conflict with facts, as a pruning's line. *)
     Encoding.n_bits_vars ctx.Justify.encoding > 0
     && List.exists
          (fun f -> bits_owner ctx.Justify.encoding (Reason.fact_owner f))
          all_facts
-    && Justify.is_bits_derivation c.Store.c_why
+          && Justify.is_bits_derivation c.Store.c_why
+    || Lazy.force pol_everywhere
+       && (not c.Store.c_ahead)
+       && Reason.lits_of_facts all_facts <> []
+       && linear_shape c.Store.c_why
   in
   if bits then (
     let cid, _ =
