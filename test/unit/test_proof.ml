@@ -3520,6 +3520,38 @@ let test_m7t8_resource_guard () =
         "D-0200 (b): and is not refused, because the forced collection finds the heap \
          under it"
         (Encoding.For_tests.heap_overrun budget = None);
+      (* ---- D-0308: the resident reading refuses only near the address-space limit ----
+
+         D-0278's poll refused a run as soon as its resident memory passed the budget.
+         What lies between the heap in use and the resident set is memory the allocator
+         reuses, so that alone stopped Challenge runs with 6 GiB of address space left
+         (50 and 71 runs of the series D-0306 that held an incumbent). The decision is
+         pinned here on the measured numbers, in MB:
+         (a) the series' case, 8 200 resident and 10 257 mapped under 16 GiB with a budget
+             of 8 192, is NOT refused;
+         (b) crosswords 19.05 under 10 GiB, the death D-0278 exists to prevent (8 303
+             resident, 9 606 mapped), IS refused;
+         (c) the same memory with no address-space limit is not refused;
+         (d) near the limit but under the budget is not refused: the budget is the
+             user's, the reading does not invent a smaller one;
+         (e) the margin is a sixteenth of the limit, on both sides of it. *)
+      let w = Encoding.For_tests.words_of_mb in
+      let refuses ~budget ~resident ~size ~cap =
+        Encoding.For_tests.resident_refuses ~limit:(w budget) ~resident:(w resident)
+          ~size:(w size) ~cap:(Option.map w cap)
+      in
+      check "D-0308 (a): past the budget with 6 GiB of address space left is not refused"
+        (not (refuses ~budget:8192 ~resident:8200 ~size:10257 ~cap:(Some 16384)));
+      check "D-0308 (b): past the budget within a sixteenth of the limit is refused"
+        (refuses ~budget:8192 ~resident:8303 ~size:9606 ~cap:(Some 10240));
+      check
+        "D-0308 (c): without an address-space limit the resident reading never refuses"
+        (not (refuses ~budget:8192 ~resident:12000 ~size:14000 ~cap:None));
+      check "D-0308 (d): near the limit but under the budget is not refused"
+        (not (refuses ~budget:8192 ~resident:8000 ~size:10200 ~cap:(Some 10240)));
+      check "D-0308 (e): the margin is a sixteenth of the limit, one MB either side"
+        (refuses ~budget:8192 ~resident:9000 ~size:15361 ~cap:(Some 16384)
+        && not (refuses ~budget:8192 ~resident:9000 ~size:15360 ~cap:(Some 16384)));
       (* The top-level Out_of_memory arm's wording (bin/main.ml, exit 5): it names the
          exception, so a harness can tell it from the budget, and the budget in force. *)
       Encoding.heap_limit_mb := Some 4242;
