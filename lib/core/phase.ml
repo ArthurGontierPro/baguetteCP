@@ -48,21 +48,29 @@
    is used, so a value that has since been pruned away simply is not offered. *)
 
 (* ---------------------------------------------------------------------------
-   The scope switch (M19-config-T14, D-0309): BAGUETTE_PHASE_VARS=all|unannotated
+   The scope switch (M19-config-T14, D-0309): BAGUETTE_PHASE_VARS
    ---------------------------------------------------------------------------
 
    [all], the default, is the text above: a saved value replaces the value choice of
-   every variable, the annotation's included. Under [unannotated] the variables the
-   model's search annotation names keep the annotation's own value choice (its
-   [indomain_max], say) on every run, and a saved value is offered for the others only.
-   It is a measurement switch for the question "does the free search lose the
-   annotation's value order to phase saving", OFF by default, and it changes a value
-   choice only, so the proof does not see it. Anything else FAILS (exit 2). *)
-type vars = All_vars | Unannotated
+   every variable on every run, the annotation's included. Two narrower settings:
+
+   - [unannotated]: the variables the model's search annotation names keep the
+     annotation's own value choice (its [indomain_max], say) on every run, and a saved
+     value is offered for the others only. [saved] withholds it.
+   - [activity-runs]: under the alternating order (`--search alternate`, the free
+     search), a saved value is offered on the activity runs only, so an annotation run is
+     the annotation entirely, variable and value. Search wraps the activity order alone
+     ([activity_runs_only]); under any other order this setting is [all].
+
+   Both are measurement switches for the question "does the free search lose the
+   annotation's value order to phase saving", OFF by default, and they change a value
+   choice only, so the proof does not see them. Anything else FAILS (exit 2). *)
+type vars = All_vars | Unannotated | Activity_runs
 
 let vars_of_string = function
   | "all" -> Some All_vars
   | "unannotated" -> Some Unannotated
+  | "activity-runs" -> Some Activity_runs
   | _ -> None
 
 let vars_of_env () =
@@ -74,8 +82,8 @@ let vars_of_env () =
       | None ->
           prerr_endline
             (Printf.sprintf
-               "baguette: BAGUETTE_PHASE_VARS=%S is not a setting. Use all or \
-                unannotated."
+               "baguette: BAGUETTE_PHASE_VARS=%S is not a setting. Use all, unannotated \
+                or activity-runs."
                v);
           exit 2)
 
@@ -104,7 +112,7 @@ let create ?(vars = All_vars) n_vars =
 (* The annotation's variables, as store indices. Kept only under [Unannotated]. *)
 let set_annotated t (vs : int list) =
   match t.vars with
-  | All_vars -> ()
+  | All_vars | Activity_runs -> ()
   | Unannotated ->
       let m = Bytes.make (Array.length t.value) '\000' in
       List.iter (fun i -> if i >= 0 && i < Bytes.length m then Bytes.set m i '\001') vs;
@@ -138,6 +146,7 @@ let saved t store v =
     let s = t.value.(i) in
     if Domain.mem (Store.get store v) s then Some s else None
 
+let activity_runs_only t = t.vars = Activity_runs
 let note_used t = t.n_used <- t.n_used + 1
 let n_saves t = t.n_saves
 let n_used t = t.n_used

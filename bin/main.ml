@@ -602,11 +602,14 @@ let usage () =
     "                    after (D-0309). Default all. A measurement switch, no proof \
      rule.";
   prerr_endline
-    "  BAGUETTE_PHASE_VARS=all|unannotated  unannotated: phase saving leaves the value";
+    "  BAGUETTE_PHASE_VARS=all|unannotated|activity-runs  unannotated: phase saving";
   prerr_endline
-    "                    choice of the search annotation's variables to the annotation";
+    "                    leaves the value choice of the search annotation's variables";
   prerr_endline
-    "                    (D-0309). Default all. A measurement switch, no proof rule.";
+    "                    to the annotation; activity-runs: it acts on the free search's";
+  prerr_endline
+    "                    activity runs only (D-0309). Default all. A measurement switch,";
+  prerr_endline "                    no proof rule.";
   prerr_endline
     "  BAGUETTE_PROBE=off|root|degree|yield  root tries each bound literal of a small";
   prerr_endline

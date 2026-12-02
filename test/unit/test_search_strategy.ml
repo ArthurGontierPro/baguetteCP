@@ -515,6 +515,7 @@ let test_scope_switches () =
     && Activity.vars_of_string "Search" = None
     && Phase.vars_of_string "all" = Some Phase.All_vars
     && Phase.vars_of_string "unannotated" = Some Phase.Unannotated
+    && Phase.vars_of_string "activity-runs" = Some Phase.Activity_runs
     && Phase.vars_of_string "" = None);
   (* the activity scope *)
   let st = store () in
@@ -560,6 +561,72 @@ let test_scope_switches () =
     (saved_after Phase.Unannotated [ 0 ] = (None, Some 1));
   check "D-0309: unannotated with no annotation is all"
     (saved_after Phase.Unannotated [] = (Some 2, Some 1))
+
+(* ... and end to end, through the real checker, on an optimisation model WITH an
+   annotation (the opt queens, their Booleans in input order, indomain_max), under the
+   free search's three parts with a restart at every conflict. Each setting must answer
+   what the default answers with a VERIFIED proof, and at least one must move the search,
+   or the wiring in Search is dead and the lanes above tested nothing of it. *)
+let test_scope_switches_search () =
+  let dir = Filename.temp_file "baguette_d0309" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let annotate src =
+    let cells =
+      String.concat ","
+        (List.concat
+           (List.init 6 (fun i ->
+                List.init 6 (fun j -> Printf.sprintf "b%d%d" (i + 1) (j + 1)))))
+    in
+    let plain = "solve minimize c1;\n" in
+    let n = String.length src - String.length plain in
+    assert (String.sub src n (String.length plain) = plain);
+    String.sub src 0 n
+    ^ Printf.sprintf
+        "solve :: int_search([%s],input_order,indomain_max,complete) minimize c1;\n" cells
+  in
+  let src = annotate (queens ~opt:true 6) in
+  let free =
+    {
+      Search.default_config with
+      Search.search = Search.Alternate;
+      Search.restarts = Restart.Luby 1;
+      Search.phase_saving = true;
+      Search.activity_vars = Activity.All_vars;
+      Search.phase_vars = Phase.All_vars;
+    }
+  in
+  let base = solve_with dir "d0309_all" src free in
+  check
+    (Printf.sprintf "D-0309 free search, both switches at all: %s, %s, %d restarts"
+       base.answer base.verdict base.restarts)
+    (contains base.verdict "VERIFIED" && base.restarts > 0);
+  let moved = ref 0 in
+  List.iter
+    (fun (name, config) ->
+      let r = solve_with dir ("d0309_" ^ name) src config in
+      if r.proof <> base.proof then incr moved;
+      check
+        (Printf.sprintf
+           "D-0309 %s: same answer (%s), VERIFIED, ids deleted, node identity" name
+           r.answer)
+        (r.answer = base.answer && contains r.verdict "VERIFIED" && r.live = 0
+       && r.consistent))
+    [
+      ("activity_search", { free with Search.activity_vars = Activity.Search_vars });
+      ("phase_unannotated", { free with Search.phase_vars = Phase.Unannotated });
+      ("phase_activity_runs", { free with Search.phase_vars = Phase.Activity_runs });
+      ( "search_and_unannotated",
+        {
+          free with
+          Search.activity_vars = Activity.Search_vars;
+          Search.phase_vars = Phase.Unannotated;
+        } );
+    ];
+  check
+    (Printf.sprintf "D-0309: %d of the 4 settings write another proof than all (>= 1)"
+       !moved)
+    (!moved >= 1)
 
 (* The trail-reuse rule must actually keep a level somewhere, or the partial-restart lane
    above tested full restarts under another name. *)
@@ -1464,6 +1531,7 @@ let () =
   test_determinism_with_flags ();
   test_activity_unit ();
   test_scope_switches ();
+  test_scope_switches_search ();
   test_luby ();
   test_schedules ();
   test_of_string ();

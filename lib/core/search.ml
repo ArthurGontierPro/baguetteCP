@@ -2082,6 +2082,10 @@ type config = {
          free search's restarts. Read from BAGUETTE_OPT here, [Off] by default, and only
          ever acting on an optimisation under the free search (it needs restarts and a
          [strat]); under `--fixed-search` it is ignored. *)
+  activity_vars : Activity.vars;
+  phase_vars : Phase.vars;
+      (* D-0309's two measurement switches (lib/core/activity.ml, lib/core/phase.ml), read
+         from BAGUETTE_ACTIVITY_VARS and BAGUETTE_PHASE_VARS here, [All_vars] by default. *)
   chrono : int option;
       (* Chronological backtracking for long jumps (D-0224, M19-config-T11), under [cdcl]
          only. [Some t]: when the backjump to the
@@ -2126,6 +2130,8 @@ let default_config =
             (Printf.sprintf "baguette: BAGUETTE_CDCL=%S is not a setting. Use 1 or 0." v);
           exit 2);
     opt = Guide.mode_of_env ();
+    activity_vars = Activity.vars_of_env ();
+    phase_vars = Phase.vars_of_env ();
     chrono =
       (* The same discipline: a non-negative integer, or unset/off. *)
       (match Sys.getenv_opt "BAGUETTE_CHRONO" with
@@ -4640,12 +4646,12 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
           {
             st_restart = Restart.create policy;
             st_phase =
-              (if ps then Some (Phase.create ~vars:(Phase.vars_of_env ()) n) else None);
+              (if ps then Some (Phase.create ~vars:config.phase_vars n) else None);
             st_activity =
               (match mode with
               | Annotated -> None
               | Activity_order | Alternate ->
-                  Some (Activity.create ~vars:(Activity.vars_of_env ()) n));
+                  Some (Activity.create ~vars:config.activity_vars n));
             st_guide =
               (match (config.opt, config.bnb) with
               | Guide.Off, _ | _, None -> None
@@ -4686,12 +4692,21 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
           | Annotated, _ | _, None -> order
           | Activity_order, Some a -> activity_order a ~value:(annotated_value order)
           | Alternate, Some a ->
+              let activity = activity_order a ~value:(annotated_value order) in
               alternate
                 ~run:(fun () -> Restart.run st.st_restart)
                 ~annotation:order
-                ~activity:(activity_order a ~value:(annotated_value order))
+                ~activity:
+                  (match st.st_phase with
+                  | Some ph when Phase.activity_runs_only ph -> phased ph activity
+                  | _ -> activity)
         in
-        let order = match st.st_phase with Some ph -> phased ph order | None -> order in
+        let order =
+          match st.st_phase with
+          | Some ph when not (config.search = Alternate && Phase.activity_runs_only ph) ->
+              phased ph order
+          | _ -> order
+        in
         match st.st_guide with
         | Some g -> guided ~node:(fun () -> stats.nodes) g order
         | None -> order)
