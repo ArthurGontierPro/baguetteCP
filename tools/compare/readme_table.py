@@ -32,6 +32,9 @@ series' own rank-per-arm table is then left out, since every arm's rank is in th
 baguette's two columns are the series' arms of that search: an arm runs the fixed search when its
 flags say `--fixed-search`, the free search when they say `-f`, and otherwise the default, which is
 the free search when another arm says `--fixed-search` (D-0261 onwards) and the fixed one before.
+An arm of SERIES_DIR taken from ANOTHER series (D-0310: the proof arm was run again alone, the `--no-proof`
+column stayed D-0306's) says so in series.conf with `record_<L>=`, `binary_md5_<L>=` and `date_<L>=`, which
+its column header then shows instead of the series' own record, binary and dates.
 A competitor DIR holds series.conf (`record=`, `date=` or `date_<L>=` per arm, `gcs_md5=`, `chuffed_md5=`, and
 `arm=<L>:<solver>:<proof|noproof>:<flags>` for one gcs and one chuffed arm), results_<L>.tsv
 (compare_run.sh rows; an instance with no row of that solver counts as not flattened, as
@@ -358,7 +361,8 @@ def comparison_columns(tdir, c, search, comp_dir, globals_path):
         if a is None:
             raise SystemExit("readme_table: the series has no %s arm %s proof" % (search, "with" if proof else "without"))
         cols.append(dict(solver="baguette", proof=proof, rows=[r for r in rows_of(tdir, a["label"]) if r["solver"] == "baguette"],
-                         binary=c.get("binary_md5", "?")[:8], date=date, record=None, flags=a["flags"],
+                         binary=c.get("binary_md5_%s" % a["label"], c.get("binary_md5", "?"))[:8],
+                         date=c.get("date_%s" % a["label"], date), record=c.get("record_%s" % a["label"]), flags=a["flags"],
                          rankdirs=[tdir], ranknames=lambda y, L=a["label"]: ["rank_%sfree_%d.txt" % (L, y), "rank_%s_%d.txt" % (L, y),
                                                                              "rank_%sfd_%d.txt" % (L, y)],
                          decomposed=decomposed(globals_path)))

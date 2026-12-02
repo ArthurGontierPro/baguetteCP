@@ -1492,18 +1492,24 @@ let refuse_heap ~limit w =
    even pay for the alarm. *)
 let alarm : Gc.alarm option ref = ref None
 
-let resident_words () =
+(* [Some (size, resident)], the address space the process has mapped and the part of it that
+   is resident, both in words, from /proc/self/statm (pages of 4 KiB); [None] without /proc. *)
+let statm_words () =
   match open_in "/proc/self/statm" with
   | exception Sys_error _ -> None
   | ic -> (
       let l = try input_line ic with End_of_file -> "" in
       close_in_noerr ic;
       match String.split_on_char ' ' l with
-      | _ :: rss :: _ -> (
-          match int_of_string_opt rss with
-          | Some pages -> Some (pages * (4096 / word_bytes))
-          | None -> None)
+      | size :: rss :: _ -> (
+          match (int_of_string_opt size, int_of_string_opt rss) with
+          | Some size, Some rss ->
+              let w = 4096 / word_bytes in
+              Some (size * w, rss * w)
+          | _ -> None)
       | _ -> None)
+
+let resident_words () = Option.map snd (statm_words ())
 
 (* The resident memory before the model was read (the binary, the runtime, the minor heap):
    [install_heap_guard] records it, and [poll_heap] charges the budget with what came
@@ -1511,11 +1517,17 @@ let resident_words () =
    budget of test_endtoend.ml's D-0200 lane was refused at 13 MB resident. *)
 let resident_offset = ref 0
 
-let install_heap_guard () =
+(* The address-space limit the process runs under (`ulimit -v`), in words, when it has one:
+   bin/main.ml reads it once and hands it to [install_heap_guard]. [resident_refuses] is its
+   only reader. *)
+let address_space_words : int option ref = ref None
+
+let install_heap_guard ?address_space () =
   match !heap_limit_mb with
   | None -> ()
   | Some limit ->
       resident_offset := Option.value (resident_words ()) ~default:0;
+      address_space_words := Option.map (fun bytes -> bytes / word_bytes) address_space;
       let check () =
         (* D-0200: the end of a cycle is the moment the snapshot is fresh, so it is also
            the moment the estimate's base is taken. *)
@@ -1546,26 +1558,58 @@ let install_heap_guard () =
    reaches. [forcing] makes a tick that lands inside its own forced collection a no-op. *)
 let heap_poll_seconds = 0.1
 
-(* THE MEMORY THE PROCESS HOLDS (D-0278). [heap_overrun] reads the heap OCaml counts in
-   use. That is not what the address space holds: OCaml 5.1 keeps the pools a sweep frees
-   mapped, and they are not in [heap_words]. On 2017 crosswords 19.05 (--max-heap-mb 8192
-   under `ulimit -v` 10 GiB) this poll logged [heap_words] at 7 049 to 8 060 MB after a
-   forced cycle at 142 s, every reading under the budget and D-0200's estimate with it,
-   while the resident memory went 8 191 -> 8 945 MB and the address space 9 484 ->
-   10 238 MB, where the run died (`allocation failure during minor GC`, 156 s; main the
-   same, D-0277 section 8). No allocation jumped past a poll: what passed the budget was
+(* THE MEMORY THE PROCESS HOLDS (D-0278, narrowed by D-0308). [heap_overrun] reads the heap
+   OCaml counts in use. That is not what the address space holds: OCaml 5.1 keeps the pools a
+   sweep frees mapped, and they are not in [heap_words]. On 2017 crosswords 19.05
+   (--max-heap-mb 8192 under `ulimit -v` 10 GiB) this poll logged [heap_words] at 7 049 to
+   8 060 MB after a forced cycle at 142 s, every reading under the budget and D-0200's
+   estimate with it, while the resident memory went 8 191 -> 8 945 MB and the address space
+   9 484 -> 10 238 MB, where the run died (`allocation failure during minor GC`, 156 s; main
+   the same, D-0277 section 8). No allocation jumped past a poll: what passed the budget was
    memory the heap had freed and kept.
 
-   So the poll also reads the RESIDENT memory ([resident_words], /proc/self/statm, pages
-   of 4 KiB) and refuses the run when it is past the budget. Not [top_heap_words]: that is
-   a high-water mark, and a large array allocated and freed (given back with munmap) would
-   then refuse every later poll. Not in [heap_overrun], which the declaration check calls
-   per declaration (a file read each) and test_proof.ml's D-0200 test pins. The resident
-   set also counts the binary, the runtime and C buffers: what the process held when the
-   guard was installed ([resident_offset]) is taken off, and what C buffers add later is
-   charged (174 MB over the heap on crosswords at 99 s, so this reading refuses a little
-   earlier than the heap figure would): a change under --max-heap-mb only, no default
-   (D-0065). A system without /proc reads nothing here. *)
+   So the poll also reads /proc/self/statm ([statm_words]) and refuses the run on the
+   RESIDENT memory. The rule ([resident_refuses]) has two conditions, and both must hold:
+
+   - the resident memory gained since the guard was installed is past the budget (what the
+     process held then, the binary and the runtime, is taken off: [resident_offset]);
+   - the address space is within a sixteenth of its limit ([address_space_margin_den]), so
+     the death this reading exists to prevent is near. A process with no address-space
+     limit has no such death, and the reading never refuses it.
+
+   WHY THE SECOND CONDITION (D-0308). D-0278 refused on the first alone. The memory between
+   the heap in use and the resident set is free pools the allocator reuses, so a run past
+   its budget in resident memory is not a run about to die, and under the Challenge
+   harness (budget 8 GiB, address space 16 GiB) the first condition alone stopped runs that
+   had 6 GiB of address space left: in the series D-0306 it ended 50 runs without proof and
+   71 with proof that held an incumbent, at 4.9 to 8.2 GB in use, of which D-0266's binary
+   had completed 3 and 7 and improved the incumbent of 20 and 17 (peak RSS 8.4 to 13.2 GB,
+   none of them dead). With the second condition those runs go on, and a run that does
+   climb to its address space is still refused before the runtime aborts, which is what
+   crosswords 19.05 needed.
+
+   The margin is a sixteenth of the limit (1 GiB under 16 GiB, 640 MB under 10 GiB): the
+   poll runs every tenth of a second of CPU, in which the mutator maps a few hundred MB at
+   most, and one allocation larger than that is [Out_of_memory], which bin/main.ml catches.
+   The address space also counts what the runtime only reserves (the minor heaps of 128
+   domains, an eighth of the limit by bin/main.ml's sizing), which is right: a reservation
+   takes address space from the heap exactly as memory in use does.
+
+   Not [top_heap_words]: that is a high-water mark, and a large array allocated and freed
+   (given back with munmap) would then refuse every later poll. Not in [heap_overrun], which
+   the declaration check calls per declaration (a file read each) and test_proof.ml's
+   D-0200 test pins. A change under --max-heap-mb only, no default (D-0065). A system
+   without /proc reads nothing here. *)
+let address_space_margin_den = 16
+
+(* The decision alone, on numbers, so that test_proof.ml can pin it: all in words, [limit]
+   the budget, [resident] already net of [resident_offset], [size] the mapped address space
+   and [cap] its limit. *)
+let resident_refuses ~limit ~resident ~size ~cap =
+  match cap with
+  | None -> false
+  | Some cap -> resident > limit && size > cap - (cap / address_space_margin_den)
+
 let poll_heap () =
   match !heap_limit_mb with
   | None -> ()
@@ -1574,16 +1618,19 @@ let poll_heap () =
       match heap_overrun limit with
       | Some w -> refuse_heap ~limit w
       | None -> (
-          match resident_words () with
-          | Some r when r - !resident_offset > words_of_mb limit ->
+          match statm_words () with
+          | Some (size, r)
+            when resident_refuses ~limit:(words_of_mb limit)
+                   ~resident:(r - !resident_offset) ~size ~cap:!address_space_words ->
               let r = r - !resident_offset in
               if not !refusing then
                 !warn_sink
                   (Printf.sprintf
                      "baguette: the process holds %d MB more resident than at its start, \
-                      past the heap budget; the heap in use is %d MB, the rest is memory \
-                      the collector freed and keeps mapped (D-0278).\n"
-                     (mb_of_words r)
+                      past the heap budget, and its address space (%d MB) is within a \
+                      sixteenth of its limit; the heap in use is %d MB, the rest is \
+                      memory the collector freed and keeps mapped (D-0278, D-0308).\n"
+                     (mb_of_words r) (mb_of_words size)
                      (mb_of_words (heap_words ())));
               refuse_heap ~limit r
           | _ -> ()))
@@ -4326,6 +4373,7 @@ module For_tests = struct
   let rebaseline = rebaseline
   let heap_estimate = heap_estimate
   let heap_overrun = heap_overrun
+  let resident_refuses = resident_refuses
   let words_per_direct_value = words_per_direct_value
   let words_per_row_literal = words_per_row_literal
   let row_check_floor = row_check_floor

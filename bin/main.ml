@@ -2729,7 +2729,7 @@ let () =
      cannot predict, so it wants to be armed before the first allocation that is not
      argument parsing. It installs nothing at all unless --max-heap-mb (or
      BAGUETTE_MAX_HEAP_MB) was given. *)
-  Encoding.install_heap_guard ();
+  Encoding.install_heap_guard ?address_space:(address_space_limit ()) ();
   (* The heap budget is also polled on a CPU-time ticker, ten times a second
      ([Encoding.heap_poll_seconds]), because the alarm reads the heap only at the end of
      a major cycle and a cycle on a heap of several GB can outlast the climb to the
