@@ -143,7 +143,7 @@ exception Heap_too_large of overrun
 val overrun_message : overrun -> string
 val heap_message : overrun -> string
 val resource_exit : (unit -> unit) ref
-val install_heap_guard : unit -> unit
+val install_heap_guard : ?address_space:int -> unit -> unit
 val heap_poll_seconds : float
 val poll_heap : unit -> unit
 val out_of_memory_message : unit -> string
@@ -318,6 +318,7 @@ module For_tests : sig
   val rebaseline : unit -> unit
   val heap_estimate : unit -> int
   val heap_overrun : int -> int option
+  val resident_refuses : limit:int -> resident:int -> size:int -> cap:int option -> bool
   val words_per_direct_value : proof:bool -> int
   val words_per_row_literal : int
   val row_check_floor : int ref

@@ -395,7 +395,7 @@ lib/proof/      Baguette_proof
                             every eligible variable of width 2 or more by default
                             (`--bits-above 0`, D-0201), `--bits-above none` the order
                             encoding everywhere. The heap budget's refusal reads resident
-                            memory (D-0278)
+                            memory (D-0278), and only when the address space is nearly spent too (D-0308)
   opb.ml                    writes the .opb model file; under --proof-comments the .opb
                             also carries `*` reader comments (D-0290)
   writer.ml writer.mli      writes the .pbp proof; owns the constraint-id counter
