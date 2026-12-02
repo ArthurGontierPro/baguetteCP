@@ -42206,3 +42206,337 @@ header, the fixed table D-0266's arms, GCS and Chuffed D-0281 and D-0211. baguet
 the free search: 474 and 118, 103 in both, 371 in baguette only, 15 in GCS only.
 
 **Revert**: nothing in the solver changed. `git revert` this branch's commit restores the README of D-0306.
+
+## D-0309  M19-config-T14: why the fixed search wins on some families. Three mechanisms, measured on 24 instances of 8 families: phase saving replaces the annotation's value choice (`neighbours`, `triangular`, `filters`), the activity runs branch on variables the annotation does not name (`is`, `kidney-exchange`, `tpp`, `fast-food`), and a conflict costs more there because of PB conflict analysis (`is` 16 times, all 8 families 2.1 times). Two switches, off by default, `BAGUETTE_ACTIVITY_VARS=search` and `BAGUETTE_PHASE_VARS=unannotated`. On the held-out set the two together are NOT a candidate default: they win 45 / 24 on the families where fixed is ahead and lose 63 / 121 where free is. `BAGUETTE_PB_ANALYSIS=off` gains on both sides (time 0.82 without proof, 0.89 with) and misses the rule with proof by 0.012 and one stop. No default changed
+
+**Status**: DONE on `wave158-fixed` (agent-fixed, 2026-12-02, fataepyc-06), cut from main `2e83f60b`, not merged. A study of
+heuristics. No default, normative sentence, proof rule or `Explanation.t` changes. Tools, lists and the rule of the
+held-out comparison are in `bench/tuning/fixed/` (its `README.md` lists them), run outputs and tables in
+`/cluster/arthur/baguette-results/fixed/`.
+
+### 1. The families, from D-0266's rows
+
+`bench/tuning/fixed/families.py` reads two arms of a series and counts, per family, the instances where one search is
+better in the Challenge's order, by the kind of the win. On D-0266 (main `676ebd0`, 1 200 s, 1 575 flattened):
+
+| | fixed better | free better | tie | families where fixed is ahead / free is ahead / level |
+|---|---|---|---|---|
+| without proof (C against D) | 372 | 749 | 454 | 48 / 117 / 27 |
+| with proof (A against B, verified) | 367 | 719 | 489 | 57 / 111 / 24 |
+
+| kind of win, without proof | fixed | free |
+|---|---|---|
+| a complete answer the other has not | 58 | 122 |
+| both complete, faster | 142 | 155 |
+| neither complete, better objective | 165 | 385 |
+| neither complete, a solution where the other has none | 7 | 87 |
+
+So the free search wins twice as often, and its lead is on incumbents (385 + 87 against 172). On proofs that both
+finish the two are level (155 against 142). The fixed search's wins are concentrated: 24 families where it is ahead by 3
+instances or more hold 153 of its 372 wins. The first eight are the study's families.
+
+| family (instances) | fixed / free / tie | fixed's wins by kind | the annotation |
+|---|---|---|---|
+| `neighbours` (15) | 13 / 1 / 1 | 12 objective, 1 time | `int_search(x, largest, indomain_max)`, maximize |
+| `is` (15) | 12 / 1 / 2 | 2 complete, 5 time, 5 objective | three `bool_search(input_order, indomain_max)` then `int_search(first_fail, ...)`, minimize |
+| `kidney-exchange` (10) | 10 / 0 / 0 | 3 complete, 7 time | `int_search(succ, first_fail, indomain_median)`, maximize |
+| `tpp` (12) | 9 / 0 / 3 | 9 time | `int_search(succ, input_order, indomain_min)` then `purchaseLoc`, minimize |
+| `triangular` (20) | 9 / 0 / 11 | 9 objective | `int_search(x, input_order, indomain_max)`, maximize |
+| `prize-collecting` (10) | 8 / 0 / 2 | 3 complete, 1 time, 4 objective | `int_search(next, largest, indomain_max)` then `pos`, `prize`, maximize |
+| `fast-food` (10) | 7 / 0 / 3 | 2 complete, 4 time, 1 objective | `int_search(p, input_order, indomain_min)`, minimize |
+| `filters` (20) | 6 / 0 / 14 | 6 time | `int_search(t, smallest, indomain_min)` then `r`, minimize |
+
+The next ones are `groupsplitter` (10 / 4), `code-generator` (7 / 1), `depot-placement` (7 / 2), `traveling-tppv` (8 / 3),
+`opt-cryptanalysis` (5 / 0), `l2p`, `jp-encoding`, `fbd1` (4 / 0 each), `stochastic-vrp` (6 / 3). The reverse list is longer.
+The free search is ahead by 10 or more in `gbac` (20 / 0), `carpet-cutting` (20 / 4), `spot5` (17 / 2), `tower` (15 / 0),
+`vrp`, `mario`, `accap` (14 / 1 each), `gfd-schedule` (15 / 2), `solbat` (14 / 3), `league`, `cargo` (11), `celar`,
+`pattern-set-mining`, `road-cons`, `rcpsp-wet`, `ma-path-finding`, `sdn-chain` (10 / 0 each).
+
+### 2. The study
+
+24 instances, 3 per family, none in the held-out set (`bench/tuning/fixed/study.lst`), flattened with main's mznlib, the
+objective made an output variable. 300 s, `--no-proof`, `--stats`, `BAGUETTE_DIAG=1`, at most 32 runs at once on cores
+0 to 83, each in a 16 GB scope. Binaries, all `make release` on the plain switch: `5a0cd826` (main `2e83f60b`) for the
+arms that existing flags give, `cab6323d` (`18ea89f5`, the two switches) for the others, `b54f0d00` (`abb53ef8`) for
+`pact`, `bothact` and the two `NoPB` arms built on them. The later ones run the same search as the first when no switch
+is named (same stdout and counters at 20 000 nodes on `tpp_5_5_20_1`, and both diff lanes equal, section 8). For five minutes the
+second and third batches overlapped and 46 of my runs were on the node instead of 32.
+
+The arms take the free search apart. `--fixed-search` is the annotation, depth first. The free search adds three things
+to it, and each can be added alone because `--search`, `--restarts` and `--phase-saving` each replace their own part.
+
+| arm | flags | what it is |
+|---|---|---|
+| `fixed` | `--fixed-search` | the annotation alone |
+| `annP` | `--fixed-search --phase-saving` | + phase saving |
+| `annR` | `--fixed-search --restarts luby` | + restarts |
+| `annRP` | `--search annotation` | + both, so the free search without its activity runs |
+| `free` | none | the default, annotation runs and activity runs alternating at each restart |
+| `freeNoP` | `--fixed-search --search alternate --restarts luby` | the free search without phase saving |
+| `act` | `--search activity` | activity runs only |
+| `rare` | `--restarts luby:5000` | the free search with restarts 50 times rarer |
+| `lns2` | `BAGUETTE_OPT=lns2` | D-0307's neighbourhoods |
+| `vars`, `pval`, `both` | section 4's switches | the free search with `BAGUETTE_ACTIVITY_VARS=search`, with `BAGUETTE_PHASE_VARS=unannotated`, with the two |
+| `pact`, `bothact` | section 4's switches | with `BAGUETTE_PHASE_VARS=activity-runs`, and `vars` with it |
+| `fixedNoPB`, `freeNoPB`, `bothNoPB`, `bothactNoPB` | `BAGUETTE_PB_ANALYSIS=off` | the same searches on the clause path only |
+
+Cell: complete answers of the family's 3, then the geometric mean of the time ratio against `fixed` where both complete,
+then after the semicolon the objective wins, losses and ties against `fixed` where neither completes.
+
+| family | fixed | annP | annR | annRP | free | freeNoP | act | rare | lns2 |
+|---|---|---|---|---|---|---|---|---|---|
+| neighbours | 0 ; 0-0-3 | 0 ; 0-2-1 | 0 ; 0-0-3 | 0 ; 0-2-1 | 0 ; 0-3-0 | 0 ; 1-0-2 | 0 ; 0-3-0 | 0 ; 0-2-1 | 0 ; 0-2-1 |
+| is | 3, 1.00 | 3, 0.58 | 3, 1.15 | 3, 1.06 | 1, 12.82 | 0 | 0 | 3, 0.57 | 3, 7.00 |
+| kidney-exchange | 3, 1.00 | 3, 0.92 | 3, 1.54 | 3, 1.58 | 2, 9.28 | 1, 6.44 | 0 | 2, 3.01 | 1, 10.64 |
+| tpp | 3, 1.00 | 3, 0.93 | 3, 1.22 | 3, 1.08 | 3, 2.11 | 3, 2.29 | 3, 3.52 | 3, 0.97 | 3, 4.07 |
+| triangular | 0 ; 0-0-3 | 0 ; 0-2-1 | 0 ; 0-0-3 | 0 ; 0-2-1 | 0 ; 0-2-1 | 0 ; 1-1-1 | 0 ; 0-2-1 | 0 ; 0-2-1 | 0 ; 1-0-2 |
+| prize-collecting | 2, 1.00 ; 0-0-1 | 2, 1.02 ; 0-0-1 | 2, 1.51 ; 0-0-1 | 1, 2.91 ; 0-1-0 | 0 ; 0-1-0 | 0 ; 0-0-1 | 0 ; 0-1-0 | 0 ; 0-1-0 | 0 ; 0-0-1 |
+| fast-food | 3, 1.00 | 3, 0.60 | 3, 1.28 | 3, 0.82 | 3, 1.85 | 3, 2.99 | 1, 20.22 | 3, 1.17 | 3, 3.38 |
+| filters | 3, 1.00 | 3, 5.43 | 3, 1.07 | 3, 10.89 | 3, 18.18 | 3, 1.90 | 2, 19.42 | 3, 6.29 | 2, 6.12 |
+| ALL | 17, 1.00 ; 0-0-7 | 17, 1.09 ; 0-4-3 | 17, 1.27 ; 0-0-7 | 16, 1.80 ; 0-5-2 | 12, 5.20 ; 0-6-1 | 10, 2.60 ; 2-1-4 | 6, 8.33 ; 0-6-1 | 14, 1.58 ; 0-5-2 | 12, 5.16 ; 1-2-4 |
+
+Read on the last row. Phase saving alone costs 1.09 and four objectives. Restarts alone cost 1.27. The two together
+1.80 and one complete answer. The activity runs take it to 5.20 and five complete answers, and with activity runs only
+it is 8.33 and eleven. Rarer restarts recover most of the time (1.58) because the search then stays in its first run,
+which is an annotation run, and they do not recover the objectives. `lns2` does not help on these families (5.16).
+
+`bench/tuning/fixed/percost.py` splits a time ratio into the cost of a conflict (wall time over conflicts) and the
+number of conflicts, both against `fixed`:
+
+| family | annRP | free | vars | both | bothact | fixedNoPB | freeNoPB |
+|---|---|---|---|---|---|---|---|
+| neighbours | 1.49 / - (0) | 1.16 / - (0) | 1.55 / - (0) | 1.10 / - (0) | 1.07 / - (0) | 0.93 / - (0) | 1.11 / - (0) |
+| is | 1.05 / 1.01 (3) | 16.18 / 0.84 (1) | 1.07 / 1.31 (3) | 1.29 / 1.36 (3) | 1.15 / 1.32 (3) | 0.38 / 1.00 (3) | 1.09 / 1.41 (3) |
+| kidney-exchange | 0.95 / 1.65 (3) | 3.57 / 2.77 (2) | 1.14 / 2.49 (3) | 1.08 / 1.90 (3) | 0.92 / 1.92 (3) | 0.68 / 1.00 (3) | 0.87 / 2.43 (3) |
+| tpp | 0.75 / 1.45 (3) | 0.82 / 2.56 (3) | 0.72 / 1.70 (3) | 0.90 / 2.35 (3) | 0.76 / 1.53 (3) | 0.96 / 1.00 (3) | 0.71 / 2.56 (3) |
+| triangular | 0.91 / - (0) | 0.98 / - (0) | 1.07 / - (0) | 0.95 / - (0) | 0.85 / - (0) | 0.08 / - (0) | 0.08 / - (0) |
+| prize-collecting | 1.18 / 2.06 (1) | 1.45 / - (0) | 1.36 / - (0) | 1.26 / - (0) | 1.15 / 1.81 (2) | 0.59 / 1.00 (2) | 0.70 / 3.24 (1) |
+| fast-food | 1.21 / 0.67 (3) | 2.14 / 0.86 (3) | 1.29 / 0.42 (3) | 1.06 / 0.56 (3) | 1.32 / 0.54 (3) | 0.43 / 1.00 (3) | 0.80 / 1.07 (3) |
+| filters | 2.30 / 4.73 (3) | 2.47 / 7.36 (3) | 2.15 / 7.00 (3) | 1.09 / 1.63 (3) | 1.04 / 1.73 (3) | 0.91 / 0.99 (3) | 2.34 / 7.54 (3) |
+| ALL | 1.16 / 1.53 (16) | 2.12 / 2.35 (12) | 1.24 / 1.74 (15) | 1.08 / 1.41 (15) | 1.02 / 1.35 (17) | 0.51 / 1.00 (17) | 0.72 / 2.40 (16) |
+
+### 3. The mechanisms, per family
+
+**(M1) Phase saving replaces the annotation's value choice.** `phased` (lib/core/search.ml) overrides the value of every
+decision with the value the variable was last fixed at, on annotation runs too. Where the annotation's value order is
+the model's knowledge, that knowledge is lost after the first backtrack.
+
+- `neighbours` and `triangular` maximize with `indomain_max`. The annotation's first dive is a greedy solution and each
+  later dive restarts from the largest values. On `neighbours5` the fixed search has 146 at 0.18 s. The free search has
+  131 at 0.10 s and still 131 at 300 s. With phase saving off (`freeNoP`) or kept away from the annotation's variables
+  (`pval`) it has 146 in the first second and 147 at the end. On `neightbours-new-7` the three give 1 368, 1 159 and
+  1 368. Restarts are not the cause here (`annR` ties `fixed` on all 6 instances, `annP` loses 4 of them).
+- `filters` schedules with `int_search(t, smallest, indomain_min)`, which is a schedule generation scheme. Each decision
+  starts the task with the smallest earliest start at that start, and the refutation of that decision moves its
+  earliest start, so the proof of optimality walks left-shifted schedules only. A saved phase puts a task back where an
+  earlier schedule had it. On `ewf_1_3` the proof takes 8 314 nodes fixed, 43 239 with phase saving alone, 90 297 free,
+  and 15 002 with `pval`. The family's time ratio goes 1.00, 5.43, 18.18, 1.85.
+
+**(M2) The activity runs branch on variables the annotation does not name.** The activity order ranks every unfixed
+store variable, introduced ones included (partial sums, reified Booleans, the objective's definitions). The diagnosis
+line `diag: activity` counts its decisions (free search, 20 s):
+
+| instance | activity decisions | on a variable the annotation names |
+|---|---|---|
+| `fast-food_ff71` | 398 | 0 % |
+| `filters_ar_4_2` | 3 493 | 0 % |
+| `kidney-exchange_3_20_0.25_5` | 1 151 | 33 % |
+| `tpp_5_5_20_1` | 3 831 | 49 % |
+| `is_A3PZaPjnUz` | 135 | 53 % |
+| `prize-collecting_25-5-5-9` | 2 145 | 79 % |
+| `neighbours1` | 11 702 | 99.6 % |
+| `triangular_n11` | 2 996 | 99.2 % |
+
+An annotation variable was still unfixed at every one of these decisions (at 1 112 of the 1 151 on
+`kidney-exchange`). With the activity order kept to the
+annotation's variables while one is unfixed (`vars`), the time ratio against `fixed` goes from 12.82 to 1.40 on `is`
+(1 complete of 3, then 3), from 9.28 to 2.85 on `kidney-exchange` (2, then 3), from 2.11 to 1.22 on `tpp`, and from 1.85
+to 0.54 on `fast-food`, which is then faster than the fixed search because it needs 0.42 of its conflicts. `tpp` is the
+family where the order itself matters most. Its cost per conflict is below the fixed search's (0.82) and it needs 2.56
+times the conflicts, 1.70 with `vars`. The annotation there follows the tour (`succ` in input order) and a decision on a
+purchase location or on a partial cost before the tour exists propagates little.
+
+**(M3) A conflict costs more in an activity run, and PB conflict analysis is most of it.** Over the 8 families the free
+search needs 2.35 times the fixed search's conflicts and pays 2.12 times as much for each. On `is` the count is the same
+(0.84) and the cost is 16 times. `A3PZaPjnUz` takes 1 363 nodes and 11.2 s fixed, 1 194 nodes and 143.3 s free, and 1 194
+nodes and 8.9 s free with `BAGUETTE_PB_ANALYSIS=off`. A profile of an activity run puts the time under
+`Search.pb_at_conflict` and `Pb_analysis.analyse`, and half of the samples in the garbage collector. A run of 60 s made 287
+nodes with the analysis and 4 504 without. The conflicts the activity order reaches rest on the wide linear rows of the
+objective (its values are in the hundred thousands), and the analysis of one such conflict can take seconds. With the
+analysis off, the free search goes from 5.20 and 12 complete answers to 2.50 and 16, and the FIXED search from 1.00 to
+0.62. On `triangular` the analysis is 12 times the cost of a conflict in both searches (0.08). This is a cost of the
+solver and not a property of a heuristic, and it was hidden inside the comparison of the two searches.
+
+**(M4) Restarts, a small part.** Restarts alone cost 1.07 to 1.54 by family (1.27 overall) and no objective. They matter
+on `prize-collecting` (1.51, then 2.91 with phase saving, one proof lost) and `kidney-exchange` (1.54), whose answers are
+long proofs of optimality over an ordered tree. A restart keeps the learned clauses and loses the position.
+`prize-collecting` shows M1 and M4 together. Of the 2 proofs the fixed search completes, restarts alone keep 2 (1.51),
+restarts with phase saving 1 (2.91), the free search none, and the free search with its annotation runs left to the
+annotation (`pact`, section 4) keeps both (2.22).
+
+What was not found. The objective bound not driving the activity is not what these families show. Where the
+incumbents differ it is the value order (M1). The free search's first solution is never more than 0.8 s later than
+the fixed search's on the 24 instances, and it is 45 s earlier on `neightbours-new-7`. A deep dive thrown away by a
+restart is M4 and is small.
+
+### 4. Two switches, off by default
+
+- `BAGUETTE_ACTIVITY_VARS=all|search` (lib/core/activity.ml). Under `search`, `Activity.select` ranks only the
+  candidates the annotation names while one of them is unfixed, and every candidate after. Bumps and decay are
+  unchanged. This is Chuffed's reading of a search annotation under its free search only in part, and nothing is claimed
+  from it.
+- `BAGUETTE_PHASE_VARS=all|unannotated|activity-runs` (lib/core/phase.ml). Under `unannotated`, `Phase.saved` offers no
+  value for a variable the annotation names, so the annotation's value choice holds for it on every run, activity runs
+  included (the activity order already takes the annotation's value choice for such a variable). The others keep their
+  saved phase. Under `activity-runs` a saved phase is offered on the free search's activity runs only, so an annotation
+  run is the annotation entirely, variable and value.
+
+Both are fields of `Search.config` read from the environment in `default_config`, as `opt` is. Search.ml hands the two
+modules the annotation's variables in one place (beside `lns2`'s) and wraps the activity order alone under
+`activity-runs`, about 30 lines in all. Anything else than a setting exits 2, and a decision is still a variable and a
+value, so no proof line changes. `BAGUETTE_DIAG=1` prints `diag: activity selects=.. annotated=.. annotation_live=..`.
+Unit tests in test/unit/test_search_strategy.ml: `test_scope_switches` (the two modules as state machines, the default
+being the code path before them) and `test_scope_switches_search` (an annotated optimisation model under the free
+search with a restart at every conflict, each setting through veripb: same optimum, VERIFIED, every id deleted, and
+the four settings each write another proof than the default).
+
+On the study set, against the fixed search's 17 complete answers:
+
+| | free | `vars` | `pval` | `pact` | `both` | `bothact` | `freeNoPB` | `bothNoPB` | `bothactNoPB` |
+|---|---|---|---|---|---|---|---|---|---|
+| complete | 12 | 15 | 12 | 14 | 15 | 17 | 16 | 17 | 17 |
+| time ratio against `fixed` where both complete | 5.20 | 2.09 | 2.71 | 2.60 | 1.52 | 1.42 | 2.50 | 0.93 | 0.85 |
+| objective wins-losses-ties where neither completes | 0-6-1 | 0-6-1 | 2-1-4 | 0-1-6 | 1-2-4 | 0-2-5 | 0-7-0 | 2-2-3 | 0-2-5 |
+
+The two switches are complementary. `vars` alone leaves `filters` at 15.09 and the objectives at 0-6-1, `pval` alone
+leaves `is` at 1 of 3 and `kidney-exchange` at 7.25. `bothact` is the only arm of the free search that completes the
+fixed search's 17 proofs, `prize-collecting`'s two included. With PB conflict analysis off as well, the free search is
+faster than the fixed search on the fixed search's own families (0.85). With `lns2` on top of `both` (`both2`) the
+study set is worse (14 complete, 2.61). This set is the one the switches were chosen on, so these numbers say that
+the three mechanisms account for the gap and nothing about other families. Section 5 is the measure on the others.
+
+### 5. The held-out comparison (3 874 runs, 2026-12-02 08:18 to 19:45 UTC)
+
+The rule is D-0307's, copied into `bench/tuning/fixed/README.md` and committed before the first run (`4298e040`). The
+400 instances of `bench/tuning/heldout.lst`, D-0267's flattened files, 300 s, arms `off`, `offb` (off again, the floor),
+`both` and `nopb` (`BAGUETTE_PB_ANALYSIS=off`, the default search otherwise), each `--no-proof` and with proof, veripb on
+every complete answer. Binary `d4db79a5` (`4298e040`). For X against off, in each mode: (a) best-objective share on the
+instances neither completes at least off-b's share + 0.05, (b) net complete answers (verified with proof) at least
+-|net(off-b)|, (c) time where both complete WORSE iff the 95 % bootstrap interval of the ratio lies above 1, (d)
+resource stops WORSE iff above off's by more than |off-b - off|, (e) 0 rejected proofs. A candidate default passes (a),
+(b), (e) and is not WORSE on (c), (d), in both modes.
+
+| `--no-proof`, 400 | complete | best-objective share vs off (w/l/t) | complete +/- | time where both complete | stops |
+|---|---|---|---|---|---|
+| off | 109 | | | | 6 |
+| off-b | 109 | 0.506 (11/8/216) | +2/-2 | 1.002 [0.985, 1.019] | 6 |
+| `both` | 113 | 0.413 (76/116/37) | +15/-11 | 1.075 [0.814, 1.441] | 5 |
+| `nopb` | 110 | 0.564 (78/48/107) | +4/-3 | 0.818 [0.719, 0.912] | 6 |
+
+| with proof, 400 | complete, verified | best-objective share vs off (w/l/t) | verified +/- | time where both complete | stops |
+|---|---|---|---|---|---|
+| off | 93, 87 | | | | 6 |
+| off-b | 92, 86 | 0.516 (17/9/217) | +0/-1 | 0.994 [0.973, 1.016] | 6 |
+| `both` | 91, 83 | 0.425 (83/119/38) | +12/-16 | 0.982 [0.713, 1.345] | 5 |
+| `nopb` | 93, 89 | 0.554 (75/49/117) | +5/-3 | 0.893 [0.782, 0.994] | 7 |
+
+No proof was rejected (369 checked in the four arms, 345 verified). The unverified complete answers are checks that reached 3 600 s,
+and on `ma-path-finding_ins_g24_p10_a05` a checker killed at its 16 GB in three arms, as in D-0307.
+
+**`both` is not a candidate default.** It fails (a) in both modes (0.413 and 0.425 against thresholds 0.556 and 0.566)
+and (b) with proof (-4 against a floor of 1). **`nopb` is not a candidate default by the rule, narrowly.** Without
+proof it passes everything, with a time ratio whose interval is entirely below 1 (0.72 to 0.91). With proof it fails (a)
+by 0.012 (0.554 against 0.566) and is WORSE on (d) by one stop (7 against 6, floor 0), while its net is +2 verified and
+its time 0.89 (0.78 to 0.99).
+
+What the switches do is visible when the held-out instances are split by the side their family is on in D-0266
+(`bench/tuning/fixed/bygroup.py`, wins / losses / ties against off in the Challenge's order, `--no-proof`):
+
+| arm | families where fixed is ahead in D-0266 | families where free is ahead | level |
+|---|---|---|---|
+| off-b (noise) | 3 / 6 / 89 | 17 / 16 / 205 | 6 / 3 / 55 |
+| `both` | 45 / 24 / 29 | 63 / 121 / 54 | 17 / 19 / 28 |
+| `nopb` | 26 / 14 / 58 | 73 / 45 / 120 | 11 / 7 / 46 |
+
+`both` makes the free search behave like the fixed one. It wins two to one where the fixed search wins and loses two to
+one where the free search wins, and there are 238 instances on that side against 98. `nopb` gains on both sides, so the
+cost of PB conflict analysis is independent of the annotation. The split uses D-0266's rows, which include these
+instances at 1 200 s, so it describes and does not predict.
+
+Four arms ran `--no-proof` on the first 168 instances of the md5 order and get no verdict (`vars` and `pval` beside the
+main arms until 12:53, then stopped to shorten the campaign, `pact` and `bothact` added at 13:17 on binary `b54f0d00`,
+not interleaved):
+
+| 168 instances, `--no-proof` | share vs off (w/l/t) | complete +/- | time where both complete | fixed-side families W / L | free-side W / L |
+|---|---|---|---|---|---|
+| off-b | 0.511 (6/4/83) | +0/-1 | 1.001 [0.979, 1.022] | | |
+| `vars` | 0.483 (33/36/21) | +4/-5 | 1.083 [0.841, 1.358] | 10 / 13 | 31 / 38 |
+| `pval` | 0.376 (27/50/16) | +2/-5 | 0.970 [0.663, 1.364] | 18 / 9 | 18 / 54 |
+| `pact` | 0.379 (28/51/16) | +2/-4 | 0.896 [0.640, 1.209] | 22 / 9 | 17 / 54 |
+| `both` | 0.398 (30/49/14) | +3/-4 | 0.963 [0.643, 1.440] | | |
+| `bothact` | 0.526 (42/37/16) | +3/-4 | 0.866 [0.610, 1.221] | 25 / 6 | 26 / 47 |
+| `nopb` | 0.560 (29/18/45) | +1/-2 | 0.818 [0.689, 0.935] | | |
+
+Two things are read from it. The activity scope alone is neutral (0.483, time 1.08 with an interval across 1), so
+branching on unannotated variables is neither what the free search owes its lead to nor a loss in general. And the
+loss on objectives comes with the value choice. `pact` loses as much as `pval` (0.379 and 0.376) although it keeps the
+saved phase on every activity run, so what the free search gains on its 117 families is the saved phase ON THE
+ANNOTATION RUNS, which is the annotation's variable order walked around the last assignment, a local search around the
+incumbent. That is the same thing that loses `neighbours`, `triangular` and `filters`, where the annotation's own value
+is the better guide. `bothact` is the best of the scoped arms (0.526, 25 / 6 on the fixed side) and still loses 26 / 47 on
+the free side.
+
+Campaign notes. The first launch (33 runs) was stopped after 25 s to add `nopb`, before any result was read. Its runs
+were kept. The parallelism was changed three times by `relaunch.sh` (16 during the first checks, then 29, then 26
+beside the study's fourth batch and the extra arms). Two runs of `both` with proof (`mrcpsp_j30_41_8`,
+`sdn-chain_d26n600-5`) were started a second time by a relaunch while their first check was still running, before
+`job.sh` took a per-run lock, and wrote over their own proof. `dupcheck.py` finds such runs. The two were set aside
+(`contaminated/`) and run again alone, and the tables above have the second results. 5.6 TB of proofs were written and
+deleted after their checks, `/scratch` never under 9 800 GB free.
+
+### 6. Tried and rejected
+
+| what | measured | why not |
+|---|---|---|
+| rarer restarts (`--restarts luby:5000`) | study: 14 complete, 1.58, objectives 0-5-2 | recovers time because the search stays in its first annotation run, not the objectives (M1 remains) |
+| the free search without phase saving | study: 10 complete, 2.60, objectives 2-1-4, `is` 0 of 3 | recovers the M1 families and loses `is` entirely |
+| activity runs only, scoped (`actvars`) | study: 12 complete, 1.57, objectives 0-5-2 | the annotation runs are needed for the proofs |
+| `lns2`, alone and on top of `both` | study: 12 complete 5.16, and 14 complete 2.61 | costs time on these families |
+| `both` as a default | held-out: fails (a) in both modes, (b) with proof | section 5 |
+| `pval` and `pact` alone | held-out, 168: 0.376 and 0.379 | the saved phase on annotation runs is the free search's local search |
+| `vars` alone | held-out, 168: 0.483, time 1.083 | neutral |
+| `nopb` as a default | held-out: passes without proof, fails (a) by 0.012 and (d) by one stop with proof | by the rule, and switching the analysis off is blunter than bounding it |
+
+### 7. For the user
+
+The answer to the question. On the 8 families studied the fixed search wins for three reasons that add up, and none is
+a fit to instances. (1) The annotation's VALUE order is the model's knowledge (the greedy value on `neighbours` and
+`triangular`, the left-shifted schedule on `filters`) and phase saving overwrites it. (2) The annotation's VARIABLES are
+the decision variables and the activity order leaves them for introduced ones (`is`, `kidney-exchange`, `tpp`,
+`fast-food`). (3) A conflict reached that way costs more, mostly in PB conflict analysis. With the three addressed the
+free search completes the fixed search's 17 proofs and is faster than it there (0.85). But (1) is also where the free
+search gets its lead elsewhere, so no single setting is right for both sides.
+
+| option | consequence |
+|---|---|
+| A. change nothing in the search, keep the switches as instruments | the free default keeps its lead (D-0266: 749 against 372). The fixed search stays the better one on about 48 families, reachable by `--fixed-search` |
+| B. bound the cost of PB conflict analysis (a work budget per conflict, the clause path when it is spent) | `nopb` is the upper bound of the gain: time 0.82 without proof and 0.89 with it where both complete, objective share 0.564 and 0.554, net +1 and +2. It gains on both sides of the split. It is in lib/core/pb_analysis.ml and search.ml's `pb_at_conflict`, not touched here. Needs its own held-out run under the rule |
+| C. choose per instance between the annotation's value (`bothact`) and the saved phase | section 5's split says a selector is worth 45 / 24 on one side and avoids 63 / 121 on the other. No selector is known. A first candidate to measure is to run annotation runs with the annotation's value until the first restart that brings no better incumbent, then with the saved phase |
+| D. `both` or `bothact` as the default | rejected by the rule (`both`), and 26 / 47 on the free side (`bothact`) |
+
+Recommendation: A now, and B as the next task, because it is the one mechanism that gains on both sides and `is` shows
+it is a defect (16 times the cost of a conflict). C after B, as a study of its own. This record changes no default.
+
+### 8. Checks (on `86334fcc`, the branch with main `a6a30ca7` merged in. The commits after it are documents)
+
+`scripts/check_fmt.sh` clean. `scripts/check_test_widths.py` no wide domain. `dune runtest --root . --force` 6 604 ok,
+0 FAIL (41 s). `scripts/run_model_tests.sh` passed, its restart pass included. `scripts/check_determinism.sh` 8 runs
+identical. `scripts/diff_lane.sh --tier all -j 16` 393 of 393 equal the reference, with `--debug` 377 of 377. So the
+default search and its proofs are byte for byte main's. Logs in `/cluster/arthur/baguette-results/fixed/checks/`. The
+same checks had passed on `b55c9683` (the code of the held-out binary, at 09:20) and on `9c84071b` (before the merge of
+main).
+
+### 9. Reverting
+
+Everything is off unless named. To remove the two switches, the diagnosis line and their tests: `18ea89f5`, `4298e040`
+(activity.ml's diagnosis) and `abb53ef8`. `bench/tuning/fixed/` and this record are the other commits of the branch.

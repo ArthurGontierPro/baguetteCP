@@ -291,9 +291,13 @@ lib/core/       Baguette_core
   restart.ml                WHEN to restart: Luby, geometric, Glucose's LBD average
                             (with a Luby floor), the stable alternation (M10-T2)
   phase.ml                  phase saving: the value a variable was last fixed at,
-                            read when its level is undone (M10-T2, D-0137)
+                            read when its level is undone (M10-T2, D-0137).
+                            BAGUETTE_PHASE_VARS=unannotated|activity-runs keeps the
+                            annotation's value choice, off by default (D-0309)
   activity.ml               the activity heuristic: VSIDS score per variable,
-                            learned-clause bumps, EVSIDS decay (M10-T3, D-0137)
+                            learned-clause bumps, EVSIDS decay (M10-T3, D-0137).
+                            BAGUETTE_ACTIVITY_VARS=search restricts its runs to the
+                            annotation's variables, off by default (D-0309)
   guide.ml                  the INCUMBENT as a search guide in an optimisation, under the
                             free search: its value first (BAGUETTE_OPT=phase), and LNS
                             neighbourhoods between restarts (lns), ended by a restart; no

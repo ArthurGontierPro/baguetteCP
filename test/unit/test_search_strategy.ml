@@ -496,6 +496,138 @@ let test_activity_unit () =
     && Var.to_int (Activity.select a store cands) = 1
     && Activity.score a (v 0) >= Activity.score a (v 2))
 
+(* M19-config-T14 (D-0309): the two scope switches, as the pure state machines they are.
+   BAGUETTE_ACTIVITY_VARS=search ranks the annotation's variables while one is a
+   candidate; BAGUETTE_PHASE_VARS=unannotated withholds the saved value of a variable the
+   annotation names. Both are off unless named, and off is the code path before them. *)
+module Phase = Baguette_core.Phase
+
+let test_scope_switches () =
+  let store () =
+    Store.create ~names:[| "a"; "b"; "c" |]
+      ~domains:[| Domain.make 0 3; Domain.make 0 1; Domain.make 0 1 |]
+  in
+  let v i = Var.of_int i in
+  let cands = [| v 0; v 1; v 2 |] in
+  check "D-0309: the settings' spelling, and nothing else"
+    (Activity.vars_of_string "all" = Some Activity.All_vars
+    && Activity.vars_of_string "search" = Some Activity.Search_vars
+    && Activity.vars_of_string "Search" = None
+    && Phase.vars_of_string "all" = Some Phase.All_vars
+    && Phase.vars_of_string "unannotated" = Some Phase.Unannotated
+    && Phase.vars_of_string "activity-runs" = Some Phase.Activity_runs
+    && Phase.vars_of_string "" = None);
+  (* the activity scope *)
+  let st = store () in
+  let off = Activity.create 3 in
+  Activity.set_search_vars off [ 0 ];
+  Activity.bump_lits off st [ Lit.pos (Lit.Ge ("c", 1)) ];
+  check "D-0309: under all (the default) the annotation's variables change nothing: c"
+    (Var.to_int (Activity.select off st cands) = 2);
+  let a = Activity.create ~vars:Activity.Search_vars 3 in
+  Activity.bump_lits a st [ Lit.pos (Lit.Ge ("c", 1)) ];
+  check "D-0309: search with no annotation handed over ranks every candidate: c"
+    (Var.to_int (Activity.select a st cands) = 2);
+  Activity.set_search_vars a [ 0; 1 ];
+  check "D-0309: search ranks the annotation's candidates only: b (first-fail of a, b)"
+    (Var.to_int (Activity.select a st cands) = 1);
+  Activity.bump_lits a st [ Lit.pos (Lit.Ge ("a", 1)) ];
+  check "D-0309: ... by their scores: a, though c scores as much and is smaller"
+    (Var.to_int (Activity.select a st cands) = 0 && Activity.score a (v 2) = 1.0);
+  check "D-0309: no candidate in the scope -> every candidate again: c"
+    (Var.to_int (Activity.select a st [| v 2 |]) = 2);
+  Activity.set_search_vars a [];
+  check "D-0309: an empty annotation does not empty the scope it had"
+    (Var.to_int (Activity.select a st cands) = 0);
+  (* the phase scope: fix a = 2 and b = 1 on level 1, then undo it *)
+  let saved_after vars annotated =
+    let st = store () in
+    let ph = Phase.create ~vars 3 in
+    Phase.set_annotated ph annotated;
+    let why =
+      Baguette_core.Reason.because ~concludes:None Baguette_core.Reason.none
+        (Baguette_core.Explanation.model_row 1)
+    in
+    Store.new_level st;
+    ignore (Store.fix st (v 0) 2 why);
+    ignore (Store.fix st (v 1) 1 why);
+    Phase.save_level ph st;
+    Store.backtrack st;
+    (Phase.saved ph st (v 0), Phase.saved ph st (v 1))
+  in
+  check "D-0309: under all (the default) every fixed variable has its saved value"
+    (saved_after Phase.All_vars [ 0 ] = (Some 2, Some 1));
+  check "D-0309: unannotated withholds the annotated variable's, keeps the other's"
+    (saved_after Phase.Unannotated [ 0 ] = (None, Some 1));
+  check "D-0309: unannotated with no annotation is all"
+    (saved_after Phase.Unannotated [] = (Some 2, Some 1))
+
+(* ... and end to end, through the real checker, on an optimisation model WITH an
+   annotation (the opt queens, their Booleans in input order, indomain_max), under the
+   free search's three parts with a restart at every conflict. Each setting must answer
+   what the default answers with a VERIFIED proof, and at least one must move the search,
+   or the wiring in Search is dead and the lanes above tested nothing of it. *)
+let test_scope_switches_search () =
+  let dir = Filename.temp_file "baguette_d0309" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let annotate src =
+    let cells =
+      String.concat ","
+        (List.concat
+           (List.init 6 (fun i ->
+                List.init 6 (fun j -> Printf.sprintf "b%d%d" (i + 1) (j + 1)))))
+    in
+    let plain = "solve minimize c1;\n" in
+    let n = String.length src - String.length plain in
+    assert (String.sub src n (String.length plain) = plain);
+    String.sub src 0 n
+    ^ Printf.sprintf
+        "solve :: int_search([%s],input_order,indomain_max,complete) minimize c1;\n" cells
+  in
+  let src = annotate (queens ~opt:true 6) in
+  let free =
+    {
+      Search.default_config with
+      Search.search = Search.Alternate;
+      Search.restarts = Restart.Luby 1;
+      Search.phase_saving = true;
+      Search.activity_vars = Activity.All_vars;
+      Search.phase_vars = Phase.All_vars;
+    }
+  in
+  let base = solve_with dir "d0309_all" src free in
+  check
+    (Printf.sprintf "D-0309 free search, both switches at all: %s, %s, %d restarts"
+       base.answer base.verdict base.restarts)
+    (contains base.verdict "VERIFIED" && base.restarts > 0);
+  let moved = ref 0 in
+  List.iter
+    (fun (name, config) ->
+      let r = solve_with dir ("d0309_" ^ name) src config in
+      if r.proof <> base.proof then incr moved;
+      check
+        (Printf.sprintf
+           "D-0309 %s: same answer (%s), VERIFIED, ids deleted, node identity" name
+           r.answer)
+        (r.answer = base.answer && contains r.verdict "VERIFIED" && r.live = 0
+       && r.consistent))
+    [
+      ("activity_search", { free with Search.activity_vars = Activity.Search_vars });
+      ("phase_unannotated", { free with Search.phase_vars = Phase.Unannotated });
+      ("phase_activity_runs", { free with Search.phase_vars = Phase.Activity_runs });
+      ( "search_and_unannotated",
+        {
+          free with
+          Search.activity_vars = Activity.Search_vars;
+          Search.phase_vars = Phase.Unannotated;
+        } );
+    ];
+  check
+    (Printf.sprintf "D-0309: %d of the 4 settings write another proof than all (>= 1)"
+       !moved)
+    (!moved >= 1)
+
 (* The trail-reuse rule must actually keep a level somewhere, or the partial-restart lane
    above tested full restarts under another name. *)
 let test_reuse_keeps_levels () =
@@ -1398,6 +1530,8 @@ let () =
   test_marks_and_unfixed ();
   test_determinism_with_flags ();
   test_activity_unit ();
+  test_scope_switches ();
+  test_scope_switches_search ();
   test_luby ();
   test_schedules ();
   test_of_string ();
