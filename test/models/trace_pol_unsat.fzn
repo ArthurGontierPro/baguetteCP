@@ -1,0 +1,13 @@
+% M11-complexity-T22 (D-0311). Three Booleans as 0..1 integers under four linear rows with no
+% solution: a + b + c <= 1 and each pair sums to 1 or more. Every pruning is int_lin_le's over
+% ORDER variables (a 0..1 variable has one rung), so each trace line is a `rup` by default and,
+% under BAGUETTE_TRACE_POL=1, the bits arm's `pol` pinned by `ia`. The model suite checks the
+% default proof; test/unit/test_trace.ml checks both renderings of the same model.
+var 0..1: a :: output_var;
+var 0..1: b :: output_var;
+var 0..1: c :: output_var;
+constraint int_lin_le([1,1,1],[a,b,c],1);
+constraint int_lin_le([-1,-1],[a,b],-1);
+constraint int_lin_le([-1,-1],[b,c],-1);
+constraint int_lin_le([-1,-1],[a,c],-1);
+solve satisfy;
