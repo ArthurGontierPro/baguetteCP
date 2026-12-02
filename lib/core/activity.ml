@@ -102,8 +102,9 @@ type t = {
   mutable n_rescales : int;
   vars : vars;
   mutable scope : Bytes.t option;
-      (* [Some m] under [Search_vars] once [set_search_vars] has run with a non-empty
-         list: m.[i] = '\001' iff variable i is named by the annotation *)
+      (* [Some m] once [set_search_vars] has run with a non-empty list: m.[i] = '\001'
+         iff variable i is named by the annotation. [select] restricts itself to it under
+         [Search_vars] only; under [All_vars] it is read by the diagnosis alone *)
 }
 
 let create ?(vars = All_vars) n_vars =
@@ -116,14 +117,29 @@ let create ?(vars = All_vars) n_vars =
     scope = None;
   }
 
-(* The annotation's variables, as store indices. Kept only under [Search_vars]. *)
+(* The annotation's variables, as store indices. *)
 let set_search_vars t (vs : int list) =
-  match (t.vars, vs) with
-  | All_vars, _ | _, [] -> ()
-  | Search_vars, _ ->
+  match vs with
+  | [] -> ()
+  | _ ->
       let m = Bytes.make (Array.length t.score) '\000' in
       List.iter (fun i -> if i >= 0 && i < Bytes.length m then Bytes.set m i '\001') vs;
       t.scope <- Some m
+
+(* The diagnosis (BAGUETTE_DIAG=1, D-0309): of the activity order's decisions on a model
+   with an annotation, how many chose a variable the annotation names, and how many were
+   taken while one of them was still a candidate. One `diag: activity` line at exit. *)
+let d_selects = ref 0
+let d_annotated = ref 0
+let d_live = ref 0
+let diag_on = Sys.getenv_opt "BAGUETTE_DIAG" = Some "1"
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        if !d_selects > 0 then
+          Printf.eprintf "diag: activity selects=%d annotated=%d annotation_live=%d\n"
+            !d_selects !d_annotated !d_live)
 
 let score t v = t.score.(Var.to_int v)
 
@@ -201,19 +217,32 @@ let select_all t store (cands : Var.t array) =
   done;
   !best
 
-(* [select_all] over the candidates in scope when there is a scope and one of them is in
-   it (D-0309), over all of them otherwise. *)
+(* [select_all] over the candidates the annotation names, under [Search_vars] and while
+   one of them is a candidate (D-0309); over all of them otherwise, which is the default. *)
 let select t store (cands : Var.t array) =
   match t.scope with
   | None -> select_all t store cands
-  | Some m -> (
+  | Some _ when t.vars = All_vars && not diag_on -> select_all t store cands
+  | Some m ->
       let inside v =
         let i = Var.to_int v in
         i >= 0 && i < Bytes.length m && Bytes.get m i = '\001'
       in
-      match Array.of_seq (Seq.filter inside (Array.to_seq cands)) with
-      | [||] -> select_all t store cands
-      | sub -> select_all t store sub)
+      let chosen =
+        match t.vars with
+        | All_vars -> select_all t store cands
+        | Search_vars -> (
+            match Array.of_seq (Seq.filter inside (Array.to_seq cands)) with
+            | [||] -> select_all t store cands
+            | sub -> select_all t store sub)
+      in
+      if diag_on then (
+        incr d_selects;
+        if inside chosen then (
+          incr d_annotated;
+          incr d_live)
+        else if Array.exists inside cands then incr d_live);
+      chosen
 
 (* The highest score among [cands], for the trail-reuse rule (D-0137 section 1.1);
    [neg_infinity] when there is none. *)
