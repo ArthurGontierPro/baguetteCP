@@ -12,7 +12,14 @@ if [ ! -s "$S.pbp" ] || [ ! -s "$S.opb" ]; then
   "$HERE/gen.sh" "$name" "$src" "$W/bin/main-8ec382be.exe"
 fi
 python3 "$HERE/opb_clausify.py" "$S.opb" "$S.pbp" "$D/$name.opb" > "$D/$name.clausify" 2>&1
+# nothing rewritten: the check would be the baseline's
+if grep -q 'rewritten 0,' "$D/$name.clausify"; then
+  echo "rc=nothing-rewritten" > "$D/$name.chk"; rm -f "$D/$name.opb"; exit 0
+fi
 ln -f "$S.pbp" "$D/$name.pbp"
 cp "$S.gen" "$D/$name.gen"
 "$HERE/chk.sh" "$name" cl "$limit" keep
 rm -f "$D/$name.opb" "$D/$name.pbp"
+# a source kept only for this experiment (tag clsrc) is deleted once measured
+[ "$src" = clsrc ] && rm -f "$S.pbp" "$S.opb"
+exit 0
