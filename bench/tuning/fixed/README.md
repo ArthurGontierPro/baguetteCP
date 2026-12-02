@@ -13,6 +13,7 @@ On fataepyc-06. The record is `docs/DECISIONS.md` D-0309. This directory holds t
   node's count of solver and checker processes under 88, 2 000 GB free on `/scratch`), the detached launch with
   its pidfiles, the incumbents' timeline.
 - `mkjobs_heldout.py`, `analyse.py`: the held-out comparison and its tables (D-0307's measures and rule).
+- `mkjobs_extra.py`, `relaunch.sh`, `dupcheck.py`, `bygroup.py`, `percost.py`: see the last section.
 
 ## The rule of the held-out comparison, written before the runs (D-0307 section 3, copied)
 
@@ -36,3 +37,20 @@ after the first launch, when the study's third batch showed that the cost of PB 
 mechanism. No held-out result had been read. It runs in both modes and is judged by the same rule.
 
 The switches were chosen on `study.lst` alone. The held-out set was not run before this rule was committed.
+
+## What ran, and the verdicts (the tables are in D-0309 section 5)
+
+- `mkjobs_heldout.py` wrote 4 000 runs. `vars` and `pval` were stopped after 168 instances (the md5 order's first
+  part) to shorten the campaign, so the main list ran 3 200 + 336. `mkjobs_extra.py` added `pact` and `bothact`
+  (`BAGUETTE_PHASE_VARS=activity-runs`, alone and with `vars`) on those 168, on a later binary, not interleaved.
+- `relaunch.sh` changed the parallelism three times. A relaunch started two proof runs of `both` a second time while
+  their first check ran (before `job.sh` had its lock). `dupcheck.py` found them and they were run again alone.
+- `both`: NOT a candidate default (objective share 0.413 without proof and 0.425 with, thresholds 0.556 and 0.566,
+  net verified -4 with proof). `nopb`: passes without proof (share 0.564, time 0.818 [0.719, 0.912]), fails with
+  proof on (a) by 0.012 and on (d) by one stop, so NOT a candidate default by the rule.
+- `bygroup.py`: `both` wins 45 / 24 on the families where the fixed search is ahead in D-0266 and loses 63 / 121
+  where the free search is. `nopb` gains on both sides (26 / 14 and 73 / 45).
+- `percost.py`: on the study set, a time ratio split into the cost of a conflict and the number of conflicts.
+
+Results: `/cluster/arthur/baguette-results/fixed/` (`study/`, `heldout/` with `tables-main.txt`, `tables-168.txt`,
+`bygroup.txt` and `out.tgz`, `checks/`, the binaries and `binaries.md5`).
