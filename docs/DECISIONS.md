@@ -41035,3 +41035,132 @@ proof. It is the only arm better than the floor on incumbents in both modes, whi
 intervals are too wide (to 1.18) for that.
 
 **Revert**: nothing to revert (no default changed, no code changed).
+
+## D-0306  M17-bench-series: the free-search Challenge series for the ROADEF short paper, flambda binary of main `9b600d7d`, on fataepyc-04. Verified with proof 374 + 104 (375 + 105 in D-0266), without proof 457 + 123 (452 + 122). Free category: summed score 13 620 with proof and 14 952 without (13 503 and 14 797), ranks 3 to 14 and 2 to 12. No proof rejected, one checker memory death
+
+**Status**: **MEASUREMENT**. Recorded 2026-12-02 (agent-series4, branch `wave154-series4`). Nothing under `lib/` or `bin/`
+changes. `bench/series/run_series.sh` gains two options (section 2) and `rss_wrap.py` takes agent-readme's fix `9ab6cde6`.
+Everything is in `/cluster/arthur/baguette-results/series4/`: the scripts that ran (`00_` to `08_`, `a2_driver.sh`,
+`sync.sh`, `read.py`), `campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/` (rows and logs, no proof), `tables/`, `bin/`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Solver | **flambda** build (`--flambda`, the recipe of `make release-flambda`, D-0302) `33fd89855c2cf131800670e07852f3d5` of `c3cba2be`, which is main `9b600d7d` plus the two harness commits of section 2. Copy in `series4/bin/main.exe` |
+| Same proofs as the plain build | the plain release build of the same commit is `8d7b9b86`. On 10 test models (alldiff, circuit, cumulative, element, gcc, the width model, `chain_sat`, `ne_eq_unsat`) stdout, `.opb` and `.pbp` are the same bytes (`01_setup.log`) |
+| Node | fataepyc-04, reserved by the user, idle before the launch (load 0.03, 12 TB free). MiniZinc 2.10.1, the corpus `/scratch/arthur/mznc` and the official results `/scratch/arthur/mznc-archive` were copied there from fataepyc-06 |
+| Flatten | on fataepyc-04 with this commit's mznlib, 21 minutes: 1 575 of 1 600, 25 failures, the counts of D-0266 |
+| Arms | A: proof, default flags (the free search). C: `--no-proof`, default flags. **S (`BAGUETTE_PB_WAKE=slack`) was not run** (section 3) |
+| Settings | D-0266's: 1 200 s, 16 GiB address space, heap budget 8 GiB, `MemoryMax=32G` per run, no proof cap, veripb in its own 64 GB cgroup with 3 600 s, verified proofs deleted, 2 000 GB floor. 92 processes at most (measured maximum 92) |
+| Time | flatten from 2026-12-01 14:10 UTC, runs from 14:32, C done at 00:48, A done 2026-12-02 07:11 UTC: 17.0 h in all. `/scratch` free never under 10 723 GB, available memory never under 1 511 GB |
+| Volume | arm A wrote 16.1 TB of `.opb` and `.pbp` in all (13.6 TB in D-0266), deleted as they were checked. The 478 verified complete answers are 669 GB (713 GB for 480 in D-0266) |
+
+### 2. The harness changes (commit `c3cba2be` and the cherry-pick before it)
+
+- `run_series.sh --flambda` builds with the recipe of `make release-flambda` and writes `build=` in `series.conf`.
+- `run_series.sh --arm-env LABEL:VAR=VALUE` exports a variable in one arm's shim (`arm_env=` in `series.conf`).
+- `rss_wrap.py`: agent-readme's `9ab6cde6` (the solver dies with its wrapper), cherry-picked as `ada3ccad`.
+- `systemd-run --user --scope` works on fataepyc-04 from a detached process after the ssh session closed, with
+  `Linger=no`: the session stays `closing` while the driver lives (`linger_test.out`).
+
+### 3. The series was NOT one plain `run_series.sh` invocation. What happened, in order
+
+1. **14:32, as planned**: `run_series.sh --phase run` with arms A and C at PAR 46. S was to take C's places afterwards.
+2. **The mistake (mine)**: D-0266's launcher exported `CHECK_STOPPED=0` and `run_series.sh` does not set it. So arm A ran
+   with `check_stopped=1`: a run stopped at 1 200 s with an incumbent had its proof checked for up to 3 600 s, and those
+   proofs queued on the 12 big-proof slots. At 22:45 arm A had 185 rows in 8 h (the coordinator measured it and named
+   the slots; the slots were where the queue showed, the missing variable was the cause).
+3. **22:48** (`04_replan.sh`): the run copy of `veripb_wrap.sh` takes 28 slots whatever the environment says (28 x 64 GB
+   stays under the 2 TB); the waiter that would have started S and its watcher were stopped by their pidfiles; the first A
+   driver was left to finish 2025 and end (a seeded `DONE-` row in `A/2024..2011` made it skip the rest, nothing was
+   killed); the 14 editions 2024 to 2011 run in a second directory `A2` with `CHECK_STOPPED=0`, same binary, shim and
+   flattened files, an edition taken by one driver through a `mkdir` lock (`a2_driver.sh`). Driver U (30 workers) went
+   upward from 2011.
+4. **23:55**: measured 103 rows per hour, because an edition ends with a tail of up to 3 600 s where only a dozen checks
+   run and a wide driver idles. So C's places went to ten drivers of 6 workers, one edition each (2024 down to 2015),
+   and U kept 2012, 2013 and 2014. Measured afterwards: 235 rows per hour.
+5. **02:59**: my watcher took a checker memory death for an alarm and held the launches for two minutes (section 4).
+6. **Arm A is the union** of `A/2026`, `A/2025` (first driver) and `A2/2024..2011`, 1 600 rows, no instance twice
+   (`sync.sh`). **2026 and 2025 ran with stopped runs checked, the other 14 without**, as D-0266. That changes the
+   incumbent rows only (48 incumbents verified against 20, 114 incumbent checks unfinished against 29), not a
+   complete answer.
+7. Another mistake of mine, repaired: the first `sync.sh` copied 84 GB of live proofs to `/cluster` (the proofs are in
+   `log/`). Stopped by its PIDs, the copies deleted, proofs excluded.
+
+For the next series: `run_series.sh` should set `CHECK_STOPPED=0` itself, and run the editions of an arm side by side
+(as its flatten phase does) so that a tail does not idle the workers. Neither is done here.
+
+### 4. Result, per arm (1 575 flattened)
+
+| | A, free, proof | D-0266 A | C, free, `--no-proof` | D-0266 C |
+|---|---|---|---|---|
+| OPT or UNSAT | 407 (374 verified) | 407 (375) | 457 (unverified) | 452 |
+| SAT on a satisfaction model | 117 (104) | 118 (105) | 123 | 122 |
+| complete, check hit 3 600 s | 46 | 45 | n/a | n/a |
+| incumbent, not proved optimal | 825 | 812 | 804 | 798 |
+| REFUSED | 46 | 55 | 28 | 40 |
+| REJECTED | 0 | 0 | n/a | n/a |
+| checker memory death | 1 | 0 | n/a | n/a |
+| ended before 1 200 s with an incumbent and no optimality claim (status SAT with an objective; the one read in each arm is a heap-budget stop during the search) | 72 | 49 | 52 | 10 |
+
+**No proof was rejected.** The one `CHECK-ERROR` is `2023_multi-agent-graph-coverage_rnd_n75_p1000_c50_s1`: veripb was
+killed at its 64 GB cgroup after 142 s (peak 66.9 GB) on a 23.7 GB proof of a run that the heap budget had stopped at
+367 s with an incumbent. D-0266 refused that instance. The refusals of A: 43 heap budget, 2 without an error line, 1
+declaration error (`refusal_causes_A.txt`). The runs that end early with an incumbent rose in both arms (last row) and were not
+investigated.
+
+### 5. Against D-0266, same search (`tables/arms_vs_d0266.txt`)
+
+| | A | C |
+|---|---|---|
+| verified complete answers | 480 -> 478 | 574 -> 580 (unverified) |
+| complete only here / only in D-0266 | 4 / 6 | 10 / 4 |
+| per instance: wins / losses / ties | 301 / 152 / 1 122 | 399 / 63 / 1 113 |
+| wall time, complete in both (median ratio) | 0.94 on 474 | 0.90 on 570 |
+| nodes per second (median ratio) | 1.07 | 1.13 |
+| peak RSS (median ratio) | 0.82 | 0.81 |
+
+The speed ratios mix the flambda build (D-0302) with main's changes since `676ebd0`; this series cannot separate them.
+The two-answer difference in A is inside the noise D-0252 and D-0267 measured (about 12 on 1 575). Lost in A:
+`2013_nmseq_143`, `2014_cyclic-rcpsp_easy_3`, `2014_openshop_j7per10-1`, `2017_road-cons_road_26` (now a heap-budget
+stop), and `2014_elitserien_handball19` and `2016_elitserien_handball20`, OPT in both whose check hit 3 600 s here.
+Gained: `2017_hrc_exp2-1-4795`, `2019_kidney-exchange_3_20_0.30_5`, `skill-allocation_3m_3` (2020 and 2025).
+Proof against no proof on this series (`tables/arms.txt`): wall 0.47 on 478, nodes per second 1.95.
+
+### 6. Rank per edition in the FREE category
+
+`challenge_rank.py --category=free --all`, from `tools/compare/` of `origin/wave126-readme` (worktree at `9314c331`, whose
+`tools/compare/` is that of `9ab6cde6`), each arm inserted alone among that year's official entrants. An OPT or UNSAT
+of A whose proof is not VERIFIED is demoted; C is trusted unverified.
+
+| edition | A, proof: rank / entrants, score | above | below | D-0266 A | C, no proof: rank, score | above | below | D-0266 C |
+|---|---|---|---|---|---|---|---|---|
+| 2026 | 14 / 27, 1 030.7 | qiuqi-mixsolver | choco-solver (cp) | 15 | 11, 1 173.9 | cplex | highs | 10 |
+| 2025 | 8 / 21, 1 077.3 | izplus | gecode-fd | 10 | 5, 1 171.6 | picatsat | choco-solver (cp-sat) | 6 |
+| 2024 | 9 / 22, 1 143.3 | choco-solver (cp) | scip | 9 | 6, 1 239.1 | cplex | izplus | 6 |
+| 2023 | 5 / 18, 947.4 | gurobi | izplus | 5 | 4, 1 059.0 | picatsat | gurobi | 4 |
+| 2022 | 12 / 19, 762.2 | sicstus-fd | mistral-2.0 | 13 | 9, 842.7 | izplus | flatzingo 1.9 | 9 |
+| 2021 | 9 / 17, 639.9 | choco-solver 4.10.7 | gecode-fd | 10 | 7, 727.9 | cplex | geas | 7 |
+| 2020 | 8 / 17, 680.0 | choco | flatzingo | 8 | 6, 757.0 | mistral | mzn-cplex | 6 |
+| 2019 | 4 / 14, 677.0 | izplus | picatsat | 5 | 3, 727.4 | or-tools | izplus | 3 |
+| 2018 | 8 / 15, 626.7 | izplus | gecode-fd | 8 | 7, 694.3 | haifacsp | izplus | 8 |
+| 2017 | 12 / 22, 933.0 | jacop-fd | or-tools-cp | 12 | 12, 1 033.9 | jacop-fd | or-tools-cp | 12 |
+| 2016 | 10 / 23, 1 002.3 | Choco | Mistral | 10 | 9, 1 094.0 | iZplus | Choco | 9 |
+| 2015 | 11 / 19, 765.7 | MinisatID | MZN/CPLEX | 12 | 10, 817.7 | MinisatID | MZN/CPLEX | 10 |
+| 2014 | 6 / 17, 783.1 | HaifaCSP | G12/LazyFD | 5 | 4, 896.3 | iZplus | Choco | 4 |
+| 2013 | 4 / 18, 870.1 | or_tools | izplus | 4 | 4, 924.4 | or_tools | izplus | 4 |
+| 2012 | 3 / 17, 956.0 | g12_cpx | g12_lazyfd | 3 | 3, 1 021.0 | g12_cpx | g12_lazyfd | 3 |
+| 2011 | 5 / 14, 725.0 | gecode | smt | 5 | 2, 771.5 | chuffed | cpx | 2 |
+| **sum** | **13 620** | | | 13 503 | **14 952** | | | 14 797 |
+
+In the fixed category (the number `HISTORY.md` carries): A 6 612, ranks 2 to 8 (6 573, 2 to 8); C 7 255, ranks 1 to 6
+(7 204, 2 to 6). Files `tables/rank_{A,C}free_<YEAR>.txt` and `rank_{A,C}fd_<YEAR>.txt`, summary `tables/summary.txt`.
+
+### 7. The proposed `bench/series/HISTORY.md` row (agent-readme holds the file)
+
+```
+| 2026-12-01 to 02 | D-0306, series4 | `9b600d7d` (main; the series commit `c3cba2be` adds harness options only) | `33fd8985` (**flambda**, D-0302; the plain release build `8d7b9b86` writes the same proofs) | D-0266's settings, fataepyc-04, 92 in all; arms A and C only; A's editions 2026 and 2025 with `CHECK_STOPPED=1`, the others 0; A run by several drivers (D-0306 section 3); flattened again (1 575, the same 25 fail) | free search: 374 / 104 / 46 / 6 612 / 2 to 8 | not run | free search: 457 / 123 / 28 / 7 255 / 1 to 6 (unverified) | not run |
+```
+
+**Revert**: nothing in the solver changed. The harness options are `c3cba2be`; `ada3ccad` is agent-readme's fix.
