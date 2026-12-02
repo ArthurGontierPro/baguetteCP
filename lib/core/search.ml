@@ -4647,10 +4647,24 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
             st_guide =
               (match (config.opt, config.bnb) with
               | Guide.Off, _ | _, None -> None
-              | m, Some _ -> Some (Guide.create m n));
+              | m, Some b -> Some (Guide.create ~obj:b.b_obj.o_var m n));
             st_reuse = config.reuse_trail && mode = Activity_order;
             st_lbd = None;
           });
+  (* lns2 (D-0307): the prefix is drawn from the annotation's variables when there is one. *)
+  (match stats.strat with
+  | Some { st_guide = Some g; _ } when Guide.mode g = Guide.Lns2 ->
+      Guide.set_structure g
+        ~cands:
+          (match Ephemeron.K1.Bucket.find sequence_phases order with
+          | None -> [||]
+          | Some phases ->
+              Array.of_list
+                (List.sort_uniq Int.compare
+                   (List.concat_map
+                      (fun p -> Array.to_list (Array.map Var.to_int p.p_vars))
+                      phases)))
+  | _ -> ());
   let order =
     match stats.strat with
     | None -> order

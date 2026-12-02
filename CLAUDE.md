@@ -297,7 +297,9 @@ lib/core/       Baguette_core
   guide.ml                  the INCUMBENT as a search guide in an optimisation, under the
                             free search: its value first (BAGUETTE_OPT=phase), and LNS
                             neighbourhoods between restarts (lns), ended by a restart; no
-                            proof rule. Off by default (M19-config-T7, D-0303)
+                            proof rule. lns2 draws the prefix from the search annotation's
+                            variables, 30 conflicts a neighbourhood; BAGUETTE_DIAG=1 says how
+                            neighbourhoods end. Off by default (M19-config-T7, D-0303, D-0307)
   probe.ml                  PROBING at the root (failed literals): each bound literal of a
                             small domain pushed on level 1 and propagated; a failure is a
                             failed one-decision node, its nogood filed at level 0 and its
