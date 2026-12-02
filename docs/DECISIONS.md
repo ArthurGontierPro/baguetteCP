@@ -41768,3 +41768,198 @@ In the fixed category (the number `HISTORY.md` carries): A 6 612, ranks 2 to 8 (
 ```
 
 **Revert**: nothing in the solver changed. The harness options are `c3cba2be`; `ada3ccad` is agent-readme's fix.
+
+## D-0308  M11-complexity-T21: the early heap-budget stops of the series D-0306 are D-0278's resident reading (52 of 52 without proof, 71 of 72 with), which refused runs with 6 GiB of address space left and 1.7 to 4.3 GB of live heap. The reading now refuses only within a sixteenth of the address-space limit. On the 52 runs: 38 reach the limit again, the 3 lost complete answers are back, 33 incumbents better, none worse, none dead. No default changes
+
+**Status**: **MEASUREMENT AND FIX**. Recorded 2026-12-02 (agent-heap, branch `wave157-heap`). The change is in
+`lib/proof/encoding.ml` (`poll_heap`, `resident_refuses`), one argument in `bin/main.ml`, one test block in
+`test/unit/test_proof.ml`. It acts under `--max-heap-mb` only. Without the option nothing is read and every byte is as
+before. Scripts, tables and logs are in `/cluster/arthur/baguette-results/heap/` (run outputs under
+`/scratch/arthur/heap/` on fataepyc-06, disposable).
+
+The binaries, all release builds. `aedfd1c6` is D-0266's, `33fd8985` D-0306's (flambda). `d784aaad` is main `faeb552b`
+and `e1d40a64` the same with the fix, the binary every "fix" measurement below used. `ocamlformat` then re-wrapped
+one string of the patch, so the commit's own release build is `7a0f8124`. It was run on two instances and behaves the
+same (`run7_summary.tsv`: groupsplitter u12g1pref0 OPT in 180 s at 853 nodes, road-cons 26 OPT at 706 nodes).
+
+### 1. The question, and what it is not
+
+The series D-0306 (flambda binary `33fd8985` of `c3cba2be`) has 52 runs without proof and 72 with proof that end before
+1 200 s with an incumbent and no optimality claim. D-0266 (binary `aedfd1c6` of `676ebd0b`) had 10 and 49.
+
+| candidate | verdict | evidence |
+|---|---|---|
+| a harness setting | no | the two `series.conf` give the same memory settings (16 GiB address space, `--max-heap-mb 8192`, `MemoryMax=32G`), 92 processes against 88 |
+| the flambda build | no | a plain release build of `c3cba2be` (`c6afe256`, with an inert diagnostic patch) and plain main (`d784aaad`) stop the same runs at the same place (section 2) |
+| a leak, or more memory per node | no | on the series the median peak RSS ratio is 0.82 against D-0266 (D-0306 section 5), and the live heap at the stop is 1.7 to 4.3 GB (section 3) |
+| a change of the guard | **yes** | every one of the 52 stops without proof and 71 of the 72 with proof prints D-0278's line "the process holds N MB more resident than at its start". `676ebd0b` is older than D-0278 and has no such reading |
+
+D-0278 (commits `b4d5d11e` and `190f2a05`, merged as `7b8a3627`) made the SIGVTALRM poll refuse a run when its resident
+memory passes the budget, so that 2017 crosswords 19.05 exits 5 under a 10 GiB address space where it used to die. Its
+record says that such a run "used to go on, under the harness's 16 GiB, to its time limit", and measured the cost on 60
+instances at a node limit of 100, where 2 runs without an answer were refused. The cost on a full series was not
+measured. It is this record's subject.
+
+### 2. What the stops cost in the series (`early.py`, `classify.py`, `early_{C,A}.tsv`)
+
+What D-0266 did with the same instances, and how the incumbent of D-0306 compares with D-0266's.
+
+| D-0266 outcome | without proof (52) | with proof (72) |
+|---|---|---|
+| OPT, a complete answer | **3**, all lost | **7**, all lost (1 was VERIFIED, `2017_road-cons_road_26`, the 6 others had hit the 3 600 s check) |
+| ran to 1 200 s | 33, of which 20 had a better incumbent, 12 the same, 1 a worse one | 27, of which 17 better, 8 the same, 2 worse |
+| refused without an answer | 12 (an incumbent now, where D-0266 had none) | 17 |
+| early stop in both | 4 | 21 |
+
+The lost complete answers are `2017_groupsplitter_u12g1pref0` and `u12g1pref1` and `2025_groupsplitter_u15g1pref2`
+without proof. With proof they are `2017_groupsplitter_u12g1pref0`, `2019_groupsplitter_u9g1pref1`,
+`ma-path-finding_ins_g16_p10_a20` (2017 and 2022), `2017_ma-path-finding_ins_g16_p20_a20`, `2014_smelt_smelt_4` and
+`2017_road-cons_road_26`. The stopped runs printed 4.9 to 8.2 GB of heap in use at 8.2 GB resident, and D-0266 had
+carried the 36 it completed or ran to the limit to peak RSS of 6.3 to 12.8 GB (34 of them above the budget) without one death.
+
+Reproduced on fataepyc-06 with the series' settings (`run_one.sh`, `--no-proof`, 24 runs at once, not pinned). Each cell
+gives the end, the wall time, the number of solutions printed and the peak RSS in GiB.
+
+| instance | D-0266 `aedfd1c6` | D-0306 `33fd8985` (flambda) | main `d784aaad` | fix `e1d40a64` |
+|---|---|---|---|---|
+| 2014_smelt_smelt_11 | limit, 166 sol, 9.7 | stop 76 s, 102 sol, 8.0 | stop 72 s, 100 sol, 8.0 | limit, 166 sol, 9.7 |
+| 2017_groupsplitter_u12g1pref0 | OPT 189 s, 8.2 | stop 100 s, 6 sol, 8.0 | stop 89 s, 6 sol, 8.0 | OPT 197 s, 8.2 |
+| 2025_groupsplitter_u15g1pref2 | OPT 322 s, 8.4 | stop 81 s, 5 sol, 8.0 | stop 100 s, 5 sol, 8.0 | OPT 304 s, 8.4 |
+| 2018_largescheduling_instance-0400-4 | limit, 0 sol, 9.3 | stop 1 167 s, 1 sol, 8.0 | stop 1 094 s, 1 sol, 8.0 | limit, 2 sol, 9.1 |
+| 2019_code-generator_gobmk.helpers.dragon_weak | limit, 5 sol, 10.0 | stop 194 s, 2 sol, 8.0 | stop 223 s, 2 sol, 8.0 | limit, 5 sol, 10.1 |
+| 2019_rcpsp-wet-diverse_j30_44_8-wet-diverse-4 | limit, 67 sol, 12.6 | stop 398 s, 54 sol, 8.0 | stop 455 s, 56 sol, 8.0 | stop 1 045 s near the address space, 76 sol, 13.0 |
+| 2022_arithmetic-target_814_with_1_2_4_6_6_7_8_9 | limit, 23 sol, 8.4 | stop 288 s, 23 sol, 8.0 | stop 210 s, 23 sol, 8.0 | limit, 23 sol, 8.3 |
+| 2026_nside_MEDIUM_2000_500 | limit, 37 sol, 10.9 | stop 84 s, 28 sol, 8.0 | stop 86 s, 27 sol, 8.0 | limit, 37 sol, 11.9 |
+
+`2017_road-cons_road_26` and `2017_ma-path-finding_ins_g16_p10_a20` end OPT without proof on the four binaries (they
+stopped only with proof, section 5). The OPT runs visit the same number of nodes on the four binaries (853, 1 429,
+7 241 and 706).
+
+### 3. Where the memory is
+
+A throwaway build of `c3cba2be` (`c6afe256`, in `/scratch/arthur/wt-heap-diag`, never committed) logged
+`/proc/self/statm` and `Gc.quick_stat` every 10 s of CPU, and ran `Gc.stat` once, at the moment the resident memory
+passed the budget (`run1/diag+nores/*.err`, lines `heaptrace:`).
+
+| instance | CPU s | resident MB | `heap_words` at the last cycle end, MB | **live after a full collection, MB** |
+|---|---|---|---|---|
+| 2017_groupsplitter_u12g1pref0 | 75 | 8 208 | 8 133 | **2 435** |
+| 2025_groupsplitter_u15g1pref2 | 91 | 8 210 | 8 045 | **2 995** |
+| 2014_smelt_smelt_11 | 72 | 8 209 | 7 410 | **2 916** |
+| 2026_nside_MEDIUM_2000_500 | 76 | 8 206 | 8 106 | **4 298** |
+| 2022_arithmetic-target_814 | 262 | 8 209 | 8 043 | **2 146** |
+| 2019_code-generator dragon_weak | 206 | 8 205 | 6 070 | **1 851** |
+| 2019_rcpsp-wet-diverse_j30_44_8 | 478 | 8 228 | 5 285 | **1 885** |
+| 2018_largescheduling_0400-4 | 1 193 | 8 204 | 4 689 | **1 731** |
+
+So the stopped runs held 1.7 to 4.3 GB of live data under an 8 GiB budget. The learned rows, the trail and the model
+are inside that figure. The rest of the resident set is garbage that the major collector had not yet reclaimed and
+pools it had freed and kept mapped, which the allocator reuses. After the full collection `heap_words` fell to the live
+figure and the resident set stayed at 7.1 to 8.2 GB. A resident reading therefore measures the high-water mark of the
+garbage, and the budget was charged with it.
+
+Two side measurements, no code behind them.
+
+- `OCAMLRUNPARAM=o=60` (the collector's `space_overhead`, 120 by default) with the fix: peak RSS 8.2 to 4.8 GiB on
+  groupsplitter u12g1pref0 (OPT in 218 s against 197 s), 9.7 to 6.9 on smelt_11, 10.1 to 5.5 on dragon_weak (36 620
+  nodes against 38 443 at the limit), 9.1 to 5.0 on largescheduling, 8.3 to 4.8 on arithmetic-target (2 160 nodes
+  against 2 325), 13.0 to 10.5 on rcpsp j30_44_8 (which then reaches the limit, 220 861 nodes against 198 599), 11.9
+  unchanged on nside. Between 0 and 46 % less resident memory for up to 11 % more time on ten instances
+  (`run2_summary.tsv`).
+- `MALLOC_MMAP_THRESHOLD_=131072` changes nothing (10.1 and 11.9 GiB on dragon_weak and nside), so the memory is not
+  held by glibc's handling of large blocks.
+
+A caution about the diagnostic. In the arm that ran `Gc.stat` and then went on (`diag+nores`), six runs were refused
+by the heap figure 28 to 63 s later. The fix refuses none of them by that figure (section 2). The full collection that `Gc.stat` runs
+disturbed the collector's pacing, and no cycle ended while the heap climbed from 2.6 to 8.5 GB. That arm is evidence for
+the live figure only.
+
+### 4. The fix
+
+`Encoding.resident_refuses` is the rule, on numbers. The resident reading refuses a run when both conditions hold.
+
+1. The resident memory gained since the guard was installed is past the budget (D-0278's condition, unchanged).
+2. The mapped address space (`/proc/self/statm`, first field) is within a sixteenth of the process's address-space limit
+   (`ulimit -v`, which `bin/main.ml` already read for the minor heap and now hands to `install_heap_guard`).
+
+A process without an address-space limit is never refused by this reading. It is refused by the heap figure, D-0200's
+rule, which is unchanged, as are the alarm and the declaration check.
+
+Why this rule. The reading exists to prevent one death, the runtime's `allocation failure` when the address space runs
+out. Condition 2 says that death is near. Under the harness (budget 8 GiB, limit 16 GiB) the margin is 1 GiB, so a run
+is refused by this reading at 15 GiB mapped, about 13 GiB resident because the runtime reserves an eighth of the limit
+for the minor heaps. Under D-0278's own case (limit 10 GiB) the margin is 640 MB.
+
+Measured, with the proof, `--max-heap-mb 8192`, `ulimit -v` 10 GiB (`cross10/`).
+
+| instance | main `d784aaad` | fix `e1d40a64` |
+|---|---|---|
+| 2017_crosswords_grid-19.05_dict-80 | exit 5 at 158 s, 8 196 MB resident, peak RSS 8.01 GiB | exit 5 at 160 s, 8 303 MB resident, 9 606 MB mapped, peak RSS 8.12 GiB |
+| 2017_crosswords_grid-23.10_dict-35 | exit 5 at 799 s, 8 193 MB resident | exit 5 at 810 s, 8 300 MB resident |
+
+No `Fatal error` in either. The refusal comes about 100 MB later than D-0278's.
+
+The message gains the mapped figure ("and its address space (N MB) is within a sixteenth of its limit"). Its first
+words are unchanged, so a classifier that greps "more resident than at its start" still matches.
+
+The test (`test_proof.ml`, five checks named `D-0308 (a)` to `(e)`) pins the decision on the measured numbers: the
+series' case is not refused, crosswords' case is, no limit means no refusal, under the budget means no refusal, and the
+margin is exact to one MB. An end-to-end test of the resident path at a size the suite affords was not written, because
+below a gigabyte the heap figure and the resident set are too close to tell apart, and D-0278's own end-to-end test
+(1 GB limit, 16 MB budget, exit 5 with and without the proof) still passes, now through the heap figure.
+
+### 5. The same instances, before and after
+
+**Without proof, all 52** (`after.py C`, `after_C.tsv`, binary `e1d40a64`, series settings, fataepyc-06).
+
+| | |
+|---|---|
+| how the 52 runs end with the fix | 38 at the 1 200 s limit, 3 OPT, 9 stopped by the heap figure (D-0200's rule), 2 stopped by the resident reading near the address space (13.0 GiB peak RSS, both with an incumbent). No death, no `Fatal error` |
+| the 3 complete answers D-0306 lost | all 3 OPT again, with D-0266's values |
+| incumbent against D-0306's | 33 better, 19 the same, 0 worse |
+| incumbent against D-0266's | 15 better, 22 the same, 3 worse, 12 that D-0266 refused without an answer |
+| D-0266 ran to the limit (33) | 31 at the limit, 1 stopped at 1 045 s near the address space with a better incumbent (`rcpsp-wet-diverse_j30_44_8`), 1 stopped by the heap figure at 95 s (`2025_groupsplitter_u12g2pref2`, 8 197 MB at a cycle end against 8 192) |
+| D-0266 refused (12) | 6 at the limit, 5 stopped by the heap figure, 1 near the address space, all with an incumbent |
+| D-0266 stopped early (4) | 1 at the limit, 3 stopped by the heap figure |
+| highest peak RSS | 13.0 GiB (D-0266: 12.5 GiB on the same 52) |
+
+The 3 worse than D-0266 are two `yumi-dynamic` runs at the limit (662 against 643 and 1 389 against 1 379, a difference
+of search between the two mains) and the groupsplitter run above, which the heap figure stops 5 MB past the budget.
+That last one shows what section 3 says of the heap figure. It counts garbage, so near the budget its verdict depends
+on where a cycle ends.
+
+**With proof, 15 of the 72** (the 7 lost complete answers and the first 8 that D-0266 had carried to the limit with a
+better incumbent, `after_A.tsv`). Proofs were written and deleted, not checked. The largest was 21.2 GB.
+
+| | |
+|---|---|
+| how the 15 runs end with the fix | 7 OPT, 8 at the limit. No early stop |
+| the 7 complete answers D-0306 lost | all 7 OPT again with D-0266's values (292 to 844 s) |
+| incumbent against D-0306's | 12 better, 3 the same, 0 worse |
+| incumbent against D-0266's | 13 the same, 1 better, 1 worse (`2018_test-scheduling_t100m10r3-2`, 22 639 against 21 901 at the limit) |
+| highest peak RSS | 10.4 GiB |
+
+### 6. What is left, for the user to decide
+
+Nothing here changes a default, the SPEC or `Explanation.t`. Three things would, and they are not done.
+
+| option | consequence | recommendation |
+|---|---|---|
+| `space_overhead` 60 instead of OCaml's 120, set in `bin/main.ml` next to the minor heap | section 3's numbers: up to 46 % less resident memory, up to 11 % more time, same nodes on the runs that finish, no proof byte moves. It changes the speed of every run | worth a paired series arm (`OCAMLRUNPARAM=o=60` through `run_series.sh --arm-env`) before deciding |
+| charge the budget with the LIVE heap (a full collection before a refusal) | a run with 2 GB live would never be refused at 8 GiB. D-0200 section 3 measured the bad case, a run whose live heap sits just under the budget and collects without end (1HZ5, 680 s at half speed) | not without a cap on the forced collections |
+| nothing more | 11 of the 52 runs still stop early, 9 on the heap figure and 2 near the address space, where D-0266 had 10 early stops. All hold an incumbent | acceptable |
+
+For the paper's table, D-0306's rows stand as measured. Its 3 and 7 lost complete answers and its 52 and 72 early
+stops are the cost of D-0278's rule under the harness's settings, and the next series will not pay it.
+
+`docs/ARCHITECTURE.md` section 1 and the map in `CLAUDE.md` say of `encoding.ml` that "the heap budget's refusal reads
+resident memory (D-0278)". That is still true and now incomplete. I do not hold those files.
+
+### 7. Checks, and how to revert
+
+On `wave157-heap` in `/scratch/arthur/wt-heap`: `scripts/check_fmt.sh` clean, the width lint clean, `dune runtest --root
+. --force` 0 FAIL, `run_model_tests.sh` 309 models passed, `check_determinism.sh` 618 and 8 runs identical,
+`diff_lane.sh --tier all -j 16` 393 of 393 equal and 377 of 377 with `--debug`.
+
+**Revert**: revert the commit `M11-complexity-T21: the heap budget's resident reading refuses only within a sixteenth of
+the address-space limit (D-0308)` of `wave157-heap`. That restores D-0278's rule exactly.
