@@ -20,7 +20,6 @@ of it to every session and stopping at a broken line before it even reached the 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
 | M19-config-T14 (D-0309: why the fixed search wins on some families; a study, no default changed) | docs/DECISIONS.md (append D-0309), docs/ROADMAP.md (the T14 row), bench/tuning/ (new scripts); lib/core/activity.ml, restart.ml, phase.ml only behind a new switch that is off by default, and NOT guide.ml, search.ml hooks of the guide, encoding.ml, retention.ml, learn.ml (agent-heap) | agent-fixed (worktree /scratch/arthur/wt-fixed, wave158-fixed) | 2026-12-02 |
-| M17-bench-series, the proof arm of the paper's series rerun with D-0308's fix (D-0310: free search with proof, flambda binary of main `2c768d5b`, fataepyc-04, CHECK_STOPPED=0 from the start) | docs/DECISIONS.md (append D-0310), bench/series/HISTORY.md, README.md (the performance section), bench/series/ scripts if needed | agent-series4 (worktree /scratch/arthur/wt-series4, wave159-series5) | 2026-12-02 |
 
 ## Cross-session requests
 
@@ -825,8 +824,15 @@ section 1. Shares are inclusive, of the whole run.
 | M17-bench-series, the README performance section and the HISTORY row from the series D-0306 (documents and `readme_table.py`, no OCaml, no new record) | agent-readme2 (`wave156-readme2`, not merged) | 2026-12-02 | Free table on D-0306's arms (478 verified of 524 complete with proof, 580 complete without, free-category sums 13 620 and 14 952), fixed table left on D-0266's `--fixed-search` arms and saying so; `readme_table.py` gains `--fixed-series`, `--fixed-record` and the `default_search=` key of series.conf; compare self-test PASS |
 | M19-config-T7 continued, the neighbourhoods of `BAGUETTE_OPT=lns` (D-0307) | agent-opt (`wave155-lnstune`, not merged) | 2026-12-02 | **D-0307.** Why 96 % ended at once (BAGUETTE_DIAG=1): the prefix over every store variable contradicted the cut before it was placed (83 %). `lns2`: prefix over the search annotation's variables, 30 conflicts, tuned on the tuning set. Held-out, 348 instances, 300 s: share 0.741 / 0.728 (floor 0.508), net +4 / +3, time within noise, 0 rejected: candidate default; beats lns (0.616 / 0.611), which fails the richer rule on time (1.25). No default changed |
 | M11-complexity-T21, the early heap-budget stops of the series D-0306 (D-0308) | agent-heap (`wave157-heap`, not merged) | 2026-12-02 | **D-0308.** Cause: D-0278's resident reading (52 of 52 early stops without proof, 71 of 72 with), which refused runs holding 1.7 to 4.3 GB live with 6 GiB of address space left. Not a leak, not flambda, not the harness. Fix under `--max-heap-mb` only: the reading refuses only within a sixteenth of the address-space limit (`Encoding.resident_refuses`). The 52 runs again with the fix: 38 at the limit, 3 OPT (the lost ones), 9 heap-figure stops, 2 near the address space, 33 incumbents better than D-0306's and none worse; with proof 7 of 7 lost OPT back. crosswords 19.05 under 10 GiB still exits 5. Lanes equal (393/393, 377/377 debug), unit 6 564 ok 0 FAIL, 309 models |
+| M17-bench-series, the proof arm of the paper's series run again with D-0308's fix (D-0310, flambda `363c9154` of main `0dec27a`, fataepyc-04) | agent-series4 (`wave159-series5`, not merged) | 2026-12-02 | 371 + 103 = 474 verified (D-0306: 478, D-0266: 480), free-category sum 13 810 (13 620, 13 503), refused 46 -> 19, 0 rejected, 2 checker memory deaths, 6.8 h. README section regenerated, HISTORY row added. Tables in `/cluster/arthur/baguette-results/series5/tables/` |
 
 ## Handoff notes
+
+### 2026-12-02 (agent-series4, `wave159-series5`, D-0310): the proof arm run again with D-0308, not merged
+
+The proof arm alone on fataepyc-04 with flambda `363c9154`: 474 verified complete answers against 478 in D-0306 (+1, -5, the five found after 1 050 s in D-0306 and timeouts here on a node held at 92 processes), free-category sum 13 810 against 13 620, refusals 46 -> 19, no proof rejected.
+The README's free table now has its proof column from D-0310 and its `--no-proof` column from D-0306 (older binary, without D-0308): `readme_table.py` reads `record_C`, `binary_md5_C`, `date_C` from `series5/readme/series.conf`, and `series5/readme/regen.sh` regenerates the section. A new `--no-proof` arm would replace that column.
+The way to run an arm fast is `series5/driver.sh`: one driver per edition, all at once, `CHECK_STOPPED=0`, 28 slots (6.8 h for 1 600 instances). `run_series.sh` still does neither. Left on fataepyc-04: `/scratch/arthur/series-20261202/` and `series-20261201/` (no proofs), and `/scratch/arthur/{mzn,mznc,mznc-archive}`.
 
 ### 2026-12-02 (agent-heap, `wave157-heap`): M11-complexity-T21, D-0308, the early heap-budget stops of D-0306, not merged
 

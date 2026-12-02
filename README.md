@@ -32,23 +32,23 @@ Floats, set variables and multi-objective optimisation are out of scope (`docs/S
 
 ## Performance on the MiniZinc Challenge
 
-All sixteen editions of the MiniZinc Challenge (2011 to 2026, 1 600 instances, 1 575 flattened), run with the Challenge's own settings: 1 200 s per instance, 16 GiB of memory, one thread, on an AMD EPYC 7643. An answer with a proof counts only when VeriPB verifies the proof. Measured on 2026-12-01/02 (`docs/DECISIONS.md` D-0306, flambda binary `33fd8985`, commit `c3cba2b`).
+All sixteen editions of the MiniZinc Challenge (2011 to 2026, 1 600 instances, 1 575 flattened), run with the Challenge's own settings: 1 200 s per instance, 16 GiB of memory, one thread, on an AMD EPYC 7643. An answer with a proof counts only when VeriPB verifies the proof. Measured on 2026-12-02 (`docs/DECISIONS.md` D-0310, flambda binary `363c9154`, commit `0dec27a`).
 
 ### Free search: baguette, GCS and Chuffed
 
 baguette's default search (the free search since D-0261) against GCS `-f` and Chuffed `-f`, on the same 1 600 instances. A complete answer with a proof counts only when VeriPB verifies the proof. GCS does not learn in these runs (its `--restarts`, which keeps nogoods across restarts, is off by default and was not set), while Chuffed and baguette learn from conflicts. Chuffed logs no proof.
 
-| Instances | baguette, with proof (`33fd8985`, 2026-12-01/02, D-0306) | GCS `-f`, with proof (`ebffdc08`, 2026-11-30/01, D-0281) | baguette, `--no-proof` (`33fd8985`, 2026-12-01/02, D-0306) | Chuffed `-f`, no proof (`d3079869`, 2026-11-30, D-0281) |
+| Instances | baguette, with proof (`363c9154`, 2026-12-02, D-0310) | GCS `-f`, with proof (`ebffdc08`, 2026-11-30/01, D-0281) | baguette, `--no-proof` (`33fd8985`, 2026-12-01/02, D-0306) | Chuffed `-f`, no proof (`d3079869`, 2026-11-30, D-0281) |
 |---|---|---|---|---|
-| Complete answers (optimal, UNSAT, or a solution of a satisfaction model) | 524 | 235 | 580 (unverified) | 960 (unverified) |
-| of which the proof is verified | 478 | 118 | not applicable | not applicable |
-| of which VeriPB hit its time limit (3 600 s) | 46 | 113 | not applicable | not applicable |
+| Complete answers (optimal, UNSAT, or a solution of a satisfaction model) | 526 | 235 | 580 (unverified) | 960 (unverified) |
+| of which the proof is verified | 474 | 118 | not applicable | not applicable |
+| of which VeriPB hit its time limit (3 600 s) | 52 | 113 | not applicable | not applicable |
 | of which VeriPB failed (its memory, or another error) | 0 | 4 | not applicable | not applicable |
-| Solver timeout at 1 200 s with a solution, not complete | 825 | 700 | 804 | 541 |
-| Solver timeout, no solution | 180 | 596 | 163 | 65 |
+| Solver timeout at 1 200 s with a solution, not complete | 833 | 700 | 804 | 541 |
+| Solver timeout, no solution | 197 | 596 | 163 | 65 |
 | Incompatible: not flattened by the solver's own library | 25 | 19 | 25 | 19 |
 | Incompatible: refused by the solver | 1 | 5 | 1 | 0 |
-| Memory: a clean refusal | 45 | 0 | 27 | 0 |
+| Memory: a clean refusal | 18 | 0 | 27 | 0 |
 | Memory: a crash | 0 | 39 | 0 | 7 |
 | Crash | 0 | 6 | 0 | 8 |
 | **Proofs rejected by VeriPB** | **0** | **0** | not applicable | not applicable |
@@ -61,12 +61,12 @@ Rank in the free-search category of each edition, each solver inserted alone amo
 | Edition | 2026 | 2025 | 2024 | 2023 | 2022 | 2021 | 2020 | 2019 | 2018 | 2017 | 2016 | 2015 | 2014 | 2013 | 2012 | 2011 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | official entrants | 26 | 20 | 21 | 17 | 18 | 16 | 16 | 13 | 14 | 21 | 22 | 18 | 16 | 17 | 16 | 13 |
-| baguette, with proof | 14 | 8 | 9 | 5 | 12 | 9 | 8 | 4 | 8 | 12 | 10 | 11 | 6 | 4 | 3 | 5 |
+| baguette, with proof | 13 | 8 | 9 | 5 | 11 | 9 | 8 | 4 | 8 | 12 | 12 | 11 | 5 | 4 | 3 | 6 |
 | GCS, with proof | 24 | 17 | 22 | 14 | 18 | 16 | 15 | 13 | 15 | 22 | 22 | 19 | 16 | 16 | 14 | 10 |
 | baguette, without proof | 11 | 5 | 6 | 4 | 9 | 7 | 6 | 3 | 7 | 12 | 9 | 10 | 4 | 4 | 3 | 2 |
 | Chuffed, without proof | 2 | 1 | 2 | 2 | 3 | 4 | 2 | 1 | 1 | 2 | 3 | 2 | 2 | 1 | 1 | 1 |
 
-Score summed over the sixteen editions: 13 620 baguette with proof, 6 739 GCS with proof, 14 952 baguette without proof, 21 071 Chuffed without proof.
+Score summed over the sixteen editions: 13 810 baguette with proof, 6 739 GCS with proof, 14 952 baguette without proof, 21 071 Chuffed without proof.
 
 ### Fixed search: baguette, GCS and Chuffed
 
@@ -106,16 +106,16 @@ Score summed over the sixteen editions: 4 771 baguette with proof, 2 792 GCS wit
 
 | Outcome per instance | Default search, with proof | Default search, `--no-proof` |
 |---|---|---|
-| Optimal or UNSAT, proof verified | 374 | 457 (unverified) |
-| Satisfiable, proof verified | 104 | 123 (unverified) |
-| Complete answer, VeriPB hit its time limit (3 600 s) | 46 | not applicable |
-| Solution found, not proved optimal, proof verified | 48 | not applicable |
-| Solution found, not proved optimal, proof not verified | 777 | 804 |
-| Timeout at 1 200 s, no solution | 180 | 163 |
-| Refused by the solver (its memory budget, or a model it does not take) | 46 | 28 |
+| Optimal or UNSAT, proof verified | 371 | 457 (unverified) |
+| Satisfiable, proof verified | 103 | 123 (unverified) |
+| Complete answer, VeriPB hit its time limit (3 600 s) | 52 | not applicable |
+| Solution found, not proved optimal, proof verified | 9 | not applicable |
+| Solution found, not proved optimal, proof not verified | 824 | 804 |
+| Timeout at 1 200 s, no solution | 197 | 163 |
+| Refused by the solver (its memory budget, or a model it does not take) | 19 | 28 |
 | Crash | 0 | 0 |
 | **Proofs rejected by VeriPB** | **0** | not applicable |
-| Optimisation runs that printed an objective value (optimal ones included) | 1 217 | 1 245 |
+| Optimisation runs that printed an objective value (optimal ones included) | 1 228 | 1 245 |
 
 The first rows down to the rejected proofs add up to the 1 575 instances, checked when this table was written. A check that ran out of time or memory is the checker's limit, not a rejected proof, so it is counted apart.
 
@@ -123,75 +123,62 @@ What proof logging costs, over the instances both runs complete, comparing the r
 
 | | median ratio (no proof / proof) |
 |---|---|
-| wall time | 0.47 |
+| wall time | 0.43 |
 | peak memory | 0.78 |
-| nodes per second | 1.95 |
+| nodes per second | 2.08 |
 
-Without proof, 18 instances that hit the memory budget or a crash with proof become ordinary attempts, and 7 of them end with a complete answer.
+Without proof, 2 instances that hit the memory budget or a crash with proof become ordinary attempts, and 1 of them end with a complete answer.
 
-The 478 verified proofs (all proof arms) have a median size of 232 MB, the largest is 21.9 GB and together they were 644.8 GB. They are deleted once checked, their sizes stay in the tables.
+The 474 verified proofs (all proof arms) have a median size of 221 MB, the largest is 21.9 GB and together they were 607.7 GB. They are deleted once checked, their sizes stay in the tables.
 
-baguette's score summed over the sixteen editions, each arm in the category of its search: 13 620 with proof (free category), 14 952 without proof (free category).
+baguette's score summed over the sixteen editions, each arm in the category of its search: 13 810 with proof (free category), 14 952 without proof (free category).
 
-The series before this one, D-0266 (release `aedfd1c6`, commit `676ebd0`, the same settings, four arms), verified 480 answers with proof under the free search and 420 under `--fixed-search`, and completed 574 and 510 without proof.
+The series before this one, D-0306 (flambda `33fd8985`, commit `9b600d7`, the same settings, the two arms of the free search), verified 478 answers with proof and completed 580 without. Its `--no-proof` arm is the one shown here.
 
 How to read these numbers.
 
-- Since D-0261 the default is the free search, and the fixed search is `--fixed-search`. This series ran the two
-  arms of the free search only, with proof and with `--no-proof`. The fixed table above therefore keeps baguette's
-  `--fixed-search` arms of the series before (D-0266, binary `aedfd1c6`, 2026-11-28 and 29), as its column
+- Since D-0261 the default is the free search, and the fixed search is `--fixed-search`. The fixed table above keeps
+  baguette's `--fixed-search` arms of an older series (D-0266, binary `aedfd1c6`, 2026-11-28 and 29), as its column
   headers say, and it compares an older baguette than the free table does.
-- This series ran a flambda build, `33fd8985` (`make release-flambda`, D-0302), where the series before ran the
-  plain release build. Its commit `c3cba2b` is main `9b600d7d` plus two commits that touch the series harness only.
-  The plain release build of the same commit is `8d7b9b86`. On 10 test models the two builds write the same bytes
-  of answer, `.opb` and `.pbp` (D-0306). That comparison was made on these 10 models and on no Challenge instance.
-- The series ran on fataepyc-04 (the same processor), where the instances were flattened again with this commit's
-  mznlib, which is the mznlib of the series before. 1 575 flatten and the same 25 do not.
-- Against the series before (D-0266, binary `aedfd1c6`) and under the same search, the verified answers with proof go from 480
-  to 478 and the complete answers without proof from 574 to 580. The summed scores in the free category go from
-  13 503 to 13 620 and from 14 797 to 14 952. In the fixed category, where `bench/series/HISTORY.md` scores every
-  arm, they go from 6 573 to 6 612 and from 7 204 to 7 255. On the instances complete in both series the median
-  wall time is 0.94 of what it was with proof (474 instances) and 0.90 without (570), nodes per second rise by a
-  median of 1.07 and 1.13, and peak memory falls to 0.82 and 0.81. These ratios mix the flambda build with the
-  changes of main since `676ebd0`, and this series cannot separate the two. Node load alone moves about 12 answers
-  on 1 575 (D-0252, D-0267), so the difference of two verified answers is within the noise.
-- The proof arm did not check the proofs of stopped runs the same way in every edition. In the editions 2026 and
-  2025 the proof of a run stopped by the time limit with a solution was checked too, because a harness variable
-  was left at its default by mistake. In the other 14 editions such a proof was not checked, as in the series
-  before. This changes two rows only, those of a solution found and not proved optimal. 48 of these solutions have
-  a verified proof here against 20 in the series before, and 22 of the 48 are runs stopped by the time limit. No
-  complete answer is counted differently.
-- No proof was rejected. One check ended on the checker's memory. On `2023_multi-agent-graph-coverage_rnd_n75_p1000_c50_s1`
-  VeriPB was killed at its 64 GB limit after 142 s, on a 23.7 GB proof. The solver's heap budget had stopped that
-  run at 367 s with a solution and no optimality claim, so the instance is counted with the solutions whose proof
-  is not verified, and no table has a row for it.
-- More runs end before 1 200 s with a solution and no optimality claim than in the series before. They are 72 with proof
-  and 52 without, against 49 and 10. The one run read in each arm was stopped by the heap budget during the search.
-  The rise has not been investigated. The comparison table counts these runs in its row of solver timeouts with a
-  solution, although they stopped earlier than 1 200 s.
+- The two baguette columns of the free table are two runs. The column with proof is the series D-0310 (flambda binary
+  `363c9154` of main `0dec27a`, 2026-12-02), which ran the proof arm alone after D-0308 narrowed the heap budget's
+  refusal. The `--no-proof` column is the arm of the series before (D-0306, flambda binary `33fd8985` of main
+  `9b600d7d`, 2026-12-01 and 02), which does not have D-0308. Its header says so. Both ran on fataepyc-04 on the same
+  1 575 flattened files.
+- Both are flambda builds (`make release-flambda`, D-0302). The plain release build of D-0310's commit is `8ec382be`,
+  and on 10 test models the two builds write the same bytes of answer, `.opb` and `.pbp`. That comparison was made on
+  these 10 models and on no Challenge instance.
+- Against D-0306's proof arm, the verified answers go from 478 to 474 and the summed score in the free category from
+  13 620 to 13 810 (13 503 and 480 in D-0266). The solver finds 410 optima or refutations against 407, and 52 complete
+  answers have a check that hits the hour against 46. Refusals fall from 46 to 19. Five verified answers of D-0306
+  are timeouts here, and D-0306 had found each of them after 1 050 s or more. One answer is gained. D-0310 ran 92
+  processes from its first minute to its last and D-0306 did not, and on the 473 instances complete in both the median
+  wall time is 1.03 of D-0306's. Node load alone moves about 12 answers on 1 575 (D-0252, D-0267), so the difference of
+  four verified answers is within the noise.
+- No proof was rejected. Two checks ended on the checker's memory. On `2014_liner-sf-repositioning_fm3_5` and
+  `2022_ma-path-finding_ins_g32_p20_a10` VeriPB was killed at its 64 GB limit, on proofs of 21.8 and 43.6 GB. Both
+  runs had ended before 1 200 s with a solution and no optimality claim, so the instances are counted with the
+  solutions whose proof is not verified.
 - The editions 2011 to 2014 had a limit of 900 s and baguette ran them with 1 200 s, so their ranks and
   scores favour baguette. A fair comparison on these four editions needs a run at 900 s.
 - The solver has 16 GiB of address space, and it refuses an instance when its own heap reaches 8 GiB, or before
-  the search when a lower bound of its encoding's heap already exceeds what the run has (D-0263). Of the 46
-  refusals with proof, 45 are that budget and 1 is a declaration the solver does not take. The series before
-  counted 55 refusals with proof and 40 without, and this one counts 46 and 28.
-- GCS and Chuffed were not run again for this series. In the free table their columns are the runs of D-0281
-  (2026-11-30 and 12-01, on fataepyc-07, the same settings, each instance flattened with the solver's own
-  library). In the fixed table they are the runs of D-0211 (2026-11-24 and 25). Each column names its binary and
-  date. GCS and Chuffed are run again when their binary changes, so a column can be older than the series.
-- Verified answer for verified answer, baguette has 478 complete answers with a verified proof in the free search and
-  GCS 118. 103 are verified in both, 375 in baguette only and 15 in GCS only. In the fixed search, with baguette's
-  arms of D-0266, the counts are 420 and 141, with 127 in both, 293 in baguette only and 14 in GCS only. GCS verifies
-  fewer answers under `-f` than under the annotation (118 against 141), and it does not learn in either run.
-- About half of GCS's complete answers cannot be checked within the hour (113 of 235 in the free search, 135 of 279 in the
-  fixed one), against 46 of 524 for baguette in the free search and 35 of 455 in the fixed one. GCS wrote 164 TB of
-  proof over the free campaign, all of it deleted once its run ended or was checked. baguette's proof arm wrote
-  16.1 TB here.
+  the search when a lower bound of its encoding's heap already exceeds what the run has (D-0263). Of the 19
+  refusals with proof, 18 are that budget and 1 is a declaration the solver does not take. The `--no-proof` column,
+  which is older than D-0308, counts 28.
+- GCS and Chuffed were not run again. In the free table their columns are the runs of D-0281 (2026-11-30 and 12-01,
+  on fataepyc-07, the same settings, each instance flattened with the solver's own library). In the fixed table they
+  are the runs of D-0211 (2026-11-24 and 25). Each column names its binary and date.
+- Verified answer for verified answer, baguette has 474 complete answers with a verified proof in the free search and
+  GCS 118. 103 are verified in both, 371 in baguette only and 15 in GCS only. In the fixed search, with baguette's
+  arms of D-0266, the counts are 420 and 141, with 127 in both, 293 in baguette only and 14 in GCS only.
+- About half of GCS's complete answers cannot be checked within the hour (113 of 235 in the free search, 135 of 279 in
+  the fixed one), against 52 of 526 for baguette in the free search and 35 of 455 in the fixed one. GCS wrote 164 TB
+  of proof over the free campaign. baguette's proof arm wrote 16.3 TB here. All of it was deleted once checked.
 - Chuffed, which logs nothing, is the scale. Without proof, baguette completes 580 answers against Chuffed's 960 in the
-  free search and 510 against 770 in the fixed one.
+  free search (D-0306's arm) and 510 against 770 in the fixed one.
 - A node is still expensive. On the factor lane's plan a node with proof costs from 13 to 196 times the instructions
   of the reference solver's (`make factor`, the row of `bench/series/HISTORY.md`). That lane was last run on
-  `aedfd1c6`, the binary of the series before.
+  `aedfd1c6`.
 - The scoring script reproduces the organisers' pairwise scores exactly for 2013 to 2026, but not for
   2012 (816 of 81 200 differ) and 2011 (137 of 60 000), so the ranks and the part of the summed
   scores from these two editions are approximate, in every series.
