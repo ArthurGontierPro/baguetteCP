@@ -42841,3 +42841,90 @@ In the worktree, on the branch after the merge of main at `2c2bf71a` (D-0309), h
 | `scripts/diff_lane.sh --tier all --debug` | 377 of 377 runs equal the reference |
 
 **Revert.** Nothing changes with the switch off. `git revert` of the commits of `wave160-check` that touch `lib/core/trace.ml`, `bin/main.ml`, `test/unit/test_trace.ml` and `test/models/trace_pol_unsat.fzn` removes the switch, and `bench/check/` can stay or go with them.
+
+## D-0314  M11-complexity-T23: a reification of one order variable against a constant is written as clauses over the rungs of the comparison (D-0311, option B), behind `BAGUETTE_REIF_ROWS=bigm|clauses`
+
+**Status**: design and implementation, sections 1 to 5, written 2026-12-03 before the measurements (agent-reif, branch `wave162-reif`). The measurements, the decision on the default and the normative sentences follow from section 6.
+
+### 1. Context
+
+D-0311 section 5.5 found that 98 % of the terms of sdn-chain's and of smelt's `.opb` are the big-M rows of `int_le_reif`, `int_eq_reif` and `int_ne_reif` whose other side is a CONSTANT, written over the whole ladder of the variable. An example first. `int_eq_reif(x, 3, b)` with x in 1..10 on the order encoding is four rows of ten or eleven terms,
+
+```
+LE   +1 ~x_ge_2 ... +1 ~x_ge_10 +7 ~b_ge_1 >= 7
+GE   +1  x_ge_2 ... +1  x_ge_10 +2 ~b_ge_1 >= 2
+A    +1 ~x_ge_2 ... +1 ~x_ge_10 +8 _ne0_ge_1 +8 b_ge_1 >= 8
+B    +1  x_ge_2 ... +1  x_ge_10 +3 ~_ne0_ge_1 +3 b_ge_1 >= 3
+```
+
+and under the ladder rows `x_ge_(v+1) -> x_ge_v` these four say no more than three clauses over the two rungs 3 and 4:
+
+```
+~b_ge_1 \/ ~x_ge_4          b -> x <= 3
+~b_ge_1 \/  x_ge_3          b -> x >= 3
+ b_ge_1 \/ ~x_ge_3 \/ x_ge_4    ~b -> x <> 3
+```
+
+A variable of width w with a reifier per value costs 4 w rows of w terms, and every propagation on one of its rungs visits them all, in the checker and in the solver's own writing of the model. D-0311 rewrote the rows offline (`bench/check/opb_clausify.py`) and checked the same proofs against the rewritten models. Nine of 24 then verified within the hour. This record does it in the solver.
+
+### 2. Which constraints are concerned
+
+One rule, in `lib/flatzinc/compile.ml` (`rung_scope`), read by the two functions every reified builtin goes through (`post_reif_le`, `post_reif_eq`). A reification takes the rung form when all of these hold.
+
+- Its condition, after `normalise_terms`, is ONE term against a constant: `a x <= rhs` or `a x = rhs`. That covers `int_le_reif(x, k, b)`, `int_le_reif(k, x, b)`, `int_eq_reif` and `int_ne_reif` with a constant on either side, and `int_lin_le_reif([a], [x], rhs, b)` for any non-zero a. FlatZinc has no view argument, so "a view of the variable" means here the coefficient and the side. `a x <= rhs` is `x <= floor(rhs / a)` for a > 0 and `x >= ceil(rhs / a)` for a < 0, and `a x = rhs` is `x = rhs / a`.
+- The variable is on the ORDER encoding: a Boolean, a variable of width 1, a variable one of the held families keeps there (all_different, element, table, regular and the others of `held_families`), or every variable under `--bits-above none`.
+- `BAGUETTE_REIF_ROWS=clauses`.
+
+What keeps the big-M rows, and why.
+
+| case | why |
+|---|---|
+| a variable on the BITS encoding (the default for an eligible variable of width 2 or more) | `x <= k` is not one literal there. A bits variable's order atoms are minted in the proof by a `red`, after the `.opb` is closed (I-X5), so no row of the `.opb` can name one. And the row is already short, because the big-M row over bits has one term per bit, 10 terms for a width of 750 where the order row has 750. D-0311's long rows are all over `_ge_` literals |
+| a condition over two variables or more | it is not a rung. D-0311 names these as what remains long in ma-path-finding's larger instances, code-generator and travelling-thief |
+| `a x = rhs` with a not dividing rhs | never true. Rare, left as it was |
+| `--e2e` | `lib/proof/e2e.ml` derives the big-M rows from cake_pb_cp's `.opb` and has no derivation for the clauses. That file is not this task's. The switch is ignored under `--e2e`, as `BAGUETTE_ALLDIFF_ROWS` is |
+| the sign and ladder Booleans of `int_times`, `int_div`, `int_abs` (`post_ge_def`) | they are rows of the arithmetic family, which states them as big-M rows whose prunings are `Linear`'s (arith.ml's header, PROOF-FORMAT section 3), and `test_prop.ml` pins the refutation of `arith_div_zero_unsat` to a `pol` over an arithmetic row. With the definition as clauses that conflict is reported by the clause and the check fails (measured, it was the one failure of the unit suite under `clauses` before this exclusion). The test is not weakened. The definitions keep their rows |
+
+### 3. The rows, and why they define the same Boolean
+
+Write L for the declared minimum of x and U for its maximum. A rung literal exists for the values L+1 to U.
+
+| reification | rows under `clauses` |
+|---|---|
+| `b <-> x <= k` (L <= k < U) | `~b \/ ~x_ge_(k+1)` and `b \/ x_ge_(k+1)` |
+| `b <-> x >= k` (L < k <= U) | `~b \/ x_ge_k` and `b \/ ~x_ge_k` |
+| `b <-> x = c` (L <= c <= U, L < U) | `~b \/ ~x_ge_(c+1)` (absent when c = U), `~b \/ x_ge_c` (absent when c = L), `b \/ ~x_ge_c \/ x_ge_(c+1)` (a literal whose rung does not exist is dropped) |
+| `b <-> x <> c` | the three rows of `x = c` with `b` and `~b` exchanged |
+
+A condition the declared domain already settles is not a reification and is posted as before, a unit row on the reifier.
+
+Why the same Boolean. The big-M row FWD of `b <-> x <= k` is `x + K b <= k + K` with K = U - k. Over the order encoding x is L plus the number of its true rungs, so the row reads "at most k - L rungs are true when b is true, and at most U - L, which is all of them, when b is false". Under the ladder the true rungs are the lowest ones, so "at most k - L true rungs" is "rung k + 1 is false", and the row is the clause `~b \/ ~x_ge_(k+1)`. BWD, `-x - K' b <= -k - 1` with K' = k + 1 - L, reads "at least k + 1 - L rungs are true when b is false", which is `b \/ x_ge_(k+1)`. The equality's LE and GE are the same two readings under the literal "the equality holds", and its A and B, `x <= c - 1` or `x >= c + 1` chosen by the selector and guarded by the other literal, resolve on the selector to `b \/ ~x_ge_c \/ x_ge_(c+1)`. So the set of assignments of (x, b) that extend to a model of the rows is the same under both forms, and the selector `_neN`, which no propagator reads, is no longer minted. `test_prop.ml` (`test_d0314_rung_form`) checks that sentence on the rows themselves, for 13 conditions over x in 0..4: each form's rows accept (x, b) exactly when b says whether the condition holds.
+
+The count of rows changes (two stay two, four become two or three) and so do the ids of the rows that follow. No id is kept by the propagator.
+
+### 4. What each propagator cites
+
+The dispatcher (`lib/core/prop/reif.ml`) is untouched. It is still one instance per reified builtin, which reads the reifier and runs one of three pieces. The pieces change.
+
+| piece | big-M form | rung form |
+|---|---|---|
+| `int_le_reif` and `int_lin_le_reif`, enforce-hold, enforce-not-hold, entailment | two `Linear` instances over FWD and BWD, each pruning a `Combine` citing its row | two `Clause` instances (the clause over order literals, `lib/core/prop/clause.ml`) over the two clauses, built from the same literal lists the rows are written from (`Reif_lin_le.of_clauses`). Each pruning is the clause itself, one `rup` against the row that states it. Nothing cites a row id |
+| `int_eq_reif` and `int_ne_reif`, enforce-hold and the refuting half of entailment | two `Linear` instances over LE and GE | two `Clause` instances over the LE and GE clauses (`Reif_lin_eq.make_rung`) |
+| the same, enforce-not-hold (the hole or the conflict) and the entailing half | a `Clause` nogood, `rup` against the A/B pair through the selector | the same code and the same nogood, which over one pair (x, c) is the third clause literal for literal, so one `rup` against that row |
+
+No constructor of `Explanation.t` is added. The explanations are `Explanation.clause` values, which the clause propagator and the equality author already build.
+
+The prunings are the same. `test_d0314_rung_form` compiles each of the 13 conditions under both settings, seeds every box of x in 0..4 with and without an interior hole and every state of b (75 scenes a condition), runs the engine and compares the fixpoints, conflicts included. No scene differs, of 975. The consistency levels are unchanged (bounds for the inequality, value for the equality).
+
+The REASONS differ, on purpose. `Linear` records the bound the variable had when it ran (`x >= 7` when the row needed only `x >= 4`). A clause records its own literal (`x_ge_4`). The rung is the weaker fact, so a learned clause that resolves through it is at least as general. This is what changes the search on the instances that hold such reifications over order variables (section 7 lists them on the differential lane), and nothing else does.
+
+### 5. The switch
+
+`BAGUETTE_REIF_ROWS=bigm|clauses`, read by `compile.ml` once per compilation and refused there when it is neither (`<unknown>: error: BAGUETTE_REIF_ROWS="zz" is not a setting. Use bigm or clauses.`, exit 3). `Compile.reif_rows` is the cell a test sets. The usage text of `bin/main.ml` gains one line when the default is settled.
+
+Checks made before any campaign, on the binary of commit `78501ef8`:
+
+- the six new models `test/models/reif_rung_*.fzn` (hold, not-hold, entailment both ways, coefficients 2 and -3, the equality in the interior and at both edges of the domain, under search) give the outputs of `bigm` under `clauses`, and veripb accepts every proof on both encodings
+- `BAGUETTE_REIF_ROWS=clauses scripts/run_model_tests.sh` passes
+- the unit suite passes whole under `clauses` (`dune runtest --force`, rc 0)
+- the differential lane under the default (`bigm`) is 393 of 393 equal to the reference
