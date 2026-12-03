@@ -2399,6 +2399,69 @@ let test_d0315_gate_budget_slack () =
       (d9, o9, p9);
     ]
 
+(* D-0315: the ladder lift's multipliers by prefix sums ([Ladder.lift_multipliers]) against
+   the per-rung table they replace ([Ladder.lift_multipliers_reference]), on random rows
+   over one wide variable and two others: both pivot polarities, falsified terms, terms on
+   the wrong side of the pivot, and ladders with rungs MISSING (the declared ends, and
+   holes in the middle, where a term whose chain crosses the gap is not lifted). *)
+let test_d0315_lift_multipliers () =
+  print_endline "\n-- D-0315: Ladder.lift's multipliers equal the per-rung table's";
+  let module Ladder = Baguette_core.Ladder in
+  let rng = Random.State.make [| 3150 |] in
+  let bad = ref 0 and empty = ref 0 and full = ref 0 and gapped = ref 0 in
+  for _ = 1 to 4000 do
+    let width = 2 + Random.State.int rng 14 in
+    let k = 1 + Random.State.int rng width in
+    let positive = Random.State.bool rng in
+    let pivot = if positive then Lit.ge "x" k else Lit.negate (Lit.ge "x" k) in
+    let raw =
+      List.concat
+        (List.init width (fun i ->
+             let v = i + 1 in
+             List.filter_map
+               (fun pos ->
+                 if Random.State.int rng 3 = 0 then None
+                 else
+                   let l = Lit.ge "x" v in
+                   Some (1 + Random.State.int rng 5, if pos then l else Lit.negate l))
+               [ true; false ]))
+      @ [ (2, Lit.ge "y" 1); (3, Lit.negate (Lit.ge "z" 2)) ]
+    in
+    let row = Learned.make raw 1 in
+    let fals = Hashtbl.create 8 in
+    let falsified (l : Lit.t) =
+      match Hashtbl.find_opt fals l with
+      | Some b -> b
+      | None ->
+          let b = Random.State.int rng 4 = 0 in
+          Hashtbl.add fals l b;
+          b
+    in
+    (* The ladder row at [w] links rung [w] to rung [w + 1]: none at the last rung, and
+       sometimes none somewhere inside. *)
+    let gap = if Random.State.int rng 3 = 0 then 1 + Random.State.int rng width else 0 in
+    let ladder_id name w =
+      if String.equal name "x" && w >= 1 && w < width && w <> gap then Some (1000 + w)
+      else None
+    in
+    let a =
+      Ladder.lift_multipliers ~row ~pivot ~falsified ~ladder_id ~name:"x" ~k ~positive
+    and b =
+      Ladder.lift_multipliers_reference ~row ~pivot ~falsified ~ladder_id ~name:"x" ~k
+        ~positive
+    in
+    if a <> b then incr bad;
+    if b = [] then incr empty else incr full;
+    if gap <> 0 && b <> [] then incr gapped
+  done;
+  check_eq "D-0315: the prefix sums give the table's list" !bad 0;
+  check
+    (Printf.sprintf
+       "D-0315: lifts that apply (%d), that do not (%d), and over a ladder with a gap \
+        (%d)"
+       !full !empty !gapped)
+    (!full > 0 && !empty > 0 && !gapped > 0)
+
 let () =
   test_minimise_pure ();
   test_minimise_matches_reference ();
@@ -2434,6 +2497,7 @@ let () =
   test_m7t25_break_hole_facts ();
   test_d0315_reduce_postcondition ();
   test_d0315_gate_budget_slack ();
+  test_d0315_lift_multipliers ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
