@@ -52,7 +52,7 @@ explained, `black-hole` by D-0317 and `open_stacks` by D-0318, as `is` was by D-
   of 39.3 literals are pairs of bounds on the schedule. `black-hole`: 134 literals a clause, a
   tree 0.90 of Gecode's) and a node costs hundreds of times Gecode's. With the same models
   written over value Booleans baguette proves `open_stacks` in 0.57 s (697 conflicts, Chuffed
-  276) and solves `black-hole` layout_25 in 129 s. The fix is ROADMAP M25-gap-T3 (a third fact
+  276) and solves `black-hole` layout_25 in 129 s. The fix is ROADMAP M25-gap-T4 (a third fact
   "x differs from v"), with the options in D-0317 section 4 for the user.
 - **How to test a row for that cause in a minute**: a proof of 3 000 nodes under `--fixed-search`
   and `/cluster/arthur/baguette-results/cycle/clauses.py FZN PBP`. Clauses made of pairs
@@ -81,8 +81,8 @@ explained, `black-hole` by D-0317 and `open_stacks` by D-0318, as `is` was by D-
 
 | Family | Classes | Core | Complete, baguette / Chuffed | Gap | First cut | Status |
 |---|---|---|---|---|---|---|
-| black-hole | A | 1 | 0 / 1 | >2885 | more nodes 1 | explained by D-0317, the node made 0.70 as costly, the gap open. Before and after: 300 s without a solution under `ca85bd37` and under `c344b6c3` (the same tree at 4 001 nodes in 1 132 G and 794 G instructions). Cause: a removed value is not a fact, so reasons hold a hundred facts and clauses 134 literals (a tree 0.90 of Gecode's, a node 800 times Gecode's). Fix: ROADMAP M25-gap-T3 |
-| open_stacks | A | 1 | 0 / 1 | >2655 | more nodes 1 | explained by D-0318, not fixed. Gap unchanged (`ca85bd37`). The clauses name the exact prefix of the schedule (24.5 of 39.3 literals) because a removed value is not a fact. Over value Booleans the same binary proves the optimum in 0.57 s and 697 conflicts. Fix: ROADMAP M25-gap-T3 |
+| black-hole | A | 1 | 0 / 1 | >2885 | more nodes 1 | explained by D-0317, the node made 0.70 as costly, the gap open. Before and after: 300 s without a solution under `ca85bd37` and under `c344b6c3` (the same tree at 4 001 nodes in 1 132 G and 794 G instructions). Cause: a removed value is not a fact, so reasons hold a hundred facts and clauses 134 literals (a tree 0.90 of Gecode's, a node 800 times Gecode's). Fix: ROADMAP M25-gap-T4 |
+| open_stacks | A | 1 | 0 / 1 | >2655 | more nodes 1 | explained by D-0318, not fixed. Gap unchanged (`ca85bd37`). The clauses name the exact prefix of the schedule (24.5 of 39.3 literals) because a removed value is not a fact. Over value Booleans the same binary proves the optimum in 0.57 s and 697 conflicts. Fix: ROADMAP M25-gap-T4 |
 | nonogram | AB | 2 | 0 / 2 | >2467 | more nodes 2 | open |
 | is | AB | 2 | 0 / 2 | >1583 | slower per node 2 | explained by D-0309, not fixed. a conflict costs 16 times more under the free search because of PB conflict analysis (D-0309). D-0315 (adaptive PB analysis) is claimed |
 | cable_tree_wiring | A | 1 | 0 / 1 | >1364 | more nodes 1 | open |

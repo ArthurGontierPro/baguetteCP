@@ -43145,7 +43145,7 @@ The diagnosis column compares counters that the three solvers do not define alik
 
 `bench/gap/selftest.sh` passes (15 checks, three tiny models, the references and baguette with and without proof through the same pool, three proofs VERIFIED and deleted). No proof was written by the baseline. Stopping a pass by its group id was tried on two Chuffed runs and left no process. Nothing outside `bench/gap/`, `docs/ROADMAP.md`, `docs/DECISIONS.md` and `WORKLOG.md` changes, so removing `bench/gap/` and the M25-gap section reverts it.
 
-## D-0317  M25-gap-T2, cycle 1: `black-hole`. A new baseline of main `3e01228e`. The gap has two causes with one root: a reason cannot state a removed value, so every hole is replaced by the facts of its remover. Reasons are a hundred facts long (a node costs 800 times Gecode's) and learned clauses of 134 literals prune 10 % of the tree where Chuffed's prune 85 %. `table.ml` now reads a hole's reason once (0.70 of the instructions on the same tree, same proof bytes). The root is not fixed: ROADMAP row M25-gap-T3, options for the user in section 4
+## D-0317  M25-gap-T2, cycle 1: `black-hole`. A new baseline of main `3e01228e`. The gap has two causes with one root: a reason cannot state a removed value, so every hole is replaced by the facts of its remover. Reasons are a hundred facts long (a node costs 800 times Gecode's) and learned clauses of 134 literals prune 10 % of the tree where Chuffed's prune 85 %. `table.ml` now reads a hole's reason once (0.70 of the instructions on the same tree, same proof bytes). The root is not fixed: ROADMAP row M25-gap-T4, options for the user in section 4
 
 **Status**: **A PER-NODE FIX MERGED INTO THE BRANCH, THE GAP EXPLAINED AND OPEN**. Recorded 2026-12-03 (agent-cycle, branch `wave165-cycle`, fataepyc-06). First cycle of M25-gap-T2. `lib/core/prop/table.ml` changes (commit `06fd74c4`, release binary `c344b6c3ecbcd765d755183a7fae99c`), with no change of any reason, trail entry, answer or proof byte, so no default is in question. Nothing normative changes.
 
@@ -43207,7 +43207,7 @@ The fix is to let a reason state "x differs from v" and to make that fact a node
 | C. Value Booleans at compile time for the variables of hole-punching globals under a width | `compile.ml`, the propagators | Experiment 2 as a rewrite. No change to reasons or analysis. Doubles the store variables of a permutation model, gives up the order encoding where it is chosen, and every propagator has to prune through the Booleans to be explained by them |
 | D. Nothing | | The rows of the ledger that share the cause stay open. Measured so far: `black-hole` and `open_stacks`, both over 2 600 times Chuffed |
 
-Recommendation: **A**, as its own task (ROADMAP M25-gap-T3), started with a probe on the checker (a learned clause holding `~x_eq_v` literals written by hand on a small alldiff model) and with `open_stacks` and `black-hole` as its two acceptance instances: the targets are D-0318's 697 conflicts and this record's 10 885.
+Recommendation: **A**, as its own task (ROADMAP M25-gap-T4), started with a probe on the checker (a learned clause holding `~x_eq_v` literals written by hand on a small alldiff model) and with `open_stacks` and `black-hole` as its two acceptance instances: the targets are D-0318's 697 conflicts and this record's 10 885.
 
 ### 5. The fix that was in reach: table.ml reads a hole's reason once
 
@@ -43249,7 +43249,7 @@ Revert the code with `git revert 06fd74c4` (table.ml only). The record and the l
 
 ## D-0318  M25-gap-T2, cycle 2: `open_stacks` is explained and not fixed. Baguette's learned clauses name the exact prefix of the schedule (24.5 of their 39.3 literals are pairs of bounds on `s`) where Chuffed's name removed values, because a removed value is not a fact a reason can state. With the schedule written as value Booleans, the same solver proves the optimum in 0.57 s and 697 conflicts where it reaches 300 s on the Challenge model. No solver code changes
 
-**Status**: **MEASUREMENT, NOTHING FIXED**. Recorded 2026-12-03 (agent-cycle, branch `wave165-cycle`, fataepyc-06). Second cycle of M25-gap-T2 on the ledger's second row. Nothing under `lib/` or `bin/` changes. The mechanism is the one D-0317 section 3 found on `black-hole`, measured here on a second family and with a cleaner experiment. The fix is the ROADMAP row M25-gap-T3 that D-0317 opened, and section 4 of D-0317 holds the options for the user.
+**Status**: **MEASUREMENT, NOTHING FIXED**. Recorded 2026-12-03 (agent-cycle, branch `wave165-cycle`, fataepyc-06). Second cycle of M25-gap-T2 on the ledger's second row. Nothing under `lib/` or `bin/` changes. The mechanism is the one D-0317 section 3 found on `black-hole`, measured here on a second family and with a cleaner experiment. The fix is the ROADMAP row M25-gap-T4 that D-0317 opened, and section 4 of D-0317 holds the options for the user.
 
 ### 1. The gap
 
@@ -43293,7 +43293,7 @@ The experiment is a diagnosis and not a remedy: a user's model is not rewritten,
 
 ### 4. Why no fix in this cycle, and what a fix takes
 
-The fix is a third fact, "x differs from v", that a reason can state and that conflict analysis treats as a node (the entry `Store.remover` already finds). It reaches `reason.ml`, `analysis.ml` (the fold rule of its header becomes the fallback), `learn.ml` (the clause may hold a value literal), `learned.ml` and `clause.ml` (a learned clause watches a value literal), `trace.ml` and `justify.ml` (the literal is `~x_eq_v` of the direct encoding, which `Encoding.ensure_direct` introduces on demand, or the two rungs of the order encoding in a wider clause). It adds no constructor to `Explanation.t`. It is more than a cycle, `learn.ml` is held by agent-pb today, and what a learned clause may contain is the user's to decide. D-0317 section 4 has the options and a recommendation, and ROADMAP row M25-gap-T3 is the task.
+The fix is a third fact, "x differs from v", that a reason can state and that conflict analysis treats as a node (the entry `Store.remover` already finds). It reaches `reason.ml`, `analysis.ml` (the fold rule of its header becomes the fallback), `learn.ml` (the clause may hold a value literal), `learned.ml` and `clause.ml` (a learned clause watches a value literal), `trace.ml` and `justify.ml` (the literal is `~x_eq_v` of the direct encoding, which `Encoding.ensure_direct` introduces on demand, or the two rungs of the order encoding in a wider clause). It adds no constructor to `Explanation.t`. It is more than a cycle, `learn.ml` is held by agent-pb today, and what a learned clause may contain is the user's to decide. D-0317 section 4 has the options and a recommendation, and ROADMAP row M25-gap-T4 is the task.
 
 ### 5. The ledger
 
