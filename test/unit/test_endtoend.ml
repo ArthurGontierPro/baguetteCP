@@ -4903,6 +4903,48 @@ let test_d0313_sat_solution_only () =
       check "D-0313: a value that is not a setting is refused with exit 2" (rc_bad = 2);
       m9_rm_rf dir
 
+(* D-0313, the writer's side without a file descriptor: [Writer.solution_only] hands its
+   [truncate] the offset of the byte after the `f` line, and when [truncate] answers that
+   it could not cut (a pipe, a device), the proof is the one a writer that was never asked
+   writes, byte for byte, the search's line still in front of `sol`. *)
+let test_d0313_cut_refused () =
+  let write ask =
+    let path = Filename.temp_file "baguette_d0313" ".pbp" in
+    let oc = open_out path in
+    let w = Writer.create ~audit:false oc in
+    Writer.header w ~n_model_constraints:0;
+    let asked = ref (-1) in
+    if ask then
+      Writer.solution_only w ~truncate:(fun n ->
+          asked := n;
+          false);
+    ignore (Writer.rup_clause_lazy w ~origin:(fun () -> "D-0313") []);
+    Writer.conclusion ~audit:false w (Writer.Sat []);
+    close_out oc;
+    let bytes = read_file path in
+    Sys.remove path;
+    (bytes, !asked)
+  in
+  let plain, _ = write false in
+  let refused, at = write true in
+  let header_len =
+    match String.index_opt plain '\n' with
+    | None -> -1
+    | Some i -> (
+        match String.index_from_opt plain (i + 1) '\n' with None -> -1 | Some j -> j + 1)
+  in
+  check "D-0313 writer: the cut is asked at the byte after the f line"
+    (at = header_len && at > 0 && String.sub plain 0 at |> String.ends_with ~suffix:" ;\n");
+  check "D-0313 writer: a cut that is refused leaves the full proof, byte for byte"
+    (refused = plain);
+  check "D-0313 writer: the full proof holds its rup line before sol"
+    (match List.filter (fun l -> l <> "") (String.split_on_char '\n' plain) with
+    | [
+     _; _; rup; sol; "output NONE ;"; "conclusion SAT ;"; "end pseudo-Boolean proof ;";
+    ] ->
+        m6_says rup "rup" && String.starts_with ~prefix:"sol" sol
+    | _ -> false)
+
 let () =
   print_endline "";
   List.iter run_model models;
@@ -4936,6 +4978,7 @@ let () =
   test_d0285_empty_database ();
   test_d0299_stop_inside_derivation ();
   test_d0313_sat_solution_only ();
+  test_d0313_cut_refused ();
   test_d0295_cli_table ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
