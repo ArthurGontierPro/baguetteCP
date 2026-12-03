@@ -314,6 +314,9 @@ let supports t i v =
 
 exception Found of Store.conflict
 
+let on_selectors =
+  match Sys.getenv_opt "BAGUETTE_TABLE_REASONS" with Some "selectors" -> true | _ -> false
+
 (* ------------------------------------------------------------- the reason under way *)
 
 let start t =
@@ -385,7 +388,7 @@ let sel_tail store t ~set k : tail =
     }
   in
   let pos = if set then Store.lo_support store v else Store.hi_support store v in
-  if pos = Store.no_support then own ()
+  if pos = Store.no_support || on_selectors then own ()
   else
     let e = Store.trail_entry store pos in
     match t.tails.(k) with Some tl when tl.entry == e -> tl | _ -> own ()
