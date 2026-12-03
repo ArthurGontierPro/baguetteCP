@@ -832,13 +832,15 @@ let max_terms =
                                       counts it in the slack.
      BAGUETTE_PB_BUDGET=N             an analysis gives up once the rows it read hold more
                                       than N terms. 0, the default, is no budget.
-     BAGUETTE_PB_GATE=always|global[:T[:CAP[:DOWN]]]|inst[:T[:CAP[:DOWN]]]
-                                      [always]: every conflict is analysed. Otherwise
-                                      after T fallbacks in a row the next analyses are
-                                      skipped, 1 then 2 then 4, at most CAP, and a row
-                                      learned takes DOWN off the count of fallbacks (0 is
-                                      all of it). Counted over the run ([global]) or per
-                                      conflicting constraint ([inst]). *)
+     BAGUETTE_PB_GATE=always|global[:T[:CAP[:DOWN]]][:any]|inst[:T[:CAP[:DOWN]]][:any]
+                                      [always]: every conflict is analysed. Otherwise a
+                                      count of the analyses that gave no row saying more
+                                      than a clause ([:any]: no row at all) rises by one
+                                      at each, falls by DOWN at each that gave one (0:
+                                      falls to 0), and from T on the next analyses are
+                                      skipped, 1 then 2 then 4, at most CAP. Counted over
+                                      the run ([global]) or per conflicting constraint
+                                      ([inst]). *)
 let bad_switch name v =
   Printf.eprintf "baguette: %s=%S is not a setting.\n%!" name v;
   exit 2
@@ -861,7 +863,7 @@ let budget_setting =
 
 type gate =
   | Always
-  | Backoff of { per_instance : bool; after : int; cap : int; down : int }
+  | Backoff of { per_instance : bool; after : int; cap : int; down : int; any_row : bool }
 
 let gate_of_string v =
   match v with
@@ -873,11 +875,17 @@ let gate_of_string v =
             match int_of_string_opt x with Some n when n >= 0 -> Some n | _ -> None)
       in
       let parts = String.split_on_char ':' v in
+      let any_row, parts =
+        match List.rev parts with
+        | "any" :: rest -> (true, List.rev rest)
+        | _ -> (false, parts)
+      in
       let nth k = List.nth_opt parts k in
       match (List.hd parts, num 4 (nth 1), num 64 (nth 2), num 0 (nth 3)) with
       | (("global" | "inst") as k), Some after, Some cap, Some down
         when cap >= 1 && List.length parts <= 4 ->
-          Some (Backoff { per_instance = String.equal k "inst"; after; cap; down })
+          Some
+            (Backoff { per_instance = String.equal k "inst"; after; cap; down; any_row })
       | _ -> None)
 
 let gate_setting =
@@ -1731,6 +1739,12 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
      ending the run, before this catch existed (M6-T9). *)
   | Checked.Overflow m -> Fallback (Overflow m)
 
+(* Does the row say more than a clause: has it a coefficient below its degree? A row
+   without one is satisfied by any single literal of it. *)
+let more_than_a_clause (row : Learned.t) =
+  let d = Learned.degree row in
+  List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
+
 (* [analyse_core] with the diagnosis's counts around it. *)
 let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
     ~criterion : result =
@@ -1742,7 +1756,7 @@ let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduc
   let r =
     match !gate_setting with
     | Always -> run ()
-    | Backoff { per_instance; after; cap; down } ->
+    | Backoff { per_instance; after; cap; down; any_row } ->
         (* A LEAKY COUNT of fallbacks, [f]: one more at each fallback, [down] fewer at
            each row learned (all of it when [down] is 0), never above the value at which
            the skip reaches [cap]. While [f >= after], an analysis is followed by
@@ -1766,6 +1780,10 @@ let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduc
             match r with
             | Fallback Stopped -> f
             | Fallback _ -> min (after + bits 0) (f + 1)
+            | Learned_row t when (not any_row) && not (more_than_a_clause t.row) ->
+                (* A row every literal of which satisfies it alone is a clause, and the
+                   clause path has learned this conflict's clause already. *)
+                min (after + bits 0) (f + 1)
             | Learned_row _ -> if down = 0 then 0 else max 0 (f - down)
           in
           Hashtbl.replace mem.fails key f;
@@ -1787,15 +1805,10 @@ let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduc
       pd.pd_lifts <- (pd.pd_lifts + if t.ladder_rungs > 0 then 1 else 0);
       pd.pd_cpu_learned <- pd.pd_cpu_learned +. dt;
       if diag_on then (
-        let n = List.length (Learned.terms t.row) and d = Learned.degree t.row in
+        let n = List.length (Learned.terms t.row) in
         pd.pd_row_terms <- pd.pd_row_terms + n;
         if n > pd.pd_row_max then pd.pd_row_max <- n;
-        (* A row with a coefficient below its degree says more than a clause. *)
-        if
-          List.exists
-            (fun (tm : Learned.term) -> tm.Learned.coeff < d)
-            (Learned.terms t.row)
-        then pd.pd_genuine <- pd.pd_genuine + 1));
+        if more_than_a_clause t.row then pd.pd_genuine <- pd.pd_genuine + 1));
   r
 
 (* ------------------------------------------------------- the proof side *)
