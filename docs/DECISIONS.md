@@ -42841,3 +42841,77 @@ In the worktree, on the branch after the merge of main at `2c2bf71a` (D-0309), h
 | `scripts/diff_lane.sh --tier all --debug` | 377 of 377 runs equal the reference |
 
 **Revert.** Nothing changes with the switch off. `git revert` of the commits of `wave160-check` that touch `lib/core/trace.ml`, `bin/main.ml`, `test/unit/test_trace.ml` and `test/models/trace_pol_unsat.fzn` removes the switch, and `bench/check/` can stay or go with them.
+
+## D-0312  M19-config-T18: `BAGUETTE_OPT=lns2` is the default. An optimisation under the free search is guided by its incumbent unless `BAGUETTE_OPT=off` is given. The 33 optimisation test models write the same bytes as main under `off` and the same bytes as main's `lns2` by default, the diff lanes equal the reference under `off` (393 of 393, debug 377 of 377) and differ by default only on optimisation instances in the five configurations that restart; re-recorded
+
+**Status**: DONE on `wave161-default` (agent-default, 2026-12-03, fataepyc-06), cut from main `a2fd5675`, not merged. The user's decision of 2026-12-03, in his words: the default solver is what people use, so it must be the best version we can make, and a measured gain should not stay behind a switch that is off. Not `[AUTONOME]`. One normative paragraph of SPEC 3.4 is added (section 3). `Explanation.t` and the proof rules are untouched.
+
+### 1. Context
+
+D-0303 built the incumbent as a search guide behind `BAGUETTE_OPT`, and D-0307 tuned its neighbourhoods into the mode `lns2` (the prefix drawn from the search annotation's variables, 30 conflicts a neighbourhood). D-0307 fixed a rule before its held-out runs and `lns2` passed it in both modes on the 348 optimisation instances of the held-out set at 300 s (binary md5 `5a0cd8268de94223a1fd8ca5de608a8c`, commit `72f5ef15`).
+
+| mode | best-objective share against off (floor 0.508) | net complete answers | time where both finish, 95 % | proofs rejected |
+|---|---|---|---|---|
+| no proof | 0.741 | +4 | 1.092 [0.894, 1.325] | not applicable |
+| proof | 0.728 | +3, all verified | 1.079 [0.888, 1.304] | 0 |
+
+D-0307 recommended it as the default and left the decision to the user. This record applies it and measures nothing new about the search. What it measures is that the change is the switch's and nothing else's (section 4).
+
+### 2. What changed
+
+| file | change |
+|---|---|
+| `lib/core/guide.ml` | `Guide.default_mode = Lns2`, returned by `mode_of_env` when `BAGUETTE_OPT` is unset. It was `Off`. The header says so |
+| `lib/core/search.ml` | two comments (the `opt` field of the configuration and `st_guide`). No code |
+| `bin/main.ml` | the usage text of `BAGUETTE_OPT` |
+| `test/unit/test_search_strategy.ml` | the check of the default now expects `Lns2`, and a second check holds that `off` names `Off` |
+| `docs/SPEC.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md` | the sentence of section 3, the line of `guide.ml` in the two module maps |
+| `README.md` | one sentence in the Search row of the feature table. It is in this record's commit, not in `dc86a140` |
+
+When the guide is built did not change. It is built for an optimisation whose search has a strategy state, which means restarts, phase saving or a `--search` order. So the default search (the free search) of an optimisation builds it, a satisfaction problem never does, and `--fixed-search` given alone never does. `--fixed-search` with an explicit `--restarts`, `--search` or `--phase-saving` does build it, since those are the same code path as the free search, and that is why three of the lane's fixed-search configurations moved (section 4). The draw of a neighbourhood is seeded by the constant `Guide.seed`, so a run is deterministic.
+
+No file of `test/expected/` changed. The model tests run under `--fixed-search`, and the free model tests compare the status and the objective with the fixed search's and check the printed solution by a second proved run.
+
+### 3. The normative sentence
+
+SPEC 3.4, after the paragraph **The free search is the default, and the fixed search is the option**. Nothing was there before. Added, whole:
+
+> **In an optimisation the default search is also guided by the incumbent** (D-0312, the mode `lns2` of D-0303 and D-0307, off before D-0312). Once a solution exists, the value tried first for a variable is the one the incumbent gives it, and between two restarts the search visits neighbourhoods of the incumbent, each of which fixes a random part of the annotation's variables at their incumbent values for 30 conflicts and ends with a restart. The draw is seeded by a constant, so a run stays deterministic. The guide changes which decisions are taken and when a restart is taken, and nothing else, so it adds no proof rule, the optimum and the status are those of the search without it, and only the intermediate solutions and the time may differ. `BAGUETTE_OPT=off` gives the search without the guide, which is the default search of a build before D-0312. The guide is never built for a satisfaction problem nor under `--fixed-search` given alone. It is built under `--fixed-search` with an explicit `--restarts`, `--search` or `--phase-saving`, where it acts as far as that search restarts.
+
+The sentence of the same section that says `--fixed-search` alone is byte-identical to the default search of a build before D-0261 still holds and was not touched.
+
+### 4. Measurements
+
+Release builds (`make release`'s command): main `a2fd5675` is `6d8a065bb38f27fc80984585b5269cb6`, this change (`dc86a140`) is `21534580a678fd74309b9a2b6fe3b388`. Dev build of `dc86a140`: `e8b620ea4bf191cea72b0edda29cb5fd`.
+
+| what | result |
+|---|---|
+| the 33 test models with an objective, free search, with proof, sha256 of stdout, `.opb` and `.pbp` together (`ident1.sh`) | the new binary under `BAGUETTE_OPT=off` equals main's default on 33 of 33. The new binary's default equals main under `BAGUETTE_OPT=lns2` on 33 of 33. The default moved on 11 of the 33 |
+| diff lane, the new binary forced to `BAGUETTE_OPT=off` by a wrapper | 393 of 393 runs equal the reference, debug 377 of 377 |
+| diff lane, the new default, before re-recording | 54 of 393 runs differ, on 12 instances, all 12 optimisation problems (10 minimise, 2 maximise), in the configurations `free` (12), `free-noproof` (12), `activity` (11), `alternate` (11) and `restarts` (8). No run of a configuration that is `--fixed-search` alone differs. Debug pass: 43 of 377, on 10 of the same 12 instances, the same five configurations |
+| the re-record (`868e500a`) | `--update` runs the checker on every proof it records and recorded all 393 and all 377. 80 reference files changed in the plain pass and 75 in the debug pass: the runs above, and the other runs of the optimisation instances in those five configurations, whose search did not move within the node budget and whose `--stats` gained the guide's two lines (`opt-phase`, `opt-lns`) with zero counts, which the comparator does not count as a difference. Run again after the re-record: 393 of 393 and 377 of 377 |
+
+The lane's three fixed-search configurations that restart (`restarts`, `activity`, `alternate`) moved because the guide is built wherever the search has restarts, as section 2 says. They are not the default search. Their references now hold the guided search, and `BAGUETTE_OPT=off` gives their old bytes.
+
+### 5. Checks (head `dc86a140`)
+
+The lanes ran on the dev build of `dc86a140`, `e8b620ea`. The other checks ran on `3b724d09`, the same sources before the formatter rejoined one line of the usage text (the format check failed on it once, then passed).
+
+| check | verdict |
+|---|---|
+| `scripts/check_fmt.sh` | 0 |
+| `python3 scripts/check_test_widths.py` | 0 |
+| `dune runtest --root . --force` under `ulimit -v 4000000` | rc 0, 6 612 ok, 0 FAIL, peak RSS 180 MB |
+| `scripts/run_model_tests.sh` | 310 passed, 0 failed |
+| `scripts/free_model_tests.sh` (the default, so `lns2` on the optimisation models) | 310 passed, 0 failed |
+| `scripts/run_scp_tests.sh` | 25 passed |
+| `scripts/check_determinism.sh` | 620 runs identical across two runs, 8 real-instance runs identical under two GC settings, with `lns2` in the free arm |
+| both diff lanes | section 4 |
+
+### 6. What is left
+
+A Challenge series, since this merge changes the default search on purpose (CLAUDE.md). It was not run here. D-0307's families to watch are nside and elitserien (3 comparisons lost each) and the time where both finish (1.08 to 1.09, not significant).
+
+### 7. Reverting
+
+`git revert dc86a140` restores `Off` as the default, the SPEC paragraph, the usage text and the module maps, and nothing else. The README sentence, the ROADMAP row and this record are in the record's commit. The lane references then need `git revert 868e500a` as well. Without any revert, `BAGUETTE_OPT=off` is the old search byte for byte.
