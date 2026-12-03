@@ -8,7 +8,9 @@
 
    Proof shape (docs/SPEC.md 3.3): none of its own. Every pruning is [Linear]'s
    [Combine] over one of the two reification rows the .opb contains; see
-   "Justification" below.
+   "Justification" below. The exception is the rung form (the last section of this
+   header, D-0314): one order variable against a constant is two binary clauses, and
+   every pruning is a [Clause], one `rup` against the clause that states it.
 
    This is one of the two authors of lib/core/prop/reif.ml's dispatcher. Besides the
    two builtins it names, lib/flatzinc/compile.ml uses it for the GUARD rows of the
@@ -66,7 +68,36 @@
    differed from the .opb row would derive something other than what that row says.
    [k_fwd] and [k_bwd] are therefore passed in from the encoding that posted the rows
    rather than recomputed here, the same discipline, and for the same reason, as
-   [~row_id] itself. *)
+   [~row_id] itself.
+
+   ---------------------------------------------------------------------------
+   The rung form: one order variable against a constant (D-0314)
+   ---------------------------------------------------------------------------
+
+   When the condition is ONE variable on the order encoding compared with a constant,
+   `a x <= rhs` is one rung literal L of x's ladder (`x <= k` is [~x_ge_(k+1)], `x >= k`
+   is [x_ge_k]), and the reification is the equivalence b <-> L, which is two binary
+   clauses:
+
+     FWD   ~b \/  L
+     BWD    b \/ ~L
+
+   lib/flatzinc/compile.ml writes those two clauses in the .opb in place of the big-M
+   pair (BAGUETTE_REIF_ROWS=clauses; `bigm` keeps the pair), and [of_clauses] is this
+   author over them: the same three pieces out of two [Clause] instances (the clause
+   over order literals, lib/core/prop/clause.ml) where [make] takes them out of two
+   [Linear] instances. With b at 1 FWD forces L, with b at 0 BWD forces ~L, and with b
+   open FWD pushes b to 0 when L is false and BWD pushes it to 1 when L is true. Those
+   are the prunings the big-M pair makes over one variable, so the level is still
+   BOUNDS and complete for it. What changes is the reason and the proof shape. A
+   pruning's reason is the other literal of the clause (the rung, where [Linear] named
+   the bound the variable had at that moment), and its justification is the clause
+   itself, a `rup` in one step against the row that states it, where [Linear] wrote a
+   [Combine] over a row of as many terms as x has rungs. The big-M pair over a ladder
+   of w rungs costs the checker w terms to visit on every propagation of x (D-0311,
+   section 5.5); the two clauses cost two. A variable on the BITS encoding has no rung
+   literal in the .opb and its big-M rows are already short (one term per bit), so it
+   keeps [make]. *)
 
 type t = Reif.t
 
@@ -106,6 +137,21 @@ let make ~fwd_id ~bwd_id ~k_fwd ~k_bwd store terms rhs ~reifier =
   Reif.make ~reifier ~positive:true ~vars:(List.map snd terms)
     ~hold:(fun store -> Linear.propagate fwd store)
     ~not_hold:(fun store -> Linear.propagate bwd store)
+    ~entail:both store
+
+(* The rung form (the header's last section). [fwd] is the clause `~b \/ L` and [bwd]
+   the clause `b \/ ~L`, each built by [Clause.of_lits] from the very literals of the
+   .opb row that states it; [x] is the one variable of the condition. Nothing is cited:
+   a [Clause] instance explains itself by its own clause. *)
+let of_clauses ~fwd ~bwd store ~reifier ~x =
+  let both store =
+    match Clause.propagate fwd store with
+    | Propagator.Conflict c -> Propagator.Conflict c
+    | Propagator.Fixpoint -> Clause.propagate bwd store
+  in
+  Reif.make ~reifier ~positive:true ~vars:[ x ]
+    ~hold:(fun store -> Clause.propagate fwd store)
+    ~not_hold:(fun store -> Clause.propagate bwd store)
     ~entail:both store
 
 (* The two named faces, in the [Ne] / [Ne.Int_ne] shape: one implementation, and an

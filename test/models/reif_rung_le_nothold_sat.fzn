@@ -1,0 +1,13 @@
+% M11-complexity-T23 (D-0314): the rung form's enforce-not-hold, and coefficients other
+% than 1. b <-> 2 x <= 5 is b <-> x <= 2, and b false forces x >= 3. c <-> -3 x <= -10
+% is c <-> x >= 4 (the ceiling of 10 / 3), and c false forces x <= 3. So x = 3.
+var 0..5: x :: output_var;
+var 0..5: y :: output_var;
+var bool: b :: output_var;
+var bool: c :: output_var;
+constraint int_lin_le_reif([2], [x], 5, b);
+constraint int_lin_le_reif([-3], [x], -10, c);
+constraint bool_clause([], [b]);
+constraint bool_clause([], [c]);
+constraint all_different_int([x, y]);
+solve satisfy;

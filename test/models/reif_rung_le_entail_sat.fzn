@@ -1,0 +1,13 @@
+% M11-complexity-T23 (D-0314): the rung form's entailment, both ways. b <-> x <= 2 with
+% x <= 1 pushes b true (the clause b \/ x_ge_3), and c <-> 4 <= x, which is x >= 4 read
+% from a constant on the left, is pushed false by the same bound (the clause
+% ~c \/ x_ge_4).
+var 0..5: x :: output_var;
+var 0..5: y :: output_var;
+var bool: b :: output_var;
+var bool: c :: output_var;
+constraint int_le_reif(x, 2, b);
+constraint int_le_reif(4, x, c);
+constraint int_lin_le([1], [x], 1);
+constraint all_different_int([x, y]);
+solve satisfy;

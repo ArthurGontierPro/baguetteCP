@@ -1,0 +1,13 @@
+% M11-complexity-T23 (D-0314): a reification of ONE variable against a constant, the
+% rung form. b <-> x <= 2 with b forced true and x >= 3. Under BAGUETTE_REIF_ROWS=clauses
+% and the order encoding (x is held there by the all_different) the .opb holds the two
+% clauses ~b \/ ~x_ge_3 and b \/ x_ge_3 in place of two big-M rows, and enforce-hold is
+% one rup against the first.
+var 0..5: x :: output_var;
+var 0..5: y :: output_var;
+var bool: b :: output_var;
+constraint int_le_reif(x, 2, b);
+constraint bool_clause([b], []);
+constraint int_lin_le([-1], [x], -3);
+constraint all_different_int([x, y]);
+solve satisfy;

@@ -9936,6 +9936,238 @@ let test_table_veripb () =
   Baguette_proof.Encoding.For_tests.update_default (fun c ->
       { c with Baguette_proof.Encoding.bits_above = saved })
 
+(* ------------------------------------------------------------------------------
+   D-0314 (M11-complexity-T23): the RUNG FORM of a reification
+
+   A reification of ONE order variable against a constant is written in the .opb as two
+   or three clauses over the rungs of the comparison (BAGUETTE_REIF_ROWS=clauses) in
+   place of big-M rows over the whole ladder (`bigm`), and propagated by [Clause]
+   instances inside the same dispatcher (lib/flatzinc/compile.ml, "the rung form").
+   Four things are checked, each under BOTH settings whatever the default is:
+
+     (a) the rows are the rule's: clauses of three literals at most, where the big-M
+         form has a row over the whole ladder;
+     (b) the rows DEFINE THE SAME BOOLEAN: an assignment of (x, b) extends to a model of
+         the .opb exactly when b says whether the condition holds of x, read off the
+         rows themselves and not off the propagator;
+     (c) the fixpoint is the same from every box of x (with and without an interior
+         hole) and every state of b, conflicts included: 'same pruning' is measured;
+     (d) the six test/models/reif_rung_* scenes solve to the same outcome and veripb
+         accepts both proofs.
+
+   Layout: x = var 0 over 0..4, b = var 1.
+   ------------------------------------------------------------------------------ *)
+
+let with_reif_rows r f =
+  let saved = !Compile.reif_rows in
+  Compile.reif_rows := Some r;
+  Fun.protect ~finally:(fun () -> Compile.reif_rows := saved) f
+
+(* The condition as FlatZinc and as a predicate on x, the one the rows must define. *)
+let d0314_conditions =
+  [
+    ("int_le_reif(x, 2, b)", fun v -> v <= 2);
+    ("int_le_reif(x, 0, b)", fun v -> v <= 0);
+    ("int_le_reif(x, 3, b)", fun v -> v <= 3);
+    ("int_le_reif(2, x, b)", fun v -> 2 <= v);
+    ("int_lin_le_reif([2], [x], 5, b)", fun v -> 2 * v <= 5);
+    ("int_lin_le_reif([-3], [x], -10, b)", fun v -> -3 * v <= -10);
+    ("int_eq_reif(x, 0, b)", fun v -> v = 0);
+    ("int_eq_reif(x, 2, b)", fun v -> v = 2);
+    ("int_eq_reif(2, x, b)", fun v -> v = 2);
+    ("int_eq_reif(x, 4, b)", fun v -> v = 4);
+    ("int_ne_reif(x, 0, b)", fun v -> v <> 0);
+    ("int_ne_reif(x, 3, b)", fun v -> v <> 3);
+    ("int_ne_reif(x, 4, b)", fun v -> v <> 4);
+  ]
+
+let d0314_src cond =
+  Printf.sprintf
+    "var 0..4: x :: output_var;\n\
+     var bool: b :: output_var;\n\
+     constraint %s;\n\
+     solve satisfy;\n"
+    cond
+
+(* Does (x = v, b = bv) extend to a model of [rows]? The only other variable a row may
+   name is the big-M form's selector, so both of its values are tried. *)
+let d0314_extends rows v bv =
+  let holds aux (l : Lit.t) =
+    match l.Lit.v with
+    | Lit.Ge (nm, k) ->
+        let value = if nm = "x" then v else if nm = "b" then bv else aux in
+        value >= k = l.Lit.positive
+    | Lit.Eq _ | Lit.Bit _ -> failwith "d0314: a literal that is not an order literal"
+  in
+  List.exists
+    (fun aux ->
+      List.for_all
+        (fun c ->
+          List.fold_left
+            (fun acc (a, l) -> if holds aux l then acc + a else acc)
+            0 (Opb.terms c)
+          >= Opb.rhs c)
+        rows)
+    [ 0; 1 ]
+
+(* The fixpoint from one scene: [None] is a conflict. *)
+let d0314_fixpoint rows cond ~lo ~hi ~hole ~b =
+  with_reif_rows rows (fun () ->
+      let t = compile_src (d0314_src cond) in
+      let st = t.Compile.store in
+      let x = var 0 and bv = var 1 in
+      ignore (Store.set_lo st x lo placeholder_pruning);
+      ignore (Store.set_hi st x hi placeholder_pruning);
+      (match hole with
+      | Some h -> ignore (Store.remove st x h placeholder_pruning)
+      | None -> ());
+      (match b with
+      | Some v ->
+          ignore (Store.set_lo st bv v placeholder_pruning);
+          ignore (Store.set_hi st bv v placeholder_pruning)
+      | None -> ());
+      match Engine.propagate t.Compile.engine st with
+      | Engine.Conflict _ -> None
+      | Engine.Fixpoint ->
+          let dx = Store.get st x and db = Store.get st bv in
+          Some (List.filter (Domain.mem dx) [ 0; 1; 2; 3; 4 ], Domain.lo db, Domain.hi db))
+
+let test_d0314_rung_form () =
+  List.iter
+    (fun (cond, pred) ->
+      let rows_of r =
+        with_reif_rows r (fun () ->
+            Encoding.For_tests.constraints (compile_src (d0314_src cond)).Compile.encoding)
+      in
+      let width c = List.length (Opb.terms c) in
+      let big = rows_of Compile.Bigm and cl = rows_of Compile.Clauses in
+      check
+        (Printf.sprintf "D-0314 (a) %s: under `clauses` every row has 3 literals at most"
+           cond)
+        (List.for_all (fun c -> width c <= 3 && Opb.rhs c = 1) cl);
+      check
+        (Printf.sprintf "D-0314 (a) %s: under `bigm` a row spans the whole ladder" cond)
+        (List.exists (fun c -> width c >= 5) big);
+      List.iter
+        (fun (what, rows) ->
+          check
+            (Printf.sprintf "D-0314 (b) %s: the `%s` rows define b <-> the condition" cond
+               what)
+            (List.for_all
+               (fun v ->
+                 List.for_all
+                   (fun bv -> d0314_extends rows v bv = (bv = 1 = pred v))
+                   [ 0; 1 ])
+               [ 0; 1; 2; 3; 4 ]))
+        [ ("bigm", big); ("clauses", cl) ];
+      let scenes = ref 0 and differ = ref 0 and conflicts = ref 0 and moved = ref 0 in
+      for lo = 0 to 4 do
+        for hi = lo to 4 do
+          let holes =
+            None
+            :: List.filter_map
+                 (fun h -> if lo < h && h < hi then Some (Some h) else None)
+                 [ 1; 2; 3 ]
+          in
+          List.iter
+            (fun hole ->
+              List.iter
+                (fun b ->
+                  incr scenes;
+                  let f r = d0314_fixpoint r cond ~lo ~hi ~hole ~b in
+                  let fb = f Compile.Bigm and fc = f Compile.Clauses in
+                  if fb <> fc then incr differ;
+                  match fc with
+                  | None -> incr conflicts
+                  | Some (xs, blo, bhi) ->
+                      if
+                        (List.length xs < hi - lo + 1 - if hole = None then 0 else 1)
+                        || (b = None && blo = bhi)
+                      then incr moved)
+                [ None; Some 0; Some 1 ])
+            holes
+        done
+      done;
+      check
+        (Printf.sprintf
+           "D-0314 (c) %s: the same fixpoint under both settings on %d scenes (%d differ)"
+           cond !scenes !differ)
+        (!differ = 0);
+      check
+        (Printf.sprintf
+           "D-0314 (c) %s: and the scenes reach the cases (%d conflicts, %d prunings)"
+           cond !conflicts !moved)
+        (!conflicts > 0 && !moved > 0))
+    d0314_conditions;
+  (* A variable on the BITS encoding keeps the big-M rows under both settings. *)
+  let saved =
+    (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
+  in
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = Some 0 });
+  let text r =
+    with_reif_rows r (fun () ->
+        List.map Opb.constr_to_string
+          (Encoding.For_tests.constraints
+             (compile_src (d0314_src "int_eq_reif(x, 2, b)")).Compile.encoding))
+  in
+  let tb = text Compile.Bigm and tc = text Compile.Clauses in
+  Baguette_proof.Encoding.For_tests.update_default (fun c ->
+      { c with Baguette_proof.Encoding.bits_above = saved });
+  check "D-0314: over a bits variable `clauses` writes the rows `bigm` writes" (tb = tc);
+  check "D-0314: and those rows are over the bits"
+    (List.exists (fun s -> contains_sub ~needle:"x_bit_" s) tc);
+  (* (d) the model scenes, solved and checked under both settings. *)
+  match bool_models_dir with
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL D-0314 (d): test/models was not found, so the rung scenes did NOT run. Do \
+         not treat this as a pass.\n"
+  | Some dir_models ->
+      let dir = Filename.temp_file "baguette_d0314" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      List.iter
+        (fun model ->
+          let src = read_file (Filename.concat dir_models (model ^ ".fzn")) in
+          let run what r =
+            with_reif_rows r (fun () ->
+                let t, outcome, opb, pbp =
+                  regular_solve dir ~file:(model ^ "_" ^ what) src
+                in
+                run_veripb
+                  ~name:
+                    (Printf.sprintf "D-0314 (d) %s under `%s`: the proof verifies" model
+                       what) ~build:(fun _ -> (opb, pbp));
+                ( (match outcome with
+                  | Search.Sat a -> Some (List.sort compare a)
+                  | _ -> None),
+                  List.fold_left
+                    (fun n c -> n + List.length (Opb.terms c))
+                    0
+                    (Encoding.For_tests.constraints t.Compile.encoding) ))
+          in
+          let ob, nb = run "bigm" Compile.Bigm
+          and oc, nc = run "clauses" Compile.Clauses in
+          check
+            (Printf.sprintf "D-0314 (d) %s: the same outcome under both settings" model)
+            (ob = oc);
+          check
+            (Printf.sprintf
+               "D-0314 (d) %s: the model is smaller under `clauses` (%d terms, %d under \
+                `bigm`)"
+               model nc nb)
+            (nc < nb))
+        [
+          "reif_rung_le_hold_unsat";
+          "reif_rung_le_entail_sat";
+          "reif_rung_le_nothold_sat";
+          "reif_rung_eq_branch_unsat";
+          "reif_rung_eq_edges_sat";
+          "reif_rung_eq_entail_unsat";
+        ]
+
 (* The test/models/table_*.fzn under BAGUETTE_DEBUG=1, through member's child (it solves
    any file): every D-0026 agreement check, every honoured idempotence claim. *)
 let test_table_debug_models () =
@@ -11202,6 +11434,7 @@ let () =
   test_reif_dispatch_cases ();
   test_reif_eq_cases ();
   test_reif_eq_names_its_reifier ();
+  test_d0314_rung_form ();
   run_veripb ~name:"reif eq: the nogood behind a reified value removal"
     ~build:build_reif_eq_nogood;
   (* ------------------------------------------------- M4-T4b: the arithmetic family *)
