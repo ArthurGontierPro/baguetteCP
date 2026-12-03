@@ -385,6 +385,13 @@
    None reads a clock: the decisions are counts of analyses and of terms, so two runs
    make the same ones.
 
+   ALL THREE ARE OFF BY DEFAULT ([default_gate] is [Always]). On the 400 held-out
+   instances `auto` is faster in both modes (time where both finish 0.858 without proof and
+   0.889 with it, both intervals below 1), keeps every answer of the codes set, has no
+   proof rejected, and passes D-0307's rule without proof. With proof its share of better
+   incumbents is 0.519 against a threshold of 0.542, so by the rule it is not the default
+   (D-0315 section 6, and section 9 for what the user can decide).
+
      THE GATE (BAGUETTE_PB_GATE, [gate]). THE SIGNAL is the share of the analyses that
      READ A ROW (the conflicting constraint has one) and gave a row that says MORE THAN A
      CLAUSE, that is, one with a coefficient below its degree ([more_than_a_clause]).

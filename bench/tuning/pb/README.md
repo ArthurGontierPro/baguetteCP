@@ -74,10 +74,10 @@ dropped because it closed on the codes, and the budget was kept because it beats
 second round's 116 instances. `def` and `defb` are `BAGUETTE_PB_GATE=always`, `nopb` is `BAGUETTE_PB_ANALYSIS=off`.
 All four arms are the same binary, release build of the commit that holds this sentence.
 
-**Restarted on 2026-12-03 at 19:10 UTC, before any table of it was read.** The first launch (16:35, binary
+**Restarted on 2026-12-03 at 19:03 UTC, before any table of it was read.** The first launch (16:35, binary
 `73d0bcd7` of `2fd6c9bd`) was cut from a main that did not yet have D-0312 (`BAGUETTE_OPT=lns2` by default). Main
 moved while it ran, and the verdict has to be against today's default, so it was stopped by its `STOP` file after
-2 160 of 3 376 runs and kept as `verdict-pre-d0312/` (information, no verdict). The campaign that counts is
+2 229 of 3 376 runs and kept as `verdict-pre-d0312-*` (information, no verdict). The campaign that counts is
 `verdict2`: the same job list, the same arms, the same rule and the same candidate setting, on the release build
 of the branch with main merged in (`f9d72bed`, md5 `99b9b7a2`).
 
@@ -85,3 +85,15 @@ The campaign: `mkjobs_verdict.py` over `lists/verdict.ids` (the 400 held-out ids
 so the codes runs sit among the others), 72 runs at a time on fataepyc-07, cores 0 to 95, at most 250 GB of proofs on
 disk at a time, each proof deleted after its check. `analyse.py` is then run twice on the same outputs, once with the
 held-out ids (the rule) and once with the codes ids ((f) and (g)).
+
+## What came out (D-0315 section 6 has the tables)
+
+`verdict2`, 3 376 runs, 19:03 to 22:47 UTC, no proof rejected (419 checked, 407 verified, 12 at the 3 600 s limit).
+
+- `auto` without proof: share 0.577 (threshold 0.552), net +1, time 0.858 [0.765, 0.944], stops 4 and 4. PASSES.
+- `auto` with proof: share 0.519 (threshold 0.542), net -1 (floor 1), time 0.889 [0.797, 0.964], stops 4 and 4. FAILS (a).
+- `nopb`: share 0.589 and 0.532, net +3 and -1, time 0.852 and 0.906. FAILS (a) with proof.
+- codes: (f) holds (11 of 11, and 10 of 10 verified), (g) holds (0.969 [0.925, 1.015] against the floor's upper end
+  1.008, and 1.002 [0.979, 1.033] against 1.065). `nopb` loses 3 and 2 answers there.
+
+`auto` does not pass the rule, so the default is unchanged.
