@@ -13,7 +13,7 @@ cp $J $C/$(basename $J)
 uptime > $C/launch.uptime; ps -u arthur -o pid,etime,comm,args | cut -c1-160 > $C/launch.ps; df -h /scratch > $C/launch.df
 md5sum $B > $C/launch.md5
 cd $C
-C=$C BIN=$B TOOLS=$T TL=${TL:-300} MAXP=${MAXP:-28} NODECAP=${NODECAP:-88} MINFREE=${MINFREE:-2000} STUDY=$STUDY \
+C=$C BIN=$B TOOLS=$T TL=${TL:-300} MAXP=${MAXP:-28} NODECAP=${NODECAP:-88} MINFREE=${MINFREE:-2000} PROOFCAP=${PROOFCAP:-250} STUDY=$STUDY \
   setsid nohup taskset -c $CORES bash $T/sched.sh $C/$(basename $J) > $C/sched.log 2>&1 < /dev/null &
 echo $! > $C/sched.pid
 cat $C/sched.pid

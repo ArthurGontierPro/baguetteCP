@@ -535,6 +535,10 @@ let usage () =
   prerr_endline
     "                    (M6-T9, a measurement knob; Search.no_pb). Default on.";
   prerr_endline
+    "  BAGUETTE_PB_GATE=always|auto, BAGUETTE_PB_BUDGET=N, \
+     BAGUETTE_PB_SLACK=level0|true  which conflicts PB analysis is tried on (D-0315, \
+     lib/core/pb_analysis.ml)";
+  prerr_endline
     "  BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo  the .opb rows of an all_different: one";
   prerr_endline
     "                    clause per pair and shared value (pairs), or one at-most-one";
