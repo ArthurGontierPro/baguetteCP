@@ -82,7 +82,7 @@ lib/core/       Baguette_core
                             analyses once fewer than three in four of those that read a row
                             give a row saying more than a clause, never all (one in 65),
                             with a budget of 2 000 terms an analysis (off by default,
-                            M19-config-T20, D-0315)
+                            M19-config-T21, D-0315)
   ladder.ml                 the order-encoding ladder chain AS A ROW, so a PB reason
                             can propagate: lifts a Linear reason onto the ladder rungs
                             that actually carry its strength (M2-L11, D-0028/D-0010)
