@@ -1,7 +1,9 @@
 (* The reification dispatcher: the shared half of every reified constraint, to which an
    author adds three pieces (roadmap M3-T4). Not a propagator family of its own: the
    authors are lib/core/prop/reif_lin_le.ml and lib/core/prop/reif_lin_eq.ml, and their
-   headers carry the consistency level and the proof shape.
+   headers carry the consistency level and the proof shape. The file's second half is
+   the RUNG PIECE (D-0314), the piece both authors use when the condition is one order
+   variable against a constant; it has its own header, below the dispatcher.
 
    A reified constraint is  b <-> C  for a Boolean [b] (the REIFIER) and a condition [C]
    over integer variables. The reifier is an ordinary `var bool`, order-encoded on

@@ -206,11 +206,15 @@ lib/core/       Baguette_core
                             family as Domain submodules (M2-L12)
     reif.ml                 the REIFICATION DISPATCHER: author supplies enforce-hold /
                             enforce-not-hold / entailment; framework does the collapse,
-                            the contrapositive and the polarity (M3-T4, D-0057)
+                            the contrapositive and the polarity (M3-T4, D-0057). Also the
+                            RUNG PIECE the two authors share: a guarded bound of one order
+                            variable as a two-literal clause, doing what Linear does on
+                            the big-M row it replaces (D-0314)
     reif_lin_le.ml          b <-> (sum a x <= c) as two big-M int_lin_le rows; over ONE order
                             variable and a constant, as two CLAUSES over the rung of the
-                            comparison, each pruning one rup (the rung form, D-0314;
-                            BAGUETTE_REIF_ROWS=bigm|clauses)
+                            comparison, propagated by reif.ml's rung pieces with Linear's
+                            prunings and reasons, each pruning one rup (the rung form,
+                            D-0314; BAGUETTE_REIF_ROWS=bigm|clauses)
     reif_lin_eq.ml          int_eq_reif / int_ne_reif, one arg apart (D-0057); the rung form
                             is three clauses over two rungs and no selector (D-0314)
     order_reason.ml         bound-fact chains in the order encoding (D-0010)
