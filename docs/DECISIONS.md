@@ -42540,3 +42540,304 @@ main).
 
 Everything is off unless named. To remove the two switches, the diagnosis line and their tests: `18ea89f5`, `4298e040`
 (activity.ml's diagnosis) and `abb53ef8`. `bench/tuning/fixed/` and this record are the other commits of the branch.
+
+## D-0311  M11-complexity-T22: the 52 complete answers of D-0310 whose check hits the hour. veripb spends 64 to 100 % of its time in the unit propagation of `rup` lines without hints, and what makes that propagation long is the MODEL: a reification against a constant is written as big-M rows over a whole ladder. The same proofs checked against the same models with those rows written as clauses verify (sdn-chain 3 888 s -> 194 s, smelt_2 over 16 h -> 740 s). The 13 SAT answers verify in under 3 s with a solution-only proof. `BAGUETTE_TRACE_POL=1` (new, off) writes a linear pruning over order variables as a `pol` pinned by `ia`: 7 of the 37 distinct OPT instances then verify within the hour on the node (none without), no proof refused, the solver 12 to 126 % slower on them and four answers lost at the 1 200 s limit
+
+**Status**: **MEASUREMENT**, with one switch that is off by default. Recorded 2026-12-02 and 03 (agent-check, branch `wave160-check`, not merged). `lib/core/trace.ml` gains `BAGUETTE_TRACE_POL` (default off, every byte as before: diff lanes 393 of 393 and debug 377 of 377 equal to the reference), `bin/main.ml` its usage lines, `test/unit/test_trace.ml` a test, `test/models/trace_pol_unsat.fzn` a model, and `bench/check/` the scripts. Not `[AUTONOME]`: no default, SPEC sentence or `Explanation.t` changed. The three changes that would raise the verified count are the user's to decide (section 6).
+
+### 1. What ran
+
+| | |
+|---|---|
+| Solver | `make release` of main `a6a30ca7`, md5 `8ec382be4736aec63c862994448da35a` (the plain release build D-0310 names, whose output is the flambda build's byte for byte). With the switch: release `d1750f1b` of this branch (commit `5df900b4`). The release build of the branch before the merge of main is `b6320371`, and on three test models its proofs are those of `d1750f1b` under both values of the switch and those of `8ec382be` with it off |
+| Checker | veripb 3.0.2, `~/.cargo/bin/veripb`, md5 `f122e9ef97a29ae6c3b217b8a7d48cf2` (source `d5644ca4`). For the counters, the same source built with `bench/check/veripb_instr.patch` (timers and counters, no change of behaviour): `4b2fc71f`, `91f3d9fc` and `f88ffa88` under `/scratch/arthur/check/bin/` |
+| Settings | D-0310's: 1 200 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`. veripb under `MemoryMax=64G` with a limit of 4 h for the first wave, 5 400 s or 3 700 s afterwards |
+| Node | fataepyc-06, one job pinned per CPU on CPUs 148 to 176 (the second threads of cores 52 to 80, whose first threads another agent's campaign used), at most 24 jobs at once. A verified proof of the series is checked in about the series' time here (2023_elitserien_handball9 1 236 s, 1 387 s in the series; 2012_fast-food_ff3 2 124 and 2 261; 2020_sdn-chain_d26n600-2 3 452 and 3 158) and the solver is 5 to 15 % slower, so three answers found after 1 045 s in the series are not complete here |
+| Instances | the flattened files of the series, copied from fataepyc-04. The 52 are 39 OPT and 13 SAT, 37 and 13 after removing two repeated files |
+| Volume | 1 683 GB of `.opb` and `.pbp` written under `/scratch/arthur/check/` over the campaigns, 372 GB at the most at once (over the 300 GB asked for during one hour), all deleted. Tables and logs in `/cluster/arthur/baguette-results/check/` |
+
+One mistake to record. `prune.sh` was first called with a relative path to its keep list, read the list as empty and deleted the 74 proofs of the first wave. They were regenerated. The script now refuses a keep list it cannot read.
+
+### 2. The 52, by family
+
+All 52 proofs were regenerated and their lines counted (`bench/check/kinds.awk`, `kinds_base.tsv`). `us per rup to pass` is 3 600 s divided by the number of `rup` lines, the time a line may cost for the check to fit in the hour.
+
+| family | answers | solver s (series) | `.pbp` GB | `.opb` GB | `rup` lines, M | `pol` lines, M | us per rup to pass |
+|---|---|---|---|---|---|---|---|
+| pentominoes (3 names) | 10 SAT | 160 to 719 | 1.9 to 8.8 | 0.03 to 0.18 | 13.6 to 82.8 | 0.0 | 43 to 265 |
+| groupsplitter | 6 OPT | 125 to 1105 | 1.3 to 12.0 | 0.17 to 0.54 | 11.5 to 109.5 | 0.0 to 0.0 | 33 to 314 |
+| ma-path-finding | 5 OPT | 108 to 837 | 1.0 to 8.0 | 1.32 to 6.42 | 6.9 to 55.5 | 0.1 to 2.2 | 65 to 525 |
+| elitserien | 4 OPT | 779 to 1156 | 12.1 to 19.0 | 0.03 | 15.7 to 22.1 | 57.6 to 88.0 | 163 to 230 |
+| is | 4 OPT | 59 to 519 | 1.0 to 5.8 | 0.20 to 0.22 | 0.0 to 0.3 | 0.0 to 0.1 | 12857 to 120000 |
+| sdn-chain | 3 OPT | 54 to 187 | 0.9 to 3.0 | 0.14 to 0.36 | 1.9 to 8.9 | 0.0 to 0.2 | 406 to 1937 |
+| nonogram | 2 SAT | 272 to 522 | 4.8 to 8.8 | 0.02 to 0.04 | 26.8 to 60.2 | 0.0 | 60 to 134 |
+| nside | 2 OPT | 692 to 1051 | 9.3 to 14.9 | 0.16 | 10.5 to 13.1 | 12.8 to 16.2 | 276 to 342 |
+| ship-schedule | 2 OPT | 788 to 795 | 6.8 to 7.5 | 0.01 | 31.0 to 34.4 | 16.0 to 17.8 | 105 to 116 |
+| smelt | 2 OPT | 144 to 361 | 1.1 to 2.4 | 1.13 to 1.15 | 3.9 to 25.5 | 0.9 to 14.3 | 141 to 916 |
+| carpet-cutting | 1 OPT | 710 | 8.5 | 0.08 | 18.3 | 32.2 | 197 |
+| code-generator | 1 OPT | 632 | 5.3 | 0.54 | 36.2 | 10.4 | 100 |
+| community-detection-2021 | 1 OPT | 870 | 16.8 | 0.01 | 2.5 | 0.4 | 1425 |
+| depot-placement | 1 OPT | 1163 | 5.5 | 0.01 | 1.5 | 0.7 | 2447 |
+| fast-food | 1 OPT | 976 | 15.1 | 0.02 | 1.9 | 23.1 | 1872 |
+| mario | 1 OPT | 868 | 8.1 | 0.36 | 0.7 | 56.1 | 5248 |
+| perfect_square | 1 SAT | 964 | 22.9 | 0.00 | 3.2 | 189.9 | 1125 |
+| roster-sickness | 1 OPT | 760 | 2.9 | 0.00 | 0.4 | 0.2 | 8295 |
+| seat-moving | 1 OPT | 1121 | 14.2 | 0.02 | 0.0 | 0.0 | 0 |
+| stable-goods | 1 OPT | 1045 | 9.1 | 0.02 | 33.7 | 10.5 | 107 |
+| sudoku | 1 OPT | 1096 | 13.7 | 0.04 | 7.0 | 116.8 | 517 |
+| travelling-thief | 1 OPT | 1028 | 5.6 | 0.58 | 28.9 | 2.4 | 125 |
+
+The 22 verified answers regenerated beside them (proofs of 0.7 to 22 GB) cost veripb 34 to 6 000 microseconds a `rup` line, median 345 (2013_nonogram_dom_14 34, 2018_seat-moving_sm-15-20-00 80, 2023_elitserien_handball9 301, 2020_sdn-chain_d26n600-2 756, 2012_fast-food_ff3 3 567). Proof size alone does not separate the two groups: 2011_roster_chicroster_dataset_large_20 verifies at 21.9 GB and 2026_sdn-chain_d10n780-7 times out at 0.9 GB. Deletion does not separate them either. Every derived line is deleted in both groups, the live derived database at a `rup` line is 0.01 to 5 M constraints in the 52 and 0.02 to 8.6 M in the verified ones. What separates them is the product of the number of `rup` lines by what one costs, and the second factor is the model's (section 3).
+
+### 3. Where the checker's time goes
+
+**It goes into the unit propagation of `rup` lines that carry no hints.** veripb was built again from its own source at the commit of the binary in use, with timers and counters and no change of behaviour (`bench/check/veripb_instr.patch`).
+
+How veripb 3.0.2 checks `rup C ;`, as read in `veripb-propagator/src/propagation_engine.rs`. Between two lines it keeps a root trail, the unit consequences of the whole database. For a line it adds the negation of C and propagates over EVERY constraint of the database, the model's rows and the live derived lines, until a conflict. A line therefore costs the size of the unit-propagation closure of its negation in the whole database, whatever the length of its own derivation. With hints (`rup C : ~ @a @b ;`) only the named constraints are propagated, on an empty assignment (`veripb-checker/src/rules/rup.rs`), and a `pol` or an `ia` line costs the length of the rows it names.
+
+What the counters say on 32 proofs of the first wave (21 of the 52 and 11 verified ones, the table of section 4):
+
+- The `rup` checks are 75 to 100 % of the checker's time on 29 of them, verified or not. The three exceptions are 2013_radiation_i6-11 (32 %, a verified proof of `pol` lines checked in 117 s), 2016_maximum-dag_31_02 (60 %) and 2026_community-detection-2021 (16 %, where 0.4 M `pol` lines of 30 KB each are the cost).
+- The root trail is almost never rebuilt because a deleted line was the reason of a root literal (0 to 760 rebuilds a proof, under 2 s in all). The order and the moment of the deletions are not a cause.
+- The time is carried by few lines. On the first 100 000 lines of 2020_sdn-chain_d26n600-2 (`bench/check/dur_exp.sh`), 1 % of the `rup` lines are 68 % of the `rup` time and 10 % are 96.5 %. The median line costs 6 microseconds and the costly ones 30 to 96 milliseconds each. They are lines on a variable that hundreds of reified rows mention, for instance a two-literal gap line `~x_ge_6 \/ x_ge_9` at 96 ms. On the first 6 000 lines of 2019_groupsplitter_u6g1pref1 the unit lines of dead table selectors cost 50 to 150 ms each.
+- A solution line is propagated through the whole model too. On 2015_is_jZ9pQqRxJ2 (1.7 M rows, a `soli` line of 48 MB) one solution costs 84 s, and the 18 of them are a third of the check.
+
+### 4. How far over the hour
+
+The first wave on this node, with the instrumented checker and a limit of 4 h. `x` is the time over 3 600 s. A time after `>` is a linear projection from the part of the proof read when the check was stopped.
+
+| instance | series | `.pbp` GB | check s | x | `rup` % | `soli` % | propagations per `rup` | us per `rup` | root trail |
+|---|---|---|---|---|---|---|---|---|---|
+| 2013_radiation_i6-11 | OPT:verified 122 s | 1.67 | 117 | 0.03 | 32 | 0 | 155 | 80 | 7301 |
+| 2022_roster-sickness_large-4 | OPT:verified 278 s | 0.99 | 296 | 0.08 | 85 | 0 | 109 | 2731 | 3175 |
+| 2023_elitserien_handball9 | OPT:verified 1386 s | 3.02 | 1 236 | 0.34 | 87 | 0 | 227 | 233 | 11144 |
+| 2014_ship-schedule_7Ships | OPT:verified 1970 s | 3.28 | 2 019 | 0.56 | 89 | 0 | 58 | 150 | 22618 |
+| 2012_fast-food_ff3 | OPT:verified 2261 s | 3.35 | 2 124 | 0.59 | 90 | 0 | 2814 | 3035 | 26542 |
+| 2016_carpet-cutting_mzn_rnd_test.11 | OPT:verified 1855 s | 1.98 | 2 174 | 0.60 | 94 | 0 | 50 | 578 | 257070 |
+| 2016_maximum-dag_31_02 | OPT:verified 2662 s | 17.13 | 2 824 | 0.78 | 60 | 0 | 204 | 74 | 266 |
+| 2011_depot-placement_ts225_6 | OPT:timeout | 5.53 | 2 836 | 0.79 | 89 | 0 | 2669 | 1714 | 5814 |
+| 2018_seat-moving_sm-15-20-00 | OPT:verified 2274 s | 10.18 | 2 860 | 0.79 | 78 | 0 | 56 | 78 | 3029 |
+| 2012_nonogram_non_awful_3 | SAT:verified 2833 s | 3.20 | 2 915 | 0.81 | 95 | 0 | 213 | 115 | 30696 |
+| 2020_sdn-chain_d26n600-2 | OPT:verified 3157 s | 1.85 | 3 452 | 0.96 | 97 | 0 | 257 | 801 | 20712 |
+| 2026_sdn-chain_d10n780-7 | OPT:timeout | 0.92 | 3 888 | 1.08 | 99 | 0 | - | 2200 | 4285 |
+| 2019_nside_MEDIUM_200_50 | OPT:timeout | 9.35 | 4 161 | 1.16 | 78 | 5 | 49 | 307 | 216660 |
+| 2026_community-detection-2021_rnd_n100_e5000_s100_d70_c4_p90 | OPT:timeout | 16.84 | 4 332 | 1.20 | 16 | 0 | 164 | 268 | 11646 |
+| 2022_sudoku_opt_sudoku_p90 | OPT:timeout | 13.74 | 5 282 | 1.47 | 78 | 0 | 168 | 588 | 20840 |
+| 2013_mario_mario_t_hard_1 | OPT:timeout | 8.14 | 5 957 | 1.65 | 86 | 0 | 4984 | 7465 | 3604 |
+| 2021_seat-moving_sm-20-20-02 | OPT:timeout | 14.17 | 6 301 | 1.75 | 85 | 0 | 81 | 148 | 4918 |
+| 2014_ship-schedule_8ShipsMixed | OPT:timeout | 6.80 | 6 915 | 1.92 | 92 | 0 | 99 | 204 | 18200 |
+| 2011_pentominoes_05 | SAT:timeout | 1.85 | > 6 982 (12 % read at 895 s) (b) | 1.94 | 99 | 0 | - | 457 | 61516 |
+| 2011_nonogram_non_med_3 | SAT:timeout | 4.75 | 7 003 | 1.95 | 97 | 0 | 299 | 254 | 77078 |
+| 2012_fast-food_ff63 | OPT:timeout | 15.05 | 7 798 | 2.17 | 91 | 0 | 2078 | 3669 | 31015 |
+| 2014_elitserien_handball19 | OPT:timeout | 12.12 | 7 965 | 2.21 | 90 | 0 | 284 | 455 | 13846 |
+| 2020_stable-goods_s-d7 | OPT:timeout | 9.10 | 8 877 | 2.47 | 93 | 0 | 193 | 246 | 37664 |
+| 2021_perfect_square_102 | SAT:timeout | 22.95 | 9 473 | 2.63 | 75 | 0 | 1839 | 2230 | 0 |
+| 2015_is_jZ9pQqRxJ2 | OPT:timeout | 1.01 | 11 536 (a) | 3.20 | 88 | 11 | - | 344520 | 889582 |
+| 2022_roster-sickness_large-2 | OPT:timeout | 2.85 | 13 204 | 3.67 | 99 | 0 | 134 | 30128 | 2675 |
+| 2016_carpet-cutting_mzn_rnd_test.02 | OPT:timeout | 8.46 | 13 409 | 3.72 | 95 | 0 | 45 | 694 | 292217 |
+| 2017_ma-path-finding_ins_g16_p10_a10 | OPT:timeout | 1.03 | 14 318 | 3.98 | 99 | 0 | 329 | 2085 | 231623 |
+| 2023_travelling-thief_n10_k15_c5000_l10000_u11000_r49 | OPT:timeout | 5.63 | > 51 197 (28 % read at 14 400 s) | 14.22 | 99 | 0 | 10225 | 7790 | 563510 |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | OPT:timeout | 5.27 | > 64 770 (22 % read at 14 400 s) | 17.99 | 99 | 0 | 328 | 1980 | 443165 |
+| 2014_smelt_smelt_2 | OPT:timeout | 1.15 | > 76 981 (18 % read at 14 400 s) | 21.38 | 99 | 1 | 853 | 8889 | 634 |
+| 2019_groupsplitter_u6g1pref1 | OPT:timeout | 1.34 | > 215 485 (1 % read at 4 122 s) (b) | 59.86 | 100 | 0 | - | 95688 | 83947 |
+
+(a) Another job of mine shared this check's CPU from its 60th minute. At 76 % of the proof it had taken 3 563 s, about 4 700 s projected. (b) Stopped by hand, to free a CPU.
+
+Three classes come out of it and of the baseline checks of section 5.2.
+
+- **Within a quarter of the hour**: 2026_sdn-chain_d10n780-7 (3 888 s), 2019_nside_MEDIUM_200_50 (4 161 s), 2026_community-detection-2021 (4 332 s), and 2011_depot-placement_ts225_6, which verifies here in 2 836 s. The series checked them on a node held at 92 processes.
+- **1.5 to 4 times the hour**: mario, sudoku_opt, seat-moving, ship-schedule, stable-goods, fast-food, elitserien, carpet-cutting, roster-sickness, is, ma-path-finding g16_p10_a10 (verified in 14 318 s), and the SAT answers (nonogram, pentominoes, perfect_square at 1.9 to 2.6).
+- **Ten times and more**: smelt (12 and 21), travelling-thief (14), code-generator (18), groupsplitter (60).
+
+### 5. Candidates
+
+#### 5.1 A SAT answer on a satisfaction model needs only its solution (measured, not implemented)
+
+The 13 SAT answers (pentominoes 10, nonogram 2, perfect_square 1) are proofs of 1.9 to 23 GB that end `sol <assignment> ; conclusion SAT ;`. Nothing before the `sol` line is needed for that conclusion. `bench/check/sat_short.sh` cuts the header, the `sol` line and the three end lines out of the full proof, and `short_check.sh` checks the result. All 13 verify, in 0.06 to 2.6 s, with proofs of 0.4 to 14.6 MB (`sat_short.tsv`, with three verified answers as controls). The control that the checker still judges the answer is the same file with its first solution literal flipped, which veripb refuses 16 times out of 16 on the wording *"falsifies the constraint"*.
+
+It is not implemented because it cannot be done in the files this task may edit. The writer holds an `out_channel` and the standard library cannot truncate a file, and veripb refuses anything after the `end` line (tested). So the short proof has to be written by `bin/main.ml`, which knows the proof's path, in about fifteen lines there and one function in `Writer`. It is also the user's decision, because it changes what a SAT proof contains.
+
+#### 5.2 `BAGUETTE_TRACE_POL=1`: a linear pruning over order variables as a `pol` pinned by `ia` (implemented, off by default)
+
+**What it does.** Off the bits arm a pruning's trace line is a `rup` of its clause, the claim and the negated facts (D-0018, D-0131). The bits arm writes the same clause as a `pol` over the row and the bound lines, pinned by an `ia` (D-0132, D-0270), because unit propagation cannot close it over bits. Under `BAGUETTE_TRACE_POL=1` an entry of an ORDER scope whose explanation is of the linear shape gets the bits arm's rendering too (`Trace.linear_shape`: ONE model row and its `Linear_term`s, or a `Resolve` of such parts and model rows). The line is the same clause, so everything that cites it is unchanged, and the search is the same node for node (2026_sdn-chain_d10n780-7: 19 610 nodes, 2 377 conflicts and the same stdout with and without). What changes for the checker is that it adds two or three rows where it propagated its whole database.
+
+**What it leaves alone, by measurement.** A first version took every shape `Justify.is_bits_derivation` accepts. Under it the model suite (`BAGUETTE_TRACE_POL=1 scripts/run_model_tests.sh`) had 20 failures on 12 models, 8 refused by veripb and 4 by `Justify` itself (exit 2), all of the counting families (gcc, count, circuit, diffn, disjunctive), whose variables are held back from the bits encoding so that they never reach that arm. Restricting the shape to one model row left two models refused (disjunctive_sat and diffn_nonstrict_sat, *"not syntactically implied by the constraint at the hint"* on a capacity row over window indicators, which is a model row with terms in shape and not a unary sum of its variables). Leaving out the entries made under `Store.deriving_ahead` removed them. With the three rules the suite passes under the switch (every model, each also under `--bits-above none`), and a bulk entry keeps its gap lines. An entry explained by `Explanation.clause` (table, regular, the Boolean families, and the reified equality over an order scope, which keeps no row there) keeps its `rup`.
+
+**On the instances of this task.** The 37 distinct OPT instances, solved with the switch and checked by the release veripb with a limit of 3 700 s (5 400 s or 9 000 s for the first twelve), beside the baseline regenerated and checked on the same node. `complete` is an answer within 1 200 s on this node.
+
+| instance | solver s, off | solver s, on | `.pbp` GB, off | on | check, off | check, on |
+|---|---|---|---|---|---|---|
+| 2019_nside_MEDIUM_200_50 | 668 | 661 | 9.35 | 9.99 | 4 161 | **2 305** |
+| 2011_depot-placement_ts225_6 | 1201 | 1201 | 5.53 | 5.24 | 2 836 (not complete) | 2 357 (not complete) |
+| 2026_sdn-chain_d30n600-7 | 124 | 147 | 1.36 | 1.88 | > 3 600 (27 % read) | **2 364** |
+| 2026_sdn-chain_d10n780-7 | 57 | 67 | 0.92 | 1.17 | 3 888 | **2 412** |
+| 2014_ship-schedule_8ShipsMixed | 856 | 919 | 6.80 | 8.08 | 6 915 | **3 218** |
+| 2020_sdn-chain_d30n600-5 | 187 | 236 | 2.96 | 4.49 | > 3 600 (50 % read) | **3 281** |
+| 2014_ship-schedule_8ShipsMixedUnconstr | 757 | 874 | 7.46 | 8.89 | > 3 600 (72 % read) | **3 408** |
+| 2026_community-detection-2021_rnd_n100_e5000_s100_d70_c4_p90 | 1059 | 815 | 16.84 | 16.93 | 4 332 | **3 590** |
+| 2019_nside_HARD_200_50 | 1041 | 1019 | 14.95 | 15.64 | > 3 600 (71 % read) | > 3 700 (85 % read) |
+| 2021_seat-moving_sm-20-20-02 | 1200 | 1200 | 14.17 | 17.74 | 6 301 (not complete) | > 3 700 (83 % read) (not complete) |
+| 2020_stable-goods_s-d7 | 1200 | 1200 | 9.10 | 7.69 | 8 877 (not complete) | > 3 700 (80 % read) (not complete) |
+| 2016_elitserien_handball20 | 836 | 906 | 13.82 | 14.28 | > 3 600 (76 % read) | > 3 700 (78 % read) |
+| 2015_is_jZ9pQqRxJ2 | 63 | 64 | 1.01 | 1.01 | 11 536 | > 3 700 (76 % read) |
+| 2022_sudoku_opt_sudoku_p90 | 1131 | 1109 | 13.74 | 13.74 | 5 282 | > 3 700 (70 % read) |
+| 2013_mario_mario_t_hard_1 | 887 | 984 | 8.14 | 8.18 | 5 957 | 5 516 |
+| 2022_roster-sickness_large-2 | 741 | 744 | 2.85 | 2.86 | 13 204 | > 3 700 (55 % read) |
+| 2014_elitserien_handball14 | 1013 | 1200 | 17.21 | 16.23 | > 3 600 (61 % read) | > 5 400 (79 % read) (not complete) |
+| 2012_fast-food_ff63 | 1063 | 1051 | 15.05 | 15.08 | 7 798 | > 5 400 (72 % read) |
+| 2014_elitserien_handball19 | 774 | 911 | 12.12 | 12.52 | 7 965 | > 5 400 (70 % read) |
+| 2023_elitserien_handball2 | 1017 | 1200 | 19.57 | 18.47 | > 3 600 (65 % read) | > 3 700 (41 % read) (not complete) |
+| 2016_carpet-cutting_mzn_rnd_test.02 | 780 | 850 | 8.46 | 8.66 | 13 409 | > 9 000 (82 % read) |
+| 2015_is_A3PZaPjnUz | 264 | 261 | 3.08 | 3.08 | > 3 600 (27 % read) | > 3 700 (29 % read) |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 103 | 180 | 1.03 | 3.42 | 14 318 | > 9 000 (67 % read) |
+| 2023_travelling-thief_n10_k15_c5000_l10000_u11000_r49 | 1175 | 1201 | 5.63 | 5.88 | > 14 400 (28 % read) | > 3 700 (23 % read) (not complete) |
+| 2025_is_vWQp9idqMs | 531 | 520 | 5.81 | 5.81 | > 3 600 (15 % read) | > 3 700 (15 % read) |
+| 2014_smelt_smelt_4 | 348 | 492 | 2.38 | 4.42 | > 3 600 (8 % read) | > 3 700 (10 % read) |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 611 | 685 | 5.27 | 6.72 | > 14 400 (22 % read) | > 9 000 (25 % read) |
+| 2014_smelt_smelt_2 | 136 | 166 | 1.15 | 1.43 | > 14 400 (18 % read) | > 9 000 (23 % read) |
+| 2019_groupsplitter_u6g1pref1 | 125 | 125 | 1.34 | 1.34 | > 4 122 (1 % read) | > 3 700 (1 % read) |
+| 2017_ma-path-finding_ins_g24_p10_a05 | 242 | 548 | 1.15 | 10.65 | not run | > 3 700 (1 % read) |
+| 2017_ma-path-finding_ins_g16_p10_a20 | 745 | 984 | 6.71 | 15.48 | not run | > 3 700 (1 % read) |
+| 2019_groupsplitter_u9g1pref1 | 303 | 361 | 3.51 | 3.51 | not run | > 3 700 (1 % read) |
+| 2017_ma-path-finding_ins_g16_p20_a20 | 889 | 1202 | 7.95 | 20.60 | not run | > 3 700 (1 % read) (not complete) |
+| 2017_groupsplitter_u12g1pref0 | 651 | 766 | 7.86 | 7.86 | > 3 600 (0 % read) | > 3 700 (0 % read) |
+| 2017_groupsplitter_u5g1pref0 | 134 | 175 | 1.73 | 1.73 | not run | > 3 700 (0 % read) |
+| 2017_groupsplitter_u6g3pref0 | 491 | 681 | 7.88 | 7.99 | not run | > 3 700 (0 % read) |
+| 2025_groupsplitter_u15g1pref2 | 1114 | - | 12.03 | - | not run | - |
+
+Complete and verified within 3 600 s on this node: none of the 37 without the switch, **7** with it (in bold: sdn-chain 3, ship-schedule 2, nside_MEDIUM, community-detection). No proof is refused. Four answers that are complete without the switch are not complete in 1 200 s with it (2014_elitserien_handball14, 2023_elitserien_handball2, 2017_ma-path-finding g16_p20_a20, 2023_travelling-thief), and the families the switch does not reach (groupsplitter's table lines, the reified equalities of ma-path and smelt) stay where they were. `not run` is a baseline skipped because another instance of its family is tens of times over the hour.
+
+**On the held-out set** (`bench/tuning/heldout.lst`, its first 60 instances by a stride of three in eight, 300 s, a complete answer checked with a limit of 3 600 s, arms off, on, off again; `bench/check/ho.sh`, `ho_table.py`).
+
+| arm | verified | check timeout | not complete in 300 s | on the 22 verified in every arm: check s | solver s | proof GB |
+|---|---|---|---|---|---|---|
+| off | 22 | 2 | 36 | 2 706 | 1 228 | 15.6 |
+| on | 22 | 1 | 37 | 2 553 (0.943) | 1 149 (0.936) | 16.1 (1.032) |
+| off again | 22 | 2 | 36 | 2 757 (1.019) | 1 252 (1.020) | 15.6 (1.000) |
+
+No proof is refused in any arm. On the 16 checks of 10 s or more the ratio on / off of the checker's time has median 1.00, quartiles 0.86 and 1.03, extremes 0.61 and 1.04, where off again / off has median 1.00, quartiles 0.98 and 1.13, extremes 0.87 and 1.30. The sums differ by less than the two off arms differ from each other, so on this set the switch is inside the noise for the checker and for the solver, and it adds 3 % to the proofs. One status changes: 2017_ma-path-finding_ins_g24_p10_a05 is complete in 300 s without the switch (its check then hits the hour) and not complete with it.
+
+**What it costs.** The solver writes two or three lines where it wrote one, and forces an explanation it otherwise leaves deferred. On the instances above its time grows by 12 to 126 % where the switch applies (code-generator 611 s to 685 s, sdn-chain d10n780-7 57 s to 67 s, smelt_2 136 s to 166 s, ma-path g16_p10_a10 103 s to 180 s, g24_p10_a05 242 s to 548 s) and the proof by up to nine times (sdn-chain 0.92 GB to 1.17 GB, ma-path g24_p10_a05 1.15 GB to 10.65 GB). That is how four answers found after 889 s or more are lost above.
+
+#### 5.3 Hints, as an upper bound (measured on veripb's own elaboration)
+
+`veripb -e` rewrites a proof with the ids each `rup` used. Checking that elaboration is the cost of the same lines WITH hints. `bench/check/elab_exp.sh` does it on a prefix of a proof closed after N lines, which veripb accepts because every line of a baguette proof stands on its own. `cone` is the elaboration with each `rup` that no later line cites, and that was deleted in the prefix, replaced by a trivial line (`elab_trim.py`, whose id rule is checked against every `del id` of the original), and `cone, no hints` the same without the hint lists.
+
+| prefix | plain s | hints s | cone s | cone, no hints s | hints per `rup` | of which model rows | `rup` lines never cited |
+|---|---|---|---|---|---|---|---|
+| 2011_nonogram_non_med_3, first 200 000 lines | 8.7 | 3.3 | 3.3 | 8.5 | 63.0 | 100.0 % | 0.0 % |
+| 2020_sdn-chain_d26n600-2, first 100 000 lines | 52.6 | 1.9 | 1.9 | 37.0 | 16.4 | 99.0 % | 47.9 % |
+| 2019_groupsplitter_u6g1pref1, first 6 000 lines | 63.6 | 9.3 | 9.1 | 57.2 | 5305.4 | 99.9 % | 0.0 % |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p, first 100 000 lines | 14.4 | 7.2 | 7.3 | 15.0 | 80.7 | 99.8 % | 0.0 % |
+| 2014_smelt_smelt_2, first 150 000 lines | 524.6 | 14.6 | 13.5 | 339.5 | 218.8 | 99.8 % | 39.7 % |
+| 2011_pentominoes_05, first 400 000 lines | 97.1 | 7.5 | - | - | 93.8 | - | - |
+
+Hints divide the checker's time by 2 to 36 on these prefixes, and writing only the lines a later line needs saves 30 % where half of them are not needed. Neither can be produced by the proof layer alone. A trace line is written from the FACTS of a pruning (`Reason`), and the rows it rests on are named only by the explanations of the linear family. `table`, `regular`, the Boolean clause families and the reified equality over an order scope explain themselves by `Explanation.clause`, the literals alone. Hints need each propagator to name its rows, and a trace limited to the lines a conflict rests on needs every reason to be complete, which D-0288 found false for one family (a hole read by another propagator).
+
+#### 5.4 Hints without the propagators (measured, rejected)
+
+`bench/check/hint_add.py` adds to each `rup` line the constraints a rule that knows nothing of the solver can find (the model rows of the line's less frequent variables, the ladders of its order variables, the recent derived clauses on neighbouring variables), and keeps them only when its own replay of veripb's hinted loop closes. veripb accepts every proof it writes. On the sdn-chain prefix it hints 91 % of the lines with 12.6 ids each, and the check goes from 52.6 s to 43.0 s where veripb's own hints give 1.9 s. The lines it cannot hint are the ones that carry the time.
+
+#### 5.5 The rows of a reification against a constant (measured on the proofs as they are, not implemented)
+
+The costly lines of section 3 are costly because of what the MODEL holds. `bench/check/opb_census.sh` reads a model file written under `--proof-comments`.
+
+| instance | `.opb` MB | rows | terms, M | share of the terms in rows of over 50 terms | what the long rows are |
+|---|---|---|---|---|---|
+| 2014_smelt_smelt_2 | 1142 | 351 271 | 40.8 | 98.3 % | `x - M b <= c` and `x + M b <= c` (`int_le_reif`), 1 001 terms each |
+| 2026_sdn-chain_d10n780-7 | 366 | 111 094 | 13.6 | 98.0 % | `x - M $ne - M b <= c` pairs and `x + M b <= c` (reified equality and disequality) |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 1365 | 937 646 | 43.4 | 94.4 % | reified equality and disequality pairs |
+| 2012_fast-food_ff63 | 18 | 24 988 | 0.6 | 82.8 % | differences of two variables (not a reification) |
+| 2014_ship-schedule_8ShipsMixed | 14 | 33 629 | 0.4 | 78.0 % | `x + M b <= c` |
+| 2013_mario_mario_t_hard_1 | 368 | 1 163 826 | 12.7 | 67.6 % | `$ne` pairs with two variables, and reified rows |
+| 2023_travelling-thief_n10_k15_c5000_l10000_u11000_r49 | 591 | 2 937 871 | 17.6 | 66.1 % | `$ne` pairs of `int_ne_reif` |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 606 | 1 805 506 | 17.5 | 66.1 % | `x + M b <= c` and two-variable reified rows |
+| 2015_is_jZ9pQqRxJ2 | 207 | 1 711 546 | 5.8 | 40.7 % | the two objective rows (1.2 M terms each) |
+| 2011_pentominoes_05 | 27 | 231 174 | 0.8 | 20.0 % | ladders |
+| 2019_nside_MEDIUM_200_50 | 201 | 712 803 | 5.0 | 13.7 % | sums of several variables |
+| 2019_groupsplitter_u6g1pref1 | 210 | 865 632 | 7.1 | 11.9 % | the objective over its bits |
+| 2022_roster-sickness_large-2 | 1 | 4 188 | 0.0 | 10.1 % | one objective row of 913 terms |
+| 2016_carpet-cutting_mzn_rnd_test.02 | 106 | 361 537 | 2.6 | 10.0 % | sums of several variables |
+| 2014_elitserien_handball19 | 30 | 189 271 | 0.9 | 2.4 % | none to speak of |
+| 2020_stable-goods_s-d7 | 23 | 133 083 | 0.7 | 1.2 % | none to speak of |
+
+The long rows are the big-M rows of `int_le_reif`, `int_eq_reif` and `int_ne_reif`, and in these models the comparison is with a CONSTANT in nearly every one (smelt_2: 20 000 `int_le_reif` of 20 000; sdn-chain d10n780-7: 8 631 `int_eq_reif` of 8 631 and 1 562 `int_ne_reif` of 1 562; ma-path g16_p10_a10: 92 980 of 92 980 and 46 560 of 46 560; code-generator: 35 662 `int_le_reif` of 35 662, 5 400 `int_eq_reif` of 6 766, 2 661 `int_ne_reif` of 2 661; travelling-thief: 17 460 `int_ne_reif` of 17 460). Over the order encoding each such row is written over the WHOLE ladder of the variable. `int_eq_reif(x, 3, b)` with x in 1..10 is four rows of ten or eleven terms, for instance `+1 ~x_ge_2 ... +1 ~x_ge_10 +7 ~b_ge_1 >= 7`, which under the ladder says no more than the clause `~b \/ ~x_ge_4`. A variable of width w with a reifier per value (sdn-chain's `X_INTRODUCED_5_` in 1..750 has 741 `int_eq_reif`) costs 4 w rows of w terms, and every propagation on one of its rungs visits them all.
+
+`bench/check/opb_clausify.py` rewrites each such row, id for id, as the clause it is equivalent to under the ladder rows (its guards and the one rung its degree singles out), and leaves every other row and the proof as they are. No `pol` line of these proofs cites a rewritten row. veripb then checks the SAME proof against the rewritten model (`clausify_exp.sh`).
+
+| instance | rows rewritten | model terms, M | check with the model as written | check with the clauses | verdict |
+|---|---|---|---|---|---|
+| 2026_sdn-chain_d10n780-7 | 17 893 | 13.6 -> 0.3 | 3 888 | **194** | VERIFIED |
+| 2014_smelt_smelt_2 | 40 000 | 40.8 -> 0.9 | > 14 400 (18 % read) | **740** | VERIFIED |
+| 2020_sdn-chain_d30n600-5 | 6 994 | 5.1 -> 1.0 | > 3 600 (50 % read) | **2 078** | VERIFIED |
+| 2011_depot-placement_ts225_6 | 673 | 0.5 -> 0.5 | 2 836 | **2 677** | VERIFIED |
+| 2014_ship-schedule_8ShipsMixed | 3 524 | 0.4 -> 0.2 | 6 915 | **2 694** | VERIFIED |
+| 2021_seat-moving_sm-20-20-02 | 9 521 | 0.7 -> 0.4 | 6 301 | **2 755** | VERIFIED |
+| 2014_ship-schedule_8ShipsMixedUnconstr | 3 524 | 0.4 -> 0.2 | > 3 600 (72 % read) | **2 853** | VERIFIED |
+| 2022_sudoku_opt_sudoku_p90 | 22 332 | 1.3 -> 0.8 | 5 282 | **2 873** | VERIFIED |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 175 900 | 43.4 -> 3.1 | 14 318 | **3 384** | VERIFIED |
+| 2014_smelt_smelt_4 | 39 998 | 41.3 -> 1.3 | > 3 600 (8 % read) | > 3 700 (99 % read) | stopped at its limit |
+| 2013_mario_mario_t_hard_1 | 39 900 | 12.7 -> 8.8 | 5 957 | > 3 700 (93 % read) | stopped at its limit |
+| 2026_community-detection-2021_rnd_n100_e5000_s100_d70_c4_p90 | 1 | 0.3 -> 0.3 | 4 332 | > 3 700 (86 % read) | stopped at its limit |
+| 2014_elitserien_handball19 | 13 744 | 0.9 -> 0.7 | 7 965 | > 3 700 (78 % read) | stopped at its limit |
+| 2015_is_jZ9pQqRxJ2 | 521 | 5.8 -> 5.8 | 11 536 | > 3 700 (76 % read) | stopped at its limit |
+| 2019_nside_HARD_200_50 | 43 | 5.0 -> 5.0 | > 3 600 (71 % read) | > 3 700 (75 % read) | stopped at its limit |
+| 2020_stable-goods_s-d7 | 8 832 | 0.7 -> 0.6 | 8 877 | > 3 700 (66 % read) | stopped at its limit |
+| 2017_ma-path-finding_ins_g24_p10_a05 | 384 410 | 204.4 -> 5.7 | not run | > 3 700 (43 % read) | stopped at its limit |
+| 2026_sdn-chain_d30n600-7 | 16 202 | 11.6 -> 2.0 | > 3 600 (27 % read) | > 3 700 (38 % read) | stopped at its limit |
+| 2023_travelling-thief_n10_k15_c5000_l10000_u11000_r49 | 69 552 | 17.6 -> 8.9 | > 14 400 (28 % read) | > 3 700 (24 % read) | stopped at its limit |
+| 2015_is_A3PZaPjnUz | 508 | 5.6 -> 5.6 | > 3 600 (27 % read) | > 3 700 (18 % read) | stopped at its limit |
+| 2025_is_vWQp9idqMs | 627 | 6.1 -> 6.1 | > 3 600 (15 % read) | > 3 700 (13 % read) | stopped at its limit |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 31 208 | 17.5 -> 13.6 | > 14 400 (22 % read) | > 3 700 (10 % read) | stopped at its limit |
+| 2017_ma-path-finding_ins_g16_p10_a20 | 407 339 | 102.4 -> 9.1 | not run | > 3 700 (6 % read) | stopped at its limit |
+| 2017_ma-path-finding_ins_g16_p20_a20 | 361 600 | 81.4 -> 8.0 | not run | > 3 700 (4 % read) | stopped at its limit |
+| 2012_fast-food_ff63 | 0 | 0.6 | 7 798 | - | no row to rewrite |
+| 2016_carpet-cutting_mzn_rnd_test.02 | 0 | 2.6 | 13 409 | - | no row to rewrite |
+| 2019_groupsplitter_u6g1pref1 | 0 | 7.1 | > 4 122 (1 % read) | - | no row to rewrite |
+| 2019_nside_MEDIUM_200_50 | 0 | 5.0 | 4 161 | - | no row to rewrite |
+| 2022_roster-sickness_large-2 | 0 | 0.0 | 13 204 | - | no row to rewrite |
+
+Of the 24 instances that have such rows, **9 proofs verify within the hour as they are** (7 of them complete answers on this node, and depot-placement and seat-moving, whose solver runs passed 1 200 s here), where none did against the model as written. 2014_smelt_smelt_4 is at 99 % of its proof at 3 700 s and mario at 93 %. Five instances have no such row. The ones that stay far are ma-path-finding's larger instances, code-generator and travelling-thief, whose long rows are reifications between TWO variables, and the `is` family, whose cost is its solution lines and its two objective rows of 1.2 M terms.
+
+This is a measurement of an encoding on proofs that exist. Doing it is a change of `lib/flatzinc/compile.ml` (the rows of a reification whose other side is a constant, over an order variable, as clauses over the one or two rungs concerned, propagated by the clause propagator) and of the normative section 3 of PROOF-FORMAT. It would also shrink the model the SOLVER carries by the same factor (sdn-chain 366 MB of `.opb` to about 10, smelt_2 1 140 MB to about 25).
+
+#### 5.6 Solution lines with the boundary rungs only (measured, rejected)
+
+A `soli` line names every rung of every order variable. `bench/check/soli_trim.py` keeps the highest true rung and the lowest false one of each variable, which the ladder rows complete. On 2015_is_jZ9pQqRxJ2 up to its fourth solution the proof goes from 236 MB to 46 MB (1.7 M literals a line to 3 075) and veripb still verifies it, but its solution lines cost 266 s where they cost 207 s and the whole check 621 s where it took 509 s. The checker's time on a solution is the propagation through the model, whoever supplies the literals.
+
+#### 5.7 Things that are not the cause
+
+- **Deletions.** Every derived line of these proofs is deleted, level by level, and the checker's root trail is not rebuilt by those deletions (section 3). Deleting more, earlier or in another order has nothing to gain.
+- **Proof size and `pol` lines.** Outside community-detection the `pol` and `ia` lines are a small part of the time even where they are most of the bytes (2021_perfect_square_102: 190 M `pol` lines and 3.2 M `rup` lines, 75 % of the time in the `rup` lines).
+- **The ladders of the order encoding.** They are binary clauses, the cheapest rows for the checker. The cost comes from long rows over all the rungs of a variable (section 5.5), which the ladder makes redundant.
+
+### 6. Options for the user
+
+| | option | what it takes | measured here | on the 52 | cost and risk |
+|---|---|---|---|---|---|
+| A | a SAT answer of a satisfaction model writes a solution-only proof | about 15 lines in `bin/main.ml`, one function in `Writer`, behind a switch first | 13 of 13 verify in under 3 s, a flipped solution refused 16 times of 16 | +13 | the proof of a SAT answer no longer holds the search, which `conclusion SAT` never used. Proofs of GB become MB |
+| B | a reification against a constant over an order variable is written as clauses over its rungs | `compile.ml` (the rows, and the clause propagator in place of the big-M pair), PROOF-FORMAT section 3 | the same proofs against the rewritten models: 9 of 24 verify within the hour (sdn-chain 3 888 s to 194 s, smelt_2 over 16 h to 740 s) | +7 to +9 of the 39, before any effect on the solver | a normative encoding sentence. The search can change (other rows, other explanations). The model shrinks by 2 to 47 times, which should serve the solver's memory and time as well |
+| C | `BAGUETTE_TRACE_POL` on by default | one default | 7 of 37 within the hour, held-out set inside the noise, no proof refused | +7, of which 5 are also gained by B | the solver 12 to 126 % slower where it applies, four answers lost at 1 200 s, proofs up to nine times larger |
+| D | hints named by the propagators | every family's explanation names its rows, `Writer.rup` takes a hint list | upper bound on prefixes: the checker 2.6 to 36 times faster | unknown, the only lever for table (groupsplitter 6) and regular | a hint list that misses a row is a REFUSED proof. Every family has to be done and gated |
+| E | the trace writes only the lines a conflict rests on | `trace.ml` and complete reasons in every propagator | 40 to 48 % of the `rup` lines not needed on two prefixes, 30 % of the time | unknown | D-0288's failure, a reason that omits what it read |
+| F | nothing in baguette, the checker's limit at two hours | the series' settings | of the 37 OPT, 8 end within 7 200 s on this node and 5 more are projected to | about +13 OPT, and the SAT answers, which are at 1.9 to 2.6 | the series lasts longer, and nothing is learned |
+| G | report to the VeriPB authors | the two findings of section 3 with a proof each | | | none |
+
+**Recommendation.** A and B. A is small, certain and worth 13 answers. B removes the cause for the reified families, on the solver's side as well, and it is the only option measured that turns a proof 16 hours from verified into one verified in 12 minutes. C stays off: B gains most of what it gains without slowing the solver, and what remains (nside, community-detection) is two answers against four lost. D is the next task after B, for table and regular, and E waits for D-0288's reasons to be complete.
+
+### 7. Checks, and how to revert
+
+In the worktree, on the branch after the merge of main at `2c2bf71a` (D-0309), head `357cb819`: dev build `e2cc4a4a`, release build `6d8a065b`. Before that merge the release build was `b6320371`, whose proofs are those of `d1750f1b` under both values of the switch and those of main's `8ec382be` with it off, on three test models. The campaigns ran before the merge.
+
+| check | verdict |
+|---|---|
+| `scripts/check_fmt.sh` | 0 |
+| `python3 scripts/check_test_widths.py` | 0, no wide declared domain |
+| `dune runtest --root . --force` under `ulimit -v 4000000` | rc 0, 6 611 ok, 0 FAIL, peak RSS 180 MB. The seven new checks of `test_trace.ml` (D-0311) are among them |
+| `dune build --root . bin/ && ./scripts/run_model_tests.sh` | 0, every model, the new `trace_pol_unsat` among them |
+| the same under `BAGUETTE_TRACE_POL=1` | 0, every proof verified |
+| `scripts/check_determinism.sh` | 0 |
+| `scripts/diff_lane.sh --tier all` | 393 of 393 runs equal the reference |
+| `scripts/diff_lane.sh --tier all --debug` | 377 of 377 runs equal the reference |
+
+**Revert.** Nothing changes with the switch off. `git revert` of the commits of `wave160-check` that touch `lib/core/trace.ml`, `bin/main.ml`, `test/unit/test_trace.ml` and `test/models/trace_pol_unsat.fzn` removes the switch, and `bench/check/` can stay or go with them.
