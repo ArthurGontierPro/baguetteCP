@@ -572,6 +572,17 @@ let usage () =
     "                    is a rup (D-0311): the checker does not search for it. Same";
   prerr_endline "                    search, larger proof. Default off.";
   prerr_endline
+    "  BAGUETTE_SAT_PROOF=solution|full  the proof of a SATISFIABLE answer (D-0313).";
+  prerr_endline
+    "                    solution (default): the header, the solution and the conclusion,";
+  prerr_endline
+    "                    which is all `conclusion SAT` rests on; the search's lines are";
+  prerr_endline
+    "                    cut from the file at the end. full: every line, as before, to";
+  prerr_endline
+    "                    debug a derivation. Optimisation, UNSAT, a stopped run and --e2e";
+  prerr_endline "                    always write the full proof.";
+  prerr_endline
     "  BAGUETTE_MINIMISE=off|root|local|rec|rec-nofilter  which minimisation rules";
   prerr_endline "                    trim a learned clause (D-0241). Default off.";
   prerr_endline
@@ -599,8 +610,8 @@ let usage () =
   prerr_endline
     "                    between restarts (D-0303); lns2 draws them from the search's";
   prerr_endline
-    "                    variables, 30 conflicts each (D-0307). Off by default, no proof \
-     rule.";
+    "                    variables, 30 conflicts each (D-0307). Default lns2 (D-0312);";
+  prerr_endline "                    off is the search without the guide. No proof rule.";
   prerr_endline
     "  BAGUETTE_ACTIVITY_VARS=all|search  search: the activity order ranks the search";
   prerr_endline
@@ -1325,6 +1336,23 @@ let open_proof_channel opts =
   | _ when opts.no_proof -> open_out Filename.null
   | Some prefix -> open_out (prefix ^ ".pbp")
   | None -> invalid_arg "open_proof_channel: no prefix outside --no-proof"
+
+(* D-0313: what the proof of a SATISFIABLE answer holds. `solution` (the default): the
+   header, the `sol` line and the three end lines, the search's lines cut away at the
+   conclusion ([Writer.solution_only]), because `conclusion SAT` is checked against the
+   solution alone. `full`: every line the search wrote, as before D-0313, for debugging a
+   derivation on a model that happens to be satisfiable. Anything else fails with exit
+   2. Under --e2e the proof is always full: it is checked against cake_pb_cp's .opb through
+   the prefix that derives baguette's rows from it. *)
+let sat_proof_solution_only () =
+  match Sys.getenv_opt "BAGUETTE_SAT_PROOF" with
+  | None | Some "solution" -> true
+  | Some "full" -> false
+  | Some v ->
+      prerr_endline
+        (Printf.sprintf
+           "baguette: BAGUETTE_SAT_PROOF=%S is not a setting. Use solution or full." v);
+      exit 2
 
 let audit_enabled () =
   (* The I-X2 audit: every constraint id the writer mints is deleted exactly once,
@@ -2295,6 +2323,14 @@ let solve opts (m : Model.t) =
            line (D-0172). With no line ever written there is nothing to share, so under
            --no-proof a build is not hash-consed, nor given an identity, at all. *)
         if opts.no_proof then Baguette_core.Explanation.set_hashcons false;
+        (* D-0313: the proof of a SAT answer is cut back to its solution. Only
+           [Search.solve] concludes [Sat], so an optimisation, a refutation and a stopped
+           run are untouched. *)
+        if (not opts.no_proof) && (not opts.e2e) && sat_proof_solution_only () then
+          Writer.solution_only writer ~truncate:(fun n ->
+              match Unix.ftruncate (Unix.descr_of_out_channel proof_oc) n with
+              | () -> true
+              | exception Unix.Unix_error _ -> false);
         (* D-0263: the .opb is complete, so a stop by the deadline here ENDS the proof,
            which is a valid prefix ([Deadline.tick] runs between two lines). *)
         (try Encoding.start_proof encoding writer
