@@ -9937,7 +9937,7 @@ let test_table_veripb () =
       { c with Baguette_proof.Encoding.bits_above = saved })
 
 (* ------------------------------------------------------------------------------
-   D-0314 (M11-complexity-T23): the RUNG FORM of a reification
+   D-0314 (M11-complexity-T24): the RUNG FORM of a reification
 
    A reification of ONE order variable against a constant is written in the .opb as two
    or three clauses over the rungs of the comparison (BAGUETTE_REIF_ROWS=clauses) in

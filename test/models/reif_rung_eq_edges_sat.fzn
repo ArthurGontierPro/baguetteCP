@@ -1,4 +1,4 @@
-% M11-complexity-T23 (D-0314): the rung form at the edges of the declared domain, where
+% M11-complexity-T24 (D-0314): the rung form at the edges of the declared domain, where
 % a rung literal does not exist and the clause loses it. e <-> x = 4 (the maximum, so
 % e <-> x_ge_4: two clauses), n <-> x <> 0 (the minimum, so n <-> x_ge_1), and
 % m <-> y <= 2 in the interior of y. x <= y - 2 leaves x in 0..1.

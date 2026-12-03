@@ -1,4 +1,4 @@
-% M11-complexity-T23 (D-0314): a reification of ONE variable against a constant, the
+% M11-complexity-T24 (D-0314): a reification of ONE variable against a constant, the
 % rung form. b <-> x <= 2 with b forced true and x >= 3. Under BAGUETTE_REIF_ROWS=clauses
 % and the order encoding (x is held there by the all_different) the .opb holds the two
 % clauses ~b \/ ~x_ge_3 and b \/ x_ge_3 in place of two big-M rows, and enforce-hold is

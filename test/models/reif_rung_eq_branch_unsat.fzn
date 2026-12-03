@@ -1,4 +1,4 @@
-% M11-complexity-T23 (D-0314): the rung form of int_eq_reif and int_ne_reif under search.
+% M11-complexity-T24 (D-0314): the rung form of int_eq_reif and int_ne_reif under search.
 % e <-> x = 2, f <-> x = 3, g <-> y = 2 and h <-> y <> 3, each one variable against a
 % constant, so each is three clauses over two rungs when the variable is on the order
 % encoding (the all_different holds x and y there). The five Boolean clauses say

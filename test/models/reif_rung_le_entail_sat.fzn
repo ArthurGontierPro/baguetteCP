@@ -1,4 +1,4 @@
-% M11-complexity-T23 (D-0314): the rung form's entailment, both ways. b <-> x <= 2 with
+% M11-complexity-T24 (D-0314): the rung form's entailment, both ways. b <-> x <= 2 with
 % x <= 1 pushes b true (the clause b \/ x_ge_3), and c <-> 4 <= x, which is x >= 4 read
 % from a constant on the left, is pushed false by the same bound (the clause
 % ~c \/ x_ge_4).

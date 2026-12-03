@@ -1,4 +1,4 @@
-% M11-complexity-T23 (D-0314): the rung form's enforce-not-hold, and coefficients other
+% M11-complexity-T24 (D-0314): the rung form's enforce-not-hold, and coefficients other
 % than 1. b <-> 2 x <= 5 is b <-> x <= 2, and b false forces x >= 3. c <-> -3 x <= -10
 % is c <-> x >= 4 (the ceiling of 10 / 3), and c false forces x <= 3. So x = 3.
 var 0..5: x :: output_var;

@@ -42842,7 +42842,7 @@ In the worktree, on the branch after the merge of main at `2c2bf71a` (D-0309), h
 
 **Revert.** Nothing changes with the switch off. `git revert` of the commits of `wave160-check` that touch `lib/core/trace.ml`, `bin/main.ml`, `test/unit/test_trace.ml` and `test/models/trace_pol_unsat.fzn` removes the switch, and `bench/check/` can stay or go with them.
 
-## D-0314  M11-complexity-T23: a reification of one order variable against a constant is written as clauses over the rungs of the comparison (D-0311, option B), behind `BAGUETTE_REIF_ROWS=bigm|clauses`
+## D-0314  M11-complexity-T24: a reification of one order variable against a constant is written as clauses over the rungs of the comparison (D-0311, option B), behind `BAGUETTE_REIF_ROWS=bigm|clauses`
 
 **Status**: design, implementation and the rule for the default, sections 1 to 6, written 2026-12-03 before the measurements (agent-reif, branch `wave162-reif`). The measurements and the decision follow from section 7.
 

@@ -1,4 +1,4 @@
-% M11-complexity-T23 (D-0314): the rung form's entailing half. e <-> x = 2, with x fixed
+% M11-complexity-T24 (D-0314): the rung form's entailing half. e <-> x = 2, with x fixed
 % at 2 by two unit rows and e forced false: the nogood ~x_ge_2 \/ x_ge_3 \/ e is the NE
 % clause itself.
 var 0..4: x :: output_var;
