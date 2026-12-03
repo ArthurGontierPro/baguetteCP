@@ -23,6 +23,8 @@ of it to every session and stopping at a broken line before it even reached the 
 | M19-config: PB conflict analysis that costs almost nothing where it does not help and stays where it is needed (D-0315; the user, 2026-12-03: the codes-cp instances need PB explanations) | lib/core/pb_analysis.ml, lib/core/reduce.ml, lib/core/learn.ml (the call into PB analysis only), lib/core/counters.ml, test/unit/test_analysis.ml and test_learn.ml, test/models/ (new), bench/tuning/ (new scripts), docs/DECISIONS.md, docs/ROADMAP.md; NOT bin/main.ml beyond one usage line, NOT search.ml, guide.ml, compile.ml, reif*.ml | agent-pb (worktree /scratch/arthur/wt-pb, wave163-pb) | 2026-12-03 |
 | M25-gap-T2: the standing optimisation cycle on the ledger's top rows (D-0317 to D-0319, one record per cycle); first rows black-hole, open_stacks, nonogram (more nodes than Chuffed) | bench/gap/LEDGER.md, docs/DECISIONS.md, docs/ROADMAP.md (M25 rows), and per cycle the files it names in a note under this table before editing; NOT pb_analysis.ml, reduce.ml, learn.ml (agent-pb), NOT compile.ml, reif*.ml, PROOF-FORMAT section 3 (agent-reif) | agent-cycle (worktree /scratch/arthur/wt-cycle, wave165-cycle) | 2026-12-03 |
 
+agent-cycle, cycle 1 (D-0317, black-hole, 2026-12-03): lib/core/prop/table.ml, test/unit/test_prop.ml (table scenes only), test/models/ (new table models), bench/gap/LEDGER.md, docs/DECISIONS.md, docs/REFERENCES.md, docs/ROADMAP.md (M25 rows).
+
 ## Cross-session requests
 
 ### 2026-11-30 (laptop-spec, from the user): FOR THE ORCHESTRATOR
