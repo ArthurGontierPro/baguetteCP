@@ -134,6 +134,14 @@ type verdict =
   | No_conclusion
 
 val conclusion : ?output:string -> ?audit:bool -> t -> verdict -> unit
+
+(* D-0313: from now on [conclusion t (Sat _)] cuts the proof back to the end of its
+   header before writing `sol`, since `conclusion SAT` rests on that line alone.
+   [truncate n] shortens the file under the writer's channel to [n] bytes
+   ([Unix.ftruncate]; this library does not link [unix]) and says whether it could: on
+   [false] nothing is cut. No other verdict cuts, nor does a proof whose header is an
+   [--e2e] prefix. Not called, the writer keeps every line. *)
+val solution_only : t -> truncate:(int -> bool) -> unit
 val interrupted_verdict : t -> verdict
 val set_stop_verdict : t -> (unit -> stop_verdict) -> unit
 val has_incumbent : t -> bool

@@ -4717,6 +4717,192 @@ let test_d0295_cli_table () =
             "  in the table, not the usage: %s\n  in the usage, not the table: %s\n"
             (String.concat " " missing) (String.concat " " extra)
 
+(* D-0313: the proof of a SATISFIABLE answer is its solution, through the CLI.
+
+   - A satisfiable model that needs search (four pairwise different variables and one
+     linear equation): by default the .pbp is the header, `sol`, and the three end lines,
+     and the checker says VERIFIED SATISFIABLE. Under BAGUETTE_SAT_PROOF=full the search's
+     lines are there, the proof verifies too, stdout is the same, and the two files agree
+     on their header and on their last four lines, so the short proof is the full one
+     with the derivation cut out.
+   - THE JUDGEMENT IS STILL MADE. The short proof with the first literal of its `sol`
+     line flipped is REFUSED at that line with the checker's own wording for a wrong
+     solution. Flipping one bit moves one variable by one, which the linear equation
+     (every coefficient non-zero) does not survive, so the flipped line is a wrong
+     solution whichever one the search found.
+   - What must NOT be cut is not cut: a refutation, an optimisation, a run stopped before
+     a solution (BAGUETTE_NODE_LIMIT) and --e2e each write the same .pbp under both
+     settings, and the first two hold a derivation line.
+   - A value that is not a setting is refused with exit 2. *)
+let test_d0313_sat_solution_only () =
+  match m9_binary () with
+  | None ->
+      incr failures;
+      print_endline "FAIL D-0313: bin/main.exe was not found above the test's cwd"
+  | Some binary ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0313" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let write name text =
+        let oc = open_out (Filename.concat dir name) in
+        output_string oc text;
+        close_out oc
+      in
+      let decls =
+        "var 1..4: a :: output_var;\n\
+         var 1..4: b :: output_var;\n\
+         var 1..4: c :: output_var;\n\
+         var 1..4: d :: output_var;\n\
+         constraint int_ne(a, b);\n\
+         constraint int_ne(a, c);\n\
+         constraint int_ne(a, d);\n\
+         constraint int_ne(b, c);\n\
+         constraint int_ne(b, d);\n\
+         constraint int_ne(c, d);\n"
+      in
+      write "sat.fzn"
+        (decls
+       ^ "constraint int_lin_eq([1, 2, 3, 4], [a, b, c, d], 24);\nsolve satisfy;\n");
+      write "unsat.fzn"
+        (decls
+       ^ "constraint int_lin_eq([1, 2, 3, 4], [a, b, c, d], 31);\nsolve satisfy;\n");
+      write "opt.fzn"
+        (decls
+       ^ "var 10..40: o :: output_var;\n\
+          constraint int_lin_eq([1, 2, 3, 4, -1], [a, b, c, d, o], 0);\n\
+          solve minimize o;\n");
+      let run ?(env = "") model flags pre =
+        let rc =
+          Sys.command
+            (Printf.sprintf "cd %s && %s %s %s %s --proof %s > %s.out 2> %s.err"
+               (Filename.quote dir) env (Filename.quote binary) model flags pre pre pre)
+        in
+        let file ext = read_file (Filename.concat dir (pre ^ ext)) in
+        (rc, file ".out", file ".pbp")
+      in
+      let lines s = List.filter (fun l -> l <> "") (String.split_on_char '\n' s) in
+      let full = "BAGUETTE_SAT_PROOF=full" in
+      let derives pbp =
+        List.exists
+          (fun l ->
+            let has k = m6_says l k in
+            has " rup " || has " pol " || String.starts_with ~prefix:"rup " l)
+          (lines pbp)
+      in
+      let verify what name expect =
+        match veripb_path () with
+        | Some v ->
+            let vrc, log =
+              m6_veripb v dir
+                (Filename.concat dir (name ^ ".opb"))
+                (Filename.concat dir (name ^ ".pbp"))
+            in
+            check (what ^ ": veripb says " ^ expect) (vrc = 0 && m6_says log expect);
+            if vrc <> 0 then print_endline log
+        | None ->
+            incr failures;
+            print_endline
+              ("FAIL " ^ what ^ ": veripb not found, the proof was NOT checked")
+      in
+      (* the satisfiable model, short and full *)
+      let rc_s, out_s, pbp_s = run "sat.fzn" "" "s" in
+      let rc_f, out_f, pbp_f = run ~env:full "sat.fzn" "" "f" in
+      check "D-0313: both runs of the satisfiable model exit 0" (rc_s = 0 && rc_f = 0);
+      check "D-0313: the same stdout under both settings" (out_s = out_f);
+      let ls = lines pbp_s and lf = lines pbp_f in
+      check "D-0313: the default proof is the header, sol and the three end lines"
+        (match ls with
+        | [ v; f; sol; "output NONE ;"; "conclusion SAT ;"; "end pseudo-Boolean proof ;" ]
+          ->
+            String.starts_with ~prefix:"pseudo-Boolean proof version" v
+            && String.starts_with ~prefix:"f " f
+            && String.starts_with ~prefix:"sol " sol
+        | _ -> false);
+      check "D-0313: the full proof holds the search's derivation"
+        (derives pbp_f && List.length lf > List.length ls);
+      check "D-0313: the default proof holds no derivation line" (not (derives pbp_s));
+      let rec last4 = function
+        | [ _; _; _; _ ] as l -> l
+        | _ :: r -> last4 r
+        | [] -> []
+      in
+      check "D-0313: the short proof is the full one with the derivation cut out"
+        (List.length ls = 6
+        && List.filteri (fun i _ -> i < 2) lf = List.filteri (fun i _ -> i < 2) ls
+        && last4 lf = last4 ls);
+      check "D-0313: the file ends where the proof ends (nothing left of the longer one)"
+        (String.ends_with ~suffix:"end pseudo-Boolean proof ;\n" pbp_s);
+      verify "D-0313 solution-only" "s" "s VERIFIED SATISFIABLE";
+      verify "D-0313 full" "f" "s VERIFIED SATISFIABLE";
+      (* the wrong solution *)
+      let flipped =
+        String.concat "\n"
+          (List.map
+             (fun l ->
+               if String.starts_with ~prefix:"sol " l then
+                 match String.split_on_char ' ' l with
+                 | "sol" :: first :: rest ->
+                     let first =
+                       if String.starts_with ~prefix:"~" first then
+                         String.sub first 1 (String.length first - 1)
+                       else "~" ^ first
+                     in
+                     String.concat " " ("sol" :: first :: rest)
+                 | _ -> l
+               else l)
+             ls)
+        ^ "\n"
+      in
+      check "D-0313 wrong solution: the flip changed the sol line, and only it"
+        (flipped <> pbp_s && String.length flipped - String.length pbp_s |> abs = 1);
+      write "w.pbp" flipped;
+      write "w.opb" (read_file (Filename.concat dir "s.opb"));
+      (match veripb_path () with
+      | Some v ->
+          let vrc, log =
+            m6_veripb v dir (Filename.concat dir "w.opb") (Filename.concat dir "w.pbp")
+          in
+          check "D-0313 wrong solution: veripb REFUSES the proof" (vrc <> 0);
+          check "D-0313 wrong solution: refused at the sol line (line 3)"
+            (m6_says log "Checking error at" && m6_says log "w.pbp:3");
+          check
+            "D-0313 wrong solution: on the checker's wording for a solution that breaks \
+             a row"
+            (m6_says log "The given solution is conflicting with constraint");
+          if vrc = 0 then print_endline log
+      | None ->
+          incr failures;
+          print_endline "FAIL D-0313: veripb not found, the wrong solution was NOT judged");
+      (* what is never cut *)
+      let same what model ?(env = "") flags pre want_derivation expect =
+        let rc_a, out_a, pbp_a = run ~env model flags (pre ^ "a") in
+        let rc_b, out_b, pbp_b = run ~env:(env ^ " " ^ full) model flags (pre ^ "b") in
+        check
+          ("D-0313 " ^ what ^ ": the same exit, stdout and .pbp under both settings")
+          (rc_a = rc_b && out_a = out_b && pbp_a = pbp_b);
+        if want_derivation then
+          check ("D-0313 " ^ what ^ ": its derivation is in the proof") (derives pbp_a);
+        match expect with Some e -> verify ("D-0313 " ^ what) (pre ^ "a") e | None -> ()
+      in
+      same "UNSAT" "unsat.fzn" "" "u" true (Some "s VERIFIED UNSATISFIABLE");
+      same "optimisation" "opt.fzn" "" "o" true (Some "s VERIFIED BOUNDS");
+      same "a run stopped before a solution" "sat.fzn" ~env:"BAGUETTE_NODE_LIMIT=2" "" "n"
+        false None;
+      check
+        "D-0313 a run stopped before a solution: it concludes NONE and keeps its lines"
+        (let stopped = read_file (Filename.concat dir "na.pbp") in
+         m6_says stopped "conclusion NONE ;" && List.length (lines stopped) > 6);
+      same "--e2e" "sat.fzn" "--e2e" "e" false None;
+      check "D-0313 --e2e: the prefix and the search's lines are kept"
+        (List.length (lines (read_file (Filename.concat dir "ea.pbp"))) > 6);
+      let rc_bad, _, _ = run ~env:"BAGUETTE_SAT_PROOF=short" "sat.fzn" "" "x" in
+      check "D-0313: a value that is not a setting is refused with exit 2" (rc_bad = 2);
+      m9_rm_rf dir
+
 let () =
   print_endline "";
   List.iter run_model models;
@@ -4749,6 +4935,7 @@ let () =
   test_d0278_heap_budget ();
   test_d0285_empty_database ();
   test_d0299_stop_inside_derivation ();
+  test_d0313_sat_solution_only ();
   test_d0295_cli_table ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;

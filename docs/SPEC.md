@@ -580,6 +580,15 @@ exactly that text.
 | UNSAT | `conclusion UNSAT`, optionally `conclusion UNSAT : <cid>` naming the contradiction. Without the id the checker searches its database for one. |
 | OPT | `conclusion BOUNDS <lo> [: <cid>] <hi\|INF> [: <assignment>]` |
 
+**The proof of a SAT answer holds its solution and no derivation** (D-0313). `conclusion SAT`
+is checked against the logged solution and the rows of the `.opb`, and against nothing the
+search derived. So by default the proof of a satisfiable answer to a satisfaction problem is
+the version line, the `f` line, one `sol` line and the three lines above, and the lines the
+search wrote before finding the solution are cut from the file when the answer is concluded.
+`BAGUETTE_SAT_PROOF=full` keeps them, to debug a derivation. An UNSAT answer, an
+optimisation, a run stopped before a solution and a proof written under `--e2e` MUST hold
+their whole derivation whatever that setting says.
+
 **`BOUNDS` requires the `.opb` to carry a `min:` objective line**; without one the checker
 raises `InvalidProof`. The optional `<cid>` names a constraint implying the lower bound,
 saving the checker a search.
