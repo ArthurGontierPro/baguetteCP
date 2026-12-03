@@ -42915,3 +42915,146 @@ A Challenge series, since this merge changes the default search on purpose (CLAU
 ### 7. Reverting
 
 `git revert dc86a140` restores `Off` as the default, the SPEC paragraph, the usage text and the module maps, and nothing else. The README sentence, the ROADMAP row and this record are in the record's commit. The lane references then need `git revert 868e500a` as well. Without any revert, `BAGUETTE_OPT=off` is the old search byte for byte.
+
+## D-0313  M19-config-T19: the proof of a SATISFIABLE answer to a satisfaction problem is its solution. The search's lines are cut from the file when the answer is concluded, by one truncation, and `BAGUETTE_SAT_PROOF=full` keeps them. On the 13 SAT answers of D-0311 whose check hit the hour: 13 of 13 verified, in 14 s together where the full proofs pass the hour 13 times, proofs of 71 MB where they were 77.5 GB. On the 50 satisfaction instances of the held-out set at 300 s: 22 SAT answers verified where 20 were, in 2.7 s where the full proofs take over 12 900 s. A flipped solution refused 38 times of 38, no proof rejected, the solver's time unchanged. The diff lanes hold no such answer and were not re-recorded
+
+**Status**: DONE on `wave161-default` (agent-default, 2026-12-03, fataepyc-06), on top of D-0312, not merged. The user's decision of 2026-12-03 (the default must be the best version we can make), applied to option A of D-0311 section 6. Not `[AUTONOME]`. One normative paragraph is added to SPEC 4.3 and one to PROOF-FORMAT 2a (section 4 quotes them). `Explanation.t`, the encoding and every proof rule are untouched.
+
+### 1. Context
+
+D-0311 section 5.1 measured that the 13 SAT answers of the Challenge series whose check hit the hour are proofs of 1.9 to 23 GB ending `sol <assignment> ; conclusion SAT ;`, and that the checker reads nothing before the `sol` line for that conclusion. Cut down to the header, the `sol` line and the three end lines, all 13 verified in under 3 s, and the same file with one solution literal flipped was refused 16 times of 16. It was not implemented there because it changes what a SAT proof contains, which is the user's to decide.
+
+### 2. What was chosen, and why
+
+The search cannot know that it will end on a solution. A refutation and a stopped run need every line, so the lines have to be written as they come. Three shapes were considered.
+
+| shape | cost | verdict |
+|---|---|---|
+| hold the search's lines in memory until the answer is known | the proofs concerned are 1.9 to 23 GB, against a heap budget of 8 GB | rejected |
+| write the lines to a second file and copy or rename at the end | a second path, a rename that can fail half way, and a UNSAT answer would pay for a copy of its whole proof or carry a different name | rejected |
+| write as always, and at `conclusion SAT` cut the file back to the end of its header, then write `sol` and the end lines | one `ftruncate`, no second file, nothing changes for any other answer | **chosen** |
+
+The cut is `Unix.ftruncate` on the proof's descriptor. `lib/proof` does not link `unix`, so `bin/main.ml` passes the truncation to the writer (`Writer.solution_only`), and the writer records the byte after the `f` line when it writes the header. If the file cannot be truncated (a pipe, a device) nothing is cut and the proof is the full one. The solver therefore still pays for writing the lines, so its time does not change (section 5). What changes is the size of the file that is kept and the time of the check. Truncating a 20 GB file on `/scratch` (ext4) took 1.9 s, measured apart.
+
+`--stats` still counts the lines written (`rup`, `pol` and the others), since they were written.
+
+### 3. What changed
+
+| file | change |
+|---|---|
+| `lib/proof/writer.ml`, `writer.mli` | `solution_only t ~truncate`, the offset `header_end` recorded by `header`, and the cut in `conclusion` for the verdict `Sat` only. A writer from `create` that is not asked keeps every line, so the library's default is the full proof and the unit tests of the derivations read what they read before |
+| `bin/main.ml` | asks for the cut unless `--no-proof`, `--e2e` or `BAGUETTE_SAT_PROOF=full`. `BAGUETTE_SAT_PROOF=solution` names the default, any other value is refused with exit 2. Usage text |
+| `test/unit/test_endtoend.ml` | `test_d0313_sat_solution_only`, 24 checks, and `test_d0313_cut_refused`, 3 checks, in its own commit `68da71a5` (section 6) |
+| `scripts/run_model_tests.sh` | its passes run under `BAGUETTE_SAT_PROOF=full` unless the caller names a setting, and a new pass runs every satisfiable model under the default on both encodings |
+| `scripts/free_model_tests.sh`, `run_scp_tests.sh`, `check_determinism.sh` | the same pin to `full`, because each exists to check or compare what the search writes |
+| `docs/SPEC.md`, `docs/PROOF-FORMAT.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md`, `README.md` | section 4, the line of `writer.ml` in the two module maps, the Proof row of the README's feature table |
+
+Where it does not apply, each checked by the unit lane on the bytes of the `.pbp` under both settings:
+
+- an optimisation, whose `BOUNDS` conclusion cites the derivation. Only `Search.solve` concludes `Sat`, and an optimisation goes through `Search.optimise`;
+- an UNSAT answer;
+- a run stopped before a solution (`conclusion NONE`), and a satisfaction run stops at its first solution, so there is no stopped run with a solution in hand;
+- `--e2e`. That proof is checked against `cake_pb_cp`'s `.opb`, and its header is the prefix that derives baguette's rows from it, so the writer has no cut point and `bin/main.ml` does not ask. Section 7 says what the bridged path suggests about it.
+
+The test scripts are outside the file list the task gave. They are edited because without the pin the model tests, the free model tests, the `.scp` tests and the determinism check would have stopped checking the derivations of the 156 satisfiable test models without saying so.
+
+### 4. The normative sentences
+
+**SPEC 4.3**, between the table of conclusions and the paragraph on `BOUNDS`. Nothing was there before. Added, whole:
+
+> **The proof of a SAT answer holds its solution and no derivation** (D-0313). `conclusion SAT` is checked against the logged solution and the rows of the `.opb`, and against nothing the search derived. So by default the proof of a satisfiable answer to a satisfaction problem is the version line, the `f` line, one `sol` line and the three lines above, and the lines the search wrote before finding the solution are cut from the file when the answer is concluded. `BAGUETTE_SAT_PROOF=full` keeps them, to debug a derivation. An UNSAT answer, an optimisation, a run stopped before a solution and a proof written under `--e2e` MUST hold their whole derivation whatever that setting says.
+
+The SAT row of the table above it is unchanged ("`conclusion SAT` — requires a previously logged solution **and** that deletion checking was never switched off. ...").
+
+**PROOF-FORMAT 2a, Traps, item 5** (`conclusion SAT : <assignment>` is not propagated). The item is unchanged and a paragraph is added after it:
+
+> **Since D-0313 that `sol` line is the whole proof of a SAT answer.** The checker tests a logged solution against the rows of the `.opb` and reads no derived line for it, so by default `Writer.conclusion` cuts the file back to the end of its header when the verdict is `Sat` (bin/main.ml asks for it with `Writer.solution_only`), and the proof is [the six lines: version, `f <n> ;`, `sol <every literal of the assignment> ;`, `output NONE ;`, `conclusion SAT ;`, `end pseudo-Boolean proof ;`]. A wrong solution is still refused, at the `sol` line, with *"The given solution is conflicting with constraint N in the database"* or *"The given assignment falsifies the constraint with ID N"*. `BAGUETTE_SAT_PROOF=full` keeps the search's lines in front of `sol`, which is the proof before D-0313 byte for byte. Nothing else is cut: an UNSAT answer, a `BOUNDS` conclusion, a stopped run (`conclusion NONE`) and a proof under `--e2e` (section 3b, whose prefix the checker needs) are written in full. The test lanes that exist to check a derivation set `BAGUETTE_SAT_PROOF=full` (`scripts/run_model_tests.sh`, `free_model_tests.sh`, `run_scp_tests.sh`, `check_determinism.sh`), and `run_model_tests.sh` runs every satisfiable model once more under the default.
+
+**README**, Proof row, one sentence added: "For a satisfiable answer to a satisfaction problem the proof holds the solution alone, because that claim is checked against the solution and the model (D-0313); `BAGUETTE_SAT_PROOF=full` keeps the search's derivation in it".
+
+What this gives up, in plain words. Before, a verified SAT answer also meant that every pruning on the way to the solution had been checked. Now it means that the solution satisfies the model, which is all `SATISFIABLE` ever claimed, and a wrong pruning on the way to a correct solution is no longer seen on a satisfiable instance unless the full proof is asked for. The test lanes ask for it.
+
+### 5. Measurements
+
+Binaries (`make release`'s command): old is main `a2fd5675`, md5 `6d8a065bb38f27fc80984585b5269cb6`. New is this change, md5 `a548f9cd22eefa01db7ae7ec5b1c6330`, built before the truncation was given its fallback for a file that cannot be cut. The committed sources (`981c50f8`) build `ca85bd3770aa5a436071d04371b2dbc6`, and section 5.1 holds the committed build. Checker veripb 3.0.2, md5 `f122e9ef97a29ae6c3b217b8a7d48cf2`.
+
+#### 5.1 Identity on the test models (`ident2.sh`, build `ca85bd37`)
+
+The 277 satisfaction models of `test/models`, default search, with proof. Under `BAGUETTE_SAT_PROOF=full` the new binary writes main's stdout, `.opb` and `.pbp` on 277 of 277. By default stdout and the `.opb` are main's on 277 of 277. Of the 156 SAT answers, the default `.pbp` is exactly the first two lines and the last four lines of main's on 156. Of the 121 other answers, the default `.pbp` is main's on 121.
+
+#### 5.2 The campaign
+
+Old arm: main's release build by default. New arm: `a548f9cd` by default. Two sets. The 16 SAT answers of D-0311's `sat_short.tsv` (the 13 whose check hit the hour and its 3 controls) at the series' settings, 1 200 s. The 50 satisfaction instances of `bench/tuning/heldout.lst` at 300 s. Every run with `--stats --max-heap-mb 8192`, 16 GiB of address space, its own scope with `MemoryMax=32G`, pinned to one core of 54 to 83. Every complete answer checked by veripb under `MemoryMax=64G` with a limit of one hour. For a SAT answer of the new arm, the same proof with the first literal of its `sol` line flipped is checked too. 132 runs, 2026-12-03 14:03 to 16:15 UTC. Scripts, `table.tsv` and `summary.txt` are in `/cluster/arthur/baguette-results/default/`. 119 GB of proofs at the highest reading, all deleted, none rejected.
+
+**The 13 answers of D-0311, and its 3 controls** (1 200 s):
+
+| instance | solve, old / new (s) | proof, old | proof, new | check, old | check, new (s) | flipped solution |
+|---|---|---|---|---|---|---|
+| 2011_nonogram_non_awful_1 | 496 / 552 | 8.75 GB | 2.44 MB | over 3 600 s | VERIFIED in 0.31 | REFUSED(falsifies) |
+| 2011_nonogram_non_med_3 | 304 / 249 | 4.75 GB | 4.45 MB | over 3 600 s | VERIFIED in 0.52 | REFUSED(falsifies) |
+| 2011_pentominoes_04 | 431 / 438 | 5.75 GB | 14.56 MB | over 3 600 s | VERIFIED in 2.60 | REFUSED(falsifies) |
+| 2011_pentominoes_05 | 275 / 250 | 1.85 GB | 2.32 MB | over 3 600 s | VERIFIED in 0.57 | REFUSED(falsifies) |
+| 2011_pentominoes_07 | 359 / 348 | 3.16 GB | 3.28 MB | over 3 600 s | VERIFIED in 0.52 | REFUSED(falsifies) |
+| 2012_nonogram_non_awful_3 (control) | 293 / 201 | 3.20 GB | 2.03 MB | VERIFIED in 3557 s | VERIFIED in 0.26 | REFUSED(falsifies) |
+| 2013_nonogram_dom_14 (control) | 1068 / 778 | 10.42 GB | 0.19 MB | VERIFIED in 2888 s | VERIFIED in 0.03 | REFUSED(falsifies) |
+| 2013_pentominoes-int_04 | 434 / 638 | 5.75 GB | 14.56 MB | over 3 600 s | VERIFIED in 3.95 | REFUSED(falsifies) |
+| 2013_pentominoes-int_05 | 179 / 181 | 1.85 GB | 2.32 MB | over 3 600 s | VERIFIED in 0.37 | REFUSED(falsifies) |
+| 2013_pentominoes-int_07 | 347 / 361 | 3.16 GB | 3.28 MB | over 3 600 s | VERIFIED in 0.50 | REFUSED(falsifies) |
+| 2020_pentominoes_04 | 438 / 428 | 5.75 GB | 14.56 MB | over 3 600 s | VERIFIED in 2.64 | REFUSED(falsifies) |
+| 2020_pentominoes_05 | 157 / 250 | 1.85 GB | 2.32 MB | over 3 600 s | VERIFIED in 0.58 | REFUSED(falsifies) |
+| 2020_pentominoes_07 | 338 / 346 | 3.16 GB | 3.28 MB | over 3 600 s | VERIFIED in 0.50 | REFUSED(falsifies) |
+| 2021_pentominoes-zayenz_size_10_tiles_10_seed_17_strategy_target | 782 / 1108 | 8.77 GB | 3.33 MB | over 3 600 s | VERIFIED in 0.84 | REFUSED(falsifies) |
+| 2021_perfect_square_102 | 1011 / 964 | 22.95 GB | 0.44 MB | over 3 600 s | VERIFIED in 0.05 | REFUSED(falsifies) |
+| 2021_perfect_square_92 (control) | 374 / 249 | 6.67 GB | 0.40 MB | VERIFIED in 2441 s | VERIFIED in 0.05 | REFUSED(falsifies) |
+
+| set | SAT in both arms | verified, old | verified, new | not checked within the hour, old | check time, old | check time, new | proofs, old | proofs, new | rejected |
+|---|---|---|---|---|---|---|---|---|---|
+| D-0311, the 13 | 13 | 0 | 13 | 13 | over 46 800 s | 14.0 s, at most 3.95 s | 77.5 GB | 71.1 MB | 0 |
+| D-0311, the 3 controls | 3 | 3 | 3 | 0 | 8 886 s | 0.3 s | 20.3 GB | 2.6 MB | 0 |
+| held-out, 50 satisfaction instances | 22 | 20 | 22 | 2 | over 12 933 s | 2.7 s, at most 0.34 s | 19.0 GB | 14.1 MB | 0 |
+
+The sizes of the 16 solution-only proofs are, byte for byte, those D-0311 obtained by cutting the full proofs with `sat_short.sh`.
+
+The flipped solution is refused 38 times of 38 (16 and 22), on *"The given assignment falsifies the constraint with ID"* 28 times and on *"The given solution is conflicting with constraint"* 10 times.
+
+The rest of the held-out set. 1 instance is UNSAT in both arms, with the same proof size (215 MB) and verified in both. 26 are stopped at 300 s in both arms (`conclusion NONE`, not checked). 1 differs, 2013_nmseq_99: the old arm found its solution at 219 s (node 669, verified in 117 s) and the new arm was stopped by the limit at node 553, having received 150 s of CPU in 300 s of wall time because a job of another campaign (`/scratch/arthur/gap`, fzn-gecode) was pinned to the same core. Run again with the new binary and no limit, it finds the solution at node 669 with 333 conflicts, the old arm's numbers, and its proof of 515 KB is verified in 0.16 s. On the 39 answers complete in both arms (38 SAT and the UNSAT) the node, decision and conflict counts of `--stats` are equal in the two arms on 39 of 39.
+
+**The solver's time.** The solver writes the same lines in both arms, so no gain is expected, and the cost is the truncation. Wall time on the node was not a clean measure that day: the load was 47 to 95 and other campaigns pinned jobs on the cores used here. The geometric mean of the solve time new over old is 1.08 on the 13, 0.99 on the 16, 0.97 on the 22 held-out SAT answers, 1.04 on the UNSAT and 1.00 on the 26 stopped runs, and single pairs go from 0.60 to 1.59. So three of the large answers were run again as pairs on neighbouring cores with the CPU time recorded (`cpu.sh`, old `6d8a065b` against the committed build `ca85bd37`):
+
+| instance | proof, old | CPU user + system, old | new | system time, old | new | new proof, check |
+|---|---|---|---|---|---|---|
+| 2011_pentominoes_04 | 5.75 GB | 639.0 s | 661.5 s | 12.3 s | 13.8 s | 14.6 MB, VERIFIED in 2.5 s |
+| 2011_nonogram_non_awful_1 | 8.75 GB | 825.6 s | 803.0 s | 11.5 s | 12.0 s | 2.4 MB, VERIFIED in 0.3 s |
+| 2021_perfect_square_92 | 6.67 GB | 412.0 s | 385.1 s | 6.9 s | 7.9 s | 0.4 MB, VERIFIED in 0.04 s |
+
+The total differs by +3.5 %, -2.7 % and -6.6 %, which is the node's noise. The system time is 0.5 to 1.5 s higher, which is the truncation of 5.7 to 8.8 GB. The peak disk use during the run is unchanged, since the lines are written before they are cut.
+
+**A mistake to record.** At 15:00 `job.sh` was edited in place to add a second runner while 19 instances of it were running. Bash reads a script as it executes it, so each of them resumed at a shifted offset and died on a syntax error. 17 were inside the checker: their solver run and their check were complete, and only the deletion of the proof and the end mark were missing (`recover.sh` did both). 2 were inside the solver (2013_nmseq_99, both arms): the fragment they resumed in ran the solver a second time over the same files. Their files were set aside and both arms were run again, and those are the runs reported above. No process of anyone else was touched. A running script is not edited again: a change goes in a new file.
+
+### 6. Checks (head `981c50f8`, dev build `30b85b3d30e91f3d6522cb09b30da799`)
+
+| check | verdict |
+|---|---|
+| `scripts/check_fmt.sh`, `python3 scripts/check_test_widths.py` (and its self-test) | 0, 0 |
+| `dune runtest --root . --force` under `ulimit -v 4000000` | rc 0, 6 639 ok, 0 FAIL, peak RSS 178 MB (head `68da71a5`). The 27 new checks are `test_d0313_sat_solution_only` (24) and `test_d0313_cut_refused` (3, added by `68da71a5`: the cut is asked at the byte after the `f` line, and a truncation that is refused leaves the full proof byte for byte) |
+| the wrong solution (in that lane) | the solution-only proof of a model with four pairwise different variables and one linear equation, its first `sol` literal flipped, is refused with a non-zero exit, *"Checking error at"* line 3 (the `sol` line) and *"The given solution is conflicting with constraint"* |
+| what is not cut (in that lane) | UNSAT, an optimisation, a run stopped by `BAGUETTE_NODE_LIMIT` and `--e2e` each write the same `.pbp` under both settings. The first two hold `rup` or `pol` lines and verify, the third concludes NONE with its lines kept |
+| `scripts/run_model_tests.sh` | 310 passed, 0 failed, under `full`. The new pass: 156 satisfiable models under the default on bits and on the order encoding, each verified SATISFIABLE with a six-line proof and the stdout of the full run |
+| the same four scripts under `BAGUETTE_SAT_PROOF=solution` (every pass on the default proofs) | model tests 310, free model tests 310, `.scp` 25, determinism 620 + 8: all pass. These four ran on the dev build before the truncation's fallback (`a0a20682`) |
+| `scripts/free_model_tests.sh`, `scripts/run_scp_tests.sh`, `scripts/check_determinism.sh` (and its self-test) | 310 passed, 25 passed, 620 + 8 identical |
+| `check_unlimited.sh` and its self-test, `corpus_selftest.sh`, `compare_selftest.sh` | 0 |
+| `scripts/sym_lane.sh -j 8` (11 instances, the default proof) | PASS, the controls refused |
+| `scripts/e2e_lane.sh -j 8` (the default proof on the bridged path, `--e2e` on the solver's) | PASS. Bridged pass 275 VERIFIED by `cake_pb_cp` (138 SAT, 111 UNSAT, 26 OPT), solver pass 266, controls 41 of 41 and 42 of 42 refused, validation 272 AGREE. The 138 SAT answers of the bridged pass are solution-only proofs behind the bridge's prefix |
+| `scripts/diff_lane.sh --tier all`, and `--debug` | 393 of 393 and 377 of 377 equal the reference recorded for D-0312 (`868e500a`). **Nothing to re-record**: the corpus has 5 satisfaction instances and all their 80 runs end at the node budget (`=====UNKNOWN=====`), so no run of the lane concludes SAT on a satisfaction problem |
+
+The mutation lanes of `test_mutation.ml` build their writers with the library, which keeps every line, so they corrupt and check what they did before.
+
+### 7. What is left
+
+- The Challenge series. It has not been run with this change.
+- The diff lanes hold no SAT answer of a satisfaction problem, so they cannot see this change either way. Adding one instance that ends SAT inside its budget would let them pin the default proof's bytes.
+- `--e2e` keeps the full proof. The bridged path of the e2e lane shows that a solution behind the prefix is accepted by `cake_pb_cp` on 138 test models, so the same cut after the solver-written prefix is probably possible. It was not tried.
+
+### 8. Reverting
+
+`git revert 68da71a5 981c50f8` restores the full proof as the default, the scripts, the SPEC and PROOF-FORMAT paragraphs, the module maps and the README sentence, and nothing else (`68da71a5` is the three later checks of `Writer.solution_only`, which would not compile without it). No lane reference depends on it. Without a revert, `BAGUETTE_SAT_PROOF=full` is the proof before D-0313 byte for byte.
