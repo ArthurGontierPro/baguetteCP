@@ -104,7 +104,29 @@
    table also keeps). A call costs O(T) to read the selectors, plus per position the
    number of tuples its domain supports, plus one probe per value while its residue
    lives. The cost of a dead tuple is its trail entry and its trace line, as a dead
-   regular flag's is. *)
+   regular flag's is.
+
+   ---------------------------------------------------------------------------
+   Reading a reason once (D-0317)
+   ---------------------------------------------------------------------------
+
+   Over wide letters most kills go through an interior HOLE, and a hole's reason is its
+   remover's facts, often a hundred of them on variables that are not letters of this
+   instance (black-hole: 51 tables of two letters each over one permutation). Three
+   devices keep each such fact from being hashed once per tuple, and none changes a
+   reason, a trail entry or a proof byte:
+
+     - the two tables a foreign fact is looked up in ([Name_tbl], [Fact_tbl]) hash a name
+       with [String.hash] and compare with [String.equal] (D-0236's rule);
+     - K's reason through a hole is cached per (position, value) with the remover's trail
+       entry ([hole_reason]) and reused, whole, while that same entry (physically) is
+       the remover. Invariant: a cached reason is exactly what [start; add the remover's
+       facts; finish] gives, and a remover's reason never changes once pushed;
+     - the tuples one hole killed share one [others] list physically, so a reason over
+       several of them (S, C) pours the list once ([lists_seen]). Invariant: a list is
+       skipped only if every fact of it is already in the reason under way.
+
+   The cost in clarity is one more cache with an identity test beside [tails]. *)
 
 module Lit = Baguette_proof.Lit
 
@@ -136,6 +158,27 @@ let def_lits (cells : cell array) (tup : int array) : Lit.t list option =
    being [2 * slot] for a letter's lower bound and [2 * slot + 1] for its upper one;
    [others] is what is not a bound of a letter (a hole remover's facts elsewhere, a
    selector a decision moved). [entry] is the trail entry the tail belongs to. *)
+(* The two tables a reason under way probes once per fact read from another line (a
+   hole remover's facts, a foreign selector's): keyed by a name and by a fact, each hashed
+   by [String.hash] on the name and compared by [String.equal] (D-0236's rule for a name
+   on the hot path, D-0317). The generic [Hashtbl] they replace entered [caml_hash] and
+   the polymorphic [compare] per probe, 36 % of a 2025 black-hole run. *)
+module Name_tbl = Baguette_proof.Name_tbl
+
+module Fact_tbl = Hashtbl.Make (struct
+  type t = Reason.fact
+
+  (* [decl] is left out: it is a function of the name and the direction. *)
+  let equal (a : t) (b : t) =
+    Reason.fact_is_lower a = Reason.fact_is_lower b
+    && Reason.fact_value a = Reason.fact_value b
+    && String.equal (Reason.fact_owner a) (Reason.fact_owner b)
+
+  let hash (f : t) =
+    (((String.hash (Reason.fact_owner f) * 31) + Reason.fact_value f) * 2)
+    + Bool.to_int (Reason.fact_is_lower f)
+end)
+
 type tail = { entry : Store.entry; keys : int array; others : Reason.fact list }
 
 type t = {
@@ -151,7 +194,7 @@ type t = {
   slot_name : string array;
   slot_dlo : int array;
   slot_dhi : int array;
-  slot_of_name : (string, int) Hashtbl.t;
+  slot_of_name : int Name_tbl.t;
   tails : tail option array; (* per tuple *)
   aliased : bool; (* x names a variable twice: S can kill a tuple, so the call loops *)
   (* Supports: position i's column spans cmin.(i) .. cmin.(i) + Array.length sup.(i) - 1;
@@ -171,10 +214,32 @@ type t = {
      quadratic in the foreign facts of a reason, 50 % of a 2011_black-hole_14 node under
      the proof. D-0216, the task that cut black-hole's root cost under native table,
      removed it with the other quadratic deduplications. *)
-  others_seen : (Reason.fact, unit) Hashtbl.t;
+  others_seen : unit Fact_tbl.t;
+  (* The [others] lists already poured into the reason under way, by PHYSICAL identity
+     (D-0317). Tuples killed through one hole share one list (the hole's cached reason
+     below), so a reason over several of them reads the list once; the facts of a second
+     reading would all be found in [others_seen] anyway, so skipping it changes no
+     reason. Short: past [lists_max] it is no longer extended. *)
+  mutable lists_seen : Reason.fact list list;
+  mutable nlists : int;
+  (* K's reason for a tuple excluded by the hole [v] of position i, per (i, v - cmin.(i)):
+     the facts of the hole's remover in the three forms [finish] gives, with the remover's
+     trail entry. A hit is that same entry by physical equality (the rule of [tails]), so
+     a hole punched again after a backtrack is read afresh. One hole kills up to as many
+     tuples as carry its value, here and in the next call, and each kill used to hash
+     every fact of the remover again. *)
+  hole_reason : hole_reason option array array;
   mutable stamp : int;
 }
 
+and hole_reason = {
+  h_entry : Store.entry;
+  h_facts : Reason.fact list;
+  h_keys : int array;
+  h_others : Reason.fact list;
+}
+
+let lists_max = 16
 let wbits = Sys.int_size
 let nwords nt = (nt + wbits - 1) / wbits
 let bit_set a k = a.(k / wbits) <- a.(k / wbits) lor (1 lsl (k mod wbits))
@@ -240,18 +305,18 @@ let make store ~xs ~tuples ~sels : t =
         | _ -> acc)
       xs []
   in
-  let slot_of_name = Hashtbl.create 16 in
+  let slot_of_name = Name_tbl.create 16 in
   let names = ref [] in
   let slot =
     Array.map
       (function
         | Fixed _ -> -1
         | Cell { name; dlo; dhi; _ } -> (
-            match Hashtbl.find_opt slot_of_name name with
+            match Name_tbl.find_opt slot_of_name name with
             | Some s -> s
             | None ->
-                let s = Hashtbl.length slot_of_name in
-                Hashtbl.replace slot_of_name name s;
+                let s = Name_tbl.length slot_of_name in
+                Name_tbl.replace slot_of_name name s;
                 names := (name, dlo, dhi) :: !names;
                 s))
       xs
@@ -289,7 +354,10 @@ let make store ~xs ~tuples ~sels : t =
     keys_in = Array.make (Int.max (2 * ns) 1) 0;
     nkeys = 0;
     others_rev = [];
-    others_seen = Hashtbl.create 16;
+    others_seen = Fact_tbl.create 16;
+    lists_seen = [];
+    nlists = 0;
+    hole_reason = Array.map (fun l -> Array.make (Array.length l) None) sup;
     stamp = 0;
   }
 
@@ -314,16 +382,15 @@ let supports t i v =
 
 exception Found of Store.conflict
 
-let on_selectors =
-  match Sys.getenv_opt "BAGUETTE_TABLE_REASONS" with Some "selectors" -> true | _ -> false
-
 (* ------------------------------------------------------------- the reason under way *)
 
 let start t =
   t.stamp <- t.stamp + 1;
   t.nkeys <- 0;
   t.others_rev <- [];
-  if Hashtbl.length t.others_seen > 0 then Hashtbl.reset t.others_seen
+  t.lists_seen <- [];
+  t.nlists <- 0;
+  if Fact_tbl.length t.others_seen > 0 then Fact_tbl.reset t.others_seen
 
 let is_lower_key key = key land 1 = 0
 
@@ -339,13 +406,13 @@ let add_key t key v =
 (* A fact read elsewhere (a remover's, a foreign selector's): onto its letter's key when
    it names a letter of x, else kept once as it is. *)
 let add_fact t (f : Reason.fact) =
-  match Hashtbl.find_opt t.slot_of_name (Reason.fact_owner f) with
+  match Name_tbl.find_opt t.slot_of_name (Reason.fact_owner f) with
   | Some s ->
       let key = (2 * s) + if Reason.fact_is_lower f then 0 else 1 in
       add_key t key (Reason.fact_value f)
   | None ->
-      if not (Hashtbl.mem t.others_seen f) then (
-        Hashtbl.replace t.others_seen f ();
+      if not (Fact_tbl.mem t.others_seen f) then (
+        Fact_tbl.replace t.others_seen f ();
         t.others_rev <- f :: t.others_rev)
 
 let add_tail t (tl : tail) =
@@ -353,7 +420,15 @@ let add_tail t (tl : tail) =
   for j = 0 to (Array.length k / 2) - 1 do
     add_key t k.(2 * j) k.((2 * j) + 1)
   done;
-  List.iter (add_fact t) tl.others
+  match tl.others with
+  | [] -> ()
+  | [ f ] -> add_fact t f
+  | l ->
+      if not (List.memq l t.lists_seen) then (
+        if t.nlists < lists_max then (
+          t.lists_seen <- l :: t.lists_seen;
+          t.nlists <- t.nlists + 1);
+        List.iter (add_fact t) l)
 
 let fact_of_key t key v =
   let s = key / 2 in
@@ -388,22 +463,12 @@ let sel_tail store t ~set k : tail =
     }
   in
   let pos = if set then Store.lo_support store v else Store.hi_support store v in
-  if pos = Store.no_support || on_selectors then own ()
+  if pos = Store.no_support then own ()
   else
     let e = Store.trail_entry store pos in
     match t.tails.(k) with Some tl when tl.entry == e -> tl | _ -> own ()
 
 let add_sel store t ~set k = add_tail t (sel_tail store t ~set k)
-
-(* The facts behind the hole [v] of position i: those of the entry that punched it; a
-   declared hole ([None]) is a row of the .opb and needs none. *)
-let add_hole store t i v =
-  match t.xs.(i) with
-  | Fixed _ -> ()
-  | Cell { var; _ } -> (
-      match Store.remover store ~before:(Store.trail_length store) ~var v with
-      | None -> ()
-      | Some e -> List.iter (add_fact t) (Reason.facts e.Store.reason))
 
 let clause_expl claim fs =
   Explanation.deferred (fun () ->
@@ -416,12 +481,19 @@ let conflict_now store t =
 (* Move selector k (kill it, or set it with [~set]) on the reason under way, and cache
    its tail against the entry. Killing a set selector is a conflict on the same facts
    plus the selector's own tail. *)
-let move_sel store t ~set k =
+let move_sel ?ready store t ~set k =
   if (not set) && is_set store t k then (
+    (match ready with
+    | Some h ->
+        start t;
+        add_tail t { entry = h.h_entry; keys = h.h_keys; others = h.h_others }
+    | None -> ());
     add_sel store t ~set:true k;
     raise (Found (conflict_now store t)))
   else
-    let fs, packed, others = finish t in
+    let fs, packed, others =
+      match ready with Some h -> (h.h_facts, h.h_keys, h.h_others) | None -> finish t
+    in
     let concl = if set then set_fact t k else dead_fact t k in
     let claim = Option.to_list (Reason.lit_of_fact concl) in
     let v = t.sels.(k) in
@@ -451,18 +523,37 @@ let read_live store t =
   !set
 
 (* K's reason for tuple k, excluded at position i: the weakest bound past t_i, or the
-   hole's remover, or nothing outside the declared hull (DEF_t is then the unit). *)
-let exclusion store t k i =
+   hole's remover, or nothing outside the declared hull (DEF_t is then the unit). A
+   declared hole has no remover: it is a row of the .opb and needs no fact. The bound
+   cases leave the reason in the scratch and answer [None]; the hole case answers the
+   hole's cached reason, whole. *)
+let exclusion store t k i : hole_reason option =
   start t;
   let v = t.tup.((k * t.n) + i) in
   match t.xs.(i) with
-  | Fixed _ -> ()
-  | Cell { dlo; dhi; _ } ->
+  | Fixed _ -> None
+  | Cell { var; dlo; dhi; _ } -> (
       let lo, hi, _ = cell_dom store t i in
       let s = t.slot.(i) in
-      if v < lo then (if v >= dlo then add_key t (2 * s) (v + 1))
-      else if v > hi then (if v <= dhi then add_key t ((2 * s) + 1) (v - 1))
-      else add_hole store t i v
+      if v < lo then (
+        if v >= dlo then add_key t (2 * s) (v + 1);
+        None)
+      else if v > hi then (
+        if v <= dhi then add_key t ((2 * s) + 1) (v - 1);
+        None)
+      else
+        match Store.remover store ~before:(Store.trail_length store) ~var v with
+        | None -> None
+        | Some e -> (
+            let j = v - t.cmin.(i) in
+            match t.hole_reason.(i).(j) with
+            | Some h when h.h_entry == e -> Some h
+            | _ ->
+                List.iter (add_fact t) (Reason.facts e.Store.reason);
+                let h_facts, h_keys, h_others = finish t in
+                let h = { h_entry = e; h_facts; h_keys; h_others } in
+                t.hole_reason.(i).(j) <- Some h;
+                Some h))
 
 (* Step K over every position: kill live AND NOT (tuples dom(x_i) supports). Returns the
    set selectors, read with the live ones (a set selector K would kill is a conflict). *)
@@ -485,8 +576,8 @@ let kill_pass store t =
         let b = !gone land - !gone in
         gone := !gone lxor b;
         let k = (w * wbits) + bit_index b in
-        exclusion store t k i;
-        move_sel store t ~set:false k;
+        let ready = exclusion store t k i in
+        move_sel ?ready store t ~set:false k;
         bit_clear t.live k
       done
     done
