@@ -64,4 +64,17 @@ held-out campaign on the same node:
 
 `auto` BECOMES THE DEFAULT iff it passes the rule and (f) and (g) hold in both modes.
 
-`auto` is CANDIDATE_SETTING, fixed on the tuning set (D-0315 section 5) before any held-out run.
+`auto` is `BAGUETTE_PB_GATE=auto`, which is `global:4:64:3` with a budget of 2 000 terms per analysis: over the
+run, among the analyses that read a row, one that gives a row saying more than a clause takes 3 off a count and any
+other adds 1, from a count of 4 on the next analyses are skipped (1, 2, 4, at most 64), and an analysis gives up
+when the rows it read pass 2 000 terms. It was fixed on the tuning set (`where1b` and `where2`, D-0315 section 5)
+before any held-out run: the signal's gap (0.96 and over on the 13 instances that need the analysis, 0.67 at most on
+the 206 others) put the threshold at three in four, the first form of the gate (which counted every conflict) was
+dropped because it closed on the codes, and the budget was kept because it beats the gate alone 19 to 14 on the
+second round's 116 instances. `def` and `defb` are `BAGUETTE_PB_GATE=always`, `nopb` is `BAGUETTE_PB_ANALYSIS=off`.
+All four arms are the same binary, release build of the commit that holds this sentence.
+
+The campaign: `mkjobs_verdict.py` over `lists/verdict.ids` (the 400 held-out ids and the 22 codes ids, in md5 order,
+so the codes runs sit among the others), 72 runs at a time on fataepyc-07, cores 0 to 95, at most 250 GB of proofs on
+disk at a time, each proof deleted after its check. `analyse.py` is then run twice on the same outputs, once with the
+held-out ids (the rule) and once with the codes ids ((f) and (g)).
