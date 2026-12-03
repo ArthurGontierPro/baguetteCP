@@ -74,6 +74,13 @@ dropped because it closed on the codes, and the budget was kept because it beats
 second round's 116 instances. `def` and `defb` are `BAGUETTE_PB_GATE=always`, `nopb` is `BAGUETTE_PB_ANALYSIS=off`.
 All four arms are the same binary, release build of the commit that holds this sentence.
 
+**Restarted on 2026-12-03 at 19:10 UTC, before any table of it was read.** The first launch (16:35, binary
+`73d0bcd7` of `2fd6c9bd`) was cut from a main that did not yet have D-0312 (`BAGUETTE_OPT=lns2` by default). Main
+moved while it ran, and the verdict has to be against today's default, so it was stopped by its `STOP` file after
+2 160 of 3 376 runs and kept as `verdict-pre-d0312/` (information, no verdict). The campaign that counts is
+`verdict2`: the same job list, the same arms, the same rule and the same candidate setting, on the release build
+of the branch with main merged in (`f9d72bed`, md5 `99b9b7a2`).
+
 The campaign: `mkjobs_verdict.py` over `lists/verdict.ids` (the 400 held-out ids and the 22 codes ids, in md5 order,
 so the codes runs sit among the others), 72 runs at a time on fataepyc-07, cores 0 to 95, at most 250 GB of proofs on
 disk at a time, each proof deleted after its check. `analyse.py` is then run twice on the same outputs, once with the
