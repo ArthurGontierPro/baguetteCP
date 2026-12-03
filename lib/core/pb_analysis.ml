@@ -369,6 +369,69 @@
    [Retention] and [Explanation] share, and is not made here.
 
    ---------------------------------------------------------------------------
+   Where the analysis is not worth its cost: the gate and the budget (D-0315)
+   ---------------------------------------------------------------------------
+
+   An analysis that falls back has cost what it read and has learned nothing. On the
+   codes-cp instances with parity checks written as sums, and on `triangular`, a row is
+   learned at nine conflicts in ten and the solver needs them (3 035 conflicts against
+   80 385 on QR48, an answer against none on the orbit instances). On most MiniZinc
+   Challenge instances a row is learned at fewer than one conflict in twenty and the
+   analysis is up to nine tenths of the run. Three switches, read once at start-up and
+   kept in refs a test can set ([gate_setting], [budget_setting], [true_slack_setting]).
+   None adds a proof rule or touches [Explanation.t]: an analysis that is skipped or cut
+   short is a [Fallback], the conflict is learned as its 1UIP clause as after any other
+   fallback, and every row that IS learned is derived and stated in the proof as before.
+   None reads a clock: the decisions are counts of analyses and of terms, so two runs
+   make the same ones.
+
+     THE GATE (BAGUETTE_PB_GATE, [gate]). THE SIGNAL is the share of the analyses that
+     READ A ROW (the conflicting constraint has one) and gave a row that says MORE THAN A
+     CLAUSE, that is, one with a coefficient below its degree ([more_than_a_clause]).
+     Measured over 219 instances (D-0315 section 5), that share is 0.96 to 0.99 on
+     the codes with sums, on `triangular` and on one `multi-knapsack` (13 instances, 7
+     of them won by the analysis and none lost) and at most 0.67 on the other 206
+     (22 won, 47 lost). A conflict whose constraint has no row (a clause, a [bool2int], a reified or a
+     global constraint) falls back at once and for nothing, so it is neither skipped nor
+     counted: on the codes three fallbacks in four are of that kind (conflicts on
+     learned clauses), and a gate that counted them closed on the very instances that
+     need the analysis (4 060 conflicts became 9 050).
+
+     THE RULE is a leaky count [f] over the run. An analysis that gives such a row takes
+     [down] off it, any other adds 1, and it never passes the value at which the skip
+     below reaches [cap]. While [f >= after], an analysis is followed by [2 ^ (f - after)]
+     conflicts that are not analysed, [cap] at most. So the count rises exactly when
+     fewer than one analysis in [1 + down] gives a row: [down] is the threshold on the
+     share, [after] how long a run of failures is tolerated, and [cap] the floor, one
+     analysis in [cap + 1] whatever happened, so that a change of phase in the search is
+     seen and the gate reopens (each success takes [down] off the count and halves the
+     skip that many times). `auto` is [global:4:64:3]: threshold three in four, floor one
+     in 65.
+
+     THE BUDGET (BAGUETTE_PB_BUDGET=N, 0 for none). The terms of every row an analysis
+     fetches and of every combination are counted, and the analysis gives up
+     ([Over_budget]) when they pass N. The length of an instance's row is a constant of
+     the instance (it is written over DECLARED domains), so it is remembered, and a row
+     already known to pass the budget is not built again. It bounds what one analysis at
+     the gate's floor can cost: on `is`, whose rows have 20 000 to 150 000 terms, one
+     analysis costs as much as a dozen conflicts. `auto` sets 2 000 terms, 30 times what
+     an analysis reads on the codes (70 terms on average).
+
+     THE SLACK (BAGUETTE_PB_SLACK=true) is a finding and not part of `auto`. The
+     criterion's slack counts a literal that is not falsified at all as falsified at
+     level 0 ([view]'s [c_level_of] answers 0 for both), which is not what [slack_at]
+     says it computes. So [assertive_slack] stops early: of the rows learned on QR48
+     with sums, 9 % assert at the level below the conflict when the literals that are
+     not falsified are counted (16 % on `triangular`), and the conflict check after a
+     combination is a test of the degree. Every learned row is still a conflicting row,
+     derived and checked, and the search backjumps on the clause, never on the row
+     (D-0056), so nothing is unsound. [true] counts those literals as RoundingSat's
+     [isAssertingBefore] does: the analysis then goes on until the row asserts (5.9
+     eliminations a row instead of 1.5), and on the codes orbit instances it needs MORE
+     conflicts (5 444 against 3 998, 9 585 against 4 060). The early rows are the useful
+     ones there. Left as it is, with the switch to measure it again.
+
+   ---------------------------------------------------------------------------
    Determinism
    ---------------------------------------------------------------------------
 
