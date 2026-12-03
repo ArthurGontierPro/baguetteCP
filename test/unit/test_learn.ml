@@ -2403,6 +2403,17 @@ let test_d0315_gate_budget_slack () =
     (t.r_stats.Search.n_pb_learned > 0);
   check "slack: the answer is the same" (t.r_outcome = a.r_outcome);
   expect_accepted ~title:"slack: the parity scene, true slack" ~dir:d9 ~opb:o9 ~pbp:p9;
+  (* 5b. The setting `auto` (the gate at three in four with its budget of 2 000 terms). On
+     the parity scene it is `always`, byte for byte: every analysis gives a row saying more
+     than a clause and reads a few dozen terms. *)
+  let au, d11, o11, p11 =
+    with_pb ~gate:Pb.auto_gate ~budget:Pb.auto_budget (fun () -> run hamming_src)
+  in
+  check "auto: the parity scene's proof is the one written with every conflict analysed"
+    (String.equal a.r_proof au.r_proof);
+  check "auto: `auto` is the text of that gate, and its budget is 2 000 terms"
+    (Pb.gate_of_string "auto" = Some Pb.auto_gate && Pb.auto_budget = 2000);
+  cleanup d11 [ o11; p11 ];
   (* 6. The settings' text. *)
   check "gate: the setting's text is read"
     (Pb.gate_of_string "global:3:16:2:all" = Some (global ~after:3 ~cap:16 ~down:2)
