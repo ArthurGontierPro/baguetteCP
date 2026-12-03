@@ -1355,9 +1355,11 @@ let test_guide_stale_pick () =
   G.unit := saved
 
 let test_opt_guide () =
-  check "D-0303: BAGUETTE_OPT is off unless set"
+  check "D-0312: BAGUETTE_OPT is lns2 unless set"
     (Sys.getenv_opt "BAGUETTE_OPT" <> None
-    || Search.default_config.Search.opt = Baguette_core.Guide.Off);
+    || Search.default_config.Search.opt = Baguette_core.Guide.Lns2);
+  check "D-0312: BAGUETTE_OPT=off names the search without the guide"
+    (Baguette_core.Guide.mode_of_string "off" = Some Baguette_core.Guide.Off);
   let dir = Filename.temp_file "baguette_opt" "" in
   Sys.remove dir;
   Sys.mkdir dir 0o700;

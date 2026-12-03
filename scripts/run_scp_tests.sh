@@ -31,6 +31,12 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOLVER="${BAGUETTE:-${ROOT}/_build/default/bin/main.exe}"
+# D-0313: the proof of a SATISFIABLE answer is by default its solution alone, the search's
+# lines cut away. This lane checks the DERIVATION of every .scp model, the satisfiable
+# ones included.
+# So it runs under BAGUETTE_SAT_PROOF=full unless the caller names a setting
+# (BAGUETTE_SAT_PROOF=solution runs it on the default proofs).
+export BAGUETTE_SAT_PROOF="${BAGUETTE_SAT_PROOF:-full}"
 # shellcheck source=checker.sh
 . "${ROOT}/scripts/checker.sh"
 OUT="${ROOT}/test/out/scp"

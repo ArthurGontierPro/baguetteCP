@@ -305,7 +305,8 @@ lib/core/       Baguette_core
                             neighbourhoods between restarts (lns), ended by a restart; no
                             proof rule. lns2 draws the prefix from the search annotation's
                             variables, 30 conflicts a neighbourhood; BAGUETTE_DIAG=1 says how
-                            neighbourhoods end. Off by default (M19-config-T7, D-0303, D-0307)
+                            neighbourhoods end. lns2 is the DEFAULT since D-0312, `off` the
+                            search without the guide (M19-config-T7, D-0303, D-0307)
   probe.ml                  PROBING at the root (failed literals): each bound literal of a
                             small domain pushed on level 1 and propagated; a failure is a
                             failed one-decision node, its nogood filed at level 0 and its
@@ -405,7 +406,9 @@ lib/proof/      Baguette_proof
   opb.ml                    writes the .opb model file; under --proof-comments the .opb
                             also carries `*` reader comments (D-0290)
   writer.ml writer.mli      writes the .pbp proof; owns the constraint-id counter
-                            (I-X2: an id you receive is an id you must delete)
+                            (I-X2: an id you receive is an id you must delete). A SAT
+                            answer's proof is cut back to its header and `sol` at the
+                            conclusion (D-0313; BAGUETTE_SAT_PROOF=full keeps every line)
   text.ml                   one line's bytes, for writer.ml and opb.ml: integers and
                             literal names written in place, each variable's name prefix
                             rendered once (M20-pernode-T5, D-0209)

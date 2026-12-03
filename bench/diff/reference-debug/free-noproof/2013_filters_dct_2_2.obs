@@ -69,6 +69,8 @@ search kept/levels 0 levels
 search activity/bumps 490 bumps
 search phases/vals 41521 vals
 search phase-used/decs 1215 decs
+search opt-phase/decs 0 decs
+search opt-lns/nbhds 0 nbhds
 work int_lin_le_reif/inst 2368 inst 98.3 runs/node 27.07 eff/node
 work bool_clause/inst 592 inst 17.1 runs/node 0.25 eff/node
 work int_lin_le/inst 88 inst 4.0 runs/node 0.52 eff/node

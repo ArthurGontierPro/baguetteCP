@@ -215,6 +215,31 @@ would notice:
    which the 2.2.2 this project also checked against disagreed, which is how it was
    found; M1-T18.)*
 
+   **Since D-0313 that `sol` line is the whole proof of a SAT answer.** The checker tests a
+   logged solution against the rows of the `.opb` and reads no derived line for it, so by
+   default `Writer.conclusion` cuts the file back to the end of its header when the verdict
+   is `Sat` (bin/main.ml asks for it with `Writer.solution_only`), and the proof is
+
+   ```
+   pseudo-Boolean proof version 3.0
+   f <n> ;
+   sol <every literal of the assignment> ;
+   output NONE ;
+   conclusion SAT ;
+   end pseudo-Boolean proof ;
+   ```
+
+   A wrong solution is still refused, at the `sol` line, with *"The given solution is
+   conflicting with constraint N in the database"* or *"The given assignment falsifies the
+   constraint with ID N"*. `BAGUETTE_SAT_PROOF=full` keeps the search's lines in front of
+   `sol`, which is the proof before D-0313 byte for byte. Nothing else is cut: an UNSAT
+   answer, a `BOUNDS` conclusion, a stopped run (`conclusion NONE`) and a proof under
+   `--e2e` (section 3b, whose prefix the checker needs) are written in full. The test
+   lanes that exist to check a derivation set `BAGUETTE_SAT_PROOF=full`
+   (`scripts/run_model_tests.sh`, `free_model_tests.sh`, `run_scp_tests.sh`,
+   `check_determinism.sh`), and `run_model_tests.sh` runs every satisfiable model once
+   more under the default.
+
 ### `ia`'s hint is load-bearing, and misplacing it fails open *(M1-T51)*
 
 `ia` is the only rule here that states what a *derivation concluded*, which is what makes

@@ -44,7 +44,23 @@
    when the search raises, test_justify.ml's [emitted] and the other helpers that read
    the file back) or exits on SIGTERM, so the file would depend on how the run ended.
    The rare rules (`red`, `delc`, `core`, `output`, the conclusion, comments) still go
-   through [line]'s format: they are a handful per run. *)
+   through [line]'s format: they are a handful per run.
+
+   THE SOLUTION-ONLY PROOF OF A SAT ANSWER (D-0313). `conclusion SAT` rests on the logged
+   solution alone: the checker tests the `sol` line against the rows of the .opb, and no
+   line the search derived before it is read for that. So a host may ask, with
+   [solution_only], that a [Sat] conclusion CUT the file back to the end of its header
+   (the version line and `f`) before `sol` is written. The proof is then five lines, of
+   megabytes where the search's lines were gigabytes, and it is still a judgement: a `sol`
+   that falsifies a row is refused ("The given assignment falsifies the constraint").
+   The search cannot know beforehand that it will end on a solution, and a refutation or a
+   bound needs every line, so the lines are written as always and dropped at the end; the
+   cut is one ftruncate, which costs nothing next to having written them. Nothing but
+   [conclusion (Sat _)] cuts: UNSAT, BOUNDS, NONE and a stopped run keep the whole page.
+   The cut needs a file descriptor, which this library does not have (it does not link
+   `unix`), so the host passes the truncation. Off unless asked: a writer from [create]
+   writes the full proof, which is what the unit tests read. bin/main.ml asks for it by
+   default and BAGUETTE_SAT_PROOF=full does not. *)
 
 type cid = int
 
@@ -361,6 +377,14 @@ type t = {
   mutable stop_verdict : unit -> stop_verdict;
       (* M6-T24: what [conclude_interrupted] claims. [Nothing_known] until an
          optimisation search says otherwise ([set_stop_verdict]). *)
+  mutable header_end : int;
+      (* D-0313: the byte after the `f` line, where a solution-only proof resumes. -1
+         before [header], and for good when the header is an --e2e prefix: that proof is
+         checked against another .opb through the prefix, so it is never cut. *)
+  mutable sat_truncate : (int -> bool) option;
+      (* D-0313: [Some cut] when the host asked for the solution-only proof of a SAT
+         answer ([solution_only]). [cut n] shortens the file under [oc] to [n] bytes and
+         says whether it could. *)
   mutable n_model : int;
       (* how many constraints [f] loaded, so ids 1..n_model are the model rows. Kept
          because the mutation knob [Swap_citation] needs the live set and the model rows
@@ -413,6 +437,8 @@ let create ?(comments = false) ?audit ?(null = false) oc =
     busy = 0;
     on_idle = None;
     stop_verdict = (fun () -> Nothing_known);
+    header_end = -1;
+    sat_truncate = None;
     n_model = 0;
     hook = None;
     n_pol = 0;
@@ -832,7 +858,11 @@ let header ?e2e_prefix t ~n_model_constraints =
           h.banner
     | None -> ());
     match e2e_prefix with
-    | None -> rule t (Printf.sprintf "f %d" n_model_constraints)
+    | None ->
+        rule t (Printf.sprintf "f %d" n_model_constraints);
+        (* D-0313: where a solution-only proof resumes. [pos_out] counts the bytes still
+           in the channel's buffer, so this is the file offset once they are flushed. *)
+        t.header_end <- pos_out t.oc
     | Some path -> copy_file t path);
   (* The f rule makes the model constraints ids 1..n. *)
   t.next_id <- n_model_constraints;
@@ -1698,6 +1728,16 @@ let conclusion ?(output = "NONE") ?(audit = true) t v =
     (* The three lines are one step to an interruption (M6-T24), which then finds
        [finished] set and has nothing left to write. *)
     enter t;
+    (* D-0313: a SAT answer keeps its header and drops the search's lines, when the host
+       asked ([solution_only]). Inside [enter], so that an interruption cannot land
+       between the cut and the three lines that end the proof. *)
+    (match (v, t.sat_truncate) with
+    | Sat _, Some cut when t.header_end >= 0 ->
+        flush t.oc;
+        (* A file that cannot be cut (a pipe, a device) keeps every line, and `sol`
+           follows them as it did before D-0313. *)
+        if cut t.header_end then seek_out t.oc t.header_end
+    | _ -> ());
     (match v with Sat lits -> solution t lits | _ -> ());
     rule t (Printf.sprintf "output %s" output);
     (match v with
@@ -1737,6 +1777,13 @@ let conclusion ?(output = "NONE") ?(audit = true) t v =
        emit_us := !emit_us + (emit_now () - t0));
     leave t;
     if audit then check_audit t)
+
+(* D-0313: ask that a [Sat] conclusion cut the proof back to its header (the module
+   header has the argument). [truncate n] shortens the file under the writer's channel to
+   [n] bytes and returns [true], or returns [false] when that file cannot be cut, and the
+   proof is then the full one. The writer flushes before it and seeks after it. A null
+   writer ignores the request. *)
+let solution_only t ~truncate = if not t.null then t.sat_truncate <- Some truncate
 
 (* The conclusion of a run that was stopped (M6-T24, D-0225): `BOUNDS <floor> <best>` on
    an optimisation run, `BOUNDS <floor> INF` when it has no incumbent yet, and NONE on a

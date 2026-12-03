@@ -74,6 +74,12 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SOLVER="${BAGUETTE:-${ROOT}/_build/default/bin/main.exe}"
+# D-0313: the proof of a SATISFIABLE answer is by default its solution alone, the search's
+# lines cut away. Two runs are compared here on every byte the search writes, and a
+# satisfiable model's search writes them only in the full proof.
+# So it runs under BAGUETTE_SAT_PROOF=full unless the caller names a setting
+# (BAGUETTE_SAT_PROOF=solution runs it on the default proofs).
+export BAGUETTE_SAT_PROOF="${BAGUETTE_SAT_PROOF:-full}"
 MEM_CAP_KB="${BAGUETTE_MEM_CAP_KB:-4000000}"
 
 # The suites already apply this; a script invoked directly must too (CLAUDE.md, and three

@@ -68,6 +68,8 @@ search unexplored/nodes 1353 nodes
 search kept/levels 0 levels
 search phases/vals 20246 vals
 search phase-used/decs 1368 decs
+search opt-phase/decs 0 decs
+search opt-lns/nbhds 0 nbhds
 work int_eq_reif/inst 502 inst 20.0 runs/node 6.56 eff/node
 work int_lin_le/inst 290 inst 18.4 runs/node 7.02 eff/node
 work bool2int/inst 298 inst 7.9 runs/node 3.90 eff/node
