@@ -1,0 +1,8 @@
+# bench/gap/codes.lst: the codes set of D-0202 (D-0137 section 10.1), a second guard. The files are under /cluster/arthur/baguette-results/gap/
+# id	family	kind	class	flags	model	data
+H_qr48_bag_def	codes	SAT	G	G	codes/H_qr48_bag_def.fzn	<none>
+H_qr48_bag_u1	codes	SAT	G	G	codes/H_qr48_bag_u1.fzn	<none>
+H_qr72_bag_def	codes	SAT	G	G	codes/H_qr72_bag_def.fzn	<none>
+H_qr72_bag_u1	codes	SAT	G	G	codes/H_qr72_bag_u1.fzn	<none>
+H_o7k2_bag_def	codes	SAT	G	G	codes/H_o7k2_bag_def.fzn	<none>
+H_o7k2_bag_u1	codes	SAT	G	G	codes/H_o7k2_bag_u1.fzn	<none>
