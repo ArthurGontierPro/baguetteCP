@@ -960,6 +960,114 @@ let coeff_of (row : Learned.t) (l : Lit.t) =
 
 exception Give_up of fallback
 
+(* The diagnosis (BAGUETTE_DIAG=1, D-0315): what the analysis did and where its time went,
+   one `diag: pb` line and one `diag: pb-cpu` line on stderr at exit. The counters are
+   lib/core/counters.ml's [pb_diag]. Counted always (a few increments per elimination),
+   the clock read only under the switch, two [Sys.time] reads per phase. Nothing here is
+   read back by the analysis. *)
+let diag_on =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
+
+let pd = Counters.c.Counters.pb_diag
+
+let phase_names =
+  [|
+    "conflict_row";
+    "pivot";
+    "reason_row";
+    "instantiate";
+    "reduce";
+    "postcondition";
+    "lift";
+    "combine";
+    "slack";
+    "derivation";
+    "criterion";
+    "finish";
+    "introduce";
+  |]
+
+let ph_conflict_row = 0
+and ph_pivot = 1
+and ph_reason_row = 2
+and ph_instantiate = 3
+and ph_reduce = 4
+and ph_postcondition = 5
+and ph_lift = 6
+and ph_combine = 7
+and ph_slack = 8
+and ph_derivation = 9
+and ph_criterion = 10
+and ph_finish = 11
+and ph_introduce = 12
+
+let fallback_names =
+  [|
+    "no_row";
+    "not_conflicting";
+    "overflow";
+    "pivot_not_in_reason";
+    "no_pivot";
+    "reduction_declined";
+    "postcondition_failed";
+    "nothing_to_learn";
+    "diverged";
+    "stopped";
+    "too_long";
+    "mixed_row";
+  |]
+
+let fallback_index = function
+  | No_row _ -> 0
+  | Not_conflicting -> 1
+  | Overflow _ -> 2
+  | Pivot_not_in_reason -> 3
+  | No_pivot -> 4
+  | Reduction_declined -> 5
+  | Postcondition_failed _ -> 6
+  | Nothing_to_learn -> 7
+  | Diverged _ -> 8
+  | Stopped -> 9
+  | Too_long _ -> 10
+  | Mixed_row _ -> 11
+
+(* [f ()], its CPU time added to phase [ph] under the switch, a raise included. *)
+let timed ph f =
+  if not diag_on then f ()
+  else
+    let t0 = Sys.time () in
+    match f () with
+    | v ->
+        pd.Counters.pd_cpu.(ph) <- pd.Counters.pd_cpu.(ph) +. (Sys.time () -. t0);
+        v
+    | exception e ->
+        pd.Counters.pd_cpu.(ph) <- pd.Counters.pd_cpu.(ph) +. (Sys.time () -. t0);
+        raise e
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        let open Counters in
+        if pd.pd_calls > 0 then (
+          Printf.eprintf
+            "diag: pb calls=%d learned=%d genuine=%d steps=%d steps_wasted=%d terms=%d \
+             terms_wasted=%d row_terms=%d row_max=%d conflict_terms=%d lifts=%d \
+             cpu_learned=%.3f cpu_fallback=%.3f fallbacks=%s\n"
+            pd.pd_calls pd.pd_learned pd.pd_genuine pd.pd_steps pd.pd_steps_wasted
+            pd.pd_terms pd.pd_terms_wasted pd.pd_row_terms pd.pd_row_max
+            pd.pd_conflict_terms pd.pd_lifts pd.pd_cpu_learned pd.pd_cpu_fallback
+            (String.concat ","
+               (List.filter_map
+                  (fun i ->
+                    if pd.pd_fb.(i) = 0 then None
+                    else Some (Printf.sprintf "%s:%d" fallback_names.(i) pd.pd_fb.(i)))
+                  (List.init (Array.length fallback_names) Fun.id)));
+          Printf.eprintf "diag: pb-cpu %s\n%!"
+            (String.concat " "
+               (List.mapi
+                  (fun i n -> Printf.sprintf "%s=%.3f" n pd.pd_cpu.(i))
+                  (Array.to_list phase_names)))))
+
 (* Eliminate the pivot by linear combination and reduction.
 
    [row_of] is [Engine.row_of] partially applied -- the instance's PB row, or [None]. It
@@ -969,10 +1077,10 @@ exception Give_up of fallback
 
    [name_of] is only for the [No_row] message and may answer anything; a fallback reason
    nobody can read is a counter with no diagnosis behind it. *)
-let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.conflict)
-    ~(row_of : int -> Propagator.pb_row option) ~(name_of : int -> string)
-    ~(ladder_id : string -> int -> int option) ~(break_ladder : bool)
-    ~(reduction : Reduce.t) ~(criterion : criterion) : result =
+let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
+    (c : Store.conflict) ~(row_of : int -> Propagator.pb_row option)
+    ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
+    ~(break_ladder : bool) ~(reduction : Reduce.t) ~(criterion : criterion) : result =
   let conflict_level = Store.level store in
   let max_steps = Store.trail_length store + 1 in
   (* The trail does not move while [analyse] runs, so [falsified_at] is a pure function
@@ -1023,6 +1131,8 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
      the bits arm, line for line.
      The rows added are returned as [(id, row)] premises. *)
   let bridges = ref 0 in
+  (* For the diagnosis: eliminations done and terms read by them, in this call. *)
+  let nsteps = ref 0 and work = ref 0 in
   let instantiated r0 ~cid ~pivot ~falsified =
     if not (Ladder.has_bits r0) then (r0, Explanation.model_row cid, [])
     else
@@ -1072,16 +1182,16 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
       None (Learned.terms row)
   in
   let step row at_of_row expl steps pivots antecedents rows lifts =
-    match pivot_of row at_of_row with
+    match timed ph_pivot (fun () -> pivot_of row at_of_row) with
     | None -> raise (Give_up No_pivot)
     | Some (l, at, a) ->
         let e = Store.trail_entry store at in
-        let reason_row =
-          match row_of e.Store.prop with
-          | None -> raise (Give_up (No_row (name_of e.Store.prop)))
-          | Some r -> r
+        let reason_row, r0 =
+          timed ph_reason_row (fun () ->
+              match row_of e.Store.prop with
+              | None -> raise (Give_up (No_row (name_of e.Store.prop)))
+              | Some r -> (r, Learned.of_pb_row r))
         in
-        let r0 = Learned.of_pb_row reason_row in
         (* The pivot in the REASON is the complement: the conflict row carries [l]
            falsified, and the entry propagated [~l] true. *)
         let p = Lit.negate l in
@@ -1091,8 +1201,9 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
         (* D-0153: the reason's bits blocks, at the bounds the propagation read and at
            the pivot's own atom. [r] is [r0] when it has none. *)
         let r, base, bridge_rows =
-          instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
-            ~falsified:falsified_at_prop
+          timed ph_instantiate (fun () ->
+              instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
+                ~falsified:falsified_at_prop)
         in
         (* D-0157: the same predicate, remembered for [r]'s literals, which [Reduce] and
            [Ladder.lift] read term by term several times over. *)
@@ -1103,10 +1214,13 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
            copy of this block. *)
         let attempt candidate =
           let v = { Reduce.row = candidate; pivot = p; falsified } in
-          match reduction.Reduce.reduce v with
+          match timed ph_reduce (fun () -> reduction.Reduce.reduce v) with
           | None -> Error Reduction_declined
           | Some o ->
-              if Reduce.postcondition_holds reduction v o then Ok o
+              if
+                timed ph_postcondition (fun () ->
+                    Reduce.postcondition_holds reduction v o)
+              then Ok o
               else
                 Error
                   (Postcondition_failed
@@ -1128,7 +1242,10 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
           | Ok o -> (o, (fun e -> e), None)
           | Error e0 -> (
               let lifted =
-                try Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id () with
+                try
+                  timed ph_lift (fun () ->
+                      Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id ())
+                with
                 | Checked.Overflow m -> raise (Give_up (Overflow m))
                 | Ladder.Stopped -> raise (Give_up Stopped)
               in
@@ -1144,18 +1261,27 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
            never allowed to abandon the solve. [a] is the pivot's coefficient in [row],
            from [pivot_of]. *)
         let row' =
-          try Learned.combine row 1 o.Reduce.reduced a
+          try timed ph_combine (fun () -> Learned.combine row 1 o.Reduce.reduced a)
           with Checked.Overflow m -> raise (Give_up (Overflow m))
         in
+        if diag_on then (
+          let n = List.length (Learned.terms row) + List.length (Learned.terms r) in
+          work := !work + n;
+          pd.Counters.pd_terms <- pd.Counters.pd_terms + n);
         (* D-0044's named condition, checked every step. See the header on why it should
            not fire for the reductions that exist today and is checked anyway. *)
         let at_of' = at_of row' in
         let v' = view row' at_of' (steps + 1) in
-        if not (slack_at v' conflict_level < 0) then raise (Give_up Not_conflicting);
+        if not (timed ph_slack (fun () -> slack_at v' conflict_level < 0)) then
+          raise (Give_up Not_conflicting);
         let expl' =
-          Explanation.combine
-            [ Explanation.term 1 expl; Explanation.term a (o.Reduce.derive (wrap base)) ]
-            1
+          timed ph_derivation (fun () ->
+              Explanation.combine
+                [
+                  Explanation.term 1 expl;
+                  Explanation.term a (o.Reduce.derive (wrap base));
+                ]
+                1)
         in
         (* The model row is the premise as the .opb holds it ([r0]), and the bridges a
            bits block was instantiated through are premises beside it. *)
@@ -1173,19 +1299,21 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
         let lifts =
           match lift with None -> lifts | Some lt -> lifts + lt.Ladder.rungs
         in
+        nsteps := steps + 1;
         (row', at_of', expl', l :: pivots, antecedents, rows, lifts)
   in
   try
-    let conflict_row =
-      match row_of c.Store.c_prop with
-      | None -> raise (Give_up (No_row (name_of c.Store.c_prop)))
-      | Some r -> r
+    let conflict_row, row0_opb =
+      timed ph_conflict_row (fun () ->
+          match row_of c.Store.c_prop with
+          | None -> raise (Give_up (No_row (name_of c.Store.c_prop)))
+          | Some r -> (r, Learned.of_pb_row r))
     in
-    let row0_opb = Learned.of_pb_row conflict_row in
     (* D-0153: the conflict row's bits blocks, at the bounds in force at the conflict. *)
     let row0, expl0, bridge_rows0 =
-      instantiated row0_opb ~cid:conflict_row.Propagator.r_cid ~pivot:None
-        ~falsified:(falsified_before store ~at:(Store.trail_length store))
+      timed ph_instantiate (fun () ->
+          instantiated row0_opb ~cid:conflict_row.Propagator.r_cid ~pivot:None
+            ~falsified:(falsified_before store ~at:(Store.trail_length store)))
     in
     (* If our reconstruction of the conflicting row is not actually conflicting, the row
        we built is not the row the store conflicted on. That is a real disagreement and it
@@ -1193,16 +1321,19 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
     let lits0 = lits_array row0 in
     if Array.length lits0 > 64 then fat_memo := Lit_tbl.create (Array.length lits0);
     let at_of0 = row_memo lits0 (falsified_at store) in
-    if not (slack_at (view row0 at_of0 0) conflict_level < 0) then
-      raise (Give_up Not_conflicting);
+    if diag_on then
+      pd.Counters.pd_conflict_terms <- pd.Counters.pd_conflict_terms + Array.length lits0;
+    if not (timed ph_slack (fun () -> slack_at (view row0 at_of0 0) conflict_level < 0))
+    then raise (Give_up Not_conflicting);
     let rec loop row at_of_row expl steps pivots antecedents rows lifts =
       (if max_terms > 0 then
          let n = List.length (Learned.terms row) in
          if n > max_terms then raise (Give_up (Too_long n)));
       let v = view row at_of_row steps in
-      if criterion.stop v then
+      if timed ph_criterion (fun () -> criterion.stop v) then
         if steps = 0 then raise (Give_up Nothing_to_learn)
         else
+          timed ph_finish @@ fun () ->
           Learned_row
             {
               row;
@@ -1238,7 +1369,10 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
     in
     loop row0 at_of0 expl0 0 [] antecedents0 rows0 0
   with
-  | Give_up f -> Fallback f
+  | Give_up f ->
+      pd.Counters.pd_steps_wasted <- pd.Counters.pd_steps_wasted + !nsteps;
+      pd.Counters.pd_terms_wasted <- pd.Counters.pd_terms_wasted + !work;
+      Fallback f
   (* Anything that overflows anywhere in the walk is a fallback, never an abandoned
      solve. The combination and the ladder lift are wrapped above, but the SLACK of a
      combined row is a sum too, and the criterion asks for it on every step ([slack_at]
@@ -1246,6 +1380,39 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
      passed 2^62 and the raise reached bin/main.ml's internal-overflow arm, exit 4,
      ending the run, before this catch existed (M6-T9). *)
   | Checked.Overflow m -> Fallback (Overflow m)
+
+(* [analyse_core] with the diagnosis's counts around it. *)
+let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
+    ~criterion : result =
+  let t0 = if diag_on then Sys.time () else 0. in
+  let r =
+    analyse_core ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
+      ~criterion
+  in
+  let open Counters in
+  pd.pd_calls <- pd.pd_calls + 1;
+  let dt = if diag_on then Sys.time () -. t0 else 0. in
+  (match r with
+  | Fallback f ->
+      let i = fallback_index f in
+      pd.pd_fb.(i) <- pd.pd_fb.(i) + 1;
+      pd.pd_cpu_fallback <- pd.pd_cpu_fallback +. dt
+  | Learned_row t ->
+      pd.pd_learned <- pd.pd_learned + 1;
+      pd.pd_steps <- pd.pd_steps + t.steps;
+      pd.pd_lifts <- (pd.pd_lifts + if t.ladder_rungs > 0 then 1 else 0);
+      pd.pd_cpu_learned <- pd.pd_cpu_learned +. dt;
+      if diag_on then (
+        let n = List.length (Learned.terms t.row) and d = Learned.degree t.row in
+        pd.pd_row_terms <- pd.pd_row_terms + n;
+        if n > pd.pd_row_max then pd.pd_row_max <- n;
+        (* A row with a coefficient below its degree says more than a clause. *)
+        if
+          List.exists
+            (fun (tm : Learned.term) -> tm.Learned.coeff < d)
+            (Learned.terms t.row)
+        then pd.pd_genuine <- pd.pd_genuine + 1));
+  r
 
 (* ------------------------------------------------------- the proof side *)
 
@@ -1293,8 +1460,9 @@ let bits_of_ctx (ctx : Justify.ctx) : Ladder.bits =
    I-X2: the id handed back is an id the caller must delete (lib/core/retention.ml does).
    Nothing else will, because no backjump's deletions reach level 0. *)
 let introduce ctx (t : t) : Writer.cid =
-  Justify.with_level ctx 0 (fun () ->
-      Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation)
+  timed ph_introduce (fun () ->
+      Justify.with_level ctx 0 (fun () ->
+          Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation))
 
 let to_string (t : t) =
   Printf.sprintf "[%s/%s] %s | %d step(s), pivots %s | cites %s" t.criterion_name
