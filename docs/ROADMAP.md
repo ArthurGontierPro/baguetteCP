@@ -764,3 +764,17 @@ behaviour (one solution) and every existing proof stay byte-identical: enumerati
 | M24-enumerate-T3 | **Deleting the blocking clauses**: the `solx` at the leaf's level, the backtrack clause moved to core pays for its deletion (GCS `solution-clause-deletion.md`). Every enumeration proof checked with `--force-checked-deletion`, since a failed core deletion is otherwise a warning under `s VERIFIED` | TODO | Under restarts a restart forgets levels without their backtrack clauses: GCS's unmerged branch keeps the clauses then. Measure the checking time with and without, as GCS did (4x on 33 000 solutions) |
 | M24-enumerate-T4 | **`.scp` `enumerate` accepted again**, and the end-to-end chain on an enumeration (`cake_pb_cp` answers `s VERIFIED` with the count) | TODO | Lifts D-0280's refusal; SPEC section 1 changes with it. Depends on `--e2e` taking a `.scp` (still refused, D-0230 section 3) |
 | M24-enumerate-T5 | **Tests and lanes**: the count against an independent enumeration (`tools/scp/validate.py` / `tools/e2e/scpsem.py` already enumerate), small test models with 0, 1 and many solutions, mutation lanes (a dropped `solx`, a wrong count, a deletion without its backtrack clause) asserting the checker's wording | TODO | Domains in the single digits (CLAUDE.md, memory) |
+
+## M25-gap — the standing comparison with other solvers
+
+Opened 2026-12-03 at the user's request: a long-running effort works continuously on where baguette's
+implementation and methods are weak against other solvers. Its unit of work is one cycle on
+`bench/gap/LEDGER.md`: take the largest open gap, diagnose it on the workload with the cached references,
+fix it in the solver, measure on core and guards, write it down. The workload is not a verdict set. A change
+of default still goes through the held-out rule of `bench/tuning/README.md`, and the Challenge series stay
+the published numbers. `bench/gap/README.md` is the protocol.
+
+| ID | Task | Status | Notes |
+|---|---|---|---|
+| M25-gap-T1 | **The workload, its tools and its ledger**: `bench/gap/gap.tsv` (every Challenge instance outside the held-out set, with baguette's, Chuffed's, GCS's and the best official entrant's outcome and a gap class computed from the data), `core.lst`, `guard.lst`, `codes.lst`, the cached references `refs.tsv`, `run_gap.sh`, `read_gap.py`, `LEDGER.md` | DONE 2026-12-03 | D-0316. No solver code changed. The baseline pass of main is in the ledger with its binary's md5 |
+| M25-gap-T2 | **The standing optimisation cycle on the ledger's top row**, repeated: one claim per cycle naming the family, one decision record per cycle, the ledger row updated with the measured numbers | TODO | For the long-running agent. A cycle that explains a gap without fixing it is a result and closes the row as `explained` |

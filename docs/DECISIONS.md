@@ -43058,3 +43058,89 @@ The mutation lanes of `test_mutation.ml` build their writers with the library, w
 ### 8. Reverting
 
 `git revert 68da71a5 981c50f8` restores the full proof as the default, the scripts, the SPEC and PROOF-FORMAT paragraphs, the module maps and the README sentence, and nothing else (`68da71a5` is the three later checks of `Writer.solution_only`, which would not compile without it). No lane reference depends on it. Without a revert, `BAGUETTE_SAT_PROOF=full` is the proof before D-0313 byte for byte.
+## D-0316  M25-gap-T1: the standing workload against other solvers. `bench/gap/`: a gap table over the 1 200 Challenge instances outside the held-out set (754 with a gap in classes E to F), a core set of 110 instances in 79 families, 40 guards, the codes set, the references Chuffed and Gecode cached at 300 s, a pinned driver and a ledger. Baseline of main `e5649890` (release `6d8a065b`): 19 of 109 core instances complete against Chuffed's 68. No solver code changes
+
+**Status**: **TOOLING AND MEASUREMENT**. Recorded 2026-12-03 (agent-gap, branch `wave164-gap`, fataepyc-06). Nothing under `lib/` or `bin/` changes, no default, no normative sentence. The user asked for it on 2026-12-03: a long-running effort will work on where baguette is weak against other solvers, and it needs a workload and a protocol so that each cycle is "take the largest unexplained gap, diagnose it, fix it, measure, write it down" without fitting the work to the instances used for verdicts. This record builds the workload. It fixes nothing. `bench/gap/README.md` is the protocol and the milestone is M25-gap in `docs/ROADMAP.md`.
+
+### 1. The gap table
+
+`bench/gap/build_gap.py` runs nothing. It joins recorded tables, all at 1 200 s on the sixteen editions: baguette under the free search without proof (D-0306, `series4/tables/results_C.tsv`) and with proof (D-0310, `series5/tables/results_A.tsv`), baguette under the fixed search without proof (D-0266, `series-20261128/results_D.tsv`), Chuffed `-f` and GCS `-f` (D-0281, `readme/free-d0281/results_{H,G}.tsv`), and the best one-thread official entrant from the Challenge archive. `gap.tsv` has one row for each of the 1 200 instances that are not in `bench/tuning/heldout.lst`, in 197 families.
+
+The classes are flags computed from the columns, and the primary class is the first flag in the order E, A, B, C, D, F, G. The script's header gives the exact rules.
+
+| Class | Meaning | Primary | Carrying the flag |
+|---|---|---|---|
+| E | baguette refused (the encoding or the heap budget) | 22 | 22 |
+| A | Chuffed complete in under 60 s, baguette not complete in 1 200 s | 151 | 151 |
+| B | both complete, baguette over 10 times slower | 213 | 213 |
+| C | complete without proof, not complete with proof | 13 | 39 |
+| D | complete with proof, not verified within the hour | 10 | 38 |
+| F | optimisation, baguette's objective worse than Chuffed's at the limit | 345 | 430 |
+| G | baguette ahead | 141 | 154 |
+| s | both complete, baguette slower by at most 10 times | 167 | |
+| n | nothing to compare | 138 | |
+
+So 754 of the 1 200 instances carry a gap as their primary class (E to F), baguette is ahead on 141, and 305 are level or not comparable. `SUMMARY.md` has the counts per family.
+
+### 2. The separation from the held-out set is by instance, and why it is not by family
+
+The task asked for a workload disjoint from the held-out set by family. The data does not allow it: D-0252 drew the 400 held-out instances two per family, so they touch 179 of the 197 families, and only 18 families with 120 instances lie fully outside. A core set stratified over six classes cannot be drawn from 18 families. The separation is therefore by instance. `build_gap.py` drops the held-out instances first, `select_core.py` asserts it, and `selftest.sh` checks `gap.tsv`, `core.lst` and `guard.lst` against the list. Two measures limit what the family overlap can leak. The 18 families without held-out relatives are taken first (25 of the 110 core instances), and the protocol says that a fix is justified by a measured mechanism while every constant is tuned on `bench/tuning/set.lst` and judged on the held-out set. The user may prefer another answer, for example a new held-out draw that leaves whole families out. That is a decision about `bench/tuning`, which this record does not take.
+
+### 3. The core set, the guards and the codes
+
+`select_core.py` is deterministic. Core: quotas per primary class (E 12, A 30, B 24, C 12, D 10, F 24), at most 3 instances per family, round r giving every family its r-th largest gap. It needs a Chuffed row (E excepted), 10 s or more of baguette time for class B, and a 1 % objective distance for class F. Result: 110 instances, 79 families, classes E 12, A 30, B 24, C 12, D 8, F 24 (class D has only 8 candidates within the family cap). Guards: 40 instances where baguette is complete in 1 to 200 s without proof and verified with proof, 23 of class G and 17 of class s within 3 times of Chuffed. Codes: the six files of D-0202 (qr48, qr72, o7k2, each `def` and `u1`), copied to `/cluster/arthur/baguette-results/gap/codes/`.
+
+### 4. The references
+
+`run_refs.sh` ran Chuffed 0.14.0 (`d3079869`) and Gecode 6.4.0 of the MiniZinc 2.10.1 bundle on the 110 core instances, each under `-f` and under the model's annotation, 300 s, 16 pinned cores, one cgroup with `MemoryMax=32G` per run, 440 runs in 93 minutes at a node load of 50 to 67. Each solver was flattened with its own library. `refs.tsv` holds status, time, objective, nodes and failures.
+
+| | complete | limit | error |
+|---|---|---|---|
+| Chuffed, free | 68 | 40 | 2 |
+| Chuffed, fixed | 43 | 65 | 2 |
+| Gecode, free | 28 | 81 | 1 |
+| Gecode, fixed | 27 | 82 | 1 |
+
+The errors are the series' own: `arithmetic-target` 8657 is refused by both (an empty domain for Chuffed, a literal over 32 bits for Gecode), and Chuffed dies at 16 GiB on `ihtc-2024-marte` i11.
+
+### 5. The baseline
+
+Label `base-e5649890`: release build `6d8a065bb38f27fc80984585b5269cb6` of main `e5649890`, `--no-proof`, 300 s, `--max-heap-mb 8192`, 24 pinned cores, 155 runs in 25 minutes (15:52 to 16:17 UTC, load 50 to 60). One core instance was not run: `gt-sort` n9_ub10 does not flatten for baguette in the 600 s that `flatten.sh` allows (the series allow 1 200 s).
+
+- Core, 109 run: 19 complete (Chuffed free 68). Status counts over the whole pass: 43 OPT, 14 SAT, 6 UNSAT, 86 at the limit, 3 refused, 3 stopped on the heap budget during the search.
+- First cut over the core: slower per node 49, more nodes 36, ahead 7, memory 6, even 6, both 5.
+- Guards 40 of 40 complete. Codes 4 of 6, the two qr72 instances reach 300 s.
+- Peak resident memory of a run 12.2 GB.
+
+The ten largest open gaps, by the geometric mean over a family's core instances of baguette's time over Chuffed's (a lower bound where baguette does not complete):
+
+| Rank | Family | Gap | First cut |
+|---|---|---|---|
+| 1 | black-hole | >2885 | more nodes |
+| 2 | open_stacks | >2655 | more nodes |
+| 3 | nonogram | >2467 | more nodes |
+| 4 | cable_tree_wiring | >1364 | more nodes |
+| 5 | test-scheduling | >968 | more nodes |
+| 6 | ship-schedule | >817 | slower per node |
+| 7 | wwtpp-real | >733 | more nodes |
+| 8 | maximum-dag | >730 | more nodes |
+| 9 | mrcpsp | >696 | more nodes, and both on the instance it completes |
+| 10 | stack-cuttingstock | >671 | more nodes |
+
+`is` (>1583, slower per node) would be fourth. It is not in the list because D-0309 explains it. `LEDGER.md` has every family's row and what D-0308, D-0309 and D-0311 already explain.
+
+### 6. What the first cut is worth
+
+The diagnosis column compares counters that the three solvers do not define alike (`nodes` and `failures` for Chuffed and Gecode, `nodes` and `conflicts` for baguette), and a cost per node computed from a Chuffed run of 0.1 s is mostly start-up time. It orders the causes to look at. It is not a cause, and a cycle starts by replacing it with a measurement, as D-0169 did for the cost per node and D-0309 for the search. Classes C and D need a pass with `--proof`, which the baseline did not run.
+
+### 7. What was missing or inconsistent in the existing data
+
+- The held-out set covers 179 of 197 families (section 2).
+- The no-proof arm (D-0306) is older than D-0308's fix and the proof arm (D-0310) is newer. Class E is therefore overstated in `gap.tsv`: of the 11 class E core instances that were run, 6 reach the limit on today's main and are no longer refused.
+- Every table writes its 25 flatten failures under the solver name `baguette`, also in the Chuffed and GCS tables, so a reader keyed on the solver column sees 7 instances twice. `build_gap.py` prefers the row of the table's own solver.
+- The official results of 2011 and 2012 are in whole seconds and 2011 ran at 900 s, so the official column is not comparable in time with the others for those two editions.
+- A heap-budget stop during the search exits 0 with the incumbent, and only stderr says so. `read_gap.py` reads the message and reports `MEM`. The series' tables report such a run as its incumbent's status.
+
+### 8. Checks, and how to revert
+
+`bench/gap/selftest.sh` passes (15 checks, three tiny models, the references and baguette with and without proof through the same pool, three proofs VERIFIED and deleted). No proof was written by the baseline. Stopping a pass by its group id was tried on two Chuffed runs and left no process. Nothing outside `bench/gap/`, `docs/ROADMAP.md`, `docs/DECISIONS.md` and `WORKLOG.md` changes, so removing `bench/gap/` and the M25-gap section reverts it.
