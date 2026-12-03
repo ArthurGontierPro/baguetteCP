@@ -602,6 +602,22 @@ let usage () =
     "                    variables, 30 conflicts each (D-0307). Off by default, no proof \
      rule.";
   prerr_endline
+    "  BAGUETTE_ACTIVITY_VARS=all|search  search: the activity order ranks the search";
+  prerr_endline
+    "                    annotation's variables while one is unfixed, every variable";
+  prerr_endline
+    "                    after (D-0309). Default all. A measurement switch, no proof \
+     rule.";
+  prerr_endline
+    "  BAGUETTE_PHASE_VARS=all|unannotated|activity-runs  unannotated: phase saving";
+  prerr_endline
+    "                    leaves the value choice of the search annotation's variables";
+  prerr_endline
+    "                    to the annotation; activity-runs: it acts on the free search's";
+  prerr_endline
+    "                    activity runs only (D-0309). Default all. A measurement switch,";
+  prerr_endline "                    no proof rule.";
+  prerr_endline
     "  BAGUETTE_PROBE=off|root|degree|yield  root tries each bound literal of a small";
   prerr_endline
     "                    domain before the first decision and asserts the negation";

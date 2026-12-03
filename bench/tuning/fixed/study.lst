@@ -1,0 +1,26 @@
+# M19-config-T14 (D-0309): the 24 study instances, 3 per family, 8 families where --fixed-search wins in D-0266.
+# None is in bench/tuning/heldout.lst (the held-out set stays unseen until a mechanism is fixed).
+2018_neighbours_neighbours1
+2018_neighbours_neighbours5
+2024_neighbours_neightbours-new-7
+2015_is_A3PZaPjnUz
+2025_is_vWQp9idqMs
+2020_is_v1HjuSBQMb
+2019_kidney-exchange_3_20_0.25_2
+2019_kidney-exchange_3_20_0.25_5
+2023_kidney-exchange_3_25_0.15_4
+2012_tpp_tpp_7_5_30_1
+2012_tpp_tpp_5_5_20_1
+2016_tpp_tpp_7_3_30_1
+2024_triangular_n11
+2015_triangular_n16
+2024_triangular_n20
+2011_prize-collecting_25-5-5-9
+2011_prize-collecting_28-4-7-4
+2016_prize-collecting_30-5-6-2
+2011_fast-food_ff21
+2011_fast-food_ff2
+2011_fast-food_ff71
+2026_filters_ewf_1_3
+2016_filters_fir_1_3
+2026_filters_ar_4_2

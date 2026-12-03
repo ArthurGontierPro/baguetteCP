@@ -235,6 +235,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0293 | 11 | Interfaces (.mli) for Store, Explanation, Justify, Writer and Encoding, so the rules in comments are checked by the compiler |
 | D-0302 | 7 | flambda -O3 in the release profile (`make release-flambda`), bounds checks dropped in Linear.propagate and Store.push_hist, GC parameters measured and left |
 | D-0308 | 9 | The heap budget refuses on resident memory only when the address space is nearly spent too (the early stops of the series D-0306) |
+| D-0309 | 22 | Why the fixed search wins on some families: BAGUETTE_ACTIVITY_VARS and BAGUETTE_PHASE_VARS, off by default |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 

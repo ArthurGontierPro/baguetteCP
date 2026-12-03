@@ -63,15 +63,83 @@ module Lit = Baguette_proof.Lit
 let decay_factor = 0.95
 let rescale_at = 1e100
 
+(* ---------------------------------------------------------------------------
+   The scope switch (M19-config-T14, D-0309): BAGUETTE_ACTIVITY_VARS=all|search
+   ---------------------------------------------------------------------------
+
+   [all], the default, is the text above: [select] ranks every candidate. Under [search]
+   it ranks only the candidates the model's search annotation names, while one of them
+   is unfixed, and every candidate once none is (or when the model has no annotation).
+   Bumps and decay are unchanged and still score every variable, so the scores of the
+   others are ready when the scope runs out. It is a measurement switch for the question
+   "does the activity order lose because it branches on introduced variables", OFF by
+   default; a decision is still a variable and a value, so the proof does not see it.
+   Anything else than the two settings FAILS (exit 2), as the other knobs do. *)
+type vars = All_vars | Search_vars
+
+let vars_of_string = function
+  | "all" -> Some All_vars
+  | "search" -> Some Search_vars
+  | _ -> None
+
+let vars_of_env () =
+  match Sys.getenv_opt "BAGUETTE_ACTIVITY_VARS" with
+  | None -> All_vars
+  | Some v -> (
+      match vars_of_string v with
+      | Some m -> m
+      | None ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_ACTIVITY_VARS=%S is not a setting. Use all or search."
+               v);
+          exit 2)
+
 type t = {
   score : float array;
   mutable inc : float;
   mutable n_bumps : int; (* variable bumps over the run: read by --stats *)
   mutable n_rescales : int;
+  vars : vars;
+  mutable scope : Bytes.t option;
+      (* [Some m] once [set_search_vars] has run with a non-empty list: m.[i] = '\001'
+         iff variable i is named by the annotation. [select] restricts itself to it under
+         [Search_vars] only; under [All_vars] it is read by the diagnosis alone *)
 }
 
-let create n_vars =
-  { score = Array.make n_vars 0.0; inc = 1.0; n_bumps = 0; n_rescales = 0 }
+let create ?(vars = All_vars) n_vars =
+  {
+    score = Array.make n_vars 0.0;
+    inc = 1.0;
+    n_bumps = 0;
+    n_rescales = 0;
+    vars;
+    scope = None;
+  }
+
+(* The annotation's variables, as store indices. *)
+let set_search_vars t (vs : int list) =
+  match vs with
+  | [] -> ()
+  | _ ->
+      let m = Bytes.make (Array.length t.score) '\000' in
+      List.iter (fun i -> if i >= 0 && i < Bytes.length m then Bytes.set m i '\001') vs;
+      t.scope <- Some m
+
+(* The diagnosis (BAGUETTE_DIAG=1, D-0309): of the activity order's decisions on a model
+   with an annotation, how many chose a variable the annotation names, and how many were
+   taken while one of them was still a candidate. One `diag: activity` line at exit. *)
+let d_selects = ref 0
+let d_annotated = ref 0
+let d_live = ref 0
+let diag_on = Sys.getenv_opt "BAGUETTE_DIAG" = Some "1"
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        if !d_selects > 0 then
+          Printf.eprintf "diag: activity selects=%d annotated=%d annotation_live=%d\n"
+            !d_selects !d_annotated !d_live)
 
 let score t v = t.score.(Var.to_int v)
 
@@ -130,7 +198,7 @@ let decay t =
 
 (* The candidate with the highest score, ties to the smallest live domain, then to the
    earliest. [cands] is non-empty (Search's contract for an order). *)
-let select t store (cands : Var.t array) =
+let select_all t store (cands : Var.t array) =
   let best = ref cands.(0) in
   let bs = ref (score t cands.(0)) in
   let bsize = ref (Domain.size (Store.get store cands.(0))) in
@@ -148,6 +216,33 @@ let select t store (cands : Var.t array) =
         bsize := size)
   done;
   !best
+
+(* [select_all] over the candidates the annotation names, under [Search_vars] and while
+   one of them is a candidate (D-0309); over all of them otherwise, which is the default. *)
+let select t store (cands : Var.t array) =
+  match t.scope with
+  | None -> select_all t store cands
+  | Some _ when t.vars = All_vars && not diag_on -> select_all t store cands
+  | Some m ->
+      let inside v =
+        let i = Var.to_int v in
+        i >= 0 && i < Bytes.length m && Bytes.get m i = '\001'
+      in
+      let chosen =
+        match t.vars with
+        | All_vars -> select_all t store cands
+        | Search_vars -> (
+            match Array.of_seq (Seq.filter inside (Array.to_seq cands)) with
+            | [||] -> select_all t store cands
+            | sub -> select_all t store sub)
+      in
+      if diag_on then (
+        incr d_selects;
+        if inside chosen then (
+          incr d_annotated;
+          incr d_live)
+        else if Array.exists inside cands then incr d_live);
+      chosen
 
 (* The highest score among [cands], for the trail-reuse rule (D-0137 section 1.1);
    [neg_infinity] when there is none. *)
