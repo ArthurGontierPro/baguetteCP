@@ -599,8 +599,8 @@ let usage () =
   prerr_endline
     "                    between restarts (D-0303); lns2 draws them from the search's";
   prerr_endline
-    "                    variables, 30 conflicts each (D-0307). Off by default, no proof \
-     rule.";
+    "                    variables, 30 conflicts each (D-0307). Default lns2 (D-0312);";
+  prerr_endline "                    off is the search without the guide. No proof rule.";
   prerr_endline
     "  BAGUETTE_ACTIVITY_VARS=all|search  search: the activity order ranks the search";
   prerr_endline

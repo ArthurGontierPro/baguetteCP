@@ -383,6 +383,18 @@ instead, and with none of `--restarts`, `--phase-saving` and `--search` given it
 proof are byte-identical to the default search of a build before D-0261. On either base an
 explicit `--restarts`, `--search` or `--phase-saving` replaces its own part; `-f` with
 `--fixed-search` MUST be refused as a usage error.
+**In an optimisation the default search is also guided by the incumbent** (D-0312, the mode
+`lns2` of D-0303 and D-0307, off before D-0312). Once a solution exists, the value tried first
+for a variable is the one the incumbent gives it, and between two restarts the search visits
+neighbourhoods of the incumbent, each of which fixes a random part of the annotation's
+variables at their incumbent values for 30 conflicts and ends with a restart. The draw is
+seeded by a constant, so a run stays deterministic. The guide changes which decisions are
+taken and when a restart is taken, and nothing else, so it adds no proof rule, the optimum
+and the status are those of the search without it, and only the intermediate solutions and
+the time may differ. `BAGUETTE_OPT=off` gives the search without the guide, which is the
+default search of a build before D-0312. The guide is never built for a satisfaction problem
+nor under `--fixed-search` given alone. It is built under `--fixed-search` with an explicit
+`--restarts`, `--search` or `--phase-saving`, where it acts as far as that search restarts.
 `--restarts luby[:U] | geom[:U[:F]] | lbd[:W[:K]] | stable` restarts the depth-first
 search on a deterministic schedule of conflict counts, each with a cutoff unbounded over the
 run index, so the search stays complete. A restart is a backjump to level 0 that keeps every

@@ -1,8 +1,11 @@
 (* guide.ml: the INCUMBENT as a search guide in an optimisation run -- solution-guided
    phase and large neighbourhood search (LNS) interleaved with the free search's
    restarts, on one thread. Built by M19-config-T7 under docs/DECISIONS.md D-0303, behind
-   BAGUETTE_OPT=off|phase|lns|lns2 (lns2: D-0307), OFF by default: with it off no [t] exists and the search
-   takes not one extra branch.
+   BAGUETTE_OPT=off|phase|lns|lns2 (lns2: D-0307). The DEFAULT is lns2 since D-0312 (it was
+   off from D-0303 to D-0312): an optimisation under the free search builds a [t] unless
+   BAGUETTE_OPT=off is given, and with `off` no [t] exists and the search takes not one extra
+   branch, which is the search of a build before D-0312. A satisfaction problem and a run
+   under `--fixed-search` never build one, whatever the setting.
 
    Consistency level: none -- this is not a propagator. Governing records: D-0303 (what
    it does and why it needs no proof rule), D-0137 sections 1 and 3 (the restart and the
@@ -96,11 +99,15 @@ let mode_to_string = function
   | Lns -> "lns"
   | Lns2 -> "lns2"
 
+(* The mode of a run that does not set BAGUETTE_OPT (D-0312): lns2, which passed D-0307's
+   rule on the held-out set in both modes. [Off] here is the whole revert. *)
+let default_mode = Lns2
+
 (* BAGUETTE_OPT, read once by [Search.default_config]; anything else FAILS (exit 2), the
    discipline of the other measurement knobs. *)
 let mode_of_env () =
   match Sys.getenv_opt "BAGUETTE_OPT" with
-  | None -> Off
+  | None -> default_mode
   | Some v -> (
       match mode_of_string v with
       | Some m -> m

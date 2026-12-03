@@ -305,7 +305,8 @@ lib/core/       Baguette_core
                             neighbourhoods between restarts (lns), ended by a restart; no
                             proof rule. lns2 draws the prefix from the search annotation's
                             variables, 30 conflicts a neighbourhood; BAGUETTE_DIAG=1 says how
-                            neighbourhoods end. Off by default (M19-config-T7, D-0303, D-0307)
+                            neighbourhoods end. lns2 is the DEFAULT since D-0312, `off` the
+                            search without the guide (M19-config-T7, D-0303, D-0307)
   probe.ml                  PROBING at the root (failed literals): each bound literal of a
                             small domain pushed on level 1 and propagated; a failure is a
                             failed one-decision node, its nogood filed at level 0 and its
