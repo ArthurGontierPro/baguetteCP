@@ -2137,6 +2137,268 @@ let test_minimisation_break () =
     ~pbp;
   cleanup dir [ opb; pbp ]
 
+(* D-0315: [Reduce]'s postcondition in fewer reads. The two halves are compared with the
+   references they replace ([conflicting_invariant_reference], seven reads of the reduced
+   row, and [keeps_multiples_reference], a table of it) on random rows, pivots and
+   falsified sets, on the outcome [round_to_one] gives and on that outcome DAMAGED (a
+   coefficient moved, a term dropped, the divisor changed, the reduced row put out of
+   order, the unreduced row in its place), so that both answers are reached and the walk's refusal of an unsorted row is
+   exercised. Overflow included: the references raise where their sums pass the cap, and
+   the new forms must raise in the same cases. *)
+let test_d0315_reduce_postcondition () =
+  print_endline "\n-- D-0315: Reduce's postcondition equals its references";
+  let rng = Random.State.make [| 315 |] in
+  let names = [| "a"; "b"; "c"; "d"; "e" |] in
+  let bad_inv = ref 0 and bad_keep = ref 0 in
+  let inv_true = ref 0
+  and inv_false = ref 0
+  and keep_true = ref 0
+  and keep_false = ref 0 in
+  let raised = ref 0 and unsorted = ref 0 in
+  let run f = try Ok (f ()) with Checked.Overflow m -> Error m in
+  for _ = 1 to 6000 do
+    let big = Random.State.int rng 25 = 0 in
+    let n = 1 + Random.State.int rng 8 in
+    let raw =
+      List.init n (fun _ ->
+          let c =
+            if big then (1 lsl 61) + Random.State.int rng 1000
+            else 1 + Random.State.int rng 6
+          in
+          let l = Lit.ge names.(Random.State.int rng 5) (Random.State.int rng 3) in
+          (c, if Random.State.bool rng then l else Lit.negate l))
+    in
+    match Learned.make raw (Random.State.int rng 12) with
+    | exception Checked.Overflow _ -> ()
+    | row
+      when Learned.terms row = []
+           || List.exists
+                (fun (tm : Learned.term) -> tm.Learned.coeff < 1)
+                (Learned.terms row) ->
+        ()
+    | row -> (
+        let terms = Learned.terms row in
+        let pivot =
+          (List.nth terms (Random.State.int rng (List.length terms))).Learned.lit
+        in
+        let fals = Hashtbl.create 8 in
+        let falsified (l : Lit.t) =
+          match Hashtbl.find_opt fals l with
+          | Some x -> x
+          | None ->
+              let x = Random.State.int rng 3 = 0 && not (Lit.equal l pivot) in
+              Hashtbl.add fals l x;
+              x
+        in
+        List.iter (fun (tm : Learned.term) -> ignore (falsified tm.Learned.lit)) terms;
+        let v = { Reduce.row; pivot; falsified } in
+        match run (fun () -> Reduce.round_to_one.Reduce.reduce v) with
+        | Error _ | Ok None -> ()
+        | Ok (Some o) ->
+            let damaged =
+              let rt = Learned.terms o.Reduce.reduced
+              and d = Learned.degree o.Reduce.reduced in
+              let with_terms ts =
+                { o with Reduce.reduced = { Learned.terms = ts; degree = d } }
+              in
+              [
+                o;
+                { o with Reduce.divisor = o.Reduce.divisor + 1 };
+                { o with Reduce.reduced = { Learned.terms = rt; degree = d + 1 } };
+                with_terms (match rt with [] -> [] | _ :: rest -> rest);
+                with_terms
+                  (List.mapi
+                     (fun i (tm : Learned.term) ->
+                       if i = 0 then { tm with Learned.coeff = tm.Learned.coeff + 1 }
+                       else tm)
+                     rt);
+                with_terms (List.rev rt);
+                (* the row itself in the reduced row's place: with large coefficients its
+                   slack passes the cap, which is the raising case *)
+                { o with Reduce.reduced = row };
+              ]
+            in
+            List.iteri
+              (fun i o ->
+                if i = 5 && List.length (Learned.terms o.Reduce.reduced) > 1 then
+                  incr unsorted;
+                let a = run (fun () -> Reduce.conflicting_invariant v o)
+                and b = run (fun () -> Reduce.conflicting_invariant_reference v o) in
+                if a <> b then incr bad_inv;
+                (match b with
+                | Ok true -> incr inv_true
+                | Ok false -> incr inv_false
+                | Error _ -> incr raised);
+                let a = Reduce.keeps_multiples v o
+                and b = Reduce.keeps_multiples_reference v o in
+                if a <> b then incr bad_keep;
+                if b then incr keep_true else incr keep_false)
+              damaged)
+  done;
+  check_eq "D-0315: conflicting_invariant agrees with its reference, overflow included"
+    !bad_inv 0;
+  check_eq "D-0315: keeps_multiples agrees with its reference, unsorted rows included"
+    !bad_keep 0;
+  check
+    (Printf.sprintf
+       "D-0315: the invariant is reached true (%d), false (%d) and raising (%d)" !inv_true
+       !inv_false !raised)
+    (!inv_true > 0 && !inv_false > 0 && !raised > 0);
+  check "D-0315: keeps_multiples is reached true and false, and on rows out of order"
+    (!keep_true > 0 && !keep_false > 0 && !unsorted > 0)
+
+(* D-0315: the gate, the budget and the slack of PB conflict analysis.
+
+   Two scenes. [hamming_src] is test/models/pb_parity_hamming8_unsat.fzn, the codes-cp
+   question at its smallest: parity checks written as sums, which PB analysis adds and
+   divides, 19 nodes with it and 29 without. [pigeon_src] is five pigeons in four holes by
+   [int_ne], a propagator with no PB row: every analysis falls back.
+
+   The settings are refs read at each call ([Pb.gate_setting] and the two others), set
+   here around a run and put back. *)
+let hamming_src =
+  "var 0..1: x1;\n\
+   var 0..1: x2;\n\
+   var 0..1: x3;\n\
+   var 0..1: x4;\n\
+   var 0..1: x5;\n\
+   var 0..1: x6;\n\
+   var 0..1: x7;\n\
+   var 0..1: x8;\n\
+   var 0..2: y1;\n\
+   var 0..2: y2;\n\
+   var 0..2: y3;\n\
+   var 0..2: y4;\n\
+   constraint int_lin_eq([1,1,1,1,-2],[x1,x2,x3,x4,y1],0);\n\
+   constraint int_lin_eq([1,1,1,1,-2],[x3,x4,x5,x6,y2],0);\n\
+   constraint int_lin_eq([1,1,1,1,-2],[x5,x6,x7,x8,y3],0);\n\
+   constraint int_lin_eq([1,1,1,1,-2],[x1,x3,x5,x7,y4],0);\n\
+   constraint int_lin_le([-1,-1,-1,-1,-1,-1,-1,-1],[x1,x2,x3,x4,x5,x6,x7,x8],-1);\n\
+   constraint int_lin_le([1,1,1,1,1,1,1,1],[x1,x2,x3,x4,x5,x6,x7,x8],3);\n\
+   solve satisfy;\n"
+
+let pigeon_src =
+  let v = [ "a"; "b"; "c"; "d"; "e" ] in
+  String.concat ""
+    (List.map (fun x -> Printf.sprintf "var 1..4: %s;\n" x) v
+    @ List.concat
+        (List.mapi
+           (fun i x ->
+             List.filteri (fun j _ -> j > i) v
+             |> List.map (fun y -> Printf.sprintf "constraint int_ne(%s, %s);\n" x y))
+           v)
+    @ [ "solve satisfy;\n" ])
+
+let with_pb ?(gate = Pb.Always) ?(budget = 0) ?(slack = false) f =
+  let g = !Pb.gate_setting and b = !Pb.budget_setting and s = !Pb.true_slack_setting in
+  Pb.gate_setting := gate;
+  Pb.budget_setting := budget;
+  Pb.true_slack_setting := slack;
+  Fun.protect
+    ~finally:(fun () ->
+      Pb.gate_setting := g;
+      Pb.budget_setting := b;
+      Pb.true_slack_setting := s)
+    f
+
+let pb_fallbacks_of_kind f =
+  Baguette_core.Counters.c.Baguette_core.Counters.pb_diag.Baguette_core.Counters.pd_fb.(Pb
+                                                                                        .fallback_index
+                                                                                          f)
+
+let test_d0315_gate_budget_slack () =
+  print_endline "\n-- D-0315: the gate, the budget and the slack of PB conflict analysis";
+  let global ~after ~cap ~down = Pb.Backoff { per_instance = false; after; cap; down } in
+  (* 1. Where the analysis learns a row at every conflict, the gate changes nothing: the
+     same proof, byte for byte. And the analysis is what makes the scene short. *)
+  let a, d1, o1, p1 = with_pb (fun () -> run hamming_src) in
+  let g, d2, o2, p2 =
+    with_pb ~gate:(global ~after:4 ~cap:64 ~down:1) (fun () -> run hamming_src)
+  in
+  let off, d3, o3, p3 = with_pb (fun () -> run ~config:Search.no_pb hamming_src) in
+  check "gate: every conflict of the parity scene learns a PB row"
+    (a.r_stats.Search.n_pb_learned > 0 && a.r_stats.Search.n_pb_fallback = 0);
+  check "gate: on the parity scene the gated run writes the same proof"
+    (String.equal a.r_proof g.r_proof);
+  check "gate: ...and PB analysis is what the scene needs (fewer nodes than without it)"
+    (a.r_stats.Search.nodes < off.r_stats.Search.nodes);
+  expect_accepted ~title:"gate: the parity scene, gated" ~dir:d2 ~opb:o2 ~pbp:p2;
+  (* 2. Where every analysis falls back, the gate skips most conflicts and never all of
+     them, and since a skipped analysis and one that fell back leave the same search, the
+     proof is the same. *)
+  let n, d4, o4, p4 = with_pb (fun () -> run pigeon_src) in
+  Baguette_core.Counters.reset ();
+  let s, d5, o5, p5 =
+    with_pb ~gate:(global ~after:2 ~cap:4 ~down:1) (fun () -> run pigeon_src)
+  in
+  let gated = pb_fallbacks_of_kind Pb.Gated in
+  let tried = s.r_stats.Search.n_pb_attempts in
+  check "gate: the pigeon scene has conflicts enough, and none learns a row"
+    (tried >= 10 && s.r_stats.Search.n_pb_learned = 0);
+  check
+    (Printf.sprintf "gate: most conflicts are skipped (%d of %d)" gated tried)
+    (2 * gated > tried);
+  check "gate: ...and never all: at least one in five is analysed (the floor, cap = 4)"
+    (5 * (tried - gated) >= tried);
+  check "gate: a skipped analysis leaves the proof a fallback leaves"
+    (String.equal n.r_proof s.r_proof);
+  check "gate: the skip is recorded as a fallback with its reason"
+    (List.exists
+       (contains ~needle:"the gate skipped")
+       (Search.stats_pb_fallbacks s.r_stats));
+  expect_accepted ~title:"gate: the pigeon scene, gated" ~dir:d5 ~opb:o5 ~pbp:p5;
+  (* 3. The leak: [down] decides the share of rows learned below which the gate closes.
+     On the parity scene a count that is never taken down ([after] = 0 would skip from the
+     first conflict) still analyses, because rows are learned. *)
+  let z, d6, o6, p6 =
+    with_pb ~gate:(global ~after:1 ~cap:64 ~down:3) (fun () -> run hamming_src)
+  in
+  check "gate: a threshold of one row in four keeps every analysis of the parity scene"
+    (String.equal a.r_proof z.r_proof);
+  (* 4. The budget. A row of the parity scene has 5 to 12 terms: under a budget of 3 no
+     analysis is done and the search is the clause path's, under a wide one nothing
+     changes. *)
+  Baguette_core.Counters.reset ();
+  let b, d7, o7, p7 = with_pb ~budget:3 (fun () -> run hamming_src) in
+  check "budget: under 3 terms no row is learned"
+    (b.r_stats.Search.n_pb_learned = 0 && b.r_stats.Search.n_pb_attempts > 0);
+  check "budget: ...every analysis says so"
+    (pb_fallbacks_of_kind (Pb.Over_budget 0) = b.r_stats.Search.n_pb_attempts);
+  check_eq "budget: ...and the search is the one without PB analysis"
+    b.r_stats.Search.nodes off.r_stats.Search.nodes;
+  expect_accepted ~title:"budget: the parity scene under 3 terms" ~dir:d7 ~opb:o7 ~pbp:p7;
+  let w, d8, o8, p8 = with_pb ~budget:100000 (fun () -> run hamming_src) in
+  check "budget: a wide budget changes nothing" (String.equal a.r_proof w.r_proof);
+  (* 5. The slack that counts the literals that are not falsified. Rows are still learned
+     and the checker accepts every one. *)
+  let t, d9, o9, p9 = with_pb ~slack:true (fun () -> run hamming_src) in
+  check "slack: rows are learned under BAGUETTE_PB_SLACK=true"
+    (t.r_stats.Search.n_pb_learned > 0);
+  check "slack: the answer is the same" (t.r_outcome = a.r_outcome);
+  expect_accepted ~title:"slack: the parity scene, true slack" ~dir:d9 ~opb:o9 ~pbp:p9;
+  (* 6. The settings' text. *)
+  check "gate: the setting's text is read"
+    (Pb.gate_of_string "global:3:16:2" = Some (global ~after:3 ~cap:16 ~down:2)
+    && Pb.gate_of_string "always" = Some Pb.Always
+    && Pb.gate_of_string "inst"
+       = Some (Pb.Backoff { per_instance = true; after = 4; cap = 64; down = 0 })
+    && Pb.gate_of_string "sometimes" = None
+    && Pb.gate_of_string "global:x" = None
+    && Pb.gate_of_string "global:1:0" = None);
+  List.iter
+    (fun (d, o, p) -> cleanup d [ o; p ])
+    [
+      (d1, o1, p1);
+      (d2, o2, p2);
+      (d3, o3, p3);
+      (d4, o4, p4);
+      (d5, o5, p5);
+      (d6, o6, p6);
+      (d7, o7, p7);
+      (d8, o8, p8);
+      (d9, o9, p9);
+    ]
+
 let () =
   test_minimise_pure ();
   test_minimise_matches_reference ();
@@ -2170,6 +2432,8 @@ let () =
   test_d0305_stop_asked ();
   test_m7t25_learned_verifies ();
   test_m7t25_break_hole_facts ();
+  test_d0315_reduce_postcondition ();
+  test_d0315_gate_budget_slack ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

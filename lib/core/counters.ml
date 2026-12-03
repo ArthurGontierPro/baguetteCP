@@ -66,6 +66,8 @@ type pb_diag = {
   mutable pd_row_max : int;
   mutable pd_conflict_terms : int;
   mutable pd_lifts : int;
+  mutable pd_norow_conflict : int;
+  mutable pd_norow_first : int;
   mutable pd_asserting : int;
   mutable pd_conflicting : int;
   mutable pd_cpu_learned : float;
@@ -191,6 +193,8 @@ let c =
         pd_row_max = 0;
         pd_conflict_terms = 0;
         pd_lifts = 0;
+        pd_norow_conflict = 0;
+        pd_norow_first = 0;
         pd_asserting = 0;
         pd_conflicting = 0;
         pd_cpu_learned = 0.;
@@ -264,6 +268,8 @@ let reset () =
   p.pd_row_max <- 0;
   p.pd_conflict_terms <- 0;
   p.pd_lifts <- 0;
+  p.pd_norow_conflict <- 0;
+  p.pd_norow_first <- 0;
   p.pd_asserting <- 0;
   p.pd_conflicting <- 0;
   p.pd_cpu_learned <- 0.;

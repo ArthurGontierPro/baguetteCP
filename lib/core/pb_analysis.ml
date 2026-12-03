@@ -638,7 +638,8 @@ let row_levels v =
        (List.filter_map
           (fun (tm : Learned.term) ->
             let l = v.c_level_of tm.Learned.lit in
-            if l > 0 then Some l else None)
+            (* [max_int] is a literal that is not falsified (BAGUETTE_PB_SLACK=true). *)
+            if l > 0 && l < max_int then Some l else None)
           (Learned.terms v.c_row)))
 
 (* Scans UP from 0 and takes the first level that asserts, so the answer is the deepest
@@ -772,6 +773,12 @@ type fallback =
       (** M21-memory-T3 (D-0226): the row this analysis carries has more terms than
           [max_terms] allows (the count is the row's), so the conflict is learned as its
           clause alone. Only under BAGUETTE_PB_MAX_TERMS. *)
+  | Gated
+      (** D-0315: the gate skipped this conflict, nothing was built or read. Only under
+          BAGUETTE_PB_GATE. *)
+  | Over_budget of int
+      (** D-0315: the rows this analysis read, or was about to read, hold more terms
+          than BAGUETTE_PB_BUDGET allows (the count is the terms). *)
   | Mixed_row of string
       (** M8-bits-encoding (D-0153): a row with a bits term whose blocks could not be
           instantiated (lib/core/ladder.ml, "The bits arm"), with what could not be
@@ -794,6 +801,8 @@ let fallback_to_string = function
   | Stopped -> "the search's stop fired during the analysis"
   | Mixed_row m -> Printf.sprintf "a mixed row's bits block was not instantiated: %s" m
   | Too_long n -> Printf.sprintf "the row has %d terms, over BAGUETTE_PB_MAX_TERMS" n
+  | Gated -> "the gate skipped the analysis (BAGUETTE_PB_GATE)"
+  | Over_budget n -> Printf.sprintf "%d terms read, over BAGUETTE_PB_BUDGET" n
 
 (* THE SIZE GUARD on learned PB rows, off by default ([0]); M21-memory-T3, D-0226. With
    [N > 0] the analysis gives up as soon as the row it carries -- the conflict row, or
@@ -814,6 +823,103 @@ let max_terms =
   match Option.bind (Sys.getenv_opt "BAGUETTE_PB_MAX_TERMS") int_of_string_opt with
   | Some n when n > 0 -> n
   | _ -> 0
+
+(* THE SWITCHES OF D-0315, read once at start-up. The header's section "Where the
+   analysis is not worth its cost" says what each does and what was measured.
+
+     BAGUETTE_PB_SLACK=level0|true    [level0], today's criterion: a literal that is not
+                                      falsified counts as falsified at level 0. [true]
+                                      counts it in the slack.
+     BAGUETTE_PB_BUDGET=N             an analysis gives up once the rows it read hold more
+                                      than N terms. 0, the default, is no budget.
+     BAGUETTE_PB_GATE=always|global[:T[:CAP[:DOWN]]]|inst[:T[:CAP[:DOWN]]]
+                                      [always]: every conflict is analysed. Otherwise
+                                      after T fallbacks in a row the next analyses are
+                                      skipped, 1 then 2 then 4, at most CAP, and a row
+                                      learned takes DOWN off the count of fallbacks (0 is
+                                      all of it). Counted over the run ([global]) or per
+                                      conflicting constraint ([inst]). *)
+let bad_switch name v =
+  Printf.eprintf "baguette: %s=%S is not a setting.\n%!" name v;
+  exit 2
+
+let true_slack_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_SLACK" with
+    | None | Some "level0" -> false
+    | Some "true" -> true
+    | Some v -> bad_switch "BAGUETTE_PB_SLACK" v)
+
+let budget_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_BUDGET" with
+    | None -> 0
+    | Some v -> (
+        match int_of_string_opt v with
+        | Some n when n >= 0 -> n
+        | _ -> bad_switch "BAGUETTE_PB_BUDGET" v))
+
+type gate =
+  | Always
+  | Backoff of { per_instance : bool; after : int; cap : int; down : int }
+
+let gate_of_string v =
+  match v with
+  | "always" -> Some Always
+  | _ -> (
+      let num d = function
+        | None -> Some d
+        | Some x -> (
+            match int_of_string_opt x with Some n when n >= 0 -> Some n | _ -> None)
+      in
+      let parts = String.split_on_char ':' v in
+      let nth k = List.nth_opt parts k in
+      match (List.hd parts, num 4 (nth 1), num 64 (nth 2), num 0 (nth 3)) with
+      | (("global" | "inst") as k), Some after, Some cap, Some down
+        when cap >= 1 && List.length parts <= 4 ->
+          Some (Backoff { per_instance = String.equal k "inst"; after; cap; down })
+      | _ -> None)
+
+let gate_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_GATE" with
+    | None -> Always
+    | Some v -> (
+        match gate_of_string v with
+        | Some g -> g
+        | None -> bad_switch "BAGUETTE_PB_GATE" v))
+
+(* What the gate and the budget remember, for ONE store: the analysis is handed a store
+   and nothing else that lives as long as a solve, so the state is kept beside the last
+   store seen and forgotten when another one arrives (a test binary runs many scenes).
+   [row_len] is the number of terms of an instance's row, -1 for an instance with none: a
+   constant of the instance, since a row is written over DECLARED domains. [fails] and
+   [skip] are keyed by the conflicting instance, or by -1 for the whole run. No table here
+   is iterated. *)
+type memory = {
+  mutable owner : Store.t option;
+  row_len : (int, int) Hashtbl.t;
+  fails : (int, int) Hashtbl.t;
+  skip : (int, int) Hashtbl.t;
+}
+
+let memory =
+  {
+    owner = None;
+    row_len = Hashtbl.create 64;
+    fails = Hashtbl.create 16;
+    skip = Hashtbl.create 16;
+  }
+
+let memory_of store =
+  (match memory.owner with
+  | Some s when s == store -> ()
+  | _ ->
+      memory.owner <- Some store;
+      Hashtbl.reset memory.row_len;
+      Hashtbl.reset memory.fails;
+      Hashtbl.reset memory.skip);
+  memory
 
 type t = {
   row : Learned.t;  (** the learned PB inequality *)
@@ -1056,6 +1162,8 @@ let fallback_names =
     "stopped";
     "too_long";
     "mixed_row";
+    "gated";
+    "over_budget";
   |]
 
 let fallback_index = function
@@ -1071,6 +1179,8 @@ let fallback_index = function
   | Stopped -> 9
   | Too_long _ -> 10
   | Mixed_row _ -> 11
+  | Gated -> 12
+  | Over_budget _ -> 13
 
 (* [f ()], its CPU time added to phase [ph] under the switch, a raise included. *)
 let timed ph f =
@@ -1092,12 +1202,13 @@ let () =
         if pd.pd_calls > 0 then (
           Printf.eprintf
             "diag: pb calls=%d learned=%d genuine=%d asserting=%d conflicting=%d \
-             steps=%d steps_wasted=%d terms=%d terms_wasted=%d row_terms=%d row_max=%d \
-             conflict_terms=%d lifts=%d cpu_learned=%.3f cpu_fallback=%.3f fallbacks=%s\n"
+             norow_conflict=%d norow_first=%d steps=%d steps_wasted=%d terms=%d \
+             terms_wasted=%d row_terms=%d row_max=%d conflict_terms=%d lifts=%d \
+             cpu_learned=%.3f cpu_fallback=%.3f fallbacks=%s\n"
             pd.pd_calls pd.pd_learned pd.pd_genuine pd.pd_asserting pd.pd_conflicting
-            pd.pd_steps pd.pd_steps_wasted pd.pd_terms pd.pd_terms_wasted pd.pd_row_terms
-            pd.pd_row_max pd.pd_conflict_terms pd.pd_lifts pd.pd_cpu_learned
-            pd.pd_cpu_fallback
+            pd.pd_norow_conflict pd.pd_norow_first pd.pd_steps pd.pd_steps_wasted
+            pd.pd_terms pd.pd_terms_wasted pd.pd_row_terms pd.pd_row_max
+            pd.pd_conflict_terms pd.pd_lifts pd.pd_cpu_learned pd.pd_cpu_fallback
             (String.concat ","
                (List.filter_map
                   (fun i ->
@@ -1125,6 +1236,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     ~(break_ladder : bool) ~(reduction : Reduce.t) ~(criterion : criterion) : result =
   let conflict_level = Store.level store in
   let max_steps = Store.trail_length store + 1 in
+  let true_slack = !true_slack_setting and budget = !budget_setting in
   (* The trail does not move while [analyse] runs, so [falsified_at] is a pure function
      of the literal for the whole call; asked once per term per step by the pivot and
      once per term per criterion check by [level_of], it is memoised here (M6-T9).
@@ -1173,6 +1285,31 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
      the bits arm, line for line.
      The rows added are returned as [(id, row)] premises. *)
   let bridges = ref 0 in
+  (* [row_of] under BAGUETTE_PB_BUDGET: the terms of every row fetched and of every
+     combination are counted, and the analysis gives up when they pass the budget, BEFORE
+     building a row whose length is already known to pass it. *)
+  let mem = memory_of store in
+  let spent = ref 0 in
+  let spend n =
+    spent := !spent + n;
+    if budget > 0 && !spent > budget then raise (Give_up (Over_budget !spent))
+  in
+  let row_of id =
+    (if budget > 0 then
+       match Hashtbl.find_opt mem.row_len id with
+       | Some n when n >= 0 && !spent + n > budget ->
+           raise (Give_up (Over_budget (!spent + n)))
+       | _ -> ());
+    match row_of id with
+    | None ->
+        Hashtbl.replace mem.row_len id (-1);
+        None
+    | Some r as row ->
+        let n = List.length r.Propagator.r_terms in
+        Hashtbl.replace mem.row_len id n;
+        spend n;
+        row
+  in
   (* For the diagnosis: eliminations done and terms read by them, in this call. *)
   let nsteps = ref 0 and work = ref 0 in
   let instantiated r0 ~cid ~pivot ~falsified =
@@ -1199,7 +1336,8 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
       c_level_of =
         (fun l ->
           let at = at_of l in
-          if at = Store.no_support then 0 else Store.level_of_index store at);
+          if at = Store.no_support then if true_slack then max_int else 0
+          else Store.level_of_index store at);
     }
   in
   (* The literal to resolve on: falsified, established at the conflict level by an entry
@@ -1238,25 +1376,35 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     && Store.trail_length store > 0
     && Store.level_of_index store 0 <> conflict_level
   in
+  (* [conf_at l] as above, or -2 for a literal that is not falsified at all, which only
+     BAGUETTE_PB_SLACK=true tells apart. *)
   let conf_at =
     let last = ref "" and lo_cl = ref false and hi_cl = ref false in
+    let lo = ref min_int and hi = ref max_int in
     let at_cl p =
       p <> Store.no_support && Store.level_of_index store p = conflict_level
     in
     fun (l : Lit.t) ->
       match l.Lit.v with
-      | Lit.Eq _ | Lit.Bit _ -> -1
-      | Lit.Ge (name, _) ->
+      | Lit.Eq _ | Lit.Bit _ -> if true_slack then -2 else -1
+      | Lit.Ge (name, k) ->
           if not (name == !last) then (
             last := name;
             match Store.var_named store name with
             | None ->
                 lo_cl := false;
-                hi_cl := false
+                hi_cl := false;
+                lo := min_int;
+                hi := max_int
             | Some v ->
                 lo_cl := at_cl (Store.lo_support store v);
-                hi_cl := at_cl (Store.hi_support store v));
-          if if l.Lit.positive then !hi_cl else !lo_cl then
+                hi_cl := at_cl (Store.hi_support store v);
+                if true_slack then (
+                  let d = Store.get store v in
+                  lo := Domain.lo d;
+                  hi := Domain.hi d));
+          if true_slack && if l.Lit.positive then !hi >= k else !lo < k then -2
+          else if if l.Lit.positive then !hi_cl else !lo_cl then
             (* Not through [fat_memo]: the hash of the literal costs more than the
                bound history's answer. *)
             let at = falsified_at_with ~var_named store l in
@@ -1268,12 +1416,18 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
      the conflict level. The sum is [slack_at]'s, added in the same order through
      [Checked], so it raises where [slack_at] raised. *)
   let scan row ~steps =
-    let best = ref None and sum = ref 0 and largest = ref 0 in
+    let best = ref None and sum = ref 0 and largest = ref 0 and free = ref 0 in
     List.iter
       (fun (tm : Learned.term) ->
         Baguette_proof.Deadline.poll 1;
         let at = conf_at tm.Learned.lit in
-        if at >= 0 then (
+        if at = -2 then (
+          (* Not falsified: in the slack at every level (BAGUETTE_PB_SLACK=true). *)
+          free := Checked.add !free tm.Learned.coeff;
+          if steps >= 1 then (
+            sum := Checked.add !sum tm.Learned.coeff;
+            if tm.Learned.coeff > !largest then largest := tm.Learned.coeff))
+        else if at >= 0 then (
           if steps >= 1 then (
             sum := Checked.add !sum tm.Learned.coeff;
             if tm.Learned.coeff > !largest then largest := tm.Learned.coeff);
@@ -1282,6 +1436,10 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
             | Some (_, b, _) when b >= at -> ()
             | _ -> best := Some (tm.Learned.lit, at, tm.Learned.coeff)))
       (Learned.terms row);
+    (* With the literals that are not falsified counted, the conflict check is a real
+       one: what they sum to must stay below the degree. *)
+    if true_slack && not (Checked.sub !free (Learned.degree row) < 0) then
+      raise (Give_up Not_conflicting);
     (!best, !sum, !largest)
   in
   let step row pivot expl steps pivots antecedents rows lifts =
@@ -1292,7 +1450,10 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
         let reason_row, r0 =
           timed ph_reason_row (fun () ->
               match row_of e.Store.prop with
-              | None -> raise (Give_up (No_row (name_of e.Store.prop)))
+              | None ->
+                  if steps = 0 then
+                    pd.Counters.pd_norow_first <- pd.Counters.pd_norow_first + 1;
+                  raise (Give_up (No_row (name_of e.Store.prop)))
               | Some r -> (r, Learned.of_pb_row r))
         in
         (* The pivot in the REASON is the complement: the conflict row carries [l]
@@ -1367,6 +1528,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
           try timed ph_combine (fun () -> Learned.combine row 1 o.Reduce.reduced a)
           with Checked.Overflow m -> raise (Give_up (Overflow m))
         in
+        if budget > 0 then spend (List.length (Learned.terms row'));
         if diag_on then (
           let n = List.length (Learned.terms row) + List.length (Learned.terms r) in
           work := !work + n;
@@ -1377,7 +1539,8 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
            sums nothing and is minus the degree. The fast read says so directly. *)
         let reader' =
           if fast then (
-            if not (Checked.sub 0 (Learned.degree row') < 0) then
+            (* Under BAGUETTE_PB_SLACK=true the next [scan] makes the check. *)
+            if (not true_slack) && not (Checked.sub 0 (Learned.degree row') < 0) then
               raise (Give_up Not_conflicting);
             None)
           else
@@ -1419,7 +1582,9 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     let conflict_row, row0_opb =
       timed ph_conflict_row (fun () ->
           match row_of c.Store.c_prop with
-          | None -> raise (Give_up (No_row (name_of c.Store.c_prop)))
+          | None ->
+              pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
+              raise (Give_up (No_row (name_of c.Store.c_prop)))
           | Some r -> (r, Learned.of_pb_row r))
     in
     (* D-0153: the conflict row's bits blocks, at the bounds in force at the conflict. *)
@@ -1436,7 +1601,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
         if diag_on then
           pd.Counters.pd_conflict_terms <-
             pd.Counters.pd_conflict_terms + List.length (Learned.terms row0);
-        if not (Checked.sub 0 (Learned.degree row0) < 0) then
+        if (not true_slack) && not (Checked.sub 0 (Learned.degree row0) < 0) then
           raise (Give_up Not_conflicting);
         None)
       else
@@ -1570,9 +1735,43 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
 let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
     ~criterion : result =
   let t0 = if diag_on then Sys.time () else 0. in
-  let r =
+  let run () =
     analyse_core ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
       ~criterion
+  in
+  let r =
+    match !gate_setting with
+    | Always -> run ()
+    | Backoff { per_instance; after; cap; down } ->
+        (* A LEAKY COUNT of fallbacks, [f]: one more at each fallback, [down] fewer at
+           each row learned (all of it when [down] is 0), never above the value at which
+           the skip reaches [cap]. While [f >= after], an analysis is followed by
+           [2 ^ (f - after)] conflicts that are not analysed, [cap] at most. With
+           [down >= 1] the count drifts up exactly when fewer than one analysis in
+           [1 + down] learns a row, so [down] is a threshold on the share of conflicts PB
+           analysis has something to say about, and [cap] is the floor: one conflict in
+           [cap + 1] is analysed whatever happened before. Counters only, no clock. *)
+        let mem = memory_of store in
+        let key = if per_instance then c.Store.c_prop else -1 in
+        let get tbl = Option.value (Hashtbl.find_opt tbl key) ~default:0 in
+        let skip = get mem.skip in
+        if skip > 0 then (
+          Hashtbl.replace mem.skip key (skip - 1);
+          Fallback Gated)
+        else
+          let r = run () in
+          let rec bits b = if 1 lsl b >= cap then b else bits (b + 1) in
+          let f = get mem.fails in
+          let f =
+            match r with
+            | Fallback Stopped -> f
+            | Fallback _ -> min (after + bits 0) (f + 1)
+            | Learned_row _ -> if down = 0 then 0 else max 0 (f - down)
+          in
+          Hashtbl.replace mem.fails key f;
+          Hashtbl.replace mem.skip key
+            (if f >= after then min cap (1 lsl (f - after)) else 0);
+          r
   in
   let open Counters in
   pd.pd_calls <- pd.pd_calls + 1;
