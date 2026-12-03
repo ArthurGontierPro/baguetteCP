@@ -17,8 +17,8 @@ explains it, fixes it, measures, and writes it down.
    against Gecode under `--fixed-search` (D-0169), the counters of `BAGUETTE_DIAG=1`, a switch,
    `perf`. A cause is a mechanism that a reader can check, with its numbers.
 4. Fix it in the solver on a branch, with the usual gate (`scripts/README.md` section 4).
-5. Measure on core, guards and codes with the release binary. A pass is 156 runs of at most
-   300 s on 24 pinned cores:
+5. Measure on core, guards and codes with the release binary. A pass is 155 runs of at most
+   300 s on 24 pinned cores, 25 minutes for the baseline:
    `(nohup setsid bench/gap/run_gap.sh BINARY LABEL > gap.log 2>&1 < /dev/null &)`, then
    `python3 -I bench/gap/read_gap.py report $KEEP/LABEL --prev $KEEP/base-e5649890`
    with `KEEP=/cluster/arthur/baguette-results/gap`. When the change touches the proof, a second
@@ -88,7 +88,7 @@ baguette does not complete counts for the limit over Chuffed's time, a lower bou
 2. Keep `core.lst` and `guard.lst` as they are while their rows are open, so that labels stay
    comparable. Draw them again (`select_core.py`) only when enough rows are closed that the core
    set no longer shows the largest gaps, and say so in a record. Then run `flatten.sh` and
-   `run_refs.sh` again (about 80 minutes on 16 cores), and a new baseline pass.
+   `run_refs.sh` again (93 minutes on 16 cores on 2026-12-03), and a new baseline pass.
 3. After a change of `mznlib`, delete `/scratch/arthur/gap/fzn/bag` and run `flatten.sh`. The
    references do not move.
 4. Run `selftest.sh`.

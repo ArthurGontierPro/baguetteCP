@@ -8,7 +8,8 @@
 `collect` reads the files job.sh wrote for every line of JOBS (solver, arm, id, fzn, outdir) and
 writes: id solver arm status time obj nodes fails rss_kb pbp_bytes check_s verdict. status is
 OPT, UNSAT, SAT (complete only on a satisfaction problem), TIMEOUT, REFUSED (baguette exit 2, 3
-or 5), MEM (killed by the cgroup or the address-space limit) or ERROR. nodes and fails are the
+or 5), MEM (killed by the cgroup or the address-space limit, or baguette's heap budget exhausted
+during the search, which exits 0 with its incumbent) or ERROR. nodes and fails are the
 solver's own counters: `%%%mzn-stat: nodes` and `failures` for Chuffed and Gecode, `stats: nodes`
 and `stats: conflicts` for baguette. They do not count the same thing in the three solvers, so a
 ratio between them is a first cut and never a measurement of the tree.
@@ -37,6 +38,7 @@ ratio between them is a first cut and never a measurement of the tree.
                     complete, a worse objective, and cpn/Ch > 3
     both            both complete, nodes/Ch > 3 and cpn/Ch > 3
     no reference    Chuffed has no usable row (refused, error, no statistics)
+    -               a guard or a codes instance: no reference is cached for it, read `vs prev`
     even            none of the above
   A diagnosis is where to look first. It is not an explanation (README.md, the protocol).
 
@@ -106,6 +108,8 @@ def parse_job(solver, arm, iid, fzn, outdir, limit):
         st = "SAT"
     elif solver == "baguette" and rc in (2, 3, 5):
         st = "REFUSED"
+    elif solver == "baguette" and "the heap budget is exhausted" in err:
+        st = "MEM"
     elif rc == 137 or re.search(r"bad_alloc|Out of memory|out of memory", err):
         st = "MEM"
     elif wall >= limit - 2 or rc == 124:
@@ -199,7 +203,7 @@ def fmt(x, bound=""):
     return bound + ("%.2f" % x if x < 10 else "%.0f" % x)
 
 
-def diagnose(kind, b, ch, limit, noproof=None):
+def diagnose(kind, b, ch, limit, noproof=None, core=True):
     """(diagnosis, t_ratio, bound, nodes_ratio, fails_ratio, cpn_ratio) of one baguette row."""
     tb, nb, fb = num(b["time"]), num(b["nodes"]), num(b["fails"])
     bc = done(b, kind)
@@ -228,6 +232,8 @@ def diagnose(kind, b, ch, limit, noproof=None):
             tn = num(noproof["time"])
             if not bc or (tn and tb / max(tn, 0.01) > 2 and tb > 5):
                 return ("proof overhead",) + res
+    if ch is None and not core:
+        return ("-",) + res
     if ch is None or ch["status"] in ("ERROR", "MEM", "REFUSED"):
         return ("no reference",) + res
     if bc and (not cc or tr <= 1.5):
@@ -295,7 +301,7 @@ def report(argv):
         ch = R.get((iid, "chuffed", "free"))
         ge = R.get((iid, "gecode", "fixed"))
         np_ = next((r for k, r in nop.items() if k[0] == iid), None)
-        diag, tr, bound, nr, fr, cpn = diagnose(kind, b, ch, limit, np_)
+        diag, tr, bound, nr, fr, cpn = diagnose(kind, b, ch, limit, np_, i["list"] == "core")
         tge = None
         if ge is not None and done(ge, kind) and done(b, kind):
             tge = max(num(b["time"]), 0.01) / max(num(ge["time"]), 0.01)
