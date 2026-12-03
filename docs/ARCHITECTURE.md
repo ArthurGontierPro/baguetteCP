@@ -28,7 +28,9 @@ lib/flatzinc/   Baguette_flatzinc
                             builder.ml and lib/scp/reader.ml (M23-inputs-T4, D-0230)
   compile.ml                Model.t -> store + PB encoding + propagator instances;
                             this is the flatzinc -> core edge. One [post_*] function per
-                            constraint family over a [ctx] record (D-0291)
+                            constraint family over a [ctx] record (D-0291). [rung_scope]
+                            is the ONE rule that says which reifications take the rung
+                            form (D-0314)
   output.ml                 solution printing in FlatZinc output format
 
 lib/scp/        Baguette_scp (M23-inputs, D-0228 section 14, D-0230)
@@ -205,8 +207,12 @@ lib/core/       Baguette_core
     reif.ml                 the REIFICATION DISPATCHER: author supplies enforce-hold /
                             enforce-not-hold / entailment; framework does the collapse,
                             the contrapositive and the polarity (M3-T4, D-0057)
-    reif_lin_le.ml          b <-> (sum a x <= c) as two big-M int_lin_le rows
-    reif_lin_eq.ml          int_eq_reif / int_ne_reif, one arg apart (D-0057)
+    reif_lin_le.ml          b <-> (sum a x <= c) as two big-M int_lin_le rows; over ONE order
+                            variable and a constant, as two CLAUSES over the rung of the
+                            comparison, each pruning one rup (the rung form, D-0314;
+                            BAGUETTE_REIF_ROWS=bigm|clauses)
+    reif_lin_eq.ml          int_eq_reif / int_ne_reif, one arg apart (D-0057); the rung form
+                            is three clauses over two rungs and no selector (D-0314)
     order_reason.ml         bound-fact chains in the order encoding (D-0010)
 
 lib/proof/      Baguette_proof

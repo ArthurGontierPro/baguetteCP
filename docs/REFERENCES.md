@@ -237,6 +237,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0308 | 9 | The heap budget refuses on resident memory only when the address space is nearly spent too (the early stops of the series D-0306) |
 | D-0309 | 22 | Why the fixed search wins on some families: BAGUETTE_ACTIVITY_VARS and BAGUETTE_PHASE_VARS, off by default |
 | D-0311 | 6 | The complete answers whose check hits the hour: BAGUETTE_TRACE_POL, a linear pruning written as pol + ia, off by default |
+| D-0314 | 9 | A reification of one order variable against a constant as clauses over the rungs of the comparison (the rung form), BAGUETTE_REIF_ROWS |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 
