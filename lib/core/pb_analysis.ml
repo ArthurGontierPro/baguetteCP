@@ -307,12 +307,66 @@
    position 0, so when position 0 is itself at the conflict level (a conflict at level 1
    over an empty root) such a literal counts as a conflict-level one, and the generic
    read is taken. The learned row, its derivation, the fallback and every proof byte are
-   the same. Measured on the same trees (instructions per conflict, release build): 31.3
-   to 22.4 million on 2019 kidney-exchange 3_20_0.25_5, 32.0 to 25.2 on 2011
-   prize-collecting 25-5-5-9, 221 to 184 on 2015 is A3PZaPjnUz, with the clause path alone
-   at 3.4, 5.6 and 66. What is left is not in this loop: building a reason's row (one list
-   cell per value of each variable, [Linear.pb_row], normalised and sorted by
-   [Learned.make]), [Reduce]'s partition of it and [Ladder.lift].
+   the same (both differential lanes equal to their references).
+
+   ---------------------------------------------------------------------------
+   What one analysis costs, and what RoundingSat does differently (D-0315)
+   ---------------------------------------------------------------------------
+
+   Measured on the same trees, instructions per conflict in millions, release build,
+   before D-0315 and after it (the one pass above, [Reduce]'s postcondition in two reads
+   instead of seven and a table, [Ladder.lift]'s multipliers by prefix sums), with the
+   clause path alone in the third column:
+
+     2019 kidney-exchange 3_20_0.25_5      31.3     21.5      3.4
+     2011 prize-collecting 25-5-5-9        32.0     25.9      5.6
+     2011 fast-food ff71                   89.6     47.7     20.5
+     2016 celar CELAR6-SUB4               228.6     84.2     63.7
+     2015 is A3PZaPjnUz                   221.0    182.2     65.7
+     codes-cp QR48, basis, sums            10.2     10.1      1.5
+     2024 triangular n11                   15.1     15.0      1.6
+
+   On the first five no row, or next to none, is learned: the analysis is work done before
+   a fallback. On the last two a row is learned at nine conflicts in ten and the analysis
+   is under 5 % of the run; what a conflict costs there is the propagation of the learned
+   rows (lib/core/prop/pb.ml), and they pay for it many times over in conflicts (48 042
+   against 3 035 on the codes instance).
+
+   What is left in an analysis that falls back is the REPRESENTATION, and it is not in
+   this module. A row is a list sorted by literal, a literal is a record holding the
+   variable's name, and an integer term is one literal PER VALUE of its variable's
+   declared domain ([Linear.pb_row]). Fetching a reason builds that list, [Learned.make]
+   normalises and sorts it (five to eight lists of the row's length), [Reduce] partitions
+   it, and [Learned.combine] merges two of them into a third, at every elimination. On
+   `is` a conflict row has 20 000 to 150 000 terms and the analysis falls back at its
+   first reason.
+
+   RoundingSat (src/Solver.cpp [Solver::analyze], src/ConstrExp.hpp and .cpp, read at
+   commit d4edbf79 of gitlab.com/MIAOresearch/software/roundingsat) organises the same
+   loop around one working constraint that is never rebuilt:
+
+     - [ConstrExp] is a dense array of coefficients indexed by variable ([coefs]), a
+       [used] bitmap and the list [vars] of the variables touched. Adding a reason
+       ([addUp]) is one pass over the REASON's terms, whatever the working row holds.
+       Ours is a merge of both rows into a new list.
+     - the pivot is not searched for: [analyze] walks the trail backwards and asks
+       [confl->hasLit(-l)], one array read. Ours read every literal of the row.
+     - a clause or a cardinality reason is added by a loop of its own
+       ([resolveWith(const Clause&)]), without being expanded or reduced. Ours has no
+       row for a learned clause, a [bool_clause] or a [bool2int] and falls back there
+       ([No_row]), which is nine fallbacks in ten on the Challenge instances.
+     - the reason is reduced by [weakenDivideRound], which by default weakens a
+       non-falsified literal only by its coefficient's remainder ([c % div], partial
+       weakening) and saturates after the division. [round_to_one] here weakens it away.
+     - the asserting test ([isAssertingBefore]) is a pass over [vars] per elimination,
+       with an early exit, and counts the literals that are not falsified in the slack.
+       It is not incremental there either.
+
+   An integer variable there is a few bits and never a ladder, so a row's length is the
+   number of variables. A working row indexed by variable, with an integer term kept as
+   (coefficient, variable, range of thresholds) instead of one literal per value, is the
+   change that would remove what is left. It reaches [Learned.t], which lib/core/prop/pb.ml,
+   [Retention] and [Explanation] share, and is not made here.
 
    ---------------------------------------------------------------------------
    Determinism
