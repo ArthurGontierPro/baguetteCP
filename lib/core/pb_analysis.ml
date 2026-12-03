@@ -886,15 +886,17 @@ let max_terms =
                                       counts it in the slack.
      BAGUETTE_PB_BUDGET=N             an analysis gives up once the rows it read hold more
                                       than N terms. 0, the default, is no budget.
-     BAGUETTE_PB_GATE=always|global[:T[:CAP[:DOWN]]][:any]|inst[:T[:CAP[:DOWN]]][:any]
+     BAGUETTE_PB_GATE=always|global[:T[:CAP[:DOWN]]][:any][:all]|inst[...]
                                       [always]: every conflict is analysed. Otherwise a
                                       count of the analyses that gave no row saying more
                                       than a clause ([:any]: no row at all) rises by one
                                       at each, falls by DOWN at each that gave one (0:
                                       falls to 0), and from T on the next analyses are
-                                      skipped, 1 then 2 then 4, at most CAP. Counted over
-                                      the run ([global]) or per conflicting constraint
-                                      ([inst]). *)
+                                      skipped, 1 then 2 then 4, at most CAP. A conflict
+                                      whose constraint has no row costs nothing and is
+                                      left out of the count ([:all]: counted). Counted
+                                      over the run ([global]) or per conflicting
+                                      constraint ([inst]). *)
 let bad_switch name v =
   Printf.eprintf "baguette: %s=%S is not a setting.\n%!" name v;
   exit 2
@@ -917,7 +919,14 @@ let budget_setting =
 
 type gate =
   | Always
-  | Backoff of { per_instance : bool; after : int; cap : int; down : int; any_row : bool }
+  | Backoff of {
+      per_instance : bool;
+      after : int;
+      cap : int;
+      down : int;
+      any_row : bool;
+      all_conflicts : bool;
+    }
 
 let gate_of_string v =
   match v with
@@ -928,18 +937,29 @@ let gate_of_string v =
         | Some x -> (
             match int_of_string_opt x with Some n when n >= 0 -> Some n | _ -> None)
       in
-      let parts = String.split_on_char ':' v in
-      let any_row, parts =
-        match List.rev parts with
-        | "any" :: rest -> (true, List.rev rest)
-        | _ -> (false, parts)
+      (* The two words, in either order, after the numbers. *)
+      let rec flags any all = function
+        | "any" :: rest when not any -> flags true all rest
+        | "all" :: rest when not all -> flags any true rest
+        | rest -> (any, all, List.rev rest)
+      in
+      let any_row, all_conflicts, parts =
+        flags false false (List.rev (String.split_on_char ':' v))
       in
       let nth k = List.nth_opt parts k in
-      match (List.hd parts, num 4 (nth 1), num 64 (nth 2), num 0 (nth 3)) with
-      | (("global" | "inst") as k), Some after, Some cap, Some down
+      match (nth 0, num 4 (nth 1), num 64 (nth 2), num 0 (nth 3)) with
+      | Some (("global" | "inst") as k), Some after, Some cap, Some down
         when cap >= 1 && List.length parts <= 4 ->
           Some
-            (Backoff { per_instance = String.equal k "inst"; after; cap; down; any_row })
+            (Backoff
+               {
+                 per_instance = String.equal k "inst";
+                 after;
+                 cap;
+                 down;
+                 any_row;
+                 all_conflicts;
+               })
       | _ -> None)
 
 let gate_setting =
@@ -1810,40 +1830,50 @@ let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduc
   let r =
     match !gate_setting with
     | Always -> run ()
-    | Backoff { per_instance; after; cap; down; any_row } ->
-        (* A LEAKY COUNT of fallbacks, [f]: one more at each fallback, [down] fewer at
-           each row learned (all of it when [down] is 0), never above the value at which
-           the skip reaches [cap]. While [f >= after], an analysis is followed by
-           [2 ^ (f - after)] conflicts that are not analysed, [cap] at most. With
-           [down >= 1] the count drifts up exactly when fewer than one analysis in
-           [1 + down] learns a row, so [down] is a threshold on the share of conflicts PB
-           analysis has something to say about, and [cap] is the floor: one conflict in
-           [cap + 1] is analysed whatever happened before. Counters only, no clock. *)
+    | Backoff { per_instance; after; cap; down; any_row; all_conflicts } ->
+        (* A LEAKY COUNT of the analyses that gave nothing, [f]: one more at each, [down]
+           fewer at each that gave a row (all of it when [down] is 0), never above the
+           value at which the skip reaches [cap]. While [f >= after], an analysis is
+           followed by [2 ^ (f - after)] conflicts that are not analysed, [cap] at most.
+           With [down >= 1] the count drifts up exactly when fewer than one analysis in
+           [1 + down] gives a row, so [down] is a threshold on that share, and [cap] is the
+           floor: one conflict in [cap + 1] is analysed whatever happened before. Counters
+           only, no clock.
+
+           WHAT IS COUNTED. A conflict whose instance has no row falls back at once and
+           for nothing: it is neither skipped nor counted (unless [all_conflicts]), so the
+           share is taken over the analyses that read a row. And a row that says no more
+           than a clause counts as nothing given (unless [any_row]): the clause path has
+           learned this conflict's clause already. *)
         let mem = memory_of store in
-        let key = if per_instance then c.Store.c_prop else -1 in
-        let get tbl = Option.value (Hashtbl.find_opt tbl key) ~default:0 in
-        let skip = get mem.skip in
-        if skip > 0 then (
-          Hashtbl.replace mem.skip key (skip - 1);
-          Fallback Gated)
+        let id = c.Store.c_prop in
+        let no_row () = Hashtbl.find_opt mem.row_len id = Some (-1) in
+        if (not all_conflicts) && no_row () then run ()
         else
-          let r = run () in
-          let rec bits b = if 1 lsl b >= cap then b else bits (b + 1) in
-          let f = get mem.fails in
-          let f =
-            match r with
-            | Fallback Stopped -> f
-            | Fallback _ -> min (after + bits 0) (f + 1)
-            | Learned_row t when (not any_row) && not (more_than_a_clause t.row) ->
-                (* A row every literal of which satisfies it alone is a clause, and the
-                   clause path has learned this conflict's clause already. *)
-                min (after + bits 0) (f + 1)
-            | Learned_row _ -> if down = 0 then 0 else max 0 (f - down)
-          in
-          Hashtbl.replace mem.fails key f;
-          Hashtbl.replace mem.skip key
-            (if f >= after then min cap (1 lsl (f - after)) else 0);
-          r
+          let key = if per_instance then id else -1 in
+          let get tbl = Option.value (Hashtbl.find_opt tbl key) ~default:0 in
+          let skip = get mem.skip in
+          if skip > 0 then (
+            Hashtbl.replace mem.skip key (skip - 1);
+            Fallback Gated)
+          else
+            let r = run () in
+            (* An instance seen for the first time may turn out to have no row. *)
+            if all_conflicts || not (no_row ()) then (
+              let rec bits b = if 1 lsl b >= cap then b else bits (b + 1) in
+              let f = get mem.fails in
+              let f =
+                match r with
+                | Fallback Stopped -> f
+                | Fallback _ -> min (after + bits 0) (f + 1)
+                | Learned_row t when (not any_row) && not (more_than_a_clause t.row) ->
+                    min (after + bits 0) (f + 1)
+                | Learned_row _ -> if down = 0 then 0 else max 0 (f - down)
+              in
+              Hashtbl.replace mem.fails key f;
+              Hashtbl.replace mem.skip key
+                (if f >= after then min cap (1 lsl (f - after)) else 0));
+            r
   in
   let open Counters in
   pd.pd_calls <- pd.pd_calls + 1;

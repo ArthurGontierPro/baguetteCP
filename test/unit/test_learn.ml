@@ -2309,7 +2309,8 @@ let pb_fallbacks_of_kind f =
 let test_d0315_gate_budget_slack () =
   print_endline "\n-- D-0315: the gate, the budget and the slack of PB conflict analysis";
   let global ~after ~cap ~down =
-    Pb.Backoff { per_instance = false; after; cap; down; any_row = false }
+    Pb.Backoff
+      { per_instance = false; after; cap; down; any_row = false; all_conflicts = true }
   in
   (* 1. Where the analysis learns a row at every conflict, the gate changes nothing: the
      same proof, byte for byte. And the analysis is what makes the scene short. *)
@@ -2380,16 +2381,31 @@ let test_d0315_gate_budget_slack () =
   expect_accepted ~title:"slack: the parity scene, true slack" ~dir:d9 ~opb:o9 ~pbp:p9;
   (* 6. The settings' text. *)
   check "gate: the setting's text is read"
-    (Pb.gate_of_string "global:3:16:2" = Some (global ~after:3 ~cap:16 ~down:2)
+    (Pb.gate_of_string "global:3:16:2:all" = Some (global ~after:3 ~cap:16 ~down:2)
     && Pb.gate_of_string "always" = Some Pb.Always
     && Pb.gate_of_string "inst"
        = Some
            (Pb.Backoff
-              { per_instance = true; after = 4; cap = 64; down = 0; any_row = false })
-    && Pb.gate_of_string "global:4:64:3:any"
+              {
+                per_instance = true;
+                after = 4;
+                cap = 64;
+                down = 0;
+                any_row = false;
+                all_conflicts = false;
+              })
+    && Pb.gate_of_string "global:4:64:3:all:any"
        = Some
            (Pb.Backoff
-              { per_instance = false; after = 4; cap = 64; down = 3; any_row = true })
+              {
+                per_instance = false;
+                after = 4;
+                cap = 64;
+                down = 3;
+                any_row = true;
+                all_conflicts = true;
+              })
+    && Pb.gate_of_string "global:any:any" = None
     && Pb.gate_of_string "sometimes" = None
     && Pb.gate_of_string "global:x" = None
     && Pb.gate_of_string "global:1:0" = None);
