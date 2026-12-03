@@ -2,7 +2,8 @@
 #
 # The node's rules are built in here (CLAUDE.md, "The nodes are shared"; scripts/README.md section 3):
 # every run is pinned to one core, sits in its own cgroup with a real memory limit, and belongs to
-# a pool whose PID is written to a pidfile. Nothing is ever killed by name. To stop a pool:
+# a pool whose process group id is written to a pidfile (pool.sh). Nothing is ever killed by name.
+# To stop a pass and only it:
 #     kill -- -"$(cat <dir>/pool.pid)"
 # Cores 84 to 95 and their siblings 180 to 191 are never taken (reserved, the orchestrator's
 # message of 2026-12-03). GAP_AVOID_CORES changes that list.

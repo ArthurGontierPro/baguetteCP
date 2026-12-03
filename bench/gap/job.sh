@@ -53,7 +53,7 @@ t0=$(date +%s.%N)
 systemd-run --user --scope -q -p MemoryMax="$GAP_MEM" -p MemorySwapMax=0 \
   bash -c 'ulimit -v "$1"; shift; exec "$@"' _ "$GAP_VMEM_KB" \
   taskset -c "$core" /usr/bin/time -f 'rss_kb=%M' -o "$base.time" \
-  timeout -k 10 $(( GAP_LIMIT + 30 )) "${cmd[@]}" > "$base.out" 2> "$base.err"
+  timeout --foreground -k 10 $(( GAP_LIMIT + 30 )) "${cmd[@]}" > "$base.out" 2> "$base.err"
 rc=$?
 t1=$(date +%s.%N)
 {
@@ -66,7 +66,7 @@ t1=$(date +%s.%N)
       echo "pbp_bytes=$(stat -c%s "$GAP_PROOFS/$id.pbp")"
       c0=$(date +%s.%N)
       systemd-run --user --scope -q -p MemoryMax="$GAP_MEM" -p MemorySwapMax=0 \
-        taskset -c "$core" timeout -k 10 "${GAP_CHECK_LIMIT:-900}" \
+        taskset -c "$core" timeout --foreground -k 10 "${GAP_CHECK_LIMIT:-900}" \
         "$GAP_VERIPB" "$GAP_PROOFS/$id.opb" "$GAP_PROOFS/$id.pbp" > "$base.check" 2>&1
       echo "check_rc=$?"
       c1=$(date +%s.%N)

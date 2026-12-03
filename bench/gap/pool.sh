@@ -6,14 +6,21 @@
 # JOBS has one job per line, `SOLVER<TAB>ARM<TAB>ID<TAB>FZN<TAB>OUTDIR`, the arguments of job.sh
 # after the core. N workers each own one core for the whole pass (pick_cores.py chooses the
 # idlest, never one of GAP_AVOID_CORES) and take the next line of JOBS under a lock, so no core
-# ever runs two jobs. DIR receives pool.pid (this script, a session leader when launched with
-# `setsid`, so `kill -- -$(cat DIR/pool.pid)` stops the pass and nothing else), cores.txt,
-# pool.log and DONE at the end.
+# ever runs two jobs. DIR receives pool.pid, cores.txt, pool.log and DONE at the end.
+#
+# The pool makes itself the leader of its own process group (it re-executes under `setsid --wait`
+# when it is not one), and job.sh runs its solver under `timeout --foreground`, which keeps the
+# solver in that group. So pool.pid is a group id, and
+#     kill -- -"$(cat DIR/pool.pid)"
+# stops the workers, the solvers and the checkers of this pass and nothing else on the node.
 #
 # The pool refuses to start when the user's solver and checker processes plus N would pass
 # GAP_MAX_RUNS, or when fewer than N cores are idle. It does not wait and it kills nothing.
 set -u
 . "$(dirname "$0")/common.sh"
+if [ "$(ps -o pgid= -p $$ | tr -d ' ')" != "$$" ]; then
+  exec setsid --wait "$0" "$@"
+fi
 jobs="$1" n="$2" dir="$3"
 mkdir -p "$dir"
 echo $$ > "$dir/pool.pid"
