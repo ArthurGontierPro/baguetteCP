@@ -178,3 +178,179 @@ let rec go t store again =
           | Holds | Fails | Open -> Propagator.Fixpoint))
 
 let propagate t store = go t store true
+
+(* ---------------------------------------------------------------------------
+   The RUNG PIECE (D-0314): a guarded bound of one order variable, which is a clause
+   ---------------------------------------------------------------------------
+
+   When the condition of a reification is ONE variable on the order encoding compared
+   with a constant, each of its guarded rows says "if the reifier is at this value then
+   x >= k" (or "then x <= k"), and over the order encoding that is a clause of two
+   literals, the reifier's and ONE rung of x's ladder:
+
+     [b <> on]  \/  [x >= k]          or          [b <> on]  \/  [x <= k]
+
+   lib/flatzinc/compile.ml writes that clause in the .opb in place of the big-M row over
+   the whole ladder (its section "the rung form of a reification" has the rule and what
+   it leaves alone), and a [rung] is that row as an author piece: both authors
+   (lib/core/prop/reif_lin_le.ml, lib/core/prop/reif_lin_eq.ml) build their pieces out of
+   it where they build them out of [Linear] instances over the big-M rows. It lives here,
+   beside the dispatcher, because it is the one thing the two authors share.
+
+   WHAT IT DOES is what [Linear] does on the big-M row it replaces, case for case (the
+   row is `x + K b <= k + K`, or its mirror image, with K the smallest constant that
+   works):
+
+     b at [on],  bound literal false   conflict                (the row's slack < 0)
+     b at [on],  bound literal open    x is moved to the bound (the row prunes x)
+     b open,     bound literal false   b is moved off [on]     (the row prunes b)
+     otherwise                         nothing
+
+   test/unit/test_prop.ml ([test_d0314_rung_form]) compares the two on every box of a
+   small variable. So the consistency level is the author's, unchanged.
+
+   THE REASON a step records is [Linear]'s too, by default ([Bound]): the reifier's
+   value, or the bound x HAS when the piece runs (`x >= 7` although the clause needed
+   only `x >= 4`). With the same prunings and the same facts the search is the one the
+   big-M rows give, node for node, which is what lets the two forms be compared on the
+   checker alone. [Rung] records the clause's own literal instead (`x >= 4`), the
+   weakest fact that forces the step, so a learned clause that resolves through it is
+   more general and the search differs (BAGUETTE_REIF_REASON=bound|rung, measured in
+   D-0314).
+
+   THE JUSTIFICATION is a [Clause]: the claim and the negation of the facts the step
+   recorded, so the two halves of a pruning are about the same thing by construction
+   (D-0026). Under [Rung] that clause is the row itself. Under [Bound] it is the row
+   with its rung replaced by the bound x had, which follows from the row and one walk
+   along the ladder. Either way the trace line is RUP against the row and the ladder,
+   and a line that cites this step's derivation gets a `rup` of that clause. No row id
+   is kept, because nothing is cited: a clause states its own content (the reason
+   lib/core/prop/clause.ml gives for the same choice), and no [Explanation] constructor
+   is added. The thunk closes over the facts, which are values, and never over the
+   store (I-X6). *)
+
+module Lit = Baguette_proof.Lit
+
+type rung_reason = Bound | Rung
+
+type rung = {
+  g_b : Var.t;
+  g_bname : string;
+  g_on : int; (* the reifier's value at which the clause enforces the bound *)
+  g_x : Var.t;
+  g_xname : string;
+  g_dlo : int; (* x's DECLARED bounds, frozen at [rung] (D-0010) *)
+  g_dhi : int;
+  g_ge : bool; (* the bound: `x >= g_k` when true, `x <= g_k` when false *)
+  g_k : int;
+  g_reason : rung_reason;
+}
+
+(* [on] is the reifier's value at which `x >= k` ([at_least]) or `x <= k` is enforced.
+   Reads x's declared domain out of the store, so it inherits [Linear.make]'s
+   requirement: call it before anything has narrowed a domain. The bound must be one
+   the ladder has a rung for, which is to say neither entailed nor refuted by the
+   declared domain; lib/flatzinc/compile.ml posts those cases as constants. *)
+let rung ~reason store ~reifier ~on ~x ~at_least k =
+  let d = Store.get store x in
+  let dlo = Domain.lo d and dhi = Domain.hi d in
+  if (at_least && (k <= dlo || k > dhi)) || ((not at_least) && (k < dlo || k >= dhi)) then
+    invalid_arg
+      (Printf.sprintf "Reif.rung: `%s %s %d` is not a rung of %s, declared over %d..%d"
+         (Store.name store x)
+         (if at_least then ">=" else "<=")
+         k (Store.name store x) dlo dhi);
+  if on <> 0 && on <> 1 then invalid_arg "Reif.rung: the reifier's value is 0 or 1";
+  {
+    g_b = reifier;
+    g_bname = Store.name store reifier;
+    g_on = on;
+    g_x = x;
+    g_xname = Store.name store x;
+    g_dlo = dlo;
+    g_dhi = dhi;
+    g_ge = at_least;
+    g_k = k;
+    g_reason = reason;
+  }
+
+let rung_guard_off g =
+  if g.g_on = 1 then Lit.bool_false g.g_bname else Lit.bool_true g.g_bname
+
+let rung_bound g = if g.g_ge then Lit.ge g.g_xname g.g_k else Lit.le g.g_xname g.g_k
+
+(* The clause, which is the .opb row: lib/flatzinc/compile.ml writes the row from this
+   list, so the row and the piece cannot state different things. *)
+let rung_lits g = [ rung_guard_off g; rung_bound g ]
+
+(* The reifier sits at [on]. *)
+let rung_guard_fact g =
+  if g.g_on = 1 then Reason.at_least ~name:g.g_bname ~decl:0 1
+  else Reason.at_most ~name:g.g_bname ~decl:1 0
+
+(* The bound literal is false: under [Bound] the bound x has ([Linear]'s fact for the
+   term, [Reason.bound_for_coeff]'s case split), under [Rung] the rung itself. *)
+let rung_false_fact g dx =
+  if g.g_ge then
+    Reason.at_most ~name:g.g_xname ~decl:g.g_dhi
+      (match g.g_reason with Bound -> Domain.hi dx | Rung -> g.g_k - 1)
+  else
+    Reason.at_least ~name:g.g_xname ~decl:g.g_dlo
+      (match g.g_reason with Bound -> Domain.lo dx | Rung -> g.g_k + 1)
+
+(* claim \/ ~facts, built when asked for. [facts] is a list of values. *)
+let rung_justified ~concludes ~claim facts =
+  Reason.because ~concludes facts
+    (Explanation.deferred (fun () ->
+         Explanation.clause (claim @ List.map Lit.negate (Reason.lits_of_facts facts))))
+
+let rung_result = function
+  | Store.Conflict e -> Propagator.Conflict e
+  | Store.Changed | Store.Unchanged -> Propagator.Fixpoint
+
+let run_rung g store =
+  let dx = Store.get store g.g_x in
+  let falsified = if g.g_ge then Domain.hi dx < g.g_k else Domain.lo dx > g.g_k in
+  let db = Store.get store g.g_b in
+  if Domain.is_fixed db then
+    if Domain.lo db <> g.g_on then Propagator.Fixpoint
+    else if falsified then
+      (* x's fact first, then the reifier's: the order of the big-M row's terms. *)
+      Propagator.Conflict
+        (Store.conflict store
+           (rung_justified ~concludes:None ~claim:[]
+              [ rung_false_fact g dx; rung_guard_fact g ]))
+    else if g.g_ge then
+      if Domain.lo dx >= g.g_k then Propagator.Fixpoint
+      else
+        rung_result
+          (Store.set_lo store g.g_x g.g_k
+             (rung_justified
+                ~concludes:(Some (Reason.at_least ~name:g.g_xname ~decl:g.g_dlo g.g_k))
+                ~claim:[ rung_bound g ]
+                [ rung_guard_fact g ]))
+    else if Domain.hi dx <= g.g_k then Propagator.Fixpoint
+    else
+      rung_result
+        (Store.set_hi store g.g_x g.g_k
+           (rung_justified
+              ~concludes:(Some (Reason.at_most ~name:g.g_xname ~decl:g.g_dhi g.g_k))
+              ~claim:[ rung_bound g ]
+              [ rung_guard_fact g ]))
+  else if falsified then
+    let facts = [ rung_false_fact g dx ] in
+    if g.g_on = 1 then
+      rung_result
+        (Store.set_hi store g.g_b 0
+           (rung_justified
+              ~concludes:(Some (Reason.at_most ~name:g.g_bname ~decl:1 0))
+              ~claim:[ rung_guard_off g ]
+              facts))
+    else
+      rung_result
+        (Store.set_lo store g.g_b 1
+           (rung_justified
+              ~concludes:(Some (Reason.at_least ~name:g.g_bname ~decl:0 1))
+              ~claim:[ rung_guard_off g ]
+              facts))
+  else Propagator.Fixpoint

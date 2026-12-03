@@ -9941,9 +9941,11 @@ let test_table_veripb () =
 
    A reification of ONE order variable against a constant is written in the .opb as two
    or three clauses over the rungs of the comparison (BAGUETTE_REIF_ROWS=clauses) in
-   place of big-M rows over the whole ladder (`bigm`), and propagated by [Clause]
-   instances inside the same dispatcher (lib/flatzinc/compile.ml, "the rung form").
-   Four things are checked, each under BOTH settings whatever the default is:
+   place of big-M rows over the whole ladder (`bigm`), and propagated by rung pieces
+   inside the same dispatcher (lib/core/prop/reif.ml, "the rung piece";
+   lib/flatzinc/compile.ml, "the rung form"). A piece records [Linear]'s reason
+   (BAGUETTE_REIF_REASON=bound) or the rung itself (`rung`). Checked here, under every
+   setting whatever the defaults are:
 
      (a) the rows are the rule's: clauses of three literals at most, where the big-M
          form has a row over the whole ladder;
@@ -9952,16 +9954,33 @@ let test_table_veripb () =
          rows themselves and not off the propagator;
      (c) the fixpoint is the same from every box of x (with and without an interior
          hole) and every state of b, conflicts included: 'same pruning' is measured;
+     (c') under `bound` the TRAIL is the same too, entry for entry: the variable, the
+         domain it gets and the facts recorded, and a conflict's facts. That is what
+         makes the search the big-M form's. Under `rung` some scene must differ, or the
+         switch does nothing;
      (d) the six test/models/reif_rung_* scenes solve to the same outcome and veripb
-         accepts both proofs.
+         accepts every proof.
 
    Layout: x = var 0 over 0..4, b = var 1.
    ------------------------------------------------------------------------------ *)
 
-let with_reif_rows r f =
-  let saved = !Compile.reif_rows in
+let with_reif ?(reason = Reif.Bound) r f =
+  let saved = !Compile.reif_rows and saved_reason = !Compile.reif_reason in
   Compile.reif_rows := Some r;
-  Fun.protect ~finally:(fun () -> Compile.reif_rows := saved) f
+  Compile.reif_reason := Some reason;
+  Fun.protect
+    ~finally:(fun () ->
+      Compile.reif_rows := saved;
+      Compile.reif_reason := saved_reason)
+    f
+
+(* The three settings: the name, the rows, the reason. *)
+let d0314_settings =
+  [
+    ("bigm", Compile.Bigm, Reif.Bound);
+    ("clauses", Compile.Clauses, Reif.Bound);
+    ("clauses with rung reasons", Compile.Clauses, Reif.Rung);
+  ]
 
 (* The condition as FlatZinc and as a predicate on x, the one the rows must define. *)
 let d0314_conditions =
@@ -10010,9 +10029,11 @@ let d0314_extends rows v bv =
         rows)
     [ 0; 1 ]
 
-(* The fixpoint from one scene: [None] is a conflict. *)
-let d0314_fixpoint rows cond ~lo ~hi ~hole ~b =
-  with_reif_rows rows (fun () ->
+(* What one scene leaves: the fixpoint ([None] is a conflict), and the trail the engine
+   wrote after the seeds, as text: each entry's variable, new domain and facts, and a
+   conflict's facts. *)
+let d0314_scene (_, rows, reason) cond ~lo ~hi ~hole ~b =
+  with_reif ~reason rows (fun () ->
       let t = compile_src (d0314_src cond) in
       let st = t.Compile.store in
       let x = var 0 and bv = var 1 in
@@ -10026,21 +10047,41 @@ let d0314_fixpoint rows cond ~lo ~hi ~hole ~b =
           ignore (Store.set_lo st bv v placeholder_pruning);
           ignore (Store.set_hi st bv v placeholder_pruning)
       | None -> ());
-      match Engine.propagate t.Compile.engine st with
-      | Engine.Conflict _ -> None
+      let seeded = Store.trail_length st in
+      let outcome = Engine.propagate t.Compile.engine st in
+      let entries =
+        List.filter
+          (fun (e : Store.entry) -> e.Store.pos >= seeded)
+          (Store.For_tests.trail_entries st)
+        |> List.sort (fun (a : Store.entry) (b : Store.entry) ->
+               compare a.Store.pos b.Store.pos)
+        |> List.map (fun (e : Store.entry) ->
+               Printf.sprintf "%s -> %s because %s" (Store.name st e.Store.var)
+                 (Domain.to_string e.Store.now)
+                 (Reason.to_string e.Store.reason))
+      in
+      match outcome with
+      | Engine.Conflict c ->
+          (None, entries @ [ "conflict because " ^ Reason.to_string c.Store.c_reason ])
       | Engine.Fixpoint ->
           let dx = Store.get st x and db = Store.get st bv in
-          Some (List.filter (Domain.mem dx) [ 0; 1; 2; 3; 4 ], Domain.lo db, Domain.hi db))
+          ( Some
+              (List.filter (Domain.mem dx) [ 0; 1; 2; 3; 4 ], Domain.lo db, Domain.hi db),
+            entries ))
 
 let test_d0314_rung_form () =
+  let bigm = List.nth d0314_settings 0
+  and bound = List.nth d0314_settings 1
+  and rung = List.nth d0314_settings 2 in
+  let rung_trails_differ = ref 0 in
   List.iter
     (fun (cond, pred) ->
-      let rows_of r =
-        with_reif_rows r (fun () ->
+      let rows_of (_, r, reason) =
+        with_reif ~reason r (fun () ->
             Encoding.For_tests.constraints (compile_src (d0314_src cond)).Compile.encoding)
       in
       let width c = List.length (Opb.terms c) in
-      let big = rows_of Compile.Bigm and cl = rows_of Compile.Clauses in
+      let big = rows_of bigm and cl = rows_of bound in
       check
         (Printf.sprintf "D-0314 (a) %s: under `clauses` every row has 3 literals at most"
            cond)
@@ -10048,6 +10089,9 @@ let test_d0314_rung_form () =
       check
         (Printf.sprintf "D-0314 (a) %s: under `bigm` a row spans the whole ladder" cond)
         (List.exists (fun c -> width c >= 5) big);
+      check
+        (Printf.sprintf "D-0314 (a) %s: the reason setting does not change the rows" cond)
+        (List.map Opb.constr_to_string cl = List.map Opb.constr_to_string (rows_of rung));
       List.iter
         (fun (what, rows) ->
           check
@@ -10060,7 +10104,11 @@ let test_d0314_rung_form () =
                    [ 0; 1 ])
                [ 0; 1; 2; 3; 4 ]))
         [ ("bigm", big); ("clauses", cl) ];
-      let scenes = ref 0 and differ = ref 0 and conflicts = ref 0 and moved = ref 0 in
+      let scenes = ref 0
+      and differ = ref 0
+      and trail_differ = ref 0
+      and conflicts = ref 0
+      and moved = ref 0 in
       for lo = 0 to 4 do
         for hi = lo to 4 do
           let holes =
@@ -10074,9 +10122,11 @@ let test_d0314_rung_form () =
               List.iter
                 (fun b ->
                   incr scenes;
-                  let f r = d0314_fixpoint r cond ~lo ~hi ~hole ~b in
-                  let fb = f Compile.Bigm and fc = f Compile.Clauses in
-                  if fb <> fc then incr differ;
+                  let f s = d0314_scene s cond ~lo ~hi ~hole ~b in
+                  let fb, tb = f bigm and fc, tc = f bound and fr, tr = f rung in
+                  if fb <> fc || fb <> fr then incr differ;
+                  if tb <> tc then incr trail_differ;
+                  if tb <> tr then incr rung_trails_differ;
                   match fc with
                   | None -> incr conflicts
                   | Some (xs, blo, bhi) ->
@@ -10090,15 +10140,28 @@ let test_d0314_rung_form () =
       done;
       check
         (Printf.sprintf
-           "D-0314 (c) %s: the same fixpoint under both settings on %d scenes (%d differ)"
+           "D-0314 (c) %s: the same fixpoint under the three settings on %d scenes (%d \
+            differ)"
            cond !scenes !differ)
         (!differ = 0);
+      check
+        (Printf.sprintf
+           "D-0314 (c') %s: `clauses` writes the trail `bigm` writes, facts included (%d \
+            scenes differ)"
+           cond !trail_differ)
+        (!trail_differ = 0);
       check
         (Printf.sprintf
            "D-0314 (c) %s: and the scenes reach the cases (%d conflicts, %d prunings)"
            cond !conflicts !moved)
         (!conflicts > 0 && !moved > 0))
     d0314_conditions;
+  check
+    (Printf.sprintf
+       "D-0314 (c'): rung reasons record other facts than `bigm` somewhere (%d scenes), \
+        so the reason switch is live"
+       !rung_trails_differ)
+    (!rung_trails_differ > 0);
   (* A variable on the BITS encoding keeps the big-M rows under both settings. *)
   let saved =
     (Baguette_proof.Encoding.For_tests.default ()).Baguette_proof.Encoding.bits_above
@@ -10106,7 +10169,7 @@ let test_d0314_rung_form () =
   Baguette_proof.Encoding.For_tests.update_default (fun c ->
       { c with Baguette_proof.Encoding.bits_above = Some 0 });
   let text r =
-    with_reif_rows r (fun () ->
+    with_reif r (fun () ->
         List.map Opb.constr_to_string
           (Encoding.For_tests.constraints
              (compile_src (d0314_src "int_eq_reif(x, 2, b)")).Compile.encoding))
@@ -10117,7 +10180,7 @@ let test_d0314_rung_form () =
   check "D-0314: over a bits variable `clauses` writes the rows `bigm` writes" (tb = tc);
   check "D-0314: and those rows are over the bits"
     (List.exists (fun s -> contains_sub ~needle:"x_bit_" s) tc);
-  (* (d) the model scenes, solved and checked under both settings. *)
+  (* (d) the model scenes, solved and checked under the three settings. *)
   match bool_models_dir with
   | None ->
       incr failures;
@@ -10131,11 +10194,12 @@ let test_d0314_rung_form () =
       List.iter
         (fun model ->
           let src = read_file (Filename.concat dir_models (model ^ ".fzn")) in
-          let run what r =
-            with_reif_rows r (fun () ->
+          let run k (what, r, reason) =
+            with_reif ~reason r (fun () ->
                 let t, outcome, opb, pbp =
-                  regular_solve dir ~file:(model ^ "_" ^ what) src
+                  regular_solve dir ~file:(Printf.sprintf "%s_%d" model k) src
                 in
+                let proof = read_file pbp in
                 run_veripb
                   ~name:
                     (Printf.sprintf "D-0314 (d) %s under `%s`: the proof verifies" model
@@ -10146,19 +10210,36 @@ let test_d0314_rung_form () =
                   List.fold_left
                     (fun n c -> n + List.length (Opb.terms c))
                     0
-                    (Encoding.For_tests.constraints t.Compile.encoding) ))
+                    (Encoding.For_tests.constraints t.Compile.encoding),
+                  proof ))
           in
-          let ob, nb = run "bigm" Compile.Bigm
-          and oc, nc = run "clauses" Compile.Clauses in
+          let ob, nb, pb = run 0 bigm
+          and oc, nc, pc = run 1 bound
+          and orr, _, _ = run 2 rung in
           check
-            (Printf.sprintf "D-0314 (d) %s: the same outcome under both settings" model)
-            (ob = oc);
+            (Printf.sprintf "D-0314 (d) %s: the same outcome under the three settings"
+               model)
+            (ob = oc && ob = orr);
           check
             (Printf.sprintf
                "D-0314 (d) %s: the model is smaller under `clauses` (%d terms, %d under \
                 `bigm`)"
                model nc nb)
-            (nc < nb))
+            (nc < nb);
+          (* The same search writes the same number of proof lines of each kind but for
+             the `pol` lines, which cite rows and so are not compared. *)
+          let count needle text =
+            List.length
+              (List.filter
+                 (fun l -> contains_sub ~needle l)
+                 (String.split_on_char '\n' text))
+          in
+          check
+            (Printf.sprintf
+               "D-0314 (d) %s: `clauses` writes as many rup lines as `bigm` (%d), the \
+                same search"
+               model (count " rup " pb))
+            (count " rup " pb = count " rup " pc))
         [
           "reif_rung_le_hold_unsat";
           "reif_rung_le_entail_sat";

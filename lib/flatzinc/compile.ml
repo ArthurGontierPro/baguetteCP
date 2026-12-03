@@ -238,6 +238,7 @@ module View = Baguette_core.View
    new propagator family). *)
 module Bool_clause = Baguette_core.Clause
 module Bool2int = Baguette_core.Bool2int
+module Reif = Baguette_core.Reif
 module Reif_lin_le = Baguette_core.Reif_lin_le
 module Reif_lin_eq = Baguette_core.Reif_lin_eq
 module Arith = Baguette_core.Arith
@@ -2316,10 +2317,17 @@ let post_fixed_bool ctx pos ri v =
    the solver writes: 98 % of the terms of sdn-chain's and of smelt's model (D-0311).
 
    The propagators are the reification authors' rung constructors
-   ([Reif_lin_le.of_clauses], [Reif_lin_eq.make_rung]), whose pieces are [Clause]
-   instances built from THE SAME literal lists the rows are written from, the one-list
-   discipline of [normalise_terms] above. Every pruning is then a `rup` in one step
-   against the clause that states it, and no row id is kept because nothing cites one.
+   ([Reif_lin_le.of_rungs], [Reif_lin_eq.make_rung]), whose pieces are [Reif.rung]
+   values, and each row is written FROM its piece's own literals ([Reif.rung_lits]), the
+   one-list discipline of [normalise_terms] above. A piece prunes what [Linear] prunes
+   on the big-M row and by default records [Linear]'s reason, so the search is the same
+   under both forms. Every pruning is a `rup` against the clause that states it and the
+   ladder, and no row id is kept because nothing cites one.
+
+   BAGUETTE_REIF_REASON=bound|rung chooses what a piece records when a bound of x forces
+   a step: the bound x has at that moment (`bound`, the default, [Linear]'s reason) or
+   the rung of the comparison (`rung`, the weakest fact, which changes the learned
+   clauses and so the search). lib/core/prop/reif.ml, "the rung piece".
 
    What keeps the big-M rows:
      - BAGUETTE_REIF_ROWS=bigm (the switch; `clauses` is the rule above);
@@ -2366,20 +2374,29 @@ let rung_scope ctx ~rung nterms =
       Some (a, i)
   | _ -> None
 
-(* A clause of the rung form: its .opb row, and the [Clause] instance over the same
-   literals. [i] is the condition's variable and [ri] the reifier. *)
-let rung_clause ctx pos i ri (lits : Lit.t list) =
-  let { cx_bounds = bounds; cx_store = store; cx_encoding = encoding; _ } = ctx in
-  let x = name_of ctx pos i and b = name_of ctx pos ri in
-  let decl nm =
-    if String.equal nm x then Some bounds.(i)
-    else if String.equal nm b then Some (0, 1)
-    else None
+let reif_reason : Reif.rung_reason option ref = ref None
+
+let reif_reason_setting () =
+  match !reif_reason with
+  | Some r -> r
+  | None -> (
+      match Sys.getenv_opt "BAGUETTE_REIF_REASON" with
+      | None | Some "" | Some "bound" -> Reif.Bound
+      | Some "rung" -> Reif.Rung
+      | Some v ->
+          Error.failf Pos.unknown
+            "BAGUETTE_REIF_REASON=%S is not a setting. Use bound or rung." v)
+
+(* A clause of the rung form, "if the reifier [ri] is at [on] then x_i >= k" ([at_least])
+   or "then x_i <= k": the piece, and its .opb row written from the piece's literals. *)
+let rung_clause ctx ri ~on i ~at_least k =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let g =
+    Reif.rung ~reason:(reif_reason_setting ()) store ~reifier:(Var.of_int ri) ~on
+      ~x:(Var.of_int i) ~at_least k
   in
-  ignore (Encoding.add_constraint encoding (Opb.clause lits) : int);
-  match Bool_clause.of_lits store ~decl lits with
-  | Some c -> c
-  | None -> Error.failf pos "internal: a rung clause over `%s` and `%s` was declined" x b
+  ignore (Encoding.add_constraint encoding (Opb.clause (Reif.rung_lits g)) : int);
+  g
 
 (* b <-> (sum a_i x_i <= rhs). Two rows, one instance. *)
 let post_reif_le ?(rung = true) ctx pos ~builtin ~pack nterms rhs r =
@@ -2397,18 +2414,22 @@ let post_reif_le ?(rung = true) ctx pos ~builtin ~pack nterms rhs r =
       else
         match rung_scope ctx ~rung nterms with
         | Some (a, i) ->
-            (* The rung form (D-0314, above): `a x <= rhs` is one rung literal. Both
-               big-Ms are positive, so the rung is one the ladder has. *)
-            let x = name_of ctx pos i and b = name_of ctx pos ri in
-            let holds =
-              if a > 0 then Lit.le x (Checked.floordiv rhs a)
-              else Lit.ge x (Checked.ceildiv rhs a)
+            (* The rung form (D-0314, above): `a x <= rhs` is `x <= k` or `x >= k`. Both
+               big-Ms are positive, so the rung is one the ladder has. FWD enforces the
+               condition at b = 1, BWD its negation at b = 0. *)
+            let fwd, bwd =
+              if a > 0 then
+                let k = Checked.floordiv rhs a in
+                let fwd = rung_clause ctx ri ~on:1 i ~at_least:false k in
+                (fwd, rung_clause ctx ri ~on:0 i ~at_least:true (k + 1))
+              else
+                let k = Checked.ceildiv rhs a in
+                let fwd = rung_clause ctx ri ~on:1 i ~at_least:true k in
+                (fwd, rung_clause ctx ri ~on:0 i ~at_least:false (k - 1))
             in
-            let fwd = rung_clause ctx pos i ri [ Lit.bool_false b; holds ] in
-            let bwd = rung_clause ctx pos i ri [ Lit.bool_true b; Lit.negate holds ] in
             [
               pack
-                (Reif_lin_le.of_clauses ~fwd ~bwd store ~reifier:(Var.of_int ri)
+                (Reif_lin_le.of_rungs ~fwd ~bwd store ~reifier:(Var.of_int ri)
                    ~x:(Var.of_int i));
             ]
         | None ->
@@ -2454,19 +2475,31 @@ let post_reif_eq ctx pos ~builtin ~pack ~positive nterms rhs r =
             let x = name_of ctx pos i and b = name_of ctx pos ri in
             let c = Checked.floordiv rhs a and decl_lo, decl_hi = bounds.(i) in
             let e = if positive then Lit.bool_true b else Lit.bool_false b in
-            let piece present lit =
-              if present then Some (rung_clause ctx pos i ri [ Lit.negate e; lit ])
+            let on = if positive then 1 else 0 in
+            let le () =
+              if c < decl_hi then Some (rung_clause ctx ri ~on i ~at_least:false c)
+              else None
+            and ge () =
+              if c > decl_lo then Some (rung_clause ctx ri ~on i ~at_least:true c)
               else None
             in
-            let le = piece (c < decl_hi) (Lit.le x c) in
-            let ge = piece (c > decl_lo) (Lit.ge x c) in
+            (* In the order the big-M form writes and runs its two rows: `a x <= rhs`,
+               then `a x >= rhs`, and for a negative [a] the first is the lower bound. *)
+            let first, second =
+              if a > 0 then
+                let l = le () in
+                (l, ge ())
+              else
+                let g = ge () in
+                (g, le ())
+            in
             ignore
               (Encoding.add_constraint encoding
                  (Opb.clause (e :: Encoding.ne_clause_lits ~name:x ~decl_lo ~decl_hi c))
                 : int);
             [
               pack
-                (Reif_lin_eq.make_rung ~le ~ge ~positive store
+                (Reif_lin_eq.make_rung ~first ~second ~positive store
                    (a, Var.of_int i)
                    rhs ~reifier:(Var.of_int ri));
             ]
@@ -3112,6 +3145,7 @@ let compile ?encoding_config (m : Model.t) : t =
   (* BAGUETTE_REIF_ROWS is refused here when it is not a setting, whether or not the
      model holds a reification (D-0314). *)
   ignore (reif_rows_setting () : reif_rows);
+  ignore (reif_reason_setting () : Reif.rung_reason);
   let objective_var = objective_of_model m in
   let search_order = order_of_model m in
   check_name_collisions m;

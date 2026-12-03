@@ -128,9 +128,9 @@
    three clauses [make_rung] documents, in place of LE, GE, A and B, which over the
    order encoding are four rows of as many terms as x has rungs (D-0311, section 5.5:
    98 % of the terms of sdn-chain's model). The pieces keep their meaning. Enforce-hold
-   and the refuting half of entailment are two [Clause] instances over the LE and GE
-   clauses (lib/core/prop/clause.ml), each pruning one `rup` against its own row, with
-   the rung literal of that row as its reason. Enforce-not-hold and the entailing half
+   and the refuting half of entailment are two rung pieces over the LE and GE clauses
+   ([Reif.rung], lib/core/prop/reif.ml), each pruning one `rup` against its own row and
+   the ladder, with [Linear]'s reason by default, so the search is the big-M form's. Enforce-not-hold and the entailing half
    are the code below, whose nogood IS the NE clause. No auxiliary Boolean is minted and
    no row id is kept. A variable on the bits encoding keeps [make]: it has no rung
    literal in the .opb, and its rows hold one term per bit. *)
@@ -419,24 +419,28 @@ let make ?rows ~le_id ~ge_id ~k_le ~k_ge ~positive store terms rhs ~reifier =
    three clauses in place of the four big-M rows, E being the literal "the equality
    holds" ([b] for int_eq_reif, [~b] for int_ne_reif):
 
-     LE   ~E \/ ~x_ge_(c+1)                [le], absent when c is x's declared maximum
-     GE   ~E \/  x_ge_c                    [ge], absent when c is x's declared minimum
+     LE   ~E \/ ~x_ge_(c+1)                absent when c is x's declared maximum
+     GE   ~E \/  x_ge_c                    absent when c is x's declared minimum
      NE    E \/ ~x_ge_c \/ x_ge_(c+1)      cited by nothing
 
-   [le] and [ge] are [Clause] instances over the literals of their rows, in place of
-   the two [Linear] instances of [make]. The disequality pieces are [make]'s own,
+   [first] and [second] are the rung pieces of LE and GE ([Reif.rung]), in place of the
+   two [Linear] instances of [make] and in the order [make] runs its two rows,
+   `a x <= rhs` and then `a x >= rhs`: LE first for a positive [a], GE first for a
+   negative one. The order decides which of two prunings lands first on the trail, so
+   it is kept for the search to be [make]'s. The disequality pieces are [make]'s own,
    unchanged: their nogood over the one pair (x, c) is the NE clause literal for
    literal, so it is `rup` in one step against that row, where under [make] it is RUP
    against the A/B pair through their selector. *)
-let make_rung ~le ~ge ~positive store (a, x) rhs ~reifier =
+let make_rung ~(first : Reif.rung option) ~(second : Reif.rung option) ~positive store
+    (a, x) rhs ~reifier =
   let p = payload ~positive store [ (a, x) ] rhs ~reifier in
   let run piece store =
-    match piece with None -> Propagator.Fixpoint | Some c -> Clause.propagate c store
+    match piece with None -> Propagator.Fixpoint | Some g -> Reif.run_rung g store
   in
   let rows store =
-    match run le store with
+    match run first store with
     | Propagator.Conflict c -> Propagator.Conflict c
-    | Propagator.Fixpoint -> run ge store
+    | Propagator.Fixpoint -> run second store
   in
   assemble p ~positive ~vars:[ x ] ~rows ~reifier store
 
