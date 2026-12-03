@@ -43159,7 +43159,7 @@ Main moved since the ledger's baseline (`BAGUETTE_OPT=lns2` is the default in op
 | guards, complete | 40 of 40 | **39 of 40** |
 | codes, complete | 4 of 6 | 4 of 6 |
 
-Gained: `pattern-set-mining-k1` ionosphere, `cyclic-rcpsp` easy_3, `mario` t_hard_2, the two `is` instances, `minimal-decision-sets` australian_train5, `roster-sickness` large-2, `chessboard` 4. Lost: `flowshop-workers` 5stat_ex6, two `ma-path-finding`, `sudoku_opt` p90, `travelling-thief` n10_k15. **The guard `2014_mario_mario_t_hard_5` lost its optimum on main** (OPT in the first baseline, 300 s without it in this one). It is a finding about main between `e5649890` and `3e01228e` and not about this branch. The likely cause is the `lns2` default (an optimisation model, and its sibling `t_hard_2` moved the other way). It is in the handoff note for whoever holds `guide.ml`.
+Gained: `pattern-set-mining-k1` ionosphere, `cyclic-rcpsp` easy_3, `mario` t_hard_2, the two `is` instances, `minimal-decision-sets` australian_train5, `roster-sickness` large-2, `chessboard` 4. Lost: `flowshop-workers` 5stat_ex6, two `ma-path-finding`, `sudoku_opt` p90, `travelling-thief` n10_k15. **The guard `2014_mario_mario_t_hard_5` lost its optimum on main** (OPT in the first baseline, 300 s without it in this one). It is a finding about main between `e5649890` and `3e01228e` and not about this branch. The likely cause is the `lns2` default (an optimisation model, and its sibling `t_hard_2` moved the other way). It is in the handoff note for whoever holds `guide.ml`. D-0319 section 5 measured it afterwards: the guard is solved in 277 s under `lns2` against 46 s under `BAGUETTE_OPT=off`, so it sits at the limit and is not lost on a quiet node.
 
 Two answers of a pass sit at the limit and move with the node's load: `ghoulomb` 3-9-16 (OPT at 296 s in one pass, no proof of optimality at 300 s in two) and `nonogram` dom_14 (SAT at 254 s after 252 771 nodes in one pass, stopped at 251 188 nodes in another). Read a status change at over 250 s as noise.
 
@@ -43302,3 +43302,100 @@ The fix is a third fact, "x differs from v", that a reason can state and that co
 ### 6. How to revert
 
 Nothing to revert. The record, the ledger row and the cross-session request are the only changes.
+
+## D-0319  M25-gap-T2, cycle 3: `nonogram` is explained in two parts and not fixed. The two `dom` instances of the core set are an artefact of the value order (no failure at all with the minimum first, under Chuffed's default order too). The ordinary nonograms are a learning gap (non_med_3 under the fixed search: Chuffed 74 failures, baguette over 3 838 with clauses of 406 literals). A switch for the value the activity runs try first was measured and is not kept. An addendum on the guard `mario_t_hard_5` under the `lns2` default
+
+**Status**: **MEASUREMENT, NOTHING FIXED, NO DEFAULT CHANGED**. Recorded 2026-12-03 (agent-cycle, branch `wave165-cycle`, fataepyc-06). Third cycle of M25-gap-T2. Nothing under `lib/` or `bin/` changes: the switch of section 3 was built, measured and taken out again, and it is kept as a patch outside the tree.
+
+### 1. The gap
+
+`2013_nonogram_dom_12` and `dom_14` (the family's two core instances): 50 `regular` constraints over a grid of cells in 1..2, `int_search(A, input_order, indomain_max)`. The three solvers flatten to the same 50 constraints. Chuffed's free search answers in 0.13 s and 200 failures, baguette reaches 300 s (dom_14 at about 254 s when the node is quiet).
+
+### 2. The `dom` instances: the direction of the dive
+
+| `dom_12` | status | failures or conflicts |
+|---|---|---|
+| Chuffed, fixed search (the annotation, maximum first) | no solution in 300 s (`refs.tsv`) | 476 928 |
+| Gecode, fixed search | no solution in 300 s | 7 232 309 |
+| Chuffed, free search | SAT, 0.03 s | 200 |
+| Chuffed, `--vsids on` from the start | SAT, 0.003 s | **0** (120 nodes) |
+| Chuffed, free search, `--no-learn` | SAT, 0.02 s | 200 |
+| Chuffed, fixed search, the annotation rewritten to `indomain_min` | SAT, 0.002 s | **0** (130 nodes) |
+| baguette, the annotation rewritten to `indomain_min`, fixed or free | SAT, 0.08 s | **0** (130 nodes) |
+| baguette, free search (default) | no solution in 300 s | 122 890 |
+| baguette, `--search activity --restarts luby` (no annotation run) | SAT, 26 s | 16 642 |
+
+The same on dom_14 (0 failures and 180 nodes with the minimum first, in both solvers).
+
+So the instance is solved without a single failure when the empty cell is tried first, and no solver solves it in 300 s with the filled cell first in input order. Chuffed's 200 failures are exactly its first two runs under the annotation (`-f` sets `restart_scale` to 100 and toggles to VSIDS at the third run, `core/options.cpp` and `Engine::search` in `core/engine.cpp`). The VSIDS run then finishes without a failure, with or without the 200 nogoods (`--no-learn` changes nothing), because a SAT decision in Chuffed takes its polarity from a table that `SAT::newVar` initialises to one constant and that nothing derives from the annotation (`core/sat.cpp`, phase saving compiled out by `PHASE_SAVING 0` in `core/options.h`). Chuffed's activity runs dive the other way from this annotation by construction. Baguette's activity runs ask the annotation for the value (`annotated_value` in search.ml), so both kinds of run dive the same way. The gap of this row is that and has nothing to do with propagation or with the quality of a nogood.
+
+### 3. A switch for the value of the activity runs, measured and not kept
+
+`BAGUETTE_ACTIVITY_VALUE=annotation|min|reverse` (search.ml, never committed, release `674d27b44dd423d6157ff826e0d22eac`, the patch in `/cluster/arthur/baguette-results/cycle/activity-value.patch`): under `min` an activity run tries the minimum first whatever the annotation says, under `reverse` the other end from the annotation's.
+
+It does not recover the `dom` instances: 39 703 conflicts in 60 s under `min` and 37 322 under `reverse` on dom_12, no solution, the same with the saved phases restricted to the activity runs (`BAGUETTE_PHASE_VARS=activity-runs`) and without phase saving. The reason is that the free search's first run is the annotation's, and after its 100 conflicts the activity order is no longer the input order: the zero-failure dive needs the minimum first AND the cells row by row. `--search activity` from the first run with `min` does solve it in 0 conflicts, because an activity order with no conflict behind it is the input order. Why Chuffed's VSIDS run still dives well after its 200 failures was not determined. It decides SAT literals, the tuple and state literals of its decomposition among them, so its order is not an order on the cells, and this switch does not reproduce it.
+
+On the workload (`c3-min` and `c3-rev` against `c1-06fd74c4`, same binary family, 300 s):
+
+| | core complete | guards complete | codes | what moved |
+|---|---|---|---|---|
+| `c1-06fd74c4` (the switch does not exist) | 24 of 109 | 39 of 40 | 4 of 6 | |
+| `c3-min` | 22 | 39 | 4 | guards: `rotating-workforce-scheduling` e-80-s-1 LOST (SAT to 300 s), `mario_t_hard_5` back at the limit's good side, `soccer-computational` 9.3 times slower, `cargo` 24 2.5 times slower. Core: two answers at the limit lost, dom_14 SAT at 292 s, dom_12 not solved |
+| `c3-rev` | 21 | **36** | 4 | guards: three LOST (`road-cons` 26, `rotating-workforce-scheduling` e-80-s-1, `test-scheduling` t50m20r10-17), `costas-array` 14 and `soccer-computational` 13 times slower, `road-cons` 16 8 times. Core: 7 lost, 4 gained |
+
+Both settings lose a guard's complete answer, which by the README's rule 6 stops them there, and neither solves the instances they were built for. An annotation's value order is usually information: `rotating-workforce-scheduling` is annotated `indomain_max` and `soccer-computational` `indomain_split`, and their activity runs were following those to good effect.
+
+A direction that helps one family by construction and nothing else on 155 instances is not a candidate for the held-out rule, and the rule was not run. The switch is not kept in the tree: a switch that is off and has failed its measurement is clutter, and the patch is 108 lines for whoever wants to measure it again.
+
+### 4. The ordinary nonograms: a learning gap, measured on non_med_3
+
+The family's other instances are 10 to 270 times Chuffed in `gap.tsv` (non_med_3 101 s against 0.7 s, 2026 hard_02 and hard_03 not solved in 1 200 s against 8.5 s and 37 s). non_med_3 (60 by 60 cells, 120 `regular`) separates the causes, because Chuffed needs no free search for it:
+
+| non_med_3, fixed search | status | failures or conflicts | literals per learned clause |
+|---|---|---|---|
+| Gecode | no solution in 60 s | over 97 460 | no learning |
+| Chuffed | SAT, 0.62 s | **74** | not printed |
+| baguette (`c344b6c3`) | no solution in 170 s | over 3 838 | **406** |
+| baguette, free search | SAT, 105 s | 2 401 | 390 |
+
+Gecode fails, so Chuffed's 74 failures are its nogoods. Baguette's clauses hold 406 cells of a grid of 3 600 and cost 44 ms each.
+
+The likely mechanism, stated as a hypothesis because the experiment that would settle it needs M25-gap-T4. Chuffed has no `regular` propagator in the default path: the automaton is unrolled into one state variable per position and one `table` per step, and `table` is the clause decomposition D-0317 read. A nogood can then hold the literal "the state after position i of this row is q", ONE literal that stands for everything the prefix of the row did, and a state is the sufficient statistic of a prefix. D-0151 put baguette's `regular` reasons on the LETTERS, on the measurement that they were four times shorter than reasons on the state flags (80 literals against 321 on 40 instances), and a reason on letters has to enumerate the cells of the prefix. Why baguette's flag reasons were so long when Chuffed's state literals work is not known. One difference is visible: a flag per (position, state) has no single fact for "the state IS q" until the propagator fixes it, with the whole rest of the layer as its reason, where Chuffed's equality literal `[q_i = a]` implies every `[q_i != a']` by a binary clause and is the reason cited. That is again a value literal on a variable of more than two values, which is M25-gap-T4.
+
+What was tried in reach: the standard decomposition of `regular` (an `element` chain over state variables, mznlib without `fzn_regular.mzn`, files in `/scratch/arthur/cycle/stdreg/`) against the native propagator, free search, 150 s:
+
+| instance | native `regular` | standard decomposition |
+|---|---|---|
+| non_med_3 | SAT 105 s, 2 401 conflicts, 390 literals a clause | SAT 20 s, 883 conflicts, 133 literals |
+| non_awful_1 | no solution, 19 955 conflicts | SAT 41 s, 3 817 conflicts |
+| non_med_1 | SAT 14 s, 2 612 conflicts | no solution, 10 555 conflicts |
+| non_fast_6 | SAT 29 s, 2 829 conflicts | SAT 50 s, 3 610 conflicts |
+| 2026 hard_02 | no solution, 36 980 conflicts | no solution, 13 743 conflicts |
+
+Two each way and one undecided: no route is better, and both are two orders of magnitude from Chuffed's 74.
+
+Next step for this row, after M25-gap-T4: `regular` as Chuffed's unrolling over state variables with value literals, measured on non_med_3 (target: under a thousand conflicts under the fixed search). It is noted on the ROADMAP row.
+
+### 5. Addendum: the guard `2014_mario_mario_t_hard_5` and the `lns2` default
+
+Asked by the orchestrator on 2026-12-03 after D-0317 section 1 reported the guard lost. 300 s, no proof, one run per arm (the counters are equal wherever two arms coincide, so the runs are deterministic), `/scratch/arthur/cycle/arm/`.
+
+| arm | answer | nodes | conflicts | restarts | the objective over time |
+|---|---|---|---|---|---|
+| `ca85bd37` (main `3e01228e`), default, which is `lns2` | OPT 4 482 proved at 277 s | 191 956 | 2 805 | 9 | 0 at 13.5 s, then 88 solutions: 613 at 133 s, 1 919 at 209 s, 4 157 at 268 s, 4 482 at 277.06 s |
+| `ca85bd37`, `BAGUETTE_OPT=off` | OPT 4 482 proved at 46 s | 12 956 | 667 | 5 | 0 at 14.0 s, 4 245 at 19.8 s, 4 482 at 45.99 s (8 solutions) |
+| `ca85bd37`, `BAGUETTE_OPT=lns` | not proved in 300 s | 170 062 | 5 072 | 14 | best 280 at 287 s (6 solutions) |
+| `6d8a065b` (main `e5649890`), default, which was off | OPT at 45 s | 12 956 | 667 | 5 | as the second arm |
+| `6d8a065b`, `BAGUETTE_OPT=lns2` | OPT at 290 s | 191 956 | 2 805 | 9 | as the first arm |
+
+The guard is not lost, it sits at the limit: 277 s alone, a timeout in a pass on a loaded node. The cause is the `lns2` default and nothing else (the last two arms exchange the behaviours on the old binary). What `lns2` does here (`diag: lns`): 116 neighbourhoods, 74 improved, 41 ended on their conflict budget, none exhausted, 95 % of the annotation's variables fixed at the incumbent. The first solution of this maximisation is 0, and a neighbourhood around a poor incumbent buys a small step (88 solutions to climb to 4 482), where the plain free search finds 4 245 at its second solution. The incumbent's values tried first keep every dive next to it as well.
+
+The pattern on the workload, from the two baselines, which differ by this default (`base-e5649890` against `base-3e01228e`, the optimisation instances of core and guards): 37 are proved by both, and the time under `lns2` over the time under off has a geometric mean of 1.23 and a median of 1.23. 14 are over 1.5 (`gbac` 71, `test-scheduling` t50m20r10-17 10.4, `roster-sickness` large-2-2 4.6, `league` 4.1, `radiation` 3.8, `mario` t_hard_1 3.3, `ptv` 20_2b 2.8, `road-cons` 33 2.3) and 8 under 0.67 (`seat-moving` 0.01, `mapping` 0.24, `unit-commitment` 0.25, `steelmillslab` 0.39 and 0.52, `carpet-cutting` 0.50, `mrcpsp` 0.56). 8 answers gained and 6 lost, most of them within 30 s of the limit on one side. The two passes ran at different loads, so a ratio near 1 means nothing, and the factors above 2 are real. This workload is not a verdict set, and the held-out rule passed for `lns2` (D-0312): the finding is that `lns2` costs about a fifth on what both prove and trades large factors both ways, and that a neighbourhood search that starts from a first incumbent far from the optimum is where it loses. A candidate remedy to measure on the tuning set, not decided here: no neighbourhood until the incumbent has stopped improving by large steps, or a neighbourhood budget that grows only while neighbourhoods exhaust.
+
+### 6. The ledger
+
+`nonogram` is `explained by D-0319`, gap unchanged (over 2 467 on the two `dom` instances, baseline `ca85bd37`). The row keeps two notes: the `dom` instances measure a direction and should be replaced in `core.lst` by non_med_3 or a 2026 instance when the core set is next drawn, and the ordinary nonograms wait for M25-gap-T4.
+
+### 7. Checks, and how to revert
+
+No file under `lib/`, `bin/`, `test/` or `scripts/` differs from cycle 1's commit `06fd74c4` plus the merge of main (`git diff 06fd74c4 --stat -- lib bin test scripts` shows main's changes only), so the checks of D-0317 section 7 stand and none was run again. Nothing to revert but the record and the ledger row.

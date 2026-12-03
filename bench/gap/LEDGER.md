@@ -9,8 +9,8 @@ protocol). A row is `open`, `explained by D-xxxx` (the cause is measured, nothin
 cores, 155 runs in 25 minutes with the node at a load of 54 to 74 (D-0317 section 1). Tables in
 `/cluster/arthur/baguette-results/gap/base-3e01228e/`. Core, 109 instances run: 22 complete for
 baguette, 68 for Chuffed under the free search. Guards 39 of 40 complete: `2014_mario_mario_t_hard_5`
-lost its optimum on main between the two baselines (D-0317 section 1, most likely the `lns2`
-default of D-0312). Codes 4 of 6, as before. The first baseline was `base-e5649890` (main
+is at the limit since the `lns2` default of D-0312 (277 s alone, 46 s under `BAGUETTE_OPT=off`,
+D-0319 section 5), and a pass on a loaded node times it out. Codes 4 of 6, as before. The first baseline was `base-e5649890` (main
 `e5649890`, release `6d8a065bb38f27fc80984585b5269cb6`): core 19 of 109, guards 40 of 40, codes 4
 of 6, first cut over the 109: slower per node 49, more nodes 36, ahead 7, memory 6, even 6, both 5.
 The gap column of the rows below is still the first baseline's unless a row says otherwise. Two
@@ -27,9 +27,9 @@ cut `more nodes` only states that baguette had already visited more nodes than C
 
 ## The ten largest open gaps
 
-Ranked by the gap column, rows that are open only. Ranks 1 and 2 of the first list are closed as
-explained, `black-hole` by D-0317 and `open_stacks` by D-0318, as `is` was by D-0309. `nonogram`
-(over 2 467, more nodes on both instances) is the row of the cycle under way, D-0319.
+Ranked by the gap column, rows that are open only. Ranks 1 to 3 of the first list are closed as
+explained, `black-hole` by D-0317, `open_stacks` by D-0318 and `nonogram` by D-0319, as `is` was
+by D-0309.
 
 | Rank | Family | Core instances | Gap | First cut, with the baseline's ratios to Chuffed (nodes, cost per node) |
 |---|---|---|---|---|
@@ -54,6 +54,19 @@ explained, `black-hole` by D-0317 and `open_stacks` by D-0318, as `is` was by D-
   written over value Booleans baguette proves `open_stacks` in 0.57 s (697 conflicts, Chuffed
   276) and solves `black-hole` layout_25 in 129 s. The fix is ROADMAP M25-gap-T4 (a third fact
   "x differs from v"), with the options in D-0317 section 4 for the user.
+- **A core instance can measure a direction and not the solver** (D-0319). The two `nonogram`
+  `dom` instances are solved with no failure when the minimum is tried first and by nobody under
+  the annotation's maximum first. Chuffed's free search wins them because its VSIDS runs do not
+  take the annotation's value order. Before a cycle on a `more nodes` row, rewrite the
+  annotation's value choice and run both solvers under the fixed search.
+- **The ordinary nonograms are a learning gap** (D-0319). non_med_3 under the fixed search:
+  Chuffed 74 failures, Gecode none in 60 s, baguette over 3 838 conflicts with clauses of 406
+  literals. The hypothesis is that a nogood needs the STATE of the automaton as one literal,
+  which is a value literal again (M25-gap-T4).
+- **`lns2` (the default since D-0312) costs where the first incumbent is poor** (D-0319
+  section 5). `mario_t_hard_5`: 277 s against 46 s under `BAGUETTE_OPT=off`. Over the 37
+  optimisation instances both baselines prove, the time ratio has a geometric mean of 1.23, with
+  factors beyond 2 both ways.
 - **How to test a row for that cause in a minute**: a proof of 3 000 nodes under `--fixed-search`
   and `/cluster/arthur/baguette-results/cycle/clauses.py FZN PBP`. Clauses made of pairs
   `~x_ge_v x_ge_(v+1)` on the decision variables are the signature.
@@ -83,7 +96,7 @@ explained, `black-hole` by D-0317 and `open_stacks` by D-0318, as `is` was by D-
 |---|---|---|---|---|---|---|
 | black-hole | A | 1 | 0 / 1 | >2885 | more nodes 1 | explained by D-0317, the node made 0.70 as costly, the gap open. Before and after: 300 s without a solution under `ca85bd37` and under `c344b6c3` (the same tree at 4 001 nodes in 1 132 G and 794 G instructions). Cause: a removed value is not a fact, so reasons hold a hundred facts and clauses 134 literals (a tree 0.90 of Gecode's, a node 800 times Gecode's). Fix: ROADMAP M25-gap-T4 |
 | open_stacks | A | 1 | 0 / 1 | >2655 | more nodes 1 | explained by D-0318, not fixed. Gap unchanged (`ca85bd37`). The clauses name the exact prefix of the schedule (24.5 of 39.3 literals) because a removed value is not a fact. Over value Booleans the same binary proves the optimum in 0.57 s and 697 conflicts. Fix: ROADMAP M25-gap-T4 |
-| nonogram | AB | 2 | 0 / 2 | >2467 | more nodes 2 | open |
+| nonogram | AB | 2 | 0 / 2 | >2467 | more nodes 2 | explained by D-0319, not fixed. Gap unchanged (`ca85bd37`). The two `dom` instances are a value-order artefact (0 failures with the minimum first, in baguette and in Chuffed) and should leave `core.lst` at the next draw. The ordinary nonograms are a learning gap (non_med_3, fixed search: Chuffed 74 failures, baguette over 3 838) that waits for M25-gap-T4. A switch for the activity runs' value order was measured and not kept |
 | is | AB | 2 | 0 / 2 | >1583 | slower per node 2 | explained by D-0309, not fixed. a conflict costs 16 times more under the free search because of PB conflict analysis (D-0309). D-0315 (adaptive PB analysis) is claimed |
 | cable_tree_wiring | A | 1 | 0 / 1 | >1364 | more nodes 1 | open |
 | test-scheduling | A | 1 | 0 / 1 | >968 | more nodes 1 | open |
