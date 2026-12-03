@@ -886,8 +886,10 @@ let max_terms =
                                       counts it in the slack.
      BAGUETTE_PB_BUDGET=N             an analysis gives up once the rows it read hold more
                                       than N terms. 0, the default, is no budget.
-     BAGUETTE_PB_GATE=always|global[:T[:CAP[:DOWN]]][:any][:all]|inst[...]
-                                      [always]: every conflict is analysed. Otherwise a
+     BAGUETTE_PB_GATE=always|auto|global[:T[:CAP[:DOWN]]][:any][:all]|inst[...]
+                                      [always]: every conflict is analysed. [auto] is
+                                      [global:4:64:3] with a budget of [auto_budget]
+                                      terms. Otherwise a
                                       count of the analyses that gave no row saying more
                                       than a clause ([:any]: no row at all) rises by one
                                       at each, falls by DOWN at each that gave one (0:
@@ -908,15 +910,6 @@ let true_slack_setting =
     | Some "true" -> true
     | Some v -> bad_switch "BAGUETTE_PB_SLACK" v)
 
-let budget_setting =
-  ref
-    (match Sys.getenv_opt "BAGUETTE_PB_BUDGET" with
-    | None -> 0
-    | Some v -> (
-        match int_of_string_opt v with
-        | Some n when n >= 0 -> n
-        | _ -> bad_switch "BAGUETTE_PB_BUDGET" v))
-
 type gate =
   | Always
   | Backoff of {
@@ -928,9 +921,28 @@ type gate =
       all_conflicts : bool;
     }
 
+(* THE SETTING `auto` (D-0315): over the run, the analyses that read a row are counted,
+   one that gives a row saying more than a clause takes 3 off the count and any other adds
+   1, so the count rises when fewer than three analyses in four give such a row. From 4 on,
+   analyses are skipped, at most 64 in a row. With it comes a budget of [auto_budget]
+   terms per analysis, unless BAGUETTE_PB_BUDGET says otherwise. *)
+let auto_gate =
+  Backoff
+    {
+      per_instance = false;
+      after = 4;
+      cap = 64;
+      down = 3;
+      any_row = false;
+      all_conflicts = false;
+    }
+
+let auto_budget = 2000
+
 let gate_of_string v =
   match v with
   | "always" -> Some Always
+  | "auto" -> Some auto_gate
   | _ -> (
       let num d = function
         | None -> Some d
@@ -962,14 +974,26 @@ let gate_of_string v =
                })
       | _ -> None)
 
+(* The default, when BAGUETTE_PB_GATE is not set. *)
+let default_gate = Always
+
 let gate_setting =
   ref
     (match Sys.getenv_opt "BAGUETTE_PB_GATE" with
-    | None -> Always
+    | None -> default_gate
     | Some v -> (
         match gate_of_string v with
         | Some g -> g
         | None -> bad_switch "BAGUETTE_PB_GATE" v))
+
+let budget_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_BUDGET" with
+    | None -> if !gate_setting = auto_gate then auto_budget else 0
+    | Some v -> (
+        match int_of_string_opt v with
+        | Some n when n >= 0 -> n
+        | _ -> bad_switch "BAGUETTE_PB_BUDGET" v))
 
 (* What the gate and the budget remember, for ONE store: the analysis is handed a store
    and nothing else that lives as long as a solve, so the state is kept beside the last

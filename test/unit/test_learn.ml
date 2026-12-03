@@ -2350,6 +2350,30 @@ let test_d0315_gate_budget_slack () =
        (contains ~needle:"the gate skipped")
        (Search.stats_pb_fallbacks s.r_stats));
   expect_accepted ~title:"gate: the pigeon scene, gated" ~dir:d5 ~opb:o5 ~pbp:p5;
+  (* 2b. That was the count over ALL conflicts. By default a conflict whose constraint has
+     no row is left out: it falls back at once and for nothing, so there is nothing to
+     save by skipping it, and it says nothing about the analyses that do read a row. On
+     the pigeon scene no conflict reads one, and nothing is skipped. *)
+  Baguette_core.Counters.reset ();
+  let u, d10, o10, p10 =
+    with_pb
+      ~gate:
+        (Pb.Backoff
+           {
+             per_instance = false;
+             after = 2;
+             cap = 4;
+             down = 1;
+             any_row = false;
+             all_conflicts = false;
+           })
+      (fun () -> run pigeon_src)
+  in
+  check_eq "gate: by default a conflict on a constraint without a row is not skipped"
+    (pb_fallbacks_of_kind Pb.Gated)
+    0;
+  check "gate: ...and the proof is the same" (String.equal n.r_proof u.r_proof);
+  cleanup d10 [ o10; p10 ];
   (* 3. The leak: [down] decides the share of rows learned below which the gate closes.
      On the parity scene a count that is never taken down ([after] = 0 would skip from the
      first conflict) still analyses, because rows are learned. *)
