@@ -57,7 +57,9 @@ lib/core/       Baguette_core
   justify.ml justify.mli    Explanation.t -> VeriPB rules -> constraint id. Lives in
                             core, not proof, because proof cannot see Explanation.
   trace.ml                  records what a branch learned so its nogood is plain RUP
-                            (D-0018, M1-T13)
+                            (D-0018, M1-T13).
+                            BAGUETTE_TRACE_POL=1 writes a linear pruning as pol + ia, off
+                            by default (D-0311)
   learned.ml                the LEARNED-CONSTRAINT type: a PB inequality of which a
                             clause is the degree-1 case, plus its runtime instance and
                             its proof-side introduction/deletion (M2-L1, D-0044)
@@ -249,7 +251,7 @@ test/unit/                  25 binaries: test_core test_domain test_engine test_
   mutation.ml               NOT a test binary: the typed proof corruptions (Mutation.make,
                             create_mutated, fired) the mutation lanes apply through the
                             writer's one hook, moved out of writer.ml (M22-review-T9, D-0296)
-test/models/                307 .fzn models  test/expected/  their expected outputs
+test/models/                310 .fzn models  test/expected/  their expected outputs
 test/scp/                   25 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
 mznlib/                     baguette's MiniZinc library: the fzn_*.mzn redefinitions that
                             route a global to a native propagator or to its decomposition

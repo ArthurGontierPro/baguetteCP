@@ -565,6 +565,13 @@ let usage () =
   prerr_endline
     "                    the proof before hash-consing, for comparison. Default on.";
   prerr_endline
+    "  BAGUETTE_TRACE_POL=1  a linear or reified-linear pruning over order variables is";
+  prerr_endline
+    "                    written as the bits arm writes it, a pol pinned by ia, where it";
+  prerr_endline
+    "                    is a rup (D-0311): the checker does not search for it. Same";
+  prerr_endline "                    search, larger proof. Default off.";
+  prerr_endline
     "  BAGUETTE_MINIMISE=off|root|local|rec|rec-nofilter  which minimisation rules";
   prerr_endline "                    trim a learned clause (D-0241). Default off.";
   prerr_endline
