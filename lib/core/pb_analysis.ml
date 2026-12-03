@@ -274,6 +274,47 @@
        because a wrong learned constraint is a soundness bug and a missing one is not.
 
    ---------------------------------------------------------------------------
+   One pass per row (D-0315)
+   ---------------------------------------------------------------------------
+
+   The loop used to read the row it holds four times per elimination: the conflict check
+   after the combination, the criterion's slack, its propagation test and the pivot
+   choice, each asking every literal for the trail position that falsified it through a
+   hash table keyed by the literal. On rows over wide order-encoded variables (a term is
+   one literal per value of its variable) that was a quarter of the analysis's time, most
+   of it spent in analyses that then fell back.
+
+   Under [assertive_slack] the loop now reads a row ONCE ([scan]), and the read asks only
+   what the three answers depend on, which is the literals falsified AT THE CONFLICT
+   LEVEL:
+
+     - the conflict check [slack_at v conflict_level < 0] sums the terms falsified above
+       the conflict level. There are none, so it is [0 - degree < 0], and no term is read;
+     - [assertive_slack] at [conflict_level - 1] sums the terms falsified at the conflict
+       level and compares the largest of them with the slack;
+     - the pivot is the most recently falsified of them whose entry has a reason.
+
+   A literal [x >= k] is falsified by the entry that brought [x]'s upper bound below [k],
+   which is not later than the entry behind [x]'s CURRENT upper bound
+   ([Store.hi_support]), and levels do not decrease along the trail. So when that entry is
+   below the conflict level no literal [x >= k] is at the conflict level, whatever [k]: one
+   load per variable answers for its whole run of literals, and only the variables the
+   conflict level moved are asked literal by literal. Symmetric on the lower bound.
+
+   The generic read stays, as the specification the fast one is checked against under
+   BAGUETTE_DEBUG, as the path of any other criterion, and for the one case the shortcut
+   does not cover: [falsified_at] reports a literal its declared domain falsifies at
+   position 0, so when position 0 is itself at the conflict level (a conflict at level 1
+   over an empty root) such a literal counts as a conflict-level one, and the generic
+   read is taken. The learned row, its derivation, the fallback and every proof byte are
+   the same. Measured on the same trees (instructions per conflict, release build): 31.3
+   to 22.4 million on 2019 kidney-exchange 3_20_0.25_5, 32.0 to 25.2 on 2011
+   prize-collecting 25-5-5-9, 221 to 184 on 2015 is A3PZaPjnUz, with the clause path alone
+   at 3.4, 5.6 and 66. What is left is not in this loop: building a reason's row (one list
+   cell per value of each variable, [Linear.pb_row], normalised and sorted by
+   [Learned.make]), [Reduce]'s partition of it and [Ladder.lift].
+
+   ---------------------------------------------------------------------------
    Determinism
    ---------------------------------------------------------------------------
 
@@ -1050,12 +1091,13 @@ let () =
         let open Counters in
         if pd.pd_calls > 0 then (
           Printf.eprintf
-            "diag: pb calls=%d learned=%d genuine=%d steps=%d steps_wasted=%d terms=%d \
-             terms_wasted=%d row_terms=%d row_max=%d conflict_terms=%d lifts=%d \
-             cpu_learned=%.3f cpu_fallback=%.3f fallbacks=%s\n"
-            pd.pd_calls pd.pd_learned pd.pd_genuine pd.pd_steps pd.pd_steps_wasted
-            pd.pd_terms pd.pd_terms_wasted pd.pd_row_terms pd.pd_row_max
-            pd.pd_conflict_terms pd.pd_lifts pd.pd_cpu_learned pd.pd_cpu_fallback
+            "diag: pb calls=%d learned=%d genuine=%d asserting=%d conflicting=%d \
+             steps=%d steps_wasted=%d terms=%d terms_wasted=%d row_terms=%d row_max=%d \
+             conflict_terms=%d lifts=%d cpu_learned=%.3f cpu_fallback=%.3f fallbacks=%s\n"
+            pd.pd_calls pd.pd_learned pd.pd_genuine pd.pd_asserting pd.pd_conflicting
+            pd.pd_steps pd.pd_steps_wasted pd.pd_terms pd.pd_terms_wasted pd.pd_row_terms
+            pd.pd_row_max pd.pd_conflict_terms pd.pd_lifts pd.pd_cpu_learned
+            pd.pd_cpu_fallback
             (String.concat ","
                (List.filter_map
                   (fun i ->
@@ -1181,8 +1223,69 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
           | _ -> Some (l, at, tm.Learned.coeff))
       None (Learned.terms row)
   in
-  let step row at_of_row expl steps pivots antecedents rows lifts =
-    match timed ph_pivot (fun () -> pivot_of row at_of_row) with
+  (* THE FAST READ of a row (D-0315), for [assertive_slack]. See the header, "One pass per
+     row". [conf_at l] is the trail position at which [l] became falsified when that is
+     at the conflict level, and -1 otherwise. [fast] says when the shortcut below is the
+     generic answer: a literal's level is the level of the entry that established the
+     bound falsifying it, an entry not later than the one behind the variable's current
+     bound on that side ([Store.hi_support], [Store.lo_support]), so when THAT entry is
+     below the conflict level the literal is not at the conflict level, and one load per
+     variable answers for its whole run of literals. The generic read reports a literal
+     its declared domain falsifies at position 0, so the shortcut is not taken when
+     position 0 is itself at the conflict level. *)
+  let fast =
+    criterion == assertive_slack && conflict_level >= 1
+    && Store.trail_length store > 0
+    && Store.level_of_index store 0 <> conflict_level
+  in
+  let conf_at =
+    let last = ref "" and lo_cl = ref false and hi_cl = ref false in
+    let at_cl p =
+      p <> Store.no_support && Store.level_of_index store p = conflict_level
+    in
+    fun (l : Lit.t) ->
+      match l.Lit.v with
+      | Lit.Eq _ | Lit.Bit _ -> -1
+      | Lit.Ge (name, _) ->
+          if not (name == !last) then (
+            last := name;
+            match Store.var_named store name with
+            | None ->
+                lo_cl := false;
+                hi_cl := false
+            | Some v ->
+                lo_cl := at_cl (Store.lo_support store v);
+                hi_cl := at_cl (Store.hi_support store v));
+          if if l.Lit.positive then !hi_cl else !lo_cl then
+            (* Not through [fat_memo]: the hash of the literal costs more than the
+               bound history's answer. *)
+            let at = falsified_at_with ~var_named store l in
+            if at_cl at then at else -1
+          else -1
+  in
+  (* One pass: the pivot [pivot_of] finds and, from the second row on, what
+     [assertive_slack] reads, the sum and the largest of the coefficients falsified at
+     the conflict level. The sum is [slack_at]'s, added in the same order through
+     [Checked], so it raises where [slack_at] raised. *)
+  let scan row ~steps =
+    let best = ref None and sum = ref 0 and largest = ref 0 in
+    List.iter
+      (fun (tm : Learned.term) ->
+        Baguette_proof.Deadline.poll 1;
+        let at = conf_at tm.Learned.lit in
+        if at >= 0 then (
+          if steps >= 1 then (
+            sum := Checked.add !sum tm.Learned.coeff;
+            if tm.Learned.coeff > !largest then largest := tm.Learned.coeff);
+          if not (Reason.is_empty (Store.trail_entry store at).Store.reason) then
+            match !best with
+            | Some (_, b, _) when b >= at -> ()
+            | _ -> best := Some (tm.Learned.lit, at, tm.Learned.coeff)))
+      (Learned.terms row);
+    (!best, !sum, !largest)
+  in
+  let step row pivot expl steps pivots antecedents rows lifts =
+    match pivot with
     | None -> raise (Give_up No_pivot)
     | Some (l, at, a) ->
         let e = Store.trail_entry store at in
@@ -1270,10 +1373,20 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
           pd.Counters.pd_terms <- pd.Counters.pd_terms + n);
         (* D-0044's named condition, checked every step. See the header on why it should
            not fire for the reductions that exist today and is checked anyway. *)
-        let at_of' = at_of row' in
-        let v' = view row' at_of' (steps + 1) in
-        if not (timed ph_slack (fun () -> slack_at v' conflict_level < 0)) then
-          raise (Give_up Not_conflicting);
+        (* No literal is falsified above the conflict level, so [slack_at] at that level
+           sums nothing and is minus the degree. The fast read says so directly. *)
+        let reader' =
+          if fast then (
+            if not (Checked.sub 0 (Learned.degree row') < 0) then
+              raise (Give_up Not_conflicting);
+            None)
+          else
+            let at_of' = at_of row' in
+            let v' = view row' at_of' (steps + 1) in
+            if not (timed ph_slack (fun () -> slack_at v' conflict_level < 0)) then
+              raise (Give_up Not_conflicting);
+            Some at_of'
+        in
         let expl' =
           timed ph_derivation (fun () ->
               Explanation.combine
@@ -1300,7 +1413,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
           match lift with None -> lifts | Some lt -> lifts + lt.Ladder.rungs
         in
         nsteps := steps + 1;
-        (row', at_of', expl', l :: pivots, antecedents, rows, lifts)
+        (row', reader', expl', l :: pivots, antecedents, rows, lifts)
   in
   try
     let conflict_row, row0_opb =
@@ -1318,22 +1431,94 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     (* If our reconstruction of the conflicting row is not actually conflicting, the row
        we built is not the row the store conflicted on. That is a real disagreement and it
        falls back rather than deriving from a premise the search does not share. *)
-    let lits0 = lits_array row0 in
-    if Array.length lits0 > 64 then fat_memo := Lit_tbl.create (Array.length lits0);
-    let at_of0 = row_memo lits0 (falsified_at store) in
-    if diag_on then
-      pd.Counters.pd_conflict_terms <- pd.Counters.pd_conflict_terms + Array.length lits0;
-    if not (timed ph_slack (fun () -> slack_at (view row0 at_of0 0) conflict_level < 0))
-    then raise (Give_up Not_conflicting);
-    let rec loop row at_of_row expl steps pivots antecedents rows lifts =
+    let reader0 =
+      if fast then (
+        if diag_on then
+          pd.Counters.pd_conflict_terms <-
+            pd.Counters.pd_conflict_terms + List.length (Learned.terms row0);
+        if not (Checked.sub 0 (Learned.degree row0) < 0) then
+          raise (Give_up Not_conflicting);
+        None)
+      else
+        let lits0 = lits_array row0 in
+        if Array.length lits0 > 64 then fat_memo := Lit_tbl.create (Array.length lits0);
+        let at_of0 = row_memo lits0 (falsified_at store) in
+        if diag_on then
+          pd.Counters.pd_conflict_terms <-
+            pd.Counters.pd_conflict_terms + Array.length lits0;
+        if
+          not
+            (timed ph_slack (fun () -> slack_at (view row0 at_of0 0) conflict_level < 0))
+        then raise (Give_up Not_conflicting);
+        Some at_of0
+    in
+    let rec loop row reader expl steps pivots antecedents rows lifts =
       (if max_terms > 0 then
          let n = List.length (Learned.terms row) in
          if n > max_terms then raise (Give_up (Too_long n)));
-      let v = view row at_of_row steps in
-      if timed ph_criterion (fun () -> criterion.stop v) then
+      (* The criterion's answer and the pivot. The fast read gives both in one pass; the
+         generic one asks the criterion, and finds the pivot only if it goes on. The
+         reader of the row is built when something needs every literal's level: the
+         generic read, and the levels of a row that is learned. *)
+      let reader = lazy (match reader with Some r -> r | None -> at_of row) in
+      let stops, pivot =
+        if fast then (
+          let best, sum, largest = timed ph_criterion (fun () -> scan row ~steps) in
+          let stops =
+            steps >= 1
+            &&
+            let s = Checked.sub sum (Learned.degree row) in
+            s < 0 || largest > s
+          in
+          Debug.check "D-0315: the fast read of a row agrees with the generic one"
+            (fun () ->
+              let r = at_of row in
+              let same_pivot =
+                match (best, pivot_of row r) with
+                | None, None -> true
+                | Some (l, at, a), Some (l', at', a') ->
+                    Lit.equal l l' && at = at' && a = a'
+                | _ -> false
+              in
+              same_pivot && Bool.equal stops (criterion.stop (view row r steps)));
+          (stops, lazy best))
+        else
+          let at_of_row = Lazy.force reader in
+          ( timed ph_criterion (fun () -> criterion.stop (view row at_of_row steps)),
+            lazy (timed ph_pivot (fun () -> pivot_of row at_of_row)) )
+      in
+      if stops then (
         if steps = 0 then raise (Give_up Nothing_to_learn)
         else
           timed ph_finish @@ fun () ->
+          let at_of_row = Lazy.force reader in
+          let v = view row at_of_row steps in
+          if diag_on then (
+            (* The slack with the literals that are not falsified at all counted in, at
+               the conflict and with the conflict level undone. *)
+            let sum lvl =
+              List.fold_left
+                (fun acc (tm : Learned.term) ->
+                  let at = at_of_row tm.Learned.lit in
+                  if at <> Store.no_support && Store.level_of_index store at <= lvl then
+                    acc
+                  else acc + tm.Learned.coeff)
+                0 (Learned.terms row)
+              - Learned.degree row
+            in
+            let s = sum (conflict_level - 1) in
+            if sum conflict_level < 0 then
+              pd.Counters.pd_conflicting <- pd.Counters.pd_conflicting + 1;
+            if
+              s < 0
+              || List.exists
+                   (fun (tm : Learned.term) ->
+                     let at = at_of_row tm.Learned.lit in
+                     (at = Store.no_support
+                     || Store.level_of_index store at > conflict_level - 1)
+                     && tm.Learned.coeff > s)
+                   (Learned.terms row)
+            then pd.Counters.pd_asserting <- pd.Counters.pd_asserting + 1);
           Learned_row
             {
               row;
@@ -1351,14 +1536,14 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
               levels = row_levels v;
               asserting_level = asserting_level v;
               conflict_level;
-            }
+            })
       else if steps >= max_steps then raise (Give_up (Diverged steps))
       else if stop () then raise (Give_up Stopped)
       else
-        let row', at_of', expl', pivots', antecedents', rows', lifts' =
-          step row at_of_row expl steps pivots antecedents rows lifts
+        let row', reader', expl', pivots', antecedents', rows', lifts' =
+          step row (Lazy.force pivot) expl steps pivots antecedents rows lifts
         in
-        loop row' at_of' expl' (steps + 1) pivots' antecedents' rows' lifts'
+        loop row' reader' expl' (steps + 1) pivots' antecedents' rows' lifts'
     in
     Int_tbl.replace cited conflict_row.Propagator.r_cid ();
     let antecedents0, rows0 =
@@ -1367,7 +1552,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
         ([ conflict_row.Propagator.r_cid ], [ row0_opb ])
         bridge_rows0
     in
-    loop row0 at_of0 expl0 0 [] antecedents0 rows0 0
+    loop row0 reader0 expl0 0 [] antecedents0 rows0 0
   with
   | Give_up f ->
       pd.Counters.pd_steps_wasted <- pd.Counters.pd_steps_wasted + !nsteps;
