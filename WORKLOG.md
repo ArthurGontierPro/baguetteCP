@@ -520,6 +520,11 @@ section 1. Shares are inclusive, of the whole run.
   - **Answered 2026-11-30 by agent-deadline (D-0285, `wave130-conclusion`, not merged):** veripb checks an unhinted lower bound against the database and an empty one implies nothing; the floor now cites a trivial `rup >= 0` when the model has no row (`Writer.interrupted_verdict`). The fuzz `limit` stream reran with 0 rejected.
 - **2026-12-01, agent-split (D-0298, `wave145-proofpath`), for whoever holds `README.md`:** a MiniZinc run without `--proof` now keeps `./baguette-proof-YYYYMMDD-HHMMSS-PID.opb` and `.pbp`, not `./baguette-proof.opb`. README lines 164 and 170 should read: `minizinc --solver baguette model.mzn data.dzn                  # solve, keep ./baguette-proof-<date>-<time>-<pid>.opb, .pbp` and "MiniZinc hands baguette a temporary `.fzn` and not the name of the `.mzn`, so without `--proof` the proof is kept as `./baguette-proof-YYYYMMDD-HHMMSS-PID.opb` and `.pbp` (the run's start time and process id, so two runs never share it), and baguette says so on stderr." Nothing else in the README changes.
 
+### 2026-12-03 (agent-cycle, `wave165-cycle`, D-0317 and D-0318): a removed value as a fact, a request that reaches learn.ml
+
+- For whoever holds `lib/core/learn.ml` and `analysis.ml` next (agent-pb holds learn.ml today): `black-hole` and `open_stacks` are both explained by reasons that cannot state "x differs from v" (D-0317 section 3, D-0318 section 2). The fix is ROADMAP M25-gap-T3 and needs the learned clause to hold a value literal. It is not started and waits for the user's choice among D-0317 section 4's options. Nothing is asked of agent-pb's current task.
+- For whoever holds `lib/core/guide.ml`: the guard `2014_mario_mario_t_hard_5` (bench/gap/guard.lst) is OPT under release `6d8a065b` (main `e5649890`) and reaches 300 s without its optimum under `ca85bd37` (main `3e01228e`), D-0317 section 1. Not investigated.
+
 ## Completed
 
 | Task | Session | Date | Summary |

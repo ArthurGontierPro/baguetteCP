@@ -43144,3 +43144,161 @@ The diagnosis column compares counters that the three solvers do not define alik
 ### 8. Checks, and how to revert
 
 `bench/gap/selftest.sh` passes (15 checks, three tiny models, the references and baguette with and without proof through the same pool, three proofs VERIFIED and deleted). No proof was written by the baseline. Stopping a pass by its group id was tried on two Chuffed runs and left no process. Nothing outside `bench/gap/`, `docs/ROADMAP.md`, `docs/DECISIONS.md` and `WORKLOG.md` changes, so removing `bench/gap/` and the M25-gap section reverts it.
+
+## D-0317  M25-gap-T2, cycle 1: `black-hole`. A new baseline of main `3e01228e`. The gap has two causes with one root: a reason cannot state a removed value, so every hole is replaced by the facts of its remover. Reasons are a hundred facts long (a node costs 800 times Gecode's) and learned clauses of 134 literals prune 10 % of the tree where Chuffed's prune 85 %. `table.ml` now reads a hole's reason once (0.70 of the instructions on the same tree, same proof bytes). The root is not fixed: ROADMAP row M25-gap-T3, options for the user in section 4
+
+**Status**: **A PER-NODE FIX MERGED INTO THE BRANCH, THE GAP EXPLAINED AND OPEN**. Recorded 2026-12-03 (agent-cycle, branch `wave165-cycle`, fataepyc-06). First cycle of M25-gap-T2. `lib/core/prop/table.ml` changes (commit `06fd74c4`, release binary `c344b6c3ecbcd765d755183a7fae99c`), with no change of any reason, trail entry, answer or proof byte, so no default is in question. Nothing normative changes.
+
+### 1. The new baseline
+
+Main moved since the ledger's baseline (`BAGUETTE_OPT=lns2` is the default in optimisation, D-0312, and a SAT answer's proof is cut to its solution, D-0313). Label `base-3e01228e`, release binary `ca85bd3770aa5a436071d04371b2dbc6`, 155 runs, `--no-proof`, 300 s, 24 pinned cores, load 54 to 74. Tables in `/cluster/arthur/baguette-results/gap/base-3e01228e/`.
+
+| | `base-e5649890` (`6d8a065b`) | `base-3e01228e` (`ca85bd37`) |
+|---|---|---|
+| core, complete | 19 of 109 | 22 of 109 (8 gained, 5 lost) |
+| guards, complete | 40 of 40 | **39 of 40** |
+| codes, complete | 4 of 6 | 4 of 6 |
+
+Gained: `pattern-set-mining-k1` ionosphere, `cyclic-rcpsp` easy_3, `mario` t_hard_2, the two `is` instances, `minimal-decision-sets` australian_train5, `roster-sickness` large-2, `chessboard` 4. Lost: `flowshop-workers` 5stat_ex6, two `ma-path-finding`, `sudoku_opt` p90, `travelling-thief` n10_k15. **The guard `2014_mario_mario_t_hard_5` lost its optimum on main** (OPT in the first baseline, 300 s without it in this one). It is a finding about main between `e5649890` and `3e01228e` and not about this branch. The likely cause is the `lns2` default (an optimisation model, and its sibling `t_hard_2` moved the other way). It is in the handoff note for whoever holds `guide.ml`.
+
+Two answers of a pass sit at the limit and move with the node's load: `ghoulomb` 3-9-16 (OPT at 296 s in one pass, no proof of optimality at 300 s in two) and `nonogram` dom_14 (SAT at 254 s after 252 771 nodes in one pass, stopped at 251 188 nodes in another). Read a status change at over 250 s as noise.
+
+### 2. The gap, and where the first cut was wrong
+
+`2025_black-hole_layout_25`: 52 cards in a sequence `x` (a permutation), 51 `table` constraints over consecutive cards (416 pairs each), `inverse(x, y)`, 34 orderings on `y`. The three solvers flatten it to the same constraints. Chuffed finds a solution in 0.10 s (278 failures) under the free search and 0.93 s (8 208) under the fixed one, Gecode in 15 s (413 816 failures). Baguette reaches 300 s after 7 153 nodes.
+
+The ledger's first cut said `more nodes` (20 times Chuffed's when stopped). The node count is the smaller half. Baguette visits **24 nodes a second** on this instance, so in 300 s it has seen 0.9 % of the tree Gecode needs. Both halves were measured on `2013_black-hole_12`, which every solver finishes under the fixed search (same order, `/scratch/arthur/cycle/fzn`, binaries below):
+
+| `2013_black-hole_12`, fixed search | time | failures or conflicts | per failure |
+|---|---|---|---|
+| Gecode (no learning) | 0.39 s | 7 003 | 0.06 ms |
+| Chuffed | 0.12 s | 1 051 | 0.11 ms |
+| baguette (`c344b6c3`) | 292 s | 6 271 | 47 ms |
+
+- **The tree.** Baguette's is 0.90 of Gecode's. Its propagation is as strong (table is domain consistent, as Gecode's), and its learning removes 10 % of the tree where Chuffed's removes 85 %. The learned clauses hold 134 literals on average (842 829 over 6 271).
+- **The node.** 47 ms per conflict, 800 times Gecode's.
+
+### 3. The mechanism: a removed value is not a fact
+
+`x` is a permutation of 52 values, so nearly everything the propagators deduce is a removed value in the middle of a domain. A reason in baguette is a list of BOUND facts (`Reason.fact` is `At_least` or `At_most`). A removed value cannot be stated, so analysis.ml's rule replaces it by the reason of its remover, and table.ml (after regular.ml, D-0151) does the same when it builds a reason: a tuple killed because `x_i` lost the value v cites the facts of whatever removed v, which are themselves the facts of the removers of other values. Every reason is the transitive closure of its causes down to bounds, and with 52 variables fixed one by one that closure is close to "the decisions so far": about a hundred facts per reason, 134 literals per learned clause.
+
+That one rule gives both halves of the gap.
+
+- A clause that restates the decisions prunes what chronological backtracking prunes. Hence a tree of Gecode's size.
+- A reason of a hundred facts is built for every tuple killed (19 table runs a node, each killing several of 416 selectors) and walked by the analysis at every conflict. Hence the node. The profile of the baseline binary on layout_25 has 36 % of the time in the generic hash and comparison of strings, called from `Table.add_fact` once per fact of a remover's reason per killed tuple (gdb samples at `Hashtbl.key_index`: 18 of 27 under `Table.add_fact`), 15 % in `Analysis` and 14 % in `Store`'s lookups by name.
+
+**What Chuffed does** (read in `chuffed/globals/table.cpp` and `chuffed/vars/int-var-el.cpp`, branch `develop`). `table` is `table_GAC`, a clause decomposition and no propagator: every variable gets its equality literals (`x[i]->specialiseToEL()`), one fresh Boolean per tuple with a clause to `[x_j = t_j]` for each position, and per (position, value) one support clause "`x_w != v` or one of the tuples carrying v". An integer variable has value literals beside its bound literals (`base_vlit + 2v` is `x != v`), and a removed value is recorded by enqueuing its `!=` literal (`remVal`). So in Chuffed "`x_w` lost v" is a literal with a reason of 8 selectors, a selector's death has a reason of one literal, and the nogood keeps a removed value of an earlier level as one literal.
+
+**Two experiments that isolate it.**
+
+1. *Selectors as reasons* (a throwaway switch in table.ml, commit `9c54e7bc`, removed in `06fd74c4`): each dead tuple cited as its own selector, which is Chuffed's shape for the table alone. The clauses get longer, 1 888 literals on average, because a hole of `x` read below the decisions still has no literal and is now replaced by the 8 selectors of the neighbouring table at an earlier level. Naming the selectors is useless while the value they carry cannot be named.
+2. *The same problem over value Booleans* (`/scratch/arthur/cycle/bhb/black-hole-bool.mzn`, kept in `/cluster/arthur/baguette-results/cycle/`): `b[i,c]` for card c at position i, one clause per (position, card) for the neighbours, `y` channelled by a linear equation. A removed value is then a bound of a 0..1 variable. On layout_25 under the free search baguette finds a solution in **129 s and 10 885 conflicts** (Chuffed on the same model: 6.4 s, 19 726 failures. Gecode: none in 120 s). On the Challenge model baguette has no solution in 1 200 s (the series' row in `gap.tsv`). Under the fixed search it still has none in 280 s (15 442 conflicts, Chuffed 17 453 failures in 6 s): on this model the node is the larger half, 12 to 18 ms per conflict with clauses of 360 to 620 literals.
+
+D-0318 repeats experiment 2 on `open_stacks`, where the effect is cleaner (0.57 s against a timeout).
+
+### 4. What a fix takes, and the options (the user decides)
+
+The fix is to let a reason state "x differs from v" and to make that fact a node of the implication graph. It adds no constructor to `Explanation.t`: a reason is `Reason.t`, and the justification of a pruning is unchanged. It does change what a learned clause may contain, which is as central, so it is the user's decision. It is not a cycle's work, and `learn.ml` is held by agent-pb today.
+
+| Option | What changes | Consequences |
+|---|---|---|
+| A. A third fact `Differs {name; value}`, rendered as the value literal `~x_eq_v` of the direct encoding | `reason.ml` (the fact, `lit_of_fact`), `analysis.ml` (a hole is a node whose entry is `Store.remover`'s, and the fold rule stays as the fallback when a variable has no direct encoding), `learn.ml`, `learned.ml` and `clause.ml` (a learned clause holds and watches a value literal), `trace.ml` and `justify.ml`, the propagators one by one (alldiff, inverse, element, table, regular, member cite the hole) | Chuffed's shape. `Encoding.ensure_direct` already introduces `x_eq_v` on demand with its channelling rows, so the proof side exists. The direct encoding costs rows per value, so it is taken per variable when a propagator first punches a hole in it, under the existing `--max-direct-values`. Over the bits encoding (the default for wide variables, D-0201) the channelling is not written today and has to be |
+| B. The same fact rendered as the two rungs `~x_ge_v` or `x_ge_(v+1)` | as A without the direct encoding | No new variable in the proof. A learned "clause" with such a disjunct pair is no longer a clause over literals in the sense of clause.ml (a fact that is false needs BOTH rungs), so the learned constraint becomes a clause over small conjunctions, which the PB path cannot resolve. More invasive than A in `learn.ml`, less in `encoding.ml` |
+| C. Value Booleans at compile time for the variables of hole-punching globals under a width | `compile.ml`, the propagators | Experiment 2 as a rewrite. No change to reasons or analysis. Doubles the store variables of a permutation model, gives up the order encoding where it is chosen, and every propagator has to prune through the Booleans to be explained by them |
+| D. Nothing | | The rows of the ledger that share the cause stay open. Measured so far: `black-hole` and `open_stacks`, both over 2 600 times Chuffed |
+
+Recommendation: **A**, as its own task (ROADMAP M25-gap-T3), started with a probe on the checker (a learned clause holding `~x_eq_v` literals written by hand on a small alldiff model) and with `open_stacks` and `black-hole` as its two acceptance instances: the targets are D-0318's 697 conflicts and this record's 10 885.
+
+### 5. The fix that was in reach: table.ml reads a hole's reason once
+
+Three devices in `lib/core/prop/table.ml`, described in its header under "Reading a reason once":
+
+- the two tables a foreign fact is looked up in hash a name with `String.hash` and compare with `String.equal` (`Name_tbl`, and a `Fact_tbl` over `Reason.fact`), D-0236's rule, in place of the generic `Hashtbl`;
+- K's reason for a tuple excluded by a hole is cached per (position, value) with the remover's trail entry and reused whole while that same entry, physically, is the remover (the rule `tails` already follows);
+- the tuples one hole killed share one list of foreign facts physically, so a reason over several of them pours the list once.
+
+None changes a reason: a cached reason is exactly what the scratch would rebuild, and a skipped list holds only facts already in the reason.
+
+| layout_25, free search, 4 001 nodes, 1 878 conflicts, same stdout (md5 `ce3eecd1`) | instructions | wall | peak RSS |
+|---|---|---|---|
+| `ca85bd37` (main `3e01228e`) | 1 132 G | 181 s | 606 MB |
+| `c344b6c3` (this branch) | 794 G (0.70) | 137 s (0.76) | 542 MB |
+
+Proof bytes: `.opb`, `.pbp` and stdout have the same md5 under both binaries, free and fixed search, on `2011_black-hole_10` and `2013_black-hole_6` (UNSAT, 30 MB and 28 MB proofs, VERIFIED), on three table models of `test/models`, and on `2013_black-hole_12` and layout_25 at a budget of 300 nodes.
+
+What it costs in clarity: one more cache with an identity test beside `tails`, and a list of lists in the scratch. The same generic tables are in `regular.ml` and `member.ml` (`slot_of_name`); they are left as they are until a profile shows them (nonogram's does not).
+
+### 6. Measured on the workload
+
+Label `c1-06fd74c4` against `base-3e01228e`, same protocol, load 55 to 75.
+
+- **Family.** layout_25 still reaches 300 s. The gap is unchanged, over 2 885.
+- **Core.** 24 of 109 complete against 22. layout_25 itself was stopped at 4 775 nodes against the baseline's 7 153, with the node's load at 75 during this pass, which is why section 5 measures at a node budget and not at a time limit. The two gained are the two at-the-limit answers of section 1 (`ghoulomb` at 296 s, `nonogram` dom_14 at 254 s) and are noise. No answer lost.
+- **Guards.** 39 of 40, the same 39. Time against the baseline between 0.76 and 1.12, median 0.95. No guard over 1.5.
+- **Codes.** 4 of 6, the same 4.
+
+No default changes, so the held-out rule is not involved.
+
+### 7. Checks, and how to revert
+
+In the worktree at `06fd74c4`, 2026-12-03 (`/scratch/arthur/cycle/gate-c1/`): `scripts/check_fmt.sh` clean, `check_test_widths.py` clean, `dune runtest --root . --force` under `ulimit -v 4000000` 6 639 ok and 0 FAIL, `run_model_tests.sh` and `free_model_tests.sh` pass (every proof verified), `check_determinism.sh` 620 runs identical, the diff lane 393 of 393 runs equal to the reference and its debug pass 377 of 377, the scaling lane within its thresholds. No test was changed, and none was added: the change has no behaviour of its own to test beyond "the same bytes", which the lanes and the comparisons of section 5 check.
+
+At a budget of 300 nodes the proof of layout_25 is 1.07 GB under the free search (3.6 MB a node, the reasons of section 3 written out), VERIFIED by VeriPB with no conclusion, the same bytes under both binaries.
+
+Revert the code with `git revert 06fd74c4` (table.ml only). The record and the ledger stay true without it, except section 5.
+
+## D-0318  M25-gap-T2, cycle 2: `open_stacks` is explained and not fixed. Baguette's learned clauses name the exact prefix of the schedule (24.5 of their 39.3 literals are pairs of bounds on `s`) where Chuffed's name removed values, because a removed value is not a fact a reason can state. With the schedule written as value Booleans, the same solver proves the optimum in 0.57 s and 697 conflicts where it reaches 300 s on the Challenge model. No solver code changes
+
+**Status**: **MEASUREMENT, NOTHING FIXED**. Recorded 2026-12-03 (agent-cycle, branch `wave165-cycle`, fataepyc-06). Second cycle of M25-gap-T2 on the ledger's second row. Nothing under `lib/` or `bin/` changes. The mechanism is the one D-0317 section 3 found on `black-hole`, measured here on a second family and with a cleaner experiment. The fix is the ROADMAP row M25-gap-T3 that D-0317 opened, and section 4 of D-0317 holds the options for the user.
+
+### 1. The gap
+
+`2015_open_stacks_wbp_20_20_1` (class A, the family's only core instance). The model schedules 20 products (`s`, a permutation under `alldifferent`), counts per customer the orders filled after each time (`o[i,t] = o[i,t-1] + orders[i,s[t]]`, an `element` and a linear equation) and minimises the largest number of customers open at once. The three solvers flatten it to the same constraints (760 `int_le_reif`, 400 `int_lin_eq`, 400 `bool2int`, 360 `array_bool_and`, 340 `element`, one `alldifferent`, one maximum).
+
+| 300 s, no proof | status | time | failures or conflicts |
+|---|---|---|---|
+| Chuffed, free search (`refs.tsv`) | OPT 4 | 0.11 s | 283 |
+| Chuffed, fixed search | OPT 4 | 0.34 s | 3 696 |
+| Gecode, fixed search | 4, not proved | 300 s | 6 386 449 |
+| baguette, free search (baseline `base-3e01228e`, release `ca85bd37`) | 4, not proved | 300 s | 141 000 in the first baseline, 14 200 in 30 s |
+| baguette, fixed search (`c344b6c3`, 30 s) | 4, not proved | 30 s | 20 101 |
+
+Gecode has the same propagation and no learning and does not finish, so Chuffed's answer is its nogoods. Baguette learns one clause per conflict and after five times Chuffed's whole tree under the same order it has not finished. The ledger's first cut `more nodes` is therefore a learning gap, and the propagation is not in question.
+
+### 2. The mechanism: the clause names the prefix, position by position
+
+A proof of the first 3 000 nodes under `--fixed-search` (`/scratch/arthur/cycle/clauses.py` reads the level-0 `rup` lines of 8 literals or more and maps each variable to its array in the FlatZinc file): 1 272 learned clauses, 39.3 literals on average, of which **24.5 are on `s`**, and they come in pairs `~s_k_ge_v  s_k_ge_(v+1)`, the negation of `s[k] = v`. A typical clause holds 15 such pairs: it says "not this exact schedule of the first 15 times". 93 % of the clauses have an LBD of 16 or more.
+
+The search space of open stacks collapses under one equivalence: what matters after time t is which products are scheduled, and the order of the prefix does not (Chu and Stuckey, "Minimizing the maximum number of open stacks by customer search", CP 2009, and the lazy clause generation papers that use this model as their example of nogoods capturing a subproblem dominance). A clause that names `s[1] = 3, s[2] = 11, ...` is useless for another order of the same products.
+
+Why baguette's clauses name the prefix. At time j later than the decisions, `alldifferent` removes from `s[j]` the products already scheduled, and `element` then reads the remaining domain of `s[j]` to bound `orders[i, s[j]]`. The reason of that `element` pruning must say which values of `s[j]` are gone. In baguette a reason is a list of BOUND facts (`Reason.fact` is `At_least` or `At_most`, reason.ml's header says why one type covered every propagator of the time), so a removed value cannot be stated, and the rule of analysis.ml's header applies: the hole is folded into the reason of its remover, here "`s[k] = v`" for the earlier time k that took v, two bound facts on `s[k]`. Every hole read below the decisions is replaced by the position-specific decision that caused it.
+
+Chuffed gives every integer variable equality literals beside the bound literals (`vars/int-var-el.cpp`: `base_vlit + 2v` is `x != v`, `base_vlit + 2v + 1` is `x == v`, and a removed value is recorded by enqueuing its `!=` literal in `remVal`). Its `alldifferent` explains `s[j] != v` by `s[k] = v`, and that literal `s[j] != v` is a node of the implication graph at the level of time k. A later reason cites it as it is, and 1UIP keeps literals of earlier levels as they are. The nogood then says "v is not available at time j", which every order of the same prefix makes true again by one unit propagation of `alldifferent`.
+
+### 3. The experiment: the same model over value Booleans
+
+`/scratch/arthur/cycle/osb/open_stacks_bool.mzn` (kept in `/cluster/arthur/baguette-results/cycle/`) is the Challenge model with `s[t]` replaced by Booleans `b[t,v]`, two families of sums equal to 1 in place of `alldifferent`, and `o[i,t] = o[i,t-1] + sum of b[t,v] over the products of customer i`. The search is `int_search` on `b` row by row with `indomain_max`, the nearest equivalent of the Challenge annotation. A removed value of `s[t]` is now the upper bound of a 0..1 variable, which a bound fact states.
+
+| `wbp_20_20_1` over value Booleans | status | time | failures or conflicts |
+|---|---|---|---|
+| Chuffed, free search | OPT 4 | 0.02 s | 276 |
+| Chuffed, fixed search | OPT 4 | 0.27 s | 4 180 |
+| Gecode, fixed search | no proof in 120 s | 120 s | 4 254 470 |
+| **baguette, free search** (`c344b6c3`) | **OPT 4** | **0.57 s** | **697** |
+| **baguette, fixed search** | **OPT 4** | **3.87 s** | **5 013** |
+
+With a proof, the free run's `.pbp` is 29 MB and VeriPB answers `VERIFIED BOUNDS 4 <= obj <= 4`. Under the fixed search baguette needs 1.2 times Chuffed's conflicts, on a model where Gecode's tree is over 800 times larger. Baguette's learning is therefore sound and as sharp as Chuffed's once the facts it needs exist. On the Challenge model the same solver is over 500 times slower, and the only difference is how a removed value of `s` reaches a reason.
+
+The experiment is a diagnosis and not a remedy: a user's model is not rewritten, and a Boolean matrix per integer variable is what the order encoding was chosen to avoid (D-0028).
+
+### 4. Why no fix in this cycle, and what a fix takes
+
+The fix is a third fact, "x differs from v", that a reason can state and that conflict analysis treats as a node (the entry `Store.remover` already finds). It reaches `reason.ml`, `analysis.ml` (the fold rule of its header becomes the fallback), `learn.ml` (the clause may hold a value literal), `learned.ml` and `clause.ml` (a learned clause watches a value literal), `trace.ml` and `justify.ml` (the literal is `~x_eq_v` of the direct encoding, which `Encoding.ensure_direct` introduces on demand, or the two rungs of the order encoding in a wider clause). It adds no constructor to `Explanation.t`. It is more than a cycle, `learn.ml` is held by agent-pb today, and what a learned clause may contain is the user's to decide. D-0317 section 4 has the options and a recommendation, and ROADMAP row M25-gap-T3 is the task.
+
+### 5. The ledger
+
+`open_stacks` is `explained by D-0318`, gap unchanged (over 2 655, baseline `ca85bd37`). Which other rows share the cause is not measured. The candidates are the rows `more nodes` whose models index an array by a permutation or channel two permutations (`cable_tree_wiring`, `rect-euler`, `tiny-cvrp`, `traveling-tppv`, `chessboard`), and `clauses.py` on a 3 000-node proof says in a minute whether a family's clauses are made of pairs of bounds on its decision variables.
+
+### 6. How to revert
+
+Nothing to revert. The record, the ledger row and the cross-session request are the only changes.

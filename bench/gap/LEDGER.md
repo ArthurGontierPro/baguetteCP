@@ -4,14 +4,18 @@ One row per family of `core.lst`. The cycles of M25-gap-T2 keep it up to date (`
 protocol). A row is `open`, `explained by D-xxxx` (the cause is measured, nothing is fixed),
 `fixed by D-xxxx`, or `will not fix` with the reason.
 
-**Baseline.** Label `base-e5649890`, main `e5649890`, release binary
-`6d8a065bb38f27fc80984585b5269cb6`, 2026-12-03 on fataepyc-06, `--no-proof`, 300 s, 24 pinned
-cores, 155 runs in 25 minutes with the node at a load of 50 to 60. Tables in
-`/cluster/arthur/baguette-results/gap/base-e5649890/`. Core, 109 instances run: 19 complete for
-baguette, 68 for Chuffed under the free search. First cut over the 109: slower per node 49, more
-nodes 36, ahead 7, memory 6, even 6, both 5. Guards 40 of 40 complete (0.1 to 95 s, median
-4.4 s). Codes 4 of 6: qr48 `def` 38.6 s, `u1` 29.8 s, o7k2 `def` 21.5 s, `u1` 1.9 s, and the two
-qr72 instances reach the 300 s limit (D-0202 had them at 222 s and 209 s under `-f` on an idle node).
+**Baseline.** Label `base-3e01228e`, main `3e01228e`, release binary
+`ca85bd3770aa5a436071d04371b2dbc6`, 2026-12-03 on fataepyc-06, `--no-proof`, 300 s, 24 pinned
+cores, 155 runs in 25 minutes with the node at a load of 54 to 74 (D-0317 section 1). Tables in
+`/cluster/arthur/baguette-results/gap/base-3e01228e/`. Core, 109 instances run: 22 complete for
+baguette, 68 for Chuffed under the free search. Guards 39 of 40 complete: `2014_mario_mario_t_hard_5`
+lost its optimum on main between the two baselines (D-0317 section 1, most likely the `lns2`
+default of D-0312). Codes 4 of 6, as before. The first baseline was `base-e5649890` (main
+`e5649890`, release `6d8a065bb38f27fc80984585b5269cb6`): core 19 of 109, guards 40 of 40, codes 4
+of 6, first cut over the 109: slower per node 49, more nodes 36, ahead 7, memory 6, even 6, both 5.
+The gap column of the rows below is still the first baseline's unless a row says otherwise. Two
+answers sit at the limit and move with the node's load (`ghoulomb` 3-9-16 near 296 s, `nonogram`
+dom_14 near 254 s), so a status change above 250 s is read as noise.
 
 **How to read a row.** Gap is the geometric mean, over the family's core instances that Chuffed
 completes at 300 s, of baguette's time over Chuffed's. `>` marks a lower bound, where baguette does
@@ -23,20 +27,36 @@ cut `more nodes` only states that baguette had already visited more nodes than C
 
 ## The ten largest open gaps
 
-Ranked by the gap column, rows that are open only (`is`, rank 4 by size, is explained by D-0309).
+Ranked by the gap column, rows that are open only. Ranks 1 and 2 of the first list are closed as
+explained, `black-hole` by D-0317 and `open_stacks` by D-0318, as `is` was by D-0309. `nonogram`
+(over 2 467, more nodes on both instances) is the row of the cycle under way, D-0319.
 
 | Rank | Family | Core instances | Gap | First cut, with the baseline's ratios to Chuffed (nodes, cost per node) |
 |---|---|---|---|---|
-| 1 | black-hole | 2025 layout_25 | >2885 | more nodes. 20 times the nodes when stopped, 148 times the cost per node. Chuffed 0.10 s, 354 nodes |
-| 2 | open_stacks | 2015 wbp_20_20_1 | >2655 | more nodes. 512 times the nodes, 5.2 times per node. Baguette holds the optimum 4 and does not prove it |
-| 3 | nonogram | 2013 dom_12, dom_14 | >2467 | more nodes on both. 590 and 379 times the nodes, 3.9 and 7.1 times per node |
-| 4 | cable_tree_wiring | 2020 A031 | >1364 | more nodes. 22 times the nodes, 62 times per node |
-| 5 | test-scheduling | 2023 t30m20r3-20 | >968 | more nodes. 18 times the nodes, 53 times per node |
-| 6 | ship-schedule | 2012 7ShipsMixed | >817 | slower per node. 0.11 of Chuffed's nodes when stopped, 7 129 times per node |
-| 7 | wwtpp-real | 2011 ex04020_2400_100 | >733 | more nodes. 34 times the nodes, 22 times per node. Chuffed proves UNSAT in 0.4 s |
-| 8 | maximum-dag | 2016 25_03 | >730 | more nodes. 72 times the nodes, 10 times per node |
-| 9 | mrcpsp | 2016 j30_1_10, 2023 j30_33_5 | >696 | more nodes on one, both on the other (complete, 638 times slower, 4.3 times the nodes, 148 times per node) |
-| 10 | stack-cuttingstock | 2019 d3 | >671 | more nodes. 17 times the nodes, 39 times per node |
+| 1 | cable_tree_wiring | 2020 A031 | >1364 | more nodes. 22 times the nodes, 62 times per node |
+| 2 | test-scheduling | 2023 t30m20r3-20 | >968 | more nodes. 18 times the nodes, 53 times per node |
+| 3 | ship-schedule | 2012 7ShipsMixed | >817 | slower per node. 0.11 of Chuffed's nodes when stopped, 7 129 times per node |
+| 4 | wwtpp-real | 2011 ex04020_2400_100 | >733 | more nodes. 34 times the nodes, 22 times per node. Chuffed proves UNSAT in 0.4 s |
+| 5 | maximum-dag | 2016 25_03 | >730 | more nodes. 72 times the nodes, 10 times per node |
+| 6 | mrcpsp | 2016 j30_1_10, 2023 j30_33_5 | >696 | more nodes on one, both on the other (complete, 638 times slower, 4.3 times the nodes, 148 times per node) |
+| 7 | stack-cuttingstock | 2019 d3 | >671 | more nodes. 17 times the nodes, 39 times per node |
+| 8 | carpet-cutting | 2 instances | >642 | slower per node on both |
+| 9 | traveling-tppv | 1 instance | >493 | more nodes. A candidate for D-0317's cause (a tour as a permutation): run `clauses.py` first |
+| 10 | mapping | 3 instances | >459 | both 1, more nodes 1, slower per node 1 |
+
+## What the cycles found (M25-gap-T2)
+
+- **A removed value is not a fact a reason can state** (D-0317, D-0318). Every hole a propagator
+  reads is replaced by the facts of its remover, so reasons are transitive closures down to
+  bounds. On a permutation model the learned clauses restate the decisions (`open_stacks`: 24.5
+  of 39.3 literals are pairs of bounds on the schedule. `black-hole`: 134 literals a clause, a
+  tree 0.90 of Gecode's) and a node costs hundreds of times Gecode's. With the same models
+  written over value Booleans baguette proves `open_stacks` in 0.57 s (697 conflicts, Chuffed
+  276) and solves `black-hole` layout_25 in 129 s. The fix is ROADMAP M25-gap-T3 (a third fact
+  "x differs from v"), with the options in D-0317 section 4 for the user.
+- **How to test a row for that cause in a minute**: a proof of 3 000 nodes under `--fixed-search`
+  and `/cluster/arthur/baguette-results/cycle/clauses.py FZN PBP`. Clauses made of pairs
+  `~x_ge_v x_ge_(v+1)` on the decision variables are the signature.
 
 ## What earlier records already explain
 
@@ -61,8 +81,8 @@ Ranked by the gap column, rows that are open only (`is`, rank 4 by size, is expl
 
 | Family | Classes | Core | Complete, baguette / Chuffed | Gap | First cut | Status |
 |---|---|---|---|---|---|---|
-| black-hole | A | 1 | 0 / 1 | >2885 | more nodes 1 | open |
-| open_stacks | A | 1 | 0 / 1 | >2655 | more nodes 1 | open |
+| black-hole | A | 1 | 0 / 1 | >2885 | more nodes 1 | explained by D-0317, the node made 0.70 as costly, the gap open. Before and after: 300 s without a solution under `ca85bd37` and under `c344b6c3` (the same tree at 4 001 nodes in 1 132 G and 794 G instructions). Cause: a removed value is not a fact, so reasons hold a hundred facts and clauses 134 literals (a tree 0.90 of Gecode's, a node 800 times Gecode's). Fix: ROADMAP M25-gap-T3 |
+| open_stacks | A | 1 | 0 / 1 | >2655 | more nodes 1 | explained by D-0318, not fixed. Gap unchanged (`ca85bd37`). The clauses name the exact prefix of the schedule (24.5 of 39.3 literals) because a removed value is not a fact. Over value Booleans the same binary proves the optimum in 0.57 s and 697 conflicts. Fix: ROADMAP M25-gap-T3 |
 | nonogram | AB | 2 | 0 / 2 | >2467 | more nodes 2 | open |
 | is | AB | 2 | 0 / 2 | >1583 | slower per node 2 | explained by D-0309, not fixed. a conflict costs 16 times more under the free search because of PB conflict analysis (D-0309). D-0315 (adaptive PB analysis) is claimed |
 | cable_tree_wiring | A | 1 | 0 / 1 | >1364 | more nodes 1 | open |
