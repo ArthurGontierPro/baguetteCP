@@ -42844,7 +42844,7 @@ In the worktree, on the branch after the merge of main at `2c2bf71a` (D-0309), h
 
 ## D-0314  M11-complexity-T23: a reification of one order variable against a constant is written as clauses over the rungs of the comparison (D-0311, option B), behind `BAGUETTE_REIF_ROWS=bigm|clauses`
 
-**Status**: design and implementation, sections 1 to 5, written 2026-12-03 before the measurements (agent-reif, branch `wave162-reif`). The measurements, the decision on the default and the normative sentences follow from section 6.
+**Status**: design, implementation and the rule for the default, sections 1 to 6, written 2026-12-03 before the measurements (agent-reif, branch `wave162-reif`). The measurements and the decision follow from section 7.
 
 ### 1. Context
 
@@ -42930,3 +42930,22 @@ Checks made on the binary of commit `3f01ea63`, before any campaign:
 - `scripts/run_model_tests.sh` passes under `BAGUETTE_REIF_ROWS=clauses` with each reason (319 PASS lines, 0 FAIL)
 - the differential lane under the default (`bigm`) is 393 of 393 equal to the reference
 - the differential lane on a binary whose default is `clauses`: 78 runs of 393 differ, on 11 instances, and in every one of them the differing items are the `.opb` (its line count and its hash), the `.pbp` hash (the proof is byte for byte the same in 8 of the 78, seven runs of mspsp and one of steiner-systems, where the count of rows does not change and so no id moves) and ONE work counter, `later/asks`, the number of `Linear` reasons materialised late, which falls because a rung piece's reason is not deferred. No stdout line and no search counter differs
+
+### 6. The rule for the default, written before the runs
+
+Binary: `make release` of commit `3f01ea63`, md5 `5b794767b159d9bb2b60b45fcecee219`, for every arm. The arms are settings of the two switches on that one binary: `bigm`, `clauses` (the candidate, `Linear`'s reasons), and `clauses` with `BAGUETTE_REIF_REASON=rung`.
+
+Two campaigns.
+
+- **A, D-0311's reified list.** The 24 instances of D-0311 section 5.5 that have rows to rewrite, at the series' settings (1 200 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`, one CPU each), then veripb for at most 3 600 s (`MemoryMax=64G`) when the answer is complete. Three arms.
+- **B, the held-out set** (`bench/tuning/heldout.lst`, 400 instances, D-0252), compare5's protocol (D-0301, as D-0304 used it): 300 s, `--no-proof` and with proof, veripb for at most 3 600 s on a complete answer, the runs of one instance adjacent and the arm order rotated. Four arms: `bigm`, `bigm` again (the noise floor), `clauses`, `clauses` with rung reasons. It runs on the instances whose `.opb` CHANGES under `clauses`, found by a census first (each instance compiled and searched for 300 nodes under both settings). On the others the two settings write the same `.opb`, the same proof and the same counters, so the arms would be one program run four times, and the census says so with hashes where a timing could only say it with noise.
+
+`clauses` becomes the default if all of these hold.
+
+1. No proof is REJECTED, in any arm of either campaign.
+2. Held-out, in each mode: the net of verified complete answers of `clauses` against `bigm` is not below minus the floor, the floor being the absolute net of the second `bigm` arm.
+3. Held-out, with proof: `clauses` leaves no more complete answers unverified than `bigm`, beyond the difference between the two `bigm` arms, and the geometric-mean ratio of veripb's time on the instances both verify does not have its 95 % interval entirely above 1.
+4. Held-out, in each mode: the geometric-mean ratio of the solve time on the instances both complete does not have its 95 % interval entirely above 1.
+5. D-0311's list: no answer verified within the hour under `bigm` is unverified under `clauses`, and more are verified.
+
+The rung reasons change the search, so they are measured and reported, and whether they become the default is left to the user whatever the numbers say.
