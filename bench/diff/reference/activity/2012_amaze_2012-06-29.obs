@@ -68,6 +68,8 @@ search restarts/runs 573 runs
 search unexplored/nodes 1814 nodes
 search kept/levels 6870 levels
 search activity/bumps 19354 bumps
+search opt-phase/decs 0 decs
+search opt-lns/nbhds 0 nbhds
 work learned_clause/inst 2474 inst 39.3 runs/node 2.40 eff/node
 work int_eq_reif/inst 502 inst 37.3 runs/node 11.21 eff/node
 work int_lin_le/inst 290 inst 28.6 runs/node 11.41 eff/node

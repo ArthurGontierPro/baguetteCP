@@ -67,6 +67,8 @@ search restarts/runs 196 runs
 search unexplored/nodes 1028 nodes
 search kept/levels 2781 levels
 search activity/bumps 6351 bumps
+search opt-phase/decs 0 decs
+search opt-lns/nbhds 0 nbhds
 work int_eq_reif/inst 2069 inst 184.2 runs/node 46.76 eff/node
 work array_bool_and/inst 1974 inst 92.9 runs/node 13.45 eff/node
 work bool_clause/inst 1920 inst 73.7 runs/node 13.51 eff/node

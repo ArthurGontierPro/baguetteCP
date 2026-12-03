@@ -10,9 +10,9 @@ out cnt = array1d(1..5, [3, 0, 5, 0, 41]);
 out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 4, 5, 5]);
 out ----------
 out obj = 9;
-out X_INTRODUCED_16_ = array1d(1..49, [3, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 2, 1, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 1, 2, 5, 5]);
-out cnt = array1d(1..5, [3, 3, 3, 0, 40]);
-out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 4, 3, 5, 5]);
+out X_INTRODUCED_16_ = array1d(1..49, [3, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 2, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 2, 2, 1, 5]);
+out cnt = array1d(1..5, [2, 3, 4, 0, 40]);
+out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 3, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 3, 3, 4, 5]);
 out ----------
 out obj = 10;
 out X_INTRODUCED_16_ = array1d(1..49, [3, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 5]);
@@ -20,14 +20,79 @@ out cnt = array1d(1..5, [7, 0, 3, 0, 39]);
 out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 5]);
 out ----------
 out obj = 11;
-out X_INTRODUCED_16_ = array1d(1..49, [5, 5, 5, 5, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 5, 5, 5, 5]);
-out cnt = array1d(1..5, [11, 0, 0, 0, 38]);
-out X_INTRODUCED_71_ = array1d(1..49, [5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5]);
+out X_INTRODUCED_16_ = array1d(1..49, [3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [9, 0, 2, 0, 38]);
+out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 5]);
 out ----------
 out obj = 12;
-out X_INTRODUCED_16_ = array1d(1..49, [5, 5, 5, 5, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 5, 5, 5, 5]);
-out cnt = array1d(1..5, [12, 0, 0, 0, 37]);
-out X_INTRODUCED_71_ = array1d(1..49, [5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5]);
+out X_INTRODUCED_16_ = array1d(1..49, [3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [11, 0, 1, 0, 37]);
+out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 13;
+out X_INTRODUCED_16_ = array1d(1..49, [3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [12, 0, 1, 0, 36]);
+out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 14;
+out X_INTRODUCED_16_ = array1d(1..49, [3, 5, 5, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [13, 0, 1, 0, 35]);
+out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 15;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [15, 0, 0, 0, 34]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 16;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [16, 0, 0, 0, 33]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 17;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [17, 0, 0, 0, 32]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 18;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [18, 0, 0, 0, 31]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 19;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [19, 0, 0, 0, 30]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 20;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 5, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [20, 0, 0, 0, 29]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 5, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 21;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [21, 0, 0, 0, 28]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 22;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [22, 0, 0, 0, 27]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 23;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [23, 0, 0, 0, 26]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 24;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5]);
+out cnt = array1d(1..5, [24, 0, 0, 0, 25]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5]);
+out ----------
+out obj = 25;
+out X_INTRODUCED_16_ = array1d(1..49, [1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1]);
+out cnt = array1d(1..5, [25, 0, 0, 0, 24]);
+out X_INTRODUCED_71_ = array1d(1..49, [4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4]);
 out ----------
 search ladder/cls 510 cls
 search opb/lines 6822 lines
@@ -37,48 +102,48 @@ search bits/vars 1 vars
 search bitsrows/lines 2 lines
 search choices/groups 0 groups
 search limit.nodes 1501
-search limit.decisions 806
-search limit.conflicts 699
-search limit.learned 694
+search limit.decisions 1081
+search limit.conflicts 447
+search limit.learned 446
 search limit.pb-learned 0
-search limit.db 694
+search limit.db 446
 search limit.maxdepth 35
-search limit.incumbent 12
-work limit.props 1033191
-work limit.eff 213619
-work limit.contra 693
+search limit.incumbent 25
+work limit.props 842454
+work limit.eff 178066
+work limit.contra 428
 search limit.at node
 search limit.signal none
 search nodes/nodes 1501 nodes
-search decisions/decs 806 decs
-search conflicts/nodes 699 nodes
+search decisions/decs 1081 decs
+search conflicts/nodes 447 nodes
 search maxdepth/levels 35 levels
 work exhausted/bool 0 bool 1 if
-search skipped/nodes 7 nodes
-search learned/cls 694 cls
-work later/asks 464727 asks
-work cites/memos 23502 memos
-search convertible/cls 1 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 694 added, 0 evicted, 694 swept, 0 live, 0 duplicate, 688 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:6,2:2,3:19,4:32,5:8,6:9,7:4,8:18,9:29,10:42,11:43,12:61,13:71,14:50,15:30,16:270
-search width 1:6,3:13,4:20,5:17,6:9,7:4,8:2,9:3,10:2,12:2,16:616
-search globals/units 6 units
+search skipped/nodes 41 nodes
+search learned/cls 446 cls
+work later/asks 409715 asks
+work cites/memos 16342 memos
+search convertible/cls 11 cls
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 446 added, 0 evicted, 446 swept, 0 live, 1 duplicate, 427 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:19,2:3,3:14,4:28,5:7,7:1,8:15,9:23,10:27,11:16,12:20,13:14,14:24,15:37,16:198
+search width 1:19,2:2,3:6,4:33,5:6,6:5,9:1,16:374
+search globals/units 19 units
 search glob-prune/prunes 36 prunes
-search glob-confl/confl 6 confl
-search cls-inst/inst 688 inst
+search glob-confl/confl 19 confl
+search cls-inst/inst 427 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 1331 prunes
+search cls-prune/prunes 1134 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
-search minimised/lits 330 lits
-search i-s4-cross/lines 18760 lines
-search pb-tried/confl 694 confl
+search minimised/lits 117 lits
+search i-s4-cross/lines 9769 lines
+search pb-tried/confl 446 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 694 confl
+search pb-fallback/confl 446 confl
 search pb-why first fallback reason: no PB row for instance <unknown>
-work pb-whys/recd 64 recd 18 x
+work pb-whys/recd 64 recd 19 x
 search pb-steps/pivots 0 pivots
 search pb-convert/rows 0 rows
 search pb-stronger/rows 0 rows
@@ -92,46 +157,48 @@ search lvl-wide/confl 0 confl
 search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-search restarts/runs 5 runs
-search unexplored/nodes 75 nodes
+search restarts/runs 2 runs
+search unexplored/nodes 602 nodes
 search kept/levels 0 levels
-search activity/bumps 26577 bumps
-search phases/vals 202385 vals
-search phase-used/decs 672 decs
-work array_bool_and/inst 2081 inst 259.6 runs/node 41.15 eff/node
-work bool_clause/inst 988 inst 143.4 runs/node 26.16 eff/node
-work int_lin_le_reif/inst 508 inst 123.3 runs/node 30.43 eff/node
-work learned_clause/inst 688 inst 44.1 runs/node 0.89 eff/node
-work bool_not/inst 384 inst 26.0 runs/node 8.01 eff/node
-work int_ne_reif/inst 147 inst 24.2 runs/node 8.34 eff/node
-work int_le_reif/inst 148 inst 23.1 runs/node 8.15 eff/node
-work array_int_element/inst 98 inst 19.7 runs/node 9.36 eff/node
-work int_eq_reif/inst 51 inst 9.8 runs/node 3.55 eff/node
-work bool2int/inst 49 inst 6.2 runs/node 3.25 eff/node
-work global_cardinality/inst 1 inst 4.6 runs/node 2.47 eff/node
-work int_lin_le/inst 8 inst 4.3 runs/node 0.55 eff/node
-work props/runs 1033191 runs
-work eff/runs 213619 runs
-work contra/runs 693 runs
-work passes/snaps 280945 snaps
-work deductions/chgs 24253 chgs
-work wakes/wakes 1355586 wakes
-work masked/wakes 5068 wakes
-work vetoed/wakes 3537 wakes
-work advised/wakes 5282 wakes
-work seeded/runs 108667 runs
-work skipped/slots 7107361 slots
-search rup/lines 222493 lines
-search pol/lines 6912 lines
-search pol-tokens/tokens 882675 tokens
+search activity/bumps 12508 bumps
+search phases/vals 166507 vals
+search phase-used/decs 505 decs
+search opt-phase/decs 484 decs
+search opt-lns/nbhds 26 nbhds
+work array_bool_and/inst 2081 inst 199.8 runs/node 29.16 eff/node
+work int_lin_le_reif/inst 508 inst 124.1 runs/node 26.20 eff/node
+work bool_clause/inst 988 inst 105.3 runs/node 18.47 eff/node
+work int_ne_reif/inst 147 inst 25.2 runs/node 8.27 eff/node
+work int_le_reif/inst 148 inst 24.9 runs/node 8.30 eff/node
+work bool_not/inst 384 inst 21.8 runs/node 6.67 eff/node
+work array_int_element/inst 98 inst 21.4 runs/node 10.37 eff/node
+work learned_clause/inst 427 inst 14.6 runs/node 0.76 eff/node
+work int_eq_reif/inst 51 inst 10.0 runs/node 4.13 eff/node
+work bool2int/inst 49 inst 6.3 runs/node 3.55 eff/node
+work global_cardinality/inst 1 inst 4.1 runs/node 2.08 eff/node
+work int_lin_le/inst 8 inst 3.8 runs/node 0.68 eff/node
+work props/runs 842454 runs
+work eff/runs 178066 runs
+work contra/runs 428 runs
+work passes/snaps 314376 snaps
+work deductions/chgs 22581 chgs
+work wakes/wakes 1126120 wakes
+work masked/wakes 2070 wakes
+work vetoed/wakes 5237 wakes
+work advised/wakes 2854 wakes
+work seeded/runs 80434 runs
+work skipped/slots 7017371 slots
+search rup/lines 183100 lines
+search pol/lines 7930 lines
+search pol-tokens/tokens 978425 tokens
 search pol-widest/tokens 2357 tokens
-search atoms/atoms 34 atoms
-search atomlinks/lines 63 lines
+search atoms/atoms 49 atoms
+search atomlinks/lines 93 lines
 search bridges/lines 49 lines
 search boundlines/pairs 49 pairs
-search bitsprune/lines 3712 lines
+search bitsprune/lines 5249 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.009 atoms
 opb 8b89a20d08c2b177f0f119aaf4b41450cab180d782901252654b2495a0d2a9fa
-pbp ff5ebffd277955d0a7f88cb3760535d174919dd280026c87488915d60e085398
+pbp c20d83bdf02d65f23b32e213592a2d934e43516ceb886da8ead391c4990b6bd9
