@@ -44,6 +44,13 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOLVER="${BAGUETTE:-${ROOT}/_build/default/bin/main.exe}"
+# D-0313: the proof of a SATISFIABLE answer is by default its solution alone, the search's
+# lines cut away. The passes below exist to check the DERIVATION of every model, the
+# satisfiable ones included, which is what they did before D-0313; the solution-only pass at
+# the end runs every satisfiable model again under the default.
+# So it runs under BAGUETTE_SAT_PROOF=full unless the caller names a setting
+# (BAGUETTE_SAT_PROOF=solution runs it on the default proofs).
+export BAGUETTE_SAT_PROOF="${BAGUETTE_SAT_PROOF:-full}"
 # shellcheck source=checker.sh
 . "${ROOT}/scripts/checker.sh"
 OUT="${ROOT}/test/out"
@@ -307,6 +314,58 @@ if [ "${restart_pass}" -eq 0 ]; then
   fail=$((fail+1))
 fi
 
+# D-0313: THE SOLUTION-ONLY PROOF, the default for a SATISFIABLE answer. Every model the main
+# pass verified SATISFIABLE runs again with BAGUETTE_SAT_PROOF unset, on bits and on the order
+# encoding: the run exits 0 with nothing on stderr and prints the main pass's stdout, the
+# .pbp is exactly the header (two lines), one `sol` line and the three end lines, and veripb
+# says VERIFIED SATISFIABLE. That a WRONG solution is refused is test_endtoend.ml's lane
+# (D-0313 wrong solution), on a model where every flipped literal breaks a row; here a flip
+# could land on another solution, so it is not asserted per model.
+sol_pass=0
+for fzn in "${ROOT}"/test/models/*.fzn; do
+  base="$(basename "${fzn}" .fzn)"
+  is_pending "${base}" && continue
+  [ -f "${OUT}/${base}.veripb" ] || continue
+  grep -q '^s VERIFIED SATISFIABLE' "${OUT}/${base}.veripb" || continue
+  ok=1
+  for enc in bits order; do
+    prefix="${OUT}/${base}.sol.${enc}"
+    case "${enc}" in
+      bits) eflags=(); ref="${OUT}/${base}.out" ;;
+      order) eflags=(--bits-above none); ref="${OUT}/${base}.order.out" ;;
+    esac
+    env -u BAGUETTE_SAT_PROOF "${SOLVER}" "${fzn}" --fixed-search "${eflags[@]+"${eflags[@]}"}" \
+      --proof "${prefix}" > "${prefix}.out" 2> "${prefix}.err"
+    rc=$?
+    if [ "${rc}" -ne 0 ] || [ -s "${prefix}.err" ]; then
+      echo "FAIL  ${base} (solution-only, ${enc}): the run exited ${rc} or wrote to stderr"
+      sed 's/^/       /' "${prefix}.err" | head -5
+      ok=0; break
+    fi
+    if ! cmp -s "${ref}" "${prefix}.out"; then
+      echo "FAIL  ${base} (solution-only, ${enc}): stdout is not the full-proof run's"
+      ok=0; break
+    fi
+    shape="$(cut -d' ' -f1 "${prefix}.pbp" | tr '\n' ' ')"
+    if [ "${shape}" != "pseudo-Boolean f sol output conclusion end " ] \
+       || [ "$(tail -n 2 "${prefix}.pbp" | head -n 1)" != "conclusion SAT ;" ]; then
+      echo "FAIL  ${base} (solution-only, ${enc}): the .pbp is not header, sol, output, conclusion SAT, end [${shape}]"
+      ok=0; break
+    fi
+    if ! "${VERIPB}" "${prefix}.opb" "${prefix}.pbp" > "${prefix}.veripb" 2>&1 \
+       || ! grep -q '^s VERIFIED SATISFIABLE' "${prefix}.veripb"; then
+      echo "FAIL  ${base} (solution-only, ${enc}): veripb did not verify the solution"
+      sed 's/^/       /' "${prefix}.veripb" | tail -20
+      ok=0; break
+    fi
+  done
+  if [ "${ok}" -eq 1 ]; then sol_pass=$((sol_pass+1)); else fail=$((fail+1)); fi
+done
+if [ "${sol_pass}" -eq 0 ]; then
+  echo "FAIL  the solution-only lane ran on NO model."
+  fail=$((fail+1))
+fi
+
 echo
 echo "model tests: ${pass} passed, ${fail} failed, ${xfail} expected-fail, ${xpass} unexpected-pass, ${skip} skipped"
 echo "  every PASS is a proof veripb accepted AND a --no-proof run whose stdout and exit code"
@@ -314,6 +373,9 @@ echo "  are byte-identical to it (M9-no-proof-T2, D-0126); ${order_pass} model(s
 echo "  again on the order encoding (--bits-above none, D-0201): proof verified, same verdict,"
 echo "  same identity; ${restart_pass} restart_* model(s)"
 echo "  passed again with restarts, phase saving and the alternating order (M10, D-0137)."
+echo "  ${sol_pass} satisfiable model(s) passed again under the default proof of a SAT answer,"
+echo "  the solution alone (D-0313), on both encodings: verified, the same stdout, five lines"
+echo "  after the version line; the passes above ran under BAGUETTE_SAT_PROOF=${BAGUETTE_SAT_PROOF}."
 
 if [ "${xfail}" -gt 0 ]; then
 

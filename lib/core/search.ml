@@ -410,9 +410,10 @@ type strat = {
       (* the activity scores (M10-T3, the VSIDS-style activity order), when the order is
          [Activity_order] or [Alternate] *)
   st_guide : Guide.t option;
-      (* The incumbent as a guide (BAGUETTE_OPT=phase|lns, D-0303, lib/core/guide.ml): the
-         solution phase and the neighbourhoods. [None] unless the switch is on and the
-         solve is an optimisation, and then nothing below reads it. *)
+      (* The incumbent as a guide (BAGUETTE_OPT=phase|lns|lns2, D-0303, lib/core/guide.ml):
+         the solution phase and the neighbourhoods. [None] when the mode is off (lns2 is the
+         default, D-0312) or the solve is not an optimisation, and then nothing below reads
+         it. *)
   st_reuse : bool;
       (* Partial restarts by the trail-reuse rule (D-0137 section 1.1: a restart keeps the
          decisions the activity order would take again); only ever [true] with
@@ -2079,7 +2080,7 @@ type config = {
   opt : Guide.mode;
       (* The incumbent as a search guide (D-0303, M19-config-T7, lib/core/guide.ml):
          [Phase] takes the incumbent's value first, [Lns] adds neighbourhoods between the
-         free search's restarts. Read from BAGUETTE_OPT here, [Off] by default, and only
+         free search's restarts. Read from BAGUETTE_OPT here, [Lns2] by default (D-0312), and only
          ever acting on an optimisation under the free search (it needs restarts and a
          [strat]); under `--fixed-search` it is ignored. *)
   activity_vars : Activity.vars;
