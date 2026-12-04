@@ -857,6 +857,9 @@ their branches: agent-lns (`wave166-lns`), agent-cumul (`wave167-cumul`), agent-
 campaigns discarded), agent-holes (`wave169-holes`, WIP may not build), agent-gc (`wave170-gc`), agent-cdcl
 (`wave171-cdcl`, taken over by the orchestrator with the user). Direction set by the user: everything in PB, the
 clause as its degree-1 case.
+Gate 186 (fresh clone `baguette-gate-20261204d`, main `31ddc762`, the start-of-proof hook): `make check` green, the 317
+test models' artefacts byte-identical to gate 185's binary, both diff lanes equal (393 of 393, debug 377 of 377),
+scaling ok.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
