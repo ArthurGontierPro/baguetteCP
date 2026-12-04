@@ -841,17 +841,13 @@ module Value_clause = struct
         | None -> 0
         | Some x -> status_in (Store.get store x) k ~positive:l.Lit.positive a b)
 
-  type status = Sat | Unsat | Open
+  (* Literal [i] against the store: 1 true, -1 false, 0 open. An int and not a variant,
+     so that the hot comparisons are integer ones (the first draft's [status ... = Unsat]
+     went through the polymorphic compare). *)
+  let st store t i =
+    status_in (Store.get store t.xs.(i)) t.kinds.(i) ~positive:t.pos.(i) t.a.(i) t.b.(i)
 
-  let status store t i =
-    match
-      status_in (Store.get store t.xs.(i)) t.kinds.(i) ~positive:t.pos.(i) t.a.(i) t.b.(i)
-    with
-    | 1 -> Sat
-    | -1 -> Unsat
-    | _ -> Open
-
-  let is_false store t i = status store t i = Unsat
+  let is_false store t i = st store t i < 0
 
   (* The facts that make literal [i], which is false, false. See the header. *)
   let falsity_facts store t i =
@@ -952,47 +948,57 @@ module Value_clause = struct
     t.w1 <- w1;
     t.w2 <- w2
 
-  (* One run: a scan of the clause, the forcing or the conflict, and the watches by
-     [Learned_clause.rewatch]'s rule. *)
+  (* One run, by [Learned_clause.rewatch]'s rule. FAST PATH: two distinct watches, both
+     non-false, and nothing can be unit, so the run returns at once (a seed or a wake whose
+     watch another literal's change did not falsify). Otherwise the first two non-false
+     literals are found, the current watches first so that a watch that still qualifies is
+     kept, and the scan stops at the second; only a unit clause or a conflict reads every
+     literal, for its facts and for the latest-falsified watch. The first draft scanned the
+     whole clause on every run and spent 40 % of a run on chessboard4 there (D-0325). *)
   let propagate t store =
-    let non_false = ref [] in
-    for i = t.n - 1 downto 0 do
-      if not (is_false store t i) then non_false := i :: !non_false
-    done;
-    let latest ~not_ =
-      let r = ref (-1) and rk = ref min_int in
-      for j = 0 to t.n - 1 do
-        if j <> not_ then
-          let k = falsified_pos store t j in
-          if k > !rk then (
-            r := j;
-            rk := k)
+    let n = t.n and w1 = t.w1 and w2 = t.w2 in
+    if w1 <> w2 && st store t w1 >= 0 && st store t w2 >= 0 then Propagator.Fixpoint
+    else
+      let f1 = ref (-1) and f2 = ref (-1) in
+      let take i = if !f1 < 0 then f1 := i else if !f2 < 0 && i <> !f1 then f2 := i in
+      if w1 >= 0 && w1 < n && st store t w1 >= 0 then take w1;
+      if w2 >= 0 && w2 < n && st store t w2 >= 0 then take w2;
+      let k = ref 0 in
+      while !f2 < 0 && !k < n do
+        if !k <> !f1 && st store t !k >= 0 then take !k;
+        incr k
       done;
-      !r
-    in
-    let facts_but i =
-      let acc = ref [] in
-      for j = t.n - 1 downto 0 do
-        if j <> i then acc := falsity_facts store t j @ !acc
-      done;
-      !acc
-    in
-    match !non_false with
-    | f1 :: f2 :: _ ->
-        let keep w = w >= 0 && w < t.n && List.mem w !non_false in
-        let w1 = if keep t.w1 then t.w1 else if f1 <> t.w2 then f1 else f2 in
-        let w2 = if keep t.w2 && t.w2 <> w1 then t.w2 else if f1 <> w1 then f1 else f2 in
-        set_watches t w1 w2;
-        Propagator.Fixpoint
-    | [ i ] -> (
+      let latest ~not_ =
+        let r = ref (-1) and rk = ref min_int in
+        for j = 0 to t.n - 1 do
+          if j <> not_ then
+            let k = falsified_pos store t j in
+            if k > !rk then (
+              r := j;
+              rk := k)
+        done;
+        !r
+      in
+      let facts_but i =
+        let acc = ref [] in
+        for j = t.n - 1 downto 0 do
+          if j <> i then acc := falsity_facts store t j @ !acc
+        done;
+        !acc
+      in
+      if !f2 >= 0 then (
+        set_watches t !f1 !f2;
+        Propagator.Fixpoint)
+      else if !f1 >= 0 then (
+        let i = !f1 in
         let other = latest ~not_:i in
         set_watches t i (if other >= 0 then other else i);
-        if status store t i = Sat then Propagator.Fixpoint
+        if st store t i > 0 then Propagator.Fixpoint
         else
           match force store t i (facts_but i) with
           | Store.Conflict c -> Propagator.Conflict c
           | Store.Changed | Store.Unchanged -> Propagator.Fixpoint)
-    | [] ->
+      else
         let w1 = latest ~not_:(-1) in
         let w2 = latest ~not_:w1 in
         set_watches t w1 (if w2 >= 0 then w2 else w1);
