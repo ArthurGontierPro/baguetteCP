@@ -40,7 +40,7 @@ out production_by_order = array1d(1..15, [12, 13, 10, 8, 1, 0, 2, 5, 3, 9, 0, 11
 out inventory_periods = array1d(1..13, [1, 2, 2, 0, 2, 0, 1, 3, 4, 8, 2, 8, 13]);
 out ----------
 search ladder/cls 5855 cls
-search opb/lines 14826 lines
+search opb/lines 14353 lines
 search direct/vals 0 vals
 search widest/wide 4118 wide
 search bits/vars 41 vars
@@ -66,7 +66,7 @@ search maxdepth/levels 103 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
 search learned/cls 766 cls
-work later/asks 1058362 asks
+work later/asks 1039998 asks
 work cites/memos 17904 memos
 search convertible/cls 0 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 776 added, 0 evicted, 776 swept, 0 live, 0 duplicate, 766 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
@@ -143,5 +143,5 @@ search bitsprune/lines 29567 lines
 search bitsladder/lines 16667 lines
 search bitsrup/lines 1 lines
 search atoms/prune/atoms 0.043 atoms
-opb 926f703a84a5f1d1471d3302b80f05ea02e7ea89abd9f202ecae5f09c58c25bf
-pbp cfa2567d51ec33ef73826144298d76e3ad4787dbd76325fb3c5a813160b75c38
+opb a2aa3dcdb2b04d20c35590adb2d0876157cff0ad707f063c8d976d60c9870ab2
+pbp 8df63636e461aa53c6fbbabf254e5cc9655f6f1976d88eab1e3e697b8c4cb808
