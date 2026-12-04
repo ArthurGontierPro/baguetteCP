@@ -40,12 +40,12 @@ with its commit hash when it is done and committed. When the mission ends, move 
 Work in `/scratch/arthur/wt-cdcl171` on `wave171-cdcl` (claim row in WORKLOG.md, orchestrator baguette-92). One
 switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop only.
 
-- [ ] A. Every reason as a PB constraint in `pb_analysis.ml`: the trace line of the entry, the conflict line; the
+- [x] A. (`b965e5fc`, 317/317 free model tests with proofs verified on binary main-A4) Every reason as a PB constraint in `pb_analysis.ml`: the trace line of the entry, the conflict line; the
       ladder link when the trace line states a stronger bound than the pivot (x >= 7 against x >= 5); bits and value
       literals. Change the debug check "a PB derivation cites only model rows" in `search.ml`. Checks: switch off,
       byte-identical (test models' stdout, .opb, .pbp; both diff lanes) and unit tests green; switch on, the 317 free
       model tests with every proof verified, the mutation lanes refusing every corruption.
-- [ ] B. One learned constraint per conflict under the switch: the PB analysis first, the clause walk only as the
+- [x] B. (`102d99a9`, 317/317 free model tests with proofs verified on main-B1) One learned constraint per conflict under the switch: the PB analysis first, the clause walk only as the
       counted fallback. LBD = the number of distinct levels among the learned constraint's falsified literals;
       activity bump = the variables of every constraint the analysis used (record both in D-0329, [AUTONOME]).
       Retention, the runtime instance and the hold of I-X11 as the clause has them today.
@@ -73,6 +73,21 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
       (fataepyc-04 only if free), README and `bench/series/HISTORY.md` regenerated.
 - [ ] I. The summary for the user at the top of `## Handoff notes` in WORKLOG.md, in French, without project jargon:
       what changed, the numbers with their context, the [AUTONOME] decisions, the most consequential first.
+
+## Findings while running (newest last)
+
+- 2026-12-04 17:00. Default `BAGUETTE_PB_SLACK=level0` reads a literal nothing falsifies as falsified at level 0, so a
+  row looks conflicting at every level and the criterion stops after one elimination. Under PB_ONLY the true slack is
+  forced (`pb_only` argument of `Pb_analysis.analyse`).
+- Decision literals left several rungs of the decision variable at the conflict level (`No_pivot` on 997 of 1 176
+  costas conflicts): a weaker rung than an entry's bound is now resolved through the ladder clause `p \/ ~claim`
+  (`Pb_analysis.is_bound_claim`), read AFTER the entry (`prepare ~clause:true`).
+- Cost, not correctness, is the problem. costas 14 (first solution): default 2.2 s; loop 3.3 s; PB_ONLY step A 15 s
+  (605 conflicts against 1 535); step B no answer in 100 s. QR48: loop 6.6 s / 16 349 conflicts; PB_ONLY 14-22 s /
+  3 153-3 683 conflicts. Profile of costas under step B: the learned PB row's propagation (`Pb.status_at`,
+  `Pb.snapshot`, `Store.get`) about 45 %, every pass reads every term; the analysis 118 eliminations a conflict with
+  rows of 336 terms on average. Probe `/scratch/arthur/cdcl/probe1` (40 held-out instances, 120 s, no proof,
+  binary `bin/main-B2.exe` md5 51a3a726): see its summary.txt.
 
 ## Reserved numbers
 
