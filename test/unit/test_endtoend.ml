@@ -4184,12 +4184,21 @@ let d0295_cli_cases =
     ("", "--cdcl --chrono -1 s.fzn", 2, "--chrono: \"-1\" is not a level count >= 0", true);
     ("", "--cdcl --chrono x s.fzn", 2, "--chrono: \"x\" is not a level count >= 0", true);
     ("", "s.fzn --chrono", 2, "", true);
+    (* D-0328: the free search is the CDCL loop by default, so --chrono is refused only
+       where the loop is off: under --fixed-search, and under --no-cdcl. *)
     ( "",
-      "--chrono 0 --chrono 0 s.fzn",
+      "--fixed-search --chrono 0 --chrono 0 s.fzn",
       2,
       "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
        needs --cdcl (or BAGUETTE_CDCL=1).",
       false );
+    ( "",
+      "--no-cdcl --chrono 0 s.fzn",
+      2,
+      "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
+       needs --cdcl (or BAGUETTE_CDCL=1).",
+      false );
+    ("", "--chrono 0 s.fzn", 0, "", false);
     ( "",
       "-n 3 s.fzn",
       3,
@@ -4534,13 +4543,13 @@ let d0295_cli_cases =
       "baguette: BAGUETTE_CDCL=\"yes\" is not a setting. Use 1 or 0.",
       false );
     ( "BAGUETTE_CHRONO=2",
-      "s.fzn",
+      "--fixed-search s.fzn",
       2,
       "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
        needs --cdcl (or BAGUETTE_CDCL=1).",
       false );
     ( "BAGUETTE_CHRONO=2",
-      "o.fzn",
+      "--fixed-search o.fzn",
       2,
       "baguette: --chrono (or BAGUETTE_CHRONO) sets how far the CDCL loop backjumps, and \
        needs --cdcl (or BAGUETTE_CDCL=1).",

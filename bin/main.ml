@@ -434,12 +434,17 @@ let usage () =
     "                    whose decision still outscores every unfixed variable";
   prerr_endline "                    (partial restarts, van der Tak et al. 2011).";
   prerr_endline
-    "  --cdcl            (M19-config-T10, D-0219) opt-in: the CDCL loop instead of the";
+    "  --cdcl            (M19-config-T10, D-0219, D-0328) the CDCL loop: learn the 1UIP";
   prerr_endline
-    "                    default depth-first search: learn the 1UIP clause, backjump";
+    "                    clause, backjump to its asserting level and let it propagate";
   prerr_endline
-    "                    to its asserting level and let it propagate there. Same as";
-  prerr_endline "                    BAGUETTE_CDCL=1.";
+    "                    there. The DEFAULT of the free search since D-0328; with";
+  prerr_endline
+    "                    --fixed-search it has to be asked. Same as BAGUETTE_CDCL=1.";
+  prerr_endline
+    "  --no-cdcl         (D-0328) the depth-first search that goes back one level after";
+  prerr_endline
+    "                    a conflict, the default before D-0328. Same as BAGUETTE_CDCL=0.";
   prerr_endline
     "  --chrono T        (M19-config-T11, D-0224) with --cdcl: a backjump that would";
   prerr_endline
@@ -794,6 +799,9 @@ type cli = {
   mutable c_search : Search.search_mode;
   mutable c_reuse_trail : bool;
   mutable c_cdcl : bool;
+  mutable c_cdcl_given : bool;
+      (* --cdcl, --no-cdcl or BAGUETTE_CDCL said which loop: the free search's default
+         (the CDCL loop since D-0328) does not override it. *)
   mutable c_chrono : int option;
   (* [c_restarts_given] and [c_search_given] let the default search fill only what was
      not asked for explicitly, in either order on the command line (M7-T32, D-0261). *)
@@ -914,9 +922,16 @@ let cli_options =
     flag [ "--reuse-trail" ] (fun c -> c.c_reuse_trail <- true);
     {
       names = [ "--cdcl" ];
-      arity = Flag (fun c -> c.c_cdcl <- true);
+      arity =
+        Flag
+          (fun c ->
+            c.c_cdcl <- true;
+            c.c_cdcl_given <- true);
       env = Some "BAGUETTE_CDCL";
     };
+    flag [ "--no-cdcl" ] (fun c ->
+        c.c_cdcl <- false;
+        c.c_cdcl_given <- true);
     value ~env:"BAGUETTE_CHRONO" [ "--chrono" ] (fun c v ->
         match int_of_string_opt v with
         | Some t when t >= 0 -> c.c_chrono <- Some t
@@ -976,6 +991,10 @@ let parse_args argv =
       c_search = Search.Annotated;
       c_reuse_trail = false;
       c_cdcl = Search.default_config.Search.cdcl;
+      c_cdcl_given =
+        (match Sys.getenv_opt "BAGUETTE_CDCL" with
+        | None | Some "" -> false
+        | Some _ -> true);
       c_chrono = Search.default_config.Search.chrono;
       c_restarts_given = false;
       c_search_given = false;
@@ -1033,7 +1052,11 @@ let parse_args argv =
         (match Restart.of_string "luby" with
         | Ok p -> p
         | Error msg -> failwith ("Restart.of_string \"luby\": " ^ msg));
-    c.c_phase_saving <- true);
+    c.c_phase_saving <- true;
+    (* D-0328: the free search jumps back as far as the learned constraint allows (the
+       CDCL loop). --no-cdcl, or BAGUETTE_CDCL=0, keeps the depth-first search that goes
+       back one level; --fixed-search keeps it too, unless --cdcl is given. *)
+    if not c.c_cdcl_given then c.c_cdcl <- true);
   (* --chrono sets a threshold of the CDCL loop (M19-config-T11, D-0224). Under the
      default search it would be silently ignored, so it is refused. *)
   if c.c_chrono <> None && not c.c_cdcl then (
