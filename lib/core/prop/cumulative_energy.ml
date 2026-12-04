@@ -246,7 +246,7 @@ type plan = {
 (* The task's net contribution to X. *)
 let value p = fst p.g_lo - p.cost
 
-let resolve s left ~lo ~hi =
+let resolve s left ~low:lo ~high:hi =
   let name = s.s_name in
   let target_lo =
     match lo with
@@ -386,7 +386,7 @@ let derivation t snaps w ~kept ~divisor ~lift =
       Array.iteri
         (fun i s ->
           if w.left.(i) <> [] && not (is_kept s) then
-            free := summands t (resolve s w.left.(i) ~lo:None ~hi:None) :: !free)
+            free := summands t (resolve s w.left.(i) ~low:None ~high:None) :: !free)
         snaps;
       let model =
         Explanation.combine (List.map (cite 1) w.cids @ List.concat (List.rev !free)) 1
@@ -425,8 +425,9 @@ let pb_row t snaps w ~kept ~target pivot : Propagator.pb_row option =
     (fun i s ->
       if w.left.(i) <> [] then
         match List.find_opt (fun (k, _, _) -> k = i) kept with
-        | Some (_, lo, hi) -> note (resolve s w.left.(i) ~lo:(lifted lo) ~hi:(lifted hi))
-        | None -> note (resolve s w.left.(i) ~lo:None ~hi:None))
+        | Some (_, lo, hi) ->
+            note (resolve s w.left.(i) ~low:(lifted lo) ~high:(lifted hi))
+        | None -> note (resolve s w.left.(i) ~low:None ~high:None))
     snaps;
   (* The conclusion's literal onto the pivot, when the pivot is one the push implies. *)
   (match (target, pivot) with
@@ -530,8 +531,8 @@ let pass t store =
     for i = n - 1 downto 0 do
       if i <> skip && w.left.(i) <> [] then
         let s = snaps.(i) in
-        let free = value (resolve s w.left.(i) ~lo:None ~hi:None) in
-        let p = resolve s w.left.(i) ~lo:(Some (real_lo s)) ~hi:(Some (real_hi s)) in
+        let free = value (resolve s w.left.(i) ~low:None ~high:None) in
+        let p = resolve s w.left.(i) ~low:(Some (real_lo s)) ~high:(Some (real_hi s)) in
         if value p > free then (
           x := !x + value p;
           kept := p :: !kept)
@@ -602,8 +603,8 @@ let pass t store =
       let x0, kept = base w ~skip:j in
       let lo = Some (real_lo s) in
       let at b =
-        resolve s w.left.(j) ~lo
-          ~hi:(Some { thr = b - 1; onto = Some b; root = false; fact = false })
+        resolve s w.left.(j) ~low:lo
+          ~high:(Some { thr = b - 1; onto = Some b; root = false; fact = false })
       in
       let positives = List.filter (fun (_, c) -> c > 0) w.left.(j) in
       match
@@ -614,7 +615,7 @@ let pass t store =
       | None -> ()
       | Some (b, _) ->
           if b > s.s_hi then (
-            let p = resolve s w.left.(j) ~lo ~hi:(Some (real_hi s)) in
+            let p = resolve s w.left.(j) ~low:lo ~high:(Some (real_hi s)) in
             if x0 + value p >= 1 then fail w ~kept:(kept @ [ p ]))
           else
             let target = at b in
@@ -629,8 +630,8 @@ let pass t store =
       let hi = Some (real_hi s) in
       let at g =
         resolve s w.left.(j)
-          ~lo:(Some { thr = g; onto = Some g; root = false; fact = false })
-          ~hi
+          ~low:(Some { thr = g; onto = Some g; root = false; fact = false })
+          ~high:hi
       in
       let negatives = List.filter (fun (_, c) -> c < 0) w.left.(j) in
       match
@@ -639,7 +640,7 @@ let pass t store =
       | None -> ()
       | Some (g, _) ->
           if g - 1 < s.s_lo then (
-            let p = resolve s w.left.(j) ~lo:(Some (real_lo s)) ~hi in
+            let p = resolve s w.left.(j) ~low:(Some (real_lo s)) ~high:hi in
             if x0 + value p >= 1 then fail w ~kept:(kept @ [ p ]))
           else
             let target = at g in
