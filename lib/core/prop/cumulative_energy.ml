@@ -496,7 +496,10 @@ let pass t store =
   let horizon = Array.length t.rows in
   let clamp x = Int.max 0 (Int.min horizon (x - t.t0)) in
   let supplied l u = pre.(clamp u) - pre.(clamp l) in
-  let est i = snaps.(i).s_lo and lct i = snaps.(i).s_hi + snaps.(i).s_task.dur in
+  (* Read O(n^2) times by the detection: arrays, not closures over [snaps]. *)
+  let est_of = Array.map (fun s -> s.s_lo) snaps
+  and lct_of = Array.map (fun s -> s.s_hi + s.s_task.dur) snaps in
+  let est i = Array.unsafe_get est_of i and lct i = Array.unsafe_get lct_of i in
   let index_of s =
     let rec go i = if snaps.(i) == s then i else go (i + 1) in
     go 0
@@ -643,9 +646,12 @@ let pass t store =
      supplies. O(1) a window by prefix sums; the windows are the pairs of a start and
      an end. *)
   let comp_lo i = snaps.(i).s_hi and comp_hi i = snaps.(i).s_lo + snaps.(i).s_task.dur in
-  let free_energy i =
-    snaps.(i).s_task.res * (snaps.(i).s_task.dur - Int.max 0 (comp_hi i - comp_lo i))
+  let free_of =
+    Array.mapi
+      (fun i s -> s.s_task.res * (s.s_task.dur - Int.max 0 (comp_hi i - comp_lo i)))
+      snaps
   in
+  let free_energy i = Array.unsafe_get free_of i in
   let profile = Array.make (horizon + 2) 0 in
   for i = 0 to n - 1 do
     if comp_lo i < comp_hi i then (

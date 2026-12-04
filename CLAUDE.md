@@ -362,6 +362,17 @@ lib/core/       Baguette_core
                             two RELAXATIONS: mznlib/fzn_diffn.mzn keeps std's pairs and adds
                             cumulative over order copies of x and of y (no module of its
                             own; the capacity rows are model rows, M18-coverage-T2, D-0213)
+                            [pb_row]: a push or an overload hands PB conflict analysis its
+                            capacity row with the tasks it does not lean on cleared
+                            (BAGUETTE_CUMULATIVE_ROW=cleared|raw|off, D-0321)
+    cumulative_energy.ml    THE PROPAGATOR THE SOLVER RUNS for cumulative: cumulative.ml's
+                            time-table, then behind BAGUETTE_CUMULATIVE=tt|overload|ef the
+                            energy rules over a WINDOW (overload checking, time-table
+                            edge-finding), CHECKING. One derivation: the sum of the window's
+                            capacity rows, each task's leftover literals resolved into guards
+                            by ladder chains and literal axioms, under the negated conclusion
+                            for a push; the propagator acts on that sum's own arithmetic
+                            (M25-gap-T3, D-0322)
     regular.ml              regular (DFA) through mznlib's baguette_regular, DOMAIN
                             consistent over the letters and (n+1)*Q STATE FLAGS (store
                             variables, so a dead state is a trail entry); every pruning one

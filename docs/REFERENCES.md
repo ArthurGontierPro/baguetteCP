@@ -240,6 +240,8 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0312 | 7 | BAGUETTE_OPT=lns2 is the default: an optimisation under the free search is guided by its incumbent, off restores the search before |
 | D-0313 | 12 | The proof of a SATISFIABLE answer is cut back to its solution at the conclusion; BAGUETTE_SAT_PROOF=full keeps every line |
 | D-0317 | 3 | M25-gap-T2 cycle 1, black-hole: table.ml reads a hole's reason once (string tables, K's reason through a hole cached with its remover's entry); the gap explained by a removed value not being a fact |
+| D-0322 | 2 | Energy reasoning for cumulative over the rows the model has: overload checking and time-table edge-finding as one window sum with guards, BAGUETTE_CUMULATIVE=tt\|overload\|ef (lib/core/prop/cumulative_energy.ml) |
+| D-0321 | 6 | Cumulative.pb_row: a time-table push hands PB conflict analysis its cleared capacity row (Propagator.pb_base, row_query), BAGUETTE_CUMULATIVE_ROW |
 | D-0315 | 22 | PB conflict analysis where it pays: one read of a row per elimination, the lift by prefix sums, BAGUETTE_PB_GATE, BAGUETTE_PB_BUDGET and BAGUETTE_PB_SLACK, off by default |
 | D-0314 | 9 | A reification of one order variable against a constant as clauses over the rungs of the comparison (the rung form), BAGUETTE_REIF_ROWS |
 
