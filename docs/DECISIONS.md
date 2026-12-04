@@ -44323,3 +44323,108 @@ measured next on the new default (D-0329, M19-config-T20). The fixed search keep
 `--no-cdcl` (or `BAGUETTE_CDCL=0`) gives the free search as it was, byte for byte.
 
 Revert: `git revert 67cd1d6a 5649d80a` (the default and the re-recorded references), nothing else depends on them.
+
+## D-0320  [AUTONOME] M19-config-T20: the incumbent guide on the CDCL loop (D-0330). lns2 against off with a noise arm, and two candidates written for the loop, the prefix decided again after a jump (`BAGUETTE_LNS_REPLACE=on`) and lns3's gate and decay on top of it. The rule is written before the runs
+
+**Status**: RULE WRITTEN, campaign g1 to run (agent-lns2, 2026-12-04, `wave166-lns`, in autonomous mode). agent-lns
+held this record until it was paused at 15:40 on 2026-12-04 and wrote nothing in it.
+
+### 1. Why, and which numbers are stale
+
+D-0330 made the CDCL loop the free search's default and stated its cost. On the optimisation instances of the held-out
+set that neither search completes, the loop's best objectives are worse (better 48 / worse 81 without proof, 44 / 95
+with, D-0328 section 5). The guide `lns2` (D-0307, the default since D-0312) is one of the two named suspects, because
+its 30-conflict neighbourhoods and its reading of exhaustion were designed and measured on `dfs`, the search that goes
+back one level at a conflict.
+
+Stale numbers. Everything D-0307 and D-0312 measured (lns2 against off, share 0.741 and 0.728, binary `5a0cd826`) was
+taken on dfs, so whether lns2 pays on the loop is a hypothesis here. The passes agent-lns ran on this branch before the
+pause (e1, t1, t2, t3 and n3 under `BAGUETTE_LNS_TUNE`, binaries `49dec47a` and `3a0964de`) were on dfs too and are not
+used. lns3's two constants (the gate of 2 Luby runs without improvement, the window share decaying to 1/8) were chosen
+on those passes, so they are pilot values from dfs.
+
+What D-0328's campaign e1 already says about the guide on the loop. Held-out set, 300 s, binary main-E1 (md5
+`36066a91`), the loop `L` against dfs `D`, both with lns2, the `--stats` line `opt-lns` summed over the 400 instances by
+`bench/tuning/lns/loop/analyse.py`. Without proof the loop's neighbourhoods improve less often (5 718 against 6 683), more
+of them end exhausted (127 337 against 105 501), and the median final fraction is 0.30 against 0.35. With proof, 3 955
+against 4 582 improved, fraction 0.25 against 0.40.
+
+The mechanism. The guide declares a neighbourhood EXHAUSTED when, once its prefix is placed, the order is asked at a
+level at or below the last prefix level. Under dfs that node is the second child of a prefix decision, so the free part
+under the whole prefix is closed. Under the loop a conflict jumps to the learned constraint's asserting level, which is
+often inside the prefix while the free part is far from closed. Such a neighbourhood ends early as exhausted, and the
+fraction's adaptation (-0.05 when exhausted, +0.05 when out of budget, CP-SAT's difficulty) answers by fixing fewer
+variables. A 60 s pilot on 12 tuning instances under both searches (binary `b15c04a2`, `BAGUETTE_DIAG=1`) points the
+same way, since 8 of the 9 that open neighbourhoods end more of them within 2 to 5 conflicts under the loop and finish
+at a lower fraction. That pilot is read for the mechanism only.
+
+### 2. What is built (switches, off by default)
+
+- `BAGUETTE_LNS_REPLACE=on` (`lib/core/guide.ml`, `walk_step`, and the header's last section). The prefix is read as a
+  set of assumptions, as in MiniSat's incremental interface. The literals the first placement decided are kept. After a
+  jump into the placed prefix, a walk passes the literals that hold, decides the first open one again, and declares the
+  neighbourhood exhausted at the first false one. The literals before that one, the learned constraints and the cut then
+  exclude it, so no improving solution extends the neighbourhood. Under dfs the walk reaches the old verdict at the same
+  node. No proof rule, because a decision is never a fact (D-0303).
+- `BAGUETTE_OPT=lns3` (agent-lns's code, unchanged): lns2 with a gate and a decay on when a window opens.
+- `BAGUETTE_LNS_BUDGET=N`, a neighbourhood's conflicts in place of 30, for stage g2.
+- Under `--stats`, an `opt-walk` line (walks, literals decided again, exhaustions found by the walk) when the switch is
+  on, and nothing new otherwise.
+
+Checks before the campaign (commit `60f04e97`, binary md5 `7b63faae`). The 33 optimisation models of `test/models/` give
+the same stdout, `.pbp` and `--stats` counters as main's binary of gate 187 (md5 `60d9cc2c`) under the default.
+`test_search_strategy` passes, with a hand-driven test of the walk and the replace arms added to the guide's solve lanes
+(every proof VERIFIED). `scripts/free_model_tests.sh` passes 317 of 317 under `BAGUETTE_LNS_REPLACE=on`, with lns2 and
+with lns3.
+
+### 3. Campaign g1 and its rule, written before the runs
+
+Campaign `/scratch/arthur/cdcl/lns-g1`, run by `bench/tuning/lns/loop/` (D-0328's `bench/tuning/cdcl/`, with the number
+of runs at once read from a file and the guide's counters kept). Binary md5 `7b63faae` (commit `60f04e97`). Instances:
+the 350 optimisation instances of `bench/tuning/heldout.lst`, flattened in `/scratch/arthur/cdcl/fzn/heldout/` (D-0315's
+files; D-0307 counted 348 because its detection missed two `solve` items that span several lines). 300 s, both modes
+(`--no-proof`, and `--proof` with veripb 3.0.2 `d5644ca4` on every complete answer, 3 600 s, `MemoryMax=64G`),
+`--max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, the arms of an instance adjacent and their order
+rotated, the instances in md5 order. At most 12 runs at once while D-0329's campaign s1 runs, 30 afterwards, on cores
+0-83 of fataepyc-06.
+
+Arms, all on today's default (the loop with Luby restarts, D-0330) and differing only in the guide:
+
+| arm | setting |
+|---|---|
+| `L` | the default, `lns2` |
+| `Lb` | the same again, the noise |
+| `O` | `BAGUETTE_OPT=off` |
+| `R` | `BAGUETTE_LNS_REPLACE=on` |
+| `RG` | `BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on` |
+
+Definitions, in one mode, for an arm X against an arm Y over the 350 instances. net(X, Y) is the number of complete
+answers X has and Y lacks minus the converse (answers verified by veripb in the proof mode). share(X, Y) is the share of
+the instances neither completes, and where one of them has a solution, on which X's best objective at the stop is
+better than Y's, a tie counting a half. time(X, Y) is the geometric mean of X's solve time over Y's where both complete,
+with a 95 % bootstrap interval (2 000 resamples). The noise is `Lb` against `L`, giving nb = |net(Lb, L)|, the share
+margin m = |share(Lb, L) - 0.5| + 0.05, and the stop floor |stops(Lb) - stops(L)| (a stop is exit 5 or 137).
+
+X BEATS Y in a mode iff
+- (a) share(X, Y) >= 0.5 + m and net(X, Y) >= -nb, or (a') net(X, Y) > nb and share(X, Y) >= 0.5 - m;
+- (c) the interval of time(X, Y) does not lie entirely above 1;
+- (d) X's stops exceed Y's by at most the stop floor;
+- (e) no proof of X is rejected.
+
+Path (a) is D-0307's rule with the noise arm of the default, path (a') D-0329's second way.
+
+The decisions, applied once the campaign has run.
+1. The guide's question. lns2 PAYS on the loop iff `L` beats `O` in both modes, COSTS iff `O` beats `L` in both modes,
+   and is NEUTRAL otherwise. Reported as it comes out.
+2. The default. A candidate X among `O`, `R` and `RG` replaces lns2 iff X beats `L` in both modes. When several do, the
+   one that beats each of the others in both modes, failing that the larger net in the proof mode, then the larger
+   share in the proof mode. When none does, lns2 stays.
+3. Reported beside: `R` against `O` (does the re-placed guide pay), `RG` against `R` (do lns3's gate and decay add
+   anything to it), the guide's counters per arm, the families. Every complete answer the chosen arm loses against `L`
+   is listed with what is known of why.
+4. A default change goes in its own commit and the diff lanes are re-recorded in their own commit. Reverting is that
+   commit, the switches stay.
+
+Stage g2, lns2's parameters. If the default after g1 is a guide, its neighbourhood budget is measured next with
+`BAGUETTE_LNS_BUDGET` (15 and 100 against 30), chosen on the tuning set's optimisation instances first as D-0307 did,
+with a held-out verdict only for a value that wins there. Its rule is appended here before its runs.
