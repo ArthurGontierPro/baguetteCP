@@ -771,6 +771,13 @@ type stats = {
       (* The same conflicts, measured whatever BAGUETTE_PB_JUMP says: the row's own
          asserting level ([pb_row_jump]) strictly below the clause's, equal to it, or above
          it (no level below the conflict counts as above). *)
+  mutable lo_pb_clause_reasons : int;
+      (* BAGUETTE_PB_ONLY (D-0328): reasons the PB analysis took as the clause "the
+         entry's facts imply the pivot" because their propagator has no row. *)
+  mutable lo_pb_conflict_clauses : int;
+      (* ...and conflicts it started from the clause of the conflict's facts. *)
+  mutable lo_pb_ladder_reasons : int;
+      (* ...and rungs it resolved through the ladder clause onto their entry's bound. *)
 }
 
 let stats_create () =
@@ -858,6 +865,9 @@ let stats_create () =
     lo_pb_lower = 0;
     lo_pb_same = 0;
     lo_pb_higher = 0;
+    lo_pb_clause_reasons = 0;
+    lo_pb_conflict_clauses = 0;
+    lo_pb_ladder_reasons = 0;
   }
 
 let stats_learned s = List.rev s.learned_rev
@@ -1000,14 +1010,16 @@ let report_learning s =
        skipped=%d far=%d jump_max=%d asserting=%d/%d clause_instances=%d \
        clauses_pruning=%d pb_instances=%d pb_pruning=%d units=%d unit_prunes=%d \
        direct=%d fallback=%d chrono=%d repushed=%d undone=%d pb_rows=%d pb_jumps=%d \
-       pb_lower=%d pb_same=%d pb_higher=%d\n\
+       pb_lower=%d pb_same=%d pb_higher=%d pb_clause_reasons=%d pb_conflict_clauses=%d \
+       pb_ladder_reasons=%d\n\
        %!"
       (if s.cdcl_run then "cdcl" else "dfs")
       s.nodes s.decisions s.conflicts s.n_learned s.lo_resumes s.lo_skipped s.lo_far
       s.lo_jump_max s.lo_asserting s.lo_checked s.n_clause_instances s.lo_clauses_pruning
       s.n_pb_instances s.lo_pb_pruning (List.length s.globals_rev) s.n_global_prunes
       s.lo_direct s.lo_fallback s.lo_chrono s.lo_repushed s.lo_undone s.lo_pb_rows
-      s.lo_pb_jumps s.lo_pb_lower s.lo_pb_same s.lo_pb_higher
+      s.lo_pb_jumps s.lo_pb_lower s.lo_pb_same s.lo_pb_higher s.lo_pb_clause_reasons
+      s.lo_pb_conflict_clauses s.lo_pb_ladder_reasons
 
 (* The node count M1-T36's identity predicts (above [type stats]), widened term by term
    and never relaxed to an inequality, which would stop catching the off-by-one it
@@ -2124,6 +2136,12 @@ type config = {
          recorded at that level). [None] (the default): D-0219's loop exactly. Ignored by
          [dfs]. BAGUETTE_CHRONO=T, or the CLI's --chrono T. *)
   pb_jump : bool;
+  pb_only : bool;
+      (* Under [cdcl] only (D-0328, the user's direction of 2026-12-04: everything in PB).
+         Every reason enters PB conflict analysis as a PB constraint: the propagator's row
+         when it has one, else the clause "the entry's facts imply the pivot" (the
+         conflict's own facts for the conflict), written as a `rup` and cited by id
+         ([pb_entry_clause]). OFF by default; BAGUETTE_PB_ONLY=on. Ignored by [dfs]. *)
       (* Under [cdcl] only (D-0328, M19-config-T23): when the conflict also learned a PB
          row with an instance on the engine, and that row propagates (or conflicts) at a
          level strictly below the clause's asserting level, backjump there and let the
@@ -2190,6 +2208,15 @@ let default_config =
           prerr_endline
             (Printf.sprintf
                "baguette: BAGUETTE_PB_JUMP=%S is not a setting. Use on or off." v);
+          exit 2);
+    pb_only =
+      (match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
+      | None | Some ("" | "0" | "off") -> false
+      | Some ("1" | "on") -> true
+      | Some v ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_PB_ONLY=%S is not a setting. Use on or off." v);
           exit 2);
     test_hooks =
       {
@@ -2882,6 +2909,91 @@ let inner_stop cfg = if cfg.stop_poll_runs > 0 then cfg.stop else fun () -> fals
    Returns the level set the learned row names, paired with its own asserting level --
    [None] when no row was learned. The return value is DATA for [pb_level_verdict]
    (M2-L15); the default build compares it and acts on none of it. *)
+(* BAGUETTE_PB_ONLY (D-0328): the reason of a trail entry whose propagator exposes no PB
+   row, as a PB constraint. It is the clause "the entry's facts imply [pivot]", degree 1,
+   with the facts of the removers of the holes the entry settled over, as
+   [Analysis.analyse] expands them, so that it is implied by the trace lines on the page.
+   It is written as a `rup` at the conflict level and cited by its id: it is RUP because
+   negating it asserts the facts, the entry's own trace line then gives its bound, and
+   the order ladder gives [pivot]. Written at the conflict level, it is wiped by the
+   backjump, after the learned row's `pol` that cites it is on the page (that row is
+   filed at level 0). Under the frozen assignment of the entry's position the facts are
+   all true and [pivot] unassigned, so the clause propagates [pivot] with slack 0, which
+   is what [Reduce]'s postcondition asks. [None] for a value or bit literal (not built
+   yet), which keeps the analysis's [No_row] fallback. *)
+let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option =
+  let row_of_clause lits cid =
+    Some { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+  in
+  match pivot.Lit.v with
+  | Lit.Eq _ | Lit.Bit _ -> None
+  | Lit.Ge (name, _) when not (Pb_analysis.is_bound_claim (Store.trail_entry store at) pivot)
+    ->
+      (* A weaker rung than the entry's bound: the ladder clause [pivot \/ ~claim], RUP
+         along the order ladder (or the bits bridges, whose atoms [Justify.ensure_lit]
+         mints). See [Pb_analysis.is_bound_claim]. *)
+      let e = Store.trail_entry store at in
+      let claim =
+        if pivot.Lit.positive then Lit.ge name (Domain.lo e.Store.now)
+        else Lit.le name (Domain.hi e.Store.now)
+      in
+      if not (Writer.is_null ctx.Justify.writer) then Justify.ensure_lit ctx claim;
+      let lits = [ pivot; Lit.negate claim ] in
+      let cid =
+        Justify.emit_rup_clause_lazy ctx
+          ~origin:(fun () ->
+            Printf.sprintf "PB analysis: a rung of trail entry %d's bound (D-0328)" at)
+          lits
+      in
+      stats.lo_pb_ladder_reasons <- stats.lo_pb_ladder_reasons + 1;
+      row_of_clause lits cid
+  | Lit.Ge _ ->
+      let e = Store.trail_entry store at in
+      let holes =
+        if pivot.Lit.positive then
+          Store.settled_over_lo e.Store.old ~cur:(Domain.lo e.Store.now)
+        else Store.settled_over_hi e.Store.old ~cur:(Domain.hi e.Store.now)
+      in
+      let hole_facts =
+        List.concat_map
+          (fun h ->
+            match Store.remover store ~before:at ~var:e.Store.var h with
+            | None -> []
+            | Some (r : Store.entry) -> Reason.facts r.Store.reason)
+          holes
+      in
+      let lits =
+        pivot
+        :: List.map Lit.negate
+             (Reason.lits_of_facts (Reason.facts e.Store.reason @ hole_facts))
+      in
+      let cid =
+        Justify.emit_rup_clause_lazy ctx
+          ~origin:(fun () ->
+            Printf.sprintf "PB analysis: the reason of trail entry %d as a clause (D-0328)" at)
+          lits
+      in
+      stats.lo_pb_clause_reasons <- stats.lo_pb_clause_reasons + 1;
+      Some
+        { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+
+(* BAGUETTE_PB_ONLY (D-0328): a conflict whose propagator exposes no PB row starts the
+   analysis from the clause of its facts, "not all of these hold", written as a `rup`
+   (the conflict's own line, written just before, is the same clause or its derivation).
+   [None] for a conflict without facts. *)
+let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row option =
+  match List.map Lit.negate (Reason.lits_of_facts (Reason.facts c.Store.c_reason)) with
+  | [] -> None
+  | lits ->
+      let cid =
+        Justify.emit_rup_clause_lazy ctx
+          ~origin:(fun () -> "PB analysis: the conflict's facts as a clause (D-0328)")
+          lits
+      in
+      stats.lo_pb_conflict_clauses <- stats.lo_pb_conflict_clauses + 1;
+      Some
+        { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+
 let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_converts ~lbd
     ~decl : (int list * int) option =
   if not (cfg.learn && cfg.pb) then None
@@ -2889,8 +3001,12 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
     stats.n_pb_attempts <- stats.n_pb_attempts + 1;
     match
       (* A row with a bits term is instantiated through its atoms' bridges (D-0153). *)
-      Pb_analysis.analyse ~stop:(inner_stop cfg) ~bits:(Pb_analysis.bits_of_ctx ctx) store
-        c ~row_of:(Engine.row_of engine store) ~name_of:(Engine.name_of engine)
+      Pb_analysis.analyse ~stop:(inner_stop cfg) ~bits:(Pb_analysis.bits_of_ctx ctx)
+        ?entry_clause:
+          (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause store ctx stats) else None)
+        ?conflict_clause:
+          (if cfg.pb_only && cfg.cdcl then Some (pb_conflict_clause ctx stats c) else None)
+        ~pb_only:(cfg.pb_only && cfg.cdcl) store c ~row_of:(Engine.row_of engine store) ~name_of:(Engine.name_of engine)
         ~ladder_id:
           (if cfg.pb_ladder then Encoding.consistency_id ctx.Justify.encoding
            else fun _ _ -> None)
@@ -2909,7 +3025,10 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
             Pb_analysis.fallback_to_string f :: stats.pb_fallback_rev;
         None
     | Pb_analysis.Learned_row t ->
-        Debug.check "I-S4: a PB derivation cites only model rows, which no `w` retires"
+        Debug.check
+          "I-S4: a PB derivation cites only lines on the page (model rows, and under \
+           BAGUETTE_PB_ONLY reason clauses written at this conflict, before the backjump \
+           that retires them)"
           (fun () ->
             List.for_all
               (fun id -> id >= 0)
