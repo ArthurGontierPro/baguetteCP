@@ -778,6 +778,13 @@ type stats = {
       (* ...and conflicts it started from the clause of the conflict's facts. *)
   mutable lo_pb_ladder_reasons : int;
       (* ...and rungs it resolved through the ladder clause onto their entry's bound. *)
+  mutable lo_pb_sole : int;
+      (* BAGUETTE_PB_ONLY: conflicts whose only learned constraint is the PB row, the loop
+         jumping where it propagates ([pb_row_jump]). *)
+  mutable lo_pb_nojump : int;
+      (* ...rows learned whose jump level could not be computed (a value or bit literal,
+         or no level below the conflict), so the conflict also learned its clause. *)
+  mutable lo_pb_declined : int; (* ...rows whose runtime instance was declined, idem. *)
 }
 
 let stats_create () =
@@ -868,6 +875,9 @@ let stats_create () =
     lo_pb_clause_reasons = 0;
     lo_pb_conflict_clauses = 0;
     lo_pb_ladder_reasons = 0;
+    lo_pb_sole = 0;
+    lo_pb_nojump = 0;
+    lo_pb_declined = 0;
   }
 
 let stats_learned s = List.rev s.learned_rev
@@ -1011,7 +1021,7 @@ let report_learning s =
        clauses_pruning=%d pb_instances=%d pb_pruning=%d units=%d unit_prunes=%d \
        direct=%d fallback=%d chrono=%d repushed=%d undone=%d pb_rows=%d pb_jumps=%d \
        pb_lower=%d pb_same=%d pb_higher=%d pb_clause_reasons=%d pb_conflict_clauses=%d \
-       pb_ladder_reasons=%d\n\
+       pb_ladder_reasons=%d pb_sole=%d pb_nojump=%d pb_declined=%d\n\
        %!"
       (if s.cdcl_run then "cdcl" else "dfs")
       s.nodes s.decisions s.conflicts s.n_learned s.lo_resumes s.lo_skipped s.lo_far
@@ -1019,7 +1029,8 @@ let report_learning s =
       s.n_pb_instances s.lo_pb_pruning (List.length s.globals_rev) s.n_global_prunes
       s.lo_direct s.lo_fallback s.lo_chrono s.lo_repushed s.lo_undone s.lo_pb_rows
       s.lo_pb_jumps s.lo_pb_lower s.lo_pb_same s.lo_pb_higher s.lo_pb_clause_reasons
-      s.lo_pb_conflict_clauses s.lo_pb_ladder_reasons
+      s.lo_pb_conflict_clauses s.lo_pb_ladder_reasons s.lo_pb_sole s.lo_pb_nojump
+      s.lo_pb_declined
 
 (* The node count M1-T36's identity predicts (above [type stats]), widened term by term
    and never relaxed to an inequality, which would stop catching the off-by-one it
@@ -2137,17 +2148,17 @@ type config = {
          [dfs]. BAGUETTE_CHRONO=T, or the CLI's --chrono T. *)
   pb_jump : bool;
   pb_only : bool;
-      (* Under [cdcl] only (D-0328, the user's direction of 2026-12-04: everything in PB).
-         Every reason enters PB conflict analysis as a PB constraint: the propagator's row
-         when it has one, else the clause "the entry's facts imply the pivot" (the
-         conflict's own facts for the conflict), written as a `rup` and cited by id
-         ([pb_entry_clause]). OFF by default; BAGUETTE_PB_ONLY=on. Ignored by [dfs]. *)
-      (* Under [cdcl] only (D-0328, M19-config-T23): when the conflict also learned a PB
-         row with an instance on the engine, and that row propagates (or conflicts) at a
-         level strictly below the clause's asserting level, backjump there and let the
-         row's instance propagate, as RoundingSat does (Elffers and Nordstrom, IJCAI
-         2018). See [pb_row_jump]. OFF by default; BAGUETTE_PB_JUMP=on. Ignored by
-         [dfs]. *)
+  (* Under [cdcl] only (D-0328, the user's direction of 2026-12-04: everything in PB).
+     Every reason enters PB conflict analysis as a PB constraint: the propagator's row
+     when it has one, else the clause "the entry's facts imply the pivot" (the
+     conflict's own facts for the conflict), written as a `rup` and cited by id
+     ([pb_entry_clause]). OFF by default; BAGUETTE_PB_ONLY=on. Ignored by [dfs]. *)
+  (* Under [cdcl] only (D-0328, M19-config-T23): when the conflict also learned a PB
+     row with an instance on the engine, and that row propagates (or conflicts) at a
+     level strictly below the clause's asserting level, backjump there and let the
+     row's instance propagate, as RoundingSat does (Elffers and Nordstrom, IJCAI
+     2018). See [pb_row_jump]. OFF by default; BAGUETTE_PB_JUMP=on. Ignored by
+     [dfs]. *)
   test_hooks : test_hooks;
       (* The switches that exist only for tests ([type test_hooks]). [no_test_hooks] in
          every caller but a break lane; [default_config] sets [median_values] from
@@ -2923,12 +2934,13 @@ let inner_stop cfg = if cfg.stop_poll_runs > 0 then cfg.stop else fun () -> fals
    yet), which keeps the analysis's [No_row] fallback. *)
 let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option =
   let row_of_clause lits cid =
-    Some { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+    Some
+      { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
   in
   match pivot.Lit.v with
   | Lit.Eq _ | Lit.Bit _ -> None
-  | Lit.Ge (name, _) when not (Pb_analysis.is_bound_claim (Store.trail_entry store at) pivot)
-    ->
+  | Lit.Ge (name, _)
+    when not (Pb_analysis.is_bound_claim (Store.trail_entry store at) pivot) ->
       (* A weaker rung than the entry's bound: the ladder clause [pivot \/ ~claim], RUP
          along the order ladder (or the bits bridges, whose atoms [Justify.ensure_lit]
          mints). See [Pb_analysis.is_bound_claim]. *)
@@ -2970,12 +2982,17 @@ let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row opt
       let cid =
         Justify.emit_rup_clause_lazy ctx
           ~origin:(fun () ->
-            Printf.sprintf "PB analysis: the reason of trail entry %d as a clause (D-0328)" at)
+            Printf.sprintf
+              "PB analysis: the reason of trail entry %d as a clause (D-0328)" at)
           lits
       in
       stats.lo_pb_clause_reasons <- stats.lo_pb_clause_reasons + 1;
       Some
-        { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+        {
+          Propagator.r_terms = List.map (fun l -> (1, l)) lits;
+          r_degree = 1;
+          r_cid = cid;
+        }
 
 (* BAGUETTE_PB_ONLY (D-0328): a conflict whose propagator exposes no PB row starts the
    analysis from the clause of its facts, "not all of these hold", written as a `rup`
@@ -2992,10 +3009,21 @@ let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row opt
       in
       stats.lo_pb_conflict_clauses <- stats.lo_pb_conflict_clauses + 1;
       Some
-        { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+        {
+          Propagator.r_terms = List.map (fun l -> (1, l)) lits;
+          r_degree = 1;
+          r_cid = cid;
+        }
 
-let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_converts ~lbd
-    ~decl : (int list * int) option =
+(* PB conflict analysis and the learned row's registration. [~sole] is BAGUETTE_PB_ONLY's
+   path (D-0328): the row is the conflict's only learned constraint, so its LBD is its own
+   (the decision levels of its falsified literals, [t.levels]), it gets its runtime
+   instance whatever BAGUETTE_PROPAGATE_LEARNED says (the CDCL loop needs it to
+   propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
+   trace line of its propagation at the jump level rests on it, as a learned clause's
+   does). Answers the analysis, the row's id and whether its instance is on the engine. *)
+let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.conflict)
+    ~clause_converts ~lbd ~decl : (Pb_analysis.t * Writer.cid * bool) option =
   if not (cfg.learn && cfg.pb) then None
   else (
     stats.n_pb_attempts <- stats.n_pb_attempts + 1;
@@ -3003,10 +3031,12 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
       (* A row with a bits term is instantiated through its atoms' bridges (D-0153). *)
       Pb_analysis.analyse ~stop:(inner_stop cfg) ~bits:(Pb_analysis.bits_of_ctx ctx)
         ?entry_clause:
-          (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause store ctx stats) else None)
+          (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause store ctx stats)
+           else None)
         ?conflict_clause:
           (if cfg.pb_only && cfg.cdcl then Some (pb_conflict_clause ctx stats c) else None)
-        ~pb_only:(cfg.pb_only && cfg.cdcl) store c ~row_of:(Engine.row_of engine store) ~name_of:(Engine.name_of engine)
+        ~pb_only:(cfg.pb_only && cfg.cdcl) store c ~row_of:(Engine.row_of engine store)
+        ~name_of:(Engine.name_of engine)
         ~ladder_id:
           (if cfg.pb_ladder then Encoding.consistency_id ctx.Justify.encoding
            else fun _ _ -> None)
@@ -3028,8 +3058,7 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
         Debug.check
           "I-S4: a PB derivation cites only lines on the page (model rows, and under \
            BAGUETTE_PB_ONLY reason clauses written at this conflict, before the backjump \
-           that retires them)"
-          (fun () ->
+           that retires them)" (fun () ->
             List.for_all
               (fun id -> id >= 0)
               (Pb_analysis.cited_ids t.Pb_analysis.derivation));
@@ -3058,6 +3087,7 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
            rather than dressed up, and a later row that gives [Pb_analysis] levelled
            literals should replace it. Registering it transfers I-X2's obligation to the
            database. *)
+        let lbd = if sole then List.length t.Pb_analysis.levels else lbd in
         ignore
           (Retention.add stats.db ~cid ~row:t.Pb_analysis.row ~lbd
              ~origin:"M2-L6 learned PB row");
@@ -3066,14 +3096,23 @@ let pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_conve
            because [cite] replaces an entry's freedom to be evicted and the entry has to
            exist first, and BEFORE [reduce], so that a policy cannot evict on this very
            call a constraint the next line is about to give a consumer. *)
-        if
-          cfg.propagate_learned
+        let registered =
+          (cfg.propagate_learned || sole)
           && register_learned_pb engine store ctx stats
                ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
                ~cid ~row:t.Pb_analysis.row
-        then stats.last_pb <- Some t.Pb_analysis.row;
+        in
+        if registered then stats.last_pb <- Some t.Pb_analysis.row;
+        if sole then Retention.hold stats.db ~cid;
         ignore (Retention.reduce stats.db ctx);
-        Some (t.Pb_analysis.levels, t.Pb_analysis.asserting_level))
+        Some (t, cid, registered))
+
+and pb_at_conflict engine store ctx stats cfg (c : Store.conflict) ~clause_converts ~lbd
+    ~decl : (int list * int) option =
+  Option.map
+    (fun (t, _, _) -> (t.Pb_analysis.levels, t.Pb_analysis.asserting_level))
+    (pb_analyse_and_record ~sole:false engine store ctx stats cfg c ~clause_converts ~lbd
+       ~decl)
 
 (* ------------------------------------- learned constraints that propagate (M2-L12)
 
@@ -3637,7 +3676,7 @@ let state_conflict ctx trace (c : Store.conflict) =
    loop (D-0219) passes [false] (it backjumps on the clause, see [Learn.at_conflict]) and
    [dfs] [true], which is the walk it always made. With [~closure:false] the M2-L15
    comparison is not made, having nothing to compare. *)
-let rec learn_at_conflict ?(closure = true) engine store ctx trace stats cfg
+let rec learn_at_conflict ?(closure = true) ?(pb = true) engine store ctx trace stats cfg
     (c : Store.conflict) : (Learn.t * int list) option =
   if not cfg.learn then None
   else
@@ -3710,8 +3749,11 @@ let rec learn_at_conflict ?(closure = true) engine store ctx trace stats cfg
         if cfg.cdcl then Retention.hold stats.db ~cid;
         ignore (Retention.reduce stats.db ctx);
         let pb_levels =
-          pb_at_conflict engine store ctx stats cfg c ~clause_converts ~lbd:(Learn.lbd l)
-            ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+          if not pb then None
+          else
+            pb_at_conflict engine store ctx stats cfg c ~clause_converts
+              ~lbd:(Learn.lbd l)
+              ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
         in
         (* The level-set comparison (M2-L15) happens on EVERY build, including the default
            one that acts on none of it: the whole finding of this row is a pair of
@@ -4665,97 +4707,163 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        stats.stopped_in_trace <- true;
        raise Limit_hit);
     stats.last_pb <- None;
-    let learned = learn_at_conflict ~closure:false engine store ctx trace stats cfg c in
-    let levelled =
-      match learned with
-      | Some (l, _) -> Learn.levelled l
-      | None -> minimise stats cfg.policy (levelled_nogood !decisions ~top:d)
-    in
-    stats.lo_pending <- Some (List.map fst levelled, d);
-    let b, asserting = asserting_level ~entry levelled in
-    (* D-0328: the PB row learned beside the clause, when it asserts strictly lower
-       ([pb_row_jump]); only under [config.pb_jump]. *)
-    let pb_b =
-      match stats.last_pb with
-      | None -> None
-      | Some row -> (
-          stats.last_pb <- None;
-          stats.lo_pb_rows <- stats.lo_pb_rows + 1;
-          match pb_row_jump store ~entry ~top:d row with
-          | Some l when l < b ->
-              stats.lo_pb_lower <- stats.lo_pb_lower + 1;
-              if cfg.pb_jump then (
-                stats.lo_pb_jumps <- stats.lo_pb_jumps + 1;
-                Some l)
-              else None
-          | Some l when l = b ->
-              stats.lo_pb_same <- stats.lo_pb_same + 1;
-              None
-          | Some _ | None ->
-              stats.lo_pb_higher <- stats.lo_pb_higher + 1;
-              None)
-    in
-    let jump = match pb_b with Some l -> l | None -> b in
-    let fallback = Option.is_none learned in
-    if fallback then (
-      (* The branch nogood, [dfs]'s line, filed at the level it asserts at: it lives
-         exactly as long as the assertion resting on it. Level 0 is never wiped, so a
-         nogood filed there is deleted at the end with the assignment clauses. *)
-      stats.lo_fallback <- stats.lo_fallback + 1;
-      let cid =
-        Justify.with_level ctx b (fun () ->
-            Justify.emit ctx (Explanation.clause (List.map fst levelled)))
-      in
-      if b = 0 then stats.assign_clauses_rev <- cid :: stats.assign_clauses_rev);
-    if b >= d && not asserting then
-      failwith "Search.cdcl: a learned clause neither asserts nor sends the search lower";
-    (* Where the search goes back to: [jump] ([b], where the clause is unit, or the PB
-       row's lower level) or, for a jump over more than [cfg.chrono] levels, the level
-       below the clause's top, where the clause is unit too. *)
-    let back =
-      match cfg.chrono with
-      | Some thr when asserting ->
-          let top = List.fold_left (fun a (_, l) -> Stdlib.max a l) entry levelled in
-          if top - 1 - jump > thr then top - 1 else jump
-      | Some _ | None -> jump
-    in
-    let target =
-      match restart_after_conflict stats store c !decisions with
-      | Some t ->
-          let t = Stdlib.max entry t in
-          stats.restart_targets <- stats.restart_targets + t;
-          Stdlib.min back t
-      | None -> back
-    in
-    (* The entries of the levels [target + 1 .. d - 1], which the chronological step
-       would have kept (D-0328's re-descent measure). *)
-    if target < d - 1 then
-      stats.lo_undone <-
-        stats.lo_undone
-        + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
-    backjump ctx stats store target;
-    drop_to target;
-    repush target;
-    if target <> jump && target = back then stats.lo_chrono <- stats.lo_chrono + 1;
-    (* A restart below the asserting level, or the PB row's jump below it, is not a resume
-       the clause is unit at: its assertion is not checked, only the levels skipped are
-       counted. *)
-    if target <> back || back < b then stats.lo_pending <- Some ([], d);
-    observe_resume stats store ~sk:(Stdlib.max 0 (d - 1 - target));
-    let assertion =
-      if asserting && target = back && back >= b then
-        Option.map (fun l -> (l, List.map fst levelled)) (top_literal levelled)
+    (* BAGUETTE_PB_ONLY (D-0328, the user's direction of 2026-12-04): one conflict
+       analysis, the PB one, whose row is the only constraint learned, and the search
+       goes back to the highest level where that row propagates ([pb_row_jump]). The
+       clause walk below runs only when the analysis gives no row, when the row's
+       instance is declined, or when its jump level cannot be computed (counted). *)
+    let sole =
+      if cfg.pb_only && cfg.learn && cfg.pb then
+        match
+          pb_analyse_and_record ~sole:true engine store ctx stats cfg c
+            ~clause_converts:false ~lbd:0
+            ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+        with
+        | Some (t, _, true) -> (
+            match pb_row_jump store ~entry ~top:d t.Pb_analysis.row with
+            | Some l -> Some (t, l)
+            | None ->
+                stats.lo_pb_nojump <- stats.lo_pb_nojump + 1;
+                None)
+        | Some (_, _, false) ->
+            stats.lo_pb_declined <- stats.lo_pb_declined + 1;
+            None
+        | None -> None
       else None
     in
-    if fallback then (
-      (* No instance carries the nogood, so its assertion is pushed here, now. *)
-      expect := None;
-      Option.iter
-        (fun (l, lits) ->
-          assert_directly ctx store l lits;
-          if target > b then chrono_fallbacks := (l, lits, b, target) :: !chrono_fallbacks)
-        assertion)
-    else expect := assertion
+    match sole with
+    | Some (t, jump) ->
+        stats.lo_pb_sole <- stats.lo_pb_sole + 1;
+        stats.last_pb <- None;
+        (* The row's own LBD and its literals' activity, as the clause path does for the
+           clause (D-0329). *)
+        (match stats.strat with
+        | Some st -> (
+            st.st_lbd <- Some (List.length t.Pb_analysis.levels);
+            match st.st_activity with
+            | Some a ->
+                Activity.bump_lits a store
+                  (List.map
+                     (fun (tm : Learned.term) -> tm.Learned.lit)
+                     (Learned.terms t.Pb_analysis.row))
+            | None -> ())
+        | None -> ());
+        stats.lo_pending <- Some ([], d);
+        let target =
+          match restart_after_conflict stats store c !decisions with
+          | Some r ->
+              let r = Stdlib.max entry r in
+              stats.restart_targets <- stats.restart_targets + r;
+              Stdlib.min jump r
+          | None -> jump
+        in
+        if target < d - 1 then
+          stats.lo_undone <-
+            stats.lo_undone
+            + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
+        backjump ctx stats store target;
+        drop_to target;
+        repush target;
+        observe_resume stats store ~sk:(Stdlib.max 0 (d - 1 - target));
+        expect := None
+    | None ->
+        stats.last_pb <- None;
+        let learned =
+          learn_at_conflict ~closure:false ~pb:(not cfg.pb_only) engine store ctx trace
+            stats cfg c
+        in
+        let levelled =
+          match learned with
+          | Some (l, _) -> Learn.levelled l
+          | None -> minimise stats cfg.policy (levelled_nogood !decisions ~top:d)
+        in
+        stats.lo_pending <- Some (List.map fst levelled, d);
+        let b, asserting = asserting_level ~entry levelled in
+        (* D-0328: the PB row learned beside the clause, when it asserts strictly lower
+           ([pb_row_jump]); only under [config.pb_jump]. *)
+        let pb_b =
+          match stats.last_pb with
+          | None -> None
+          | Some row -> (
+              stats.last_pb <- None;
+              stats.lo_pb_rows <- stats.lo_pb_rows + 1;
+              match pb_row_jump store ~entry ~top:d row with
+              | Some l when l < b ->
+                  stats.lo_pb_lower <- stats.lo_pb_lower + 1;
+                  if cfg.pb_jump then (
+                    stats.lo_pb_jumps <- stats.lo_pb_jumps + 1;
+                    Some l)
+                  else None
+              | Some l when l = b ->
+                  stats.lo_pb_same <- stats.lo_pb_same + 1;
+                  None
+              | Some _ | None ->
+                  stats.lo_pb_higher <- stats.lo_pb_higher + 1;
+                  None)
+        in
+        let jump = match pb_b with Some l -> l | None -> b in
+        let fallback = Option.is_none learned in
+        if fallback then (
+          (* The branch nogood, [dfs]'s line, filed at the level it asserts at: it lives
+             exactly as long as the assertion resting on it. Level 0 is never wiped, so a
+             nogood filed there is deleted at the end with the assignment clauses. *)
+          stats.lo_fallback <- stats.lo_fallback + 1;
+          let cid =
+            Justify.with_level ctx b (fun () ->
+                Justify.emit ctx (Explanation.clause (List.map fst levelled)))
+          in
+          if b = 0 then stats.assign_clauses_rev <- cid :: stats.assign_clauses_rev);
+        if b >= d && not asserting then
+          failwith
+            "Search.cdcl: a learned clause neither asserts nor sends the search lower";
+        (* Where the search goes back to: [jump] ([b], where the clause is unit, or the PB
+           row's lower level) or, for a jump over more than [cfg.chrono] levels, the level
+           below the clause's top, where the clause is unit too. *)
+        let back =
+          match cfg.chrono with
+          | Some thr when asserting ->
+              let top = List.fold_left (fun a (_, l) -> Stdlib.max a l) entry levelled in
+              if top - 1 - jump > thr then top - 1 else jump
+          | Some _ | None -> jump
+        in
+        let target =
+          match restart_after_conflict stats store c !decisions with
+          | Some t ->
+              let t = Stdlib.max entry t in
+              stats.restart_targets <- stats.restart_targets + t;
+              Stdlib.min back t
+          | None -> back
+        in
+        (* The entries of the levels [target + 1 .. d - 1], which the chronological step
+           would have kept (D-0328's re-descent measure). *)
+        if target < d - 1 then
+          stats.lo_undone <-
+            stats.lo_undone
+            + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
+        backjump ctx stats store target;
+        drop_to target;
+        repush target;
+        if target <> jump && target = back then stats.lo_chrono <- stats.lo_chrono + 1;
+        (* A restart below the asserting level, or the PB row's jump below it, is not a resume
+           the clause is unit at: its assertion is not checked, only the levels skipped are
+           counted. *)
+        if target <> back || back < b then stats.lo_pending <- Some ([], d);
+        observe_resume stats store ~sk:(Stdlib.max 0 (d - 1 - target));
+        let assertion =
+          if asserting && target = back && back >= b then
+            Option.map (fun l -> (l, List.map fst levelled)) (top_literal levelled)
+          else None
+        in
+        if fallback then (
+          (* No instance carries the nogood, so its assertion is pushed here, now. *)
+          expect := None;
+          Option.iter
+            (fun (l, lits) ->
+              assert_directly ctx store l lits;
+              if target > b then
+                chrono_fallbacks := (l, lits, b, target) :: !chrono_fallbacks)
+            assertion)
+        else expect := assertion
   in
   let result = ref None in
   while Option.is_none !result do

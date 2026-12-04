@@ -1424,10 +1424,10 @@ let is_bound_claim (e : Store.entry) (p : Lit.t) =
 
 let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     ?(entry_clause = fun ~at:_ ~pivot:_ -> None) ?(conflict_clause = fun () -> None)
-    ?(pb_only = false) store
-    (c : Store.conflict) ~(row_of : int -> Propagator.pb_row option)
-    ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
-    ~(break_ladder : bool) ~(reduction : Reduce.t) ~(criterion : criterion) : result =
+    ?(pb_only = false) store (c : Store.conflict)
+    ~(row_of : int -> Propagator.pb_row option) ~(name_of : int -> string)
+    ~(ladder_id : string -> int -> int option) ~(break_ladder : bool)
+    ~(reduction : Reduce.t) ~(criterion : criterion) : result =
   let conflict_level = Store.level store in
   let max_steps = Store.trail_length store + 1 in
   (* Under BAGUETTE_PB_ONLY (D-0328) the caller forces the TRUE slack: a literal nothing
@@ -1435,8 +1435,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
      default reads it at level 0, which makes a row look conflicting at every level and
      stops the criterion after one elimination (D-0315 section 7 found it and kept it as a
      switch, measured on the search that does not jump). *)
-  let true_slack = pb_only || !true_slack_setting
-  and budget = !budget_setting in
+  let true_slack = pb_only || !true_slack_setting and budget = !budget_setting in
   (* The trail does not move while [analyse] runs, so [falsified_at] is a pure function
      of the literal for the whole call; asked once per term per step by the pivot and
      once per term per criterion check by [level_of], it is memoised here (M6-T9).
@@ -1668,7 +1667,9 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
              [p \/ ~claim] rests on the entry's own bound, which is unassigned before it,
              and "after" also leaves a facts clause with slack 0 ([p] true, every other
              literal falsified before the entry). *)
-          let falsified_at_prop = falsified_before store ~at:(if clause then at + 1 else at) in
+          let falsified_at_prop =
+            falsified_before store ~at:(if clause then at + 1 else at)
+          in
           (* D-0153: the reason's bits blocks, at the bounds the propagation read and at
              the pivot's own atom. [r] is [r0] when it has none. *)
           let r, base, bridge_rows =
@@ -1738,10 +1739,12 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           match timed ph_reason_row (fun () -> row_of e.Store.prop) with
           | Some r -> (
               try prepare (r, Learned.of_pb_row r)
-              with Give_up
-                 ((Postcondition_failed _ | Reduction_declined | Pivot_not_in_reason
-                  | Mixed_row _) as f)
-              -> as_clause f)
+              with
+              | Give_up
+                  (( Postcondition_failed _ | Reduction_declined | Pivot_not_in_reason
+                   | Mixed_row _ ) as f)
+              ->
+                as_clause f)
           | None -> (
               (* BAGUETTE_PB_ONLY (D-0328): the entry's reason as the clause "its facts
                  imply the pivot"; without it, the fallback. *)
@@ -1974,12 +1977,12 @@ let more_than_a_clause (row : Learned.t) =
   List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
 
 (* [analyse_core] with the diagnosis's counts around it. *)
-let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
-    ~name_of ~ladder_id ~break_ladder ~reduction ~criterion : result =
+let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of ~name_of
+    ~ladder_id ~break_ladder ~reduction ~criterion : result =
   let t0 = if diag_on then Sys.time () else 0. in
   let run () =
-    analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c
-      ~row_of ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
+    analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
+      ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
   in
   let r =
     match !gate_setting with
