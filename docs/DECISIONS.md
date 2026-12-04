@@ -43790,14 +43790,15 @@ to take: it is the first time the rule's (a) and its (c) disagree about a change
 
 ### 11. Checks
 
-On `65ac6d52` (the branch with main `440b7b13` merged in, default unchanged), log directory
-`/scratch/arthur/pb/checks/merged-always/`, copied to `/cluster/arthur/baguette-results/pb/checks/`:
+On `91141dbc`, the final code of the branch, with main `0dc5fd42` merged in (D-0317 to D-0319) and the default
+unchanged. Logs in `/cluster/arthur/baguette-results/pb/checks/final/`. The same checks had passed on `65ac6d52`
+(main `440b7b13` merged in, the code of the verdict's binary, `checks/merged-always/`):
 
 | check | verdict |
 |---|---|
 | `scripts/check_fmt.sh` | clean |
 | `scripts/check_test_widths.py` | no wide declared domain |
-| `dune runtest --root . --force` under `ulimit -v 4000000` | 6 667 ok, 0 FAIL |
+| `dune runtest --root . --force` under `ulimit -v 4000000` | 6 669 ok, 0 FAIL |
 | `scripts/run_model_tests.sh` | passed (311 models, the new `pb_parity_hamming8_unsat` among them) |
 | `scripts/free_model_tests.sh` | passed |
 | `scripts/check_determinism.sh` | 8 runs identical under two GC settings |
@@ -43805,7 +43806,7 @@ On `65ac6d52` (the branch with main `440b7b13` merged in, default unchanged), lo
 | `scripts/diff_lane.sh --tier all --debug` | 377 of 377 runs equal the reference |
 | `scripts/scaling_lane.sh` | every line within its threshold |
 
-After it only tests and tools were committed, and the unit suite, the format check, the width lint and the model tests ran again on the final head (6 669 ok, 0 FAIL, clean, passed). Under
+The commit after it holds this paragraph only. Under
 `auto` as a trial default (a build in its own directory, not committed): the unit suite passes unchanged (6 639 ok
 before the merge), both lanes run to the end with no invariant raised under `BAGUETTE_DEBUG`, 225 of 393 runs differ
 from the reference, 137 of them by the `pb-whys` counter alone.
