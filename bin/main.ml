@@ -559,6 +559,8 @@ let usage () =
     "                    width is 1 or above BAGUETTE_ARITH_BITS_ABOVE (default 1023,";
   prerr_endline "                    a test knob). Changes the .opb; --e2e refuses both.";
   prerr_endline
+    "  BAGUETTE_REIF_ROWS=bigm|clauses  rows of b <-> x <= c or x = c (default clauses)";
+  prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
     "                    the deterministic stop, for byte-comparing two builds.";

@@ -12,7 +12,7 @@ out geese = array1d(1..3, [60, 0, 0]);
 out corn = array1d(1..3, [0, 0, 0]);
 out ----------
 search ladder/cls 24 cls
-search opb/lines 905 lines
+search opb/lines 869 lines
 search direct/vals 0 vals
 search widest/wide 2263 wide
 search bits/vars 47 vars
@@ -38,7 +38,7 @@ search maxdepth/levels 148 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 80 nodes
 search learned/cls 1458 cls
-work later/asks 136741 asks
+work later/asks 136115 asks
 work cites/memos 32994 memos
 search convertible/cls 0 cls
 search retention lbd(cap=500) lbd(cap=500): 1458 added, 958 evicted, 500 swept, 0 live, 0 duplicate, 1456 cited, 0 pinned
@@ -107,5 +107,5 @@ search bitsprune/lines 78142 lines
 search bitsladder/lines 35 lines
 search bitsrup/lines 5 lines
 search atoms/prune/atoms 0.061 atoms
-opb 444cf16b4971fdb2acc5c858ed2fdb68a532565d38ee294c8e33096f163f339b
-pbp 2d08e6d885ab0da445b31e0c9ff7018feb50983a16715b5f713a0dc1178cb0ab
+opb c3a7f67439f10555398cf44bff80debd17ea45bfa77143bf6faf23ce08e7141d
+pbp 5c3a94e1b924738b205be19b0a09773c0b55c6757448d81adfd340596ae066b6

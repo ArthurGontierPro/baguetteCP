@@ -241,6 +241,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0313 | 12 | The proof of a SATISFIABLE answer is cut back to its solution at the conclusion; BAGUETTE_SAT_PROOF=full keeps every line |
 | D-0317 | 3 | M25-gap-T2 cycle 1, black-hole: table.ml reads a hole's reason once (string tables, K's reason through a hole cached with its remover's entry); the gap explained by a removed value not being a fact |
 | D-0315 | 22 | PB conflict analysis where it pays: one read of a row per elimination, the lift by prefix sums, BAGUETTE_PB_GATE, BAGUETTE_PB_BUDGET and BAGUETTE_PB_SLACK, off by default |
+| D-0314 | 9 | A reification of one order variable against a constant as clauses over the rungs of the comparison (the rung form), BAGUETTE_REIF_ROWS |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 

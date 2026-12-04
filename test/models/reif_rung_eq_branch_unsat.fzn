@@ -1,0 +1,25 @@
+% M11-complexity-T24 (D-0314): the rung form of int_eq_reif and int_ne_reif under search.
+% e <-> x = 2, f <-> x = 3, g <-> y = 2 and h <-> y <> 3, each one variable against a
+% constant, so each is three clauses over two rungs when the variable is on the order
+% encoding (the all_different holds x and y there). The five Boolean clauses say
+% e \/ g, e -> y = 3, e -> y <> 3, g -> f and g -> ~f, which no unit propagation refutes
+% at the root: every value of x has to be tried, and each branch closes through the
+% reifiers (a value other than 2 refutes e by the LE or GE clause, g then fixes y = 2,
+% and f is pushed both ways).
+var 0..4: x :: output_var;
+var 0..4: y :: output_var;
+var bool: e :: output_var;
+var bool: f :: output_var;
+var bool: g :: output_var;
+var bool: h :: output_var;
+constraint int_eq_reif(x, 2, e);
+constraint int_eq_reif(x, 3, f);
+constraint int_eq_reif(y, 2, g);
+constraint int_ne_reif(y, 3, h);
+constraint bool_clause([e, g], []);
+constraint bool_clause([], [e, h]);
+constraint bool_clause([h], [e]);
+constraint bool_clause([f], [g]);
+constraint bool_clause([], [g, f]);
+constraint all_different_int([x, y]);
+solve satisfy;

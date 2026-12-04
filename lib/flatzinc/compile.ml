@@ -238,6 +238,7 @@ module View = Baguette_core.View
    new propagator family). *)
 module Bool_clause = Baguette_core.Clause
 module Bool2int = Baguette_core.Bool2int
+module Reif = Baguette_core.Reif
 module Reif_lin_le = Baguette_core.Reif_lin_le
 module Reif_lin_eq = Baguette_core.Reif_lin_eq
 module Arith = Baguette_core.Arith
@@ -2285,37 +2286,170 @@ let post_fixed_bool ctx pos ri v =
   let row_id = Encoding.add_int_lin_le encoding (opb_terms ctx pos nterms) rhs in
   [ pack_linear ~mixed:None (Linear.make ~row_id store (prop_terms nterms) rhs) ]
 
+(* ------------------------------------- the rung form of a reification (D-0314)
+
+   ONE rule for every reified builtin, read by [post_reif_le] and [post_reif_eq] alike.
+   When the condition of a reification is ONE variable compared with a constant
+   (`a x <= rhs` or `a x = rhs` after [normalise_terms], so `int_le_reif(x, 3, b)`,
+   `int_le_reif(3, x, b)`, `int_eq_reif(x, 3, b)`, `int_ne_reif(x, 3, b)` and
+   `int_lin_le_reif([2], [x], 7, b)` are all concerned) and that variable is on the
+   ORDER encoding, the condition is one or two rung literals of the
+   variable's ladder, and the reification is written in the .opb as the two or three
+   clauses that say so, in place of big-M rows over the whole ladder:
+
+     b <-> x <= k     ~b \/ ~x_ge_(k+1)                 b \/ x_ge_(k+1)
+     b <-> x >= k     ~b \/  x_ge_k                     b \/ ~x_ge_k
+     b <-> x  = c     ~b \/ ~x_ge_(c+1)    ~b \/ x_ge_c    b \/ ~x_ge_c \/ x_ge_(c+1)
+     b <-> x <> c     the same three with b and ~b exchanged
+
+   (a rung outside the declared domain drops its literal, and a clause that would then
+   hold of every assignment is not written). They define the same Boolean. Under the
+   ladder rows `x_ge_(v+1) -> x_ge_v` the big-M row `x + K b <= k + K` (K = hi - k)
+   counts the rungs above the declared minimum and at b = 1 allows k - lo of them,
+   which says exactly that rung k + 1 is off, and at b = 0 allows them all. The same
+   reading gives the other row and the four rows of an equality; bench/check/
+   opb_clausify.py performs the rewriting row by row on a model as written, and D-0311
+   section 5.5 measured it.
+
+   Why. Over a ladder of w rungs each big-M row has w + 1 terms, and a variable with a
+   reifier per value (sdn-chain's has 741 over 750 values) costs 4 w rows of w terms
+   that every propagation on one of its rungs visits, in the checker and in the .opb
+   the solver writes: 98 % of the terms of sdn-chain's and of smelt's model (D-0311).
+
+   The propagators are the reification authors' rung constructors
+   ([Reif_lin_le.of_rungs], [Reif_lin_eq.make_rung]), whose pieces are [Reif.rung]
+   values, and each row is written FROM its piece's own literals ([Reif.rung_lits]), the
+   one-list discipline of [normalise_terms] above. A piece prunes what [Linear] prunes
+   on the big-M row and by default records [Linear]'s reason, so the search is the same
+   under both forms. Every pruning is a `rup` against the clause that states it and the
+   ladder, and no row id is kept because nothing cites one.
+
+   BAGUETTE_REIF_REASON=bound|rung chooses what a piece records when a bound of x forces
+   a step: the bound x has at that moment (`bound`, the default, [Linear]'s reason) or
+   the rung of the comparison (`rung`, the weakest fact, which changes the learned
+   clauses and so the search). lib/core/prop/reif.ml, "the rung piece".
+
+   What keeps the big-M rows:
+     - BAGUETTE_REIF_ROWS=bigm (the switch; `clauses` is the rule above);
+     - a variable on the BITS encoding, which has no rung literal in the .opb (its order
+       atoms are minted in the proof, [held_families]) and whose big-M rows hold one
+       term per bit, not one per value;
+     - a condition over two variables or more, which is not a rung;
+     - `a x = rhs` when a does not divide rhs (never true; rare enough to leave alone);
+     - `--e2e`, whose prefix derives the big-M rows from cake_pb_cp's .opb
+       (lib/proof/e2e.ml) and has no derivation for the clauses;
+     - the sign and ladder definitions of the arithmetic family ([post_ge_def],
+       [~rung:false]): they are rows of int_times, int_div and int_abs, which document
+       them as big-M rows whose prunings are [Linear]'s (lib/core/prop/arith.ml,
+       docs/PROOF-FORMAT.md section 3), and test/unit/test_prop.ml pins a refutation
+       of that family to a `pol` over them. *)
+type reif_rows = Bigm | Clauses
+
+let reif_rows_default = Clauses
+
+(* Read once per [compile] (see [rung_scope]); a test sets the cell. *)
+let reif_rows : reif_rows option ref = ref None
+
+let reif_rows_setting () =
+  match !reif_rows with
+  | Some r -> r
+  | None -> (
+      match Sys.getenv_opt "BAGUETTE_REIF_ROWS" with
+      | None | Some "" -> reif_rows_default
+      | Some "bigm" -> Bigm
+      | Some "clauses" -> Clauses
+      | Some v ->
+          Error.failf Pos.unknown
+            "BAGUETTE_REIF_ROWS=%S is not a setting. Use bigm or clauses." v)
+
+(* The one variable of a condition the rule above applies to, with its coefficient. *)
+let rung_scope ctx ~rung nterms =
+  let { cx_on_bits = on_bits; cx_encoding = encoding; _ } = ctx in
+  match nterms with
+  | [ (a, i) ]
+    when rung && a <> 0
+         && (not (Encoding.e2e_on encoding))
+         && (not (Encoding.n_bits_vars encoding > 0 && on_bits.(i)))
+         && reif_rows_setting () = Clauses ->
+      Some (a, i)
+  | _ -> None
+
+let reif_reason : Reif.rung_reason option ref = ref None
+
+let reif_reason_setting () =
+  match !reif_reason with
+  | Some r -> r
+  | None -> (
+      match Sys.getenv_opt "BAGUETTE_REIF_REASON" with
+      | None | Some "" | Some "bound" -> Reif.Bound
+      | Some "rung" -> Reif.Rung
+      | Some v ->
+          Error.failf Pos.unknown
+            "BAGUETTE_REIF_REASON=%S is not a setting. Use bound or rung." v)
+
+(* A clause of the rung form, "if the reifier [ri] is at [on] then x_i >= k" ([at_least])
+   or "then x_i <= k": the piece, and its .opb row written from the piece's literals. *)
+let rung_clause ctx ri ~on i ~at_least k =
+  let { cx_store = store; cx_encoding = encoding; _ } = ctx in
+  let g =
+    Reif.rung ~reason:(reif_reason_setting ()) store ~reifier:(Var.of_int ri) ~on
+      ~x:(Var.of_int i) ~at_least k
+  in
+  ignore (Encoding.add_constraint encoding (Opb.clause (Reif.rung_lits g)) : int);
+  g
+
 (* b <-> (sum a_i x_i <= rhs). Two rows, one instance. *)
-let post_reif_le ctx pos ~builtin ~pack nterms rhs r =
+let post_reif_le ?(rung = true) ctx pos ~builtin ~pack nterms rhs r =
   let { cx_store = store; cx_encoding = encoding; _ } = ctx in
   check_row ctx pos ~what:"this reified linear inequality" nterms rhs;
   match reifier_index ctx pos ~builtin nterms r with
   | Either.Left true -> post_le ctx pos nterms rhs
   | Either.Left false ->
       post_le ctx pos (negate_terms nterms) (Checked.sub (Checked.neg rhs) 1)
-  | Either.Right ri ->
+  | Either.Right ri -> (
       let lo, hi = term_span ctx nterms in
       let k_fwd = Checked.sub hi rhs and k_bwd = Checked.add (Checked.sub rhs lo) 1 in
       if k_fwd <= 0 then post_fixed_bool ctx pos ri 1
       else if k_bwd <= 0 then post_fixed_bool ctx pos ri 0
-      else (
-        (* Both augmented rows, measured before either is posted -- the guard term is
-           a bool, so its contribution to the magnitude is its own coefficient. *)
-        check_row ctx pos ~what:"this reified linear inequality"
-          (nterms @ [ (k_fwd, ri) ])
-          (Checked.add rhs k_fwd);
-        check_row ctx pos ~what:"this reified linear inequality"
-          (negate_terms nterms @ [ (Checked.neg k_bwd, ri) ])
-          (Checked.sub (Checked.neg rhs) 1);
-        let fwd_id, bwd_id, k_fwd, k_bwd =
-          Encoding.add_int_lin_le_reif_rows encoding (opb_terms ctx pos nterms) rhs
-            ~reifier:(name_of ctx pos ri)
-        in
-        [
-          pack
-            (Reif_lin_le.make ~fwd_id ~bwd_id ~k_fwd ~k_bwd store (prop_terms nterms) rhs
-               ~reifier:(Var.of_int ri));
-        ])
+      else
+        match rung_scope ctx ~rung nterms with
+        | Some (a, i) ->
+            (* The rung form (D-0314, above): `a x <= rhs` is `x <= k` or `x >= k`. Both
+               big-Ms are positive, so the rung is one the ladder has. FWD enforces the
+               condition at b = 1, BWD its negation at b = 0. *)
+            let fwd, bwd =
+              if a > 0 then
+                let k = Checked.floordiv rhs a in
+                let fwd = rung_clause ctx ri ~on:1 i ~at_least:false k in
+                (fwd, rung_clause ctx ri ~on:0 i ~at_least:true (k + 1))
+              else
+                let k = Checked.ceildiv rhs a in
+                let fwd = rung_clause ctx ri ~on:1 i ~at_least:true k in
+                (fwd, rung_clause ctx ri ~on:0 i ~at_least:false (k - 1))
+            in
+            [
+              pack
+                (Reif_lin_le.of_rungs ~fwd ~bwd store ~reifier:(Var.of_int ri)
+                   ~x:(Var.of_int i));
+            ]
+        | None ->
+            (* Both augmented rows, measured before either is posted -- the guard term is
+               a bool, so its contribution to the magnitude is its own coefficient. *)
+            check_row ctx pos ~what:"this reified linear inequality"
+              (nterms @ [ (k_fwd, ri) ])
+              (Checked.add rhs k_fwd);
+            check_row ctx pos ~what:"this reified linear inequality"
+              (negate_terms nterms @ [ (Checked.neg k_bwd, ri) ])
+              (Checked.sub (Checked.neg rhs) 1);
+            let fwd_id, bwd_id, k_fwd, k_bwd =
+              Encoding.add_int_lin_le_reif_rows encoding (opb_terms ctx pos nterms) rhs
+                ~reifier:(name_of ctx pos ri)
+            in
+            [
+              pack
+                (Reif_lin_le.make ~fwd_id ~bwd_id ~k_fwd ~k_bwd store (prop_terms nterms)
+                   rhs ~reifier:(Var.of_int ri));
+            ])
 
 (* b <-> (sum a_i x_i = rhs) when [positive], b <-> (sum <> rhs) when not. Four rows
    and one .opb-only auxiliary Boolean; one instance. *)
@@ -2326,45 +2460,82 @@ let post_reif_eq ctx pos ~builtin ~pack ~positive nterms rhs r =
   | Either.Left b ->
       if b = positive then post_eq ctx pos nterms rhs
       else post_ne ctx pos nterms rhs ~pack:pack_lin_ne
-  | Either.Right ri ->
+  | Either.Right ri -> (
       let lo, hi = term_span ctx nterms in
       let k_le = Checked.sub hi rhs and k_ge = Checked.sub rhs lo in
       if k_le < 0 || k_ge < 0 then post_fixed_bool ctx pos ri (if positive then 0 else 1)
       else if k_le = 0 && k_ge = 0 then
         post_fixed_bool ctx pos ri (if positive then 1 else 0)
       else
-        let g = Stdlib.max 1 in
-        check_row ctx pos ~what:"this reified linear equality"
-          (nterms @ [ (g k_le, ri) ])
-          (Checked.add rhs (g k_le));
-        check_row ctx pos ~what:"this reified linear equality"
-          (negate_terms nterms @ [ (g k_ge, ri) ])
-          (Checked.add (Checked.neg rhs) (g k_ge));
-        let r =
-          Encoding.add_int_lin_eq_reif encoding (opb_terms ctx pos nterms) rhs
-            ~reifier:(name_of ctx pos ri) ~pos:positive
-        in
-        (* M8-bits-encoding-T3 (D-0134 section 8): over a bits scope A's and B's ids are
-           the instance's, its disequality pieces derived through them
-           (lib/core/prop/reif_lin_eq.ml); otherwise dropped, as [post_ne] drops its
-           pair's. *)
-        let rows =
-          if mixed ctx nterms then
-            Some
-              {
-                Reif_lin_eq.a_id = r.Encoding.a_id;
-                b_id = r.Encoding.b_id;
-                big_a = r.Encoding.big_a;
-                big_b = r.Encoding.big_b;
-              }
-          else None
-        in
-        [
-          pack
-            (Reif_lin_eq.make ?rows ~le_id:r.Encoding.le_id ~ge_id:r.Encoding.ge_id
-               ~k_le:r.Encoding.k_le ~k_ge:r.Encoding.k_ge ~positive store
-               (prop_terms nterms) rhs ~reifier:(Var.of_int ri));
-        ]
+        match rung_scope ctx ~rung:true nterms with
+        | Some (a, i) when Checked.rem rhs a = 0 ->
+            (* The rung form (D-0314, above): `a x = rhs` is `x = c`, two rungs. [e] is
+               the literal "the equality holds". *)
+            let { cx_bounds = bounds; _ } = ctx in
+            let x = name_of ctx pos i and b = name_of ctx pos ri in
+            let c = Checked.floordiv rhs a and decl_lo, decl_hi = bounds.(i) in
+            let e = if positive then Lit.bool_true b else Lit.bool_false b in
+            let on = if positive then 1 else 0 in
+            let le () =
+              if c < decl_hi then Some (rung_clause ctx ri ~on i ~at_least:false c)
+              else None
+            and ge () =
+              if c > decl_lo then Some (rung_clause ctx ri ~on i ~at_least:true c)
+              else None
+            in
+            (* In the order the big-M form writes and runs its two rows: `a x <= rhs`,
+               then `a x >= rhs`, and for a negative [a] the first is the lower bound. *)
+            let first, second =
+              if a > 0 then
+                let l = le () in
+                (l, ge ())
+              else
+                let g = ge () in
+                (g, le ())
+            in
+            ignore
+              (Encoding.add_constraint encoding
+                 (Opb.clause (e :: Encoding.ne_clause_lits ~name:x ~decl_lo ~decl_hi c))
+                : int);
+            [
+              pack
+                (Reif_lin_eq.make_rung ~first ~second ~positive store
+                   (a, Var.of_int i)
+                   rhs ~reifier:(Var.of_int ri));
+            ]
+        | _ ->
+            let g = Stdlib.max 1 in
+            check_row ctx pos ~what:"this reified linear equality"
+              (nterms @ [ (g k_le, ri) ])
+              (Checked.add rhs (g k_le));
+            check_row ctx pos ~what:"this reified linear equality"
+              (negate_terms nterms @ [ (g k_ge, ri) ])
+              (Checked.add (Checked.neg rhs) (g k_ge));
+            let r =
+              Encoding.add_int_lin_eq_reif encoding (opb_terms ctx pos nterms) rhs
+                ~reifier:(name_of ctx pos ri) ~pos:positive
+            in
+            (* M8-bits-encoding-T3 (D-0134 section 8): over a bits scope A's and B's ids are
+               the instance's, its disequality pieces derived through them
+               (lib/core/prop/reif_lin_eq.ml); otherwise dropped, as [post_ne] drops its
+               pair's. *)
+            let rows =
+              if mixed ctx nterms then
+                Some
+                  {
+                    Reif_lin_eq.a_id = r.Encoding.a_id;
+                    b_id = r.Encoding.b_id;
+                    big_a = r.Encoding.big_a;
+                    big_b = r.Encoding.big_b;
+                  }
+              else None
+            in
+            [
+              pack
+                (Reif_lin_eq.make ?rows ~le_id:r.Encoding.le_id ~ge_id:r.Encoding.ge_id
+                   ~k_le:r.Encoding.k_le ~k_ge:r.Encoding.k_ge ~positive store
+                   (prop_terms nterms) rhs ~reifier:(Var.of_int ri));
+            ])
 
 (* One clause -- a list of (operand, polarity) pairs -- as one .opb row and (unless it
    is already satisfied) one propagator instance.
@@ -2580,7 +2751,8 @@ let arith_sign ctx pos ~builtin (x : Model.operand) (aux : Model.aux) : Arith.si
 (* `b <-> e >= k`, as the [int_lin_le_reif] `b <-> (-e <= -k)`. *)
 let post_ge_def ctx pos ~builtin ~pack (e : Model.operand) k b =
   let terms, rhs = difference_terms (Model.Const 0) e ~offset:(Checked.neg k) in
-  post_reif_le ctx pos ~builtin ~pack (normalise_terms terms) rhs (Model.Var b)
+  post_reif_le ~rung:false ctx pos ~builtin ~pack (normalise_terms terms) rhs
+    (Model.Var b)
 
 (* The definitions of the sign and ladder Booleans an arithmetic constraint carries. *)
 let post_aux_defs ctx pos ~builtin ~pack (x : Model.operand) (y : Model.operand)
@@ -2970,6 +3142,10 @@ let hole_instances ctx =
 let compile ?encoding_config (m : Model.t) : t =
   (* The encoding's configuration (D-0297): bin/main.ml's, or the default. *)
   let config = Encoding.resolve_config encoding_config in
+  (* BAGUETTE_REIF_ROWS is refused here when it is not a setting, whether or not the
+     model holds a reification (D-0314). *)
+  ignore (reif_rows_setting () : reif_rows);
+  ignore (reif_reason_setting () : Reif.rung_reason);
   let objective_var = objective_of_model m in
   let search_order = order_of_model m in
   check_name_collisions m;

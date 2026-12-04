@@ -17,7 +17,12 @@ M14-e2e-verification that added it, and its record.
                                 more and on one term only, is on a Boolean's `_ge_1` (not a
                                 `_neN` selector) gets that literal's polarity flipped, so
                                 its big-M guard fires on the wrong value of the reifier;
-                                prints its label (@cK)
+                                prints its label (@cK). When the file has no such row the
+                                reification is in the RUNG FORM (D-0314: one order variable
+                                against a constant is clauses over a rung), and the first
+                                two-literal clause over a Boolean's `_ge_1` and a literal of
+                                ANOTHER variable gets the Boolean's polarity flipped, which
+                                is the same wrong reification
   mutate.py copy FILE.pbp       a WRONG DEFINITION of an auxiliary baguette introduces (T5,
                                 D-0180): the first `@Y1[...]` red line, which defines a
                                 global_cardinality COPY's rung as its original's, gets the
@@ -145,7 +150,24 @@ def main(kind, path, *rest):
             what = m.group(1)
             break
         else:
-            return 1
+            # D-0314, the rung form: `+1 [~]b_ge_1 +1 [~]x_ge_K >= 1` (either order), b and x
+            # two variables. A ladder row is over one variable and is not taken.
+            for i, l in enumerate(lines):
+                m = re.fullmatch(r"(@\S+) \+1 (\S+) \+1 (\S+) >= 1 ;", l)
+                if not m:
+                    continue
+                lits = [m.group(2), m.group(3)]
+                owner = [re.sub(r"_ge_-?\d+$", "", v.lstrip("~")) for v in lits]
+                at = [k for k, v in enumerate(lits) if v.endswith("_ge_1") and not owner[k].startswith("_ne")]
+                if owner[0] == owner[1] or not at:
+                    continue
+                k = at[0]
+                lits[k] = lits[k][1:] if lits[k].startswith("~") else "~" + lits[k]
+                lines[i] = f"{m.group(1)} +1 {lits[0]} +1 {lits[1]} >= 1 ;"
+                what = m.group(1)
+                break
+            else:
+                return 1
         text = "\n".join(lines) + "\n"
     elif kind == "copy":
         m = re.search(r"^(@Y1\[[^\]]*\]) red .* -> (\S+) ;$", text, re.M)

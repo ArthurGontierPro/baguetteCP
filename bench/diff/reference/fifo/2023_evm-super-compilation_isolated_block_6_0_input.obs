@@ -1,7 +1,7 @@
 rc 0
 out =====UNKNOWN=====
 search ladder/cls 870 cls
-search opb/lines 20419 lines
+search opb/lines 19886 lines
 search direct/vals 0 vals
 search widest/wide 75 wide
 search bits/vars 395 vars
@@ -27,7 +27,7 @@ search maxdepth/levels 70 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 368 nodes
 search learned/cls 813 cls
-work later/asks 164996 asks
+work later/asks 140965 asks
 work cites/memos 21605 memos
 search convertible/cls 3 cls
 search retention fifo(cap=500) fifo(cap=500): 813 added, 309 evicted, 504 swept, 0 live, 34 duplicate, 813 cited, 2076 pinned
@@ -100,5 +100,5 @@ search bitsprune/lines 146880 lines
 search bitsladder/lines 6307 lines
 search bitsrup/lines 8 lines
 search atoms/prune/atoms 0.015 atoms
-opb 959ea28ada0978cbc4002e5b4eb908cf85326ee143da085be66a3be94d68eda0
-pbp 4d6c7a7944fd93f1ed09634887baa10c7db3e2be1c08f8c56b63e3468156ef71
+opb 38621e31258052ffea70ff2f8b10fa36538c7781168fbfda58845854523856d4
+pbp 86efa03fee945cd80db991336228cce7e35b507a0f8b544bef44ca9bc0949383

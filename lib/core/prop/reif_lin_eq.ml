@@ -18,7 +18,9 @@
    Proof shape (docs/SPEC.md 3.3): enforce-hold and the refuting half of entailment are
    [Linear]'s [Combine] over the guarded LE/GE rows below; enforce-not-hold and the
    entailing half are a [Clause], `rup` against the guarded A/B pair (a derived
-   [Resolve] `pol` over a bits scope, see the last section). docs/PROOF-FORMAT.md
+   [Resolve] `pol` over a bits scope, see the section on bits). In the rung form (one
+   order variable against a constant, the last section, D-0314) every piece is a
+   [Clause], `rup` in one step against one of three clause rows. docs/PROOF-FORMAT.md
    section 4's `int_eq_reif` row states the same.
 
    This is one of the two authors of lib/core/prop/reif.ml's dispatcher, which reads the
@@ -114,7 +116,24 @@
    without the reifier's literal or with the wrong bridge refused at the `ia`). The
    reason half is untouched: the facts a pruning read are data kept apart from the
    cutting planes that justify it (D-0026), so only the justification changes. A scope
-   with no bits variable has no [rows] and is byte for byte what it was. *)
+   with no bits variable has no [rows] and is byte for byte what it was.
+
+   ---------------------------------------------------------------------------
+   The rung form: one order variable against a constant (D-0314)
+   ---------------------------------------------------------------------------
+
+   `b <-> (a x = rhs)` over ONE variable on the order encoding is `b <-> x = c` (c =
+   rhs / a), and `x = c` is two rungs of x's ladder: `x >= c` and `~(x >= c + 1)`. Under
+   BAGUETTE_REIF_ROWS=clauses lib/flatzinc/compile.ml writes the reification as the
+   three clauses [make_rung] documents, in place of LE, GE, A and B, which over the
+   order encoding are four rows of as many terms as x has rungs (D-0311, section 5.5:
+   98 % of the terms of sdn-chain's model). The pieces keep their meaning. Enforce-hold
+   and the refuting half of entailment are two rung pieces over the LE and GE clauses
+   ([Reif.rung], lib/core/prop/reif.ml), each pruning one `rup` against its own row and
+   the ladder, with [Linear]'s reason by default, so the search is the big-M form's. Enforce-not-hold and the entailing half
+   are the code below, whose nogood IS the NE clause. No auxiliary Boolean is minted and
+   no row id is kept. A variable on the bits encoding keeps [make]: it has no rung
+   literal in the .opb, and its rows hold one term per bit. *)
 
 module Encoding = Baguette_proof.Encoding
 
@@ -339,6 +358,42 @@ let entail_equal p store =
    many terms are unfixed". They are kept in the [Linear] rows, which skip them
    themselves and must be given the row's own term list unchanged, because
    [Linear.pb_row] hands that list to PB conflict analysis (M2-L6) as the .opb row. *)
+let payload ?rows ~positive store terms rhs ~reifier =
+  {
+    p_terms =
+      List.filter_map
+        (fun (coeff, x) ->
+          if coeff = 0 then None
+          else
+            let d = Store.get store x in
+            Some
+              {
+                coeff;
+                x;
+                name = Store.name store x;
+                decl_lo = Domain.lo d;
+                decl_hi = Domain.hi d;
+              })
+        terms;
+    p_rhs = rhs;
+    p_b = reifier;
+    p_bname = Store.name store reifier;
+    p_wrong = (if positive then 0 else 1);
+    p_rows = rows;
+  }
+
+(* The dispatcher's instance, given the equality side as ONE piece [rows] (LE then GE,
+   whatever propagates them) and the payload of the disequality pieces. *)
+let assemble p ~positive ~vars ~rows ~reifier store =
+  let entail store =
+    match rows store with
+    | Propagator.Conflict c -> Propagator.Conflict c
+    | Propagator.Fixpoint -> entail_equal p store
+  in
+  Reif.make ~reifier ~positive ~vars ~hold:rows
+    ~not_hold:(fun store -> not_hold p store)
+    ~entail store
+
 let make ?rows ~le_id ~ge_id ~k_le ~k_ge ~positive store terms rhs ~reifier =
   let vac_eq = if positive then 0 else 1 in
   let guard k = if vac_eq = 1 then (Checked.neg k, 0) else (k, k) in
@@ -351,43 +406,43 @@ let make ?rows ~le_id ~ge_id ~k_le ~k_ge ~positive store terms rhs ~reifier =
       (List.map (fun (a, x) -> (Checked.neg a, x)) terms @ [ (kg, reifier) ])
       (Checked.add (Checked.neg rhs) dg)
   in
-  let p =
-    {
-      p_terms =
-        List.filter_map
-          (fun (coeff, x) ->
-            if coeff = 0 then None
-            else
-              let d = Store.get store x in
-              Some
-                {
-                  coeff;
-                  x;
-                  name = Store.name store x;
-                  decl_lo = Domain.lo d;
-                  decl_hi = Domain.hi d;
-                })
-          terms;
-      p_rhs = rhs;
-      p_b = reifier;
-      p_bname = Store.name store reifier;
-      p_wrong = vac_eq;
-      p_rows = rows;
-    }
-  in
+  let p = payload ?rows ~positive store terms rhs ~reifier in
   let rows store =
     match Linear.propagate le store with
     | Propagator.Conflict c -> Propagator.Conflict c
     | Propagator.Fixpoint -> Linear.propagate ge store
   in
-  let entail store =
-    match rows store with
-    | Propagator.Conflict c -> Propagator.Conflict c
-    | Propagator.Fixpoint -> entail_equal p store
+  assemble p ~positive ~vars:(List.map snd terms) ~rows ~reifier store
+
+(* The rung form (D-0314, the header's section of that name): the condition is
+   `a x = rhs` over ONE order variable, so `x = c` with c = rhs / a, and the .opb holds
+   three clauses in place of the four big-M rows, E being the literal "the equality
+   holds" ([b] for int_eq_reif, [~b] for int_ne_reif):
+
+     LE   ~E \/ ~x_ge_(c+1)                absent when c is x's declared maximum
+     GE   ~E \/  x_ge_c                    absent when c is x's declared minimum
+     NE    E \/ ~x_ge_c \/ x_ge_(c+1)      cited by nothing
+
+   [first] and [second] are the rung pieces of LE and GE ([Reif.rung]), in place of the
+   two [Linear] instances of [make] and in the order [make] runs its two rows,
+   `a x <= rhs` and then `a x >= rhs`: LE first for a positive [a], GE first for a
+   negative one. The order decides which of two prunings lands first on the trail, so
+   it is kept for the search to be [make]'s. The disequality pieces are [make]'s own,
+   unchanged: their nogood over the one pair (x, c) is the NE clause literal for
+   literal, so it is `rup` in one step against that row, where under [make] it is RUP
+   against the A/B pair through their selector. *)
+let make_rung ~(first : Reif.rung option) ~(second : Reif.rung option) ~positive store
+    (a, x) rhs ~reifier =
+  let p = payload ~positive store [ (a, x) ] rhs ~reifier in
+  let run piece store =
+    match piece with None -> Propagator.Fixpoint | Some g -> Reif.run_rung g store
   in
-  Reif.make ~reifier ~positive ~vars:(List.map snd terms) ~hold:rows
-    ~not_hold:(fun store -> not_hold p store)
-    ~entail store
+  let rows store =
+    match run first store with
+    | Propagator.Conflict c -> Propagator.Conflict c
+    | Propagator.Fixpoint -> run second store
+  in
+  assemble p ~positive ~vars:[ x ] ~rows ~reifier store
 
 let vars = Reif.vars
 let propagate = Reif.propagate

@@ -1,0 +1,12 @@
+% M11-complexity-T24 (D-0314): the rung form's entailing half. e <-> x = 2, with x fixed
+% at 2 by two unit rows and e forced false: the nogood ~x_ge_2 \/ x_ge_3 \/ e is the NE
+% clause itself.
+var 0..4: x :: output_var;
+var 0..4: y :: output_var;
+var bool: e :: output_var;
+constraint int_eq_reif(x, 2, e);
+constraint int_lin_le([1], [x], 2);
+constraint int_lin_le([-1], [x], -2);
+constraint bool_clause([], [e]);
+constraint all_different_int([x, y]);
+solve satisfy;
