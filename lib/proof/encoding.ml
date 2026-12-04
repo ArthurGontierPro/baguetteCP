@@ -556,6 +556,9 @@ type t = {
   mutable ladder_clauses : int;
   mutable widest : (string * int * int) option; (* name, lo, hi *)
   mutable direct_values : int;
+  mutable at_start : (Writer.t -> unit) list;
+      (* [at_start_proof]'s callbacks, newest first; [start_proof] runs them oldest first
+         at its end. *)
   direct_wanted : unit Names.t;
       (* The variables a propagator has declared it will need the DIRECT encoding for
          ([request_direct]), recorded at compile time and materialised by
@@ -671,6 +674,7 @@ let create config =
     n = 0;
     objective = None;
     n_aux = 0;
+    at_start = [];
     direct_wanted = Names.create 16;
     alo = Hashtbl.create 16;
     ladder_clauses = 0;
@@ -3127,7 +3131,11 @@ let start_proof t w =
       Writer.comment w "all_different at-most-one per value (D-0271): %d scopes"
         t.n_amo_fams;
       List.iter (derive_value_amo t w) (List.rev rev));
-  emit_root_lemmas t w
+  emit_root_lemmas t w;
+  List.iter (fun f -> f w) (List.rev t.at_start)
+
+(* A callback for the end of [start_proof] (encoding.mli). *)
+let at_start_proof t f = t.at_start <- f :: t.at_start
 
 (* ---------------------------------------------------------------------------
    Expanding an integer linear row into a PB row (M1-T7c for the order encoding;

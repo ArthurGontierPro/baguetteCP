@@ -448,6 +448,18 @@ type t = {
       (** id -> where its entry sits in [dyn_ids.(wv1.(id))] and [dyn_ids.(wv2.(id))], so
           a watch move removes it in O(1). When both watches are in one slot there is one
           entry and [wp1] holds it. *)
+  mutable ks_slots : int array array;
+  mutable ks_pos : int array array;
+      (** id -> the watch SET of an instance packed with [inst_watch_set] (D-0328): its
+          slots, sorted and distinct, as it reported them at the end of its last run
+          ([||] before its first run, and for every other instance), and where each of its
+          entries sits in [dyn_ids] of that slot. [dyn_ids]'s invariant extends to it:
+          such an [id] is in [dyn_ids.(s)] exactly once iff [s] is one of
+          [ks_slots.(id)]. Kept by [sync_watch_set], [dyn_remove] and [remove]. *)
+  mutable ks_raw : int array array;
+      (** id -> the array the instance's [inst_watch_set] returned last time, as it
+          returned it: the SAME array again (physically) means the same set, and the
+          index is left as it is without sorting anything. *)
   mutable births : (int * int list) list;
   mutable newborns : int list;
       (** [born], inverted. [newborns] is every id whose [born] is
@@ -518,6 +530,7 @@ let vacant : Propagator.instance =
     inst_row_at = None;
     inst_advise = Propagator.advise_always;
     inst_watched = None;
+    inst_watch_set = None;
     inst_idempotent = false;
     inst_attach = Propagator.attach_never;
   }
@@ -768,7 +781,16 @@ let dyn_remove t x i =
   t.dyn_len.(x) <- len - 1;
   if i < len - 1 then (
     if t.wv1.(moved) = x then t.wp1.(moved) <- i;
-    if t.wv2.(moved) = x then t.wp2.(moved) <- i)
+    if t.wv2.(moved) = x then t.wp2.(moved) <- i;
+    (* A watch-set instance (D-0328) has one entry in [x]; its slots are sorted. *)
+    let ks = t.ks_slots.(moved) in
+    if Array.length ks > 0 then (
+      let lo = ref 0 and hi = ref (Array.length ks - 1) in
+      while !lo < !hi do
+        let m = (!lo + !hi) lsr 1 in
+        if ks.(m) < x then lo := m + 1 else hi := m
+      done;
+      if ks.(!lo) = x then t.ks_pos.(moved).(!lo) <- i))
 
 (* RESTING: a satisfied learned clause taken out of the wake index (M11-complexity-T17,
    D-0173). OFF by default: [Clause.Learned_clause] rests only when made with
@@ -907,6 +929,82 @@ let sync_watched t (inst : Propagator.instance) store
            (Printf.sprintf "M6-T22: the wake index lost propagator #%d %s's watch entries"
               id inst.Propagator.inst_name)))
 
+(* The WATCH SET of an instance packed with [inst_watch_set] (D-0328), after each of its
+   runs: its slots read back, sorted and made distinct, and merged with the ones it had
+   (a slot it left loses its entry, a new one gets one, a kept one keeps its entry where
+   it is). Under BAGUETTE_DEBUG, the claim (its advisor answers [false] off the watched
+   variables) and the positions are checked, as [sync_watched] checks its two. *)
+let sync_watch_set t (inst : Propagator.instance) store
+    (w : unit -> Propagator.watch array) =
+  let id = inst.Propagator.id in
+  let raw = w () in
+  if raw != t.ks_raw.(id) || Array.length raw = 0 then (
+    t.ks_raw.(id) <- raw;
+    (* The instance hands its slots SORTED and DISTINCT ([Propagator.inst_watch_set]); a
+       sort here was half of a run on tpp (D-0328). Checked under BAGUETTE_DEBUG. *)
+    let nw = raw in
+    if Debug.enabled then
+      Array.iteri
+        (fun i x ->
+          if i > 0 && x <= nw.(i - 1) then
+            raise
+              (Bad_watch
+                 (Printf.sprintf
+                    "D-0328: propagator #%d %s's watch set is not sorted and distinct" id
+                    inst.Propagator.inst_name)))
+        nw;
+    let old = t.ks_slots.(id) and opos = t.ks_pos.(id) in
+    let same =
+      Array.length old = Array.length nw
+      &&
+      let r = ref true in
+      Array.iteri (fun i s -> if s <> nw.(i) then r := false) old;
+      !r
+    in
+    if not same then (
+      let npos = Array.make (Array.length nw) (-1) in
+      let i = ref 0 and j = ref 0 in
+      let no = Array.length old and nn = Array.length nw in
+      while !i < no || !j < nn do
+        if !j >= nn || (!i < no && old.(!i) < nw.(!j)) then (
+          dyn_remove t old.(!i) opos.(!i);
+          incr i)
+        else if !i >= no || nw.(!j) < old.(!i) then (
+          npos.(!j) <- dyn_push t nw.(!j) id;
+          incr j)
+        else (
+          npos.(!j) <- opos.(!i);
+          incr i;
+          incr j)
+      done;
+      t.ks_slots.(id) <- nw;
+      t.ks_pos.(id) <- npos));
+  let nw = t.ks_slots.(id) in
+  if Debug.enabled then (
+    if id >= 0 && id < Array.length t.scopes then
+      Array.iter
+        (fun x ->
+          if
+            (not (Array.exists (fun s -> s / 3 = x) nw))
+            && inst.Propagator.inst_advise store (Var.of_int x)
+          then
+            raise
+              (Bad_watch
+                 (Printf.sprintf
+                    "D-0328: propagator #%d %s reports a watch set without variable \
+                     %d,                      but its advisor wants a wake on it"
+                    id inst.Propagator.inst_name x)))
+        t.scopes.(id);
+    Array.iteri
+      (fun k s ->
+        let p = t.ks_pos.(id).(k) in
+        if not (p >= 0 && p < t.dyn_len.(s) && t.dyn_ids.(s).(p) = id) then
+          raise
+            (Bad_watch
+               (Printf.sprintf "D-0328: the wake index lost propagator #%d %s's watch set"
+                  id inst.Propagator.inst_name)))
+      nw)
+
 (* The instance as [t.instances] holds it: a self-watching one with its [run] wrapped so
    the index follows every run of it. *)
 let indexed t (inst : Propagator.instance) =
@@ -916,9 +1014,19 @@ let indexed t (inst : Propagator.instance) =
      before this ([scope_of], [index_static], [honours_claim]); after it, [scope] answers
      for the engine and [Analysis] asks [scope]. *)
   let inst = { inst with Propagator.inst_vars = [] } in
-  match inst.Propagator.inst_watched with
-  | None -> inst
-  | Some w ->
+  match (inst.Propagator.inst_watched, inst.Propagator.inst_watch_set) with
+  | None, None -> inst
+  | None, Some ws ->
+      let run = inst.Propagator.run in
+      {
+        inst with
+        Propagator.run =
+          (fun store ->
+            let r = run store in
+            sync_watch_set t inst store ws;
+            r);
+      }
+  | Some w, _ ->
       let run = inst.Propagator.run in
       {
         inst with
@@ -933,7 +1041,10 @@ let indexed t (inst : Propagator.instance) =
    appending (the list it replaced was prepended to, as [watchers_of]'s is, and is walked from
    its last cell down: the same order). *)
 let index_static t (inst : Propagator.instance) =
-  if Option.is_none inst.Propagator.inst_watched then
+  if
+    Option.is_none inst.Propagator.inst_watched
+    && Option.is_none inst.Propagator.inst_watch_set
+  then
     List.iter
       (fun x ->
         ensure_var t x;
@@ -1043,6 +1154,9 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       wv2 = Array.make (Array.length triggers) (-1);
       wp1 = Array.make (Array.length triggers) (-1);
       wp2 = Array.make (Array.length triggers) (-1);
+      ks_slots = Array.make (Array.length triggers) [||];
+      ks_pos = Array.make (Array.length triggers) [||];
+      ks_raw = Array.make (Array.length triggers) [||];
       births = [];
       newborns = List.rev_map (fun (i : Propagator.instance) -> i.Propagator.id) instances;
       heap = Array.make (Array.length triggers) 0;
@@ -1225,6 +1339,11 @@ let remove t id =
   t.wv2.(id) <- -1;
   t.wp1.(id) <- -1;
   t.wp2.(id) <- -1;
+  (let ks = t.ks_slots.(id) and kp = t.ks_pos.(id) in
+   Array.iteri (fun k s -> dyn_remove t s kp.(k)) ks;
+   t.ks_slots.(id) <- [||];
+   t.ks_pos.(id) <- [||];
+   t.ks_raw.(id) <- [||]);
   Flags.set t.resting id false;
   Flags.set t.releasing id false;
   t.pending <- id :: t.pending
@@ -1304,6 +1423,9 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.wv2 <- room t.wv2 id (-1);
   t.wp1 <- room t.wp1 id (-1);
   t.wp2 <- room t.wp2 id (-1);
+  t.ks_slots <- room t.ks_slots id [||];
+  t.ks_pos <- room t.ks_pos id [||];
+  t.ks_raw <- room t.ks_raw id [||];
   t.dirty <- room t.dirty id false;
   t.in_queue <- room t.in_queue id false;
   t.resting <- Flags.room t.resting id;

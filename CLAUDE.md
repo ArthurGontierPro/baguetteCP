@@ -293,10 +293,14 @@ lib/core/       Baguette_core
                             Restarts are the DEFAULT since D-0261 (SPEC 3.4: the free
                             search, `--fixed-search` for the annotation alone): NRestart t
                             unwinds to level t and re-enters that node, no new proof rule.
-                            CDCL loop `Search.cdcl` beside `dfs`: `--cdcl` or
-                            BAGUETTE_CDCL=1, OFF by default (D-0219). With it, `--chrono
-                            T` (BAGUETTE_CHRONO=T) backjumps one level instead of more
-                            than T (chronological backtracking, D-0224)
+                            The CDCL loop `Search.cdcl` beside `dfs` (D-0219) is the FREE
+                            search's default since D-0330: after a conflict the search
+                            jumps back to the learned clause's asserting level; `--no-cdcl`
+                            (BAGUETTE_CDCL=0) and `--fixed-search` keep `dfs`. Behind
+                            switches, off: BAGUETTE_PB_ONLY (one PB analysis over every
+                            reason, its row the only learned constraint, D-0328),
+                            BAGUETTE_JUMP_REUSE (keep the levels the order would redo,
+                            D-0329), `--chrono T` (D-0224)
   restart.ml                WHEN to restart: Luby, geometric, Glucose's LBD average
                             (with a Luby floor), the stable alternation (M10-T2)
   phase.ml                  phase saving: the value a variable was last fixed at,
@@ -577,6 +581,20 @@ Recorded from the user's own words, November 2026. Each rule names when it does 
   message. Short and structured: what is done, what runs, what waits for a decision. A concrete
   example before a formula. When the user asks whether a claim holds under a criterion they
   name, answer on that criterion first.
+- **No project jargon in a message to the user** (the user, 2026-12-04, "tu ne peux pas me
+  parler avec le jargon que tu as inventé"). The words they did not understand were "T23
+  (agent-cdcl)", "held-out", "les deux modes" and "--chrono". The sessions of this project
+  have coined names the user never learned: roadmap IDs (`M19-config-T23`), agent names
+  (`agent-cdcl`), D-numbers, switches and flags (`--chrono`, `BAGUETTE_PB_GATE`), arm labels
+  (`Cf`, `defN`), and protocol words ("the held-out rule", "both modes", "a gate", "the
+  lanes", "re-record"). In a message to the user, say what the thing is or does instead:
+  "the task of making the search jump back as far as the learned clause allows", "on the 400
+  Challenge instances kept aside for deciding defaults, with a rule written before the runs",
+  "with and without proof", "a variant that goes back one level instead of jumping more than
+  20". A D-number or a flag may follow the plain sentence in parentheses so the user can look
+  it up, never replace it. The field's own vocabulary (CDCL, backjump, 1UIP, LBD, RUP,
+  propagator, restart) is not jargon here. Does not apply to D-records, commits, WORKLOG and
+  agent prompts, which are written for sessions.
 
 ### Mode autonome (when ~/.baguette-autonome exists)
 
@@ -598,7 +616,13 @@ while TODO rows remain.
   "(ajouté en mode autonome le AAAA-MM-JJ)" in Notes. No new milestone.
 - **When the user comes back**, a summary at the top of `## Handoff notes`: merged, running,
   blocked, added, and the list of `[AUTONOME]` decisions with one line each, the most
-  consequential first.
+  consequential first. It is written for the user, so without project jargon (see "How to report").
+- **A mission** (since 2026-12-04). When the user leaves with a precise goal, the goal and its order
+  of work go in `docs/PLAN-AUTONOME.md`, with what was established with the user before leaving.
+  While that file exists, the Stop hook sends the session back to its next unchecked step instead of
+  the generic rule above (two agents, next TODO row), and an hourly wake-up created with CronCreate
+  keeps the session going (session-only, it expires after 7 days). When the mission ends, the file
+  moves to `docs/history/`.
 
 ---
 
@@ -675,6 +699,36 @@ in the module header). And the user is not a purist of one proof line per prunin
 accepts the proof the answer is correct, so a line is written when the checker needs it, decided by
 measurement (proofs verified, checker time), while the propagator still produces its explanation and
 the debug mode can write every line.
+
+### A number holds in the context it was measured in
+
+The user, 2026-12-04, asked that every session think about whether contexts are comparable before
+reusing a number, from this project's experiments or from the literature ("l'adapter sans réfléchir
+peut nous coûter très cher"). Two cases cost this project weeks.
+
+- D-0219 kept the search that does not backjump because the CDCL loop lost three instances under the
+  FIXED search, where the order re-takes every undone decision. The free search became the default on
+  top of it, and every later measurement of learning (PB analysis, minimisation, retention, reasons,
+  the optimisation guide) was taken on a search where learned clauses barely steer.
+- D-0224 set the chronological-backtracking threshold at 20 levels from a pilot of four instances under
+  the fixed search, starting from Nadel and Ryvchin's 100, which was measured on SAT competition
+  instances by a SAT solver with no propagators, no proof and a far cheaper node.
+
+The rule.
+
+- Before a number (a measured loss, a threshold, a constant, a speed-up) is used as an argument or as a
+  parameter, write where it was measured. That means the search, the defaults, the binary, the
+  instances, with or without proof, and the solver. Then say whether the question at hand is in that
+  context. If it is not, the number is a hypothesis, and it is measured here before anything rests on it.
+- A constant taken from the literature or chosen on a pilot says so in the module header and in its
+  D-record, with the context it came from, so the next session knows it was never measured here.
+- A conclusion drawn under a default that has since changed is stale. When a default changes, list the
+  records whose conclusions depended on it and measure them again before reusing them.
+- Start from what the solver should do and why. A loss measured in another context does not overturn a
+  principle, it only points at a cost to explain (the first case above).
+
+Does not apply to a number measured in the very configuration the question is about. That number is the
+evidence.
 
 ## The nodes are shared with the user's OTHER experiments
 

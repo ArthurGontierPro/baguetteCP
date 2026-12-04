@@ -193,6 +193,16 @@ type instance = {
          was the per-node cost on the XOR codes (D-0138, M6-T22).
          [None], the default, is "my advisor may want any variable of my scope". Under
          BAGUETTE_DEBUG the claim is checked after every run ([Engine.check_watched]). *)
+  inst_watch_set : (unit -> watch array) option;
+      (* [Some w] when [inst_advise] answers [false] for every change except on the watch
+         SLOTS [w ()] returns: [inst_watched] for any number of watches (D-0328, a learned
+         PB row watches non-false literals whose coefficients reach its degree plus its
+         largest possible open sum, see lib/core/prop/pb.ml "WATCHED PROPAGATION"). The
+         slots must be SORTED and DISTINCT (the engine does not sort them; checked under
+         BAGUETTE_DEBUG), and an unchanged set is best returned as the same array. The
+         engine then indexes the instance under those slots, re-read after each run, and
+         wakes it from them only. At most one of [inst_watched] and [inst_watch_set] is
+         [Some]. Under BAGUETTE_DEBUG the claim is checked after every run. *)
   inst_idempotent : bool;
       (* The CLAIM that one call of [run] reaches this instance's own fixpoint: run it
          again straight after, with nothing else having moved, and it prunes nothing and
@@ -225,9 +235,10 @@ let advise_always : Store.t -> Var.t -> bool = fun _ _ -> true
 type advisor = {
   ask : Store.t -> Var.t -> bool;
   watched : (unit -> watch * watch) option;
+  watch_set : (unit -> watch array) option;
 }
 
-let no_advisor = { ask = advise_always; watched = None }
+let no_advisor = { ask = advise_always; watched = None; watch_set = None }
 
 (* The single-call idempotence claim is made AT THE PACKING SITE, by passing
    [~idempotent:true], and nowhere else: [Compile.pack_linear] and
@@ -259,6 +270,7 @@ let pack (type a) ?(row = no_row) ?row_at ?(advise = no_advisor) ?(idempotent = 
     inst_row_at = row_at;
     inst_advise = advise.ask;
     inst_watched = advise.watched;
+    inst_watch_set = advise.watch_set;
     inst_idempotent = idempotent;
     inst_attach = attach_never;
   }

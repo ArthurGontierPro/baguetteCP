@@ -2032,7 +2032,9 @@ let test_declined_while_pending () =
        (match r with Ok () -> "" | Error m -> " -- got: " ^ m))
     (r = Ok ());
   check "pending: and the clause's own run makes the unit propagation x >= 3" (x_lo = 3);
-  let deaf _ = { Propagator.ask = (fun _ _ -> false); watched = None } in
+  let deaf _ =
+    { Propagator.ask = (fun _ _ -> false); watched = None; watch_set = None }
+  in
   let r, x_lo = scene deaf in
   if Baguette_core.Debug.enabled then
     check "pending CONTROL: an advisor that declines everything is still refused"
