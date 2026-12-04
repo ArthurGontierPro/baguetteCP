@@ -54,7 +54,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
       "higher", which made the pilot's "never" meaningless).
 - [ ] D. Counters under `BAGUETTE_DIAG=1`: analyses that learn, learned constraints that are clauses against real
       inequalities, fallbacks by cause, jump lengths.
-- [ ] E. Measure and decide the default. Arms on the 400 held-out instances (`bench/tuning/heldout.lst`), 300 s, with
+- [x] E. (campaign e1 done 20:17, D-0328 section 5, D-0330: the loop is the free search's default, merged df74db16, gate 187 running; cost: worse incumbents on unfinished optimisations, share 0.43 / 0.39) Measure and decide the default. Arms on the 400 held-out instances (`bench/tuning/heldout.lst`), 300 s, with
       and without proof: today's default twice (the noise), the loop as it is, the loop with `BAGUETTE_PB_ONLY=on`.
       The rule is written in D-0328 BEFORE the runs: the loop with the single PB analysis becomes the default unless
       a proof is rejected or a loss reveals a bug (then fix it and run again); every lost complete answer is listed
@@ -125,6 +125,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   Luby; mondoku likewise (1 958 conflicts without restarts); on-call-rostering is proved by dfs in 13 354
   conflicts and by no loop variant in 60 s (not explained). Next campaign after the default: the strategies on the
   loop (restarts, orders, reuse, the activity bump of every variable the analysis met, as VSIDS does).
+- 2026-12-04 20:20. e1 complete: complete answers 111 / 111 / 111 (D, Db, L) without proof, verified 93 / 92 / 95 with
+  proof, time 0.88 / 0.96 where both complete, best objective on unfinished optimisations L better 48 / worse 81
+  and 44 / 95. Rule of D-0328 met; D-0330 decided; merged at df74db16; gate 187 running (`/scratch/arthur/gate187.status`).
+  Campaign s1 (D-0329, strategies on the loop, 4 000 runs, binary main-DEF2 md5 60d9cc2c, `/scratch/arthur/cdcl/s1`)
+  launched 20:18. Step G (relaunch the paused tasks, briefs in
+  `/cluster/arthur/baguette-results/cdcl-pb/briefs.md`) after gate 187 is green.
 
 ## Reserved numbers
 
