@@ -98,3 +98,44 @@ configuration under `--fixed-search` (pinned in `6b127c2c`, M19-config-T1), so D
 default does not reach it, and nothing merged between `3e60e8c` and `676ebd0` changed the per-node work on
 these nine instances. The one difference between the two runs is a verdict: costas14's `--cdcl` proof,
 REJECTED on `c79a6b06`, is VERIFIED on `aedfd1c6` (D-0257).
+
+## Calibration of the ranks (2026-12-04)
+A rank puts our times (fataepyc-04, 06 and 07, all 2 x AMD EPYC 7643) among times measured on each edition's machines. Chuffed of
+the MiniZinc 2.10.1 bundle (md5 `d3079869`) takes the place of the official Chuffed entry, in both categories of all sixteen
+editions, from two runs on fataepyc-07 at PAR 40 next to other runs of ours (`-f` for D-0281 on 2026-11-30, the fixed search for
+D-0211 on 2026-11-24). Ratio is our time (wall plus flatten) over the official one on the instances both completed, geometric mean (count).
+Only counts the complete answers only ours / only the official has (free; fixed), load is the mean load on 07 during the edition,
+and the last columns are baguette's free rank, published then corrected (`bench/series/calibrate_ranks.py`, data in
+`/cluster/arthur/baguette-results/calib-20261204/`).
+
+| Edition | Free rank official/ours (n) | Free ratio | Only | Fixed rank | Fixed ratio | Load free/fixed | D-0310 A | D-0306 A | D-0306 C |
+|---|---|---|---|---|---|---|---|---|---|
+| 2011 | 1/1 (13) | 0.67 (45) | 6/4; 2/0 | 1/1 (7) | 0.94 (48) | 29/32 | 6 → 5 | 5 → 5 | 2 → 2 |
+| 2012 | 1/1 (16) | 0.78 (43) | 8/1; 2/1 | 1/1 (9) | 0.62 (43) | 34/48 | 3 → 4 | 3 → 4 | 3 → 3 |
+| 2013 | 1/1 (17) | 2.41 (56) | 12/1; 9/2 | 1/1 (10) | 2.87 (50) | 63/56 | 4 → 4 | 4 → 4 | 4 → 4 |
+| 2014 | 1/1 (16) | 0.95 (68) | 2/0; 7/2 | 1/1 (10) | 1.03 (52) | 65/31 | 5 → 5 | 6 → 7 | 4 → 4 |
+| 2015 | 1/1 (18) | 1.45 (53) | 1/6; 1/0 | 1/1 (8) | 1.36 (57) | 42/54 | 11 → 11 | 11 → 11 | 10 → 10 |
+| 2016 | 2/2 (22) | 1.05 (70) | 3/7; 3/6 | 2/2 (10) | 1.25 (63) | 43/43 | 12 → 10 | 10 → 10 | 9 → 9 |
+| 2017 | 1/1 (21) | 1.10 (44) | 2/3; 1/4 | 2/3 (11) | 1.43 (38) | 66/60 | 12 → 12 | 12 → 12 | 12 → 12 |
+| 2018 | 1/1 (14) | 0.62 (58) | 0/1; 2/0 | 1/1 (7) | 0.80 (35) | 43/50 | 8 → 8 | 8 → 8 | 7 → 7 |
+| 2019 | 1/1 (13) | 1.12 (67) | 2/1; 0/1 | 1/1 (7) | 1.15 (51) | 47/46 | 4 → 4 | 4 → 4 | 3 → 3 |
+| 2020 | 2/2 (16) | 0.92 (67) | 1/3; 1/1 | 1/1 (5) | 1.10 (47) | 71/52 | 8 → 8 | 8 → 8 | 6 → 6 |
+| 2021 | 3/3 (16) | 0.56 (37) | 0/4; 0/1 | 2/2 (6) | 0.64 (26) | 52/52 | 9 → 11 | 9 → 11 | 7 → 7 |
+| 2022 | 3/3 (18) | 0.47 (38) | 6/4; 2/0 | 2/2 (6) | 0.65 (28) | 49/61 | 11 → 11 | 12 → 12 | 9 → 10 |
+| 2023 | 2/2 (17) | 0.41 (58) | 5/0; 0/1 | 2/2 (6) | 0.54 (46) | 62/60 | 5 → 5 | 5 → 6 | 4 → 5 |
+| 2024 | 3/2 (21) | 0.56 (51) | 4/4; 5/2 | 2/2 (8) | 0.58 (28) | 35/48 | 9 → 9 | 9 → 9 | 6 → 9 |
+| 2025 | 2/1 (20) | 0.49 (52) | 1/0; 2/0 | 2/1 (9) | 0.49 (38) | 43/68 | 8 → 9 | 8 → 10 | 5 → 6 |
+| 2026 | 6/2 (26) | 0.53 (44) | 0/0; 1/0 | 1/1 (12) | 0.42 (37) | 57/36 | 13 → 13 | 14 → 15 | 11 → 12 |
+
+Up to 2020 our node runs Chuffed at about the Challenge's speed (pooled 1.03 over 571 instances free, 1.18 over 484 fixed), except in
+2013, where ours is 2.4 to 2.9 times slower and the official entry has 20 MiniZinc failures, so that year's Chuffed or flattening
+probably differs. From 2021 our node is about twice as fast (0.50 over 280 free, 0.54 over 203 fixed), and every edition's 95 %
+interval lies under 1 in both runs. The two runs differ in search, date and load, and their intervals overlap in every edition. The
+ratio does not follow the edition's load (29 to 71). baguette's series ran busier (D-0310 at 92 processes, median load 89 on
+fataepyc-04, D-0306 median 55), which is outside what this measures. The correction divides each complete baguette time by its
+era's pooled free ratio (1.03, then 0.50 from 2021) and applies the edition's own limit (900 s in 2011 to 2014, where our runs had
+1 200 s). An answer past the limit is no longer complete, and an OPT keeps its last incumbent. It brings our Chuffed within one place
+of the official entry in every edition. The ranges of the README and the paper become 4 to 13 for D-0310 (3 to 13), 4 to 15 and 2
+to 12 for D-0306 (3 to 14, 2 to 12), with up to 3 places lost from 2021 (2024 without proof) and one at most to the 900 s limit.
+One or two places is noise, since in 2016 places 10 to 12 are 1.2 points apart. Limits are one solver and one run per search,
+Chuffed's and MiniZinc's versions mixed into the ratio, mostly easy instances behind it, and no timeout turned into an answer.
