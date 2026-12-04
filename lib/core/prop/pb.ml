@@ -242,10 +242,23 @@ type status = Sat_lit | Unsat_lit | Open
                  strongest threshold first (the largest [k] in a positive group, the
                  smallest in a negative one), ties by term index;
        [gfirst]  group [g] is [dom.(gfirst.(g))] .. [dom.(gfirst.(g + 1) - 1)].
+       [gk]      the threshold of the term at each position of [dom] (D-0328);
+       [gcum]    the coefficients summed along [dom]: [gcum.(p)] is the sum over positions
+                 [0 .. p - 1], so a run of positions is two reads (D-0328);
+       [gvar]    each group's variable, and [gpos] its polarity (D-0328).
 
    The working memory of a pass is not here but in [scratch] below, shared by every row:
    see the header's "The pass's working memory is not state". *)
-type groups = { gid : int array; dom : int array; gfirst : int array }
+type groups = {
+  gid : int array;
+  dom : int array;
+  gfirst : int array;
+  gk : int array;
+  gcum : int array;
+  gvar : Var.t array;
+  gpos : bool array;
+}
+
 type layout = { groups : groups option; plain : bool }
 
 (* [plain] says that no partial sum of the slack can overflow ([-degree] plus any subset
@@ -292,7 +305,15 @@ let layout_of ~coef ~(xv : Var.t array) ~kv ~pv degree : layout =
     for p = n - 1 downto 0 do
       gfirst.(gid.(dom.(p))) <- p
     done;
-    { groups = Some { gid; dom; gfirst }; plain }
+    let gk = Array.map (fun i -> kv.(i)) dom in
+    let gcum = Array.make (n + 1) 0 in
+    if plain then
+      for p = 0 to n - 1 do
+        gcum.(p + 1) <- gcum.(p) + coef.(dom.(p))
+      done;
+    let gvar = Array.init !ng (fun g -> xv.(dom.(gfirst.(g)))) in
+    let gpos = Array.init !ng (fun g -> positive dom.(gfirst.(g))) in
+    { groups = Some { gid; dom; gfirst; gk; gcum; gvar; gpos }; plain }
 
 (* A term's group: its index when every group is a single term. *)
 let group w i = match w.groups with None -> i | Some g -> g.gid.(i)
@@ -1029,7 +1050,77 @@ let snapshot store t w =
   scratch.max_open <- (if !fits then !mx else max_int);
   !slack
 
-let rec propagate t store = if quiet store t then Propagator.Fixpoint else pass t store
+(* THE GROUPED QUIET CHECK (D-0328). Does [pass] have nothing to do? It returns
+   [Fixpoint] without a pruning exactly when the slack is >= 0 and >= the largest open
+   sum of a group ([snapshot]'s [max_open]). Both numbers are read here group by group,
+   with ONE [Store.get] per group and two binary searches in its thresholds: in a
+   positive group (thresholds descending along [dom]) the falsified terms are the run
+   [k > hi], the open ones [lo < k <= hi] and the satisfied ones [k <= lo]; in a negative
+   group (ascending) the falsified run is [k <= lo], the open one [lo < k <= hi], the
+   satisfied one [k > hi]. So the cost is the number of groups times a logarithm, where
+   [snapshot] reads every term. A learned row resolved from linear rows is a few long
+   ladder runs, read at every wake (D-0328's profiles: 45 to 70 % of the run in
+   [snapshot] under BAGUETTE_PB_ONLY). Only when the layout has groups and is [plain];
+   when it answers [true] it leaves in [scratch] the two numbers a [pass] would have
+   (BAGUETTE_PB_WAKE=slack reads them), and nothing else a [pass] writes is read before
+   the next [pass] rewrites it. Same answers, so the same search and the same proof. *)
+let grouped_quiet store t w =
+  match w.groups with
+  | Some g when w.plain ->
+      let gk = g.gk and gcum = g.gcum in
+      (* The first position in [a, b) whose threshold is [<= v], thresholds descending;
+         and the first whose threshold is [> v], thresholds ascending. Two loops written
+         out rather than one taking a predicate: the closure call was a quarter of the
+         run on tpp (D-0328). *)
+      let first_le_desc a b v =
+        let lo = ref a and hi = ref b in
+        while !lo < !hi do
+          let m = (!lo + !hi) lsr 1 in
+          if Array.unsafe_get gk m <= v then hi := m else lo := m + 1
+        done;
+        !lo
+      in
+      let first_gt_asc a b v =
+        let lo = ref a and hi = ref b in
+        while !lo < !hi do
+          let m = (!lo + !hi) lsr 1 in
+          if Array.unsafe_get gk m > v then hi := m else lo := m + 1
+        done;
+        !lo
+      in
+      let ng = Array.length g.gvar in
+      let slack = ref (-t.degree) and mx = ref 0 in
+      for gi = 0 to ng - 1 do
+        let a = Array.unsafe_get g.gfirst gi and b = Array.unsafe_get g.gfirst (gi + 1) in
+        let d = Store.get store (Array.unsafe_get g.gvar gi) in
+        let lo = d.Domain.lo and hi = d.Domain.hi in
+        let f1, f2 =
+          if Array.unsafe_get g.gpos gi then (first_le_desc a b hi, first_le_desc a b lo)
+          else (first_gt_asc a b lo, first_gt_asc a b hi)
+        in
+        (* [f1, b) is not falsified, [f1, f2) is open *)
+        slack := !slack + (Array.unsafe_get gcum b - Array.unsafe_get gcum f1);
+        let o = Array.unsafe_get gcum f2 - Array.unsafe_get gcum f1 in
+        if o > !mx then mx := o
+      done;
+      if !slack >= 0 && !slack >= !mx then (
+        scratch.last_slack <- !slack;
+        scratch.max_open <- !mx;
+        true)
+      else false
+  | Some _ | None -> false
+
+let rec propagate t store =
+  if quiet store t then Propagator.Fixpoint
+  else if t.degree > 1 && grouped_quiet store t (layout t) then (
+    Debug.check "D-0328: the grouped quiet check agrees with the full snapshot" (fun () ->
+        let w = layout t in
+        let slack = snapshot store t w in
+        slack >= 0
+        && (scratch.n_open = 0
+           || (slack >= scratch.max_open && scratch.max_open < max_int)));
+    Propagator.Fixpoint)
+  else pass t store
 
 (* The pass over the layout (M11-complexity-T3, D-0142): the snapshot F and the slack in
    one walk, then -- only when a term is open -- [effective_all], [mark_forceable], and

@@ -784,6 +784,7 @@ type stats = {
   mutable lo_pb_nojump : int;
       (* ...rows learned whose jump level could not be computed (a value or bit literal,
          or no level below the conflict), so the conflict also learned its clause. *)
+  mutable lo_pb_nojump_lits : int; (* ...of which the row holds a value or bit literal. *)
   mutable lo_pb_declined : int; (* ...rows whose runtime instance was declined, idem. *)
 }
 
@@ -878,6 +879,7 @@ let stats_create () =
     lo_pb_sole = 0;
     lo_pb_nojump = 0;
     lo_pb_declined = 0;
+    lo_pb_nojump_lits = 0;
   }
 
 let stats_learned s = List.rev s.learned_rev
@@ -1021,7 +1023,7 @@ let report_learning s =
        clauses_pruning=%d pb_instances=%d pb_pruning=%d units=%d unit_prunes=%d \
        direct=%d fallback=%d chrono=%d repushed=%d undone=%d pb_rows=%d pb_jumps=%d \
        pb_lower=%d pb_same=%d pb_higher=%d pb_clause_reasons=%d pb_conflict_clauses=%d \
-       pb_ladder_reasons=%d pb_sole=%d pb_nojump=%d pb_declined=%d\n\
+       pb_ladder_reasons=%d pb_sole=%d pb_nojump=%d pb_nojump_lits=%d pb_declined=%d\n\
        %!"
       (if s.cdcl_run then "cdcl" else "dfs")
       s.nodes s.decisions s.conflicts s.n_learned s.lo_resumes s.lo_skipped s.lo_far
@@ -1030,7 +1032,7 @@ let report_learning s =
       s.lo_direct s.lo_fallback s.lo_chrono s.lo_repushed s.lo_undone s.lo_pb_rows
       s.lo_pb_jumps s.lo_pb_lower s.lo_pb_same s.lo_pb_higher s.lo_pb_clause_reasons
       s.lo_pb_conflict_clauses s.lo_pb_ladder_reasons s.lo_pb_sole s.lo_pb_nojump
-      s.lo_pb_declined
+      s.lo_pb_nojump_lits s.lo_pb_declined
 
 (* The node count M1-T36's identity predicts (above [type stats]), widened term by term
    and never relaxed to an inequality, which would stop catching the off-by-one it
@@ -4724,6 +4726,14 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             | Some l -> Some (t, l)
             | None ->
                 stats.lo_pb_nojump <- stats.lo_pb_nojump + 1;
+                if
+                  List.exists
+                    (fun (tm : Learned.term) ->
+                      match tm.Learned.lit.Lit.v with
+                      | Lit.Ge _ -> false
+                      | Lit.Eq _ | Lit.Bit _ -> true)
+                    (Learned.terms t.Pb_analysis.row)
+                then stats.lo_pb_nojump_lits <- stats.lo_pb_nojump_lits + 1;
                 None)
         | Some (_, _, false) ->
             stats.lo_pb_declined <- stats.lo_pb_declined + 1;
