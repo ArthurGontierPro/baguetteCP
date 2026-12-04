@@ -44650,9 +44650,9 @@ became the default. A level below runs with the row as in B.
 - Both modes: B, `ov` and `ef` (`BAGUETTE_CUMULATIVE=overload` and `ef`, the row as in B).
 - Without proof only, for D-0321's information: the one of `d` and `dr` that is not B, `p` and `pr`.
 
-(Amended before any run of `n2`, at 21:25 UTC. The first version also had `pe`, and `d`, `dr`, `p`, `pr` in both
-modes. `n1` finishes about 1.5 runs a minute under 12 at once, because a proved answer waits for its check in its
-slot, so the full list would have kept the node until the next morning. The verdict rule below is unchanged.)
+(Amended before any run of `n2`, at 21:05 UTC. The first version also had `pe`, and `d`, `dr`, `p`, `pr` in both
+modes. The first 21 runs of `n1` took 14 minutes under 12 at once (a proved answer waits for its check in its slot),
+and at that pace the full list would have kept the node until the next morning. The verdict rule below is unchanged.)
 
 The study chooses ONE level L. Among `ov` and `ef` it takes the one whose smaller best-objective share against B over
 the two modes is higher, on a tie the one with more net complete answers against B summed over the two modes, and
