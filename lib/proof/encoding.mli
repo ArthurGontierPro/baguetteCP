@@ -220,6 +220,13 @@ val e2e_copy : t -> copy:string -> orig:string -> unit
 val e2e_flag : t -> var:string -> cake:string -> unit
 val e2e_guard : t -> var:string -> x:string -> at:int -> pos:bool -> unit
 val start_proof : t -> Writer.t -> unit
+
+val at_start_proof : t -> (Writer.t -> unit) -> unit
+(** [at_start_proof t f]: run [f w] at the end of [start_proof t w], after the root lemmas,
+    under every writer (the null one of --no-proof included). Callbacks run in the order
+    they were registered; none registered, nothing runs and no byte moves. Asked by
+    agent-cumul for cumulative's capacity rows derived in the proof (M25-gap-T3 stage 3). *)
+
 val linear_terms_int_lin_le : t -> (int * string) list -> (int * Lit.t) list * int
 val add_int_lin_le : t -> (int * string) list -> int -> int
 val ne_clause_lits : name:string -> decl_lo:int -> decl_hi:int -> int -> Lit.t list

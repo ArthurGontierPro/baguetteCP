@@ -107,10 +107,14 @@ lib/core/       Baguette_core
                             Restarts are the DEFAULT since D-0261 (SPEC 3.4: the free
                             search, `--fixed-search` for the annotation alone): NRestart t
                             unwinds to level t and re-enters that node, no new proof rule.
-                            CDCL loop `Search.cdcl` beside `dfs`: `--cdcl` or
-                            BAGUETTE_CDCL=1, OFF by default (D-0219). With it, `--chrono
-                            T` (BAGUETTE_CHRONO=T) backjumps one level instead of more
-                            than T (chronological backtracking, D-0224)
+                            The CDCL loop `Search.cdcl` beside `dfs` (D-0219) is the FREE
+                            search's default since D-0330: after a conflict the search
+                            jumps back to the learned clause's asserting level; `--no-cdcl`
+                            (BAGUETTE_CDCL=0) and `--fixed-search` keep `dfs`. Behind
+                            switches, off: BAGUETTE_PB_ONLY (one PB analysis over every
+                            reason, its row the only learned constraint, D-0328),
+                            BAGUETTE_JUMP_REUSE (keep the levels the order would redo,
+                            D-0329), `--chrono T` (D-0224)
   restart.ml                WHEN to restart: Luby, geometric, Glucose's LBD average
                             (with a Luby floor), the stable alternation (M10-T2)
   phase.ml                  phase saving: the value a variable was last fixed at,

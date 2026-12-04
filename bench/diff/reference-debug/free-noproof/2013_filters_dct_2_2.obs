@@ -8,46 +8,46 @@ search bits/vars 57 vars
 search bitsrows/lines 114 lines
 search choices/groups 1 groups
 search limit.nodes 1501
-search limit.decisions 1430
-search limit.conflicts 70
-search limit.learned 70
+search limit.decisions 1500
+search limit.conflicts 74
+search limit.learned 74
 search limit.pb-learned 0
-search limit.db 70
-search limit.maxdepth 88
+search limit.db 74
+search limit.maxdepth 57
 search limit.incumbent none
-work limit.props 179622
-work limit.eff 41836
-work limit.contra 70
+work limit.props 209218
+work limit.eff 44109
+work limit.contra 74
 search limit.at node
 search limit.signal none
 search nodes/nodes 1501 nodes
-search decisions/decs 1430 decs
-search conflicts/nodes 70 nodes
-search maxdepth/levels 88 levels
+search decisions/decs 1500 decs
+search conflicts/nodes 74 nodes
+search maxdepth/levels 57 levels
 work exhausted/bool 0 bool 1 if
-search skipped/nodes 1298 nodes
-search learned/cls 70 cls
-work later/asks 126193 asks
-work cites/memos 718 memos
-search convertible/cls 68 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 70 added, 0 evicted, 70 swept, 0 live, 0 duplicate, 70 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 4:70
-search width 7:70
+search skipped/nodes 0 nodes
+search learned/cls 74 cls
+work later/asks 131224 asks
+work cites/memos 0 memos
+search convertible/cls 36 cls
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 74 added, 0 evicted, 74 swept, 0 live, 0 duplicate, 74 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 3:6,4:64,5:4
+search width 5:6,7:68
 search globals/units 0 units
 search glob-prune/prunes 0 prunes
 search glob-confl/confl 0 confl
-search cls-inst/inst 70 inst
+search cls-inst/inst 74 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 3 prunes
+search cls-prune/prunes 184 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 0 lits
 search i-s4-cross/lines 0 lines
-search pb-tried/confl 70 confl
+search pb-tried/confl 74 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 70 confl
+search pb-fallback/confl 74 confl
 search pb-why first fallback reason: no PB row for instance bool_clause
 work pb-whys/recd 64 recd 64 x
 search pb-steps/pivots 0 pivots
@@ -66,25 +66,25 @@ search lvl-assert/confl 0 confl
 search restarts/runs 0 runs
 search unexplored/nodes 0 nodes
 search kept/levels 0 levels
-search activity/bumps 490 bumps
-search phases/vals 41521 vals
-search phase-used/decs 1215 decs
+search activity/bumps 506 bumps
+search phases/vals 43532 vals
+search phase-used/decs 1283 decs
 search opt-phase/decs 0 decs
 search opt-lns/nbhds 0 nbhds
-work int_lin_le_reif/inst 2368 inst 98.3 runs/node 27.07 eff/node
-work bool_clause/inst 592 inst 17.1 runs/node 0.25 eff/node
-work int_lin_le/inst 88 inst 4.0 runs/node 0.52 eff/node
-work array_int_maximum/inst 1 inst 0.2 runs/node 0.02 eff/node
-work learned_clause/inst 70 inst 0.1 runs/node 0.00 eff/node
-work props/runs 179622 runs
-work eff/runs 41836 runs
-work contra/runs 70 runs
+work int_lin_le_reif/inst 2368 inst 115.4 runs/node 28.19 eff/node
+work bool_clause/inst 592 inst 18.6 runs/node 0.23 eff/node
+work int_lin_le/inst 88 inst 4.9 runs/node 0.82 eff/node
+work array_int_maximum/inst 1 inst 0.3 runs/node 0.02 eff/node
+work learned_clause/inst 74 inst 0.2 runs/node 0.12 eff/node
+work props/runs 209218 runs
+work eff/runs 44109 runs
+work contra/runs 74 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 125720 wakes
+work wakes/wakes 155684 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 806 wakes
-work advised/wakes 5 wakes
-work seeded/runs 96523 runs
-work skipped/slots 4526062 slots
+work vetoed/wakes 1251 wakes
+work advised/wakes 325 wakes
+work seeded/runs 83544 runs
+work skipped/slots 4770063 slots
 search no-proof/bool 1 bool

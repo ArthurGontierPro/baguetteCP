@@ -141,6 +141,9 @@ type options = {
          [default_proof_prefix] of the model when it was not given *)
   proof_note : bool; (* M9-no-proof-T5: say on stderr where the proof went (MiniZinc) *)
   proof_comments : bool;
+  full_proof : bool;
+      (* --full-proof (D-0323): the proof keeps every line the search wrote, those of a
+         satisfiable answer included, as BAGUETTE_SAT_PROOF=full does *)
   all_solutions : bool;
   time : bool;
   stats : bool;
@@ -223,7 +226,7 @@ let exit_write = 6
 let usage () =
   prerr_endline
     "usage: baguette MODEL.fzn|MODEL.scp [--proof PREFIX | --no-proof] \
-     [--proof-comments] [--all] [--time] [--stats] [--max-order-width N] \
+     [--proof-comments] [--full-proof] [--all] [--time] [--stats] [--max-order-width N] \
      [--max-direct-values N] [--width-warn N] [--max-encoding-clauses N] [--max-heap-mb \
      N] [--bits-above W] [--time-limit S] [--fixed-search] [--restarts POLICY] \
      [--phase-saving] [--search ORDER] [--reuse-trail] [--cdcl] [--chrono T] [-a] [-i] \
@@ -292,6 +295,15 @@ let usage () =
   prerr_endline
     "                    linear row its integer form (`* x + y <= 2005`). Row ids";
   prerr_endline "                    and the header's counts do not move. Off by default.";
+  prerr_endline
+    "  --full-proof      (D-0323) keep every derivation line in the proof, those of a";
+  prerr_endline
+    "                    satisfiable answer included: by default the proof of a SAT";
+  prerr_endline
+    "                    answer to a satisfaction model holds its solution alone";
+  prerr_endline
+    "                    (D-0313). For debugging or analysing a derivation. The same";
+  prerr_endline "                    as BAGUETTE_SAT_PROOF=full; refused with --no-proof.";
   prerr_endline
     "  --all             on an optimisation model, every improving solution (printed";
   prerr_endline
@@ -422,12 +434,17 @@ let usage () =
     "                    whose decision still outscores every unfixed variable";
   prerr_endline "                    (partial restarts, van der Tak et al. 2011).";
   prerr_endline
-    "  --cdcl            (M19-config-T10, D-0219) opt-in: the CDCL loop instead of the";
+    "  --cdcl            (M19-config-T10, D-0219, D-0328) the CDCL loop: learn the 1UIP";
   prerr_endline
-    "                    default depth-first search: learn the 1UIP clause, backjump";
+    "                    clause, backjump to its asserting level and let it propagate";
   prerr_endline
-    "                    to its asserting level and let it propagate there. Same as";
-  prerr_endline "                    BAGUETTE_CDCL=1.";
+    "                    there. The DEFAULT of the free search since D-0328; with";
+  prerr_endline
+    "                    --fixed-search it has to be asked. Same as BAGUETTE_CDCL=1.";
+  prerr_endline
+    "  --no-cdcl         (D-0328) the depth-first search that goes back one level after";
+  prerr_endline
+    "                    a conflict, the default before D-0328. Same as BAGUETTE_CDCL=0.";
   prerr_endline
     "  --chrono T        (M19-config-T11, D-0224) with --cdcl: a backjump that would";
   prerr_endline
@@ -586,8 +603,10 @@ let usage () =
   prerr_endline
     "                    cut from the file at the end. full: every line, as before, to";
   prerr_endline
-    "                    debug a derivation. Optimisation, UNSAT, a stopped run and --e2e";
-  prerr_endline "                    always write the full proof.";
+    "                    debug a derivation, as --full-proof on the command line.";
+  prerr_endline
+    "                    Optimisation, UNSAT, a stopped run and --e2e always write the";
+  prerr_endline "                    full proof.";
   prerr_endline
     "  BAGUETTE_MINIMISE=off|root|local|rec|rec-nofilter  which minimisation rules";
   prerr_endline "                    trim a learned clause (D-0241). Default off.";
@@ -745,8 +764,8 @@ let default_proof_prefix model =
    A measurement run whose flag was silently not in force compares the default against
    itself and reads as "no change"; CLAUDE.md records that trap twice (a before/after
    that used the same binary on both sides). The same rule holds for the
-   contradictions checked after the loop: --no-proof with --proof, --chrono without
-   --cdcl, --e2e without --proof.
+   contradictions checked after the loop: --no-proof with --proof or with --full-proof,
+   --chrono without --cdcl, --e2e without --proof.
 
    THE TABLE (M22-review-T10, D-0295). Every option is one entry of [cli_options]: its
    names, its arity ([Flag], or [Value] taking the next word), what it does with the
@@ -769,6 +788,7 @@ type cli = {
   mutable c_model : string option;
   mutable c_proof_prefix : string option;
   mutable c_proof_comments : bool;
+  mutable c_full_proof : bool;
   mutable c_all_solutions : bool;
   mutable c_time : bool;
   mutable c_stats : bool;
@@ -779,6 +799,9 @@ type cli = {
   mutable c_search : Search.search_mode;
   mutable c_reuse_trail : bool;
   mutable c_cdcl : bool;
+  mutable c_cdcl_given : bool;
+      (* --cdcl, --no-cdcl or BAGUETTE_CDCL said which loop: the free search's default
+         (the CDCL loop since D-0328) does not override it. *)
   mutable c_chrono : int option;
   (* [c_restarts_given] and [c_search_given] let the default search fill only what was
      not asked for explicitly, in either order on the command line (M7-T32, D-0261). *)
@@ -835,6 +858,11 @@ let cli_options =
     value [ "--proof" ] (fun c v -> c.c_proof_prefix <- Some v);
     flag [ "--no-proof" ] (fun c -> c.c_no_proof <- true);
     flag [ "--proof-comments" ] (fun c -> c.c_proof_comments <- true);
+    {
+      names = [ "--full-proof" ];
+      arity = Flag (fun c -> c.c_full_proof <- true);
+      env = Some "BAGUETTE_SAT_PROOF";
+    };
     flag [ "--e2e" ] (fun c -> c.c_e2e <- true);
     flag [ "--all" ] (fun c -> c.c_all_solutions <- true);
     flag [ "--time" ] (fun c -> c.c_time <- true);
@@ -894,9 +922,16 @@ let cli_options =
     flag [ "--reuse-trail" ] (fun c -> c.c_reuse_trail <- true);
     {
       names = [ "--cdcl" ];
-      arity = Flag (fun c -> c.c_cdcl <- true);
+      arity =
+        Flag
+          (fun c ->
+            c.c_cdcl <- true;
+            c.c_cdcl_given <- true);
       env = Some "BAGUETTE_CDCL";
     };
+    flag [ "--no-cdcl" ] (fun c ->
+        c.c_cdcl <- false;
+        c.c_cdcl_given <- true);
     value ~env:"BAGUETTE_CHRONO" [ "--chrono" ] (fun c v ->
         match int_of_string_opt v with
         | Some t when t >= 0 -> c.c_chrono <- Some t
@@ -945,6 +980,7 @@ let parse_args argv =
       c_model = None;
       c_proof_prefix = None;
       c_proof_comments = false;
+      c_full_proof = false;
       c_all_solutions = false;
       c_time = false;
       c_stats = false;
@@ -955,6 +991,10 @@ let parse_args argv =
       c_search = Search.Annotated;
       c_reuse_trail = false;
       c_cdcl = Search.default_config.Search.cdcl;
+      c_cdcl_given =
+        (match Sys.getenv_opt "BAGUETTE_CDCL" with
+        | None | Some "" -> false
+        | Some _ -> true);
       c_chrono = Search.default_config.Search.chrono;
       c_restarts_given = false;
       c_search_given = false;
@@ -1012,7 +1052,11 @@ let parse_args argv =
         (match Restart.of_string "luby" with
         | Ok p -> p
         | Error msg -> failwith ("Restart.of_string \"luby\": " ^ msg));
-    c.c_phase_saving <- true);
+    c.c_phase_saving <- true;
+    (* D-0328: the free search jumps back as far as the learned constraint allows (the
+       CDCL loop). --no-cdcl, or BAGUETTE_CDCL=0, keeps the depth-first search that goes
+       back one level; --fixed-search keeps it too, unless --cdcl is given. *)
+    if not c.c_cdcl_given then c.c_cdcl <- true);
   (* --chrono sets a threshold of the CDCL loop (M19-config-T11, D-0224). Under the
      default search it would be silently ignored, so it is refused. *)
   if c.c_chrono <> None && not c.c_cdcl then (
@@ -1027,6 +1071,11 @@ let parse_args argv =
     prerr_endline
       "baguette: --no-proof and --proof PREFIX contradict each other: one asks for no \
        proof and the other for where to write it. Give one of them.";
+    exit exit_usage);
+  if c.c_no_proof && c.c_full_proof then (
+    prerr_endline
+      "baguette: --no-proof and --full-proof contradict each other: one asks for no \
+       proof and the other for every line of it. Give one of them.";
     exit exit_usage);
   if c.c_e2e && c.c_proof_prefix = None then (
     prerr_endline
@@ -1048,6 +1097,7 @@ let parse_args argv =
         proof_prefix;
         proof_note;
         proof_comments = c.c_proof_comments;
+        full_proof = c.c_full_proof;
         all_solutions = c.c_all_solutions;
         time = c.c_time;
         stats = c.c_stats;
@@ -1348,8 +1398,9 @@ let open_proof_channel opts =
    conclusion ([Writer.solution_only]), because `conclusion SAT` is checked against the
    solution alone. `full`: every line the search wrote, as before D-0313, for debugging a
    derivation on a model that happens to be satisfiable. Anything else fails with exit
-   2. Under --e2e the proof is always full: it is checked against cake_pb_cp's .opb through
-   the prefix that derives baguette's rows from it. *)
+   2, even beside --full-proof, which is `full` on the command line (D-0323) and wins over
+   the variable's `solution`. Under --e2e the proof is always full: it is checked against
+   cake_pb_cp's .opb through the prefix that derives baguette's rows from it. *)
 let sat_proof_solution_only () =
   match Sys.getenv_opt "BAGUETTE_SAT_PROOF" with
   | None | Some "solution" -> true
@@ -2331,8 +2382,12 @@ let solve opts (m : Model.t) =
         if opts.no_proof then Baguette_core.Explanation.set_hashcons false;
         (* D-0313: the proof of a SAT answer is cut back to its solution. Only
            [Search.solve] concludes [Sat], so an optimisation, a refutation and a stopped
-           run are untouched. *)
-        if (not opts.no_proof) && (not opts.e2e) && sat_proof_solution_only () then
+           run are untouched. --full-proof keeps it whole (D-0323); the variable is read
+           first, so a value that is not a setting is refused beside the flag too. *)
+        if
+          (not opts.no_proof) && (not opts.e2e) && sat_proof_solution_only ()
+          && not opts.full_proof
+        then
           Writer.solution_only writer ~truncate:(fun n ->
               match Unix.ftruncate (Unix.descr_of_out_channel proof_oc) n with
               | () -> true

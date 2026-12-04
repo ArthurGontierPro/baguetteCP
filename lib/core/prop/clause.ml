@@ -634,6 +634,7 @@ module Learned_clause = struct
     {
       Propagator.ask = (fun store v -> ask t store v);
       watched = Some (fun () -> watched t ());
+      watch_set = None;
     }
 
   (* [rewatch] after a run [Pb.quiet] answered, from what its walk found instead of a

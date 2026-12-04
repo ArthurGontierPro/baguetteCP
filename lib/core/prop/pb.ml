@@ -242,12 +242,28 @@ type status = Sat_lit | Unsat_lit | Open
                  strongest threshold first (the largest [k] in a positive group, the
                  smallest in a negative one), ties by term index;
        [gfirst]  group [g] is [dom.(gfirst.(g))] .. [dom.(gfirst.(g + 1) - 1)].
+       [gk]      the threshold of the term at each position of [dom] (D-0328);
+       [gcum]    the coefficients summed along [dom]: [gcum.(p)] is the sum over positions
+                 [0 .. p - 1], so a run of positions is two reads (D-0328);
+       [gvar]    each group's variable, and [gpos] its polarity (D-0328).
 
    The working memory of a pass is not here but in [scratch] below, shared by every row:
    see the header's "The pass's working memory is not state". *)
-type groups = { gid : int array; dom : int array; gfirst : int array }
-type layout = { groups : groups option; plain : bool }
+type groups = {
+  gid : int array;
+  dom : int array;
+  gfirst : int array;
+  gk : int array;
+  gcum : int array;
+  gvar : Var.t array;
+  gpos : bool array;
+}
 
+type layout = { groups : groups option; plain : bool; cbound : int }
+
+(* [cbound] (D-0328) bounds every [max_open] a [snapshot] of this row can find: the largest
+   coefficient when no two terms share a group, else the largest total of a group;
+   [max_int] when the row is not [plain]. *)
 (* [plain] says that no partial sum of the slack can overflow ([-degree] plus any subset
    of the coefficients, all of which are >= 1), so [snapshot] adds with [+] where
    [Checked.add] could never have raised (M20-pernode-T4, D-0208). False when the whole
@@ -276,7 +292,12 @@ let layout_of ~coef ~(xv : Var.t array) ~kv ~pv degree : layout =
         gid.(i) <- !ng;
         incr ng
   done;
-  if !ng = n then { groups = None; plain }
+  if !ng = n then
+    {
+      groups = None;
+      plain;
+      cbound = (if plain then Array.fold_left Int.max 0 coef else max_int);
+    }
   else
     let dominance i j =
       let c = Int.compare gid.(i) gid.(j) in
@@ -292,7 +313,25 @@ let layout_of ~coef ~(xv : Var.t array) ~kv ~pv degree : layout =
     for p = n - 1 downto 0 do
       gfirst.(gid.(dom.(p))) <- p
     done;
-    { groups = Some { gid; dom; gfirst }; plain }
+    let gk = Array.map (fun i -> kv.(i)) dom in
+    let gcum = Array.make (n + 1) 0 in
+    if plain then
+      for p = 0 to n - 1 do
+        gcum.(p + 1) <- gcum.(p) + coef.(dom.(p))
+      done;
+    let gvar = Array.init !ng (fun g -> xv.(dom.(gfirst.(g)))) in
+    let gpos = Array.init !ng (fun g -> positive dom.(gfirst.(g))) in
+    let cbound =
+      if not plain then max_int
+      else
+        let m = ref 0 in
+        for g = 0 to !ng - 1 do
+          let tot = gcum.(gfirst.(g + 1)) - gcum.(gfirst.(g)) in
+          if tot > !m then m := tot
+        done;
+        !m
+    in
+    { groups = Some { gid; dom; gfirst; gk; gcum; gvar; gpos }; plain; cbound }
 
 (* A term's group: its index when every group is a single term. *)
 let group w i = match w.groups with None -> i | Some g -> g.gid.(i)
@@ -473,7 +512,7 @@ let interned_lit (names : string array) x positive =
 
 (* Rules 3 and 4: the placeholders, physically unique, and the accessors. *)
 let unbuilt = Explanation.fresh_clause []
-let no_layout = { groups = None; plain = false }
+let no_layout = { groups = None; plain = false; cbound = max_int }
 
 let expl_all t =
   if t.expl_all != unbuilt then t.expl_all
@@ -1029,7 +1068,127 @@ let snapshot store t w =
   scratch.max_open <- (if !fits then !mx else max_int);
   !slack
 
-let rec propagate t store = if quiet store t then Propagator.Fixpoint else pass t store
+(* THE GROUPED QUIET CHECK (D-0328). Does [pass] have nothing to do? It returns
+   [Fixpoint] without a pruning exactly when the slack is >= 0 and >= the largest open
+   sum of a group ([snapshot]'s [max_open]). Both numbers are read here group by group,
+   with ONE [Store.get] per group and two binary searches in its thresholds: in a
+   positive group (thresholds descending along [dom]) the falsified terms are the run
+   [k > hi], the open ones [lo < k <= hi] and the satisfied ones [k <= lo]; in a negative
+   group (ascending) the falsified run is [k <= lo], the open one [lo < k <= hi], the
+   satisfied one [k > hi]. So the cost is the number of groups times a logarithm, where
+   [snapshot] reads every term. A learned row resolved from linear rows is a few long
+   ladder runs, read at every wake (D-0328's profiles: 45 to 70 % of the run in
+   [snapshot] under BAGUETTE_PB_ONLY). Only when the layout has groups and is [plain];
+   when it answers [true] it leaves in [scratch] the two numbers a [pass] would have
+   (BAGUETTE_PB_WAKE=slack reads them), and nothing else a [pass] writes is read before
+   the next [pass] rewrites it. Same answers, so the same search and the same proof. *)
+let grouped_quiet store t w =
+  match w.groups with
+  | Some g when w.plain ->
+      let gk = g.gk and gcum = g.gcum in
+      (* The first position in [a, b) whose threshold is [<= v], thresholds descending;
+         and the first whose threshold is [> v], thresholds ascending. Two loops written
+         out rather than one taking a predicate: the closure call was a quarter of the
+         run on tpp (D-0328). *)
+      let first_le_desc a b v =
+        let lo = ref a and hi = ref b in
+        while !lo < !hi do
+          let m = (!lo + !hi) lsr 1 in
+          if Array.unsafe_get gk m <= v then hi := m else lo := m + 1
+        done;
+        !lo
+      in
+      let first_gt_asc a b v =
+        let lo = ref a and hi = ref b in
+        while !lo < !hi do
+          let m = (!lo + !hi) lsr 1 in
+          if Array.unsafe_get gk m > v then hi := m else lo := m + 1
+        done;
+        !lo
+      in
+      let ng = Array.length g.gvar in
+      let slack = ref (-t.degree) and mx = ref 0 in
+      for gi = 0 to ng - 1 do
+        let a = Array.unsafe_get g.gfirst gi and b = Array.unsafe_get g.gfirst (gi + 1) in
+        let d = Store.get store (Array.unsafe_get g.gvar gi) in
+        let lo = d.Domain.lo and hi = d.Domain.hi in
+        let f1, f2 =
+          if Array.unsafe_get g.gpos gi then (first_le_desc a b hi, first_le_desc a b lo)
+          else (first_gt_asc a b lo, first_gt_asc a b hi)
+        in
+        (* [f1, b) is not falsified, [f1, f2) is open *)
+        slack := !slack + (Array.unsafe_get gcum b - Array.unsafe_get gcum f1);
+        let o = Array.unsafe_get gcum f2 - Array.unsafe_get gcum f1 in
+        if o > !mx then mx := o
+      done;
+      if !slack >= 0 && !slack >= !mx then (
+        scratch.last_slack <- !slack;
+        scratch.max_open <- !mx;
+        true)
+      else false
+  | Some _ | None -> false
+
+(* THE EARLY-EXIT QUIET CHECK (D-0328), the watched-literal idea for a PB row: [pass]
+   does nothing as soon as the slack is >= [max_open], and [max_open <= cbound], so
+   non-false terms summing to [degree + cbound] already prove it, whatever the other
+   terms are. The terms are read from where the last such proof found its first non-false
+   term ([t.scan.f1], which only a degree-1 row's [quiet] uses otherwise), round the row,
+   until the sum is reached (quiet) or every term was read (not quiet: [pass] reads them
+   again). On a row far from propagating, which is most wakes of a learned row, a handful
+   of reads. Under the default wake only: BAGUETTE_PB_WAKE=slack reads a [pass]'s slack in
+   [scratch], which this check does not compute. Same answers as [pass], so the same
+   search and proof. Only on a row WITHOUT groups: a row with long ladder runs reads its
+   falsified runs before reaching the sum, and [grouped_quiet] answers it in a logarithm
+   per group (tpp_7_3_20_1: 41 s with the grouped check alone, 71 s with this one first). *)
+let quick_enabled =
+  match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
+  | None | Some ("" | "all" | "watch") -> true
+  | _ -> false
+
+let quick_quiet store t w =
+  quick_enabled && w.plain && w.cbound < max_int && w.groups = None
+  && t.degree <= max_int - w.cbound
+  &&
+  let target = t.degree + w.cbound and n = t.n_terms in
+  let s0 = t.scan.f1 in
+  let s0 = if s0 >= 0 && s0 < n then s0 else 0 in
+  let sum = ref 0 and i = ref s0 and cnt = ref 0 and first = ref (-1) in
+  while !sum < target && !cnt < n do
+    let j = !i in
+    if not (falsified_at store t j) then (
+      if !first < 0 then first := j;
+      sum := !sum + Array.unsafe_get t.coef j);
+    incr cnt;
+    i := if j + 1 = n then 0 else j + 1
+  done;
+  if !sum >= target then (
+    t.scan.f1 <- !first;
+    (* The slack is not known here, only bounded: BAGUETTE_PB_WAKE=slack's [settle] must
+       not read the last [pass]'s, so [max_open] says "unknown" (D-0300's I-P7 test). *)
+    scratch.max_open <- max_int;
+    true)
+  else false
+
+let rec propagate t store =
+  if quiet store t then Propagator.Fixpoint
+  else if t.degree > 1 && quick_quiet store t (layout t) then (
+    Debug.check "D-0328: the early-exit quiet check agrees with the full snapshot"
+      (fun () ->
+        let w = layout t in
+        let slack = snapshot store t w in
+        slack >= 0
+        && (scratch.n_open = 0
+           || (slack >= scratch.max_open && scratch.max_open < max_int)));
+    Propagator.Fixpoint)
+  else if t.degree > 1 && grouped_quiet store t (layout t) then (
+    Debug.check "D-0328: the grouped quiet check agrees with the full snapshot" (fun () ->
+        let w = layout t in
+        let slack = snapshot store t w in
+        slack >= 0
+        && (scratch.n_open = 0
+           || (slack >= scratch.max_open && scratch.max_open < max_int)));
+    Propagator.Fixpoint)
+  else pass t store
 
 (* The pass over the layout (M11-complexity-T3, D-0142): the snapshot F and the slack in
    one walk, then -- only when a term is open -- [effective_all], [mark_forceable], and
@@ -1240,7 +1399,7 @@ let falsified_since store t ~upto v =
   in
   go 0
 
-type wake = Wake_all | Wake_false | Wake_new | Wake_slack
+type wake = Wake_all | Wake_false | Wake_new | Wake_slack | Wake_watch
 
 let wake_mode =
   match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
@@ -1248,10 +1407,12 @@ let wake_mode =
   | Some "false" -> Wake_false
   | Some "new" -> Wake_new
   | Some "slack" -> Wake_slack
+  | Some "watch" -> Wake_watch
   | Some s ->
       prerr_endline
         (Printf.sprintf
-           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false, new or slack."
+           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false, new, slack \
+            or watch."
            s);
       exit 2
 
@@ -1269,7 +1430,8 @@ let () =
           | Wake_all -> "all"
           | Wake_false -> "false"
           | Wake_new -> "new"
-          | Wake_slack -> "slack")
+          | Wake_slack -> "slack"
+          | Wake_watch -> "watch")
           Counters.c.pb_asks Counters.c.pb_asks_false Counters.c.pb_asks_new)
 
 (* ------------------------------------------------------------------ the index *)
@@ -1541,7 +1703,7 @@ module Learned_pb_since = struct
         | Propagator.Conflict _ as r ->
             s.last <- None;
             r)
-    | Wake_all | Wake_false | Wake_new ->
+    | Wake_all | Wake_false | Wake_new | Wake_watch ->
         s.last <- Some (Store.history store);
         propagate s.row store
 end
@@ -1648,19 +1810,235 @@ let since_advisor s : Propagator.advisor =
       let n = f && since_new store s v in
       if n then Counters.c.pb_asks_new <- Counters.c.pb_asks_new + 1;
       match wake_mode with
-      | Wake_all -> true
+      | Wake_all | Wake_watch -> true
       | Wake_false -> f
       | Wake_new -> n
       | Wake_slack -> since_slack store s v)
     else
       match wake_mode with
-      | Wake_all -> true
+      | Wake_all | Wake_watch -> true
       | Wake_false -> false_now store s v
       | Wake_new -> since_new store s v
       | Wake_slack -> since_slack store s v
   in
-  { Propagator.ask; watched = None }
+  { Propagator.ask; watched = None; watch_set = None }
 
 (* Whether [Learned.pb_instance] packs [Learned_pb_since] with [since_advisor] (the switch
    or the diagnosis) or [Learned_pb] with the engine's default. *)
-let since_wanted = wake_diag || wake_mode <> Wake_all
+let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watch)
+
+(* ------------------------------------------------------------------------------------
+   WATCHED PROPAGATION of a learned row (D-0328), BAGUETTE_PB_WAKE=watch.
+
+   The row WATCHES a set of its terms and the engine asks it only on the slots that can
+   falsify one of them ([Propagator.inst_watch_set]): `x >= k` is falsified by an upper
+   bound move ([Propagator.watch_hi]), `x <= k - 1` by a lower one ([watch_lo]).
+
+   THE RULE. After every run the watches are chosen again. With [target = degree +
+   cbound] ([cbound] bounds every open group sum a [snapshot] can find), the row scans
+   its terms from where the last scan found its first non-false one, round the row, and
+   watches non-false terms until their coefficients reach [target]. When the non-false
+   terms cannot reach it, it watches EVERY term, false ones included.
+
+   WHY I-P7 HOLDS (the advisor declines only when a run would do nothing). The advisor
+   says yes to a change of [v] iff a watched term on [v] is false now. (a) Watches that
+   reach [target]: while no watched term is falsified, the slack is at least the watched
+   sum minus the degree, at least [cbound], at least every open group sum, so [pass]
+   does nothing ([pass]'s own exit), whatever the unwatched terms do. (b) Every term
+   watched: a declined change falsified no term since the last run, which left the row at
+   its own fixpoint ([propagate] reruns itself while it moves something), and a run whose
+   falsified set has not grown does nothing. A backtrack only un-falsifies terms: in (a)
+   the watched sum can only grow; in (b) everything is watched; and a row that ran above
+   the level the search goes back to is in a state that held at that level, which the
+   engine's re-seeding after a backtrack covers as it does for a learned clause. Under
+   BAGUETTE_DEBUG the engine checks the claim after every run and runs every declined
+   wake ([Engine.check_declined]).
+
+   Same answers as the default wake, so the same deductions; the ORDER in which the
+   engine runs instances can differ (a row is no longer queued on every change), hence
+   other trees and proofs. A switch. *)
+type wstate = {
+  wrow : t;
+  mutable wterms : int array;  (** the watched terms, by index *)
+  mutable wslots : Propagator.watch array;  (** their slots, as the engine wants them *)
+  mutable wpartial : bool;
+      (** the watched NON-FALSE terms reached [target] at the last choice (case (a)) *)
+  mutable wnf : int;  (** in case (b), how many watched terms were non-false then *)
+  wdistinct : Propagator.watch array;
+      (** the row's distinct slots, sorted: the engine wants a SORTED, DISTINCT set *)
+  wslot_ix : int array;  (** term -> the index of its slot in [wdistinct] *)
+  wmark : Bytes.t;  (** scratch over [wdistinct], all zero between calls *)
+}
+
+let watch_wanted = wake_mode = Wake_watch
+
+let slot_of t i =
+  if positive_at t i then Propagator.watch_hi (Array.unsafe_get t.xv i)
+  else Propagator.watch_lo (Array.unsafe_get t.xv i)
+
+(* The watched terms [ts] and their slots, sorted and distinct, by marking the slot
+   indices of [ts] and reading the marks in order: no sort, the engine none either. *)
+let set_watches s ts =
+  s.wterms <- ts;
+  let m = s.wmark in
+  let c = ref 0 in
+  Array.iter
+    (fun i ->
+      let k = Array.unsafe_get s.wslot_ix i in
+      if Bytes.unsafe_get m k = '\000' then (
+        Bytes.unsafe_set m k '\001';
+        incr c))
+    ts;
+  let out = Array.make !c 0 and j = ref 0 in
+  Array.iteri
+    (fun k sl ->
+      if Bytes.unsafe_get m k <> '\000' then (
+        Bytes.unsafe_set m k '\000';
+        Array.unsafe_set out !j sl;
+        incr j))
+    s.wdistinct;
+  s.wslots <- out
+
+(* The trail position at which term [i], false now, became false. *)
+let false_pos store t i =
+  let v = Array.unsafe_get t.xv i and k = Array.unsafe_get t.kv i in
+  if positive_at t i then Store.var_support store v ~is_lower:false ~value:(k - 1)
+  else Store.var_support store v ~is_lower:true ~value:k
+
+(* The watches after a run, INCREMENTALLY: kept as they are while they still prove what
+   they proved ((a): their non-false coefficients reach [target]; (b): none of them was
+   falsified since, counted by [wnf]); otherwise chosen again. (a) the non-false watched
+   terms first, then other non-false terms from the last scan's start, round the row,
+   until [target]. (b) when the non-false terms cannot reach it: every non-false term,
+   then the false terms LATEST FALSIFIED FIRST until the watched coefficients reach
+   [target] (or every term). A false term left unwatched was falsified before every
+   watched false one, so a backtrack that makes it non-false makes them all non-false,
+   and the watched non-false sum is then the whole watched sum, at least [target]: case
+   (a) holds again, as a clause's two watches hold after a backtrack (Clause.Learned_clause,
+   [rewatch]). *)
+let rewatch_set s store =
+  let t = s.wrow in
+  let w = layout t in
+  let n = t.n_terms in
+  let nonfalse_watched () =
+    let c = ref 0 and sum = ref 0 in
+    Array.iter
+      (fun i ->
+        if not (falsified_at store t i) then (
+          incr c;
+          sum := !sum + Array.unsafe_get t.coef i))
+      s.wterms;
+    (!c, !sum)
+  in
+  if (not w.plain) || w.cbound = max_int || t.degree > max_int - w.cbound then (
+    if Array.length s.wterms <> n then set_watches s (Array.init n Fun.id);
+    s.wpartial <- false)
+  else
+    let target = t.degree + w.cbound in
+    let c, sum0 = nonfalse_watched () in
+    if (s.wpartial && sum0 >= target) || ((not s.wpartial) && c = s.wnf) then ()
+    else
+      let mark = Bytes.make n '\000' in
+      let picked = ref [] and sum = ref 0 in
+      Array.iter
+        (fun i ->
+          if not (falsified_at store t i) then (
+            Bytes.unsafe_set mark i '\001';
+            picked := i :: !picked;
+            sum := !sum + Array.unsafe_get t.coef i))
+        s.wterms;
+      let s0 = t.scan.f1 in
+      let s0 = if s0 >= 0 && s0 < n then s0 else 0 in
+      let i = ref s0 and cnt = ref 0 in
+      while !sum < target && !cnt < n do
+        let j = !i in
+        if Bytes.unsafe_get mark j = '\000' && not (falsified_at store t j) then (
+          Bytes.unsafe_set mark j '\001';
+          picked := j :: !picked;
+          sum := !sum + Array.unsafe_get t.coef j);
+        incr cnt;
+        i := if j + 1 = n then 0 else j + 1
+      done;
+      if !sum >= target then (
+        set_watches s (Array.of_list !picked);
+        s.wpartial <- true)
+      else
+        (* (b): every non-false term is picked (the scan went round the row) *)
+        let nf = List.length !picked in
+        let falses = ref [] in
+        for j = 0 to n - 1 do
+          if Bytes.unsafe_get mark j = '\000' then
+            falses := (false_pos store t j, j) :: !falses
+        done;
+        let falses = List.sort (fun (p, _) (q, _) -> Int.compare q p) !falses in
+        let total = ref !sum and acc = ref !picked in
+        List.iter
+          (fun (_, j) ->
+            if !total < target then (
+              acc := j :: !acc;
+              total := !total + Array.unsafe_get t.coef j))
+          falses;
+        set_watches s (Array.of_list !acc);
+        s.wpartial <- false;
+        s.wnf <- nf
+
+module Learned_pb_watch = struct
+  type t = wstate
+
+  let name = Learned_pb.name
+  let consistency = consistency
+  let vars s = vars s.wrow
+
+  let propagate s store =
+    let r = propagate s.wrow store in
+    rewatch_set s store;
+    r
+end
+
+let watch_of row =
+  let n = row.n_terms in
+  let all = Array.init n (fun i -> slot_of row i) in
+  let sorted = Array.copy all in
+  Array.sort Int.compare sorted;
+  let distinct =
+    let l = ref [] in
+    Array.iteri (fun i x -> if i = 0 || x <> sorted.(i - 1) then l := x :: !l) sorted;
+    Array.of_list (List.rev !l)
+  in
+  let ix x =
+    let lo = ref 0 and hi = ref (Array.length distinct - 1) in
+    while !lo < !hi do
+      let m = (!lo + !hi) lsr 1 in
+      if distinct.(m) < x then lo := m + 1 else hi := m
+    done;
+    !lo
+  in
+  let s =
+    {
+      wrow = row;
+      wterms = [||];
+      wslots = [||];
+      wpartial = false;
+      wnf = -1;
+      wdistinct = distinct;
+      wslot_ix = Array.map ix all;
+      wmark = Bytes.make (Array.length distinct) '\000';
+    }
+  in
+  set_watches s (Array.init n Fun.id);
+  s
+
+(* The advisor of a row packed as [Learned_pb_watch]: a change of [v] is wanted iff a
+   watched term on [v] is false now. *)
+let watch_advisor s : Propagator.advisor =
+  let ask store v =
+    let t = s.wrow and ts = s.wterms in
+    let r = ref false and k = ref 0 in
+    while (not !r) && !k < Array.length ts do
+      let i = Array.unsafe_get ts !k in
+      if Var.equal (Array.unsafe_get t.xv i) v && falsified_at store t i then r := true;
+      incr k
+    done;
+    !r
+  in
+  { Propagator.ask; watched = None; watch_set = Some (fun () -> s.wslots) }

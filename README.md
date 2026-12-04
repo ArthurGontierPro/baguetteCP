@@ -202,10 +202,17 @@ baguette model.fzn --proof out              # solve, write the proof as out.opb 
 veripb out.opb out.pbp                      # verify
 baguette model.fzn --fixed-search           # the fixed search: the model's annotation, no restarts
 baguette model.fzn --no-proof               # solve without a proof (the answer is unverified)
+baguette model.fzn --full-proof             # keep every derivation line, a SAT answer's too
 ```
 
 Every run writes its proof and keeps it. Without `--proof` the two files are named after the
 model and go in the current directory, replacing those of an earlier run of the same model.
+
+The proof of a satisfiable answer to a satisfaction problem holds its solution and no
+derivation, because the checker judges that claim against the solution and the model alone
+(D-0313). `--full-proof` keeps every line the search wrote, those of a satisfiable answer
+included, for debugging or analysing a derivation (D-0323). It is the same as
+`BAGUETTE_SAT_PROOF=full`. Refutations and optimisations always keep their whole derivation.
 
 `baguette --help` lists every option.
 

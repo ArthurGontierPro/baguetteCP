@@ -481,4 +481,5 @@ let advisor =
   {
     Propagator.ask = (fun store v -> Domain.is_fixed (Store.get store v));
     watched = None;
+    watch_set = None;
   }
