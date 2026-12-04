@@ -88,6 +88,20 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   `Pb.snapshot`, `Store.get`) about 45 %, every pass reads every term; the analysis 118 eliminations a conflict with
   rows of 336 terms on average. Probe `/scratch/arthur/cdcl/probe1` (40 held-out instances, 120 s, no proof,
   binary `bin/main-B2.exe` md5 51a3a726): see its summary.txt.
+- 2026-12-04 17:45. The two changes are decided apart (D-0328 section 3): the jump (`--cdcl` as it is, clause plus
+  the PB row beside it) is measured now on the 400 held-out instances, campaign `/scratch/arthur/cdcl/e1` (arms D, Db,
+  L, both modes, binary `bin/main-E1.exe` md5 36066a91 = commit cf222a11, launched 17:24, about 4 to 5 h). E1 was
+  validated first: `dune runtest --force` no failure (peak 180 MB), the free model lanes under D, L and L+PB_ONLY
+  317/317 each, proofs verified (`/scratch/arthur/cdcl/valid`, `pbonly/E1*.log`). The diff lane on `main-B7`
+  (`/scratch/arthur/cdcl/difflane/B7.log`) checks that the default search did not move a byte.
+- PB_ONLY cost work since: `Pb.grouped_quiet` (rows with ladder groups: one domain read per variable, two binary
+  searches) and `Pb.quick_quiet` (rows without groups: stop reading once non-false terms reach degree + largest
+  coefficient), same answers, BAGUETTE_DEBUG cross-checks. QR48 21.9 -> 15.7 s, tpp 90 -> 40 s, same conflicts; the
+  loop with clauses does 6.6 s and 7 s. QR48 shows the PB rows' strength: 3 683 conflicts against the clause's 16 349
+  (weakening every non-falsified literal at the end of the analysis, tried and reverted, gives 16 002). What is left
+  is the cost of propagating learned PB rows: every bound change of any variable of a row wakes it (QR48: 65 % in the
+  quiet checks, 12 % in delivering wakes). The next lever is a real watch scheme for PB rows (wake only when a watched
+  literal is falsified, watches summing to degree + largest coefficient), a task of its own.
 
 ## Reserved numbers
 
