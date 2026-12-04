@@ -134,6 +134,37 @@ let budget2 () = Stdlib.max 1 (!unit * 3 / 10)
 let diag_on =
   match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
 
+(* TUNING ONLY (D-0320), removed before the merge: the knobs of the candidates, read from
+   BAGUETTE_LNS_TUNE as `k=v,k=v`. All zero is lns2 as it is. *)
+type tune = {
+  stall : int; (* (a) a window opens only after [stall] free runs in a row without an improvement *)
+  small : int; (* (b) an improving neighbourhood whose step * [small] < the gap widens the next *)
+  decay : int; (* (c) the window weight halves at a window without improvement, down to 2^-decay *)
+  bandit : int; (* (d) the weight follows the gains of each kind; floor 2^-bandit *)
+  nbphase : int; (* 1: the incumbent's value is taken inside a window only *)
+  cpsat : int; (* 1: the fraction moves by CP-SAT's factor instead of 0.05 *)
+}
+
+let tune =
+  let d = { stall = 0; small = 0; decay = 0; bandit = 0; nbphase = 0; cpsat = 0 } in
+  match Sys.getenv_opt "BAGUETTE_LNS_TUNE" with
+  | None | Some "" -> d
+  | Some s ->
+      List.fold_left
+        (fun d kv ->
+          match String.split_on_char '=' kv with
+          | [ "stall"; v ] -> { d with stall = int_of_string v }
+          | [ "small"; v ] -> { d with small = int_of_string v }
+          | [ "decay"; v ] -> { d with decay = int_of_string v }
+          | [ "bandit"; v ] -> { d with bandit = int_of_string v }
+          | [ "nbphase"; v ] -> { d with nbphase = int_of_string v }
+          | [ "cpsat"; v ] -> { d with cpsat = int_of_string v }
+          | _ ->
+              prerr_endline ("baguette: BAGUETTE_LNS_TUNE: bad item " ^ kv);
+              exit 2)
+        d
+        (String.split_on_char ',' s)
+
 type diag = {
   mutable d_planned : int; (* prefix variables drawn, summed *)
   mutable d_dec : int; (* prefix decisions taken (new nodes where [pick] answered) *)
@@ -152,6 +183,16 @@ type diag = {
   d_conf : int array; (* conflicts at the end: 0, 1, 2-5, 6-20, 21-100, > 100 *)
   mutable d_dec_at_ex_prefix : int;
       (* prefix decisions before an exhaustion in the prefix *)
+  mutable d_conf_nb : int; (* conflicts inside neighbourhoods *)
+  mutable d_conf_free : int; (* conflicts of the free runs, once the guide exists *)
+  mutable d_sol_nb : int; (* improving solutions found inside a neighbourhood *)
+  mutable d_sol_free : int; (* ... and by a free run, the first one excluded *)
+  mutable d_gain_nb : int; (* the objective's move, summed, inside neighbourhoods *)
+  mutable d_gain_free : int; (* ... and in the free runs *)
+  mutable d_win_open : int; (* windows opened *)
+  mutable d_win_skip : int; (* Luby restarts at which no window opened, an incumbent existing *)
+  mutable d_win_empty : int; (* windows closed without an improvement *)
+  mutable d_widen : int; (* neighbourhoods widened after a small step *)
 }
 
 let diag_create () =
@@ -169,6 +210,16 @@ let diag_create () =
     d_obj_width_at_place = 0;
     d_conf = Array.make 6 0;
     d_dec_at_ex_prefix = 0;
+    d_conf_nb = 0;
+    d_conf_free = 0;
+    d_sol_nb = 0;
+    d_sol_free = 0;
+    d_gain_nb = 0;
+    d_gain_free = 0;
+    d_win_open = 0;
+    d_win_skip = 0;
+    d_win_empty = 0;
+    d_widen = 0;
   }
 
 type t = {
@@ -206,6 +257,18 @@ type t = {
   mutable n_phase_used : int;
   mutable improved_now : bool;
   mutable exhausted_now : bool;
+  (* D-0320 *)
+  mutable stall_runs : int; (* free runs in a row without an improvement *)
+  mutable run_improved : bool; (* the free run under way improved the incumbent *)
+  mutable win_open : bool; (* a window is open *)
+  mutable win_improved : bool; (* a neighbourhood of the open window improved *)
+  mutable weight : float; (* the share of [unit * luby(w)] a window gets *)
+  mutable credit : float; (* conflicts owed to the neighbourhoods, not yet a window *)
+  mutable ep_gain_nb : float; (* the objective's move since the last Luby restart, by kind *)
+  mutable ep_gain_free : float;
+  mutable nb_gain : int; (* the objective's move inside this neighbourhood *)
+  mutable nb_gap : int; (* the objective's width when this neighbourhood started *)
+  mutable changes : int; (* CP-SAT's count of fraction changes *)
 }
 
 let create ?obj mode n =
@@ -240,6 +303,17 @@ let create ?obj mode n =
     n_phase_used = 0;
     improved_now = false;
     exhausted_now = false;
+    stall_runs = 0;
+    run_improved = false;
+    win_open = false;
+    win_improved = false;
+    weight = 1.0;
+    credit = 0.0;
+    ep_gain_nb = 0.0;
+    ep_gain_free = 0.0;
+    nb_gain = 0;
+    nb_gap = -1;
+    changes = 0;
   }
 
 let mode t = t.mode
@@ -247,11 +321,27 @@ let active t = t.active
 
 (* An improving solution: every store variable's value. *)
 let on_solution t (asn : (Var.t * int) list) =
+  let oi = match t.obj with Some o -> Var.to_int o | None -> -1 in
+  let known = t.has_inc && oi >= 0 && oi < Array.length t.inc in
+  let before = if known then t.inc.(oi) else 0 in
   List.iter
     (fun (v, x) ->
       let i = Var.to_int v in
       if i >= 0 && i < Array.length t.inc then t.inc.(i) <- x)
     asn;
+  let gain = if known then abs (t.inc.(oi) - before) else 0 in
+  if t.active then (
+    t.diag.d_sol_nb <- t.diag.d_sol_nb + 1;
+    t.diag.d_gain_nb <- t.diag.d_gain_nb + gain;
+    t.ep_gain_nb <- t.ep_gain_nb +. float_of_int gain;
+    t.nb_gain <- t.nb_gain + gain;
+    t.win_improved <- true)
+  else (
+    if t.has_inc then (
+      t.diag.d_sol_free <- t.diag.d_sol_free + 1;
+      t.diag.d_gain_free <- t.diag.d_gain_free + gain;
+      t.ep_gain_free <- t.ep_gain_free +. float_of_int gain);
+    t.run_improved <- true);
   t.has_inc <- true;
   if t.active then (
     t.improved_now <- true;
@@ -259,7 +349,7 @@ let on_solution t (asn : (Var.t * int) list) =
 
 (* The incumbent's value of [v], when there is one still in [v]'s live domain. *)
 let incumbent t store v =
-  if not t.has_inc then None
+  if (not t.has_inc) || (tune.nbphase = 1 && not t.win_open) then None
   else
     let i = Var.to_int v in
     if i < 0 || i >= Array.length t.inc then None
@@ -272,9 +362,13 @@ let incumbent t store v =
 
 (* A conflict inside a neighbourhood; [true] when the neighbourhood is to end at it. *)
 let on_conflict t =
+  t.diag.d_conf_nb <- t.diag.d_conf_nb + 1;
   t.nb_conflicts <- t.nb_conflicts + 1;
   t.window_left <- t.window_left - 1;
   t.over || t.nb_conflicts >= if t.mode = Lns2 then budget2 () else !unit
+
+(* A conflict of a free run. *)
+let on_free_conflict t = t.diag.d_conf_free <- t.diag.d_conf_free + 1
 
 (* lns2: the candidates, the variables of the model's search annotation when it has one
    (Search reads them off the annotation's phases); an empty array keeps every store
@@ -322,6 +416,8 @@ let start t =
   t.n_nb <- t.n_nb + 1;
   t.nb_dec <- 0;
   t.cur_decided <- false;
+  t.nb_gain <- 0;
+  t.nb_gap <- -1;
   t.diag.d_planned <- t.diag.d_planned + Array.length t.fixed;
   t.n_fixed <- t.n_fixed + Array.length t.fixed
 
@@ -337,25 +433,80 @@ let finish t =
   if t.active then (
     let b = conf_bucket t.nb_conflicts in
     t.diag.d_conf.(b) <- t.diag.d_conf.(b) + 1;
-    if t.improved_now then t.n_improved <- t.n_improved + 1
+    (* CP-SAT's AdaptiveParameterValue on the FREE part 1 - fraction (its difficulty). *)
+    let factor () =
+      t.changes <- t.changes + 1;
+      1.0 +. (1.0 /. sqrt (float_of_int (t.changes + 1)))
+    in
+    let widen () =
+      if tune.cpsat = 1 then (
+        let f = factor () and d = 1.0 -. t.fraction in
+        let d = Float.min (1.0 -. ((1.0 -. d) /. f)) (d *. f) in
+        t.fraction <- Float.max 0.1 (1.0 -. d))
+      else t.fraction <- Float.max 0.1 (t.fraction -. 0.05)
+    and narrow () =
+      if tune.cpsat = 1 then (
+        let f = factor () and d = 1.0 -. t.fraction in
+        let d = Float.max (d /. f) (1.0 -. ((1.0 -. d) *. f)) in
+        t.fraction <- Float.min 0.95 (1.0 -. d))
+      else t.fraction <- Float.min 0.95 (t.fraction +. 0.05)
+    in
+    if t.improved_now then (
+      t.n_improved <- t.n_improved + 1;
+      if tune.small > 0 && t.nb_gap >= 0 && t.nb_gain * tune.small < t.nb_gap then (
+        t.diag.d_widen <- t.diag.d_widen + 1;
+        widen ()))
     else if t.exhausted_now then (
       t.n_exhausted <- t.n_exhausted + 1;
-      t.fraction <- Float.max 0.1 (t.fraction -. 0.05))
+      widen ())
     else (
       t.n_budget <- t.n_budget + 1;
-      t.fraction <- Float.min 0.95 (t.fraction +. 0.05));
+      narrow ());
     t.active <- false;
     t.fixed <- [||])
 
 (* A restart is being taken. [luby]: it is the Luby schedule's (a window opens); else it
    is a neighbourhood's own end. Starts the next neighbourhood when there is one to start. *)
+let close_window t =
+  if t.win_open then (
+    t.win_open <- false;
+    if not t.win_improved then t.diag.d_win_empty <- t.diag.d_win_empty + 1;
+    if tune.decay > 0 then
+      t.weight <-
+        (if t.win_improved then Float.min 1.0 (t.weight *. 2.0)
+         else Float.max (1.0 /. float_of_int (1 lsl tune.decay)) (t.weight /. 2.0)))
+
 let on_restart t ~luby =
   finish t;
   if (t.mode = Lns || t.mode = Lns2) && t.has_inc then (
     if luby then (
+      close_window t;
+      if t.run_improved then t.stall_runs <- 0 else t.stall_runs <- t.stall_runs + 1;
+      t.run_improved <- false;
+      if tune.bandit > 0 then (
+        let g = t.ep_gain_nb +. t.ep_gain_free in
+        let floor = 1.0 /. float_of_int (1 lsl tune.bandit) in
+        t.weight <-
+          Float.max floor
+            (if g > 0.0 then (t.weight +. (t.ep_gain_nb /. g)) /. 2.0 else t.weight /. 2.0));
+      t.ep_gain_nb <- 0.0;
+      t.ep_gain_free <- 0.0;
       t.windows <- t.windows + 1;
-      t.window_left <- !unit * Restart.luby t.windows);
-    if t.window_left > 0 then start t)
+      let quota = float_of_int (!unit * Restart.luby t.windows) *. t.weight in
+      let budget =
+        float_of_int (if t.mode = Lns2 then budget2 () else Stdlib.min 1 !unit)
+      in
+      if t.stall_runs < tune.stall then t.diag.d_win_skip <- t.diag.d_win_skip + 1
+      else (
+        t.credit <- t.credit +. quota;
+        if t.weight >= 1.0 || t.credit >= budget then (
+          t.window_left <- int_of_float t.credit;
+          t.credit <- 0.0;
+          t.win_open <- true;
+          t.win_improved <- false;
+          t.diag.d_win_open <- t.diag.d_win_open + 1)
+        else t.diag.d_win_skip <- t.diag.d_win_skip + 1));
+    if t.window_left > 0 then start t else close_window t)
 
 (* The next prefix decision ([node] is the search's node counter): a variable of the prefix and its incumbent value, or [None]
    when the prefix is placed, or no neighbourhood is running. Tracks exhaustion (the
@@ -423,6 +574,12 @@ let pick t store ~node =
                 t.diag.d_dec <- t.diag.d_dec + 1;
                 Some (v, s))
           in
+          (if t.last_level < 0 then
+             match t.obj with
+             | Some o ->
+                 let d = Store.get store o in
+                 t.nb_gap <- Domain.hi d - Domain.lo d
+             | None -> ());
           let r = scan () in
           t.last_level <- lvl;
           r
@@ -445,8 +602,12 @@ let diag_line t =
     "nbhds=%d improved=%d exhausted=%d budget=%d ex_prefix=%d ex_free=%d placed=%d \
      planned=%d dec=%d dec_vars=%d skip_fixed=%d skip_excl=%d dec_at_ex_prefix=%d \
      free_at_place=%d obj_fixed_at_place=%d obj_width_at_place=%d conf0=%d conf1=%d \
-     conf2_5=%d conf6_20=%d conf21_100=%d conf100p=%d fraction=%.2f"
+     conf2_5=%d conf6_20=%d conf21_100=%d conf100p=%d conf_nb=%d conf_free=%d sol_nb=%d \
+     sol_free=%d gain_nb=%d gain_free=%d win_open=%d win_skip=%d win_empty=%d widen=%d \
+     weight=%.3f fraction=%.2f"
     t.n_nb t.n_improved t.n_exhausted t.n_budget d.d_ex_prefix d.d_ex_free d.d_placed
     d.d_planned d.d_dec d.d_dec_vars d.d_skip_fixed d.d_skip_excl d.d_dec_at_ex_prefix
     d.d_free_at_place d.d_obj_fixed_at_place d.d_obj_width_at_place d.d_conf.(0)
-    d.d_conf.(1) d.d_conf.(2) d.d_conf.(3) d.d_conf.(4) d.d_conf.(5) t.fraction
+    d.d_conf.(1) d.d_conf.(2) d.d_conf.(3) d.d_conf.(4) d.d_conf.(5) d.d_conf_nb
+    d.d_conf_free d.d_sol_nb d.d_sol_free d.d_gain_nb d.d_gain_free d.d_win_open
+    d.d_win_skip d.d_win_empty d.d_widen t.weight t.fraction

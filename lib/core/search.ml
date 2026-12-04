@@ -3371,6 +3371,7 @@ let restart_after_conflict stats store (c : Store.conflict) decisions =
             Some 0)
           else None
       | guide ->
+          (match guide with Some g -> Guide.on_free_conflict g | None -> ());
           Restart.on_conflict st.st_restart ~lbd;
           if lbd <> None && Restart.due st.st_restart then (
             Restart.on_restart st.st_restart;
