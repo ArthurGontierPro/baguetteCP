@@ -263,7 +263,12 @@ lib/core/       Baguette_core
   pb_analysis.ml            PB conflict analysis: eliminate the pivot by linear
                             combination + reduction, clause path as fallback. Stops on
                             SLACK, never on counting conflict-level literals -- see the
-                            header, and do not "optimise" that back (M2-L6)
+                            header, and do not "optimise" that back (M2-L6). Every
+                            conflict is analysed by default; BAGUETTE_PB_GATE=auto skips
+                            analyses once fewer than three in four of those that read a row
+                            give a row saying more than a clause, never all (one in 65),
+                            with a budget of 2 000 terms an analysis (off by default,
+                            M19-config-T21, D-0315)
   ladder.ml                 the order-encoding ladder chain AS A ROW, so a PB reason
                             can propagate: lifts a Linear reason onto the ladder rungs
                             that actually carry its strength (M2-L11, D-0028/D-0010)
@@ -440,7 +445,7 @@ test/unit/                  25 binaries: test_core test_domain test_engine test_
   mutation.ml               NOT a test binary: the typed proof corruptions (Mutation.make,
                             create_mutated, fired) the mutation lanes apply through the
                             writer's one hook, moved out of writer.ml (M22-review-T9, D-0296)
-test/models/                310 .fzn models  test/expected/  their expected outputs
+test/models/                311 .fzn models  test/expected/  their expected outputs
 test/scp/                   25 .scp models   test/scp/expected/  theirs (M23-inputs, D-0230)
 mznlib/                     baguette's MiniZinc library: the fzn_*.mzn redefinitions that
                             route a global to a native propagator or to its decomposition

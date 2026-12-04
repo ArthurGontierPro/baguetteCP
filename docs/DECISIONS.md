@@ -43399,3 +43399,422 @@ The pattern on the workload, from the two baselines, which differ by this defaul
 ### 7. Checks, and how to revert
 
 No file under `lib/`, `bin/`, `test/` or `scripts/` differs from cycle 1's commit `06fd74c4` plus the merge of main (`git diff 06fd74c4 --stat -- lib bin test scripts` shows main's changes only), so the checks of D-0317 section 7 stand and none was run again. Nothing to revert but the record and the ledger row.
+## D-0315  M19-config-T21: PB conflict analysis that costs almost nothing where it does not help. It is NEEDED on the codes with parity written as sums and on `triangular` (a row at nine conflicts in ten) and wasted on most Challenge instances (a row at one conflict in twenty-five, 92 % of its time in analyses that fall back). Three implementation changes, same rows and same proofs, remove 23 to 88 % of a wasted analysis's cost. `BAGUETTE_PB_GATE=auto` (a gate on the share of analyses that give a row saying more than a clause, and a budget of 2 000 terms) takes the analysis from 7.6 % of the run to 0.3 % and keeps every codes answer. On the held-out set it passes the rule without proof (objective share 0.577, time 0.858) and MISSES IT WITH PROOF on the objective share (0.519 against 0.542). The default is unchanged
+
+**Status**: DONE on `wave163-pb` (agent-pb, 2026-12-03, fataepyc-06, campaigns on fataepyc-07), main `440b7b13` merged in, not
+merged into main. **No default changes.** `BAGUETTE_PB_GATE`, `BAGUETTE_PB_BUDGET` and `BAGUETTE_PB_SLACK` are new and off.
+With them off the search and the proofs are main's byte for byte (both differential lanes equal to the reference).
+`lib/core/pb_analysis.ml`, `lib/core/reduce.ml` and `lib/core/ladder.ml` are faster with the same answers. No proof rule,
+no `Explanation` constructor, no normative sentence. The task was claimed and its first commits are prefixed
+`M19-config-T18`. Main took T18, T19 and then T20 while it ran (D-0312, D-0313, a TODO row), so the row is T21, and the later commits are prefixed `M19-config-T20`.
+
+**The question** (the user, 2026-12-03, after D-0309's option B): on the codes-cp instances PB explanations were
+required for the solver to cope. Like every component its value depends on the instance. Ideally the analysis costs
+almost nothing where it is useless and is always there where it is needed. A change that passes its measured rule
+becomes the default. And, added the same day: optimise the implementation BEFORE any budget, since a budget tuned on a
+slow implementation would be set too low.
+
+**The answer in short.** (1) Where it pays is sharp and measurable during the run: over the analyses that read a row,
+the share that give a row saying more than a clause is 0.96 to 0.99 on the 12 instances that need the analysis and
+0.67 at most on the 203 others. (2) The implementation had three inefficiencies, now removed with the same bytes, and
+what is left is the representation of a row, a task of its own. (3) A gate on that share with a budget per analysis
+does what was asked on the tuning set and on the codes. (4) On the held-out set it is faster in both modes, loses no
+answer beyond the floor, has no proof rejected, and improves the incumbents by less than the rule asks when the proof
+is written. By the rule it is not the default. Section 6 has the numbers and section 9 the options.
+
+### 1. What ran, and on what
+
+| campaign | instances | arms | binary (release build) | node |
+|---|---|---|---|---|
+| `where0` | codes 22, study 24, tuning 173 (215 distinct) | `on`, `off`, `--no-proof`, 300 s, `BAGUETTE_DIAG=1` | `533e5533` (main `d62eebba` and the counters of `3ae644ca`) | fataepyc-07, 44 runs at a time |
+| `percall` | 11 instances at a node budget (the same tree in every arm) | before, after, `off` | `9151ebf6` (before), `79f19c58` (after) | fataepyc-06, one core |
+| `where1b` | the same 215 | `on`, `off`, `ts`, `b2k`, `g1`, `g3`, `gi` | `79f19c58` (`d8e4522d`, the implementation after section 3) | fataepyc-07, 72 at a time |
+| `where2` | the 112 of them on which an arm of `where1b` differs from `on`, the codes and the study included | `g4`, `g4b`, `g4d1b`, beside `where1b`'s `on` and `off` | `6ab495e8` (`207eb8a4`) | fataepyc-07, 72 at a time |
+| `verdict2` | held-out 400 and codes 22, `--no-proof` and with proof | `def`, `defb`, `nopb`, `auto` | `99b9b7a2` (`f9d72bed`, main `440b7b13` merged in) | fataepyc-07, 72 at a time |
+
+fataepyc-07 was idle (two `veripb` runs of another experiment, 20 days old, untouched, load 2.0 before the first launch)
+and the campaigns were launched there over `ssh` from fataepyc-06, each run in its own scope (`MemoryMax=32G`, the
+checker 64G), pinned to cores 0 to 95. The codes set is the 16 instances of codes-cp's 2 x 2 design on QR48
+(`/cluster/arthur/codes-cp/bench/x2.sh`: the parity checks of a basis or of the whole orbit, each written as XOR
+clauses, `e1`, or as a sum `= 2y`, `e2`, with three, two or no fixed coordinate at weight 8, and at weight 4), read from
+codes-cp's own flattened files, and D-0202's six (`H_qr48`, `H_qr72`, `H_o7k2`, each `def` and `u1`). The study list is
+D-0309's (`bench/tuning/fixed/study.lst`). The tuning set is the 173 instances of `bench/tuning/set.lst` whose flattened
+file exists (D-0307's files). Four instances are in both lists and are counted once. Tools: `bench/tuning/pb/` (its
+`README.md` lists them). Tables, job lists, run outputs and the binaries with their md5:
+`/cluster/arthur/baguette-results/pb/`.
+
+### 2. Where PB conflict analysis pays, before anything was changed (`where0`)
+
+The verdict per instance, `on` against `off`: `on` when it alone completes, or both complete and it takes under 0.8 of
+the other's time, or neither completes and its incumbent is strictly better. `off` symmetrically. A tie otherwise.
+
+| 215 instances, `--no-proof`, 300 s | n | `on` wins | `off` wins | ties | complete `on` / `off` | time `on`/`off` where both complete |
+|---|---|---|---|---|---|---|
+| codes, parity as sums (`e2`) | 8 | 5 | 0 | 3 | 5 / 2 | 0.14 |
+| codes, parity as XOR clauses (`e1`) | 8 | 0 | 0 | 8 | 2 / 2 | 1.06 |
+| codes, D-0202's six | 6 | 0 | 0 | 6 | 4 / 4 | 1.01 |
+| Challenge (study and tuning) | 193 | 22 | 49 | 122 | 51 / 57 | 1.37 |
+
+**The codes need it, as the user said, and only in the form codes-cp found.** With the parity checks written as sums,
+PB analysis is the difference between an answer and none on three of the eight instances (the orbit with three and
+two fixed coordinates and at weight 4: 32 s, 148 s and 75 s against no answer in 300 s) and a factor 6 to 9 on the two
+basis instances both arms finish (6.8 s against 42.3 s, 1.0 s against 8.6 s, with 3 035 conflicts against 80 385 and 900
+against 23 508). The three it does not finish, `off` does not either. With the same checks written as clauses no
+analysis reads a row and the two arms do the same search.
+
+**On the Challenge it loses more than twice as often as it wins.** Over the runs of `on`, the analysis is 5 843 s of
+49 996 (11.7 %), and 91.8 % of that is spent in analyses that fell back. Of 9 862 969 analyses, 4.0 % learned a row.
+`triangular` is the one family where it clearly pays (rows at 87 to 92 % of the conflicts, a better incumbent on 2 of
+its 3 instances). The other 20 wins are instances where a row is learned at under one conflict in five (18 of them
+under one in twenty) and the difference is an incumbent or a time near the limit. Of the 49 losses, 23 have the
+analysis at 20 % of the run or more (`is` 85 to 94 %, `kidney-exchange` 69 to 76 %, `mapping` 73 %, `celar` 88 %,
+`depot-placement` 92 %, `fast-food` 24 to 73 %, `prize-collecting` 41 to 62 %), and 23 have it under 5 %: there the cost
+is the learned rows themselves, which the search then propagates (`opd`: 87 119 conflicts in 300 s against 287 878,
+`gbac` 33 118 against 122 537, `ghoulomb` no optimum against one in 53 s).
+
+### 3. Step 2b. What one analysis costs, and what was an inefficiency of the implementation
+
+**Where the time went** (`where0`, CPU of the analysis by phase over the runs of `on`, 5 568 s in the phases):
+
+| phase | s | share | what it is |
+|---|---|---|---|
+| `Ladder.lift` | 2 078 | 37 % | the retry of a reduction on the row lifted onto the ladder |
+| the conflict check after each combination, the criterion, the pivot | 1 034 | 19 % | four reads of the working row per elimination, each literal through a hash table |
+| instantiating bits blocks | 565 | 10 % | `Ladder.instantiate`, and a scan for bits terms of a row that has none |
+| the conflict row | 531 | 10 % | `Linear.pb_row`, then `Learned.make` |
+| a reason's row | 482 | 9 % | the same, per elimination |
+| `Reduce` | 405 | 7 % | the partition, the division |
+| `Reduce`'s postcondition | 338 | 6 % | seven reads of the reduced row and a hash table of it |
+| the combination | 120 | 2 % | `Learned.combine`, a merge of two sorted lists into a third |
+| the derivation, the levels of a learned row, the `pol` line | 15 | 0.3 % | what a LEARNED row costs beyond its eliminations |
+
+Almost none of it is the arithmetic of rows that get learned. Where a row is learned at nine conflicts in ten (the
+codes with sums, `triangular`), the whole analysis is under 5 % of the run (27 s of the 3 734 s of the 22 codes runs), and
+what a conflict costs there is the propagation of the learned rows by `lib/core/prop/pb.ml`: 10.2 million instructions a
+conflict against 1.5 on the QR48 basis instance, for 16 times fewer conflicts.
+
+**Three changes, none of which changes a learned row, a fallback or a proof byte** (both differential lanes equal to
+their references after the first two, `e3008803`, and again after the third, `d8e4522d`: 393 of 393 and, under
+`BAGUETTE_DEBUG`, 377 of 377. Each new form is compared with the one it replaces under `BAGUETTE_DEBUG`, and on random
+rows by `test_learn.ml`):
+
+1. *One read of the working row per elimination* (`lib/core/pb_analysis.ml`, "One pass per row"). The conflict check
+   sums the terms falsified above the conflict level, of which there are none, so it is a test of the degree. The
+   criterion and the pivot depend only on the literals falsified AT the conflict level, and a variable whose current
+   bound was established below the conflict level has none, which one load says for its whole run of literals.
+2. *`Reduce`'s postcondition in two reads* (`lib/core/reduce.ml`): the pivot's coefficient, then the slack once, where
+   it was computed three times and the pivot looked up three times, and the table of the reduced row replaced by a walk
+   of the two sorted rows together.
+3. *`Ladder.lift`'s multipliers by prefix sums* (`lib/core/ladder.ml`, a file outside the claim's list, taken because
+   nobody held it and the profile pointed at it). Every liftable term walked its whole chain of rungs and added its
+   coefficient to each in a hash table, which for a variable of width w with a term on each rung is w^2 / 2 updates. The
+   multiplier of a rung is the sum of the coefficients of the terms beyond it, a running sum. 2011 ship-schedule
+   8Ships spent 37.8 s of a 40 s run in that table. On the same 1 500 nodes it goes from 1 423 billion instructions (cut
+   at 300 s after 1 380 nodes, 294 s of them in the lift) to 120 billion.
+
+**Instructions per conflict on the same tree**, in millions (`bench/tuning/pb/percall.sh`, `BAGUETTE_NODE_LIMIT`, the
+trees checked equal by the nodes, the conflicts and the hash of stdout. Before is `9151ebf6`, after is `79f19c58`):
+
+| instance (nodes) | before | after | clause path alone | of the analysis's own cost, removed |
+|---|---|---|---|---|
+| 2019 kidney-exchange 3_20_0.25_5 (3 000) | 31.3 | 21.5 | 3.4 | 35 % |
+| 2011 prize-collecting 25-5-5-9 (5 000) | 32.0 | 25.9 | 5.6 | 23 % |
+| 2011 fast-food ff71 (1 000) | 89.6 | 47.7 | 20.5 | 61 % |
+| 2016 celar CELAR6-SUB4 (600) | 228.6 | 84.2 | 63.7 | 88 % |
+| 2015 is A3PZaPjnUz (200) | 221.0 | 182.2 | 65.7 | 25 % |
+| codes QR48 basis, sums, three fixed (all 6 433) | 10.16 | 10.11 | 1.53 (48 042 conflicts, stopped at 100 000 nodes) | the analysis is not the cost |
+| 2024 triangular n11 (8 000) | 15.08 | 15.01 | 1.58 | the analysis is not the cost |
+
+So of the earlier finding "PB analysis is expensive" (D-0309: a conflict costs 2.12 times more under the free search,
+16 times on `is`), between a quarter and nine tenths of the analysis's own cost was the implementation, depending on
+which phase the instance exercised, and the rest is inherent to how a row is REPRESENTED. On the whole set the
+analysis goes from 11.7 % of the run to 7.6 % (section 4), and a conflict with a wasted analysis still costs 2.3 to 6.3
+times the clause path's on `kidney-exchange`, `prize-collecting`, `fast-food` and `is`.
+
+**What is left, and why it is not fixed here.** A row is a list sorted by literal, a literal is a record holding its
+variable's name, and an integer term over the order encoding is one literal per value of the variable's DECLARED domain
+(`Linear.pb_row`). Fetching a reason builds that list, `Learned.make` normalises and sorts it (five to eight lists of
+the row's length), `Reduce` partitions it and `Learned.combine` merges two of them into a third, at every elimination,
+and all of it before the analysis discovers that the next reason has no row. On `is` a conflict row has 20 000 to
+150 000 terms. RoundingSat (`src/Solver.cpp` `Solver::analyze`, `src/ConstrExp.hpp` and `.cpp`, read at commit
+`d4edbf79` of gitlab.com/MIAOresearch/software/roundingsat) keeps ONE working constraint that is never rebuilt. It
+is a dense array of coefficients indexed by variable, a bitmap and the list of the variables touched, so adding a
+reason is one pass over the reason's terms whatever the working row holds. The pivot is not searched for (the trail is
+walked backwards and `hasLit` is one array read). A clause or a cardinality reason is added by a loop of its own
+without being expanded or reduced. The reason is weakened only by the remainder of each coefficient (`weakenFull` is
+off by default) and saturated after the division. Its asserting test is a pass over the touched variables per
+elimination, not incremental either, and it counts the literals that are not falsified in the slack (section 7). An
+integer there is a few bits and never a ladder, so a row's length is its number of variables. The same organisation
+here means a working row indexed by variable with an integer term kept as (coefficient, variable, range of
+thresholds). It reaches `Learned.t`, which `lib/core/prop/pb.ml`, `Retention`, `Ladder` and `Explanation` share, so it
+is a task of its own (section 10). The gate below does not depend on it: it counts analyses, not seconds, so a
+faster analysis later does not move its threshold.
+
+**Tried and rejected: the exact shortcut (a).** "Skip the derivation when it cannot produce more than the clause" has
+two cases. A conflict whose own constraint has no row (a clause, a `bool2int`, a reified or a global constraint)
+already falls back at once and for nothing: 69 % of the analyses of the Challenge instances (section 4). An analysis
+whose FIRST reason has no row (20 %) pays for the conflict row before it finds out. The pivot can be read off the row
+as the instance hands it over, before `Learned.make`, and the fallback returned at once when the instance behind it is
+known to have no row. Built and measured (`660ce22b`): no gain on four instances
+(`percall/table-early-answer-rejected.tsv`), because by default almost every linear row has a term on the bits
+encoding, which must be instantiated first, and the instantiation MINTS the atoms' `red` lines in the proof
+(`lib/core/ladder.ml`, "It MINTS, unlike [lift]"), so skipping it would change proof bytes. Removed.
+
+### 4. Where it pays, measured again with the implementation of section 3 (`where1b`)
+
+The same 215 instances, binary `79f19c58`. The analysis is now 3 838 s of the 50 327 s of `on` (7.6 %, 11.7 % before),
+89.5 % of it in analyses that fell back, and the picture of section 2 does not move:
+
+| 215 instances, `--no-proof`, 300 s | n | `on` wins | `off` wins | ties | complete `on` / `off` | time `on`/`off` where both complete |
+|---|---|---|---|---|---|---|
+| codes, parity as sums | 8 | 5 | 0 | 3 | 5 / 2 | 0.12 |
+| codes, parity as XOR clauses | 8 | 0 | 0 | 8 | 2 / 2 | 1.02 |
+| codes, D-0202's six | 6 | 0 | 0 | 6 | 4 / 4 | 0.94 |
+| Challenge (study and tuning) | 193 | 24 | 46 | 123 | 49 / 54 | 1.37 |
+
+**Families that need it.** The codes with sums (5 of 8, and the other 3 are finished by neither arm) and `triangular`
+(2 better incumbents and a tie on 3, with 21 651 conflicts in 300 s against 305 100: fourteen times fewer and slower
+conflicts for a better answer). **Families where it wins once at 300 s** (one instance each, a time or an incumbent):
+`ptv` (10 s against 88 s), `cargo` (0.8 s against 3.1 s), `mondoku`, `steelmillslab`, `filters` (1 of 4), `pennies-opt`
+(an optimum against none), `hoist-benchmark` (twice), `celar`, `diameterc-mst`, `fjsp`, `gfd-schedule`, `rcpsp`,
+`road-cons`, `open-stacks`, `stochastic-fjsp`, `vrplc`, `accap`, `code-generator`, `work-task-variation`,
+`rcpsp-wet-diverse` and one `prize-collecting` of four. On all but `diameterc-mst` and `code-generator` a row is
+learned at under one conflict in five. **Families where it is waste** (every instance lost, or all but a tie): `is`
+(4 of 4: 8.9 s against 127.5 s, 20 s against 263 s, an optimum in 196 s against none), `kidney-exchange` (4 of 4: 76, 67
+and 93 s against 185, 189 and 273 s), `fast-food` (3 of 4), `lot-sizing` (2 of 2), `table-layout` (2 of 2), and one
+instance each of 30 other families (`opd`, `gbac`, `ghoulomb`, `mapping`, `depot-placement`, `smelt`, `spot5`, `tdtsp`,
+`mrcpsp`, `rcpsp-wet`, `maximum-dag`, `pillars-and-planks`, `test-scheduling`, `wmsmc-int` and others). One instance per
+family at 300 s is a noisy sample (two runs of one setting already differ on one incumbent in twelve, section 6's
+floor), so the families with one win are named and not claimed.
+
+What the analyses of the Challenge instances are made of (`on`, 7 893 861 analyses): 69 % have no row for the
+CONFLICTING constraint and cost nothing, 20 % read the conflict row and find no row for the first reason, 3.8 % learn
+a row, and the remaining 7 % fall back after 5.6 eliminations on average (3 238 189 eliminations wasted against
+1 916 689 in learned rows). On the codes with sums the proportions are reversed: 85 to 96 % learn a row, and three
+fallbacks in four are conflicts on learned clauses, which cost nothing.
+
+### 5. The signal, and the mechanisms, each measured alone (`where1b`, `where2`)
+
+**The signal.** Per instance, over the analyses that READ A ROW (the conflicting constraint has one), the share that
+gave a row saying more than a clause, that is, a row with a coefficient below its degree
+(`bench/tuning/pb/signal.py`, table `where1b-signal.txt`):
+
+| share | instances | `on` wins | `off` wins | ties |
+|---|---|---|---|---|
+| 0.75 and over (all are at 0.96 to 0.99) | 12 | 7 | 0 | 5 |
+| 0.5 to 0.75 (the highest is 0.67) | 5 | 1 | 2 | 2 |
+| 0.25 to 0.5 | 13 | 1 | 4 | 8 |
+| 0.05 to 0.25 | 38 | 9 | 13 | 16 |
+| under 0.05 | 138 | 11 | 27 | 100 |
+| no analysis read a row | 9 | 0 | 0 | 9 |
+
+The 12 are the 8 codes with sums, the 3 `triangular` and one `multi-knapsack`. Nothing sits between 0.67 and 0.96, and
+no instance above the gap is lost by the analysis. The same share counted over ALL conflicts (a row learned at 85 to
+96 % of them on those 12) separates too, but less widely, and a gate built on it fails on the codes (below). The other
+candidates of the brief do not separate: the yield of the learned rows (prunings and conflicts per row) is 30 on the
+codes, 120 on `ghoulomb` and 54 on `opd`, which both lose. The size of the rows does (20 to 181 terms a row on the 12,
+thousands on `mapping`, `jp-encoding`, `fbd1`), which is what the budget uses.
+
+**The mechanisms, each alone, against `on`** (215 instances, `where1b`):
+
+| arm | what it is | wins / losses | complete (`on` 60) | time where both complete | analysis, share of the run | codes |
+|---|---|---|---|---|---|---|
+| `off` | no PB analysis | 46 / 29 | 62 | 0.84 | 0 | 5 lost, 8 complete of 11 |
+| `b2k` | (b) a budget of 2 000 terms per analysis | 29 / 9 | 64 | 0.81 | 1.1 % | same conflicts as `on` on every instance |
+| `g1` | (c) a gate over ALL conflicts, any row, threshold 1/2 | 50 / 19 | 65 | 0.68 | 0.9 % | f2 orbit 3 998 -> 5 197 conflicts, weight-4 orbit 4 060 -> 8 358 |
+| `g3` | the same, threshold 3/4 | 41 / 22 | 66 | 0.73 | 1.1 % | 3 998 -> 5 290, 4 060 -> 9 050 |
+| `gi` | the same gate per conflicting constraint | 32 / 20 | 63 | 0.83 | 2.2 % | same conflicts as `on` |
+| `ts` | the slack that counts unfalsified literals (section 7) | 24 / 22 | 60 | 1.00 | 8.8 % | 3 998 -> 5 444, 4 060 -> 9 585 |
+
+- **(a) the exact shortcut** is section 3's last paragraph: the free case is already free and the other cannot be
+  taken without changing proof bytes.
+- **(b) the budget alone** removes the long analyses (`is`: 9 s, 20 s and 193 s, against 127 s, 263 s and no answer,
+  with `off` at 9, 20 and 196) and loses 9. It does nothing for the instances whose wasted analyses are short and many
+  (`kidney-exchange`: 88, 72 and 101 s, `off` 76, 67 and 93).
+- **(c) the gate over all conflicts** is the best arm on the Challenge and it BREAKS THE CODES. On the orbit instances
+  one conflict in eight falls back, in bursts (conflicts on learned clauses), the count reaches its threshold, a few
+  hundred analyses are skipped (263 to 765 of 4 000) and the search needs up to 2.2 times the conflicts (205 s against
+  85 s). The user's condition excludes it. Raising the run of failures tolerated from 4 to 64 repairs the codes
+  (`try1`: the same conflicts as `on` on the five instances tried) and is a patch on the wrong count.
+- **The gate per conflicting constraint** leaves the codes alone and gates too little: the wasted analyses are spread
+  over many constraints, each of which fails a few times.
+
+**The gate, corrected** (`BAGUETTE_PB_GATE=global:4:64:3`, arm `g4`). It counts what the signal counts: only the
+analyses that read a row, and a success is a row that says more than a clause. A conflict whose constraint has no
+row is neither skipped nor counted. On the codes the share it reads is then 0.96 and over and it never closes (the
+same conflicts and the same rows as `on` on the five that finish, to the unit: 3 035, 1 042, 3 998, 900, 4 060). Second
+round, the 112 instances on which some arm of the first round differed from `on` (22 codes, 24 of the study, 70 of
+the tuning set, 4 in both), binary `6ab495e8`, with the first round's `on` and `off`:
+
+| arm | against `on`: wins / losses | complete (`on` 41, `off` 43) | time where both complete | against `off`: wins / losses | analysis, share of the run |
+|---|---|---|---|---|---|
+| `g4`, the gate alone | 39 / 21 | 47 | 0.74 | 31 / 33 | 1.2 % |
+| `g4b`, the gate and a budget of 2 000 terms | 43 / 22 | 47 | 0.70 | 29 / 31 | 0.3 % |
+| `g4d1b`, the same with threshold 1/2 | 45 / 24 | 48 | 0.72 | 32 / 27 | 0.3 % |
+
+Head to head, `g4b` beats `g4` 17 to 14 (time 0.96) and `g4d1b` ties `g4b` (19 to 17, time 0.98). On `is` the gate
+alone still pays for one analysis in 65 of rows of 100 000 terms (17, 45 and 263 s) and the budget removes that (15, 26
+and 204 s, `off` 9, 20 and 196). On `kidney-exchange` `g4b` runs in 66, 69 and 99 s (`on` 185, 189 and 273, `off` 76, 67
+and 93). On `triangular` it keeps the rows (21 837 and 14 200 conflicts, `on` 21 651 and 16 870).
+
+**The candidate, `BAGUETTE_PB_GATE=auto`**, is `g4b`: two mechanisms and one rule. The gate decides WHETHER an analysis
+is tried, from the share of analyses that gave a row saying more than a clause, with its threshold at three in four,
+in the gap the signal shows. The budget bounds what ONE analysis may read, so that the analyses the gate still tries
+at its floor (one in 65) cannot cost more than a few conflicts each. Threshold 1/2 is not better than 3/4 beyond the
+noise and sits below instances that lose (`ghoulomb` 0.60, `mapping` 0.53), so 3/4 was kept. The parameters were fixed
+here and written in `bench/tuning/pb/README.md` with the rule of the verdict (`2fd6c9bd`) before any held-out run.
+Deterministic: the gate and the budget read counts of analyses and of terms, never a clock. No proof rule and no
+`Explanation` constructor: a skipped or abandoned analysis is a fallback, and the 311 test models give the same answers
+with every proof verified under `BAGUETTE_DEBUG=1` with a gate that closes after one failure, with a budget of 40
+terms and with the other slack (`bench/tuning/pb/models_under.sh`).
+
+### 6. The verdict (held-out 400 and codes 22, both modes, 3 376 runs, 2026-12-03 19:03 to 22:47 UTC)
+
+The rule is D-0307's, with the user's condition on the codes, written in `bench/tuning/pb/README.md` and committed
+(`2fd6c9bd`) before the first held-out run. Arms `def` (every conflict analysed, today's default), `defb` (the same
+again, the floor), `nopb` (`BAGUETTE_PB_ANALYSIS=off`) and `auto` (`BAGUETTE_PB_GATE=auto`), one binary, release build
+`99b9b7a2` of `f9d72bed`, which has main `440b7b13` merged in, so `def` is the default WITH `BAGUETTE_OPT=lns2`
+(D-0312). 72 runs at a time on fataepyc-07 (59 to 79 solver and checker processes of arthur's at each launch, median
+71), the codes runs among the others in md5 order, veripb on every complete answer, 4.98 TB of proofs written and
+deleted after their checks, never more than 250 GB on disk.
+
+For X against `def`, in each mode: (a) best-objective share on the instances neither completes at least `defb`'s
+share + 0.05, (b) net complete answers (verified with proof) at least -|net(`defb`)|, (c) time where both complete
+WORSE iff the 95 % bootstrap interval of the ratio lies above 1, (d) resource stops WORSE iff above `def`'s by more than
+|`defb` - `def`|, (e) 0 rejected proofs. X passes iff (a), (b), (e) hold and (c), (d) are not WORSE, in both modes.
+
+| `--no-proof`, 400 | complete | best-objective share vs `def` (w/l/t) | complete +/- | time where both complete | stops |
+|---|---|---|---|---|---|
+| `def` | 112 | | | | 4 |
+| `defb` | 112 | 0.502 (11/10/212) | +0/-0 | 0.996 [0.983, 1.009] | 4 |
+| `nopb` | 115 | 0.589 (64/23/144) | +3/-0 | 0.852 [0.754, 0.947] | 4 |
+| `auto` | 113 | 0.577 (63/27/144) | +1/-0 | 0.858 [0.765, 0.944] | 4 |
+
+| with proof, 400 | complete, verified | best-objective share vs `def` (w/l/t) | verified +/- | time where both complete | stops |
+|---|---|---|---|---|---|
+| `def` | 96, 93 | | | | 4 |
+| `defb` | 95, 92 | 0.492 (9/13/217) | +0/-1 | 0.989 [0.977, 1.002] | 4 |
+| `nopb` | 95, 92 | 0.532 (49/34/154) | +3/-4 | 0.906 [0.801, 0.997] | 4 |
+| `auto` | 95, 92 | 0.519 (46/37/154) | +3/-4 | 0.889 [0.797, 0.964] | 4 |
+
+No proof was rejected (419 checked over the four arms and both sets, 407 verified, 12 checks at the 3 600 s limit, the
+same three instances in every arm: `mario_easy_4`, `smelt_2`, `sdn-chain_d10n780-7`).
+
+**`auto` does not pass the rule, on one criterion in one mode.** Without proof it passes everything: share 0.577
+against a threshold of 0.552, net +1, time 0.858 with its interval entirely below 1, the same stops. With proof it is
+faster too (0.889, interval entirely below 1), its net is -1 against a floor of 1, and its share is 0.519 against a
+threshold of 0.542. It misses (a) by 0.023. `nopb` misses the same criterion (0.532) and passes the rest, as in
+D-0309. So the default stays, and what was measured is this: with the proof written, the time the gate gives back
+buys fewer better incumbents (46 wins and 37 losses) than without it (63 and 27). The proof arm completes less and
+searches less in 300 s, so an instance has fewer conflicts to spend the saving on, and the answers lost with proof
+(`project-planning`, `cargo`, `java-auto-gen`, `mondoku`) are near the limit in both arms.
+
+**The codes condition holds.** (f) No answer is lost: 11 of 11 without proof and 10 of 10 verified with proof, where
+`nopb` loses 3 and 2 (the orbit instances). (g) No time is lost: 0.969 [0.925, 1.015] against the floor's 0.988
+[0.967, 1.008] without proof, 1.002 [0.979, 1.033] against 1.028 [0.992, 1.065] with proof.
+
+**The same campaign before D-0312, for information.** The first launch (16:35, binary `73d0bcd7` of `2fd6c9bd`) was
+cut from a main without `lns2` by default. Main moved while it ran, so it was stopped by its `STOP` file at 2 229 runs,
+before any table was read, and is no verdict. On the 257 and 254 instances whose eight runs had all finished, `auto`
+passed in both modes (share 0.609 and 0.560 against thresholds 0.544 and 0.537, net +2 and 0, time 0.904 and 0.942) and
+the codes condition held on the 16 codes instances done. So the share with proof went from 0.560 to 0.519 between a
+search without `lns2` and one with it, on different subsets: `lns2` already improves the incumbents of the instances
+neither arm completes, and what the gate adds on top is smaller. `verdict-pre-d0312-heldout.txt`.
+
+### 7. A finding on the way: the criterion's slack does not count the literals that are not falsified
+
+`assertive_slack` is documented as stopping "as soon as the row conflicts or propagates at the level below the
+conflict", and `slack_at` as "the sum of the coefficients of the terms NOT falsified by then, minus the degree". The
+level it reads for a literal is 0 both when the declared domain falsifies it and when NOTHING falsifies it, so a
+literal that is true or unassigned is left out of the sum as if it were false from the start. Two consequences,
+counted under `BAGUETTE_DIAG=1` (`asserting=`, `conflicting=` on the `diag: pb` line):
+
+- every learned row is a conflicting row (2 733 of 2 733 on QR48 basis with sums, 7 135 of 7 135 on `triangular` n11),
+  as the reductions guarantee, so nothing is unsound, and the conflict check after a combination only tests the
+  degree;
+- the criterion stops early. With the unfalsified literals counted, 9 % of those rows assert at the level below the
+  conflict on the codes instance (243 of 2 733), 16 % on `triangular` (1 166 of 7 135), 41 % on `bacp` (11 of 27). The
+  analysis makes 1.5 eliminations a row.
+
+`BAGUETTE_PB_SLACK=true` counts them, as RoundingSat's `isAssertingBefore` does. Every row then asserts (2 235 of
+2 235), an analysis makes 5.9 eliminations a row and falls back more often (730 against 301, the longer walk meets a
+reason without a row). Measured as the arm `ts` of section 5: 24 wins and 22 losses against `on`, time 1.00, the
+analysis at 8.8 % of the run instead of 7.6 %, and on the codes orbit instances MORE conflicts (3 998 to 5 444, 4 060
+to 9 585, 1 042 to 1 119). The search backjumps on the clause and never on the row (D-0056), so an asserting row buys
+no backjump here, and the rows the early stop gives, one or two parity equations added, are the ones the codes use.
+The criterion is left as it is and the switch stays, off, so that the question can be asked again when a learned row
+drives the backjump. The header of `lib/core/pb_analysis.ml` now says what the criterion computes.
+
+### 8. What else was tried
+
+| what | measured | why not |
+|---|---|---|
+| the exact shortcut (a) | no gain on 4 instances | section 3: the free case is free, the other needs the bits instantiated, which writes proof lines |
+| a gate over all conflicts (`g1`, `g3`) | best arm on the Challenge (50 / 19) | closes on the codes orbit instances, up to 2.2 times the conflicts |
+| the same with 16 or 64 failures tolerated | codes repaired at 64, not at 16 (4 060 -> 4 319) | a patch on the wrong count |
+| a gate per conflicting constraint (`gi`) | 32 / 20, time 0.83 | the waste is spread over many constraints |
+| threshold 1/2 instead of 3/4 (`g4d1b`) | ties 3/4 (19 / 17) | below instances that lose, no measured gain |
+| the budget alone (`b2k`) | 29 / 9, time 0.81 | leaves the short wasted analyses (`kidney-exchange`) |
+| the true slack (`ts`) | 24 / 22, time 1.00, more conflicts on the codes | section 7 |
+
+### 9. For the user
+
+| option | consequence |
+|---|---|
+| A. leave the default, keep `BAGUETTE_PB_GATE=auto` as a switch (what this record does) | nothing moves. A user whose model is not a codes-like one gains 14 % of the time where both arms finish and a better incumbent on 63 instances against 27 without proof by setting it |
+| B. make `auto` the default although it misses (a) with proof by 0.023 | faster in both modes (0.858 and 0.889, both intervals below 1), no codes answer or time lost, no proof rejected, net +1 and -1 (floor 0 and 1). The rule's objective criterion is not met when the proof is written (0.519, floor 0.492, threshold 0.542). The diff lanes change on 225 of 393 runs (137 by one counter, 88 by the search, 11 instances) and would be re-recorded |
+| C. make `auto` the default of `--no-proof` runs only | passes the rule in that mode. Two defaults to explain, and a proof run would no longer search as the run it certifies |
+| D. measure `auto` again at 1 200 s in a Challenge series | says whether the miss with proof is the 300 s limit (the saving has too few conflicts to become incumbents) or a real loss of rows. One series, about 7 h |
+
+Recommendation: A now, and D with the next series, because the criterion missed is the only one that depends on how
+much search fits in the limit, and the others (time, answers, stops, proofs, codes) are met in both modes. `nopb`,
+D-0309's upper bound, misses the same criterion and loses 3 and 2 codes answers, which `auto` keeps. B is the user's
+to take: it is the first time the rule's (a) and its (c) disagree about a change whose purpose is time.
+
+### 10. What is left
+
+- **The representation of a row** (section 3): a working row indexed by variable, an integer term kept as a range of
+  thresholds instead of one literal per value. It is what would make a wasted analysis cost what a clause analysis
+  costs, and it reaches `Learned.t`. Proposed as a row of M20-pernode, not opened here.
+- **A row for the clause propagators**: 69 % of the Challenge's analyses stop at a conflicting constraint without a
+  row and 20 % at a first reason without one (learned clauses, `bool_clause`, `bool2int`). RoundingSat resolves a
+  clause reason by a loop of its own. A learned clause's row is its clause, its id is held (I-X11's lock is the one
+  the analysis of a learned PB row already relies on). This would change the learned rows and is a measured step.
+- **The cost that is not the analysis**: on 23 of the 49 instances `off` wins, the analysis is under 5 % of the run
+  and the loss is the propagation of the learned rows (`lib/core/prop/pb.ml`, D-0287's ground). The gate removes it as
+  a side effect where the share is low (`opd` 0.32, `ghoulomb` 0.60), not by measuring it.
+- **The criterion's slack** (section 7), when a learned row drives a backjump.
+- **Partial weakening** (RoundingSat's default, `weakenFull` off): `round_to_one` weakens a non-falsified literal away
+  where the remainder of its coefficient would do. Named in `pb_analysis.ml`'s header since M2-L6, still the cheapest
+  strength on the table.
+
+### 11. Checks
+
+On `91141dbc`, the final code of the branch, with main `0dc5fd42` merged in (D-0317 to D-0319) and the default
+unchanged. Logs in `/cluster/arthur/baguette-results/pb/checks/final/`. The same checks had passed on `65ac6d52`
+(main `440b7b13` merged in, the code of the verdict's binary, `checks/merged-always/`):
+
+| check | verdict |
+|---|---|
+| `scripts/check_fmt.sh` | clean |
+| `scripts/check_test_widths.py` | no wide declared domain |
+| `dune runtest --root . --force` under `ulimit -v 4000000` | 6 669 ok, 0 FAIL |
+| `scripts/run_model_tests.sh` | passed (311 models, the new `pb_parity_hamming8_unsat` among them) |
+| `scripts/free_model_tests.sh` | passed |
+| `scripts/check_determinism.sh` | 8 runs identical under two GC settings |
+| `scripts/diff_lane.sh --tier all` | 393 of 393 runs equal the reference |
+| `scripts/diff_lane.sh --tier all --debug` | 377 of 377 runs equal the reference |
+| `scripts/scaling_lane.sh` | every line within its threshold |
+
+The commit after it holds this paragraph only. Under
+`auto` as a trial default (a build in its own directory, not committed): the unit suite passes unchanged (6 639 ok
+before the merge), both lanes run to the end with no invariant raised under `BAGUETTE_DEBUG`, 225 of 393 runs differ
+from the reference, 137 of them by the `pb-whys` counter alone.
+
+### 12. Reverting
+
+Nothing changes with the switches unset. To remove the switches and their tests: `c9e1d9a3`, `67fdf112`, `207eb8a4`,
+`49a6c8ad`, `9d1ea751` (the usage line), `2bfd4c47`. The three implementation changes are `e3008803` (the one read of
+a row, `Reduce`'s postcondition) and `d8e4522d` (`Ladder.lift`), each with the form it replaces kept beside it as the
+reference BAGUETTE_DEBUG compares it with. The counters are `3ae644ca`. `bench/tuning/pb/`, the model
+`test/models/pb_parity_hamming8_unsat.fzn` and this record are the other commits of the branch.

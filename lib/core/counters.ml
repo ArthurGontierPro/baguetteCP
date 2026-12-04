@@ -50,6 +50,32 @@ type min_diag = {
   mutable md_asrt_drop : int;
 }
 
+(* pb_analysis.ml, BAGUETTE_DIAG (D-0315): what PB conflict analysis did and what it cost.
+   [pd_cpu] is CPU seconds by phase and [pd_fb] fallbacks by kind, both indexed as
+   pb_analysis.ml's [phase_names] and [fallback_index] say. The clock is read under
+   BAGUETTE_DIAG only. *)
+type pb_diag = {
+  mutable pd_calls : int;
+  mutable pd_learned : int;
+  mutable pd_genuine : int;
+  mutable pd_steps : int;
+  mutable pd_steps_wasted : int;
+  mutable pd_terms : int;
+  mutable pd_terms_wasted : int;
+  mutable pd_row_terms : int;
+  mutable pd_row_max : int;
+  mutable pd_conflict_terms : int;
+  mutable pd_lifts : int;
+  mutable pd_norow_conflict : int;
+  mutable pd_norow_first : int;
+  mutable pd_asserting : int;
+  mutable pd_conflicting : int;
+  mutable pd_cpu_learned : float;
+  mutable pd_cpu_fallback : float;
+  pd_cpu : float array;
+  pd_fb : int array;
+}
+
 type t = {
   (* propagator.ml: passes and deductions of the global propagators *)
   mutable passes : int;
@@ -94,6 +120,8 @@ type t = {
   (* learn.ml: BAGUETTE_MINIMISE_STATS and BAGUETTE_DIAG *)
   min_stats : min_stats;
   min_diag : min_diag;
+  (* pb_analysis.ml: BAGUETTE_DIAG *)
+  pb_diag : pb_diag;
 }
 
 let c =
@@ -152,6 +180,28 @@ let c =
         md_asrt_moved = 0;
         md_asrt_drop = 0;
       };
+    pb_diag =
+      {
+        pd_calls = 0;
+        pd_learned = 0;
+        pd_genuine = 0;
+        pd_steps = 0;
+        pd_steps_wasted = 0;
+        pd_terms = 0;
+        pd_terms_wasted = 0;
+        pd_row_terms = 0;
+        pd_row_max = 0;
+        pd_conflict_terms = 0;
+        pd_lifts = 0;
+        pd_norow_conflict = 0;
+        pd_norow_first = 0;
+        pd_asserting = 0;
+        pd_conflicting = 0;
+        pd_cpu_learned = 0.;
+        pd_cpu_fallback = 0.;
+        pd_cpu = Array.make 16 0.;
+        pd_fb = Array.make 16 0;
+      };
   }
 
 (* Every counter back to zero, for a test that measures one scene. *)
@@ -205,4 +255,24 @@ let reset () =
   Array.fill d.md_lbd_raw 0 17 0;
   Array.fill d.md_lbd 0 17 0;
   d.md_asrt_moved <- 0;
-  d.md_asrt_drop <- 0
+  d.md_asrt_drop <- 0;
+  let p = c.pb_diag in
+  p.pd_calls <- 0;
+  p.pd_learned <- 0;
+  p.pd_genuine <- 0;
+  p.pd_steps <- 0;
+  p.pd_steps_wasted <- 0;
+  p.pd_terms <- 0;
+  p.pd_terms_wasted <- 0;
+  p.pd_row_terms <- 0;
+  p.pd_row_max <- 0;
+  p.pd_conflict_terms <- 0;
+  p.pd_lifts <- 0;
+  p.pd_norow_conflict <- 0;
+  p.pd_norow_first <- 0;
+  p.pd_asserting <- 0;
+  p.pd_conflicting <- 0;
+  p.pd_cpu_learned <- 0.;
+  p.pd_cpu_fallback <- 0.;
+  Array.fill p.pd_cpu 0 16 0.;
+  Array.fill p.pd_fb 0 16 0
