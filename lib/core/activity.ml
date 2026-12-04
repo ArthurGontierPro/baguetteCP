@@ -180,9 +180,7 @@ let bump_facts t store (facts : Reason.fact list) =
   let seen = Hashtbl.create 8 in
   List.iter
     (fun f ->
-      let name =
-        match f with Reason.At_least { name; _ } | Reason.At_most { name; _ } -> name
-      in
+      let name = Reason.fact_owner f in
       match Store.var_named store name with
       | Some v ->
           let i = Var.to_int v in

@@ -199,8 +199,7 @@ module Lit = Baguette_proof.Lit
 (* [Reason] exposes the owner and the direction of a fact but not its value, which the
    walk needs to ask "did this entry establish it?". Matched with [_] so that a field
    added to [Reason.fact] is not a compile error here. *)
-let fact_value = function
-  | Reason.At_least { value; _ } | Reason.At_most { value; _ } -> value
+let fact_value = Reason.fact_value
 
 (* ------------------------------------------------------------------ the cut *)
 
@@ -448,25 +447,47 @@ let scan_support store ~before ~v ~is_lower ~value =
    the position, whether the O(1) array answered it ([false]: the bound history did), and
    the fact's slot (see [node]), which the variable found on the way gives for free. See
    the header. *)
+(* The slot of a removed value [x <> v] (D-0325): below -1, so that it never meets a
+   bound's slot ([2 * x + direction] >= 0) nor the "no slot" mark -1, and one per (x, v).
+   [Frontier] keeps it in the same table as the bounds' slots. *)
+let hole_slot x v = -(2 + ((x lsl 32) lor (v land 0xFFFF_FFFF)))
+
+(* A removed value is located at its REMOVER, the entry that took [v] out of [x]
+   ([Store.remover]): that entry is what established the fact, as an entry that moved a
+   bound establishes a bound fact. Never the O(1) path. *)
+let locate_hole store ~before x v =
+  match Store.remover store ~before ~var:(Var.of_int x) v with
+  | None -> (Store.no_support, false, hole_slot x v)
+  | Some e -> (e.Store.pos, false, hole_slot x v)
+
 let locate store ~before fact =
   let name = Reason.fact_owner fact in
-  let is_lower = Reason.fact_is_lower fact in
-  let value = fact_value fact in
   let x = Store.var_index_named store name in
-  if x < 0 then (Store.no_support, false, -1)
+  if not (Reason.is_bound fact) then
+    if x < 0 then
+      invalid_arg
+        (Printf.sprintf
+           "Analysis.locate: a removed value of `%s`, which the store does not know" name)
+    else locate_hole store ~before x (fact_value fact)
   else
-    let v = Var.of_int x in
-    let slot = (2 * x) + if is_lower then 1 else 0 in
-    let fast = if is_lower then Store.lo_support store v else Store.hi_support store v in
-    if
-      fast <> Store.no_support && fast < before
-      && establishes (Store.trail_entry store fast) ~is_lower ~value
-    then (fast, true, slot)
+    let is_lower = Reason.fact_is_lower fact in
+    let value = fact_value fact in
+    if x < 0 then (Store.no_support, false, -1)
     else
-      let at = Store.bound_support store ~before v ~is_lower ~value in
-      Debug.check "M6-T14: the bound history agrees with the trail scan" (fun () ->
-          at = scan_support store ~before ~v ~is_lower ~value);
-      (at, false, slot)
+      let v = Var.of_int x in
+      let slot = (2 * x) + if is_lower then 1 else 0 in
+      let fast =
+        if is_lower then Store.lo_support store v else Store.hi_support store v
+      in
+      if
+        fast <> Store.no_support && fast < before
+        && establishes (Store.trail_entry store fast) ~is_lower ~value
+      then (fast, true, slot)
+      else
+        let at = Store.bound_support store ~before v ~is_lower ~value in
+        Debug.check "M6-T14: the bound history agrees with the trail scan" (fun () ->
+            at = scan_support store ~before ~v ~is_lower ~value);
+        (at, false, slot)
 
 (* [locate] without the slot. *)
 let support_of store ~before fact =
@@ -487,7 +508,8 @@ let rests_on_nothing store p (e : Store.entry) =
 
 let same_slot a b =
   String.equal (Reason.fact_owner a.fact) (Reason.fact_owner b.fact)
-  && Reason.fact_is_lower a.fact = Reason.fact_is_lower b.fact
+  && Reason.fact_kind a.fact = Reason.fact_kind b.fact
+  && (Reason.is_bound a.fact || fact_value a.fact = fact_value b.fact)
 
 (* Of two facts about the same bound of the same variable, the one that implies the
    other: the order encoding's ladder makes [x >= 5] entail [x >= 4], so keeping only the
@@ -496,7 +518,8 @@ let same_slot a b =
    here because without it the 1UIP count would see two thresholds for one variable as
    two conflict-level literals. *)
 let stronger a b =
-  if Reason.fact_is_lower a.fact then
+  if not (Reason.is_bound a.fact) then a (* one removed value: the same fact *)
+  else if Reason.fact_is_lower a.fact then
     if fact_value a.fact >= fact_value b.fact then a else b
   else if fact_value a.fact <= fact_value b.fact then a
   else b
@@ -617,16 +640,19 @@ module Frontier = struct
      a name has a slot in every node or in none. *)
   let table f n = if Reason.fact_is_lower n.fact then f.lo else f.hi
 
+  (* A removed value's slot is below -1 ([hole_slot]) and shares [slots]. *)
+  let keyed n = n.slot <> -1
+
   let find f n =
-    if n.slot >= 0 then Slot_tbl.find_opt f.slots n.slot
+    if keyed n then Slot_tbl.find_opt f.slots n.slot
     else H.find_opt (table f n) (Reason.fact_owner n.fact)
 
   let bind f n c =
-    if n.slot >= 0 then Slot_tbl.replace f.slots n.slot c
+    if keyed n then Slot_tbl.replace f.slots n.slot c
     else H.replace (table f n) (Reason.fact_owner n.fact) c
 
   let unbind f n =
-    if n.slot >= 0 then Slot_tbl.remove f.slots n.slot
+    if keyed n then Slot_tbl.remove f.slots n.slot
     else H.remove (table f n) (Reason.fact_owner n.fact)
 
   let nodes f =
@@ -777,8 +803,36 @@ let check_attribution store ~(scope_of : int -> int array option) ~at ~prop ~var
     | Some vs when watches var vs -> ()
     | _ -> raise (Bad (Misattributed { at; claimed = prop; var = Store.name store var }))
 
-let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
+(* What the walk does with a removed value ([Reason.Differs], D-0325), and with the holes a
+   bound move settled over.
+
+   [Fold] is the rule of the header's "Holes", for both: a removed value in a reason is
+   replaced, before it enters the frontier, by the facts of its remover, recursively, so
+   the cut is the one a reason that inlined those facts gives (the [bounds] setting, and
+   [census]'s learned clause); a settled-over hole contributes its remover's facts.
+   [Keep] makes a removed value a node located at its remover ([locate_hole]), resolved
+   like any node when it sits at the conflict level and kept as one literal below it; a
+   settled-over hole of a variable [Reason.cite_hole] admits contributes the fact
+   [x <> h] instead of its remover's facts. Under [bounds] no reason holds a removed value
+   and no hole is cited, so the two are the same walk. *)
+type holes = Fold | Keep
+
+let default_holes () =
+  match !Reason.hole_mode with
+  | Reason.Hole_bounds | Reason.Hole_census -> Fold
+  | Reason.Hole_values | Reason.Hole_intervals -> Keep
+
+(* What the last [analyse] under [Fold] replaced (the census of D-0325 reads it): removed
+   values folded into their removers' facts, and the facts those folds brought. *)
+type fold_count = { mutable hole_folds : int; mutable hole_fold_facts : int }
+
+let last_folds = { hole_folds = 0; hole_fold_facts = 0 }
+
+let analyse ?(scope = At_conflict_level) ?holes store (c : Store.conflict)
     ~(scope_of : int -> int array option) ~(criterion : criterion) : (t, error) result =
+  let hole_rule = match holes with Some h -> h | None -> default_holes () in
+  last_folds.hole_folds <- 0;
+  last_folds.hole_fold_facts <- 0;
   let conflict_level = Store.level store in
   let max_resolutions = Store.trail_length store + 1 in
   let o1 = ref 0 and scanned = ref 0 and resolutions = ref 0 in
@@ -787,6 +841,49 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
   let antecedents = Uniq.create () and folds_rev = ref [] in
   let add_antecedent p = if p <> Store.no_prop then Uniq.add antecedents p in
   let check_attr = check_attribution store ~scope_of in
+  (* [Fold]: a removed value replaced by its remover's facts, recursively, each remover's
+     expansion computed once per walk. A hole with no remover (a declared one, which lib/
+     does not produce) contributes nothing, as [hole_facts] below does. *)
+  (* The removers form a DAG (a remover's reason names holes of its own), so each
+     expansion is deduplicated as it is built, in first-occurrence order, as the
+     propagators that inlined their removers' facts deduplicated them. *)
+  let expanded = Hashtbl.create 16 in
+  let rec fold_removed ~before facts =
+    if List.for_all Reason.is_bound facts then facts
+    else
+      let seen = Hashtbl.create 32 and rev = ref [] in
+      let keep f =
+        if not (Hashtbl.mem seen f) then (
+          Hashtbl.replace seen f ();
+          rev := f :: !rev)
+      in
+      List.iter
+        (fun f ->
+          if Reason.is_bound f then keep f
+          else
+            let x = Store.var_index_named store (Reason.fact_owner f) in
+            match Store.remover store ~before ~var:(Var.of_int x) (fact_value f) with
+            | None -> ()
+            | Some (r : Store.entry) -> (
+                last_folds.hole_folds <- last_folds.hole_folds + 1;
+                match Hashtbl.find_opt expanded r.Store.pos with
+                | Some l -> List.iter keep l
+                | None ->
+                    check_attr ~at:r.Store.pos ~prop:r.Store.prop ~var:r.Store.var;
+                    add_antecedent r.Store.prop;
+                    let l =
+                      fold_removed ~before:r.Store.pos (Reason.facts r.Store.reason)
+                    in
+                    last_folds.hole_fold_facts <-
+                      last_folds.hole_fold_facts + List.length l;
+                    Hashtbl.replace expanded r.Store.pos l;
+                    List.iter keep l))
+        facts;
+      List.rev !rev
+  in
+  let entering ~before facts =
+    match hole_rule with Fold -> fold_removed ~before facts | Keep -> facts
+  in
   let mk_node ~before fact =
     let support, fast, slot = locate store ~before fact in
     if fast then incr o1 else incr scanned;
@@ -807,14 +904,16 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
   (* The facts a hole-consuming bound move rests on, per the rule in the header, with
      every fold recorded. *)
   let hole_facts (e : Store.entry) ~at ~is_lower =
-    let holes =
+    let settled =
       if is_lower then Store.settled_over_lo e.Store.old ~cur:(Domain.lo e.Store.now)
       else Store.settled_over_hi e.Store.old ~cur:(Domain.hi e.Store.now)
     in
+    let cite = hole_rule = Keep && Reason.cite_hole (Store.name store e.Store.var) in
     List.concat_map
       (fun h ->
         match Store.remover store ~before:at ~var:e.Store.var h with
         | None -> []
+        | Some _ when cite -> [ Reason.differs ~name:(Store.name store e.Store.var) h ]
         | Some (r : Store.entry) ->
             check_attr ~at ~prop:r.Store.prop ~var:r.Store.var;
             add_antecedent r.Store.prop;
@@ -827,7 +926,7 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
               }
               :: !folds_rev;
             Reason.facts r.Store.reason)
-      holes
+      settled
   in
   let expandable n =
     (not n.root)
@@ -884,10 +983,14 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
           add_antecedent e.Store.prop;
           Frontier.remove frontier n;
           let added =
-            Reason.facts e.Store.reason
-            @ hole_facts e ~at ~is_lower:(Reason.fact_is_lower n.fact)
+            if Reason.is_bound n.fact then
+              Reason.facts e.Store.reason
+              @ hole_facts e ~at ~is_lower:(Reason.fact_is_lower n.fact)
+            else
+              (* a removed value, [Keep]: its remover's facts; it settled nothing *)
+              Reason.facts e.Store.reason
           in
-          Frontier.add_all frontier added ~mk:(mk_node ~before:at);
+          Frontier.add_all frontier (entering ~before:at added) ~mk:(mk_node ~before:at);
           loop ()
   in
   try
@@ -897,9 +1000,10 @@ let analyse ?(scope = At_conflict_level) store (c : Store.conflict)
            (Misattributed
               { at = -1; claimed = c.Store.c_prop; var = "<the conflicting row>" }));
     add_antecedent c.Store.c_prop;
+    let before = Store.trail_length store in
     Frontier.add_all frontier
-      (Reason.facts c.Store.c_reason)
-      ~mk:(mk_node ~before:(Store.trail_length store));
+      (entering ~before (Reason.facts c.Store.c_reason))
+      ~mk:(mk_node ~before);
     let nodes = loop () in
     let stopped = criterion.stop (view_of nodes ~conflict_level) in
     let factless =
@@ -999,7 +1103,8 @@ let holds_on_trail store t =
       | None -> false
       | Some v ->
           let d = Store.get store v in
-          if Reason.fact_is_lower n.fact then Domain.lo d >= fact_value n.fact
+          if not (Reason.is_bound n.fact) then not (Domain.mem d (fact_value n.fact))
+          else if Reason.fact_is_lower n.fact then Domain.lo d >= fact_value n.fact
           else Domain.hi d <= fact_value n.fact)
     t.nodes
 
@@ -1108,13 +1213,15 @@ let has_lit n = Reason.lit_of_fact n.fact <> None
 
 (* A node's identity among the cut's: its entry and its direction (one entry moves one
    variable, and may move both of its bounds). *)
-let node_key n = (2 * n.support) + if Reason.fact_is_lower n.fact then 1 else 0
+let node_key n =
+  (2 * n.support) + if Reason.is_bound n.fact && Reason.fact_is_lower n.fact then 1 else 0
 
 module Int_tbl_min = Hashtbl.Make (Int)
 
 (* [a]'s fact implies [g], on one slot. *)
 let implies_fact (a : Reason.fact) (g : Reason.fact) =
-  if Reason.fact_is_lower g then fact_value a >= fact_value g
+  if not (Reason.is_bound g) then true (* one slot, one removed value: the same fact *)
+  else if Reason.fact_is_lower g then fact_value a >= fact_value g
   else fact_value a <= fact_value g
 
 let minimise_cut ?(config = min_off) store (cut : t) : min_result =
@@ -1139,7 +1246,7 @@ let minimise_cut ?(config = min_off) store (cut : t) : min_result =
   else
     let cl = cut.conflict_level in
     let by_slot = Slot_tbl.create 64 in
-    List.iter (fun n -> if n.slot >= 0 then Slot_tbl.replace by_slot n.slot n) cut.nodes;
+    List.iter (fun n -> if n.slot <> -1 then Slot_tbl.replace by_slot n.slot n) cut.nodes;
     let abstract l = 1 lsl (l land 61) in
     let levels_mask = List.fold_left (fun m n -> m lor abstract n.level) 0 cut.nodes in
     (* Decided so far, by node support: [true] dropped, absent undecided or kept. *)
@@ -1167,7 +1274,7 @@ let minimise_cut ?(config = min_off) store (cut : t) : min_result =
     in
     (* Does a cut node on [g]'s slot imply [g] and may it justify a reader at [before]? *)
     let by_cut g ~slot ~before ~top =
-      slot >= 0
+      slot <> -1
       &&
       match Slot_tbl.find_opt by_slot slot with
       | None -> false
@@ -1180,7 +1287,8 @@ let minimise_cut ?(config = min_off) store (cut : t) : min_result =
       pos = Store.no_support
       || Store.level_of_index store pos = 0
       || by_cut g ~slot ~before ~top
-      || ((not config.min_local) && entry_derivable pos ~is_lower:(Reason.fact_is_lower g))
+      || (not config.min_local)
+         && entry_derivable pos ~is_lower:(Reason.is_bound g && Reason.fact_is_lower g)
     and entry_derivable pos ~is_lower =
       let key = (2 * pos) + if is_lower then 1 else 0 in
       match Int_tbl_min.find_opt memo key with
@@ -1219,7 +1327,9 @@ let minimise_cut ?(config = min_off) store (cut : t) : min_result =
           config.min_recursive && n.level < cl && (not n.root)
           &&
           let e = Store.trail_entry store n.support in
-          entry_ok e ~at:n.support ~is_lower:(Reason.fact_is_lower n.fact) (fun f ->
+          (* A removed value's entry is its remover, which settled nothing (D-0325). *)
+          let is_lower = Reason.is_bound n.fact && Reason.fact_is_lower n.fact in
+          entry_ok e ~at:n.support ~is_lower (fun f ->
               derivable f ~before:n.support ~top:true)
         then (
           Int_tbl_min.replace dropped (node_key n) ();
@@ -1347,16 +1457,39 @@ let tally = Counters.c
    moved both ([Store.fix], which lib/core/view.ml calls) gets the union over both
    directions, a superset of either node's folds, and sound. Each remover's attribution
    is checked as [hole_facts] checks it. *)
-let cites_of store ~check p =
+(* A removed value ([Reason.Differs], D-0325) is cited as its remover's citations: the
+   closure resolves every node above level 0, so a hole would be expanded into its
+   remover's facts anyway, and it has no cell of its own to sit in ([Cells] keys a bound
+   slot). The level set is the one a reason that inlined the remover's facts gives. *)
+let rec cites_of store ~check p =
   let e = Store.trail_entry store p in
   match e.Store.cites with
   | Some a -> a
   | None ->
       let out = ref [] in
+      (* A removed value brings its remover's citations, which overlap one another (the
+         removers form a DAG), so they are deduplicated; [None] while every fact is a
+         bound, the only case under [bounds]. *)
+      let seen = ref None in
+      let push c =
+        match !seen with
+        | None -> out := c :: !out
+        | Some h ->
+            if not (Hashtbl.mem h c) then (
+              Hashtbl.replace h c ();
+              out := c :: !out)
+      in
       let add fact =
-        match cite store ~check ~before:p fact with
-        | None -> ()
-        | Some c -> out := c :: !out
+        if Reason.is_bound fact then
+          match cite store ~check ~before:p fact with None -> () | Some c -> push c
+        else (
+          (match !seen with
+          | Some _ -> ()
+          | None ->
+              let h = Hashtbl.create 64 in
+              List.iter (fun c -> Hashtbl.replace h c ()) !out;
+              seen := Some h);
+          Array.iter push (hole_cites store ~check ~before:p fact))
       in
       List.iter add (Reason.facts e.Store.reason);
       let fold holes =
@@ -1378,6 +1511,17 @@ let cites_of store ~check p =
       tally.memo_ints <- tally.memo_ints + Array.length a;
       Store.set_cites e a;
       a
+
+and hole_cites store ~check ~before fact =
+  match Store.var_named store (Reason.fact_owner fact) with
+  | None -> [||]
+  | Some v -> (
+      match Store.remover store ~before ~var:v (Reason.fact_value fact) with
+      | None -> [||]
+      | Some (r : Store.entry) ->
+          check ~at:r.Store.pos ~prop:r.Store.prop ~var:r.Store.var;
+          if Store.level_of_index store r.Store.pos = 0 then [||]
+          else cites_of store ~check r.Store.pos)
 
 (* A max-heap of citations by position, cleaned lazily: a popped citation is acted on
    only if its slot's cell still holds it, so a citation pushed twice (its cell removed
@@ -1535,7 +1679,10 @@ let dependency_levels store (c : Store.conflict) ~(scope_of : int -> int array o
               { at = -1; claimed = c.Store.c_prop; var = "<the conflicting row>" }));
     let before = Store.trail_length store in
     List.iter
-      (fun f -> match cite store ~check ~before f with None -> () | Some c -> insert c)
+      (fun f ->
+        if Reason.is_bound f then
+          match cite store ~check ~before f with None -> () | Some c -> insert c
+        else Array.iter insert (hole_cites store ~check ~before f))
       (Reason.facts c.Store.c_reason);
     loop ();
     let levels =
@@ -1546,7 +1693,10 @@ let dependency_levels store (c : Store.conflict) ~(scope_of : int -> int array o
     Debug.check
       "M7-T27 (a3): the memoised closure names the levels the walk over facts does"
       (fun () ->
-        match analyse ~scope:Everywhere store c ~scope_of ~criterion:decision_closure with
+        match
+          analyse ~scope:Everywhere ~holes:Fold store c ~scope_of
+            ~criterion:decision_closure
+        with
         | Ok t -> decision_levels t = levels
         | Error _ -> false);
     Ok levels

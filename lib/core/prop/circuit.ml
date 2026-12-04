@@ -186,6 +186,7 @@ let excl store c v =
       else
         match Store.remover store ~before:(Store.trail_length store) ~var v with
         | None -> []
+        | Some _ when Reason.cite_hole name -> [ Reason.differs ~name v ] (* D-0325 *)
         | Some e -> Reason.facts e.Store.reason)
 
 let clause_expl claim fs =

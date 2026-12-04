@@ -176,7 +176,8 @@ let lit t (l : Lit.t) =
         v
     | Lit.Eq (x, v) ->
         let e = entry x in
-        if String.length e.eq = 0 then e.eq <- e.san ^ "_eq_";
+        (* [Lit.eq_prefix]: `x_eq_`, or `x_in_a_` for D-0325's interval literal. *)
+        if String.length e.eq = 0 then e.eq <- Lit.eq_prefix x;
         if not l.Lit.positive then char t '~';
         string t e.eq;
         v

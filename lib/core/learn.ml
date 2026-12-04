@@ -497,6 +497,182 @@ let () =
         Printf.eprintf "diag: lbd raw=%s min=%s asserting_moved=%d asserting_drop=%d\n%!"
           (h d.md_lbd_raw) (h d.md_lbd) d.md_asrt_moved d.md_asrt_drop)
 
+(* ------------------------------------------------- the census of D-0325 (M25-gap-T4)
+
+   Under BAGUETTE_DIAG=1 with BAGUETTE_HOLE_FACTS other than [bounds], every conflict also
+   runs the 1UIP walk under the OTHER hole rule ([Analysis.holes]), so that one conflict
+   is measured in the three fact languages at once:
+
+     (i)   bounds only: a removed value folded into its remover's facts ([Fold]);
+     (ii)  bounds plus `x <> v`, one literal per removed value ([Keep]);
+     (iii) (ii)'s clause with every run of consecutive removed values of one variable
+           counted as ONE literal `x in a..b`, and (iii-w) also every pair of opposite
+           bounds of one variable as one window literal, as the interval method would
+           state them. (iii) is read off (ii)'s cut, not walked: a walk over run facts
+           can resolve differently (D-0325 section 2 says how much that leaves out).
+
+   Also counted: the removed values (i) folded and the facts the folds brought, the holes a
+   settled bound folded (the walk's [folds]), and per run of (ii)'s value literals its
+   width. Nothing here changes what is learned: the clause of the active setting is
+   computed first and the other walk is thrown away. *)
+type census = {
+  mutable cs_conflicts : int;
+  mutable cs_bounds : int; (* literals of (i) *)
+  mutable cs_values : int; (* (ii) *)
+  mutable cs_runs_only : int; (* (iii): runs merged *)
+  mutable cs_intervals : int; (* (iii-w): runs and windows merged *)
+  mutable cs_lbd_bounds : int;
+  mutable cs_lbd_values : int;
+  mutable cs_shorter : int; (* conflicts where (ii) < (i) *)
+  mutable cs_longer : int; (* conflicts where (ii) > (i) *)
+  mutable cs_folds : int; (* removed values (i) replaced by their removers' facts *)
+  mutable cs_fold_facts : int; (* facts those replacements brought *)
+  mutable cs_settle_folds : int; (* settled-over holes (i) folded *)
+  mutable cs_with_folds : int; (* conflicts with at least one fold in (i) *)
+  mutable cs_value_lits : int; (* value literals in (ii)'s clauses *)
+  mutable cs_runs : int; (* their maximal runs per variable *)
+  cs_width : int array; (* runs of width 1, 2, 3-4, 5-8, 9+ *)
+  mutable cs_max_bounds : int;
+  mutable cs_max_values : int;
+  mutable cs_cpu_other : float; (* the second walk's CPU *)
+  (* The same four after BAGUETTE_MINIMISE=rec's rule ([Analysis.minimise_cut], which
+     drops a literal whose cause the rest of the clause already implies), whatever the
+     setting: Chuffed minimises its nogoods, and a value literal `x <> v` whose remover's
+     facts are in the clause is exactly such a literal. *)
+  mutable cs_bounds_min : int;
+  mutable cs_values_min : int;
+  mutable cs_runs_min : int;
+  mutable cs_intervals_min : int;
+  mutable cs_lbd_values_min : int;
+}
+
+let census =
+  {
+    cs_conflicts = 0;
+    cs_bounds = 0;
+    cs_values = 0;
+    cs_runs_only = 0;
+    cs_intervals = 0;
+    cs_lbd_bounds = 0;
+    cs_lbd_values = 0;
+    cs_shorter = 0;
+    cs_longer = 0;
+    cs_folds = 0;
+    cs_fold_facts = 0;
+    cs_settle_folds = 0;
+    cs_with_folds = 0;
+    cs_value_lits = 0;
+    cs_runs = 0;
+    cs_width = Array.make 5 0;
+    cs_max_bounds = 0;
+    cs_max_values = 0;
+    cs_cpu_other = 0.;
+    cs_bounds_min = 0;
+    cs_values_min = 0;
+    cs_runs_min = 0;
+    cs_intervals_min = 0;
+    cs_lbd_values_min = 0;
+  }
+
+let census_on = diag_on && !Reason.hole_mode <> Reason.Hole_bounds
+
+(* (iii) and (iii-w) of a clause of (ii), and its value literals and their runs. *)
+let coalesce (ls : Lit.t list) =
+  let eqs = Hashtbl.create 8 and lo = Hashtbl.create 8 and hi = Hashtbl.create 8 in
+  let n_ge = ref 0 and n_eq = ref 0 in
+  List.iter
+    (fun (l : Lit.t) ->
+      match l.Lit.v with
+      | Lit.Eq (x, v) ->
+          incr n_eq;
+          Hashtbl.replace eqs x (v :: Option.value (Hashtbl.find_opt eqs x) ~default:[])
+      | Lit.Ge (x, _) ->
+          incr n_ge;
+          Hashtbl.replace (if l.Lit.positive then hi else lo) x ()
+      | Lit.Bit _ -> incr n_ge)
+    ls;
+  let runs = ref 0 and widths = ref [] in
+  Hashtbl.iter
+    (fun _ vs ->
+      let vs = List.sort_uniq Int.compare vs in
+      let rec go start prev = function
+        | [] ->
+            incr runs;
+            widths := (prev - start + 1) :: !widths
+        | v :: rest when v = prev + 1 -> go start v rest
+        | v :: rest ->
+            incr runs;
+            widths := (prev - start + 1) :: !widths;
+            go v v rest
+      in
+      match vs with [] -> () | v :: rest -> go v v rest)
+    eqs;
+  let windows = Hashtbl.fold (fun x () n -> if Hashtbl.mem hi x then n + 1 else n) lo 0 in
+  (!n_ge + !runs, !n_ge - windows + !runs, !n_eq, !runs, !widths)
+
+let census_record ~bounds ~values ~bounds_min ~values_min ~settle_folds
+    ~folds:(hole_folds, hole_fold_facts) =
+  let c = census in
+  let nb = List.length bounds and nv = List.length values in
+  let runs_only, intervals, n_eq, runs, widths = coalesce (List.map fst values) in
+  let runs_min, intervals_min, _, _, _ = coalesce (List.map fst values_min) in
+  c.cs_bounds_min <- c.cs_bounds_min + List.length bounds_min;
+  c.cs_values_min <- c.cs_values_min + List.length values_min;
+  c.cs_runs_min <- c.cs_runs_min + runs_min;
+  c.cs_intervals_min <- c.cs_intervals_min + intervals_min;
+  c.cs_lbd_values_min <- c.cs_lbd_values_min + lbd_of values_min;
+  c.cs_conflicts <- c.cs_conflicts + 1;
+  c.cs_bounds <- c.cs_bounds + nb;
+  c.cs_values <- c.cs_values + nv;
+  c.cs_runs_only <- c.cs_runs_only + runs_only;
+  c.cs_intervals <- c.cs_intervals + intervals;
+  c.cs_lbd_bounds <- c.cs_lbd_bounds + lbd_of bounds;
+  c.cs_lbd_values <- c.cs_lbd_values + lbd_of values;
+  if nv < nb then c.cs_shorter <- c.cs_shorter + 1;
+  if nv > nb then c.cs_longer <- c.cs_longer + 1;
+  c.cs_folds <- c.cs_folds + hole_folds;
+  c.cs_fold_facts <- c.cs_fold_facts + hole_fold_facts;
+  c.cs_settle_folds <- c.cs_settle_folds + settle_folds;
+  if hole_folds + settle_folds > 0 then c.cs_with_folds <- c.cs_with_folds + 1;
+  c.cs_value_lits <- c.cs_value_lits + n_eq;
+  c.cs_runs <- c.cs_runs + runs;
+  List.iter
+    (fun w ->
+      let b =
+        if w <= 1 then 0
+        else if w = 2 then 1
+        else if w <= 4 then 2
+        else if w <= 8 then 3
+        else 4
+      in
+      c.cs_width.(b) <- c.cs_width.(b) + 1)
+    widths;
+  if nb > c.cs_max_bounds then c.cs_max_bounds <- nb;
+  if nv > c.cs_max_values then c.cs_max_values <- nv
+
+let () =
+  if census_on then
+    at_exit (fun () ->
+        let c = census in
+        let avg s = if c.cs_conflicts = 0 then 0. else float s /. float c.cs_conflicts in
+        Printf.eprintf
+          "diag: holes mode=%s conflicts=%d bounds=%.2f values=%.2f runs=%.2f \
+           intervals=%.2f max_bounds=%d max_values=%d lbd_bounds=%.2f lbd_values=%.2f \
+           shorter=%d longer=%d with_folds=%d folds=%.2f fold_facts=%.2f \
+           settle_folds=%.2f value_lits=%.2f value_runs=%.2f widths=%s cpu_other=%.3f \
+           bounds_min=%.2f values_min=%.2f runs_min=%.2f intervals_min=%.2f \
+           lbd_values_min=%.2f\n\
+           %!"
+          (Reason.hole_mode_name !Reason.hole_mode)
+          c.cs_conflicts (avg c.cs_bounds) (avg c.cs_values) (avg c.cs_runs_only)
+          (avg c.cs_intervals) c.cs_max_bounds c.cs_max_values (avg c.cs_lbd_bounds)
+          (avg c.cs_lbd_values) c.cs_shorter c.cs_longer c.cs_with_folds (avg c.cs_folds)
+          (avg c.cs_fold_facts) (avg c.cs_settle_folds) (avg c.cs_value_lits)
+          (avg c.cs_runs)
+          (String.concat "," (Array.to_list (Array.map string_of_int c.cs_width)))
+          c.cs_cpu_other (avg c.cs_bounds_min) (avg c.cs_values_min) (avg c.cs_runs_min)
+          (avg c.cs_intervals_min) (avg c.cs_lbd_values_min))
+
 (* ------------------------------------------------------------- the learned object *)
 
 type t = {
@@ -590,8 +766,45 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
   match Analysis.analyse store c ~scope_of ~criterion:Analysis.one_uip with
   | Error _ -> None
   | Ok raw -> (
+      let raw_folds = Analysis.(last_folds.hole_folds, last_folds.hole_fold_facts) in
       if not (Analysis.postcondition_holds Analysis.one_uip raw) then None
       else
+        (* The census of D-0325 (BAGUETTE_DIAG=1, BAGUETTE_HOLE_FACTS not [bounds]): the
+           same conflict under the other hole rule, measured and thrown away. *)
+        let () =
+          if census_on then
+            let t0 = Sys.time () in
+            let active = Analysis.default_holes () in
+            let other =
+              match active with
+              | Analysis.Fold -> Analysis.Keep
+              | Analysis.Keep -> Analysis.Fold
+            in
+            match
+              Analysis.analyse ~holes:other store c ~scope_of ~criterion:Analysis.one_uip
+            with
+            | Error _ -> ()
+            | Ok alt ->
+                let alt_folds =
+                  Analysis.(last_folds.hole_folds, last_folds.hole_fold_facts)
+                in
+                let clause cut = minimise_with policy (Analysis.lits_levelled cut) in
+                let clause_min cut =
+                  clause
+                    (Analysis.minimise_cut ~config:(min_config Min_rec) store cut)
+                      .Analysis.mr_cut
+                in
+                let fold_cut, keep_cut, folds =
+                  match active with
+                  | Analysis.Fold -> (raw, alt, raw_folds)
+                  | Analysis.Keep -> (alt, raw, alt_folds)
+                in
+                census_record ~bounds:(clause fold_cut) ~values:(clause keep_cut)
+                  ~bounds_min:(clause_min fold_cut) ~values_min:(clause_min keep_cut)
+                  ~settle_folds:(List.length (Analysis.folds fold_cut))
+                  ~folds;
+                census.cs_cpu_other <- census.cs_cpu_other +. (Sys.time () -. t0)
+        in
         let m = match m with Some m -> m | None -> !minimisation in
         let mr =
           if diag_on then (
@@ -772,6 +985,8 @@ let describe s =
   | Trace.Hole h -> Printf.sprintf "the hole %s <> %d" s.s_var h
   | Trace.Gap (a, b) -> Printf.sprintf "the gap %s not in %d..%d" s.s_var a b
   | Trace.No_hole -> Printf.sprintf "the bound line for %s" s.s_var
+  | Trace.Bridge (a, b) ->
+      Printf.sprintf "the bridge of %s not in %d..%d (D-0325)" s.s_var a b
 
 (* The LIVE-AT-DERIVATION half of I-S4, as messages -- empty when it holds. See the
    header for why this half applies to a [rup] and the "outlives" half does not.

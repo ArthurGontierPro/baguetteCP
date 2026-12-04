@@ -447,6 +447,10 @@ let create ~writer ~encoding =
      alive on tdtsp). A null writer has handed out no id, so nothing is shared under
      `--no-proof`. *)
   if not (Writer.is_null writer) then Explanation.intern_up_to (Writer.last_id writer);
+  (* BAGUETTE_HOLE_FACTS (D-0325): a removed value is stated as [x <> v] only for an
+     order-encoded variable, whose ladder defines [x_eq_v] (lib/core/reason.ml). *)
+  Reason.set_hole_citable (fun name ->
+      match Encoding.is_bits encoding name with b -> not b | exception _ -> false);
   {
     writer;
     encoding;

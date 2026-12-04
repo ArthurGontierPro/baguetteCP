@@ -168,15 +168,16 @@ module Name_tbl = Baguette_proof.Name_tbl
 module Fact_tbl = Hashtbl.Make (struct
   type t = Reason.fact
 
-  (* [decl] is left out: it is a function of the name and the direction. *)
+  (* [decl] is left out: it is a function of the name and the direction. The kind is a
+     direction or a removed value (D-0325). *)
   let equal (a : t) (b : t) =
-    Reason.fact_is_lower a = Reason.fact_is_lower b
+    Reason.fact_kind a = Reason.fact_kind b
     && Reason.fact_value a = Reason.fact_value b
     && String.equal (Reason.fact_owner a) (Reason.fact_owner b)
 
   let hash (f : t) =
     (((String.hash (Reason.fact_owner f) * 31) + Reason.fact_value f) * 2)
-    + Bool.to_int (Reason.fact_is_lower f)
+    + if Reason.is_bound f then Bool.to_int (Reason.fact_is_lower f) else 7
 end)
 
 type tail = { entry : Store.entry; keys : int array; others : Reason.fact list }
@@ -406,7 +407,10 @@ let add_key t key v =
 (* A fact read elsewhere (a remover's, a foreign selector's): onto its letter's key when
    it names a letter of x, else kept once as it is. *)
 let add_fact t (f : Reason.fact) =
-  match Name_tbl.find_opt t.slot_of_name (Reason.fact_owner f) with
+  match
+    if Reason.is_bound f then Name_tbl.find_opt t.slot_of_name (Reason.fact_owner f)
+    else None (* a removed value is no bound of a letter: kept as it is (D-0325) *)
+  with
   | Some s ->
       let key = (2 * s) + if Reason.fact_is_lower f then 0 else 1 in
       add_key t key (Reason.fact_value f)
@@ -532,7 +536,7 @@ let exclusion store t k i : hole_reason option =
   let v = t.tup.((k * t.n) + i) in
   match t.xs.(i) with
   | Fixed _ -> None
-  | Cell { var; dlo; dhi; _ } -> (
+  | Cell { var; name; dlo; dhi } -> (
       let lo, hi, _ = cell_dom store t i in
       let s = t.slot.(i) in
       if v < lo then (
@@ -544,6 +548,10 @@ let exclusion store t k i : hole_reason option =
       else
         match Store.remover store ~before:(Store.trail_length store) ~var v with
         | None -> None
+        | Some _ when Reason.cite_hole name ->
+            (* BAGUETTE_HOLE_FACTS (D-0325): the hole itself, `x_i <> t_i`. *)
+            add_fact t (Reason.differs ~name v);
+            None
         | Some e -> (
             let j = v - t.cmin.(i) in
             match t.hole_reason.(i).(j) with
