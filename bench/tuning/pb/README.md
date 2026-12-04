@@ -97,3 +97,40 @@ held-out ids (the rule) and once with the codes ids ((f) and (g)).
   1.008, and 1.002 [0.979, 1.033] against 1.065). `nopb` loses 3 and 2 answers there.
 
 `auto` does not pass the rule, so the default is unchanged.
+
+## D-0323: the gate's parameters as factors (agent-defaults, 2026-12-04)
+
+Why. On 2026-12-04 the user decided that `auto` becomes the default if it is better. Before the commit the guards of
+`bench/gap`, which D-0315 never ran, were run under `always` and `auto` (D-0323 section 2): one guard loses its
+complete answer under `auto` (roster-sickness large-4, 84 s to the limit) and three satisfaction guards are 2 to 20
+times slower (solbat sb_15_15_6_3, soccer-computational 24_16_14_2, costas-array 14). The two halves of `auto` act on
+different instances: the gate alone gives the slow trees of the three, the budget alone loses roster-sickness. So the
+default stays `always`, and each parameter is measured as a factor before a default is chosen on numbers.
+
+The arms, one binary (the release build of main `60bcc470`, md5 `961778fe`), each `--no-proof` and with proof:
+
+| arm | setting | what changes against `auto` |
+|---|---|---|
+| `alw` | `BAGUETTE_PB_GATE=always` | today's default, the base |
+| `auto` | `BAGUETTE_PB_GATE=auto` | D-0315's candidate: `global:4:64:3`, budget 2 000 |
+| `gate` | `auto`, `BAGUETTE_PB_BUDGET=0` | the gate alone |
+| `bud` | `always`, `BAGUETTE_PB_BUDGET=2000` | the budget alone |
+| `d1` | `global:4:64:1`, budget 2 000 | threshold one in two |
+| `d7` | `global:4:64:7`, budget 2 000 | threshold seven in eight |
+| `c8` | `global:4:8:3`, budget 2 000 | floor one analysis in 9 |
+| `c512` | `global:4:512:3`, budget 2 000 | floor one analysis in 513 |
+| `b500` | `auto`, `BAGUETTE_PB_BUDGET=500` | a smaller budget |
+| `b50k` | `auto`, `BAGUETTE_PB_BUDGET=50000` | a budget 25 times larger |
+
+The instances (`fac_prep.sh`): the 173 of the tuning set whose flattened file exists, the 40 guards and 6 codes
+instances of `bench/gap` (5 guards are also in the tuning set and run once), and, WATCHED ONLY, the 4 held-out
+instances where `auto` lost its only incumbent with proof in D-0315 (hoist PU_2_8_1 and PU_2_8_4, portal small_3,
+orthorio 03). 218 instances, 4 360 runs, as the verdict's: 300 s, `job.sh`, veripb on every complete answer, in
+`mkjobs_verdict.py`'s order (the runs of one instance adjacent, the arm order rotated). On fataepyc-06, cores 0 to 83.
+
+What is read, per arm against `alw`, in counts of instances: complete answers, verified, answers lost and gained,
+how many finish more than 1.5 times slower or faster, the time ratio where both finish (geometric mean and its
+interval), on the tuning set and on the guards and codes apart, and the watched four listed. The tuning data
+chooses ONE arm. Then that arm goes to the held-out set with a rule written here before its run, and with the guard
+condition: no guard and no codes instance loses its complete answer. If it passes both it becomes the default in
+its own commit; if not, the default stays and the record says which arm came closest and why.
