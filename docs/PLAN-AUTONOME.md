@@ -102,6 +102,14 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   is the cost of propagating learned PB rows: every bound change of any variable of a row wakes it (QR48: 65 % in the
   quiet checks, 12 % in delivering wakes). The next lever is a real watch scheme for PB rows (wake only when a watched
   literal is falsified, watches summing to degree + largest coefficient), a task of its own.
+- 2026-12-04 19:00. Watched propagation of learned PB rows (`BAGUETTE_PB_WAKE=watch`, commit b22991d6): a watch SET
+  per instance in the engine (`Propagator.inst_watch_set`, `Engine.sync_watch_set`), sorted distinct slots handed
+  by the row, used for rows WITHOUT ladder groups. QR48 under PB_ONLY 13.4 s (default wake 15.7, loop with clauses
+  6.6). Rows with groups keep `grouped_quiet`, which is still half of tpp's run: the next step is a GROUP-level watch
+  (a watched group records its non-false sum; the advisor asks whether it fell). Beyond propagation, the analysis
+  itself costs 7.3 s on tpp (22 eliminations a conflict over rows of about 200 terms, most of them ladder rungs):
+  rows written over integer terms (a variable's run of rungs as one term with a range of thresholds) is the
+  redesign that would remove both costs. PB_ONLY stays a switch until then; candidates for a dedicated agent.
 
 ## Reserved numbers
 
