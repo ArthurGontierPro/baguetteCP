@@ -44464,3 +44464,43 @@ today's solver byte for byte.
 Why this rule and not D-0328's ("the default unless a bug"): the jump was a correction of the search's logic, while a
 value literal is a choice of language with a measured cost on both sides (section 4: longer clauses and proofs against
 fewer conflicts), so it has to show a gain.
+
+### 6. Campaign A, the instances that motivated the change (measured 2026-12-04, `holes3`, binary `82302fc2`)
+
+The default search (the loop of D-0330) unless the arm ends in `f` (`--fixed-search`), 300 s, the node shared with
+campaign s1 and other agents (load 95 to 100 on 192 cores; B against Bb shows the timing noise, up to 15 %). A cell is
+the time in seconds of a complete answer and its conflicts, `V` when veripb verified its proof; `-` unfinished, `sol`
+an optimisation stopped on an incumbent. `bench/holes/accept_table.py` prints the full table from
+`/scratch/arthur/cdcl/holes3/out`.
+
+| instance | mode | B | Bb | V (values) | I (intervals) |
+|---|---|---|---|---|---|
+| black-hole layout_25 | N | - | - | 29.3 / 1 526 | 163.3 / 8 060 |
+| black-hole 12 | N | 275.6 / 3 275 | 278.4 / 3 275 | 101.3 / 4 886 | 34.6 / 1 949 |
+| black-hole 18 | N | - | - | 27.4 / 1 603 | 11.9 / 799 |
+| black-hole 18 | P | - | - | - | 139.4 / 799 V |
+| open_stacks wbp_20_20_1 | N | sol | sol | sol | 8.0 / 3 124 |
+| open_stacks wbp_20_20_1 | P | sol | sol | sol | 26.1 / 3 124 V |
+| rotating-workforce e-25-s-7 | N | - | - | 40.4 / 22 502 | 51.4 / 22 502 |
+| rotating-workforce e-25-s-7 | P | - | - | 132.9 / 22 502 V | 138.3 / 22 502 V |
+| chessboard4 | N | 143.8 / 47 662 | 153.1 / 47 662 | 259.6 / 53 835 | 221.6 / 53 587 |
+| chessboard4 | P | 273.3 V | 246.5 V | sol | sol |
+| tiny-cvrp easy_04 | N | 221.0 / 73 725 | 198.6 / 73 725 | 277.9 / 70 925 | 226.6 / 73 506 |
+| spot5 54 | N | 133.9 / 66 653 | 128.1 / 66 653 | sol (85 122 conflicts) | sol (86 983) |
+| black-hole 12, fixed search | N | - (5 872 conflicts) | | 63.0 / 2 698 | 67.3 / 2 643 |
+| black-hole 12, fixed search | P | - | | 251.9 / 2 698 V | 237.9 / 2 643 V |
+
+Unchanged by the setting: the three nonograms (non_med_3 204 conflicts in every arm under the default search,
+non_awful_1 unfinished; under the fixed search non_med_3 stays unfinished in every arm, 4 600 to 5 200 conflicts, so
+D-0319's acceptance against Chuffed's 74 failures is not met: the nonogram rows go through `regular`, whose reasons name
+letters, and this change does not touch them). Unfinished in every arm: open_stacks problem_20_20_1 and wbo_10_20_1,
+traveling-tppv, cable_tree_wiring A031, both elitserien (the incumbents at the stop are compared in campaign H's way,
+not here). No proof rejected, none refused.
+
+Read against ROADMAP's acceptance: open_stacks wbp_20_20_1 is proved under `intervals` (3 124 conflicts, 26 s with
+its proof verified; D-0318's value-Boolean rewrite took 697), not under `values`: the window literal `~s_k_eq_v` is
+what does it, as section 2 expected. black-hole layout_25 is solved under both, without proof only (with proof the
+proof's cost keeps every arm under 1 800 conflicts in 300 s). black-hole 12 and 18 and rotating-workforce e-25-s-7 go
+from unfinished or 276 s to 12 to 101 s. Lost: chessboard4 (proved by B in 144 s, by V and I in 222 to 260 s, and
+not within 300 s with proof) and spot5 54 (B 134 s, V and I unfinished with more conflicts than B needed), both a
+search that does not converge as fast rather than a dearer conflict (more conflicts in the same time).
