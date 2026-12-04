@@ -566,6 +566,20 @@ Recorded from the user's own words, November 2026. Each rule names when it does 
   message. Short and structured: what is done, what runs, what waits for a decision. A concrete
   example before a formula. When the user asks whether a claim holds under a criterion they
   name, answer on that criterion first.
+- **No project jargon in a message to the user** (the user, 2026-12-04: "tu ne peux pas me
+  parler avec le jargon que tu as inventé"; the words they did not understand were "T23
+  (agent-cdcl)", "held-out", "les deux modes" and "--chrono"). The sessions of this project
+  have coined names the user never learned: roadmap IDs (`M19-config-T23`), agent names
+  (`agent-cdcl`), D-numbers, switches and flags (`--chrono`, `BAGUETTE_PB_GATE`), arm labels
+  (`Cf`, `defN`), and protocol words ("the held-out rule", "both modes", "a gate", "the
+  lanes", "re-record"). In a message to the user, say what the thing is or does instead:
+  "the task of making the search jump back as far as the learned clause allows", "on the 400
+  Challenge instances kept aside for deciding defaults, with a rule written before the runs",
+  "with and without proof", "a variant that goes back one level instead of jumping more than
+  20". A D-number or a flag may follow the plain sentence in parentheses so the user can look
+  it up, never replace it. The field's own vocabulary (CDCL, backjump, 1UIP, LBD, RUP,
+  propagator, restart) is not jargon here. Does not apply to D-records, commits, WORKLOG and
+  agent prompts, which are written for sessions.
 
 ### Mode autonome (when ~/.baguette-autonome exists)
 
