@@ -117,6 +117,14 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   optimum in 10.8 s); every assertion checked holds (614/614). The remedy that keeps the full jump is to make the
   re-descent cheap (trail saving, Hickey and Bacchus SAT 2020: keep the undone segment, replay it when the same
   decisions come back), not a threshold on the jump (the user, 2026-12-04). Decide on the full campaign.
+- 2026-12-04 18:30. `BAGUETTE_JUMP_REUSE=on` (wave171-cdcl, not committed yet when written): keep the levels the
+  order would take again (annotation runs: one level back; activity runs: van der Tak's rule), no threshold. It
+  removes the re-descent (network_50: 3 nodes a conflict instead of 150) and keeps QR48 7.6 s, tpp 7.4 s. The losses
+  remain, and isolating them shows the STRATEGIES tuned on dfs at work: network_50 is solved by the loop with
+  `--restarts none` or `--search annotation` (1 809 and 1 815 conflicts) and not with the default alternation +
+  Luby; mondoku likewise (1 958 conflicts without restarts); on-call-rostering is proved by dfs in 13 354
+  conflicts and by no loop variant in 60 s (not explained). Next campaign after the default: the strategies on the
+  loop (restarts, orders, reuse, the activity bump of every variable the analysis met, as VSIDS does).
 
 ## Reserved numbers
 
