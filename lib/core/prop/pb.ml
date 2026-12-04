@@ -259,8 +259,11 @@ type groups = {
   gpos : bool array;
 }
 
-type layout = { groups : groups option; plain : bool }
+type layout = { groups : groups option; plain : bool; cbound : int }
 
+(* [cbound] (D-0328) bounds every [max_open] a [snapshot] of this row can find: the largest
+   coefficient when no two terms share a group, else the largest total of a group;
+   [max_int] when the row is not [plain]. *)
 (* [plain] says that no partial sum of the slack can overflow ([-degree] plus any subset
    of the coefficients, all of which are >= 1), so [snapshot] adds with [+] where
    [Checked.add] could never have raised (M20-pernode-T4, D-0208). False when the whole
@@ -289,7 +292,12 @@ let layout_of ~coef ~(xv : Var.t array) ~kv ~pv degree : layout =
         gid.(i) <- !ng;
         incr ng
   done;
-  if !ng = n then { groups = None; plain }
+  if !ng = n then
+    {
+      groups = None;
+      plain;
+      cbound = (if plain then Array.fold_left Int.max 0 coef else max_int);
+    }
   else
     let dominance i j =
       let c = Int.compare gid.(i) gid.(j) in
@@ -313,7 +321,17 @@ let layout_of ~coef ~(xv : Var.t array) ~kv ~pv degree : layout =
       done;
     let gvar = Array.init !ng (fun g -> xv.(dom.(gfirst.(g)))) in
     let gpos = Array.init !ng (fun g -> positive dom.(gfirst.(g))) in
-    { groups = Some { gid; dom; gfirst; gk; gcum; gvar; gpos }; plain }
+    let cbound =
+      if not plain then max_int
+      else
+        let m = ref 0 in
+        for g = 0 to !ng - 1 do
+          let tot = gcum.(gfirst.(g + 1)) - gcum.(gfirst.(g)) in
+          if tot > !m then m := tot
+        done;
+        !m
+    in
+    { groups = Some { gid; dom; gfirst; gk; gcum; gvar; gpos }; plain; cbound }
 
 (* A term's group: its index when every group is a single term. *)
 let group w i = match w.groups with None -> i | Some g -> g.gid.(i)
@@ -494,7 +512,7 @@ let interned_lit (names : string array) x positive =
 
 (* Rules 3 and 4: the placeholders, physically unique, and the accessors. *)
 let unbuilt = Explanation.fresh_clause []
-let no_layout = { groups = None; plain = false }
+let no_layout = { groups = None; plain = false; cbound = max_int }
 
 let expl_all t =
   if t.expl_all != unbuilt then t.expl_all
@@ -1110,8 +1128,55 @@ let grouped_quiet store t w =
       else false
   | Some _ | None -> false
 
+(* THE EARLY-EXIT QUIET CHECK (D-0328), the watched-literal idea for a PB row: [pass]
+   does nothing as soon as the slack is >= [max_open], and [max_open <= cbound], so
+   non-false terms summing to [degree + cbound] already prove it, whatever the other
+   terms are. The terms are read from where the last such proof found its first non-false
+   term ([t.scan.f1], which only a degree-1 row's [quiet] uses otherwise), round the row,
+   until the sum is reached (quiet) or every term was read (not quiet: [pass] reads them
+   again). On a row far from propagating, which is most wakes of a learned row, a handful
+   of reads. Under the default wake only: BAGUETTE_PB_WAKE=slack reads a [pass]'s slack in
+   [scratch], which this check does not compute. Same answers as [pass], so the same
+   search and proof. Only on a row WITHOUT groups: a row with long ladder runs reads its
+   falsified runs before reaching the sum, and [grouped_quiet] answers it in a logarithm
+   per group (tpp_7_3_20_1: 41 s with the grouped check alone, 71 s with this one first). *)
+let quick_enabled =
+  match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
+  | None | Some ("" | "all") -> true
+  | _ -> false
+
+let quick_quiet store t w =
+  quick_enabled && w.plain && w.cbound < max_int && w.groups = None
+  && t.degree <= max_int - w.cbound
+  &&
+  let target = t.degree + w.cbound and n = t.n_terms in
+  let s0 = t.scan.f1 in
+  let s0 = if s0 >= 0 && s0 < n then s0 else 0 in
+  let sum = ref 0 and i = ref s0 and cnt = ref 0 and first = ref (-1) in
+  while !sum < target && !cnt < n do
+    let j = !i in
+    if not (falsified_at store t j) then (
+      if !first < 0 then first := j;
+      sum := !sum + Array.unsafe_get t.coef j);
+    incr cnt;
+    i := if j + 1 = n then 0 else j + 1
+  done;
+  if !sum >= target then (
+    t.scan.f1 <- !first;
+    true)
+  else false
+
 let rec propagate t store =
   if quiet store t then Propagator.Fixpoint
+  else if t.degree > 1 && quick_quiet store t (layout t) then (
+    Debug.check "D-0328: the early-exit quiet check agrees with the full snapshot"
+      (fun () ->
+        let w = layout t in
+        let slack = snapshot store t w in
+        slack >= 0
+        && (scratch.n_open = 0
+           || (slack >= scratch.max_open && scratch.max_open < max_int)));
+    Propagator.Fixpoint)
   else if t.degree > 1 && grouped_quiet store t (layout t) then (
     Debug.check "D-0328: the grouped quiet check agrees with the full snapshot" (fun () ->
         let w = layout t in
