@@ -44323,3 +44323,126 @@ measured next on the new default (D-0329, M19-config-T20). The fixed search keep
 `--no-cdcl` (or `BAGUETTE_CDCL=0`) gives the free search as it was, byte for byte.
 
 Revert: `git revert 67cd1d6a 5649d80a` (the default and the re-recorded references), nothing else depends on them.
+
+## D-0325  M25-gap-T4: a removed value as a fact of a reason (`x <> v`), and the learned clause restated over interval literals, behind `BAGUETTE_HOLE_FACTS=bounds|census|values|intervals` (default `bounds`). The rule of the measurement is written before its runs
+
+**Status**: BUILT behind the switch (branch `wave169-holes`), the model suites verified under each setting, the
+campaigns of section 5 RUNNING. agent-holes (until the pause of 2026-12-04 15:40), then agent-holes2.
+
+### 1. Why, and in which context the motivating numbers were taken
+
+D-0317 (`black-hole`) and D-0318 (`open_stacks`) traced two rows of the gap ledger, both over 2 600 times Chuffed, to
+one cause: a reason holds bound facts only, so a removed interior value is replaced by the facts of the entry that
+removed it (its remover), recursively. Reasons run to a hundred facts and learned clauses name the prefix of the
+schedule (`~s_k_ge_v \/ s_k_ge_(v+1)`, the negation of `s[k] = v`). Chuffed states `x != v` as a literal of its own.
+Those numbers were measured under the FIXED search with `dfs` (D-0317's 6 271 conflicts on black-hole_12, D-0318's 697
+conflicts for the value-Boolean rewrite of open_stacks) and hold for that search. The census agent-holes took on the
+morning of 2026-12-04 ran under the free search of the time, `dfs`, which went back one level per conflict (D-0219);
+it is stale since D-0330 made the free search jump to the asserting level, and is not quoted here.
+
+### 2. What is built
+
+A third fact `Reason.Differs {name; value}` (`x <> v`, v an interior hole when the fact is read), whose literal is the
+value literal `~x_eq_v` (option A of D-0317 section 4). No constructor of `Explanation.t` (D-0293 holds). The
+settings, read once from `BAGUETTE_HOLE_FACTS` (anything else fails):
+
+| setting | reasons | conflict analysis | learned clause |
+|---|---|---|---|
+| `bounds` (default) | bound facts only | a hole folded into its remover's facts | today's, byte for byte |
+| `census` | table, regular, inverse, member, circuit and element state `Differs` | folded first, so the clause is `bounds`'s; under `BAGUETTE_DIAG=1` every conflict is also walked the other way and both clauses are measured | `bounds`'s |
+| `values` | as `census` | a `Differs` is a node located at its remover, kept as one literal below the conflict level | over order and value literals |
+| `intervals` | as `census` | as `values` | `values`'s clause RESTATED over interval literals (below) |
+
+The interval literal `x_in_a_b` (`a <= x <= b`, the spelling kept on 2026-12-04, `x_eq_a` when a = b) appears only in
+a learned clause (`Learn.to_intervals`): a run of value literals `x_eq_a .. x_eq_b` of one variable becomes `x_in_a_b`,
+and the two opposite order literals `~x_ge_a`, `x_ge_(b+1)` of one variable (the facts x >= a and x <= b) become the
+window `~x_in_a_b`. The restated clause is the same constraint, and what it can do changes in two ways. A window
+literal, once the rest of the clause is false, REMOVES a..b, where its two order literals, both open, forced nothing.
+And a merged literal counts the highest level of its members only, so the asserting level can be lower and the search
+jumps further. On open_stacks the window is exactly D-0318's pair: `~s_k_ge_v \/ s_k_ge_(v+1)` becomes `~s_k_eq_v`,
+"v is not at time k", which Chuffed's clause says.
+
+A reason never states an interval. The WIP of the pause had begun a fourth fact `Not_in {lo; hi}` coalesced in
+`Reason.facts`; it was dropped, because a run node located at its latest remover is expanded whole at the conflict
+level, values of lower levels with it, which makes the walk coarser than `values`'s, and because every consumer of a
+fact (the walk, the minimisation, the trace's bridges) would have needed a run case for a clause that the restatement
+gives anyway.
+
+The pieces, all inert under `bounds`:
+
+- `lib/core/prop/clause.ml` `Value_clause`: the learned clause holding a value or interval literal, propagated by two
+  watched literals over live domains. A false literal's facts are in the `values` language (the bounds that exclude
+  part of a..b, one `Differs` per interior hole of the rest, or the two bounds of a true window), so the walk sees one
+  language under both settings. Forcing `x_eq_v` fixes x, `x_in_a_b` moves the bounds into a..b, a window removes a..b
+  (a bound move when the range touches a bound, with that bound as one more fact; interior holes in one
+  `Store.remove_interior` entry otherwise). The justification is the clause, RUP through the literals' definitions.
+  `Pb.atom_of` declines an `Eq` literal, which is why this is a module of its own and not `Learned_clause`.
+- `lib/core/search.ml`, three call sites: `register_learned` registers a `Value_clause` where `Clause.of_lits`
+  declines a clause holding an `Eq` literal; `lit_status` reads an `Eq` literal; `assert_directly` asserts through one
+  run of a `Value_clause` (the CDCL loop asserts the UIP from the clause when no instance did).
+- `lib/core/analysis.ml`, `learn.ml`, `trace.ml`, `lib/proof/encoding.ml`, `lit.ml` (agent-holes, `99de7df5`): the
+  node at its remover, the census, the definition of `x_eq_v` on demand (`Encoding.ensure_hole_atom`, level 0, never
+  deleted, as the direct encoding) and the BRIDGE `~x_eq_v \/ ~R` from the remover's reason, filed at the remover's
+  level.
+- `Encoding.ensure_hole_atom ~run:true` writes, for a run literal of a learned clause, the lemmas `~x_eq_v \/ x_in_a_b`
+  (v = a..b) and `~x_in_a_b \/ x_eq_a \/ ... \/ x_eq_b`, each a `rup`: the first make the restated clause RUP where the
+  value clause was, the second let `Value_clause` state a false run literal as its holes. A window needs the definition
+  only.
+
+What it costs in clarity: one more fact kind every reader of a reason must handle (`Reason.is_bound` guards the
+accessors that assume a bound), a second learned-clause propagator beside `Learned_clause`, and the interval literal
+carried as an `Eq` whose owner holds the range (`Lit.interval_parts`); a default change would make it a fourth `Lit`
+constructor. The bits encoding never gets a `Differs` (`Reason.cite_hole`), so its holes stay folded.
+
+### 3. Checks (binary `bad465bf` dev build, md5 fd89e2d4)
+
+`scripts/run_model_tests.sh` 320 of 320 and `scripts/free_model_tests.sh` 317 of 317 under each of the four settings,
+every proof verified. Two rejections found on the way, both under `intervals` and fixed in `bad465bf`: a window removal
+at a bound needs that bound as a fact (`nvalue_unsat --bits-above none`, `argsort_opt` free). Unit tests: test_clause
+(h) for `Value_clause`, test_learn for `to_intervals`.
+
+### 4. Pilots, taken before the rule and not evidence
+
+Single runs on binary `9c43b154` (dev build), the new default search (the loop), on the busy node. black-hole_12 at
+60 s without proof: `bounds` unfinished after 759 conflicts, `values` and `intervals` solved after 405 and 412.
+open_stacks wbp_20_20_1 at 120 s without proof: `bounds` and `values` unfinished (44 264 and 25 312 conflicts),
+`intervals` proved the optimum in 28.8 s and 6 690 conflicts. On black-hole_12 with proof and `BAGUETTE_DIAG=1`, the
+`values` clause averaged 453 literals against 124 for the `bounds` clause of the same conflict (minimised 208 against
+73), and the proof grew to 334 MB in 60 s: the clause says more and costs more, and the campaigns measure which wins.
+
+### 5. The campaigns, and the rule (written before their runs)
+
+Binary `main-holes-bad465bf` (release profile, md5 bd5a6ba7, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
+`--max-heap-mb 8192`, own `MemoryMax=32G` scope, veripb 3.0.2 on every complete answer with proof, 3 600 s,
+`MemoryMax=64G`), campaign directory `/scratch/arthur/cdcl/holes1`, at most 12 runs at once while campaign s1 runs and
+30 afterwards. The search is the default (the loop, D-0330) unless an arm says `--fixed-search`. Nothing else changes.
+
+Campaign A, the instances that motivated the change (`bench/holes/accept.lst`, 17: three black-hole, three
+open_stacks, three nonogram, eight ledger rows whose models post the hole-punching globals): arms `B` (`bounds`, the
+default), `Bb` (the same again), `V` (`values`), `I` (`intervals`), both modes; and on the seven black-hole,
+open_stacks and nonogram rows of D-0317 to D-0319 the fixed search, `Bf`, `Vf`, `If`, both modes. Reported per instance
+and arm: complete or not, time, conflicts, proof verified. ROADMAP's acceptance is read off it (open_stacks
+wbp_20_20_1 proved, black-hole layout_25 solved, proofs verified; non_med_3 under the fixed search). No default
+follows from A alone: it is the set the change was built for.
+
+Campaign H, the 400 held-out instances (`bench/tuning/heldout.lst`, `/scratch/arthur/cdcl/fzn/heldout`): arms `B`,
+`Bb`, `V`, `I`, both modes.
+
+The rule. A prototype X in {V, I} becomes the free search's default iff, against `B` on H:
+
+- (a) no proof of X is REJECTED, in either mode;
+- (b) in BOTH modes no loss beyond the noise: net complete answers (verified in the proof mode) at least -|net(`Bb`)|,
+  and the best-objective share on the optimisation instances neither completes (ties a half) at least
+  min(share(`Bb`), 1 - share(`Bb`));
+- (c) in at least ONE mode a gain beyond the noise: net above |net(`Bb`)|, or the share at least share(`Bb`) + 0.05;
+- (d) the 95 % bootstrap interval of the time ratio where both complete does not lie entirely above 1, in either mode.
+
+When both pass, the one with the larger net in the proof mode, then `I` (the richer statement). A rejected proof is a
+bug: it is fixed and the campaign of that arm run again. Each lost complete answer of the chosen arm is listed with its
+explanation. The default change goes in its own commit, the diff lanes re-recorded in their own commit, a fresh-clone
+gate before the merge (the orchestrator's). Revert: the default commit alone; `BAGUETTE_HOLE_FACTS=bounds` gives
+today's solver byte for byte.
+
+Why this rule and not D-0328's ("the default unless a bug"): the jump was a correction of the search's logic, while a
+value literal is a choice of language with a measured cost on both sides (section 4: longer clauses and proofs against
+fewer conflicts), so it has to show a gain.
