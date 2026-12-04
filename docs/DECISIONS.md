@@ -44240,3 +44240,34 @@ left, in order of size: a group-level watch for rows with ladder groups (a watch
 rows over INTEGER terms, a variable's run of rungs held as one term with a range of thresholds, which would shorten
 both the propagation and the analysis (D-0315's suggestion); reasons stronger than clauses for alldiff, gcc,
 cumulative and element (inventory: `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
+
+## D-0329  [AUTONOME] M19-config-T23 continued: the free search's strategies measured on the jump (restarts, the alternation of orders, keeping the levels the order would redo). The rule is written before the runs
+
+**Status**: RULE WRITTEN, campaign `/scratch/arthur/cdcl/s1` to run after D-0328's campaign e1 (the orchestrator,
+autonomous mission of 2026-12-04). Taken in autonomous mode.
+
+### 1. Why
+
+The free search's strategies (Luby restarts on a unit of 100 conflicts, Chuffed's; the alternation of the annotation
+and the activity order at each restart, D-0185 and D-0224; phase saving) were chosen while the search went back one
+level. On D-0328's partial campaign the jump lost answers, and isolating three of them (D-0328, PLAN-AUTONOME findings
+of 18:10 and 18:30) showed the strategies at work: network_50 and mondoku are solved by the loop without restarts or
+with the annotation's order alone, not with the default alternation. The jump is the design (the user, 2026-12-04);
+these are the parameters to measure again on it.
+
+### 2. The campaign
+
+Binary `main-DEF1` (md5 08cf00aa, wave171-cdcl `67cd1d6a`: the loop is the free search's default), the 400 held-out
+instances, 300 s, both modes, D-0328's settings. Arms, all on the loop: `L` (the new default), `Lb` (the same again:
+the noise), `LR` (`BAGUETTE_JUMP_REUSE=on`: keep the levels the order would take again; annotation runs go back one
+level, activity runs keep the levels whose decision variable outscores every unfixed one), `Lnr` (`--restarts
+none`), `Lann` (`--search annotation`, restarts kept).
+
+### 3. The rule
+
+A candidate X in {LR, Lnr, Lann} replaces `L`'s setting iff, in BOTH modes (complete answers verified by veripb in
+the proof mode): (a) no proof is rejected; (b) its net complete answers against `L` exceed |net(`Lb`)|, or are at
+least -|net(`Lb`)| with a best-objective share on the optimisation instances neither completes at least share(`Lb`)
++ 0.05; (c) the 95 % interval of its time ratio where both complete does not lie entirely above 1. When several pass,
+the one with the larger net in the proof mode. Each lost complete answer of the chosen one is listed with its
+explanation. The change goes in its own commit; reverting it is that commit.
