@@ -8230,7 +8230,7 @@ let test_cumulative_pb_row () =
       let row = Learned.of_pb_row r in
       if Learned.degree row > 1 then incr above_one;
       match r.Propagator.r_base with
-      | Some { Propagator.b_premises = first :: _; _ } ->
+      | Some { Propagator.b_premises = (lazy (first :: _)); _ } ->
           let mine = Learned.of_pb_row first in
           let c = constraints.(first.Propagator.r_cid - 1) in
           if

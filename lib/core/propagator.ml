@@ -100,7 +100,8 @@ type pb_row = {
    other .opb rows: [b_expl] derives it, from model rows and literal axioms only (no
    [Defining], no trace line, so I-S4's discharge in lib/core/pb_analysis.ml still
    holds), and [b_premises] lists every .opb row [b_expl] cites, the row [r_cid] first,
-   each with [r_base = None], for the antecedents an analysis reports.
+   each with [r_base = None], for the antecedents an analysis reports. It is lazy: the
+   analysis forces it for a row it learns, and most analyses learn none.
 
    It exists for [Cumulative]. A time-table push rests on the capacity row of one time
    point with the tasks it does not lean on CLEARED by their ladder chains
@@ -109,7 +110,7 @@ type pb_row = {
    reduction can recover what the ladder knows. So the family hands over the cleared row
    with its derivation. The same reason the ladder lift exists (lib/core/ladder.ml), on
    the other side of the row. *)
-and pb_base = { b_expl : Explanation.t; b_premises : pb_row list }
+and pb_base = { b_expl : Explanation.t; b_premises : pb_row list Lazy.t }
 
 (* WHICH row, for a family that holds several (D-0321). [Linear] is one row and answers
    the same whatever is asked. [Cumulative] is one row per time point, and the row a

@@ -1283,6 +1283,15 @@ let coeff_of (row : Learned.t) (l : Lit.t) =
 
 exception Give_up of fallback
 
+(* Whether [antecedents] and [antecedent_rows] list the premises of a DERIVED reason row
+   (D-0321, [Propagator.pb_base]): the .opb rows its own derivation cites, a capacity row
+   and ladder rungs by the hundred for a window of cumulative. Nothing in a solve reads
+   them (the learned row's derivation cites those rows itself, and [cited_ids] reads the
+   derivation), and building them was 0.6 ms a learned row on an rcpsp instance. So they
+   are listed under BAGUETTE_DEBUG and for a test that sets this, which is where the
+   entailment oracle reads them, and left out otherwise. *)
+let report_derived_premises = ref false
+
 (* The diagnosis (BAGUETTE_DIAG=1, D-0315): what the analysis did and where its time went,
    one `diag: pb` line and one `diag: pb-cpu` line on stderr at exit. The counters are
    lib/core/counters.ml's [pb_diag]. Counted always (a few increments per elimination),
@@ -1497,14 +1506,27 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     | Some b -> b.Propagator.b_expl
     | None -> Explanation.model_row r.Propagator.r_cid
   in
+  (* A derived row's premises are asked for only if a row is learned: a list per fetch
+     (a capacity row and the rungs of its clearing) is work an analysis that falls back
+     would have done for nothing. They are added after the others, in fetch order. *)
+  let late = ref [] in
   let add_premises acc (r : Propagator.pb_row) r0 =
     match r.Propagator.r_base with
     | None -> add acc r.Propagator.r_cid r0
     | Some b ->
-        List.fold_left
-          (fun acc (pr : Propagator.pb_row) ->
-            add acc pr.Propagator.r_cid (Learned.of_pb_row pr))
-          acc b.Propagator.b_premises
+        late := b.Propagator.b_premises :: !late;
+        acc
+  in
+  let with_late acc =
+    if not (!report_derived_premises || Debug.enabled) then acc
+    else
+      List.fold_left
+        (fun acc premises ->
+          List.fold_left
+            (fun acc (pr : Propagator.pb_row) ->
+              add acc pr.Propagator.r_cid (Learned.of_pb_row pr))
+            acc (Lazy.force premises))
+        acc (List.rev !late)
   in
   let instantiated r0 ~from ~pivot ~falsified =
     if not (Ladder.has_bits r0) then (r0, base_of from, [])
@@ -1881,6 +1903,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
                      && tm.Learned.coeff > s)
                    (Learned.terms row)
             then pd.Counters.pd_asserting <- pd.Counters.pd_asserting + 1);
+          let premises = lazy (with_late (antecedents, rows)) in
           Learned_row
             {
               row;
@@ -1889,8 +1912,8 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
               pivots = List.rev pivots;
               reduction_name = reduction.Reduce.name;
               criterion_name = criterion.crit_name;
-              antecedents = List.rev antecedents;
-              antecedent_rows = List.rev rows;
+              antecedents = List.rev (fst (Lazy.force premises));
+              antecedent_rows = List.rev (snd (Lazy.force premises));
               ladder_rungs = lifts;
               bits_bridges = !bridges;
               (* M2-L15, from the FROZEN view and at the moment the criterion stopped --

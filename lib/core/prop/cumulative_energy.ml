@@ -411,12 +411,13 @@ let lifted = function
   | sd -> sd
 
 let pb_row t snaps w ~kept ~target pivot : Propagator.pb_row option =
-  let terms = ref [] and degree = ref w.d0 and steps = ref [] and premises = ref [] in
+  (* The plans now, for the terms and the degree; the steps and the premises they stand
+     for only if the analysis learns a row from this one. *)
+  let terms = ref [] and degree = ref w.d0 and plans = ref [] and walk_rungs = ref [] in
   let note p =
     let x = p.p_s.s_name in
     degree := !degree + value p;
-    steps := summands t p :: !steps;
-    List.iter (fun (u, _) -> premises := rung_row t x u :: !premises) p.rungs;
+    plans := p :: !plans;
     if fst p.g_lo > 0 then terms := (fst p.g_lo, Lit.le x (snd p.g_lo - 1)) :: !terms;
     if fst p.g_hi > 0 then terms := (fst p.g_hi, Lit.ge x (snd p.g_hi)) :: !terms
   in
@@ -450,16 +451,12 @@ let pb_row t snaps w ~kept ~target pivot : Propagator.pb_row option =
                   (m, new_lit))
                 else (m, l))
               !terms;
-          if !c > 0 then (
-            steps := List.init (b - a) (fun d -> cite !c (rung_id t x (a + d))) :: !steps;
-            for u = a to b - 1 do
-              premises := rung_row t x u :: !premises
-            done))
+          if !c > 0 then walk_rungs := List.init (b - a) (fun d -> (!c, x, a + d)))
         walk
   | _ -> ());
   match w.cids with
   | first :: _ when !degree >= 1 ->
-      let steps = List.concat (List.rev !steps) and cids = w.cids in
+      let plans = List.rev !plans and walk_rungs = !walk_rungs and cids = w.cids in
       Some
         {
           Propagator.r_terms = merge_terms (List.rev !terms);
@@ -470,13 +467,22 @@ let pb_row t snaps w ~kept ~target pivot : Propagator.pb_row option =
               {
                 Propagator.b_expl =
                   Explanation.deferred (fun () ->
-                      Explanation.combine (List.map (cite 1) cids @ steps) 1);
+                      Explanation.combine
+                        (List.map (cite 1) cids
+                        @ List.concat_map (summands t) plans
+                        @ List.map (fun (c, x, u) -> cite c (rung_id t x u)) walk_rungs)
+                        1);
                 b_premises =
-                  List.map
-                    (fun (row : row) ->
-                      opb_row t ~cid:row.cid ~time:row.rt ~avail:row.avail)
-                    w.wrows
-                  @ List.rev !premises;
+                  lazy
+                    (List.map
+                       (fun (row : row) ->
+                         opb_row t ~cid:row.cid ~time:row.rt ~avail:row.avail)
+                       w.wrows
+                    @ List.concat_map
+                        (fun p ->
+                          List.map (fun (u, _) -> rung_row t p.p_s.s_name u) p.rungs)
+                        plans
+                    @ List.map (fun (_, x, u) -> rung_row t x u) walk_rungs);
               };
         }
   | _ -> None

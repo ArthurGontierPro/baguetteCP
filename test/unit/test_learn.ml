@@ -2578,6 +2578,8 @@ let test_d0321_cumulative_rows () =
   (* The setting is made here, so the test says the same whatever the default is. *)
   let default = !Cumulative.row_setting in
   Cumulative.row_setting := Cumulative.Cleared;
+  (* The oracle below reads the premises of the cleared rows. *)
+  Pb.report_derived_premises := true;
   let r, dir, opb, pbp = run ~annotated:true cumul_src in
   let rows = Search.stats_pb_rows r.r_stats in
   check "D-0321: the five-task model is refuted" (r.r_outcome = Search.Unsat);
@@ -2632,6 +2634,7 @@ let test_d0321_cumulative_rows () =
     (above_clause <> []);
   expect_accepted ~title:"D-0321: the two-unit overload" ~dir ~opb ~pbp;
   cleanup dir [ opb; pbp ];
+  Pb.report_derived_premises := false;
   Cumulative.row_setting := default
 
 let () =

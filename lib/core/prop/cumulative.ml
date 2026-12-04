@@ -719,11 +719,12 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
         if a' > s.s_dlo && b' < s.s_dhi then range a' b' else []
       in
       let premises =
-        opb_row t ~cid:p.p_row.cid ~time ~avail:p.p_row.avail
-        :: (List.concat_map
-              (fun s -> List.map (rung_row t s.s_name) (cleared s))
-              p.p_others
-           @ List.map (rung_row t y.s_name) walk_rungs)
+        lazy
+          (opb_row t ~cid:p.p_row.cid ~time ~avail:p.p_row.avail
+          :: (List.concat_map
+                (fun s -> List.map (rung_row t s.s_name) (cleared s))
+                p.p_others
+             @ List.map (rung_row t y.s_name) walk_rungs))
       in
       let expl =
         Explanation.deferred (fun () ->
