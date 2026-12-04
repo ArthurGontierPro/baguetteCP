@@ -5,6 +5,14 @@ reasoning). This directory holds the tools. Campaigns run on fataepyc-06 under `
 run pinned to its own core, off cores 84 to 95. Tables, lists, binaries and their md5 are kept in
 `/cluster/arthur/baguette-results/cumul/`.
 
+## Since 2026-12-04 evening (agent-cumul2): the campaigns on the CDCL loop
+
+Everything below "The rule of the verdict for stage 1" was measured or planned on the search before D-0330 (one level
+back after each conflict) and is stale. The campaigns on today's default (`n1`, `n2`, `n3`) and their rules are in
+D-0321 section 5 and D-0322 section 5. They use the tools of `bench/tuning/cdcl/` (`mkjobs.py`, `launch.sh`,
+`sched.sh`, `job.sh`, `analyse.py`) with the campaign directories `/scratch/arthur/cdcl/cumul2-*`, and the lists of
+`/cluster/arthur/baguette-results/cumul/lists/`.
+
 ## Files
 
 - `flatten.sh`: the flattened files of a list of Challenge ids (an id an earlier campaign flattened on this
