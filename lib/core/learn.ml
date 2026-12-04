@@ -206,6 +206,7 @@
 
 module Lit = Baguette_proof.Lit
 module Writer = Baguette_proof.Writer
+module Encoding = Baguette_proof.Encoding
 
 (* ------------------------------------------------------- semantic minimisation *)
 
@@ -673,6 +674,89 @@ let () =
           c.cs_cpu_other (avg c.cs_bounds_min) (avg c.cs_values_min) (avg c.cs_runs_min)
           (avg c.cs_intervals_min) (avg c.cs_lbd_values_min))
 
+(* ------------------------------------- the interval literals of D-0325 (M25-gap-T4)
+
+   Under BAGUETTE_HOLE_FACTS=intervals the walk is [values]'s, and the learned clause it
+   gives is then RESTATED, literal for literal the same constraint, over interval
+   literals (lib/proof/lit.ml's [within], `x_in_a_b` = `a <= x <= b`):
+
+     - a RUN: the value literals [x_eq_a], ..., [x_eq_b] of one variable, b > a, become
+       the one literal [x_in_a_b] (their disjunction);
+     - a WINDOW: the two order literals [~x_ge_a] and [x_ge_(b+1)] of one variable,
+       a <= b (the facts x >= a and x <= b), become [~x_in_a_b] (`x < a \/ x > b`), which
+       is [~x_eq_a] when a = b.
+
+   The merged literal takes the place of its first member and the HIGHEST level of its
+   members: it is false exactly when all of them are. Only a variable [Reason.cite_hole]
+   admits (an order variable, whose ladder defines the literal), and only under
+   [intervals]; the identity otherwise. What changes is not the clause's meaning but
+   what it can do: a window literal forced by [Clause.Value_clause] removes a..b where
+   the two order literals, both open, forced nothing, and a merged literal no longer
+   counts the levels of its members for the asserting level, so the search may jump
+   further back. The run's lemmas that make the restated clause RUP where the value
+   clause was are [Encoding.ensure_hole_atom ~run:true]'s, written by [introduce]. *)
+let to_intervals (levelled : (Lit.t * int) list) : (Lit.t * int) list =
+  if !Reason.hole_mode <> Reason.Hole_intervals then levelled
+  else
+    let eqs = Hashtbl.create 8 and lows = Hashtbl.create 8 and highs = Hashtbl.create 8 in
+    List.iter
+      (fun ((l : Lit.t), lvl) ->
+        match l.Lit.v with
+        | Lit.Eq (x, v)
+          when l.Lit.positive && Lit.interval_parts x = None && Reason.cite_hole x ->
+            Hashtbl.replace eqs x
+              ((v, lvl) :: Option.value (Hashtbl.find_opt eqs x) ~default:[])
+        | Lit.Ge (x, k) when Reason.cite_hole x ->
+            if l.Lit.positive then Hashtbl.replace highs x (k - 1, lvl)
+            else Hashtbl.replace lows x (k, lvl)
+        | Lit.Eq _ | Lit.Ge _ | Lit.Bit _ -> ())
+      levelled;
+    if Hashtbl.length eqs = 0 && Hashtbl.length lows = 0 then levelled
+    else
+      (* (x, v) -> the run's (a, b, level), for every value of a run of width 2 or more *)
+      let run_of = Hashtbl.create 16 in
+      Hashtbl.iter
+        (fun x vls ->
+          let vls = List.sort_uniq compare vls in
+          let rec go start prev lvl = function
+            | (v, l) :: rest when v = prev + 1 -> go start v (Int.max lvl l) rest
+            | rest -> (
+                if prev > start then
+                  for v = start to prev do
+                    Hashtbl.replace run_of (x, v) (start, prev, lvl)
+                  done;
+                match rest with (v, l) :: rest -> go v v l rest | [] -> ())
+          in
+          match vls with (v, l) :: rest -> go v v l rest | [] -> ())
+        eqs;
+      let window x =
+        match (Hashtbl.find_opt lows x, Hashtbl.find_opt highs x) with
+        | Some (a, la), Some (b, lb) when a <= b -> Some (a, b, Int.max la lb)
+        | _ -> None
+      in
+      let placed = Hashtbl.create 8 in
+      List.filter_map
+        (fun (((l : Lit.t), _) as item) ->
+          match l.Lit.v with
+          | Lit.Eq (x, v) when l.Lit.positive -> (
+              match Hashtbl.find_opt run_of (x, v) with
+              | None -> Some item
+              | Some (a, b, lvl) ->
+                  if Hashtbl.mem placed (`Run (x, a)) then None
+                  else (
+                    Hashtbl.replace placed (`Run (x, a)) ();
+                    Some (Lit.within x a b, lvl)))
+          | Lit.Ge (x, _) when Reason.cite_hole x -> (
+              match window x with
+              | None -> Some item
+              | Some (a, b, lvl) ->
+                  if Hashtbl.mem placed (`Window x) then None
+                  else (
+                    Hashtbl.replace placed (`Window x) ();
+                    Some (Lit.negate (Lit.within x a b), lvl)))
+          | _ -> Some item)
+        levelled
+
 (* ------------------------------------------------------------- the learned object *)
 
 type t = {
@@ -850,7 +934,9 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
                unchanged by computing [l_lbd] from it. [test_learn.ml]'s
                [minimise_agrees_with_levelled] pins that equality rather than leaving it
                as a claim in this comment. *)
-            let levelled = minimise_with policy (Analysis.lits_levelled cut) in
+            let levelled =
+              to_intervals (minimise_with policy (Analysis.lits_levelled cut))
+            in
             let ls = List.map fst levelled in
             if min_stats_on && ls <> [] then (
               min_stats.ms_learned <- min_stats.ms_learned + List.length ls;
@@ -894,6 +980,21 @@ let introduce ctx t : Writer.cid =
       Printf.sprintf "M2-L3 1UIP learned clause (%s)"
         (String.concat " " (List.map Lit.to_string t.l_lits))
   in
+  (* D-0325: an interval literal of [to_intervals] is defined first, with a run's
+     lemmas. Nothing under the other settings, where the clause holds none. *)
+  if
+    !Reason.hole_mode = Reason.Hole_intervals && not (Writer.is_null (Justify.writer ctx))
+  then
+    List.iter
+      (fun (l : Lit.t) ->
+        match l.Lit.v with
+        | Lit.Eq (owner, b) -> (
+            let enc = ctx.Justify.encoding and w = Justify.writer ctx in
+            match Lit.interval_parts owner with
+            | Some (x, a) -> Encoding.ensure_hole_atom ~run:l.Lit.positive enc w x a b
+            | None -> Encoding.ensure_hole_atom enc w owner b b)
+        | Lit.Ge _ | Lit.Bit _ -> ())
+      t.l_lits;
   Learned.introduce ctx t.l_clause ~origin
 
 (* ------------------------------------------------------------------ I-S4 *)

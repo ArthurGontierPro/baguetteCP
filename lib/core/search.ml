@@ -978,7 +978,9 @@ let lit_status store (l : Lit.t) =
           let d = Store.get store x in
           let t = if Domain.lo d >= k then 1 else if Domain.hi d < k then -1 else 0 in
           if l.Lit.positive then t else -t)
-  | Lit.Eq _ | Lit.Bit _ -> 0
+  | Lit.Eq _ ->
+      Clause.Value_clause.status_of store l (* D-0325's value and interval literals *)
+  | Lit.Bit _ -> 0
 
 (* A resume after the pending conflict, [sk] levels skipped, the store standing at the
    resume point. *)
@@ -3318,6 +3320,25 @@ let register_learned engine store ctx stats ~rest_satisfied ~cid ~(lits : Lit.t 
                   (Lit.to_string l)))
   | _ :: _ :: _ -> (
       match Clause.of_lits store ~decl lits with
+      | None when Clause.Value_clause.needed lits -> (
+          (* A value or interval literal (BAGUETTE_HOLE_FACTS, D-0325): the clause is
+             propagated by [Clause.Value_clause], counted and retained as a clause. *)
+          match Clause.Value_clause.make store ~decl lits with
+          | None -> stats.n_clause_declined <- stats.n_clause_declined + 1
+          | Some vc ->
+              let id = Engine.next_id engine in
+              Engine.add engine
+                (Retention.gate stats.db store ~cid
+                   (Propagator.pack ~id
+                      ~advise:(Clause.Value_clause.advise vc)
+                      (module Clause.Value_clause : Propagator.S
+                        with type t = Clause.Value_clause.t)
+                      vc));
+              stats.n_clause_instances <- stats.n_clause_instances + 1;
+              set_learned_kind stats id kind_clause;
+              Retention.cite_lazy stats.db ~cid ~by:(fun () ->
+                  Printf.sprintf "learned_value_clause instance #%d over %s (D-0325)" id
+                    (String.concat " " (List.map Lit.to_string lits))))
       | None -> stats.n_clause_declined <- stats.n_clause_declined + 1
       | Some p ->
           let id = Engine.next_id engine in
@@ -4600,6 +4621,11 @@ let assert_directly ctx store (lit : Lit.t) (lits : Lit.t list) =
         (if lit.Lit.positive then Store.set_lo store x k j
          else Store.set_hi store x (k - 1) j
           : Store.outcome)
+  | _
+    when Clause.Value_clause.needed lits
+         && Clause.Value_clause.assert_once store ~decl lit lits ->
+      (* a value or interval literal in the clause (D-0325): one run of its propagator *)
+      ()
   | _ ->
       failwith
         (Printf.sprintf

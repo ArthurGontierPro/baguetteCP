@@ -617,7 +617,10 @@ let to_string t =
       Buffer.add_char b '+';
       Lit.add_int b tm.coeff;
       Buffer.add_char b ' ';
-      Lit.add_sanitized b (Lit.sanitize (Lit.owner tm.lit.Lit.v)) tm.lit)
+      let owner = Lit.owner tm.lit.Lit.v in
+      (* D-0325's interval literal carries its range in its owner ([Lit.interval_parts]) *)
+      if Lit.interval_parts owner <> None then Buffer.add_string b (Lit.to_string tm.lit)
+      else Lit.add_sanitized b (Lit.sanitize owner) tm.lit)
     t.terms;
   Buffer.add_string b " >= ";
   Lit.add_int b t.degree;

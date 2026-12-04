@@ -289,7 +289,7 @@ val hole_atom_lit : string -> int -> int -> Lit.t
     level 0 the first time it is named, by three [red] lines (encoding.ml). Nothing while
     the switch is at [bounds]. *)
 
-val ensure_hole_atom : t -> Writer.t -> string -> int -> int -> unit
+val ensure_hole_atom : ?run:bool -> t -> Writer.t -> string -> int -> int -> unit
 val atoms_closed : t -> bool
 val e2e_stats : t -> (int * int * int * int * int * int * int) option
 val reif_name : reif -> string

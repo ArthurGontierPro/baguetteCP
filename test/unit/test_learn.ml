@@ -2521,6 +2521,47 @@ let test_d0315_lift_multipliers () =
        !full !empty !gapped)
     (!full > 0 && !empty > 0 && !gapped > 0)
 
+(* D-0325: [Learn.to_intervals] restates a learned clause over interval literals under
+   BAGUETTE_HOLE_FACTS=intervals, and is the identity under every other setting. A run of
+   value literals of one variable becomes [x_in_a_b] at its members' highest level; the two
+   opposite order literals of one variable become the window [~x_in_a_b]; a lone value
+   literal and a variable with one bound stay as they are. *)
+let test_d0325_to_intervals () =
+  let saved = !Reason.hole_mode in
+  (* every variable citable, as a store built without an encoding has it (an earlier
+     test's [Justify.create] left its own encoding's test in place) *)
+  Reason.set_hole_citable (fun _ -> true);
+  let clause =
+    [
+      (Lit.eq "x" 3, 2);
+      (Lit.negate (Lit.ge "y" 4), 5);
+      (Lit.eq "x" 4, 3);
+      (Lit.ge "y" 8, 1);
+      (Lit.eq "x" 5, 1);
+      (Lit.eq "x" 9, 4);
+      (Lit.ge "z" 2, 6);
+    ]
+  in
+  Reason.hole_mode := Reason.Hole_values;
+  check "D-0325: to_intervals is the identity under values"
+    (Learn.to_intervals clause = clause);
+  Reason.hole_mode := Reason.Hole_intervals;
+  let got = Learn.to_intervals clause in
+  Reason.hole_mode := saved;
+  let want =
+    [
+      (Lit.within "x" 3 5, 3);
+      (Lit.negate (Lit.within "y" 4 7), 5);
+      (Lit.eq "x" 9, 4);
+      (Lit.ge "z" 2, 6);
+    ]
+  in
+  check "D-0325: a run, a window, a lone value and a lone bound, in first-member order"
+    (List.length got = List.length want
+    && List.for_all2 (fun (a, la) (b, lb) -> Lit.equal a b && la = lb) got want);
+  check "D-0325: the run literal renders as x_in_3_5"
+    (Lit.to_string (Lit.within "x" 3 5) = "x_in_3_5")
+
 let () =
   test_minimise_pure ();
   test_minimise_matches_reference ();
@@ -2557,6 +2598,7 @@ let () =
   test_d0315_reduce_postcondition ();
   test_d0315_gate_budget_slack ();
   test_d0315_lift_multipliers ();
+  test_d0325_to_intervals ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
