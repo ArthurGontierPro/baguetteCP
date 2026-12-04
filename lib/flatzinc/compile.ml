@@ -2123,7 +2123,9 @@ let post_cumulative ctx pos (ss : Model.operand list) (ds : int array) (rs : int
   let p = Cumulative.make store encoding ~cap specs in
   [
     (fun id ->
-      Propagator.pack ~id (module Cumulative : Propagator.S with type t = Cumulative.t) p);
+      Propagator.pack ~id ~row_at:(Cumulative.pb_row p)
+        (module Cumulative : Propagator.S with type t = Cumulative.t)
+        p);
   ]
 
 (* --------------------------------------------------------------- element (M4-T3)

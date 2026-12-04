@@ -1407,7 +1407,8 @@ let () =
    [name_of] is only for the [No_row] message and may answer anything; a fallback reason
    nobody can read is a counter with no diagnosis behind it. *)
 let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
-    (c : Store.conflict) ~(row_of : int -> Propagator.pb_row option)
+    (c : Store.conflict)
+    ~(row_of : ?query:Propagator.row_query -> int -> Propagator.pb_row option)
     ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
     ~(break_ladder : bool) ~(reduction : Reduce.t) ~(criterion : criterion) : result =
   let conflict_level = Store.level store in
@@ -1470,13 +1471,13 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     spent := !spent + n;
     if budget > 0 && !spent > budget then raise (Give_up (Over_budget !spent))
   in
-  let row_of id =
+  let row_of ~query id =
     (if budget > 0 then
        match Hashtbl.find_opt mem.row_len id with
        | Some n when n >= 0 && !spent + n > budget ->
            raise (Give_up (Over_budget (!spent + n)))
        | _ -> ());
-    match row_of id with
+    match row_of ~query id with
     | None ->
         Hashtbl.replace mem.row_len id (-1);
         None
@@ -1488,15 +1489,32 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
   in
   (* For the diagnosis: eliminations done and terms read by them, in this call. *)
   let nsteps = ref 0 and work = ref 0 in
-  let instantiated r0 ~cid ~pivot ~falsified =
-    if not (Ladder.has_bits r0) then (r0, Explanation.model_row cid, [])
+  (* D-0321: a DERIVED reason row ([Propagator.pb_base], cumulative's cleared capacity
+     row) brings its own derivation, and its premises are the .opb rows that derivation
+     cites; every other row is its own premise and its derivation is its citation. *)
+  let base_of (r : Propagator.pb_row) =
+    match r.Propagator.r_base with
+    | Some b -> b.Propagator.b_expl
+    | None -> Explanation.model_row r.Propagator.r_cid
+  in
+  let add_premises acc (r : Propagator.pb_row) r0 =
+    match r.Propagator.r_base with
+    | None -> add acc r.Propagator.r_cid r0
+    | Some b ->
+        List.fold_left
+          (fun acc (pr : Propagator.pb_row) ->
+            add acc pr.Propagator.r_cid (Learned.of_pb_row pr))
+          acc b.Propagator.b_premises
+  in
+  let instantiated r0 ~from ~pivot ~falsified =
+    if not (Ladder.has_bits r0) then (r0, base_of from, [])
     else
       match Ladder.instantiate ~bits ~row:r0 ~pivot ~falsified with
       | Error m -> raise (Give_up (Mixed_row m))
       | Ok i ->
           bridges := !bridges + List.length i.Ladder.added;
           ( i.Ladder.inst,
-            Ladder.derive_instantiated i (Explanation.model_row cid),
+            Ladder.derive_instantiated i (base_of from),
             List.map (fun (_, id, r) -> (id, r)) i.Ladder.added )
   in
   (* A row is read through [row_memo] over its own literals -- [at_of] below -- built
@@ -1625,7 +1643,10 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
         let e = Store.trail_entry store at in
         let reason_row, r0 =
           timed ph_reason_row (fun () ->
-              match row_of e.Store.prop with
+              (* D-0321: the question names the entry and the literal it made true, for
+                 a family whose row depends on the pruning. *)
+              let query = { Propagator.q_at = at; q_pivot = Some (Lit.negate l) } in
+              match row_of ~query e.Store.prop with
               | None ->
                   if steps = 0 then
                     pd.Counters.pd_norow_first <- pd.Counters.pd_norow_first + 1;
@@ -1642,7 +1663,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
            the pivot's own atom. [r] is [r0] when it has none. *)
         let r, base, bridge_rows =
           timed ph_instantiate (fun () ->
-              instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
+              instantiated r0 ~from:reason_row ~pivot:(Some p)
                 ~falsified:falsified_at_prop)
         in
         (* D-0157: the same predicate, remembered for [r]'s literals, which [Reduce] and
@@ -1737,7 +1758,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
         in
         (* The model row is the premise as the .opb holds it ([r0]), and the bridges a
            bits block was instantiated through are premises beside it. *)
-        let acc = add (antecedents, rows) reason_row.Propagator.r_cid r0 in
+        let acc = add_premises (antecedents, rows) reason_row r0 in
         let acc = List.fold_left (fun acc (cid, br) -> add acc cid br) acc bridge_rows in
         (* The ladder rows are PREMISES of this derivation and are recorded as such. The
            entailment oracle reads [antecedent_rows], and a premise it was not shown is a
@@ -1757,7 +1778,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
   try
     let conflict_row, row0_opb =
       timed ph_conflict_row (fun () ->
-          match row_of c.Store.c_prop with
+          match row_of ~query:{ Propagator.q_at = -1; q_pivot = None } c.Store.c_prop with
           | None ->
               pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
               raise (Give_up (No_row (name_of c.Store.c_prop)))
@@ -1766,7 +1787,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     (* D-0153: the conflict row's bits blocks, at the bounds in force at the conflict. *)
     let row0, expl0, bridge_rows0 =
       timed ph_instantiate (fun () ->
-          instantiated row0_opb ~cid:conflict_row.Propagator.r_cid ~pivot:None
+          instantiated row0_opb ~from:conflict_row ~pivot:None
             ~falsified:(falsified_before store ~at:(Store.trail_length store)))
     in
     (* If our reconstruction of the conflicting row is not actually conflicting, the row
@@ -1886,11 +1907,10 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
         in
         loop row' reader' expl' (steps + 1) pivots' antecedents' rows' lifts'
     in
-    Int_tbl.replace cited conflict_row.Propagator.r_cid ();
     let antecedents0, rows0 =
       List.fold_left
         (fun acc (cid, br) -> add acc cid br)
-        ([ conflict_row.Propagator.r_cid ], [ row0_opb ])
+        (add_premises ([], []) conflict_row row0_opb)
         bridge_rows0
     in
     loop row0 reader0 expl0 0 [] antecedents0 rows0 0

@@ -124,11 +124,41 @@ type task = { x : Var.t; name : string; dlo : int; dhi : int; dur : int; res : i
    (the capacity less the fixed-start load at [rt]).  [cid] is the row's id. *)
 type row = { rt : int; avail : int; cid : int }
 
+(* A task's bounds as one pass read them (section "Snapshots" of the header). *)
+type snap = {
+  s_task : task;
+  s_name : string;
+  s_dlo : int;
+  s_dhi : int;
+  s_lo : int;
+  s_hi : int;
+  s_lo_root : bool;
+  s_hi_root : bool;
+}
+
+(* What a push read, frozen. Filled by [pass] and read by [pb_row]. *)
+type pushed = {
+  p_row : row;
+  p_halls : snap list; (* the OTHER tasks compulsory at the point *)
+  p_others : snap list; (* every remaining task of the row but the target *)
+  p_y : snap; (* the target *)
+  p_lower : bool;
+}
+
+(* The LOG of the pushes, for [pb_row] (D-0321): [at.(i)] is what the push that wrote
+   trail entry [i] read, and [failed] what the last reported overload read, with the
+   trail's length when it was reported. A slot is overwritten by the next push of this
+   instance that lands at the same position; an entry at position [i] that names this
+   instance was written by the push recorded in [at.(i)], because every push that lands
+   records itself and nothing else writes an entry in this instance's name (I-T4). *)
+type log = { mutable at : pushed option array; mutable failed : (int * pushed) option }
+
 type t = {
   tasks : task array;
   rows : row option array; (* indexed by [rt - t0] *)
   t0 : int;
   enc : Encoding.t;
+  log : log;
   ground : int option;
       (* the id of a row with NO literal that is false -- fixed-start load alone exceeds
          the capacity -- which nothing can be pushed against; reported as the conflict
@@ -164,6 +194,20 @@ let merge_terms terms =
       let c = Hashtbl.find tbl l in
       if c = 0 then None else Some (c, l))
     (List.rev !order)
+
+(* Task [tk]'s indicator at [time], as the capacity row holds it in `<=` form: its terms
+   and the resource a clipped low end folds into the right-hand side, or [None] when the
+   task cannot run at [time] by its declared range. ONE definition, read by [make] for
+   the .opb row and by [pb_row] for the same row handed to PB conflict analysis, so the
+   two cannot drift apart. *)
+let indicator_terms tk ~time =
+  let a' = Int.max (time - tk.dur + 1) tk.dlo and b' = Int.min time tk.dhi in
+  if a' > b' then None
+  else
+    Some
+      ( ((if a' > tk.dlo then [ (tk.res, Lit.ge tk.name a') ] else [])
+        @ if b' < tk.dhi then [ (-tk.res, Lit.ge tk.name (b' + 1)) ] else []),
+        if a' > tk.dlo then 0 else tk.res )
 
 (* Builds the instance AND posts its capacity rows into [enc].  Called at compile time,
    before [Encoding.start_proof], like every other model row.  [specs] is
@@ -203,7 +247,16 @@ let make store enc ~cap (specs : (start * int * int) list) =
     @ Array.to_list (Array.map (fun tk -> tk.dhi + tk.dur) tasks)
   in
   match starts with
-  | [] -> { tasks; rows = [||]; t0 = 0; enc; ground = None; overload = None }
+  | [] ->
+      {
+        tasks;
+        rows = [||];
+        t0 = 0;
+        enc;
+        log = { at = [||]; failed = None };
+        ground = None;
+        overload = None;
+      }
   | _ ->
       let t0 = List.fold_left Int.min max_int starts in
       let t1 = List.fold_left Int.max min_int ends in
@@ -218,12 +271,12 @@ let make store enc ~cap (specs : (start * int * int) list) =
         let may = ref fixed_load and folded = ref 0 and terms = ref [] in
         Array.iter
           (fun tk ->
-            let a' = Int.max (t - tk.dur + 1) tk.dlo and b' = Int.min t tk.dhi in
-            if a' <= b' then (
-              may := !may + tk.res;
-              if a' > tk.dlo then terms := (tk.res, Lit.ge tk.name a') :: !terms
-              else folded := !folded + tk.res;
-              if b' < tk.dhi then terms := (-tk.res, Lit.ge tk.name (b' + 1)) :: !terms))
+            match indicator_terms tk ~time:t with
+            | None -> ()
+            | Some (its, fold) ->
+                may := !may + tk.res;
+                folded := !folded + fold;
+                terms := List.rev_append its !terms)
           tasks;
         if !may > cap then (
           let avail = cap - fixed_load in
@@ -233,24 +286,21 @@ let make store enc ~cap (specs : (start * int * int) list) =
           if terms = [] && !folded > avail && !ground = None then ground := Some cid
           else if avail < 0 && !overload = None then overload := Some (cid, t))
       done;
-      { tasks; rows; t0; enc; ground = !ground; overload = !overload }
+      {
+        tasks;
+        rows;
+        t0;
+        enc;
+        log = { at = [||]; failed = None };
+        ground = !ground;
+        overload = !overload;
+      }
 
 let row_at t time =
   let i = time - t.t0 in
   if i < 0 || i >= Array.length t.rows then None else t.rows.(i)
 
 (* ------------------------------------------------------------------------ snapshots *)
-
-type snap = {
-  s_task : task;
-  s_name : string;
-  s_dlo : int;
-  s_dhi : int;
-  s_lo : int;
-  s_hi : int;
-  s_lo_root : bool;
-  s_hi_root : bool;
-}
 
 (* Whether a bound was established at the root: [Store.at_root], one comparison. It
    gives the same answer as [Store.level_of_index sup = 0], a binary search over the open
@@ -490,6 +540,194 @@ let push_facts ~time ~halls ~y ~lower =
   side_facts y ~time ~low:want_low ~high:want_high
   @ List.concat_map (fun s -> side_facts s ~time ~low:true ~high:true) halls
 
+(* ------------------------------------------------- the row of a push, for PB analysis
+
+   D-0321. PB conflict analysis (lib/core/pb_analysis.ml) resolves ROWS, and asks the
+   instance that made a pruning for the row the pruning rests on. This family has one row
+   per time point, so the question names the pruning ([Propagator.row_query]) and the
+   answer is read from the log [pass] keeps.
+
+   WHICH ROW. Not the capacity row as the .opb holds it. In `>=` form that row is
+
+     sum_i  r_i ~s_i_ge_(a_i')  +  r_i s_i_ge_(b_i' + 1)   >=   (sum_i r_i) - avail
+
+   and a task the push does not lean on has BOTH its literals unfalsified, so it adds
+   2 r_k to the row's slack where the ladder says it can add r_k at most (at least one of
+   the two is true). The bare row therefore does not PB-propagate the push as soon as one
+   such task is in it, the reduction's weakening pays r_k too much per task, and its
+   postcondition fails: the same fact D-0096 measured for the `rup` of the trace line,
+   seen from the analysis. What is handed over is the row the derivation of the push
+   starts from, the capacity row with those tasks CLEARED ([drop_summands], a ladder
+   chain or a literal axiom each, no bound read):
+
+     sum_{i compulsory, and the target}  r_i ~s_i_ge_(a_i') + r_i s_i_ge_(b_i' + 1)
+                                                        >=  C + r_j - avail
+
+   Every literal of a compulsory task is false, the target's low literal is false, so
+   the slack is avail - C, below r_j exactly when the propagator pushed. It is a row
+   with a degree above 1 whenever more than one unit of resource is missing, which is
+   what the analysis can keep and a clause cannot. The division by r_j, the last step of
+   the propagator's own derivation, is NOT applied: reducing a reason is lib/core/
+   reduce.ml's swappable component and it divides by the pivot's coefficient itself.
+
+   THE PIVOT. The row holds one literal of the target's ladder, the one at the pushed
+   bound. The analysis may resolve on another literal the same entry made true (a row
+   over the whole ladder of the start, a precedence, holds one per value), so the
+   target's literal is walked onto the pivot by r_j times the rungs between them, when
+   the pivot is one the push implies. A pivot beyond the pushed bound (a bound settled
+   past a hole, I-X9) is not implied by this row; the row is returned unwalked and the
+   analysis falls back ([Pivot_not_in_reason]).
+
+   The derivation cites the capacity row and ladder rungs and nothing else, so I-S4's
+   discharge in pb_analysis.ml's header holds unchanged, and it is deferred: it is built
+   when a row is learned from it. Nothing here reads a domain: the snapshots are the
+   push's own (I-X6), and the store is asked for the trail's length and the entry's
+   variable, to refuse a question about a pruning this instance did not record. *)
+
+(* BAGUETTE_CUMULATIVE_ROW=cleared|raw|off (D-0321). [cleared], the default, is the row
+   described above. [raw] hands the capacity row as the .opb holds it, and [off] no row
+   (every conflict through this family is learned as a clause, the behaviour before
+   D-0321); both are measurement arms, kept so that the choice can be measured again. *)
+type row_setting = Cleared | Raw | No_row
+
+let row_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_CUMULATIVE_ROW" with
+    | None | Some "cleared" -> Cleared
+    | Some "raw" -> Raw
+    | Some "off" -> No_row
+    | Some v ->
+        Printf.eprintf "baguette: BAGUETTE_CUMULATIVE_ROW=%S is not a setting.\n%!" v;
+        exit 2)
+
+let log_push t pos record =
+  let n = Array.length t.log.at in
+  if pos >= n then (
+    let grown = Array.make (Int.max 64 (2 * (pos + 1))) None in
+    Array.blit t.log.at 0 grown 0 n;
+    t.log.at <- grown);
+  t.log.at.(pos) <- Some record
+
+(* The capacity row [cid] at [time] exactly as [make] posted it, in `>=` form: every
+   task that may run there, the merge of repeated literals included. *)
+let opb_row t ~cid ~time ~avail : Propagator.pb_row =
+  let terms = ref [] and folded = ref 0 in
+  Array.iter
+    (fun tk ->
+      match indicator_terms tk ~time with
+      | None -> ()
+      | Some (its, fold) ->
+          folded := !folded + fold;
+          terms := List.rev_append its !terms)
+    t.tasks;
+  {
+    Propagator.r_terms = List.map (fun (c, l) -> (-c, l)) (merge_terms (List.rev !terms));
+    r_degree = !folded - avail;
+    r_cid = cid;
+    r_base = None;
+  }
+
+let rung_row t x u : Propagator.pb_row =
+  {
+    Propagator.r_terms = [ (1, Lit.ge x u); (-1, Lit.ge x (u + 1)) ];
+    r_degree = 0;
+    r_cid = cid_of "ladder rung" (Encoding.consistency_id t.enc x u);
+    r_base = None;
+  }
+
+let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
+  let record =
+    if q.Propagator.q_at < 0 then
+      match t.log.failed with
+      | Some (len, p) when len = Store.trail_length store -> Some p
+      | _ -> None
+    else if q.Propagator.q_at >= Array.length t.log.at then None
+    else
+      match t.log.at.(q.Propagator.q_at) with
+      | Some p
+        when Var.equal (Store.trail_entry store q.Propagator.q_at).Store.var
+               p.p_y.s_task.x ->
+          Some p
+      | _ -> None
+  in
+  match (record, !row_setting) with
+  | None, _ | _, No_row -> None
+  | Some p, Raw -> Some (opb_row t ~cid:p.p_row.cid ~time:p.p_row.rt ~avail:p.p_row.avail)
+  | Some p, Cleared ->
+      let time = p.p_row.rt and y = p.p_y in
+      let r = y.s_task.res in
+      (* The target's literal at the pushed bound, walked onto the pivot: the bound of
+         the literal that replaces it, and the rungs between the two. *)
+      let walk =
+        match q.Propagator.q_pivot with
+        | Some { Lit.v = Lit.Ge (x, k); positive }
+          when q.Propagator.q_at >= 0 && String.equal x y.s_name ->
+            if p.p_lower && positive && k > y.s_dlo && k <= time && time < y.s_dhi then
+              Some (k, time + 1)
+            else
+              let a = time - y.s_task.dur + 1 in
+              if (not p.p_lower) && (not positive) && a > y.s_dlo && k > a && k <= y.s_dhi
+              then Some (a, k)
+              else None
+        | _ -> None
+      in
+      let kept = p.p_halls @ [ y ] in
+      let terms = ref [] and folded = ref 0 in
+      List.iter
+        (fun s ->
+          match indicator_terms s.s_task ~time with
+          | None -> ()
+          | Some (its, fold) ->
+              folded := !folded + fold;
+              let its =
+                if s != y then its
+                else
+                  match walk with
+                  | None -> its
+                  | Some (from_, to_) ->
+                      (* lower: -r ge(time+1) becomes -r ge(k); upper: r ge(a) becomes
+                         r ge(k). In `<=` form, as [indicator_terms] gives them. *)
+                      List.map
+                        (fun (c, l) ->
+                          if p.p_lower && c < 0 then (c, Lit.ge y.s_name from_)
+                          else if (not p.p_lower) && c > 0 then (c, Lit.ge y.s_name to_)
+                          else (c, l))
+                        its
+              in
+              terms := List.rev_append its !terms)
+        kept;
+      let walk_rungs = match walk with None -> [] | Some (a, b) -> range a (b - 1) in
+      let cleared s =
+        let a', b' = window s ~time in
+        if a' > s.s_dlo && b' < s.s_dhi then range a' b' else []
+      in
+      let premises =
+        opb_row t ~cid:p.p_row.cid ~time ~avail:p.p_row.avail
+        :: (List.concat_map
+              (fun s -> List.map (rung_row t s.s_name) (cleared s))
+              p.p_others
+           @ List.map (rung_row t y.s_name) walk_rungs)
+      in
+      let expl =
+        Explanation.deferred (fun () ->
+            Explanation.combine
+              (cite 1 p.p_row.cid
+               :: List.concat_map (fun s -> drop_summands t s ~time) p.p_others
+              @
+              match walk with
+              | None -> []
+              | Some (a, b) -> rung_summands t ~c:r y.s_name ~from_:a ~to_:b)
+              1)
+      in
+      Some
+        {
+          Propagator.r_terms =
+            List.map (fun (c, l) -> (-c, l)) (merge_terms (List.rev !terms));
+          r_degree = !folded - p.p_row.avail;
+          r_cid = p.p_row.cid;
+          r_base = Some { Propagator.b_expl = expl; b_premises = premises };
+        }
+
 (* --------------------------------------------------------------------- the sweep *)
 
 exception Found of Store.conflict
@@ -553,8 +791,12 @@ let pass t store =
         (push_facts ~time ~halls ~y:j ~lower)
         (prune_expl t ~row ~halls ~others ~y:j ~lower ~bound)
     in
+    let record =
+      { p_row = row; p_halls = halls; p_others = others; p_y = j; p_lower = lower }
+    in
     let empties = if lower then bound > j.s_hi else bound < j.s_lo in
-    if empties then
+    if empties then (
+      t.log.failed <- Some (Store.trail_length store, record);
       (* OVERLOAD, reported WITH its facts so that 1UIP learning has a reason to
          resolve from, and under [deriving_ahead] so that [Trace.conflict_line] writes
          the derivation ahead of `rup ~facts >= 1` (store.ml's [c_ahead]). The push
@@ -565,7 +807,7 @@ let pass t store =
                 Store.conflict store
                   (Reason.because ~concludes:None
                      (Reason.facts why.Reason.reason)
-                     why.Reason.justification))));
+                     why.Reason.justification)))));
     let prune () =
       if lower then Store.set_lo store j.s_task.x bound why
       else Store.set_hi store j.s_task.x bound why
@@ -575,6 +817,7 @@ let pass t store =
     | Store.Changed ->
         Propagator.count_deduction ();
         moved := true;
+        log_push t (Store.trail_length store - 1) record;
         (* The incremental refresh the header describes: [j]'s snapshot and its share of
            the profile, nothing else. *)
         add_part snaps.(idx) (-1);

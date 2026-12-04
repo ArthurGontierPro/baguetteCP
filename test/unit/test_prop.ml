@@ -8169,6 +8169,150 @@ let test_cumulative_timetable_fixpoint () =
        (Domain.lo d))
     (Domain.lo d = 4)
 
+(* D-0321: the row a push or an overload hands to PB conflict analysis
+   ([Cumulative.pb_row]), on the 300 seeded scenes of the soundness harness. For every
+   trail entry the propagator wrote and for every conflict it reported:
+
+     - the row FOLLOWS from the capacity row it names: at every point of the declared box
+       where that .opb row holds, the derived row holds (the clearing is sound, checked
+       against the row and not against the propagator's own terms);
+     - its first premise IS the .opb's row of that id, term for term;
+     - it PROPAGATES the push: under the bounds in force just before the entry, the
+       pivot's coefficient exceeds the slack, for the literal at the pushed bound and for
+       the literal one rung inside it (the walk onto the pivot);
+     - a conflict's row is conflicting under the bounds at the conflict.
+
+   The counts at the end keep it from passing on nothing. *)
+let test_cumulative_pb_row () =
+  let module Learned = Baguette_core.Learned in
+  let rng = Random.State.make [| 9601 |] in
+  let unsound = ref 0 and weak = ref 0 and drift = ref 0 and missing = ref 0 in
+  let pushes = ref 0 and walked = ref 0 and overloads = ref 0 and above_one = ref 0 in
+  for _ = 1 to 300 do
+    let decls, cap, tasks = cumul_random_case rng in
+    let store, e, p = cumul_scene decls ~cap tasks in
+    let names = Array.of_list (List.map (fun (n, _, _) -> n) decls) in
+    let index_of x =
+      let rec go i = if String.equal names.(i) x then i else go (i + 1) in
+      go 0
+    in
+    let box = cartesian (List.map (fun (_, lo, hi) -> (lo, hi)) decls) in
+    let constraints = Array.of_list (Encoding.For_tests.constraints e) in
+    let lit_at point (l : Lit.t) =
+      match l.Lit.v with
+      | Lit.Ge (x, k) -> List.nth point (index_of x) >= k = l.Lit.positive
+      | _ -> false
+    in
+    let holds_at point (row : Learned.t) =
+      List.fold_left
+        (fun acc (tm : Learned.term) ->
+          if lit_at point tm.Learned.lit then acc + tm.Learned.coeff else acc)
+        0 (Learned.terms row)
+      >= Learned.degree row
+    in
+    let slack bounds (row : Learned.t) =
+      List.fold_left
+        (fun acc (tm : Learned.term) ->
+          let falsified =
+            match tm.Learned.lit.Lit.v with
+            | Lit.Ge (x, k) ->
+                let lo, hi = bounds.(index_of x) in
+                if tm.Learned.lit.Lit.positive then hi < k else lo >= k
+            | _ -> false
+          in
+          if falsified then acc else acc + tm.Learned.coeff)
+        0 (Learned.terms row)
+      - Learned.degree row
+    in
+    let follows (r : Propagator.pb_row) =
+      let row = Learned.of_pb_row r in
+      if Learned.degree row > 1 then incr above_one;
+      match r.Propagator.r_base with
+      | Some { Propagator.b_premises = first :: _; _ } ->
+          let mine = Learned.of_pb_row first in
+          let c = constraints.(first.Propagator.r_cid - 1) in
+          if
+            first.Propagator.r_cid <> r.Propagator.r_cid
+            || not
+                 (String.equal (Learned.to_string mine)
+                    (Learned.to_string (Learned.make c.Opb.terms c.Opb.rhs)))
+          then incr drift;
+          List.iter
+            (fun point ->
+              if holds_at point mine && not (holds_at point row) then incr unsound)
+            box
+      | _ -> incr drift
+    in
+    let bounds_before i =
+      let b = Array.of_list (List.map (fun (_, lo, hi) -> (lo, hi)) decls) in
+      for j = 0 to i - 1 do
+        let en = Store.trail_entry store j in
+        b.(Var.to_int en.Store.var) <- (Domain.lo en.Store.now, Domain.hi en.Store.now)
+      done;
+      b
+    in
+    let propagates i pivot =
+      match Cumulative.pb_row p store { Propagator.q_at = i; q_pivot = Some pivot } with
+      | None -> incr missing
+      | Some r -> (
+          follows r;
+          let row = Learned.of_pb_row r in
+          let sl = slack (bounds_before i) row in
+          match
+            List.find_opt
+              (fun (tm : Learned.term) -> Lit.equal tm.Learned.lit pivot)
+              (Learned.terms row)
+          with
+          | Some tm when sl >= 0 && tm.Learned.coeff > sl -> ()
+          | _ -> incr weak)
+    in
+    match Cumulative.propagate p store with
+    | Propagator.Conflict _ -> (
+        incr overloads;
+        match Cumulative.pb_row p store { Propagator.q_at = -1; q_pivot = None } with
+        | None ->
+            (* A row whose FIXED load alone overloads it is the model's own
+               contradiction, reported at the root with no push behind it. *)
+            if p.Cumulative.ground = None && p.Cumulative.overload = None then
+              incr missing
+        | Some r ->
+            follows r;
+            if slack (bounds_before (Store.trail_length store)) (Learned.of_pb_row r) >= 0
+            then incr weak)
+    | Propagator.Fixpoint ->
+        for i = 0 to Store.trail_length store - 1 do
+          let en = Store.trail_entry store i in
+          let x = names.(Var.to_int en.Store.var) in
+          let lo0 = Domain.lo en.Store.old and lo1 = Domain.lo en.Store.now in
+          let hi0 = Domain.hi en.Store.old and hi1 = Domain.hi en.Store.now in
+          incr pushes;
+          if lo1 > lo0 then (
+            propagates i (Lit.ge x lo1);
+            if lo1 > lo0 + 1 then (
+              incr walked;
+              propagates i (Lit.ge x (lo0 + 1))))
+          else (
+            propagates i (Lit.le x hi1);
+            if hi1 < hi0 - 1 then (
+              incr walked;
+              propagates i (Lit.le x (hi0 - 1))))
+        done
+  done;
+  check "D-0321: every push and every overload has a row" (!missing = 0);
+  check "D-0321: the row follows from the capacity row it names, over the declared box"
+    (!unsound = 0);
+  check "D-0321: its first premise is the .opb row of that id, term for term" (!drift = 0);
+  check
+    "D-0321: the row propagates its push under the bounds before the entry, and a \
+     conflict's row is conflicting"
+    (!weak = 0);
+  check
+    (Printf.sprintf
+       "D-0321: not vacuous (%d pushes, %d of them asked one rung inside, %d overloads, \
+        %d rows of degree above 1)"
+       !pushes !walked !overloads !above_one)
+    (!pushes > 100 && !walked > 10 && !overloads > 10 && !above_one > 0)
+
 (* End to end with search, proof and checker. [order] is an input-order phase over the
    variables as listed; the value choice is the scene's. Returns what [run_veripb]
    needs and the outcome, which the caller checks. *)
@@ -11594,6 +11738,7 @@ let () =
   test_cumulative_checking ();
   test_cumulative_rows ();
   test_cumulative_timetable_fixpoint ();
+  test_cumulative_pb_row ();
   test_cumulative_search ();
   (* M11-complexity-T3, D-0142: Linear's scratch array. *)
   test_linear_scratch ();

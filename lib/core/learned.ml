@@ -916,6 +916,7 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
               Propagator.r_terms = Pb.raw_terms p;
               Propagator.r_degree = degree;
               Propagator.r_cid = row_id;
+              Propagator.r_base = None;
             }
         in
         (* BAGUETTE_PB_WAKE or its diagnosis: the row with the start of its last run and

@@ -948,6 +948,7 @@ let test_d_mid_demotion () =
                       (Baguette_core.Explanation.model_row 1))));
           Baguette_core.Propagator.Fixpoint);
       inst_row = Baguette_core.Propagator.no_row;
+      inst_row_at = None;
       inst_advise = Baguette_core.Propagator.advise_always;
       inst_watched = None;
       inst_idempotent = false;
@@ -1006,6 +1007,7 @@ let test_d_gate () =
                 ignore (Store.set_lo s (Baguette_core.Var.of_int 0) 1 j);
                 P.Fixpoint)));
       inst_row = P.no_row;
+      inst_row_at = None;
       inst_advise = P.advise_always;
       inst_watched = None;
       inst_idempotent = false;
@@ -1091,6 +1093,7 @@ let d0226_instance ~id ~calls (w : int array Weak.t) : Baguette_core.Propagator.
         ignore (Sys.opaque_identity payload);
         P.Fixpoint);
     inst_row = P.no_row;
+    inst_row_at = None;
     inst_advise = P.advise_always;
     inst_watched = None;
     inst_idempotent = false;
