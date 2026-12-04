@@ -47,3 +47,41 @@ guard instance complete under `off` (verified, with proof) is complete under `ro
 `cleared` BECOMES THE DEFAULT iff `row` passes and the guard condition holds. There is no parameter to tune
 in stage 1, so the study campaign and the verdict campaign may run at the same time. All arms are the same
 binary, the release build of the commit that holds this sentence.
+
+## What came out of stage 1 (D-0321 has the tables)
+
+The verdict campaign `v1` ran from 01:14 to 02:09 UTC on 2026-12-04, launched 18 s after the commit that holds
+the rule (`7fe793e7`), on its release build (`main-s1`, md5 `75380fac`): the 42 verdict instances and the 9
+guards, arms `off`, `offb`, `row`, both modes, 306 runs, no proof rejected. `row` FAILS (a) without proof
+(share 0.460, threshold 0.571) and passes every point with proof, and the guard condition fails
+(`2021_perfect_square_205`, SAT in 7 s under `off`, no solution in 300 s under `row`, in both modes). So
+`BAGUETTE_CUMULATIVE_ROW` stays `off` by default. Tables in `/cluster/arthur/baguette-results/cumul/v1/`.
+
+## The rule of the verdict for stage 2, written before any held-out run of stage 2
+
+The base is `tt` (`BAGUETTE_CUMULATIVE=tt`) with stage 1's default in force, that is
+`BAGUETTE_CUMULATIVE_ROW` unset (`off`). All arms below are one binary, the release build of `85346867` (md5
+`c49f4560`, the same bytes as `main-s2`, the build of `612302ba`). If a fix to the code is needed after the
+study, the study campaign is run again on the new build before any verdict run.
+
+**Study** (`lists/study.ids`, 35 instances, none held out), both modes, 300 s, veripb on every complete answer
+with proof. Arms `tt`, `ttb` (the same again), `ov` (`overload`), `ef`, and for information only `efg` (`ef`
+with `BAGUETTE_PB_GATE=auto`), `ttr` and `efr` (`tt` and `ef` with `BAGUETTE_CUMULATIVE_ROW=cleared`: stage
+1's row and the energy rules' rows handed to PB analysis, on the build with lazy premises). The study chooses
+ONE candidate level, nothing else: among `ov` and `ef`, the one whose smaller best-objective share against
+`tt` over the two modes is higher, `ef` on a tie. The choice is written below with the study table's path
+and committed before the verdict campaign is launched. No setting of PB analysis or of the row switch is
+chosen by the study: the information arms only inform the record.
+
+**Verdict** (`lists/heldout_cumul.ids`, the 42 held-out instances, and `lists/guard_cumul.ids`, the 9 guards),
+both modes, 300 s, veripb on every complete answer with proof. Arms `tt`, `ttb`, the candidate, and the other
+level for information (it gets no verdict). D-0307's rule against `tt` with `ttb` as the floor, in EACH mode,
+(a) to (e) as for stage 1 above. The candidate PASSES iff (a), (b), (e) hold and (c), (d) are not WORSE, in
+both modes. The guard condition: every guard complete under `tt` (verified, with proof) is complete under the
+candidate (verified, with proof). The candidate BECOMES THE DEFAULT iff it passes and the guard condition
+holds.
+
+**Kept apart.** The study list and the 42 held-out instances are disjoint (three guards are also study
+instances, and a guard is not held out, it only checks that nothing complete is lost). The verdict outputs are not read before the
+candidate is committed here, and the stage 1 campaign `v1` ran under `tt` with stage 1's binary, so it says
+nothing about the energy rules.
