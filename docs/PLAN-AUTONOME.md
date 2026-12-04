@@ -131,6 +131,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   Campaign s1 (D-0329, strategies on the loop, 4 000 runs, binary main-DEF2 md5 60d9cc2c, `/scratch/arthur/cdcl/s1`)
   launched 20:18. Step G (relaunch the paused tasks, briefs in
   `/cluster/arthur/baguette-results/cdcl-pb/briefs.md`) after gate 187 is green.
+- 2026-12-04 20:50. Gate 187 green (WORKLOG), main pushed to GitHub (2caa2b78). Step G started: agents relaunched on
+  the new default with the briefs of `/cluster/arthur/baguette-results/cdcl-pb/briefs.md`: agent-lns2 (M19-config-T20,
+  D-0320, the guide, first suspect of the incumbent cost), agent-holes2 (M25-gap-T4, D-0325), agent-cumul2
+  (M25-gap-T3, D-0321/22/27). Each capped at 12 runs while s1 runs, 30 after. Still to relaunch when s1 is done:
+  agent-defaults2 (M19-config-T22, M11-complexity-T25), agent-gc2 (M21-memory-T5), agent-calib2 (M17 calibration).
 
 ## Reserved numbers
 
