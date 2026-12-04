@@ -20,3 +20,15 @@ these scripts and of the binary under `/cluster/arthur/baguette-results/lns/stag
 are the same bytes as fataepyc-06's (md5 compared). To read it on fataepyc-06, copy `out/` and
 `jobs.tsv` back and point the paths of `jobs.tsv` at fataepyc-06's copies, because `analyse.py` reads
 the objective's name and sense from the FlatZinc file.
+
+## On the CDCL loop (`loop/`, D-0320 sections 3 and after)
+
+The passes above ran on dfs, before D-0330 made the CDCL loop the free search's default, and their numbers are not
+used. The campaigns on the loop use `loop/`, a copy of D-0328's `bench/tuning/cdcl/` tools with three changes:
+`launch.sh` copies the scripts and the binary into the campaign directory (which must be under
+`/scratch/arthur/cdcl/lns-`), `sched.sh` reads the number of runs at once from `DIR/MAXP` before every launch, and
+`job.sh` keeps the guide's `--stats` lines (`opt-lns`, `opt-walk`). `analyse.py` adds the guide's counters per arm and,
+with `--pairs X:Y,...`, D-0320's rule for X against Y with the noise of `FLOOR` against `BASE`:
+
+    ARMS="L Lb O R RG" BASE=L FLOOR=Lb python3 loop/analyse.py IDS FAMILIES DIR/out /scratch/arthur/cdcl/fzn/all \
+        --pairs O:L,L:O,R:L,RG:L,R:O,RG:R
