@@ -44202,3 +44202,41 @@ conflicts, the Luby unit of 100, Chuffed's) are not touched here; they are measu
 
 The default change goes in its own commit; the diff lanes are re-recorded in their own commit; a fresh-clone gate runs
 before the merge. Revert: the default commit alone (the switch stays, `--cdcl` off gives `dfs` back byte for byte).
+
+### 4. The single PB analysis: what was built after section 3, and its cost (measured 2026-12-04)
+
+Every figure in this section is one run, without proof, on fataepyc-06 at a load of 16 to 80 on 192 cores, the CDCL
+loop and the free search, `BAGUETTE_PB_ONLY=on` unless said otherwise; "the loop" is `--cdcl` alone (the clause
+learned, the PB row beside it), "default" is `dfs`. They describe costs to explain, not a verdict.
+
+**Probe.** 40 held-out instances (every tenth line of `heldout.lst`), 120 s, binary `main-B2` (steps A and B, before
+the quiet checks): complete answers default 10, loop 11, single PB analysis 6; where both complete, time ratio
+against default 0.87 (loop) and 7.08 (single PB); on optimisation instances neither completes, best objective
+better / worse against default 4 / 9 (loop) and 0 / 18 (single PB). `/scratch/arthur/cdcl/probe1/summary.txt`.
+
+**Where the cost is.** Profiles under `perf` (tpp_7_3_20_1, costas 14, QR48): the propagation of the learned PB rows,
+45 to 70 % of the run, because every bound change of any variable of a row wakes it and `Pb.snapshot` reads every
+term; then the analysis, 22 eliminations a conflict over rows of about 200 terms on tpp (7.3 s of a 40 s run).
+Learned rows resolved from linear model rows carry whole ladder runs (a variable's rungs), hence their length.
+
+**What was built against it**, every one with the same deductions (BAGUETTE_DEBUG cross-checks it against the full
+snapshot or runs the declined wakes):
+
+- `Pb.grouped_quiet`: a row with ladder groups answers "this pass does nothing" from one domain read per group and two
+  binary searches in its sorted thresholds over cumulative coefficients. tpp 90 -> 41 s, same 2 891 conflicts.
+- `Pb.quick_quiet`: a row without groups stops reading once its non-false terms reach degree + `cbound` (the largest
+  open sum a pass can find), from where the last proof started. QR48 21.9 -> 15.7 s, same 3 683 conflicts.
+- `BAGUETTE_PB_WAKE=watch`: watched propagation for rows without groups, through a watch SET in the engine
+  (`Propagator.inst_watch_set`, `Engine.sync_watch_set`, sorted distinct slots handed by the row). QR48 13.4 s, wakes
+  74 M -> 8 M. 317/317 free model tests with every proof verified under it.
+- Tried and reverted: weakening every literal the conflict does not falsify at the end of the analysis. It keeps the
+  jump and shortens the rows, and QR48 then needs 16 002 conflicts against 3 683: the arithmetic over the open part of
+  the row is what made the PB rows stronger than the clause there (the loop with clauses: 16 349).
+
+**Where it stands** (binary `main-W4`, `BAGUETTE_PB_WAKE=watch`): QR48 13.4 s against the loop's 6.6 s with 4.4 times
+fewer conflicts; tpp 40 to 64 s against 7 s; costas 14 no first solution in 110 s against 3.3 s. The single PB
+analysis is the user's direction and it is kept, behind its switch, until it is not slower than the loop. What is
+left, in order of size: a group-level watch for rows with ladder groups (a watched group records its non-false sum);
+rows over INTEGER terms, a variable's run of rungs held as one term with a range of thresholds, which would shorten
+both the propagation and the analysis (D-0315's suggestion); reasons stronger than clauses for alldiff, gcc,
+cumulative and element (inventory: `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
