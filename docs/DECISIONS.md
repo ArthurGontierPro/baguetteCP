@@ -44665,7 +44665,8 @@ becomes the default in its own commit.
 
 ## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, nothing implemented
 
-**Status**: DESIGN (agent-cumul2, 2026-12-04). No code, no switch. At the takeover stage 3 consisted of one cross-session
+**Status**: DESIGN, with the derivation of section 4 checked by VeriPB on a prototype outside the solver (section 8;
+agent-cumul2, 2026-12-04). No solver code, no switch. At the takeover stage 3 consisted of one cross-session
 request of agent-cumul (a start-of-proof hook, now `Encoding.at_start_proof` on main since `31ddc762`, gate 186) and a
 name for the switch, `BAGUETTE_CUMULATIVE_MODEL=checkpoint`. This record states the design so that the implementation
 can start from it. It changes the `.opb` (PROOF-FORMAT section 3), so the switch stays off until it is measured and
@@ -44757,3 +44758,31 @@ posts the pairs. Nothing in `Explanation.t` changes: `red` lines are already wri
 3. On the study set of D-0321 section 5: `.opb` size, proof size, checker time and solve time, both modes, against
    the time-indexed model, by a rule written in this record before the runs.
 4. The lazy version, then the horizon limit.
+
+### 8. The prototype: section 4 checked by VeriPB (step 1 of section 7, done)
+
+`bench/tuning/cumul/checkpoint_proto.py` draws a small instance (2 to 6 tasks, starts over declared ranges of 2 to 5
+values, durations 1 to 3, resources 1 to 3) and writes the checkpoint model of section 3 as an `.opb` with NO row
+indexed by time (the order ladder, the halves of `before_ij`, `after_ij`, `act_ij` the argument needs, one checkpoint
+row a task), and a `.pbp` that derives, by the chain of section 4, every row `cumulative.ml` posts, each ended by an
+`ia` of that row. The pins are `rup`, the cases and the no-start line `pol` with the literals they do not keep
+weakened, the finish a `rup`, the row a `pol` of `F_t`'s forward half. It also writes the instance as FlatZinc.
+
+Measured on 150 instances (seeds 1 to 30 at each size), VeriPB 3.0.2, `runs.tsv` in
+`/cluster/arthur/baguette-results/cumul2/`:
+
+- every proof VERIFIED, and on each instance a brute force over every assignment of the starts finds the same
+  solutions under the checkpoint model as under the time rows;
+- 121 instances are satisfiable, 104 of them with at least one time row, and only those count as evidence (29 are
+  infeasible at the root, where a derivation proves nothing, D-0053);
+- the mutation that cites, in the first case of the first derived point, the checkpoint row of another task (GCS's
+  `recover_wrong`) is REFUSED on 100 of the 104 ("not syntactically implied"). On the other 4 the pin's `rup` reaches the
+  right checkpoint through unit propagation, so the mutated case is still true and derivable. Writing the pins as `pol`
+  lines, as GCS does for speed, would also make the cited checkpoint load-bearing;
+- 15.6 proof lines a time row at 2 tasks, 18.9 at 3, 24.1 at 4, 29.4 at 5, 34.6 at 6 (the candidates at a point are
+  fewer than the tasks), against GCS's about 4 m^2 at m = 21;
+- on 18 of these instances (3 to 5 tasks, seeds 1 to 6) every derived row is, term for term after normalisation, a row of
+  the `.opb` baguette writes for the same FlatZinc model (release build `ba35a337`, `--bits-above none`).
+
+So the argument holds over baguette's order-literal rows, without per-time flags, and the eager version (step 2) can
+be written against this script as its specification.
