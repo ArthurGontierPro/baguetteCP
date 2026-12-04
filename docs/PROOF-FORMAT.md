@@ -619,7 +619,7 @@ and the big-M rows accept the same assignments of `x` and `b`, and the rows are 
 three literals where the big-M rows have one term per rung of `x`.
 
 **Which form.** The rung form under `BAGUETTE_REIF_ROWS=clauses`, the big-M form under
-`BAGUETTE_REIF_ROWS=bigm`. The default is `bigm`. In every case the big-M form is kept for a variable on the
+`BAGUETTE_REIF_ROWS=bigm`. The default is `clauses` (D-0314). In every case the big-M form is kept for a variable on the
 bits encoding (it has no rung literal in the `.opb`, and its rows have one term per bit),
 for a condition over two variables or more, for the sign and ladder Booleans of the
 arithmetic case split (below), and under `--e2e`, whose prefix derives the big-M rows.

@@ -2345,7 +2345,7 @@ let post_fixed_bool ctx pos ri v =
        of that family to a `pol` over them. *)
 type reif_rows = Bigm | Clauses
 
-let reif_rows_default = Bigm
+let reif_rows_default = Clauses
 
 (* Read once per [compile] (see [rung_scope]); a test sets the cell. *)
 let reif_rows : reif_rows option ref = ref None
