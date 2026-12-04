@@ -44349,7 +44349,7 @@ settings, read once from `BAGUETTE_HOLE_FACTS` (anything else fails):
 | setting | reasons | conflict analysis | learned clause |
 |---|---|---|---|
 | `bounds` (default) | bound facts only | a hole folded into its remover's facts | today's, byte for byte |
-| `census` | table, regular, inverse, member, circuit and element state `Differs` | folded first, so the clause is `bounds`'s; under `BAGUETTE_DIAG=1` every conflict is also walked the other way and both clauses are measured | `bounds`'s |
+| `census` | table, regular, inverse, member and circuit state `Differs` (element folds, section 3) | folded first, so the clause is `bounds`'s; under `BAGUETTE_DIAG=1` every conflict is also walked the other way and both clauses are measured | `bounds`'s |
 | `values` | as `census` | a `Differs` is a node located at its remover, kept as one literal below the conflict level | over order and value literals |
 | `intervals` | as `census` | as `values` | `values`'s clause RESTATED over interval literals (below) |
 
@@ -44394,7 +44394,7 @@ accessors that assume a bound), a second learned-clause propagator beside `Learn
 carried as an `Eq` whose owner holds the range (`Lit.interval_parts`); a default change would make it a fourth `Lit`
 constructor. The bits encoding never gets a `Differs` (`Reason.cite_hole`), so its holes stay folded.
 
-### 3. Checks (binary `c8cdd936`, dev build, md5 c51051a7)
+### 3. Checks (binary `82302fc2`, dev build md5 1f7bb3d5)
 
 `scripts/run_model_tests.sh` 320 of 320 and `scripts/free_model_tests.sh` 317 of 317 under each of the four settings,
 every proof verified, and the same again under `BAGUETTE_DEBUG=1`. Under `bounds` the release binary writes the same
@@ -44406,7 +44406,17 @@ searches (634 runs, 0 differing; binary `58a5ea8e`, whose difference with `c8cdd
 (BAGUETTE_DEBUG's seed check on five models, `58a5ea8e`: it now declares CHECKING); and its first draft scanned the
 whole clause on every run, 40 % of a chessboard4 run under `values` in a profile (`c8cdd936`: a run returns at once
 while both watches are non-false; on chessboard4 over 30 s, 6.45 M instructions a conflict under `values` and 6.51 M
-under `intervals` against 6.03 M under `bounds`, where the draft took 9.73 M). Unit tests: test_clause (h) for
+under `intervals` against 6.03 M under `bounds`, where the draft took 9.73 M); and `Justify.validate_lit` looked an
+interval literal's owner up whole, mark and range included, so a learned clause over `x_in_a_b` cited by a line of the
+bits arm crashed (tiny-cvrp easy_04 under `intervals` with proof, in campaign `holes2`; `847db5ce`). A smoke pass of
+30 s with proof under `values` and `intervals` on the 17 instances of campaign A and 40 held-out instances (every
+tenth), each stopped run's proof given to veripb, then found the fifth: veripb refused java-routing trip_6_2 under
+`values` (83 proofs checked before it, all verified). `element` stated `x <> v` in reasons whose derivations are `pol`s
+adding the hole's own line, which holds the remover's facts, so the tail was not RUP against them. `element` now folds
+its holes under every setting (`82302fc2`; making it cite the value literal needs those summands to cite the literal's
+definition, not built), and the same run verifies. Table, regular, inverse, member and circuit justify a hole-reading
+line by one `rup` over its facts, which the definition of `x_eq_v` serves. The smoke pass is run again on `82302fc2`
+beside the first hours of campaign H (section 5). Unit tests: test_clause (h) for
 `Value_clause`, test_learn for `to_intervals`.
 
 ### 4. Pilots, taken before the rule and not evidence
@@ -44420,9 +44430,9 @@ open_stacks wbp_20_20_1 at 120 s without proof: `bounds` and `values` unfinished
 
 ### 5. The campaigns, and the rule (written before their runs)
 
-Binary `main-holes-c8cdd936` (release profile, md5 4aed1e63, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
+Binary `main-holes-82302fc2` (release profile, md5 f7cf626d, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
 `--max-heap-mb 8192`, own `MemoryMax=32G` scope, veripb 3.0.2 on every complete answer with proof, 3 600 s,
-`MemoryMax=64G`), campaign directory `/scratch/arthur/cdcl/holes2` (a first launch in `holes1` with binary `58a5ea8e` was stopped after 24 runs when the profile above showed the draft propagator's cost; its runs are not used), at most 12 runs at once while campaign s1 runs and
+`MemoryMax=64G`), campaign directory `/scratch/arthur/cdcl/holes3` (a first launch in `holes1` with binary `58a5ea8e` was stopped after 24 runs when the profile above showed the draft propagator's cost, a second in `holes2` with `c8cdd936` after about 50 runs at the tiny-cvrp crash; neither is used; if the smoke pass on `82302fc2` finds a rejection, `holes3` stops the same way and this record says so), at most 12 runs at once while campaign s1 runs and
 30 afterwards. The search is the default (the loop, D-0330) unless an arm says `--fixed-search`. Nothing else changes.
 
 Campaign A, the instances that motivated the change (`bench/holes/accept.lst`, 17: three black-hole, three
