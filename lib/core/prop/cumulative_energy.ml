@@ -3,12 +3,13 @@
    BAGUETTE_CUMULATIVE=tt|overload|ef two rules over a WINDOW of time points, on the rows
    the model already has (M25-gap-T3 stage 2, D-0322):
 
-     overload   the tasks that must lie inside [L, U) need more energy than the window
-                supplies: a conflict (Wolf and Schrader's overload checking);
-     ef         edge-finding: a task that starts inside the window, or ends inside it,
-                and would take more of it than the tasks contained in it leave, is pushed
-                out of it (Nuijten; Vilim, CP 2009, for the rule; the detection here is
-                the plain quadratic one, not a Theta-tree). `ef` includes `overload`.
+     overload   the tasks that must lie inside [L, U), with the compulsory parts of the
+                others that reach into it, need more energy than the window supplies:
+                a conflict (Wolf and Schrader's overload checking, over the time-table);
+     ef         time-table edge-finding: a task that starts inside the window, or ends
+                inside it, and would take more of it than those energies leave, is
+                pushed out of it (Vilim, CPAIOR 2011, for the count; the detection here
+                is the plain quadratic one, not a Theta-tree). `ef` includes `overload`.
 
    Consistency level: CHECKING, as cumulative.ml declares and for its reason: the new
    rules prune more and promise nothing more. Governed by docs/SPEC.md 3.2 and 3.3.
@@ -91,11 +92,14 @@
    runs again after a push of theirs, so the two interleave to a common fixpoint, each
    pruning sound on its own snapshot (I-P6).
 
-   Not done: the compulsory parts of the tasks that only overlap the window are not
-   counted by the DETECTION (time-table edge-finding; the derivation would carry them,
-   a guard on each), no not-first/not-last, no Theta-tree. An energy inference hands no
-   row to PB conflict analysis yet ([Cumulative.pb_row] answers for a time-table push
-   only): the row above, guards and all, is the natural one to hand over. *)
+   Not done: no not-first/not-last, no Theta-tree, and the detection counts a task that
+   only overlaps the window at its compulsory part (the derivation gives it whatever its
+   bounds give, sometimes more).
+
+   An energy inference HANDS ITS ROW to PB conflict analysis ([pb_row] below, through
+   [Cumulative.pb_row], D-0321): the window's row, guards and conclusion, before the
+   division. It is a pseudo-Boolean row with energies as coefficients and the overload
+   as its degree. *)
 
 module Lit = Baguette_proof.Lit
 module Encoding = Baguette_proof.Encoding
@@ -114,6 +118,25 @@ let level =
         exit 2)
 
 type t = Cumulative.t
+
+(* MEASUREMENT ONLY (BAGUETTE_DIAG=1, one `diag: cumulative-energy` line on stderr at
+   exit): passes of the energy rules, windows whose derivation was computed, overloads
+   reported, pushes landed, and the terms of the rows those inferences cite (rows of the
+   window, one count per row). Nothing reads them back. *)
+let n_pass = ref 0
+and n_window = ref 0
+and n_overload = ref 0
+and n_push = ref 0
+and n_cited = ref 0
+
+let () =
+  at_exit (fun () ->
+      if Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" && !n_pass > 0 then
+        Printf.eprintf
+          "diag: cumulative-energy passes=%d windows=%d overloads=%d pushes=%d \
+           rows_cited=%d\n\
+           %!"
+          !n_pass !n_window !n_overload !n_push !n_cited)
 
 let name = Cumulative.name
 let consistency = Cumulative.consistency
@@ -156,16 +179,18 @@ type window = {
   wl : int;
   wu : int;
   cids : int list;
+  wrows : row list;
   d0 : int;
   left : (int * int) list array;
 }
 
 let window_of t snaps ~wl ~wu =
-  let cids = ref [] and d0 = ref 0 in
+  let cids = ref [] and wrows = ref [] and d0 = ref 0 in
   for time = wu - 1 downto wl do
     match row_at t time with
     | Some row ->
         cids := row.cid :: !cids;
+        wrows := row :: !wrows;
         d0 := !d0 - row.avail
     | None -> ()
   done;
@@ -193,7 +218,7 @@ let window_of t snaps ~wl ~wu =
         !acc)
       snaps
   in
-  { wl; wu; cids = !cids; d0 = !d0; left }
+  { wl; wu; cids = !cids; wrows = !wrows; d0 = !d0; left }
 
 (* One side of a task in an inference. [thr] decides: on the low side a negative at
    w <= thr is true, on the high side a positive at w > thr is false. [onto] is the
@@ -371,6 +396,91 @@ let derivation t snaps w ~kept ~divisor ~lift =
            (Explanation.term 1 model :: List.concat_map (summands t) kept)
            divisor))
 
+(* ------------------------------------------------- the row, for PB conflict analysis
+
+   What an energy inference hands to PB conflict analysis through [Cumulative.pb_row]
+   (D-0321's [Propagator.pb_base]): the window's row itself, `guards >= X` with the
+   conclusion's literal for a push, before any division. Every guard is LIFTED here, a
+   root bound too: the row must follow from the .opb alone (no [Defining], which cites a
+   line of the search), and a guard a root bound falsifies is a literal the analysis
+   reads as false at level 0. The conclusion's literal is walked onto the pivot as
+   cumulative.ml walks a time-table push's. [kept] are (task index, low side, high
+   side); [target] is the pushed task's index, direction and bound. *)
+let lifted = function
+  | Some ({ fact = true; _ } as sd) -> Some { sd with onto = None; root = false }
+  | sd -> sd
+
+let pb_row t snaps w ~kept ~target pivot : Propagator.pb_row option =
+  let terms = ref [] and degree = ref w.d0 and steps = ref [] and premises = ref [] in
+  let note p =
+    let x = p.p_s.s_name in
+    degree := !degree + value p;
+    steps := summands t p :: !steps;
+    List.iter (fun (u, _) -> premises := rung_row t x u :: !premises) p.rungs;
+    if fst p.g_lo > 0 then terms := (fst p.g_lo, Lit.le x (snd p.g_lo - 1)) :: !terms;
+    if fst p.g_hi > 0 then terms := (fst p.g_hi, Lit.ge x (snd p.g_hi)) :: !terms
+  in
+  Array.iteri
+    (fun i s ->
+      if w.left.(i) <> [] then
+        match List.find_opt (fun (k, _, _) -> k = i) kept with
+        | Some (_, lo, hi) -> note (resolve s w.left.(i) ~lo:(lifted lo) ~hi:(lifted hi))
+        | None -> note (resolve s w.left.(i) ~lo:None ~hi:None))
+    snaps;
+  (* The conclusion's literal onto the pivot, when the pivot is one the push implies. *)
+  (match (target, pivot) with
+  | Some (j, lower, bound), Some { Lit.v = Lit.Ge (x, k); positive }
+    when String.equal x snaps.(j).s_name ->
+      let s = snaps.(j) in
+      let walk =
+        if lower && positive && k > s.s_dlo && k < bound then
+          Some (k, bound, Lit.ge x bound, Lit.ge x k)
+        else if (not lower) && (not positive) && k > bound + 1 && k <= s.s_dhi then
+          Some (bound + 1, k, Lit.le x bound, Lit.le x (k - 1))
+        else None
+      in
+      Option.iter
+        (fun (a, b, old_lit, new_lit) ->
+          let c = ref 0 in
+          terms :=
+            List.map
+              (fun (m, l) ->
+                if Lit.equal l old_lit then (
+                  c := m;
+                  (m, new_lit))
+                else (m, l))
+              !terms;
+          if !c > 0 then (
+            steps := List.init (b - a) (fun d -> cite !c (rung_id t x (a + d))) :: !steps;
+            for u = a to b - 1 do
+              premises := rung_row t x u :: !premises
+            done))
+        walk
+  | _ -> ());
+  match w.cids with
+  | first :: _ when !degree >= 1 ->
+      let steps = List.concat (List.rev !steps) and cids = w.cids in
+      Some
+        {
+          Propagator.r_terms = merge_terms (List.rev !terms);
+          r_degree = !degree;
+          r_cid = first;
+          r_base =
+            Some
+              {
+                Propagator.b_expl =
+                  Explanation.deferred (fun () ->
+                      Explanation.combine (List.map (cite 1) cids @ steps) 1);
+                b_premises =
+                  List.map
+                    (fun (row : row) ->
+                      opb_row t ~cid:row.cid ~time:row.rt ~avail:row.avail)
+                    w.wrows
+                  @ List.rev !premises;
+              };
+        }
+  | _ -> None
+
 (* ------------------------------------------------------------------ the pass *)
 
 type candidate = { c_wl : int; c_wu : int; c_j : int }
@@ -379,6 +489,7 @@ type candidate = { c_wl : int; c_wu : int; c_j : int }
    a conflict leaves as [Cumulative.Found]. *)
 let pass t store =
   Propagator.count_pass ();
+  incr n_pass;
   let snaps = Array.map (snap_of store) t.tasks in
   let n = Array.length snaps in
   let pre = supply t in
@@ -386,7 +497,10 @@ let pass t store =
   let clamp x = Int.max 0 (Int.min horizon (x - t.t0)) in
   let supplied l u = pre.(clamp u) - pre.(clamp l) in
   let est i = snaps.(i).s_lo and lct i = snaps.(i).s_hi + snaps.(i).s_task.dur in
-  let energy i = snaps.(i).s_task.dur * snaps.(i).s_task.res in
+  let index_of s =
+    let rec go i = if snaps.(i) == s then i else go (i + 1) in
+    go 0
+  in
   let windows = Hashtbl.create 8 in
   let window wl wu =
     match Hashtbl.find_opt windows (wl, wu) with
@@ -394,29 +508,33 @@ let pass t store =
     | None ->
         Baguette_proof.Deadline.poll (n * (wu - wl));
         let w = window_of t snaps ~wl ~wu in
+        incr n_window;
         Hashtbl.add windows (wl, wu) w;
         w
   in
-  (* X of the window with the tasks of [inside] kept at their own bounds and every
-     other task free, [skip] left out (the target, added by the caller). *)
-  let base w ~inside ~skip =
+  (* X of the window with every task kept at its own bounds when its bounds give more
+     than no bound at all (a task contained in the window, or one whose compulsory part
+     reaches into it), free otherwise; [skip] is left out (the target, added by the
+     caller). *)
+  let base w ~skip =
     let x = ref w.d0 and kept = ref [] in
     for i = n - 1 downto 0 do
       if i <> skip && w.left.(i) <> [] then
-        if inside i then
-          let s = snaps.(i) in
-          let p = resolve s w.left.(i) ~lo:(Some (real_lo s)) ~hi:(Some (real_hi s)) in
-          if p.lo_side = None && p.hi_side = None then
-            x := !x + value (resolve s w.left.(i) ~lo:None ~hi:None)
-          else (
-            x := !x + value p;
-            kept := p :: !kept)
-        else x := !x + value (resolve snaps.(i) w.left.(i) ~lo:None ~hi:None)
+        let s = snaps.(i) in
+        let free = value (resolve s w.left.(i) ~lo:None ~hi:None) in
+        let p = resolve s w.left.(i) ~lo:(Some (real_lo s)) ~hi:(Some (real_hi s)) in
+        if value p > free then (
+          x := !x + value p;
+          kept := p :: !kept)
+        else x := !x + free
     done;
     (!x, !kept)
   in
+  let sides_of = List.map (fun p -> (index_of p.p_s, p.lo_side, p.hi_side)) in
   let fail w ~kept =
-    log_forget_failed t;
+    incr n_overload;
+    n_cited := !n_cited + List.length w.cids;
+    log_fail t store (Derived (None, pb_row t snaps w ~kept:(sides_of kept) ~target:None));
     raise
       (Found
          (Store.deriving_ahead store (fun () ->
@@ -445,18 +563,26 @@ let pass t store =
     in
     match Store.deriving_ahead store prune with
     | Store.Conflict c ->
-        log_forget_failed t;
+        log_fail t store (Derived (None, fun _ -> None));
         raise (Found c)
     | Store.Changed ->
         Propagator.count_deduction ();
-        log_forget t (Store.trail_length store - 1);
+        incr n_push;
+        n_cited := !n_cited + List.length w.cids;
+        log_push t
+          (Store.trail_length store - 1)
+          (Derived
+             ( Some s.s_task.x,
+               pb_row t snaps w
+                 ~kept:(sides_of (kept @ [ target ]))
+                 ~target:(Some (j, lower, bound)) ));
         moved := true
     | Store.Unchanged -> ()
   in
   (* The window [wl, wu) is short of energy for the tasks contained in it. *)
   let overload wl wu =
     let w = window wl wu in
-    let x, kept = base w ~inside:(fun i -> est i >= wl && lct i <= wu) ~skip:(-1) in
+    let x, kept = base w ~skip:(-1) in
     if x >= 1 then fail w ~kept
   in
   (* j starts inside [wl, wu) and may end after it: the strongest `s_j >= b` the
@@ -464,7 +590,7 @@ let pass t store =
   let edge_lower { c_wl = wl; c_wu = wu; c_j = j } =
     let w = window wl wu and s = snaps.(j) in
     if w.left.(j) <> [] then
-      let x0, kept = base w ~inside:(fun i -> est i >= wl && lct i <= wu) ~skip:j in
+      let x0, kept = base w ~skip:j in
       let lo = Some (real_lo s) in
       let at b =
         resolve s w.left.(j) ~lo
@@ -490,7 +616,7 @@ let pass t store =
   let edge_upper { c_wl = wl; c_wu = wu; c_j = j } =
     let w = window wl wu and s = snaps.(j) in
     if w.left.(j) <> [] then
-      let x0, kept = base w ~inside:(fun i -> est i >= wl && lct i <= wu) ~skip:j in
+      let x0, kept = base w ~skip:j in
       let hi = Some (real_hi s) in
       let at g =
         resolve s w.left.(j)
@@ -511,102 +637,129 @@ let pass t store =
             if fst target.g_lo >= x0 + value target then
               push w ~kept ~target j ~lower:false (g - 1)
   in
-  let by cmp = List.sort cmp (List.init n Fun.id) in
-  let ests = List.sort_uniq compare (List.init n est)
-  and lcts = List.sort_uniq compare (List.init n lct) in
+  (* THE DETECTION, by energy and slack (Vilim's time-table edge-finding count): the
+     tasks contained in [L, U) at their FREE energy, the part of them the profile does
+     not hold, plus the profile's energy inside the window, against what the window
+     supplies. O(1) a window by prefix sums; the windows are the pairs of a start and
+     an end. *)
+  let comp_lo i = snaps.(i).s_hi and comp_hi i = snaps.(i).s_lo + snaps.(i).s_task.dur in
+  let free_energy i =
+    snaps.(i).s_task.res * (snaps.(i).s_task.dur - Int.max 0 (comp_hi i - comp_lo i))
+  in
+  let profile = Array.make (horizon + 2) 0 in
+  for i = 0 to n - 1 do
+    if comp_lo i < comp_hi i then (
+      let a = clamp (comp_lo i) and b = clamp (comp_hi i) in
+      profile.(a) <- profile.(a) + snaps.(i).s_task.res;
+      profile.(b) <- profile.(b) - snaps.(i).s_task.res)
+  done;
+  (* in place: the load at each point, then its prefix sums *)
+  let load = ref 0 and sum = ref 0 in
+  for k = 0 to horizon do
+    load := !load + profile.(k);
+    let here = !load in
+    profile.(k) <- !sum;
+    sum := !sum + here
+  done;
+  profile.(horizon + 1) <- !sum;
+  let profiled l u = profile.(clamp u) - profile.(clamp l) in
+  (* the part of j's compulsory part inside [l, u) *)
+  let comp_in j l u = Int.max 0 (Int.min (comp_hi j) u - Int.max (comp_lo j) l) in
+  let by_est = Array.init n Fun.id and by_lct = Array.init n Fun.id in
+  Array.sort (fun a b -> compare (est a) (est b)) by_est;
+  Array.sort (fun a b -> compare (lct a) (lct b)) by_lct;
   let ef = !level = Edge_finding in
+  let lower = Array.make n None and upper = Array.make n None in
+  let slack = Array.make n max_int in
   (* For each end U: the energy contained in [L, U) as L goes down the starts, the
      overload test, and for edge-finding the window of least slack at or below each
-     start. *)
-  let down = by (fun a b -> compare (est b) (est a)) in
-  let lower = Array.make n None and upper = Array.make n None in
-  List.iter
-    (fun wu ->
-      Baguette_proof.Deadline.poll n;
-      let slack = Hashtbl.create 8 in
-      let e = ref 0 in
-      let rec go = function
-        | [] -> ()
-        | i :: rest ->
-            let wl = est i in
-            if lct i <= wu then e := !e + energy i;
-            (match rest with
-            | k :: _ when est k = wl -> ()
-            | _ ->
-                if !e > 0 && wl < wu then (
-                  let sl = supplied wl wu - !e in
-                  if sl < 0 then overload wl wu;
-                  Hashtbl.replace slack wl sl));
-            go rest
-      in
-      go down;
-      if ef then
-        (* ascending starts, the least slack so far *)
-        let best = ref None in
-        List.iter
-          (fun j ->
-            let wl = est j and s = snaps.(j) in
-            (match Hashtbl.find_opt slack wl with
-            | Some sl -> (
-                match !best with
-                | Some (b, _) when b <= sl -> ()
-                | _ -> best := Some (sl, wl))
-            | None -> ());
-            match !best with
-            | Some (sl, bl)
-              when lct j > wu
-                   && wl < wu
-                   && s.s_task.res * Int.min s.s_task.dur (wu - wl) > sl -> (
-                (* one candidate a task: the latest end *)
-                match lower.(j) with
-                | Some c when c.c_wu >= wu -> ()
-                | _ -> lower.(j) <- Some { c_wl = bl; c_wu = wu; c_j = j })
-            | _ -> ())
-          (List.rev down))
-    lcts;
-  if ef then (
-    (* For each start L: the energy contained in [L, U) as U goes up the ends, and the
-       window of least slack at or above each end. *)
-    let up = by (fun a b -> compare (lct a) (lct b)) in
-    List.iter
-      (fun wl ->
+     start. [slack.(k)] is the slack of the window that starts at the k-th start, kept
+     at the last task of a group of equal starts. *)
+  let last_u = ref min_int in
+  Array.iter
+    (fun iu ->
+      let wu = lct iu in
+      if wu <> !last_u then (
+        last_u := wu;
         Baguette_proof.Deadline.poll n;
-        let slack = Hashtbl.create 8 in
         let e = ref 0 in
-        let rec go = function
-          | [] -> ()
-          | i :: rest ->
-              let wu = lct i in
-              if est i >= wl then e := !e + energy i;
-              (match rest with
-              | k :: _ when lct k = wu -> ()
-              | _ ->
-                  if !e > 0 && wl < wu then Hashtbl.replace slack wu (supplied wl wu - !e));
-              go rest
-        in
-        go up;
-        let best = ref None in
-        List.iter
-          (fun j ->
-            let wu = lct j and s = snaps.(j) in
-            (match Hashtbl.find_opt slack wu with
-            | Some sl -> (
-                match !best with
-                | Some (b, _) when b <= sl -> ()
-                | _ -> best := Some (sl, wu))
-            | None -> ());
-            match !best with
-            | Some (sl, bu)
-              when est j < wl
-                   && wl < wu
-                   && s.s_task.res * Int.min s.s_task.dur (wu - wl) > sl -> (
-                (* one candidate a task: the earliest start *)
-                match upper.(j) with
-                | Some c when c.c_wl <= wl -> ()
-                | _ -> upper.(j) <- Some { c_wl = wl; c_wu = bu; c_j = j })
-            | _ -> ())
-          (List.rev up))
-      ests;
+        for k = n - 1 downto 0 do
+          let i = by_est.(k) in
+          let wl = est i in
+          if lct i <= wu then e := !e + free_energy i;
+          slack.(k) <- max_int;
+          if (k = 0 || est by_est.(k - 1) <> wl) && wl < wu && !e > 0 then (
+            let sl = supplied wl wu - !e - profiled wl wu in
+            if sl < 0 then overload wl wu;
+            slack.(k) <- sl)
+        done;
+        if ef then
+          let best = ref max_int and best_l = ref 0 in
+          let k = ref 0 in
+          while !k < n do
+            (* the group of equal starts: its window first, then its tasks *)
+            let wl = est by_est.(!k) in
+            if slack.(!k) < !best then (
+              best := slack.(!k);
+              best_l := wl);
+            let g = ref !k in
+            while !g < n && est by_est.(!g) = wl do
+              let j = by_est.(!g) in
+              let s = snaps.(j) in
+              (if !best < max_int && lct j > wu && wl < wu then
+                 let more = Int.min s.s_task.dur (wu - wl) - comp_in j !best_l wu in
+                 if s.s_task.res * more > !best then
+                   (* one candidate a task: the latest end *)
+                   match lower.(j) with
+                   | Some c when c.c_wu >= wu -> ()
+                   | _ -> lower.(j) <- Some { c_wl = !best_l; c_wu = wu; c_j = j });
+              incr g
+            done;
+            k := !g
+          done))
+    by_lct;
+  if ef then (
+    (* The mirror. For each start L: the energy contained in [L, U) as U goes up the
+       ends, and the window of least slack at or above each end. *)
+    let last_l = ref min_int in
+    Array.iter
+      (fun il ->
+        let wl = est il in
+        if wl <> !last_l then (
+          last_l := wl;
+          Baguette_proof.Deadline.poll n;
+          let e = ref 0 in
+          for k = 0 to n - 1 do
+            let i = by_lct.(k) in
+            let wu = lct i in
+            if est i >= wl then e := !e + free_energy i;
+            slack.(k) <- max_int;
+            if (k = n - 1 || lct by_lct.(k + 1) <> wu) && wl < wu && !e > 0 then
+              slack.(k) <- supplied wl wu - !e - profiled wl wu
+          done;
+          let best = ref max_int and best_u = ref 0 in
+          let k = ref (n - 1) in
+          while !k >= 0 do
+            let wu = lct by_lct.(!k) in
+            if slack.(!k) < !best then (
+              best := slack.(!k);
+              best_u := wu);
+            let g = ref !k in
+            while !g >= 0 && lct by_lct.(!g) = wu do
+              let j = by_lct.(!g) in
+              let s = snaps.(j) in
+              (if !best < max_int && est j < wl && wl < wu then
+                 let more = Int.min s.s_task.dur (wu - wl) - comp_in j wl !best_u in
+                 if s.s_task.res * more > !best then
+                   (* one candidate a task: the earliest start *)
+                   match upper.(j) with
+                   | Some c when c.c_wl <= wl -> ()
+                   | _ -> upper.(j) <- Some { c_wl = wl; c_wu = !best_u; c_j = j });
+              decr g
+            done;
+            k := !g
+          done))
+      by_est;
     Array.iter (Option.iter edge_lower) lower;
     Array.iter (Option.iter edge_upper) upper);
   !moved

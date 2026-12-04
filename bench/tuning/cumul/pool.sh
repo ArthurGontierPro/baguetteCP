@@ -9,6 +9,15 @@
 # (setsid): its PID is in DIR/pool.pid and the PIDs of its workers in DIR/workers.pids. To stop it, touch
 # DIR/STOP: the running jobs finish by their own --time-limit. Nothing is ever killed by name.
 HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ "${1:-}" = "--add" ]; then
+  # pool.sh --add DIR CORES: more workers on a campaign that is running (same job list, same counter,
+  # same binary). Their pool's PID is appended to DIR/pool.pid.
+  C=$2; CORES=$3
+  B=$(cut -d' ' -f3 "$C/launch.md5")
+  setsid nohup bash "$0" --inside "$C" "$B" "$CORES" add >> "$C/pool.log" 2>&1 < /dev/null &
+  echo $! >> "$C/pool.pid"
+  exit 0
+fi
 if [ "${1:-}" != "--inside" ]; then
   C=$1; J=$2; B=$3; CORES=$4
   mkdir -p "$C"
@@ -20,12 +29,14 @@ if [ "${1:-}" != "--inside" ]; then
   cat "$C/pool.pid"
   exit 0
 fi
-C=$2; B=$3; CORES=$4
+C=$2; B=$3; CORES=$4; ADD=${5:-}
 export C BIN="$B" PBTOOLS="$HERE/../pb" TL="${TL:-300}" CHECKTL="${CHECKTL:-1800}"
 MINFREE=${MINFREE:-2000}; PROOFCAP=${PROOFCAP:-250}
 total=$(grep -c . "$C/jobs")
-echo 0 > "$C/next"
-: > "$C/workers.pids"
+if [ -z "$ADD" ]; then
+  echo 0 > "$C/next"
+  : > "$C/workers.pids"
+fi
 proofs() { if [ -d "$C/proofs" ]; then du -s -BG "$C/proofs" 2>/dev/null | cut -f1 | tr -dc 0-9; else echo 0; fi; }
 worker() {
   local core=$1 k line

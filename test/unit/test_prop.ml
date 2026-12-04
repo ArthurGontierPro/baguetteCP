@@ -8662,10 +8662,14 @@ let test_cumulative_energy () =
            tag !stronger !refutes_more)
         (!refutes_more > 0 && (level = Cumulative_energy.Overload || !stronger > 0)))
     [ (Cumulative_energy.Overload, "overload"); (Cumulative_energy.Edge_finding, "ef") ];
-  (* (3) under search, the proof checked *)
+  (* (3) under search, the proof checked. The conflicts are learned from, and with
+     BAGUETTE_CUMULATIVE_ROW=cleared PB conflict analysis is handed the window's row of
+     an energy inference (D-0321), so the lane runs with and without it. *)
+  let default_row = !Cumulative.row_setting in
   List.iter
-    (fun (level, tag) ->
+    (fun (level, row, tag) ->
       Cumulative_energy.level := level;
+      Cumulative.row_setting := row;
       let rng = Random.State.make [| 3220 |] in
       let done_ = ref 0 and tried = ref 0 in
       while !done_ < 25 && !tried < 4000 do
@@ -8699,7 +8703,13 @@ let test_cumulative_energy () =
       check
         (Printf.sprintf "D-0322 %s: 25 scenes with no solution were searched" tag)
         (!done_ = 25))
-    [ (Cumulative_energy.Overload, "overload"); (Cumulative_energy.Edge_finding, "ef") ];
+    [
+      (Cumulative_energy.Overload, Cumulative.No_row, "overload");
+      (Cumulative_energy.Edge_finding, Cumulative.No_row, "ef");
+      (Cumulative_energy.Overload, Cumulative.Cleared, "overload, rows to PB analysis");
+      (Cumulative_energy.Edge_finding, Cumulative.Cleared, "ef, rows to PB analysis");
+    ];
+  Cumulative.row_setting := default_row;
   Cumulative_energy.level := default
 
 (* ---------------------------------------------------------------------------

@@ -151,7 +151,14 @@ type pushed = {
    instance that lands at the same position; an entry at position [i] that names this
    instance was written by the push recorded in [at.(i)], because every push that lands
    records itself and nothing else writes an entry in this instance's name (I-T4). *)
-type log = { mutable at : pushed option array; mutable failed : (int * pushed) option }
+type logged =
+  | Tt of pushed
+  | Derived of Var.t option * (Baguette_proof.Lit.t option -> Propagator.pb_row option)
+(* An inference of another rule over these rows (the energy rules of
+   cumulative_energy.ml): the variable it moved, [None] for a conflict, and its row
+   for a pivot, built from what the inference froze. *)
+
+type log = { mutable at : logged option array; mutable failed : (int * logged) option }
 
 type t = {
   tasks : task array;
@@ -614,11 +621,8 @@ let log_push t pos record =
     t.log.at <- grown);
   t.log.at.(pos) <- Some record
 
-(* A push or a conflict this instance makes by another rule than the time-table (the
-   energy rules of cumulative_energy.ml) rests on several rows: it takes the slot, so
-   that [pb_row] does not answer with what an older push left there. *)
-let log_forget t pos = if pos < Array.length t.log.at then t.log.at.(pos) <- None
-let log_forget_failed t = t.log.failed <- None
+(* A conflict, recorded with the trail's length when it was reported. *)
+let log_fail t store record = t.log.failed <- Some (Store.trail_length store, record)
 
 (* The capacity row [cid] at [time] exactly as [make] posted it, in `>=` form: every
    task that may run there, the merge of repeated literals included. *)
@@ -648,6 +652,7 @@ let rung_row t x u : Propagator.pb_row =
   }
 
 let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
+  let moved v = Var.equal (Store.trail_entry store q.Propagator.q_at).Store.var v in
   let record =
     if q.Propagator.q_at < 0 then
       match t.log.failed with
@@ -656,16 +661,16 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
     else if q.Propagator.q_at >= Array.length t.log.at then None
     else
       match t.log.at.(q.Propagator.q_at) with
-      | Some p
-        when Var.equal (Store.trail_entry store q.Propagator.q_at).Store.var
-               p.p_y.s_task.x ->
-          Some p
+      | Some (Tt p) when moved p.p_y.s_task.x -> Some (Tt p)
+      | Some (Derived (Some v, _) as d) when moved v -> Some d
       | _ -> None
   in
   match (record, !row_setting) with
-  | None, _ | _, No_row -> None
-  | Some p, Raw -> Some (opb_row t ~cid:p.p_row.cid ~time:p.p_row.rt ~avail:p.p_row.avail)
-  | Some p, Cleared ->
+  | None, _ | _, No_row | Some (Derived _), Raw -> None
+  | Some (Derived (_, row)), Cleared -> row q.Propagator.q_pivot
+  | Some (Tt p), Raw ->
+      Some (opb_row t ~cid:p.p_row.cid ~time:p.p_row.rt ~avail:p.p_row.avail)
+  | Some (Tt p), Cleared ->
       let time = p.p_row.rt and y = p.p_y in
       let r = y.s_task.res in
       (* The target's literal at the pushed bound, walked onto the pivot: the bound of
@@ -808,7 +813,7 @@ let pass t store =
     in
     let empties = if lower then bound > j.s_hi else bound < j.s_lo in
     if empties then (
-      t.log.failed <- Some (Store.trail_length store, record);
+      log_fail t store (Tt record);
       (* OVERLOAD, reported WITH its facts so that 1UIP learning has a reason to
          resolve from, and under [deriving_ahead] so that [Trace.conflict_line] writes
          the derivation ahead of `rup ~facts >= 1` (store.ml's [c_ahead]). The push
@@ -829,7 +834,7 @@ let pass t store =
     | Store.Changed ->
         Propagator.count_deduction ();
         moved := true;
-        log_push t (Store.trail_length store - 1) record;
+        log_push t (Store.trail_length store - 1) (Tt record);
         (* The incremental refresh the header describes: [j]'s snapshot and its share of
            the profile, nothing else. *)
         add_part snaps.(idx) (-1);
