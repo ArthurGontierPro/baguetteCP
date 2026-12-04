@@ -1083,15 +1083,15 @@ let add_facts seed fs =
       add_to acc fs;
       acc_facts acc
 
-(* Under BAGUETTE_HOLE_FACTS (D-0325) the hole itself, `var <> v`, in place of its
-   remover's facts. *)
+(* The facts of the entry that removed [v]. NOT the hole itself `var <> v` under
+   BAGUETTE_HOLE_FACTS (D-0325), unlike table, regular, inverse, member and circuit: this
+   module's derivations are `pol`s that add the hole's OWN line ([hole_line], the
+   remover's explanation, and [index_hole_clause]), whose result holds the remover's facts,
+   so a tail stating `var <> v` instead is not RUP against them (veripb refused
+   java-routing trip_6_2 under `values`). Citing the value literal here needs those
+   summands to cite its definition instead, which is not built. *)
 let remover_facts h ~var v =
-  match remover_at h ~var v with
-  | None -> []
-  | Some e ->
-      let name = Store.history_name h (Var.to_int var) in
-      if Reason.cite_hole name then [ Reason.differs ~name v ]
-      else Reason.facts e.Store.reason
+  match remover_at h ~var v with None -> [] | Some e -> Reason.facts e.Store.reason
 
 let holes_of d =
   List.filter (fun v -> not (Domain.mem d v)) (range (Domain.lo d + 1) (Domain.hi d - 1))
@@ -1197,8 +1197,7 @@ let conflict_facts t fr =
   let puncher_facts bp =
     match index_hole_puncher t fr bp with
     | Some e when not (at_root_at fr.h e.Store.pos) ->
-        if Reason.cite_hole t.iname then [ Reason.differs ~name:t.iname bp ] (* D-0325 *)
-        else Reason.facts e.Store.reason
+        Reason.facts e.Store.reason (* not `idx <> bp`: see [remover_facts] (D-0325) *)
     | Some _ | None -> []
   in
   let of_pos p =
