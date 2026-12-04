@@ -601,7 +601,13 @@ while TODO rows remain.
   "(ajouté en mode autonome le AAAA-MM-JJ)" in Notes. No new milestone.
 - **When the user comes back**, a summary at the top of `## Handoff notes`: merged, running,
   blocked, added, and the list of `[AUTONOME]` decisions with one line each, the most
-  consequential first.
+  consequential first. It is written for the user, so without project jargon (see "How to report").
+- **A mission** (since 2026-12-04). When the user leaves with a precise goal, the goal and its order
+  of work go in `docs/PLAN-AUTONOME.md`, with what was established with the user before leaving.
+  While that file exists, the Stop hook sends the session back to its next unchecked step instead of
+  the generic rule above (two agents, next TODO row), and an hourly wake-up created with CronCreate
+  keeps the session going (session-only, it expires after 7 days). When the mission ends, the file
+  moves to `docs/history/`.
 
 ---
 

@@ -29,6 +29,8 @@ of it to every session and stopping at a broken line before it even reached the 
 
 ## Cross-session requests
 
+2026-12-04, orchestrator: D-0329 to D-0333 are reserved for the autonomous mission of docs/PLAN-AUTONOME.md (D-0328 is now the orchestrator's, taken over from agent-cdcl). Any other session takes D-0334 or above.
+
 ### 2026-11-30 (laptop-spec, from the user): FOR THE ORCHESTRATOR
 
 The user asks the orchestrator to take these, in this order:

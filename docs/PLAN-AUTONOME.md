@@ -1,0 +1,87 @@
+# Autonomous mission of 2026-12-04: PB explanations and the correct backjump
+
+Asked by the user on 2026-12-04 before leaving for several days (in French): implement the PB explanations and the
+correct backjump, then push the fix onto every branch and relaunch the rest, alone or with agents. While this file
+exists it sets the order of work and overrides the Stop hook's generic rule (two agents, next TODO row). Tick a step
+with its commit hash when it is done and committed. When the mission ends, move this file to `docs/history/`.
+
+## What was established with the user (do not re-argue it)
+
+- The default search (`dfs`) learns a clause and then goes back ONE level, so learned constraints barely steer it.
+  Every measurement of learning since D-0219 was taken on it and is stale (the list: the `PAUSED` handoff note of
+  2026-12-04 in WORKLOG.md). The user, earlier the same day: "Il ne sert à rien de mesurer la gate PB si le backjump
+  n'est pas fixé".
+- After a conflict the search jumps to the HIGHEST level (closest to the root) where the learned constraint forces
+  something. No threshold on the jump: `--chrono 20` came from a pilot of four instances under the fixed search,
+  after Nadel and Ryvchin's 100 measured on SAT instances, and is not imported. Restarts are the arbitrary version
+  of the same intuition (the user). The fixed search (`--fixed-search`) keeps `dfs`.
+- EVERYTHING IN PB. One conflict analysis, the PB one, and one learned PB constraint per conflict; a clause is the
+  degree-1 case. The clause walk survives only as the fallback when the PB analysis cannot finish for a reason that
+  remains after step A (overflow, the time stop), and it is counted. Wallon (arXiv 2107.13085, single author: the
+  first assertive PB constraint does not guarantee the highest jump) only asks for care in HOW the PB constraint is
+  derived; if a clause-style derivation is better on a conflict, its result is still written as a PB constraint.
+  The header of `lib/core/pb_analysis.ml` attributes that paper to "Le Berre et al.": fix it.
+- Every reason enters the PB analysis as a PB constraint. The propagator's model row when it has one; otherwise the
+  trace line of its trail entry (the decision-free clause "these facts imply this pruning", on the page at the
+  conflict, its id through `Trace.lines_at`) as a degree-1 constraint; the conflict line for the conflict itself.
+  Step F adds the inequality the explanation derives, which is where PB beats resolution: on clausal reasons the PB
+  analysis IS resolution.
+- Proof rules case by case: a reason's inequality enters the checker's database by the rule its derivation needs (a
+  model row: nothing; a clause: the trace's `rup`; stronger: `rup` then `ia` when unit propagation finds it, `pol`
+  when it needs a sum or a division). The learned constraint is a `pol`, stated by `ia` as `Pb_analysis.introduce`
+  already does.
+- The measurements look for bugs and for costs to explain. The jump and the single PB analysis are the design; a
+  loss is examined (which instance, why, in which context) before it is used as an argument (CLAUDE.md, "A number
+  holds in the context it was measured in").
+- Anything written FOR THE USER follows CLAUDE.md's "No project jargon in a message to the user".
+
+## Steps
+
+Work in `/scratch/arthur/wt-cdcl171` on `wave171-cdcl` (claim row in WORKLOG.md, orchestrator baguette-92). One
+switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop only.
+
+- [ ] A. Every reason as a PB constraint in `pb_analysis.ml`: the trace line of the entry, the conflict line; the
+      ladder link when the trace line states a stronger bound than the pivot (x >= 7 against x >= 5); bits and value
+      literals. Change the debug check "a PB derivation cites only model rows" in `search.ml`. Checks: switch off,
+      byte-identical (test models' stdout, .opb, .pbp; both diff lanes) and unit tests green; switch on, the 317 free
+      model tests with every proof verified, the mutation lanes refusing every corruption.
+- [ ] B. One learned constraint per conflict under the switch: the PB analysis first, the clause walk only as the
+      counted fallback. LBD = the number of distinct levels among the learned constraint's falsified literals;
+      activity bump = the variables of every constraint the analysis used (record both in D-0329, [AUTONOME]).
+      Retention, the runtime instance and the hold of I-X11 as the clause has them today.
+- [ ] C. The jump: the highest level where the learned constraint forces a literal, for every literal kind (extend
+      `pb_row_jump`), with its own counter when the computation cannot conclude (today that case is counted as
+      "higher", which made the pilot's "never" meaningless).
+- [ ] D. Counters under `BAGUETTE_DIAG=1`: analyses that learn, learned constraints that are clauses against real
+      inequalities, fallbacks by cause, jump lengths.
+- [ ] E. Measure and decide the default. Arms on the 400 held-out instances (`bench/tuning/heldout.lst`), 300 s, with
+      and without proof: today's default twice (the noise), the loop as it is, the loop with `BAGUETTE_PB_ONLY=on`.
+      The rule is written in D-0328 BEFORE the runs: the loop with the single PB analysis becomes the default unless
+      a proof is rejected or a loss reveals a bug (then fix it and run again); every lost complete answer is listed
+      and explained. The default changes in its own commit ([AUTONOME] D-0330), the lanes are re-recorded in their own
+      commit, a fresh-clone gate runs (scripts/README.md section 4), then the merge.
+- [ ] F. Reasons richer than clauses, family by family: a function that computes the inequality an `Explanation.t`
+      derives (the model rows' contents by id), then alldiff (Hall sets), gcc, cumulative (agent-cumul's stage 1 on
+      `wave167-cumul` belongs here), linear's own derivations. First an inventory (a read-only agent is fine; verify
+      two or three of its conclusions by hand). Each family measured on the new default.
+- [ ] G. Push the fix onto every paused branch: merge main into `wave166-lns`, `wave167-cumul`, `wave168-defaults`,
+      `wave169-holes`, `wave170-gc`, `wave172-calib`, resolve the conflicts, and re-scope each task (its measurements
+      are redone on the new default; the PB gate's question changes now that every conflict is analysed in PB; the
+      OCaml runtime parameters depend on the heap profile, which PB learning changes). Relaunch them as agents, two
+      or three at a time, each with its D-number reserved and a brief that says what changed and why.
+- [ ] H. A Challenge series on the new default, both arms (with and without proof), on a node chosen by its load
+      (fataepyc-04 only if free), README and `bench/series/HISTORY.md` regenerated.
+- [ ] I. The summary for the user at the top of `## Handoff notes` in WORKLOG.md, in French, without project jargon:
+      what changed, the numbers with their context, the [AUTONOME] decisions, the most consequential first.
+
+## Reserved numbers
+
+D-0328 (the jump and the single PB analysis, their measurement and the default), D-0329 to D-0333 for this mission's
+other decisions. Any other session takes D-0334 or above.
+
+## While running
+
+The node rules of CLAUDE.md and of the user's global instructions: `uptime` and `ps -u arthur` before a campaign, at
+most 92 runs at once, each under `systemd-run --user --scope -p MemoryMax=32G`, every detached run writes its PID and
+is cleaned by that PID only, `/scratch` space checked, fataepyc-07's other experiments untouched. Commit small, push
+to `origin`; `github` gets main after each gated merge, as before.
