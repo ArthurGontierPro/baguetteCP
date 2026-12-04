@@ -163,7 +163,7 @@ let tune =
               prerr_endline ("baguette: BAGUETTE_LNS_TUNE: bad item " ^ kv);
               exit 2)
         d
-        (String.split_on_char ',' s)
+        (String.split_on_char ':' s)
 
 type diag = {
   mutable d_planned : int; (* prefix variables drawn, summed *)
