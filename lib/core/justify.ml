@@ -733,7 +733,13 @@ let validate_lit ctx (l : Lit.t) =
   let d =
     if d <> '\000' then d
     else
-      let owner = Lit.owner l.Lit.v in
+      (* D-0325's interval literal carries its range in its owner: the variable is the
+         part before the mark ([Lit.interval_parts]) *)
+      let owner =
+        match Lit.interval_parts (Lit.owner l.Lit.v) with
+        | Some (x, _) -> x
+        | None -> Lit.owner l.Lit.v
+      in
       if not (Encoding.is_declared ctx.encoding owner) then
         invalid_arg
           (Printf.sprintf
