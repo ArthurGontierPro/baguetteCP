@@ -97,9 +97,13 @@ type fact =
   | At_least of { name : string; value : int; decl : int } (* x >= value *)
   | At_most of { name : string; value : int; decl : int } (* x <= value *)
   | Differs of { name : string; value : int }
-(* x <> value, where [value] was an INTERIOR HOLE of x when the fact was read. Built only
-   when BAGUETTE_HOLE_FACTS is not [bounds] (M25-gap-T4, D-0325); see "A removed value as
-   a fact" below. *)
+  (* x <> value, where [value] was an INTERIOR HOLE of x when the fact was read. Built
+     only when BAGUETTE_HOLE_FACTS is not [bounds] (M25-gap-T4, D-0325); see "A removed
+     value as a fact" below. *)
+  | Not_in of { name : string; lo : int; hi : int }
+(* x not in lo..hi, lo < hi, every value of which was an interior hole: a RUN of removed
+   values as one fact, under BAGUETTE_HOLE_FACTS=intervals only (D-0325, the interval
+   variant). Its literal is [~x_in_lo_hi]. [not_in] builds a width-1 run as [Differs]. *)
 
 (* A reason is the facts, in the order the propagator read them. Order is preserved
    through [lits] and no duplicate is dropped: what a trace line's tail contains, and in
@@ -136,7 +140,7 @@ let tally = Counters.c
 (* THE one place a stored reason becomes the facts it stands for. A [Later] reads its
    history here and nowhere else, and raises ([Store.check_history]) if that history has
    been unwound. *)
-let facts = function
+let facts_as_built = function
   | Facts l -> l
   | Later l ->
       tally.materialisations <- tally.materialisations + 1;
@@ -240,6 +244,59 @@ let cite_hole name =
   (match !hole_mode with Hole_bounds -> false | _ -> true) && !hole_citable name
 
 let differs ~name value = Differs { name; value }
+let not_in ~name lo hi = if lo = hi then Differs { name; value = lo } else Not_in { name; lo; hi }
+
+(* Under [intervals]: the [Differs] of one variable whose values are consecutive, merged
+   into one [Not_in] per maximal run, each at the place of its run's first fact; every
+   other fact in place. A reason states the same set of removed values either way; the
+   interval form names a run once (GCS's [not_in_range], D-0325 section 1). Identity under
+   the other settings. *)
+let coalesce (facts : fact list) =
+  if !hole_mode <> Hole_intervals then facts
+  else
+    let by_var = Hashtbl.create 8 in
+    List.iter
+      (function
+        | Differs { name; value } ->
+            Hashtbl.replace by_var name
+              (value :: Option.value (Hashtbl.find_opt by_var name) ~default:[])
+        | At_least _ | At_most _ | Not_in _ -> ())
+      facts;
+    if Hashtbl.length by_var = 0 then facts
+    else
+      (* value -> its run, for every variable with two consecutive removed values *)
+      let run_of = Hashtbl.create 16 in
+      Hashtbl.iter
+        (fun name vs ->
+          let vs = List.sort_uniq Int.compare vs in
+          let rec go start prev = function
+            | v :: rest when v = prev + 1 -> go start v rest
+            | rest ->
+                if prev > start then
+                  for v = start to prev do
+                    Hashtbl.replace run_of (name, v) (start, prev)
+                  done;
+                (match rest with v :: rest -> go v v rest | [] -> ())
+          in
+          match vs with v :: rest -> go v v rest | [] -> ())
+        by_var;
+      let placed = Hashtbl.create 8 in
+      List.filter_map
+        (function
+          | Differs { name; value } as f -> (
+              match Hashtbl.find_opt run_of (name, value) with
+              | None -> Some f
+              | Some (lo, hi) ->
+                  if Hashtbl.mem placed (name, lo) then None
+                  else (
+                    Hashtbl.replace placed (name, lo) ();
+                    Some (Not_in { name; lo; hi })))
+          | f -> Some f)
+        facts
+
+(* THE one place a stored reason becomes the facts it stands for (see [facts_as_built]),
+   with D-0325's runs merged under [intervals] ([coalesce], the identity otherwise). *)
+let facts r = coalesce (facts_as_built r)
 
 (* --------------------------------------------------------------- materialisation *)
 
@@ -254,6 +311,7 @@ let lit_of_fact = function
   | At_most { name; value; decl } ->
       if value < decl then Some (Lit.le name value) else None
   | Differs { name; value } -> Some (Lit.ne name value)
+  | Not_in { name; lo; hi } -> Some (Lit.negate (Lit.within name lo hi))
 
 let lits_of_facts (l : fact list) = List.filter_map lit_of_fact l
 let lits r = lits_of_facts (facts r)
@@ -275,7 +333,9 @@ let owners r =
     (fun f ->
       let n =
         match f with
-        | At_least { name; _ } | At_most { name; _ } | Differs { name; _ } -> name
+        | At_least { name; _ } | At_most { name; _ } | Differs { name; _ } | Not_in { name; _ }
+          ->
+            name
       in
       if Hashtbl.mem seen n then None
       else (
@@ -287,18 +347,19 @@ let owners r =
    bounds. Kept here rather than pattern-matched at the call site so that a third
    direction, if one is ever added, is a compile error in one place. *)
 let fact_owner = function
-  | At_least { name; _ } | At_most { name; _ } | Differs { name; _ } -> name
+  | At_least { name; _ } | At_most { name; _ } | Differs { name; _ } | Not_in { name; _ } ->
+      name
 
 (* Whether the fact is a BOUND ([At_least] or [At_most]). The two accessors below are
    about a bound and refuse a removed value: a caller that may meet one (only under
    BAGUETTE_HOLE_FACTS, D-0325) asks this first, so that a reader written for bounds alone
    fails loudly instead of reading a hole as a bound. *)
-let is_bound = function At_least _ | At_most _ -> true | Differs _ -> false
+let is_bound = function At_least _ | At_most _ -> true | Differs _ | Not_in _ -> false
 
 let fact_is_lower = function
   | At_least _ -> true
   | At_most _ -> false
-  | Differs _ ->
+  | Differs _ | Not_in _ ->
       invalid_arg "Reason.fact_is_lower: a removed value is not a bound (D-0325)"
 
 (* The value the fact freezes. The conclusion check in [Store.apply] reads it, the one
@@ -307,10 +368,14 @@ let fact_is_lower = function
    removed. *)
 let fact_value = function
   | At_least { value; _ } | At_most { value; _ } | Differs { value; _ } -> value
+  | Not_in { lo; _ } -> lo
+
+(* The last value a fact is about: [hi] of a run, [fact_value] otherwise. *)
+let fact_hi = function Not_in { hi; _ } -> hi | f -> fact_value f
 
 (* A small integer per kind, for the tables that key a fact (table.ml's, element.ml's):
-   0 a lower bound, 1 an upper bound, 2 a removed value. *)
-let fact_kind = function At_least _ -> 0 | At_most _ -> 1 | Differs _ -> 2
+   0 a lower bound, 1 an upper bound, 2 a removed value, 3 a removed run. *)
+let fact_kind = function At_least _ -> 0 | At_most _ -> 1 | Differs _ -> 2 | Not_in _ -> 3
 
 let fact_to_string = function
   | At_least { name; value; decl } ->
@@ -318,6 +383,7 @@ let fact_to_string = function
   | At_most { name; value; decl } ->
       Printf.sprintf "%s<=%d%s" name value (if value < decl then "" else "[decl]")
   | Differs { name; value } -> Printf.sprintf "%s!=%d" name value
+  | Not_in { name; lo; hi } -> Printf.sprintf "%s!in%d..%d" name lo hi
 
 let to_string_facts (t : fact list) =
   match t with [] -> "-" | _ -> String.concat " " (List.map fact_to_string t)
