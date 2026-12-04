@@ -24,7 +24,7 @@ from analyse import load_run, sense_of
 
 OUT = "/scratch/arthur/reif/ho/out"
 FZN = "/scratch/arthur/compare2/fzn"
-ARMS = ["off", "offb", "cl", "clr"]
+ARMS = ["off", "offb", "cl"]
 NAMES = {"off": "bigm", "offb": "bigm-b", "cl": "clauses", "clr": "clauses+rung"}
 LPB = re.compile(r"^stats: learned_pb\s+(\d+) inst\s+([\d.]+) runs/node", re.M)
 
@@ -79,7 +79,7 @@ def main(argv):
                                             lpb=(int(lp.group(1)), float(lp.group(2))) if lp else (0, 0.0),
                                             nodes=int(nd.group(1)) if nd else None)
     ids = {m: sorted(i for i in fam if all((i, a, m) in data for a in ARMS)) for m in "NP"}
-    print("runs done %d of %d; instances with the four arms: N %d, P %d" % (len(data), 8 * len(fam), len(ids["N"]), len(ids["P"])))
+    print("runs done %d of %d; instances with the three arms: N %d, P %d" % (len(data), 6 * len(fam), len(ids["N"]), len(ids["P"])))
     print("proof bytes written (.pbp + .opb): %.3f TB" % (sum(r["bytes"] for r in data.values()) / 1e12))
     cand = defaultdict(list); summ = {}
     for m, mode in (("N", "--no-proof"), ("P", "with proof")):
@@ -174,7 +174,7 @@ def main(argv):
             d = res[a]
             print("- %s: %s" % (NAMES[a], "; ".join(["+%s (%s, %s)" % (i, fam[i], kind.get(i, "?")) for i in d["g"]] +
                                                    ["-%s (%s, %s)" % (i, fam[i], kind.get(i, "?")) for i in d["lo"]]) or "none"))
-        for a in ("cl", "clr"):
+        for a in ("cl",):
             c1 = res[a]["net"] >= -floor
             c2 = bool(r2[a]) and r2[a][0] < 0.97 and r2[a][2] < 1.0
             w3 = r3[a] < r3["offb"] - 0.03
@@ -222,7 +222,7 @@ def main(argv):
                   ", ".join("%s %+d/%d" % (f, v, fn[f]) for f, v in bot if v < 0) or "-",
                   sum(1 for v in fs.values() if v > 0), sum(1 for v in fs.values() if v < 0)))
     print("\n## The verdict\n")
-    for a in ("cl", "clr"):
+    for a in ("cl",):
         print("- %s: %s" % (NAMES[a], "CANDIDATE DEFAULT (both modes pass)" if len(cand[a]) == 2 and all(cand[a]) else "not a candidate"))
     rej = [k for k, r in data.items() if r["verdict"] == "REJECTED"]
     print("\nREJECTED proofs: %s" % (", ".join("%s.%s%s" % k for k in rej) or "none"))

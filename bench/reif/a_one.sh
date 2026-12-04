@@ -9,9 +9,9 @@
 set -u
 W=/scratch/arthur/reif
 T=/cluster/arthur/baguette-results/reif/tools
-BIN=$W/bin/main.exe
+BIN=${A_BIN:-$W/bin/main.exe}
 name="$1"; arm="$2"
-D="$W/runA/$arm"; mkdir -p "$D"
+D="$W/${A_RUN:-runA}/$arm"; mkdir -p "$D"
 L="$D/$name"
 fzn="/scratch/arthur/check/fzn/$name.baguette.fzn"
 [ -f "$L.done" ] && exit 0
