@@ -418,6 +418,9 @@ type strat = {
       (* Partial restarts by the trail-reuse rule (D-0137 section 1.1: a restart keeps the
          decisions the activity order would take again); only ever [true] with
          [Activity_order], where the rule is defined. *)
+  st_alternate : bool;
+      (* The order alternates the annotation (even restart runs) and the activity (odd
+         runs), [alternate]; read by BAGUETTE_JUMP_REUSE ([reuse_back]). *)
   mutable st_lbd : int option;
       (* The LBD of the clause learned at the conflict being handled, set by
          [learn_at_conflict] and consumed by the restart decision in [dfs]'s conflict
@@ -2150,6 +2153,9 @@ type config = {
          [dfs]. BAGUETTE_CHRONO=T, or the CLI's --chrono T. *)
   pb_jump : bool;
   pb_only : bool;
+  jump_reuse : bool;
+  (* Under [cdcl] only (D-0328): BAGUETTE_JUMP_REUSE=on keeps the levels the order
+     would take again as they are ([reuse_back]). OFF by default. *)
   (* Under [cdcl] only (D-0328, the user's direction of 2026-12-04: everything in PB).
      Every reason enters PB conflict analysis as a PB constraint: the propagator's row
      when it has one, else the clause "the entry's facts imply the pivot" (the
@@ -2221,6 +2227,15 @@ let default_config =
           prerr_endline
             (Printf.sprintf
                "baguette: BAGUETTE_PB_JUMP=%S is not a setting. Use on or off." v);
+          exit 2);
+    jump_reuse =
+      (match Sys.getenv_opt "BAGUETTE_JUMP_REUSE" with
+      | None | Some ("" | "0" | "off") -> false
+      | Some ("1" | "on") -> true
+      | Some v ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_JUMP_REUSE=%S is not a setting. Use on or off." v);
           exit 2);
     pb_only =
       (match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
@@ -4601,6 +4616,46 @@ let next_choice (order : order) store =
       let cands = unfixed store in
       if Array.length cands > 0 then Some (order store cands) else None
 
+(* BAGUETTE_JUMP_REUSE (D-0328): where the loop goes back when the learned clause asserts
+   at [jump] and its highest level is [top]: to [jump], except over the levels the order
+   would take again as they are, which are kept (the clause is unit at every level in
+   [jump, top), so its literal is asserted at the level kept, recorded there, as D-0224's
+   chronological step does). Under the annotation's order (the fixed search's, and the
+   even runs of the free search's alternation, [alternate]) every level is taken again:
+   go back one level, the user's "with a fixed order one does not backjump". Under the
+   activity order, the levels from [jump + 1] up whose decision variable still outscores
+   every unfixed variable, as D-0137's trail reuse keeps them at a restart (van der Tak,
+   Ramos and Heule 2011). No threshold: what is kept is what the order would redo. *)
+let reuse_back stats store ~entry ~jump ~top (decisions : Lit.t list) =
+  let annotation_now, act =
+    match stats.strat with
+    | None -> (true, None)
+    | Some st -> (
+        match st.st_activity with
+        | None -> (true, None)
+        | Some a -> (st.st_alternate && Restart.run st.st_restart land 1 = 0, Some a))
+  in
+  if annotation_now then Stdlib.max jump (top - 1)
+  else
+    match act with
+    | None -> jump
+    | Some a ->
+        let best = Activity.best_score a (unfixed store) in
+        (* [decisions] is newest first, one literal per level above [entry]: the
+           decision of level [l] is the [(l - entry)]-th from the oldest. *)
+        let oldest_first = Array.of_list (List.rev decisions) in
+        let rec keep l =
+          if l >= top - 1 then l
+          else
+            let i = l + 1 - entry - 1 in
+            if i < 0 || i >= Array.length oldest_first then l
+            else
+              match Activity.var_of_lit store oldest_first.(i) with
+              | Some v when Activity.score a v > best -> keep (l + 1)
+              | Some _ | None -> l
+        in
+        keep jump
+
 let cdcl engine store ctx trace stats cfg (order : order) : node =
   let entry = Store.level store in
   stats.cdcl_run <- true;
@@ -4834,6 +4889,9 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
           | Some thr when asserting ->
               let top = List.fold_left (fun a (_, l) -> Stdlib.max a l) entry levelled in
               if top - 1 - jump > thr then top - 1 else jump
+          | (Some _ | None) when cfg.jump_reuse && asserting && pb_b = None ->
+              let top = List.fold_left (fun a (_, l) -> Stdlib.max a l) entry levelled in
+              reuse_back stats store ~entry ~jump ~top !decisions
           | Some _ | None -> jump
         in
         let target =
@@ -5048,6 +5106,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
               | Guide.Off, _ | _, None -> None
               | m, Some b -> Some (Guide.create ~obj:b.b_obj.o_var m n));
             st_reuse = config.reuse_trail && mode = Activity_order;
+            st_alternate = mode = Alternate;
             st_lbd = None;
           });
   (* lns2 (D-0307): the prefix is drawn from the annotation's variables when there is one. *)
