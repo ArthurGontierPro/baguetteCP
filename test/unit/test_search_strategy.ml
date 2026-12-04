@@ -851,6 +851,9 @@ let test_cdcl_loop () =
         { (chrono 0) with Search.restarts = Restart.Luby 1; Search.phase_saving = true }
       );
       ("cdcl+nolearn", { on with Search.learn = false; Search.pb = false });
+      (* M19-config-T23 (D-0328): the PB row's own asserting level as the jump. *)
+      ("cdcl+pbjump", { on with Search.pb_jump = true });
+      ("cdcl+pbjump+chrono:1", { (chrono 1) with Search.pb_jump = true });
       ( "cdcl+luby:1+phase",
         { on with Search.restarts = Restart.Luby 1; Search.phase_saving = true } );
       ( "cdcl+alternate+luby:1+phase",
@@ -863,6 +866,7 @@ let test_cdcl_loop () =
     ]
   in
   let far = ref 0 and chronos = ref 0 and repushed = ref 0 in
+  let pb_rows = ref 0 and pb_jumps = ref 0 in
   List.iter
     (fun (name, src) ->
       let base = solve_with dir (name ^ "_dfs") src off in
@@ -878,6 +882,12 @@ let test_cdcl_loop () =
           far := !far + st.Search.lo_far;
           chronos := !chronos + st.Search.lo_chrono;
           repushed := !repushed + st.Search.lo_repushed;
+          pb_rows := !pb_rows + st.Search.lo_pb_rows;
+          pb_jumps := !pb_jumps + st.Search.lo_pb_jumps;
+          if not config.Search.pb_jump then
+            check
+              (Printf.sprintf "M19-T23 %s %s: no PB jump without pb_jump" name cname)
+              (st.Search.lo_pb_jumps = 0);
           if config.Search.chrono = None then
             check
               (Printf.sprintf "M19-T11 %s %s: no chronological step without --chrono" name
@@ -916,7 +926,62 @@ let test_cdcl_loop () =
        "M19-T11: chronological steps taken in place of a long jump: %d (fallback \
         assertions pushed again: %d)"
        !chronos !repushed)
-    (!chronos > 0)
+    (!chronos > 0);
+  (* Whether a row asserts lower than its clause depends on the model; on these three it
+     never does, so the jump itself is pinned by [test_pb_row_jump] and by D-0328's runs. *)
+  check
+    (Printf.sprintf
+       "M19-T23: conflicts that learned a PB row with an instance %d (jumps to the row's \
+        lower level %d)"
+       !pb_rows !pb_jumps)
+    (!pb_rows > 0)
+
+(* M19-config-T23 (D-0328): the level a learned PB row asserts at, on a hand-built trail.
+   p1 false at level 1, p2 false and p5 true at level 2, p3 false at level 3, p4 free; the
+   conflict level is 3. A literal that is TRUE counts in the slack and is not propagated;
+   a literal nothing assigns counts too (the reading [Pb_analysis.asserting_level] leaves
+   out under its default, D-0315 section 7). *)
+let test_pb_row_jump () =
+  let module Learned = Baguette_core.Learned in
+  let names = [| "p1"; "p2"; "p3"; "p4"; "p5" |] in
+  let s = Store.create ~names ~domains:(Array.make 5 (Domain.make 0 1)) in
+  let r = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
+  let v i = Var.of_int (i - 1) in
+  Store.new_level s;
+  ignore (Store.set_hi s (v 1) 0 r : Store.outcome);
+  Store.new_level s;
+  ignore (Store.set_hi s (v 2) 0 r : Store.outcome);
+  ignore (Store.set_lo s (v 5) 1 r : Store.outcome);
+  Store.new_level s;
+  ignore (Store.set_hi s (v 3) 0 r : Store.outcome);
+  let p i = Lit.pos (Lit.Ge (Printf.sprintf "p%d" i, 1)) in
+  let jump terms degree =
+    Search.pb_row_jump s ~entry:0 ~top:3
+      (Learned.make (List.map (fun (a, i) -> (a, p i)) terms) degree)
+  in
+  let show = function None -> "none" | Some l -> string_of_int l in
+  let cases =
+    [
+      ( "p1 + p2 + p3 + p4 >= 2 asserts at 2 (p3, p4 free there, slack 0)",
+        jump [ (1, 1); (1, 2); (1, 3); (1, 4) ] 2,
+        Some 2 );
+      ("2 p1 + p2 + p3 >= 2 asserts at 1", jump [ (2, 1); (1, 2); (1, 3) ] 2, Some 1);
+      ("p1 + p2 + p3 >= 3 asserts at 0", jump [ (1, 1); (1, 2); (1, 3) ] 3, Some 0);
+      ( "p5 + p1 + p2 >= 1: the true p5 holds it up, no level below 3",
+        jump [ (1, 5); (1, 1); (1, 2) ] 1,
+        None );
+      ( "a row with a value literal is not read",
+        Search.pb_row_jump s ~entry:0 ~top:3
+          (Learned.make [ (1, p 1); (1, Lit.pos (Lit.Eq ("p4", 1))) ] 1),
+        None );
+    ]
+  in
+  List.iter
+    (fun (what, got, want) ->
+      check
+        (Printf.sprintf "M19-T23 pb_row_jump: %s (got %s)" what (show got))
+        (got = want))
+    cases
 
 (* ------------------------------------------- M19-config-T8 (D-0250): probing at the root
 
@@ -1599,6 +1664,7 @@ let () =
   test_probe_budget ();
   test_probe_yield ();
   test_cdcl_loop ();
+  test_pb_row_jump ();
   test_learned_kinds ();
   test_level_set ();
   test_marks_and_unfixed ();
