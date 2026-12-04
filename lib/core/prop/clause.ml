@@ -744,7 +744,14 @@ module Value_clause = struct
   }
 
   let name = "learned_value_clause"
-  let consistency = Propagator.Bounds
+
+  (* CHECKING, and not [Learned_clause]'s BOUNDS, for two reasons. An interior hole
+     falsifies a value literal, and the engine does not wake a BOUNDS instance on a hole
+     (its trigger mask, lib/core/engine.ml): declared BOUNDS, the clause missed the hole
+     that made it unit, which BAGUETTE_DEBUG's seed check caught on argsort_opt. And unit
+     propagation over value literals is not domain consistency when two open literals
+     share a variable (x_eq_3 \/ x_eq_5 keeps 4), so no stronger level is claimed. *)
+  let consistency = Propagator.Checking
 
   (* Does a learned clause need this propagator rather than [Learned_clause]? *)
   let needed (ls : Lit.t list) =
