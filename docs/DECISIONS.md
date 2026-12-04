@@ -44327,7 +44327,7 @@ Revert: `git revert 67cd1d6a 5649d80a` (the default and the re-recorded referenc
 ## D-0325  M25-gap-T4: a removed value as a fact of a reason (`x <> v`), and the learned clause restated over interval literals, behind `BAGUETTE_HOLE_FACTS=bounds|census|values|intervals` (default `bounds`). The rule of the measurement is written before its runs
 
 **Status**: BUILT behind the switch (branch `wave169-holes`), the model suites verified under each setting, the
-campaigns of section 5 RUNNING. agent-holes (until the pause of 2026-12-04 15:40), then agent-holes2.
+campaigns of section 5 RUNNING (one job file of 3 362 runs, A first, launched by `bench/holes/launch.sh`). agent-holes (until the pause of 2026-12-04 15:40), then agent-holes2.
 
 ### 1. Why, and in which context the motivating numbers were taken
 
@@ -44394,12 +44394,14 @@ accessors that assume a bound), a second learned-clause propagator beside `Learn
 carried as an `Eq` whose owner holds the range (`Lit.interval_parts`); a default change would make it a fourth `Lit`
 constructor. The bits encoding never gets a `Differs` (`Reason.cite_hole`), so its holes stay folded.
 
-### 3. Checks (binary `bad465bf` dev build, md5 fd89e2d4)
+### 3. Checks (binary `58a5ea8e`, dev build, md5 88d656e2)
 
 `scripts/run_model_tests.sh` 320 of 320 and `scripts/free_model_tests.sh` 317 of 317 under each of the four settings,
-every proof verified. Two rejections found on the way, both under `intervals` and fixed in `bad465bf`: a window removal
-at a bound needs that bound as a fact (`nvalue_unsat --bits-above none`, `argsort_opt` free). Unit tests: test_clause
-(h) for `Value_clause`, test_learn for `to_intervals`.
+every proof verified, and the same again under `BAGUETTE_DEBUG=1`. Three defects found on the way and fixed: a window
+removal at a bound needs that bound as a fact (`nvalue_unsat --bits-above none` and `argsort_opt` free, rejected
+proofs under `intervals`, `bad465bf`); `Value_clause` declared BOUNDS, so the engine's trigger mask did not wake it on
+the interior hole that made it unit (BAGUETTE_DEBUG's seed check on five models under `values` and `intervals`,
+`58a5ea8e`: it now declares CHECKING). Unit tests: test_clause (h) for `Value_clause`, test_learn for `to_intervals`.
 
 ### 4. Pilots, taken before the rule and not evidence
 
@@ -44412,7 +44414,7 @@ open_stacks wbp_20_20_1 at 120 s without proof: `bounds` and `values` unfinished
 
 ### 5. The campaigns, and the rule (written before their runs)
 
-Binary `main-holes-bad465bf` (release profile, md5 bd5a6ba7, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
+Binary `main-holes-58a5ea8e` (release profile, md5 e29f6233, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
 `--max-heap-mb 8192`, own `MemoryMax=32G` scope, veripb 3.0.2 on every complete answer with proof, 3 600 s,
 `MemoryMax=64G`), campaign directory `/scratch/arthur/cdcl/holes1`, at most 12 runs at once while campaign s1 runs and
 30 afterwards. The search is the default (the loop, D-0330) unless an arm says `--fixed-search`. Nothing else changes.
