@@ -159,6 +159,10 @@ type t = {
   t0 : int;
   enc : Encoding.t;
   log : log;
+  mutable supply : int array;
+      (* For the energy rules (lib/core/prop/cumulative_energy.ml, D-0322): prefix sums of
+         what one time point can supply to the movable tasks, built at the first use and
+         empty until then. A constant of the model. *)
   ground : int option;
       (* the id of a row with NO literal that is false -- fixed-start load alone exceeds
          the capacity -- which nothing can be pushed against; reported as the conflict
@@ -254,6 +258,7 @@ let make store enc ~cap (specs : (start * int * int) list) =
         t0 = 0;
         enc;
         log = { at = [||]; failed = None };
+        supply = [||];
         ground = None;
         overload = None;
       }
@@ -292,6 +297,7 @@ let make store enc ~cap (specs : (start * int * int) list) =
         t0;
         enc;
         log = { at = [||]; failed = None };
+        supply = [||];
         ground = !ground;
         overload = !overload;
       }
@@ -607,6 +613,12 @@ let log_push t pos record =
     Array.blit t.log.at 0 grown 0 n;
     t.log.at <- grown);
   t.log.at.(pos) <- Some record
+
+(* A push or a conflict this instance makes by another rule than the time-table (the
+   energy rules of cumulative_energy.ml) rests on several rows: it takes the slot, so
+   that [pb_row] does not answer with what an older push left there. *)
+let log_forget t pos = if pos < Array.length t.log.at then t.log.at.(pos) <- None
+let log_forget_failed t = t.log.failed <- None
 
 (* The capacity row [cid] at [time] exactly as [make] posted it, in `>=` form: every
    task that may run there, the merge of repeated literals included. *)
