@@ -1,7 +1,7 @@
 rc 0
 out =====UNKNOWN=====
 search ladder/cls 870 cls
-search opb/lines 20419 lines
+search opb/lines 19886 lines
 search direct/vals 0 vals
 search widest/wide 75 wide
 search bits/vars 395 vars
@@ -27,7 +27,7 @@ search maxdepth/levels 70 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 278 nodes
 search learned/cls 608 cls
-work later/asks 434460 asks
+work later/asks 351272 asks
 work cites/memos 17308 memos
 search convertible/cls 1 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 608 added, 0 evicted, 608 swept, 0 live, 16 duplicate, 608 cited, 0 pinned, 0 reductions, 0 detached, 0 locked

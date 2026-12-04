@@ -40,7 +40,7 @@ out cnt = array1d(1..5, [11, 3, 1, 0, 34]);
 out X_INTRODUCED_71_ = array1d(1..49, [2, 5, 5, 5, 5, 5, 5, 5, 4, 3, 4, 3, 4, 3, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 5, 5, 4, 5, 4, 5, 5]);
 out ----------
 search ladder/cls 510 cls
-search opb/lines 6822 lines
+search opb/lines 6475 lines
 search direct/vals 0 vals
 search widest/wide 49 wide
 search bits/vars 1 vars
@@ -66,7 +66,7 @@ search maxdepth/levels 29 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 14 nodes
 search learned/cls 1227 cls
-work later/asks 202460 asks
+work later/asks 151857 asks
 work cites/memos 30739 memos
 search convertible/cls 1 cls
 search retention fifo(cap=500) fifo(cap=500): 1227 added, 717 evicted, 510 swept, 0 live, 10 duplicate, 1219 cited, 1495 pinned
@@ -137,5 +137,5 @@ search bitsprune/lines 7191 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.005 atoms
-opb 8b89a20d08c2b177f0f119aaf4b41450cab180d782901252654b2495a0d2a9fa
-pbp f89dbe37b372aca23d01d75dff1c416467e4955d8b8944f61fd8665ac58781bf
+opb 3568875126c66dcf2b2875a1126e6f5f29be8ba902c5f74a87f84452b058c565
+pbp 7bd0fc099fa4b2d215e577beb5f2cd639968bd8f012057b121bab9a521967d1b

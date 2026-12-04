@@ -579,6 +579,51 @@ is filled in by the checker's own unit propagation, which is checked rather than
 assumed. Aux names are minted as `$neN`, which FlatZinc cannot spell, and sanitised to
 `_neN` on the way into the file.
 
+### Reifications, and the rung form of a reification against a constant *(M3-T2, D-0053; D-0314)*
+
+A reification the model states is defined by rows of the `.opb`, never by a `red` in the
+proof (D-0053). There are two forms, and which one a reification takes is one rule
+(`lib/flatzinc/compile.ml`, `rung_scope`).
+
+**The big-M form.** `b <-> sum a_i x_i <= c` is two rows, `K` and `K'` the smallest
+constants that work over the declared domains (`K = U - c`, `K' = c + 1 - L`, `L` and `U`
+the span of the sum):
+
+```
+FWD:   sum a_i x_i + K  b  <=  c + K        (b = 1  ->  sum <= c)
+BWD:  -sum a_i x_i - K' b  <= -c - 1        (b = 0  ->  sum >= c + 1)
+```
+
+`b <-> sum a_i x_i = c` is four rows: `sum <= c` and `sum >= c` guarded by the reifier in
+the same way, and the disequality's rows A and B of the section above, with their
+selector `_neN`, guarded the other way. `int_ne_reif` is the same four with the reifier's
+two values exchanged. Over the order encoding each of these rows has one term per rung of
+every variable of the sum.
+
+**The rung form** *(D-0314)*. When the condition is ONE variable against a constant
+(`a x <= c` or `a x = c` with `a` dividing `c`, so `int_le_reif`, `int_eq_reif` and
+`int_ne_reif` with a constant on either side, and `int_lin_le_reif` over one term) and
+that variable is on the ORDER encoding, the condition is one or two rungs of its ladder,
+and the reification is written as clauses over those rungs, with no selector:
+
+```
+b <-> x <= k      ~b \/ ~x_ge_(k+1)                     b \/ x_ge_(k+1)
+b <-> x >= k      ~b \/  x_ge_k                         b \/ ~x_ge_k
+b <-> x  = v      ~b \/ ~x_ge_(v+1)     ~b \/ x_ge_v     b \/ ~x_ge_v \/ x_ge_(v+1)
+b <-> x <> v      the three rows of  x = v  with  b  and  ~b  exchanged
+```
+
+A literal whose rung does not exist (`x_ge_L`, `x_ge_(U+1)`) is dropped, and a clause
+that then holds of every assignment is not written. Under the ladder rows these clauses
+and the big-M rows accept the same assignments of `x` and `b`, and the rows are two or
+three literals where the big-M rows have one term per rung of `x`.
+
+**Which form.** The rung form under `BAGUETTE_REIF_ROWS=clauses`, the big-M form under
+`BAGUETTE_REIF_ROWS=bigm`. The default is `clauses` (D-0314). In every case the big-M form is kept for a variable on the
+bits encoding (it has no rung literal in the `.opb`, and its rows have one term per bit),
+for a condition over two variables or more, for the sign and ladder Booleans of the
+arithmetic case split (below), and under `--e2e`, whose prefix derives the big-M rows.
+
 ### `all_different`'s rows, and the per-value form above a size threshold *(M4-T1; D-0271, D-0272 amendment)*
 
 **Which form** (`Encoding.alldiff_per_value`, the one rule). An `all_different` over
@@ -799,8 +844,8 @@ it emits. The table below is the index; it is maintained as propagators land.
 | `int_lin_eq` | bounds | two `int_lin_le` derivations |
 | `int_ne` | value (domain, in fact) | `rup` over **order**-encoding literals: the claim disjoined with the negation of its reason, which is D-0018's trace-line shape. No direct encoding — see section 3, "Disequalities" |
 | `int_lin_ne` | value | the same, over every term. **Over a bits scope (M8-bits-encoding-T3, D-0134 §4)** the nogood is not RUP and is DERIVED as one `pol` (`Explanation.Resolve`): row A of the `_neN` pair with every term's bridge on A's coefficient, saturated (`sel ∨ ~facts`), plus row B with the bridges on the negated coefficients, saturated (`~sel ∨ ~facts'`), summed and saturated so the selector resolves away; both degrees are exactly 1 because the fixed terms sum to c. Pinned by `ia` to the nogood, the `pol` deleted |
-| `int_eq_reif` / `int_ne_reif` | value | enforce-hold, and the half of entailment that REFUTES the condition, are `int_lin_le`'s, over the guarded LE/GE rows with the reifier as one more term. The two `Clause` pieces (enforce-not-hold's hole or conflict, and the entailment that pushes the reifier when every term is fixed with the sum on c) are `rup` over the guarded A/B pair and the ladder. **Over a bits scope (M8-bits-encoding-T3, D-0134 §8)** both are the `int_lin_ne` derivation above with the reifier as one more term in each half, on that half's guard coefficient (`−big` when the disequality side speaks at b = 0, `+big` at b = 1) and at the value that denies the equality: `pol @A <bridges> + <b's bridge> big * + s @B <bridges'> + <b's bridge> big * + s + s`, pinned by `ia`. The reifier's bridge is the width-1 tautology. For the entailment the reifier's term carries the negation of the claim, so the pinned clause is the trace clause |
-| `int_lin_le_reif` / `int_le_reif` | bounds | none of its own: two ordinary `int_lin_le` instances over the two big-M rows `Encoding.add_int_lin_le_reif_rows` posts (FWD `sum a x + K b <= rhs + K`, BWD `-sum a x - K' b <= -rhs - 1`), each pruning `int_lin_le`'s `Combine` over its own row with the reifier as one more term (M3-T4, D-0053) |
+| `int_eq_reif` / `int_ne_reif` | value | enforce-hold, and the half of entailment that REFUTES the condition, are `int_lin_le`'s, over the guarded LE/GE rows with the reifier as one more term. The two `Clause` pieces (enforce-not-hold's hole or conflict, and the entailment that pushes the reifier when every term is fixed with the sum on c) are `rup` over the guarded A/B pair and the ladder. **Over a bits scope (M8-bits-encoding-T3, D-0134 §8)** both are the `int_lin_ne` derivation above with the reifier as one more term in each half, on that half's guard coefficient (`−big` when the disequality side speaks at b = 0, `+big` at b = 1) and at the value that denies the equality: `pol @A <bridges> + <b's bridge> big * + s @B <bridges'> + <b's bridge> big * + s + s`, pinned by `ia`. The reifier's bridge is the width-1 tautology. For the entailment the reifier's term carries the negation of the claim, so the pinned clause is the trace clause. **In the rung form (one order variable against a constant, section 3, D-0314)** every piece is a `rup` against one of the three clause rows and the ladder: enforce-hold and the refuting half of entailment are rung pieces (`Reif.rung`, see `int_lin_le_reif` below) over `~E \/ ~x_ge_(v+1)` and `~E \/ x_ge_v` (E the literal "the equality holds"), and the hole, the conflict and the entailing half state the third clause, `E \/ ~x_ge_v \/ x_ge_(v+1)`, literal for literal. No row is cited and no selector exists |
+| `int_lin_le_reif` / `int_le_reif` | bounds | none of its own: two ordinary `int_lin_le` instances over the two big-M rows `Encoding.add_int_lin_le_reif_rows` posts (FWD `sum a x + K b <= rhs + K`, BWD `-sum a x - K' b <= -rhs - 1`), each pruning `int_lin_le`'s `Combine` over its own row with the reifier as one more term (M3-T4, D-0053). **In the rung form (one order variable against a constant, section 3, D-0314)** the two rows are the clauses `~b \/ L` and `b \/ ~L`, L the rung literal of the comparison, and the two instances are rung pieces (`Reif.rung`, `lib/core/prop/reif.ml`): a piece prunes what `int_lin_le` prunes on the big-M row and records the facts it records (the reifier's value, or the bound the variable has), and its derivation is the clause `claim \/ ~facts`, one `rup` against the row and the ladder. `BAGUETTE_REIF_REASON=rung` records the rung literal itself in place of the bound the variable has (the derivation is then the row), which changes the learned clauses; the default is `bound` |
 | `bool2int` | bounds | `rup` over its two rows and the integer's ladder (`Bool2int`'s `Clause`s). **Over a bits integer (M8-bits-encoding-T3, D-0134 §9)** the same two rows are posted with an `int_lin_le` instance each, under a face reporting `bool2int`, and every pruning is `int_lin_le`'s bits `pol` |
 | `int_times` / `int_div` / `int_abs` | bounds | as `int_lin_le`, over the guarded rows of the case split (D-0060); the case variable of `int_times` is its NARROWER operand since M8-bits-encoding-T3 (D-0134 §10), the second one at a tie. Under `BAGUETTE_ARITH_SPLIT=bits` (D-0276, section 3) the same, over the binary form's channel, McCormick, sum and window rows |
 | `bool_clause` | `Domain` | `rup` |

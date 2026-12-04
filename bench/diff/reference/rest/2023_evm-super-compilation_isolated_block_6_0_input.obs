@@ -1,7 +1,7 @@
 rc 0
 out =====UNKNOWN=====
 search ladder/cls 870 cls
-search opb/lines 20419 lines
+search opb/lines 19886 lines
 search direct/vals 0 vals
 search widest/wide 75 wide
 search bits/vars 395 vars
@@ -27,7 +27,7 @@ search maxdepth/levels 70 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 330 nodes
 search learned/cls 829 cls
-work later/asks 194816 asks
+work later/asks 168486 asks
 work cites/memos 25821 memos
 search convertible/cls 1 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 829 added, 0 evicted, 829 swept, 0 live, 15 duplicate, 829 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
@@ -100,5 +100,5 @@ search bitsprune/lines 174196 lines
 search bitsladder/lines 6859 lines
 search bitsrup/lines 7 lines
 search atoms/prune/atoms 0.013 atoms
-opb 959ea28ada0978cbc4002e5b4eb908cf85326ee143da085be66a3be94d68eda0
-pbp df40b91d9fb5d954d403dd4b203b66a1c45e3d21f06614a8e2414bae3198758c
+opb 38621e31258052ffea70ff2f8b10fa36538c7781168fbfda58845854523856d4
+pbp b7ee594b4de1400584ff53be8323b7155e3ec89ecf4fb6daf90645aec2ba9d7d

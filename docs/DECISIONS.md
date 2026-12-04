@@ -43793,28 +43793,347 @@ to take: it is the first time the rule's (a) and its (c) disagree about a change
 On `91141dbc`, the final code of the branch, with main `0dc5fd42` merged in (D-0317 to D-0319) and the default
 unchanged. Logs in `/cluster/arthur/baguette-results/pb/checks/final/`. The same checks had passed on `65ac6d52`
 (main `440b7b13` merged in, the code of the verdict's binary, `checks/merged-always/`):
+## D-0314  M11-complexity-T24: a reification of one order variable against a constant is written as clauses over the rungs of the comparison (D-0311, option B), behind `BAGUETTE_REIF_ROWS=bigm|clauses`
+
+**Status**: **DECIDED and implemented**, 2026-12-03 and 04 (agent-reif, branch `wave162-reif`, not merged). `BAGUETTE_REIF_ROWS=clauses` is the default since commit `6059dd7c` (its own commit, `git revert 6059dd7c` gives the big-M rows back), the differential lanes are re-recorded in `b7fa58ff`, and PROOF-FORMAT sections 3 and 4 say so (section 11 quotes every normative sentence). Measured on the release build `a77d2293` of the branch merged with main: on D-0311's reified list `bigm` verifies 3 answers within the hour and `clauses` 8, none lost; on the 219 held-out instances whose model changes, no proof rejected, 44 verified against 43, 0 complete answers unverified against 3, veripb's time 0.81 of `bigm`'s [0.66, 0.96], solve time 0.99 and 1.00, the same search node for node. `BAGUETTE_REIF_REASON=rung` (off) is a second setting that changes the search, measured on D-0311's list only and left to the user. Not `[AUTONOME]`: the brief asked for the default to change if the measurements held.
+
+### 1. Context
+
+D-0311 section 5.5 found that 98 % of the terms of sdn-chain's and of smelt's `.opb` are the big-M rows of `int_le_reif`, `int_eq_reif` and `int_ne_reif` whose other side is a CONSTANT, written over the whole ladder of the variable. An example first. `int_eq_reif(x, 3, b)` with x in 1..10 on the order encoding is four rows of ten or eleven terms,
+
+```
+LE   +1 ~x_ge_2 ... +1 ~x_ge_10 +7 ~b_ge_1 >= 7
+GE   +1  x_ge_2 ... +1  x_ge_10 +2 ~b_ge_1 >= 2
+A    +1 ~x_ge_2 ... +1 ~x_ge_10 +8 _ne0_ge_1 +8 b_ge_1 >= 8
+B    +1  x_ge_2 ... +1  x_ge_10 +3 ~_ne0_ge_1 +3 b_ge_1 >= 3
+```
+
+and under the ladder rows `x_ge_(v+1) -> x_ge_v` these four say no more than three clauses over the two rungs 3 and 4:
+
+```
+~b_ge_1 \/ ~x_ge_4          b -> x <= 3
+~b_ge_1 \/  x_ge_3          b -> x >= 3
+ b_ge_1 \/ ~x_ge_3 \/ x_ge_4    ~b -> x <> 3
+```
+
+A variable of width w with a reifier per value costs 4 w rows of w terms, and every propagation on one of its rungs visits them all, in the checker and in the solver's own writing of the model. D-0311 rewrote the rows offline (`bench/check/opb_clausify.py`) and checked the same proofs against the rewritten models. Nine of 24 then verified within the hour. This record does it in the solver.
+
+### 2. Which constraints are concerned
+
+One rule, in `lib/flatzinc/compile.ml` (`rung_scope`), read by the two functions every reified builtin goes through (`post_reif_le`, `post_reif_eq`). A reification takes the rung form when all of these hold.
+
+- Its condition, after `normalise_terms`, is ONE term against a constant: `a x <= rhs` or `a x = rhs`. That covers `int_le_reif(x, k, b)`, `int_le_reif(k, x, b)`, `int_eq_reif` and `int_ne_reif` with a constant on either side, and `int_lin_le_reif([a], [x], rhs, b)` for any non-zero a. FlatZinc has no view argument, so "a view of the variable" means here the coefficient and the side. `a x <= rhs` is `x <= floor(rhs / a)` for a > 0 and `x >= ceil(rhs / a)` for a < 0, and `a x = rhs` is `x = rhs / a`.
+- The variable is on the ORDER encoding: a Boolean, a variable of width 1, a variable one of the held families keeps there (all_different, element, table, regular and the others of `held_families`), or every variable under `--bits-above none`.
+- `BAGUETTE_REIF_ROWS=clauses`.
+
+What keeps the big-M rows, and why.
+
+| case | why |
+|---|---|
+| a variable on the BITS encoding (the default for an eligible variable of width 2 or more) | `x <= k` is not one literal there. A bits variable's order atoms are minted in the proof by a `red`, after the `.opb` is closed (I-X5), so no row of the `.opb` can name one. And the row is already short, because the big-M row over bits has one term per bit, 10 terms for a width of 750 where the order row has 750. D-0311's long rows are all over `_ge_` literals |
+| a condition over two variables or more | it is not a rung. D-0311 names these as what remains long in ma-path-finding's larger instances, code-generator and travelling-thief |
+| `a x = rhs` with a not dividing rhs | never true. Rare, left as it was |
+| `--e2e` | `lib/proof/e2e.ml` derives the big-M rows from cake_pb_cp's `.opb` and has no derivation for the clauses. That file is not this task's. The switch is ignored under `--e2e`, as `BAGUETTE_ALLDIFF_ROWS` is |
+| the sign and ladder Booleans of `int_times`, `int_div`, `int_abs` (`post_ge_def`) | they are rows of the arithmetic family, which states them as big-M rows whose prunings are `Linear`'s (arith.ml's header, PROOF-FORMAT section 3), and `test_prop.ml` pins the refutation of `arith_div_zero_unsat` to a `pol` over an arithmetic row. With the definition in the rung form that conflict is reported by the definition's clause and the check fails (measured, it was the one failure of the unit suite under `clauses` before this exclusion). The test is not weakened. The definitions keep their rows |
+
+### 3. The rows, and why they define the same Boolean
+
+Write L for the declared minimum of x and U for its maximum. A rung literal exists for the values L+1 to U.
+
+| reification | rows under `clauses` |
+|---|---|
+| `b <-> x <= k` (L <= k < U) | `~b \/ ~x_ge_(k+1)` and `b \/ x_ge_(k+1)` |
+| `b <-> x >= k` (L < k <= U) | `~b \/ x_ge_k` and `b \/ ~x_ge_k` |
+| `b <-> x = c` (L <= c <= U, L < U) | `~b \/ ~x_ge_(c+1)` (absent when c = U), `~b \/ x_ge_c` (absent when c = L), `b \/ ~x_ge_c \/ x_ge_(c+1)` (a literal whose rung does not exist is dropped) |
+| `b <-> x <> c` | the three rows of `x = c` with `b` and `~b` exchanged |
+
+A condition the declared domain already settles is not a reification and is posted as before, a unit row on the reifier.
+
+Why the same Boolean. The big-M row FWD of `b <-> x <= k` is `x + K b <= k + K` with K = U - k. Over the order encoding x is L plus the number of its true rungs, so the row reads "at most k - L rungs are true when b is true, and at most U - L, which is all of them, when b is false". Under the ladder the true rungs are the lowest ones, so "at most k - L true rungs" is "rung k + 1 is false", and the row is the clause `~b \/ ~x_ge_(k+1)`. BWD, `-x - K' b <= -k - 1` with K' = k + 1 - L, reads "at least k + 1 - L rungs are true when b is false", which is `b \/ x_ge_(k+1)`. The equality's LE and GE are the same two readings under the literal "the equality holds", and its A and B, `x <= c - 1` or `x >= c + 1` chosen by the selector and guarded by the other literal, resolve on the selector to `b \/ ~x_ge_c \/ x_ge_(c+1)`. So the set of assignments of (x, b) that extend to a model of the rows is the same under both forms, and the selector `_neN`, which no propagator reads, is no longer minted. `test_prop.ml` (`test_d0314_rung_form`, check b) verifies that sentence on the rows themselves, for 13 conditions over x in 0..4: each form's rows accept (x, b) exactly when b says whether the condition holds.
+
+The count of rows changes (two stay two, four become two or three) and so do the ids of the rows that follow. No id is kept by the propagator.
+
+### 4. What propagates the rows, and what each pruning cites
+
+The dispatcher (`lib/core/prop/reif.ml`) is untouched. It is still one instance per reified builtin, which reads the reifier and runs one of three pieces. The pieces change. Each guarded row of the rung form is a clause of two literals, "if the reifier is at this value then x >= k" (or "then x <= k"), and one new value, the RUNG PIECE (`Reif.rung`, in the dispatcher's file because the two authors share it), is that row as a piece. `compile.ml` writes the row from the piece's own literals (`Reif.rung_lits`), so the row and the piece cannot state different things.
+
+| piece | big-M form | rung form |
+|---|---|---|
+| `int_le_reif` and `int_lin_le_reif`, enforce-hold, enforce-not-hold, entailment | two `Linear` instances over FWD and BWD, each pruning a `Combine` citing its row | two rung pieces over the two clauses (`Reif_lin_le.of_rungs`) |
+| `int_eq_reif` and `int_ne_reif`, enforce-hold and the refuting half of entailment | two `Linear` instances over LE and GE | two rung pieces over the LE and GE clauses (`Reif_lin_eq.make_rung`), run in the order the big-M form runs its rows |
+| the same, enforce-not-hold (the hole or the conflict) and the entailing half | a `Clause` nogood, `rup` against the A/B pair through the selector | the same code and the same nogood, which over one pair (x, c) is the third clause literal for literal, so one `rup` against that row |
+
+**What a rung piece does** is what `Linear` does on the big-M row it replaces, case for case. With the reifier at the guard's value and the bound literal false it is a conflict (the row's slack is negative). With the reifier there and the literal open it moves x to the bound. With the reifier open and the literal false it moves the reifier. Otherwise nothing.
+
+**What it records** is `Linear`'s reason too: the reifier's value, or the bound x HAS when the piece runs (`x >= 7`, although the clause needed only `x >= 4`). So the trail is the same under both forms, entry for entry, the facts included, and with it the learned clauses and the search. `test_d0314_rung_form` compiles each of the 13 conditions under both forms, seeds every box of x in 0..4 with and without an interior hole and every state of the reifier (75 scenes a condition, 975 in all), runs the engine and compares the fixpoints (check c) and then the trails as text, each entry's variable, new domain and facts, and a conflict's facts (check c'). No scene differs.
+
+**What it cites** is nothing. Its justification is an `Explanation.clause`, the claim and the negation of the recorded facts, built when asked for from the facts (values, never the store, I-X6). That clause is the row with its rung replaced by the bound x had, which follows from the row and one walk along the ladder. So the trace line of a pruning is RUP against the row and the ladder, and a derivation that cites the pruning gets a `rup` of that clause, where under the big-M form it gets a `pol` over a row of w terms. No constructor of `Explanation.t` is added. The consistency levels are unchanged (bounds for the inequality, value for the equality).
+
+**The first version, and why it was replaced.** The first implementation (commit `78501ef8`) propagated the two clauses with `Clause` instances (`lib/core/prop/clause.ml`). It gave the same fixpoints, passed the unit suite and the model tests under `clauses`, and changed the search: a clause instance records its own literal as the reason (`x >= 4`), the weakest fact that forces the step, so the learned clauses differ. On the differential lane 78 of 393 runs differed, and on five instances (mspsp, fox-geese-corn, lot-sizing, chessboard, evm-super-compilation) the search counters and, at the node budget, two instances' printed incumbents differed. A first run on D-0311's instances showed what that means for a measurement: sdn-chain d10n780-7 solved in 25 s where the big-M form takes 56 s, and sdn-chain d30n600-5 in 340 s where it takes 189 s, with a proof of 7.8 GB against 3.0 GB. Two changes were mixed, the rows and the reasons, and no later table could have told them apart. The rung piece separates them. Under the default the reasons are `Linear`'s and the search is the big-M form's, so what differs is the model and the checker's work. The other reason is kept as a setting to be measured on its own, `BAGUETTE_REIF_REASON=rung` (the default is `bound`): the piece then records the rung, and its justification is the row itself.
+
+### 5. The switches, and the checks made before any campaign
+
+`BAGUETTE_REIF_ROWS=bigm|clauses` and `BAGUETTE_REIF_REASON=bound|rung`, read by `compile.ml` once per compilation and refused there when the value is not a setting (`<unknown>: error: BAGUETTE_REIF_ROWS="zz" is not a setting. Use bigm or clauses.`, exit 3). `Compile.reif_rows` and `Compile.reif_reason` are the cells a test sets. The usage text of `bin/main.ml` gains one line, for the first.
+
+Checks made on the binary of commit `3f01ea63`, before any campaign:
+
+- the six new models `test/models/reif_rung_*.fzn` (hold, not-hold, entailment both ways, coefficients 2 and -3, the equality in the interior and at both edges of the domain, under search) give the same outputs under `bigm`, `clauses` and `clauses` with rung reasons, veripb accepts every proof on both encodings, and `clauses` writes as many `rup` lines as `bigm` on each
+- `scripts/run_model_tests.sh` passes under `BAGUETTE_REIF_ROWS=clauses` with each reason (319 PASS lines, 0 FAIL)
+- the differential lane under the default (`bigm`) is 393 of 393 equal to the reference
+- the differential lane on a binary whose default is `clauses`: 78 runs of 393 differ, on 11 instances, and in every one of them the differing items are the `.opb` (its line count and its hash), the `.pbp` hash (identical in 8 of the 78, the mspsp runs, whose proof cites no row id after the changed rows) and ONE work counter, `later/asks`, the number of `Linear` reasons materialised late, which falls because a rung piece's reason is not deferred. No stdout line and no search counter differs
+
+### 6. The rule for the default, written before the runs
+
+Binary: `make release` of the branch merged with main, commit `0a45698b` (main `440b7b13`, so D-0312's `lns2` default and D-0313's solution-only proof of a SAT answer are in), md5 `a77d2293a5fed06d38d678677481bd57`, for every arm. The arms are settings of the two switches on that one binary: `bigm`, `clauses` (the candidate, `Linear`'s reasons), and `clauses` with `BAGUETTE_REIF_REASON=rung`. The rule below was written and committed (`857f8cb1`) before any run, for the release build of `3f01ea63` (md5 `5b794767b159d9bb2b60b45fcecee219`). Campaign A ran whole on that build and the held-out campaign 764 runs of 1 752, when main gained D-0312 and D-0313. Both were then run again from the start on the merged build, with the rule unchanged. The first campaign A is kept as a second table (section 8), because its `bigm` arm is the solver of D-0311.
+
+Two campaigns.
+
+- **A, D-0311's reified list.** The 24 instances of D-0311 section 5.5 that have rows to rewrite, at the series' settings (1 200 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`, one CPU each), then veripb for at most 3 600 s (`MemoryMax=64G`) when the answer is complete. Three arms.
+- **B, the held-out set** (`bench/tuning/heldout.lst`, 400 instances, D-0252), compare5's protocol (D-0301, as D-0304 used it): 300 s, `--no-proof` and with proof, veripb for at most 3 600 s on a complete answer, the runs of one instance adjacent and the arm order rotated. Four arms: `bigm`, `bigm` again (the noise floor), `clauses`, `clauses` with rung reasons. It runs on the instances whose `.opb` CHANGES under `clauses`, found by a census first (each instance compiled and searched for 300 nodes under both settings). On the others the two settings write the same `.opb`, the same proof and the same counters, so the arms would be one program run four times, and the census says so with hashes where a timing could only say it with noise.
+
+`clauses` becomes the default if all of these hold.
+
+1. No proof is REJECTED, in any arm of either campaign.
+2. Held-out, in each mode: the net of verified complete answers of `clauses` against `bigm` is not below minus the floor, the floor being the absolute net of the second `bigm` arm.
+3. Held-out, with proof: `clauses` leaves no more complete answers unverified than `bigm`, beyond the difference between the two `bigm` arms, and the geometric-mean ratio of veripb's time on the instances both verify does not have its 95 % interval entirely above 1.
+4. Held-out, in each mode: the geometric-mean ratio of the solve time on the instances both complete does not have its 95 % interval entirely above 1.
+5. D-0311's list: no answer verified within the hour under `bigm` is unverified under `clauses`, and more are verified.
+
+The rung reasons change the search, so they are measured and reported, and whether they become the default is left to the user whatever the numbers say.
+
+### 7. The census: where the model changes
+
+`bench/reif/census_one.sh`, binary `5b794767`, every held-out instance and the 24 of D-0311's list, compiled and searched for 300 nodes under `bigm` and under `clauses`, with proof (600 s at most).
+
+| | held-out (400) | D-0311's list (24) |
+|---|---|---|
+| the `.opb` is the same | 181 | 2 |
+| of those, the `.pbp`, stdout and every counter also the same | 179 (the other two were cut by the 600 s limit in both runs, at different points) | 2 |
+| the `.opb` changes | 219 | 22 |
+| of those, stdout the same | 219 | 22 |
+| of those, counters that differ | `opb` (the row count) on 201, `later` (deferred `Linear` reasons asked for) on 194, and one instance cut by the time limit at 287 and 286 nodes | `opb` on 20, `later` on 18 |
+| terms of the changed models | 2 338 M to 1 565 M | 618 M to 81 M |
+| bytes of the changed models | 72.0 GB to 49.0 GB | 18.9 GB to 2.7 GB |
+
+More than half of the held-out instances hold such a reification over an order variable (a Boolean read as an integer, or a variable an all_different, an element or a table holds on the order encoding). The shrink is uneven: the ratio of terms after to before is under 0.1 on 9 of the 219, between 0.1 and 0.5 on 16, between 0.5 and 0.9 on 81, and above 0.9 on 113. Over both sets the smallest are ma-path-finding g24_p10_a05 (204 M terms to 4.0 M), sdn-chain d10n780-7 (13.6 M to 0.28 M) and smelt_2 (40.8 M to 0.86 M).
+
+On no instance does a search counter differ at the node budget. So under `clauses` the solver searches the tree it searches under `bigm`, and a difference in what is complete at a time limit is a difference of speed.
+
+### 8. Campaign A: D-0311's reified list
+
+On the merged build (`a77d2293`), 2026-12-03 evening, 14 runs at a time beside the held-out campaign, the node's load between 70 and 95. `solve` is the wall time of a complete answer and `limit` a run cut at 1 200 s. `check` is veripb's wall time when it verifies, in bold, and `limit` when it does not finish in 3 600 s. The rung arm was run on the first 13 instances only (the rest were dropped to end the campaigns within the night).
+
+| instance | `.opb` MB bigm / clauses | solve s: bigm | clauses | rung | proof GB: bigm | clauses | rung | check s: bigm | clauses | rung |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026_sdn-chain_d10n780-7 | 362 / 9 | 54 | 55 | 21 | 0.85 | 0.85 | 0.16 | limit | **186** | **18** |
+| 2014_smelt_smelt_2 | 1125 / 30 | 143 | 119 | 122 | 1.11 | 1.11 | 1.11 | limit | **895** | **787** |
+| 2020_sdn-chain_d30n600-5 | 139 / 25 | 189 | 162 | 152 | 2.64 | 2.64 | 2.47 | limit | **1260** | **605** |
+| 2011_depot-placement_ts225_6 | 15 / 14 | 44 | 45 | 36 | 0.93 | 0.93 | 0.92 | **348** | **355** | **329** |
+| 2014_ship-schedule_8ShipsMixed | 12 / 5 | 629 | 586 | 616 | 5.56 | 5.56 | 5.87 | limit | **2150** | **2147** |
+| 2021_seat-moving_sm-20-20-02 | 22 / 15 | limit | limit | limit | 10.95 | 11.27 | 11.19 | - | - | - |
+| 2014_ship-schedule_8ShipsMixedUnconstr | 12 / 5 | 396 | 400 | 407 | 4.36 | 4.36 | 4.44 | **2834** | **1438** | **1476** |
+| 2022_sudoku_opt_sudoku_p90 | 38 / 38 | limit | limit | limit | 15.71 | 16.29 | 17.37 | - | - | - |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 1316 / 79 | 232 | 227 | 200 | 2.92 | 2.91 | 2.51 | limit | limit | limit |
+| 2014_smelt_smelt_4 | 1147 / 48 | 187 | 191 | 186 | 1.42 | 1.42 | 1.42 | limit | **2937** | **216** |
+| 2013_mario_mario_t_hard_1 | 362 / 257 | limit | limit | limit | 9.77 | 9.99 | 9.99 | - | - | - |
+| 2026_community-detection-2021_rnd_n100_e5000_s100_d70_c4_p90 | 9 / 9 | 292 | 200 | 202 | 4.07 | 4.07 | 4.07 | **1158** | **1060** | **1070** |
+| 2014_elitserien_handball19 | 27 / 23 | limit | limit | not run | 16.71 | 15.23 | - | - | - | - |
+| 2015_is_jZ9pQqRxJ2 | 207 / 206 | 62 | 64 | not run | 1.01 | 1.01 | - | limit | limit | - |
+| 2019_nside_HARD_200_50 | 157 / 157 | 985 | 1035 | not run | 12.09 | 12.09 | - | limit | limit | - |
+| 2020_stable-goods_s-d7 | 21 / 17 | limit | limit | not run | 8.43 | 8.76 | - | - | - | - |
+| 2017_ma-path-finding_ins_g24_p10_a05 | 6421 / 140 | 555 | 543 | not run | 5.04 | 5.04 | - | limit | limit | - |
+| 2026_sdn-chain_d30n600-7 | 315 / 57 | 134 | 124 | not run | 1.11 | 1.10 | - | limit | limit | - |
+| 2023_travelling-thief_n10_k15_c5000_l10000_u11000_r49 | 580 / 321 | limit | limit | not run | 4.68 | 4.77 | - | - | - | - |
+| 2015_is_A3PZaPjnUz | 199 / 199 | 265 | 268 | not run | 2.39 | 2.39 | - | limit | limit | - |
+| 2025_is_vWQp9idqMs | 218 / 217 | 253 | 268 | not run | 3.07 | 3.07 | - | limit | limit | - |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 542 / 412 | 588 | 585 | not run | 5.21 | 5.21 | - | limit | limit | - |
+| 2017_ma-path-finding_ins_g16_p10_a20 | 3217 / 257 | limit | limit | not run | 10.31 | 10.39 | - | - | - | - |
+| 2017_ma-path-finding_ins_g16_p20_a20 | 2480 / 222 | limit | limit | not run | 13.69 | 14.68 | - | - | - | - |
+
+On the 16 instances complete under both, the nodes and the conflicts are the same under `bigm` and `clauses`, and the proof has the same size to 0.1 %. **`bigm` verifies 3 answers within the hour and `clauses` 8.** No answer verified under `bigm` is lost. The five gained are sdn-chain d10n780-7 (186 s), smelt_2 (895 s), sdn-chain d30n600-5 (1 260 s), ship-schedule 8ShipsMixed (2 150 s) and smelt_4 (2 937 s), and ship-schedule 8ShipsMixedUnconstr is checked in 1 438 s where it took 2 834 s. No proof is rejected.
+
+The same campaign on the build before the merge (`5b794767`, the `lns` guide of D-0311's solver, all three arms on the 24 instances):
+
+| instance | `.opb` MB bigm / clauses | solve s: bigm | clauses | rung | proof GB: bigm | clauses | rung | check s: bigm | clauses | rung |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026_sdn-chain_d10n780-7 | 362 / 9 | 60 | 56 | 26 | 0.92 | 0.92 | 0.17 | limit | **202** | **27** |
+| 2014_smelt_smelt_2 | 1125 / 30 | 158 | 127 | 162 | 1.15 | 1.15 | 1.15 | limit | **1019** | **711** |
+| 2020_sdn-chain_d30n600-5 | 139 / 25 | 198 | 195 | 337 | 2.96 | 2.96 | 7.81 | limit | **1845** | **1259** |
+| 2011_depot-placement_ts225_6 | 15 / 14 | limit | limit | 194 | 2.39 | 3.53 | 2.63 | - | - | **1739** |
+| 2014_ship-schedule_8ShipsMixed | 12 / 5 | 1137 | 1132 | 963 | 6.80 | 6.80 | 7.10 | limit | limit | **2944** |
+| 2021_seat-moving_sm-20-20-02 | 22 / 15 | limit | limit | limit | 13.44 | 14.23 | 9.75 | - | - | - |
+| 2014_ship-schedule_8ShipsMixedUnconstr | 12 / 5 | 879 | 805 | 827 | 7.46 | 7.46 | 7.00 | limit | **2962** | **2703** |
+| 2022_sudoku_opt_sudoku_p90 | 38 / 38 | 1109 | 1174 | limit | 13.74 | 13.74 | 9.23 | limit | limit | - |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 1316 / 79 | 121 | 162 | 109 | 1.03 | 1.03 | 1.04 | limit | **3427** | **2375** |
+| 2014_smelt_smelt_4 | 1147 / 48 | 360 | 524 | 315 | 2.38 | 2.38 | 2.39 | limit | limit | **517** |
+| 2013_mario_mario_t_hard_1 | 362 / 257 | 886 | 875 | 892 | 8.14 | 8.14 | 8.14 | limit | **3599** | **3486** |
+| 2026_community-detection-2021_rnd_n100_e5000_s100_d70_c4_p90 | 9 / 9 | limit | 895 | 1032 | 15.70 | 16.84 | 16.84 | - | limit | limit |
+| 2014_elitserien_handball19 | 27 / 23 | 790 | 767 | 1001 | 12.12 | 12.12 | 11.49 | limit | limit | limit |
+| 2015_is_jZ9pQqRxJ2 | 207 / 206 | 63 | 66 | 98 | 1.01 | 1.01 | 1.01 | limit | limit | limit |
+| 2019_nside_HARD_200_50 | 157 / 157 | 1022 | 989 | 1035 | 14.95 | 14.95 | 14.95 | limit | limit | limit |
+| 2020_stable-goods_s-d7 | 21 / 17 | 1156 | limit | 1066 | 9.31 | 9.29 | 9.25 | limit | - | limit |
+| 2017_ma-path-finding_ins_g24_p10_a05 | 6421 / 140 | 260 | 215 | 218 | 1.15 | 1.15 | 1.15 | limit | limit | limit |
+| 2026_sdn-chain_d30n600-7 | 315 / 57 | 121 | 124 | 52 | 1.36 | 1.36 | 0.55 | limit | limit | **1656** |
+| 2023_travelling-thief_n10_k15_c5000_l10000_u11000_r49 | 580 / 321 | 1143 | 1119 | 1127 | 5.63 | 5.63 | 5.63 | limit | limit | limit |
+| 2015_is_A3PZaPjnUz | 199 / 199 | 262 | 263 | 302 | 3.08 | 3.08 | 3.08 | limit | limit | limit |
+| 2025_is_vWQp9idqMs | 218 / 217 | 524 | 509 | 512 | 5.81 | 5.81 | 5.81 | limit | limit | limit |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 542 / 412 | 579 | 597 | 596 | 5.27 | 5.27 | 5.27 | limit | limit | limit |
+| 2017_ma-path-finding_ins_g16_p10_a20 | 3217 / 257 | 888 | 695 | 736 | 6.71 | 6.71 | 6.79 | limit | limit | limit |
+| 2017_ma-path-finding_ins_g16_p20_a20 | 2480 / 222 | 1082 | 891 | 1020 | 7.95 | 7.95 | 9.56 | limit | limit | limit |
+
+There `bigm` verifies none of its 21 complete answers within the hour, `clauses` 6 and the rung reasons 10, and the nodes and conflicts of `bigm` and `clauses` are the same on the 20 instances complete under both. D-0311 section 5.5 projected 9 from an offline rewriting checked on a quieter node. Mario is verified at 3 599 s here and smelt_4 is not, where the projection had them at 93 % and 99 % of their proof at 3 700 s, so the difference is the hour's edge.
+
+**Wall times on this node are not comparable between arms within 40 %.** smelt_4 took 360 s under `bigm` and 524 s under `clauses` in the first campaign, with the same nodes and a proof of the same bytes. Counted in instructions on one CPU (`bench/reif/instr.sh`, the whole run, 2 622 nodes in both), `bigm` is 749.5 G instructions and `clauses` 703.2 G, 6.2 % fewer. The held-out campaign therefore reports instructions beside times.
+
+### 9. Campaign B: the held-out set
+
+The 219 held-out instances whose model changes, three arms, two modes, 1 314 runs on the merged build (`a77d2293`), interleaved, 2026-12-03 19:07 to 2026-12-04 00:10, compare5's tools with the arms renamed (`bench/reif/ho_*`). A fourth arm, `clauses` with rung reasons, was started and dropped after 65 runs to end within the night. Those runs are in the archive and are not analysed.
+
+| | `--no-proof` | with proof |
+|---|---|---|
+| complete answers: `bigm`, `bigm` again, `clauses` | 51, 51, 51 | 46, 44, 44 |
+| verified: `bigm`, `bigm` again, `clauses` | | 43, 41, **44** |
+| complete and not verified within the hour | | 3, 3, **0** |
+| REJECTED | | 0, 0, 0 |
+| net of verified complete answers against `bigm`: `bigm` again, `clauses` | 0, 0 | -2, **+1** (the floor is 2) |
+| solve time on the instances both complete, `clauses` / `bigm` | 0.991 [0.958, 1.021], n = 51 | 1.000 [0.975, 1.025], n = 42 |
+| the same for `bigm` again | 1.011 [0.985, 1.038] | 0.996 [0.969, 1.025] |
+| instructions on the instances both complete, `clauses` / `bigm` | 0.983 [0.974, 0.990] | 0.990 [0.984, 0.995] |
+| instructions per node where neither completes | 0.994 [0.988, 1.000], n = 168 | 0.995 [0.987, 1.002], n = 167 |
+| veripb's time on the instances both verify, `clauses` / `bigm` | | **0.812 [0.659, 0.955]**, n = 42 |
+| the same for `bigm` again | | 0.993 [0.961, 1.027] |
+| proof size (`.pbp` and `.opb`), `clauses` / `bigm` | | 0.969 [0.935, 0.993] |
+| best objective at 300 s where neither completes, share of wins: `bigm` again, `clauses` | 0.509, 0.509 | 0.497, 0.524 |
+| peak resident memory, `clauses` / `bigm`, geometric mean | 0.992 | 0.997 |
+| stops on the heap budget: `bigm`, `bigm` again, `clauses` | 0, 0, 0 | 0, 0, 1 |
+
+The answers that differ, with proof. `clauses` gains smelt_2 and sdn-chain d10n780-7, complete in every arm and verified within the hour under `clauses` only. Both `clauses` and the second `bigm` arm lose evm-super-compilation isolated_block_6_0, which the first `bigm` arm completes at 299.5 s after 112 600 nodes and `clauses` leaves at 300.1 s after 112 589. The second `bigm` arm also loses stable-goods s-d6 (289.7 s in the first arm, 250.4 s under `clauses`). These are runs at the edge of the limit.
+
+The one stop on the heap budget is ma-path-finding g16_p10_a30 with proof. Under `bigm` it runs to 300 s without an answer at 8.82 GB resident, for a budget of 8 192 MB, and under `clauses` the budget fires at 107 s. It is not an answer lost, and over the 219 instances the peak memory of `clauses` is that of `bigm` (0.997 with proof, 9 instances above 1.10 and 8 below 0.90, where the two `bigm` arms have 9 and 4). But it is a run that ends sooner under the new default, and it is reported as such.
+
+On the 181 held-out instances outside the campaign the two settings write the same model (section 7).
+
+### 10. The decision: `clauses` is the default
+
+Against the rule of section 6.
+
+| | | |
+|---|---|---|
+| 1 | no proof REJECTED | holds: none in A (105 checks over the two builds), none in B (134 checks) |
+| 2 | held-out net of verified complete answers not below minus the floor | holds: 0 without proof (floor 0), +1 with proof (floor 2) |
+| 3 | no more unverified than `bigm`, veripb's time not worse | holds: 0 unverified against 3, time ratio 0.812 with its interval below 1 |
+| 4 | solve time not worse | holds: 0.991 and 1.000, both intervals across 1, and 1.0 to 1.7 % fewer instructions with intervals below 1 |
+| 5 | D-0311's list: nothing lost, more verified | holds: 3 to 8 on the merged build, 0 to 6 on the build before |
+
+So `BAGUETTE_REIF_ROWS=clauses` is the default, in commit `6059dd7c`, which holds the constant, the usage line and the sentence of PROOF-FORMAT section 3 that names the default, and nothing else. **To revert: `git revert 6059dd7c`**, then re-record the differential lanes (the references of `b7fa58ff` are the new default's). `BAGUETTE_REIF_ROWS=bigm` gives the old rows without a revert.
+
+What the change is worth, said plainly. It does not make the solver faster in any way a user would see (1 to 2 % fewer instructions). It makes the model smaller where such reifications are many (2 338 M terms to 1 565 M over the 219 instances, 50 times on sdn-chain and smelt) and the checker faster on those (a geometric mean of 0.81 over the held-out proofs both verify, and 3 600 s and more to 186 s on sdn-chain d10). Of D-0311's 39 unverified OPT answers it recovers the five listed in section 8. The rest wait on what D-0311 names next: reifications between two variables (ma-path-finding's larger instances, code-generator, travelling-thief), the `is` family's objective rows, and hints.
+
+**The rung reasons (`BAGUETTE_REIF_REASON=rung`) stay off, and the choice is the user's.** They change the search. On campaign A before the merge they verify 10 answers where `clauses` verifies 6, with sdn-chain d10 solved in 26 s against 56 s and checked in 27 s against 202 s, and they also lose one (sudoku_p90 is not complete within 1 200 s) and double sdn-chain d30n600-5's solve time (337 s against 195 s). On the merged build, 13 instances, they verify the 8 that `clauses` verifies, faster on four (sdn-chain d10 18 s against 186 s, d30n600-5 605 s against 1 260 s, smelt_4 216 s against 2 937 s). That is 24 instances chosen for their reified rows, and no held-out comparison. A held-out run of that arm against `clauses`, with the noise floor, is the measurement that would decide it (ROADMAP, suggested as a follow-up in the handoff note).
+
+### 11. The normative sentences, before and after
+
+**PROOF-FORMAT section 3.** Before this record section 3 had no sentence on the rows of a reification. They were stated in section 4's two rows and in the code. The subsection below is new, inserted between "Disequalities" and "`all_different`'s rows". Its first two parts restate what the solver wrote before, and the third and fourth are the change.
+
+> ### Reifications, and the rung form of a reification against a constant *(M3-T2, D-0053; D-0314)*
+>
+> A reification the model states is defined by rows of the `.opb`, never by a `red` in the
+> proof (D-0053). There are two forms, and which one a reification takes is one rule
+> (`lib/flatzinc/compile.ml`, `rung_scope`).
+>
+> **The big-M form.** `b <-> sum a_i x_i <= c` is two rows, `K` and `K'` the smallest
+> constants that work over the declared domains (`K = U - c`, `K' = c + 1 - L`, `L` and `U`
+> the span of the sum):
+>
+> ```
+> FWD:   sum a_i x_i + K  b  <=  c + K        (b = 1  ->  sum <= c)
+> BWD:  -sum a_i x_i - K' b  <= -c - 1        (b = 0  ->  sum >= c + 1)
+> ```
+>
+> `b <-> sum a_i x_i = c` is four rows: `sum <= c` and `sum >= c` guarded by the reifier in
+> the same way, and the disequality's rows A and B of the section above, with their
+> selector `_neN`, guarded the other way. `int_ne_reif` is the same four with the reifier's
+> two values exchanged. Over the order encoding each of these rows has one term per rung of
+> every variable of the sum.
+>
+> **The rung form** *(D-0314)*. When the condition is ONE variable against a constant
+> (`a x <= c` or `a x = c` with `a` dividing `c`, so `int_le_reif`, `int_eq_reif` and
+> `int_ne_reif` with a constant on either side, and `int_lin_le_reif` over one term) and
+> that variable is on the ORDER encoding, the condition is one or two rungs of its ladder,
+> and the reification is written as clauses over those rungs, with no selector:
+>
+> ```
+> b <-> x <= k      ~b \/ ~x_ge_(k+1)                     b \/ x_ge_(k+1)
+> b <-> x >= k      ~b \/  x_ge_k                         b \/ ~x_ge_k
+> b <-> x  = v      ~b \/ ~x_ge_(v+1)     ~b \/ x_ge_v     b \/ ~x_ge_v \/ x_ge_(v+1)
+> b <-> x <> v      the three rows of  x = v  with  b  and  ~b  exchanged
+> ```
+>
+> A literal whose rung does not exist (`x_ge_L`, `x_ge_(U+1)`) is dropped, and a clause
+> that then holds of every assignment is not written. Under the ladder rows these clauses
+> and the big-M rows accept the same assignments of `x` and `b`, and the rows are two or
+> three literals where the big-M rows have one term per rung of `x`.
+>
+> **Which form.** The rung form under `BAGUETTE_REIF_ROWS=clauses`, the big-M form under
+> `BAGUETTE_REIF_ROWS=bigm`. The default is `clauses` (D-0314). In every case the big-M form is kept for a variable on the
+> bits encoding (it has no rung literal in the `.opb`, and its rows have one term per bit),
+> for a condition over two variables or more, for the sign and ladder Booleans of the
+> arithmetic case split (below), and under `--e2e`, whose prefix derives the big-M rows.
+
+**PROOF-FORMAT section 4**, the row of `int_eq_reif` / `int_ne_reif`. Before, the row ended on "For the entailment the reifier's term carries the negation of the claim, so the pinned clause is the trace clause". After, it goes on:
+
+> **In the rung form (one order variable against a constant, section 3, D-0314)** every piece is a `rup` against one of the three clause rows and the ladder: enforce-hold and the refuting half of entailment are rung pieces (`Reif.rung`, see `int_lin_le_reif` below) over `~E \/ ~x_ge_(v+1)` and `~E \/ x_ge_v` (E the literal "the equality holds"), and the hole, the conflict and the entailing half state the third clause, `E \/ ~x_ge_v \/ x_ge_(v+1)`, literal for literal. No row is cited and no selector exists
+
+The row of `int_lin_le_reif` / `int_le_reif`. Before, it ended on "each pruning `int_lin_le`'s `Combine` over its own row with the reifier as one more term (M3-T4, D-0053)". After, it goes on:
+
+> **In the rung form (one order variable against a constant, section 3, D-0314)** the two rows are the clauses `~b \/ L` and `b \/ ~L`, L the rung literal of the comparison, and the two instances are rung pieces (`Reif.rung`, `lib/core/prop/reif.ml`): a piece prunes what `int_lin_le` prunes on the big-M row and records the facts it records (the reifier's value, or the bound the variable has), and its derivation is the clause `claim \/ ~facts`, one `rup` against the row and the ladder. `BAGUETTE_REIF_REASON=rung` records the rung literal itself in place of the bound the variable has (the derivation is then the row), which changes the learned clauses; the default is `bound`
+
+No sentence of `docs/SPEC.md` changes. It does not state the rows of a reification.
+
+### 12. The differential lanes
+
+Under the new default, against the references of main (D-0312's, re-recorded there): 78 of the 393 plain runs differ, on 11 instances, and the items that differ are these and no other (`bench/reif/diff_items.py`, which lists every differing item where the lane names the first).
+
+| item | runs | why |
+|---|---|---|
+| `work later/asks` | 78 | the number of deferred `Linear` reasons asked for. A rung piece's reason is not deferred, so the count falls |
+| `.opb` sha256 | 69 (every run of the 78 that writes a proof) | the rows |
+| `search opb/lines` | 69 | the row count of the `.opb`, which the lane files under SEARCH. It is unchanged on mspsp and steiner-systems, where the count of rows does not change (a reified inequality is two rows before and after) |
+| `.pbp` sha256 | 61 | the ids of the rows after a changed reification, and the derivations that cite a reified pruning, a `rup` of a clause where there was a `pol` over the row. Byte for byte the same on the 8 runs where the row count does not change |
+
+No stdout line, no exit code and no counter of the search (nodes, decisions, conflicts, learned constraints, restarts) differs. The instances are bacp, roster, amaze, diameterc-mst and tc-graph-color under the `order` configuration only (their reified variables are on bits by default), steiner-systems (`order`), mspsp (8 configurations), and fox-geese-corn, lot-sizing, chessboard and evm-super-compilation under all 16.
+
+The debug pass (`--debug`, BAGUETTE_DEBUG=1 at 1 500 nodes at most), against main's debug references: 62 of 377 runs differ, on the same instances, in the same four items (`work later/asks` 62, `.opb` sha256 55, `search opb/lines` 53, `.pbp` sha256 47), and no run ends on a debug check.
+
+Both references were re-recorded in commit `b7fa58ff`, after the default's own commit, with `--update`, which checks every proof it records (393 and 377 accepted).
+
+### 13. Checks, what was touched outside the brief's files, and what is left
+
+In the worktree at `71f1f5c8` (main `80154e95` merged in, D-0315 and D-0317 to D-0319 with it), under the final default, dev binary md5 `57c6f26088db6bc4bf67287eeecd7391`, 2026-12-04. The same checks had passed at `b7fa58ff`, before that last merge, on binary `762cd21c`:
 
 | check | verdict |
 |---|---|
 | `scripts/check_fmt.sh` | clean |
 | `scripts/check_test_widths.py` | no wide declared domain |
-| `dune runtest --root . --force` under `ulimit -v 4000000` | 6 669 ok, 0 FAIL |
-| `scripts/run_model_tests.sh` | passed (311 models, the new `pb_parity_hamming8_unsat` among them) |
-| `scripts/free_model_tests.sh` | passed |
-| `scripts/check_determinism.sh` | 8 runs identical under two GC settings |
-| `scripts/diff_lane.sh --tier all` | 393 of 393 runs equal the reference |
-| `scripts/diff_lane.sh --tier all --debug` | 377 of 377 runs equal the reference |
-| `scripts/scaling_lane.sh` | every line within its threshold |
+| `dune runtest --root . --force` under `ulimit -v 4000000` | rc 0, 6 812 ok lines, 0 FAIL. The same suite passed whole under `BAGUETTE_REIF_ROWS=clauses` and under the old default before the default changed |
+| `scripts/run_model_tests.sh` | rc 0, 320 PASS, 0 FAIL (the six `reif_rung_*` models among them, on both encodings) |
+| `scripts/free_model_tests.sh` | rc 0, 0 FAIL |
+| `scripts/check_determinism.sh` | 8 real-instance runs, `.opb`, `.pbp` and stdout identical under two GC settings |
+| `scripts/run_scp_tests.sh` | 25 passed, 0 failed |
+| `scripts/diff_lane.sh --tier all` | 393 of 393 equal to the re-recorded reference |
+| `scripts/diff_lane.sh --tier all --debug` | 377 of 377 equal to the re-recorded reference |
+| `scripts/e2e_lane.sh` | PASS: chain 282 VERIFIED of 317 (35 outside the translator), 273 VERIFIED with the `--e2e` prefix (which keeps the big-M rows), controls 41 of 41 and 42 of 42 refused as expected |
 
-The commit after it holds this paragraph only. Under
-`auto` as a trial default (a build in its own directory, not committed): the unit suite passes unchanged (6 639 ok
-before the merge), both lanes run to the end with no invariant raised under `BAGUETTE_DEBUG`, 225 of 393 runs differ
-from the reference, 137 of them by the `pb-whys` counter alone.
+`test_d0314_rung_form` (143 checks in `test_prop.ml`) runs the three settings whatever the default is, so the big-M form stays covered now that it is no longer the default. No test was changed to pass.
 
-### 12. Reverting
 
-Nothing changes with the switches unset. To remove the switches and their tests: `c9e1d9a3`, `67fdf112`, `207eb8a4`,
-`49a6c8ad`, `9d1ea751` (the usage line), `2bfd4c47`. The three implementation changes are `e3008803` (the one read of
-a row, `Reduce`'s postcondition) and `d8e4522d` (`Ladder.lift`), each with the form it replaces kept beside it as the
-reference BAGUETTE_DEBUG compares it with. The counters are `3ae644ca`. `bench/tuning/pb/`, the model
-`test/models/pb_parity_hamming8_unsat.fzn` and this record are the other commits of the branch.
+**Outside the brief's list of files.** `tools/e2e/mutate.py`: the `reif` mutation of the end-to-end lane's `opb-reif` control looks for a big-M row and found none on `bits_reif_sat` (`int_lin_le_reif([2], [x], 10, b)` on the order encoding), so the lane failed with "no reified row to mutate". The mutation now falls back to the rung form, the first two-literal clause over a Boolean's `_ge_1` and a literal of another variable, and flips the Boolean, which is the same wrong reification. The control is refused where and as before (41 of 41). `bench/reif/` is new (the tools of sections 7 to 9). `lib/proof/encoding.ml` and `opb.ml` are not touched.
+
+**The task's number.** The first commits of the branch are prefixed `M11-complexity-T23`. Main gave that number to another row while the branch ran, and the task is T24 from commit `faf9e2a7` on.
+
+**Left.**
+
+- `README.md` and `docs/GLOSSARY.md` do not mention the switch or the rung form. They are outside this task's files.
+- The rung reasons on the held-out set (section 10).
+- The sign and ladder Booleans of the arithmetic family keep their big-M rows (section 2). Moving them needs the test that pins `arith_div_zero_unsat`'s refutation to an arithmetic row to be restated by its owner.
+- A Challenge series after this merge (the encoding changed on purpose), which regenerates the README's performance table.

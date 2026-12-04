@@ -8,7 +8,7 @@ out isolated = 16;
 out X_INTRODUCED_17_ = array1d(1..182, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 2, 2, 1, 1, 2, 2, 2, 2, 3, 2, 1, 2, 2, 3, 2, 3, 2, 2, 2, 2, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4, 2, 4, 3, 2, 4, 4, 4, 2, 4, 3, 3, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]);
 out ----------
 search ladder/cls 3091 cls
-search opb/lines 14622 lines
+search opb/lines 12079 lines
 search direct/vals 0 vals
 search widest/wide 364 wide
 search bits/vars 0 vars
@@ -34,7 +34,7 @@ search maxdepth/levels 595 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 620 nodes
 search learned/cls 295 cls
-work later/asks 207661 asks
+work later/asks 179423 asks
 work cites/memos 11155 memos
 search convertible/cls 15 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 295 added, 0 evicted, 295 swept, 0 live, 1 duplicate, 293 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
@@ -97,5 +97,5 @@ search boundlines/pairs 0 pairs
 search bitsprune/lines 0 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
-opb 7b734d8fb5caadfdf2029e1043aaf5a9041c113ca54df90aa6cb82d439454c5b
-pbp 83f550bcbd8dca39000ca7c7f9554d09ba87fdf62f57fa165708bd159c188aaf
+opb d3fab2369d7f38a9be7c6feea58c02c8a5aee1b808b2ba9861cdd1175b3b9cba
+pbp d94e579e592d2ea23d5e5e56376fd74324dca8270297c8891386897e78529ebb
