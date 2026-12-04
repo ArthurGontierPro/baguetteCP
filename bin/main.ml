@@ -628,10 +628,10 @@ let usage () =
   prerr_endline
     "                    (D-0300). Default all. Counted under BAGUETTE_PB_WAKE_DIAG=1.";
   prerr_endline
-    "  BAGUETTE_OPT=off|phase|lns|lns2|lns3  an optimisation under the free search: \
-     phase";
+    "  BAGUETTE_OPT=off|phase|lns|lns2|lns3  an optimisation under the free search: phase";
   prerr_endline
-    "                    takes the incumbent's value first, lns adds neighbourhoods around";
+    "                    takes the incumbent's value first, lns adds neighbourhoods \
+     around";
   prerr_endline
     "                    it between restarts (D-0303); lns2 draws them from the search's";
   prerr_endline
@@ -641,6 +641,14 @@ let usage () =
   prerr_endline
     "                    improve (D-0320). Default lns2 (D-0312); off is the search";
   prerr_endline "                    without the guide. No proof rule.";
+  prerr_endline
+    "  BAGUETTE_LNS_REPLACE=off|on  lns2/lns3: after a jump into the prefix, decide its";
+  prerr_endline
+    "                    literals again; exhausted only when one is false (D-0320). \
+     Default off.";
+  prerr_endline
+    "  BAGUETTE_LNS_BUDGET=N  lns2/lns3: conflicts a neighbourhood, in place of 30 \
+     (D-0320).";
   prerr_endline
     "  BAGUETTE_ACTIVITY_VARS=all|search  search: the activity order ranks the search";
   prerr_endline
@@ -1884,7 +1892,7 @@ let report_strategy opts (st : Search.stats) =
   (* BAGUETTE_OPT (D-0303): printed only when the guide was built. *)
   match Search.stats_guide st with
   | None -> ()
-  | Some g ->
+  | Some g -> (
       Printf.eprintf "stats: %-10s %10d decs   %s\n" "opt-phase" (Guide.n_phase_used g)
         (Printf.sprintf "values the incumbent chose (BAGUETTE_OPT=%s, D-0303)"
            (Guide.mode_to_string (Guide.mode g)));
@@ -1893,7 +1901,16 @@ let report_strategy opts (st : Search.stats) =
            "neighbourhoods: %d improved, %d exhausted, %d out of budget; %d variables \
             fixed; fraction now %.2f"
            (Guide.n_improved g) (Guide.n_exhausted g) (Guide.n_budget g) (Guide.n_fixed g)
-           (Guide.fraction g))
+           (Guide.fraction g));
+      (* BAGUETTE_LNS_REPLACE (D-0320): printed only when the switch is on. *)
+      match Guide.walk_counts g with
+      | None -> ()
+      | Some (walks, redec, ex) ->
+          Printf.eprintf "stats: %-10s %10d walks  %s\n" "opt-walk" walks
+            (Printf.sprintf
+               "jumps back into a placed prefix: %d literals decided again, %d \
+                neighbourhoods found exhausted by the walk"
+               redec ex))
 
 (* [Search.stats] rendered on stderr, one `stats: ` line each, under --stats: the
    search-tree counters (M1-T36: a real node counter in Search) and the learning
