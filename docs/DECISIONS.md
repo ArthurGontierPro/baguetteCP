@@ -44137,3 +44137,48 @@ In the worktree at `71f1f5c8` (main `80154e95` merged in, D-0315 and D-0317 to D
 - The rung reasons on the held-out set (section 10).
 - The sign and ladder Booleans of the arithmetic family keep their big-M rows (section 2). Moving them needs the test that pins `arith_div_zero_unsat`'s refutation to an arithmetic row to be restated by its owner.
 - A Challenge series after this merge (the encoding changed on purpose), which regenerates the README's performance table.
+
+
+## D-0323  M19-config-T22: `--full-proof` on the command line; `BAGUETTE_PB_GATE=auto` NOT made the default, because two guards of bench/gap lose their answer under it; its parameters to be measured as factors (WIP, paused)
+
+**Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). Part (b) is DONE and merged into main (`7a6674cc`, merge `60bcc470`). Part (a) is NOT done: the default stays `BAGUETTE_PB_GATE=always`. Nothing of this record changes a default.
+
+### 1. Part (b): `--full-proof` (merged)
+
+The user, 2026-12-04: people need an option to get the whole proof, for debugging or analysis. `--full-proof` is `BAGUETTE_SAT_PROOF=full` on the command line (D-0313): the proof of a satisfiable answer to a satisfaction model keeps every line the search wrote. The flag wins over the variable's `solution`. A value of the variable that is not a setting is still refused beside it, and `--full-proof` with `--no-proof` is a usage error (exit 2), as every contradiction of the command line is. Commit `7a6674cc`: `bin/main.ml` (the option table, the usage text, the cut's condition), `test/unit/test_endtoend.ml` (8 checks: the proof is `BAGUETTE_SAT_PROOF=full`'s byte for byte, holds derivation lines, veripb says VERIFIED SATISFIABLE, the flag beats `solution`, the two refusals), `docs/SPEC.md` 4.3 and the README's usage section. `tools/baguette.msc` does not list it (it does not list `--proof-comments` either).
+
+SPEC 4.3, the sentence before the change: "So by default the proof of a satisfiable answer to a satisfaction problem is the version line, the `f` line, one `sol` line and the three lines above, and the lines the search wrote before finding the solution are cut from the file when the answer is concluded." Then, before: "`BAGUETTE_SAT_PROOF=full` keeps them, to debug a derivation." After: "`--full-proof` on the command line keeps every line the search wrote, those of a satisfiable answer included, for debugging or analysing a derivation (D-0323), and `BAGUETTE_SAT_PROOF=full` does the same." The sentence after, unchanged: "An UNSAT answer, an optimisation, a run stopped before a solution and a proof written under `--e2e` MUST hold their whole derivation whatever that setting says."
+
+Checks before the merge: the whole unit suite under the cap passed with the option in (`test_endtoend.exe` 463 ok lines, 0 FAIL, the table test "33 names and 31 options agree"); the orchestrator's gate 185 gates the merge.
+
+### 2. Part (a): the confirmation asked before the commit, and what it found
+
+D-0315's verdict tables (`/cluster/arthur/baguette-results/pb/verdict2-*.txt`) say what the brief quoted: without proof, share 0.577 against the floor's 0.502, net +1, time 0.858 [0.765, 0.944], 4 stops in both arms; with proof, share 0.519 against 0.492, net -1 against a floor of 1, time 0.889 [0.797, 0.964], 4 stops in both; codes 11 of 11 and 10 of 10 verified; no proof rejected; veripb's time `auto`/`def` 0.969 [0.898, 1.038] (`bench/reif/rr_checker.py` on the same outputs). One thing the summary did not show: with proof `auto` has NO solution at all on 4 held-out instances where `def` has one (hoist PU_2_8_1 and PU_2_8_4, portal small_3, orthorio challenge_03) and gains one (solbat sb_13_13_5_3). They are 4 of the 37 losses of the share. Without proof the first solution comes later there (hoist PU_2_8_1 96 s to 228 s, portal 57 s to 203 s).
+
+The guards of `bench/gap` were never in D-0315 (its instances are outside the held-out set), so they were run: release build of main `da098c24` (md5 `61668cea`), `BAGUETTE_PB_GATE=always` and `auto`, the 40 guards and 6 codes instances, 300 s, `bench/gap/run_gap.sh` (two passes of one mode at the same time, the runs of one instance adjacent), fataepyc-06, 2026-12-04 15:02 to 15:34 UTC.
+
+| | without proof | with proof |
+|---|---|---|
+| guards complete, `always` / `auto` | 39 / 39 | 37 / 35 |
+| guards lost under `auto` | roster-sickness large-4 (OPT in 84 s, then no proof of optimality in 300 s) | roster-sickness large-4, solbat sb_15_15_6_3 (a SAT answer in time under `always`, none under `auto`) |
+| guards gained | mario t_hard_5 | none |
+| more than 1.5 times slower, of those both complete | solbat sb_15_15_6_3 (x20, 1 344 conflicts to 22 132), soccer-computational 24_16_14_2 (x8), costas-array 14 (x2.3) | soccer-computational (x9.3), costas-array 14 (x3.1) |
+| more than 1.5 times faster | 4 | 0 |
+| codes | the same 4 of 6 complete | the same 4 of 6 |
+| proofs rejected | | 0 (road-cons 26 and nside EASY_200_50 reach the checker's 900 s in both arms) |
+
+Which half of `auto` costs what, one run of each (fataepyc-07, the same binary): on the three slow satisfaction guards the gate alone (`auto` with `BAGUETTE_PB_BUDGET=0`) gives `auto`'s trees node for node, and the budget alone (`always` with a budget of 2 000) gives `always`'s. On roster-sickness the budget alone reaches the limit and the gate alone proves the optimum in 150 s. The held-out set says the opposite on satisfaction problems: its 50 satisfaction instances are faster under `auto` (0.695 [0.475, 0.933] without proof, 0.763 with). The guards were chosen where `always` does well, so any change of the search tends to look like a loss there. But no guard may lose its answer (`bench/gap/README.md`, step 6), and the orchestrator chose to keep `always` (option B) and to measure each parameter as a factor first. Tables: `/cluster/arthur/baguette-results/defaults/d323/` and `.../defaults/gap/d323-*`.
+
+### 3. The factor campaign, started and stopped (WIP)
+
+Plan committed before the run (`2b01cc9d`, `bench/tuning/pb/README.md` "D-0323: the gate's parameters as factors", `fac_prep.sh`): ten arms (`always`, `auto`, the gate alone, the budget alone, thresholds one in two and seven in eight, floors one in 9 and one in 513, budgets 500 and 50 000), the 173 tuning instances, the 40 guards and 6 codes instances, and 4 watched held-out instances, 218 instances and 4 360 runs, with and without proof, release build of main `60bcc470` (md5 `961778fe`), fataepyc-06 from 15:21 UTC. `fac_table.py` reads it in counts of instances.
+
+**Stopped at 15:35 UTC** with 90 runs finished, on the orchestrator's instruction: the default search does not yet backjump to where the learned constraint allows (agent-cdcl, M19-config-T23, D-0328), so what PB learning, the gate that decides when to compute it and the rung reasons are worth would be measured on a search about to change. The 30 runs in flight were stopped by the campaign's own pidfiles (`stop_campaign.sh`, every process found by parentage from `all.jobs.pids`, 180 signalled, none left), their unfinished proofs deleted. Kept: `/cluster/arthur/baguette-results/defaults/fac/wip-stopped-out.tgz` (the 90 finished runs, the launch log, the stop log) and the job list. These runs are NOT a result: they are the first 90 of a list in md5 order and measure the search that will be replaced. **The campaign resumes from the start, on the new default's binary, once the backjump question is settled**, with `fac_prep.sh` unchanged (the job list names no binary).
+
+## D-0324  M11-complexity-T25: `BAGUETTE_REIF_REASON=rung` measured, then decided (WIP, paused)
+
+**Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). No default changed.
+
+The rule was written and committed before any held-out run (`d02a9d70`, `bench/reif/README.md` "D-0324"): D-0307's rule with `clr` (`BAGUETTE_REIF_REASON=rung`) against today's default and the default again as the floor, on the 219 held-out instances whose model the rung form changes, both modes, plus the guards and codes of `bench/gap` (none may lose its complete answer), 0 proofs rejected; verified answers, unverified complete answers and veripb's time reported beside it (`rr_checker.py`). Today's default there is main `60bcc470`, with `BAGUETTE_PB_GATE=always` (D-0323 section 2).
+
+The campaign (`rr_prep.sh`, 265 instances, 1 590 runs, release build md5 `961778fe`) ran on fataepyc-07 from 15:19 UTC, 26 at a time, cores 61 to 95, and was **stopped at 15:35 UTC** with 136 runs finished, for the reason D-0323 section 3 gives: the rung reasons change what is learned, and the search that uses what is learned is about to change. The 25 runs in flight were stopped by the campaign's own pidfiles (134 processes, found by parentage), their unfinished proofs deleted. Kept: `/cluster/arthur/baguette-results/defaults/rr/wip-stopped-out.tgz` and the job list. Not a result. **The campaign resumes from the start on the new default's binary once the backjump question is settled.** The rule's sentence that names the binary (main `60bcc470`, the gate `always`) is then rewritten, in a commit made before the new run.
