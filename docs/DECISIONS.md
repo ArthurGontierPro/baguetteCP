@@ -44645,25 +44645,25 @@ of the runs below is D-0321 section 5's (binary, node, tools, 300 s, both modes)
 **The base B** is the default after D-0321's verdict V1, that is `d` if the row stays `off` and `dr` if `cleared`
 became the default. A level below runs with the row as in B.
 
-**Study, the campaign `n2`**, on the 139 instances of `lists/study_all.ids`, launched after V1 is read.
+**Second amendment, 21:45 UTC, before any run of `n2` or `n3` and before any stage 2 run on the CDCL loop.** `n1` runs
+about two runs a minute, so a study that chooses the level and then a verdict would end in the morning. The level is
+now chosen by the principle instead of by a study, as stage 1's row is. `ef` includes `overload` and prunes more, with
+explanations PB analysis can read, so L = `ef`, and the verdict looks for its cost as D-0328's rule does. The study
+set keeps a role for information only.
 
-- Both modes: B, `ov` and `ef` (`BAGUETTE_CUMULATIVE=overload` and `ef`, the row as in B).
-- Without proof only, for D-0321's information: the one of `d` and `dr` that is not B, `p` and `pr`.
+**Information, the campaign `n2`**, on the 139 instances of `lists/study_all.ids`, after `n3` in the queue, without
+proof: B, `ef` (the row as in B), the one of `d` and `dr` that is not B, `p` and `pr` (D-0321's information). It
+decides nothing.
 
-(Amended before any run of `n2`, at 21:05 UTC. The first version also had `pe`, and `d`, `dr`, `p`, `pr` in both
-modes. The first 21 runs of `n1` took 14 minutes under 12 at once (a proved answer waits for its check in its slot),
-and at that pace the full list would have kept the node until the next morning. The verdict rule below is unchanged.)
+(The text this amendment replaces had a study `n2` choosing between `ov` and `ef` on the 139 instances, both modes,
+before the verdict. It is in the history of this file, commits `a02d11ac` and `44f5f2ee`.)
 
-The study chooses ONE level L. Among `ov` and `ef` it takes the one whose smaller best-objective share against B over
-the two modes is higher, on a tie the one with more net complete answers against B summed over the two modes, and
-then `ef`. The choice is committed here with the study table's path before the verdict campaign is launched.
-
-**Verdict, the campaign `n3`**, on the 42 held-out instances and the 9 guards of D-0321 section 5, both modes,
-300 s. Arms B, `Bb` (B again, the floor), L, and the other level for information. D-0328's rule as D-0321 section 5
+**Verdict, the campaign `n3`**, launched first once V1 is read, on the 42 held-out instances and the 9 guards of
+D-0321 section 5, both modes, 300 s. Arms B, `Bb` (B again, the floor), L = `ef`, and `ov` for information. D-0328's rule as D-0321 section 5
 states it, with X = L, BASE = B, FLOOR = `Bb`, and (iv) on the guards. If L is not out, `BAGUETTE_CUMULATIVE=L`
 becomes the default in its own commit.
 
-## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, nothing implemented
+## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, the derivation checked by VeriPB on a prototype outside the solver
 
 **Status**: DESIGN, with the derivation of section 4 checked by VeriPB on a prototype outside the solver (section 8;
 agent-cumul2, 2026-12-04). No solver code, no switch. At the takeover stage 3 consisted of one cross-session
