@@ -860,6 +860,9 @@ clause as its degree-1 case.
 Gate 186 (fresh clone `baguette-gate-20261204d`, main `31ddc762`, the start-of-proof hook): `make check` green, the 317
 test models' artefacts byte-identical to gate 185's binary, both diff lanes equal (393 of 393, debug 377 of 377),
 scaling ok.
+Gate 187 (fresh clone `baguette-gate-20261204e`, main `df74db16`, D-0328/D-0330: the loop is the free search's default):
+`make check` green, the 317 test models' artefacts (fixed search) byte-identical to gate 186's binary, both diff lanes
+equal the references re-recorded for the new default (393 of 393, debug 377 of 377), scaling ok. Binary md5 60d9cc2c.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
