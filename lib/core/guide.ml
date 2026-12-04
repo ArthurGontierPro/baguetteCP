@@ -143,10 +143,11 @@ type tune = {
   bandit : int; (* (d) the weight follows the gains of each kind; floor 2^-bandit *)
   nbphase : int; (* 1: the incumbent's value is taken inside a window only *)
   cpsat : int; (* 1: the fraction moves by CP-SAT's factor instead of 0.05 *)
+  once : int; (* 1: the [stall] gate holds only until it first lets a window open *)
 }
 
 let tune =
-  let d = { stall = 0; small = 0; decay = 0; bandit = 0; nbphase = 0; cpsat = 0 } in
+  let d = { stall = 0; small = 0; decay = 0; bandit = 0; nbphase = 0; cpsat = 0; once = 0 } in
   match Sys.getenv_opt "BAGUETTE_LNS_TUNE" with
   | None | Some "" -> d
   | Some s ->
@@ -159,6 +160,7 @@ let tune =
           | [ "bandit"; v ] -> { d with bandit = int_of_string v }
           | [ "nbphase"; v ] -> { d with nbphase = int_of_string v }
           | [ "cpsat"; v ] -> { d with cpsat = int_of_string v }
+          | [ "once"; v ] -> { d with once = int_of_string v }
           | _ ->
               prerr_endline ("baguette: BAGUETTE_LNS_TUNE: bad item " ^ kv);
               exit 2)
@@ -259,6 +261,7 @@ type t = {
   mutable exhausted_now : bool;
   (* D-0320 *)
   mutable stall_runs : int; (* free runs in a row without an improvement *)
+  mutable started : bool; (* the stall gate let a window open once *)
   mutable run_improved : bool; (* the free run under way improved the incumbent *)
   mutable win_open : bool; (* a window is open *)
   mutable win_improved : bool; (* a neighbourhood of the open window improved *)
@@ -304,6 +307,7 @@ let create ?obj mode n =
     improved_now = false;
     exhausted_now = false;
     stall_runs = 0;
+    started = false;
     run_improved = false;
     win_open = false;
     win_improved = false;
@@ -496,8 +500,10 @@ let on_restart t ~luby =
       let budget =
         float_of_int (if t.mode = Lns2 then budget2 () else Stdlib.min 1 !unit)
       in
-      if t.stall_runs < tune.stall then t.diag.d_win_skip <- t.diag.d_win_skip + 1
+      if t.stall_runs < tune.stall && not (tune.once = 1 && t.started) then
+        t.diag.d_win_skip <- t.diag.d_win_skip + 1
       else (
+        t.started <- true;
         t.credit <- t.credit +. quota;
         if t.weight >= 1.0 || t.credit >= budget then (
           t.window_left <- int_of_float t.credit;
