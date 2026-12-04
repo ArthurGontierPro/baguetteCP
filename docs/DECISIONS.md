@@ -44271,3 +44271,55 @@ least -|net(`Lb`)| with a best-objective share on the optimisation instances nei
 + 0.05; (c) the 95 % interval of its time ratio where both complete does not lie entirely above 1. When several pass,
 the one with the larger net in the proof mode. Each lost complete answer of the chosen one is listed with its
 explanation. The change goes in its own commit; reverting it is that commit.
+
+### 5. The held-out campaign of the jump (e1), and the decision
+
+Campaign `/scratch/arthur/cdcl/e1`, 2 400 runs, 2026-12-04 17:24 to 20:17 UTC, binary `main-E1` (md5 36066a91), up
+to 64 at once on fataepyc-06 (load 15 to 82 on 192 cores); results copied to
+`/cluster/arthur/baguette-results/cdcl-pb/` (`e1-analysis.txt`, `e1/out-noproofs.tgz`). Proofs checked by veripb on
+every complete answer; none rejected.
+
+| | D (today) | Db (again: noise) | L (the loop) |
+|---|---|---|---|
+| complete, without proof | 111 | 111 | 111 (gained 7, lost 7) |
+| complete and verified, with proof | 93 | 92 | 95 (gained 11, lost 9) |
+| time where both complete, geometric mean (95 % interval) | 1 | 0.987, 0.994 | 0.877 [0.758, 1.022] without, 0.963 [0.834, 1.110] with |
+| optimisation instances neither completes: L better / worse | | 18 / 12, 8 / 18 | 48 / 81 without (share 0.428), 44 / 95 with (0.390) |
+| median decisions per conflict, trail entries undone per conflict | 2.1, 0 | 2.1, 0 | 3.0, 157 |
+
+Lost without proof: solbat sb_13_13_5_1, cargo challenge10, on-call-rostering 10s-50d, ma-path-finding g24_p10_a05,
+network_50 (two instances). Lost with proof: the same less ma-path-finding and network toy, plus
+rotating-workforce Example1242, p1f-pjs 10, pentominoes 05, is BnMUR3YMRk, mondoku 12-12-8. Gained with proof:
+pentominoes 07, solbat 13_13_5_3, mario easy_4, nmseq 99, nonogram dom_10, pentominoes-int 04 and 07, p1f 15,
+filters ewf_1_2, maximum-dag 25_06, stable-goods s-d6.
+
+What the losses are made of (examined on three, PLAN-AUTONOME findings of 18:10 and 18:30): the RE-DESCENT after
+long jumps (network_50: jumps of up to 940 levels, 150 decisions a conflict, the model's propagation paid again at
+every level) and the STRATEGIES chosen on dfs (network_50 and mondoku are solved by the loop without restarts or with
+the annotation's order alone; on-call-rostering is not explained). None is a bug: every assertion checked held
+(`asserting` 614/614 on network_50), no proof was rejected.
+
+**The rule of section 3 is met** (no rejected proof, no loss revealing a bug), so the loop becomes the free search's
+default: D-0330 records the decision. Its cost, stated with it: the best objectives on the optimisation instances
+neither search completes are worse under the loop (share 0.43 and 0.39), which will weigh on a Challenge score. The
+two suspects are the strategies tuned on dfs (D-0329 measures them on the loop) and the lns2 guide, whose 30-conflict
+neighbourhoods were tuned on dfs (M19-config-T20, relaunched on the new default).
+
+## D-0330  [AUTONOME] M19-config-T23: the CDCL loop becomes the free search's default, by D-0328's rule, with its cost on the incumbents stated
+
+**Status**: DECIDED (the orchestrator, autonomous mission of 2026-12-04), default commit `67cd1d6a`, references
+re-recorded in `5649d80a`, on `wave171-cdcl`; merged after gate 187.
+
+Context: D-0328 sections 1 to 5. Options: (a) the loop by default, as D-0328's rule written before the runs says;
+(b) keep `dfs` until the re-descent and the strategies are fixed. Consequences on the 400 held-out instances: (a)
+complete answers equal without proof (111) and +2 verified with proof (95 against 93), faster where both complete,
+worse best objectives on unfinished optimisation instances (share 0.43 / 0.39); (b) every later measurement of
+learning keeps being taken on a search where learned constraints barely steer, which is what the user stopped on
+2026-12-04 ("Il ne sert à rien de mesurer la gate PB si le backjump n'est pas fixé").
+
+Choice: (a). Why: the rule was written before the runs and is met; changing it after reading the results would be
+choosing the outcome; the user's direction is the jump; and the incumbent cost has two named suspects that are
+measured next on the new default (D-0329, M19-config-T20). The fixed search keeps `dfs` (`--fixed-search`), and
+`--no-cdcl` (or `BAGUETTE_CDCL=0`) gives the free search as it was, byte for byte.
+
+Revert: `git revert 67cd1d6a 5649d80a` (the default and the re-recorded references), nothing else depends on them.
