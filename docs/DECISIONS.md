@@ -44394,14 +44394,20 @@ accessors that assume a bound), a second learned-clause propagator beside `Learn
 carried as an `Eq` whose owner holds the range (`Lit.interval_parts`); a default change would make it a fourth `Lit`
 constructor. The bits encoding never gets a `Differs` (`Reason.cite_hole`), so its holes stay folded.
 
-### 3. Checks (binary `58a5ea8e`, dev build, md5 88d656e2)
+### 3. Checks (binary `c8cdd936`, dev build, md5 c51051a7)
 
 `scripts/run_model_tests.sh` 320 of 320 and `scripts/free_model_tests.sh` 317 of 317 under each of the four settings,
-every proof verified, and the same again under `BAGUETTE_DEBUG=1`. Three defects found on the way and fixed: a window
-removal at a bound needs that bound as a fact (`nvalue_unsat --bits-above none` and `argsort_opt` free, rejected
-proofs under `intervals`, `bad465bf`); `Value_clause` declared BOUNDS, so the engine's trigger mask did not wake it on
-the interior hole that made it unit (BAGUETTE_DEBUG's seed check on five models under `values` and `intervals`,
-`58a5ea8e`: it now declares CHECKING). Unit tests: test_clause (h) for `Value_clause`, test_learn for `to_intervals`.
+every proof verified, and the same again under `BAGUETTE_DEBUG=1`. Under `bounds` the release binary writes the same
+stdout, `.opb` and `.pbp` as main's gate-187 binary (`main-DEF2`, md5 60d9cc2c) on the 317 test models under both
+searches (634 runs, 0 differing; binary `58a5ea8e`, whose difference with `c8cdd936` is inside `Value_clause`, which
+`bounds` never builds). Four defects found on the way and fixed: a window removal at a bound needs that bound as a fact
+(`nvalue_unsat --bits-above none` and `argsort_opt` free, rejected proofs under `intervals`, `bad465bf`);
+`Value_clause` declared BOUNDS, so the engine's trigger mask did not wake it on the interior hole that made it unit
+(BAGUETTE_DEBUG's seed check on five models, `58a5ea8e`: it now declares CHECKING); and its first draft scanned the
+whole clause on every run, 40 % of a chessboard4 run under `values` in a profile (`c8cdd936`: a run returns at once
+while both watches are non-false; on chessboard4 over 30 s, 6.45 M instructions a conflict under `values` and 6.51 M
+under `intervals` against 6.03 M under `bounds`, where the draft took 9.73 M). Unit tests: test_clause (h) for
+`Value_clause`, test_learn for `to_intervals`.
 
 ### 4. Pilots, taken before the rule and not evidence
 
@@ -44414,9 +44420,9 @@ open_stacks wbp_20_20_1 at 120 s without proof: `bounds` and `values` unfinished
 
 ### 5. The campaigns, and the rule (written before their runs)
 
-Binary `main-holes-58a5ea8e` (release profile, md5 e29f6233, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
+Binary `main-holes-c8cdd936` (release profile, md5 4aed1e63, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
 `--max-heap-mb 8192`, own `MemoryMax=32G` scope, veripb 3.0.2 on every complete answer with proof, 3 600 s,
-`MemoryMax=64G`), campaign directory `/scratch/arthur/cdcl/holes1`, at most 12 runs at once while campaign s1 runs and
+`MemoryMax=64G`), campaign directory `/scratch/arthur/cdcl/holes2` (a first launch in `holes1` with binary `58a5ea8e` was stopped after 24 runs when the profile above showed the draft propagator's cost; its runs are not used), at most 12 runs at once while campaign s1 runs and
 30 afterwards. The search is the default (the loop, D-0330) unless an arm says `--fixed-search`. Nothing else changes.
 
 Campaign A, the instances that motivated the change (`bench/holes/accept.lst`, 17: three black-hole, three
