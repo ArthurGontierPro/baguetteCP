@@ -44109,40 +44109,20 @@ Both references were re-recorded in commit `b7fa58ff`, after the default's own c
 
 ### 13. Checks, what was touched outside the brief's files, and what is left
 
-In the worktree at `b7fa58ff` (main is merged in at `964701c5`, so D-0317 to D-0319 are in), under the final default, dev binary md5 `762cd21c25511f3197dc75c01d1d6100`, 2026-12-04:
+In the worktree at `71f1f5c8` (main `80154e95` merged in, D-0315 and D-0317 to D-0319 with it), under the final default, dev binary md5 `57c6f26088db6bc4bf67287eeecd7391`, 2026-12-04. The same checks had passed at `b7fa58ff`, before that last merge, on binary `762cd21c`:
 
 | check | verdict |
 |---|---|
 | `scripts/check_fmt.sh` | clean |
 | `scripts/check_test_widths.py` | no wide declared domain |
-| `dune runtest --root . --force` under `ulimit -v 4000000` | 6 669 ok, 0 FAIL |
-| `scripts/run_model_tests.sh` | passed (311 models, the new `pb_parity_hamming8_unsat` among them) |
-| `scripts/free_model_tests.sh` | passed |
-| `scripts/check_determinism.sh` | 8 runs identical under two GC settings |
-| `scripts/diff_lane.sh --tier all` | 393 of 393 runs equal the reference |
-| `scripts/diff_lane.sh --tier all --debug` | 377 of 377 runs equal the reference |
-| `scripts/scaling_lane.sh` | every line within its threshold |
-
-The commit after it holds this paragraph only. Under
-`auto` as a trial default (a build in its own directory, not committed): the unit suite passes unchanged (6 639 ok
-before the merge), both lanes run to the end with no invariant raised under `BAGUETTE_DEBUG`, 225 of 393 runs differ
-from the reference, 137 of them by the `pb-whys` counter alone.
-
-### 12. Reverting
-
-Nothing changes with the switches unset. To remove the switches and their tests: `c9e1d9a3`, `67fdf112`, `207eb8a4`,
-`49a6c8ad`, `9d1ea751` (the usage line), `2bfd4c47`. The three implementation changes are `e3008803` (the one read of
-a row, `Reduce`'s postcondition) and `d8e4522d` (`Ladder.lift`), each with the form it replaces kept beside it as the
-reference BAGUETTE_DEBUG compares it with. The counters are `3ae644ca`. `bench/tuning/pb/`, the model
-`test/models/pb_parity_hamming8_unsat.fzn` and this record are the other commits of the branch.
-| `dune runtest --root . --force` under `ulimit -v 4000000` | rc 0, 6 782 ok lines, 0 FAIL. The same suite passed whole under `BAGUETTE_REIF_ROWS=clauses` and under the old default before the default changed |
-| `scripts/run_model_tests.sh` | rc 0, 319 PASS, 0 FAIL (the six `reif_rung_*` models among them, on both encodings) |
+| `dune runtest --root . --force` under `ulimit -v 4000000` | rc 0, 6 812 ok lines, 0 FAIL. The same suite passed whole under `BAGUETTE_REIF_ROWS=clauses` and under the old default before the default changed |
+| `scripts/run_model_tests.sh` | rc 0, 320 PASS, 0 FAIL (the six `reif_rung_*` models among them, on both encodings) |
 | `scripts/free_model_tests.sh` | rc 0, 0 FAIL |
 | `scripts/check_determinism.sh` | 8 real-instance runs, `.opb`, `.pbp` and stdout identical under two GC settings |
 | `scripts/run_scp_tests.sh` | 25 passed, 0 failed |
 | `scripts/diff_lane.sh --tier all` | 393 of 393 equal to the re-recorded reference |
 | `scripts/diff_lane.sh --tier all --debug` | 377 of 377 equal to the re-recorded reference |
-| `scripts/e2e_lane.sh` | PASS: chain 281 VERIFIED of 316 (35 outside the translator), 272 VERIFIED with the `--e2e` prefix (which keeps the big-M rows), controls 41 of 41 and 42 of 42 refused as expected |
+| `scripts/e2e_lane.sh` | PASS: chain 282 VERIFIED of 317 (35 outside the translator), 273 VERIFIED with the `--e2e` prefix (which keeps the big-M rows), controls 41 of 41 and 42 of 42 refused as expected |
 
 `test_d0314_rung_form` (143 checks in `test_prop.ml`) runs the three settings whatever the default is, so the big-M form stays covered now that it is no longer the default. No test was changed to pass.
 
