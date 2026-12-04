@@ -1163,6 +1163,9 @@ let quick_quiet store t w =
   done;
   if !sum >= target then (
     t.scan.f1 <- !first;
+    (* The slack is not known here, only bounded: BAGUETTE_PB_WAKE=slack's [settle] must
+       not read the last [pass]'s, so [max_open] says "unknown" (D-0300's I-P7 test). *)
+    scratch.max_open <- max_int;
     true)
   else false
 
