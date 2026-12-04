@@ -25,6 +25,7 @@ of it to every session and stopping at a broken line before it even reached the 
 | M25-gap-T4 (D-0325: a removed value in a reason, the value literal `x != v` against interval literals, prototypes measured side by side) | lib/core/reason.ml, analysis.ml, learn.ml, learned.ml, clause.ml, trace.ml, justify.ml, lib/proof/encoding.ml and lit.ml (literal definitions only, behind a switch), test/unit/, test/models/, bench/holes/ (new), docs/DECISIONS.md, docs/ROADMAP.md (the T4 row); NOT pb_analysis.ml (agent-defaults), cumulative.ml (agent-cumul), guide.ml (agent-lns) | agent-holes (worktree /scratch/arthur/wt-holes, wave169-holes) | 2026-12-04 |
 | M21-memory-T5 (D-0326: the OCaml runtime's parameters by measurement) | bin/main.ml (a `Gc.set` at start-up only), bench/gc/ (new), docs/DECISIONS.md, docs/ROADMAP.md (the T5 row), README.md (one line if the default changes) | agent-gc (worktree /scratch/arthur/wt-gc, wave170-gc) | 2026-12-04 |
 | M19-config-T23 (D-0328: the backjump of the learned constraint as the default search, `--cdcl` measured against today's default; the user, 2026-12-04: computing an explanation and not jumping back as far as it allows is theoretically wrong) | lib/core/search.ml (the CDCL loop and the default's one line; agent-lns holds the guide's hooks, coordinate through Cross-session requests), bin/main.ml (usage lines of --cdcl and --chrono only), bench/tuning/cdcl/ (new), bench/diff/reference (re-record commit only), docs/SPEC.md 3.4 (the default search's sentence), docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | agent-cdcl (worktree /scratch/arthur/wt-cdcl, wave171-cdcl) | 2026-12-04 |
+| M19-config-T23 continued with the user (D-0328): one PB conflict analysis that reads every reason (an explanation's inequality, a clause as degree 1), one learned PB constraint per conflict, the search jumps to the highest level where it forces something (the user, 2026-12-04). Takes over agent-cdcl's branch, and pb_analysis.ml from agent-defaults (paused) | lib/core/pb_analysis.ml, lib/core/search.ml (the CDCL loop and the learning path; the guide's hooks stay agent-lns's), lib/core/learn.ml, lib/core/reduce.ml, lib/core/trace.ml (a trace line's id only), test/unit/, docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | orchestrator baguette-92 (worktree /scratch/arthur/wt-cdcl171, wave171-cdcl) | 2026-12-04 |
 
 ## Cross-session requests
 
@@ -843,6 +844,17 @@ section 1. Shares are inclusive, of the whole run.
 | M19-config-T18 and T19: `BAGUETTE_OPT=lns2` as the default (D-0312), the proof of a SAT answer reduced to its solution (D-0313) | agent-default (`wave161-default`, not merged) | 2026-12-03 | **D-0312.** `Guide.default_mode = Lns2` in `dc86a140`; `off` is the old search byte for byte (33 of 33 optimisation test models; diff lanes 393 and 377 equal the old reference under it). Lanes re-recorded in `868e500a` (54 of 393 runs moved, all optimisation, in the five configurations that restart). **D-0313.** `981c50f8`: a satisfaction run that ends on a solution cuts its proof back to the header and `sol` (one `ftruncate`), `BAGUETTE_SAT_PROOF=full` keeps every line. D-0311's 13 answers: 13 verified in 14 s together, 77.5 GB to 71 MB; held-out: 22 SAT verified where 20 were; flipped solution refused 38 of 38; 0 rejected. Diff lanes equal, not re-recorded. Each default change is one commit, revertible alone |
 
 ## Handoff notes
+
+### 2026-12-04 16:30 (orchestrator): PAUSED, every agent stopped at 15:40, and why
+
+The default search (`dfs`) learns a clause but goes back one level, so learned constraints barely steer it. Every
+measurement of learning since D-0219 (PB analysis and its gate, minimisation, retention, the PB wake, the lns2 guide,
+the reasons) was taken on that search and is to be redone once the search jumps (the list is in the orchestrator's
+report of 2026-12-04, and CLAUDE.md "A number holds in the context it was measured in"). Paused with a WIP commit on
+their branches: agent-lns (`wave166-lns`), agent-cumul (`wave167-cumul`), agent-defaults (`wave168-defaults`, its
+campaigns discarded), agent-holes (`wave169-holes`, WIP may not build), agent-gc (`wave170-gc`), agent-cdcl
+(`wave171-cdcl`, taken over by the orchestrator with the user). Direction set by the user: everything in PB, the
+clause as its degree-1 case.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
