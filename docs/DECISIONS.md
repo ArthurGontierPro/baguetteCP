@@ -44137,3 +44137,68 @@ In the worktree at `71f1f5c8` (main `80154e95` merged in, D-0315 and D-0317 to D
 - The rung reasons on the held-out set (section 10).
 - The sign and ladder Booleans of the arithmetic family keep their big-M rows (section 2). Moving them needs the test that pins `arith_div_zero_unsat`'s refutation to an arithmetic row to be restated by its owner.
 - A Challenge series after this merge (the encoding changed on purpose), which regenerates the README's performance table.
+
+## D-0328  M19-config-T23: the search jumps back as far as the learned constraint allows (the CDCL loop of D-0219 as the free search's default), and one PB conflict analysis over every reason behind `BAGUETTE_PB_ONLY`
+
+**Status**: IN PROGRESS (the orchestrator, autonomous mission of 2026-12-04, `docs/PLAN-AUTONOME.md`; branch
+`wave171-cdcl`, taken over from agent-cdcl). Sections 1 to 3 are written before the held-out runs; the results and the
+decision follow them.
+
+### 1. Why
+
+The user, 2026-12-04: computing an explanation and not jumping back as far as it allows is theoretically wrong, and the
+default search did exactly that. `dfs` learns the 1UIP clause and then goes back ONE level (the decision closure names
+the conflict level almost always, D-0219 section 1), so the learned constraint never chooses where the search goes.
+D-0219 kept `dfs` after losses measured under the FIXED search, where the order re-takes every undone decision; D-0224
+measured the loop under `-f` on the tuning set as a tie and asked for the full series, which D-0259 never ran; D-0292
+had the loop ahead on 80 instances (44 against 39 complete without proof, 32 against 30 verified). Every measurement of
+learning since then was taken on `dfs` (the list: WORKLOG, the `PAUSED` note of 2026-12-04).
+
+The user's direction of the same day: everything in PB. One conflict analysis, the PB one, one learned PB constraint per
+conflict, the clause as its degree-1 case; the search jumps to the highest level where that constraint propagates.
+
+### 2. What is built (switches, off by default)
+
+- `BAGUETTE_PB_ONLY=on`, under `--cdcl` only (`Search.config.pb_only`). Every reason enters PB analysis as a PB
+  constraint: the propagator's model row when it has one and its reduction succeeds; otherwise the clause "the entry's
+  facts (with the facts of the removers of the holes it settled over) imply the pivot", written as a `rup` at the
+  conflict level and cited by id (`Search.pb_entry_clause`); a rung weaker than its entry's bound through the ladder
+  clause `pivot \/ ~bound` (`Pb_analysis.is_bound_claim`), which also lets the analysis resolve the rungs a DECISION
+  falsified onto the decision literal; the conflict without a row from the clause of its facts. A clause reason is read
+  just after its entry (`prepare ~clause:true`). The slack is the true one (a literal nothing falsifies counts in it;
+  the default `BAGUETTE_PB_SLACK=level0` reads it as falsified at level 0, which makes every row look conflicting at
+  every level, D-0315 section 7). The row is the conflict's only learned constraint: own LBD (the decision levels of
+  its falsified literals), runtime instance, the I-X11 hold, its literals bumped (the clause path bumps the clause's).
+  The loop jumps to `pb_row_jump`'s level. The clause walk runs only when the analysis gives no row, the row's
+  instance is declined, or its jump level cannot be computed, and those are counted (`pb_nojump`, `pb_declined`).
+- `Pb.grouped_quiet` (no switch, same answers): a wake of a learned PB row with groups first asks, with one domain read
+  per variable and two binary searches, whether its pass would do nothing.
+
+Checked: the 317 free-search model tests with every proof VERIFIED under `--cdcl BAGUETTE_PB_ONLY=on` at steps A and B
+(binaries `main-A4`, `main-B1` in `/scratch/arthur/cdcl/pbonly/`); a `BAGUETTE_DEBUG` run of QR48 under the switch,
+UNSAT, no check failed.
+
+### 3. The measurement of the jump, and its rule, written before the runs
+
+The cost of the single PB analysis is not yet competitive (section 5 of this record will give the numbers: on a probe
+of 40 held-out instances at 120 s it completes 6 where `dfs` completes 10), so the two changes are decided apart. The
+jump comes first, as the user asked ("the backjump comes first"): the CDCL loop as it is, which learns the 1UIP clause
+(with the PB row beside it) and jumps to the clause's asserting level.
+
+Campaign: the 400 held-out instances (`bench/tuning/heldout.lst`, flattened in `/scratch/arthur/cdcl/fzn/heldout`),
+binary `main-E1` (md5 `36066a91`, commit `cf222a11`), 300 s, `--max-heap-mb 8192`, each run in its own
+`MemoryMax=32G` scope; both modes, without proof and with proof (veripb 3.0.2 `d5644ca4` on every complete answer, 3 600
+s, `MemoryMax=64G`). Arms: `D` (today's default: the free search, `dfs`), `Db` (the same again: the noise), `L`
+(`--cdcl`). Nothing else changes (lns2, Luby restarts on 100 conflicts, phase saving, the PB gate off, as they are).
+
+The rule. The jump is the design and the measurement looks for bugs and costs: `L` becomes the free search's default
+UNLESS a proof is rejected, or a complete answer that `D` and `Db` both have and `L` lacks, or a resource stop of `L`,
+reveals a bug (then it is fixed and the campaign run again). Every such lost answer, and every instance where `L`'s best
+objective at the stop is worse when `D` and `Db` agree, is listed in this record with its explanation. Reported beside:
+complete answers (verified with proof) per arm and mode, net against `D` with the floor |net(`Db`)|, the time ratio
+where both complete (geometric mean, 95 % bootstrap interval), the best-objective share on the optimisation instances
+neither completes (ties a half) against `Db`'s, resource stops. The parameters tuned on `dfs` (the guide's 30
+conflicts, the Luby unit of 100, Chuffed's) are not touched here; they are measured again on the new default next.
+
+The default change goes in its own commit; the diff lanes are re-recorded in their own commit; a fresh-clone gate runs
+before the merge. Revert: the default commit alone (the switch stays, `--cdcl` off gives `dfs` back byte for byte).
