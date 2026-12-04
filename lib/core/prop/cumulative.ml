@@ -584,18 +584,18 @@ let push_facts ~time ~halls ~y ~lower =
    push's own (I-X6), and the store is asked for the trail's length and the entry's
    variable, to refuse a question about a pruning this instance did not record. *)
 
-(* BAGUETTE_CUMULATIVE_ROW=cleared|raw|off (D-0321). [cleared], the default, is the row
-   described above. [raw] hands the capacity row as the .opb holds it, and [off] no row
-   (every conflict through this family is learned as a clause, the behaviour before
-   D-0321); both are measurement arms, kept so that the choice can be measured again. *)
+(* BAGUETTE_CUMULATIVE_ROW=cleared|raw|off (D-0321). [cleared] is the row described
+   above. [raw] hands the capacity row as the .opb holds it, and [off] no row (every
+   conflict through this family is learned as a clause, the behaviour before D-0321).
+   The default is [off] until D-0321's verdict. *)
 type row_setting = Cleared | Raw | No_row
 
 let row_setting =
   ref
     (match Sys.getenv_opt "BAGUETTE_CUMULATIVE_ROW" with
-    | None | Some "cleared" -> Cleared
+    | Some "cleared" -> Cleared
     | Some "raw" -> Raw
-    | Some "off" -> No_row
+    | None | Some "off" -> No_row
     | Some v ->
         Printf.eprintf "baguette: BAGUETTE_CUMULATIVE_ROW=%S is not a setting.\n%!" v;
         exit 2)

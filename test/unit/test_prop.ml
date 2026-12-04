@@ -8185,6 +8185,8 @@ let test_cumulative_timetable_fixpoint () =
    The counts at the end keep it from passing on nothing. *)
 let test_cumulative_pb_row () =
   let module Learned = Baguette_core.Learned in
+  let default = !Cumulative.row_setting in
+  Cumulative.row_setting := Cumulative.Cleared;
   let rng = Random.State.make [| 9601 |] in
   let unsound = ref 0 and weak = ref 0 and drift = ref 0 and missing = ref 0 in
   let pushes = ref 0 and walked = ref 0 and overloads = ref 0 and above_one = ref 0 in
@@ -8311,7 +8313,8 @@ let test_cumulative_pb_row () =
        "D-0321: not vacuous (%d pushes, %d of them asked one rung inside, %d overloads, \
         %d rows of degree above 1)"
        !pushes !walked !overloads !above_one)
-    (!pushes > 100 && !walked > 10 && !overloads > 10 && !above_one > 0)
+    (!pushes > 100 && !walked > 10 && !overloads > 10 && !above_one > 0);
+  Cumulative.row_setting := default
 
 (* End to end with search, proof and checker. [order] is an input-order phase over the
    variables as listed; the value choice is the scene's. Returns what [run_veripb]

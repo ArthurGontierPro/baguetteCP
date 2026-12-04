@@ -4,7 +4,8 @@
 % apart, so the model is refuted under search. At each node the three linear rows make
 % the second group compulsory together, the time-table finds a point overloaded by TWO
 % units, and the conflict's row (the capacity row of that point, degree 2 and more) is
-% what PB analysis resolves from: the learned rows have a degree above 1 with
+% what PB analysis resolves from under BAGUETTE_CUMULATIVE_ROW=cleared: the learned rows
+% have a degree above 1 with
 % coefficients below it, which no clause says. test/unit/test_learn.ml reads them.
 var 0..2: u1 :: output_var;
 var 0..2: u2 :: output_var;

@@ -2575,6 +2575,9 @@ let test_d0321_cumulative_rows () =
          (fun f -> contains ~needle:"cumulative" f)
          (Search.stats_pb_fallbacks r.r_stats))
   in
+  (* The setting is made here, so the test says the same whatever the default is. *)
+  let default = !Cumulative.row_setting in
+  Cumulative.row_setting := Cumulative.Cleared;
   let r, dir, opb, pbp = run ~annotated:true cumul_src in
   let rows = Search.stats_pb_rows r.r_stats in
   check "D-0321: the five-task model is refuted" (r.r_outcome = Search.Unsat);
@@ -2628,7 +2631,8 @@ let test_d0321_cumulative_rows () =
        (List.length above_clause) (List.length rows))
     (above_clause <> []);
   expect_accepted ~title:"D-0321: the two-unit overload" ~dir ~opb ~pbp;
-  cleanup dir [ opb; pbp ]
+  cleanup dir [ opb; pbp ];
+  Cumulative.row_setting := default
 
 let () =
   test_minimise_pure ();

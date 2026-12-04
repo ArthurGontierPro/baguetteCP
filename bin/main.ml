@@ -540,7 +540,7 @@ let usage () =
      lib/core/pb_analysis.ml)";
   prerr_endline
     "  BAGUETTE_CUMULATIVE_ROW=cleared|raw|off  the row cumulative hands to PB conflict \
-     analysis (D-0321). Default cleared; off is a clause for every conflict through it";
+     analysis (D-0321). Default off: a clause for every conflict through it";
   prerr_endline
     "  BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo  the .opb rows of an all_different: one";
   prerr_endline
