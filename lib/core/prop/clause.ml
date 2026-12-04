@@ -708,7 +708,8 @@ end
        both settings); for [~x_eq_v] or [~x_in_a_b] the two bounds x >= a and x <= b;
      - forcing ([force]): [x_eq_v] FIXES x at v; [x_in_a_b] moves each bound that lies
        outside a..b; [~x_eq_v] and [~x_in_a_b] remove v or a..b, as a bound move when
-       the range touches a bound and as interior holes otherwise (one entry,
+       the range touches a bound (with that bound as one more fact: x >= a and
+       ~x_in_a_b give x >= b + 1) and as interior holes otherwise (one entry,
        [Store.remove_interior]);
      - the justification is the clause itself, as [Pb]'s at degree 1: every other literal
        is false, so the clause on the page is the `rup` that unit-propagates the claim
@@ -916,8 +917,19 @@ module Value_clause = struct
             | Store.Unchanged -> r1
             | r2 -> r2))
     | (K_eq | K_in), false -> (
-        if a <= Domain.lo d then lo_to (b + 1)
-        else if b >= Domain.hi d then hi_to (a - 1)
+        (* At a bound the removal is a bound move, and its line needs that bound as one
+           more fact: x >= a and ~x_in_a_b give x >= b + 1, ~x_in_a_b alone does not. *)
+        let with_bound f c = Reason.because ~concludes:(Some c) (f :: facts) t.expl in
+        if a <= Domain.lo d then
+          Store.set_lo store x (b + 1)
+            (with_bound
+               (Reason.at_least ~name ~decl:dl a)
+               (Reason.at_least ~name ~decl:dl (b + 1)))
+        else if b >= Domain.hi d then
+          Store.set_hi store x (a - 1)
+            (with_bound
+               (Reason.at_most ~name ~decl:dh b)
+               (Reason.at_most ~name ~decl:dh (a - 1)))
         else
           let vs = List.filter (Domain.mem d) (List.init (b - a + 1) (fun k -> a + k)) in
           match vs with
