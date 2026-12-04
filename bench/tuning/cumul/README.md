@@ -13,15 +13,20 @@ run pinned to its own core, off cores 84 to 95. Tables, lists, binaries and thei
   (one worker per core, detached, `pool.pid`, stopped by a `STOP` file) and one run (own scope
   `MemoryMax=32G`, `BAGUETTE_DIAG=1`, veripb on every complete answer with proof under `MemoryMax=64G`, the
   proof deleted once checked, kept and `ALARM` written when REJECTED).
+- `mkjobs2.py`: the same with arms that carry their own flags (`--fixed-search`) and their own modes, for the
+  factor campaigns. A list can be extended and the pool started again on the same directory, since `job.sh`
+  skips a run already done.
+- `candidates.py`: the Challenge instances outside the held-out set whose model names `cumulative`,
+  `disjunctive` or `diffn`, the ones `flatten.sh` then flattens.
 - `table.py`: complete answers, conflicts, time, proof size, checker time and the share of PB analyses that
   learn a row, per arm.
 - The verdict tables are made by `bench/tuning/pb/analyse.py` (D-0307's measures and rule).
 
 ## The sets
 
-- **study** (`lists/study.ids`): the instances of the scheduling families of `bench/gap/gap.tsv` and of the
-  tuning set (`bench/tuning/set.lst`) whose flattened file calls `baguette_cumulative`, the held-out
-  instances removed. Used to look and to choose.
+- **study** (`lists/study.ids`, 35): the instances of the scheduling families of `bench/gap/gap.tsv` and of
+  the tuning set (`bench/tuning/set.lst`) whose flattened file calls `baguette_cumulative`, the held-out
+  instances removed. Replaced on 2026-12-04 by `lists/study_all.ids` (the factor study below).
 - **verdict** (`lists/heldout_cumul.ids`): the 42 instances of `bench/tuning/heldout.lst` whose flattened file
   (D-0267's, `/scratch/arthur/compare2/fzn`) calls `baguette_cumulative`. The other 358 hold no cumulative
   instance, so no setting of this task reaches them.
@@ -48,40 +53,49 @@ guard instance complete under `off` (verified, with proof) is complete under `ro
 in stage 1, so the study campaign and the verdict campaign may run at the same time. All arms are the same
 binary, the release build of the commit that holds this sentence.
 
-## What came out of stage 1 (D-0321 has the tables)
+## What came out of stage 1's first verdict campaign, and why it does not conclude
 
-The verdict campaign `v1` ran from 01:14 to 02:09 UTC on 2026-12-04, launched 18 s after the commit that holds
-the rule (`7fe793e7`), on its release build (`main-s1`, md5 `75380fac`): the 42 verdict instances and the 9
-guards, arms `off`, `offb`, `row`, both modes, 306 runs, no proof rejected. `row` FAILS (a) without proof
-(share 0.460, threshold 0.571) and passes every point with proof, and the guard condition fails
-(`2021_perfect_square_205`, SAT in 7 s under `off`, no solution in 300 s under `row`, in both modes). So
-`BAGUETTE_CUMULATIVE_ROW` stays `off` by default. Tables in `/cluster/arthur/baguette-results/cumul/v1/`.
+The campaign `v1` ran from 01:14 to 02:09 UTC on 2026-12-04, launched 18 s after the commit that holds the rule
+above (`7fe793e7`), on its release build (`main-s1`, md5 `75380fac`): the 42 held-out instances and the 9 guards,
+arms `off`, `offb`, `row`, both modes, 306 runs, no proof rejected. In plain words: 12 instances finished in
+every arm, in both modes. Without proof, on the 25 instances where neither `off` nor `row` finished, `row` had
+the better final solution on 4, the worse on 6, the same on 15, where `off` run again had 3 better and 2 worse
+against `off`. With proof, `row` had 4 better, 2 worse, 17 the same. One guard was lost
+(`2021_perfect_square_205`, solved in 7 s by `off`, nothing in 300 s by `row`, in both modes). By the rule as
+written `row` fails, without proof and on the guard. The user read it on 2026-12-04 and asked that it not be
+recorded as a conclusion: 12 finished instances are too few, and every setting that can change the effect of
+the row has to be measured with it before concluding. Tables in `/cluster/arthur/baguette-results/cumul/v1/`.
+`BAGUETTE_CUMULATIVE_ROW` stays `off` by default until the verdict below.
 
-## The rule of the verdict for stage 2, written before any held-out run of stage 2
+## The factor study (stages 1 and 2 together), 2026-12-04
 
-The base is `tt` (`BAGUETTE_CUMULATIVE=tt`) with stage 1's default in force, that is
-`BAGUETTE_CUMULATIVE_ROW` unset (`off`). All arms below are one binary, the release build of `85346867` (md5
-`c49f4560`, the same bytes as `main-s2`, the build of `612302ba`). If a fix to the code is needed after the
-study, the study campaign is run again on the new build before any verdict run.
+The row (`BAGUETTE_CUMULATIVE_ROW`) is one factor of a design. The study measures it with the other settings that
+plausibly change its effect, one factor at a time around today's default and each crossed with the row, then the
+combinations of the factors that matter, then a longer time limit on the instances 300 s cuts.
 
-**Study** (`lists/study.ids`, 35 instances, none held out), both modes, 300 s, veripb on every complete answer
-with proof. Arms `tt`, `ttb` (the same again), `ov` (`overload`), `ef`, and for information only `efg` (`ef`
-with `BAGUETTE_PB_GATE=auto`), `ttr` and `efr` (`tt` and `ef` with `BAGUETTE_CUMULATIVE_ROW=cleared`: stage
-1's row and the energy rules' rows handed to PB analysis, on the build with lazy premises). The study chooses
-ONE candidate level, nothing else: among `ov` and `ef`, the one whose smaller best-objective share against
-`tt` over the two modes is higher, `ef` on a tie. The choice is written below with the study table's path
-and committed before the verdict campaign is launched. No setting of PB analysis or of the row switch is
-chosen by the study: the information arms only inform the record.
+**The study set** (`lists/study_all.ids`): every Challenge instance of the 16 editions outside the 400 held-out
+ones whose flattened file calls `baguette_cumulative` (the models that name `cumulative`, `disjunctive` or
+`diffn`, flattened with this checkout's mznlib by `flatten.sh`, kept when the file calls it). The 42 held-out
+instances that call it are kept for the verdict only, and the 9 guards are in the study set too (a guard is not
+held out).
 
-**Verdict** (`lists/heldout_cumul.ids`, the 42 held-out instances, and `lists/guard_cumul.ids`, the 9 guards),
-both modes, 300 s, veripb on every complete answer with proof. Arms `tt`, `ttb`, the candidate, and the other
-level for information (it gets no verdict). D-0307's rule against `tt` with `ttb` as the floor, in EACH mode,
-(a) to (e) as for stage 1 above. The candidate PASSES iff (a), (b), (e) hold and (c), (d) are not WORSE, in
-both modes. The guard condition: every guard complete under `tt` (verified, with proof) is complete under the
-candidate (verified, with proof). The candidate BECOMES THE DEFAULT iff it passes and the guard condition
-holds.
+**Today's default** (`tt`): `BAGUETTE_CUMULATIVE_ROW=off`, `BAGUETTE_PB_WAKE=all`, `BAGUETTE_PB_GATE=always`, PB
+analysis on, `BAGUETTE_CUMULATIVE=tt`, the free search, 300 s. All arms are one binary, the release build of
+`85346867`, md5 `c49f4560` (`main-s2`), the build the stage 2 study `st2` used: its outputs are the same runs and
+are reused.
 
-**Kept apart.** The study list and the 42 held-out instances are disjoint (three guards are also study
-instances, and a guard is not held out, it only checks that nothing complete is lost). The verdict outputs are not read before the
-candidate is committed here, and the stage 1 campaign `v1` ran under `tt` with stage 1's binary, so it says
-nothing about the energy rules.
+**First campaign `st3`, one factor at a time** (300 s, no proof unless said): `tt` and `ttb` (the same again,
+the noise between two runs of one setting), `ttr` (the row); `ttw`, `ttwr` (`BAGUETTE_PB_WAKE=slack`, D-0304,
+without and with the row); `tta`, `ttar` (`BAGUETTE_PB_GATE=auto`, D-0315); `nopb` (`BAGUETTE_PB_ANALYSIS=off`,
+where the row has nothing to act on); `ov`, `ovr`, `ef`, `efr` (`BAGUETTE_CUMULATIVE=overload|ef`, stage 2);
+`ttf`, `ttfr` (`--fixed-search`). `tt`, `ttb` and `ttr` also run with proof, veripb on every complete answer.
+`table.py` gives, per arm, the finished instances, the counters (PB rows learned, propagator runs, conflicts
+per second, nodes) and the instances where it differs from `tt`.
+
+**Then**: the combinations of the two or three factors that change the outcome, both modes, with `tt` and `ttb`
+again, and `tt` against the best combination at 1 200 s on the study instances that no arm finishes at 300 s and
+that 1 200 s might finish.
+
+**The verdict rule** is written here, with the combination the study points to, before any held-out run: D-0307's
+points against `tt` on the 42 held-out instances and the guard condition on the 9 guards, both modes. A held-out
+run of this task's arms is launched only after that commit.
