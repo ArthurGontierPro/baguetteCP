@@ -4901,6 +4901,38 @@ let test_d0313_sat_solution_only () =
         (List.length (lines (read_file (Filename.concat dir "ea.pbp"))) > 6);
       let rc_bad, _, _ = run ~env:"BAGUETTE_SAT_PROOF=short" "sat.fzn" "" "x" in
       check "D-0313: a value that is not a setting is refused with exit 2" (rc_bad = 2);
+      (* D-0323: --full-proof is BAGUETTE_SAT_PROOF=full on the command line. On the
+         satisfiable model it writes the full proof byte for byte, with the search's
+         derivation, and the checker verifies it. The flag beats the variable's
+         `solution`, a variable that is not a setting is still refused beside it, and
+         with --no-proof it is a contradiction, refused with exit 2. *)
+      let rc_o, out_o, pbp_o = run "sat.fzn" "--full-proof" "g" in
+      check "D-0323: --full-proof exits 0 with the default's stdout"
+        (rc_o = 0 && out_o = out_s);
+      check "D-0323: --full-proof writes BAGUETTE_SAT_PROOF=full's proof, byte for byte"
+        (pbp_o = pbp_f);
+      check "D-0323: --full-proof keeps the search's derivation lines"
+        (derives pbp_o && List.length (lines pbp_o) > List.length ls);
+      verify "D-0323 --full-proof" "g" "s VERIFIED SATISFIABLE";
+      let rc_w, _, pbp_w =
+        run ~env:"BAGUETTE_SAT_PROOF=solution" "sat.fzn" "--full-proof" "h"
+      in
+      check "D-0323: --full-proof beats BAGUETTE_SAT_PROOF=solution"
+        (rc_w = 0 && pbp_w = pbp_f);
+      let rc_wb, _, _ =
+        run ~env:"BAGUETTE_SAT_PROOF=short" "sat.fzn" "--full-proof" "k"
+      in
+      check "D-0323: BAGUETTE_SAT_PROOF=short is refused beside --full-proof too"
+        (rc_wb = 2);
+      let rc_np =
+        Sys.command
+          (Printf.sprintf "cd %s && %s sat.fzn --no-proof --full-proof > np.out 2> np.err"
+             (Filename.quote dir) (Filename.quote binary))
+      in
+      check "D-0323: --full-proof with --no-proof is refused with exit 2" (rc_np = 2);
+      check "D-0323: ... and the refusal names both flags"
+        (let e = read_file (Filename.concat dir "np.err") in
+         m6_says e "--full-proof" && m6_says e "--no-proof");
       m9_rm_rf dir
 
 (* D-0313, the writer's side without a file descriptor: [Writer.solution_only] hands its

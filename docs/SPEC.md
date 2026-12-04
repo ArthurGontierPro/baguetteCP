@@ -585,7 +585,9 @@ is checked against the logged solution and the rows of the `.opb`, and against n
 search derived. So by default the proof of a satisfiable answer to a satisfaction problem is
 the version line, the `f` line, one `sol` line and the three lines above, and the lines the
 search wrote before finding the solution are cut from the file when the answer is concluded.
-`BAGUETTE_SAT_PROOF=full` keeps them, to debug a derivation. An UNSAT answer, an
+`--full-proof` on the command line keeps every line the search wrote, those of a satisfiable
+answer included, for debugging or analysing a derivation (D-0323), and
+`BAGUETTE_SAT_PROOF=full` does the same. An UNSAT answer, an
 optimisation, a run stopped before a solution and a proof written under `--e2e` MUST hold
 their whole derivation whatever that setting says.
 
