@@ -4661,9 +4661,10 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
             st_reuse = config.reuse_trail && mode = Activity_order;
             st_lbd = None;
           });
-  (* lns2 (D-0307): the prefix is drawn from the annotation's variables when there is one. *)
+  (* lns2 and lns3 (D-0307, D-0320): the prefix is drawn from the annotation's variables when
+     there is one. *)
   (match stats.strat with
-  | Some { st_guide = Some g; _ } when Guide.mode g = Guide.Lns2 ->
+  | Some { st_guide = Some g; _ } when Guide.structured (Guide.mode g) ->
       Guide.set_structure g
         ~cands:
           (match Ephemeron.K1.Bucket.find sequence_phases order with

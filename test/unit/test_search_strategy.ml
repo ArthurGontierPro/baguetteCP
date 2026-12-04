@@ -1354,6 +1354,72 @@ let test_guide_stale_pick () =
       Store.backtrack store);
   G.unit := saved
 
+(* lns3's two rules on when a window opens (D-0320), driven by hand on a guide of four
+   variables with [unit] 10, so a window of luby(w) is 10 * luby(w) conflicts and a
+   neighbourhood 3. The GATE holds the first window until two Luby runs in a row have not
+   improved the incumbent, and is gone once a window has opened. The DECAY halves the share of
+   the next window after a window in which no neighbourhood improved, down to 1/8, saves up a
+   share too small for one neighbourhood, and doubles the share after a window that improved.
+   lns2 opens a window at the first Luby restart with an incumbent and keeps its share at 1. *)
+let test_guide_lns3_windows () =
+  let module G = Baguette_core.Guide in
+  let saved = !G.unit in
+  G.unit := 10;
+  let asn = List.init 4 (fun i -> (Var.of_int i, 1)) in
+  (* the open window's neighbourhoods each spend their budget, none improves *)
+  let drain g =
+    let k = ref 0 in
+    while G.active g && !k < 1000 do
+      incr k;
+      if G.on_conflict g then G.on_restart g ~luby:false
+    done
+  in
+  let weight g w = contains (G.diag_line g) (Printf.sprintf "weight=%s " w) in
+  let g = G.create G.Lns3 4 in
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3: no incumbent, no window" (not (G.active g));
+  G.on_solution g asn;
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: no window after a run that improved" (not (G.active g));
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: none after one run without improvement" (not (G.active g));
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: a window after two runs without improvement" (G.active g);
+  drain g;
+  check "D-0320 lns3 decay: a window without improvement halves the share" (weight g "0.500");
+  G.on_solution g asn;
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: gone once a window has opened, after a run that improved"
+    (G.active g);
+  drain g;
+  check "D-0320 lns3 decay: halved again" (weight g "0.250");
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 decay: 2.5 conflicts are saved up, no window" (not (G.active g));
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 decay: 2.5 + 5 conflicts open a window" (G.active g);
+  drain g;
+  G.on_restart g ~luby:true;
+  drain g;
+  check "D-0320 lns3 decay: the share stops at 1/8" (weight g "0.125");
+  let k = ref 0 in
+  while (not (G.active g)) && !k < 64 do
+    incr k;
+    G.on_restart g ~luby:true
+  done;
+  G.on_solution g asn;
+  check "D-0320 lns3: the improving neighbourhood ends at its next conflict" (G.on_conflict g);
+  G.on_restart g ~luby:false;
+  drain g;
+  check "D-0320 lns3 decay: a window that improved doubles the share"
+    (weight g "0.250" && G.n_improved g = 1);
+  let g2 = G.create G.Lns2 4 in
+  G.on_solution g2 asn;
+  G.on_restart g2 ~luby:true;
+  check "D-0320 lns2: a window at the first Luby restart with an incumbent" (G.active g2);
+  drain g2;
+  check "D-0320 lns2: the share stays 1" (weight g2 "1.000");
+  G.unit := saved
+
 let test_opt_guide () =
   check "D-0312: BAGUETTE_OPT is lns2 unless set"
     (Sys.getenv_opt "BAGUETTE_OPT" <> None
@@ -1453,6 +1519,7 @@ let test_opt_guide () =
           ("phase", Baguette_core.Guide.Phase);
           ("lns", Baguette_core.Guide.Lns);
           ("lns2", Baguette_core.Guide.Lns2);
+          ("lns3", Baguette_core.Guide.Lns3);
         ])
     [ ("knap", knap_src, "OPT 17"); ("assign", assign_src, "OPT 11") ];
   (* Neighbourhoods of every size from one conflict up, on three models, under lns: each
@@ -1478,7 +1545,11 @@ let test_opt_guide () =
                 (Printf.sprintf "D-0303 %s %s unit %d: %s as off, %s" name mname u
                    r.answer r.verdict)
                 (r.answer = off.answer && contains r.verdict "VERIFIED" && r.live = 0))
-            [ ("lns", Baguette_core.Guide.Lns); ("lns2", Baguette_core.Guide.Lns2) ])
+            [
+              ("lns", Baguette_core.Guide.Lns);
+              ("lns2", Baguette_core.Guide.Lns2);
+              ("lns3", Baguette_core.Guide.Lns3);
+            ])
         [ ("knap", knap_src); ("assign", assign_src); ("queens6opt", queens ~opt:true 6) ])
     [ 1; 3; 5 ];
   Baguette_core.Guide.unit := saved_unit;
@@ -1522,6 +1593,7 @@ let test_opt_guide () =
 let () =
   print_endline "";
   test_guide_stale_pick ();
+  test_guide_lns3_windows ();
   test_opt_guide ();
   test_probe ();
   test_probe_budget ();

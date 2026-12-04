@@ -609,15 +609,19 @@ let usage () =
   prerr_endline
     "                    (D-0300). Default all. Counted under BAGUETTE_PB_WAKE_DIAG=1.";
   prerr_endline
-    "  BAGUETTE_OPT=off|phase|lns|lns2  an optimisation under the free search: phase \
-     takes";
+    "  BAGUETTE_OPT=off|phase|lns|lns2|lns3  an optimisation under the free search: \
+     phase";
   prerr_endline
-    "                    the incumbent's value first, lns adds neighbourhoods around it";
+    "                    takes the incumbent's value first, lns adds neighbourhoods around";
   prerr_endline
-    "                    between restarts (D-0303); lns2 draws them from the search's";
+    "                    it between restarts (D-0303); lns2 draws them from the search's";
   prerr_endline
-    "                    variables, 30 conflicts each (D-0307). Default lns2 (D-0312);";
-  prerr_endline "                    off is the search without the guide. No proof rule.";
+    "                    variables, 30 conflicts each (D-0307); lns3 opens them only once";
+  prerr_endline
+    "                    the free search stalls and spends less on windows that do not";
+  prerr_endline
+    "                    improve (D-0320). Default lns2 (D-0312); off is the search";
+  prerr_endline "                    without the guide. No proof rule.";
   prerr_endline
     "  BAGUETTE_ACTIVITY_VARS=all|search  search: the activity order ranks the search";
   prerr_endline
@@ -2615,7 +2619,8 @@ let solve opts (m : Model.t) =
   (* D-0283 (M19-config-T12), BAGUETTE_DIAG=1 only: propagator runs per COST CLASS, the
      classes of BAGUETTE_PRIORITY=classes (Propagator.cost_class), whatever the setting, so
      that the [off] and [classes] arms can be compared class by class. One line, stderr. *)
-  (* D-0307: why the neighbourhoods of BAGUETTE_OPT=lns or lns2 end, when the guide was built. *)
+  (* D-0307: why the neighbourhoods of BAGUETTE_OPT=lns, lns2 or lns3 end, when the guide was
+     built. *)
   (if Baguette_core.Learn.diag_on then
      match Search.stats_guide stats with
      | Some g -> Printf.eprintf "diag: lns %s\n" (Guide.diag_line g)
