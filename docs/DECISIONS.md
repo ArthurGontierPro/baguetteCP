@@ -44496,7 +44496,7 @@ A default that changes does so in its own commit, the differential lanes re-reco
 move, and `git revert` of the two restores `off`.
 
 **The study set, for information.** The 139 instances of `lists/study_all.ids` (none held out, the 9 guards among
-them) run in D-0322's campaign `n2`, whose arms include `d`, `dr`, `p` and `pr` without proof and `d` and `dr` with
+them) run in D-0322's campaign `n2`, whose arms include `d`, `dr`, `p` and `pr` without proof and B (`d` or `dr`, as V1 says) with
 proof. Its tables are reported beside the verdict and decide nothing for stage 1, so that the verdict rests on
 instances no choice was made on.
 
@@ -44647,10 +44647,12 @@ became the default. A level below runs with the row as in B.
 
 **Study, the campaign `n2`**, on the 139 instances of `lists/study_all.ids`, launched after V1 is read.
 
-- Without proof: `d`, `dr`, `p`, `pr` (D-0321's information), `ov` and `ef` (`BAGUETTE_CUMULATIVE=overload` and
-  `ef`, the row as in B), and `pe` (`BAGUETTE_PB_ONLY=on BAGUETTE_CUMULATIVE=ef`, the row as V2 sets it, for
-  information).
-- With proof: `d`, `dr`, `ov`, `ef`.
+- Both modes: B, `ov` and `ef` (`BAGUETTE_CUMULATIVE=overload` and `ef`, the row as in B).
+- Without proof only, for D-0321's information: the one of `d` and `dr` that is not B, `p` and `pr`.
+
+(Amended before any run of `n2`, at 21:25 UTC. The first version also had `pe`, and `d`, `dr`, `p`, `pr` in both
+modes. `n1` finishes about 1.5 runs a minute under 12 at once, because a proved answer waits for its check in its
+slot, so the full list would have kept the node until the next morning. The verdict rule below is unchanged.)
 
 The study chooses ONE level L. Among `ov` and `ef` it takes the one whose smaller best-objective share against B over
 the two modes is higher, on a tie the one with more net complete answers against B summed over the two modes, and
