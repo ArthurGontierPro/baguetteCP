@@ -62,6 +62,11 @@ each arm, the complete answers, the VERIFIED ones, the complete answers NOT veri
 time or memory limit), and veripb's time on the instances that both `clr` and `def` verify (geometric-mean
 ratio with its 95 % bootstrap interval, `defb`/`def` beside it as the floor), and the proof bytes.
 
+**Stopped on 2026-12-04 at 15:35 UTC and deleted** (D-0324): the rung reasons change what is learned, and the
+search's backjump was about to change (D-0328). The campaign restarts from zero on the new default's release binary.
+Before that run the paragraph "What runs" above is rewritten for that binary and that default, in a commit of its
+own, and nothing else of the rule changes.
+
 Tools: `rr_prep.sh` (the instance directory and the job list), `rr_checker.py` (the checker's columns), and
 D-0315's `bench/tuning/pb/` for the rest (`launch.sh`, `sched.sh`, `job.sh`, `stamp.py`, `analyse.py`). Tables
 and outputs in `/cluster/arthur/baguette-results/defaults/`.

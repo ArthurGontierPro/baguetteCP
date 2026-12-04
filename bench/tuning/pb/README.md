@@ -101,11 +101,13 @@ held-out ids (the rule) and once with the codes ids ((f) and (g)).
 ## D-0323: the gate's parameters as factors (agent-defaults, 2026-12-04)
 
 Why. On 2026-12-04 the user decided that `auto` becomes the default if it is better. Before the commit the guards of
-`bench/gap`, which D-0315 never ran, were run under `always` and `auto` (D-0323 section 2): one guard loses its
-complete answer under `auto` (roster-sickness large-4, 84 s to the limit) and three satisfaction guards are 2 to 20
-times slower (solbat sb_15_15_6_3, soccer-computational 24_16_14_2, costas-array 14). The two halves of `auto` act on
-different instances: the gate alone gives the slow trees of the three, the budget alone loses roster-sickness. So the
-default stays `always`, and each parameter is measured as a factor before a default is chosen on numbers.
+`bench/gap`, which D-0315 never ran, were compared under `always` and `auto`, and guards lost their complete answer
+under `auto` (D-0323 section 2; that comparison was made on the search before D-0328's backjump and is not used). So
+the default stays `always`, and each parameter is measured as a factor before a default is chosen on numbers.
+
+**Stopped on 2026-12-04 at 15:35 UTC and deleted** (D-0323 section 3): it measured a search whose backjump was about
+to change. It restarts from zero on the new default's release binary, with the job list made again by `fac_prep.sh`.
+The binary named below is the one of the stopped run.
 
 The arms, one binary (the release build of main `60bcc470`, md5 `961778fe`), each `--no-proof` and with proof:
 
