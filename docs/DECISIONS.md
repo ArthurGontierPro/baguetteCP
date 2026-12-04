@@ -44660,3 +44660,98 @@ then `ef`. The choice is committed here with the study table's path before the v
 300 s. Arms B, `Bb` (B again, the floor), L, and the other level for information. D-0328's rule as D-0321 section 5
 states it, with X = L, BASE = B, FLOOR = `Bb`, and (iv) on the guards. If L is not out, `BAGUETTE_CUMULATIVE=L`
 becomes the default in its own commit.
+
+## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, nothing implemented
+
+**Status**: DESIGN (agent-cumul2, 2026-12-04). No code, no switch. At the takeover stage 3 consisted of one cross-session
+request of agent-cumul (a start-of-proof hook, now `Encoding.at_start_proof` on main since `31ddc762`, gate 186) and a
+name for the switch, `BAGUETTE_CUMULATIVE_MODEL=checkpoint`. This record states the design so that the implementation
+can start from it. It changes the `.opb` (PROOF-FORMAT section 3), so the switch stays off until it is measured and
+the user has the numbers.
+
+### 1. Why
+
+`cumulative.ml` writes one capacity row per time point at which the tasks that may run can exceed the capacity
+(D-0096). The `.opb` is O(tasks x horizon) before the search starts, whether or not any inference cites a row, and
+the builder refuses a horizon above 5 000 for that reason. ROADMAP M25-gap-T3 item (3) asks for a model without rows
+indexed by time.
+
+### 2. The reference, and in which context its numbers were measured
+
+The Glasgow Constraint Solver's public `dev_docs/cumulative-proof-logging.md` (cloned read-only in
+`/scratch/arthur/cumul/gcs`), sections "The start-checkpoint encoding, beside the time-indexed one (#780)",
+"Recovering `C_t` from the checkpoints" and "Recovering `C_t` from `C_{t-1}`: the chain (#1254)". GCS ships the
+start-checkpoint encoding as its only one. Its numbers (on `pack001`, VeriPB 42.3 s with the cubic scan against
+0.64 s with the chain, about 4 m^2 lines a time point at m = 21 candidates) were measured on GCS's own encoding, with
+per-time flags `before_{i,t}`, `after_{i,t}`, `active_{i,t}` that baguette does not have, by GCS's solver and its
+proof. Here they are hypotheses, to be measured on baguette's rows before anything rests on them.
+
+### 3. The model in baguette's terms
+
+For each ordered pair (i, j) of tasks whose declared windows can overlap, three reified comparisons and one
+checkpoint row per task:
+
+    before_ij <-> s_i <= s_j        after_ij <-> s_i + d_i >= s_j + 1        active_ij <-> before_ij /\ after_ij
+    C^start_j :   r_j + sum_{i != j} r_i active_ij  <=  cap
+
+The load profile only rises at the start of a task, so a time point over the capacity is dominated by the last start at
+or before it, and checking every start checks every peak. The comparisons are between two integer variables, so they
+take the big-M rows of `reif_lin_le.ml` (D-0314's rung form needs a constant). Under the default bits encoding those
+rows are linear over the bits. Size: O(n^2) rows of O(n) terms for the checkpoints, O(n^2) reified comparisons, no
+horizon.
+
+### 4. The time row, derived from the checkpoints by the chain
+
+Baguette's time row needs no per-time flag, because the indicator is already a difference of two order literals
+(D-0096): `I_i(t) = s_i_ge_(t - d_i + 1) - s_i_ge_(t + 1)`. Write `e_i(t) = s_i_ge_t - s_i_ge_(t + 1)`, "i starts at
+t", which the ladder clause keeps non-negative. Then, the clipped ends aside,
+
+    load(t)  =  load(t - 1)  +  sum_i r_i e_i(t)  -  sum_i r_i e_i(t - d_i)
+
+so if no task starts at t the load at t is at most the load at t - 1, which `C_{t-1}` bounds, and if j starts at t
+every task running at t is running when j starts, so `C^start_j` bounds the load at t. The steps for one t, all
+reason-free and at level 0, after GCS's chain:
+
+- `starts_at_j <-> s_j_ge_t /\ ~s_j_ge_(t + 1)`, two `red` lines a task (the "red pair" of the request);
+- `F_t <-> C_t`, two `red` lines, so that a case split whose conclusion is a row can be written as clauses;
+- the pins `~starts_at_j \/ ~I_i(t) \/ active_ij`, one `pol` each from the reverse halves of `before_ij`,
+  `after_ij`, `active_ij` and the ladder, m(m - 1) of them;
+- the no-start line, `C_{t-1}` plus `r_i x` the definition of `e_i(t)` plus `F_t`'s reverse half, one `pol`;
+- the case of each j, `C^start_j` plus its pins plus `F_t`'s reverse half, one `pol`;
+- the finish, the no-start line plus each case at its coefficient, then `F_t`'s forward half gives `C_t`.
+
+That is O(m^2) lines a time point for m tasks that may run there. The base of the chain is a point where no task can
+run, or the first row, whose no-start line has degree `C + 1` and is divided by it.
+
+### 5. How it enters the solver
+
+Eager first. Under the switch `Cumulative.make` writes the checkpoint model and no time row, and registers through
+`Encoding.at_start_proof` a callback that derives, in time order, every row the time-table posts today and records
+each row's id where `make` records the `.opb` id. Every derivation of D-0096, D-0321 and D-0322 then cites the same
+rows under other ids and is unchanged. The callback runs under the null writer of `--no-proof` too, so the ids are
+minted alike in both modes. This moves the rows from the model into the proof and lifts no limit. It is the step that
+can be checked against today's encoding row for row.
+
+Then lazy. A row is derived the first time an inference cites it, chaining from the nearest derived row below (GCS
+caps that reach at about m points and scans otherwise), during the search as the trace's derivations ahead are
+written. That needs the propagator's citations to pass through one function "the row of t", and it is what lifts the
+horizon limit, with variable durations, resources and optional tasks after it (GCS's sections on each).
+
+### 6. What it touches beyond cumulative.ml
+
+The `.opb` changes, so PROOF-FORMAT section 3 gains the checkpoint model, and `--e2e` (D-0187) must derive the
+checkpoint rows from `cake_pb_cp`'s verified `.opb`, whose own cumulative encoding is to be read first. `compile.ml`
+posts the pairs. Nothing in `Explanation.t` changes: `red` lines are already written by the encoding, and the chain is
+`pol`s over model rows and those definitions.
+
+### 7. The tests and the measurement, in order
+
+1. A hand-written `.opb` and `.pbp` for three tasks with the time rows deleted from the `.opb`, checked by VeriPB 3.0.2,
+   and the same proof with the row recovered from the neighbouring task's checkpoint, which must be REFUSED with the
+   checker's wording (GCS's `cumulative_overload_mutation_recover_wrong`).
+2. The eager version behind `BAGUETTE_CUMULATIVE_MODEL=checkpoint`: the unit scenes of `test_prop.ml` and the model
+   suites under the switch, every proof verified, and a check that the recovered row is the `.opb` row of today term
+   for term.
+3. On the study set of D-0321 section 5: `.opb` size, proof size, checker time and solve time, both modes, against
+   the time-indexed model, by a rule written in this record before the runs.
+4. The lazy version, then the horizon limit.
