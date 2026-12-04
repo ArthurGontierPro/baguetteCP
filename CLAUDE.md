@@ -566,9 +566,9 @@ Recorded from the user's own words, November 2026. Each rule names when it does 
   message. Short and structured: what is done, what runs, what waits for a decision. A concrete
   example before a formula. When the user asks whether a claim holds under a criterion they
   name, answer on that criterion first.
-- **No project jargon in a message to the user** (the user, 2026-12-04: "tu ne peux pas me
-  parler avec le jargon que tu as inventé"; the words they did not understand were "T23
-  (agent-cdcl)", "held-out", "les deux modes" and "--chrono"). The sessions of this project
+- **No project jargon in a message to the user** (the user, 2026-12-04, "tu ne peux pas me
+  parler avec le jargon que tu as inventé"). The words they did not understand were "T23
+  (agent-cdcl)", "held-out", "les deux modes" and "--chrono". The sessions of this project
   have coined names the user never learned: roadmap IDs (`M19-config-T23`), agent names
   (`agent-cdcl`), D-numbers, switches and flags (`--chrono`, `BAGUETTE_PB_GATE`), arm labels
   (`Cf`, `defN`), and protocol words ("the held-out rule", "both modes", "a gate", "the
@@ -678,6 +678,36 @@ in the module header). And the user is not a purist of one proof line per prunin
 accepts the proof the answer is correct, so a line is written when the checker needs it, decided by
 measurement (proofs verified, checker time), while the propagator still produces its explanation and
 the debug mode can write every line.
+
+### A number holds in the context it was measured in
+
+The user, 2026-12-04, asked that every session think about whether contexts are comparable before
+reusing a number, from this project's experiments or from the literature ("l'adapter sans réfléchir
+peut nous coûter très cher"). Two cases cost this project weeks.
+
+- D-0219 kept the search that does not backjump because the CDCL loop lost three instances under the
+  FIXED search, where the order re-takes every undone decision. The free search became the default on
+  top of it, and every later measurement of learning (PB analysis, minimisation, retention, reasons,
+  the optimisation guide) was taken on a search where learned clauses barely steer.
+- D-0224 set the chronological-backtracking threshold at 20 levels from a pilot of four instances under
+  the fixed search, starting from Nadel and Ryvchin's 100, which was measured on SAT competition
+  instances by a SAT solver with no propagators, no proof and a far cheaper node.
+
+The rule.
+
+- Before a number (a measured loss, a threshold, a constant, a speed-up) is used as an argument or as a
+  parameter, write where it was measured. That means the search, the defaults, the binary, the
+  instances, with or without proof, and the solver. Then say whether the question at hand is in that
+  context. If it is not, the number is a hypothesis, and it is measured here before anything rests on it.
+- A constant taken from the literature or chosen on a pilot says so in the module header and in its
+  D-record, with the context it came from, so the next session knows it was never measured here.
+- A conclusion drawn under a default that has since changed is stale. When a default changes, list the
+  records whose conclusions depended on it and measure them again before reusing them.
+- Start from what the solver should do and why. A loss measured in another context does not overturn a
+  principle, it only points at a cost to explain (the first case above).
+
+Does not apply to a number measured in the very configuration the question is about. That number is the
+evidence.
 
 ## The nodes are shared with the user's OTHER experiments
 
