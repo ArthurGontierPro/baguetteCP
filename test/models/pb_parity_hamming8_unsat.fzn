@@ -1,0 +1,24 @@
+% D-0315 (M19-config-T18). The extended Hamming code [8, 4, 4] has no nonzero word of weight 3 or less:
+% the codes-cp question (models/minweight_chk.mzn, ENC=2) at its smallest. The code is self-dual, so a word
+% is in it iff it is orthogonal to the four generators 11110000, 00111100, 00001111 and 10101010, and each
+% parity check is written as an integer equation, sum of x over the row = 2 y. PB conflict analysis adds and
+% divides these rows. UNSATISFIABLE. Every domain is 0..1 or 0..2.
+var 0..1: x1 :: output_var;
+var 0..1: x2 :: output_var;
+var 0..1: x3 :: output_var;
+var 0..1: x4 :: output_var;
+var 0..1: x5 :: output_var;
+var 0..1: x6 :: output_var;
+var 0..1: x7 :: output_var;
+var 0..1: x8 :: output_var;
+var 0..2: y1;
+var 0..2: y2;
+var 0..2: y3;
+var 0..2: y4;
+constraint int_lin_eq([1,1,1,1,-2],[x1,x2,x3,x4,y1],0);
+constraint int_lin_eq([1,1,1,1,-2],[x3,x4,x5,x6,y2],0);
+constraint int_lin_eq([1,1,1,1,-2],[x5,x6,x7,x8,y3],0);
+constraint int_lin_eq([1,1,1,1,-2],[x1,x3,x5,x7,y4],0);
+constraint int_lin_le([-1,-1,-1,-1,-1,-1,-1,-1],[x1,x2,x3,x4,x5,x6,x7,x8],-1);
+constraint int_lin_le([1,1,1,1,1,1,1,1],[x1,x2,x3,x4,x5,x6,x7,x8],3);
+solve :: int_search([x1,x2,x3,x4,x5,x6,x7,x8],input_order,indomain_max,complete) satisfy;

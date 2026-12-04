@@ -260,11 +260,37 @@ let reduce_by ~(keep : divisor:int -> int -> bool) (v : view) : outcome option =
    pins: the reduced row still propagates the pivot, its slack is exactly zero, and the
    pivot's coefficient is 1. Shared by both [postcondition]s below -- shared because both
    rules happen to guarantee it, not because the type does. *)
-let conflicting_invariant (v : view) (o : outcome) : bool =
+let conflicting_invariant_reference (v : view) (o : outcome) : bool =
   propagates o.reduced ~pivot:v.pivot ~falsified:v.falsified
   && slack o.reduced ~falsified:v.falsified = 0
   && slack_with_pivot_falsified o.reduced ~pivot:v.pivot ~falsified:v.falsified < 0
   && coeff_of o.reduced v.pivot = Some 1
+
+(* [conflicting_invariant_reference]'s answer in two reads of the reduced row instead of
+   seven (D-0315): the pivot's coefficient, then the slack ONCE.
+
+   The reference is four conjuncts. The first, [propagates], is false without a slack when
+   the pivot is falsified or absent, and otherwise computes the slack [s] and asks
+   [s < c], [c] the pivot's coefficient. The second asks [s = 0] of the same slack. Once
+   both hold, the third is [s - c < 0] with [s = 0] and [c >= 1] (a row's coefficients are
+   positive, [Learned.make]), which is true, and its sum is a part of the first one's, so
+   it raises nothing the first did not. The fourth is [c = 1]. So the answer is "the pivot
+   is not falsified, is in the row, and with [s] its slack, [s < c], [s = 0] and [c = 1]",
+   and [s] is computed, through [Checked], exactly when the reference computes it first:
+   an overflow raises in the same cases with the same operands. *)
+let conflicting_invariant (v : view) (o : outcome) : bool =
+  let r =
+    (not (v.falsified v.pivot))
+    &&
+    match coeff_of o.reduced v.pivot with
+    | None -> false
+    | Some c ->
+        let s = slack o.reduced ~falsified:v.falsified in
+        s < c && s = 0 && c = 1
+  in
+  Debug.check "D-0315: Reduce.conflicting_invariant equals its reference" (fun () ->
+      Bool.equal r (conflicting_invariant_reference v o));
+  r
 
 (* RoundingSat's basic reduction: weaken away everything that is not falsified and not
    the pivot, then divide by the pivot's coefficient. The reduced row mentions the pivot
@@ -281,6 +307,83 @@ let division : t =
              (Learned.terms o.reduced));
   }
 
+(* [round_to_one]'s own half of its postcondition: every non-falsified literal of the row,
+   the pivot aside, whose coefficient is a multiple of the divisor is in the reduced row
+   at [a / d].
+
+   The reference reads the reduced row's coefficients once into a table, keeping the FIRST
+   term per literal as [coeff_of]'s [find_map] does, so every lookup answers what a
+   [coeff_of] scan would, and the check is linear in the row. A [coeff_of] scan per term
+   of [v.row] was row^2 per elimination; item P2 of D-0140's inventory of costs that grow
+   with the run, removed by D-0144. *)
+let keeps_multiples_reference (v : view) (o : outcome) : bool =
+  let reduced = Lit_tbl.create 64 in
+  List.iter
+    (fun (tm : Learned.term) ->
+      if not (Lit_tbl.mem reduced tm.lit) then Lit_tbl.add reduced tm.lit tm.coeff)
+    (Learned.terms o.reduced);
+  List.for_all
+    (fun (tm : Learned.term) ->
+      Lit.equal tm.lit v.pivot || v.falsified tm.lit
+      || tm.coeff mod o.divisor <> 0
+      ||
+      match Lit_tbl.find_opt reduced tm.lit with
+      | Some c -> Int.equal c (tm.coeff / o.divisor)
+      | None -> false)
+    (Learned.terms v.row)
+
+(* The same answer without the table (D-0315), by walking the two rows together. Both are
+   in [Learned.make]'s order, strictly increasing by [Lit.compare], so the term of the
+   reduced row that carries a literal of the row, if there is one, is the first not below
+   it, and no literal is there twice. A row that is not in that order (the record is
+   public) gets the reference: the walk checks the order of what its answer rests on, the
+   row up to the term it stops at and the whole reduced row. *)
+let keeps_multiples (v : view) (o : outcome) : bool =
+  let exception Unsorted in
+  let rec sorted_from (prev : Lit.t) = function
+    | [] -> ()
+    | (tm : Learned.term) :: rest ->
+        if Lit.compare prev tm.lit >= 0 then raise Unsorted else sorted_from tm.lit rest
+  in
+  let rec go prev (row : Learned.term list) (red : Learned.term list) =
+    match row with
+    | [] -> (
+        match red with
+        | [] -> true
+        | tm :: rest ->
+            sorted_from tm.lit rest;
+            true)
+    | tm :: rest -> (
+        (match prev with
+        | Some p when Lit.compare p tm.lit >= 0 -> raise Unsorted
+        | _ -> ());
+        (* The reduced row, advanced to its first term not below [tm.lit]. *)
+        let rec skip = function
+          | (r : Learned.term) :: (next :: _ as more) when Lit.compare r.lit tm.lit < 0 ->
+              if Lit.compare r.lit next.lit >= 0 then raise Unsorted else skip more
+          | [ r ] when Lit.compare r.lit tm.lit < 0 -> []
+          | red -> red
+        in
+        let red = skip red in
+        if Lit.equal tm.lit v.pivot || v.falsified tm.lit || tm.coeff mod o.divisor <> 0
+        then go (Some tm.lit) rest red
+        else
+          match red with
+          | r :: more when Lit.equal r.lit tm.lit ->
+              if Int.equal r.coeff (tm.coeff / o.divisor) then go (Some tm.lit) rest red
+              else (
+                sorted_from r.lit more;
+                false)
+          | [] -> false
+          | r :: more ->
+              (* The literal is not in the reduced row, PROVIDED the rest of it is in
+                 order too. *)
+              sorted_from r.lit more;
+              false)
+  in
+  try go None (Learned.terms v.row) (Learned.terms o.reduced)
+  with Unsorted -> keeps_multiples_reference v o
+
 (* RoundingSat's stronger reduction: weaken away only the non-falsified literals the
    division would round, i.e. those whose coefficient is not a multiple of the divisor.
    Its own half of the postcondition is that it keeps what [division] throws away --
@@ -295,25 +398,10 @@ let round_to_one : t =
       (fun v o ->
         conflicting_invariant v o
         &&
-        (* The reduced row's coefficients are read once into a table, keeping the FIRST
-           term per literal as [coeff_of]'s [find_map] does, so every lookup answers what
-           a [coeff_of] scan would, and the check is linear in the row. A [coeff_of]
-           scan per term of [v.row] was row^2 per elimination; item P2 of D-0140's
-           inventory of costs that grow with the run, removed by D-0144. *)
-        let reduced = Lit_tbl.create 64 in
-        List.iter
-          (fun (tm : Learned.term) ->
-            if not (Lit_tbl.mem reduced tm.lit) then Lit_tbl.add reduced tm.lit tm.coeff)
-          (Learned.terms o.reduced);
-        List.for_all
-          (fun (tm : Learned.term) ->
-            Lit.equal tm.lit v.pivot || v.falsified tm.lit
-            || tm.coeff mod o.divisor <> 0
-            ||
-            match Lit_tbl.find_opt reduced tm.lit with
-            | Some c -> Int.equal c (tm.coeff / o.divisor)
-            | None -> false)
-          (Learned.terms v.row));
+        let r = keeps_multiples v o in
+        Debug.check "D-0315: Reduce.keeps_multiples equals its reference" (fun () ->
+            Bool.equal r (keeps_multiples_reference v o));
+        r);
   }
 
 (* Every reduction this solver has, in the order D-0044 ranks them, weakest first. A new

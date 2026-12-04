@@ -274,6 +274,171 @@
        because a wrong learned constraint is a soundness bug and a missing one is not.
 
    ---------------------------------------------------------------------------
+   One pass per row (D-0315)
+   ---------------------------------------------------------------------------
+
+   The loop used to read the row it holds four times per elimination: the conflict check
+   after the combination, the criterion's slack, its propagation test and the pivot
+   choice, each asking every literal for the trail position that falsified it through a
+   hash table keyed by the literal. On rows over wide order-encoded variables (a term is
+   one literal per value of its variable) that was a quarter of the analysis's time, most
+   of it spent in analyses that then fell back.
+
+   Under [assertive_slack] the loop now reads a row ONCE ([scan]), and the read asks only
+   what the three answers depend on, which is the literals falsified AT THE CONFLICT
+   LEVEL:
+
+     - the conflict check [slack_at v conflict_level < 0] sums the terms falsified above
+       the conflict level. There are none, so it is [0 - degree < 0], and no term is read;
+     - [assertive_slack] at [conflict_level - 1] sums the terms falsified at the conflict
+       level and compares the largest of them with the slack;
+     - the pivot is the most recently falsified of them whose entry has a reason.
+
+   A literal [x >= k] is falsified by the entry that brought [x]'s upper bound below [k],
+   which is not later than the entry behind [x]'s CURRENT upper bound
+   ([Store.hi_support]), and levels do not decrease along the trail. So when that entry is
+   below the conflict level no literal [x >= k] is at the conflict level, whatever [k]: one
+   load per variable answers for its whole run of literals, and only the variables the
+   conflict level moved are asked literal by literal. Symmetric on the lower bound.
+
+   The generic read stays, as the specification the fast one is checked against under
+   BAGUETTE_DEBUG, as the path of any other criterion, and for the one case the shortcut
+   does not cover: [falsified_at] reports a literal its declared domain falsifies at
+   position 0, so when position 0 is itself at the conflict level (a conflict at level 1
+   over an empty root) such a literal counts as a conflict-level one, and the generic
+   read is taken. The learned row, its derivation, the fallback and every proof byte are
+   the same (both differential lanes equal to their references).
+
+   ---------------------------------------------------------------------------
+   What one analysis costs, and what RoundingSat does differently (D-0315)
+   ---------------------------------------------------------------------------
+
+   Measured on the same trees, instructions per conflict in millions, release build,
+   before D-0315 and after it (the one pass above, [Reduce]'s postcondition in two reads
+   instead of seven and a table, [Ladder.lift]'s multipliers by prefix sums), with the
+   clause path alone in the third column:
+
+     2019 kidney-exchange 3_20_0.25_5      31.3     21.5      3.4
+     2011 prize-collecting 25-5-5-9        32.0     25.9      5.6
+     2011 fast-food ff71                   89.6     47.7     20.5
+     2016 celar CELAR6-SUB4               228.6     84.2     63.7
+     2015 is A3PZaPjnUz                   221.0    182.2     65.7
+     codes-cp QR48, basis, sums            10.2     10.1      1.5
+     2024 triangular n11                   15.1     15.0      1.6
+
+   On the first five no row, or next to none, is learned: the analysis is work done before
+   a fallback. On the last two a row is learned at nine conflicts in ten and the analysis
+   is under 5 % of the run; what a conflict costs there is the propagation of the learned
+   rows (lib/core/prop/pb.ml), and they pay for it many times over in conflicts (48 042
+   against 3 035 on the codes instance).
+
+   What is left in an analysis that falls back is the REPRESENTATION, and it is not in
+   this module. A row is a list sorted by literal, a literal is a record holding the
+   variable's name, and an integer term is one literal PER VALUE of its variable's
+   declared domain ([Linear.pb_row]). Fetching a reason builds that list, [Learned.make]
+   normalises and sorts it (five to eight lists of the row's length), [Reduce] partitions
+   it, and [Learned.combine] merges two of them into a third, at every elimination. On
+   `is` a conflict row has 20 000 to 150 000 terms and the analysis falls back at its
+   first reason.
+
+   RoundingSat (src/Solver.cpp [Solver::analyze], src/ConstrExp.hpp and .cpp, read at
+   commit d4edbf79 of gitlab.com/MIAOresearch/software/roundingsat) organises the same
+   loop around one working constraint that is never rebuilt:
+
+     - [ConstrExp] is a dense array of coefficients indexed by variable ([coefs]), a
+       [used] bitmap and the list [vars] of the variables touched. Adding a reason
+       ([addUp]) is one pass over the REASON's terms, whatever the working row holds.
+       Ours is a merge of both rows into a new list.
+     - the pivot is not searched for: [analyze] walks the trail backwards and asks
+       [confl->hasLit(-l)], one array read. Ours read every literal of the row.
+     - a clause or a cardinality reason is added by a loop of its own
+       ([resolveWith(const Clause&)]), without being expanded or reduced. Ours has no
+       row for a learned clause, a [bool_clause] or a [bool2int] and falls back there
+       ([No_row]), which is nine fallbacks in ten on the Challenge instances.
+     - the reason is reduced by [weakenDivideRound], which by default weakens a
+       non-falsified literal only by its coefficient's remainder ([c % div], partial
+       weakening) and saturates after the division. [round_to_one] here weakens it away.
+     - the asserting test ([isAssertingBefore]) is a pass over [vars] per elimination,
+       with an early exit, and counts the literals that are not falsified in the slack.
+       It is not incremental there either.
+
+   An integer variable there is a few bits and never a ladder, so a row's length is the
+   number of variables. A working row indexed by variable, with an integer term kept as
+   (coefficient, variable, range of thresholds) instead of one literal per value, is the
+   change that would remove what is left. It reaches [Learned.t], which lib/core/prop/pb.ml,
+   [Retention] and [Explanation] share, and is not made here.
+
+   ---------------------------------------------------------------------------
+   Where the analysis is not worth its cost: the gate and the budget (D-0315)
+   ---------------------------------------------------------------------------
+
+   An analysis that falls back has cost what it read and has learned nothing. On the
+   codes-cp instances with parity checks written as sums, and on `triangular`, a row is
+   learned at nine conflicts in ten and the solver needs them (3 035 conflicts against
+   80 385 on QR48, an answer against none on the orbit instances). On most MiniZinc
+   Challenge instances a row is learned at fewer than one conflict in twenty and the
+   analysis is up to nine tenths of the run. Three switches, read once at start-up and
+   kept in refs a test can set ([gate_setting], [budget_setting], [true_slack_setting]).
+   None adds a proof rule or touches [Explanation.t]: an analysis that is skipped or cut
+   short is a [Fallback], the conflict is learned as its 1UIP clause as after any other
+   fallback, and every row that IS learned is derived and stated in the proof as before.
+   None reads a clock: the decisions are counts of analyses and of terms, so two runs
+   make the same ones.
+
+   ALL THREE ARE OFF BY DEFAULT ([default_gate] is [Always]). On the 400 held-out
+   instances `auto` is faster in both modes (time where both finish 0.858 without proof and
+   0.889 with it, both intervals below 1), keeps every answer of the codes set, has no
+   proof rejected, and passes D-0307's rule without proof. With proof its share of better
+   incumbents is 0.519 against a threshold of 0.542, so by the rule it is not the default
+   (D-0315 section 6, and section 9 for what the user can decide).
+
+     THE GATE (BAGUETTE_PB_GATE, [gate]). THE SIGNAL is the share of the analyses that
+     READ A ROW (the conflicting constraint has one) and gave a row that says MORE THAN A
+     CLAUSE, that is, one with a coefficient below its degree ([more_than_a_clause]).
+     Measured over 219 instances (D-0315 section 5), that share is 0.96 to 0.99 on
+     the codes with sums, on `triangular` and on one `multi-knapsack` (13 instances, 7
+     of them won by the analysis and none lost) and at most 0.67 on the other 206
+     (22 won, 47 lost). A conflict whose constraint has no row (a clause, a [bool2int], a reified or a
+     global constraint) falls back at once and for nothing, so it is neither skipped nor
+     counted: on the codes three fallbacks in four are of that kind (conflicts on
+     learned clauses), and a gate that counted them closed on the very instances that
+     need the analysis (4 060 conflicts became 9 050).
+
+     THE RULE is a leaky count [f] over the run. An analysis that gives such a row takes
+     [down] off it, any other adds 1, and it never passes the value at which the skip
+     below reaches [cap]. While [f >= after], an analysis is followed by [2 ^ (f - after)]
+     conflicts that are not analysed, [cap] at most. So the count rises exactly when
+     fewer than one analysis in [1 + down] gives a row: [down] is the threshold on the
+     share, [after] how long a run of failures is tolerated, and [cap] the floor, one
+     analysis in [cap + 1] whatever happened, so that a change of phase in the search is
+     seen and the gate reopens (each success takes [down] off the count and halves the
+     skip that many times). `auto` is [global:4:64:3]: threshold three in four, floor one
+     in 65.
+
+     THE BUDGET (BAGUETTE_PB_BUDGET=N, 0 for none). The terms of every row an analysis
+     fetches and of every combination are counted, and the analysis gives up
+     ([Over_budget]) when they pass N. The length of an instance's row is a constant of
+     the instance (it is written over DECLARED domains), so it is remembered, and a row
+     already known to pass the budget is not built again. It bounds what one analysis at
+     the gate's floor can cost: on `is`, whose rows have 20 000 to 150 000 terms, one
+     analysis costs as much as a dozen conflicts. `auto` sets 2 000 terms, 30 times what
+     an analysis reads on the codes (70 terms on average).
+
+     THE SLACK (BAGUETTE_PB_SLACK=true) is a finding and not part of `auto`. The
+     criterion's slack counts a literal that is not falsified at all as falsified at
+     level 0 ([view]'s [c_level_of] answers 0 for both), which is not what [slack_at]
+     says it computes. So [assertive_slack] stops early: of the rows learned on QR48
+     with sums, 9 % assert at the level below the conflict when the literals that are
+     not falsified are counted (16 % on `triangular`), and the conflict check after a
+     combination is a test of the degree. Every learned row is still a conflicting row,
+     derived and checked, and the search backjumps on the clause, never on the row
+     (D-0056), so nothing is unsound. [true] counts those literals as RoundingSat's
+     [isAssertingBefore] does: the analysis then goes on until the row asserts (5.9
+     eliminations a row instead of 1.5), and on the codes orbit instances it needs MORE
+     conflicts (5 444 against 3 998, 9 585 against 4 060). The early rows are the useful
+     ones there. Left as it is, with the switch to measure it again.
+
+   ---------------------------------------------------------------------------
    Determinism
    ---------------------------------------------------------------------------
 
@@ -597,7 +762,8 @@ let row_levels v =
        (List.filter_map
           (fun (tm : Learned.term) ->
             let l = v.c_level_of tm.Learned.lit in
-            if l > 0 then Some l else None)
+            (* [max_int] is a literal that is not falsified (BAGUETTE_PB_SLACK=true). *)
+            if l > 0 && l < max_int then Some l else None)
           (Learned.terms v.c_row)))
 
 (* Scans UP from 0 and takes the first level that asserts, so the answer is the deepest
@@ -731,6 +897,12 @@ type fallback =
       (** M21-memory-T3 (D-0226): the row this analysis carries has more terms than
           [max_terms] allows (the count is the row's), so the conflict is learned as its
           clause alone. Only under BAGUETTE_PB_MAX_TERMS. *)
+  | Gated
+      (** D-0315: the gate skipped this conflict, nothing was built or read. Only under
+          BAGUETTE_PB_GATE. *)
+  | Over_budget of int
+      (** D-0315: the rows this analysis read, or was about to read, hold more terms
+          than BAGUETTE_PB_BUDGET allows (the count is the terms). *)
   | Mixed_row of string
       (** M8-bits-encoding (D-0153): a row with a bits term whose blocks could not be
           instantiated (lib/core/ladder.ml, "The bits arm"), with what could not be
@@ -753,6 +925,8 @@ let fallback_to_string = function
   | Stopped -> "the search's stop fired during the analysis"
   | Mixed_row m -> Printf.sprintf "a mixed row's bits block was not instantiated: %s" m
   | Too_long n -> Printf.sprintf "the row has %d terms, over BAGUETTE_PB_MAX_TERMS" n
+  | Gated -> "the gate skipped the analysis (BAGUETTE_PB_GATE)"
+  | Over_budget n -> Printf.sprintf "%d terms read, over BAGUETTE_PB_BUDGET" n
 
 (* THE SIZE GUARD on learned PB rows, off by default ([0]); M21-memory-T3, D-0226. With
    [N > 0] the analysis gives up as soon as the row it carries -- the conflict row, or
@@ -773,6 +947,155 @@ let max_terms =
   match Option.bind (Sys.getenv_opt "BAGUETTE_PB_MAX_TERMS") int_of_string_opt with
   | Some n when n > 0 -> n
   | _ -> 0
+
+(* THE SWITCHES OF D-0315, read once at start-up. The header's section "Where the
+   analysis is not worth its cost" says what each does and what was measured.
+
+     BAGUETTE_PB_SLACK=level0|true    [level0], today's criterion: a literal that is not
+                                      falsified counts as falsified at level 0. [true]
+                                      counts it in the slack.
+     BAGUETTE_PB_BUDGET=N             an analysis gives up once the rows it read hold more
+                                      than N terms. 0, the default, is no budget.
+     BAGUETTE_PB_GATE=always|auto|global[:T[:CAP[:DOWN]]][:any][:all]|inst[...]
+                                      [always]: every conflict is analysed. [auto] is
+                                      [global:4:64:3] with a budget of [auto_budget]
+                                      terms. Otherwise a
+                                      count of the analyses that gave no row saying more
+                                      than a clause ([:any]: no row at all) rises by one
+                                      at each, falls by DOWN at each that gave one (0:
+                                      falls to 0), and from T on the next analyses are
+                                      skipped, 1 then 2 then 4, at most CAP. A conflict
+                                      whose constraint has no row costs nothing and is
+                                      left out of the count ([:all]: counted). Counted
+                                      over the run ([global]) or per conflicting
+                                      constraint ([inst]). *)
+let bad_switch name v =
+  Printf.eprintf "baguette: %s=%S is not a setting.\n%!" name v;
+  exit 2
+
+let true_slack_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_SLACK" with
+    | None | Some "level0" -> false
+    | Some "true" -> true
+    | Some v -> bad_switch "BAGUETTE_PB_SLACK" v)
+
+type gate =
+  | Always
+  | Backoff of {
+      per_instance : bool;
+      after : int;
+      cap : int;
+      down : int;
+      any_row : bool;
+      all_conflicts : bool;
+    }
+
+(* THE SETTING `auto` (D-0315): over the run, the analyses that read a row are counted,
+   one that gives a row saying more than a clause takes 3 off the count and any other adds
+   1, so the count rises when fewer than three analyses in four give such a row. From 4 on,
+   analyses are skipped, at most 64 in a row. With it comes a budget of [auto_budget]
+   terms per analysis, unless BAGUETTE_PB_BUDGET says otherwise. *)
+let auto_gate =
+  Backoff
+    {
+      per_instance = false;
+      after = 4;
+      cap = 64;
+      down = 3;
+      any_row = false;
+      all_conflicts = false;
+    }
+
+let auto_budget = 2000
+
+let gate_of_string v =
+  match v with
+  | "always" -> Some Always
+  | "auto" -> Some auto_gate
+  | _ -> (
+      let num d = function
+        | None -> Some d
+        | Some x -> (
+            match int_of_string_opt x with Some n when n >= 0 -> Some n | _ -> None)
+      in
+      (* The two words, in either order, after the numbers. *)
+      let rec flags any all = function
+        | "any" :: rest when not any -> flags true all rest
+        | "all" :: rest when not all -> flags any true rest
+        | rest -> (any, all, List.rev rest)
+      in
+      let any_row, all_conflicts, parts =
+        flags false false (List.rev (String.split_on_char ':' v))
+      in
+      let nth k = List.nth_opt parts k in
+      match (nth 0, num 4 (nth 1), num 64 (nth 2), num 0 (nth 3)) with
+      | Some (("global" | "inst") as k), Some after, Some cap, Some down
+        when cap >= 1 && List.length parts <= 4 ->
+          Some
+            (Backoff
+               {
+                 per_instance = String.equal k "inst";
+                 after;
+                 cap;
+                 down;
+                 any_row;
+                 all_conflicts;
+               })
+      | _ -> None)
+
+(* The default, when BAGUETTE_PB_GATE is not set. *)
+let default_gate = Always
+
+let gate_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_GATE" with
+    | None -> default_gate
+    | Some v -> (
+        match gate_of_string v with
+        | Some g -> g
+        | None -> bad_switch "BAGUETTE_PB_GATE" v))
+
+let budget_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_BUDGET" with
+    | None -> if !gate_setting = auto_gate then auto_budget else 0
+    | Some v -> (
+        match int_of_string_opt v with
+        | Some n when n >= 0 -> n
+        | _ -> bad_switch "BAGUETTE_PB_BUDGET" v))
+
+(* What the gate and the budget remember, for ONE store: the analysis is handed a store
+   and nothing else that lives as long as a solve, so the state is kept beside the last
+   store seen and forgotten when another one arrives (a test binary runs many scenes).
+   [row_len] is the number of terms of an instance's row, -1 for an instance with none: a
+   constant of the instance, since a row is written over DECLARED domains. [fails] and
+   [skip] are keyed by the conflicting instance, or by -1 for the whole run. No table here
+   is iterated. *)
+type memory = {
+  mutable owner : Store.t option;
+  row_len : (int, int) Hashtbl.t;
+  fails : (int, int) Hashtbl.t;
+  skip : (int, int) Hashtbl.t;
+}
+
+let memory =
+  {
+    owner = None;
+    row_len = Hashtbl.create 64;
+    fails = Hashtbl.create 16;
+    skip = Hashtbl.create 16;
+  }
+
+let memory_of store =
+  (match memory.owner with
+  | Some s when s == store -> ()
+  | _ ->
+      memory.owner <- Some store;
+      Hashtbl.reset memory.row_len;
+      Hashtbl.reset memory.fails;
+      Hashtbl.reset memory.skip);
+  memory
 
 type t = {
   row : Learned.t;  (** the learned PB inequality *)
@@ -960,6 +1283,120 @@ let coeff_of (row : Learned.t) (l : Lit.t) =
 
 exception Give_up of fallback
 
+(* The diagnosis (BAGUETTE_DIAG=1, D-0315): what the analysis did and where its time went,
+   one `diag: pb` line and one `diag: pb-cpu` line on stderr at exit. The counters are
+   lib/core/counters.ml's [pb_diag]. Counted always (a few increments per elimination),
+   the clock read only under the switch, two [Sys.time] reads per phase. Nothing here is
+   read back by the analysis. *)
+let diag_on =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
+
+let pd = Counters.c.Counters.pb_diag
+
+let phase_names =
+  [|
+    "conflict_row";
+    "pivot";
+    "reason_row";
+    "instantiate";
+    "reduce";
+    "postcondition";
+    "lift";
+    "combine";
+    "slack";
+    "derivation";
+    "criterion";
+    "finish";
+    "introduce";
+  |]
+
+let ph_conflict_row = 0
+and ph_pivot = 1
+and ph_reason_row = 2
+and ph_instantiate = 3
+and ph_reduce = 4
+and ph_postcondition = 5
+and ph_lift = 6
+and ph_combine = 7
+and ph_slack = 8
+and ph_derivation = 9
+and ph_criterion = 10
+and ph_finish = 11
+and ph_introduce = 12
+
+let fallback_names =
+  [|
+    "no_row";
+    "not_conflicting";
+    "overflow";
+    "pivot_not_in_reason";
+    "no_pivot";
+    "reduction_declined";
+    "postcondition_failed";
+    "nothing_to_learn";
+    "diverged";
+    "stopped";
+    "too_long";
+    "mixed_row";
+    "gated";
+    "over_budget";
+  |]
+
+let fallback_index = function
+  | No_row _ -> 0
+  | Not_conflicting -> 1
+  | Overflow _ -> 2
+  | Pivot_not_in_reason -> 3
+  | No_pivot -> 4
+  | Reduction_declined -> 5
+  | Postcondition_failed _ -> 6
+  | Nothing_to_learn -> 7
+  | Diverged _ -> 8
+  | Stopped -> 9
+  | Too_long _ -> 10
+  | Mixed_row _ -> 11
+  | Gated -> 12
+  | Over_budget _ -> 13
+
+(* [f ()], its CPU time added to phase [ph] under the switch, a raise included. *)
+let timed ph f =
+  if not diag_on then f ()
+  else
+    let t0 = Sys.time () in
+    match f () with
+    | v ->
+        pd.Counters.pd_cpu.(ph) <- pd.Counters.pd_cpu.(ph) +. (Sys.time () -. t0);
+        v
+    | exception e ->
+        pd.Counters.pd_cpu.(ph) <- pd.Counters.pd_cpu.(ph) +. (Sys.time () -. t0);
+        raise e
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        let open Counters in
+        if pd.pd_calls > 0 then (
+          Printf.eprintf
+            "diag: pb calls=%d learned=%d genuine=%d asserting=%d conflicting=%d \
+             norow_conflict=%d norow_first=%d steps=%d steps_wasted=%d terms=%d \
+             terms_wasted=%d row_terms=%d row_max=%d conflict_terms=%d lifts=%d \
+             cpu_learned=%.3f cpu_fallback=%.3f fallbacks=%s\n"
+            pd.pd_calls pd.pd_learned pd.pd_genuine pd.pd_asserting pd.pd_conflicting
+            pd.pd_norow_conflict pd.pd_norow_first pd.pd_steps pd.pd_steps_wasted
+            pd.pd_terms pd.pd_terms_wasted pd.pd_row_terms pd.pd_row_max
+            pd.pd_conflict_terms pd.pd_lifts pd.pd_cpu_learned pd.pd_cpu_fallback
+            (String.concat ","
+               (List.filter_map
+                  (fun i ->
+                    if pd.pd_fb.(i) = 0 then None
+                    else Some (Printf.sprintf "%s:%d" fallback_names.(i) pd.pd_fb.(i)))
+                  (List.init (Array.length fallback_names) Fun.id)));
+          Printf.eprintf "diag: pb-cpu %s\n%!"
+            (String.concat " "
+               (List.mapi
+                  (fun i n -> Printf.sprintf "%s=%.3f" n pd.pd_cpu.(i))
+                  (Array.to_list phase_names)))))
+
 (* Eliminate the pivot by linear combination and reduction.
 
    [row_of] is [Engine.row_of] partially applied -- the instance's PB row, or [None]. It
@@ -969,12 +1406,13 @@ exception Give_up of fallback
 
    [name_of] is only for the [No_row] message and may answer anything; a fallback reason
    nobody can read is a counter with no diagnosis behind it. *)
-let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.conflict)
-    ~(row_of : int -> Propagator.pb_row option) ~(name_of : int -> string)
-    ~(ladder_id : string -> int -> int option) ~(break_ladder : bool)
-    ~(reduction : Reduce.t) ~(criterion : criterion) : result =
+let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
+    (c : Store.conflict) ~(row_of : int -> Propagator.pb_row option)
+    ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
+    ~(break_ladder : bool) ~(reduction : Reduce.t) ~(criterion : criterion) : result =
   let conflict_level = Store.level store in
   let max_steps = Store.trail_length store + 1 in
+  let true_slack = !true_slack_setting and budget = !budget_setting in
   (* The trail does not move while [analyse] runs, so [falsified_at] is a pure function
      of the literal for the whole call; asked once per term per step by the pivot and
      once per term per criterion check by [level_of], it is memoised here (M6-T9).
@@ -1023,6 +1461,33 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
      the bits arm, line for line.
      The rows added are returned as [(id, row)] premises. *)
   let bridges = ref 0 in
+  (* [row_of] under BAGUETTE_PB_BUDGET: the terms of every row fetched and of every
+     combination are counted, and the analysis gives up when they pass the budget, BEFORE
+     building a row whose length is already known to pass it. *)
+  let mem = memory_of store in
+  let spent = ref 0 in
+  let spend n =
+    spent := !spent + n;
+    if budget > 0 && !spent > budget then raise (Give_up (Over_budget !spent))
+  in
+  let row_of id =
+    (if budget > 0 then
+       match Hashtbl.find_opt mem.row_len id with
+       | Some n when n >= 0 && !spent + n > budget ->
+           raise (Give_up (Over_budget (!spent + n)))
+       | _ -> ());
+    match row_of id with
+    | None ->
+        Hashtbl.replace mem.row_len id (-1);
+        None
+    | Some r as row ->
+        let n = List.length r.Propagator.r_terms in
+        Hashtbl.replace mem.row_len id n;
+        spend n;
+        row
+  in
+  (* For the diagnosis: eliminations done and terms read by them, in this call. *)
+  let nsteps = ref 0 and work = ref 0 in
   let instantiated r0 ~cid ~pivot ~falsified =
     if not (Ladder.has_bits r0) then (r0, Explanation.model_row cid, [])
     else
@@ -1047,7 +1512,8 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
       c_level_of =
         (fun l ->
           let at = at_of l in
-          if at = Store.no_support then 0 else Store.level_of_index store at);
+          if at = Store.no_support then if true_slack then max_int else 0
+          else Store.level_of_index store at);
     }
   in
   (* The literal to resolve on: falsified, established at the conflict level by an entry
@@ -1071,17 +1537,101 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
           | _ -> Some (l, at, tm.Learned.coeff))
       None (Learned.terms row)
   in
-  let step row at_of_row expl steps pivots antecedents rows lifts =
-    match pivot_of row at_of_row with
+  (* THE FAST READ of a row (D-0315), for [assertive_slack]. See the header, "One pass per
+     row". [conf_at l] is the trail position at which [l] became falsified when that is
+     at the conflict level, and -1 otherwise. [fast] says when the shortcut below is the
+     generic answer: a literal's level is the level of the entry that established the
+     bound falsifying it, an entry not later than the one behind the variable's current
+     bound on that side ([Store.hi_support], [Store.lo_support]), so when THAT entry is
+     below the conflict level the literal is not at the conflict level, and one load per
+     variable answers for its whole run of literals. The generic read reports a literal
+     its declared domain falsifies at position 0, so the shortcut is not taken when
+     position 0 is itself at the conflict level. *)
+  let fast =
+    criterion == assertive_slack && conflict_level >= 1
+    && Store.trail_length store > 0
+    && Store.level_of_index store 0 <> conflict_level
+  in
+  (* [conf_at l] as above, or -2 for a literal that is not falsified at all, which only
+     BAGUETTE_PB_SLACK=true tells apart. *)
+  let conf_at =
+    let last = ref "" and lo_cl = ref false and hi_cl = ref false in
+    let lo = ref min_int and hi = ref max_int in
+    let at_cl p =
+      p <> Store.no_support && Store.level_of_index store p = conflict_level
+    in
+    fun (l : Lit.t) ->
+      match l.Lit.v with
+      | Lit.Eq _ | Lit.Bit _ -> if true_slack then -2 else -1
+      | Lit.Ge (name, k) ->
+          if not (name == !last) then (
+            last := name;
+            match Store.var_named store name with
+            | None ->
+                lo_cl := false;
+                hi_cl := false;
+                lo := min_int;
+                hi := max_int
+            | Some v ->
+                lo_cl := at_cl (Store.lo_support store v);
+                hi_cl := at_cl (Store.hi_support store v);
+                if true_slack then (
+                  let d = Store.get store v in
+                  lo := Domain.lo d;
+                  hi := Domain.hi d));
+          if true_slack && if l.Lit.positive then !hi >= k else !lo < k then -2
+          else if if l.Lit.positive then !hi_cl else !lo_cl then
+            (* Not through [fat_memo]: the hash of the literal costs more than the
+               bound history's answer. *)
+            let at = falsified_at_with ~var_named store l in
+            if at_cl at then at else -1
+          else -1
+  in
+  (* One pass: the pivot [pivot_of] finds and, from the second row on, what
+     [assertive_slack] reads, the sum and the largest of the coefficients falsified at
+     the conflict level. The sum is [slack_at]'s, added in the same order through
+     [Checked], so it raises where [slack_at] raised. *)
+  let scan row ~steps =
+    let best = ref None and sum = ref 0 and largest = ref 0 and free = ref 0 in
+    List.iter
+      (fun (tm : Learned.term) ->
+        Baguette_proof.Deadline.poll 1;
+        let at = conf_at tm.Learned.lit in
+        if at = -2 then (
+          (* Not falsified: in the slack at every level (BAGUETTE_PB_SLACK=true). *)
+          free := Checked.add !free tm.Learned.coeff;
+          if steps >= 1 then (
+            sum := Checked.add !sum tm.Learned.coeff;
+            if tm.Learned.coeff > !largest then largest := tm.Learned.coeff))
+        else if at >= 0 then (
+          if steps >= 1 then (
+            sum := Checked.add !sum tm.Learned.coeff;
+            if tm.Learned.coeff > !largest then largest := tm.Learned.coeff);
+          if not (Reason.is_empty (Store.trail_entry store at).Store.reason) then
+            match !best with
+            | Some (_, b, _) when b >= at -> ()
+            | _ -> best := Some (tm.Learned.lit, at, tm.Learned.coeff)))
+      (Learned.terms row);
+    (* With the literals that are not falsified counted, the conflict check is a real
+       one: what they sum to must stay below the degree. *)
+    if true_slack && not (Checked.sub !free (Learned.degree row) < 0) then
+      raise (Give_up Not_conflicting);
+    (!best, !sum, !largest)
+  in
+  let step row pivot expl steps pivots antecedents rows lifts =
+    match pivot with
     | None -> raise (Give_up No_pivot)
     | Some (l, at, a) ->
         let e = Store.trail_entry store at in
-        let reason_row =
-          match row_of e.Store.prop with
-          | None -> raise (Give_up (No_row (name_of e.Store.prop)))
-          | Some r -> r
+        let reason_row, r0 =
+          timed ph_reason_row (fun () ->
+              match row_of e.Store.prop with
+              | None ->
+                  if steps = 0 then
+                    pd.Counters.pd_norow_first <- pd.Counters.pd_norow_first + 1;
+                  raise (Give_up (No_row (name_of e.Store.prop)))
+              | Some r -> (r, Learned.of_pb_row r))
         in
-        let r0 = Learned.of_pb_row reason_row in
         (* The pivot in the REASON is the complement: the conflict row carries [l]
            falsified, and the entry propagated [~l] true. *)
         let p = Lit.negate l in
@@ -1091,8 +1641,9 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
         (* D-0153: the reason's bits blocks, at the bounds the propagation read and at
            the pivot's own atom. [r] is [r0] when it has none. *)
         let r, base, bridge_rows =
-          instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
-            ~falsified:falsified_at_prop
+          timed ph_instantiate (fun () ->
+              instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
+                ~falsified:falsified_at_prop)
         in
         (* D-0157: the same predicate, remembered for [r]'s literals, which [Reduce] and
            [Ladder.lift] read term by term several times over. *)
@@ -1103,10 +1654,13 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
            copy of this block. *)
         let attempt candidate =
           let v = { Reduce.row = candidate; pivot = p; falsified } in
-          match reduction.Reduce.reduce v with
+          match timed ph_reduce (fun () -> reduction.Reduce.reduce v) with
           | None -> Error Reduction_declined
           | Some o ->
-              if Reduce.postcondition_holds reduction v o then Ok o
+              if
+                timed ph_postcondition (fun () ->
+                    Reduce.postcondition_holds reduction v o)
+              then Ok o
               else
                 Error
                   (Postcondition_failed
@@ -1128,7 +1682,10 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
           | Ok o -> (o, (fun e -> e), None)
           | Error e0 -> (
               let lifted =
-                try Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id () with
+                try
+                  timed ph_lift (fun () ->
+                      Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id ())
+                with
                 | Checked.Overflow m -> raise (Give_up (Overflow m))
                 | Ladder.Stopped -> raise (Give_up Stopped)
               in
@@ -1144,18 +1701,39 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
            never allowed to abandon the solve. [a] is the pivot's coefficient in [row],
            from [pivot_of]. *)
         let row' =
-          try Learned.combine row 1 o.Reduce.reduced a
+          try timed ph_combine (fun () -> Learned.combine row 1 o.Reduce.reduced a)
           with Checked.Overflow m -> raise (Give_up (Overflow m))
         in
+        if budget > 0 then spend (List.length (Learned.terms row'));
+        if diag_on then (
+          let n = List.length (Learned.terms row) + List.length (Learned.terms r) in
+          work := !work + n;
+          pd.Counters.pd_terms <- pd.Counters.pd_terms + n);
         (* D-0044's named condition, checked every step. See the header on why it should
            not fire for the reductions that exist today and is checked anyway. *)
-        let at_of' = at_of row' in
-        let v' = view row' at_of' (steps + 1) in
-        if not (slack_at v' conflict_level < 0) then raise (Give_up Not_conflicting);
+        (* No literal is falsified above the conflict level, so [slack_at] at that level
+           sums nothing and is minus the degree. The fast read says so directly. *)
+        let reader' =
+          if fast then (
+            (* Under BAGUETTE_PB_SLACK=true the next [scan] makes the check. *)
+            if (not true_slack) && not (Checked.sub 0 (Learned.degree row') < 0) then
+              raise (Give_up Not_conflicting);
+            None)
+          else
+            let at_of' = at_of row' in
+            let v' = view row' at_of' (steps + 1) in
+            if not (timed ph_slack (fun () -> slack_at v' conflict_level < 0)) then
+              raise (Give_up Not_conflicting);
+            Some at_of'
+        in
         let expl' =
-          Explanation.combine
-            [ Explanation.term 1 expl; Explanation.term a (o.Reduce.derive (wrap base)) ]
-            1
+          timed ph_derivation (fun () ->
+              Explanation.combine
+                [
+                  Explanation.term 1 expl;
+                  Explanation.term a (o.Reduce.derive (wrap base));
+                ]
+                1)
         in
         (* The model row is the premise as the .opb holds it ([r0]), and the bridges a
            bits block was instantiated through are premises beside it. *)
@@ -1173,36 +1751,115 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
         let lifts =
           match lift with None -> lifts | Some lt -> lifts + lt.Ladder.rungs
         in
-        (row', at_of', expl', l :: pivots, antecedents, rows, lifts)
+        nsteps := steps + 1;
+        (row', reader', expl', l :: pivots, antecedents, rows, lifts)
   in
   try
-    let conflict_row =
-      match row_of c.Store.c_prop with
-      | None -> raise (Give_up (No_row (name_of c.Store.c_prop)))
-      | Some r -> r
+    let conflict_row, row0_opb =
+      timed ph_conflict_row (fun () ->
+          match row_of c.Store.c_prop with
+          | None ->
+              pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
+              raise (Give_up (No_row (name_of c.Store.c_prop)))
+          | Some r -> (r, Learned.of_pb_row r))
     in
-    let row0_opb = Learned.of_pb_row conflict_row in
     (* D-0153: the conflict row's bits blocks, at the bounds in force at the conflict. *)
     let row0, expl0, bridge_rows0 =
-      instantiated row0_opb ~cid:conflict_row.Propagator.r_cid ~pivot:None
-        ~falsified:(falsified_before store ~at:(Store.trail_length store))
+      timed ph_instantiate (fun () ->
+          instantiated row0_opb ~cid:conflict_row.Propagator.r_cid ~pivot:None
+            ~falsified:(falsified_before store ~at:(Store.trail_length store)))
     in
     (* If our reconstruction of the conflicting row is not actually conflicting, the row
        we built is not the row the store conflicted on. That is a real disagreement and it
        falls back rather than deriving from a premise the search does not share. *)
-    let lits0 = lits_array row0 in
-    if Array.length lits0 > 64 then fat_memo := Lit_tbl.create (Array.length lits0);
-    let at_of0 = row_memo lits0 (falsified_at store) in
-    if not (slack_at (view row0 at_of0 0) conflict_level < 0) then
-      raise (Give_up Not_conflicting);
-    let rec loop row at_of_row expl steps pivots antecedents rows lifts =
+    let reader0 =
+      if fast then (
+        if diag_on then
+          pd.Counters.pd_conflict_terms <-
+            pd.Counters.pd_conflict_terms + List.length (Learned.terms row0);
+        if (not true_slack) && not (Checked.sub 0 (Learned.degree row0) < 0) then
+          raise (Give_up Not_conflicting);
+        None)
+      else
+        let lits0 = lits_array row0 in
+        if Array.length lits0 > 64 then fat_memo := Lit_tbl.create (Array.length lits0);
+        let at_of0 = row_memo lits0 (falsified_at store) in
+        if diag_on then
+          pd.Counters.pd_conflict_terms <-
+            pd.Counters.pd_conflict_terms + Array.length lits0;
+        if
+          not
+            (timed ph_slack (fun () -> slack_at (view row0 at_of0 0) conflict_level < 0))
+        then raise (Give_up Not_conflicting);
+        Some at_of0
+    in
+    let rec loop row reader expl steps pivots antecedents rows lifts =
       (if max_terms > 0 then
          let n = List.length (Learned.terms row) in
          if n > max_terms then raise (Give_up (Too_long n)));
-      let v = view row at_of_row steps in
-      if criterion.stop v then
+      (* The criterion's answer and the pivot. The fast read gives both in one pass; the
+         generic one asks the criterion, and finds the pivot only if it goes on. The
+         reader of the row is built when something needs every literal's level: the
+         generic read, and the levels of a row that is learned. *)
+      let reader = lazy (match reader with Some r -> r | None -> at_of row) in
+      let stops, pivot =
+        if fast then (
+          let best, sum, largest = timed ph_criterion (fun () -> scan row ~steps) in
+          let stops =
+            steps >= 1
+            &&
+            let s = Checked.sub sum (Learned.degree row) in
+            s < 0 || largest > s
+          in
+          Debug.check "D-0315: the fast read of a row agrees with the generic one"
+            (fun () ->
+              let r = at_of row in
+              let same_pivot =
+                match (best, pivot_of row r) with
+                | None, None -> true
+                | Some (l, at, a), Some (l', at', a') ->
+                    Lit.equal l l' && at = at' && a = a'
+                | _ -> false
+              in
+              same_pivot && Bool.equal stops (criterion.stop (view row r steps)));
+          (stops, lazy best))
+        else
+          let at_of_row = Lazy.force reader in
+          ( timed ph_criterion (fun () -> criterion.stop (view row at_of_row steps)),
+            lazy (timed ph_pivot (fun () -> pivot_of row at_of_row)) )
+      in
+      if stops then (
         if steps = 0 then raise (Give_up Nothing_to_learn)
         else
+          timed ph_finish @@ fun () ->
+          let at_of_row = Lazy.force reader in
+          let v = view row at_of_row steps in
+          if diag_on then (
+            (* The slack with the literals that are not falsified at all counted in, at
+               the conflict and with the conflict level undone. *)
+            let sum lvl =
+              List.fold_left
+                (fun acc (tm : Learned.term) ->
+                  let at = at_of_row tm.Learned.lit in
+                  if at <> Store.no_support && Store.level_of_index store at <= lvl then
+                    acc
+                  else acc + tm.Learned.coeff)
+                0 (Learned.terms row)
+              - Learned.degree row
+            in
+            let s = sum (conflict_level - 1) in
+            if sum conflict_level < 0 then
+              pd.Counters.pd_conflicting <- pd.Counters.pd_conflicting + 1;
+            if
+              s < 0
+              || List.exists
+                   (fun (tm : Learned.term) ->
+                     let at = at_of_row tm.Learned.lit in
+                     (at = Store.no_support
+                     || Store.level_of_index store at > conflict_level - 1)
+                     && tm.Learned.coeff > s)
+                   (Learned.terms row)
+            then pd.Counters.pd_asserting <- pd.Counters.pd_asserting + 1);
           Learned_row
             {
               row;
@@ -1220,14 +1877,14 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
               levels = row_levels v;
               asserting_level = asserting_level v;
               conflict_level;
-            }
+            })
       else if steps >= max_steps then raise (Give_up (Diverged steps))
       else if stop () then raise (Give_up Stopped)
       else
-        let row', at_of', expl', pivots', antecedents', rows', lifts' =
-          step row at_of_row expl steps pivots antecedents rows lifts
+        let row', reader', expl', pivots', antecedents', rows', lifts' =
+          step row (Lazy.force pivot) expl steps pivots antecedents rows lifts
         in
-        loop row' at_of' expl' (steps + 1) pivots' antecedents' rows' lifts'
+        loop row' reader' expl' (steps + 1) pivots' antecedents' rows' lifts'
     in
     Int_tbl.replace cited conflict_row.Propagator.r_cid ();
     let antecedents0, rows0 =
@@ -1236,9 +1893,12 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
         ([ conflict_row.Propagator.r_cid ], [ row0_opb ])
         bridge_rows0
     in
-    loop row0 at_of0 expl0 0 [] antecedents0 rows0 0
+    loop row0 reader0 expl0 0 [] antecedents0 rows0 0
   with
-  | Give_up f -> Fallback f
+  | Give_up f ->
+      pd.Counters.pd_steps_wasted <- pd.Counters.pd_steps_wasted + !nsteps;
+      pd.Counters.pd_terms_wasted <- pd.Counters.pd_terms_wasted + !work;
+      Fallback f
   (* Anything that overflows anywhere in the walk is a fallback, never an abandoned
      solve. The combination and the ladder lift are wrapped above, but the SLACK of a
      combined row is a sum too, and the criterion asks for it on every step ([slack_at]
@@ -1246,6 +1906,88 @@ let analyse ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store (c : Store.
      passed 2^62 and the raise reached bin/main.ml's internal-overflow arm, exit 4,
      ending the run, before this catch existed (M6-T9). *)
   | Checked.Overflow m -> Fallback (Overflow m)
+
+(* Does the row say more than a clause: has it a coefficient below its degree? A row
+   without one is satisfied by any single literal of it. *)
+let more_than_a_clause (row : Learned.t) =
+  let d = Learned.degree row in
+  List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
+
+(* [analyse_core] with the diagnosis's counts around it. *)
+let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
+    ~criterion : result =
+  let t0 = if diag_on then Sys.time () else 0. in
+  let run () =
+    analyse_core ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
+      ~criterion
+  in
+  let r =
+    match !gate_setting with
+    | Always -> run ()
+    | Backoff { per_instance; after; cap; down; any_row; all_conflicts } ->
+        (* A LEAKY COUNT of the analyses that gave nothing, [f]: one more at each, [down]
+           fewer at each that gave a row (all of it when [down] is 0), never above the
+           value at which the skip reaches [cap]. While [f >= after], an analysis is
+           followed by [2 ^ (f - after)] conflicts that are not analysed, [cap] at most.
+           With [down >= 1] the count drifts up exactly when fewer than one analysis in
+           [1 + down] gives a row, so [down] is a threshold on that share, and [cap] is the
+           floor: one conflict in [cap + 1] is analysed whatever happened before. Counters
+           only, no clock.
+
+           WHAT IS COUNTED. A conflict whose instance has no row falls back at once and
+           for nothing: it is neither skipped nor counted (unless [all_conflicts]), so the
+           share is taken over the analyses that read a row. And a row that says no more
+           than a clause counts as nothing given (unless [any_row]): the clause path has
+           learned this conflict's clause already. *)
+        let mem = memory_of store in
+        let id = c.Store.c_prop in
+        let no_row () = Hashtbl.find_opt mem.row_len id = Some (-1) in
+        if (not all_conflicts) && no_row () then run ()
+        else
+          let key = if per_instance then id else -1 in
+          let get tbl = Option.value (Hashtbl.find_opt tbl key) ~default:0 in
+          let skip = get mem.skip in
+          if skip > 0 then (
+            Hashtbl.replace mem.skip key (skip - 1);
+            Fallback Gated)
+          else
+            let r = run () in
+            (* An instance seen for the first time may turn out to have no row. *)
+            if all_conflicts || not (no_row ()) then (
+              let rec bits b = if 1 lsl b >= cap then b else bits (b + 1) in
+              let f = get mem.fails in
+              let f =
+                match r with
+                | Fallback Stopped -> f
+                | Fallback _ -> min (after + bits 0) (f + 1)
+                | Learned_row t when (not any_row) && not (more_than_a_clause t.row) ->
+                    min (after + bits 0) (f + 1)
+                | Learned_row _ -> if down = 0 then 0 else max 0 (f - down)
+              in
+              Hashtbl.replace mem.fails key f;
+              Hashtbl.replace mem.skip key
+                (if f >= after then min cap (1 lsl (f - after)) else 0));
+            r
+  in
+  let open Counters in
+  pd.pd_calls <- pd.pd_calls + 1;
+  let dt = if diag_on then Sys.time () -. t0 else 0. in
+  (match r with
+  | Fallback f ->
+      let i = fallback_index f in
+      pd.pd_fb.(i) <- pd.pd_fb.(i) + 1;
+      pd.pd_cpu_fallback <- pd.pd_cpu_fallback +. dt
+  | Learned_row t ->
+      pd.pd_learned <- pd.pd_learned + 1;
+      pd.pd_steps <- pd.pd_steps + t.steps;
+      pd.pd_lifts <- (pd.pd_lifts + if t.ladder_rungs > 0 then 1 else 0);
+      pd.pd_cpu_learned <- pd.pd_cpu_learned +. dt;
+      if diag_on then (
+        let n = List.length (Learned.terms t.row) in
+        pd.pd_row_terms <- pd.pd_row_terms + n;
+        if n > pd.pd_row_max then pd.pd_row_max <- n;
+        if more_than_a_clause t.row then pd.pd_genuine <- pd.pd_genuine + 1));
+  r
 
 (* ------------------------------------------------------- the proof side *)
 
@@ -1293,8 +2035,9 @@ let bits_of_ctx (ctx : Justify.ctx) : Ladder.bits =
    I-X2: the id handed back is an id the caller must delete (lib/core/retention.ml does).
    Nothing else will, because no backjump's deletions reach level 0. *)
 let introduce ctx (t : t) : Writer.cid =
-  Justify.with_level ctx 0 (fun () ->
-      Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation)
+  timed ph_introduce (fun () ->
+      Justify.with_level ctx 0 (fun () ->
+          Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation))
 
 let to_string (t : t) =
   Printf.sprintf "[%s/%s] %s | %d step(s), pivots %s | cites %s" t.criterion_name

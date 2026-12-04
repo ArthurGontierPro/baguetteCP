@@ -256,6 +256,137 @@ module Int_tbl = Hashtbl.Make (Int)
    inside a PB analysis). *)
 exception Stopped
 
+(* Is [tm] a term [lift] carries onto the pivot [x >= k] or its negation: a literal of the
+   pivot's variable and polarity, not the pivot, not falsified, on the side of [k] that
+   entails the pivot. Its threshold when it is. *)
+let liftable ~pivot ~falsified ~name ~k ~positive (tm : Learned.term) =
+  let l = tm.Learned.lit in
+  match l.Lit.v with
+  | Lit.Ge (n, v)
+    when String.equal n name
+         && Bool.equal l.Lit.positive positive
+         && (not (Lit.equal l pivot))
+         && (not (falsified l))
+         && if positive then v > k else v < k ->
+      Some v
+  | _ -> None
+
+(* THE SPECIFICATION of the multipliers, kept as it was written (M11-complexity-T4,
+   D-0144): every liftable term walks its whole chain of rungs and adds its coefficient
+   to each in a table keyed by the value, provided every rung of the chain has a ladder
+   row. The table is iterated once, into a list that is then sorted by the value, which is
+   unique per entry, so the table's order reaches nothing. Ascending for a negative pivot,
+   descending for a positive one: the order in which each rung's coefficient is exactly
+   the one the previous addition put there (legibility of the [pol], addition being
+   commutative).
+
+   Its cost is the SUM of the chains' lengths: a variable of width w with a term on each
+   rung walks w^2 / 2 table updates, and on 2011 ship-schedule 8Ships that was 37.8 s of a
+   40 s run (D-0315). [lift_multipliers] below gives the same list in one pass over the
+   terms and one over the rungs, and this stays for BAGUETTE_DEBUG and the tests. *)
+let lift_multipliers_reference ~(row : Learned.t) ~pivot ~falsified ~ladder_id ~name ~k
+    ~positive : (int * int) list =
+  let tbl = Int_tbl.create 16 in
+  let bump w m =
+    match Int_tbl.find_opt tbl w with
+    | Some m0 -> Int_tbl.replace tbl w (m0 + m)
+    | None -> Int_tbl.add tbl w m
+  in
+  List.iter
+    (fun (tm : Learned.term) ->
+      match liftable ~pivot ~falsified ~name ~k ~positive tm with
+      | None -> ()
+      | Some v -> (
+          match path ~positive ~v ~k with
+          | [] -> ()
+          | ws ->
+              (* Either the whole chain is available or the term is not lifted. *)
+              if List.for_all (fun w -> Option.is_some (ladder_id name w)) ws then
+                List.iter (fun w -> bump w tm.Learned.coeff) ws))
+    (Learned.terms row);
+  let mults = Int_tbl.fold (fun w m acc -> (w, m) :: acc) tbl [] in
+  List.sort
+    (fun (a, _) (b, _) -> if positive then Int.compare b a else Int.compare a b)
+    mults
+
+(* The same list by prefix sums (D-0315).
+
+   Take a negative pivot [~(x >= k)]: a liftable term sits at a threshold [v < k] and its
+   chain is the rungs [v .. k - 1]. So the rung [w] receives the coefficient of every
+   liftable term with [v <= w], which is a running sum over the thresholds in increasing
+   order, and the rungs that receive anything are exactly [lowest v .. k - 1]. "The whole
+   chain is available" is "no rung of [v .. k - 1] lacks a ladder row": the rungs are
+   scanned once from [k - 1] down to the first that has none, and the terms at or below
+   it are the ones the specification skips. A positive pivot mirrors it: thresholds
+   [v > k], chains [k .. v - 1], a running sum from the top.
+
+   One array over the rungs, one pass over the terms, one over the rungs, where the
+   specification makes one table update per term per rung of its chain. The sums are the
+   table's, unchecked as the table's are. --time-limit is asked once, weighted by the work
+   done here (D-0299: a lift's fold must not run between two asks of the stop). *)
+let lift_multipliers ~(row : Learned.t) ~pivot ~falsified ~ladder_id ~name ~k ~positive :
+    (int * int) list =
+  (* The liftable thresholds and their extremes. *)
+  let n = ref 0 and lowest = ref max_int and highest = ref min_int in
+  List.iter
+    (fun tm ->
+      match liftable ~pivot ~falsified ~name ~k ~positive tm with
+      | None -> ()
+      | Some v ->
+          incr n;
+          if v < !lowest then lowest := v;
+          if v > !highest then highest := v)
+    (Learned.terms row);
+  if !n = 0 then []
+  else
+    let available w = Option.is_some (ladder_id name w) in
+    (* [first .. last] are the rungs that receive a multiplier, [index] the rung a term at
+       threshold [v] enters at, and [accepted v] whether its whole chain has ladder rows. *)
+    let first, last, accepted =
+      if positive then
+        (* chains [k .. v - 1]: the rungs from [k] up while they have a row *)
+        let rec up w = if w > !highest - 1 || not (available w) then w else up (w + 1) in
+        let stop = up k in
+        (k, stop - 1, fun v -> v <= stop)
+      else
+        (* chains [v .. k - 1]: the rungs from [k - 1] down while they have a row *)
+        let rec down w = if w < !lowest || not (available w) then w else down (w - 1) in
+        let stop = down (k - 1) in
+        (stop + 1, k - 1, fun v -> v > stop)
+    in
+    if last < first then []
+    else (
+      Baguette_proof.Deadline.poll (last - first + 1 + List.length (Learned.terms row));
+      let enter = Array.make (last - first + 1) 0 in
+      let any = ref false in
+      List.iter
+        (fun (tm : Learned.term) ->
+          match liftable ~pivot ~falsified ~name ~k ~positive tm with
+          | Some v when accepted v ->
+              any := true;
+              let w = if positive then v - 1 else v in
+              enter.(w - first) <- enter.(w - first) + tm.Learned.coeff
+          | _ -> ())
+        (Learned.terms row);
+      if not !any then []
+      else
+        (* A positive pivot: the rung [w] sums the terms entering at [w] or above, and the
+           list is descending. A negative one: at [w] or below, ascending. Rungs before
+           the first term's entry receive nothing and are not in the table. *)
+        let acc = ref [] and sum = ref 0 in
+        if positive then (
+          for w = last downto first do
+            sum := !sum + enter.(w - first);
+            if !sum > 0 then acc := (w, !sum) :: !acc
+          done;
+          List.rev !acc)
+        else (
+          for w = first to last do
+            sum := !sum + enter.(w - first);
+            if !sum > 0 then acc := (w, !sum) :: !acc
+          done;
+          List.rev !acc))
+
 let lift ?(stop = fun () -> false) ~(row : Learned.t) ~(pivot : Lit.t)
     ~(falsified : Lit.t -> bool) ~(ladder_id : string -> int -> int option) () : t option
     =
@@ -264,56 +395,20 @@ let lift ?(stop = fun () -> false) ~(row : Learned.t) ~(pivot : Lit.t)
   | Lit.Bit _ -> None (* a bits variable has no ladder either: D-0130 section 7.5 *)
   | Lit.Ge (name, k) ->
       let positive = pivot.Lit.positive in
-      (* Multipliers accumulated per ladder value, in a table keyed by the value. The
-         table is iterated once, into a list that is then SORTED by the value, which is
-         unique per entry, so the table's iteration order reaches nothing and the result
-         is a function of the SET of liftable terms, not of the order [Learned.terms]
-         happened to return them in. The table replaced an association list with an
-         [assoc] and a [remove_assoc] per rung per term, and the same [(value,
-         multiplier)] pairs come out in the same order (M11-complexity-T4, D-0144:
-         learning and PB analysis without their quadratic lists, item P2 of the cost
-         inventory D-0140). *)
-      let tbl = Int_tbl.create 16 in
-      let bump w m =
-        match Int_tbl.find_opt tbl w with
-        | Some m0 -> Int_tbl.replace tbl w (m0 + m)
-        | None -> Int_tbl.add tbl w m
+      (* The multiplier of each ladder value: the sum of the coefficients of the liftable
+         terms whose chain passes through it. [lift_multipliers] below computes them, in
+         the order the additions are written. *)
+      let ordered =
+        let r = lift_multipliers ~row ~pivot ~falsified ~ladder_id ~name ~k ~positive in
+        Debug.check "D-0315: Ladder.lift's multipliers equal the per-rung table's"
+          (fun () ->
+            r
+            = lift_multipliers_reference ~row ~pivot ~falsified ~ladder_id ~name ~k
+                ~positive);
+        r
       in
-      List.iter
-        (fun (tm : Learned.term) ->
-          let l = tm.Learned.lit in
-          match l.Lit.v with
-          | Lit.Ge (n, v)
-            when String.equal n name
-                 && Bool.equal l.Lit.positive positive
-                 && (not (Lit.equal l pivot))
-                 && not (falsified l) -> (
-              match path ~positive ~v ~k with
-              | [] -> ()
-              | ws ->
-                  (* --time-limit inside the fold (D-0299): a term far from the pivot
-                     walks a chain of rungs, millions on a liner-sf objective, where one
-                     lift ran 10 to 12 s between two asks of the stop. Nothing is written
-                     before the lift returns. *)
-                  Baguette_proof.Deadline.poll (List.length ws);
-                  (* Either the whole chain is available or the term is not lifted. *)
-                  if List.for_all (fun w -> Option.is_some (ladder_id name w)) ws then
-                    List.iter (fun w -> bump w tm.Learned.coeff) ws)
-          | _ -> ())
-        (Learned.terms row);
-      let mults = Int_tbl.fold (fun w m acc -> (w, m) :: acc) tbl [] in
-      if mults = [] then None
+      if ordered = [] then None
       else
-        (* Ascending for a negative pivot, descending for a positive one: the order in
-           which each rung's coefficient is exactly the one the previous addition put
-           there. Addition is commutative, so this is legibility of the [pol] rather than
-           correctness -- but a reader following the line wants the substitutions in the
-           order the argument makes them. *)
-        let ordered =
-          List.sort
-            (fun (a, _) (b, _) -> if positive then Int.compare b a else Int.compare a b)
-            mults
-        in
         let steps =
           List.filter_map
             (fun (w, m) ->
