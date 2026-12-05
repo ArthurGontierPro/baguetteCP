@@ -1086,6 +1086,9 @@ debug 377 of 377), scaling ok. Binary md5 94f8eb8e.
 Gate 196 (fresh clone `baguette-gate-20261205i`, main `69a246d1`, D-0334 the live heap reading by default): `make
 check` green, the 318 test models' artefacts byte-identical to gate 195's binary, both diff lanes equal (393 of 393,
 debug 377 of 377), scaling ok. Binary md5 368e79ff.
+Gate 197 (fresh clone `baguette-gate-20261205j`, main `40337c9d`, D-0323/D-0324 records and tools): `make check` green,
+the same binary (md5 368e79ff), artefacts byte-identical, both diff lanes equal (393 of 393, debug 377 of 377), scaling
+ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
