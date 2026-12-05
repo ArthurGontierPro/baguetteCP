@@ -1764,9 +1764,10 @@ let push_conflict store ~facts why =
    [tight] the same less every variable whose literal left open is TRUE before the entry
    (it adds one to the slack and one to the degree, and only lengthens the learned row),
    [hall] its Hall set and target only, [off] no row (the entry's clause, as before
-   D-0332). [auto],
-   the default, is [scope] for the analysis of BAGUETTE_PB_ONLY ([q_pb_only]) and [off]
-   for every other, so the default search, which learns the 1UIP clause, moves no byte. *)
+   D-0332). [auto] is [scope] for the analysis of BAGUETTE_PB_ONLY ([q_pb_only]) and [off]
+   for every other. [off] is the DEFAULT, by D-0332 section 6: measured under
+   BAGUETTE_PB_ONLY=on, [scope] and [tight] were both out by the rule written before the
+   runs. The default search learns the 1UIP clause and moves no byte under any setting. *)
 type row_setting = Scope | Tight | Hall_set | Row_off | Row_auto
 
 let row_setting =
@@ -1776,7 +1777,8 @@ let row_setting =
     | Some "tight" -> Tight
     | Some "hall" -> Hall_set
     | Some "off" -> Row_off
-    | Some "auto" | None -> Row_auto
+    | Some "auto" -> Row_auto
+    | None -> Row_off
     | Some v ->
         Printf.eprintf "baguette: BAGUETTE_ALLDIFF_ROW=%S is not a setting.\n%!" v;
         exit 2)

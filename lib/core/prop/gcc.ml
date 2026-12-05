@@ -858,7 +858,8 @@ let prune_expl t ~a ~b ~halls ~caps ~y ~lower ~bound =
    "I_i >= 0" line), the row propagates the push with slack exactly 0, and at a capacity
    conflict it is below 0. The pivot is walked along y's ladder as all_different's is.
    Its derivation is the [le_cid] rows, the chains and the walk's rungs, every one an .opb
-   row, so the premises are real rows. Same switch values, BAGUETTE_GCC_ROW. *)
+   row, so the premises are real rows. Same switch values, BAGUETTE_GCC_ROW, and the same
+   default, [off] (D-0332 section 6). *)
 
 type row_setting = Scope | Tight | Hall_set | Row_off | Row_auto
 
@@ -869,7 +870,8 @@ let row_setting =
     | Some "tight" -> Tight
     | Some "hall" -> Hall_set
     | Some "off" -> Row_off
-    | Some "auto" | None -> Row_auto
+    | Some "auto" -> Row_auto
+    | None -> Row_off
     | Some v ->
         Printf.eprintf "baguette: BAGUETTE_GCC_ROW=%S is not a setting.\n%!" v;
         exit 2)
