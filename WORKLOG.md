@@ -925,7 +925,7 @@ Ce qui tourne (fusions par moi, chacune après un gate).
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
 - Alldiff et gcc donnent à l'analyse PB seule leurs inégalités de comptage (fusionné derrière deux réglages, gate 191
-  en cours). L'analyse s'en sert presque toujours et les contraintes apprises deviennent bien plus souvent plus fortes
+  vert). L'analyse s'en sert presque toujours et les contraintes apprises deviennent bien plus souvent plus fortes
   qu'une clause, mais elles s'allongent et coûtent ; par la règle écrite avant les runs, ce n'est pas le défaut de
   l'analyse PB seule (une variante échoue sur costas 14 seulement ; gcc seul est favorable, à mesurer à part).
   Record D-0332.
@@ -973,6 +973,9 @@ Gate 189 (main `6faf95f4`, the removed-value merge) failed `make check` on forma
 resolution dropped in test_learn.ml), fixed in `086c3032`. Gate 190 (fresh clone `baguette-gate-20261205c`, main
 `086c3032`): `make check` green, the 318 test models' artefacts byte-identical to gate 188's binary, both diff lanes
 equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 cfbeafaf.
+Gate 191 (fresh clone `baguette-gate-20261205d`, main `6a94873b`, D-0332 alldiff and gcc rows behind switches, off):
+`make check` green, the 318 test models' artefacts byte-identical to gate 190's binary, both diff lanes equal (393 of
+393, debug 377 of 377), scaling ok. Binary md5 3ee9a962.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
