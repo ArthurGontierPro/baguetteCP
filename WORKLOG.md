@@ -941,7 +941,7 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
   qui tiennent maintenant dans l'heure et 21 sont de vraies réponses nouvelles. Le score monte surtout par de
   meilleures solutions sur les optimisations non finies. Une famille s'effondre, elitserien (15 optima à 2 sans
   preuve) : la boucle seule et le guide seul la résolvent, les deux ensemble non ; transmis à l'agent du guide.
-  Le README et `bench/series/HISTORY.md` sont à jour (fusion en cours de gate).
+  Le README et `bench/series/HISTORY.md` sont à jour (fusionné, gate 192 vert).
 - La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
@@ -997,6 +997,9 @@ equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 cfbeafaf.
 Gate 191 (fresh clone `baguette-gate-20261205d`, main `6a94873b`, D-0332 alldiff and gcc rows behind switches, off):
 `make check` green, the 318 test models' artefacts byte-identical to gate 190's binary, both diff lanes equal (393 of
 393, debug 377 of 377), scaling ok. Binary md5 3ee9a962.
+Gate 192 (fresh clone `baguette-gate-20261205e`, main `6f0d5fbd`, D-0331 the series, README, HISTORY, calibration):
+`make check` green, the same binary as gate 191 (md5 3ee9a962), artefacts byte-identical, both diff lanes equal (393
+of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
