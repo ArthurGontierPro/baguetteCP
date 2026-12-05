@@ -44998,3 +44998,39 @@ this section), the same five points. It is launched when `h1` ends. If `pr` is o
 `auto` becomes `tight` under `BAGUETTE_PB_ONLY`; if both pass, the one with the larger net of complete answers with
 proof, then the better share, is `auto`'s; if both are out, the default of both switches becomes `off`. The change
 goes in its own commit.
+
+### 5. Results of `h1` (2026-12-05)
+
+`h1` ran from 05:15 to 09:00 UTC, 732 runs, binary `main-9667181a` (md5 `ebd549b0`, the release build of the commit
+holding section 4), at most 20 at once, fataepyc-06 at a load of 87 to 102 on 192 cores. No proof rejected, no
+resource stop. Everything below is the free search with the CDCL loop (D-0330) under `BAGUETTE_PB_ONLY=on`, 300 s.
+Tables by `bench/tuning/cdcl/analyse.py` in `/cluster/arthur/baguette-results/hallrows/h1/` (`verdict.txt`,
+`families.txt`, `guards.txt`, `usage.txt`, `lost_gained.txt`).
+
+**The rows are used.** On 104 of the 120 instances a row reached the analysis. Without proof: 860 020 rows offered for
+an entry and 857 879 used (99.75 %; the rest failed the reduction's postcondition and the entry's clause was read), and
+48 268 conflicts started from a row (all_different 594 654 push rows and 34 690 conflict rows, gcc 262 099 and
+34 137). The learned rows that say more than a clause go from a median share per instance of 0.425 to 0.733. The
+questions declined (1.7 M for all_different) are stage 2's entries and the pivots past a hole, which have no row.
+
+**What they cost.** In the same 300 s the arm with the rows makes fewer conflicts (median ratio 0.85 without proof,
+0.90 with it): the learned rows are longer and their propagation, which is most of a PB-only run (D-0328 section 4),
+costs more per conflict. On a rotating workforce instance whose only rows are gcc's shortfall rows, 2.4 times fewer.
+
+| comparison | mode | complete, p / pb / pr | gained / lost by pr | share of the floor | share of pr | time ratio of pr |
+|---|---|---|---|---|---|---|
+| `pr` against `p` | without proof | 11 / 11 / 8 | 1 / 4 | 0.483 | **0.465** | 1.073 [0.864, 1.304] |
+| `pr` against `p` | with proof | 9 / 9 / 8 | 1 / 2 | 0.536 | 0.488 | 0.966 [0.896, 1.035] |
+
+- Lost without proof: `2011_costas-array_15`, `2013_l2p_l2p13`, `2017_mario_mario_medium_1`,
+  `2025_stripboard_stripboard_w20_h15_l7_c6_n24`; with proof the first and the last. Gained in both modes:
+  `2018_seat-moving_sm-20-20-00` (39 s against no answer in 300 s). The losses are searches that went elsewhere, not
+  slower ones: costas 15 is solved in 2 764 conflicts without the rows and not in 3 488 with them; l2p13 uses 687
+  rows in the whole run.
+- Guards: `qr48_f3` (no all_different, a control) is the same search in every arm (3 683 conflicts), and
+  `2011_costas-array_14`, complete and VERIFIED under `p` and `pb` (3 338 conflicts), is not complete under `pr`.
+- By family: all_different alone (95) carries the losses (net -3 without proof, share 0.486); gcc alone (31), no
+  complete answer in any arm, share 0.432 without proof and 0.524 with it.
+
+**By section 4's rule `pr` is OUT**: without proof (i) net -3 against a floor of 0 and (iii) share 0.465 below 0.483;
+with proof (i) net -1; (iv) costas 14. No proof rejected. Section 4b decides what `auto` becomes once `h2` ends.
