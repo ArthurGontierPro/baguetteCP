@@ -374,6 +374,23 @@ type t = {
      move, so this list is computed once at [make]; every pass used to filter it out of
      the scope once per value and per rule (M16-file-review-T2, D-0190). *)
   declaring : int array array;
+  (* D-0332: what each rule A push and capacity conflict read, for [pb_row]. *)
+  log : log;
+}
+
+(* D-0332, THE LOG OF THE CAPACITY PUSHES for [pb_row], as all_different's: [at.(i)] is the
+   interval and the target of the rule A push (or rule (a)'s, the interval of one value)
+   that wrote trail entry [i], checked against the entry before it is used; [failed] the
+   interval of the capacity conflict this instance reported last (rule A's, or rule C's
+   surplus or shortfall on one value), with the trail's length then, cleared at every
+   call. *)
+and pushed = { p_a : int; p_b : int; p_var : Var.t; p_name : string; p_lower : bool }
+
+(* [failed]: the trail's length, the interval, and whether the conflict was rule C's
+   SHORTFALL (fewer takers of [a] = [b] than its count), whose row is the `>=` half. *)
+and log = {
+  mutable at : pushed option array;
+  mutable failed : (int * int * int * bool) option;
 }
 
 let name = "global_cardinality"
@@ -419,7 +436,14 @@ let make store enc ~cover vars_x =
         Array.of_list !ids)
       cov
   in
-  { terms; cov; enc; hrows = Hashtbl.create 16; declaring }
+  {
+    terms;
+    cov;
+    enc;
+    hrows = Hashtbl.create 16;
+    declaring;
+    log = { at = [||]; failed = None };
+  }
 
 (* ------------------------------------------------------------------------ snapshots *)
 
@@ -813,6 +837,327 @@ let prune_expl t ~a ~b ~halls ~caps ~y ~lower ~bound =
                ~hi_of:(fun _ -> if high_side && want_high then 1 else 0)
                [ y ])
            1)
+
+(* ---------------------------- the capacity row for PB conflict analysis (D-0332)
+
+   all_different's Hall row (lib/core/prop/alldiff.ml, "the Hall row for PB conflict
+   analysis") for rule A, and cheaper here, because gcc's counting rows are over the order
+   encoding already. For an interval [a, b] of cover values, the sum of the `<=` halves of
+   their counting rows ([le_cid]) telescopes each variable's indicators into one, and with
+   L_x = ~x_ge_a, U_x = x_ge_(b+1) (each absent at a declared end, as in the model row) it
+   reads
+
+     sum_{x in P} (L_x + U_x)  +  sum_{v in [a, b]} sum_{k = cdlo_v+1}^{cdhi_v} c_v_ge_k
+         >=  |P| + sum_v (const_v - cdlo_v)
+
+   over P, the variables whose declared domain meets [a, b]: "the variables in [a, b] are
+   at most the counts' total", the capacity row rule A sums. A count variable's ladder is
+   in it as the model has it: under the bounds just before a push its rungs above hi(c) are
+   false and the others count hi(c) - cdlo in the slack, which is the capacity rule A read.
+   So, with the STRADDLERS cleared by their ladder chains ([drop_summands], rule A's own
+   "I_i >= 0" line), the row propagates the push with slack exactly 0, and at a capacity
+   conflict it is below 0. The pivot is walked along y's ladder as all_different's is.
+   Its derivation is the [le_cid] rows, the chains and the walk's rungs, every one an .opb
+   row, so the premises are real rows. Same switch values, BAGUETTE_GCC_ROW, and the same
+   default, [off] (D-0332 section 6). *)
+
+type row_setting = Scope | Tight | Hall_set | Row_off | Row_auto
+
+let row_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_GCC_ROW" with
+    | Some "scope" -> Scope
+    | Some "tight" -> Tight
+    | Some "hall" -> Hall_set
+    | Some "off" -> Row_off
+    | Some "auto" -> Row_auto
+    | None -> Row_off
+    | Some v ->
+        Printf.eprintf "baguette: BAGUETTE_GCC_ROW=%S is not a setting.\n%!" v;
+        exit 2)
+
+let rows_pushes = ref 0
+let rows_conflicts = ref 0
+let rows_declined = ref 0
+
+let () =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with
+  | Some ("1" | "on") ->
+      at_exit (fun () ->
+          if !rows_pushes + !rows_conflicts + !rows_declined > 0 then
+            Printf.eprintf "diag: gcc-rows pushes=%d conflicts=%d declined=%d\n%!"
+              !rows_pushes !rows_conflicts !rows_declined)
+  | _ -> ()
+
+let log_push t pos record =
+  let n = Array.length t.log.at in
+  if pos >= n then (
+    let grown = Array.make (Int.max 64 (2 * (pos + 1))) None in
+    Array.blit t.log.at 0 grown 0 n;
+    t.log.at <- grown);
+  t.log.at.(pos) <- Some record
+
+(* all_different's [held]: the analysis's own predicate for a bound before [at]. *)
+let held store ~at v ~lower k =
+  let d = Store.get store v in
+  (if lower then Domain.lo d >= k else Domain.hi d <= k)
+  &&
+  let p = Store.var_support store v ~is_lower:lower ~value:k in
+  p = Store.no_support || p < at
+
+let valid_push (e : Store.entry) p =
+  Var.equal e.Store.var p.p_var
+  &&
+  if p.p_lower then
+    let lo = Domain.lo e.Store.old in
+    p.p_a <= lo && lo <= p.p_b && Domain.lo e.Store.now > p.p_b
+  else
+    let hi = Domain.hi e.Store.old in
+    p.p_a <= hi && hi <= p.p_b && Domain.hi e.Store.now < p.p_a
+
+(* The `<=` half of value [c]'s counting row, in `>=` form, as compile.ml posts it. *)
+let le_row t j : Propagator.pb_row =
+  let c = t.cov.(j) in
+  let v = c.cv in
+  let ones = ref 0 in
+  let terms =
+    Array.fold_right
+      (fun i acc ->
+        let tm = t.terms.(i) in
+        if tm.decl_lo = v then incr ones;
+        (if v > tm.decl_lo then [ (-1, Lit.ge tm.name v) ] else [])
+        @ (if v + 1 <= tm.decl_hi then [ (1, Lit.ge tm.name (v + 1)) ] else [])
+        @ acc)
+      t.declaring.(j) []
+  in
+  {
+    Propagator.r_terms =
+      terms @ List.map (fun k -> (1, Lit.ge c.cname k)) (range (c.cdlo + 1) c.cdhi);
+    r_degree = !ones + c.cconst - c.cdlo;
+    r_cid = c.le_cid;
+    r_base = None;
+  }
+
+(* The `>=` half, likewise. *)
+let ge_row t j : Propagator.pb_row =
+  let c = t.cov.(j) in
+  let le = le_row t j in
+  {
+    Propagator.r_terms = List.map (fun (k, l) -> (-k, l)) le.Propagator.r_terms;
+    r_degree = -le.Propagator.r_degree;
+    r_cid = c.ge_cid;
+    r_base = None;
+  }
+
+let rung_row t name u : Propagator.pb_row =
+  {
+    Propagator.r_terms = [ (1, Lit.ge name u); (1, Lit.negate (Lit.ge name (u + 1))) ];
+    r_degree = 1;
+    r_cid = cid_of "ladder rung" (Encoding.consistency_id t.enc name u);
+    r_base = None;
+  }
+
+let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
+  let setting =
+    match !row_setting with
+    | Row_auto -> if q.Propagator.q_pb_only then Scope else Row_off
+    | s -> s
+  in
+  let record =
+    if setting = Row_off then None
+    else if q.Propagator.q_at < 0 then
+      match t.log.failed with
+      | Some (len, a, b, false) when len = Store.trail_length store ->
+          Some (a, b, None, len)
+      | _ -> None
+    else if q.Propagator.q_at >= Array.length t.log.at then None
+    else
+      match t.log.at.(q.Propagator.q_at) with
+      | Some p when valid_push (Store.trail_entry store q.Propagator.q_at) p ->
+          Some (p.p_a, p.p_b, Some p, q.Propagator.q_at)
+      | _ -> None
+  in
+  let decline () =
+    incr rows_declined;
+    None
+  in
+  let cover_of v =
+    let r = ref None in
+    Array.iteri (fun j c -> if c.cv = v then r := Some j) t.cov;
+    !r
+  in
+  match record with
+  | None -> (
+      match t.log.failed with
+      | Some (len, v, _, true)
+        when setting <> Row_off && q.Propagator.q_at < 0 && len = Store.trail_length store
+        -> (
+          (* Rule C's shortfall: the `>=` half of [v]'s counting row as the .opb has it is
+             conflicting under the bounds at the conflict (its slack is the number of
+             possible takers minus what the count demands), so it is handed as it is. *)
+          match cover_of v with
+          | Some j when setting = Tight ->
+              (* [tight]: each variable that cannot take [v] keeps its falsified literal
+                 (the fact) and loses its TRUE one, by a literal axiom. *)
+              incr rows_conflicts;
+              let at = len in
+              let c = t.cov.(j) in
+              let ge = ge_row t j in
+              let drops =
+                Array.fold_right
+                  (fun i acc ->
+                    let tm = t.terms.(i) in
+                    if v < tm.decl_hi && held store ~at tm.x ~lower:false (v - 1) then
+                      Lit.ge tm.name (v + 1) :: acc
+                    else if v > tm.decl_lo && held store ~at tm.x ~lower:true (v + 1) then
+                      Lit.negate (Lit.ge tm.name v) :: acc
+                    else acc)
+                  t.declaring.(j) []
+              in
+              let dropped l =
+                List.exists (fun d -> Lit.equal d l || Lit.equal d (Lit.negate l)) drops
+              in
+              let n_neg = List.length (List.filter (fun d -> not d.Lit.positive) drops) in
+              Some
+                {
+                  Propagator.r_terms =
+                    List.filter (fun (_, l) -> not (dropped l)) ge.Propagator.r_terms;
+                  r_degree = ge.Propagator.r_degree - n_neg;
+                  r_cid = c.ge_cid;
+                  r_base =
+                    Some
+                      {
+                        Propagator.b_expl =
+                          Explanation.deferred (fun () ->
+                              match drops with
+                              | [] -> Explanation.model_row c.ge_cid
+                              | _ ->
+                                  Explanation.combine
+                                    [
+                                      cite c.ge_cid;
+                                      Explanation.weaken
+                                        (List.map (fun d -> (1, d)) drops);
+                                    ]
+                                    1);
+                        b_premises = lazy [ ge ];
+                      };
+                }
+          | Some j ->
+              incr rows_conflicts;
+              Some (ge_row t j)
+          | None -> decline ())
+      | _ -> if setting = Row_off then None else decline ())
+  | Some (a, b, push, at) -> (
+      let covs = List.filter_map cover_of (range a b) in
+      let y = match push with Some p -> Some p.p_var | None -> None in
+      let kept = ref [] and cleared = ref [] in
+      Array.iter
+        (fun tm ->
+          if tm.decl_hi >= a && tm.decl_lo <= b then
+            let has_l = a > tm.decl_lo and has_u = b < tm.decl_hi in
+            let open_l = has_l && not (held store ~at tm.x ~lower:true a) in
+            let open_u = has_u && not (held store ~at tm.x ~lower:false b) in
+            let keep =
+              y = Some tm.x
+              ||
+              match setting with
+              | Hall_set -> (not open_l) && not open_u
+              | Tight ->
+                  ((not open_l) && not open_u)
+                  || open_l <> open_u
+                     && not
+                          (if open_l then held store ~at tm.x ~lower:false (a - 1)
+                           else held store ~at tm.x ~lower:true (b + 1))
+              | Scope | Row_off | Row_auto -> not (open_l && open_u)
+            in
+            if keep then kept := (tm, has_l, has_u) :: !kept
+            else cleared := tm :: !cleared)
+        t.terms;
+      let kept = List.rev !kept and cleared = List.rev !cleared in
+      let degree =
+        List.length kept
+        + List.fold_left (fun acc j -> acc + t.cov.(j).cconst - t.cov.(j).cdlo) 0 covs
+      in
+      (* The pivot on y's ladder, as all_different's [pb_row] walks it. *)
+      let walk =
+        match (push, q.Propagator.q_pivot) with
+        | None, _ | _, None -> Some None
+        | Some p, Some { Lit.v = Lit.Ge (nm, c); positive } ->
+            let e = Store.trail_entry store at in
+            if not (String.equal nm p.p_name) then None
+            else if p.p_lower && positive then
+              if c = b + 1 then Some None
+              else if c > Domain.lo e.Store.old && c <= b then
+                Some (Some (c, b + 1, Lit.ge nm c))
+              else None
+            else if (not p.p_lower) && not positive then
+              if c = a then Some None
+              else if c > a && c <= Domain.hi e.Store.old then
+                Some (Some (a, c, Lit.negate (Lit.ge nm c)))
+              else None
+            else None
+        | Some _, Some _ -> None
+      in
+      match walk with
+      | None -> decline ()
+      | Some _ when List.length covs <> b - a + 1 || degree <= 0 -> decline ()
+      | Some walk ->
+          if push = None then incr rows_conflicts else incr rows_pushes;
+          let lits ((tm : term), has_l, has_u) =
+            let l = Lit.negate (Lit.ge tm.name a) and u = Lit.ge tm.name (b + 1) in
+            let l, u =
+              match (walk, push) with
+              | Some (_, _, lit), Some p when Var.equal p.p_var tm.x ->
+                  if p.p_lower then (l, lit) else (lit, u)
+              | _ -> (l, u)
+            in
+            (if has_l then [ (1, l) ] else []) @ if has_u then [ (1, u) ] else []
+          in
+          let counts =
+            List.concat_map
+              (fun j ->
+                let c = t.cov.(j) in
+                List.map (fun k -> (1, Lit.ge c.cname k)) (range (c.cdlo + 1) c.cdhi))
+              covs
+          in
+          let walk_rungs =
+            match (walk, push) with
+            | Some (from_, to_, _), Some p ->
+                List.map (fun u -> (p.p_name, u)) (range from_ (to_ - 1))
+            | _ -> []
+          in
+          let clear_rungs =
+            List.concat_map
+              (fun tm ->
+                let a' = Int.max a tm.decl_lo and b' = Int.min b tm.decl_hi in
+                if a' > tm.decl_lo && b' < tm.decl_hi then
+                  List.map (fun u -> (tm.name, u)) (range a' b')
+                else [])
+              cleared
+          in
+          let expl =
+            Explanation.deferred (fun () ->
+                Explanation.combine
+                  (List.map (fun j -> cite t.cov.(j).le_cid) covs
+                  @ List.concat_map (fun tm -> drop_summands t tm ~a ~b) cleared
+                  @
+                  match (walk, push) with
+                  | Some (from_, to_, _), Some p -> rung_summands t p.p_name ~from_ ~to_
+                  | _ -> [])
+                  1)
+          in
+          let premises =
+            lazy
+              (List.map (le_row t) covs
+              @ List.map (fun (nm, u) -> rung_row t nm u) (clear_rungs @ walk_rungs))
+          in
+          Some
+            {
+              Propagator.r_terms = List.concat_map lits kept @ counts;
+              r_degree = degree;
+              r_cid = t.cov.(List.hd covs).le_cid;
+              r_base = Some { Propagator.b_expl = expl; b_premises = premises };
+            })
 
 (* The variables the counting READ are named, and only those (M7-T24, D-0099).
 
@@ -1291,26 +1636,32 @@ let rule_c t store ~h ~dvs ~caps ~apply =
       let empty = dv = [] && counts_const [ k ] in
       let may = c.cconst + count_where (holds_v v) dv in
       let must = c.cconst + count_where (fixed_at v) dv in
+      (* D-0332: a push that empties the count under a decision is a conflict ([apply]'s
+         test), recorded for [pb_row]: the shortfall's row is the `>=` half, the
+         surplus's the capacity row of [v, v]. *)
+      let at_level = Store.level store > 0 in
       (if may < k.k_hi then
-         let lists () =
-           let dv = scope () in
-           (List.filter (holds_v v) dv, List.filter (fun s -> not (holds_v v s)) dv)
-         in
-         (* D-0234: a taker is cleared by two literal axioms, a non-taker by the bound
-            that excludes [v]. *)
-         let facts_of dv =
-           List.map
-             (fun s -> if holds_v v s then named_only s else excluding_bound s v)
-             dv
-           @ count_named k ~read:`Nothing
-         in
-         apply ~ahead:false ~who:(c.cname, c.cdlo, c.cdhi) ~lower:false c.cx may
-           (rebuilt_because h
-              ~concludes:(Some (Reason.at_most ~name:c.cname ~decl:c.cdhi may))
-              ~empty ~scope:scope_bounds ~facts_of
-              ~eager:(fun () -> dv)
-              (close_upper t ~k ~may (c_upper_expl t ~k ~lists ~may))));
-      if must > k.k_lo then
+         if at_level && may < k.k_lo then
+           t.log.failed <- Some (Store.trail_length store, v, v, true);
+       let lists () =
+         let dv = scope () in
+         (List.filter (holds_v v) dv, List.filter (fun s -> not (holds_v v s)) dv)
+       in
+       (* D-0234: a taker is cleared by two literal axioms, a non-taker by the bound
+          that excludes [v]. *)
+       let facts_of dv =
+         List.map (fun s -> if holds_v v s then named_only s else excluding_bound s v) dv
+         @ count_named k ~read:`Nothing
+       in
+       apply ~ahead:false ~who:(c.cname, c.cdlo, c.cdhi) ~lower:false c.cx may
+         (rebuilt_because h
+            ~concludes:(Some (Reason.at_most ~name:c.cname ~decl:c.cdhi may))
+            ~empty ~scope:scope_bounds ~facts_of
+            ~eager:(fun () -> dv)
+            (close_upper t ~k ~may (c_upper_expl t ~k ~lists ~may))));
+      if must > k.k_lo then (
+        if at_level && must > k.k_hi then
+          t.log.failed <- Some (Store.trail_length store, v, v, false);
         let lists () =
           let dv = scope () in
           (List.filter (fixed_at v) dv, List.filter (fun s -> not (fixed_at v s)) dv)
@@ -1328,7 +1679,7 @@ let rule_c t store ~h ~dvs ~caps ~apply =
              ~concludes:(Some (Reason.at_least ~name:c.cname ~decl:c.cdlo must))
              ~empty ~scope:scope_bounds ~facts_of
              ~eager:(fun () -> dv)
-             (close_lower t ~k ~must (c_lower_expl t ~k ~lists ~must))))
+             (close_lower t ~k ~must (c_lower_expl t ~k ~lists ~must)))))
     caps;
   ignore store
 
@@ -1423,6 +1774,13 @@ let pass t store =
         t.terms []
     in
     let yv = y.s_var in
+    (* D-0332: the push, or the capacity conflict it is when it would empty [y] under a
+       decision ([apply]'s test), recorded for [pb_row]. *)
+    let len0 = Store.trail_length store in
+    (if Store.level store > 0 then
+       let d = Store.get store x in
+       if if lower then bound > Domain.hi d else bound < Domain.lo d then
+         t.log.failed <- Some (len0, a, b, false));
     apply ~ahead:true ~who:(y.s_name, y.s_dlo, y.s_dhi) ~lower (View.of_var x) bound
       (rebuilt_because h
          ~concludes:
@@ -1436,7 +1794,11 @@ let pass t store =
              ~read:(fun s -> Var.equal s.s_var yv || member s)
              ~caps:caps_ab)
          ~eager:(fun () -> List.filter (in_scope_of ~a ~b) snaps)
-         (prune_expl t ~a ~b ~halls ~caps:caps_ab ~y ~lower ~bound))
+         (prune_expl t ~a ~b ~halls ~caps:caps_ab ~y ~lower ~bound));
+    let len1 = Store.trail_length store in
+    if len1 > len0 then
+      log_push t (len1 - 1)
+        { p_a = a; p_b = b; p_var = yv; p_name = y.s_name; p_lower = lower }
   in
   (* Rules (a) and (b) (M7-T24): one cover value at a time, before the interval search,
      because each is O(n) per value. They are the per-value inferences std's
@@ -1606,6 +1968,7 @@ let pass t store =
 let rec loop t store = if pass t store then loop t store
 
 let propagate t store =
+  t.log.failed <- None;
   try
     loop t store;
     Propagator.Fixpoint

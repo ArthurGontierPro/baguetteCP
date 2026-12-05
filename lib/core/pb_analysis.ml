@@ -1367,6 +1367,21 @@ let fallback_index = function
   | Gated -> 12
   | Over_budget _ -> 13
 
+(* D-0332: DERIVED reason rows ([Propagator.pb_base]: cumulative's, all_different's,
+   global_cardinality's) a step was offered, how many it used rather than replacing by the
+   entry's clause (their reduction met its postcondition), and the derived rows a conflict
+   started from. One `diag: pb-derived` line at exit under the switch; read by nothing. *)
+let derived_offered = ref 0
+let derived_used = ref 0
+let derived_conflicts = ref 0
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        if !derived_offered + !derived_conflicts > 0 then
+          Printf.eprintf "diag: pb-derived offered=%d used=%d conflicts=%d\n%!"
+            !derived_offered !derived_used !derived_conflicts)
+
 (* [f ()], its CPU time added to phase [ph] under the switch, a raise included. *)
 let timed ph f =
   if not diag_on then f ()
@@ -1785,7 +1800,12 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
                 row_of ~query e.Store.prop)
           with
           | Some r -> (
-              try prepare (r, Learned.of_pb_row r)
+              let derived = Option.is_some r.Propagator.r_base in
+              if derived then incr derived_offered;
+              try
+                let prepared = prepare (r, Learned.of_pb_row r) in
+                if derived then incr derived_used;
+                prepared
               with
               | Give_up
                   (( Postcondition_failed _ | Reduction_declined | Pivot_not_in_reason
@@ -1875,7 +1895,9 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
               | None ->
                   pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
                   raise (Give_up (No_row (name_of c.Store.c_prop))))
-          | Some r -> (r, Learned.of_pb_row r))
+          | Some r ->
+              if Option.is_some r.Propagator.r_base then incr derived_conflicts;
+              (r, Learned.of_pb_row r))
     in
     (* D-0153: the conflict row's bits blocks, at the bounds in force at the conflict. *)
     let row0, expl0, bridge_rows0 =
