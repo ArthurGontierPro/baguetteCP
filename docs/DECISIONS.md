@@ -44501,3 +44501,23 @@ for g2 and g3.
 `BAGUETTE_LNS_REPLACE=on`, in its own commit, and the diff lanes are re-recorded in their own commit. lns3's two
 constants (the gate of 2 runs, the floor of 1/8) now hold as a pair measured on the loop, each one untuned there. To
 revert, revert those two commits. `BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off` gives the previous default's search.
+
+### 6. Stage g2: the budget on the tuning set, and stage g3 launched
+
+Campaign `/scratch/arthur/cdcl/lns-g2`, 688 runs without proof, 2026-12-05 09:20 to 11:10 UTC, binary md5 `7b63faae`,
+up to 30 at once on fataepyc-06. Tables and outputs in `/cluster/arthur/baguette-results/lns/g2/`.
+
+| | `X` (30) | `Xb` | `X15` | `X100` |
+|---|---|---|---|---|
+| complete | 41 | 41 | 43 | 42 |
+| gained / lost against `X` | | 1 / 1 | 2 / 0 | 2 / 1 |
+| share against `X` where neither completes | | 0.487 | 0.527 | 0.486 |
+| time against `X` where both complete | | 1.027 [0.991, 1.066] | 1.060 [0.980, 1.168] | 1.084 [1.003, 1.191] |
+| neighbourhoods (improved) | 36 080 (1 970) | 35 528 (1 918) | 58 205 (1 805) | 14 514 (1 472) |
+
+Noise: net 0, so nb = 1 by section 4's floor (`analyse.py` prints the unfloored 0, the verdicts below apply the floor),
+m 0.063. `X15` beats `X` by path (a'): net +2 > 1 (kidney-exchange 3_20_0.30_5 and smelt_4, the second also gained by
+`Xb`), share 0.527 at least 0.437, time interval across 1. `X100` does not (net +1, and its time interval lies above 1).
+So 15 wins the tuning stage, on a thin margin, and goes to stage g3 as section 4 says: campaign
+`/scratch/arthur/cdcl/lns-g3`, the 350 held-out instances, both modes, arms `X`, `Xb`, `X15`, binary `7b63faae`,
+launched at 11:11 UTC.
