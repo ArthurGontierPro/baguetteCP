@@ -242,6 +242,9 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0317 | 3 | M25-gap-T2 cycle 1, black-hole: table.ml reads a hole's reason once (string tables, K's reason through a hole cached with its remover's entry); the gap explained by a removed value not being a fact |
 | D-0315 | 22 | PB conflict analysis where it pays: one read of a row per elimination, the lift by prefix sums, BAGUETTE_PB_GATE, BAGUETTE_PB_BUDGET and BAGUETTE_PB_SLACK, off by default |
 | D-0314 | 9 | A reification of one order variable against a constant as clauses over the rungs of the comparison (the rung form), BAGUETTE_REIF_ROWS |
+| D-0328 | 0 | The search jumps back as far as the learned constraint allows (the CDCL loop as the free search's default); BAGUETTE_PB_ONLY, the PB quiet checks and watch sets |
+| D-0329 | 0 | [AUTONOME] The free search's strategies measured on the jump (restarts, alternation, BAGUETTE_JUMP_REUSE) |
+| D-0330 | 0 | [AUTONOME] The CDCL loop becomes the free search's default, with its cost on the incumbents stated |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 

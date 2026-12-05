@@ -1,0 +1,155 @@
+# Autonomous mission of 2026-12-04: PB explanations and the correct backjump
+
+Asked by the user on 2026-12-04 before leaving for several days (in French): implement the PB explanations and the
+correct backjump, then push the fix onto every branch and relaunch the rest, alone or with agents. While this file
+exists it sets the order of work and overrides the Stop hook's generic rule (two agents, next TODO row). Tick a step
+with its commit hash when it is done and committed. When the mission ends, move this file to `docs/history/`.
+
+## What was established with the user (do not re-argue it)
+
+- The default search (`dfs`) learns a clause and then goes back ONE level, so learned constraints barely steer it.
+  Every measurement of learning since D-0219 was taken on it and is stale (the list: the `PAUSED` handoff note of
+  2026-12-04 in WORKLOG.md). The user, earlier the same day: "Il ne sert à rien de mesurer la gate PB si le backjump
+  n'est pas fixé".
+- After a conflict the search jumps to the HIGHEST level (closest to the root) where the learned constraint forces
+  something. No threshold on the jump: `--chrono 20` came from a pilot of four instances under the fixed search,
+  after Nadel and Ryvchin's 100 measured on SAT instances, and is not imported. Restarts are the arbitrary version
+  of the same intuition (the user). The fixed search (`--fixed-search`) keeps `dfs`.
+- EVERYTHING IN PB. One conflict analysis, the PB one, and one learned PB constraint per conflict; a clause is the
+  degree-1 case. The clause walk survives only as the fallback when the PB analysis cannot finish for a reason that
+  remains after step A (overflow, the time stop), and it is counted. Wallon (arXiv 2107.13085, single author: the
+  first assertive PB constraint does not guarantee the highest jump) only asks for care in HOW the PB constraint is
+  derived; if a clause-style derivation is better on a conflict, its result is still written as a PB constraint.
+  The header of `lib/core/pb_analysis.ml` attributes that paper to "Le Berre et al.": fix it.
+- Every reason enters the PB analysis as a PB constraint. The propagator's model row when it has one; otherwise the
+  trace line of its trail entry (the decision-free clause "these facts imply this pruning", on the page at the
+  conflict, its id through `Trace.lines_at`) as a degree-1 constraint; the conflict line for the conflict itself.
+  Step F adds the inequality the explanation derives, which is where PB beats resolution: on clausal reasons the PB
+  analysis IS resolution.
+- Proof rules case by case: a reason's inequality enters the checker's database by the rule its derivation needs (a
+  model row: nothing; a clause: the trace's `rup`; stronger: `rup` then `ia` when unit propagation finds it, `pol`
+  when it needs a sum or a division). The learned constraint is a `pol`, stated by `ia` as `Pb_analysis.introduce`
+  already does.
+- The measurements look for bugs and for costs to explain. The jump and the single PB analysis are the design; a
+  loss is examined (which instance, why, in which context) before it is used as an argument (CLAUDE.md, "A number
+  holds in the context it was measured in").
+- Anything written FOR THE USER follows CLAUDE.md's "No project jargon in a message to the user".
+
+## Steps
+
+Work in `/scratch/arthur/wt-cdcl171` on `wave171-cdcl` (claim row in WORKLOG.md, orchestrator baguette-92). One
+switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop only.
+
+- [x] A. (`b965e5fc`, 317/317 free model tests with proofs verified on binary main-A4) Every reason as a PB constraint in `pb_analysis.ml`: the trace line of the entry, the conflict line; the
+      ladder link when the trace line states a stronger bound than the pivot (x >= 7 against x >= 5); bits and value
+      literals. Change the debug check "a PB derivation cites only model rows" in `search.ml`. Checks: switch off,
+      byte-identical (test models' stdout, .opb, .pbp; both diff lanes) and unit tests green; switch on, the 317 free
+      model tests with every proof verified, the mutation lanes refusing every corruption.
+- [x] B. (`102d99a9`, 317/317 free model tests with proofs verified on main-B1) One learned constraint per conflict under the switch: the PB analysis first, the clause walk only as the
+      counted fallback. LBD = the number of distinct levels among the learned constraint's falsified literals;
+      activity bump = the variables of every constraint the analysis used (record both in D-0329, [AUTONOME]).
+      Retention, the runtime instance and the hold of I-X11 as the clause has them today.
+- [ ] C. The jump: the highest level where the learned constraint forces a literal, for every literal kind (extend
+      `pb_row_jump`), with its own counter when the computation cannot conclude (today that case is counted as
+      "higher", which made the pilot's "never" meaningless).
+- [ ] D. Counters under `BAGUETTE_DIAG=1`: analyses that learn, learned constraints that are clauses against real
+      inequalities, fallbacks by cause, jump lengths.
+- [x] E. (campaign e1 done 20:17, D-0328 section 5, D-0330: the loop is the free search's default, merged df74db16, gate 187 running; cost: worse incumbents on unfinished optimisations, share 0.43 / 0.39) Measure and decide the default. Arms on the 400 held-out instances (`bench/tuning/heldout.lst`), 300 s, with
+      and without proof: today's default twice (the noise), the loop as it is, the loop with `BAGUETTE_PB_ONLY=on`.
+      The rule is written in D-0328 BEFORE the runs: the loop with the single PB analysis becomes the default unless
+      a proof is rejected or a loss reveals a bug (then fix it and run again); every lost complete answer is listed
+      and explained. The default changes in its own commit ([AUTONOME] D-0330), the lanes are re-recorded in their own
+      commit, a fresh-clone gate runs (scripts/README.md section 4), then the merge.
+- [ ] F. Reasons richer than clauses, family by family: a function that computes the inequality an `Explanation.t`
+      derives (the model rows' contents by id), then alldiff (Hall sets), gcc, cumulative (agent-cumul's stage 1 on
+      `wave167-cumul` belongs here), linear's own derivations. First an inventory (a read-only agent is fine; verify
+      two or three of its conclusions by hand). Each family measured on the new default.
+- [x] G. (all six relaunched or handed over by 2026-12-05 02:25; results to merge as they come) Push the fix onto every paused branch: merge main into `wave166-lns`, `wave167-cumul`, `wave168-defaults`,
+      `wave169-holes`, `wave170-gc`, `wave172-calib`, resolve the conflicts, and re-scope each task (its measurements
+      are redone on the new default; the PB gate's question changes now that every conflict is analysed in PB; the
+      OCaml runtime parameters depend on the heap profile, which PB learning changes). Relaunch them as agents, two
+      or three at a time, each with its D-number reserved and a brief that says what changed and why.
+- [ ] H. A Challenge series on the new default, both arms (with and without proof), on a node chosen by its load
+      (fataepyc-04 only if free), README and `bench/series/HISTORY.md` regenerated.
+- [ ] I. The summary for the user at the top of `## Handoff notes` in WORKLOG.md, in French, without project jargon:
+      what changed, the numbers with their context, the [AUTONOME] decisions, the most consequential first.
+
+## Findings while running (newest last)
+
+- 2026-12-04 17:00. Default `BAGUETTE_PB_SLACK=level0` reads a literal nothing falsifies as falsified at level 0, so a
+  row looks conflicting at every level and the criterion stops after one elimination. Under PB_ONLY the true slack is
+  forced (`pb_only` argument of `Pb_analysis.analyse`).
+- Decision literals left several rungs of the decision variable at the conflict level (`No_pivot` on 997 of 1 176
+  costas conflicts): a weaker rung than an entry's bound is now resolved through the ladder clause `p \/ ~claim`
+  (`Pb_analysis.is_bound_claim`), read AFTER the entry (`prepare ~clause:true`).
+- Cost, not correctness, is the problem. costas 14 (first solution): default 2.2 s; loop 3.3 s; PB_ONLY step A 15 s
+  (605 conflicts against 1 535); step B no answer in 100 s. QR48: loop 6.6 s / 16 349 conflicts; PB_ONLY 14-22 s /
+  3 153-3 683 conflicts. Profile of costas under step B: the learned PB row's propagation (`Pb.status_at`,
+  `Pb.snapshot`, `Store.get`) about 45 %, every pass reads every term; the analysis 118 eliminations a conflict with
+  rows of 336 terms on average. Probe `/scratch/arthur/cdcl/probe1` (40 held-out instances, 120 s, no proof,
+  binary `bin/main-B2.exe` md5 51a3a726): see its summary.txt.
+- 2026-12-04 17:45. The two changes are decided apart (D-0328 section 3): the jump (`--cdcl` as it is, clause plus
+  the PB row beside it) is measured now on the 400 held-out instances, campaign `/scratch/arthur/cdcl/e1` (arms D, Db,
+  L, both modes, binary `bin/main-E1.exe` md5 36066a91 = commit cf222a11, launched 17:24, about 4 to 5 h). E1 was
+  validated first: `dune runtest --force` no failure (peak 180 MB), the free model lanes under D, L and L+PB_ONLY
+  317/317 each, proofs verified (`/scratch/arthur/cdcl/valid`, `pbonly/E1*.log`). The diff lane on `main-B7`
+  (`/scratch/arthur/cdcl/difflane/B7.log`) checks that the default search did not move a byte.
+- PB_ONLY cost work since: `Pb.grouped_quiet` (rows with ladder groups: one domain read per variable, two binary
+  searches) and `Pb.quick_quiet` (rows without groups: stop reading once non-false terms reach degree + largest
+  coefficient), same answers, BAGUETTE_DEBUG cross-checks. QR48 21.9 -> 15.7 s, tpp 90 -> 40 s, same conflicts; the
+  loop with clauses does 6.6 s and 7 s. QR48 shows the PB rows' strength: 3 683 conflicts against the clause's 16 349
+  (weakening every non-falsified literal at the end of the analysis, tried and reverted, gives 16 002). What is left
+  is the cost of propagating learned PB rows: every bound change of any variable of a row wakes it (QR48: 65 % in the
+  quiet checks, 12 % in delivering wakes). The next lever is a real watch scheme for PB rows (wake only when a watched
+  literal is falsified, watches summing to degree + largest coefficient), a task of its own.
+- 2026-12-04 18:00. Watched propagation of learned PB rows (`BAGUETTE_PB_WAKE=watch`, commit b22991d6): a watch SET
+  per instance in the engine (`Propagator.inst_watch_set`, `Engine.sync_watch_set`), sorted distinct slots handed
+  by the row, used for rows WITHOUT ladder groups. QR48 under PB_ONLY 13.4 s (default wake 15.7, loop with clauses
+  6.6). Rows with groups keep `grouped_quiet`, which is still half of tpp's run: the next step is a GROUP-level watch
+  (a watched group records its non-false sum; the advisor asks whether it fell). Beyond propagation, the analysis
+  itself costs 7.3 s on tpp (22 eliminations a conflict over rows of about 200 terms, most of them ladder rungs):
+  rows written over integer terms (a variable's run of rungs as one term with a range of thresholds) is the
+  redesign that would remove both costs. PB_ONLY stays a switch until then; candidates for a dedicated agent.
+- 2026-12-04 18:10. Campaign e1 at 91 of 400 instances: the loop loses 4 complete answers and gains 1 without
+  proof (3 lost with proof), best-objective share 0.41 on unfinished optimisation instances. The losses are the
+  RE-DESCENT, not a bug: on network_50 the loop jumps up to 940 levels, undoes about 1 300 trail entries a conflict
+  and takes 150 decisions a conflict against 8.5 under dfs (619 conflicts in 60 s, no solution, where dfs proves the
+  optimum in 10.8 s); every assertion checked holds (614/614). The remedy that keeps the full jump is to make the
+  re-descent cheap (trail saving, Hickey and Bacchus SAT 2020: keep the undone segment, replay it when the same
+  decisions come back), not a threshold on the jump (the user, 2026-12-04). Decide on the full campaign.
+- 2026-12-04 18:30. `BAGUETTE_JUMP_REUSE=on` (wave171-cdcl, not committed yet when written): keep the levels the
+  order would take again (annotation runs: one level back; activity runs: van der Tak's rule), no threshold. It
+  removes the re-descent (network_50: 3 nodes a conflict instead of 150) and keeps QR48 7.6 s, tpp 7.4 s. The losses
+  remain, and isolating them shows the STRATEGIES tuned on dfs at work: network_50 is solved by the loop with
+  `--restarts none` or `--search annotation` (1 809 and 1 815 conflicts) and not with the default alternation +
+  Luby; mondoku likewise (1 958 conflicts without restarts); on-call-rostering is proved by dfs in 13 354
+  conflicts and by no loop variant in 60 s (not explained). Next campaign after the default: the strategies on the
+  loop (restarts, orders, reuse, the activity bump of every variable the analysis met, as VSIDS does).
+- 2026-12-04 20:20. e1 complete: complete answers 111 / 111 / 111 (D, Db, L) without proof, verified 93 / 92 / 95 with
+  proof, time 0.88 / 0.96 where both complete, best objective on unfinished optimisations L better 48 / worse 81
+  and 44 / 95. Rule of D-0328 met; D-0330 decided; merged at df74db16; gate 187 running (`/scratch/arthur/gate187.status`).
+  Campaign s1 (D-0329, strategies on the loop, 4 000 runs, binary main-DEF2 md5 60d9cc2c, `/scratch/arthur/cdcl/s1`)
+  launched 20:18. Step G (relaunch the paused tasks, briefs in
+  `/cluster/arthur/baguette-results/cdcl-pb/briefs.md`) after gate 187 is green.
+- 2026-12-04 20:50. Gate 187 green (WORKLOG), main pushed to GitHub (2caa2b78). Step G started: agents relaunched on
+  the new default with the briefs of `/cluster/arthur/baguette-results/cdcl-pb/briefs.md`: agent-lns2 (M19-config-T20,
+  D-0320, the guide, first suspect of the incumbent cost), agent-holes2 (M25-gap-T4, D-0325), agent-cumul2
+  (M25-gap-T3, D-0321/22/27). Each capped at 12 runs while s1 runs, 30 after. Still to relaunch when s1 is done:
+  agent-defaults2 (M19-config-T22, M11-complexity-T25), agent-gc2 (M21-memory-T5), agent-calib2 (M17 calibration).
+- 2026-12-05 02:25. Campaign s1 done (D-0329 addendum): nothing replaces the loop's strategies (no restarts and the
+  annotation alone lose 22 to 42 answers; keeping the levels the order would redo improves incumbents, share 0.57
+  with proof, and loses 6 answers without proof: stays a switch). Relaunched agent-defaults2 (D-0323, D-0324) and
+  agent-gc2 (D-0326). wave172-calib is finished work, handed to agent-series6, which runs the Challenge series after
+  D-0330 on fataepyc-04 (idle), D-0331, both arms (step H). Five measuring agents + the series agent now run.
+
+## Reserved numbers
+
+D-0328 (the jump and the single PB analysis, their measurement and the default), D-0329 to D-0333 for this mission's
+other decisions. Any other session takes D-0334 or above.
+
+## While running
+
+The node rules of CLAUDE.md and of the user's global instructions: `uptime` and `ps -u arthur` before a campaign, at
+most 92 runs at once, each under `systemd-run --user --scope -p MemoryMax=32G`, every detached run writes its PID and
+is cleaned by that PID only, `/scratch` space checked, fataepyc-07's other experiments untouched. Commit small, push
+to `origin`; `github` gets main after each gated merge, as before.

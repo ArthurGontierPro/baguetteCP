@@ -383,6 +383,14 @@ instead, and with none of `--restarts`, `--phase-saving` and `--search` given it
 proof are byte-identical to the default search of a build before D-0261. On either base an
 explicit `--restarts`, `--search` or `--phase-saving` replaces its own part; `-f` with
 `--fixed-search` MUST be refused as a usage error.
+**After a conflict the free search jumps back as far as the learned constraint allows**
+(D-0328; before it, the search went back one level). The search learns the 1UIP clause, goes
+back to the level at which that clause becomes unit, its asserting level, and lets it
+propagate there; the decisions of the levels in between are undone and taken again or not by
+the order. Every backjump is reflected in the proof as the deletion of the levels it undoes,
+and UNSAT is the empty clause derived at the root. `--no-cdcl` (or `BAGUETTE_CDCL=0`) gives
+the depth-first search that goes back one level, which is the default search of a build
+before D-0328; `--fixed-search` keeps that depth-first search unless `--cdcl` is given.
 **In an optimisation the default search is also guided by the incumbent** (D-0312, the mode
 `lns2` of D-0303 and D-0307, off before D-0312). Once a solution exists, the value tried first
 for a variable is the one the incumbent gives it, and between two restarts the search visits
@@ -585,7 +593,9 @@ is checked against the logged solution and the rows of the `.opb`, and against n
 search derived. So by default the proof of a satisfiable answer to a satisfaction problem is
 the version line, the `f` line, one `sol` line and the three lines above, and the lines the
 search wrote before finding the solution are cut from the file when the answer is concluded.
-`BAGUETTE_SAT_PROOF=full` keeps them, to debug a derivation. An UNSAT answer, an
+`--full-proof` on the command line keeps every line the search wrote, those of a satisfiable
+answer included, for debugging or analysing a derivation (D-0323), and
+`BAGUETTE_SAT_PROOF=full` does the same. An UNSAT answer, an
 optimisation, a run stopped before a solution and a proof written under `--e2e` MUST hold
 their whole derivation whatever that setting says.
 
