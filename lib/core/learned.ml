@@ -924,10 +924,11 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
         in
         (* BAGUETTE_PB_WAKE or its diagnosis: the row with the start of its last run and
            an advisor (D-0287); otherwise the engine's default, every byte as before. *)
-        (* BAGUETTE_PB_WAKE=watch (D-0328) watches the rows WITHOUT ladder groups; a row
-           with groups keeps the default wake, whose [Pb.grouped_quiet] reads it a group at
-           a time (tpp_7_3_20_1: 40 s that way, over 110 s watching its rungs one by one). *)
-        if Pb.watch_wanted && (Pb.layout p).Pb.groups = None then
+        (* BAGUETTE_PB_WAKE=watch (D-0328, D-0333) watches every learned row by group: a
+           (variable, polarity) run of its rungs is one requirement on one slot, a row
+           without groups the case of one-term groups (lib/core/prop/pb.ml, "WATCHED
+           PROPAGATION"). *)
+        if Pb.watch_wanted then
           let s = Pb.watch_of p in
           Propagator.pack ~id ~row ~advise:(Pb.watch_advisor s)
             (module Pb.Learned_pb_watch : Propagator.S with type t = Pb.wstate)
