@@ -45199,3 +45199,55 @@ geometric mean of the time ratio `W`/`A` where both complete without proof is be
 against `A` and `Ab` is listed with its explanation. The change, if the rule says so, goes in its own commit (pb.ml:
 the wake when BAGUETTE_PB_WAKE is unset and BAGUETTE_PB_ONLY is on); its revert is that commit alone. The default
 solver (no BAGUETTE_PB_ONLY) does not change, so the diff lanes stay as they are.
+
+### 6. Results and decision (campaign `/scratch/arthur/cdcl/pbwatch1`, 336 of 336 runs, binary `main-W7` md5 `d3e2deae`)
+
+Checks of section 4. BAGUETTE_DEBUG under the two switches: QR48 UNSAT in 951 s, tpp_7_3_20_1 optimum proved in 1 683
+s, costas 14 stopped at 3 600 s, no check failed. scripts/diff_lane.sh --tier all: 393 of 393 runs equal the reference.
+
+Probes (one run each, no proof, instructions and wall time at a load of about 80; `T` is D-0328's term watch,
+binary `main-base` md5 `cfbeafaf`):
+
+| instance | A (default wake) | T (D-0328 watch) | W (this record) | L (loop with clauses) |
+|---|---|---|---|---|
+| QR48 | 89.7 G, 3 683 conflicts, 18.7 s | 72.7 G, 3 467, 20.8 s | 51.8 G, 3 395, 12.4 s | 32.8 G, 16 349, 9.2 s |
+| tpp_7_3_20_1 | 220.1 G, 2 891, 51.4 s | 323.0 G, 4 002, 82.6 s | 65.6 G, 1 823, 13.8 s | 36.4 G, 3 423, 8.8 s |
+| costas 14 (4 000 nodes) | 205 M per conflict | | 211 M per conflict | |
+
+The campaign (analyse.py, `BASE=A FLOOR=Ab CANDS=W`, tables in `/scratch/arthur/pbwatch/camp/analysis-A.txt`):
+
+| mode | arm | complete (verified) | gained / lost vs A | time ratio vs A, both complete | unfinished better / worse / equal (share) |
+|---|---|---|---|---|---|
+| no proof | Ab | 12 | +0 / -0 | 0.921 [0.819, 1.007] n=12 | 5 / 0 / 16 (0.619) |
+| no proof | W | 14 | +3 / -1 | 0.530 [0.302, 0.826] n=11 | 11 / 2 / 7 (0.725) |
+| no proof | L | 15 | +3 / -0 | 0.209 [0.077, 0.471] n=12 | 12 / 3 / 4 (0.737) |
+| proof | Ab | 11 (11) | +0 / -0 | 0.994 [0.896, 1.090] n=11 | 1 / 2 / 18 (0.476) |
+| proof | W | 14 (12) | +2 / -1 | 0.606 [0.336, 0.933] n=10 | 8 / 4 / 9 (0.595) |
+| proof | L | 15 (15) | +4 / -0 | 0.439 [0.264, 0.680] n=11 | 11 / 2 / 5 (0.750) |
+
+`A` completes 12 without proof and 11 with proof (all verified). No proof is rejected in any arm (49 verified). The two
+complete answers of `W` not counted as verified are compression_bin_10 and sdn-chain_d10n780-7 with proof, whose
+checks ran out of veripb's 3 600 s (exit 124, no verdict); `A` does not complete either, `L` completes both and its
+proofs verify in 96 s and 187 s. Propagator runs per conflict, median: `A` 14 199, `W` 2 851; conflicts in 300 s 1.29
+times `A`'s. `W` gains solbat sb_13_13_5_1, p1f 15 and (without proof) compression_bin_10.
+
+The rule. (i) net +2 and +1, (ii) the interval lies below 1 in both modes, (iii) shares 0.725 and 0.595 against the
+thresholds 0.381 and 0.476, (v) nothing rejected, the geometric mean is 0.530 below 1: all hold. (iv) FAILS: the
+control costas 14 is complete under `A` and `Ab` (a solution at 3 338 conflicts, 161 and 168 s) and not under `W`
+(4 954 conflicts without proof and 4 120 with proof in 300 s, no solution). The explanation is the search order: the
+deductions are the same, `W` queues the rows in another order and its tree does not meet a solution by 300 s, and at
+an equal node budget the two cost the same per conflict (205 and 211 M instructions), because on costas the watch's
+choice costs what `grouped_quiet` cost (each about 28 % of the run). `A` and `Ab` are the same search, so the noise
+arm cannot absorb a loss of search order.
+
+**Decision: by the rule written before the runs, `W` does not become the wake of learned rows under
+`BAGUETTE_PB_ONLY`.** It stays `BAGUETTE_PB_WAKE=watch`, a switch. Nothing to revert. Against the loop with clauses,
+for information: `W` is 2.01 times slower where both complete without proof ([1.08, 4.81], n=13) and 1.12 with proof
+([0.73, 1.63], n=11), completes 14 against 15, and `L` wins the unfinished instances (share of `W` 0.421 and 0.306,
+`/scratch/arthur/pbwatch/camp/analysis-L.txt`).
+
+What is left, in order of size. (1) The cost of the choice on rows of many groups (costas): the amounts of the kept
+requirements are recomputed by a binary search at each choice, and (b) reads every group; storing the amounts and
+choosing (b) less often are the next measurements. (2) The single PB analysis itself, about 200 M instructions per
+conflict on costas (D-0328 section 4: rows over integer terms). (3) The rule's control (iv) weighs one instance's
+search order as much as a bug; a later campaign of this wake should state the controls by what they test.
