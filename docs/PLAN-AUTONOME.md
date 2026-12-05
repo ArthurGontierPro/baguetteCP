@@ -141,6 +141,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   with proof, and loses 6 answers without proof: stays a switch). Relaunched agent-defaults2 (D-0323, D-0324) and
   agent-gc2 (D-0326). wave172-calib is finished work, handed to agent-series6, which runs the Challenge series after
   D-0330 on fataepyc-04 (idle), D-0331, both arms (step H). Five measuring agents + the series agent now run.
+- 2026-12-05 (agent-cumul2 done). D-0321/D-0322/D-0327 on the new default: cumulative's capacity row reaches the
+  PB-only analysis only (`BAGUETTE_CUMULATIVE_ROW=auto`, default bytes unchanged; it lost answers on the clause path);
+  edge-finding is the default (`BAGUETTE_CUMULATIVE=ef`: 17 against 14 complete without proof, 16 against 11 verified,
+  nothing lost on 42 held-out instances and 9 guards; on a 139-instance study set +6 complete and faster, incumbents
+  worse 20 / better 10). Stage 3 (checkpoint model) is a design and a checked prototype. Merged 4d513bad, gate 188
+  running. A Challenge series is owed after it (combine with the next merges).
 
 ## Reserved numbers
 

@@ -863,7 +863,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 02:30 UTC)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 matin)
 
 Ce qui est fait.
 
@@ -893,6 +893,11 @@ Ce qui tourne (fusions par moi, chacune après un gate).
   suspect du recul des objectifs), la valeur retirée comme fait d'une raison, cumulative et ses raisons en PB, le
   filtre de l'analyse PB et les raisons des réifications, les paramètres du ramasse-miettes.
 - Une série Challenge sur fataepyc-04 (libre), avec et sans preuve, sur la nouvelle recherche (record D-0331).
+- Cumulative (fusionné, gate 188 en cours) : le raisonnement par edge-finding devient le défaut (17 réponses
+  complètes contre 14 sans preuve, 16 contre 11 vérifiées, sur 42 instances, rien de perdu), et sa ligne de capacité
+  n'est transmise qu'à l'analyse PB seule, parce qu'elle faisait perdre des réponses à l'analyse par clauses. Sur un
+  ensemble plus large, edge-finding finit 6 instances de plus mais ses objectifs sont plus souvent moins bons
+  (records D-0321, D-0322).
 
 Ce qui reste.
 
