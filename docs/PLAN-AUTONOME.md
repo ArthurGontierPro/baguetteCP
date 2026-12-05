@@ -64,7 +64,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
       derives (the model rows' contents by id), then alldiff (Hall sets), gcc, cumulative (agent-cumul's stage 1 on
       `wave167-cumul` belongs here), linear's own derivations. First an inventory (a read-only agent is fine; verify
       two or three of its conclusions by hand). Each family measured on the new default.
-- [ ] G. Push the fix onto every paused branch: merge main into `wave166-lns`, `wave167-cumul`, `wave168-defaults`,
+- [x] G. (all six relaunched or handed over by 2026-12-05 02:25; results to merge as they come) Push the fix onto every paused branch: merge main into `wave166-lns`, `wave167-cumul`, `wave168-defaults`,
       `wave169-holes`, `wave170-gc`, `wave172-calib`, resolve the conflicts, and re-scope each task (its measurements
       are redone on the new default; the PB gate's question changes now that every conflict is analysed in PB; the
       OCaml runtime parameters depend on the heap profile, which PB learning changes). Relaunch them as agents, two
@@ -136,6 +136,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   D-0320, the guide, first suspect of the incumbent cost), agent-holes2 (M25-gap-T4, D-0325), agent-cumul2
   (M25-gap-T3, D-0321/22/27). Each capped at 12 runs while s1 runs, 30 after. Still to relaunch when s1 is done:
   agent-defaults2 (M19-config-T22, M11-complexity-T25), agent-gc2 (M21-memory-T5), agent-calib2 (M17 calibration).
+- 2026-12-05 02:25. Campaign s1 done (D-0329 addendum): nothing replaces the loop's strategies (no restarts and the
+  annotation alone lose 22 to 42 answers; keeping the levels the order would redo improves incumbents, share 0.57
+  with proof, and loses 6 answers without proof: stays a switch). Relaunched agent-defaults2 (D-0323, D-0324) and
+  agent-gc2 (D-0326). wave172-calib is finished work, handed to agent-series6, which runs the Challenge series after
+  D-0330 on fataepyc-04 (idle), D-0331, both arms (step H). Five measuring agents + the series agent now run.
 
 ## Reserved numbers
 
