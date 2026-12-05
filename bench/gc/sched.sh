@@ -6,7 +6,7 @@
 #   - the memory limits of my runs (16 GiB of address space each) under a quarter of the node's available memory;
 #   - /scratch has at least MINFREE GB free, and the campaign's proofs on disk are under PROOFCAP GB;
 #   - no $C/STOP file (running jobs then finish by their own --time-limit).
-JOBS=$1; MAXP=${MAXP:-24}; NODECAP=${NODECAP:-88}; MINFREE=${MINFREE:-2000}; PROOFCAP=${PROOFCAP:-200}
+JOBS=$1; MAXP=${MAXP:-12}; NODECAP=${NODECAP:-84}; MINFREE=${MINFREE:-2000}; PROOFCAP=${PROOFCAP:-200}
 proofs() { if [ -d "$C/proofs" ]; then du -s -BG "$C/proofs" 2> /dev/null | cut -f1 | tr -dc 0-9; else echo 0; fi; }
 : > "$JOBS.pids"
 running() { local n=0; for p in $(cat "$JOBS.pids"); do kill -0 "$p" 2> /dev/null && n=$((n + 1)); done; echo $n; }

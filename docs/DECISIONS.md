@@ -44345,3 +44345,22 @@ the three losses examined in D-0328 (network_50, mondoku) were instance cases, n
 levels the order would redo improves the incumbents (share 0.57 with proof, 88 better / 56 worse) and loses complete
 answers without proof on costas, pentominoes, black-hole, perfect_square among others: it stays a switch, the
 candidate to measure again with the guide once M19-config-T20 has its verdict.
+
+## D-0326  M21-memory-T5: the OCaml runtime's parameters (`space_overhead`, the minor heap) chosen by measurement, on a set that includes runs that stop on memory. The rule is written before the runs
+
+**Status**: RULE WRITTEN (agent-gc, 2026-12-04, `3db04be7`), amended for the new search before any run on it
+(agent-gc2, 2026-12-05); campaigns running.
+
+Context: the user, 2026-12-04, "il faudra mesurer et comparer pour trouver un choix de paramètre bon en général".
+D-0308 section 3 saw `OCAMLRUNPARAM=o=60` cut the peak resident memory by up to 46 % for up to 11 % more time on ten
+instances, measured on `dfs` (the free search of that day) with D-0308's fix. OCaml 5.1.1 reads `o` and `s` and
+ignores `i`, `a`, `O`, `w`, `h` (checked with `bench/gc/gcprobe.ml`), so the major heap increment of the task's row
+cannot be set on this switch.
+
+The rule, the instance lists, the arms and the confirmation on the held-out set are in `bench/gc/README.md`
+(sections "The rule, written before the sweep ran" and "The context, amended before any run on the new search").
+The amendment of 2026-12-05: the binary is the release build of main `432647c9` (sources of `df74db16`, the CDCL
+loop as the free search's default, D-0330), md5 `584f8cc4`; the partial sweep and the determinism check of
+2026-12-04 (binary `da098c24`, `dfs`) are discarded and rerun; the held-out threshold -1 of (H1) is checked against
+the floor of D-0329's `s1` on the new default (net -1 without proof, 0 with); at most 12 runs at once. The numbers of
+D-0308 are a hypothesis here, nothing rests on them.

@@ -15,7 +15,7 @@ uptime > "$C/launch.uptime"; ps -u arthur -o pid,etime,comm,args | cut -c1-160 >
 free -g > "$C/launch.free"
 md5sum "$B" > "$C/launch.md5"
 cd "$C" || exit 1
-C=$C BIN=$B TOOLS=$T TL=${TL:-300} MAXP=${MAXP:-24} NODECAP=${NODECAP:-88} MINFREE=${MINFREE:-2000} PROOFCAP=${PROOFCAP:-200} \
+C=$C BIN=$B TOOLS=$T TL=${TL:-300} MAXP=${MAXP:-12} NODECAP=${NODECAP:-84} MINFREE=${MINFREE:-2000} PROOFCAP=${PROOFCAP:-200} \
   ALWAYS_MD5=$ALWAYS_MD5 \
   setsid nohup taskset -c "$CORES" bash "$T/sched.sh" "$C/$(basename "$J")" > "$C/sched.log" 2>&1 < /dev/null &
 echo $! > "$C/sched.pid"

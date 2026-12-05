@@ -24,6 +24,33 @@ field. The manual page `ocamlrun(1)` and `gc.mli` of the switch still describe O
 
 So two parameters can move this solver's memory or time, `o` and `s`.
 
+## The context, amended before any run on the new search (agent-gc2, 2026-12-05)
+
+The rule below was written on 2026-12-04 for the search of that day, `dfs`, which learns a clause and goes back one
+level. Since main `df74db16` (D-0328, D-0330) the free search jumps back to the learned constraint's asserting level
+(the CDCL loop, `--cdcl`), keeps more learned constraints and uses them, so the heap profile is not the one any number
+below came from. What changes, before any run:
+
+- The binary is the release build (`make release`'s recipe) of main `432647c9`, whose `lib/` and `bin/` are those of
+  `df74db16`: md5 `584f8cc41f4af234961748bb7720d9ae`, copied to `/scratch/arthur/gc/bin/main-432647c9`. The free
+  search is the CDCL loop, every other default as on main. The partial `sweep1` of 2026-12-04 (binary `da098c24`,
+  `dfs`, stopped at the pause after 1 448 of 1 920 runs had started) is discarded, and so is the determinism result
+  of that day: both are rerun on the new binary under `/scratch/arthur/gc/cdcl/`.
+- D-0308's `o=60` figures (up to 46 % less peak resident memory for up to 11 % more time) were measured on `dfs`, on
+  ten instances of the series D-0306, with the fix of D-0308. Here they are a hypothesis only. Nothing in the rule
+  rests on them.
+- The two lists were drawn from runs of `dfs` (D-0310's series and D-0308's rerun). The memory list is the set of
+  instances whose encoding or search reached the heap budget, or came close, under that search. Which of them stop on
+  memory under the loop is what the `def` arm measures, and (m) compares counts taken on the new binary only. The
+  lists are kept as they are, because choosing them again from the new search's runs would mean running the arms
+  first.
+- The held-out floor of (H1) was D-0315's, measured on `dfs`. On the new default, D-0329's addendum (campaign
+  `/scratch/arthur/cdcl/s1`, binary `60d9cc2c`, the dev build of the same sources, the same 400 instances, 300 s, the
+  same memory settings without the address-space cap) ran the default twice: its `Lb` arm against `L` was net -1
+  without proof and net 0 with proof (complete answers). The threshold -1 is that floor too and stays.
+- The node is shared by four other campaigns on 2026-12-05: at most 12 runs of these campaigns at once (`MAXP=12`), and
+  none launched while arthur's solver and checker processes number 84 or more (`NODECAP=84`).
+
 ## The instances
 
 `select.py` over the series D-0310 (`/cluster/arthur/baguette-results/series5`) and D-0308's rerun of the arm
@@ -40,9 +67,10 @@ without proof of D-0306, then `fetch_fzn.sh` (the flattened files of D-0310, mzn
 The series' memory settings (`bench/series/run_series.sh`): 16 GiB of address space (`ulimit -v`),
 `--max-heap-mb 8192`, each run in its own `systemd-run --user --scope -p MemoryMax=32G`. 300 s (`--time-limit`),
 `--stats`, with proof and `--no-proof`. No veripb (a setting must not change the proof's bytes, which the
-campaigns check by md5 on every complete answer instead). Release build of main `da098c24`, md5
-`61668ceaeb50b4dede0b0bbd19b2358f`. `job.sh` runs one, `sched.sh` keeps at most 24 of them going (and the node's
-count of baguette and veripb processes under 88, and the sum of their 16 GiB limits under a quarter of the node's
+campaigns check by md5 on every complete answer instead). Release build of main `432647c9`
+(the CDCL loop, D-0330), md5 `584f8cc41f4af234961748bb7720d9ae` (it was `da098c24` and `dfs` before the amendment
+above). `job.sh` runs one, `sched.sh` keeps at most 12 of them going (and the node's
+count of baguette and veripb processes under 84, and the sum of their 16 GiB limits under a quarter of the node's
 available memory), `launch.sh` starts a campaign pinned to cores 0 to 83 of fataepyc-06. `mkjobs.py` puts the arms
 of one instance next to each other, rotates their order by one per instance and alternates the modes.
 
@@ -53,7 +81,8 @@ Every arm is an `OCAMLRUNPARAM` value on the same binary, and every one carries 
 Eight instances (four of each list) at a node limit (`BAGUETTE_NODE_LIMIT`, 150 to 20 000 nodes), `BAGUETTE_DIAG=1`,
 both modes, under `o=120` (today), `o=40`, `o=200`, `s=1M` and `s=4M`: stdout, every `stats:`, `diag:` and
 `limit:` line of stderr without its cpu and wall readings, and with proof the md5 of the `.pbp` and the `.opb`.
-The result is in D-0326.
+The result is in D-0326 (the run on `da098c24` of 2026-12-04, `dfs`, found no difference in 16 instances x modes; it
+is rerun on the new binary, at a time limit of 600 s so that every run ends on its node limit).
 
 ## The rule, written before the sweep ran
 
@@ -99,7 +128,8 @@ flattened files, `/scratch/arthur/compare2/fzn`), 300 s, both modes, the same se
 None of the held-out instances is run before the choice is written in D-0326. The choice is CONFIRMED iff in both
 modes:
 
-- (H1) net complete answers (gained minus lost against `def`) at least -1, D-0315's noise floor on the same set
+- (H1) net complete answers (gained minus lost against `def`) at least -1, D-0315's noise floor on the same set (on `dfs`), and the floor
+  of D-0329's `s1` on the new default (see the amended context above)
   and limits (its `defb` was 0 and -1);
 - (H2) time where both complete: not WORSE, WORSE meaning that the 95 % interval of the geometric mean of the
   ratio lies entirely above 1.03;
