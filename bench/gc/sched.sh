@@ -6,6 +6,7 @@
 #   - the memory limits of my runs (16 GiB of address space each) under a quarter of the node's available memory;
 #   - /scratch has at least MINFREE GB free, and the campaign's proofs on disk are under PROOFCAP GB;
 #   - no $C/STOP file (running jobs then finish by their own --time-limit).
+# MAXP is re-read from $C/MAXP when that file exists, so that two campaigns can share one budget.
 JOBS=$1; MAXP=${MAXP:-12}; NODECAP=${NODECAP:-84}; MINFREE=${MINFREE:-2000}; PROOFCAP=${PROOFCAP:-200}
 proofs() { if [ -d "$C/proofs" ]; then du -s -BG "$C/proofs" 2> /dev/null | cut -f1 | tr -dc 0-9; else echo 0; fi; }
 : > "$JOBS.pids"
@@ -17,6 +18,7 @@ while read -r line; do
   [ -z "$line" ] && continue
   while :; do
     if [ -f "$C/STOP" ]; then echo "stopped $(date -Is)" > "$JOBS.stopped"; wait; exit 0; fi
+    [ -s "$C/MAXP" ] && MAXP=$(tr -dc 0-9 < "$C/MAXP")
     mine=$(running)
     n=$(node)
     free=$(df -BG --output=avail /scratch | tail -1 | tr -dc 0-9)
