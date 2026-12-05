@@ -1889,21 +1889,17 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
    Measured on the three probes of D-0333 (instructions, one run each, the same search):
    QR48 -11 %, tpp_7_3_20_1 -3 %.
 
-   THE KEPT REQUIREMENTS ARE NOT REREAD (D-0338). A run in (a) rereads only the groups the
-   advisor answered yes since the choice ([fq], each group once), and the amounts of the
-   requirements, their sum and their largest are stored ([ap], [an], [wsum], [wmx]), so a
-   choice costs its failed groups and its round, where it cost a domain read and a binary
-   search per kept requirement. Why no failed requirement is missed, pops included: a
-   requirement of the choice made at the end of the last run R that fails at a run T was
-   falsified by an entry e on T's trail, pushed after R (a bound only narrows along a
-   trail, and the requirement held at the end of R). By the argument below, (a), e was
-   asked in the current call, while on the trail, with the advisor as R left it: the ask
-   said yes and queued the group. A queued group whose requirement holds again after a pop
-   is reread and kept. The choice is the one rereading every kept requirement makes (a kept
-   requirement's threshold does not move, so its amount is the binary search's), so the
-   search is the same; under BAGUETTE_DEBUG [check_watch] rereads every requirement.
-   D-0333 had tried a reread of the failing groups valid only while nothing was popped
-   below the last check (a third of the runs, 4 % on QR48); this one covers every run.
+   THE KEPT REQUIREMENTS' AMOUNTS ARE STORED (D-0338). A run in (a) rereads each kept
+   requirement's bound only, and its amount, the sum and the largest are stored ([ap], [an],
+   [wsum], [wmx]), where each kept requirement cost a binary search: a kept requirement's
+   threshold does not move, so its amount is the search's, and the choice, hence the search,
+   is the same. Reading only the groups the advisor answered yes since the choice was tried
+   and is NOT sound here: the engine runs a learned row born after the fixpoint its call
+   seeds from without asking it ([Engine.seed_dirty]: a row learned before a backjump is
+   re-seeded after the backjump), so a requirement can fail with no ask; BAGUETTE_DEBUG's
+   [check_watch] caught it on test/models/gccvar_hole_opt. D-0333 had restricted such a
+   reread to runs with nothing popped below the last check, which does not cover that case
+   either (a pop that stays above the choice).
 
    WHY I-P7 HOLDS, backtracks included. Let R be the row's last run and F the fixpoint the
    engine's current call seeded from: a prefix of the current trail where the row was at
@@ -1962,10 +1958,6 @@ type wstate = {
   mutable an : int array;  (** (a) only: the same for the negative one *)
   mutable wsum : int;  (** (a) only: the sum of [ap] and [an] over [wvars] *)
   mutable wmx : int;  (** (a) only: their largest *)
-  mutable fq : int array;
-      (** (a) only: the variables the advisor answered yes since the choice, once each *)
-  mutable nfq : int;
-  mutable fmark : Bytes.t;  (** per variable of [wix]: ['\001'] while it is in [fq] *)
 }
 
 let watch_wanted = wake_mode = Wake_watch
@@ -2042,9 +2034,6 @@ let watch_of row =
     an = [||];
     wsum = 0;
     wmx = 0;
-    fq = [||];
-    nfq = 0;
-    fmark = Bytes.empty;
   }
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
@@ -2218,7 +2207,7 @@ let check_amounts s =
           sum := !sum + rp + rn;
           mx := Int.max !mx (Int.max rp rn))
         s.wvars;
-      !ok && !sum = s.wsum && !mx = s.wmx && s.nfq = 0)
+      !ok && !sum = s.wsum && !mx = s.wmx)
 
 (* THE CHOICE (the section above), (a): [true] when it reached the condition. When it did
    not, the requirements are half made and [choose_b] must follow before any ask. *)
@@ -2233,9 +2222,8 @@ let choose_a s store =
     if a > !mx then mx := a
   in
   (* (a)'s kept requirements: those of the last (a) choice that hold, listed in [wbuf]
-     (ascending, as [wvars] is). Only the groups asked yes since that choice are reread
-     ([fq], D-0338: the section above); the others hold, with their stored amounts. After
-     (b), every requirement goes. *)
+     (ascending, as [wvars] is), with their stored amounts (D-0338: the section above).
+     After (b), every requirement goes. *)
   let nk = ref 0 and dropped = ref (s.wcase <> 1) in
   let old = s.wvars in
   if s.wcase = 1 then (
@@ -2247,10 +2235,9 @@ let choose_a s store =
       if a = !mx then lost_max := true;
       dropped := true
     in
-    for i = 0 to s.nfq - 1 do
-      let j = Array.unsafe_get s.fq i in
-      Bytes.unsafe_set s.fmark j '\000';
-      let d = Store.get store (Var.of_int w.wvar.(j)) in
+    for i = 0 to Array.length old - 1 do
+      let j = Array.unsafe_get old i in
+      let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
       if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
         drop s.ap.(j);
         s.ap.(j) <- 0;
@@ -2258,22 +2245,19 @@ let choose_a s store =
       if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
         drop s.an.(j);
         s.an.(j) <- 0;
-        s.kn.(j) <- max_int)
+        s.kn.(j) <- max_int);
+      if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
+        wbuf_add !nk j;
+        incr nk)
     done;
-    s.nfq <- 0;
-    (* Nothing dropped: the condition holds as it did at the choice, and no round runs. *)
-    if !dropped || not (enough ()) then (
-      if !lost_max then mx := 0;
-      for i = 0 to Array.length old - 1 do
-        let j = Array.unsafe_get old i in
-        if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
-          wbuf_add !nk j;
-          incr nk;
-          if !lost_max then (
-            if s.ap.(j) > !mx then mx := s.ap.(j);
-            if s.an.(j) > !mx then mx := s.an.(j)))
-      done)
-    else nk := Array.length old)
+    (* the largest again, over the kept ones, when a requirement of that amount went *)
+    if !lost_max then (
+      mx := 0;
+      for i = 0 to !nk - 1 do
+        let j = Array.unsafe_get !wbuf i in
+        if s.ap.(j) > !mx then mx := s.ap.(j);
+        if s.an.(j) > !mx then mx := s.an.(j)
+      done))
   else
     for i = 0 to Array.length old - 1 do
       let j = Array.unsafe_get old i in
@@ -2493,8 +2477,6 @@ let rewatch s store =
     s.cn <- Array.make nv max_int;
     s.ap <- Array.make nv 0;
     s.an <- Array.make nv 0;
-    s.fq <- Array.make nv 0;
-    s.fmark <- Bytes.make nv '\000';
     if not w.wplain then choose_whole s else choose s store)
   else if s.wcase <> 3 && not (still_holds s store) then choose s store
 
@@ -2535,8 +2517,7 @@ module Learned_pb_watch = struct
 end
 
 (* The advisor of a row packed as [Learned_pb_watch]: a change of [v] is wanted iff a
-   requirement on [v] fails now (every change before the first choice). In (a) a yes also
-   queues [v]'s group for the next run's reread ([fq], D-0338). *)
+   requirement on [v] fails now (every change before the first choice). *)
 let watch_advisor s : Propagator.advisor =
   let ask store v =
     s.wcase = 0
@@ -2545,13 +2526,6 @@ let watch_advisor s : Propagator.advisor =
     j >= 0
     &&
     let d = Store.get store v in
-    (d.Domain.hi < Array.unsafe_get s.kp j || d.Domain.lo >= Array.unsafe_get s.kn j)
-    &&
-    (* (a): the group is reread at the next run (D-0338) *)
-    (if s.wcase = 1 && Bytes.unsafe_get s.fmark j = '\000' then (
-       Bytes.unsafe_set s.fmark j '\001';
-       Array.unsafe_set s.fq s.nfq j;
-       s.nfq <- s.nfq + 1);
-     true)
+    d.Domain.hi < Array.unsafe_get s.kp j || d.Domain.lo >= Array.unsafe_get s.kn j
   in
   { Propagator.ask; watched = None; watch_set = Some (fun () -> s.wslots) }
