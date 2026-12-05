@@ -966,7 +966,7 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
 - La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
-- Le guide d'optimisation, remesuré sur la nouvelle recherche (record D-0320, fusionné, gate 194 en cours) : il n'est
+- Le guide d'optimisation, remesuré sur la nouvelle recherche (record D-0320, fusionné, gate 194 vert) : il n'est
   pas la cause du recul des objectifs, au contraire, sans lui les objectifs de la boucle sont bien pires (meilleurs
   sur 27 % des comparaisons seulement). Deux changements par défaut, chacun dans son commit : sa version lns3 avec
   une nouvelle façon de refixer les valeurs après un saut (+9 réponses sans preuve, +2 avec), et des voisinages de
@@ -1037,6 +1037,10 @@ Gate 192 (fresh clone `baguette-gate-20261205e`, main `6f0d5fbd`, D-0331 the ser
 of 393, debug 377 of 377), scaling ok.
 Gate 193 (fresh clone `baguette-gate-20261205f`, main `9b5c0092`, D-0326 bench/gc): `make check` green, the same binary
 (md5 3ee9a962), artefacts byte-identical, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
+Gate 194 (fresh clone `baguette-gate-20261205g`, main `839e99ae`: the D-0320 merge and the re-record of 2013_rcpsp_12
+where it combines with D-0322; a first launch on `5dbfec33`, without the re-record, was stopped): `make check` green,
+the 318 test models' artefacts (fixed search) byte-identical to gate 193's binary, both diff lanes equal (393 of 393,
+debug 377 of 377), scaling ok. Binary md5 29c4286f.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
