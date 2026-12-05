@@ -44326,8 +44326,9 @@ Revert: `git revert 67cd1d6a 5649d80a` (the default and the re-recorded referenc
 
 ## D-0325  M25-gap-T4: a removed value as a fact of a reason (`x <> v`), and the learned clause restated over interval literals, behind `BAGUETTE_HOLE_FACTS=bounds|census|values|intervals` (default `bounds`). The rule of the measurement is written before its runs
 
-**Status**: BUILT behind the switch (branch `wave169-holes`), the model suites verified under each setting, the
-campaigns of section 5 RUNNING (one job file of 3 362 runs, A first, launched by `bench/holes/launch.sh`). agent-holes (until the pause of 2026-12-04 15:40), then agent-holes2.
+**Status**: DECIDED, the default stays `bounds` by section 5's rule (section 7). Built behind the switch on branch
+`wave169-holes` (not merged), checks in section 3, campaigns A and H measured. agent-holes (until the pause of
+2026-12-04 15:40), then agent-holes2.
 
 ### 1. Why, and in which context the motivating numbers were taken
 
@@ -44399,8 +44400,8 @@ constructor. The bits encoding never gets a `Differs` (`Reason.cite_hole`), so i
 `scripts/run_model_tests.sh` 320 of 320 and `scripts/free_model_tests.sh` 317 of 317 under each of the four settings,
 every proof verified, and the same again under `BAGUETTE_DEBUG=1`. Under `bounds` the release binary writes the same
 stdout, `.opb` and `.pbp` as main's gate-187 binary (`main-DEF2`, md5 60d9cc2c) on the 317 test models under both
-searches (634 runs, 0 differing; binary `58a5ea8e`, whose difference with `c8cdd936` is inside `Value_clause`, which
-`bounds` never builds). Four defects found on the way and fixed: a window removal at a bound needs that bound as a fact
+searches (634 runs, 0 differing, on `58a5ea8e` and again on `c8cdd936`; what `847db5ce` and `82302fc2` change after
+them is read only when a reason may hold a value or an interval literal, which `bounds` never builds). Four defects found on the way and fixed: a window removal at a bound needs that bound as a fact
 (`nvalue_unsat --bits-above none` and `argsort_opt` free, rejected proofs under `intervals`, `bad465bf`);
 `Value_clause` declared BOUNDS, so the engine's trigger mask did not wake it on the interior hole that made it unit
 (BAGUETTE_DEBUG's seed check on five models, `58a5ea8e`: it now declares CHECKING); and its first draft scanned the
@@ -44504,3 +44505,54 @@ proof's cost keeps every arm under 1 800 conflicts in 300 s). black-hole 12 and 
 from unfinished or 276 s to 12 to 101 s. Lost: chessboard4 (proved by B in 144 s, by V and I in 222 to 260 s, and
 not within 300 s with proof) and spot5 54 (B 134 s, V and I unfinished with more conflicts than B needed), both a
 search that does not converge as fast rather than a dearer conflict (more conflicts in the same time).
+
+### 7. Campaign H, the 400 held-out instances, and the decision (measured 2026-12-04 to 05, `holes3`, binary `82302fc2`)
+
+3 200 runs, the default search (the loop), 300 s, at most 12 at once until campaign s1 ended (02:16), 30 afterwards,
+on a node at load 85 to 107 on 192 cores. `bench/tuning/cdcl/analyse.py` with `ARMS="B Bb V I" BASE=B FLOOR=Bb`;
+its output is `/cluster/arthur/baguette-results/holes/d0325-holes3-analysis.txt`, the runs
+`/cluster/arthur/baguette-results/holes/holes3-out/runs.tar.gz`.
+
+| mode | arm | complete (verified) | net vs B (gained / lost) | time ratio where both complete [95 %] | best-objective share where neither completes |
+|---|---|---|---|---|---|
+| N | B | 112 | | 1 | 0.500 |
+| N | Bb | 111 | -1 (+1 / -2) | 1.052 [1.014, 1.090] | 0.489 |
+| N | V | 107 | -5 (+4 / -9) | 0.963 [0.840, 1.102] | 0.493 |
+| N | I | 107 | -5 (+4 / -9) | 1.118 [0.972, 1.287] | 0.482 |
+| P | B | 93 (92) | | 1 | 0.500 |
+| P | Bb | 91 (90) | -2 (+1 / -3) | 0.982 [0.947, 1.018] | 0.480 |
+| P | V | 90 (90) | -2 (+8 / -10) | 1.048 [0.979, 1.114] | 0.515 |
+| P | I | 90 (90) | -2 (+8 / -10) | 1.081 [0.988, 1.191] | 0.467 |
+
+No proof rejected in any arm. The rule of section 5, arm by arm:
+
+- `V`: (a) holds; (b) fails without proof, net -5 against the floor -|net(Bb)| = -1 (with proof net -2 against -2 and
+  share 0.515 against 0.480 hold); (c) fails, no gain beyond the noise in either mode (share 0.515 against the 0.530 it
+  needed with proof); (d) holds.
+- `I`: (a) holds; (b) fails in both modes (net -5 without proof, share 0.467 against 0.480 with proof); (c) fails;
+  (d) holds.
+
+**Decision: the default stays `bounds`.** Neither prototype passes; `values` is the nearer, `intervals` the further.
+
+What the instances say. Gained by both, with or without proof: the black-hole rows (layout_17, 16), rotating-workforce
+Example1242, pentominoes 05 (both editions), seat-moving, soccer-computational, p1f-pjs, mondoku and evm (I). Lost by
+both: three pentominoes (07, int_07, zayenz target), costas-array 16, openshop tai20-6, mapping mesh2x2, binpack 11,
+community-detection, filters ewf_1_2, mario easy_4 and medium_1 (with proof), depot-placement, is. Medians over the
+instances with 50 conflicts or more: 0.95 to 0.99 of `bounds`'s conflicts in 300 s, the same propagator runs per
+conflict, so the losses are not the cost of a conflict (section 3 brought it within 7 %) but searches that end
+elsewhere: a clause over value literals is more general than its `bounds` twin (it holds for any remover of the hole)
+and longer (section 4), and on these families the jump it allows does not pay. The gains are where D-0317 and D-0318
+located the cause, holes punched by table, regular, inverse, member or circuit and read by another propagator; the
+losses are spread over permutation and packing models where `bounds` already did well.
+
+Where this leaves the task. The representation stays behind the switch, measured, with its proofs verified on the
+suites and on 109 stopped runs. Open, in the order the numbers suggest: (1) `element` folds its holes (section 3), and
+open_stacks' holes go through it, so the instance D-0318 traced is helped by the window literal of `intervals` and not
+by `values`; giving `element`'s derivations the value literal is the next piece of work; (2) a clause that mixes the two
+languages (a value literal only when its remover sits below the asserting level, the remover's facts otherwise) would
+keep `values`' gains without its longer clauses, measured the same way; (3) the nonogram rows go through `regular`,
+whose reasons name letters and are not touched here. The interval literal, if it is ever made a default, becomes a
+fourth `Lit` constructor (section 2).
+
+Revert: nothing to revert, no default changed. The switch is `BAGUETTE_HOLE_FACTS`; `bounds` is today's solver byte for
+byte (section 3).
