@@ -368,11 +368,12 @@ lib/core/       Baguette_core
                             own; the capacity rows are model rows, M18-coverage-T2, D-0213)
                             [pb_row]: a push or an overload hands PB conflict analysis its
                             capacity row with the tasks it does not lean on cleared
-                            (BAGUETTE_CUMULATIVE_ROW=cleared|raw|off, D-0321)
+                            (BAGUETTE_CUMULATIVE_ROW=cleared|raw|off|auto, D-0321; auto by
+                            default: the row reaches BAGUETTE_PB_ONLY's analysis only)
     cumulative_energy.ml    THE PROPAGATOR THE SOLVER RUNS for cumulative: cumulative.ml's
-                            time-table, then behind BAGUETTE_CUMULATIVE=tt|overload|ef the
-                            energy rules over a WINDOW (overload checking, time-table
-                            edge-finding), CHECKING. One derivation: the sum of the window's
+                            time-table, then the energy rules over a WINDOW (overload
+                            checking, time-table edge-finding), CHECKING;
+                            BAGUETTE_CUMULATIVE=tt|overload|ef, ef by default (D-0322 s6). One derivation: the sum of the window's
                             capacity rows, each task's leftover literals resolved into guards
                             by ladder chains and literal axioms, under the negated conclusion
                             for a push; the propagator acts on that sum's own arithmetic
