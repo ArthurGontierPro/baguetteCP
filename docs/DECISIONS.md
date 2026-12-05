@@ -46655,7 +46655,7 @@ no floor arm for `L`, so it decides nothing there; it says whether a campaign wi
 
 ### 6. Results and decision (campaign `intterms`, 832 of 832 runs, binary `main-I2` md5 `6742bddd`)
 
-fataepyc-07, 20:44 to 22:55 UTC on 2026-12-05, at most 30 runs at once (load about 30), the other experiment's
+fataepyc-07, 20:44 to 22:54 UTC on 2026-12-05, at most 30 runs at once (load about 30), the other experiment's
 `veripb` running throughout and not touched. No proof REJECTED in any arm. Two complete answers with proof are not
 verified in each of `W`, `Wb` and `I` alike (compression_bin_10 and sdn-chain_d10n780-7: the checker reached its
 3 600 s). Tables: `/cluster/arthur/baguette-results/intterms/` (`analysis-W.txt` the rule, `analysis-L.txt` against
