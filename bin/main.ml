@@ -639,13 +639,13 @@ let usage () =
   prerr_endline
     "                    the free search stalls and spends less on windows that do not";
   prerr_endline
-    "                    improve (D-0320). Default lns2 (D-0312); off is the search";
+    "                    improve (D-0320). Default lns3 (D-0320); off is the search";
   prerr_endline "                    without the guide. No proof rule.";
   prerr_endline
     "  BAGUETTE_LNS_REPLACE=off|on  lns2/lns3: after a jump into the prefix, decide its";
   prerr_endline
     "                    literals again; exhausted only when one is false (D-0320). \
-     Default off.";
+     Default on.";
   prerr_endline
     "  BAGUETTE_LNS_BUDGET=N  lns2/lns3: conflicts a neighbourhood, in place of 30 \
      (D-0320).";

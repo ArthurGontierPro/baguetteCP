@@ -1,8 +1,9 @@
 (* guide.ml: the INCUMBENT as a search guide in an optimisation run -- solution-guided
    phase and large neighbourhood search (LNS) interleaved with the free search's
    restarts, on one thread. Built by M19-config-T7 under docs/DECISIONS.md D-0303, behind
-   BAGUETTE_OPT=off|phase|lns|lns2 (lns2: D-0307). The DEFAULT is lns2 since D-0312 (it was
-   off from D-0303 to D-0312): an optimisation under the free search builds a [t] unless
+   BAGUETTE_OPT=off|phase|lns|lns2|lns3 (lns2: D-0307, lns3: D-0320). The DEFAULT is lns3 with
+   BAGUETTE_LNS_REPLACE=on since D-0320 (lns2 from D-0312 to D-0320, off from D-0303 to
+   D-0312): an optimisation under the free search builds a [t] unless
    BAGUETTE_OPT=off is given, and with `off` no [t] exists and the search takes not one extra
    branch, which is the search of a build before D-0312. A satisfaction problem and a run
    under `--fixed-search` never build one, whatever the setting.
@@ -134,9 +135,10 @@ let mode_to_string = function
   | Lns2 -> "lns2"
   | Lns3 -> "lns3"
 
-(* The mode of a run that does not set BAGUETTE_OPT (D-0312): lns2, which passed D-0307's
-   rule on the held-out set in both modes. [Off] here is the whole revert. *)
-let default_mode = Lns2
+(* The mode of a run that does not set BAGUETTE_OPT: lns3 since D-0320, which with the walk
+   ([replace]) beat lns2 on the held-out set in both modes on the CDCL loop (D-0320 section 5);
+   lns2 from D-0312 to D-0320. [Lns2] here, with [replace] off, is the whole revert. *)
+let default_mode = Lns3
 
 (* BAGUETTE_OPT, read once by [Search.default_config]; anything else FAILS (exit 2), the
    discipline of the other measurement knobs. *)
@@ -187,12 +189,13 @@ let weight_floor = 0.125
 
 (* BAGUETTE_LNS_REPLACE=on (D-0320): after a jump back into the prefix, the prefix's literals
    are decided again and the neighbourhood is exhausted only when one of them is false (the
-   header's last section). Read at [create]; a reference so that the unit tests can set it. *)
+   header's last section). ON by default since D-0320, with lns3; `off` gives the reading
+   written for dfs. Read at [create]; a reference so that the unit tests can set it. *)
 let replace =
   ref
     (match Sys.getenv_opt "BAGUETTE_LNS_REPLACE" with
-    | None | Some ("" | "off" | "0") -> false
-    | Some ("on" | "1") -> true
+    | None | Some ("" | "on" | "1") -> true
+    | Some ("off" | "0") -> false
     | Some v ->
         prerr_endline
           (Printf.sprintf

@@ -1573,9 +1573,11 @@ let test_guide_replace () =
   G.replace := saved_replace
 
 let test_opt_guide () =
-  check "D-0312: BAGUETTE_OPT is lns2 unless set"
+  check "D-0320: BAGUETTE_OPT is lns3 unless set"
     (Sys.getenv_opt "BAGUETTE_OPT" <> None
-    || Search.default_config.Search.opt = Baguette_core.Guide.Lns2);
+    || Search.default_config.Search.opt = Baguette_core.Guide.Lns3);
+  check "D-0320: BAGUETTE_LNS_REPLACE is on unless set"
+    (Sys.getenv_opt "BAGUETTE_LNS_REPLACE" <> None || !Baguette_core.Guide.replace);
   check "D-0312: BAGUETTE_OPT=off names the search without the guide"
     (Baguette_core.Guide.mode_of_string "off" = Some Baguette_core.Guide.Off);
   let dir = Filename.temp_file "baguette_opt" "" in
