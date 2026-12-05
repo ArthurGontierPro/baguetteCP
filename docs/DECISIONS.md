@@ -44521,3 +44521,31 @@ m 0.063. `X15` beats `X` by path (a'): net +2 > 1 (kidney-exchange 3_20_0.30_5 a
 So 15 wins the tuning stage, on a thin margin, and goes to stage g3 as section 4 says: campaign
 `/scratch/arthur/cdcl/lns-g3`, the 350 held-out instances, both modes, arms `X`, `Xb`, `X15`, binary `7b63faae`,
 launched at 11:11 UTC.
+
+### 7. elitserien, the family the Challenge series after D-0330 lost (D-0331, a guard)
+
+The Challenge series of D-0331 (agent-series6) found the family elitserien going from 15 optima to 2 without proof and
+from 9 verified to 0 with proof under main's default after D-0330 (the loop with lns2). Its rerun of five of them at
+600 s on fataepyc-04 put the cause in the interaction of the jump with lns2. Rerun here on fataepyc-06, the same five
+flattened files (md5 equal to the series'), binary `7b63faae`, 600 s without proof, `BAGUETTE_DIAG=1`, the six
+combinations of the search and the guide (outputs in `/cluster/arthur/baguette-results/lns/elit/`):
+
+| optimum proved within 600 s | dfs, off | dfs, lns2 | loop, off | loop, lns2 (`L`) | loop, lns2 + walk (`R`) | loop, lns3 + walk (`RG`, the new default) |
+|---|---|---|---|---|---|---|
+| of 5 | 5 (14 to 86 s) | 3 | 3 | 1 | 1 | 3 (110, 220, 383 s) |
+
+What the guide does there. On every one of the five the incumbent the free search finds early is optimal or close, and
+what is left is the proof of optimality. The neighbourhoods cannot improve it: across the 15 runs of lns2 and of the
+walk, 0 to 5 of 1 300 to 4 000 neighbourhoods improved, 97 to 99 % of them ended exhausted within a few conflicts, and
+the fraction sat at its floor of 0.10. lns2 still gives them as many conflicts as the free runs (8 735 against 9 772 on
+handball12 under the loop), so the proof gets half the search, and every neighbourhood ends with a restart to level 0.
+Under the loop a neighbourhood ends sooner than under dfs (2 972 of them against 394 on handball12 in the same budget),
+so there are seven times as many of those restarts, and each one pays the descent again (the cost D-0328 section 5
+found in the losses of the jump). That is why lns2 costs more on the loop than on dfs here. lns3's decay brings the
+share down to its floor of 1/8 (796 conflicts in neighbourhoods against 6 963 free on handball12), and the new default
+proves as many as the loop without the guide (3 of 5). The gap that remains, 3 against dfs without the guide's 5, is
+the loop's own on this family.
+
+Left from this case: a window share that can reach 0 after a run of windows in which no neighbourhood improved (lns3's
+floor of 1/8 is a pilot constant from dfs), and the loop's re-descent on elitserien (D-0329's campaign). The three
+elitserien instances of the held-out set completed under no arm of g1 in 300 s, so g1 could not see this family.
