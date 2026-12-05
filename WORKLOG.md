@@ -950,6 +950,13 @@ Ce qui est fait.
   propagation des contraintes PB apprises et de leur longueur (les marches d'échelle des variables entières). J'ai
   écrit deux accélérations qui donnent exactement les mêmes déductions, et une surveillance des contraintes PB dans
   le moteur (record D-0328 section 4).
+  Mise à jour du 2026-12-05 : une surveillance des contraintes PB apprises par groupe (une variable et un sens), qui
+  remplace celle de la veille, divise le temps de l'analyse PB seule par près de deux (QR48 18,7 s à 12,4 s, tpp 51 s
+  à 14 s ; sur 42 instances, rapport de temps 0,53 sans preuve et 0,61 avec). L'analyse PB seule n'est plus que
+  2 fois plus lente que la clause sans preuve et 1,12 fois avec, pour 14 réponses complètes contre 15. Elle reste un
+  réglage (`BAGUETTE_PB_WAKE=watch`), parce qu'une instance témoin (costas 14) perd sa solution par un ordre de
+  recherche différent (record D-0333). Les raisons d'alldiff et de gcc en inégalités sont prêtes derrière leurs
+  réglages (D-0332). Ce qui reste, c'est la longueur des contraintes apprises (feuille de route M19-config-T24).
 - Deux règles ajoutées à CLAUDE.md à ta demande : pas de jargon du projet dans les messages pour toi, et un chiffre ne
   vaut que dans le contexte où il a été mesuré.
 
