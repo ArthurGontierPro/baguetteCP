@@ -1346,17 +1346,20 @@ let forcing = ref false
    most of them, and 3.4 to 4.3 GB on four proteindesign runs, whose live data was 4.6 to
    5.4 GB when the budget refused them.
 
-   Under `live` a reading past the budget is confirmed by a FULL collection in place of the
-   forced cycle, which sweeps that garbage, and the heap after it (an upper bound on the
-   live data, fragmentation included) decides. No new bound is needed between two
-   confirmations: the estimate [heap_estimate] is rebased on that heap, so it stays under
-   the budget until the major words allocated since pass the room the confirmation found,
-   and only then is the next full collection forced. D-0200's floor holds as for the forced
-   cycle: one more full collection only after [limit / 16] major words, so a run whose live
-   data sits just under its budget is caught at most a sixteenth past it, and pays one full
-   collection per sixteenth of its budget allocated. That cost is what D-0200 section 3
-   measured against a full collection in place of the cycle (1HZ5 at half speed), and what
-   D-0334's rule weighs.
+   Under `live` a cycle-end reading past the budget, the one that refuses the run under
+   `cycle`, is confirmed by a FULL collection, which sweeps that garbage, and the heap after
+   it (an upper bound on the live data, fragmentation included) decides. The forced cycle
+   that comes first is `cycle`'s, so a run whose cycle-end heap never passes its budget is
+   the same run under both settings, collection for collection: the first implementation
+   forced the full collection in place of that cycle, and paid it on runs `cycle` never
+   stops (D-0334 section 5). No new bound is needed between two confirmations: the
+   estimate [heap_estimate] is rebased on the confirmed heap, so it stays under the budget
+   until the major words allocated since pass the room the confirmation found. D-0200's
+   floor holds as for the forced cycle: one more confirmation only after [limit / 16] major
+   words, so a run whose live data sits just under its budget is caught at most a
+   sixteenth past it, and pays a cycle and a full collection per sixteenth of its budget
+   allocated. That cost is what D-0200 section 3 measured against a full collection in
+   place of the cycle (1HZ5 at half speed), and what D-0334's rule weighs.
 
    The alarm does not refuse under `live`: the cycle-end figure it reads is the one this
    setting does not trust. The poll ([poll_heap], every tenth of a second of CPU) and the
@@ -1371,18 +1374,23 @@ let heap_read_live =
         Printf.eprintf "BAGUETTE_HEAP_READ: %S is not one of cycle, live.\n%!" v;
         exit 2)
 
+let forced collect =
+  forcing := true;
+  Fun.protect ~finally:(fun () -> forcing := false) collect;
+  rebaseline ();
+  forced_at := !base_major
+
 let heap_overrun limit =
   let lim = words_of_mb limit in
   if heap_estimate () <= lim then None
   else if live_major_words () -. !forced_at < float_of_int (lim / 16) then None
   else (
-    forcing := true;
-    Fun.protect
-      ~finally:(fun () -> forcing := false)
-      (if !heap_read_live then Gc.full_major else Gc.major);
-    rebaseline ();
-    forced_at := !base_major;
-    if !base_heap > lim then Some !base_heap else None)
+    forced Gc.major;
+    if !base_heap <= lim then None
+    else if not !heap_read_live then Some !base_heap
+    else (
+      forced Gc.full_major;
+      if !base_heap > lim then Some !base_heap else None))
 
 let narrow_this = function
   | None -> "  No integer variable has been declared yet.\n"
