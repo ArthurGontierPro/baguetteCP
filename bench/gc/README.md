@@ -139,6 +139,13 @@ The incumbents, the peak resident memory and (t2) are reported beside it and do 
 becomes the default in `bin/main.ml` by `Gc.set`, leaving alone every parameter `OCAMLRUNPARAM` (or
 `CAMLRUNPARAM` when it is unset) names. Otherwise the default stays.
 
+## The result (2026-12-05, D-0326)
+
+`sweep1` on the CDCL loop (binary `584f8cc4`): no arm passes, every one fails (m), because no setting removes a single
+memory stop (the 37 stops of `def` are the heap budget on the live heap at a cycle end). The rule gives `sweep2` no arm
+(no o*, no s*), so neither `sweep2` nor the held-out campaign is run, and the defaults stay. Tables in
+`/cluster/arthur/baguette-results/gc/cdcl/` (`sweep1.txt`, `determinism.txt`, `sweep1-out.tgz`).
+
 ## Files
 
 `select.py`, `fetch_fzn.sh` (the lists), `memory.lst`, `ordinary.lst`, `job.sh`, `sched.sh`, `launch.sh`,

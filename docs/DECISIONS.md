@@ -44346,10 +44346,10 @@ levels the order would redo improves the incumbents (share 0.57 with proof, 88 b
 answers without proof on costas, pentominoes, black-hole, perfect_square among others: it stays a switch, the
 candidate to measure again with the guide once M19-config-T20 has its verdict.
 
-## D-0326  M21-memory-T5: the OCaml runtime's parameters (`space_overhead`, the minor heap) chosen by measurement, on a set that includes runs that stop on memory. The rule is written before the runs
+## D-0326  [AUTONOME] M21-memory-T5: the OCaml runtime's parameters (`space_overhead`, the minor heap) measured on the CDCL loop, on a set that includes runs that stop on memory. No setting removes a single memory stop, so by the rule written before the runs the defaults stay (`o=120`, D-0198's minor heap). Lowering `o` cuts the peak resident memory on the memory list by 9 to 32 % for 1.6 to 11.5 % more time per node
 
-**Status**: RULE WRITTEN (agent-gc, 2026-12-04, `3db04be7`), amended for the new search before any run on it
-(agent-gc2, 2026-12-05); campaigns running.
+**Status**: DECIDED by the rule (agent-gc2, 2026-12-05, autonomous mode): no default changes. Rule written by
+agent-gc on 2026-12-04 (`3db04be7`), amended for the new search before any run on it (2026-12-05, `feec90f5`).
 
 Context: the user, 2026-12-04, "il faudra mesurer et comparer pour trouver un choix de paramètre bon en général".
 D-0308 section 3 saw `OCAMLRUNPARAM=o=60` cut the peak resident memory by up to 46 % for up to 11 % more time on ten
@@ -44371,3 +44371,62 @@ modes, under `o=120`, `o=40`, `o=200`, `s=1M`, `s=4M`. All 80 runs end on their 
 counters and, with proof, the md5 of the `.pbp` and `.opb` are equal across the five settings in 16 of 16 instance
 x mode pairs (`/cluster/arthur/baguette-results/gc/cdcl/determinism.txt`). Peak resident memory at the same node:
 `o=40` 0.53 to 0.94 of `o=120`, `o=200` 1.02 to 1.57.
+
+### The sweep (`sweep1`)
+
+Campaign `/scratch/arthur/gc/cdcl/sweep1`, 2026-12-05 02:23 to 15:35 UTC, 1 920 runs, binary `584f8cc4` (release
+build, the CDCL loop of D-0330), 12 at once beside four other campaigns (node at 34 to 89 solver and checker
+processes), 300 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`. The 120 instances of
+`memory.lst` and `ordinary.lst`, both modes, eight arms. Table `/cluster/arthur/baguette-results/gc/cdcl/sweep1.txt`,
+outputs `sweep1-out.tgz` beside it. Every run exits 0 or 5 (a memory stop).
+
+| arm | memory stops N + P | peak RSS gm, memory list N / P | peak RSS gm, ordinary N / P | (t2) nodes def/arm at the limit, N | (t2) P | (t1) N / P | (c) lost | verdict |
+|---|---|---|---|---|---|---|---|---|
+| def | 16 + 21 | 1 | 1 | 1 | 1 | 1 | | |
+| defb (noise) | 16 + 21 | 1.000 / 1.001 | 0.995 / 1.001 | 1.007 [0.989, 1.028] | 1.004 [0.978, 1.033] | 1.018 / 0.969 | none | |
+| o40 | 16 + 21 | 0.684 / 0.745 | 0.552 / 0.551 | 1.115 [1.084, 1.150] | 1.093 [1.056, 1.136] | 1.045 / 1.017 | gfd-schedule (N) | fails (m), (t1), (t2), (c) |
+| o60 | 16 + 23 | 0.777 / 0.831 | 0.660 / 0.655 | 1.062 [1.035, 1.089] | 1.047 [1.016, 1.081] | 0.983 / 0.995 | gfd-schedule (N) | fails (m), (t2), (c) |
+| o80 | 16 + 21 | 0.866 / 0.910 | 0.769 / 0.767 | 1.029 [1.005, 1.052] | 1.016 [0.995, 1.039] | 1.045 / 0.907 | none | fails (m), (t1) |
+| o200 | 16 + 25 | 1.158 / 1.113 | 1.441 / 1.480 | 1.023 [1.002, 1.046] | 0.997 [0.969, 1.027] | 0.967 / 0.921 | none | fails (m) |
+| s1M | 17 + 22 | 1.007 / 0.993 | 0.983 / 0.987 | 1.012 [0.992, 1.032] | 1.014 [0.991, 1.036] | 0.995 / 0.991 | none | fails (m) |
+| s4M | 16 + 24 | 0.998 / 0.998 | 1.029 / 1.029 | 1.002 [0.985, 1.022] | 0.977 [0.954, 1.003] | 0.979 / 0.907 | none | fails (m) |
+
+(t1) rests on 12 or 13 instances without proof and 6 with proof (few finish in 300 s), (t2) on 73 to 89. Complete
+answers: 15 without proof and 7 with proof under `def`, the same under every arm but o40 and o60 without proof (14,
+they lose `2018_gfd-schedule_n100f7d50m20k10`) and o200 with proof (8, it gains a ProjectPlanner). The proof's bytes
+(`.pbp` and `.opb`) are equal across the arms on every instance completed with proof in two arms or more (7 of 7).
+
+Why no arm removes a memory stop. All 37 stops of `def` are the heap budget (`the heap budget is exhausted`), all in
+the search (each run has a node count), none with a solution yet, between 87 and 305 s. The budget refuses on the
+heap at the end of a major cycle (D-0200, `Encoding.heap_overrun`), which is the live data plus one cycle's unswept
+garbage. Lowering `o` makes the collector hold less garbage between cycles (hence the resident set), not less live
+data: on `2025_ihtc-2024-marte_i14` without proof the heap at the stop is 1.09 G words under `def` and 1.12 G under
+o40, and o40 stops the same 37 runs, at 0.49 to 1.75 times `def`'s wall time (22 of them within 10 %, 30 later). On this search and
+these limits the live heap passes 8 GiB on 16 of the 60 memory-list instances without proof and 21 with proof, and
+the collector's pacing is not what decides it. D-0308's `o=60` figures were peak resident memory, not stops, and
+that part holds on the new search: o60 cuts the peak by 17 to 35 %.
+
+### The decision, by the rule
+
+sweep1: no candidate passes, every one fails (m). The combinations: o* is the `o` arm first among those that pass,
+or, when none passes, the lowest (t2) among those that satisfy (m) and (c); none satisfies (m), so there is no o*.
+s* needs (t2) below 1 in both modes; s1M has 1.012 and 1.014, s4M 1.002 and 0.977, so there is no s*. The rule then
+gives `sweep2` no arm and no choice, and the held-out confirmation has nothing to confirm: it is not run, and none
+of the 400 held-out instances was touched. The defaults stay: OCaml's `space_overhead` 120 and D-0198's minor heap
+(2 M words under the series' 16 GiB of address space). `bin/main.ml` is unchanged.
+
+Why the rule is right to say no here, beyond its letter: the resident set this would save buys nothing under these
+limits (the largest peak is 10.8 GiB without proof and 11.5 with, against `MemoryMax=32G`), and the time it costs is
+measured, 1.6 to 11.5 % more per node for o80 to o40.
+
+When this does not apply. (1) Under a limit that binds on the RESIDENT set below the live data's peak plus its
+garbage (a cgroup of 8 to 12 GiB, a shared laptop), `OCAMLRUNPARAM=o=80` (13 % and 9 % less peak RSS on the memory
+list, 23 % on the others, 1.6 to 2.9 % more time per node) or `o=60` (17 to 35 % less, 4.7 to 6.2 % more) is the knob,
+and this table is its price list. (2) The numbers are those of the CDCL loop at 300 s with the series' memory
+settings: a change of the retention policy or of `--max-heap-mb` changes the live heap and is a new context. (3) The
+major heap increment of the task's row cannot be set on OCaml 5.1.1 (`gcprobe.ml`).
+
+For the next session: what fills the live heap past 8 GiB on those 37 runs (the learned database the loop keeps, or
+the encoding) is not measured here, and it is the lever on memory stops, where the collector is not.
+
+Revert: nothing changed in the solver.
