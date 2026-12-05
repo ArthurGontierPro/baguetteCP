@@ -1872,7 +1872,10 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
    whole non-false part, then FALSE terms, latest falsified first ([Store.hi_below] and
    [Store.lo_at_least] give the trail position that falsified a term), each extending its
    group's requirement outward from its cut, until the condition holds or every term is
-   taken. A requirement that takes a false term fails now: every move of its slot is asked
+   taken. Under BAGUETTE_PB_TERMS=int (D-0337) a group's false terms are taken a
+   falsifying ENTRY at a time, every threshold one bound move falsified at once: the
+   order is still latest first, with ties at one position, which is what the argument
+   below reads. A requirement that takes a false term fails now: every move of its slot is asked
    yes. Kept after a run while the trail still holds the choice's ([Store.history_live]:
    nothing was popped below it, so the false terms are the same, falsified by the same
    entries) and no watched non-false term was falsified since. When the row's sums may
