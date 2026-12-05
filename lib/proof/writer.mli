@@ -99,6 +99,15 @@ val set_level : t -> int -> unit
 val current_level : t -> int
 val with_level : t -> int -> (unit -> 'a) -> 'a
 val wipe_level : t -> int -> unit
+
+val retag : t -> cid -> int -> unit
+(** [retag t id l] moves the live derived id [id] to level [l]: [wipe_level l'] for
+    [l' <= l] deletes it from now on, and at level 0 only an explicit [delete] does
+    (D-0336, the CDCL loop's saved trail). Refused for an id this writer holds no tag for. *)
+
+val tag_level : t -> cid -> int option
+(** The level a live derived id is tagged at, [None] when it has no tag. *)
+
 val pol_lazy : t -> origin:(unit -> string) -> Pol.t -> cid
 val pol : t -> origin:string -> Pol.t -> cid
 val rup_lazy : t -> origin:(unit -> string) -> Opb.constr -> cid

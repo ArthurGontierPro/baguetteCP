@@ -789,6 +789,33 @@ type stats = {
          or no level below the conflict), so the conflict also learned its clause. *)
   mutable lo_pb_nojump_lits : int; (* ...of which the row holds a value or bit literal. *)
   mutable lo_pb_declined : int; (* ...rows whose runtime instance was declined, idem. *)
+  mutable ts_saved : int;
+      (* BAGUETTE_TRAIL_SAVE (D-0336): trail entries put in a saved segment at a backjump,
+         decisions included, and of the implied ones those whose shape is not replayed
+         ([ts_shape]: a bulk entry, a settle's line, several holes). *)
+  mutable ts_shape : int;
+  mutable ts_kept : int; (* ...trace line ids those entries kept past the wipe. *)
+  mutable ts_facts : int; (* ...facts materialised for them. *)
+  mutable ts_pushed : int;
+      (* Saved entries replayed (pushed, their kept lines moved to the new level), and the
+         trail entries those pushes made (a fix replays as two). *)
+  mutable ts_entries : int;
+  mutable ts_held : int; (* ...saved entries whose claim already held when reached. *)
+  mutable ts_dead : int;
+      (* ...saved entries passed at a fixpoint with a fact that does not hold, or a hole
+         now on a bound. *)
+  mutable ts_conflicts : int; (* ...replays stopped because the claim emptied a domain. *)
+  mutable ts_conf_runs : int;
+  mutable ts_conf_new : int;
+      (* The propagator runs of the [Engine.propagate] calls that followed a replay, and
+         the trail entries they pushed: the confirmation the engine still pays (D-0336
+         section 1), and what it found beyond the replay. *)
+  mutable ts_reused : int;
+      (* Saved entries whose facts were not materialised again because a replay pushed
+         them, from the same arrays. *)
+  mutable ts_unreached : int;
+      (* ...saved items a later backjump (or the end) discarded before the walk reached
+         them. *)
 }
 
 let stats_create () =
@@ -883,6 +910,19 @@ let stats_create () =
     lo_pb_nojump = 0;
     lo_pb_declined = 0;
     lo_pb_nojump_lits = 0;
+    ts_saved = 0;
+    ts_shape = 0;
+    ts_kept = 0;
+    ts_facts = 0;
+    ts_pushed = 0;
+    ts_entries = 0;
+    ts_held = 0;
+    ts_dead = 0;
+    ts_conflicts = 0;
+    ts_conf_runs = 0;
+    ts_conf_new = 0;
+    ts_reused = 0;
+    ts_unreached = 0;
   }
 
 let stats_learned s = List.rev s.learned_rev
@@ -1028,7 +1068,10 @@ let report_learning s =
        clauses_pruning=%d pb_instances=%d pb_pruning=%d units=%d unit_prunes=%d \
        direct=%d fallback=%d chrono=%d repushed=%d undone=%d pb_rows=%d pb_jumps=%d \
        pb_lower=%d pb_same=%d pb_higher=%d pb_clause_reasons=%d pb_conflict_clauses=%d \
-       pb_ladder_reasons=%d pb_sole=%d pb_nojump=%d pb_nojump_lits=%d pb_declined=%d\n\
+       pb_ladder_reasons=%d pb_sole=%d pb_nojump=%d pb_nojump_lits=%d pb_declined=%d \
+       ts_saved=%d ts_shape=%d ts_kept=%d ts_facts=%d ts_pushed=%d ts_entries=%d \
+       ts_held=%d ts_dead=%d ts_conflicts=%d ts_unreached=%d ts_conf_runs=%d \
+       ts_conf_new=%d ts_reused=%d\n\
        %!"
       (if s.cdcl_run then "cdcl" else "dfs")
       s.nodes s.decisions s.conflicts s.n_learned s.lo_resumes s.lo_skipped s.lo_far
@@ -1037,7 +1080,9 @@ let report_learning s =
       s.lo_direct s.lo_fallback s.lo_chrono s.lo_repushed s.lo_undone s.lo_pb_rows
       s.lo_pb_jumps s.lo_pb_lower s.lo_pb_same s.lo_pb_higher s.lo_pb_clause_reasons
       s.lo_pb_conflict_clauses s.lo_pb_ladder_reasons s.lo_pb_sole s.lo_pb_nojump
-      s.lo_pb_nojump_lits s.lo_pb_declined
+      s.lo_pb_nojump_lits s.lo_pb_declined s.ts_saved s.ts_shape s.ts_kept s.ts_facts
+      s.ts_pushed s.ts_entries s.ts_held s.ts_dead s.ts_conflicts s.ts_unreached
+      s.ts_conf_runs s.ts_conf_new s.ts_reused
 
 (* The node count M1-T36's identity predicts (above [type stats]), widened term by term
    and never relaxed to an inequality, which would stop catching the off-by-one it
@@ -2029,6 +2074,12 @@ let no_test_hooks =
     median_values = false;
   }
 
+(* BAGUETTE_TRAIL_SAVE's settings (D-0336). [Ts_on]: each backjump's saved segment
+   replaces the last one; [Ts_keep]: the unconsumed rest of the last one is kept behind
+   the new one (Hickey and Bacchus's saving over several backtracks), cut back to the new
+   segment when the two together would hold more items than the store has variables. *)
+type trail_save = Ts_off | Ts_on | Ts_keep
+
 type config = {
   learn : bool;
   policy : Learn.policy;
@@ -2158,6 +2209,11 @@ type config = {
   jump_reuse : bool;
   (* Under [cdcl] only (D-0328): BAGUETTE_JUMP_REUSE=on keeps the levels the order
      would take again as they are ([reuse_back]). OFF by default. *)
+  trail_save : trail_save;
+  (* Under [cdcl] only (D-0336, M19-config-T25): trail saving (Hickey and Bacchus, SAT
+     2020). A backjump keeps the entries of the levels it undoes, with their trace lines,
+     and the re-descent pushes them again while their facts hold ([Saved] below).
+     BAGUETTE_TRAIL_SAVE=off|on|keep, [Ts_off] by default. *)
   (* Under [cdcl] only (D-0328, the user's direction of 2026-12-04: everything in PB).
      Every reason enters PB conflict analysis as a PB constraint: the propagator's row
      when it has one, else the clause "the entry's facts imply the pivot" (the
@@ -2238,6 +2294,16 @@ let default_config =
           prerr_endline
             (Printf.sprintf
                "baguette: BAGUETTE_JUMP_REUSE=%S is not a setting. Use on or off." v);
+          exit 2);
+    trail_save =
+      (match Sys.getenv_opt "BAGUETTE_TRAIL_SAVE" with
+      | None | Some ("" | "0" | "off") -> Ts_off
+      | Some ("1" | "on") -> Ts_on
+      | Some "keep" -> Ts_keep
+      | Some v ->
+          prerr_endline
+            (Printf.sprintf
+               "baguette: BAGUETTE_TRAIL_SAVE=%S is not a setting. Use off, on or keep." v);
           exit 2);
     pb_only =
       (match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
@@ -4690,6 +4756,288 @@ let reuse_back stats store ~entry ~jump ~top (decisions : Lit.t list) =
         in
         keep jump
 
+(* ------------------------------------- trail saving (D-0336, M19-config-T25) *)
+
+(* BAGUETTE_TRAIL_SAVE (D-0336, Hickey and Bacchus, SAT 2020): what a backjump of the CDCL
+   loop undoes is kept, and the re-descent pushes it again instead of propagating it again.
+
+   THE SAVED SEGMENT. At a backjump from the conflict level [d] to [t], the entries of the
+   levels [t+1 .. d-1] become items, oldest first (the conflict level is not saved: it is
+   the contradiction). A decision becomes [Dec], the bound its push left. An implied entry
+   of a replayable shape becomes [Imp]: its variable, its moves read off [old] and [now]
+   as integers (a [Domain.t] of an undone level is a stale version, D-0222), its reason's
+   facts MATERIALISED now (a [Later] or [Rebuilt] reason reads a history that
+   [Store.check_history] refuses once the trail is cut below it, D-0124), the instance
+   that made it (when it is alive and the entry was not made under [deriving_ahead], else
+   [no_prop]) and the ids of the trace lines [Trace.emit] wrote for it at this conflict.
+   Replayable: not a bulk entry, at most one interior hole, and a bound move whose line
+   carries no settle facts ([Trace.lines]'s run of holes next to the new bound is empty).
+   Anything else is [Skip]. Those line ids are moved to level 0 ([Writer.retag]) before
+   [backjump] wipes the levels, so the segment owns them from then on.
+
+   THE REPLAY, at the top of every iteration and at every fixpoint before a decision:
+   from the cursor, a [Dec] that holds is stepped over and one that does not stops the
+   walk; an [Imp] whose facts all hold is pushed through the ordinary mutators with those
+   facts as its reason and the clause "facts imply claim" as its justification, and its
+   line ids move to the store's current level, where the wipe of that level deletes them
+   with the new entry; one whose claim already holds is stepped over; one whose claim
+   empties a domain stops the walk unpushed (the engine meets that conflict itself); one
+   with a fact that does not hold stops the walk before the fixpoint and is stepped over
+   (dead) at it. Never at a level at or below the loop's entry level. The segment's ids
+   still owned when it is replaced, or at the end, are deleted.
+
+   WHY THE PROOF STAYS SOUND (D-0336 section 2). The kept line of an entry is the clause
+   "its facts imply its claim", decision-free and a consequence of the model (D-0018),
+   with no other literal (the settle exclusion above). A replayed entry is pushed only
+   when every one of those facts holds, so its claim is implied by the trail; it has the
+   same facts as its reason, so analysis reads it as the original. Its own trace line,
+   written at the next conflict by [Trace.emit], is its claim and the negated facts, plus
+   the facts of the holes a settle in the NEW domain walked over: negate it and the kept
+   line propagates the old claim, each hole's line (earlier on the trail, so written
+   first) carries it to the new one. RUP in sequence, as D-0018 requires. The kept line
+   is retagged to the replayed entry's level, the level that entry's line is written at,
+   so the two are wiped together; every kept id has exactly one owner (its level, then
+   the segment, then a level again, or a deletion), so I-X2 holds. The search does not
+   read the writer, so it is the same with and without the proof.
+
+   What it costs: one domain read per fact at the replay, one materialisation per saved
+   entry at the save, and the engine still runs every instance watching a replayed
+   variable once (I-P2 by the engine's own argument; dropping those runs is an engine
+   rule, D-0336 section 3). *)
+module Saved = struct
+  type move = Lo of int | Hi of int | Hole of int
+
+  type imp = {
+    i_var : Var.t;
+    i_name : string;
+    i_moves : move list;
+    i_names : string array;
+    i_vals : int array;
+        (* The reason's facts, in its order: the owner's name, and three ints, the kind
+           (0 [At_least], 1 [At_most], 2 [Differs]), the value and the declared bound
+           ([decl], 0 for a [Differs]). Arrays and not [Reason.fact] records: the segment
+           lives until the next backjump, and a Linear reason of a long row holds
+           hundreds of facts (387 on average on network_50), which as records and list
+           cells were a fifth of the run in the major GC's marking and promotion; the
+           names are the facts' own strings, so the save looks none up (a lookup per
+           fact was 12 % of the instructions there). *)
+    i_prop : int;
+    mutable i_kept : Writer.cid list;
+        (* The line ids the segment owns: emptied when they move to a level. *)
+  }
+
+  type item =
+    | Dec of { d_var : Var.t; d_lower : bool; d_value : int }
+    | Imp of imp
+    | Skip
+
+  (* [taint]: the first index whose facts the walk must check. Before it, every item was
+     pushed or already held when the walk passed it, so the store is at least as strong
+     on every variable as the old trail was at the same item, and an item's facts, which
+     held there, hold now (Hickey and Bacchus's theorem 1 read over domains, D-0336
+     section 2); BAGUETTE_DEBUG checks them anyway. An item stepped over unapplied ([Skip],
+     dead) moves it to the next index; the carried rest of an older segment ([Ts_keep])
+     starts at it. *)
+  type t = {
+    mutable items : item array;
+    mutable len : int;
+    mutable cur : int;
+    mutable taint : int;
+  }
+
+  let create () = { items = [||]; len = 0; cur = 0; taint = 0 }
+end
+
+(* A reason's facts as [Saved.imp]'s two arrays: the owners' names (shared with the
+   facts, so no name is looked up at the save) and three ints a fact. *)
+let compact_facts (fs : Reason.fact list) : string array * int array =
+  let n = List.length fs in
+  let names = Array.make n "" and vals = Array.make (3 * n) 0 in
+  List.iteri
+    (fun i (f : Reason.fact) ->
+      let o = 3 * i in
+      match f with
+      | Reason.At_least { name; value; decl } ->
+          names.(i) <- name;
+          vals.(o + 1) <- value;
+          vals.(o + 2) <- decl
+      | Reason.At_most { name; value; decl } ->
+          names.(i) <- name;
+          vals.(o) <- 1;
+          vals.(o + 1) <- value;
+          vals.(o + 2) <- decl
+      | Reason.Differs { name; value } ->
+          names.(i) <- name;
+          vals.(o) <- 2;
+          vals.(o + 1) <- value)
+    fs;
+  (names, vals)
+
+(* The facts back as [Reason.fact]s, in their order: read from the item's own arrays
+   only, the discipline of a [Rebuilt] reason (D-0275). *)
+let facts_of_compact (names : string array) (vals : int array) : Reason.fact list =
+  let rec go i acc =
+    if i < 0 then acc
+    else
+      let o = 3 * i in
+      let name = names.(i) and value = vals.(o + 1) and decl = vals.(o + 2) in
+      let f =
+        match vals.(o) with
+        | 0 -> Reason.At_least { name; value; decl }
+        | 1 -> Reason.At_most { name; value; decl }
+        | _ -> Reason.Differs { name; value }
+      in
+      go (i - 1) (f :: acc)
+  in
+  go (Array.length names - 1) []
+
+(* The item a saved trail entry becomes (see [Saved]); read while the entry is still on
+   the trail, its levels not yet undone. *)
+let saved_item ~(reuse : int -> Store.entry -> (string array * int array) option) engine
+    store trace stats i : Saved.item =
+  let e = Store.trail_entry store i in
+  let old = e.Store.old and now = e.Store.now in
+  if Store.is_level_start store i then
+    let lower = Domain.lo now > Domain.lo old in
+    Saved.Dec
+      {
+        d_var = e.Store.var;
+        d_lower = lower;
+        d_value = (if lower then Domain.lo now else Domain.hi now);
+      }
+  else
+    let moves =
+      if Option.is_some e.Store.per_value then None
+      else
+        match Domain.classify ~old ~now with
+        | Domain.NoChange -> None
+        | Domain.Bound { lo; hi } ->
+            let lo_ok =
+              match lo with None -> true | Some b -> Trace.holes_below old b = []
+            in
+            let hi_ok =
+              match hi with None -> true | Some b -> Trace.holes_above old b = []
+            in
+            if lo_ok && hi_ok then
+              Some
+                (List.filter_map Fun.id
+                   [
+                     Option.map (fun b -> Saved.Lo b) lo;
+                     Option.map (fun b -> Saved.Hi b) hi;
+                   ])
+            else None
+        | Domain.Holes [ v ] -> Some [ Saved.Hole v ]
+        | Domain.Holes _ -> None
+    in
+    match moves with
+    | None | Some [] ->
+        stats.ts_shape <- stats.ts_shape + 1;
+        Saved.Skip
+    | Some mv ->
+        let p = e.Store.prop in
+        let prop =
+          if e.Store.ahead || p = Store.no_prop || Engine.removed engine p then
+            Store.no_prop
+          else p
+        in
+        let names, vals =
+          match reuse i e with
+          | Some nv ->
+              stats.ts_reused <- stats.ts_reused + 1;
+              nv
+          | None -> compact_facts (Reason.facts e.Store.reason)
+        in
+        let lines = Trace.lines_at trace e in
+        Saved.Imp
+          {
+            i_var = e.Store.var;
+            i_name = Store.name store e.Store.var;
+            i_moves = mv;
+            i_names = names;
+            i_vals = vals;
+            i_prop = prop;
+            i_kept = List.map (fun w -> w.Trace.w_cid) lines;
+          }
+
+(* Does every fact of an item hold in the store as it stands. A name the store does not
+   know answers [false]: the item is then never pushed. *)
+let facts_hold store (it : Saved.imp) =
+  let names = it.Saved.i_names and vals = it.Saved.i_vals in
+  let n = Array.length names in
+  let rec go i =
+    i >= n
+    ||
+    let x = Store.var_index_named store names.(i) in
+    x >= 0
+    &&
+    let d = Store.get store x and o = 3 * i in
+    let value = vals.(o + 1) in
+    (match vals.(o) with
+    | 0 -> Domain.lo d >= value
+    | 1 -> Domain.hi d <= value
+    | _ -> not (Domain.mem d value))
+    && go (i + 1)
+  in
+  go 0
+
+(* Push one [Imp] item's moves (its facts hold: the caller checked). Returns whether some
+   move changed the store and whether one emptied a domain (the walk stops there); a hole
+   now on a bound is not pushed and answers [`Dead] when nothing else moved. *)
+let replay_push ctx store (it : Saved.imp) =
+  let decl = Learned.decl_of_encoding ctx.Justify.encoding in
+  let name = it.Saved.i_name and x = it.Saved.i_var in
+  let names = it.Saved.i_names and vals = it.Saved.i_vals in
+  (* The reason: the item's facts, rebuilt when asked (a [Rebuilt] reason over the item's
+     own arrays, D-0275's discipline). The justification: the
+     clause "facts imply claim", which is the kept line; a thunk over the same data (no
+     store, I-X6), forced only by a reader that renders an entry's derivation (element's
+     frames; the bits arm, which declines a clause). *)
+  let justified concludes claim =
+    Reason.because_rebuilt ~concludes
+      ~empty:(Array.length names = 0)
+      (fun () -> facts_of_compact names vals)
+      (Explanation.deferred (fun () ->
+           Explanation.clause
+             (claim
+             @ List.map Lit.negate (Reason.lits_of_facts (facts_of_compact names vals)))))
+  in
+  let one (mv : Saved.move) =
+    let d = Store.get store x in
+    match mv with
+    | Saved.Lo b ->
+        if Domain.lo d >= b then `Held
+        else
+          let lit = Lit.ge name b in
+          `Out (Store.set_lo store x b (justified (fact_of_decision decl lit) [ lit ]))
+    | Saved.Hi b ->
+        if Domain.hi d <= b then `Held
+        else
+          let lit = Lit.negate (Lit.ge name (b + 1)) in
+          `Out (Store.set_hi store x b (justified (fact_of_decision decl lit) [ lit ]))
+    | Saved.Hole v ->
+        if not (Domain.mem d v) then `Held
+        else if v <= Domain.lo d || v >= Domain.hi d then `Dead
+        else
+          `Out
+            (Store.remove store x v
+               (justified None [ Lit.negate (Lit.ge name v); Lit.ge name (v + 1) ]))
+  in
+  let run () =
+    let rec go changed dead = function
+      | [] -> (changed, dead, false)
+      | mv :: rest -> (
+          match one mv with
+          | `Held -> go changed dead rest
+          | `Dead -> go changed true rest
+          | `Out Store.Changed -> go true dead rest
+          | `Out Store.Unchanged -> go changed dead rest
+          | `Out (Store.Conflict _) -> (changed, dead, true))
+    in
+    go false false it.Saved.i_moves
+  in
+  if it.Saved.i_prop = Store.no_prop then run ()
+  else Store.with_running store it.Saved.i_prop run
+
 let cdcl engine store ctx trace stats cfg (order : order) : node =
   let entry = Store.level store in
   stats.cdcl_run <- true;
@@ -4724,6 +5072,178 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
                 assert_directly ctx store lit lits);
               if t = b then None else Some (lit, lits, b, t)))
           !chrono_fallbacks
+  in
+  (* D-0336: the saved segment ([Saved]), under BAGUETTE_TRAIL_SAVE only. *)
+  let ts_on = cfg.trail_save <> Ts_off in
+  let seg = Saved.create () in
+  let writer = ctx.Justify.writer in
+  (* Per trail position, the entry a replay pushed there and the arrays its reason is
+     rebuilt from: a later save of that entry takes them as they are instead of
+     materialising the reason again ([saved_item]'s [reuse]). Physical identity of the
+     entry is the key, as [Trace.resync]'s: a slot refilled since answers nothing. *)
+  let origin = ref [||] in
+  let reuse i (e : Store.entry) =
+    if i < Array.length !origin then
+      match !origin.(i) with
+      | Some (e', names, vals) when e' == e -> Some (names, vals)
+      | Some _ | None -> None
+    else None
+  in
+  let remember_origin from upto (it : Saved.imp) =
+    if upto > Array.length !origin then (
+      let a = Array.make (Stdlib.max upto (2 * Array.length !origin)) None in
+      Array.blit !origin 0 a 0 (Array.length !origin);
+      origin := a);
+    for p = from to upto - 1 do
+      !origin.(p) <- Some (Store.trail_entry store p, it.Saved.i_names, it.Saved.i_vals)
+    done
+  in
+  (* Set by a replay that pushed, read by the next [Engine.propagate] for the
+     confirmation counters. *)
+  let ts_pending = ref false in
+  (* Delete the line ids the items [from, upto) still own (level 0, the segment's). *)
+  let ts_release from upto =
+    let ids = ref [] in
+    for k = from to upto - 1 do
+      match seg.Saved.items.(k) with
+      | Saved.Imp it when it.Saved.i_kept <> [] ->
+          ids := List.rev_append it.Saved.i_kept !ids;
+          it.Saved.i_kept <- []
+      | Saved.Imp _ | Saved.Dec _ | Saved.Skip -> ()
+    done;
+    match !ids with
+    | [] -> ()
+    | ids ->
+        Debug.check "D-0336: a discarded kept line is the saved segment's (tagged 0)"
+          (fun () -> List.for_all (fun c -> Writer.tag_level writer c = Some 0) ids);
+        Writer.delete_many writer (List.sort Int.compare ids)
+  in
+  (* Drop the whole segment: its unreached items counted, its ids deleted. *)
+  let ts_discard () =
+    if seg.Saved.len > 0 then (
+      for k = seg.Saved.cur to seg.Saved.len - 1 do
+        match seg.Saved.items.(k) with
+        | Saved.Imp _ -> stats.ts_unreached <- stats.ts_unreached + 1
+        | Saved.Dec _ | Saved.Skip -> ()
+      done;
+      ts_release 0 seg.Saved.len;
+      seg.Saved.items <- [||];
+      seg.Saved.len <- 0;
+      seg.Saved.cur <- 0;
+      seg.Saved.taint <- 0)
+  in
+  (* At a backjump from [d] to [target], BEFORE [backjump]: the levels [target+1 .. d-1]
+     become the segment, and their kept line ids move to level 0 so the wipe leaves them.
+     Under [Ts_keep] the unreached rest of the previous segment follows the new one, unless
+     the two would hold more items than the store has variables. *)
+  let ts_save ~target ~d =
+    if ts_on then (
+      let p0 = Store.trail_mark_at store target in
+      let p1 = if d - 1 > target then Store.trail_mark_at store (d - 1) else p0 in
+      let fresh =
+        Array.init (p1 - p0) (fun k ->
+            saved_item ~reuse engine store trace stats (p0 + k))
+      in
+      stats.ts_saved <- stats.ts_saved + (p1 - p0);
+      Array.iteri
+        (fun k item ->
+          match item with
+          | Saved.Imp it ->
+              Debug.check "D-0336: a kept line is live, tagged at its entry's level"
+                (fun () ->
+                  Writer.is_null writer
+                  ||
+                  let lvl = Store.level_of_index store (p0 + k) in
+                  List.for_all
+                    (fun c ->
+                      Writer.tag_level writer c = Some lvl
+                      && ((not (Writer.auditing writer)) || Writer.is_live writer c))
+                    it.Saved.i_kept);
+              List.iter (fun c -> Writer.retag writer c 0) it.Saved.i_kept;
+              stats.ts_facts <- stats.ts_facts + Array.length it.Saved.i_names;
+              stats.ts_kept <- stats.ts_kept + List.length it.Saved.i_kept
+          | Saved.Dec _ | Saved.Skip -> ())
+        fresh;
+      let rest = seg.Saved.len - seg.Saved.cur in
+      let carried =
+        if
+          cfg.trail_save = Ts_keep && rest > 0
+          && Array.length fresh + rest <= Store.n_vars store
+        then (
+          ts_release 0 seg.Saved.cur;
+          Array.sub seg.Saved.items seg.Saved.cur rest)
+        else (
+          ts_discard ();
+          [||])
+      in
+      seg.Saved.items <- Array.append fresh carried;
+      seg.Saved.len <- Array.length seg.Saved.items;
+      seg.Saved.cur <- 0;
+      seg.Saved.taint <- Array.length fresh)
+  in
+  (* The walk of [Saved]'s header from the cursor; the number of items pushed. Before the
+     engine's fixpoint ([at_fixpoint = false]) an item with a fact that does not hold stops
+     the walk, at the fixpoint it is dead and stepped over. *)
+  let ts_replay ~at_fixpoint =
+    if (not ts_on) || seg.Saved.len = 0 then 0
+    else
+      let pushed = ref 0 and go_on = ref true in
+      let before = Store.trail_length store in
+      (* Step over the item at the cursor without applying it: the items after it are
+         checked from now on. *)
+      let pass () =
+        seg.Saved.cur <- seg.Saved.cur + 1;
+        if seg.Saved.cur < seg.Saved.taint then seg.Saved.taint <- seg.Saved.cur
+      in
+      while !go_on && seg.Saved.cur < seg.Saved.len do
+        match seg.Saved.items.(seg.Saved.cur) with
+        | Saved.Skip -> pass ()
+        | Saved.Dec { d_var; d_lower; d_value } ->
+            let dm = Store.get store d_var in
+            if if d_lower then Domain.lo dm >= d_value else Domain.hi dm <= d_value then
+              seg.Saved.cur <- seg.Saved.cur + 1
+            else go_on := false
+        | Saved.Imp it ->
+            let check = seg.Saved.cur >= seg.Saved.taint in
+            if (not check) && Debug.enabled then
+              Debug.check
+                "D-0336: an item before the taint has every fact holding (the saved \
+                 trail's reason-soundness over domains)" (fun () -> facts_hold store it);
+            if Store.level store <= entry then go_on := false
+            else if (not check) || facts_hold store it then (
+              let at = Store.trail_length store in
+              let changed, dead, conflict = replay_push ctx store it in
+              remember_origin at (Store.trail_length store) it;
+              if changed then (
+                let lvl = Store.level store in
+                Debug.check
+                  "D-0336: a replayed entry's kept lines are the segment's, above entry"
+                  (fun () ->
+                    lvl > entry
+                    && List.for_all
+                         (fun c -> Writer.tag_level writer c = Some 0)
+                         it.Saved.i_kept);
+                List.iter (fun c -> Writer.retag writer c lvl) it.Saved.i_kept;
+                it.Saved.i_kept <- [];
+                stats.ts_pushed <- stats.ts_pushed + 1;
+                incr pushed)
+              else if (not conflict) && not dead then stats.ts_held <- stats.ts_held + 1;
+              if conflict then (
+                stats.ts_conflicts <- stats.ts_conflicts + 1;
+                go_on := false)
+              else if dead && not changed then (
+                stats.ts_dead <- stats.ts_dead + 1;
+                pass ())
+              else seg.Saved.cur <- seg.Saved.cur + 1)
+            else if at_fixpoint then (
+              stats.ts_dead <- stats.ts_dead + 1;
+              pass ())
+            else go_on := false
+      done;
+      stats.ts_entries <- stats.ts_entries + (Store.trail_length store - before);
+      if !pushed > 0 then ts_pending := true;
+      if seg.Saved.cur >= seg.Saved.len then ts_discard ();
+      !pushed
   in
   let decide (c : choice) =
     let push lit outcome lvl =
@@ -4860,6 +5380,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
           stats.lo_undone <-
             stats.lo_undone
             + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
+        ts_save ~target ~d;
         backjump ctx stats store target;
         drop_to target;
         repush target;
@@ -4942,6 +5463,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
           stats.lo_undone <-
             stats.lo_undone
             + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
+        ts_save ~target ~d;
         backjump ctx stats store target;
         drop_to target;
         repush target;
@@ -4970,23 +5492,34 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
   let result = ref None in
   while Option.is_none !result do
     if cfg.stop () then raise Limit_hit;
+    ignore (ts_replay ~at_fixpoint:false : int);
     let trail_before = Store.trail_length store in
-    match
-      count_learned_activity stats store ~since:trail_before
-        (match apply_globals store stats with
+    let runs_before = !Engine.runs in
+    let confirming = !ts_pending in
+    ts_pending := false;
+    let propagated () =
+      let outcome =
+        match apply_globals store stats with
         | Some c -> Engine.Conflict c
         | None when cfg.stop_poll_runs > 0 ->
             Engine.propagate ~stop:cfg.stop ~poll_runs:cfg.stop_poll_runs engine store
-        | None -> Engine.propagate engine store)
-    with
+        | None -> Engine.propagate engine store
+      in
+      if confirming then (
+        stats.ts_conf_runs <- stats.ts_conf_runs + (!Engine.runs - runs_before);
+        stats.ts_conf_new <- stats.ts_conf_new + (Store.trail_length store - trail_before));
+      outcome
+    in
+    match count_learned_activity stats store ~since:trail_before (propagated ()) with
     | exception Engine.Stopped ->
         stats.stopped_in_propagation <- true;
         raise Limit_hit
     | Engine.Conflict c ->
         expect := None;
         stats.conflicts <- stats.conflicts + 1;
-        if Store.level store <= entry then
-          result := Some (NFail ([], close_root_conflict ctx trace store c))
+        if Store.level store <= entry then (
+          result := Some (NFail ([], close_root_conflict ctx trace store c));
+          ts_discard ())
         else conflict c
     | Engine.Fixpoint -> (
         match !expect with
@@ -5003,22 +5536,27 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             assert_directly ctx store lit lits
         | Some _ | None -> (
             expect := None;
-            match next_choice order store with
-            | Some ch -> decide ch
-            | None -> (
-                let asn = extract_assignment store in
-                let finish () =
-                  backjump ctx stats store entry;
-                  decisions := [];
-                  chrono_fallbacks := [];
-                  result := Some (NSat asn)
-                in
-                match cfg.bnb with
-                | None -> finish ()
-                | Some b -> (
-                    match record_improving ctx store stats b asn with
-                    | `Proved -> finish ()
-                    | `Continue -> ()))))
+            (* D-0336: saved entries the fixpoint let through are propagated before the
+               next decision. *)
+            if ts_replay ~at_fixpoint:true > 0 then ()
+            else
+              match next_choice order store with
+              | Some ch -> decide ch
+              | None -> (
+                  let asn = extract_assignment store in
+                  let finish () =
+                    backjump ctx stats store entry;
+                    ts_discard ();
+                    decisions := [];
+                    chrono_fallbacks := [];
+                    result := Some (NSat asn)
+                  in
+                  match cfg.bnb with
+                  | None -> finish ()
+                  | Some b -> (
+                      match record_improving ctx store stats b asn with
+                      | `Proved -> finish ()
+                      | `Continue -> ()))))
   done;
   match !result with Some r -> r | None -> assert false
 
