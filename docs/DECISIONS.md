@@ -44526,8 +44526,8 @@ neither arm completes:
   the old search); without proof it solves it in 7.7 s against 51.8 s.
 - What the row changes (medians over the instances with 50 conflicts or more): on the clause path it raises the PB
   rows learned that say more than the clause from 8 495 to 20 167 in all and costs 1.4 times the propagator runs a
-  conflict (7 737 against 5 647). Under `BAGUETTE_PB_ONLY=on` the analysis already reads the clause of the facts when
-  there is no row, so the row changes less there.
+  conflict (7 737 against 5 647). Under `BAGUETTE_PB_ONLY=on` `analyse.py` reads no such counter, and the conflicts
+  and propagator runs a conflict of `pr` are within 2 % of `p`'s.
 - For the record of D-0328 section 4 (not a verdict here): `p` against `d` on these 42 instances, 10 complete against 14
   without proof, time ratio 2.83 where both complete, a third of the conflicts.
 
