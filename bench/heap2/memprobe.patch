@@ -1,0 +1,728 @@
+diff --git a/bin/main.ml b/bin/main.ml
+index 51dc7c7f..fd25a60e 100644
+--- a/bin/main.ml
++++ b/bin/main.ml
+@@ -2307,6 +2307,140 @@ let report_mzn_stats (st : Search.stats) ~(engine : Engine.t) ~init_time ~solve_
+ (* The pipeline of the header, for one model: compile, write the .opb, open the proof,
+    search, print the answer, then the reports. Every exception it raises is mapped to
+    an exit status by the main program. *)
++(* D-0334, PATCH ONLY: the census's roots (lib/proof/memprobe.ml), in the [model] order;
++   [search_rank] gives the [search] order. *)
++module MP = Baguette_proof.Memprobe
++module Engine_ = Baguette_core.Engine
++module Propagator_ = Baguette_core.Propagator
++module Explanation_ = Baguette_core.Explanation
++
++let memprobe_register (m : Model.t) (c : Compile.t) (ctx : Justify.ctx) (stats : Search.stats) =
++  if MP.enabled then begin
++    let st = c.Compile.store and e = c.Compile.engine and enc = c.Compile.encoding in
++    let w = ctx.Justify.writer in
++    let part parts label x = try List.assoc label (parts x) with Not_found -> [] in
++    let sp = part Store.memprobe_parts and wp = part Writer.memprobe_parts in
++    let ep = part Encoding.memprobe_parts in
++    let xp label () = part Explanation_.memprobe_parts label () in
++    let r = Obj.repr in
++    List.iter MP.hub [ r st; r e; r enc; r w; r ctx; r stats; r c; r m ];
++    MP.register ~search_rank:200 "store.domains" st (sp "store.domains");
++    MP.register ~search_rank:201 "store.names" st (sp "store.names");
++    MP.register ~search_rank:202 "encoding.ints" enc (ep "encoding.ints");
++    List.iter
++      (fun k -> MP.register ~search_rank:204 k enc (ep k))
++      [ "encoding.occurs"; "encoding.lemmas"; "encoding.at_start"; "encoding.amo";
++        "encoding.names"; "encoding.holes"; "encoding.choices"; "encoding.e2e" ];
++    MP.register ~search_rank:203 "store.bound_hist" st (sp "store.bound_hist");
++    MP.register ~search_rank:50 "expl.hashcons" () (xp "expl.hashcons");
++    MP.register ~search_rank:51 "expl.pools" () (xp "expl.pools");
++    MP.register ~search_rank:60 "writer.live" w (wp "writer.live");
++    MP.register ~search_rank:61 "writer.tags_lvl" w (wp "writer.tags_lvl");
++    MP.register ~search_rank:62 "writer.objective" w (wp "writer.objective");
++    MP.register ~search_rank:63 "writer.model" w (wp "writer.model");
++    MP.register ~search_rank:64 "writer.buf" w (wp "writer.buf");
++    (* the model's propagator instances by family, as compiled *)
++    let fam = Hashtbl.create 16 and order = ref [] in
++    for i = 0 to e.Engine_.count - 1 do
++      let inst = e.Engine_.instances.(i) in
++      let k = inst.Propagator_.inst_name in
++      if not (Hashtbl.mem fam k) then order := k :: !order;
++      Hashtbl.replace fam k (inst :: (try Hashtbl.find fam k with Not_found -> []))
++    done;
++    List.iter
++      (fun k ->
++        let l = try Hashtbl.find fam k with Not_found -> [] in
++        MP.register ~search_rank:300 ("prop." ^ k) e (fun _ -> List.map Obj.repr l);
++        MP.count ("prop.n." ^ k) (fun () -> List.length l))
++      (List.rev !order);
++    MP.register ~search_rank:301 "engine.watch" e (fun e ->
++        [ r e.Engine_.triggers; r e.Engine_.scopes; r e.Engine_.wake_static;
++          r e.Engine_.wake_len; r e.Engine_.dyn_ids; r e.Engine_.dyn_len; r e.Engine_.wv1;
++          r e.Engine_.wv2; r e.Engine_.wp1; r e.Engine_.wp2; r e.Engine_.ks_slots;
++          r e.Engine_.ks_pos; r e.Engine_.ks_raw; r e.Engine_.rest_levels;
++          r e.Engine_.births; r e.Engine_.fixpoints; r e.Engine_.released;
++          r e.Engine_.runs_by_id; r e.Engine_.eff_by_id; r e.Engine_.born ]);
++    MP.register ~search_rank:30 "store.trail" st (sp "store.trail");
++    MP.register ~search_rank:31 "store.reasons" st (sp "store.reasons");
++    (* replaced by search_core when it creates its trace *)
++    MP.register ~search_rank:40 "search.trace" () (fun () -> []);
++    MP.register ~search_rank:10 "search.retention" stats (fun s -> [ r s.Search.db ]);
++    MP.register ~search_rank:20 "learned.engine" stats (fun s ->
++        let l = ref [] in
++        for i = e.Engine_.count - 1 downto max 0 s.Search.first_learned_id do
++          l := r e.Engine_.instances.(i) :: !l
++        done;
++        !l);
++    MP.register ~search_rank:70 "search.stats" stats MP.fields;
++    MP.register ~search_rank:400 "engine.rest" e MP.fields;
++    MP.register ~search_rank:401 "store.rest" st MP.fields;
++    MP.register ~search_rank:402 "encoding.rest" enc MP.fields;
++    MP.register ~search_rank:403 "justify.ctx" ctx MP.fields;
++    MP.register ~search_rank:403 "writer.rest" w MP.fields;
++    MP.register ~search_rank:404 "compile.rest" c MP.fields;
++    (* the compile's context is a root only while the compile runs *)
++    MP.register ~search_rank:404 "compile.ctx" () (fun () -> []);
++    MP.register ~search_rank:404 "compile.store" () (fun () -> []);
++    MP.register ~search_rank:404 "compile.encoding" () (fun () -> []);
++    MP.register ~search_rank:405 "frontend.model" m MP.fields;
++    (* counters *)
++    let ints name l = List.iter (fun (k, v) -> MP.count (name ^ k) (fun () -> v)) l in
++    ignore ints;
++    let dyn label f = MP.count label f in
++    List.iter
++      (fun (k, _) -> dyn k (fun () -> List.assoc k (Store.memprobe_counts st)))
++      (Store.memprobe_counts st);
++    List.iter
++      (fun (k, _) -> dyn k (fun () -> List.assoc k (Writer.memprobe_counts w)))
++      (Writer.memprobe_counts w);
++    List.iter
++      (fun (k, _) -> dyn k (fun () -> List.assoc k (Encoding.memprobe_counts enc)))
++      (Encoding.memprobe_counts enc);
++    List.iter
++      (fun (k, _) -> dyn k (fun () -> List.assoc k (Explanation_.memprobe_counts ())))
++      (Explanation_.memprobe_counts ());
++    dyn "search.nodes" (fun () -> stats.Search.nodes);
++    dyn "search.conflicts" (fun () -> stats.Search.conflicts);
++    dyn "search.n_learned" (fun () -> stats.Search.n_learned);
++    dyn "search.n_pb_learned" (fun () -> stats.Search.n_pb_learned);
++    dyn "search.learned_rev" (fun () -> List.length stats.Search.learned_rev);
++    dyn "search.assign_clauses_rev" (fun () -> List.length stats.Search.assign_clauses_rev);
++    dyn "search.bridges_rev" (fun () -> List.length stats.Search.bridges_rev);
++    dyn "search.globals_rev" (fun () -> List.length stats.Search.globals_rev);
++    dyn "ret.size" (fun () -> Retention.size stats.Search.db);
++    dyn "ret.n_added" (fun () -> stats.Search.db.Retention.n_added);
++    dyn "ret.n_evicted" (fun () -> stats.Search.db.Retention.n_evicted);
++    dyn "ret.n_swept" (fun () -> stats.Search.db.Retention.n_swept);
++    dyn "ret.n_locked" (fun () -> stats.Search.db.Retention.n_locked);
++    dyn "ret.n_detached" (fun () -> stats.Search.db.Retention.n_detached);
++    dyn "ret.n_reductions" (fun () -> stats.Search.db.Retention.n_reductions);
++    dyn "ret.index" (fun () -> Hashtbl.length stats.Search.db.Retention.index);
++    dyn "ret.gone" (fun () -> Hashtbl.length stats.Search.db.Retention.gone);
++    dyn "ret.cited" (fun () -> Hashtbl.length stats.Search.db.Retention.cited);
++    dyn "ret.keys" (fun () -> Hashtbl.length stats.Search.db.Retention.keys);
++    dyn "ret.sum_size" (fun () ->
++        List.fold_left
++          (fun a (x : Retention.entry) -> a + x.Retention.e_size)
++          0 stats.Search.db.Retention.live_rev);
++    dyn "engine.count" (fun () -> e.Engine_.count);
++    dyn "engine.cap" (fun () -> Array.length e.Engine_.instances);
++    dyn "learned.n_engine" (fun () -> max 0 (e.Engine_.count - stats.Search.first_learned_id));
++    dyn "learned.scope_vars" (fun () ->
++        let n = ref 0 in
++        for i = max 0 stats.Search.first_learned_id to e.Engine_.count - 1 do
++          n := !n + List.length e.Engine_.instances.(i).Propagator_.inst_vars
++        done;
++        !n);
++    dyn "learned.families" (fun () ->
++        let h = Hashtbl.create 8 in
++        for i = max 0 stats.Search.first_learned_id to e.Engine_.count - 1 do
++          let k = e.Engine_.instances.(i).Propagator_.inst_name in
++          Hashtbl.replace h k (1 + try Hashtbl.find h k with Not_found -> 0)
++        done;
++        Hashtbl.iter (fun k v -> Printf.fprintf (Lazy.force MP.oc) "lfam\t%s\t%d\n" k v) h;
++        Hashtbl.length h)
++  end
++
+ let solve opts (m : Model.t) =
+   (* The .opb's rows go to disk as they are minted, never to the heap: the heap was one
+      of the three places M7-T27 found the memory wall (D-0123, family C). With a proof
+@@ -2420,6 +2554,7 @@ let solve opts (m : Model.t) =
+      is PRINTED, not whether it is kept. *)
+   let stats = Search.stats_create () in
+   let writer = ctx.Justify.writer in
++  memprobe_register m compiled ctx stats;
+   (* An incumbent the proof records, which is one a stopped run can return (D-0225). *)
+   let have_incumbent () = Writer.has_incumbent writer in
+   (* Where `-s`'s initTime ends and its solveTime starts. *)
+@@ -2882,6 +3017,7 @@ let () =
+   let read_model path =
+     if is_scp then Baguette_scp.Reader.of_file path else Builder.of_file path
+   in
++  MP.phase := (fun () -> !Timing.current);
+   match
+     Timing.phase "parse" (fun () -> Fz_error.catch (fun () -> read_model opts.model))
+   with
+diff --git a/lib/core/explanation.ml b/lib/core/explanation.ml
+index d28e86f8..f3ee59fb 100644
+--- a/lib/core/explanation.ml
++++ b/lib/core/explanation.ml
+@@ -1921,3 +1921,12 @@ module For_justify = struct
+   let release = release
+   let fresh_tables = fresh_tables
+ end
++
++(* D-0334, PATCH ONLY: the process-wide tables for the heap census (memprobe.ml). *)
++let memprobe_parts () =
++  let r = Obj.repr in
++  [ ("expl.hashcons", [ r !cur ]); ("expl.pools", [ r lit_pool; r pair_pool; r cited_rows ]) ]
++
++let memprobe_counts () =
++  [ ("expl.hc_size", Hc.length !cur.tbl); ("expl.lit_pool", Lit_pool.length lit_pool);
++    ("expl.pair_pool", Pair_pool.length pair_pool) ]
+diff --git a/lib/core/explanation.mli b/lib/core/explanation.mli
+index ee49fedf..d5bbd76a 100644
+--- a/lib/core/explanation.mli
++++ b/lib/core/explanation.mli
+@@ -270,3 +270,6 @@ module For_tests : sig
+   val lits : t -> Baguette_proof.Lit.t list
+   val top_weaken_owners : t -> String.t list
+ end
++
++val memprobe_parts : unit -> (string * Obj.t list) list
++val memprobe_counts : unit -> (string * int) list
+diff --git a/lib/core/search.ml b/lib/core/search.ml
+index 82507342..d727f5ce 100644
+--- a/lib/core/search.ml
++++ b/lib/core/search.ml
+@@ -5078,6 +5078,11 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
+      It is state this function would otherwise own privately; passing one in changes
+      nothing about what is emitted. *)
+   let trace = match trace with Some t -> t | None -> Trace.create () in
++  Baguette_proof.Memprobe.register ~search_rank:40 "search.trace" trace (fun t -> [ Obj.repr t ]);
++  Baguette_proof.Memprobe.count "trace.n_done" (fun () -> trace.Trace.n_done);
++  Baguette_proof.Memprobe.count "trace.ids_rev" (fun () -> List.length trace.Trace.ids_rev);
++  Baguette_proof.Memprobe.count "trace.cites_rev" (fun () -> List.length trace.Trace.cites_rev);
++  Baguette_proof.Memprobe.count "trace.permanent" (fun () -> List.length trace.Trace.permanent);
+   (* [?stats] is read back the same way [?trace] is: state this function would
+      otherwise own privately, passed in so a caller can see it. Passing one changes no
+      byte of what is emitted -- the counters are read by nothing inside the search. The
+diff --git a/lib/core/store.ml b/lib/core/store.ml
+index 1f3a098d..f4cc40cd 100644
+--- a/lib/core/store.ml
++++ b/lib/core/store.ml
+@@ -1844,3 +1844,25 @@ module For_tests = struct
+   let is_level_start_by_marks = is_level_start_by_marks
+   let check_invariants = check_invariants
+ end
++
++(* D-0334, PATCH ONLY: the store's parts for the heap census (lib/proof/memprobe.ml). *)
++let memprobe_parts t =
++  let r = Obj.repr in
++  [
++    ("store.domains", [ r t.domains; r t.initial ]);
++    ("store.names", [ r t.names; r t.by_name; r t.named_memo ]);
++    ( "store.bound_hist",
++      [ r t.lo_sup; r t.hi_sup; r t.lo_hist; r t.lo_hn; r t.hi_hist; r t.hi_hn; r t.all_hist;
++        r t.all_hn; r t.starts; r t.classes ] );
++    ("store.trail", [ r t.trail; r t.marks ]);
++    ("store.reasons", [ r t.reasons ]);
++  ]
++
++let memprobe_counts t =
++  [
++    ("store.trail_len", t.trail_len);
++    ("store.trail_cap", Array.length t.trail);
++    ("store.levels", t.n_levels);
++    ("store.arena_len", t.reasons.Explanation.Arena.len);
++    ("store.arena_cap", Array.length t.reasons.Explanation.Arena.items);
++  ]
+diff --git a/lib/core/store.mli b/lib/core/store.mli
+index e62a02bc..f6c2bfe7 100644
+--- a/lib/core/store.mli
++++ b/lib/core/store.mli
+@@ -176,3 +176,6 @@ module For_tests : sig
+   val is_level_start_by_marks : t -> int -> bool
+   val check_invariants : t -> bool
+ end
++
++val memprobe_parts : t -> (string * Obj.t list) list
++val memprobe_counts : t -> (string * int) list
+diff --git a/lib/flatzinc/compile.ml b/lib/flatzinc/compile.ml
+index 24bcf8eb..77e3c9c9 100644
+--- a/lib/flatzinc/compile.ml
++++ b/lib/flatzinc/compile.ml
+@@ -3250,6 +3250,18 @@ let compile ?encoding_config (m : Model.t) : t =
+       cx_e2e_pairs_said = ref false;
+     }
+   in
++  (* D-0334, PATCH ONLY: the compile's roots. The model, the store and the encoding outlive
++     the compile; the context dies after [hole_instances], and what the stack holds then is
++     the pending instances and the ones built ([compile.built.<family>] below). *)
++  Baguette_proof.Memprobe.register ~search_rank:405 "frontend.model" m (fun m -> [ Obj.repr m ]);
++  Baguette_proof.Memprobe.register ~search_rank:404 "compile.store" store (fun x -> [ Obj.repr x ]);
++  List.iter
++    (fun (k, _) ->
++      Baguette_proof.Memprobe.register ~search_rank:204 k encoding (fun e ->
++          try List.assoc k (Encoding.memprobe_parts e) with Not_found -> []))
++    (Encoding.memprobe_parts encoding);
++  Baguette_proof.Memprobe.register ~search_rank:404 "compile.encoding" encoding Baguette_proof.Memprobe.fields;
++  Baguette_proof.Memprobe.register ~search_rank:404 "compile.ctx" ctx (fun c -> [ Obj.repr c ]);
+   note_held_back ctx held;
+   e2e_define ctx;
+   declare_variables ctx;
+@@ -3258,7 +3270,63 @@ let compile ?encoding_config (m : Model.t) : t =
+      file order (tools/e2e/fzn2scp.py), which is [m.constraints]' order
+      (M14-e2e-verification-T3). *)
+   let e2e_k = ref 0 in
+-  let instances = List.concat_map (post_constraint ctx e2e_k) m.Model.constraints in
++  let instances =
++    if not Baguette_proof.Memprobe.enabled then
++      List.concat_map (post_constraint ctx e2e_k) m.Model.constraints
++    else begin
++      (* D-0334, PATCH ONLY: the pending instances by the constraint that posted them *)
++      let names =
++        [| "int_lin_le"; "int_lin_eq"; "int_lin_ne"; "int_le"; "int_lt"; "int_eq"; "int_ne";
++           "bool_clause"; "array_bool_or"; "array_bool_and"; "bool2int"; "bool_eq"; "bool_not";
++           "int_lin_le_reif"; "int_le_reif"; "int_eq_reif"; "int_ne_reif"; "int_times";
++           "int_div"; "int_abs"; "all_different"; "global_cardinality"; "array_int_maximum";
++           "array_int_minimum"; "cumulative"; "array_int_element"; "regular"; "inverse";
++           "member"; "table"; "circuit" |]
++      in
++      let pend = Hashtbl.create 16 in
++      List.concat_map
++        (fun (c : Model.constr) ->
++          let l = post_constraint ctx e2e_k c in
++          let t = Obj.tag (Obj.repr c.Model.k) in
++          let k = if t < Array.length names then names.(t) else string_of_int t in
++          let cell =
++            match Hashtbl.find_opt pend k with
++            | Some cell -> cell
++            | None ->
++                let cell = ref [] in
++                Hashtbl.add pend k cell;
++                Baguette_proof.Memprobe.register ~search_rank:407 ("compile.pending." ^ k) cell
++                  (fun cell -> List.map Obj.repr !cell);
++                cell
++          in
++          cell := List.rev_append l !cell;
++          l)
++        m.Model.constraints
++    end
++  in
+   let instances = hole_instances ctx @ instances in
+-  let engine = Engine.create (List.mapi (fun id pending -> pending id) instances) in
++  let built = ref [] and seen = Hashtbl.create 16 in
++  let engine =
++    Engine.create
++      (List.mapi
++         (fun id pending ->
++           let (i : Propagator.instance) = pending id in
++           if Baguette_proof.Memprobe.enabled then begin
++             built := i :: !built;
++             let k = i.Propagator.inst_name in
++             if not (Hashtbl.mem seen k) then begin
++               Hashtbl.add seen k ();
++               Baguette_proof.Memprobe.register ~search_rank:406 ("compile.built." ^ k) built
++                 (fun b ->
++                   List.filter_map
++                     (fun (j : Propagator.instance) ->
++                       if j.Propagator.inst_name = k then Some (Obj.repr j) else None)
++                     !b)
++             end
++           end;
++           i)
++         instances)
++  in
++  (* D-0334, PATCH ONLY: the built instances stay a root while the engine is created *)
++  ignore (Sys.opaque_identity built);
+   { store; engine; encoding; objective; order = search_order }
+diff --git a/lib/proof/encoding.ml b/lib/proof/encoding.ml
+index ac3c9e8a..ccb048b8 100644
+--- a/lib/proof/encoding.ml
++++ b/lib/proof/encoding.ml
+@@ -1430,6 +1430,7 @@ let check_heap_at t ~what ~blo ~bhi =
+       match heap_overrun limit with
+       | None -> ()
+       | Some w ->
++          Memprobe.probe "stop_decl";
+           (* The declaration being attempted counts as a candidate for "the one to
+              narrow": it has not reached [t.widest] yet, and on the very first
+              declaration it is the only thing there is to name. A diagnostic that says
+@@ -1468,6 +1469,7 @@ let refusing = ref false
+ let refuse_heap ~limit w =
+   if not !refusing then (
+     refusing := true;
++    Memprobe.probe "stop";
+     let size, widest =
+       match !live with None -> (0, None) | Some t -> (encoding_size t, t.widest)
+     in
+@@ -4510,3 +4512,23 @@ module For_tests = struct
+   let view_eq = view_eq
+   let view_ne = view_ne
+ end
++
++(* D-0334, PATCH ONLY: the encoding's parts for the heap census (memprobe.ml). *)
++let memprobe_parts t =
++  let r = Obj.repr in
++  [
++    ("encoding.ints", [ r t.ints; r t.taken ]);
++    ("encoding.occurs", [ r t.occurs ]);
++    ("encoding.lemmas", [ r t.lemmas_rev; r t.lemma_ids ]);
++    ("encoding.at_start", [ r t.at_start ]);
++    ("encoding.amo", [ r t.alo; r t.amo_ids; r t.amo_fams_rev ]);
++    ("encoding.names", [ r t.decl_rev; r t.renamed_rev; r t.renamed_seen; r t.notes_rev ]);
++    ("encoding.holes", [ r t.hole_atoms; r t.direct_wanted ]);
++    ("encoding.choices", [ r t.choices_rev; r t.held_back_rev ]);
++    ("encoding.e2e", [ r t.e2e ]);
++  ]
++
++let memprobe_counts t =
++  [ ("enc.ints", Names.length t.ints); ("enc.n_atoms", t.n_atoms);
++    ("enc.ladder_clauses", t.ladder_clauses); ("enc.bits_vars", t.bits_vars);
++    ("enc.n_lemmas", t.n_lemmas) ]
+diff --git a/lib/proof/encoding.mli b/lib/proof/encoding.mli
+index a6690918..f84f795c 100644
+--- a/lib/proof/encoding.mli
++++ b/lib/proof/encoding.mli
+@@ -376,3 +376,6 @@ module For_tests : sig
+   val view_eq : t -> view -> int -> cond
+   val view_ne : t -> view -> int -> cond
+ end
++
++val memprobe_parts : t -> (string * Obj.t list) list
++val memprobe_counts : t -> (string * int) list
+diff --git a/lib/proof/memprobe.ml b/lib/proof/memprobe.ml
+new file mode 100644
+index 00000000..083f4956
+--- /dev/null
++++ b/lib/proof/memprobe.ml
+@@ -0,0 +1,298 @@
++(* M21-memory-T6 (D-0334). INSTRUMENTATION, KEPT AS A PATCH (bench/heap2/memprobe.patch),
++   never merged. A port of D-0218's census (bench/refused/memprobe.patch) to the CDCL loop
++   of D-0330, probing ONCE, at the heap budget's stop, where the search's stack is still
++   live.
++
++   Under BAGUETTE_MEMPROBE=<file>, [probe] writes the live heap split by KIND. A kind is a
++   list of roots registered by name. The split is cumulative in registration order: kind k
++   is charged with the words reachable from its roots and from no earlier kind's, so a
++   block shared by two kinds goes to the first one walked. [Gc.stat] gives the live words
++   after a full major cycle, and what the roots do not reach (the search's stack: the
++   conflict being analysed, the decision list) is reported as [unattributed].
++
++   Two ORDERS are walked, each with its own visited set: [model] (the model's structures
++   first, then the search's, D-0218's order) and [search] (the search's state first: the
++   learned database, its instances, the trail and its reasons, the trace, the proof's
++   tables, then the model). A kind's two figures bound what it holds exclusively and what
++   it reaches.
++
++   THE PROBE DOES NOT KEEP ANYTHING ALIVE. A root is registered as a PARENT held in a weak
++   array and a getter from the parent to the blocks: a structure the solver has dropped
++   (the front end's model after the compile, say) is reported empty, not kept. *)
++
++let path = Sys.getenv_opt "BAGUETTE_MEMPROBE"
++let enabled = match path with None | Some "" -> false | Some _ -> true
++let oc = lazy (match path with Some p -> open_out p | None -> stderr)
++
++type root = { label : string; slot : Obj.t Weak.t; get : Obj.t -> Obj.t list; order : int }
++
++(* [order]: the rank of the kind in the [search] order (the [model] order is the
++   registration order). *)
++let roots : root list ref = ref []
++
++let register ?(search_rank = 1000) label (parent : 'a) (get : 'a -> Obj.t list) =
++  if enabled then begin
++    let slot = Weak.create 1 in
++    Weak.set slot 0 (Some (Obj.repr parent));
++    let r = { label; slot; get = (fun o -> get (Obj.obj o)); order = search_rank } in
++    if List.exists (fun r -> r.label = label) !roots then
++      roots := List.map (fun r' -> if r'.label = label then r else r') !roots
++    else roots := !roots @ [ r ]
++  end
++
++(* HUBS: the records every structure points back to (the store, the engine, the encoding, the
++   writer, the justification context, the search's stats, the compile's result, the model).
++   Their addresses are put in the visited set before a walk, so that a learned instance
++   whose closure holds the store does not charge the whole store to the learned kind. A
++   hub's own fields are charged by the [*.rest] kinds, which walk the FIELDS of the hub
++   ([fields]), never the hub itself. *)
++let hubs : Obj.t Weak.t ref = ref (Weak.create 0)
++
++let hub (x : 'a) =
++  if enabled then begin
++    let old = !hubs in
++    let n = Weak.length old in
++    let a = Weak.create (n + 1) in
++    Weak.blit old 0 a 0 n;
++    Weak.set a n (Some (Obj.repr x));
++    hubs := a
++  end
++
++let fields (x : 'a) : Obj.t list =
++  let o = Obj.repr x in
++  if Obj.is_block o && Obj.tag o < Obj.no_scan_tag then List.init (Obj.size o) (Obj.field o)
++  else []
++
++let counters : (string * (unit -> int)) list ref = ref []
++
++let count label get =
++  if enabled then counters := List.filter (fun (l, _) -> l <> label) !counters @ [ (label, get) ]
++
++let t0 = Sys.time ()
++
++(* ONE pass over the roots, in order, with a visited set outside the OCaml heap (a Bigarray,
++   open addressing on the block's address), so that a block is charged to the first kind
++   that reaches it and the probe does not grow the heap it measures. Runs right after
++   [Gc.full_major]: the major heap of OCaml 5.1 does not move, and the minor heap is then
++   empty, so an address is stable for the length of the walk. *)
++module Walk = struct
++  type stats = {
++    mutable words : int;
++    mutable blocks : int;
++    mutable str_words : int;
++    mutable flat_words : int;
++    mutable clos_words : int;
++    shapes : (int, int ref) Hashtbl.t;
++  }
++
++  let new_stats () =
++    {
++      words = 0;
++      blocks = 0;
++      str_words = 0;
++      flat_words = 0;
++      clos_words = 0;
++      shapes = Hashtbl.create 64;
++    }
++
++  let addr (o : Obj.t) : int = (Obj.magic o : int) lor 1
++
++  type set = {
++    mutable tbl : (int, Bigarray.int_elt, Bigarray.c_layout) Bigarray.Array1.t;
++    mutable mask : int;
++    mutable n : int;
++  }
++
++  let create_set cap =
++    let rec pow2 k = if k >= cap then k else pow2 (2 * k) in
++    let c = pow2 1024 in
++    let tbl = Bigarray.Array1.create Bigarray.int Bigarray.c_layout c in
++    Bigarray.Array1.fill tbl 0;
++    { tbl; mask = c - 1; n = 0 }
++
++  let hash a = (a * 0x9E3779B97F4A7C1) lsr 7
++
++  let rec add s a =
++    if 2 * (s.n + 1) > s.mask then grow s;
++    let tbl = s.tbl and mask = s.mask in
++    let rec go i =
++      let v = Bigarray.Array1.unsafe_get tbl i in
++      if v = 0 then (
++        Bigarray.Array1.unsafe_set tbl i a;
++        s.n <- s.n + 1;
++        true)
++      else if v = a then false
++      else go ((i + 1) land mask)
++    in
++    go (hash a land mask)
++
++  and grow s =
++    let old = s.tbl in
++    let c = 2 * (s.mask + 1) in
++    let tbl = Bigarray.Array1.create Bigarray.int Bigarray.c_layout c in
++    Bigarray.Array1.fill tbl 0;
++    s.tbl <- tbl;
++    s.mask <- c - 1;
++    s.n <- 0;
++    for i = 0 to Bigarray.Array1.dim old - 1 do
++      let v = Bigarray.Array1.unsafe_get old i in
++      if v <> 0 then ignore (add s v)
++    done
++
++  (* the explicit stack, outside the OCaml heap too: a Bigarray of addresses would hide the
++     blocks from the GC, so it is a plain array, allocated once and grown rarely *)
++  let stack = ref (Array.make 4096 (Obj.repr 0))
++  let sp = ref 0
++
++  let push o =
++    if !sp >= Array.length !stack then begin
++      let a = Array.make (2 * !sp) (Obj.repr 0) in
++      Array.blit !stack 0 a 0 !sp;
++      stack := a
++    end;
++    Array.unsafe_set !stack !sp o;
++    incr sp
++
++  let closinfo_startenv o =
++    let info = Obj.raw_field o 1 in
++    Nativeint.to_int (Nativeint.shift_right_logical (Nativeint.shift_left info 8) 9)
++
++  let walk set st root =
++    let visit o =
++      if Obj.is_block o then begin
++        let o =
++          if Obj.tag o = Obj.infix_tag then
++            Obj.add_offset o (Int32.of_int (-(Obj.size o * (Sys.word_size / 8))))
++          else o
++        in
++        if add set (addr o) then push o
++      end
++    in
++    visit root;
++    while !sp > 0 do
++      decr sp;
++      let o = Array.unsafe_get !stack !sp in
++      Array.unsafe_set !stack !sp (Obj.repr 0);
++      let tag = Obj.tag o and size = Obj.size o in
++      st.words <- st.words + size + 1;
++      st.blocks <- st.blocks + 1;
++      let key = (tag * 4096) + min size 4095 in
++      (match Hashtbl.find_opt st.shapes key with
++      | Some r -> incr r
++      | None -> Hashtbl.add st.shapes key (ref 1));
++      if tag = Obj.closure_tag then begin
++        st.clos_words <- st.clos_words + size + 1;
++        for i = closinfo_startenv o to size - 1 do
++          visit (Obj.field o i)
++        done
++      end
++      else if tag = Obj.string_tag then st.str_words <- st.str_words + size + 1
++      else if tag >= Obj.no_scan_tag then st.flat_words <- st.flat_words + size + 1
++      else if tag = Obj.cont_tag then ()
++      else
++        for i = 0 to size - 1 do
++          visit (Obj.field o i)
++        done
++    done
++end
++
++let shape_name key =
++  let tag = key / 4096 and size = key mod 4096 in
++  let t =
++    if tag = Obj.closure_tag then "closure"
++    else if tag = Obj.string_tag then "string"
++    else if tag = Obj.double_array_tag then "floatarray"
++    else if tag = Obj.custom_tag then "custom"
++    else if tag = Obj.lazy_tag then "lazy"
++    else if tag = Obj.forward_tag then "forward"
++    else string_of_int tag
++  in
++  Printf.sprintf "%s/%s" t (if size = 4095 then "big" else string_of_int size)
++
++let in_probe = ref false
++
++(* the binary's phase (bin/main.ml's [Timing.current]), installed by main *)
++let phase : (unit -> string) ref = ref (fun () -> "?")
++
++let walk_order oc hdr name (rs : root list) live_words live_blocks =
++  let set = Walk.create_set (2 * (live_blocks + 1024)) in
++  let hs = !hubs in
++  for i = 0 to Weak.length hs - 1 do
++    match Weak.get hs i with Some h -> ignore (Walk.add set (Walk.addr h)) | None -> ()
++  done;
++  let total = ref 0 in
++  let t = Sys.time () in
++  List.iter
++    (fun r ->
++      let objs =
++        match Weak.get r.slot 0 with None -> [] | Some p -> ( try r.get p with _ -> [])
++      in
++      let s = Walk.new_stats () in
++      List.iter (fun o -> Walk.walk set s o) objs;
++      total := !total + s.Walk.words;
++      Printf.fprintf oc "kind\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n" hdr name r.label s.Walk.words
++        s.Walk.blocks s.Walk.str_words s.Walk.flat_words s.Walk.clos_words;
++      if name = "model" then begin
++        let l = Hashtbl.fold (fun k v a -> (k, !v) :: a) s.Walk.shapes [] in
++        let w (k, n) = n * ((k mod 4096) + 1) in
++        let l = List.sort (fun a b -> compare (w b) (w a)) l in
++        List.iteri
++          (fun i (k, n) ->
++            if i < 8 then
++              Printf.fprintf oc "wshape\t%s\t%s\t%s\t%s\t%d\t%d\n" hdr name r.label
++                (shape_name k) n (w (k, n)))
++          l
++      end)
++    rs;
++  Printf.fprintf oc "kind\t%s\t%s\tunattributed\t%d\n" hdr name (live_words - !total);
++  Printf.fprintf oc "walk_seconds\t%s\t%s\t%.1f\n%!" hdr name (Sys.time () -. t)
++
++let probe tag =
++  if enabled && not !in_probe then begin
++    in_probe := true;
++    let oc = Lazy.force oc in
++    let t_start = Sys.time () in
++    let hdr = Printf.sprintf "%s\t%.1f" tag (t_start -. t0) in
++    Printf.fprintf oc "phase\t%s\t%s\n" hdr (try !phase () with _ -> "?");
++    let q = Gc.quick_stat () in
++    Printf.fprintf oc "gc\t%s\theap_words_quick\t%d\n" hdr q.Gc.heap_words;
++    Printf.fprintf oc "gc\t%s\ttop_heap_words_quick\t%d\n" hdr q.Gc.top_heap_words;
++    (try
++       let ic = open_in "/proc/self/status" in
++       (try
++          while true do
++            let l = input_line ic in
++            if String.starts_with ~prefix:"VmRSS" l || String.starts_with ~prefix:"VmHWM" l
++            then
++              Printf.fprintf oc "gc\t%s\t%s\n" hdr
++                (String.concat "" (String.split_on_char '\t' l))
++          done
++        with End_of_file -> ());
++       close_in ic
++     with Sys_error _ -> ());
++    (* the counters first: cheap, and they survive a walk that runs out of memory *)
++    List.iter
++      (fun (l, g) ->
++        let v = try g () with _ -> -1 in
++        Printf.fprintf oc "count\t%s\t%s\t%d\n" hdr l v)
++      !counters;
++    flush oc;
++    Gc.full_major ();
++    let st = Gc.stat () in
++    Printf.fprintf oc "gc\t%s\tlive_words\t%d\n" hdr st.Gc.live_words;
++    Printf.fprintf oc "gc\t%s\theap_words\t%d\n" hdr st.Gc.heap_words;
++    Printf.fprintf oc "gc\t%s\tfree_words\t%d\n" hdr st.Gc.free_words;
++    Printf.fprintf oc "gc\t%s\tlive_blocks\t%d\n%!" hdr st.Gc.live_blocks;
++    walk_order oc hdr "model" !roots st.Gc.live_words st.Gc.live_blocks;
++    let by_rank =
++      List.stable_sort (fun a b -> compare a.order b.order) !roots
++    in
++    walk_order oc hdr "search" by_rank st.Gc.live_words st.Gc.live_blocks;
++    Printf.fprintf oc "probe_seconds\t%s\t%.1f\n%!" hdr (Sys.time () -. t_start);
++    in_probe := false
++  end
++
++(* BAGUETTE_MEMPROBE_EXIT=1: a probe at exit too, for testing the probe on a small run. *)
++let () =
++  if enabled && Sys.getenv_opt "BAGUETTE_MEMPROBE_EXIT" = Some "1" then
++    at_exit (fun () -> probe "exit")
+diff --git a/lib/proof/writer.ml b/lib/proof/writer.ml
+index dec6855b..f42822e2 100644
+--- a/lib/proof/writer.ml
++++ b/lib/proof/writer.ml
+@@ -1864,3 +1864,18 @@ module For_tests = struct
+   let solution = solution
+   let solution_excluding = solution_excluding
+ end
++
++(* D-0334, PATCH ONLY: the writer's parts for the heap census (memprobe.ml). *)
++let memprobe_parts t =
++  let r = Obj.repr in
++  [
++    ("writer.live", [ r t.live ]);
++    ("writer.tags_lvl", [ r t.tags; r t.by_lvl ]);
++    ("writer.objective", [ r t.objective ]);
++    ("writer.model", [ r t.model ]);
++    ("writer.buf", [ r t.buf ]);
++  ]
++
++let memprobe_counts t =
++  [ ("writer.live", Itbl.length t.live); ("writer.tags", Itbl.length t.tags);
++    ("writer.next_id", t.next_id) ]
+diff --git a/lib/proof/writer.mli b/lib/proof/writer.mli
+index d31f80d0..b7ddf060 100644
+--- a/lib/proof/writer.mli
++++ b/lib/proof/writer.mli
+@@ -176,3 +176,6 @@ module For_tests : sig
+   val solution : t -> Lit.t list -> unit
+   val solution_excluding : t -> origin:string -> Lit.t list -> cid
+ end
++
++val memprobe_parts : t -> (string * Obj.t list) list
++val memprobe_counts : t -> (string * int) list
