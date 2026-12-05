@@ -151,6 +151,9 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   makes alldiff then gcc hand their counting inequalities to the PB-only analysis through cumulative's `row_query`
   pattern, measured under BAGUETTE_PB_ONLY with and without the rows. The PB-only cost work (group-level watch,
   integer terms) waits for agent-defaults2 to release pb_analysis.ml.
+- 2026-12-05 09:00. agent-holes2 done (D-0325): removed values behind BAGUETTE_HOLE_FACTS (values, intervals), not a
+  candidate on the held-out set (-5 / -2 net), large gains on black-hole and open_stacks (intervals); default
+  byte-identical. Merged 6faf95f4, gate 189 running.
 
 ## Reserved numbers
 
