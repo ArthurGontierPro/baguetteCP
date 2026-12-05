@@ -1872,7 +1872,10 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
    whole non-false part, then FALSE terms, latest falsified first ([Store.hi_below] and
    [Store.lo_at_least] give the trail position that falsified a term), each extending its
    group's requirement outward from its cut, until the condition holds or every term is
-   taken. A requirement that takes a false term fails now: every move of its slot is asked
+   taken. Under BAGUETTE_PB_TERMS=int (D-0337) a group's false terms are taken a
+   falsifying ENTRY at a time, every threshold one bound move falsified at once: the
+   order is still latest first, with ties at one position, which is what the argument
+   below reads. A requirement that takes a false term fails now: every move of its slot is asked
    yes. Kept after a run while the trail still holds the choice's ([Store.history_live]:
    nothing was popped below it, so the false terms are the same, falsified by the same
    entries) and no watched non-false term was falsified since. When the row's sums may
@@ -1944,6 +1947,10 @@ type wstate = {
 }
 
 let watch_wanted = wake_mode = Wake_watch
+
+(* D-0337: (b)'s false terms a falsifying entry at a time, under BAGUETTE_PB_TERMS=int (the
+   integer terms of the single PB analysis, which lib/core/pb_analysis.ml reads and checks). *)
+let batch_false = Sys.getenv_opt "BAGUETTE_PB_TERMS" = Some "int"
 
 (* The heap of (b)'s false terms, one candidate per group keyed by the trail position that
    falsified it, largest first: module scratch like [scratch], written before it is read
@@ -2285,7 +2292,7 @@ let choose_b s store =
      if r > p1 then push (Store.lo_at_least store x kv.(wt.(r - 1))) ((2 * jj) + 1)
    done;
    while (not (enough ())) && !len > 0 do
-     let g = !hgrp.(0) in
+     let g = !hgrp.(0) and key = !hkey.(0) in
      decr len;
      if !len > 0 then hdown !hkey.(!len) !hgrp.(!len) !len 0;
      let jj = g / 2 in
@@ -2293,19 +2300,36 @@ let choose_b s store =
      let p0 = w.wfirst.(2 * jj)
      and p1 = w.wfirst.((2 * jj) + 1)
      and p2 = w.wfirst.((2 * jj) + 2) in
+     (* Under BAGUETTE_PB_TERMS=int (D-0337) a group's false terms are taken a falsifying
+        ENTRY at a time: the entry at [key] moved the bound over a run of thresholds, all
+        falsified at [key], so the order stays latest first (ties at one position). *)
+     let entry_bound upper =
+       if batch_false && key <> Store.no_support then
+         let e = Store.trail_entry store key in
+         Some (if upper then Domain.hi e.Store.old else Domain.lo e.Store.old)
+       else None
+     in
      if g land 1 = 0 then (
        (* the next false positive term, just above the requirement *)
        let e = if s.kp.(jj) = min_int then p0 else first_above t w p0 p1 s.kp.(jj) in
-       s.kp.(jj) <- kv.(wt.(e));
-       let e' = first_above t w e p1 s.kp.(jj) in
+       let e' =
+         match entry_bound true with
+         | Some h0 when h0 > kv.(wt.(e)) -> first_above t w e p1 h0
+         | _ -> first_above t w e p1 kv.(wt.(e))
+       in
+       s.kp.(jj) <- kv.(wt.(e' - 1));
        grow g (c.(e') - c.(e));
        if e' < p1 then push (Store.hi_below store x kv.(wt.(e'))) g)
      else
        let e =
          if s.kn.(jj) = max_int then p2 else first_above t w p1 p2 (s.kn.(jj) - 1)
        in
-       s.kn.(jj) <- kv.(wt.(e - 1));
-       let e' = first_above t w p1 e (s.kn.(jj) - 1) in
+       let e' =
+         match entry_bound false with
+         | Some l0 when l0 < kv.(wt.(e - 1)) - 1 -> first_above t w p1 e l0
+         | _ -> first_above t w p1 e (kv.(wt.(e - 1)) - 1)
+       in
+       s.kn.(jj) <- kv.(wt.(e'));
        grow g (c.(e) - c.(e'));
        if e' > p1 then push (Store.lo_at_least store x kv.(wt.(e' - 1))) g
    done;

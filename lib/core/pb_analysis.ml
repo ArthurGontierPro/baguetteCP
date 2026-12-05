@@ -316,7 +316,9 @@
    Measured on the same trees, instructions per conflict in millions, release build,
    before D-0315 and after it (the one pass above, [Reduce]'s postcondition in two reads
    instead of seven and a table, [Ladder.lift]'s multipliers by prefix sums), with the
-   clause path alone in the third column:
+   clause path alone in the third column. CONTEXT: D-0315, on [dfs] (the search that went
+   back one level after a conflict, the default until D-0330) with the default slack; the
+   CDCL loop and BAGUETTE_PB_ONLY were not measured this way:
 
      2019 kidney-exchange 3_20_0.25_5      31.3     21.5      3.4
      2011 prize-collecting 25-5-5-9        32.0     25.9      5.6
@@ -363,10 +365,11 @@
        It is not incremental there either.
 
    An integer variable there is a few bits and never a ladder, so a row's length is the
-   number of variables. A working row indexed by variable, with an integer term kept as
-   (coefficient, variable, range of thresholds) instead of one literal per value, is the
-   change that would remove what is left. It reaches [Learned.t], which lib/core/prop/pb.ml,
-   [Retention] and [Explanation] share, and is not made here.
+   number of variables. A working row with an integer term kept as (coefficient,
+   variable, range of thresholds) instead of one literal per value is D-0337's
+   [Learned.Irow], and the analysis over it is [analyse_int] below ("THE INTEGER LOOP"),
+   behind BAGUETTE_PB_TERMS=int under BAGUETTE_PB_ONLY. The learned row still leaves it
+   as a [Learned.t], which lib/core/prop/pb.ml, [Retention] and [Explanation] share.
 
    ---------------------------------------------------------------------------
    Where the analysis is not worth its cost: the gate and the budget (D-0315)
@@ -385,17 +388,20 @@
    None reads a clock: the decisions are counts of analyses and of terms, so two runs
    make the same ones.
 
-   ALL THREE ARE OFF BY DEFAULT ([default_gate] is [Always]). On the 400 held-out
-   instances `auto` is faster in both modes (time where both finish 0.858 without proof and
-   0.889 with it, both intervals below 1), keeps every answer of the codes set, has no
-   proof rejected, and passes D-0307's rule without proof. With proof its share of better
-   incumbents is 0.519 against a threshold of 0.542, so by the rule it is not the default
-   (D-0315 section 6, and section 9 for what the user can decide).
+   ALL THREE ARE OFF BY DEFAULT ([default_gate] is [Always]), measured on two searches.
+   On [dfs] (D-0315 section 6, the 400 held-out instances) `auto` was faster in both modes
+   (time where both finish 0.858 without proof and 0.889 with it), kept the codes set and
+   missed D-0307's share with proof (0.519 against 0.542). On the CDCL loop, the default
+   since D-0330 (D-0323 section 5, the same 400, main `1d9b2590`'s defaults), `auto`
+   gains three complete answers without proof and loses three verified ones with proof
+   (costas-array 16, solbat 13_13_5_3, filters ewf_1_1, tpp 7_5_20_1), so by D-0323's rule
+   it is not the default either. Under BAGUETTE_PB_ONLY the gate is not used (the row is
+   the conflict's only learned constraint).
 
      THE GATE (BAGUETTE_PB_GATE, [gate]). THE SIGNAL is the share of the analyses that
      READ A ROW (the conflicting constraint has one) and gave a row that says MORE THAN A
      CLAUSE, that is, one with a coefficient below its degree ([more_than_a_clause]).
-     Measured over 219 instances (D-0315 section 5), that share is 0.96 to 0.99 on
+     Measured over 219 instances on [dfs] (D-0315 section 5), that share is 0.96 to 0.99 on
      the codes with sums, on `triangular` and on one `multi-knapsack` (13 instances, 7
      of them won by the analysis and none lost) and at most 0.67 on the other 206
      (22 won, 47 lost). A conflict whose constraint has no row (a clause, a [bool2int], a reified or a
@@ -429,14 +435,18 @@
      level 0 ([view]'s [c_level_of] answers 0 for both), which is not what [slack_at]
      says it computes. So [assertive_slack] stops early: of the rows learned on QR48
      with sums, 9 % assert at the level below the conflict when the literals that are
-     not falsified are counted (16 % on `triangular`), and the conflict check after a
-     combination is a test of the degree. Every learned row is still a conflicting row,
-     derived and checked, and the search backjumps on the clause, never on the row
-     (D-0056), so nothing is unsound. [true] counts those literals as RoundingSat's
-     [isAssertingBefore] does: the analysis then goes on until the row asserts (5.9
-     eliminations a row instead of 1.5), and on the codes orbit instances it needs MORE
-     conflicts (5 444 against 3 998, 9 585 against 4 060). The early rows are the useful
-     ones there. Left as it is, with the switch to measure it again.
+     not falsified are counted (16 % on `triangular`; D-0315, on [dfs]), and the conflict
+     check after a combination is a test of the degree. Every learned row is still a
+     conflicting row, derived and checked, and the default search jumps on the clause,
+     never on the row (D-0056, D-0330), so nothing is unsound. [true] counts those
+     literals as RoundingSat's [isAssertingBefore] does: the analysis then goes on until
+     the row asserts (5.9 eliminations a row instead of 1.5 on [dfs]), and the codes that
+     write parity as sums need MORE conflicts. On [dfs] (D-0315 section 7): 5 444 against
+     3 998 and 9 585 against 4 060 on the orbit instances. On the CDCL loop (D-0323
+     section 5): the codes take 1.25 times the time without proof and 1.21 with it, X2 q48
+     fix orbit e2 1 084 conflicts against 574. The early rows are the useful ones there.
+     Left as it is, with the switch. BAGUETTE_PB_ONLY forces the true slack (D-0328): its
+     row is the conflict's only learned constraint, and the jump is computed from it.
 
    ---------------------------------------------------------------------------
    Determinism
@@ -1446,6 +1456,58 @@ let is_bound_claim (e : Store.entry) (p : Lit.t) =
       else k - 1 <= Domain.hi e.Store.now
   | Lit.Eq _ | Lit.Bit _ -> true
 
+(* THE REDUCTION OF A REASON, with the ladder lift as its retry (M2-L6, M2-L11): one
+   attempt at [reduction] on [r] for the pivot [p] under the frozen predicate [falsified],
+   its postcondition checked; when it fails, the row lifted onto [p] by its ladder chain
+   ([Ladder.lift]) and the reduction tried again. Raises [Give_up] with the FIRST failure
+   when neither works. Shared by the list loop ([analyse_core]'s [prepare]) and the
+   integer loop of D-0337, so the two reduce a reason by one rule. *)
+let reduce_or_lift ~stop ~ladder_id ~break_ladder ~(reduction : Reduce.t) (r : Learned.t)
+    (p : Lit.t) (falsified : Lit.t -> bool) =
+  (* One attempt at the reduction, as a result rather than a raise, so that the
+     M2-L11 ladder lift below can be a RETRY on the same pivot instead of a second
+     copy of this block. *)
+  let attempt candidate =
+    let v = { Reduce.row = candidate; pivot = p; falsified } in
+    match timed ph_reduce (fun () -> reduction.Reduce.reduce v) with
+    | None -> Error Reduction_declined
+    | Some o ->
+        if timed ph_postcondition (fun () -> Reduce.postcondition_holds reduction v o)
+        then Ok o
+        else
+          Error
+            (Postcondition_failed
+               (Reduce.slack o.Reduce.reduced ~falsified, o.Reduce.divisor))
+  in
+  (* The ladder lift (lib/core/ladder.ml, M2-L11) is a RETRY. The bare model row
+     often does NOT PB-propagate the pivot our integer propagator legitimately
+     deduced, because the strength is in the order encoding's ladder implications
+     and those are separate .opb rows (D-0028). The bare row is tried FIRST and
+     unchanged -- so a conflict the bare row handles takes exactly the derivation it
+     would take without the lift, and the lift is purely additive -- and the lift is
+     the retry when it fails.
+
+     A lift that does not help is not an error: the ORIGINAL failure is reported, so
+     [pb_fallback_rev]'s diagnosis still names the condition that actually stopped
+     the reduction rather than the rescue that also did not. *)
+  match attempt r with
+  | Ok o -> (o, (fun e -> e), None)
+  | Error e0 -> (
+      let lifted =
+        try
+          timed ph_lift (fun () ->
+              Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id ())
+        with
+        | Checked.Overflow m -> raise (Give_up (Overflow m))
+        | Ladder.Stopped -> raise (Give_up Stopped)
+      in
+      match lifted with
+      | None -> raise (Give_up e0)
+      | Some lt -> (
+          match attempt lt.Ladder.lifted with
+          | Ok o -> (o, Ladder.derive ~break:break_ladder lt, Some lt)
+          | Error _ -> raise (Give_up e0)))
+
 let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     ?(entry_clause = fun ~at:_ ~pivot:_ -> None) ?(conflict_clause = fun () -> None)
     ?(pb_only = false) store (c : Store.conflict)
@@ -1735,52 +1797,8 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
              [Ladder.lift] read term by term several times over. *)
           let falsified = row_memo_bool (lits_array r) falsified_at_prop in
           if coeff_of r p = None then raise (Give_up Pivot_not_in_reason);
-          (* One attempt at the reduction, as a result rather than a raise, so that the
-             M2-L11 ladder lift below can be a RETRY on the same pivot instead of a second
-             copy of this block. *)
-          let attempt candidate =
-            let v = { Reduce.row = candidate; pivot = p; falsified } in
-            match timed ph_reduce (fun () -> reduction.Reduce.reduce v) with
-            | None -> Error Reduction_declined
-            | Some o ->
-                if
-                  timed ph_postcondition (fun () ->
-                      Reduce.postcondition_holds reduction v o)
-                then Ok o
-                else
-                  Error
-                    (Postcondition_failed
-                       (Reduce.slack o.Reduce.reduced ~falsified, o.Reduce.divisor))
-          in
-          (* The ladder lift (lib/core/ladder.ml, M2-L11) is a RETRY. The bare model row
-             often does NOT PB-propagate the pivot our integer propagator legitimately
-             deduced, because the strength is in the order encoding's ladder implications
-             and those are separate .opb rows (D-0028). The bare row is tried FIRST and
-             unchanged -- so a conflict the bare row handles takes exactly the derivation it
-             would take without the lift, and the lift is purely additive -- and the lift is
-             the retry when it fails.
-
-             A lift that does not help is not an error: the ORIGINAL failure is reported, so
-             [pb_fallback_rev]'s diagnosis still names the condition that actually stopped
-             the reduction rather than the rescue that also did not. *)
           let o, wrap, lift =
-            match attempt r with
-            | Ok o -> (o, (fun e -> e), None)
-            | Error e0 -> (
-                let lifted =
-                  try
-                    timed ph_lift (fun () ->
-                        Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id ())
-                  with
-                  | Checked.Overflow m -> raise (Give_up (Overflow m))
-                  | Ladder.Stopped -> raise (Give_up Stopped)
-                in
-                match lifted with
-                | None -> raise (Give_up e0)
-                | Some lt -> (
-                    match attempt lt.Ladder.lifted with
-                    | Ok o -> (o, Ladder.derive ~break:break_ladder lt, Some lt)
-                    | Error _ -> raise (Give_up e0)))
+            reduce_or_lift ~stop ~ladder_id ~break_ladder ~reduction r p falsified
           in
           (reason_row, r0, r, base, bridge_rows, o, wrap, lift)
         in
@@ -2043,6 +2061,834 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
      ending the run, before this catch existed (M6-T9). *)
   | Checked.Overflow m -> Fallback (Overflow m)
 
+(* ===========================================================================
+   THE INTEGER LOOP (D-0337, BAGUETTE_PB_TERMS=int, under BAGUETTE_PB_ONLY only)
+   ===========================================================================
+
+   The same analysis as [analyse_core] under BAGUETTE_PB_ONLY (the true slack,
+   [assertive_slack], every reason a PB constraint), over a working row of INTEGER TERMS
+   ([Learned.Irow]: a variable's run of rungs with one coefficient is one segment), with
+   one change of algorithm that the representation makes natural: an elimination is a
+   TRAIL ENTRY, not a rung. docs/DECISIONS.md D-0337 sections 2 and 3 are the design.
+
+   ONE STEP. The pivot entry [e] is the most recent entry of the conflict level that
+   falsified a rung of the working row and can be resolved on (it has a reason, or it is a
+   decision and the row holds a rung of it weaker than its bound). [e] moved one bound of
+   [x]; let [K] be the rung whose negation is that bound (`x <= h` falsified [x>=h+1]:
+   [K = h + 1] at the positive polarity; `x >= l` falsified ~[x>=l]: [K = l] at the negative
+   one). Every other rung of the row [e] falsified on that side is weaker than [K]:
+     1. THE MOVE. Those rungs are carried onto [K] ([Learned.Irow.move]): their
+        coefficients add up on [K], the degree does not change. The derivation adds the
+        ladder rows of [x] at the prefix sums of the moved coefficients (lib/core/ladder.ml's
+        step, a range at once), or on a variable without ladder rows (the bits encoding)
+        the ladder clause [lit \/ ~claim] of D-0328 for each moved rung
+        ([Search.pb_entry_clause], as the list loop cites it).
+     2. THE RESOLUTION, when [e] has a reason: [K] is eliminated against the reason
+        reduced on [~K] (the claim), multiplied by [K]'s coefficient, as the list loop
+        eliminates a pivot. The reason is reduced over segments ([reduce_int]); when its
+        postcondition fails, or the row has a bits term, the list rule takes over on its
+        expansion ([reduce_or_lift], [Ladder.instantiate]), and when that fails too the
+        entry's clause (D-0328), exactly as in [analyse_core].
+   The list loop resolves the same run one rung at a time, the bound [K] first in literal
+   order, so a run of r rungs costs it r resolutions against the same reason and r - 1
+   ladder steps; the step above is their sum (D-0337 section 3 says when the two rows
+   differ: the criterion is read after each step, and a step is coarser).
+
+   THE SCAN reads each variable of the row once: its bounds now and the movers of each
+   bound at the conflict level, newest first, walked back along the bound's own chain
+   ([Store.entry]'s [sup_lo]/[sup_hi]). A positive segment's rungs [k > hi] are
+   falsified, those with [hi < k <= H] at the conflict level ([H] the upper bound before
+   the level's first mover), the others count in the slack; mirrored for a negative one.
+   It gives the criterion's two numbers (as [scan] in [analyse_core]) and the pivot entry.
+
+   TERMINATION. After a step no rung of the row is falsified by [e] on that side but a
+   decision's own bound, which is not resolvable, and the rows a resolution adds are
+   falsified before [e]. So the pivot entries' positions strictly decrease (one step per
+   trail entry at most, [max_steps]).
+
+   THE PROOF is the list loop's kind of line: a [pol] per step adding the ladder rows (or
+   ladder clauses) and the reduced reason (literal axioms, then a division) to the row so
+   far, over the .opb's literals. It is built from a record of the steps when the row is
+   STATED ([Explanation.deferred]), so a run without proof does not build it, and
+   [Justify.emit_stating]'s `ia` compares it with the row the integer arithmetic gave.
+   [antecedents] and [antecedent_rows] are listed under BAGUETTE_DEBUG and for a test that
+   sets [report_derived_premises], and left empty otherwise (nothing in a solve reads
+   them). *)
+
+let terms_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_TERMS" with
+    | None | Some "lits" -> false
+    | Some "int" -> true
+    | Some v -> bad_switch "BAGUETTE_PB_TERMS" v)
+
+(* The upper bound of [x] just before trail position [q]: the [now] of the newest mover of
+   that bound below [q]; with none, the [old] of the oldest mover, or the store's domain
+   when the bound never moved. A walk of the bound's own chain from its current support,
+   O(its moves at or after [q]). [bounds_before] is the specification (BAGUETTE_DEBUG). *)
+let hi_before store x q =
+  let rec back p (last : Store.entry option) =
+    if p = Store.no_support then
+      match last with
+      | Some e -> Domain.hi e.Store.old
+      | None -> Domain.hi (Store.get store x)
+    else
+      let e = Store.trail_entry store p in
+      if p < q then Domain.hi e.Store.now else back e.Store.sup_hi (Some e)
+  in
+  back (Store.hi_support store x) None
+
+let lo_before store x q =
+  let rec back p (last : Store.entry option) =
+    if p = Store.no_support then
+      match last with
+      | Some e -> Domain.lo e.Store.old
+      | None -> Domain.lo (Store.get store x)
+    else
+      let e = Store.trail_entry store p in
+      if p < q then Domain.lo e.Store.now else back e.Store.sup_lo (Some e)
+  in
+  back (Store.lo_support store x) None
+
+let bounds_at store x q =
+  let r = (lo_before store x q, hi_before store x q) in
+  Debug.check
+    "D-0337: the bounds before a position read off the chains agree with the scan"
+    (fun () -> r = bounds_before store ~at:q (Var.of_int x));
+  r
+
+(* The entries at or after [q] that moved one bound of [x], newest first. *)
+let movers store x ~upper q =
+  let rec go p acc =
+    if p = Store.no_support || p < q then List.rev acc
+    else
+      let e = Store.trail_entry store p in
+      go (if upper then e.Store.sup_hi else e.Store.sup_lo) ((p, e) :: acc)
+  in
+  go (if upper then Store.hi_support store x else Store.lo_support store x) []
+
+(* A candidate pivot entry: its position, and the variable and polarity of the row's rungs
+   it falsified. *)
+type icand = { i_at : int; i_name : string; i_x : int; i_pos : bool }
+
+(* The reduction of a reason over segments ([Reduce.round_to_one] or [Reduce.division],
+   [keep] saying which), under the bounds just before [q]. The rungs of a segment split
+   into the falsified ones and the others; a non-falsified rung that is not the pivot is
+   weakened away unless [keep] says otherwise; every kept coefficient and the degree are
+   divided by the pivot's coefficient, rounded up. [Ok (reduced, weakened, divisor)] when
+   the postcondition holds (the pivot's coefficient 1 and the slack 0, which is
+   [Reduce.conflicting_invariant] and, for these two rules, the rest of their
+   postconditions by construction), the weakened terms as pieces [(seg, a, b)] in row
+   order. *)
+let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
+    ~(pivot : Lit.t) ~q =
+  let module I = Learned.Irow in
+  match pivot.Lit.v with
+  | Lit.Eq _ | Lit.Bit _ -> Error Pivot_not_in_reason
+  | Lit.Ge (pname, pk) ->
+      let ppos = pivot.Lit.positive in
+      let pseg = ref (-1) in
+      Array.iteri
+        (fun i (s : I.seg) ->
+          if
+            s.I.pos = ppos && s.I.a < pk && pk <= s.I.b
+            && I.name_compare s.I.name pname = 0
+          then pseg := i)
+        r.I.segs;
+      if !pseg < 0 then Error Pivot_not_in_reason
+      else
+        let last = ref (-2) and lo = ref 0 and hi = ref 0 in
+        let bounds x =
+          if x < 0 then (min_int, max_int)
+          else (
+            if x <> !last then (
+              let l, h = bounds_at store x q in
+              last := x;
+              lo := l;
+              hi := h);
+            (!lo, !hi))
+        in
+        let ps = r.I.segs.(!pseg) in
+        let plo, phi = bounds ps.I.x in
+        if (ppos && phi < pk) || ((not ppos) && plo >= pk) then Error Reduction_declined
+        else
+          let d = ps.I.c in
+          let up x = if x <= 0 then 0 else Checked.ceildiv x d in
+          let bf = I.buf (Array.length r.I.segs + 2) in
+          let deg = ref r.I.degree and nf = ref 0 and weakened = ref [] in
+          let open_piece i (s : I.seg) u v =
+            (* the non-falsified rungs (u, v] of segment [i] *)
+            if u < v then
+              let piece u v =
+                if u < v then
+                  if keep ~divisor:d s.I.c then (
+                    let c' = up s.I.c in
+                    I.push bf { s with I.a = u; b = v; c = c' };
+                    nf := Checked.add !nf (Checked.mul c' (v - u)))
+                  else (
+                    deg := Checked.sub !deg (Checked.mul s.I.c (v - u));
+                    weakened := (s, u, v) :: !weakened)
+              in
+              if i = !pseg && u < pk && pk <= v then (
+                piece u (pk - 1);
+                I.push bf { s with I.a = pk - 1; b = pk; c = up s.I.c };
+                nf := Checked.add !nf 1;
+                piece pk v)
+              else piece u v
+          in
+          let false_piece (s : I.seg) u v =
+            if u < v then I.push bf { s with I.a = u; b = v; c = up s.I.c }
+          in
+          Array.iteri
+            (fun i (s : I.seg) ->
+              let l, h = bounds s.I.x in
+              if s.I.pos then (
+                (* [x>=k] is falsified iff k > h *)
+                let m = Int.max s.I.a (Int.min s.I.b h) in
+                open_piece i s s.I.a m;
+                false_piece s m s.I.b)
+              else
+                (* ~[x>=k] is falsified iff k <= l *)
+                let m = Int.max s.I.a (Int.min s.I.b l) in
+                false_piece s s.I.a m;
+                open_piece i s m s.I.b)
+            r.I.segs;
+          (* The atoms ([Eq]) are never falsified ([falsified_before]). *)
+          let kept_atoms, weakened_atoms =
+            List.partition
+              (fun (tm : Learned.term) -> keep ~divisor:d tm.Learned.coeff)
+              r.I.atoms
+          in
+          let atoms =
+            List.map
+              (fun (tm : Learned.term) ->
+                let c' = up tm.Learned.coeff in
+                nf := Checked.add !nf c';
+                { tm with Learned.coeff = c' })
+              kept_atoms
+          in
+          List.iter
+            (fun (tm : Learned.term) -> deg := Checked.sub !deg tm.Learned.coeff)
+            weakened_atoms;
+          let degree = up !deg in
+          let reduced = { I.segs = I.contents bf; atoms; degree } in
+          let slack = Checked.sub !nf degree in
+          if slack = 0 then Ok (reduced, List.rev !weakened, weakened_atoms, d)
+          else Error (Postcondition_failed (slack, d))
+
+(* The literal axioms of a reduction's weakened pieces, in row order, as
+   [Reduce.derivation] wants them: the negation of every weakened literal at its
+   coefficient. *)
+let weakened_axioms pieces (atoms : Learned.term list) =
+  let module I = Learned.Irow in
+  let acc =
+    ref
+      (List.map
+         (fun (tm : Learned.term) -> (tm.Learned.coeff, Lit.negate tm.Learned.lit))
+         atoms)
+  in
+  List.iter
+    (fun ((s : I.seg), u, v) ->
+      for k = v downto u + 1 do
+        acc := (s.I.c, Lit.negate (I.lit_of s k)) :: !acc
+      done)
+    (List.rev pieces);
+  !acc
+
+(* The ladder rows that carry the pieces [(a, b, c)] of one name onto the threshold
+   [onto] (D-0337's move, and the compact ladder lift): rungs [k > onto] of polarity
+   [pos = true] go DOWN by the rows [L_v], [v] in [onto, k - 1]; rungs [k < onto] of
+   polarity [pos = false] go UP by the rows [v] in [k, onto - 1]. The multiplier of [L_v]
+   is the sum of the moved coefficients whose chain passes [v], the prefix sums of
+   [Ladder.lift_multipliers]. [None] when the chain's ends have no ladder row (a bits
+   variable, or a ladder end): for an order-encoded variable the rows of
+   [Encoding.consistency_id] are every [v] strictly inside the declared domain, so the
+   ends decide for the whole chain (checked under BAGUETTE_DEBUG). [Some rows]: the rows
+   as [(v, multiplier, id)] in the order [Ladder.derive] writes them, built when asked. *)
+let ladder_chain ~ladder_id ~name ~pos ~onto pieces =
+  match pieces with
+  | [] -> None
+  | _ ->
+      let kmin = List.fold_left (fun m (a, _, _) -> Int.min m (a + 1)) max_int pieces
+      and kmax = List.fold_left (fun m (_, b, _) -> Int.max m b) min_int pieces in
+      let wlo, whi = if pos then (onto, kmax - 1) else (kmin, onto - 1) in
+      let ladder =
+        wlo <= whi
+        && Option.is_some (ladder_id name wlo)
+        && Option.is_some (ladder_id name whi)
+      in
+      Debug.check "D-0337: a ladder whose ends have rows has every row between" (fun () ->
+          (not ladder)
+          ||
+          let ok = ref true in
+          for v = wlo to whi do
+            if ladder_id name v = None then ok := false
+          done;
+          !ok);
+      if not ladder then None
+      else
+        let mult v =
+          List.fold_left
+            (fun acc (a, b, c) ->
+              let n =
+                if pos then (* rungs k > v of (a, b] *) Int.max 0 (b - Int.max a v)
+                else (* rungs k <= v of (a, b] *) Int.max 0 (Int.min b v - a)
+              in
+              Checked.add acc (Checked.mul c n))
+            0 pieces
+        in
+        Some
+          (fun () ->
+            let vs =
+              List.init (whi - wlo + 1) (fun i -> if pos then whi - i else wlo + i)
+            in
+            List.filter_map
+              (fun v ->
+                let m = mult v in
+                if m = 0 then None
+                else Option.map (fun cid -> (v, m, cid)) (ladder_id name v))
+              vs)
+
+let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
+    ?(entry_clause = fun ~at:_ ~pivot:_ -> None) ?(conflict_clause = fun () -> None) store
+    (c : Store.conflict)
+    ~(row_of : ?query:Propagator.row_query -> int -> Propagator.pb_row option)
+    ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
+    ~(break_ladder : bool) ~(reduction : Reduce.t) : result =
+  let module I = Learned.Irow in
+  let conflict_level = Store.level store in
+  let max_steps = Store.trail_length store + 1 in
+  let budget = !budget_setting in
+  let keep =
+    if reduction == Reduce.division then fun ~divisor:_ _ -> false
+    else fun ~divisor a -> a mod divisor = 0
+  in
+  let premises_wanted = !report_derived_premises || Debug.enabled in
+  let var_named = var_named_last store in
+  let var_of name = match var_named name with Some v -> Var.to_int v | None -> -1 in
+  (* The first trail position of the conflict level. *)
+  let q_cl = Store.trail_mark_at store (conflict_level - 1) in
+  Debug.check "D-0337: the conflict level starts at its trail mark" (fun () ->
+      q_cl >= Store.trail_length store || Store.level_of_index store q_cl = conflict_level);
+  (* [row_of] under BAGUETTE_PB_BUDGET, as in [analyse_core]. *)
+  let mem = memory_of store in
+  let spent = ref 0 in
+  let spend n =
+    spent := !spent + n;
+    if budget > 0 && !spent > budget then raise (Give_up (Over_budget !spent))
+  in
+  let row_of ~query id =
+    (if budget > 0 then
+       match Hashtbl.find_opt mem.row_len id with
+       | Some n when n >= 0 && !spent + n > budget ->
+           raise (Give_up (Over_budget (!spent + n)))
+       | _ -> ());
+    match row_of ~query id with
+    | None ->
+        Hashtbl.replace mem.row_len id (-1);
+        None
+    | Some r as row ->
+        let n = List.length r.Propagator.r_terms in
+        Hashtbl.replace mem.row_len id n;
+        spend n;
+        row
+  in
+  let nsteps = ref 0 and work = ref 0 in
+  let base_of (r : Propagator.pb_row) =
+    match r.Propagator.r_base with
+    | Some b -> b.Propagator.b_expl
+    | None -> Explanation.model_row r.Propagator.r_cid
+  in
+  (* The premises a row brings, for [antecedent_rows], built only when wanted. *)
+  let premises_of (r : Propagator.pb_row) r0 =
+    match r.Propagator.r_base with
+    | None -> [ (r.Propagator.r_cid, r0) ]
+    | Some b ->
+        List.map
+          (fun (pr : Propagator.pb_row) -> (pr.Propagator.r_cid, Learned.of_pb_row pr))
+          (Lazy.force b.Propagator.b_premises)
+  in
+  let has_bit (r : Propagator.pb_row) =
+    List.exists
+      (fun (_, (l : Lit.t)) -> match l.Lit.v with Lit.Bit _ -> true | _ -> false)
+      r.Propagator.r_terms
+  in
+  (* A reason, prepared: reduced on [pivot] under the assignment just before [at] (just
+     after it for a clause, as [analyse_core]'s [prepare]), as segments, with the summand
+     the derivation adds for it at coefficient 1 (a closure: built when the row is
+     stated) and its premises (a closure). Over segments when the row has no bits term and
+     the bare reduction holds; otherwise the list rule on its expansion. *)
+  let prepare ?(clause = false) (r : Propagator.pb_row) ~at ~(pivot : Lit.t) =
+    let q = if clause then at + 1 else at in
+    let base = base_of r in
+    let list_path () =
+      let falsified_at_prop = falsified_before store ~at:q in
+      let r0 = Learned.of_pb_row r in
+      let rr, base, bridge_rows =
+        if not (Ladder.has_bits r0) then (r0, base, [])
+        else
+          match
+            timed ph_instantiate (fun () ->
+                Ladder.instantiate ~bits ~row:r0 ~pivot:(Some pivot)
+                  ~falsified:falsified_at_prop)
+          with
+          | Error m -> raise (Give_up (Mixed_row m))
+          | Ok i ->
+              ( i.Ladder.inst,
+                Ladder.derive_instantiated i base,
+                List.map (fun (_, id, r) -> (id, r)) i.Ladder.added )
+      in
+      let falsified = row_memo_bool (lits_array rr) falsified_at_prop in
+      if coeff_of rr pivot = None then raise (Give_up Pivot_not_in_reason);
+      let o, wrap, lift =
+        reduce_or_lift ~stop ~ladder_id ~break_ladder ~reduction rr pivot falsified
+      in
+      let derive () = o.Reduce.derive (wrap base) in
+      let prem () =
+        premises_of r r0 @ bridge_rows
+        @ match lift with None -> [] | Some lt -> lt.Ladder.rows
+      in
+      (I.of_learned ~var_of o.Reduce.reduced, derive, prem)
+    in
+    if has_bit r then list_path ()
+    else
+      let ri =
+        timed ph_reason_row (fun () ->
+            I.of_raw ~var_of r.Propagator.r_terms r.Propagator.r_degree)
+      in
+      (* A reduction that holds, with the derivation of the row it reduced from [base]
+         ([wrap]) and that row's premises beyond the reason's own ([extra]). *)
+      let finish (rr : I.t) wrap extra (reduced, pieces, watoms, d) =
+        Debug.check "D-0337: the reduction over segments equals Reduce's on the expansion"
+          (fun () ->
+            let falsified = falsified_before store ~at:q in
+            let v = { Reduce.row = I.expand rr; pivot; falsified } in
+            match reduction.Reduce.reduce v with
+            | None -> false
+            | Some o ->
+                Learned.equal o.Reduce.reduced (I.expand reduced)
+                && Reduce.postcondition_holds reduction v o);
+        let derive () =
+          Reduce.derivation ~weakened:(weakened_axioms pieces watoms) ~divisor:d (wrap ())
+        in
+        let prem () = premises_of r (Learned.of_pb_row r) @ extra () in
+        (reduced, derive, prem)
+      in
+      match timed ph_reduce (fun () -> reduce_int store ~keep ri ~pivot ~q) with
+      | Ok res -> finish ri (fun () -> base) (fun () -> []) res
+      | Error (Pivot_not_in_reason as f) -> raise (Give_up f)
+      | Error e0 -> (
+          (* THE LADDER LIFT over segments (M2-L11, [Ladder.lift] a range at once): the
+             reason's rungs of the pivot's variable and polarity that are not falsified
+             and entail the pivot are carried onto it by the ladder rows, and the
+             reduction is tried again. The original failure is reported when it does not
+             help, as [reduce_or_lift] reports it. *)
+          let lifted =
+            timed ph_lift (fun () ->
+                match pivot.Lit.v with
+                | Lit.Eq _ | Lit.Bit _ -> None
+                | Lit.Ge (name, k) -> (
+                    let pp = pivot.Lit.positive and x = var_of name in
+                    if x < 0 then None
+                    else
+                      let lo, hi = bounds_at store x q in
+                      let mlo, mhi = if pp then (k, hi) else (lo, k - 1) in
+                      if mlo >= mhi then None
+                      else
+                        let lifted, pieces, _ =
+                          I.move ri ~name ~x ~pos:pp ~lo:mlo ~hi:mhi ~onto:k
+                        in
+                        match ladder_chain ~ladder_id ~name ~pos:pp ~onto:k pieces with
+                        | None -> None
+                        | Some rows -> Some (lifted, name, rows)))
+          in
+          match lifted with
+          | None -> raise (Give_up e0)
+          | Some (lifted, name, rows) -> (
+              match
+                timed ph_reduce (fun () -> reduce_int store ~keep lifted ~pivot ~q)
+              with
+              | Error _ -> raise (Give_up e0)
+              | Ok res ->
+                  (* [Ladder.derive], the break lane included *)
+                  let wrap () =
+                    let bump = ref break_ladder in
+                    Explanation.combine
+                      (Explanation.term 1 base
+                      :: List.map
+                           (fun (_, m, cid) ->
+                             let m =
+                               if !bump then (
+                                 bump := false;
+                                 m + 1)
+                               else m
+                             in
+                             Explanation.term m (Explanation.model_row cid))
+                           (rows ()))
+                      1
+                  in
+                  finish lifted wrap
+                    (fun () ->
+                      List.map
+                        (fun (v, _, cid) -> (cid, Ladder.ladder_row ~name v))
+                        (rows ()))
+                    res))
+  in
+  (* --------------------------------------------------------------- the scan *)
+  let scan (w : I.t) ~steps =
+    let sum = ref 0 and largest = ref 0 and free = ref 0 and best = ref None in
+    let n = Array.length w.I.segs in
+    let i = ref 0 in
+    while !i < n do
+      let s0 = w.I.segs.(!i) in
+      let _, j = I.range_of w ~from:!i s0.I.name in
+      let x = s0.I.x in
+      (* this variable's reads, once *)
+      let lo, hi =
+        if x < 0 then (min_int, max_int)
+        else
+          let d = Store.get store x in
+          (Domain.lo d, Domain.hi d)
+      in
+      let up_movers = lazy (if x < 0 then [] else movers store x ~upper:true q_cl)
+      and lo_movers = lazy (if x < 0 then [] else movers store x ~upper:false q_cl) in
+      for k = !i to j - 1 do
+        Baguette_proof.Deadline.poll 1;
+        let s = w.I.segs.(k) in
+        let c = s.I.c in
+        let count u v = if v > u then v - u else 0 in
+        let nf, ncl, cand =
+          if s.I.pos then
+            (* [x>=k]: falsified iff k > hi *)
+            let nf = count s.I.a (Int.min s.I.b hi) in
+            let mv = Lazy.force up_movers in
+            match mv with
+            | [] -> (nf, 0, None)
+            | _ ->
+                let h_before =
+                  Domain.hi (snd (List.nth mv (List.length mv - 1))).Store.old
+                in
+                let ncl = count (Int.max s.I.a hi) (Int.min s.I.b h_before) in
+                let cand =
+                  if ncl = 0 then None
+                  else
+                    List.find_map
+                      (fun (p, (e : Store.entry)) ->
+                        let nh = Domain.hi e.Store.now and oh = Domain.hi e.Store.old in
+                        let u = Int.max s.I.a nh and v = Int.min s.I.b oh in
+                        if
+                          u < v
+                          && ((not (Reason.is_empty e.Store.reason))
+                             || Int.max u (nh + 1) < v)
+                        then Some p
+                        else None)
+                      mv
+                in
+                (nf, ncl, cand)
+          else
+            (* ~[x>=k]: falsified iff k <= lo *)
+            let nf = count (Int.max s.I.a lo) s.I.b in
+            let mv = Lazy.force lo_movers in
+            match mv with
+            | [] -> (nf, 0, None)
+            | _ ->
+                let l_before =
+                  Domain.lo (snd (List.nth mv (List.length mv - 1))).Store.old
+                in
+                let ncl = count (Int.max s.I.a l_before) (Int.min s.I.b lo) in
+                let cand =
+                  if ncl = 0 then None
+                  else
+                    List.find_map
+                      (fun (p, (e : Store.entry)) ->
+                        let nl = Domain.lo e.Store.now and ol = Domain.lo e.Store.old in
+                        let u = Int.max s.I.a ol and v = Int.min s.I.b nl in
+                        if
+                          u < v
+                          && ((not (Reason.is_empty e.Store.reason))
+                             || u < Int.min v (nl - 1))
+                        then Some p
+                        else None)
+                      mv
+                in
+                (nf, ncl, cand)
+        in
+        if nf > 0 then (
+          let m = Checked.mul c nf in
+          free := Checked.add !free m;
+          if steps >= 1 then (
+            sum := Checked.add !sum m;
+            if c > !largest then largest := c));
+        if ncl > 0 && steps >= 1 then (
+          sum := Checked.add !sum (Checked.mul c ncl);
+          if c > !largest then largest := c);
+        match cand with
+        | Some p -> (
+            match !best with
+            | Some b when b.i_at >= p -> ()
+            | _ -> best := Some { i_at = p; i_name = s.I.name; i_x = x; i_pos = s.I.pos })
+        | None -> ()
+      done;
+      i := j
+    done;
+    List.iter
+      (fun (tm : Learned.term) ->
+        free := Checked.add !free tm.Learned.coeff;
+        if steps >= 1 then (
+          sum := Checked.add !sum tm.Learned.coeff;
+          if tm.Learned.coeff > !largest then largest := tm.Learned.coeff))
+      w.I.atoms;
+    if not (Checked.sub !free w.I.degree < 0) then raise (Give_up Not_conflicting);
+    if diag_on then (
+      let m = Array.length w.I.segs + List.length w.I.atoms in
+      work := !work + m;
+      pd.Counters.pd_terms <- pd.Counters.pd_terms + m);
+    (!best, !sum, !largest)
+  in
+  (* ----------------------------------------------------------------- a step *)
+  (* What a step adds to the derivation, kept as closures until the row is stated: the
+     summands after [term 1 (the row so far)], and the premises. *)
+  let step (w : I.t) (cd : icand) =
+    let e = Store.trail_entry store cd.i_at in
+    let name = cd.i_name and x = cd.i_x and pos = cd.i_pos in
+    let onto, mlo, mhi =
+      if pos then
+        let h = Domain.hi e.Store.now in
+        (h + 1, h + 1, Domain.hi e.Store.old)
+      else
+        let l = Domain.lo e.Store.now in
+        (l, Domain.lo e.Store.old, l - 1)
+    in
+    (* 1. the move *)
+    let w1, pieces, _mass =
+      timed ph_combine (fun () -> I.move w ~name ~x ~pos ~lo:mlo ~hi:mhi ~onto)
+    in
+    let move_summands, move_premises =
+      match pieces with
+      | [] -> ((fun () -> []), fun () -> [])
+      | _ -> (
+          match ladder_chain ~ladder_id ~name ~pos ~onto pieces with
+          | Some rows ->
+              Debug.check "D-0337: the move equals the sum of its ladder rows" (fun () ->
+                  Learned.equal (I.expand w1)
+                    (Learned.add_multiples (I.expand w)
+                       (List.map
+                          (fun (v, m, _) -> (m, Ladder.ladder_row ~name v))
+                          (rows ()))));
+              ( (fun () ->
+                  List.map
+                    (fun (_, m, cid) -> Explanation.term m (Explanation.model_row cid))
+                    (rows ())),
+                fun () ->
+                  List.map (fun (v, _, cid) -> (cid, Ladder.ladder_row ~name v)) (rows ())
+              )
+          | None ->
+              (* the ladder clauses of D-0328, one per moved rung, written now *)
+              let clauses =
+                List.concat_map
+                  (fun (a, b, c) ->
+                    List.init (b - a) (fun i ->
+                        let lit = { Lit.v = Lit.Ge (name, a + 1 + i); positive = pos } in
+                        match entry_clause ~at:cd.i_at ~pivot:(Lit.negate lit) with
+                        | Some r -> (c, r)
+                        | None -> raise (Give_up (No_row (name_of e.Store.prop)))))
+                  pieces
+              in
+              ( (fun () ->
+                  List.map
+                    (fun (c, (r : Propagator.pb_row)) ->
+                      Explanation.term c (Explanation.model_row r.Propagator.r_cid))
+                    clauses),
+                fun () ->
+                  List.map
+                    (fun (_, (r : Propagator.pb_row)) ->
+                      (r.Propagator.r_cid, Learned.of_pb_row r))
+                    clauses ))
+    in
+    (* 2. the resolution of [onto] *)
+    let lit_onto = { Lit.v = Lit.Ge (name, onto); positive = pos } in
+    let a = I.coeff w1 ~name ~pos onto in
+    if Reason.is_empty e.Store.reason || a = 0 then
+      (w1, lit_onto, move_summands, move_premises)
+    else
+      let p = Lit.negate lit_onto in
+      let as_clause f =
+        match entry_clause ~at:cd.i_at ~pivot:p with
+        | Some r -> prepare ~clause:true r ~at:cd.i_at ~pivot:p
+        | None -> raise (Give_up f)
+      in
+      let reduced, derive, prem =
+        match
+          timed ph_reason_row (fun () ->
+              row_of
+                ~query:{ Propagator.q_at = cd.i_at; q_pivot = Some p; q_pb_only = true }
+                e.Store.prop)
+        with
+        | Some r -> (
+            let derived = Option.is_some r.Propagator.r_base in
+            if derived then incr derived_offered;
+            try
+              let prepared = prepare r ~at:cd.i_at ~pivot:p in
+              if derived then incr derived_used;
+              prepared
+            with
+            | Give_up
+                (( Postcondition_failed _ | Reduction_declined | Pivot_not_in_reason
+                 | Mixed_row _ ) as f)
+            ->
+              as_clause f)
+        | None -> as_clause (No_row (name_of e.Store.prop))
+      in
+      let w2 =
+        try timed ph_combine (fun () -> I.combine w1 1 reduced a)
+        with Checked.Overflow m -> raise (Give_up (Overflow m))
+      in
+      if budget > 0 then spend (I.length w2);
+      ( w2,
+        lit_onto,
+        (fun () -> move_summands () @ [ Explanation.term a (derive ()) ]),
+        fun () -> move_premises () @ prem () )
+  in
+  (* ----------------------------------------------------------------- the loop *)
+  try
+    let conflict_row, expl0 =
+      timed ph_conflict_row (fun () ->
+          match
+            row_of
+              ~query:{ Propagator.q_at = -1; q_pivot = None; q_pb_only = true }
+              c.Store.c_prop
+          with
+          | None -> (
+              match conflict_clause () with
+              | Some r -> (r, base_of r)
+              | None ->
+                  pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
+                  raise (Give_up (No_row (name_of c.Store.c_prop))))
+          | Some r ->
+              if Option.is_some r.Propagator.r_base then incr derived_conflicts;
+              (r, base_of r))
+    in
+    (* A conflict row with a bits term is instantiated at the bounds in force (D-0153). *)
+    let w0, expl0, prem0 =
+      if not (has_bit conflict_row) then
+        ( I.of_raw ~var_of conflict_row.Propagator.r_terms conflict_row.Propagator.r_degree,
+          expl0,
+          fun () -> premises_of conflict_row (Learned.of_pb_row conflict_row) )
+      else
+        let r0 = Learned.of_pb_row conflict_row in
+        match
+          timed ph_instantiate (fun () ->
+              Ladder.instantiate ~bits ~row:r0 ~pivot:None
+                ~falsified:(falsified_before store ~at:(Store.trail_length store)))
+        with
+        | Error m -> raise (Give_up (Mixed_row m))
+        | Ok i ->
+            ( I.of_learned ~var_of i.Ladder.inst,
+              Ladder.derive_instantiated i expl0,
+              fun () ->
+                premises_of conflict_row r0
+                @ List.map (fun (_, id, r) -> (id, r)) i.Ladder.added )
+    in
+    if diag_on then
+      pd.Counters.pd_conflict_terms <- pd.Counters.pd_conflict_terms + I.length w0;
+    (* [steps_rev]: what each step adds to the derivation, newest first. *)
+    let rec loop w steps pivots steps_rev =
+      (if max_terms > 0 then
+         let n = I.length w in
+         if n > max_terms then raise (Give_up (Too_long n)));
+      let best, sum, largest = timed ph_criterion (fun () -> scan w ~steps) in
+      let stops =
+        steps >= 1
+        &&
+        let s = Checked.sub sum w.I.degree in
+        s < 0 || largest > s
+      in
+      if stops then (
+        timed ph_finish @@ fun () ->
+        let row = I.expand w in
+        let steps_in_order = List.rev steps_rev in
+        let derivation =
+          Explanation.deferred (fun () ->
+              List.fold_left
+                (fun e (summands, _) ->
+                  match summands () with
+                  | [] -> e
+                  | ss -> Explanation.combine (Explanation.term 1 e :: ss) 1)
+                expl0 steps_in_order)
+        in
+        let antecedents, antecedent_rows =
+          if not premises_wanted then ([], [])
+          else
+            let seen = Int_tbl.create 16 in
+            let acc = ref [] in
+            List.iter
+              (fun (cid, r) ->
+                if not (Int_tbl.mem seen cid) then (
+                  Int_tbl.replace seen cid ();
+                  acc := (cid, r) :: !acc))
+              (prem0 () @ List.concat_map (fun (_, pr) -> pr ()) steps_in_order);
+            List.split (List.rev !acc)
+        in
+        (* The levels, from the expansion and the frozen view, as [analyse_core] reads
+           them under the true slack. *)
+        let fat = Lit_tbl.create 64 in
+        let falsified_at l =
+          match Lit_tbl.find_opt fat l with
+          | Some i -> i
+          | None ->
+              let i = falsified_at_with ~var_named store l in
+              Lit_tbl.add fat l i;
+              i
+        in
+        let at_of_row = row_memo (lits_array row) falsified_at in
+        let v =
+          {
+            c_row = row;
+            c_conflict_level = conflict_level;
+            c_steps = steps;
+            c_level_of =
+              (fun l ->
+                let at = at_of_row l in
+                if at = Store.no_support then max_int else Store.level_of_index store at);
+          }
+        in
+        Debug.check "D-0337: the integer scan's criterion agrees with the list criterion"
+          (fun () -> assertive_slack.stop v);
+        Learned_row
+          {
+            row;
+            derivation;
+            steps;
+            pivots = List.rev pivots;
+            reduction_name = reduction.Reduce.name;
+            criterion_name = assertive_slack.crit_name;
+            antecedents;
+            antecedent_rows;
+            ladder_rungs = 0;
+            bits_bridges = 0;
+            levels = row_levels v;
+            asserting_level = asserting_level v;
+            conflict_level;
+          })
+      else
+        match best with
+        | None -> raise (Give_up No_pivot)
+        | Some cd ->
+            if steps >= max_steps then raise (Give_up (Diverged steps))
+            else if stop () then raise (Give_up Stopped)
+            else
+              let w', lit, summands, prem = step w cd in
+              nsteps := steps + 1;
+              loop w' (steps + 1) (lit :: pivots) ((summands, prem) :: steps_rev)
+    in
+    loop w0 0 [] []
+  with
+  | Give_up f ->
+      pd.Counters.pd_steps_wasted <- pd.Counters.pd_steps_wasted + !nsteps;
+      pd.Counters.pd_terms_wasted <- pd.Counters.pd_terms_wasted + !work;
+      Fallback f
+  | Checked.Overflow m -> Fallback (Overflow m)
+
 (* Does the row say more than a clause: has it a coefficient below its degree? A row
    without one is satisfied by any single literal of it. *)
 let more_than_a_clause (row : Learned.t) =
@@ -2054,8 +2900,18 @@ let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of 
     ~ladder_id ~break_ladder ~reduction ~criterion : result =
   let t0 = if diag_on then Sys.time () else 0. in
   let run () =
-    analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
-      ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
+    (* D-0337: the integer loop, under BAGUETTE_PB_ONLY with BAGUETTE_PB_TERMS=int, for the
+       criterion and the reductions it is written for, above level 0. *)
+    if
+      !terms_setting && pb_only = Some true && criterion == assertive_slack
+      && (reduction == Reduce.round_to_one || reduction == Reduce.division)
+      && Store.level store >= 1
+    then
+      analyse_int ?stop ?bits ?entry_clause ?conflict_clause store c ~row_of ~name_of
+        ~ladder_id ~break_ladder ~reduction
+    else
+      analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
+        ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
   in
   let r =
     match !gate_setting with
