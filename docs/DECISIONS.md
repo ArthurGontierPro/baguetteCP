@@ -44345,3 +44345,168 @@ the three losses examined in D-0328 (network_50, mondoku) were instance cases, n
 levels the order would redo improves the incumbents (share 0.57 with proof, 88 better / 56 worse) and loses complete
 answers without proof on costas, pentominoes, black-hole, perfect_square among others: it stays a switch, the
 candidate to measure again with the guide once M19-config-T20 has its verdict.
+
+## D-0331  M17-bench-series: the Challenge series after D-0330 (the CDCL loop as the free search), both arms, flambda `0ecbf564` of main `432647c`, fataepyc-04, 11.8 h. Verified with proof 398 + 116 = 514 (D-0310: 474, D-0306: 478), without proof 454 + 128 = 582 (D-0306: 580). Free category: summed score 14 761 with proof and 16 429 without (13 810 and 14 952), ranks 3 to 10 and 2 to 9. No proof rejected, one checker memory death
+
+**Status**: **MEASUREMENT**. Recorded 2026-12-05 (agent-series6, branch `wave173-series6`). Nothing under `lib/` or
+`bin/` changes. `tools/compare/readme_table.py` prints a series that started and ended on the same day as one date
+(D-0310's section regenerates byte for byte as before). `README.md`'s performance section is regenerated,
+`bench/series/HISTORY.md` gets its row and a sentence under the calibration note, and the branch takes `wave172-calib`
+(merged cleanly). Everything is in `/cluster/arthur/baguette-results/series6/`: the scripts (`common.sh`, `01_setup.sh`,
+`02_launch.sh`, `driver.sh`, `watch.sh`, `sync.sh`, `read.sh`, `read.py`, `gainloss.py`, `incumbents.py`),
+`01_setup.log`, `campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/` (rows and logs, no proof), `tables/`, `readme/`
+(`regen.sh`), `elit/` (section 6), `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Solver | flambda build (`make release-flambda`'s recipe, D-0302) `0ecbf56442767ba989497105f2cb69cb` of main `432647c9`, which is the merge of D-0330 (`df74db16`) plus WORKLOG and docs commits: nothing under `lib/`, `bin/` or `mznlib/` changed after `df74db16` |
+| Same proofs as the plain build | the plain release build of the same commit is `584f8cc4`. On the 10 test models of D-0306 stdout, `.opb` and `.pbp` are the same bytes (`01_setup.log`) |
+| The default is the loop | on the same 10 models the default writes the bytes of `--cdcl`, and `--no-cdcl` writes other bytes on 2 of them |
+| Arms | A: proof, default flags (the free search, now the CDCL loop of D-0330). C: `--no-proof`, default flags |
+| Flatten | not redone: `mznlib` and `tools/baguette.msc` are unchanged since D-0306's commit `c3cba2be` (checked by `01_setup.sh`), so both arms hard-link D-0306's 1 575 flattened files (25 fail, as in D-0266) |
+| Settings | D-0306's: 1 200 s, 16 GiB address space, heap budget 8 GiB, `MemoryMax=32G` per solver, no proof cap, veripb in a 64 GB cgroup with 3 600 s, verified proofs deleted, 2 000 GB floor. `CHECK_STOPPED=0` in every edition, 28 big-proof slots shared by the two arms |
+| Drivers | 32, one per arm and edition, all from the first minute (`driver.sh`, the environment of `run_series.sh`'s `arm_driver`). Workers set from the worker-hours each edition took in D-0310 (A) and D-0306 (C): A 55 (4 for 2017, 2019, 2022, 2020, 2014, 2025, 2021, 3 for the others), C 37 (3 for 2017, 2022, 2021, 2015, 2024, 2 for the others), 92 in all |
+| Node | fataepyc-04, idle at the launch (load 0.21), no other experiment during the run (the watcher's rule, `watch.sh`) |
+| Time | 2026-12-05 02:23:54 to 14:10:38 UTC. A ended at 12:02 (9.6 h), C at 14:10 (11.8 h). The work was what the allocation assumed (A 361 h of solving and 71 h of checking, D-0310 363 h and 122 h; C 342 h of solving, D-0306's arm C 331 h), but C's editions of 2 workers ended last, so the last 2 h ran on a quiet node (774 hours of work over 92 workers is 8.4 h; a pool of workers over all editions, not one driver per edition, is what would close that gap). 92 solver or checker processes at most, mean load 79 until A ended, available memory never under 1 598 GB, `/scratch` free never under 11 188 GB |
+| Volume | arm A wrote 15.5 TB of `.opb` and `.pbp`, deleted as checked. The 514 verified complete answers are 572 GB |
+
+### 2. Result per arm (1 575 flattened; `tables/arms.txt`, `arms_vs_d0310.txt`, `arms_vs_d0306A.txt`, `arms_vs_d0306C.txt`)
+
+| | A, D-0331 | D-0310 | D-0306 A | C, D-0331 | D-0306 C |
+|---|---|---|---|---|---|
+| OPT or UNSAT (verified) | 423 (398) | 410 (371) | 407 (374) | 454 (unverified) | 457 |
+| SAT on a satisfaction model (verified) | 116 (116) | 116 (103) | 117 (104) | 128 | 123 |
+| **complete answers counted** | **514 verified** | 474 | 478 | **582** | 580 |
+| complete, check hit 3 600 s | 25 | 52 | 46 | n/a | n/a |
+| incumbent, not proved optimal | 805 | 833 | 825 | 813 | 804 |
+| REFUSED | 20 | 19 | 46 | 14 | 28 |
+| REJECTED | 0 | 0 | 0 | n/a | n/a |
+| checker memory death | 1 | 2 | 1 | n/a | n/a |
+| ended before 1 200 s with an incumbent and no optimality claim | 21 | 31 | 72 | 19 | 52 |
+| summed score, free category | 14 761 | 13 810 | 13 620 | 16 429 | 14 952 |
+| ranks, free category | 3 to 10 | 3 to 13 | 3 to 14 | 2 to 9 | 2 to 12 |
+| summed score, fixed category (the number of `HISTORY.md`) | 7 236 | 6 703 | 6 612 | 8 024 | 7 255 |
+| ranks, fixed category | 2 to 5 | 2 to 8 | 2 to 8 | 1 to 4 | 1 to 6 |
+
+**No proof was rejected.** The one `CHECK-ERROR` is a checker memory death on `2014_liner-sf-repositioning_fm3_5`
+(22.2 GB of proof, veripb killed at its 64 GB cgroup after 344 s), the instance of one of D-0310's two. The run had
+ended at 635 s with an incumbent and no optimality claim, so no complete answer is concerned. The refusals: with proof
+17 heap budget, 2 without an error line (rc 5, the budget's exit), 1 declaration error; without proof 11, 2 and 1. Every
+SAT answer on a satisfaction model is verified (116 of 116), because D-0313 makes the proof of a satisfiable answer its
+solution.
+
+### 3. Rank per edition in the free category
+
+`challenge_rank.py --category=free --all` (`read.sh`, the `tools/compare/` of this branch), each arm inserted alone
+among that year's official entrants. An OPT or UNSAT of A whose proof is not VERIFIED is demoted, and C is trusted
+unverified.
+
+| edition | A, proof: rank / entrants, score | above | below | D-0310 | D-0306 A | C, no proof: rank, score | above | below | D-0306 C |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026 | 10 / 27, 1 238.4 | sabori_csp | cplex | 13 | 14 | 8, 1 449.3 | gurobi_12 | pumpkin | 11 |
+| 2025 | 10 / 21, 1 062.8 | gecode-fd | pumpkin | 8 | 8 | 5, 1 219.5 | picatsat | choco-solver (cp-sat) | 5 |
+| 2024 | 9 / 22, 1 183.5 | choco-solver (cp) | scip | 9 | 9 | 6, 1 248.8 | cplex | izplus | 6 |
+| 2023 | 5 / 18, 976.2 | gurobi | izplus | 5 | 5 | 4, 1 064.2 | picatsat | gurobi | 4 |
+| 2022 | 10 / 19, 825.4 | flatzingo 1.9 | cplex | 11 | 12 | 9, 928.9 | izplus | flatzingo 1.9 | 9 |
+| 2021 | 10 / 17, 625.8 | gecode-fd | mistral-2.0 | 9 | 9 | 7, 763.0 | cplex | geas | 7 |
+| 2020 | 6 / 17, 753.4 | mistral | mzn-cplex | 8 | 8 | 5, 852.5 | picatsat | mistral | 6 |
+| 2019 | 3 / 14, 713.9 | or-tools | izplus | 4 | 4 | 3, 827.5 | or-tools | izplus | 3 |
+| 2018 | 6 / 15, 701.5 | choco | haifacsp | 8 | 8 | 4, 799.8 | picatsat | mzn-cplex | 7 |
+| 2017 | 8 / 22, 1 113.1 | mistral | gecode-fd | 12 | 12 | 5, 1 234.9 | mzn-gurobi | lcg-glucose | 12 |
+| 2016 | 9 / 23, 1 119.5 | iZplus | Choco | 12 | 10 | 9, 1 217.4 | iZplus | Choco | 9 |
+| 2015 | 9 / 19, 838.3 | Choco | MinisatID | 11 | 11 | 8, 894.3 | JaCoP-fd | Choco | 10 |
+| 2014 | 4 / 17, 920.4 | iZplus | Choco | 5 | 6 | 4, 1 029.7 | iZplus | Choco | 4 |
+| 2013 | 3 / 18, 961.4 | opturion_cpx | or_tools | 4 | 4 | 2, 1 053.4 | chuffed | opturion_cpx | 4 |
+| 2012 | 3 / 17, 987.0 | g12_cpx | g12_lazyfd | 3 | 3 | 2, 1 054.0 | chuffed | g12_cpx | 3 |
+| 2011 | 3 / 14, 740.5 | cpx | gecode | 6 | 5 | 2, 792.5 | chuffed | cpx | 2 |
+| **sum** | **14 761** | | | 13 810 | 13 620 | **16 429** | | | 14 952 |
+
+A loses places in 2025 (8 to 10) and 2021 (9 to 10) and gains or keeps them in the 14 other editions. With the
+calibration of `bench/series/HISTORY.md` (`calibrate_ranks.py`, the era's pooled Chuffed ratio and the edition's own
+limit, `tables/calibration.txt`) the ranges become 3 to 11 with proof and 2 to 9 without.
+
+### 4. Against D-0310 and D-0306, instance by instance
+
+**This series measures every change merged between the commits at once**, and cannot separate them. Against D-0310
+(`0dec27a`) the proof arm carries D-0312 (lns2 the default), D-0313 (a SAT answer's proof is its solution), D-0314 (a
+reification against a constant written as rung clauses), D-0315 and D-0317 (same rows and proofs, cheaper), D-0323
+(`--full-proof`) and D-0330 (the CDCL loop). Against D-0306 (`9b600d7d`) the arm without proof carries D-0308 as well.
+D-0328 measured the loop ALONE on the 400 held-out instances at 300 s, against the one-level search with lns2. It found
+111 against 111 complete answers without proof, 95 against 93 verified with proof, and best objectives worse on the
+unfinished optimisation instances (share 0.43 and 0.39).
+
+**Complete answers** (`tables/gainloss_*.txt`; "status" = complete in one run only, "verification" = complete in both,
+verified in one only):
+
+| | gained by status | lost by status | gained by verification | lost by verification | net |
+|---|---|---|---|---|---|
+| A against D-0310 | 42 | 21 | 21 | 2 | +40 |
+| A against D-0306 A | 41 | 23 | 20 | 2 | +36 |
+| C against D-0306 C (unverified) | 45 | 43 | n/a | n/a | +2 |
+
+The 21 gained by verification against D-0310 are answers whose check hit the hour there. They are 11 SAT answers of
+satisfaction models (`pentominoes` 6, `pentominoes-int` 3, `pentominoes-zayenz` 1, `nonogram` non_med_3; D-0313) and 10
+optima, among them `sdn-chain` (2) and `smelt` (2), which D-0311 traced to big-M reified rows (D-0314). The 2 lost by
+verification, OPT in both with a check at the hour here, are `2024_community-detection_Polblogs.s2480.k2` (solved at
+668 s against 185 s) and `2025_is_BnMUR3YMRk`, which D-0328 already listed among the loop's losses.
+
+The 21 lost by status against D-0310 are 20 timeouts and one early stop with an incumbent (`2017_road-cons_road_26`).
+Ten of them were found in under 300 s by D-0310. The families: `elitserien` 5, `soccer-computational` 3,
+`skill-allocation` 2, and one each of `roster`, `still-life-wastage`, `nonogram` (dom_14), `on-call-rostering` (named by
+D-0328), `mario`, `openshop`, `fox-geese-corn`, `median-string`, `pennies-opt`, `network_50_cstr` (named by D-0328).
+Without proof, `elitserien` is 13 of the 43 losses. The family goes from 15 OPT of 20 in D-0306's arm C to 2 here, and
+from 9 to 0 with proof (section 6).
+
+**Best objective at the stop** (`incumbents.py`), on the optimisation instances neither run completes, the new run
+better / worse / equal, an incumbent in one run only counted for that run:
+
+| | better | worse | equal | share |
+|---|---|---|---|---|
+| A against D-0310 | 502 | 150 | 187 | 0.710 |
+| A against D-0306 A | 525 | 130 | 182 | 0.736 |
+| C against D-0306 C | 534 | 87 | 171 | 0.782 |
+| noise: D-0310 against D-0306 A (same search, another binary) | 67 | 66 | 737 | 0.501 |
+
+This is where the summed scores move, since C completes 2 more answers and gains 1 477 points. With D-0328's measurement
+of the loop alone (worse incumbents), the gain is not the loop's. D-0307 measured lns2 at a share of 0.74 and 0.73 on
+the held-out set, which is the size seen here.
+
+**Speed**, on the instances complete in both: A against D-0310, median wall 1.01 on 451 (sums 48 841 s -> 42 106 s),
+nodes per second 0.98, peak RSS 0.99; C against D-0306 C, 0.91 on 537 (55 232 s -> 48 334 s), nodes per second 0.94,
+peak RSS 1.02. Per instance in the Challenge's order: A wins 719, loses 323, ties 533 against D-0310; C wins 776, loses
+291, ties 508 against D-0306 C. Proof against no proof in this series (`tables/arms.txt`): wall 0.44 on 514, nodes per
+second 1.97, peak RSS 0.80. D-0310 and this series held 92 processes until arm A ended, whereas D-0306 had 13 to 90
+during its arm A.
+
+### 5. Reading
+
+The verified count rises by 40 on D-0310. About half of it (+19) is the checker reaching the end of proofs it could not
+end before, which is D-0313 and D-0314 at work. The other half (+21) is answers the solver now finds. Without proof the
+count of complete answers does not move (+2), which is what D-0328 measured for the loop alone, and the score rises
+through the solutions found on unfinished optimisation instances. The incumbent cost D-0330 stated for the loop is not
+visible here, because these numbers carry lns2's gain with it (D-0307: 0.74 and 0.73 on the held-out set). What the
+series does show against the new search is a family, `elitserien`, and a few named instances of D-0328.
+
+### 6. `elitserien`, looked at after the series (`elit/`)
+
+The family is 20 instances in four editions (2014, 2016, 2018, 2023). D-0306's arm C proved 15 optimal and this arm C 2,
+and D-0310 verified 9 where this arm A has none. Five instances D-0306's arm C solved in under 65 s, the series binary without proof,
+600 s, 20 runs at once on fataepyc-04 after the series (`elit/run.sh`, `elit/summary.txt`), one run each:
+
+| instance | default (loop + lns2) | `--no-cdcl` (one level + lns2) | `BAGUETTE_OPT=off` (loop, no guide) | both (one level, no guide) |
+|---|---|---|---|---|
+| 2014 handball12 | 324 s | 111 s | 35 s | 42 s |
+| 2018 handball6 | over 600 s | 163 s | 206 s | 48 s |
+| 2023 handball4 | over 600 s | 84 s | 64 s | 9 s |
+| 2023 handball8 | over 600 s | 591 s | 517 s | 49 s |
+| 2023 handball9 | over 600 s | over 600 s | 450 s | 33 s |
+
+Against the old search (one level, no guide), the guide alone is slower on all 5 (2.6 to over 18 times) and the loop
+alone on 4 of the 5 (4.3 to 14 times, and 0.8 on handball12), and together they lose 4 of the 5 within 600 s. These are
+single runs, and nothing here says why. The family belongs to the measurements that run on the new default (D-0329's
+strategies, M19-config-T20's guide).
+
+**Revert**: nothing in the solver changed. Reverting this branch's README commit restores D-0310's section, and its
+HISTORY commit removes the row.
