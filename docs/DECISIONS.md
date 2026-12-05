@@ -45577,3 +45577,83 @@ For the next session: what fills the live heap past 8 GiB on those 37 runs (the 
 the encoding) is not measured here, and it is the lever on memory stops, where the collector is not.
 
 Revert: nothing changed in the solver.
+
+## D-0334  [AUTONOME] M21-memory-T6: what fills the heap at the 37 memory stops of D-0326. Not the CDCL loop's learned database: at most 16 learned constraints at any stop, 0 to 2 % of the live heap. 18 of the 37 runs stop before the search (the compile, the proof's opening) and the other 19 at the root or within 1 249 nodes; what is live is the MODEL (propagator instances and the engine, the front end's model, the encoding, the store's per-variable records) and the root's trail. The budget also counts up to 4.3 GB of unswept garbage. `BAGUETTE_HEAP_READ=live` measured by a rule written before its runs
+
+**Status**: IN PROGRESS (agent-heap2, 2026-12-05, autonomous mode, branch `wave176-heap2`). Sections 1, 2 and 4
+(the rule) are written before the switch's runs; section 3 (the census) and section 5 (the verdict) follow.
+
+### 1. Context
+
+D-0326 found that no runtime parameter removes a memory stop: on its 120-instance sweep (binary `584f8cc4`, the
+CDCL loop of D-0330, 300 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`) the heap budget stops
+37 runs of `def` (16 without proof, 21 with), and it left open what fills the heap past 8 GiB on them, "the
+learned database the loop keeps, or the encoding". The earlier memory records (D-0218, D-0265, D-0273 to D-0277,
+D-0284) were measured on the old search and give the method only.
+
+One premise of D-0326 does not hold, and it is read from D-0326's own outputs
+(`/scratch/arthur/gc/cdcl/sweep1/out`): "all in the search (each run has a node count)" is true of 16 of the 37
+only. 21 stderr files carry no `limit:` line and no `stats: nodes`, because the refusal came before the search's
+handler was installed. The census below says where each run was.
+
+### 2. The census, and how it was taken
+
+`bench/heap2/memprobe.patch` (never merged) ports D-0218's census to today's main: under `BAGUETTE_MEMPROBE=<file>`
+the binary walks the live heap ONCE, inside the heap budget's refusal (`Encoding.refuse_heap`, the declaration
+check), where the search's stack is still live, after a `Gc.full_major`. Each named root is charged with the words it
+reaches that no earlier root reached, in two orders: `model` (D-0218's: the model's structures first) and `search`
+(the learned database, the learned instances, the trail and its reasons, the trace, the proof's tables first). A
+kind's two figures bound what it holds alone and what it reaches. What no root reaches is `unattributed`: the
+stack (the conflict being analysed, or during the compile the instances being built). The probe changes nothing
+the search reads: it registers its roots through weak pointers, so it keeps nothing alive, and it walks only at
+the stop. Its visited set takes up to 4 GiB outside the heap, so the census runs under 32 GiB of address space with
+`OCAMLRUNPARAM=s=2M` (the minor heap the series' 16 GiB gives, D-0198) and `--time-limit 600`; the budget and
+everything else are the series'. Every one of the 37 runs stops again on the heap budget under the probe.
+
+Binaries: base today's main `59ba0a99` (release md5 `8cd0f364`), probe `memprobe.patch` on it (md5 `d60970e1`,
+campaign `census4`; `census1` to `census3` were the probe's development, same stops). Tables:
+`/cluster/arthur/baguette-results/heap2/`.
+
+### 4. The switch `BAGUETTE_HEAP_READ=live`, and its rule, written before the runs
+
+What the budget reads today is the heap at the end of a major cycle, which counts the live data and what died
+during that cycle (swept during the next). Under `BAGUETTE_HEAP_READ=live` (`lib/proof/encoding.ml`, default
+`cycle`) a reading past the budget is confirmed by a full collection in place of the forced cycle, and the heap
+after it decides; the alarm no longer refuses on its own reading; D-0200's floor (one more confirmation only
+after `limit / 16` major words) and D-0308's resident reading are unchanged. A run that never passes its budget is
+the same run, byte for byte and collection for collection. D-0200 section 3 measured a full collection in place of
+the cycle on 1HZ5 at half speed for 680 s; the rule weighs that cost.
+
+Binary: release build of `wave176-heap2` at `5bad5a9d` (md5 `0317dc7a`). Arms: `def` (`OCAMLRUNPARAM=v=0x400`),
+`defb` (the same again, the noise floor), `live` (`BAGUETTE_HEAP_READ=live`). The series' settings: 300 s, 16 GiB
+of address space, `--max-heap-mb 8192`, own scope `MemoryMax=32G` (`bench/heap2/job.sh`), the three arms of one
+run adjacent in the job list.
+
+Sets:
+
+- M, the 37 runs of D-0326's `def` stopped by the heap budget (21 instances, in the mode they stopped in), on
+  fataepyc-04;
+- N, the 39 other instances of `bench/gc/memory.lst`, both modes: the runs near the budget, where full collections
+  cost time, on fataepyc-06;
+- H, a held-out sample, 40 instances of `bench/tuning/heldout.lst` (every tenth line from the fifth; none is in
+  `memory.lst`), both modes, on fataepyc-04.
+
+Per run (`bench/heap2/analyse.py`): complete (an optimum, UNSAT, or a satisfaction problem's solution, as the solver
+claims it); memory stop (the budget, the resident reading, the encoding estimate, a caught `Out_of_memory`); death
+(a line starting `Fatal error`, rc 137); the last objective printed; nodes; peak RSS; full collections forced.
+X against `def` on one instance and mode: X wins when X is complete and `def` is not, or neither is complete and X
+has a solution and `def` none, or both have an incumbent and X's is strictly better; `def` wins symmetrically. net
+= wins minus losses, floor(S) = |net(`defb` against `def` on S)|.
+
+`live` becomes the default iff all four hold:
+
+- (d) no death of `live` on any set;
+- (m) on M, `live` has strictly fewer memory stops than `def`, and net(`live`, M) > floor(M);
+- (n) on N and H together, net(`live`) >= -max(1, floor(N+H)), and no instance and mode complete under `def` and
+  `defb` is incomplete under `live`;
+- (p) every proof of the model suites verifies with the variable set (`scripts/run_model_tests.sh`, and `dune
+  runtest --force` under it).
+
+Otherwise the switch stays and the default stays `cycle`. A default change would be its own commit. Reported
+besides, deciding nothing: peak RSS of `live` against `def` on M (it is expected higher, since `live` runs past a
+cycle-end reading of 8 GiB), the full collections forced, and nodes at the limit on N.
