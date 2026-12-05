@@ -46210,3 +46210,184 @@ What is left, for the next session. The 25 runs still stopped stop on live data:
 question, by family, and none of its options is built. `BAGUETTE_ARITH_SPLIT=bits` removes the two
 arithmetic-target stops (information only, no rule run). D-0326's statement that all its stops were in the search
 is corrected by section 3: 17 of the 37 never reach it.
+
+## D-0336  [AUTONOME] M19-config-T25: trail saving under the CDCL loop (Hickey and Bacchus, SAT 2020), behind `BAGUETTE_TRAIL_SAVE`, off by default. A replayed entry is an ordinary trail entry pushed by the search when every fact of its reason holds, justified by the trace line its first push already put on the page, which the backjump keeps instead of deleting
+
+**Status**: IN PROGRESS (agent-trailsave, branch `wave178-trailsave`, 2026-12-05). Sections 1 to 3 are
+written before the code; the measurement rule (section 4) before the runs.
+
+### 1. What the literature does, and what differs here
+
+Read: Hickey and Bacchus, "Trail Saving on Backtrack", SAT 2020 (LNCS 12178, PMC7326469); Banković and
+Šćepanović's extension to CDCL(T) (CEUR-WS vol. 3185, paper 675), which states the theory-propagation
+case this solver is closer to.
+
+Hickey and Bacchus. On a backtrack from the conflict level `d` to `b`, the levels `b+1 .. d-1` of the trail
+are SAVED with each implied literal's reason clause (the conflict level is not saved: it is the
+contradiction). During the re-descent the saved trail is consulted at every propagation: at a saved
+DECISION the walk continues only if that literal is already true on the solver's trail (made by the search
+or implied, which can turn a former decision into an implied literal); a saved IMPLIED literal already
+true is skipped, unassigned is put on the trail with its saved reason, false returns its saved reason as a
+conflict. Soundness is a property of the saved trail they call reason-soundness (each implied literal's
+reason is unit under the saved literals before it), which every operation on it preserves (their
+theorems 1 and 2). Enhancements: keeping the unconsumed part over several backtracks (the new segment
+in front), a lookahead that forces up to two saved decisions when that yields a conflict, and stopping at
+a reason of low quality. Measured on MapleSAT and CaDiCaL (SAT 2018 and SAT Race 2019, 800 instances):
+modest, a few more instances solved with the enhancements, nothing alone on the newest CaDiCaL. Banković
+and Šćepanović add theory propagation: a theory solver's explanations are usually LAZY, and a saved
+theory literal may not be explainable later because the solver's state has moved; they produce every
+saved explanation EAGERLY at the save, and name the lazy variant future work.
+
+What differs here, and what each difference forces:
+
+- **Propagators, not clauses.** A trail entry is a domain change (a bound move, an interior hole, a fix,
+  a bulk removal) whose reason is a list of bound facts (`Reason.t`, D-0026) and whose justification is
+  an `Explanation.t`. "The reason is unit" becomes "every fact of the reason holds in the store", which is
+  checked per entry when it is replayed rather than argued from reason-soundness, so the replay rests on
+  no theorem about the saved trail: a replayed entry is pushed only when its facts hold, and then its
+  claim follows from those facts by the line in section 2. The check costs one domain read per fact.
+- **Lazy explanations.** A `Later` or `Rebuilt` reason (D-0124, D-0275) and a frame (D-0214) read a
+  `Store.history` that `Store.check_history` refuses once the trail is cut below it (D-0224 section 1),
+  and a `Domain.t` read after an older entry was undone raises `Stale_version` (D-0222). So the save is
+  Banković and Šćepanović's eager variant for the REASON: each saved entry's facts are materialised
+  before the store is unwound, and its domains are kept as integers (bounds, removed values), never as
+  `Domain.t`. The JUSTIFICATION is not re-derived at all (next point).
+- **Proof logging.** This is the part neither paper has. A replayed entry must carry a trace line the
+  checker accepts (D-0018: decision-free, RUP in sequence). Re-deriving it would need the original
+  justification, which reads a dead history (above), and on the bits arm (D-0127) a `rup` of the claim is
+  not even RUP against the model. But at the conflict that triggered the backjump `Trace.emit` has just
+  written every entry's line, and that line IS the clause "the facts imply the claim", globally valid.
+  The backjump deletes it today only because its level is wiped. Trail saving KEEPS it: the saved entry
+  owns its lines until it is replayed (they then belong to the level of the new entry) or discarded
+  (deleted). Section 2 says why the new entry's line is then RUP.
+- **The engine.** A SAT solver's replayed literal still has its watches visited; here the engine seeds
+  every instance watching a variable a replayed entry changed (`Engine.propagate`'s incremental seed,
+  M6-T18), so I-P2 holds at every fixpoint by the engine's own argument. What the replay removes is the
+  CASCADE (an instance woken several times per level as the prunings arrive one by one, and the runs that
+  compute a pruning), not the confirmation run of each woken instance. Removing those too needs an engine
+  rule ("an instance whose scope holds no variable that differs from the saved state is at its
+  fixpoint"), which is engine.ml's (held) and is stated in section 3 as the next step, not built here.
+
+### 2. Design (written before the code)
+
+**The switch.** `config.trail_save : bool`, BAGUETTE_TRAIL_SAVE=on|off read in `Search.default_config`
+like BAGUETTE_JUMP_REUSE, under the CDCL loop only (`dfs` never reads it). Off: no code path of the
+loop changes, byte for byte.
+
+**Save (at every backjump of the loop, before the store is unwound).** The loop goes from the conflict
+level `d` to a target `t` (the asserting level, the PB row's, a restart's, or `--chrono`'s). The entries
+of the levels `t+1 .. d-1` (trail positions `[mark t, mark (d-1))`) become the saved segment, oldest
+first; the conflict level is not saved. Each entry becomes one item:
+
+- a level start (a decision): `Dec f`, `f` the bound fact the decision's push left (`x >= lo` or `x <= hi`
+  of its new domain);
+- an implied entry of a REPLAYABLE shape: `Imp` with its variable, its moves, its materialised facts, its
+  instance id (when that instance is alive and the entry was not made under `deriving_ahead`, else
+  `no_prop`), and the ids of its trace lines (`Trace.lines_at`, empty under `--no-proof`). The moves are
+  read off `old`/`now` as integers: a lower bound moved to `k` (`Lo k`), an upper bound to `k` (`Hi k`),
+  both (a fix, `Lo k; Hi k'`), or one interior value removed with both bounds unchanged (`Hole v`).
+  Replayable means: not a bulk entry (`per_value`), and a line with NO SETTLE FACTS: `Trace.lines` puts
+  on a bound line the facts of the run of holes of `old` immediately below the new lower bound (above the
+  new upper bound), whether or not the push walked over them (its over-approximation), so a bound move is
+  replayable iff that run is empty (`Trace.holes_below old lo = []`, `holes_above old hi = []`). Why: the
+  line of such an entry also negates the facts of those holes' removers (I-X9), which are not the entry's
+  own facts, so the replayed entry's line (its claim and its own facts) would not be RUP against it;
+- any other implied entry: `Skip` (it is not replayed; the engine re-derives it if it still holds).
+
+The ids of the kept lines are moved to level 0 (`Writer.retag`, new) BEFORE `Justify.wipe_level (t+1)`
+deletes the rest, so the wipe does not delete them. Level 0 is never wiped (`Writer.wipe_level` refuses
+it), so from here the saved segment alone owns them. The previous saved segment's unconsumed items are
+discarded first: their kept ids are deleted (`Writer.delete_many`), the items dropped. (Hickey and
+Bacchus's "saving over multiple backtracks" keeps them in front of the new segment; it is section 3's
+variant, measured as such.)
+
+**Replay (at the top of every loop iteration, and again at every fixpoint before the next decision).**
+Walk the saved segment from its cursor, oldest first:
+
+- `Dec f`: if `f` holds in the store, step over it; else STOP (the decision the order takes next may make
+  it hold; nothing below it can be replayed before).
+- `Imp`: if the store is at a level `<= entry` (the loop's entry level), STOP: a replayed line at the root
+  would outlive every level the loop can wipe, and ownership of its kept line would leave the loop. If
+  every fact holds, push each move through the ordinary mutator (`Store.set_lo`, `set_hi`, `remove`,
+  under `Store.with_running` with the item's instance id), with `Reason.because ~concludes facts
+  (Explanation.clause (claim lits @ negated fact lits))`, `concludes` the move's bound fact (`None` for a
+  hole). `Changed`: the item's kept ids are moved to the store's current level (`Writer.retag`), where
+  the wipe of that level deletes them with the new entry; `Unchanged` (the claim already holds): step
+  over, the kept ids stay owned by the segment and are deleted with it; `Conflict` (the claim empties the
+  domain): STOP without pushing, the engine reaches the conflict itself. A hole whose value is now a
+  bound is not pushed (its line would need the bound's own facts): step over. If a fact does not hold:
+  before the engine's fixpoint, STOP (propagation at this level may establish it); at the fixpoint, step
+  over (the item is dead).
+- `Skip`: step over.
+
+When the cursor reaches the end, the segment is empty. Everything the replay pushes is pushed BEFORE
+`Engine.propagate`, which then seeds the watchers of every replayed variable (I-P2 by the engine's own
+argument: nothing in the engine changes).
+
+**Why every replayed entry is sound, and its line RUP.** The replayed entry `e'` of a saved entry `e`
+(level `l` of the old trail, line `L = claim(e) \/ ~F` on the page since the conflict, `F` the facts of
+`e`'s reason; no settle, so `L` has no other literal) has the reason `F` and a claim no weaker than
+`claim(e)`:
+
+1. Decision-free and true: every fact of `F` holds in the store when `e'` is pushed (checked), and `F`
+   implies `claim(e)` by `L`, a line derived from the model alone (D-0018: a trace line is a consequence
+   of the model, every decision outside it). So `e'` removes only values no solution extending the
+   current domains has (I-P1 for the search's push), and its reason is the facts it rests on, all
+   established by entries earlier on the trail, which is what conflict analysis requires of a reason.
+2. RUP: `Trace.emit` writes `e'`'s line at the next conflict, from `e'`'s own record: the claim of its
+   change and the negation of `F`, plus, if the push settled over holes of the NEW domain, the facts of
+   those holes' removers (I-X9). Negate that line: `F` is assigned true, so `L` propagates `claim(e)`,
+   and each settled hole's line (on the page: its remover is earlier on the trail and `emit` writes oldest
+   first) carries the bound over its hole to `claim(e')`, which the negation falsifies. When nothing
+   settles, the line IS `L` and the check is one step. On the bits arm (D-0132) `Trace` first asks the
+   entry's justification for a bits derivation; a `Clause` is not one, so it writes the `rup` (RUP by the
+   same argument, `L` being the `ia` line `Trace` wrote at the first push).
+3. Lifetime (I-X2, I-X3, I-S4). A kept id has exactly one owner at every moment: its level until the
+   backjump (the original tag), the saved segment from the retag to 0 until it is replayed (then the
+   replayed entry's level, retagged there) or discarded (deleted by the segment). `L` is retagged at the
+   level of `e'`, which is the level `e'`'s line is written at, so the two are wiped together, and `e'`'s
+   line, written at the next conflict, never outlives the line it rests on while it can be checked
+   (VeriPB keeps a derived line whatever happens to its premises afterwards). A replay never pushes at a
+   level `<= entry`, so no kept id is ever tagged at a level the loop does not wipe.
+4. Conflict analysis reads `e'` as it reads `e`: the same facts, the same instance (alive, and it
+   watches the variable, I-T4; a removed instance or an entry made under `deriving_ahead` is credited to
+   `no_prop`, which analysis reads as a search push, as it reads `assert_directly`'s). PB analysis asks
+   that instance for its row as it would for its own pruning; the reduction's postcondition (D-0315)
+   decides whether the row is used, and every row it can be handed is a model row or a live learned
+   constraint, so a row read through a replayed entry is sound in any case. A `no_prop` entry gives no
+   row (the clause path).
+5. The search is identical with and without the proof: the replay reads the store and the saved items,
+   never the writer (under `--no-proof` the items simply hold no ids).
+
+What a replay does NOT claim: that the replayed state is a fixpoint (the engine runs after it), that
+the saved decisions are re-taken (the order decides; only a saved decision that already holds lets the
+walk on), or that every saved entry comes back (a skipped or dead one is re-derived by propagation if it
+still holds).
+
+**BAGUETTE_DEBUG.** (a) At the save, every kept id is live (under the writer's audit) and is retagged
+from the level of its entry. (b) At every push, every fact of the item holds and the store is above
+`entry` (re-checked independently of the walk). (c) At every retag to a level and every discard, the id
+is live and owned by the segment (a byte per item: kept, consumed, discarded). (d) The engine's own
+`check_fixpoint` (I-P2) runs at every fixpoint, so a replay that left the store short of a fixpoint is
+caught where it happens. The I-X2 audit at the conclusion sees a kept id deleted twice or never.
+
+**What is new outside search.ml.** `Writer.retag` (lib/proof/writer.ml): move a live id to another level
+(its tag; a run in the new level's bucket; the old bucket's run is skipped by `wipe_level`, which already
+checks the tag). Claimed with this record. No `Store`, `Engine`, `Trace` or `Explanation` change, no new
+`Explanation` constructor, no new proof rule.
+
+### 3. Measures and variants (written before the runs)
+
+Counters under BAGUETTE_CDCL_STATS=1, appended to the `cdcl-stats` line: items saved, kept ids, items
+replayed (pushed), already holding, dead, skipped by shape, stops on a saved decision, conflicts met by a
+push, and the propagator runs per node (`--stats`). Variants, each a value of the switch, measured on
+network_50 and the losses of D-0328 section 5 first: `on` (section 2), and `keep` (the unconsumed items
+of the previous segment kept behind the new one, Hickey and Bacchus's multiple-backtrack enhancement,
+the segment cut back to the newest when it would exceed the number of variables, their bound).
+
+The engine's part (section 1, last point), stated for the session that holds engine.ml: after a saved
+level is replayed whole, an instance born before the old fixpoint at the end of that level, none of whose
+variables differs from that fixpoint (the differing set grows from the variables the assertion changed
+at the target level, plus every variable a non-replayed entry changes), is at its fixpoint there by the
+incremental seed's argument (its watched domains are those of a joint fixpoint it was at, D-0034), so its
+wake by a replayed entry can be dropped. Under BAGUETTE_DEBUG `check_skip` would run it.
