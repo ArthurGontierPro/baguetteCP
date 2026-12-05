@@ -44472,8 +44472,8 @@ The noise (`Lb` against `L`): nb 0 without proof and 1 with, m 0.057 in both mod
 
 1. **The guide's question: NEUTRAL by the rule.** `L` against `O` has the share (0.726 and 0.716, that is 128 better and
    30 worse without proof, 131 and 35 with) but a net of -5 and -4, below -nb. `O` against `L` has the net (+5, +4) but a
-   share of 0.274 and 0.284. On the loop lns2 trades complete answers for incumbents, as it did on dfs only in the other
-   direction (D-0307 measured +4 / +3 complete answers there). So the incumbent cost D-0330 stated is not lns2's doing.
+   share of 0.274 and 0.284. On the loop lns2 trades complete answers for incumbents, where on dfs it gained both
+   (D-0307: net +4 and +3 against off). So the incumbent cost D-0330 stated is not lns2's doing.
    Without the guide the loop's best objectives are far worse, and no arm here moves the share against `L` beyond the
    noise. That cost is left to D-0329's strategies and to the jump itself.
 2. **The default: `RG` beats `L` in both modes**, by path (a'). Its net is +9 > 0 without proof and +2 > 1 with, its
