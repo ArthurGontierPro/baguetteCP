@@ -49,10 +49,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
       counted fallback. LBD = the number of distinct levels among the learned constraint's falsified literals;
       activity bump = the variables of every constraint the analysis used (record both in D-0329, [AUTONOME]).
       Retention, the runtime instance and the hold of I-X11 as the clause has them today.
-- [ ] C. The jump: the highest level where the learned constraint forces a literal, for every literal kind (extend
+- [x] C. (done for order literals; a row with a value or bit literal is counted (`pb_nojump_lits`) and falls back to the clause: 20 of 3 683 conflicts on QR48, 0 on costas, so the extension waits for a case that needs it) The jump: the highest level where the learned constraint forces a literal, for every literal kind (extend
       `pb_row_jump`), with its own counter when the computation cannot conclude (today that case is counted as
       "higher", which made the pilot's "never" meaningless).
-- [ ] D. Counters under `BAGUETTE_DIAG=1`: analyses that learn, learned constraints that are clauses against real
+- [x] D. (BAGUETTE_CDCL_STATS: pb_sole, pb_nojump, pb_nojump_lits, pb_declined, pb_clause_reasons, pb_ladder_reasons, pb_conflict_clauses; BAGUETTE_DIAG: the analysis's fallbacks by cause, genuine rows, steps) Counters under `BAGUETTE_DIAG=1`: analyses that learn, learned constraints that are clauses against real
       inequalities, fallbacks by cause, jump lengths.
 - [x] E. (campaign e1 done 20:17, D-0328 section 5, D-0330: the loop is the free search's default, merged df74db16, gate 187 running; cost: worse incumbents on unfinished optimisations, share 0.43 / 0.39) Measure and decide the default. Arms on the 400 held-out instances (`bench/tuning/heldout.lst`), 300 s, with
       and without proof: today's default twice (the noise), the loop as it is, the loop with `BAGUETTE_PB_ONLY=on`.
