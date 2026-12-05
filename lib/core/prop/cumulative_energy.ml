@@ -105,14 +105,16 @@ module Lit = Baguette_proof.Lit
 module Encoding = Baguette_proof.Encoding
 open Cumulative
 
+(* [ef] by default since D-0322 section 6 (measured on the CDCL loop by D-0328's rule);
+   [tt] is the time-table alone, as before. *)
 type level = Timetable | Overload | Edge_finding
 
 let level =
   ref
     (match Sys.getenv_opt "BAGUETTE_CUMULATIVE" with
-    | None | Some "tt" -> Timetable
+    | Some "tt" -> Timetable
     | Some "overload" -> Overload
-    | Some "ef" -> Edge_finding
+    | None | Some "ef" -> Edge_finding
     | Some v ->
         Printf.eprintf "baguette: BAGUETTE_CUMULATIVE=%S is not a setting.\n%!" v;
         exit 2)
