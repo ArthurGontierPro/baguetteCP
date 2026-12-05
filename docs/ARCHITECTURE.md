@@ -129,9 +129,13 @@ lib/core/       Baguette_core
                             free search: its value first (BAGUETTE_OPT=phase), and LNS
                             neighbourhoods between restarts (lns), ended by a restart; no
                             proof rule. lns2 draws the prefix from the search annotation's
-                            variables, 30 conflicts a neighbourhood; BAGUETTE_DIAG=1 says how
-                            neighbourhoods end. lns2 is the DEFAULT since D-0312, `off` the
-                            search without the guide (M19-config-T7, D-0303, D-0307)
+                            variables, 30 conflicts a neighbourhood; lns3 opens them only once
+                            the free search stalls, with a decaying share. On the loop the
+                            prefix is decided again after a jump into it and a neighbourhood is
+                            exhausted when one of its literals is false (BAGUETTE_LNS_REPLACE).
+                            lns3 with that walk is the DEFAULT since D-0320 (lns2 since D-0312
+                            before), `off` the search without the guide; BAGUETTE_DIAG=1 says
+                            how neighbourhoods end (M19-config-T7, D-0303, D-0307, D-0320)
   probe.ml                  PROBING at the root (failed literals): each bound literal of a
                             small domain pushed on level 1 and propagated; a failure is a
                             failed one-decision node, its nogood filed at level 0 and its
@@ -180,6 +184,18 @@ lib/core/       Baguette_core
                             two RELAXATIONS: mznlib/fzn_diffn.mzn keeps std's pairs and adds
                             cumulative over order copies of x and of y (no module of its
                             own; the capacity rows are model rows, M18-coverage-T2, D-0213)
+                            [pb_row]: a push or an overload hands PB conflict analysis its
+                            capacity row with the tasks it does not lean on cleared
+                            (BAGUETTE_CUMULATIVE_ROW=cleared|raw|off|auto, D-0321; auto by
+                            default: the row reaches BAGUETTE_PB_ONLY's analysis only)
+    cumulative_energy.ml    THE PROPAGATOR THE SOLVER RUNS for cumulative: cumulative.ml's
+                            time-table, then the energy rules over a WINDOW (overload
+                            checking, time-table edge-finding), CHECKING;
+                            BAGUETTE_CUMULATIVE=tt|overload|ef, ef by default (D-0322 s6). One derivation: the sum of the window's
+                            capacity rows, each task's leftover literals resolved into guards
+                            by ladder chains and literal axioms, under the negated conclusion
+                            for a push; the propagator acts on that sum's own arithmetic
+                            (M25-gap-T3, D-0322)
     regular.ml              regular (DFA) through mznlib's baguette_regular, DOMAIN
                             consistent over the letters and (n+1)*Q STATE FLAGS (store
                             variables, so a dead state is a trail entry); every pruning one

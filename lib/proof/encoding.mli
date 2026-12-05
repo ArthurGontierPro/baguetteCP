@@ -282,6 +282,14 @@ val gt : t -> string -> int -> cond
 val lt : t -> string -> int -> cond
 val ne : t -> string -> int -> cond
 val retire_all_direct : t -> Writer.t -> unit
+
+val hole_atom_lit : string -> int -> int -> Lit.t
+(** BAGUETTE_HOLE_FACTS (M25-gap-T4, D-0325): the value literal [x_eq_a] ([a = b]) or the
+    interval literal [x_in_a_b] ([a < b]) of an order variable, defined in the .pbp at
+    level 0 the first time it is named, by three [red] lines (encoding.ml). Nothing while
+    the switch is at [bounds]. *)
+
+val ensure_hole_atom : ?run:bool -> t -> Writer.t -> string -> int -> int -> unit
 val atoms_closed : t -> bool
 val e2e_stats : t -> (int * int * int * int * int * int * int) option
 val reif_name : reif -> string
@@ -325,6 +333,7 @@ module For_tests : sig
   val rebaseline : unit -> unit
   val heap_estimate : unit -> int
   val heap_overrun : int -> int option
+  val heap_read_live : bool ref
   val resident_refuses : limit:int -> resident:int -> size:int -> cap:int option -> bool
   val words_per_direct_value : proof:bool -> int
   val words_per_row_literal : int

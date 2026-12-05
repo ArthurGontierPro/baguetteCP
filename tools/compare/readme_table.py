@@ -64,6 +64,16 @@ COMPLETE = ("OPT", "UNSAT", "SAT")
 MEMORY_MARK = "SERIES-CHECKER-MEMORY"
 
 
+def series_date(c, missing):
+    """The series' dates from series.conf: `2026-12-01/02` when it ended on another day than it started,
+    `2026-12-05` when it started and ended on the same day (D-0331), `missing` without `started=`."""
+    if not c.get("started"):
+        return missing
+    d = c["started"][:10]
+    e = c.get("ended", "")
+    return d + ("/" + e[8:10] if e and e[:10] != d else "")
+
+
 def fmt(n):
     return "{:,}".format(n).replace(",", " ")
 
@@ -354,7 +364,7 @@ def comparison_columns(tdir, c, search, comp_dir, globals_path):
     """The four columns of one search: baguette with proof, GCS, baguette --no-proof, Chuffed."""
     cc = comp_conf(comp_dir)
     arms = c["arms"]
-    date = (c.get("started", "")[:10] + ("/" + c["ended"][8:10] if c.get("ended") else "")) if c.get("started") else "?"
+    date = series_date(c, "?")
     cols = []
     for proof, comp in ((True, "gcs"), (False, "chuffed")):
         a = next((x for x in arms if x["proof"] == proof and arm_search(x, arms) == search), None)
@@ -499,7 +509,7 @@ def section(tdir, record, previous, notes, free_dir=None, fixed_dir=None, global
     data = {a["label"]: rows_of(tdir, a["label"]) for a in arms}
     tab, n, cols = outcome_table(c, data)
     L = ["## Performance on the MiniZinc Challenge", ""]
-    date = (c.get("started", "")[:10] + ("/" + c["ended"][8:10] if c.get("ended") else "")) if c.get("started") else ""
+    date = series_date(c, "")
     L.append("All sixteen editions of the MiniZinc Challenge (2011 to 2026, 1 600 instances, %s flattened), "
              "run with the Challenge's own settings: 1 200 s per instance, 16 GiB of memory, one thread, on an "
              "AMD EPYC 7643. An answer with a proof counts only when VeriPB verifies the proof. Measured on %s "

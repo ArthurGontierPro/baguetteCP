@@ -495,9 +495,20 @@ type t = {
   hi0 : int array;
   by_lo : int array;
   by_hi : int array;
+  (* D-0332: what each stage 1 push and Hall conflict read, for [pb_row]. *)
+  log : log;
 }
 
 and quiet = { q_lo : int array; q_hi : int array; mutable q_valid : bool }
+
+(* D-0332, THE LOG OF THE HALL PUSHES for [pb_row]: [at.(i)] is the interval and the
+   target of the stage 1 push that wrote trail entry [i], and [failed] the interval of the
+   Hall conflict this instance reported last, with the trail's length then. A slot is
+   overwritten by the next push landing at the same position, and [pb_row] checks the
+   entry against the record before using it ([valid_push]), so a stale slot, or one under a
+   stage 2 entry, is refused rather than read. [failed] is cleared at every call. *)
+and pushed = { p_a : int; p_b : int; p_y : int; p_lower : bool }
+and log = { mutable at : pushed option array; mutable failed : (int * int * int) option }
 
 (* One entry of [amo_memo]: the key of a build (the at-most-one it extends, or [no_prev]
    for a pair; the pair's first variable, or -1; the variable added; the value), the node
@@ -620,6 +631,7 @@ let make ?(cutoff = default_cutoff) ?(lemma_rows = []) ?value_amo ?(gate = true)
     hi0 = Array.make (Array.length terms) 0;
     by_lo = Array.init (Array.length terms) Fun.id;
     by_hi = Array.init (Array.length terms) Fun.id;
+    log = { at = [||]; failed = None };
   }
 
 let vars t = Array.to_list (Array.map (fun tm -> tm.x) t.terms)
@@ -1696,6 +1708,327 @@ let push_conflict store ~facts why =
   Store.deriving_ahead store (fun () ->
       Store.conflict store (Reason.because ~concludes:None (distinct_facts facts) why))
 
+(* ------------------------------ the Hall row for PB conflict analysis (D-0332)
+
+   WHAT IT IS. PB conflict analysis (lib/core/pb_analysis.ml) resolves ROWS. For an entry
+   of this instance it asks [pb_row] for one inequality that propagated the entry's literal
+   under the bounds in force just before it ("[falsified] is frozen AT THE PROPAGATION" in
+   that header); without one, under BAGUETTE_PB_ONLY it reads the clause of the entry's
+   facts, on which PB analysis is resolution. The Hall counting computes more than that
+   clause, and this section hands it over, for stage 1 (a Hall interval's push and its
+   pigeonhole conflict). Stage 2's value sets are not intervals and get no row.
+
+   THE ROW. For an interval V = [a, b] of k values and a set S of the scope's variables,
+   with L_x = ~x_ge_a (absent when a <= decl_lo(x)) and U_x = x_ge_(b+1) (absent when
+   b >= decl_hi(x)), so that L_x + U_x is 1 when x lies outside V and 0 inside it:
+
+     sum_{x in S} (L_x + U_x)  >=  |S| - k            "at most k of S lie in V"
+
+   It is a cardinality row, a clause only when |S| = k + 1. S is the scope's variables
+   whose declared domain meets V, minus those whose two literals are both UNASSIGNED just
+   before the entry (a STRADDLER: lo < a and hi > b). Under the bounds just before a push
+   of y the Hall set's literals are false, y's pivot is unassigned, a straddler would add
+   two to the slack where it can add one (cumulative's free task, D-0321 section 1), and
+   every other variable has exactly one literal not false; so the slack is exactly 0 and
+   the row propagates the pivot, which is what [Reduce]'s postcondition asks. At a Hall
+   conflict it is below 0. BAGUETTE_ALLDIFF_ROW=hall keeps only the Hall set and y (the
+   row is then the clause, over the interval's literals rather than the bounds the facts
+   name), for the measurement.
+
+   ITS DERIVATION, from lines that are on the page from the start of the proof and never
+   deleted (the direct encoding's at-least-one lines and channelling, the pairwise rows or
+   the per-value lines, the ladder rungs), so I-S4's discharge in pb_analysis.ml holds:
+
+     1. per variable x of P (every variable whose declared domain meets V), its
+        at-least-one line narrowed to V ([alo_over_grouped] over the WINDOW [a, b], the
+        same [excl] sums the Hall derivation makes, here at the interval's ends): it
+        carries (a - decl_lo) copies of L_x and (decl_hi - b) of U_x, and one division by
+        the larger count gives  L_x + U_x + sum_{v in V} x_eq_v >= 1;
+     2. per value v of V the at-most-one over P's holders of v ([amo]);
+     3. the sum cancels every x_eq_v and leaves the row over P with degree |P| - k';
+        k' = the values of V some variable of P holds, k for every Hall interval;
+     4. a variable of P outside S is CLEARED: its ladder chain x_ge_a + ~x_ge_(b+1) >= 1
+        (rungs a .. b), or one literal axiom where one of its literals is absent, removes
+        its terms and one unit of degree;
+     5. the pivot: the analysis may resolve on a weaker rung of y's ladder than the pushed
+        bound (y_ge_c for c <= b on a lower push), and the rungs between replace y's
+        literal by it, as cumulative's walk does.
+
+   NOTHING READ HERE COMES FROM A LIVE DOMAIN (I-X6). Which variables are straddlers is
+   asked of the trail, with the analysis's own predicate: a bound held before position
+   [at] iff it holds now and its supporting entry is below [at] ([held]). The interval and
+   the target are the push's own record ([log]). The derivation is deferred: built only
+   for a row that is learned, and only with a proof. *)
+
+(* BAGUETTE_ALLDIFF_ROW=scope|tight|hall|off|auto (D-0332). [scope] is the row above,
+   [tight] the same less every variable whose literal left open is TRUE before the entry
+   (it adds one to the slack and one to the degree, and only lengthens the learned row),
+   [hall] its Hall set and target only, [off] no row (the entry's clause, as before
+   D-0332). [auto] is [scope] for the analysis of BAGUETTE_PB_ONLY ([q_pb_only]) and [off]
+   for every other. [off] is the DEFAULT, by D-0332 section 6: measured under
+   BAGUETTE_PB_ONLY=on, [scope] and [tight] were both out by the rule written before the
+   runs. The default search learns the 1UIP clause and moves no byte under any setting. *)
+type row_setting = Scope | Tight | Hall_set | Row_off | Row_auto
+
+let row_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROW" with
+    | Some "scope" -> Scope
+    | Some "tight" -> Tight
+    | Some "hall" -> Hall_set
+    | Some "off" -> Row_off
+    | Some "auto" -> Row_auto
+    | None -> Row_off
+    | Some v ->
+        Printf.eprintf "baguette: BAGUETTE_ALLDIFF_ROW=%S is not a setting.\n%!" v;
+        exit 2)
+
+(* How many rows [pb_row] handed over (pushes, conflicts) and how many questions it
+   declined (no record, or a pivot the row does not reach). Read by the tests and printed
+   under BAGUETTE_DIAG=1; nothing in the solver reads them. *)
+let rows_pushes = ref 0
+let rows_conflicts = ref 0
+let rows_declined = ref 0
+
+let () =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with
+  | Some ("1" | "on") ->
+      at_exit (fun () ->
+          if !rows_pushes + !rows_conflicts + !rows_declined > 0 then
+            Printf.eprintf "diag: alldiff-rows pushes=%d conflicts=%d declined=%d\n%!"
+              !rows_pushes !rows_conflicts !rows_declined)
+  | _ -> ()
+
+let log_push t pos record =
+  let n = Array.length t.log.at in
+  if pos >= n then (
+    let grown = Array.make (Int.max 64 (2 * (pos + 1))) None in
+    Array.blit t.log.at 0 grown 0 n;
+    t.log.at <- grown);
+  t.log.at.(pos) <- Some record
+
+(* [lo(v) >= k] (resp. [hi(v) <= k]) held just before trail position [at]: it holds now
+   and the entry that established it is below [at], or none did (the declared domain).
+   [Pb_analysis.falsified_before]'s predicate, so the row's slack is the one the analysis
+   computes. *)
+let held store ~at v ~lower k =
+  let d = Store.get store v in
+  (if lower then Domain.lo d >= k else Domain.hi d <= k)
+  &&
+  let p = Store.var_support store v ~is_lower:lower ~value:k in
+  p = Store.no_support || p < at
+
+(* The entry at [pos] is the push [p] recorded: its variable, and a bound that was inside
+   the interval and is now past it. *)
+let valid_push t (e : Store.entry) p =
+  Var.equal e.Store.var t.terms.(p.p_y).x
+  &&
+  if p.p_lower then
+    let lo = Domain.lo e.Store.old in
+    p.p_a <= lo && lo <= p.p_b && Domain.lo e.Store.now > p.p_b
+  else
+    let hi = Domain.hi e.Store.old in
+    p.p_a <= hi && hi <= p.p_b && Domain.hi e.Store.now < p.p_a
+
+(* A term as a snapshot whose WINDOW is [a, b] clipped to its declared range: what
+   [alo_over_grouped] and [amo] read to narrow its at-least-one line to the interval. *)
+let window_snap tm ~a ~b =
+  {
+    s_var = tm.x;
+    s_name = tm.name;
+    s_dlo = tm.decl_lo;
+    s_dhi = tm.decl_hi;
+    s_lo = Int.max a tm.decl_lo;
+    s_hi = Int.min b tm.decl_hi;
+    s_lo_root = false;
+    s_hi_root = false;
+    s_holes = [];
+    s_rungs = tm.rungs;
+  }
+
+(* Step 1: L_x + U_x + sum_{v in [a, b]} x_eq_v >= 1. *)
+let alo_in t s =
+  let below = s.s_lo - s.s_dlo and above = s.s_dhi - s.s_hi in
+  if below = 0 && above = 0 then
+    model_row (cid_of "at-least-one" (Encoding.at_least_one_id t.enc s.s_name))
+  else
+    let line = alo_over_grouped t s ~keep:(fun _ -> false) in
+    let d = Int.max below above in
+    if d = 1 then line else Explanation.combine [ Explanation.term 1 line ] d
+
+let ladder_rung_row s u : Propagator.pb_row =
+  {
+    Propagator.r_terms =
+      [ (1, Lit.ge s.s_name u); (1, Lit.negate (Lit.ge s.s_name (u + 1))) ];
+    r_degree = 1;
+    r_cid = cid_of "ladder rung" (Lazy.force s.s_rungs u);
+    r_base = None;
+  }
+
+(* An id for the row over P, which is a derived line with none of its own: the oracle's key
+   for the premise, never cited by a [pol] (the derivation is [b_expl]). *)
+let hall_key t ~a ~b = -1 - (Hashtbl.hash (Var.to_int t.terms.(0).x, a, b) land 0xFFFFFF)
+
+let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
+  let setting =
+    match !row_setting with
+    | Row_auto -> if q.Propagator.q_pb_only then Scope else Row_off
+    | s -> s
+  in
+  let record =
+    if setting = Row_off || t.repeats then None
+    else if q.Propagator.q_at < 0 then
+      match t.log.failed with
+      | Some (len, a, b) when len = Store.trail_length store -> Some (a, b, None, len)
+      | _ -> None
+    else if q.Propagator.q_at >= Array.length t.log.at then None
+    else
+      match t.log.at.(q.Propagator.q_at) with
+      | Some p when valid_push t (Store.trail_entry store q.Propagator.q_at) p ->
+          Some (p.p_a, p.p_b, Some p, q.Propagator.q_at)
+      | _ -> None
+  in
+  let decline () =
+    incr rows_declined;
+    None
+  in
+  match record with
+  | None -> if setting = Row_off || t.repeats then None else decline ()
+  | Some (a, b, push, at) -> (
+      let y = match push with Some p -> p.p_y | None -> -1 in
+      (* P split into S (kept) and the cleared rest, in term order. *)
+      let kept = ref [] and cleared = ref [] in
+      Array.iteri
+        (fun i tm ->
+          if tm.decl_hi >= a && tm.decl_lo <= b then
+            let s = window_snap tm ~a ~b in
+            let has_l = a > tm.decl_lo and has_u = b < tm.decl_hi in
+            let open_l = has_l && not (held store ~at tm.x ~lower:true a) in
+            let open_u = has_u && not (held store ~at tm.x ~lower:false b) in
+            let keep =
+              i = y
+              ||
+              match setting with
+              | Hall_set -> (not open_l) && not open_u
+              | Tight ->
+                  (* the literal left open is unassigned, not true *)
+                  ((not open_l) && not open_u)
+                  || open_l <> open_u
+                     && not
+                          (if open_l then held store ~at tm.x ~lower:false (a - 1)
+                           else held store ~at tm.x ~lower:true (b + 1))
+              | Scope | Row_off | Row_auto -> not (open_l && open_u)
+            in
+            if keep then kept := (s, has_l, has_u) :: !kept
+            else cleared := (s, has_l, has_u) :: !cleared)
+        t.terms;
+      let kept = List.rev !kept and cleared = List.rev !cleared in
+      let p_all =
+        List.filter_map
+          (fun tm ->
+            if tm.decl_hi >= a && tm.decl_lo <= b then Some (window_snap tm ~a ~b)
+            else None)
+          (Array.to_list t.terms)
+      in
+      let holders v = List.filter (fun s -> s.s_dlo <= v && v <= s.s_dhi) p_all in
+      let k' = List.length (List.filter (fun v -> holders v <> []) (range a b)) in
+      let degree = List.length kept - k' in
+      (* Step 5: [Some w] answers the question, [w] the rungs that walk y's literal onto
+         the pivot and the literal that replaces it ([None]: the pivot is y's literal). *)
+      let walk =
+        match (push, q.Propagator.q_pivot) with
+        | None, _ | _, None -> Some None
+        | Some p, Some { Lit.v = Lit.Ge (nm, c); positive } ->
+            let ys = window_snap t.terms.(p.p_y) ~a ~b in
+            let e = Store.trail_entry store at in
+            if not (String.equal nm ys.s_name) then None
+            else if p.p_lower && positive then
+              if c = b + 1 then Some None
+              else if c > Domain.lo e.Store.old && c <= b then
+                Some (Some (ys, range c b, Lit.ge nm c))
+              else None
+            else if (not p.p_lower) && not positive then
+              if c = a then Some None
+              else if c > a && c <= Domain.hi e.Store.old then
+                Some (Some (ys, range a (c - 1), Lit.negate (Lit.ge nm c)))
+              else None
+            else None
+        | Some _, Some _ -> None
+      in
+      match walk with
+      | None -> decline ()
+      | Some _ when degree <= 0 -> decline ()
+      | Some walk ->
+          if push = None then incr rows_conflicts else incr rows_pushes;
+          let plain (s, has_l, has_u) =
+            (if has_l then [ (1, Lit.negate (Lit.ge s.s_name a)) ] else [])
+            @ if has_u then [ (1, Lit.ge s.s_name (b + 1)) ] else []
+          in
+          let walked ((s, has_l, has_u) as m) =
+            match (walk, push) with
+            | Some (ys, _, lit), Some p when String.equal s.s_name ys.s_name ->
+                if p.p_lower then
+                  (if has_l then [ (1, Lit.negate (Lit.ge s.s_name a)) ] else [])
+                  @ [ (1, lit) ]
+                else (1, lit) :: (if has_u then [ (1, Lit.ge s.s_name (b + 1)) ] else [])
+            | _ -> plain m
+          in
+          let walk_rungs =
+            match walk with
+            | Some (ys, us, _) -> List.map (fun u -> (ys, u)) us
+            | None -> []
+          in
+          let clear_rungs =
+            List.concat_map
+              (fun (s, has_l, has_u) ->
+                if has_l && has_u then List.map (fun u -> (s, u)) (range a b) else [])
+              cleared
+          in
+          let expl =
+            Explanation.deferred (fun () ->
+                Explanation.combine
+                  (List.map (fun s -> Explanation.term 1 (alo_in t s)) p_all
+                  @ List.concat_map
+                      (fun v ->
+                        match holders v with
+                        | [] -> []
+                        | [ s ] ->
+                            [ Explanation.weaken [ (1, Lit.negate (Lit.eq s.s_name v)) ] ]
+                        | ss -> [ Explanation.term 1 (amo t ss v) ])
+                      (range a b)
+                  @ List.filter_map
+                      (fun (s, has_l, has_u) ->
+                        if has_l && not has_u then
+                          Some (Explanation.weaken [ (1, Lit.ge s.s_name a) ])
+                        else if has_u && not has_l then
+                          Some
+                            (Explanation.weaken
+                               [ (1, Lit.negate (Lit.ge s.s_name (b + 1))) ])
+                        else None)
+                      cleared
+                  @ List.map (fun (s, u) -> rung s u) (clear_rungs @ walk_rungs))
+                  1)
+          in
+          let key = hall_key t ~a ~b in
+          let premises =
+            lazy
+              ({
+                 Propagator.r_terms =
+                   List.concat_map (fun s -> plain (s, a > s.s_dlo, b < s.s_dhi)) p_all;
+                 r_degree = List.length p_all - k';
+                 r_cid = key;
+                 r_base = None;
+               }
+              :: List.map (fun (s, u) -> ladder_rung_row s u) (clear_rungs @ walk_rungs))
+          in
+          Some
+            {
+              Propagator.r_terms = List.concat_map walked kept;
+              r_degree = degree;
+              r_cid = key;
+              r_base = Some { Propagator.b_expl = expl; b_premises = premises };
+            })
+
 (* ------------------------------------------------------------------- propagation *)
 
 exception Found of Store.conflict
@@ -1791,12 +2124,13 @@ let pass_scan t store ~lo0 ~hi0 =
        whose [s_hi <= b] the live bound can only undercut, so this test and the store's
        [Failed] agree. At the root the push runs and fails as before. *)
     let empties = if lower then bound > y.s_hi else bound < y.s_lo in
-    if empties && Store.level store > 0 then
+    if empties && Store.level store > 0 then (
+      t.log.failed <- Some (Store.trail_length store, a, b);
       raise
         (Found
            (push_conflict store
               ~facts:(remove_reason ~keep:(fun v -> a <= v && v <= b) halls y)
-              (prune_expl t ~a ~b ~halls ~y ~lower)));
+              (prune_expl t ~a ~b ~halls ~y ~lower))));
     let j =
       Reason.because
         ~concludes:
@@ -1821,6 +2155,9 @@ let pass_scan t store ~lo0 ~hi0 =
     | Store.Conflict c -> raise (Found c)
     | Store.Changed ->
         Propagator.count_deduction ();
+        log_push t
+          (Store.trail_length store - 1)
+          { p_a = a; p_b = b; p_y = yi; p_lower = lower };
         let d = Store.get store y.s_var in
         twins t yi (fun j ->
             dirty.(j) <- true;
@@ -2598,6 +2935,7 @@ let pair_count t store =
   Array.fold_left (fun acc tm -> acc + Domain.size (Store.get store tm.x)) 0 t.terms
 
 let propagate t store =
+  t.log.failed <- None;
   try
     let moved = stage_bounds t store ~moved:false in
     if (not moved) || pair_count t store <= t.cutoff then stage_regin t store;

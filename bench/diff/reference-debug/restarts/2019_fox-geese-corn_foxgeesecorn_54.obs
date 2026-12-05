@@ -11,53 +11,41 @@ out fox = array1d(1..3, [0, 0, 0]);
 out geese = array1d(1..3, [0, 0, 0]);
 out corn = array1d(1..3, [124, 0, 0]);
 out ----------
-out trips = 3;
-out objective = 847;
+out trips = 1;
+out objective = 890;
 out fox = array1d(1..3, [0, 0, 0]);
-out geese = array1d(1..3, [0, 0, 95]);
-out corn = array1d(1..3, [124, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1428;
-out fox = array1d(1..3, [0, 0, 83]);
-out geese = array1d(1..3, [0, 0, 95]);
-out corn = array1d(1..3, [124, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1498;
-out fox = array1d(1..3, [0, 0, 118]);
-out geese = array1d(1..3, [0, 0, 60]);
-out corn = array1d(1..3, [124, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1542;
-out fox = array1d(1..3, [0, 0, 118]);
-out geese = array1d(1..3, [95, 0, 0]);
-out corn = array1d(1..3, [83, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1665;
-out fox = array1d(1..3, [0, 0, 118]);
-out geese = array1d(1..3, [95, 0, 0]);
-out corn = array1d(1..3, [83, 0, 41]);
-out ----------
-out trips = 3;
-out objective = 1832;
-out fox = array1d(1..3, [0, 0, 117]);
 out geese = array1d(1..3, [178, 0, 0]);
-out corn = array1d(1..3, [0, 0, 41]);
+out corn = array1d(1..3, [0, 0, 0]);
+out ----------
+out trips = 1;
+out objective = 1126;
+out fox = array1d(1..3, [118, 0, 0]);
+out geese = array1d(1..3, [60, 0, 0]);
+out corn = array1d(1..3, [0, 0, 0]);
 out ----------
 out trips = 3;
-out objective = 1932;
-out fox = array1d(1..3, [0, 0, 117]);
-out geese = array1d(1..3, [178, 0, 20]);
-out corn = array1d(1..3, [0, 0, 41]);
+out objective = 1879;
+out fox = array1d(1..3, [118, 0, 0]);
+out geese = array1d(1..3, [60, 0, 152]);
+out corn = array1d(1..3, [0, 0, 0]);
 out ----------
 out trips = 3;
-out objective = 1962;
-out fox = array1d(1..3, [0, 0, 117]);
-out geese = array1d(1..3, [178, 0, 35]);
-out corn = array1d(1..3, [0, 0, 26]);
+out objective = 1882;
+out fox = array1d(1..3, [117, 0, 1]);
+out geese = array1d(1..3, [60, 0, 152]);
+out corn = array1d(1..3, [1, 0, 0]);
+out ----------
+out trips = 3;
+out objective = 1885;
+out fox = array1d(1..3, [117, 0, 1]);
+out geese = array1d(1..3, [59, 0, 153]);
+out corn = array1d(1..3, [2, 0, 0]);
+out ----------
+out trips = 3;
+out objective = 1957;
+out fox = array1d(1..3, [117, 0, 1]);
+out geese = array1d(1..3, [59, 0, 153]);
+out corn = array1d(1..3, [2, 0, 24]);
 out ----------
 search ladder/cls 24 cls
 search opb/lines 869 lines
@@ -67,100 +55,103 @@ search bits/vars 47 vars
 search bitsrows/lines 94 lines
 search choices/groups 0 groups
 search limit.nodes 1501
-search limit.decisions 996
-search limit.conflicts 541
-search limit.learned 541
-search limit.pb-learned 0
-search limit.db 541
+search limit.decisions 1101
+search limit.conflicts 451
+search limit.learned 449
+search limit.pb-learned 1
+search limit.db 450
 search limit.maxdepth 54
-search limit.incumbent 1962
-work limit.props 299147
-work limit.eff 63221
-work limit.contra 531
+search limit.incumbent 1957
+work limit.props 368278
+work limit.eff 81781
+work limit.contra 443
 search limit.at node
 search limit.signal none
 search nodes/nodes 1501 nodes
-search decisions/decs 996 decs
-search conflicts/nodes 541 nodes
+search decisions/decs 1101 decs
+search conflicts/nodes 451 nodes
 search maxdepth/levels 54 levels
 work exhausted/bool 0 bool 1 if
-search skipped/nodes 57 nodes
-search learned/cls 541 cls
-work later/asks 299752 asks
-work cites/memos 21298 memos
+search skipped/nodes 139 nodes
+search learned/cls 449 cls
+work later/asks 384758 asks
+work cites/memos 26374 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 541 added, 0 evicted, 541 swept, 0 live, 0 duplicate, 531 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:10,2:19,3:8,4:68,5:81,6:165,7:81,8:55,9:52,10:2
-search width 1:10,2:19,3:2,4:3,5:32,6:33,7:72,8:13,9:16,10:10,11:19,12:3,13:1,14:27,15:1,16:280
-search globals/units 10 units
-search glob-prune/prunes 11 prunes
-search glob-confl/confl 10 confl
-search cls-inst/inst 531 inst
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 450 added, 0 evicted, 450 swept, 0 live, 0 duplicate, 442 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:8,2:5,3:10,4:25,5:32,6:41,7:74,8:112,9:66,10:63,11:13
+search width 1:8,2:2,3:8,4:1,5:4,6:2,7:22,8:9,9:10,10:5,11:8,12:7,13:10,14:10,16:343
+search globals/units 8 units
+search glob-prune/prunes 13 prunes
+search glob-confl/confl 8 confl
+search cls-inst/inst 441 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 1200 prunes
-search pb-inst/inst 0 inst
+search cls-prune/prunes 1675 prunes
+search pb-inst/inst 1 inst
 search pb-inst-no/rows 0 rows
-search pb-prune/prunes 0 prunes
+search pb-prune/prunes 3 prunes
 search pb-confl/confl 0 confl
-search minimised/lits 0 lits
-search i-s4-cross/lines 6265 lines
-search pb-tried/confl 541 confl
-search pb-learned/rows 0 rows
-search pb-fallback/confl 541 confl
+search minimised/lits 3 lits
+search i-s4-cross/lines 7342 lines
+search pb-tried/confl 449 confl
+search pb-learned/rows 1 rows
+search pb-fallback/confl 448 confl
 search pb-why first fallback reason: no PB row for instance int_lin_le_reif
-work pb-whys/recd 64 recd 31 x
-search pb-steps/pivots 0 pivots
+work pb-whys/recd 64 recd 38 x
+search pb-steps/pivots 2 pivots
 search pb-convert/rows 0 rows
 search pb-stronger/rows 0 rows
-search pb-nondeg/rows 0 rows
+search pb-nondeg/rows 1 rows
 search pb-lifted/rows 0 rows
 search pb-rungs/rungs 0 rungs
-search lvl-cmp/confl 0 confl
+search lvl-cmp/confl 1 confl
 search lvl-same/confl 0 confl
 search lvl-narrow/confl 0 confl
 search lvl-wide/confl 0 confl
-search lvl-incomp/confl 0 confl
+search lvl-incomp/confl 1 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-search restarts/runs 9 runs
-search unexplored/nodes 429 nodes
+search lvl-why first disagreement: closure {10,9,8,7,4,3,2,1} vs pb {10,9,7,5} (pb asserts at 9)
+search restarts/runs 12 runs
+search unexplored/nodes 558 nodes
 search kept/levels 0 levels
-search phases/vals 26624 vals
-search phase-used/decs 296 decs
-search opt-phase/decs 79 decs
-search opt-lns/nbhds 29 nbhds
-work int_lin_le_reif/inst 70 inst 90.8 runs/node 20.05 eff/node
-work int_eq_reif/inst 69 inst 39.8 runs/node 8.49 eff/node
-work learned_clause/inst 531 inst 27.4 runs/node 0.80 eff/node
-work int_lin_le/inst 29 inst 17.2 runs/node 6.41 eff/node
-work bool_clause/inst 78 inst 11.3 runs/node 2.28 eff/node
-work array_bool_and/inst 140 inst 8.3 runs/node 2.36 eff/node
-work int_ne_reif/inst 16 inst 2.4 runs/node 0.81 eff/node
-work bool2int/inst 9 inst 1.0 runs/node 0.49 eff/node
-work array_int_element/inst 3 inst 0.7 runs/node 0.30 eff/node
-work int_le_reif/inst 6 inst 0.4 runs/node 0.12 eff/node
-work props/runs 299147 runs
-work eff/runs 63221 runs
-work contra/runs 531 runs
-work passes/snaps 9200 snaps
-work deductions/chgs 581 chgs
-work wakes/wakes 723914 wakes
-work masked/wakes 208 wakes
-work vetoed/wakes 13373 wakes
-work advised/wakes 313263 wakes
-work seeded/runs 67565 runs
-work skipped/slots 874332 slots
-search rup/lines 14679 lines
-search pol/lines 70989 lines
-search pol-tokens/tokens 752141 tokens
+search phases/vals 30034 vals
+search phase-used/decs 432 decs
+search opt-phase/decs 230 decs
+search opt-lns/nbhds 41 nbhds
+search opt-walk/walks 14 walks
+work int_lin_le_reif/inst 70 inst 114.1 runs/node 26.63 eff/node
+work int_eq_reif/inst 69 inst 52.3 runs/node 9.95 eff/node
+work int_lin_le/inst 29 inst 23.9 runs/node 8.86 eff/node
+work learned_clause/inst 441 inst 23.6 runs/node 1.12 eff/node
+work bool_clause/inst 78 inst 13.1 runs/node 2.46 eff/node
+work array_bool_and/inst 140 inst 10.4 runs/node 2.84 eff/node
+work int_ne_reif/inst 16 inst 2.9 runs/node 1.21 eff/node
+work learned_pb/inst 1 inst 1.9 runs/node 0.00 eff/node
+work bool2int/inst 9 inst 1.5 runs/node 0.80 eff/node
+work array_int_element/inst 3 inst 1.1 runs/node 0.45 eff/node
+work int_le_reif/inst 6 inst 0.5 runs/node 0.17 eff/node
+work props/runs 368278 runs
+work eff/runs 81781 runs
+work contra/runs 443 runs
+work passes/snaps 10300 snaps
+work deductions/chgs 689 chgs
+work wakes/wakes 931922 wakes
+work masked/wakes 28 wakes
+work vetoed/wakes 18393 wakes
+work advised/wakes 385253 wakes
+work seeded/runs 58973 runs
+work skipped/slots 844315 slots
+search rup/lines 16960 lines
+search pol/lines 88516 lines
+search pol-tokens/tokens 975786 tokens
 search pol-widest/tokens 22 tokens
-search atoms/atoms 6409 atoms
-search atomlinks/lines 12457 lines
-search bridges/lines 158 lines
+search atoms/atoms 5471 atoms
+search atomlinks/lines 10589 lines
+search bridges/lines 156 lines
 search boundlines/pairs 6 pairs
-search bitsprune/lines 58473 lines
-search bitsladder/lines 586 lines
-search bitsrup/lines 20 lines
-search atoms/prune/atoms 0.110 atoms
+search bitsprune/lines 77872 lines
+search bitsladder/lines 569 lines
+search bitsrup/lines 24 lines
+search atoms/prune/atoms 0.070 atoms
 opb c3a7f67439f10555398cf44bff80debd17ea45bfa77143bf6faf23ce08e7141d
-pbp a7099681d6febabd9fe9e6e1cd199ce36c71bf6d43e9a6f8d74a61113592efd9
+pbp e538fa5c34fd53c9822fa4ebcbca6eb30a4404b39da33e8b296434511bc20997

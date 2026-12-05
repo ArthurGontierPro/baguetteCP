@@ -1,0 +1,25 @@
+% cumulative hands its row to PB conflict analysis (M25-gap-T3 stage 1, D-0321). Two
+% groups of unit tasks of duration 2, the first tied to w and the second to z, share a
+% capacity of 3 and cannot overlap (2 + 3 > 3). z <= w and w + z != 2 leave no pair two
+% apart, so the model is refuted under search. At each node the three linear rows make
+% the second group compulsory together, the time-table finds a point overloaded by TWO
+% units, and the conflict's row (the capacity row of that point, degree 2 and more) is
+% what PB analysis resolves from under BAGUETTE_CUMULATIVE_ROW=cleared: the learned rows
+% have a degree above 1 with
+% coefficients below it, which no clause says. test/unit/test_learn.ml reads them.
+var 0..2: u1 :: output_var;
+var 0..2: u2 :: output_var;
+var 0..2: u3 :: output_var;
+var 0..2: u4 :: output_var;
+var 0..2: u5 :: output_var;
+var 0..2: w :: output_var;
+var 0..2: z :: output_var;
+constraint baguette_cumulative([u1,u2,u3,u4,u5],[2,2,2,2,2],[1,1,1,1,1],3);
+constraint int_lin_eq([1,-1],[u1,w],0);
+constraint int_lin_eq([1,-1],[u2,w],0);
+constraint int_lin_eq([1,-1],[u3,z],0);
+constraint int_lin_eq([1,-1],[u4,z],0);
+constraint int_lin_eq([1,-1],[u5,z],0);
+constraint int_lin_le([1,-1],[z,w],0);
+constraint int_lin_ne([1,1],[w,z],2);
+solve :: int_search([w,z], input_order, indomain_min, complete) satisfy;

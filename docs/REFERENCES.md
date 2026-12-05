@@ -240,11 +240,15 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0312 | 7 | BAGUETTE_OPT=lns2 is the default: an optimisation under the free search is guided by its incumbent, off restores the search before |
 | D-0313 | 12 | The proof of a SATISFIABLE answer is cut back to its solution at the conclusion; BAGUETTE_SAT_PROOF=full keeps every line |
 | D-0317 | 3 | M25-gap-T2 cycle 1, black-hole: table.ml reads a hole's reason once (string tables, K's reason through a hole cached with its remover's entry); the gap explained by a removed value not being a fact |
+| D-0322 | 2 | Energy reasoning for cumulative over the rows the model has: overload checking and time-table edge-finding as one window sum with guards, BAGUETTE_CUMULATIVE=tt\|overload\|ef (lib/core/prop/cumulative_energy.ml) |
+| D-0321 | 6 | Cumulative.pb_row: a time-table push hands PB conflict analysis its cleared capacity row (Propagator.pb_base, row_query), BAGUETTE_CUMULATIVE_ROW |
 | D-0315 | 22 | PB conflict analysis where it pays: one read of a row per elimination, the lift by prefix sums, BAGUETTE_PB_GATE, BAGUETTE_PB_BUDGET and BAGUETTE_PB_SLACK, off by default |
 | D-0314 | 9 | A reification of one order variable against a constant as clauses over the rungs of the comparison (the rung form), BAGUETTE_REIF_ROWS |
 | D-0328 | 0 | The search jumps back as far as the learned constraint allows (the CDCL loop as the free search's default); BAGUETTE_PB_ONLY, the PB quiet checks and watch sets |
 | D-0329 | 0 | [AUTONOME] The free search's strategies measured on the jump (restarts, alternation, BAGUETTE_JUMP_REUSE) |
 | D-0330 | 0 | [AUTONOME] The CDCL loop becomes the free search's default, with its cost on the incumbents stated |
+| D-0320 | 52 | [AUTONOME] The incumbent guide on the CDCL loop: lns3 with the walk (BAGUETTE_LNS_REPLACE, the prefix decided again after a jump) is the default; lns2 and off measured against it |
+| D-0334 | 5 | [AUTONOME] What fills the heap at the memory stops of the CDCL loop (the model, not the learned database), and BAGUETTE_HEAP_READ=live, the budget on the live data, the default by its rule |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 

@@ -1,0 +1,23 @@
+# bench/holes/accept.lst: the ACCEPTANCE set of M25-gap-T4 (D-0325). id, group, flattened file.
+# black-hole, open_stacks and nonogram are the three families D-0317, D-0318 and D-0319 traced to
+# the fold of a hole into its remover's facts; the eight `more` rows are instances of the gap
+# ledger (bench/gap/LEDGER.md) whose first cut is "more nodes" and whose models post all_different,
+# table, element, regular, inverse or member. The open_stacks files other than wbp_20_20_1 are
+# flattened by flatten.sh.
+2025_black-hole_layout_25	black-hole	/scratch/arthur/gap/fzn/bag/2025_black-hole_layout_25.fzn
+2013_black-hole_12	black-hole	/scratch/arthur/cycle/fzn/bag/2013_black-hole_12.fzn
+2013_black-hole_18	black-hole	/scratch/arthur/cycle/fzn/bag/2013_black-hole_18.fzn
+2015_open_stacks_wbp_20_20_1	open_stacks	/scratch/arthur/gap/fzn/bag/2015_open_stacks_wbp_20_20_1.fzn
+2015_open_stacks_problem_20_20_1	open_stacks	/scratch/arthur/holes/fzn/2015_open_stacks_problem_20_20_1.fzn
+2015_open_stacks_wbo_10_20_1	open_stacks	/scratch/arthur/holes/fzn/2015_open_stacks_wbo_10_20_1.fzn
+2011_nonogram_non_med_3	nonogram	/scratch/arthur/cycle/fzn/bag/2011_nonogram_non_med_3.fzn
+2011_nonogram_non_awful_1	nonogram	/scratch/arthur/cycle/fzn/bag/2011_nonogram_non_awful_1.fzn
+2026_nonogram_medium_05	nonogram	/scratch/arthur/gap/fzn/bag/2026_nonogram_medium_05.fzn
+2022_traveling-tppv_circ20fnonbal	more	/scratch/arthur/gap/fzn/bag/2022_traveling-tppv_circ20fnonbal.fzn
+2023_chessboard_chessboard4	more	/scratch/arthur/gap/fzn/bag/2023_chessboard_chessboard4.fzn
+2020_cable_tree_wiring_A031	more	/scratch/arthur/gap/fzn/bag/2020_cable_tree_wiring_A031.fzn
+2024_tiny-cvrp_easy_instance_04	more	/scratch/arthur/gap/fzn/bag/2024_tiny-cvrp_easy_instance_04.fzn
+2016_elitserien_handball7	more	/scratch/arthur/gap/fzn/bag/2016_elitserien_handball7.fzn
+2018_elitserien_handball15	more	/scratch/arthur/gap/fzn/bag/2018_elitserien_handball15.fzn
+2022_rotating-workforce-scheduling_rws-instance-e-25-s-7	more	/scratch/arthur/gap/fzn/bag/2022_rotating-workforce-scheduling_rws-instance-e-25-s-7.fzn
+2015_spot5_54	more	/scratch/arthur/gap/fzn/bag/2015_spot5_54.fzn

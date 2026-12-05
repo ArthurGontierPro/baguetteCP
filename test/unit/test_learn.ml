@@ -2521,6 +2521,168 @@ let test_d0315_lift_multipliers () =
        !full !empty !gapped)
     (!full > 0 && !empty > 0 && !gapped > 0)
 
+(* ------------------------------------------- D-0321: cumulative's row, end to end
+
+   [Cumulative.pb_row] hands PB conflict analysis the capacity row of a push or of an
+   overload, cleared of the tasks it does not lean on (lib/core/prop/cumulative.ml, "the
+   row of a push"). Two models, both refuted under search with the model's own order.
+
+   [cumul_src] is five unit tasks of duration 2 over four time points at capacity 2: ten
+   units of work for eight units of room, and nothing but the cumulative. Every conflict
+   is the cumulative's. The entailment oracle runs on every learned row against the
+   antecedents the analysis reports, which for a cleared row are the capacity row and the
+   ladder rungs of the clearing, so a wrong premise list or a wrong clearing shows here.
+
+   [cumul_two_src] is test/models/cumulative_pb_row_unsat.fzn: a point overloaded by two
+   units at once, whose learned rows have a degree above 1 and coefficients below it. *)
+let cumul_src =
+  "predicate baguette_cumulative(array [int] of var int: s,array [int] of int: d,array \
+   [int] of int: r,int: b);\n\
+   var 0..2: sa;\n\
+   var 0..2: sb;\n\
+   var 0..2: sc;\n\
+   var 0..2: sd;\n\
+   var 0..2: se;\n\
+   constraint baguette_cumulative([sa,sb,sc,sd,se],[2,2,2,2,2],[1,1,1,1,1],2);\n\
+   solve :: int_search([sa,sb,sc,sd,se], input_order, indomain_min, complete) satisfy;\n"
+
+let cumul_two_src =
+  "predicate baguette_cumulative(array [int] of var int: s,array [int] of int: d,array \
+   [int] of int: r,int: b);\n\
+   var 0..2: u1;\n\
+   var 0..2: u2;\n\
+   var 0..2: u3;\n\
+   var 0..2: u4;\n\
+   var 0..2: u5;\n\
+   var 0..2: w;\n\
+   var 0..2: z;\n\
+   constraint baguette_cumulative([u1,u2,u3,u4,u5],[2,2,2,2,2],[1,1,1,1,1],3);\n\
+   constraint int_lin_eq([1,-1],[u1,w],0);\n\
+   constraint int_lin_eq([1,-1],[u2,w],0);\n\
+   constraint int_lin_eq([1,-1],[u3,z],0);\n\
+   constraint int_lin_eq([1,-1],[u4,z],0);\n\
+   constraint int_lin_eq([1,-1],[u5,z],0);\n\
+   constraint int_lin_le([1,-1],[z,w],0);\n\
+   constraint int_lin_ne([1,1],[w,z],2);\n\
+   solve :: int_search([w,z], input_order, indomain_min, complete) satisfy;\n"
+
+let test_d0321_cumulative_rows () =
+  print_endline "\n-- D-0321: cumulative hands its capacity row to PB conflict analysis";
+  let module Cumulative = Baguette_core.Cumulative in
+  let no_cumulative_fallback r =
+    not
+      (List.exists
+         (fun f -> contains ~needle:"cumulative" f)
+         (Search.stats_pb_fallbacks r.r_stats))
+  in
+  (* The settings are made here, so the test says the same whatever the defaults are: the
+     row, and the time-table alone (the energy rules of D-0322, the default since its
+     section 6, refute these models with other conflicts). *)
+  let default = !Cumulative.row_setting in
+  let default_level = !Baguette_core.Cumulative_energy.level in
+  Baguette_core.Cumulative_energy.level := Baguette_core.Cumulative_energy.Timetable;
+  Cumulative.row_setting := Cumulative.Cleared;
+  (* The oracle below reads the premises of the cleared rows. *)
+  Pb.report_derived_premises := true;
+  let r, dir, opb, pbp = run ~annotated:true cumul_src in
+  let rows = Search.stats_pb_rows r.r_stats in
+  check "D-0321: the five-task model is refuted" (r.r_outcome = Search.Unsat);
+  check
+    (Printf.sprintf "D-0321: its conflicts are learned as rows (%d rows)"
+       (List.length rows))
+    (List.length rows >= 3);
+  check "D-0321: no fallback names the cumulative as a family without a row"
+    (no_cumulative_fallback r);
+  List.iteri (fun i t -> oracle_entails ~title:(Printf.sprintf "D-0321: row %d" i) t) rows;
+  expect_accepted ~title:"D-0321: the five-task model" ~dir ~opb ~pbp;
+  cleanup dir [ opb; pbp ];
+  (* The two measurement arms, on the same model: the bare capacity row counts every
+     task the conflict does not lean on twice in its slack and is not conflicting, and
+     with no row every analysis stops at the cumulative. *)
+  let learned_under setting =
+    Cumulative.row_setting := setting;
+    let r, dir, opb, pbp = run ~annotated:true cumul_src in
+    Cumulative.row_setting := Cumulative.Cleared;
+    expect_accepted ~title:"D-0321: the same model under a measurement arm" ~dir ~opb ~pbp;
+    cleanup dir [ opb; pbp ];
+    (List.length (Search.stats_pb_rows r.r_stats), r)
+  in
+  let raw, _ = learned_under Cumulative.Raw in
+  let off, r_off = learned_under Cumulative.No_row in
+  check
+    (Printf.sprintf
+       "D-0321: the bare capacity row learns fewer rows than the cleared one (%d < %d)"
+       raw (List.length rows))
+    (raw < List.length rows);
+  check "D-0321: with no row, nothing is learned as a row and the fallback says why"
+    (off = 0 && not (no_cumulative_fallback r_off));
+  (* The overload by two units. *)
+  let r, dir, opb, pbp = run ~annotated:true cumul_two_src in
+  let rows = Search.stats_pb_rows r.r_stats in
+  let above_clause =
+    List.filter
+      (fun t ->
+        let d = Learned.degree t.Pb.row in
+        d > 1
+        && List.exists
+             (fun (tm : Learned.term) -> tm.Learned.coeff < d)
+             (Learned.terms t.Pb.row))
+      rows
+  in
+  check "D-0321: the two-unit overload is refuted" (r.r_outcome = Search.Unsat);
+  check
+    (Printf.sprintf
+       "D-0321: it learns rows of degree above 1 with a coefficient below the degree (%d \
+        of %d)"
+       (List.length above_clause) (List.length rows))
+    (above_clause <> []);
+  expect_accepted ~title:"D-0321: the two-unit overload" ~dir ~opb ~pbp;
+  cleanup dir [ opb; pbp ];
+  Pb.report_derived_premises := false;
+  Baguette_core.Cumulative_energy.level := default_level;
+  Cumulative.row_setting := default
+
+(* D-0325: [Learn.to_intervals] restates a learned clause over interval literals under
+   BAGUETTE_HOLE_FACTS=intervals, and is the identity under every other setting. A run of
+   value literals of one variable becomes [x_in_a_b] at its members' highest level; the two
+   opposite order literals of one variable become the window [~x_in_a_b]; a lone value
+   literal and a variable with one bound stay as they are. *)
+let test_d0325_to_intervals () =
+  let saved = !Reason.hole_mode in
+  (* every variable citable, as a store built without an encoding has it (an earlier
+     test's [Justify.create] left its own encoding's test in place) *)
+  Reason.set_hole_citable (fun _ -> true);
+  let clause =
+    [
+      (Lit.eq "x" 3, 2);
+      (Lit.negate (Lit.ge "y" 4), 5);
+      (Lit.eq "x" 4, 3);
+      (Lit.ge "y" 8, 1);
+      (Lit.eq "x" 5, 1);
+      (Lit.eq "x" 9, 4);
+      (Lit.ge "z" 2, 6);
+    ]
+  in
+  Reason.hole_mode := Reason.Hole_values;
+  check "D-0325: to_intervals is the identity under values"
+    (Learn.to_intervals clause = clause);
+  Reason.hole_mode := Reason.Hole_intervals;
+  let got = Learn.to_intervals clause in
+  Reason.hole_mode := saved;
+  let want =
+    [
+      (Lit.within "x" 3 5, 3);
+      (Lit.negate (Lit.within "y" 4 7), 5);
+      (Lit.eq "x" 9, 4);
+      (Lit.ge "z" 2, 6);
+    ]
+  in
+  check "D-0325: a run, a window, a lone value and a lone bound, in first-member order"
+    (List.length got = List.length want
+    && List.for_all2 (fun (a, la) (b, lb) -> Lit.equal a b && la = lb) got want);
+  check "D-0325: the run literal renders as x_in_3_5"
+    (Lit.to_string (Lit.within "x" 3 5) = "x_in_3_5")
+
 let () =
   test_minimise_pure ();
   test_minimise_matches_reference ();
@@ -2557,6 +2719,8 @@ let () =
   test_d0315_reduce_postcondition ();
   test_d0315_gate_budget_slack ();
   test_d0315_lift_multipliers ();
+  test_d0321_cumulative_rows ();
+  test_d0325_to_intervals ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

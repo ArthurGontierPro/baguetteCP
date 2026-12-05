@@ -1072,9 +1072,166 @@ let test_wake_index_random () =
   check "D-0300: the draw reaches declines only the slack counter makes, and pops"
     (!slack_only_no > 100 && !pops > 100 && !new_no > 100)
 
+(* ---------------------------------------------------------------------------
+   D-0333: BAGUETTE_PB_WAKE=watch's GROUP watch ([Pb.watch_of], [Pb.watch_advisor],
+   [Pb.Learned_pb_watch]). Random rows over ladders of both polarities (so groups of
+   several rungs, and one-term groups), random levels of one to four pushes, pops of one or
+   more levels, pushes at the level a pop lands on (a backjump's asserted literal), as the
+   engine sees them: a push is asked only when its slot is watched ([watch_hi] for an
+   upper-bound move, [watch_lo] for a lower one); a yes runs the row (then its own pushes
+   are asked as well); when every ask of a call declined, a run of the bare row must change
+   nothing (I-P7, the engine's [check_declined] read literally). After every run the
+   choice meets its postcondition ([Pb.watch_ok]). A row whose sums may overflow is drawn
+   now and then (every group whole). *)
+let test_group_watch_random () =
+  print_endline "\n-- D-0333: the group watch of a learned row on random rows";
+  let boxes = [ ("x", (0, 7)); ("y", (0, 7)); ("z", (0, 3)); ("u", (0, 1)) ] in
+  let decl = decl_of boxes in
+  let rng = Random.State.make [| 0x0333 |] in
+  let sound = ref true and post = ref true in
+  let asks = ref 0 and declined = ref 0 and unasked = ref 0 and calls_idle = ref 0 in
+  let runs = ref 0 and pops = ref 0 and case_a = ref 0 and case_b = ref 0 in
+  let whole = ref 0 and grouped = ref 0 in
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  for _ = 1 to 2500 do
+    let n = 2 + Random.State.int rng 14 in
+    let big = Random.State.int rng 40 = 0 in
+    let raw =
+      List.init n (fun _ ->
+          let nm, (lo, hi) = List.nth boxes (Random.State.int rng 4) in
+          let k = lo + 1 + Random.State.int rng (hi - lo) in
+          let l = if Random.State.bool rng then Lit.ge nm k else Lit.le nm (k - 1) in
+          ((if big then max_int / 3 else 1 + Random.State.int rng 4), l))
+    in
+    let total = List.fold_left (fun s (c, _) -> if big then s + 4 else s + c) 0 raw in
+    let degree = 1 + Random.State.int rng (Int.max 1 (2 * total / 3)) in
+    let store = store_of boxes in
+    match Pb.of_terms store ~decl ~degree raw with
+    | None -> ()
+    | Some row -> (
+        (* A partial sum of a row whose sums do not fit raises (M1-T23's cap), as it does
+           under the default wake; such a trial ends there. *)
+        try
+          let s = Pb.watch_of row in
+          let adv = Pb.watch_advisor s in
+          let watched slot = Array.exists (fun w -> w = slot) s.Pb.wslots in
+          let bounds () = List.init 4 (fun i -> Store.get store (Var.of_int i)) in
+          (* The engine's asks for the bounds that moved between [before] and now. *)
+          let ask_moved before =
+            List.fold_left
+              (fun (any, all_no) (i, (d0 : Domain.t)) ->
+                let v = Var.of_int i in
+                let d = Store.get store v in
+                let ask slot moved =
+                  if not moved then (any, all_no)
+                  else if not (watched slot) then (
+                    incr unasked;
+                    (true, all_no))
+                  else (
+                    incr asks;
+                    if adv.Propagator.ask store v then (true, false)
+                    else (
+                      incr declined;
+                      (true, all_no)))
+                in
+                let any, all_no =
+                  ask (Propagator.watch_hi v) (Domain.hi d < Domain.hi d0)
+                in
+                let any', all_no' =
+                  ask (Propagator.watch_lo v) (Domain.lo d > Domain.lo d0)
+                in
+                (any || any', all_no && all_no'))
+              (false, true)
+              (List.mapi (fun i d -> (i, d)) before)
+          in
+          let idle () =
+            let before = Store.trail_length store in
+            match Pb.propagate row store with
+            | Propagator.Fixpoint -> Store.trail_length store = before
+            | Propagator.Conflict _ -> false
+          in
+          (* A call: the asks of what moved since [before]; a yes runs the row, whose own
+             pushes are asked in turn. [false] when it ended in a conflict. *)
+          let rec call before =
+            let _, all_no = ask_moved before in
+            if all_no then (
+              incr calls_idle;
+              if not (idle ()) then sound := false;
+              true)
+            else (
+              incr runs;
+              let b = bounds () in
+              let r = Pb.Learned_pb_watch.propagate s store in
+              if not (Pb.watch_ok s store) then post := false;
+              (match s.Pb.wcase with 1 -> incr case_a | 2 -> incr case_b | _ -> ());
+              match r with
+              | Propagator.Fixpoint -> call b
+              | Propagator.Conflict _ -> false)
+          in
+          incr runs;
+          let first = Pb.Learned_pb_watch.propagate s store in
+          if not (Pb.watch_ok s store) then post := false;
+          if big then incr whole;
+          if (Pb.layout row).Pb.groups <> None then incr grouped;
+          let alive = ref (first = Propagator.Fixpoint) and step = ref 0 in
+          let push_one () =
+            let i = Random.State.int rng 4 in
+            let v = Var.of_int i in
+            let d = Store.get store v in
+            let lo = Domain.lo d and hi = Domain.hi d in
+            if lo < hi then
+              let nm = fst (List.nth boxes i) in
+              let c = lo + Random.State.int rng (hi - lo) in
+              if Random.State.bool rng then
+                ignore (Store.set_hi store v c (decide (Lit.le nm c)))
+              else ignore (Store.set_lo store v (c + 1) (decide (Lit.ge nm (c + 1))))
+          in
+          let conflict = ref (not !alive) in
+          alive := true;
+          while !alive && !step < 24 do
+            incr step;
+            if !conflict || (Store.level store > 0 && Random.State.int rng 4 = 0) then
+              if Store.level store = 0 then alive := false
+              else (
+                incr pops;
+                let k = 1 + Random.State.int rng (Store.level store) in
+                for _ = 1 to k do
+                  Store.backtrack store
+                done;
+                conflict := false;
+                if Random.State.bool rng then (
+                  let b = bounds () in
+                  push_one ();
+                  conflict := not (call b)))
+            else (
+              Store.new_level store;
+              let b = bounds () in
+              push_one ();
+              for _ = 1 to Random.State.int rng 4 do
+                push_one ()
+              done;
+              conflict := not (call b))
+          done
+        with Baguette_core.Checked.Overflow _ -> ())
+  done;
+  check "D-0333: when every ask of a call declined, a run changes nothing (I-P7)" !sound;
+  check "D-0333: every choice meets its postcondition" !post;
+  Printf.printf
+    "     %d asks, %d declined, %d moves on unwatched slots, %d idle calls, %d runs (%d \
+     choices in case a, %d in b), %d pops, %d grouped rows, %d whole\n"
+    !asks !declined !unasked !calls_idle !runs !case_a !case_b !pops !grouped !whole;
+  check
+    "D-0333: the draw reaches declines, unwatched moves, both cases, pops and grouped \
+     rows"
+    (!declined > 300 && !unasked > 300 && !case_a > 300 && !case_b > 300 && !pops > 300
+   && !grouped > 300 && !whole > 10)
+
 let () =
   test_since_wake ();
   test_wake_index_random ();
+  test_group_watch_random ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();

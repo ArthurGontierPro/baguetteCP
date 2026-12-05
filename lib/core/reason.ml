@@ -95,8 +95,11 @@ module Lit = Baguette_proof.Lit
    direction, which is what decides whether the fact has a literal at all. *)
 type fact =
   | At_least of { name : string; value : int; decl : int } (* x >= value *)
-  | At_most of { name : string; value : int; decl : int }
-(* x <= value *)
+  | At_most of { name : string; value : int; decl : int } (* x <= value *)
+  | Differs of { name : string; value : int }
+(* x <> value, where [value] was an INTERIOR HOLE of x when the fact was read. Built only
+   when BAGUETTE_HOLE_FACTS is not [bounds] (M25-gap-T4, D-0325); see "A removed value as
+   a fact" below. *)
 
 (* A reason is the facts, in the order the propagator read them. Order is preserved
    through [lits] and no duplicate is dropped: what a trace line's tail contains, and in
@@ -171,6 +174,76 @@ let bound_for_coeff ~coeff ~name ~decl_lo ~decl_hi value =
   if coeff >= 0 then at_least ~name ~decl:decl_lo value
   else at_most ~name ~decl:decl_hi value
 
+(* ---------------------------------------------------------------------------
+   A removed value as a fact (M25-gap-T4, D-0325), behind BAGUETTE_HOLE_FACTS
+   ---------------------------------------------------------------------------
+
+   With the switch at [bounds] (the default) nothing below is ever built and every reason
+   is the bound facts above: a propagator that reads an interior hole cites the facts of
+   the entry that removed it (its REMOVER), recursively, and conflict analysis folds a
+   settled-over hole the same way (lib/core/analysis.ml, "Holes"). D-0317 and D-0318
+   measured what that costs on black-hole and open_stacks: the reasons become the
+   transitive closure of their causes and the learned clauses name the decisions.
+
+   The other settings let a reason state the removed value itself, [Differs] (`x <> v`),
+   whose literal is the value literal [~x_eq_v] (Chuffed's `x != v`). A hole is then a
+   node of the implication graph located at its remover, and 1UIP keeps it as one literal
+   when the remover sits below the conflict level.
+
+     [bounds]     today's reasons, byte for byte.
+     [census]     the propagators state [Differs], and conflict analysis replaces each one
+                  by its remover's facts before it does anything else, so the learned clause
+                  is the one [bounds] learns; under BAGUETTE_DIAG=1 every conflict also
+                  measures what the other two languages would have learned (the census of
+                  D-0325 section 2).
+     [values]     [Differs] is a node and stays one in the learned clause.
+     [intervals]  as [values] for the reasons and the walk; the learned clause is then
+                  restated over interval literals `x_in_a_b`, a run of value literals
+                  of one variable as one literal and two opposite bounds of one variable
+                  as the window `~x_in_a_b` (lib/core/learn.ml's [to_intervals], the
+                  interval variant of D-0325). A reason never states an interval.
+
+   A variable on the BITS encoding has no ladder in the .opb to define [x_eq_v] over
+   (lib/proof/encoding.ml), so it never gets a [Differs]: [cite_hole] answers [false] for
+   it and its holes are folded as under [bounds]. Every family that reads holes holds its
+   scope on the order encoding (lib/flatzinc/compile.ml's [held_families]), so this only
+   reaches a hole an [int_ne] punched in a bits variable and a bound settled over. *)
+type hole_mode = Hole_bounds | Hole_census | Hole_values | Hole_intervals
+
+let hole_mode_name = function
+  | Hole_bounds -> "bounds"
+  | Hole_census -> "census"
+  | Hole_values -> "values"
+  | Hole_intervals -> "intervals"
+
+(* Read once. Anything else FAILS, the discipline of BAGUETTE_MINIMISE. *)
+let hole_mode =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_HOLE_FACTS" with
+    | None | Some "" | Some "bounds" -> Hole_bounds
+    | Some "census" -> Hole_census
+    | Some "values" -> Hole_values
+    | Some "intervals" -> Hole_intervals
+    | Some v ->
+        prerr_endline
+          (Printf.sprintf
+             "baguette: BAGUETTE_HOLE_FACTS=%S is not a setting. Use bounds, census, \
+              values or intervals."
+             v);
+        exit 2)
+
+(* Which variables may carry a [Differs]: not a bits one. Set by [Justify.create] from the
+   encoding; a store built without one (a unit test) cites every variable. *)
+let hole_citable : (string -> bool) ref = ref (fun _ -> true)
+let set_hole_citable f = hole_citable := f
+
+(* Does a reason state the hole [v] of [name] as [Differs]? The one test every producer
+   asks, so that the switch is read in one place. *)
+let cite_hole name =
+  (match !hole_mode with Hole_bounds -> false | _ -> true) && !hole_citable name
+
+let differs ~name value = Differs { name; value }
+
 (* --------------------------------------------------------------- materialisation *)
 
 (* THE one place a reason becomes literals.
@@ -183,6 +256,7 @@ let lit_of_fact = function
       if value > decl then Some (Lit.ge name value) else None
   | At_most { name; value; decl } ->
       if value < decl then Some (Lit.le name value) else None
+  | Differs { name; value } -> Some (Lit.ne name value)
 
 let lits_of_facts (l : fact list) = List.filter_map lit_of_fact l
 let lits r = lits_of_facts (facts r)
@@ -202,7 +276,10 @@ let owners r =
   let seen = Hashtbl.create 8 in
   List.filter_map
     (fun f ->
-      let n = match f with At_least { name; _ } | At_most { name; _ } -> name in
+      let n =
+        match f with
+        | At_least { name; _ } | At_most { name; _ } | Differs { name; _ } -> name
+      in
       if Hashtbl.mem seen n then None
       else (
         Hashtbl.add seen n ();
@@ -212,19 +289,38 @@ let owners r =
 (* Per-fact accessors, for the agreement check: which variable, and which of its two
    bounds. Kept here rather than pattern-matched at the call site so that a third
    direction, if one is ever added, is a compile error in one place. *)
-let fact_owner = function At_least { name; _ } | At_most { name; _ } -> name
-let fact_is_lower = function At_least _ -> true | At_most _ -> false
+let fact_owner = function
+  | At_least { name; _ } | At_most { name; _ } | Differs { name; _ } -> name
+
+(* Whether the fact is a BOUND ([At_least] or [At_most]). The two accessors below are
+   about a bound and refuse a removed value: a caller that may meet one (only under
+   BAGUETTE_HOLE_FACTS, D-0325) asks this first, so that a reader written for bounds alone
+   fails loudly instead of reading a hole as a bound. *)
+let is_bound = function At_least _ | At_most _ -> true | Differs _ -> false
+
+let fact_is_lower = function
+  | At_least _ -> true
+  | At_most _ -> false
+  | Differs _ ->
+      invalid_arg "Reason.fact_is_lower: a removed value is not a bound (D-0325)"
 
 (* The value the fact freezes. The conclusion check in [Store.apply] reads it, the one
    consumer that compares a fact against a *number* rather than only asking which
-   variable and which direction it is about (M2-L0). *)
-let fact_value = function At_least { value; _ } | At_most { value; _ } -> value
+   variable and which direction it is about (M2-L0). For a removed value it is the value
+   removed. *)
+let fact_value = function
+  | At_least { value; _ } | At_most { value; _ } | Differs { value; _ } -> value
+
+(* A small integer per kind, for the tables that key a fact (table.ml's, element.ml's):
+   0 a lower bound, 1 an upper bound, 2 a removed value. *)
+let fact_kind = function At_least _ -> 0 | At_most _ -> 1 | Differs _ -> 2
 
 let fact_to_string = function
   | At_least { name; value; decl } ->
       Printf.sprintf "%s>=%d%s" name value (if value > decl then "" else "[decl]")
   | At_most { name; value; decl } ->
       Printf.sprintf "%s<=%d%s" name value (if value < decl then "" else "[decl]")
+  | Differs { name; value } -> Printf.sprintf "%s!=%d" name value
 
 let to_string_facts (t : fact list) =
   match t with [] -> "-" | _ -> String.concat " " (List.map fact_to_string t)

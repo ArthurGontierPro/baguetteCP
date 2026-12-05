@@ -683,3 +683,359 @@ module Learned_clause = struct
       rewatch store t;
       r
 end
+
+(* ---------------------------------------------------------------------------
+   A learned clause that names a REMOVED VALUE or an INTERVAL (M25-gap-T4, D-0325)
+   ---------------------------------------------------------------------------
+
+   Under BAGUETTE_HOLE_FACTS=values or intervals a 1UIP clause may hold, beside order
+   literals, a VALUE literal [x_eq_v] (the negation of a reason's fact `x <> v`), and
+   under [intervals] an INTERVAL literal [x_in_a_b] (a run of value literals of one
+   variable, merged by lib/core/learn.ml) or its negation [~x_in_a_b] (a WINDOW, two
+   opposite bounds of one variable, `x < a \/ x > b`, merged the same way; [~x_eq_v]
+   when a = b). [Pb] reads order literals only ([Pb.atom_of] declines an [Eq]), so such
+   a clause is propagated here instead, by a plain two-watched-literal scheme over LIVE
+   domains:
+
+     - a literal's status ([status_of]): [x_eq_v] true when x is fixed at v, false when v
+       has left the domain; [x_in_a_b] true when the domain lies inside a..b, false when
+       it holds no value of a..b; a negation swaps the two; an order literal as
+       [Pb.status] reads it;
+     - a false literal's FACTS, the reason of a forcing ([falsity_facts]): for an order
+       literal the weakest bound past it; for [x_eq_v] or [x_in_a_b] the bounds that
+       exclude part of v or a..b and one [Reason.Differs] per interior hole of the rest
+       (the language of [values], so that conflict analysis walks one language under
+       both settings); for [~x_eq_v] or [~x_in_a_b] the two bounds x >= a and x <= b;
+     - forcing ([force]): [x_eq_v] FIXES x at v; [x_in_a_b] moves each bound that lies
+       outside a..b; [~x_eq_v] and [~x_in_a_b] remove v or a..b, as a bound move when
+       the range touches a bound (with that bound as one more fact: x >= a and
+       ~x_in_a_b give x >= b + 1) and as interior holes otherwise (one entry,
+       [Store.remove_interior]);
+     - the justification is the clause itself, as [Pb]'s at degree 1: every other literal
+       is false, so the clause on the page is the `rup` that unit-propagates the claim
+       through the literals' definitions ([Encoding.ensure_hole_atom], whose lemmas tie
+       a run literal to its value literals both ways).
+
+   The watches follow [Learned_clause]'s rule (its [rewatch]), so that I-P7 holds through
+   a backtrack: two non-false literals when there are two; with one, it and the
+   LATEST-falsified other literal; with none, the two latest-falsified. A literal's
+   falsifying position is where its last value left the domain ([Store.remover], which
+   answers for a bound move as for a hole) or where the second bound crossed into the
+   window. Watches are [watch_any]: a hole moves no bound. Every run scans the clause
+   once (no quiet path, no directional watch): the prototype's cost, measured in D-0325.
+   Built only under the switch; [bounds] never makes one. *)
+module Value_clause = struct
+  type kind = K_ge | K_eq | K_in
+
+  type t = {
+    n : int;
+    lits : Lit.t array;
+    xs : Var.t array;
+    names : string array;
+    kinds : kind array;
+    a : int array; (* the threshold of an order literal, v of x_eq_v, a of x_in_a_b *)
+    b : int array; (* b of x_in_a_b, else [a] *)
+    pos : bool array;
+    dlo : int array;
+    dhi : int array;
+    expl : Explanation.t;
+    mutable w1 : int;
+    mutable w2 : int;
+  }
+
+  let name = "learned_value_clause"
+
+  (* CHECKING, and not [Learned_clause]'s BOUNDS, for two reasons. An interior hole
+     falsifies a value literal, and the engine does not wake a BOUNDS instance on a hole
+     (its trigger mask, lib/core/engine.ml): declared BOUNDS, the clause missed the hole
+     that made it unit, which BAGUETTE_DEBUG's seed check caught on argsort_opt. And unit
+     propagation over value literals is not domain consistency when two open literals
+     share a variable (x_eq_3 \/ x_eq_5 keeps 4), so no stronger level is claimed. *)
+  let consistency = Propagator.Checking
+
+  (* Does a learned clause need this propagator rather than [Learned_clause]? *)
+  let needed (ls : Lit.t list) =
+    List.exists (fun (l : Lit.t) -> match l.Lit.v with Lit.Eq _ -> true | _ -> false) ls
+
+  (* A literal's variable, kind and range: (x, kind, a, b). [None] for a bit. *)
+  let parse (l : Lit.t) =
+    match l.Lit.v with
+    | Lit.Ge (nm, k) -> Some (nm, K_ge, k, k)
+    | Lit.Eq (owner, v) -> (
+        match Lit.interval_parts owner with
+        | None -> Some (owner, K_eq, v, v)
+        | Some (nm, a) -> Some (nm, K_in, a, v))
+    | Lit.Bit _ -> None
+
+  let make store ~(decl : string -> (int * int) option) (ls : Lit.t list) : t option =
+    let arr = Array.of_list ls in
+    let n = Array.length arr in
+    let parsed = Array.map parse arr in
+    let ok =
+      Array.for_all
+        (function
+          | None -> false
+          | Some (nm, _, _, _) ->
+              Option.is_some (Store.var_named store nm) && decl nm <> None)
+        parsed
+    in
+    if n = 0 || not ok then None
+    else
+      let get i = Option.get parsed.(i) in
+      let nm i = match get i with x, _, _, _ -> x in
+      Some
+        {
+          n;
+          lits = arr;
+          xs = Array.init n (fun i -> Option.get (Store.var_named store (nm i)));
+          names = Array.init n nm;
+          kinds = Array.init n (fun i -> match get i with _, k, _, _ -> k);
+          a = Array.init n (fun i -> match get i with _, _, a, _ -> a);
+          b = Array.init n (fun i -> match get i with _, _, _, b -> b);
+          pos = Array.map (fun (l : Lit.t) -> l.Lit.positive) arr;
+          dlo = Array.init n (fun i -> fst (Option.get (decl (nm i))));
+          dhi = Array.init n (fun i -> snd (Option.get (decl (nm i))));
+          expl = Explanation.clause ls;
+          w1 = 0;
+          w2 = (if n > 1 then 1 else 0);
+        }
+
+  let vars t =
+    let seen = Hashtbl.create t.n in
+    Array.fold_right
+      (fun x acc ->
+        if Hashtbl.mem seen (Var.to_int x) then acc
+        else (
+          Hashtbl.replace seen (Var.to_int x) ();
+          x :: acc))
+      t.xs []
+
+  let literals t = Array.to_list t.lits
+
+  (* Does [d] hold a value of [a, b]? Stops at the first one, so it costs the holes it
+     steps over. *)
+  let any_in d a b =
+    let hi = Int.min b (Domain.hi d) in
+    let rec go v = v <= hi && (Domain.mem d v || go (v + 1)) in
+    go (Int.max a (Domain.lo d))
+
+  (* 1 true, -1 false, 0 open: a literal of kind [k] over [a, b] against [d]. *)
+  let status_in d k ~positive a b =
+    let lo = Domain.lo d and hi = Domain.hi d in
+    let holds, fails =
+      match k with
+      | K_ge -> (lo >= a, hi < a)
+      | K_eq -> (lo = a && hi = a, not (Domain.mem d a))
+      | K_in -> (a <= lo && hi <= b, not (any_in d a b))
+    in
+    let holds, fails = if positive then (holds, fails) else (fails, holds) in
+    if holds then 1 else if fails then -1 else 0
+
+  (* [status_in] for any literal, against the store: [Search.lit_status]'s answer for a
+     value or interval literal ([Lit.Eq]). 0 for a name the store does not know. *)
+  let status_of store (l : Lit.t) =
+    match parse l with
+    | None -> 0
+    | Some (nm, k, a, b) -> (
+        match Store.var_named store nm with
+        | None -> 0
+        | Some x -> status_in (Store.get store x) k ~positive:l.Lit.positive a b)
+
+  (* Literal [i] against the store: 1 true, -1 false, 0 open. An int and not a variant,
+     so that the hot comparisons are integer ones (the first draft's [status ... = Unsat]
+     went through the polymorphic compare). *)
+  let st store t i =
+    status_in (Store.get store t.xs.(i)) t.kinds.(i) ~positive:t.pos.(i) t.a.(i) t.b.(i)
+
+  let is_false store t i = st store t i < 0
+
+  (* The facts that make literal [i], which is false, false. See the header. *)
+  let falsity_facts store t i =
+    let name = t.names.(i) and dl = t.dlo.(i) and dh = t.dhi.(i) in
+    let a = t.a.(i) and b = t.b.(i) in
+    match (t.kinds.(i), t.pos.(i)) with
+    | K_ge, true -> [ Reason.at_most ~name ~decl:dh (a - 1) ]
+    | K_ge, false -> [ Reason.at_least ~name ~decl:dl a ]
+    | (K_eq | K_in), true ->
+        let d = Store.get store t.xs.(i) in
+        let lo = Domain.lo d and hi = Domain.hi d in
+        if lo > b then [ Reason.at_least ~name ~decl:dl (b + 1) ]
+        else if hi < a then [ Reason.at_most ~name ~decl:dh (a - 1) ]
+        else
+          (* a..b meets [lo, hi], and every value of the meet is an interior hole *)
+          let below = if lo > a then [ Reason.at_least ~name ~decl:dl lo ] else [] in
+          let above = if hi < b then [ Reason.at_most ~name ~decl:dh hi ] else [] in
+          let holes = ref [] in
+          for v = Int.min b hi downto Int.max a lo do
+            holes := Reason.differs ~name v :: !holes
+          done;
+          below @ above @ !holes
+    | (K_eq | K_in), false ->
+        [ Reason.at_least ~name ~decl:dl a; Reason.at_most ~name ~decl:dh b ]
+
+  (* The trail position at which literal [i], which is false, became false. *)
+  let falsified_pos store t i =
+    let x = t.xs.(i) and a = t.a.(i) and b = t.b.(i) in
+    let removed v =
+      match Store.remover store ~before:(Store.trail_length store) ~var:x v with
+      | Some e -> e.Store.pos
+      | None -> Store.no_support
+    in
+    match (t.kinds.(i), t.pos.(i)) with
+    | K_ge, true -> Store.hi_below store x a
+    | K_ge, false -> Store.lo_at_least store x a
+    | K_eq, true -> removed a
+    | K_in, true ->
+        let r = ref Store.no_support in
+        for v = a to b do
+          r := Int.max !r (removed v)
+        done;
+        !r
+    | (K_eq | K_in), false ->
+        Int.max (Store.lo_at_least store x a) (Store.hi_below store x (b + 1))
+
+  (* Make literal [i] true, under [facts] (every other literal false). *)
+  let force store t i facts =
+    let x = t.xs.(i) and name = t.names.(i) and a = t.a.(i) and b = t.b.(i) in
+    let dl = t.dlo.(i) and dh = t.dhi.(i) in
+    let j c = Reason.because ~concludes:c facts t.expl in
+    let lo_to k = Store.set_lo store x k (j (Some (Reason.at_least ~name ~decl:dl k))) in
+    let hi_to k = Store.set_hi store x k (j (Some (Reason.at_most ~name ~decl:dh k))) in
+    let d = Store.get store x in
+    match (t.kinds.(i), t.pos.(i)) with
+    | K_ge, true -> lo_to a
+    | K_ge, false -> hi_to (a - 1)
+    | K_eq, true ->
+        let c =
+          if Domain.lo d < a then Reason.at_least ~name ~decl:dl a
+          else Reason.at_most ~name ~decl:dh a
+        in
+        Store.fix store x a (j (Some c))
+    | K_in, true -> (
+        match if Domain.lo d < a then lo_to a else Store.Unchanged with
+        | Store.Conflict _ as r -> r
+        | r1 -> (
+            let d = Store.get store x in
+            match if Domain.hi d > b then hi_to b else Store.Unchanged with
+            | Store.Unchanged -> r1
+            | r2 -> r2))
+    | (K_eq | K_in), false -> (
+        (* At a bound the removal is a bound move, and its line needs that bound as one
+           more fact: x >= a and ~x_in_a_b give x >= b + 1, ~x_in_a_b alone does not. *)
+        let with_bound f c = Reason.because ~concludes:(Some c) (f :: facts) t.expl in
+        if a <= Domain.lo d then
+          Store.set_lo store x (b + 1)
+            (with_bound
+               (Reason.at_least ~name ~decl:dl a)
+               (Reason.at_least ~name ~decl:dl (b + 1)))
+        else if b >= Domain.hi d then
+          Store.set_hi store x (a - 1)
+            (with_bound
+               (Reason.at_most ~name ~decl:dh b)
+               (Reason.at_most ~name ~decl:dh (a - 1)))
+        else
+          let vs = List.filter (Domain.mem d) (List.init (b - a + 1) (fun k -> a + k)) in
+          match vs with
+          | [] -> Store.Unchanged
+          | [ v ] -> Store.remove store x v (j None)
+          | _ ->
+              (* one entry; every gap line is RUP from the clause: under a <= x <= b the
+                 window literal is false (Store.remove_interior's gap obligation) *)
+              Store.remove_interior store x (Array.of_list vs) (Reason.of_facts facts)
+                ~justify:(fun _ -> t.expl))
+
+  let set_watches t w1 w2 =
+    t.w1 <- w1;
+    t.w2 <- w2
+
+  (* One run, by [Learned_clause.rewatch]'s rule. FAST PATH: two distinct watches, both
+     non-false, and nothing can be unit, so the run returns at once (a seed or a wake whose
+     watch another literal's change did not falsify). Otherwise the first two non-false
+     literals are found, the current watches first so that a watch that still qualifies is
+     kept, and the scan stops at the second; only a unit clause or a conflict reads every
+     literal, for its facts and for the latest-falsified watch. The first draft scanned the
+     whole clause on every run and spent 40 % of a run on chessboard4 there (D-0325). *)
+  let propagate t store =
+    let n = t.n and w1 = t.w1 and w2 = t.w2 in
+    if w1 <> w2 && st store t w1 >= 0 && st store t w2 >= 0 then Propagator.Fixpoint
+    else
+      let f1 = ref (-1) and f2 = ref (-1) in
+      let take i = if !f1 < 0 then f1 := i else if !f2 < 0 && i <> !f1 then f2 := i in
+      if w1 >= 0 && w1 < n && st store t w1 >= 0 then take w1;
+      if w2 >= 0 && w2 < n && st store t w2 >= 0 then take w2;
+      let k = ref 0 in
+      while !f2 < 0 && !k < n do
+        if !k <> !f1 && st store t !k >= 0 then take !k;
+        incr k
+      done;
+      let latest ~not_ =
+        let r = ref (-1) and rk = ref min_int in
+        for j = 0 to t.n - 1 do
+          if j <> not_ then
+            let k = falsified_pos store t j in
+            if k > !rk then (
+              r := j;
+              rk := k)
+        done;
+        !r
+      in
+      let facts_but i =
+        let acc = ref [] in
+        for j = t.n - 1 downto 0 do
+          if j <> i then acc := falsity_facts store t j @ !acc
+        done;
+        !acc
+      in
+      if !f2 >= 0 then (
+        set_watches t !f1 !f2;
+        Propagator.Fixpoint)
+      else if !f1 >= 0 then (
+        let i = !f1 in
+        let other = latest ~not_:i in
+        set_watches t i (if other >= 0 then other else i);
+        if st store t i > 0 then Propagator.Fixpoint
+        else
+          match force store t i (facts_but i) with
+          | Store.Conflict c -> Propagator.Conflict c
+          | Store.Changed | Store.Unchanged -> Propagator.Fixpoint)
+      else
+        let w1 = latest ~not_:(-1) in
+        let w2 = latest ~not_:w1 in
+        set_watches t w1 (if w2 >= 0 then w2 else w1);
+        Propagator.Conflict
+          (Store.conflict store (Reason.because ~concludes:None (facts_but (-1)) t.expl))
+
+  (* I-P7: queue only when a WATCHED literal on [v] is false. *)
+  let ask t store v =
+    (Var.equal t.xs.(t.w1) v && is_false store t t.w1)
+    || (Var.equal t.xs.(t.w2) v && is_false store t t.w2)
+
+  let advise t =
+    {
+      Propagator.ask = (fun store v -> ask t store v);
+      watched =
+        Some
+          (fun () -> (Propagator.watch_any t.xs.(t.w1), Propagator.watch_any t.xs.(t.w2)));
+      watch_set = None;
+    }
+
+  (* The CDCL loop's assertion from a clause that has no instance ([Search.assert_directly]
+     for a value or interval literal): one run of a fresh instance, which forces [lit]
+     when every other literal is false. [true] iff [lit] holds afterwards, or was an
+     order literal the run moved; [false] when the clause does not parse. *)
+  let assert_once store ~decl (lit : Lit.t) (lits : Lit.t list) =
+    match make store ~decl lits with
+    | None -> false
+    | Some t -> (
+        match propagate t store with
+        | Propagator.Conflict _ -> false
+        | Propagator.Fixpoint -> (
+            match lit.Lit.v with
+            | Lit.Ge (nm, k) -> (
+                match Store.var_named store nm with
+                | None -> false
+                | Some x ->
+                    status_in (Store.get store x) K_ge ~positive:lit.Lit.positive k k = 1)
+            | Lit.Eq _ -> status_of store lit = 1
+            | Lit.Bit _ -> false))
+end

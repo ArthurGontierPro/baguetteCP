@@ -198,7 +198,12 @@ type t = {
    is the level the line was filed at, which is the entry's level and not the writer's
    ambient one. *)
 and written = { w_hole : hole; w_cid : Writer.cid; w_level : int }
-and hole = No_hole | Hole of int | Gap of int * int
+
+(* [Bridge (a, b)] (D-0325, BAGUETTE_HOLE_FACTS): not a line of the entry's own change but
+   the BRIDGE written beside it the first time a reason cited a value it removed as a fact,
+   `~x_eq_a \/ ~R` ([a = b]) or `~x_in_a_b \/ ~R` for a run, R the entry's reason. See
+   [hole_bridge]. *)
+and hole = No_hole | Hole of int | Gap of int * int | Bridge of int * int
 
 and citation = {
   citing : Writer.cid;
@@ -714,14 +719,32 @@ let hole_line_of t (e : Store.entry) v =
           match w.w_hole with
           | Hole h -> h = v
           | Gap (a, b) -> a <= v && v <= b
-          | No_hole -> false)
+          | No_hole | Bridge _ -> false)
         t.line_ids.(i)
 
 (* The facts the settled-over holes contribute, and -- for I-S4 -- the ids of the lines
    those holes were stated by. The two are gathered together because they come from the
    same [Store.remover] lookup, and because a fact taken from a hole whose line this
    module cannot name is precisely the case I-S4 has nothing to say about. *)
-let settle_facts t store ~before ~var holes base =
+let rec settle_facts ?(as_values = false) t store ~before ~var holes base =
+  match holes with
+  | [] -> (base, [])
+  | _ when as_values ->
+      (* BAGUETTE_HOLE_FACTS (D-0325): each settled-over hole as the fact `x <> h`, whose
+         literal [cite_holes] has defined and bridged; the same rule as [Analysis]'s
+         [hole_facts] under [Keep]. *)
+      let name = Store.name store var in
+      let d = dedup_of (List.rev base) in
+      List.iter
+        (fun h ->
+          match Store.remover store ~before ~var h with
+          | None -> ()
+          | Some _ -> dedup_add d (Lit.ne name h))
+        holes;
+      (List.rev d.racc, [])
+  | _ -> settle_facts_folded t store ~before ~var holes base
+
+and settle_facts_folded t store ~before ~var holes base =
   match holes with
   | [] -> (base, [])
   | _ ->
@@ -744,6 +767,72 @@ let settle_facts t store ~before ~var holes base =
           [] holes
       in
       (List.rev d.racc, List.rev rcited)
+
+(* ---------------------------------------------------------------------------
+   A removed value as a fact (BAGUETTE_HOLE_FACTS, D-0325)
+   ---------------------------------------------------------------------------
+
+   A line whose reason states `x <> v` ([Reason.Differs]) has [x_eq_v] on its tail. Two
+   things must be on the page before it:
+
+     - the literal's definition ([Encoding.ensure_hole_atom], level 0);
+     - its BRIDGE from the remover r, the entry that took v out of x: the clause
+       `~x_eq_v \/ ~R`, R being r's reason. It is RUP against r's own line, which claims
+       the hole (`~x_ge_v \/ x_ge_(v+1)`, or the gap of a bulk entry that contains v, D-0269)
+       under R: assuming R and x_eq_v, the definition gives x_ge_v and ~x_ge_(v+1) and
+       r's line is falsified. Without it nothing derives ~x_eq_v from R by unit
+       propagation, so a learned clause that resolved the hole into R, or a branch nogood
+       over the decisions R rests on, could not reach the lines that cite the hole.
+
+   The bridge is written once per (remover, value), at the REMOVER's level, so that the
+   backtrack retiring r's line retires it too (I-X3), and it is filed among r's lines as
+   [Bridge (v, v)], which is how [Learn.supports] finds it as a support of a node located
+   at r. A decision that removed a value has no line to bridge from (D-0009: a decision is
+   assumed) and gets none. Under the null writer nothing is written. *)
+let hole_bridge (ctx : Justify.ctx) t store ~before name v =
+  if not (Writer.is_null ctx.Justify.writer) then
+    match Store.var_named store name with
+    | None -> ()
+    | Some var -> (
+        Encoding.ensure_hole_atom ctx.Justify.encoding ctx.Justify.writer name v v;
+        match Store.remover store ~before ~var v with
+        | None -> ()
+        | Some (r : Store.entry) ->
+            let p = r.Store.pos in
+            if
+              Store.is_level_start store p
+              || p >= Array.length t.line_ids
+              || List.exists (fun w -> w.w_hole = Bridge (v, v)) t.line_ids.(p)
+            then ()
+            else
+              let level = Store.level_of_index store p in
+              let claim = [ Lit.ne name v ] and facts = Reason.lits r.Store.reason in
+              let cid =
+                Writer.with_level ctx.Justify.writer level (fun () ->
+                    emit_line_lazy ctx
+                      ~origin:(fun () ->
+                        Printf.sprintf "bridge: %s <> %d from its remover (D-0325)" name v)
+                      ~claim ~facts)
+              in
+              record t ~level cid;
+              t.line_ids.(p) <-
+                { w_hole = Bridge (v, v); w_cid = cid; w_level = level } :: t.line_ids.(p)
+        )
+
+(* Every removed value [facts] states, defined and bridged ([hole_bridge]), before a line
+   citing them is written. Nothing under [bounds], where no reason holds one. *)
+let cite_holes ctx t store ~before (facts : Reason.fact list) =
+  List.iter
+    (function
+      | Reason.Differs { name; value } -> hole_bridge ctx t store ~before name value
+      | Reason.At_least _ | Reason.At_most _ -> ())
+    facts
+
+(* Does a settled-over hole of [var] become the fact `x <> h` on the settle's line? The
+   same test [Analysis]'s [hole_facts] makes under [Keep], so that the learned clause and
+   the lines it rests on spell the hole alike. *)
+let settle_as_values store var =
+  Analysis.default_holes () = Analysis.Keep && Reason.cite_hole (Store.name store var)
 
 (* Record one I-S4 edge and, under BAGUETTE_DEBUG, fail at the citation rather than at
    the checker. [Debug.check] is the live gate; [i_s4_violations] is the same verdict as
@@ -925,6 +1014,9 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
             (* One materialisation of the reason serves both the facts of the line and
                (M8-bits-encoding-T2) the scope the bits-arm decision reads. *)
             let all_facts = Reason.facts e.Store.reason in
+            (* D-0325: a removed value on the tail is defined and bridged first. *)
+            if !Reason.hole_mode <> Reason.Hole_bounds then
+              cite_holes ctx t store ~before:i all_facts;
             let facts = Reason.lits_of_facts all_facts in
             let bits = bits_arm ctx.Justify.encoding ~claim_owner:name all_facts in
             let cs =
@@ -974,8 +1066,18 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                         (Store.removal_explanation store e v)
                   | _ -> derived
                 in
+                let as_values =
+                  settled_over <> []
+                  && !Reason.hole_mode <> Reason.Hole_bounds
+                  && settle_as_values store e.Store.var
+                in
+                if as_values then
+                  List.iter
+                    (fun h -> hole_bridge ctx t store ~before:i name h)
+                    settled_over;
                 let facts, cited =
-                  settle_facts t store ~before:i ~var:e.Store.var settled_over facts
+                  settle_facts ~as_values t store ~before:i ~var:e.Store.var settled_over
+                    facts
                 in
                 if !at <> level then (
                   Writer.set_level ctx.Justify.writer level;
@@ -1052,6 +1154,13 @@ let emit ?stop (ctx : Justify.ctx) t store =
    the un-armed slot's [None] used to mean, so what gets written is unchanged. *)
 let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
   let all_facts = Reason.facts c.Store.c_reason in
+  (* D-0325: the removed values on the conflict's tail, defined and bridged first, from
+     the store this trace last resynchronised on (every conflict line follows an [emit]). *)
+  (if !Reason.hole_mode <> Reason.Hole_bounds then
+     match t.low_water with
+     | Some (store, _) ->
+         cite_holes ctx t store ~before:(Store.trail_length store) all_facts
+     | None -> ());
   (* M8-bits-encoding-T2: a [Linear] conflict over a row with a bits term is the same
      `pol` as a pruning with no claim, saturated to `~facts >= 1` -- and with NO facts
      (the row's slack below zero on the declared box) it closes at `0 >= k`, pinned by

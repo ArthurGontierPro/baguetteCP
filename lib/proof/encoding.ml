@@ -556,6 +556,10 @@ type t = {
   mutable ladder_clauses : int;
   mutable widest : (string * int * int) option; (* name, lo, hi *)
   mutable direct_values : int;
+  hole_atoms : (string * int * int, unit) Hashtbl.t;
+      (* The value and interval literals [ensure_hole_atom] defined on demand
+         (BAGUETTE_HOLE_FACTS, D-0325), keyed (x, a, b): [a = b] is [x_eq_a]. Empty while
+         the switch is at [bounds]. *)
   mutable at_start : (Writer.t -> unit) list;
       (* [at_start_proof]'s callbacks, newest first; [start_proof] runs them oldest first
          at its end. *)
@@ -676,6 +680,7 @@ let create config =
     n_aux = 0;
     at_start = [];
     direct_wanted = Names.create 16;
+    hole_atoms = Hashtbl.create 16;
     alo = Hashtbl.create 16;
     ladder_clauses = 0;
     widest = None;
@@ -1332,16 +1337,63 @@ let forced_at = ref neg_infinity
    from refusing in the middle of [heap_overrun] with no o_what to give. *)
 let forcing = ref false
 
+(* WHAT THE BUDGET READS: the LIVE data (`live`, the default since D-0334's rule) or the heap
+   at a cycle end (`cycle`, D-0200's reading), under BAGUETTE_HEAP_READ (M21-memory-T6,
+   D-0334). Measured on the 37 memory stops of D-0326: 25 stop under `live`, the others
+   reach the time limit at 8 to 10 GiB resident, and on the runs that never pass the budget
+   the two are the same run, collection for collection.
+
+   The cycle-end heap counts, besides the live data, what died during that cycle and is
+   swept only during the next one. D-0334's census of the 37 runs D-0326 saw stopped by
+   the budget measured that share at the stop: 0.2 to 1.3 GB of an 8.6 to 9.2 GB reading on
+   most of them, and 3.4 to 4.3 GB on four proteindesign runs, whose live data was 4.6 to
+   5.4 GB when the budget refused them.
+
+   Under `live` a cycle-end reading past the budget, the one that refuses the run under
+   `cycle`, is confirmed by a FULL collection, which sweeps that garbage, and the heap after
+   it (an upper bound on the live data, fragmentation included) decides. The forced cycle
+   that comes first is `cycle`'s, so a run whose cycle-end heap never passes its budget is
+   the same run under both settings, collection for collection: the first implementation
+   forced the full collection in place of that cycle, and paid it on runs `cycle` never
+   stops (D-0334 section 5). No new bound is needed between two confirmations: the
+   estimate [heap_estimate] is rebased on the confirmed heap, so it stays under the budget
+   until the major words allocated since pass the room the confirmation found. D-0200's
+   floor holds as for the forced cycle: one more confirmation only after [limit / 16] major
+   words, so a run whose live data sits just under its budget is caught at most a
+   sixteenth past it, and pays a cycle and a full collection per sixteenth of its budget
+   allocated. That cost is what D-0200 section 3 measured against a full collection in
+   place of the cycle (1HZ5 at half speed), and what D-0334's rule weighs.
+
+   The alarm does not refuse under `live`: the cycle-end figure it reads is the one this
+   setting does not trust. The poll ([poll_heap], every tenth of a second of CPU) and the
+   declaration check refuse, through [heap_overrun]; D-0308's resident reading still
+   guards the address space. *)
+let heap_read_live =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_HEAP_READ" with
+    | Some "cycle" -> false
+    | None | Some ("" | "live") -> true
+    | Some v ->
+        Printf.eprintf "BAGUETTE_HEAP_READ: %S is not one of cycle, live.\n%!" v;
+        exit 2)
+
+let forced collect =
+  forcing := true;
+  Fun.protect ~finally:(fun () -> forcing := false) collect;
+  rebaseline ();
+  forced_at := !base_major
+
 let heap_overrun limit =
   let lim = words_of_mb limit in
   if heap_estimate () <= lim then None
   else if live_major_words () -. !forced_at < float_of_int (lim / 16) then None
   else (
-    forcing := true;
-    Fun.protect ~finally:(fun () -> forcing := false) Gc.major;
-    rebaseline ();
-    forced_at := !base_major;
-    if !base_heap > lim then Some !base_heap else None)
+    forced Gc.major;
+    if !base_heap <= lim then None
+    else if not !heap_read_live then Some !base_heap
+    else (
+      forced Gc.full_major;
+      if !base_heap > lim then Some !base_heap else None))
 
 let narrow_this = function
   | None -> "  No integer variable has been declared yet.\n"
@@ -1537,7 +1589,7 @@ let install_heap_guard ?address_space () =
            the moment the estimate's base is taken. *)
         rebaseline ();
         let w = !base_heap in
-        if w > words_of_mb limit && not !forcing then (
+        if w > words_of_mb limit && (not !forcing) && not !heap_read_live then (
           (match !alarm with
           | Some a ->
               Gc.delete_alarm a;
@@ -2389,6 +2441,90 @@ let ensure_direct t w x =
       done;
       v.direct <- Some d;
       d
+
+(* ---------------------------------------------------------------------------
+   A removed value's literal, defined on demand (BAGUETTE_HOLE_FACTS, D-0325)
+   ---------------------------------------------------------------------------
+
+   Under the switch a reason may state `x <> v` ([Reason.Differs]), and a trace line or
+   a learned clause then names [x_eq_v]. This defines that ONE literal the first time it
+   is named, with the three lines [ensure_direct] writes per value, in the same order and
+   under the same witnesses:
+
+       ~x_eq_v \/ x_ge_v          ~x_eq_v \/ ~x_ge_(v+1)          x_eq_v \/ ~x_ge_v \/ x_ge_(v+1)
+
+   at level 0 ([Writer.with_level]), so that no backtrack deletes a definition a later
+   line will cite. A variable whose full direct encoding [start_proof] wrote already has
+   the literal and gets nothing. Order variables only: a bits variable has no ladder in
+   the .opb, and [Reason.cite_hole] keeps its holes folded. Never deleted, as the full
+   direct encoding is not.
+
+   [hole_atom_lit] is the literal [x_eq_a] for [a = b]. The interval variant ([a < b],
+   [x_in_a_b]) has the same three lines with the rungs [a] and [b + 1].
+
+   [~run:true] (an interval literal that stands for a RUN of value literals in a learned
+   clause, lib/core/learn.ml's [to_intervals]) also writes, once per (x, a, b), the
+   lemmas that tie it to its values both ways, each a `rup` against the definitions and
+   the ladder:
+
+       ~x_eq_v \/ x_in_a_b   (v = a..b)          ~x_in_a_b \/ x_eq_a \/ ... \/ x_eq_b
+
+   The first make the restated clause RUP wherever the value clause was (a line citing
+   `x <> v` fires from ~x_in_a_b), the second lets [Clause.Value_clause] state a false
+   run literal as its holes. Their cost is b - a + 2 lines, b - a + 1 being the number of
+   value literals the run replaced. A window literal ([~x_in_a_b] in the clause, from two
+   bounds) needs only the definition. *)
+let hole_atom_lit x a b = if a = b then Lit.eq x a else Lit.within x a b
+
+let rec ensure_hole_atom ?(run = false) t w x a b =
+  let v = find t x in
+  (match v.repr with
+  | Bits _ ->
+      invalid_arg
+        (Printf.sprintf
+           "Encoding.ensure_hole_atom: `%s` is on the bits encoding (D-0325: its holes \
+            are folded, Reason.cite_hole)"
+           x)
+  | Order -> ());
+  if a = b && Option.is_some v.direct then ()
+  else if Hashtbl.mem t.hole_atoms (x, a, b) then ()
+  else (
+    Hashtbl.replace t.hole_atoms (x, a, b) ();
+    let zl = hole_atom_lit x a b in
+    let z = zl.Lit.v in
+    let origin = Printf.sprintf "hole literal %s (D-0325)" (Lit.to_string zl) in
+    Writer.with_level w 0 (fun () ->
+        if a > v.lo then
+          ignore
+            (Writer.red w ~origin
+               ~witness:[ (z, Writer.Zero) ]
+               (Opb.clause [ Lit.negate zl; Lit.ge x a ]));
+        if b < v.hi then
+          ignore
+            (Writer.red w ~origin
+               ~witness:[ (z, Writer.Zero) ]
+               (Opb.clause [ Lit.negate zl; Lit.le x b ]));
+        let body =
+          [ zl ]
+          @ (if a > v.lo then [ Lit.negate (Lit.ge x a) ] else [])
+          @ if b < v.hi then [ Lit.ge x (b + 1) ] else []
+        in
+        ignore (Writer.red w ~origin ~witness:[ (z, Writer.One) ] (Opb.clause body))));
+  if run && a < b && not (Hashtbl.mem t.hole_atoms (x ^ "\000run", a, b)) then (
+    Hashtbl.replace t.hole_atoms (x ^ "\000run", a, b) ();
+    let zl = hole_atom_lit x a b in
+    for u = a to b do
+      ensure_hole_atom t w x u u
+    done;
+    let origin = Printf.sprintf "run lemma of %s (D-0325)" (Lit.to_string zl) in
+    Writer.with_level w 0 (fun () ->
+        for u = a to b do
+          ignore (Writer.rup w ~origin (Opb.clause [ Lit.ne x u; zl ]))
+        done;
+        ignore
+          (Writer.rup w ~origin
+             (Opb.clause
+                (Lit.negate zl :: List.init (b - a + 1) (fun k -> Lit.eq x (a + k)))))))
 
 let direct t x =
   match (find t x).direct with Some d -> d | None -> raise (No_direct_encoding x)
@@ -4381,6 +4517,7 @@ module For_tests = struct
   let rebaseline = rebaseline
   let heap_estimate = heap_estimate
   let heap_overrun = heap_overrun
+  let heap_read_live = heap_read_live
   let resident_refuses = resident_refuses
   let words_per_direct_value = words_per_direct_value
   let words_per_row_literal = words_per_row_literal

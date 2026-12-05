@@ -49,10 +49,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
       counted fallback. LBD = the number of distinct levels among the learned constraint's falsified literals;
       activity bump = the variables of every constraint the analysis used (record both in D-0329, [AUTONOME]).
       Retention, the runtime instance and the hold of I-X11 as the clause has them today.
-- [ ] C. The jump: the highest level where the learned constraint forces a literal, for every literal kind (extend
+- [x] C. (done for order literals; a row with a value or bit literal is counted (`pb_nojump_lits`) and falls back to the clause: 20 of 3 683 conflicts on QR48, 0 on costas, so the extension waits for a case that needs it) The jump: the highest level where the learned constraint forces a literal, for every literal kind (extend
       `pb_row_jump`), with its own counter when the computation cannot conclude (today that case is counted as
       "higher", which made the pilot's "never" meaningless).
-- [ ] D. Counters under `BAGUETTE_DIAG=1`: analyses that learn, learned constraints that are clauses against real
+- [x] D. (BAGUETTE_CDCL_STATS: pb_sole, pb_nojump, pb_nojump_lits, pb_declined, pb_clause_reasons, pb_ladder_reasons, pb_conflict_clauses; BAGUETTE_DIAG: the analysis's fallbacks by cause, genuine rows, steps) Counters under `BAGUETTE_DIAG=1`: analyses that learn, learned constraints that are clauses against real
       inequalities, fallbacks by cause, jump lengths.
 - [x] E. (campaign e1 done 20:17, D-0328 section 5, D-0330: the loop is the free search's default, merged df74db16, gate 187 running; cost: worse incumbents on unfinished optimisations, share 0.43 / 0.39) Measure and decide the default. Arms on the 400 held-out instances (`bench/tuning/heldout.lst`), 300 s, with
       and without proof: today's default twice (the noise), the loop as it is, the loop with `BAGUETTE_PB_ONLY=on`.
@@ -69,7 +69,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
       are redone on the new default; the PB gate's question changes now that every conflict is analysed in PB; the
       OCaml runtime parameters depend on the heap profile, which PB learning changes). Relaunch them as agents, two
       or three at a time, each with its D-number reserved and a brief that says what changed and why.
-- [ ] H. A Challenge series on the new default, both arms (with and without proof), on a node chosen by its load
+- [x] H. (D-0331, agent-series6, merged 6f0d5fbd, gate 192 running: 514 verified with proof against 474, sum 14 761 against 13 810; 582 / 16 429 without proof; elitserien regression handed to agent-lns2) A Challenge series on the new default, both arms (with and without proof), on a node chosen by its load
       (fataepyc-04 only if free), README and `bench/series/HISTORY.md` regenerated.
 - [ ] I. The summary for the user at the top of `## Handoff notes` in WORKLOG.md, in French, without project jargon:
       what changed, the numbers with their context, the [AUTONOME] decisions, the most consequential first.
@@ -141,6 +141,26 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   with proof, and loses 6 answers without proof: stays a switch). Relaunched agent-defaults2 (D-0323, D-0324) and
   agent-gc2 (D-0326). wave172-calib is finished work, handed to agent-series6, which runs the Challenge series after
   D-0330 on fataepyc-04 (idle), D-0331, both arms (step H). Five measuring agents + the series agent now run.
+- 2026-12-05 (agent-cumul2 done). D-0321/D-0322/D-0327 on the new default: cumulative's capacity row reaches the
+  PB-only analysis only (`BAGUETTE_CUMULATIVE_ROW=auto`, default bytes unchanged; it lost answers on the clause path);
+  edge-finding is the default (`BAGUETTE_CUMULATIVE=ef`: 17 against 14 complete without proof, 16 against 11 verified,
+  nothing lost on 42 held-out instances and 9 guards; on a 139-instance study set +6 complete and faster, incumbents
+  worse 20 / better 10). Stage 3 (checkpoint model) is a design and a checked prototype. Merged 4d513bad, gate 188
+  running. A Challenge series is owed after it (combine with the next merges).
+- 2026-12-05 05:00. Gate 188 green (cumulative), main on GitHub (47a7a0c5). Step F started: agent-hallrows (D-0332)
+  makes alldiff then gcc hand their counting inequalities to the PB-only analysis through cumulative's `row_query`
+  pattern, measured under BAGUETTE_PB_ONLY with and without the rows. The PB-only cost work (group-level watch,
+  integer terms) waits for agent-defaults2 to release pb_analysis.ml.
+- 2026-12-05 09:00. agent-holes2 done (D-0325): removed values behind BAGUETTE_HOLE_FACTS (values, intervals), not a
+  candidate on the held-out set (-5 / -2 net), large gains on black-hole and open_stacks (intervals); default
+  byte-identical. Merged 6faf95f4, gate 189 running.
+- 2026-12-05 10:40. Gate 190 green (D-0325 merged; gate 189 had failed on a blank line), main on GitHub (097f5472).
+  agent-pbwatch launched (D-0333): a group-level watch for learned PB rows, the first of the PB-only cost items.
+  Running: agent-lns2, agent-defaults2, agent-gc2, agent-hallrows, agent-pbwatch, agent-series6 (fataepyc-04).
+- 2026-12-05 12:10. agent-hallrows done (D-0332): alldiff and gcc rows for the PB-only analysis behind
+  BAGUETTE_ALLDIFF_ROW / BAGUETTE_GCC_ROW, used on 99.7 % of offers, learned rows more than a clause 0.43 -> 0.73,
+  not a candidate by its rule (cost of longer rows; costas 14 guard under `tight`), gcc alone favourable (+2, -0).
+  Merged 6a94873b, gate 191 running. What decides PB-only now is the length of learned rows: integer terms.
 
 ## Reserved numbers
 

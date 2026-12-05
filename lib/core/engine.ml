@@ -527,6 +527,7 @@ let vacant : Propagator.instance =
     inst_vars = [];
     run = (fun _ -> Propagator.Fixpoint);
     inst_row = Propagator.no_row;
+    inst_row_at = None;
     inst_advise = Propagator.advise_always;
     inst_watched = None;
     inst_watch_set = None;
@@ -1470,9 +1471,17 @@ let scope t id =
    analysis, M2-L6). The same shape as [scope] and for the same reason --
    lib/core/pb_analysis.ml is shown the engine through two narrow functions rather than
    being handed the instance array. *)
-let row_of t store id =
+let row_of t store ?query id =
   if id >= 0 && id < t.count then (
-    let r = t.instances.(id).Propagator.inst_row store in
+    (* D-0321: a family with several rows ([Cumulative], one per time point) answers a
+       QUERY naming the pruning; asked without one it has no single row to give. *)
+    let inst = t.instances.(id) in
+    let r =
+      match (inst.Propagator.inst_row_at, query) with
+      | Some f, Some q -> f store q
+      | Some _, None -> None
+      | None, _ -> inst.Propagator.inst_row store
+    in
     (* --time-limit after the row is built (D-0305, the shared rule of
        lib/proof/deadline.ml): an instance builds its row in one call, one term per rung
        of each variable's DECLARED domain, 22.5 M terms and over a second for the

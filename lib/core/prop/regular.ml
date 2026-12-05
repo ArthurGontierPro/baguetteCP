@@ -407,7 +407,10 @@ let add_key t key v =
    names a letter of this word, else kept once as it is. The equality is structural, on
    a list that is empty in every model without holes or flag decisions. *)
 let add_fact t (f : Reason.fact) =
-  match Hashtbl.find_opt t.slot_of_name (Reason.fact_owner f) with
+  match
+    if Reason.is_bound f then Hashtbl.find_opt t.slot_of_name (Reason.fact_owner f)
+    else None (* a removed value is no bound of a letter (D-0325) *)
+  with
   | Some s ->
       let key = (2 * s) + if Reason.fact_is_lower f then 0 else 1 in
       add_key t key (Reason.fact_value f)
@@ -479,9 +482,10 @@ let add_flag store t ~set i q = add_tail t (flag_tail store t ~set i q)
 let add_hole store t i v =
   match t.xs.(i) with
   | Fixed _ -> ()
-  | Letter { var; _ } -> (
+  | Letter { var; name; _ } -> (
       match Store.remover store ~before:(Store.trail_length store) ~var v with
       | None -> ()
+      | Some _ when Reason.cite_hole name -> add_fact t (Reason.differs ~name v)
       | Some e -> List.iter (add_fact t) (Reason.facts e.Store.reason))
 
 (* Letter i's values in [need] (none in its domain) cited as the WEAKEST bounds that

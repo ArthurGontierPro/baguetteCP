@@ -1,8 +1,9 @@
 (* guide.ml: the INCUMBENT as a search guide in an optimisation run -- solution-guided
    phase and large neighbourhood search (LNS) interleaved with the free search's
    restarts, on one thread. Built by M19-config-T7 under docs/DECISIONS.md D-0303, behind
-   BAGUETTE_OPT=off|phase|lns|lns2 (lns2: D-0307). The DEFAULT is lns2 since D-0312 (it was
-   off from D-0303 to D-0312): an optimisation under the free search builds a [t] unless
+   BAGUETTE_OPT=off|phase|lns|lns2|lns3 (lns2: D-0307, lns3: D-0320). The DEFAULT is lns3 with
+   BAGUETTE_LNS_REPLACE=on since D-0320 (lns2 from D-0312 to D-0320, off from D-0303 to
+   D-0312): an optimisation under the free search builds a [t] unless
    BAGUETTE_OPT=off is given, and with `off` no [t] exists and the search takes not one extra
    branch, which is the search of a build before D-0312. A satisfaction problem and a run
    under `--fixed-search` never build one, whatever the setting.
@@ -82,15 +83,49 @@
    its trail can have the length the first child's had, so a pick cached at the first
    child was handed back at the second with its variable fixed there (an
    [Invalid_argument] from [Search.branch_split] on 93 runs of D-0303's first campaign).
-   A cached pick is also re-validated against the live domain before it is returned. *)
+   A cached pick is also re-validated against the live domain before it is returned.
 
-type mode = Off | Phase | Lns | Lns2
+   ---------------------------------------------------------------------------
+   On the CDCL loop (D-0330): the jump, lns3 and the re-placed prefix (D-0320)
+   ---------------------------------------------------------------------------
+
+   The reading above was written for a search that goes back ONE level at a conflict. Since
+   D-0330 the free search jumps to the learned constraint's asserting level, and a jump
+   that lands at or below the last prefix level says only that the learned constraint
+   forces a literal there; the free part under the prefix is not closed. Read with the rule
+   above, such a neighbourhood ends as EXHAUSTED, and the fraction then fixes less. (A
+   60 s pilot of 12 tuning instances under both searches, binary b15c04a2: 9 open
+   neighbourhoods; on 8 the loop ends more of them within 2 to 5 conflicts and ends the run
+   at a lower fraction, equal on the ninth. A pilot, not a measurement.)
+
+   BAGUETTE_LNS_REPLACE=on reads the prefix as a set of ASSUMPTIONS, as a SAT solver's
+   incremental interface does (MiniSat: assumptions are decided first at every descent, and
+   one found false means no solution extends them). The literals the first placement
+   decided are kept ([lits]; a variable skipped there, fixed or with its incumbent value
+   gone, is not part of the neighbourhood). After a jump into the placed prefix the walk
+   ([walk_step]) passes the literals that hold, decides again the first one that is open,
+   and declares the neighbourhood EXHAUSTED at the first one that is false: then the
+   literals before it, the learned constraints and the cut exclude it, so no improving
+   solution extends the neighbourhood. Under dfs the walk reaches the same verdict as the
+   rule above, at the same node (the second child of the last prefix decision falsifies
+   that decision's literal); the switch is off by default and leaves every run as it was.
+   The proof is D-0303's: a decision is never a fact.
+
+   LNS3 (`BAGUETTE_OPT=lns3`) is lns2 with two rules on WHEN a window opens: a GATE (none
+   before the free search has gone [gate_runs] Luby runs in a row without improving the
+   incumbent) and a DECAY of the window's share when its neighbourhoods do not improve
+   (see [gate_runs]). Their constants were chosen by agent-lns on pilot passes under dfs
+   (2026-12-04), so they are hypotheses on the loop; D-0320 measures them there.
+   BAGUETTE_LNS_BUDGET=N replaces lns2's 30 conflicts a neighbourhood (a measurement knob). *)
+
+type mode = Off | Phase | Lns | Lns2 | Lns3
 
 let mode_of_string = function
   | "" | "off" -> Some Off
   | "phase" -> Some Phase
   | "lns" -> Some Lns
   | "lns2" -> Some Lns2
+  | "lns3" -> Some Lns3
   | _ -> None
 
 let mode_to_string = function
@@ -98,10 +133,12 @@ let mode_to_string = function
   | Phase -> "phase"
   | Lns -> "lns"
   | Lns2 -> "lns2"
+  | Lns3 -> "lns3"
 
-(* The mode of a run that does not set BAGUETTE_OPT (D-0312): lns2, which passed D-0307's
-   rule on the held-out set in both modes. [Off] here is the whole revert. *)
-let default_mode = Lns2
+(* The mode of a run that does not set BAGUETTE_OPT: lns3 since D-0320, which with the walk
+   ([replace]) beat lns2 on the held-out set in both modes on the CDCL loop (D-0320 section 5);
+   lns2 from D-0312 to D-0320. [Lns2] here, with [replace] off, is the whole revert. *)
+let default_mode = Lns3
 
 (* BAGUETTE_OPT, read once by [Search.default_config]; anything else FAILS (exit 2), the
    discipline of the other measurement knobs. *)
@@ -114,7 +151,8 @@ let mode_of_env () =
       | None ->
           prerr_endline
             (Printf.sprintf
-               "baguette: BAGUETTE_OPT=%S is not a setting. Use off, phase, lns or lns2."
+               "baguette: BAGUETTE_OPT=%S is not a setting. Use off, phase, lns, lns2 or \
+                lns3."
                v);
           exit 2)
 
@@ -125,14 +163,70 @@ let unit = ref 100
 let seed = 0x0303
 
 (* lns2's neighbourhood budget (D-0307): 30 conflicts at the default [unit], chosen on the
-   tuning set among 15, 30, 50, 100 and 300. *)
-let budget2 () = Stdlib.max 1 (!unit * 3 / 10)
+   tuning set among 15, 30, 50, 100 and 300, under the search that went back one level (dfs);
+   BAGUETTE_LNS_BUDGET replaces it ([budget_of] below). *)
+let budget2_default () = Stdlib.max 1 (!unit * 3 / 10)
 
 (* BAGUETTE_DIAG=1 (D-0307): why a neighbourhood ends. Counted always (a few increments per
    neighbourhood); the O(store) count of free variables at placement only under the
    switch. Printed by bin/main.ml as one `diag: lns` line. *)
 let diag_on =
   match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
+
+(* lns2 and lns3 draw the prefix from the search's variables and give a neighbourhood
+   [budget_of] conflicts. *)
+let structured = function Lns2 | Lns3 -> true | Off | Phase | Lns -> false
+
+(* lns3's two rules on WHEN a window opens (D-0320, the header's last section), both chosen
+   on pilot passes of the tuning set under dfs. The GATE: no window opens before the free search has gone
+   [gate_runs] Luby runs in a row without improving the incumbent; once one has opened, the
+   gate is gone for the rest of the run. The DECAY: a window in which no neighbourhood
+   improved halves the share of [unit * luby(w)] the next one gets, down to
+   [weight_floor]; a window that improved doubles it, up to 1. Below 1 the shares are
+   saved up as a credit, and a window opens once the credit pays one neighbourhood. *)
+let gate_runs = 2
+let weight_floor = 0.125
+
+(* BAGUETTE_LNS_REPLACE=on (D-0320): after a jump back into the prefix, the prefix's literals
+   are decided again and the neighbourhood is exhausted only when one of them is false (the
+   header's last section). ON by default since D-0320, with lns3; `off` gives the reading
+   written for dfs. Read at [create]; a reference so that the unit tests can set it. *)
+let replace =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_LNS_REPLACE" with
+    | None | Some ("" | "on" | "1") -> true
+    | Some ("off" | "0") -> false
+    | Some v ->
+        prerr_endline
+          (Printf.sprintf
+             "baguette: BAGUETTE_LNS_REPLACE=%S is not a setting. Use on or off." v);
+        exit 2)
+
+(* lns3's neighbourhood budget (D-0320 section 8): 15 conflicts at the default [unit], chosen
+   among 15, 30 and 100 on the tuning set and judged on the held-out set, both under the CDCL
+   loop with the walk. lns2 keeps D-0307's 30. *)
+let budget3_default () = Stdlib.max 1 (!unit * 3 / 20)
+
+(* BAGUETTE_LNS_BUDGET=N (D-0320): a neighbourhood's budget in conflicts for lns2 and lns3, in
+   place of [budget2_default] and [budget3_default]. A measurement knob, unset by default; a
+   reference so that the unit tests can set it. *)
+let budget_override =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_LNS_BUDGET" with
+    | None | Some "" -> None
+    | Some v -> (
+        match int_of_string_opt v with
+        | Some n when n >= 1 -> Some n
+        | _ ->
+            prerr_endline
+              (Printf.sprintf
+                 "baguette: BAGUETTE_LNS_BUDGET=%S is not a positive integer." v);
+            exit 2))
+
+let budget_of mode =
+  match !budget_override with
+  | Some n -> n
+  | None -> ( match mode with Lns3 -> budget3_default () | _ -> budget2_default ())
 
 type diag = {
   mutable d_planned : int; (* prefix variables drawn, summed *)
@@ -152,6 +246,19 @@ type diag = {
   d_conf : int array; (* conflicts at the end: 0, 1, 2-5, 6-20, 21-100, > 100 *)
   mutable d_dec_at_ex_prefix : int;
       (* prefix decisions before an exhaustion in the prefix *)
+  mutable d_conf_nb : int; (* conflicts inside neighbourhoods *)
+  mutable d_conf_free : int; (* conflicts of the free runs, once the guide exists *)
+  mutable d_sol_nb : int; (* improving solutions found inside a neighbourhood *)
+  mutable d_sol_free : int; (* ... and by a free run, the first one excluded *)
+  mutable d_gain_nb : int; (* the objective's move, summed, inside neighbourhoods *)
+  mutable d_gain_free : int; (* ... and in the free runs *)
+  mutable d_win_open : int; (* windows opened *)
+  mutable d_win_skip : int;
+      (* Luby restarts at which no window opened, an incumbent existing *)
+  mutable d_win_empty : int; (* windows closed without an improvement *)
+  mutable d_rewalk : int; (* BAGUETTE_LNS_REPLACE: jumps back into a placed prefix *)
+  mutable d_redec : int; (* ... prefix literals decided again after one *)
+  mutable d_ex_walk : int; (* ... exhaustions found by the walk: a prefix literal false *)
 }
 
 let diag_create () =
@@ -169,6 +276,18 @@ let diag_create () =
     d_obj_width_at_place = 0;
     d_conf = Array.make 6 0;
     d_dec_at_ex_prefix = 0;
+    d_conf_nb = 0;
+    d_conf_free = 0;
+    d_sol_nb = 0;
+    d_sol_free = 0;
+    d_gain_nb = 0;
+    d_gain_free = 0;
+    d_win_open = 0;
+    d_win_skip = 0;
+    d_win_empty = 0;
+    d_rewalk = 0;
+    d_redec = 0;
+    d_ex_walk = 0;
   }
 
 type t = {
@@ -206,6 +325,21 @@ type t = {
   mutable n_phase_used : int;
   mutable improved_now : bool;
   mutable exhausted_now : bool;
+  (* lns3's gate and decay (D-0320) *)
+  mutable stall_runs : int; (* Luby runs in a row without an improvement *)
+  mutable started : bool; (* the gate let a window open once: it is gone *)
+  mutable run_improved : bool; (* the free run under way improved the incumbent *)
+  mutable win_open : bool; (* a window is open *)
+  mutable win_improved : bool; (* a neighbourhood of the open window improved *)
+  mutable weight : float; (* the share of [unit * luby(w)] a window gets *)
+  mutable credit : float;
+  (* conflicts saved up for the neighbourhoods, not yet a window *)
+  (* BAGUETTE_LNS_REPLACE (D-0320) *)
+  replace : bool;
+  mutable lits : int array; (* the placed prefix: variable, value, variable, value, ... *)
+  mutable n_lits : int; (* the pairs of [lits] in use *)
+  mutable walking : bool; (* the prefix is being decided again after a jump into it *)
+  mutable rcur : int; (* the walk's position in [lits] *)
 }
 
 let create ?obj mode n =
@@ -240,6 +374,18 @@ let create ?obj mode n =
     n_phase_used = 0;
     improved_now = false;
     exhausted_now = false;
+    stall_runs = 0;
+    started = false;
+    run_improved = false;
+    win_open = false;
+    win_improved = false;
+    weight = 1.0;
+    credit = 0.0;
+    replace = !replace;
+    lits = [||];
+    n_lits = 0;
+    walking = false;
+    rcur = 0;
   }
 
 let mode t = t.mode
@@ -247,11 +393,24 @@ let active t = t.active
 
 (* An improving solution: every store variable's value. *)
 let on_solution t (asn : (Var.t * int) list) =
+  let oi = match t.obj with Some o -> Var.to_int o | None -> -1 in
+  let known = t.has_inc && oi >= 0 && oi < Array.length t.inc in
+  let before = if known then t.inc.(oi) else 0 in
   List.iter
     (fun (v, x) ->
       let i = Var.to_int v in
       if i >= 0 && i < Array.length t.inc then t.inc.(i) <- x)
     asn;
+  let gain = if known then abs (t.inc.(oi) - before) else 0 in
+  if t.active then (
+    t.diag.d_sol_nb <- t.diag.d_sol_nb + 1;
+    t.diag.d_gain_nb <- t.diag.d_gain_nb + gain;
+    t.win_improved <- true)
+  else (
+    if t.has_inc then (
+      t.diag.d_sol_free <- t.diag.d_sol_free + 1;
+      t.diag.d_gain_free <- t.diag.d_gain_free + gain);
+    t.run_improved <- true);
   t.has_inc <- true;
   if t.active then (
     t.improved_now <- true;
@@ -272,9 +431,13 @@ let incumbent t store v =
 
 (* A conflict inside a neighbourhood; [true] when the neighbourhood is to end at it. *)
 let on_conflict t =
+  t.diag.d_conf_nb <- t.diag.d_conf_nb + 1;
   t.nb_conflicts <- t.nb_conflicts + 1;
   t.window_left <- t.window_left - 1;
-  t.over || t.nb_conflicts >= if t.mode = Lns2 then budget2 () else !unit
+  t.over || t.nb_conflicts >= if structured t.mode then budget_of t.mode else !unit
+
+(* A conflict of a free run. *)
+let on_free_conflict t = t.diag.d_conf_free <- t.diag.d_conf_free + 1
 
 (* lns2: the candidates, the variables of the model's search annotation when it has one
    (Search reads them off the annotation's phases); an empty array keeps every store
@@ -299,7 +462,7 @@ let start t =
   let n = Array.length t.perm in
   (* A partial Fisher-Yates draw of [k] distinct variables. *)
   let k = int_of_float (t.fraction *. float_of_int n) in
-  let k = Stdlib.max 0 (Stdlib.min n (if t.mode = Lns2 then 0 else k)) in
+  let k = Stdlib.max 0 (Stdlib.min n (if structured t.mode then 0 else k)) in
   for i = 0 to k - 1 do
     let j = i + Random.State.int t.rng (n - i) in
     let x = t.perm.(i) in
@@ -308,7 +471,7 @@ let start t =
   done;
   (* Not filtered here: the store is still at the conflict's level. [pick] skips a
      variable fixed when its turn comes. *)
-  t.fixed <- (if t.mode = Lns2 then draw2 t else Array.sub t.perm 0 k);
+  t.fixed <- (if structured t.mode then draw2 t else Array.sub t.perm 0 k);
   t.cursor <- 0;
   t.active <- true;
   t.over <- false;
@@ -322,6 +485,9 @@ let start t =
   t.n_nb <- t.n_nb + 1;
   t.nb_dec <- 0;
   t.cur_decided <- false;
+  t.n_lits <- 0;
+  t.walking <- false;
+  t.rcur <- 0;
   t.diag.d_planned <- t.diag.d_planned + Array.length t.fixed;
   t.n_fixed <- t.n_fixed + Array.length t.fixed
 
@@ -349,13 +515,40 @@ let finish t =
 
 (* A restart is being taken. [luby]: it is the Luby schedule's (a window opens); else it
    is a neighbourhood's own end. Starts the next neighbourhood when there is one to start. *)
+let close_window t =
+  if t.win_open then (
+    t.win_open <- false;
+    if not t.win_improved then t.diag.d_win_empty <- t.diag.d_win_empty + 1;
+    if t.mode = Lns3 then
+      t.weight <-
+        (if t.win_improved then Float.min 1.0 (t.weight *. 2.0)
+         else Float.max weight_floor (t.weight /. 2.0)))
+
 let on_restart t ~luby =
   finish t;
-  if (t.mode = Lns || t.mode = Lns2) && t.has_inc then (
+  if (t.mode = Lns || structured t.mode) && t.has_inc then (
     if luby then (
+      close_window t;
+      if t.run_improved then t.stall_runs <- 0 else t.stall_runs <- t.stall_runs + 1;
+      t.run_improved <- false;
       t.windows <- t.windows + 1;
-      t.window_left <- !unit * Restart.luby t.windows);
-    if t.window_left > 0 then start t)
+      let quota = float_of_int (!unit * Restart.luby t.windows) *. t.weight in
+      let budget =
+        float_of_int (if structured t.mode then budget_of t.mode else Stdlib.min 1 !unit)
+      in
+      if t.mode = Lns3 && (not t.started) && t.stall_runs < gate_runs then
+        t.diag.d_win_skip <- t.diag.d_win_skip + 1
+      else (
+        t.started <- true;
+        t.credit <- t.credit +. quota;
+        if t.weight >= 1.0 || t.credit >= budget then (
+          t.window_left <- int_of_float t.credit;
+          t.credit <- 0.0;
+          t.win_open <- true;
+          t.win_improved <- false;
+          t.diag.d_win_open <- t.diag.d_win_open + 1)
+        else t.diag.d_win_skip <- t.diag.d_win_skip + 1));
+    if t.window_left > 0 then start t else close_window t)
 
 (* The next prefix decision ([node] is the search's node counter): a variable of the prefix and its incumbent value, or [None]
    when the prefix is placed, or no neighbourhood is running. Tracks exhaustion (the
@@ -381,6 +574,55 @@ let placement_diag t store =
       t.diag.d_obj_width_at_place <-
         t.diag.d_obj_width_at_place + (Domain.hi d - Domain.lo d)
 
+(* The placed prefix, kept for BAGUETTE_LNS_REPLACE: a decided variable at its value. *)
+let push_lit t v s =
+  if 2 * (t.n_lits + 1) > Array.length t.lits then (
+    let a = Array.make (Stdlib.max 16 (4 * (t.n_lits + 1))) 0 in
+    Array.blit t.lits 0 a 0 (2 * t.n_lits);
+    t.lits <- a);
+  t.lits.(2 * t.n_lits) <- v;
+  t.lits.((2 * t.n_lits) + 1) <- s;
+  t.n_lits <- t.n_lits + 1
+
+let exhaust_free t =
+  t.diag.d_ex_free <- t.diag.d_ex_free + 1;
+  t.exhausted_now <- true;
+  t.over <- true
+
+(* BAGUETTE_LNS_REPLACE, once the prefix is placed (the header's last section). A node at a
+   level <= [last_level] follows a jump back into the prefix: the walk starts again from the
+   prefix's first literal. The walk passes the literals that hold, decides the first one
+   that is open, and finds the neighbourhood exhausted at the first one that is false. *)
+let walk_step t store lvl =
+  if lvl <= t.last_level then (
+    t.diag.d_rewalk <- t.diag.d_rewalk + 1;
+    t.walking <- true;
+    t.rcur <- 0);
+  if not t.walking then None
+  else
+    let rec walk () =
+      if t.rcur >= t.n_lits then (
+        t.walking <- false;
+        t.last_level <- lvl;
+        None)
+      else
+        let v = Var.of_int t.lits.(2 * t.rcur) and s = t.lits.((2 * t.rcur) + 1) in
+        let d = Store.get store v in
+        if not (Domain.mem d s) then (
+          t.diag.d_ex_walk <- t.diag.d_ex_walk + 1;
+          t.walking <- false;
+          exhaust_free t;
+          None)
+        else if Domain.is_fixed d then (
+          t.rcur <- t.rcur + 1;
+          walk ())
+        else (
+          t.diag.d_redec <- t.diag.d_redec + 1;
+          t.last_level <- lvl;
+          Some (v, s))
+    in
+    walk ()
+
 let pick t store ~node =
   if (not t.active) || t.over then None
   else
@@ -389,7 +631,8 @@ let pick t store ~node =
     else (
       t.last_node <- (node, lvl, tl);
       let r =
-        if lvl <= t.last_level then (
+        if t.replace && t.placed then walk_step t store lvl
+        else if lvl <= t.last_level then (
           if t.placed then t.diag.d_ex_free <- t.diag.d_ex_free + 1
           else (
             t.diag.d_ex_prefix <- t.diag.d_ex_prefix + 1;
@@ -410,6 +653,8 @@ let pick t store ~node =
               let d = Store.get store v in
               let s = t.inc.(t.fixed.(t.cursor)) in
               if Domain.is_fixed d || not (Domain.mem d s) then (
+                if t.cur_decided && Domain.is_fixed d && Domain.lo d = s then
+                  push_lit t t.fixed.(t.cursor) s;
                 if t.cur_decided then t.diag.d_dec_vars <- t.diag.d_dec_vars + 1
                 else if Domain.is_fixed d then
                   t.diag.d_skip_fixed <- t.diag.d_skip_fixed + 1
@@ -438,6 +683,10 @@ let n_fixed t = t.n_fixed
 let n_phase_used t = t.n_phase_used
 let fraction t = t.fraction
 
+(* BAGUETTE_LNS_REPLACE's counters for --stats (D-0320): [None] when the switch is off. *)
+let walk_counts t =
+  if t.replace then Some (t.diag.d_rewalk, t.diag.d_redec, t.diag.d_ex_walk) else None
+
 (* The `diag: lns` line's fields, for bin/main.ml. *)
 let diag_line t =
   let d = t.diag in
@@ -445,8 +694,12 @@ let diag_line t =
     "nbhds=%d improved=%d exhausted=%d budget=%d ex_prefix=%d ex_free=%d placed=%d \
      planned=%d dec=%d dec_vars=%d skip_fixed=%d skip_excl=%d dec_at_ex_prefix=%d \
      free_at_place=%d obj_fixed_at_place=%d obj_width_at_place=%d conf0=%d conf1=%d \
-     conf2_5=%d conf6_20=%d conf21_100=%d conf100p=%d fraction=%.2f"
+     conf2_5=%d conf6_20=%d conf21_100=%d conf100p=%d conf_nb=%d conf_free=%d sol_nb=%d \
+     sol_free=%d gain_nb=%d gain_free=%d win_open=%d win_skip=%d win_empty=%d \
+     weight=%.3f rewalk=%d redec=%d ex_walk=%d fraction=%.2f"
     t.n_nb t.n_improved t.n_exhausted t.n_budget d.d_ex_prefix d.d_ex_free d.d_placed
     d.d_planned d.d_dec d.d_dec_vars d.d_skip_fixed d.d_skip_excl d.d_dec_at_ex_prefix
     d.d_free_at_place d.d_obj_fixed_at_place d.d_obj_width_at_place d.d_conf.(0)
-    d.d_conf.(1) d.d_conf.(2) d.d_conf.(3) d.d_conf.(4) d.d_conf.(5) t.fraction
+    d.d_conf.(1) d.d_conf.(2) d.d_conf.(3) d.d_conf.(4) d.d_conf.(5) d.d_conf_nb
+    d.d_conf_free d.d_sol_nb d.d_sol_free d.d_gain_nb d.d_gain_free d.d_win_open
+    d.d_win_skip d.d_win_empty t.weight d.d_rewalk d.d_redec d.d_ex_walk t.fraction

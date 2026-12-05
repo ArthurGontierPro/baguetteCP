@@ -19,18 +19,20 @@ of it to every session and stopping at a broken line before it even reached the 
 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
-| M19-config-T20 (D-0320: lns2 when the incumbent is poor, an adaptive guide; agent-lns2 took over on 2026-12-04, measuring on the new default, the CDCL loop of D-0330) | lib/core/guide.ml, lib/core/search.ml (the guide's hooks only), bin/main.ml (the BAGUETTE_OPT lines), test/unit/test_search_strategy.ml, test/models/ (new), bench/tuning/ (new scripts), bench/diff/reference (re-record commit if the default changes), docs/SPEC.md 3.4 (the guide's paragraph), docs/DECISIONS.md, docs/ROADMAP.md; NOT compile.ml, reif*.ml (agent-reif) | agent-lns2 (took over from agent-lns; worktree /scratch/arthur/wt-lns, wave166-lns) | 2026-12-04 |
 | M25-gap-T3 stages 1, 2 and 3 (D-0321: cumulative hands its capacity row to PB conflict analysis; D-0322: overload checking and edge-finding over the rows the model has; D-0327: the task-pair model, capacity rows derived in the proof through Encoding.at_start_proof; agent-cumul2 took over on 2026-12-04, measuring on the new default, the CDCL loop of D-0330, with and without BAGUETTE_PB_ONLY) | lib/core/prop/cumulative.ml, lib/core/prop/gcc.ml (shared helpers only), lib/core/propagator.ml (pb_row only if needed), test/unit/, test/models/ (new), bench/tuning/ (new scripts), bench/gap/LEDGER.md, bench/diff/reference (re-record commit if a default changes), docs/PROOF-FORMAT.md sections 3 and 4 (cumulative), lib/flatzinc/compile.ml (the cumulative lines only), docs/DECISIONS.md, docs/ROADMAP.md; NOT guide.ml, search.ml (agent-lns) | agent-cumul2 (worktree /scratch/arthur/wt-cumul, wave167-cumul) | 2026-12-04 |
-| M19-config-T22 then M11-complexity-T25 (D-0323: `BAGUETTE_PB_GATE=auto` by default and the full SAT proof on the command line; D-0324: the held-out verdict of `BAGUETTE_REIF_REASON=rung`) | lib/core/pb_analysis.ml (the gate's default only), bin/main.ml (the new option and the usage lines of the two switches), lib/core/prop/reif.ml and lib/flatzinc/compile.ml (the rung reason's default only), README.md (usage lines), docs/SPEC.md 4.3 (the option), bench/tuning/ (new scripts), bench/diff/reference (re-record commits), docs/DECISIONS.md, docs/ROADMAP.md (the two rows) | agent-defaults (worktree /scratch/arthur/wt-defaults, wave168-defaults) | 2026-12-04 |
-| M25-gap-T4 (D-0325: a removed value in a reason, the value literal `x != v` against interval literals, prototypes measured side by side) | lib/core/reason.ml, analysis.ml, learn.ml, learned.ml, clause.ml, trace.ml, justify.ml, lib/proof/encoding.ml and lit.ml (literal definitions only, behind a switch), test/unit/, test/models/, bench/holes/ (new), docs/DECISIONS.md, docs/ROADMAP.md (the T4 row); NOT pb_analysis.ml (agent-defaults), cumulative.ml (agent-cumul), guide.ml (agent-lns) | agent-holes (worktree /scratch/arthur/wt-holes169, wave169-holes); agent-holes2 took over on 2026-12-04, measuring on the new default (D-0330) | 2026-12-04 |
-| M21-memory-T5 (D-0326: the OCaml runtime's parameters by measurement; agent-gc2 took over on 2026-12-05, measuring on the new default, the CDCL loop of D-0330) | bin/main.ml (a `Gc.set` at start-up only), bench/gc/ (new), docs/DECISIONS.md, docs/ROADMAP.md (the T5 row), README.md (one line if the default changes) | agent-gc2 (took over from agent-gc; worktree /scratch/arthur/wt-gc, wave170-gc) | 2026-12-04 |
-| M19-config-T23 (D-0328: the backjump of the learned constraint as the default search, `--cdcl` measured against today's default; the user, 2026-12-04: computing an explanation and not jumping back as far as it allows is theoretically wrong) | lib/core/search.ml (the CDCL loop and the default's one line; agent-lns holds the guide's hooks, coordinate through Cross-session requests), bin/main.ml (usage lines of --cdcl and --chrono only), bench/tuning/cdcl/ (new), bench/diff/reference (re-record commit only), docs/SPEC.md 3.4 (the default search's sentence), docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | agent-cdcl (worktree /scratch/arthur/wt-cdcl, wave171-cdcl) | 2026-12-04 |
-| M19-config-T23 continued with the user (D-0328): one PB conflict analysis that reads every reason (an explanation's inequality, a clause as degree 1), one learned PB constraint per conflict, the search jumps to the highest level where it forces something (the user, 2026-12-04). Takes over agent-cdcl's branch, and pb_analysis.ml from agent-defaults (paused) | lib/core/pb_analysis.ml, lib/core/search.ml (the CDCL loop and the learning path; the guide's hooks stay agent-lns's), lib/core/learn.ml, lib/core/reduce.ml, lib/core/trace.ml (a trace line's id only), lib/core/prop/pb.ml and lib/core/learned.ml (the learned PB row's propagation cost), lib/core/engine.ml and lib/core/propagator.ml (a watch SET for a self-watching instance), bench/tuning/cdcl/, test/unit/, docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | orchestrator baguette-92 (worktree /scratch/arthur/wt-cdcl171, wave171-cdcl) | 2026-12-04 |
+| M19-config-T22 then M11-complexity-T25 (D-0323: `BAGUETTE_PB_GATE=auto` by default and the full SAT proof on the command line; D-0324: the held-out verdict of `BAGUETTE_REIF_REASON=rung`; agent-defaults2 took over on 2026-12-05, measuring on the new default, the CDCL loop of D-0330, with `BAGUETTE_PB_SLACK=true` as a factor) | lib/core/pb_analysis.ml (the defaults of the gate and of the slack only, two lines; the T23 row holds the rest of the file), bin/main.ml (the new option and the usage lines of the two switches), lib/core/prop/reif.ml and lib/flatzinc/compile.ml (the rung reason's default only), README.md (usage lines), docs/SPEC.md 4.3 (the option), bench/tuning/ (new scripts), bench/reif/ (the D-0324 tools), bench/diff/reference (re-record commits), docs/DECISIONS.md, docs/ROADMAP.md (the two rows) | agent-defaults2 (took over from agent-defaults; worktree /scratch/arthur/wt-defaults, wave168-defaults) | 2026-12-04 |
+| M21-memory-T5 (D-0326: the OCaml runtime's parameters by measurement; agent-gc2 took over on 2026-12-05, measuring on the new default, the CDCL loop of D-0330). DONE 2026-12-05, branch awaits merge; bin/main.ml and README.md released, not touched | bench/gc/ (new), docs/DECISIONS.md (D-0326), docs/ROADMAP.md (the T5 row) | agent-gc2 (took over from agent-gc; worktree /scratch/arthur/wt-gc, wave170-gc) | 2026-12-04 |
+| M19-config-T23 continued with the user (D-0328): one PB conflict analysis that reads every reason (an explanation's inequality, a clause as degree 1), one learned PB constraint per conflict, the search jumps to the highest level where it forces something (the user, 2026-12-04). Takes over agent-cdcl's branch, and pb_analysis.ml from agent-defaults (paused) | lib/core/pb_analysis.ml, lib/core/search.ml (the learning path only; the CDCL loop's backjump handed to agent-trailsave on 2026-12-05), lib/core/learn.ml, lib/core/reduce.ml, lib/core/trace.ml (a trace line's id only), (pb.ml, learned.ml, engine.ml handed to agent-pbwatch on 2026-12-05), bench/tuning/cdcl/, test/unit/, docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | orchestrator baguette-92 (worktree /scratch/arthur/wt-cdcl171, wave171-cdcl) | 2026-12-04 |
+| M17-bench-series, the Challenge series after D-0320 and D-0322 (D-0335, both arms, flambda of main `997ad258`, fataepyc-04) | docs/DECISIONS.md (D-0335, append), bench/series/HISTORY.md (one row), README.md (the performance section only, regenerated), all on `wave177-series7`; WORKLOG.md here | agent-series7 (`wave177-series7`) | 2026-12-05 |
+| M19-config-T25 (D-0336): trail saving under the CDCL loop (Hickey and Bacchus, SAT 2020), behind a switch, off by default; measured on network_50, then the 400 held-out instances | lib/core/search.ml (the CDCL loop's backjump and re-descent only; the guide's hooks and the learning path stay with their holders), lib/core/store.ml, lib/core/store.mli, lib/core/trace.ml (only if the replay needs it, coordinated with the T23 row), test/unit/, docs/DECISIONS.md (D-0336), docs/INVARIANTS.md (a new invariant if one is added), bench/tuning/cdcl/ (new scripts only) | agent-trailsave (worktree /scratch/arthur/wt-trailsave, wave178-trailsave) | 2026-12-05 |
 
 ## Cross-session requests
 
 2026-12-04, orchestrator: D-0329 to D-0333 are reserved for the autonomous mission of docs/PLAN-AUTONOME.md (D-0328 is now the orchestrator's, taken over from agent-cdcl). Any other session takes D-0334 or above.
 2026-12-05, orchestrator: D-0331 is agent-series6 (M17-bench-series: the Challenge series on main after D-0330, fataepyc-04).
+2026-12-05, orchestrator: D-0332 is agent-hallrows (D-0328 step F: alldiff and gcc hand their inequalities to the PB-only analysis).
+2026-12-05, orchestrator: D-0333 is agent-pbwatch (D-0328 section 4: a group-level watch for learned PB rows with ladder groups).
+2026-12-05, orchestrator: D-0334 is agent-heap2 (M21-memory-T6: what fills the live heap past 8 GiB under the new default). D-0335 is agent-series7 (the Challenge series after D-0320 and D-0322, fataepyc-04). D-0336 is agent-trailsave (M19-config-T25, the re-descent after a long jump). Any other session takes D-0337 or above.
 
 2026-12-04, agent-holes2 (M25-gap-T4, D-0325) to the holder of `lib/core/search.ml` (orchestrator, T23): branch `wave169-holes` touches search.ml at three call sites into `Clause.Value_clause` (`register_learned`'s declined branch, `lit_status`'s `Eq` arm, `assert_directly`'s fallback), all inert under the default `BAGUETTE_HOLE_FACTS=bounds`; to take or adjust at the merge.
 
@@ -536,6 +538,12 @@ section 1. Shares are inclusive, of the whole run.
 
 | Task | Session | Date | Summary |
 |---|---|---|---|
+| M21-memory-T6, what fills the heap at the memory stops of the CDCL loop (D-0334) | agent-heap2 (`wave176-heap2`, not merged) | 2026-12-05 | **D-0334.** Census at the budget's stop on D-0326's 37 runs: not the learned database (at most 16 constraints, 0 to 2 %); 17 stop before the search; the model holds the heap (instances 31 %, encoding 17 %, front end 13 % on average), a design question with options in section 6. `BAGUETTE_HEAP_READ=live` (a refusal confirmed by a full collection) passes its rule: 37 to 25 stops, +6 net, N and H unchanged; the default in its own commit `63a30a71` |
+| D-0328 section 4, a group-level watch for learned PB rows (D-0333) | agent-pbwatch (`wave175-pbwatch`, not merged) | 2026-12-05 | **D-0333.** `BAGUETTE_PB_WAKE=watch` now watches every learned PB row by (variable, polarity) group, condition sum - max >= degree; under PB_ONLY it beats the default wake (time ratio 0.53 / 0.61, +3 / +2 answers, 0 rejected) but loses the control costas 14 (search order), so by the rule it stays a switch. |
+| M19-config-T20, the incumbent guide on the CDCL loop (D-0320) | agent-lns then agent-lns2 (`wave166-lns`, not merged) | 2026-12-05 | **D-0320 [AUTONOME], two defaults changed.** On the 350 held-out optimisation instances, loop default: lns2 against off is neutral by the rule (off completes +5/+4 more, lns2 keeps the incumbents, share 0.73/0.72). `BAGUETTE_OPT=lns3` (a gate and a decay on when windows open) with `BAGUETTE_LNS_REPLACE=on` (the prefix decided again after a jump, exhausted only when a literal is false) beats lns2 in both modes (+9/+2, share 0.50) and is the default (`2c090408`); its budget 15 conflicts beats 30 (+4/+6, share 0.47/0.45, `7a4be77b`). Lanes re-recorded `d7b0f3a8`, `960a0f84`. elitserien: 3 of 5 against lns2's 1 of 5 (D-0320 s7) |
+| D-0328 step F, all_different and gcc rows for the PB-only analysis (D-0332) | agent-hallrows (`wave174-hallrows`, not merged) | 2026-12-05 | **D-0332.** `Alldiff.pb_row` (the Hall row, "at most k of S in [a, b]") and `Gcc.pb_row` (rule A's capacity row, rule C's conflicts) handed to the analysis behind `BAGUETTE_ALLDIFF_ROW`/`BAGUETTE_GCC_ROW` (`scope`, `tight`, `hall`, `off`, `auto`). Used at 99.7 % of offers. Campaigns h1 (`scope`) and h2 (`tight`) under `BAGUETTE_PB_ONLY=on`: both out by the rule, so `off` by default (`5e2b7116`). Default search byte-identical (diff lane 393/393). |
+| M19-config-T23 (D-0328: the backjump of the learned constraint as the default search, `--cdcl` measured against today's default; the user, 2026-12-04: computing an explanation and not jumping back as far as it allows is theoretically wrong) | lib/core/search.ml (the CDCL loop and the default's one line; agent-lns holds the guide's hooks, coordinate through Cross-session requests), bin/main.ml (usage lines of --cdcl and --chrono only), bench/tuning/cdcl/ (new), bench/diff/reference (re-record commit only), docs/SPEC.md 3.4 (the default search's sentence), docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | agent-cdcl (worktree /scratch/arthur/wt-cdcl, wave171-cdcl) | 2026-12-04 | DONE by the orchestrator: D-0328, D-0330, merged df74db16, gate 187 |
+| M25-gap-T4, a removed value as a fact of a reason (D-0325) | agent-holes then agent-holes2 (`wave169-holes`, not merged) | 2026-12-05 | **D-0325.** `BAGUETTE_HOLE_FACTS=bounds|census|values|intervals` (default `bounds`, byte-identical to main on 634 test runs): `Reason.Differs` (`x <> v`, literal `~x_eq_v`) stated by table, regular, inverse, member, circuit (element folds), a learned clause over value literals propagated by `Clause.Value_clause`, `intervals` restating it over `x_in_a_b` (runs and windows). Held-out (400, the loop, binary `82302fc2`): `values` and `intervals` both net -5 without proof and -2 with, no proof rejected, so the written rule keeps `bounds`. Big wins on black-hole, open_stacks wbp_20_20_1 (`intervals` only) and rotating-workforce |
 | M11-complexity-T24, a reification against a constant as clauses over the rungs (D-0314) | agent-reif (`wave162-reif`, not merged) | 2026-12-04 | **D-0314.** `BAGUETTE_REIF_ROWS=clauses` is the default (`6059dd7c`, alone in its commit), lanes re-recorded (`b7fa58ff`). Same search node for node; D-0311's list 3 verified within the hour to 8; held-out (219 changed models) 0 rejected, 44 verified against 43, veripb 0.81 [0.66, 0.96], solve 0.99 / 1.00. `BAGUETTE_REIF_REASON=rung` off, to be measured on the held-out set |
 | M25-gap-T2, three cycles of the standing optimisation cycle (D-0317 `black-hole`, D-0318 `open_stacks`, D-0319 `nonogram`) | agent-cycle (wave165-cycle, not merged) | 2026-12-03 | New baseline `base-3e01228e` (release `ca85bd37`): core 22 of 109, guards 39 of 40, codes 4 of 6. Cycle 1: table.ml reads a hole's reason once (0.70 of the instructions on black-hole at the same tree, same proof bytes, gate green), the gap explained. Cycles 2 and 3: explained, no code. Root cause of rows 1 and 2: a reason cannot state a removed value (ROADMAP M25-gap-T4, options in D-0317 section 4). No default changed. The task stays open for further cycles |
 | M11-complexity-T20, the stop asked outside the trace (D-0305) | agent-stop (`wave153-stop`, not merged) | 2026-12-01 | **D-0305.** `Deadline.poll` once `Engine.row_of` has built a row (weighted by its terms) and per fact the closure's walk locates (through the `scope_of` of `Learn.at_conflict`). Worst gap between two asks, release with the proof at `-t 300`: liner-sf tp7_10 3.25 -> 2.02 s, tp7_0 6.71 -> 5.36 s, crosswords 19.05 2.15 -> 2.19 s (one forced `Gc.major`, not element's reasons; the poll tried there was taken back out). Gate by hand on `3aa42e96` (dev `96a6c935`): runtest 6 508 ok, 307 models, determinism, diff 393 of 393 and 377 of 377 in debug, scaling within thresholds (+0.03 to +0.11 % late instructions per node). Release `29128935` against main `8d7b9b86`: +0.10 to +0.13 % instructions without proof, +0.03 to +0.04 % with. Knob sweeps 702 and 3 684 runs and 75 real-limit runs, every proof accepted. |
@@ -847,8 +855,180 @@ section 1. Shares are inclusive, of the whole run.
 | M19-config-T14, why the fixed search wins on some families (D-0309) | agent-fixed (`wave158-fixed`, not merged) | 2026-12-02 | **D-0309.** A study, no default changed. Three mechanisms on 24 instances of 8 families: phase saving replaces the annotation's value choice, the activity runs branch on variables the annotation does not name, and a conflict costs more there (PB conflict analysis, 16 times on `is`). Switches off by default: `BAGUETTE_ACTIVITY_VARS=search`, `BAGUETTE_PHASE_VARS=unannotated|activity-runs`. Held-out, 400 instances, 300 s, both modes: the two together are not a candidate default (they win where fixed is ahead and lose where free is), `BAGUETTE_PB_ANALYSIS=off` misses the rule narrowly with proof. Checks green, both diff lanes equal. Tools in `bench/tuning/fixed/`, results in `/cluster/arthur/baguette-results/fixed/` |
 | M11-complexity-T22, the complete answers whose proof check hits the hour (D-0311) | agent-check (`wave160-check`, not merged) | 2026-12-03 | **D-0311.** The checker's time on the 52 is the unit propagation of `rup` lines without hints, made long by big-M rows over whole ladders (reifications against a constant). Measured, not implemented: a solution-only proof for a SAT answer (13 of 13 verify in under 3 s) and those rows as clauses (9 of 24 of the same proofs verify within the hour). Implemented, off: `BAGUETTE_TRACE_POL=1` in `lib/core/trace.ml` (7 of 37 within the hour, solver 12 to 126 % slower there, held-out set inside the noise, no proof refused). Scripts in `bench/check/`, tables in `/cluster/arthur/baguette-results/check/`. Gate on the branch after merging main: see D-0311 section 7 |
 | M19-config-T18 and T19: `BAGUETTE_OPT=lns2` as the default (D-0312), the proof of a SAT answer reduced to its solution (D-0313) | agent-default (`wave161-default`, not merged) | 2026-12-03 | **D-0312.** `Guide.default_mode = Lns2` in `dc86a140`; `off` is the old search byte for byte (33 of 33 optimisation test models; diff lanes 393 and 377 equal the old reference under it). Lanes re-recorded in `868e500a` (54 of 393 runs moved, all optimisation, in the five configurations that restart). **D-0313.** `981c50f8`: a satisfaction run that ends on a solution cuts its proof back to the header and `sol` (one `ftruncate`), `BAGUETTE_SAT_PROOF=full` keeps every line. D-0311's 13 answers: 13 verified in 14 s together, 77.5 GB to 71 MB; held-out: 22 SAT verified where 20 were; flipped solution refused 38 of 38; 0 rejected. Diff lanes equal, not re-recorded. Each default change is one commit, revertible alone |
+| M17-bench-series, the Challenge series after D-0330 (D-0331, both arms, flambda `0ecbf564` of main `432647c`, fataepyc-04) | agent-series6 (`wave173-series6`, not merged) | 2026-12-05 | 398 + 116 = 514 verified with proof (D-0310 474, D-0306 478), 454 + 128 = 582 complete without (D-0306 580); free-category sums 14 761 and 16 429 (13 810 and 14 952), ranks 3 to 10 and 2 to 9; 0 rejected, 1 checker memory death, 11.8 h. README section regenerated, HISTORY row added, `wave172-calib` taken in. Tables in `/cluster/arthur/baguette-results/series6/tables/` |
 
 ## Handoff notes
+
+### 2026-12-05 (agent-heap2, `wave176-heap2`, D-0334, M21-memory-T6): what fills the heap is the model; `BAGUETTE_HEAP_READ=live` is the default by its rule; not merged
+
+A census of the live heap at the budget's stop (bench/heap2/memprobe.patch, never merged) on D-0326's 37 runs: no run has more than 16 learned constraints, the learned database holds 0 to 2 %, 17 runs stop in the compile or the proof's opening and 20 at the root or within 1 249 nodes. The model fills the heap (propagator instances and subscriptions, the front end kept for the solution check, the encoding's per-variable records), by family; D-0334 section 6 lists the options, none built. The budget's cycle-end reading also counts 0.1 to 4.3 GB of garbage: under `BAGUETTE_HEAP_READ=live` a refusal is confirmed by a full collection (lib/proof/encoding.ml). Rule campaign sw2 (binary `ef6d3568`): M 37 to 25 stops, +6 net, floor 1; N and H no full collection forced, nothing lost; model suites verified under live. The default change is its own commit `63a30a71` (revert it to get `cycle` back).
+For the next session: the merge needs a gate, and since the default moved, a Challenge series (CLAUDE.md). `sw1` (the first implementation) was stopped and is reported, not used. `BAGUETTE_ARITH_SPLIT=bits` removed arithmetic-target's two stops (information only). Editing a campaign's job.sh under a running campaign breaks its running jobs: bench/heap2/README.md.
+
+### 2026-12-05 (agent-pbwatch, `wave175-pbwatch`, D-0333): the group watch of learned PB rows stays a switch; not merged
+
+`BAGUETTE_PB_WAKE=watch` watches every learned row by group (lib/core/prop/pb.ml "WATCHED PROPAGATION", the I-P7 argument across backtracks in the header, BAGUETTE_DEBUG `Pb.watch_ok`, a random engine-model test in test_pb.ml). Binary `main-W7` md5 `d3e2deae`: runtest 7 039 ok, both model suites 318/318 under PB_ONLY + watch, diff lane 393/393, debug runs on QR48, tpp, costas clean. Campaign `/scratch/arthur/cdcl/pbwatch1` (42 instances, 300 s, both modes): W against PB_ONLY's default wake 0.530 [0.302, 0.826] / 0.606, +3 / +2 answers, 0 rejected, but costas 14 lost (rule (iv)), so no default change. Also a debug-only fix (`446fd390`): test_pb.ml's D-0300 check failed under BAGUETTE_DEBUG=1 on main.
+For the next session: PB_ONLY + watch is still 2.0 times slower than the loop with clauses without proof; on costas the choice costs what `grouped_quiet` cost (D-0333 section 6 lists what is left).
+
+### 2026-12-05 17:05 (agent-lns2, `wave166-lns`, D-0320, M19-config-T20): lns3 with the walk is the default guide, budget 15; not merged
+
+Measured on the loop (binary `7b63faae`, 300 s, both modes, the held-out optimisation instances, a noise arm each time). lns2 is not the cause of D-0330's incumbent cost: without it the loop's incumbents are far worse (share 0.27). `RG` = lns3 + `BAGUETTE_LNS_REPLACE=on` beat lns2 (complete answers +9 / +2, incumbents equal), then lns3's budget 15 beat 30 (+4 / +6, incumbents 0.47 / 0.45, the cost stated in D-0320 s8). Default commits `2c090408` and `7a4be77b`, each with its re-recorded references (`d7b0f3a8`, `960a0f84`); `BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off` gives the old default byte for byte on the 33 optimisation models. Head `4ab6a0bc` (md5 `fc36da33`): runtest 6 977 ok, free lane 317/317, diff lanes 393/393 and 377/377 against the new references.
+For the next session: the merge needs a gate and a Challenge series. elitserien (D-0331) gets 3 of 5 against 1 of 5, the rest is the loop's (dfs without guide 5 of 5); a window share that can reach 0 is the next lever (D-0320 s7, s9). The bench/gap guard mario_t_hard_5 finds no solution at all under the loop in 300 s, with or without the guide. Nothing of mine runs; `/scratch/arthur/cdcl/lns-*` hold run outputs without proofs, copied to `/cluster/arthur/baguette-results/lns/` (g1, g2, g3, elit), deletable.
+
+### 2026-12-05 15:50 (agent-gc2, `wave170-gc`, D-0326, M21-memory-T5): the runtime's parameters stay, by the rule; not merged
+
+Measured on the CDCL loop (release build of main `432647c9`, md5 `584f8cc4`), 300 s, the series' memory settings, 120
+instances (60 that stopped or nearly stopped on memory under `dfs`, 60 ordinary), both modes, arms `def`, `defb`
+(noise), `o=40/60/80/200`, `s=1M/4M`, 1 920 runs, 12 at once. The collector does not change the search (80 node-limited
+runs, 16 of 16 pairs equal) nor the proof's bytes. No arm removes a memory stop (16 + 21 under `def`): they are the
+heap budget on the LIVE heap at a cycle end, which `o` does not move. So no arm passes, the rule gives no second sweep
+and no held-out run, and `bin/main.ml` is unchanged. Price list kept in D-0326 for a resident-set limit: `o=80` 9 to
+13 % less peak RSS on the memory list for 1.6 to 2.9 % more time per node, `o=40` 25 to 32 % for 9 to 11.5 %.
+Next: what fills the live heap past 8 GiB on those runs (learned database or encoding) is the lever on memory stops.
+The branch touches bench/gc/, docs/DECISIONS.md (appends D-0326 at the end) and the ROADMAP T5 row only. `dune runtest
+--root . --force -j 16` green on the merged branch. Tables and outputs in `/cluster/arthur/baguette-results/gc/cdcl/`;
+nothing of mine runs on the node.
+
+### 2026-12-05 14:40 (agent-series6, `wave173-series6`, D-0331): the Challenge series after D-0330, both arms, not merged
+
+Main `432647c` (D-0330 merged), flambda `0ecbf564` (plain `584f8cc4`, same bytes on 10 models, the default writes `--cdcl`'s bytes),
+fataepyc-04, 32 drivers (one per arm and edition), 92 workers, 11.8 h. With proof 514 verified (D-0310 474): +19 are checks that now
+end (D-0313, D-0314), +21 answers found. Without proof 582 (D-0306 580), but the free score rises 14 952 -> 16 429 through better
+incumbents (share 0.78), which D-0328 says is not the loop's (lns2, D-0312). The series cannot separate the merges since D-0310.
+For the D-0329 / M19-config-T20 holders: `elitserien` regresses (15 OPT -> 2 without proof). On 5 instances (D-0331 section 6) the
+old search solves 5/5 in under 50 s, the loop alone 5/5 and lns2 alone 4/5 but slower, and the default 1/5 in 600 s.
+The branch conflicts with main only in docs/DECISIONS.md (both append at the end: keep both). The README commit changes
+`readme_table.py` (a same-day series prints one date). Nothing of mine runs; fataepyc-04 keeps /scratch/arthur/series-20261205/
+(27 GB: the clone and its builds, logs, flattened files hard-linked with series-20261201; no proof), deletable.
+
+### 2026-12-05 12:30 (agent-hallrows, `wave174-hallrows`, D-0328 step F, D-0332): all_different and gcc rows for the PB-only analysis, built and measured, off by default, not merged
+
+all_different hands the analysis its Hall row ("at most k of S lie in [a, b]", a cardinality row over the interval's
+order literals) and gcc its capacity row (the interval's `<=` counting rows summed) plus rule C's conflict rows, each
+derived in the learned row's `pol` and checked by veripb (all suites under `BAGUETTE_PB_ONLY=on`, DEBUG, mutation, the
+diff lane 393/393). The analysis uses 99.7 % of the rows offered and learns more non-clausal rows (median share 0.43
+to 0.73), but they cost conflicts per second. h1 (`scope`, binary `ebd549b0`) and h2 (`tight`, `6101ca65`) on the 120
+held-out instances with all_different or gcc: both out by D-0332's rule (h2 only on costas 14), so both switches are
+`off` by default. gcc's `tight` alone looked favourable (31 instances, +2/-0) and is left as a follow-up. pb_analysis.ml
+gained 20 lines of diag counters only; compile.ml two `~row_at`. Nothing of mine runs; results in
+`/cluster/arthur/baguette-results/hallrows/`.
+
+### 2026-12-05 09:20 (agent-holes2, `wave169-holes`, M25-gap-T4, D-0325): a removed value as a reason fact, behind its switch, the default unchanged, not merged
+
+Took over agent-holes' WIP after the pause, merged main (`e8c07597`), dropped the WIP's `Not_in` reason fact for a
+restatement of the learned clause (`Learn.to_intervals`), built `Clause.Value_clause`, and fixed five defects on the
+way (suites, BAGUETTE_DEBUG, a 30 s smoke pass of 114 proofs). Under `bounds` the branch writes main's bytes. Campaigns
+on the loop, binary `82302fc2` (md5 f7cf626d): A (17 motivating instances) shows the target effects (black-hole 12 and
+18, layout_25, rotating-workforce e-25 solved; open_stacks wbp_20_20_1 proved under `intervals` with its proof); H (400
+held-out, both modes, noise arm) nets -5/-2 for both prototypes, so the default stays `bounds` by D-0325's rule. The
+branch touches search.ml at three switch-gated sites (cross-session request above). Next: element's derivations over
+the value literal, a mixed clause (D-0325 section 7). Nothing of mine runs; results in
+`/cluster/arthur/baguette-results/holes/`.
+
+### 2026-12-05 04:30 (agent-cumul2, `wave167-cumul`, M25-gap-T3, D-0321, D-0322, D-0327): two defaults changed on the branch, not merged
+
+Main merged into the branch (`1fdc8c9f`). Measured on the CDCL loop (D-0330), binary `main-a02d11ac` (md5 `ba35a337`), rules
+written before the runs. Stage 1 (n1, 42 held-out + 9 guards, 612 runs): the cumulative row is OUT on the clause path (net -2
+without proof, share 0.413 with) and passes under `BAGUETTE_PB_ONLY=on`, so `BAGUETTE_CUMULATIVE_ROW=auto` is the default
+(`81e0ae9b`, the row reaches the PB_ONLY analysis only, default bytes unchanged). Stage 2 (n3, 408 runs): `ef` passes in both
+modes (+3 and +5 complete, no guard lost), so `BAGUETTE_CUMULATIVE=ef` is the default (`292f8392`), lanes re-recorded in
+`a70727ff` (only the 4 cumulative instances move). Cost to watch: on the 139 study instances `ef` has worse incumbents on
+unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prototype only (D-0327 section 8). The merge needs a
+gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
+`/cluster/arthur/baguette-results/cumul2/`.
+
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 matin)
+
+Ce qui est fait.
+
+- La recherche libre remonte maintenant après un conflit jusqu'au niveau où la clause apprise force quelque chose,
+  au lieu de remonter d'un seul niveau. C'est le défaut depuis la fusion `df74db16` (gate 187 vert). `--no-cdcl`
+  redonne l'ancienne recherche à l'identique, et la recherche fixe n'a pas changé.
+  Sur les 400 instances mises de côté (300 s) : autant de réponses complètes sans preuve (111 contre 111), deux de
+  plus vérifiées avec preuve (95 contre 93), plus rapide là où les deux finissent. Le coût : sur les optimisations que
+  ni l'une ni l'autre ne finit, le meilleur objectif est moins bon (meilleur sur 48 instances, moins bon sur 81 sans
+  preuve ; 44 contre 95 avec). Les deux suspects sont le guide d'optimisation et les stratégies réglées sur l'ancienne
+  recherche (records D-0328 et D-0330).
+- Les stratégies remesurées sur la nouvelle recherche : rien ne fait mieux que les restarts et l'alternance actuels.
+  Sans restarts on perd 22 à 42 réponses (record D-0329).
+- Une seule analyse de conflit en PB, qui lit toutes les raisons (la clause d'un propagateur quand il n'a pas de
+  ligne, et les marches d'échelle d'une décision fusionnées), dont la contrainte apprise est la seule apprise et
+  donne le saut. Elle est derrière un réglage (`BAGUETTE_PB_ONLY=on`), car elle reste 2 à 5 fois plus lente que la
+  clause. Sur QR48, elle fait 4,4 fois moins de conflits que la clause, ce qui montre sa force ; son coût vient de la
+  propagation des contraintes PB apprises et de leur longueur (les marches d'échelle des variables entières). J'ai
+  écrit deux accélérations qui donnent exactement les mêmes déductions, et une surveillance des contraintes PB dans
+  le moteur (record D-0328 section 4).
+  Mise à jour du 2026-12-05 : une surveillance des contraintes PB apprises par groupe (une variable et un sens), qui
+  remplace celle de la veille, divise le temps de l'analyse PB seule par près de deux (QR48 18,7 s à 12,4 s, tpp 51 s
+  à 14 s ; sur 42 instances, rapport de temps 0,53 sans preuve et 0,61 avec). L'analyse PB seule n'est plus que
+  2 fois plus lente que la clause sans preuve et 1,12 fois avec, pour 14 réponses complètes contre 15. Elle reste un
+  réglage (`BAGUETTE_PB_WAKE=watch`), parce qu'une instance témoin (costas 14) perd sa solution par un ordre de
+  recherche différent (record D-0333). Les raisons d'alldiff et de gcc en inégalités sont prêtes derrière leurs
+  réglages (D-0332). Ce qui reste, c'est la longueur des contraintes apprises (feuille de route M19-config-T24).
+- Deux règles ajoutées à CLAUDE.md à ta demande : pas de jargon du projet dans les messages pour toi, et un chiffre ne
+  vaut que dans le contexte où il a été mesuré.
+
+Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
+
+- Les six tâches mises en pause hier sont reprises sur la nouvelle recherche : le guide d'optimisation (premier
+  suspect du recul des objectifs), la valeur retirée comme fait d'une raison, cumulative et ses raisons en PB, le
+  filtre de l'analyse PB et les raisons des réifications, les paramètres du ramasse-miettes.
+- La série Challenge sur la nouvelle recherche est finie (record D-0331, fataepyc-04, 2026-12-05) : avec preuve, 514
+  réponses vérifiées contre 474 dans la série D-0310 et 478 dans D-0306, somme des scores de la catégorie libre 14 761
+  contre 13 810 (rangs 3 à 10) ; sans preuve, 582 réponses complètes contre 580 dans D-0306, somme 16 429 contre
+  14 952. Attention au contexte : le binaire contient aussi tout ce qui a été fusionné depuis D-0310 (le guide
+  d'optimisation par défaut, la preuve d'une réponse SAT réduite à sa solution, les réifications en clauses), et la
+  série ne peut pas séparer ces changements. Sur les 40 réponses vérifiées de plus, 19 viennent de vérifications
+  qui tiennent maintenant dans l'heure et 21 sont de vraies réponses nouvelles. Le score monte surtout par de
+  meilleures solutions sur les optimisations non finies. Une famille s'effondre, elitserien (15 optima à 2 sans
+  preuve) : la boucle seule et le guide seul la résolvent, les deux ensemble non ; transmis à l'agent du guide.
+  Le README et `bench/series/HISTORY.md` sont à jour (fusionné, gate 192 vert).
+- La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
+  instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
+  perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
+- Le guide d'optimisation, remesuré sur la nouvelle recherche (record D-0320, fusionné, gate 194 vert) : il n'est
+  pas la cause du recul des objectifs, au contraire, sans lui les objectifs de la boucle sont bien pires (meilleurs
+  sur 27 % des comparaisons seulement). Deux changements par défaut, chacun dans son commit : sa version lns3 avec
+  une nouvelle façon de refixer les valeurs après un saut (+9 réponses sans preuve, +2 avec), et des voisinages de
+  15 conflits au lieu de 30 (+4 et +6, rien de perdu). Sur elitserien, de 1 à 3 optima sur 5 ; le reste de l'écart
+  avec l'ancienne recherche (5 sur 5) vient de la boucle elle-même.
+- Ce qui remplit le tas aux arrêts sur la limite mémoire (record D-0334, fusionné, gate 196 vert) : le modèle
+  lui-même (les instances de propagateurs, les enregistrements par variable, le modèle gardé pour vérifier la
+  solution), pas les contraintes apprises (au plus 2 %) ; 17 de ces 37 runs s'arrêtent même avant la recherche.
+  Nouveau défaut : avant d'arrêter un run sur la limite, un ramasse-miettes complet, et l'arrêt seulement si le tas
+  reste au-dessus (37 arrêts deviennent 25, +6 réponses, rien de perdu). Réduire le modèle en mémoire est une
+  question de conception, avec sept options chiffrées dans le record.
+- Les paramètres du ramasse-miettes d'OCaml, mesurés sur la nouvelle recherche : aucun réglage ne supprime un seul
+  arrêt sur la limite mémoire, car ces arrêts viennent de ce qui reste vivant dans le tas ; les réglages actuels
+  restent (record D-0326, fusionné, gate 193 vert). Ce qui remplit le tas au-delà de 8 Go reste à mesurer.
+- Alldiff et gcc donnent à l'analyse PB seule leurs inégalités de comptage (fusionné derrière deux réglages, gate 191
+  vert). L'analyse s'en sert presque toujours et les contraintes apprises deviennent bien plus souvent plus fortes
+  qu'une clause, mais elles s'allongent et coûtent ; par la règle écrite avant les runs, ce n'est pas le défaut de
+  l'analyse PB seule (une variante échoue sur costas 14 seulement ; gcc seul est favorable, à mesurer à part).
+  Record D-0332.
+- Cumulative (fusionné, gate 188 vert) : le raisonnement par edge-finding devient le défaut (17 réponses
+  complètes contre 14 sans preuve, 16 contre 11 vérifiées, sur 42 instances, rien de perdu), et sa ligne de capacité
+  n'est transmise qu'à l'analyse PB seule, parce qu'elle faisait perdre des réponses à l'analyse par clauses. Sur un
+  ensemble plus large, edge-finding finit 6 instances de plus mais ses objectifs sont plus souvent moins bons
+  (records D-0321, D-0322).
+
+Ce qui reste.
+
+- Rendre l'analyse PB seule aussi rapide que la clause : surveiller les contraintes PB par variable, puis écrire les
+  contraintes sur des termes entiers plutôt que marche par marche.
+- Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
+  `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
+
+Trois lignes ajoutées à la feuille de route (au plus trois en mode autonome) : l'analyse PB sur des termes entiers
+(M19-config-T24, ce qui décidera si l'analyse PB seule peut devenir le défaut), le coût de la redescente après un
+long saut, en rejouant la trace défaite plutôt qu'en limitant le saut (M19-config-T25), et ce qui remplit le tas
+au-delà de 8 Go (M21-memory-T6).
+
+Les décisions prises seul, la plus lourde d'abord.
+
+- D-0330 : la nouvelle recherche devient le défaut, parce que la règle écrite avant la mesure le disait (aucune preuve
+  rejetée, aucune perte due à un défaut), malgré le recul des objectifs, qui est noté avec ses deux suspects.
+  Annulation : `git revert 67cd1d6a 5649d80a`.
+- D-0329 : on garde les stratégies actuelles.
 
 ### 2026-12-04 16:30 (orchestrator): PAUSED, every agent stopped at 15:40, and why
 
@@ -866,6 +1046,32 @@ scaling ok.
 Gate 187 (fresh clone `baguette-gate-20261204e`, main `df74db16`, D-0328/D-0330: the loop is the free search's default):
 `make check` green, the 317 test models' artefacts (fixed search) byte-identical to gate 186's binary, both diff lanes
 equal the references re-recorded for the new default (393 of 393, debug 377 of 377), scaling ok. Binary md5 60d9cc2c.
+Gate 188 (fresh clone `baguette-gate-20261205a`, main `4d513bad`, cumulative edge-finding by default, D-0322): `make
+check` green; of the 318 test models' artefacts against gate 187's binary only `diffn_opt.pbp` differs (diffn goes
+through cumulative's relaxations: expected; its stdout and .opb are identical); both diff lanes equal the references
+re-recorded on the branch (393 of 393, debug 377 of 377); scaling ok. Binary md5 8d2a5187.
+Gate 189 (main `6faf95f4`, the removed-value merge) failed `make check` on formatting (a blank line the conflict
+resolution dropped in test_learn.ml), fixed in `086c3032`. Gate 190 (fresh clone `baguette-gate-20261205c`, main
+`086c3032`): `make check` green, the 318 test models' artefacts byte-identical to gate 188's binary, both diff lanes
+equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 cfbeafaf.
+Gate 191 (fresh clone `baguette-gate-20261205d`, main `6a94873b`, D-0332 alldiff and gcc rows behind switches, off):
+`make check` green, the 318 test models' artefacts byte-identical to gate 190's binary, both diff lanes equal (393 of
+393, debug 377 of 377), scaling ok. Binary md5 3ee9a962.
+Gate 192 (fresh clone `baguette-gate-20261205e`, main `6f0d5fbd`, D-0331 the series, README, HISTORY, calibration):
+`make check` green, the same binary as gate 191 (md5 3ee9a962), artefacts byte-identical, both diff lanes equal (393
+of 393, debug 377 of 377), scaling ok.
+Gate 193 (fresh clone `baguette-gate-20261205f`, main `9b5c0092`, D-0326 bench/gc): `make check` green, the same binary
+(md5 3ee9a962), artefacts byte-identical, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
+Gate 194 (fresh clone `baguette-gate-20261205g`, main `839e99ae`: the D-0320 merge and the re-record of 2013_rcpsp_12
+where it combines with D-0322; a first launch on `5dbfec33`, without the re-record, was stopped): `make check` green,
+the 318 test models' artefacts (fixed search) byte-identical to gate 193's binary, both diff lanes equal (393 of 393,
+debug 377 of 377), scaling ok. Binary md5 29c4286f.
+Gate 195 (fresh clone `baguette-gate-20261205h`, main `f645171d`, D-0333 the group watch behind its switch): `make
+check` green, the 318 test models' artefacts byte-identical to gate 194's binary, both diff lanes equal (393 of 393,
+debug 377 of 377), scaling ok. Binary md5 94f8eb8e.
+Gate 196 (fresh clone `baguette-gate-20261205i`, main `69a246d1`, D-0334 the live heap reading by default): `make
+check` green, the 318 test models' artefacts byte-identical to gate 195's binary, both diff lanes equal (393 of 393,
+debug 377 of 377), scaling ok. Binary md5 368e79ff.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 

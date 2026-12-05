@@ -978,7 +978,9 @@ let lit_status store (l : Lit.t) =
           let d = Store.get store x in
           let t = if Domain.lo d >= k then 1 else if Domain.hi d < k then -1 else 0 in
           if l.Lit.positive then t else -t)
-  | Lit.Eq _ | Lit.Bit _ -> 0
+  | Lit.Eq _ ->
+      Clause.Value_clause.status_of store l (* D-0325's value and interval literals *)
+  | Lit.Bit _ -> 0
 
 (* A resume after the pending conflict, [sk] levels skipped, the store standing at the
    resume point. *)
@@ -2952,7 +2954,12 @@ let inner_stop cfg = if cfg.stop_poll_runs > 0 then cfg.stop else fun () -> fals
 let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option =
   let row_of_clause lits cid =
     Some
-      { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+      {
+        Propagator.r_terms = List.map (fun l -> (1, l)) lits;
+        r_degree = 1;
+        r_cid = cid;
+        r_base = None;
+      }
   in
   match pivot.Lit.v with
   | Lit.Eq _ | Lit.Bit _ -> None
@@ -3009,6 +3016,7 @@ let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row opt
           Propagator.r_terms = List.map (fun l -> (1, l)) lits;
           r_degree = 1;
           r_cid = cid;
+          r_base = None;
         }
 
 (* BAGUETTE_PB_ONLY (D-0328): a conflict whose propagator exposes no PB row starts the
@@ -3030,6 +3038,7 @@ let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row opt
           Propagator.r_terms = List.map (fun l -> (1, l)) lits;
           r_degree = 1;
           r_cid = cid;
+          r_base = None;
         }
 
 (* PB conflict analysis and the learned row's registration. [~sole] is BAGUETTE_PB_ONLY's
@@ -3318,6 +3327,25 @@ let register_learned engine store ctx stats ~rest_satisfied ~cid ~(lits : Lit.t 
                   (Lit.to_string l)))
   | _ :: _ :: _ -> (
       match Clause.of_lits store ~decl lits with
+      | None when Clause.Value_clause.needed lits -> (
+          (* A value or interval literal (BAGUETTE_HOLE_FACTS, D-0325): the clause is
+             propagated by [Clause.Value_clause], counted and retained as a clause. *)
+          match Clause.Value_clause.make store ~decl lits with
+          | None -> stats.n_clause_declined <- stats.n_clause_declined + 1
+          | Some vc ->
+              let id = Engine.next_id engine in
+              Engine.add engine
+                (Retention.gate stats.db store ~cid
+                   (Propagator.pack ~id
+                      ~advise:(Clause.Value_clause.advise vc)
+                      (module Clause.Value_clause : Propagator.S
+                        with type t = Clause.Value_clause.t)
+                      vc));
+              stats.n_clause_instances <- stats.n_clause_instances + 1;
+              set_learned_kind stats id kind_clause;
+              Retention.cite_lazy stats.db ~cid ~by:(fun () ->
+                  Printf.sprintf "learned_value_clause instance #%d over %s (D-0325)" id
+                    (String.concat " " (List.map Lit.to_string lits))))
       | None -> stats.n_clause_declined <- stats.n_clause_declined + 1
       | Some p ->
           let id = Engine.next_id engine in
@@ -3595,6 +3623,7 @@ let restart_after_conflict stats store (c : Store.conflict) decisions =
             Some 0)
           else None
       | guide ->
+          (match guide with Some g -> Guide.on_free_conflict g | None -> ());
           Restart.on_conflict st.st_restart ~lbd;
           if lbd <> None && Restart.due st.st_restart then (
             Restart.on_restart st.st_restart;
@@ -4600,6 +4629,11 @@ let assert_directly ctx store (lit : Lit.t) (lits : Lit.t list) =
         (if lit.Lit.positive then Store.set_lo store x k j
          else Store.set_hi store x (k - 1) j
           : Store.outcome)
+  | _
+    when Clause.Value_clause.needed lits
+         && Clause.Value_clause.assert_once store ~decl lit lits ->
+      (* a value or interval literal in the clause (D-0325): one run of its propagator *)
+      ()
   | _ ->
       failwith
         (Printf.sprintf
@@ -5109,9 +5143,10 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
             st_alternate = mode = Alternate;
             st_lbd = None;
           });
-  (* lns2 (D-0307): the prefix is drawn from the annotation's variables when there is one. *)
+  (* lns2 and lns3 (D-0307, D-0320): the prefix is drawn from the annotation's variables when
+     there is one. *)
   (match stats.strat with
-  | Some { st_guide = Some g; _ } when Guide.mode g = Guide.Lns2 ->
+  | Some { st_guide = Some g; _ } when Guide.structured (Guide.mode g) ->
       Guide.set_structure g
         ~cands:
           (match Ephemeron.K1.Bucket.find sequence_phases order with

@@ -71,6 +71,7 @@ search phases/vals 201661 vals
 search phase-used/decs 1363 decs
 search opt-phase/decs 0 decs
 search opt-lns/nbhds 0 nbhds
+search opt-walk/walks 0 walks
 work int_eq_reif/inst 560 inst 185.5 runs/node 37.77 eff/node
 work int_ne_reif/inst 420 inst 172.8 runs/node 23.13 eff/node
 work int_lin_le_reif/inst 429 inst 131.2 runs/node 31.84 eff/node

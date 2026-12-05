@@ -617,7 +617,10 @@ let to_string t =
       Buffer.add_char b '+';
       Lit.add_int b tm.coeff;
       Buffer.add_char b ' ';
-      Lit.add_sanitized b (Lit.sanitize (Lit.owner tm.lit.Lit.v)) tm.lit)
+      let owner = Lit.owner tm.lit.Lit.v in
+      (* D-0325's interval literal carries its range in its owner ([Lit.interval_parts]) *)
+      if Lit.interval_parts owner <> None then Buffer.add_string b (Lit.to_string tm.lit)
+      else Lit.add_sanitized b (Lit.sanitize owner) tm.lit)
     t.terms;
   Buffer.add_string b " >= ";
   Lit.add_int b t.degree;
@@ -916,14 +919,16 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
               Propagator.r_terms = Pb.raw_terms p;
               Propagator.r_degree = degree;
               Propagator.r_cid = row_id;
+              Propagator.r_base = None;
             }
         in
         (* BAGUETTE_PB_WAKE or its diagnosis: the row with the start of its last run and
            an advisor (D-0287); otherwise the engine's default, every byte as before. *)
-        (* BAGUETTE_PB_WAKE=watch (D-0328) watches the rows WITHOUT ladder groups; a row
-           with groups keeps the default wake, whose [Pb.grouped_quiet] reads it a group at
-           a time (tpp_7_3_20_1: 40 s that way, over 110 s watching its rungs one by one). *)
-        if Pb.watch_wanted && (Pb.layout p).Pb.groups = None then
+        (* BAGUETTE_PB_WAKE=watch (D-0328, D-0333) watches every learned row by group: a
+           (variable, polarity) run of its rungs is one requirement on one slot, a row
+           without groups the case of one-term groups (lib/core/prop/pb.ml, "WATCHED
+           PROPAGATION"). *)
+        if Pb.watch_wanted then
           let s = Pb.watch_of p in
           Propagator.pack ~id ~row ~advise:(Pb.watch_advisor s)
             (module Pb.Learned_pb_watch : Propagator.S with type t = Pb.wstate)

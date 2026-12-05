@@ -44346,6 +44346,1871 @@ levels the order would redo improves the incumbents (share 0.57 with proof, 88 b
 answers without proof on costas, pentominoes, black-hole, perfect_square among others: it stays a switch, the
 candidate to measure again with the guide once M19-config-T20 has its verdict.
 
+## D-0321  M25-gap-T3 stage 1: `Cumulative.pb_row`. A time-table push or overload hands PB conflict analysis the capacity row of its time point with the tasks it does not lean on cleared (the bare `.opb` row does not PB-propagate the push and learns nothing). Behind `BAGUETTE_CUMULATIVE_ROW=cleared|raw|off`, off by default.
+
+**Status**: IN PROGRESS on `wave167-cumul` (agent-cumul, then agent-cumul2 from the evening of 2026-12-04,
+fataepyc-06), not merged into main. The switch is in and off by default. Its verdict on today's default (the CDCL loop,
+D-0330) follows section 5's rule, written before the runs. No proof rule, no `Explanation` constructor, no normative
+sentence. With the switch off the search and the proofs are main's byte for byte (both differential lanes equal to
+their references, checked by agent-cumul before the merge of D-0330, to be checked again at the gate).
+
+**The question** (the user, 2026-12-03, relaying Ciaran McCreesh, the author of the Glasgow Constraint Solver): PB
+learning should work well with the more advanced cumulative propagators. Before D-0321 `cumulative.ml` defined no
+`pb_row`, so every conflict that went through a cumulative instance was learned as a clause. Stage 1 gives PB conflict
+analysis the row. Stage 2 (D-0322) adds the stronger rules.
+
+### 1. What PB conflict analysis needs from a reason row, and what the capacity row gives it
+
+Read: the headers of `lib/core/pb_analysis.ml`, `lib/core/ladder.ml`, `lib/core/propagator.ml` (`pb_row`) and
+`lib/core/prop/linear.ml` (`pb_row`), and D-0315 sections 1 and 5.
+
+The analysis resolves rows. For the entry at trail position `at` it asks the instance that made it for ONE row of the
+`.opb`, reduces it (`lib/core/reduce.ml`) so that the pivot has coefficient 1, and adds it to the row it holds. The
+reduction's postcondition asks that the reason row PROPAGATED the pivot under the bounds in force just before `at`
+(I-X6: the predicate is frozen at the propagation), that is, that its slack was below the pivot's coefficient.
+
+A cumulative instance has one row per time point, so "the row of the instance" has no meaning. The row a push rests on
+depends on the push. And the capacity row of time t, in `>=` form, is
+
+    sum_i  r_i ~s_i_ge_(a_i')  +  r_i s_i_ge_(b_i' + 1)   >=   (sum_i r_i) - avail(t)
+
+A task that the push does not lean on (it is neither compulsory at t nor the target) has both its literals unfalsified.
+It adds 2 r_k to the slack, where the ladder says it can add r_k at most, because one of the two literals is always
+true. So the bare row does not PB-propagate the push as soon as one such task is in it. The weakening inside a
+reduction pays r_k too much for each of them and the postcondition fails. This is the fact D-0096 measured for the
+`rup` of the trace line (refused with two such tasks), seen from the analysis. `Ladder.lift` does not repair it: it
+moves terms of the PIVOT's variable along its ladder, and what is missing here is the ladder of the other tasks.
+
+### 2. The choice: the cleared row, before the division
+
+Three candidates.
+
+| row handed over | what it is | PB-propagates the push | cost |
+|---|---|---|---|
+| `raw` | the capacity row as the `.opb` has it | only when every other task of the row has a literal falsified | none, it has an id |
+| `cleared` (chosen) | the capacity row plus, for every task the push does not lean on, its free chain `I_k >= 0` (`drop_summands`: ladder rungs, or one literal axiom at a clipped end). It is the row the push's own derivation starts from | always: the compulsory tasks' literals are false, the target's low literal is false, the slack is `avail - C`, below `r_j` exactly when the propagator pushed | it is not a row of the `.opb`, so it comes with its derivation |
+| the push's final line | `cleared` with the bound cancellations and the division by `r_j` | yes | it is a clause in all but name, and the division is the reduction's own job |
+
+`cleared` is chosen. It reads no bound (the clearing is a consequence of the model alone), every literal it holds is
+one the push read, and its degree is `C + r_j - avail`, which is above 1 when more than one unit of resource is
+missing. The division is NOT applied: reducing a reason is `lib/core/reduce.ml`'s swappable component, and it divides
+by the pivot's coefficient itself.
+
+Worked example (mine, `test/models/cumulative_pb_row_unsat.fzn`). Five tasks of duration 2 and resource 1 at capacity
+3. `u1 = u2 = w` and `u3 = u4 = u5 = z` by linear rows, `z <= w`, `w + z != 2`. The decision `w = 0` gives `z = 0`
+and the five tasks run at t = 1 together: the capacity is overloaded by TWO units. The conflict's row is the capacity
+row of t = 1, `u1_ge_2 + u2_ge_2 + u3_ge_2 + u4_ge_2 + u5_ge_2 >= 2` ("at most three of them start at 1 or
+before"), with nothing to clear. Resolving against the equalities gives the learned rows, as the checker reads them:
+
+    u1_ge_2 + u2_ge_2 + u3_ge_2 + ~u4_ge_1 + ~u5_ge_1 + 6 z_ge_1 >= 4      (first conflict)
+    ~u1_ge_1 + ~u2_ge_1 + ~u3_ge_1 + 2 ~z_ge_1 >= 2                        (second, from the row of t = 2)
+
+The second says "z is 0, or two of u1, u2, u3 are". A clause cannot say that. The proof is VERIFIED.
+
+The measurement behind the choice (`test/unit/test_learn.ml`, `test_d0321_cumulative_rows`): five unit tasks of
+duration 2 over four time points at capacity 2, refuted in 7 conflicts. `cleared` learns a row at 6 of them, `raw` at
+none (its row is not even conflicting, each free task being counted twice), `off` at none.
+
+### 3. The mechanism
+
+- **Which row** (`lib/core/propagator.ml`). `inst_row : Store.t -> pb_row option` cannot name a pruning. A family
+  with several rows packs `?row_at : Store.t -> row_query -> pb_row option`, and the query names the trail position of
+  the entry (`q_at`, or -1 for the conflict just reported) and the literal it made true (`q_pivot`).
+  `Engine.row_of` takes the query as an optional argument, so `lib/core/search.ml` is untouched.
+- **A derived row** (`Propagator.pb_base`). `pb_row` has a fourth field, `r_base`. `None` is every row before
+  D-0321. `Some { b_expl; b_premises }` says the terms are a consequence of the `.opb`: `b_expl` derives them from
+  model rows and literal axioms only (no `Defining`, no trace line, so I-S4's discharge in `pb_analysis.ml`'s header
+  holds unchanged) and `b_premises` lists the rows it cites. The analysis uses `b_expl` where it used the citation
+  of `r_cid`. This is the bits arm's shape (`Ladder.instantiate`, D-0153): a row rewritten through other `.opb` rows
+  before the analysis resolves on it.
+- **The log** (`lib/core/prop/cumulative.ml`). Each push records what it read (the row, the compulsory tasks, the
+  others, the target, the direction) in a slot indexed by the trail position it wrote, and each overload in a slot
+  with the trail's length. `pb_row` builds the row from that record, so nothing is read from a live domain (I-X6).
+  An entry at position i that names this instance was written by the push recorded at i, because every push that
+  lands records itself (I-T4 is what makes the name trustworthy).
+- **The pivot.** The row holds one literal of the target's ladder, the one at the pushed bound. The analysis may
+  resolve on another literal the same entry made true (a precedence row holds one per value), so the target's literal
+  is walked onto the pivot by `r_j` times the rungs between them. A pivot beyond the pushed bound (a bound settled
+  past a hole, I-X9) is not implied and the analysis falls back (`Pivot_not_in_reason`).
+- **`indicator_terms`** is now the one definition of a task's terms in a capacity row, read by `make` for the
+  `.opb` and by `pb_row` for the premise. `test_prop.ml` checks the premise against the `.opb`'s row term for term.
+
+**What was touched outside the brief's list, and why.** `lib/core/pb_analysis.ml` (the two places that fetch a row now
+pass the query, the derivation of a row is `b_expl` when it has one, and a derived row's premises are listed only for
+the oracle and under `BAGUETTE_DEBUG`, 40 lines), `lib/core/engine.ml` (`row_of` takes the query, 10 lines),
+`lib/core/prop/linear.ml` and `lib/core/learned.ml` (`r_base = None` in the two record literals),
+`test/unit/test_retention.ml` (three instance literals). The stage cannot exist without the first two: an instance
+with several rows has to be told which pruning is asked about. No behaviour of any other family changes (the lanes).
+
+**gcc.** `gcc.ml` has the same shape of rows and no `pb_row` either. The same code does not serve it: its rule A sums
+the counting rows of every value of a Hall interval, with the counts as views, and its rules B, C and the two
+single-value rules each have their own derivation. What D-0321 adds that gcc could use is `Propagator.pb_base`, a
+derived row with its derivation. Writing gcc's four derived rows is a task of its own and was not done.
+
+### 4. Tests
+
+- `test/unit/test_prop.ml`, `test_cumulative_pb_row`: on 300 seeded scenes, for every entry the propagator wrote (159)
+  and every overload (66), the row follows from the capacity row it names at every point of the declared box, its
+  first premise is the `.opb`'s row term for term, it propagates the push under the bounds before the entry (for the
+  literal at the pushed bound and for the literal one rung inside, 61 cases), and a conflict's row is conflicting. 88
+  of the rows have a degree above 1.
+- `test/unit/test_learn.ml`, `test_d0321_cumulative_rows`: the two models of section 2 under search, the entailment
+  oracle on every learned row against its reported premises, the three settings, the proofs checked.
+- `test/models/cumulative_pb_row_unsat.fzn` with its expected output.
+
+### 5. The measurement on the CDCL loop, and its rule, written before the runs (agent-cumul2, 2026-12-04)
+
+**The earlier numbers are not evidence.** The campaign `v1` (binary `75380fac`) and the factor study `st2` and `st3`
+(binary `c49f4560`) ran on the free search as it was before D-0330. That search learned a clause and went back one
+level, so a learned constraint never chose where the search went. The row changes what is learned, so its effect
+depends on the jump, and those runs say nothing about it on today's default. `v1`'s tables stay in
+`/cluster/arthur/baguette-results/cumul/v1/` as a record of that search and are not quoted below.
+
+**The context of the new runs.** Branch `wave167-cumul` with main merged at `38447139` (merge commit `1fdc8c9f`). The
+free search with the CDCL loop as its default (D-0330), restarts, `lns2` on optimisation, PB conflict analysis at
+every conflict with main's settings (the clause is learned and the search jumps on it, the PB row is learned beside
+it). One binary for every arm, the release build of the commit that holds this section, its md5 in each campaign's
+`launch.md5`. fataepyc-06, 300 s, `--max-heap-mb 8192`, own scope `MemoryMax=32G`, veripb 3.0.2 on every complete
+answer with proof, the proof deleted once checked (`bench/tuning/cdcl/job.sh`), the arms of one instance adjacent
+and rotated (`bench/tuning/cdcl/mkjobs.py`). The node is shared with the orchestrator's campaign `s1` (up to 56 runs)
+and with other agents, and this campaign runs at most 12 at once until `s1` ends.
+
+**Arms**, which differ by their environment only.
+
+| arm | setting |
+|---|---|
+| `d` | the default (the row `off`) |
+| `db` | the default again, the floor of `d` |
+| `dr` | `BAGUETTE_CUMULATIVE_ROW=cleared` |
+| `p` | `BAGUETTE_PB_ONLY=on` (one PB analysis that reads every reason, its row the conflict's only learned constraint, D-0328 section 2) |
+| `pb` | `p` again, the floor of `p` |
+| `pr` | `BAGUETTE_PB_ONLY=on BAGUETTE_CUMULATIVE_ROW=cleared` |
+
+Each arm runs with `--no-proof` and with `--proof`.
+
+**Instances.** The campaign `n1` runs the 42 instances of `bench/tuning/heldout.lst` whose flattened file calls
+`baguette_cumulative` (`lists/heldout_cumul.ids`, files in `/scratch/arthur/cdcl/fzn/heldout/`, D-0315's flattening,
+the same 42 as in D-0267's) and the 9 guards of `bench/gap/guard.lst` that call it (`lists/guard_cumul.ids`). The
+lists are in `/cluster/arthur/baguette-results/cumul/lists/`.
+
+**The rule** is D-0328's, as `bench/tuning/cdcl/analyse.py` computes it, and not D-0307's that `v1` used. The row is
+the principled side, because the propagator computed an inequality and the analysis should read it rather than a
+clause of its facts (the user's direction of 2026-12-04, everything in PB). So the measurement looks for a cost or a
+bug, and the row stays out of a default only if it is worse there. X stays out iff, in either mode, against BASE
+with FLOOR:
+
+- (i) its net complete answers (VERIFIED with proof) are below -|net(FLOOR)|;
+- (ii) the 95 % bootstrap interval of the geometric-mean time ratio, where both complete, lies entirely above 1;
+- (iii) its best-objective share on the instances neither completes is below min(share(FLOOR), 1 - share(FLOOR));
+- (iv) a guard complete (VERIFIED with proof) under BASE and under FLOOR is not complete under X;
+- (v) one of its proofs is REJECTED.
+
+Points (i), (ii), (iii) and (v) are read on the 42 held-out instances, and (iv) on the 9 guards.
+
+**Two verdicts, each for its own setting of `BAGUETTE_PB_ONLY`.**
+
+- V1, today's default: X = `dr`, BASE = `d`, FLOOR = `db`. If `dr` is not out, `cleared` becomes the row's default.
+- V2, under `BAGUETTE_PB_ONLY=on`: X = `pr`, BASE = `p`, FLOOR = `pb`. If `pr` is not out, `cleared` becomes the
+  row's default whenever `BAGUETTE_PB_ONLY=on`.
+
+A default that changes does so in its own commit, the differential lanes re-recorded in the next one if their bytes
+move, and `git revert` of the two restores `off`.
+
+**The study set, for information.** The 139 instances of `lists/study_all.ids` (none held out, the 9 guards among
+them) run in D-0322's campaign `n2`, whose arms include `d`, `dr`, `p` and `pr` without proof and B (`d` or `dr`, as V1 says) with
+proof. Its tables are reported beside the verdict and decide nothing for stage 1, so that the verdict rests on
+instances no choice was made on.
+
+### 6. Results of `n1` and the two verdicts (agent-cumul2, 2026-12-05)
+
+`n1` ran from 20:57 UTC on 2026-12-04 to 00:27 on 2026-12-05, 612 runs, binary `main-a02d11ac` (md5 `ba35a337`, the
+release build of the commit that holds section 5), at most 12 at once beside the orchestrator's `s1`, no proof
+rejected, no resource stop beyond one instance that stops every arm. Everything below is the free search with the
+CDCL loop (D-0330), 300 s. Tables by `bench/tuning/cdcl/analyse.py` in `/cluster/arthur/baguette-results/cumul2/n1/`.
+
+On the 42 held-out instances, complete answers (verified with proof) and the best-objective share on the instances
+neither arm completes:
+
+| comparison | mode | complete, base / floor / row | gained / lost by the row | share of the floor | share of the row | time ratio of the row |
+|---|---|---|---|---|---|---|
+| V1, `dr` against `d` | without proof | 14 / 13 / 12 | 0 / 2 | 0.432 | 0.522 | 0.994 [0.673, 1.330] |
+| V1, `dr` against `d` | with proof | 12 / 11 / 12 | 1 / 1 | 0.565 | **0.413** | 1.028 [0.926, 1.147] |
+| V2, `pr` against `p` | without proof | 10 / 10 / 10 | 0 / 0 | 0.460 | 0.480 | 1.012 [0.818, 1.200] |
+| V2, `pr` against `p` | with proof | 9 / 9 / 10 | 1 / 0 | 0.558 | 0.520 | 1.112 [0.995, 1.243] |
+
+- V1: `dr` is OUT. Without proof its net is -2 against a floor of 1 (point (i)): it loses `2012_filters_ewf_1_1` and
+  `2016_filters_ewf_1_2`, two instances near the limit that the default run again also loses one of each mode. With
+  proof its share is 0.413 against a threshold of 0.435 (point (iii)). The row stays `off` on the clause path.
+- V2: `pr` passes every point in both modes (it gains `2017_rcpsp-wet_j30_1_3-wet` with proof), and no guard is lost.
+  So `cleared` becomes the row's default whenever `BAGUETTE_PB_ONLY=on`.
+- Guards (9): nothing lost in any arm. `dr` gains `2021_perfect_square_205` with proof (the guard `v1` had lost under
+  the old search); without proof it solves it in 7.7 s against 51.8 s.
+- What the row changes (medians over the instances with 50 conflicts or more): on the clause path it raises the PB
+  rows learned that say more than the clause from 8 495 to 20 167 in all and costs 1.4 times the propagator runs a
+  conflict (7 737 against 5 647). Under `BAGUETTE_PB_ONLY=on` `analyse.py` reads no such counter, and the conflicts
+  and propagator runs a conflict of `pr` are within 2 % of `p`'s.
+- For the record of D-0328 section 4 (not a verdict here): `p` against `d` on these 42 instances, 10 complete against 14
+  without proof, time ratio 2.83 where both complete, a third of the conflicts.
+- On the 139 instances of the study set (D-0322's `n2`, without proof, no floor arm, for information): `dr` against
+  `d` 43 complete against 43 (2 gained, 2 lost), share 0.486, time ratio 1.118 [0.888, 1.455]; `pr` against `p` 38
+  against 38, share 0.521, time ratio 1.081 [0.909, 1.368]. Neither sample contradicts the verdicts.
+
+**The decision.** By the rule, as written before the runs. The default of `BAGUETTE_CUMULATIVE_ROW` becomes `auto`,
+which is `cleared` for the analysis of `BAGUETTE_PB_ONLY` and `off` for every other one. The analysis tells the family
+through the query (`Propagator.row_query.q_pb_only`). On the default search the bytes do not move. The commit that
+makes `auto` the default holds nothing else, and `git revert` of it restores `off`.
+
+### 7. What the stage leaves
+
+- The switch and the row are in, `auto` by default (section 6): the row reaches the single PB analysis of
+  `BAGUETTE_PB_ONLY` only. On the clause path it is out by D-0328's rule, by a margin of the size of the floor.
+- Under `BAGUETTE_CUMULATIVE=overload|ef` the same switch also hands the energy rules' window rows to the
+  analysis (D-0322 section 4).
+- `gcc.ml` has no `pb_row` (section 3).
+
+### 8. Checks
+
+On the merge with main `38447139` (commit `1fdc8c9f`, dev build md5 `2bf8aad3`), every proof VERIFIED:
+`scripts/free_model_tests.sh` 318 of 318 under `BAGUETTE_CUMULATIVE_ROW=cleared`, under `BAGUETTE_PB_ONLY=on` with and
+without it, and under `BAGUETTE_CUMULATIVE=ef` and `overload` with the row (and `ef` without it);
+`scripts/run_model_tests.sh` 318 of 318 under the same cumulative settings and the default. Each run had its own copy
+of `scripts/` and its own `test/out` (the suites write there, and two in one tree collide). Logs in
+`/scratch/arthur/cumul2/suites/`.
+
+
+## D-0322  M25-gap-T3 stage 2: energy reasoning for cumulative over the rows the model already has. Overload checking and time-table edge-finding, each justified by ONE window sum (the capacity rows of the window, each task's leftover order literals resolved into guards by ladder chains and literal axioms, under the negated conclusion for a push), behind `BAGUETTE_CUMULATIVE=tt|overload|ef`. No new `Explanation` constructor.
+
+**Status**: IN PROGRESS on `wave167-cumul` (agent-cumul, then agent-cumul2 from the evening of 2026-12-04,
+fataepyc-06), not merged into main. The rules are in behind `BAGUETTE_CUMULATIVE`, `tt` by default, and the verdict
+on today's default follows section 5's rule, written before the runs. No proof rule,
+no `Explanation` constructor. The `.opb`'s cumulative rows, the 5 000 horizon limit and mznlib are untouched (stage 3,
+the compact model, is the user's decision and is not started).
+
+### 1. What was read
+
+- The Glasgow Constraint Solver's public documentation, `dev_docs/cumulative-proof-logging.md` (the overload check and
+  its window-energy lemma, edge-finding "emitted under the negated conclusion", the reason-free guarded rows, TTEF
+  as "the same certificate with the profile added", and the advice to ask the derivation's own bound, not the
+  state's) and `dev_docs/disjunctive-proof-logging.md` (its section list), cloned read-only in
+  `/scratch/arthur/cumul/gcs`.
+- Published: Vilím, "Edge finding filtering algorithm for discrete cumulative resources in O(kn log n)" (CP 2009) and
+  "Timetable edge finding filtering algorithm for discrete cumulative resources" (CPAIOR 2011), for the rules and the
+  time-table energy count. Schutt, Feydy, Stuckey and Wallace, "Why cumulative decomposition is not as bad as it
+  sounds" (CP 2009) and "Explaining the cumulative propagator" (Constraints 2011), for the pointwise and lifted
+  explanations `cumulative.ml` already follows. Wolf and Schrader, "O(n log n) overload checking for the cumulative
+  constraint and its application" (INAP 2005). Flippo, Sidorov, Marijnissen, Smits and Demirović, "A multi-stage
+  proof logging framework to certify the correctness of CP solvers" (CP 2024), for PB justifications of time-table
+  filtering over a time-indexed encoding.
+- A draft by the GCS authors that the user made available on the node. It is not public and nothing of it is quoted
+  or restated here.
+
+### 2. The derivation, on paper
+
+The row of time t says `sum_i r_i I_i(t) <= avail(t)` with `I_i(t) = s_i_ge_(t - d_i + 1) - s_i_ge_(t + 1)`, the ends
+clipped to the declared range. Sum the rows of the time points of a window [L, U). The literals of one task
+TELESCOPE: `s_i_ge_(t + 1)` leaves at t and enters at t + d_i. What is left of a task whose run fits in the window is,
+in `>=` form,
+
+    - r_i x (s_i_ge_w for w in [L - d_i + 1, L])        the NEGATIVES
+    + r_i x (s_i_ge_w for w in [U - d_i + 1, U])        the POSITIVES
+
+If the task starts at L or later every negative is true, and if it ends by U every positive is false: the task takes
+`r_i d_i` of the window whatever its start. That is the window-energy argument (GCS's lemma), and over baguette's
+order-encoded rows it needs no activity variable, because the indicator is already a difference of two order
+literals. `Cumulative_energy.resolve` turns what is left of ONE task into a constant and at most two GUARD literals,
+each step a ladder chain or a literal axiom:
+
+| leftover literal | step | effect |
+|---|---|---|
+| a negative at or below the task's lower bound | walked up the ladder onto ONE guard `s_i >= g` | the guard is false under the bound, the degree gains its coefficient |
+| a positive above the upper bound | walked down onto ONE guard `s_i <= g` | false under the bound |
+| a negative and a positive above it that no bound decides | paired by the chain between them (an indicator is never negative) | no cost |
+| a positive nothing decides or pairs | removed by its literal axiom | costs its coefficient: the task may be running there |
+
+A task the inference does not lean on is resolved with no bound (pairs and axioms only). A guard of a bound a decision
+moved stays in the row and is the fact of the reason, LIFTED to the weakest literal that decides the same leftovers
+(as `cumulative.ml` lifts a compulsory part). A root bound is walked to itself and cancelled by `Defining`. What
+remains is `sum of guards >= X`, every guard false under the reason's facts.
+
+**The propagator acts on X, computed by this arithmetic.** The detection finds a candidate window by energy and slack
+in O(1). Then the derivation's own X is computed for that window, and the inference is made iff X >= 1. A time point
+without a row, a clipped end, a start two tasks share: none can make the propagator claim what the derivation does
+not give, because there is one arithmetic and not two.
+
+**An edge-finding push is the same sum under the negated conclusion.** For `s_j >= b` the high bound of j is taken to
+be b - 1. Its positives at b or above walk onto `s_j_ge_b`, the conclusion's literal, and those below cost. The
+strongest b whose X is still 1 or more is taken. That choice also makes X at most the conclusion's coefficient G, so
+ONE division by G leaves `s_j_ge_b + guards >= 1`, which the ladder lift of D-0010 then puts in the currency of a
+bound fact. The upper push is the mirror. A push past the task's own other bound is reported as the overload it is.
+
+**Worked example (mine; the hand-written proof is in `test/unit/test_prop.ml`, `hand_ef_opb` and `hand_ef_pbp`).** x
+and y of duration 2 with starts in 0..3, z of duration 3 with its start in 0..6, capacity 1. No task has a compulsory
+part, so the time-table sees nothing. The rows of t = 0..4 are
+
+    t=0   x_ge_1 + y_ge_1 + z_ge_1 >= 2
+    t=1   x_ge_2 + y_ge_2 + z_ge_2 >= 2
+    t=2   -x_ge_1 + x_ge_3 - y_ge_1 + y_ge_3 + z_ge_3 >= 0
+    t=3   -x_ge_2 + x_ge_4 - y_ge_2 + y_ge_4 - z_ge_1 + z_ge_4 >= -1
+    t=4   -x_ge_3 + x_ge_5 - y_ge_3 + y_ge_5 - z_ge_2 + z_ge_5 >= -1
+
+Their sum is `x_ge_4 + x_ge_5 + y_ge_4 + y_ge_5 + z_ge_3 + z_ge_4 + z_ge_5 >= 2` (the checker confirms it, an `ia`).
+x and y are at most 3: `x_ge_5` walks onto `x_ge_4` by one rung, likewise y. Suppose z <= 3: `z_ge_5` walks onto
+`z_ge_4`, and `z_ge_3`, which the supposition does not decide, leaves by its axiom at the cost of 1. That gives
+`2 x_ge_4 + 2 y_ge_4 + 2 z_ge_4 >= 1`. The two bounds and one division: `z_ge_4 >= 1`. For b = 5 the same sum gives
+X = 0 and nothing is claimed. Three lines of `pol`, VERIFIED by VeriPB 3.0.2, written and checked BEFORE the
+propagator. The same file with the last claim changed to `z_ge_5` is REFUSED ("not syntactically implied"), and so is
+the derivation without the axiom on `z_ge_3`. The overload example is three tasks of duration 2 with starts at most 3
+at capacity 1: the rows of [0, 5) sum to `x_ge_4 + x_ge_5 + y_ge_4 + y_ge_5 + z_ge_4 + z_ge_5 >= 1` (six units of
+work for five of room), and the three bounds close it to `0 >= 1` (`hand_overload_opb`, `hand_overload_pbp`).
+
+**No new `Explanation` constructor was needed**: `Combine`, `Weaken`, `Model_row` and `Defining`. The rows and the
+tasks that read no bound sit one level down, as `cumulative.ml`'s `cleared_row` does and for its reason (D-0026's
+agreement check).
+
+### 3. The rules, the detection and their complexity
+
+- `overload`: for every pair of a start L and an end U, the FREE energy of the tasks contained in [L, U) plus the
+  energy of the compulsory profile inside the window (Vilím's time-table count, by prefix sums) against the window's
+  supply (the rows' right-hand sides, and for a time point without a row the resource of the tasks that may run
+  there). O(n^2) windows a pass, O(1) each, plus O(horizon) for the two prefix arrays.
+- `ef` (includes `overload`): for each end U the window of least slack at or below each start, and a task that starts
+  inside it and may end after U is a candidate when its own free overlap exceeds the slack. The mirror for each start
+  L. O(n^2) a pass, one candidate a task and direction.
+- For a candidate, the derivation's arithmetic: O(tasks x width) for the window's leftovers, then O(d) a task. Every
+  task whose own bounds give more than no bound is kept (a contained task, a task whose compulsory part reaches into
+  the window), so the derivation is at least as strong as the detection's count.
+- The rules run after the time-table's fixpoint, and the time-table runs again after a push of theirs. Each pruning
+  is sound on its own snapshot (I-P6), so the interleaving is sound. The declared level stays CHECKING: the rules
+  prune more and no stronger level can be stated for them.
+- Not done: Theta-trees (agent-cumul measured the quadratic scan at 11 % of a run on `2013_rcpsp_13` under `perf`, on
+  the search before D-0330), not-first/not-last.
+
+### 4. PB conflict analysis is handed the window's row
+
+An energy inference records, in `cumulative.ml`'s log (D-0321), a function that builds its row for a pivot: the
+window's row `guards (+ G x conclusion) >= X`, every guard lifted, before the division, with its derivation (the rows
+of the window and the plans' rungs and axioms) and its premises. It is a pseudo-Boolean row with energies as
+coefficients and the overload as its degree. With `BAGUETTE_CUMULATIVE_ROW=cleared` the analysis resolves on it as on
+any row.
+
+### 5. The measurement on the CDCL loop, and its rule, written before the runs (agent-cumul2, 2026-12-04)
+
+Nothing of stage 2 was measured on today's default before this section. The study `st2` and `st3` of agent-cumul ran
+on the search before D-0330 (D-0321 section 5 says why that makes it stale) and its outputs are not used. The context
+of the runs below is D-0321 section 5's (binary, node, tools, 300 s, both modes).
+
+**The base B** is the default after D-0321's verdict V1, that is `d` if the row stays `off` and `dr` if `cleared`
+became the default. A level below runs with the row as in B.
+
+**Second amendment, 21:45 UTC, before any run of `n2` or `n3` and before any stage 2 run on the CDCL loop.** `n1` runs
+about two runs a minute, so a study that chooses the level and then a verdict would end in the morning. The level is
+now chosen by the principle instead of by a study, as stage 1's row is. `ef` includes `overload` and prunes more, with
+explanations PB analysis can read, so L = `ef`, and the verdict looks for its cost as D-0328's rule does. The study
+set keeps a role for information only.
+
+**Information, the campaign `n2`**, on the 139 instances of `lists/study_all.ids`, after `n3` in the queue, without
+proof: B, `ef` (the row as in B), the one of `d` and `dr` that is not B, `p` and `pr` (D-0321's information). It
+decides nothing.
+
+(The text this amendment replaces had a study `n2` choosing between `ov` and `ef` on the 139 instances, both modes,
+before the verdict. It is in the history of this file, commits `a02d11ac` and `44f5f2ee`.)
+
+**Verdict, the campaign `n3`**, launched first once V1 is read, on the 42 held-out instances and the 9 guards of
+D-0321 section 5, both modes, 300 s. Arms B, `Bb` (B again, the floor), L = `ef`, and `ov` for information. D-0328's rule as D-0321 section 5
+states it, with X = L, BASE = B, FLOOR = `Bb`, and (iv) on the guards. If L is not out, `BAGUETTE_CUMULATIVE=L`
+becomes the default in its own commit.
+
+### 6. Results of `n3` and the verdict (agent-cumul2, 2026-12-05)
+
+`n3` ran from 00:31 to 02:35 UTC on 2026-12-05, 408 runs, the binary of D-0321 section 5 (`main-a02d11ac`, md5
+`ba35a337`, where the row is `off` and so B = `d`, the default on the clause path before and after D-0321 section 6),
+no proof rejected. The free search with the CDCL loop, 300 s. Tables in `/cluster/arthur/baguette-results/cumul2/n3/`.
+
+On the 42 held-out instances:
+
+| arm | mode | complete (verified) | gained / lost against `d` | share | time ratio where both complete |
+|---|---|---|---|---|---|
+| `db` | without proof | 14 | 0 / 0 | 0.500 | 0.975 [0.871, 1.077] |
+| `ef` | without proof | 17 | 3 / 0 | 0.550 | 0.288 [0.054, 1.013] |
+| `ov` | without proof | 17 | 3 / 0 | 0.500 | 0.331 [0.056, 1.124] |
+| `db` | with proof | 11 | 0 / 0 | 0.438 | 0.987 [0.892, 1.087] |
+| `ef` | with proof | 16 | 5 / 0 | 0.450 | 0.998 [0.883, 1.152] |
+| `ov` | with proof | 15 | 4 / 0 | 0.400 | 1.044 [0.917, 1.194] |
+
+(`d` completes 14 without proof and 11 with.) `ef` gains `2013_rcpsp_12`, `2014_cyclic-rcpsp_hard_2` and
+`2021_perfect_square_57` in both modes, and with proof also `2012_filters_ewf_1_1`, `2016_filters_ewf_1_2` and
+`2021_perfect_square_195`. It loses none. On the 9 guards nothing is lost and `ef` gains `2021_perfect_square_205`
+with proof.
+
+**The verdict.** `ef` passes every point of D-0328's rule in both modes: net +3 and +5 against a floor of 0, no time
+interval above 1, shares 0.550 and 0.450 against thresholds of 0.500 and 0.438, no guard lost, no proof rejected. So
+`BAGUETTE_CUMULATIVE=ef` becomes the default, in a commit that holds nothing else, and the differential lanes are
+re-recorded in the next commit (4 of their 25 instances call cumulative). `ov`, for information, would have failed
+(iii) with proof (0.400).
+
+What it costs, from the counters (medians over the instances with 50 conflicts or more in both arms): with proof the
+propagator runs a conflict move from 5 383 to 5 413 and the decisions a conflict stay at 2.5, without proof from 6 912
+to 6 921. The proof sizes and checker times are in the run outputs and were not part of the rule.
+
+**For information, `n2`** (02:17 to 04:19 UTC, the same binary, 695 runs without proof, on the 139 instances of the
+study set, none held out; no floor arm, so the noise of its shares is not measured there). `ef` against `d`: 49
+complete against 43 (6 gained, none lost), time ratio 0.586 [0.337, 0.905] where both complete, and on the
+optimisation instances neither completes a WORSE best objective more often than a better one (10 better, 20 worse,
+37 equal, share 0.425; `accap` holds 5 of the 20, the rest are spread over 11 families). That is the cost to watch:
+the held-out set gave `ef` a share of 0.550 without proof and 0.450 with, the study set 0.425 without. Tables in
+`/cluster/arthur/baguette-results/cumul2/n2/`.
+
+## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, the derivation checked by VeriPB on a prototype outside the solver
+
+**Status**: DESIGN, with the derivation of section 4 checked by VeriPB on a prototype outside the solver (section 8;
+agent-cumul2, 2026-12-04). No solver code, no switch. At the takeover stage 3 consisted of one cross-session
+request of agent-cumul (a start-of-proof hook, now `Encoding.at_start_proof` on main since `31ddc762`, gate 186) and a
+name for the switch, `BAGUETTE_CUMULATIVE_MODEL=checkpoint`. This record states the design so that the implementation
+can start from it. It changes the `.opb` (PROOF-FORMAT section 3), so the switch stays off until it is measured and
+the user has the numbers.
+
+### 1. Why
+
+`cumulative.ml` writes one capacity row per time point at which the tasks that may run can exceed the capacity
+(D-0096). The `.opb` is O(tasks x horizon) before the search starts, whether or not any inference cites a row, and
+the builder refuses a horizon above 5 000 for that reason. ROADMAP M25-gap-T3 item (3) asks for a model without rows
+indexed by time.
+
+### 2. The reference, and in which context its numbers were measured
+
+The Glasgow Constraint Solver's public `dev_docs/cumulative-proof-logging.md` (cloned read-only in
+`/scratch/arthur/cumul/gcs`), sections "The start-checkpoint encoding, beside the time-indexed one (#780)",
+"Recovering `C_t` from the checkpoints" and "Recovering `C_t` from `C_{t-1}`: the chain (#1254)". GCS ships the
+start-checkpoint encoding as its only one. Its numbers (on `pack001`, VeriPB 42.3 s with the cubic scan against
+0.64 s with the chain, about 4 m^2 lines a time point at m = 21 candidates) were measured on GCS's own encoding, with
+per-time flags `before_{i,t}`, `after_{i,t}`, `active_{i,t}` that baguette does not have, by GCS's solver and its
+proof. Here they are hypotheses, to be measured on baguette's rows before anything rests on them.
+
+### 3. The model in baguette's terms
+
+For each ordered pair (i, j) of tasks whose declared windows can overlap, three reified comparisons and one
+checkpoint row per task:
+
+    before_ij <-> s_i <= s_j        after_ij <-> s_i + d_i >= s_j + 1        active_ij <-> before_ij /\ after_ij
+    C^start_j :   r_j + sum_{i != j} r_i active_ij  <=  cap
+
+The load profile only rises at the start of a task, so a time point over the capacity is dominated by the last start at
+or before it, and checking every start checks every peak. The comparisons are between two integer variables, so they
+take the big-M rows of `reif_lin_le.ml` (D-0314's rung form needs a constant). Under the default bits encoding those
+rows are linear over the bits. Size: O(n^2) rows of O(n) terms for the checkpoints, O(n^2) reified comparisons, no
+horizon.
+
+### 4. The time row, derived from the checkpoints by the chain
+
+Baguette's time row needs no per-time flag, because the indicator is already a difference of two order literals
+(D-0096): `I_i(t) = s_i_ge_(t - d_i + 1) - s_i_ge_(t + 1)`. Write `e_i(t) = s_i_ge_t - s_i_ge_(t + 1)`, "i starts at
+t", which the ladder clause keeps non-negative. Then, the clipped ends aside,
+
+    load(t)  =  load(t - 1)  +  sum_i r_i e_i(t)  -  sum_i r_i e_i(t - d_i)
+
+so if no task starts at t the load at t is at most the load at t - 1, which `C_{t-1}` bounds, and if j starts at t
+every task running at t is running when j starts, so `C^start_j` bounds the load at t. The steps for one t, all
+reason-free and at level 0, after GCS's chain:
+
+- `starts_at_j <-> s_j_ge_t /\ ~s_j_ge_(t + 1)`, two `red` lines a task (the "red pair" of the request);
+- `F_t <-> C_t`, two `red` lines, so that a case split whose conclusion is a row can be written as clauses;
+- the pins `~starts_at_j \/ ~I_i(t) \/ active_ij`, one `pol` each from the reverse halves of `before_ij`,
+  `after_ij`, `active_ij` and the ladder, m(m - 1) of them;
+- the no-start line, `C_{t-1}` plus `r_i x` the definition of `e_i(t)` plus `F_t`'s reverse half, one `pol`;
+- the case of each j, `C^start_j` plus its pins plus `F_t`'s reverse half, one `pol`;
+- the finish, the no-start line plus each case at its coefficient, then `F_t`'s forward half gives `C_t`.
+
+That is O(m^2) lines a time point for m tasks that may run there. The base of the chain is a point where no task can
+run, or the first row, whose no-start line has degree `C + 1` and is divided by it.
+
+### 5. How it enters the solver
+
+Eager first. Under the switch `Cumulative.make` writes the checkpoint model and no time row, and registers through
+`Encoding.at_start_proof` a callback that derives, in time order, every row the time-table posts today and records
+each row's id where `make` records the `.opb` id. Every derivation of D-0096, D-0321 and D-0322 then cites the same
+rows under other ids and is unchanged. The callback runs under the null writer of `--no-proof` too, so the ids are
+minted alike in both modes. This moves the rows from the model into the proof and lifts no limit. It is the step that
+can be checked against today's encoding row for row.
+
+Then lazy. A row is derived the first time an inference cites it, chaining from the nearest derived row below (GCS
+caps that reach at about m points and scans otherwise), during the search as the trace's derivations ahead are
+written. That needs the propagator's citations to pass through one function "the row of t", and it is what lifts the
+horizon limit, with variable durations, resources and optional tasks after it (GCS's sections on each).
+
+### 6. What it touches beyond cumulative.ml
+
+The `.opb` changes, so PROOF-FORMAT section 3 gains the checkpoint model, and `--e2e` (D-0187) must derive the
+checkpoint rows from `cake_pb_cp`'s verified `.opb`, whose own cumulative encoding is to be read first. `compile.ml`
+posts the pairs. Nothing in `Explanation.t` changes: `red` lines are already written by the encoding, and the chain is
+`pol`s over model rows and those definitions.
+
+### 7. The tests and the measurement, in order
+
+1. A hand-written `.opb` and `.pbp` for three tasks with the time rows deleted from the `.opb`, checked by VeriPB 3.0.2,
+   and the same proof with the row recovered from the neighbouring task's checkpoint, which must be REFUSED with the
+   checker's wording (GCS's `cumulative_overload_mutation_recover_wrong`).
+2. The eager version behind `BAGUETTE_CUMULATIVE_MODEL=checkpoint`: the unit scenes of `test_prop.ml` and the model
+   suites under the switch, every proof verified, and a check that the recovered row is the `.opb` row of today term
+   for term.
+3. On the study set of D-0321 section 5: `.opb` size, proof size, checker time and solve time, both modes, against
+   the time-indexed model, by a rule written in this record before the runs.
+4. The lazy version, then the horizon limit.
+
+### 8. The prototype: section 4 checked by VeriPB (step 1 of section 7, done)
+
+`bench/tuning/cumul/checkpoint_proto.py` draws a small instance (2 to 6 tasks, starts over declared ranges of 2 to 5
+values, durations 1 to 3, resources 1 to 3) and writes the checkpoint model of section 3 as an `.opb` with NO row
+indexed by time (the order ladder, the halves of `before_ij`, `after_ij`, `act_ij` the argument needs, one checkpoint
+row a task), and a `.pbp` that derives, by the chain of section 4, every row `cumulative.ml` posts, each ended by an
+`ia` of that row. The pins are `rup`, the cases and the no-start line `pol` with the literals they do not keep
+weakened, the finish a `rup`, the row a `pol` of `F_t`'s forward half. It also writes the instance as FlatZinc.
+
+Measured on 150 instances (seeds 1 to 30 at each size), VeriPB 3.0.2, `runs.tsv` in
+`/cluster/arthur/baguette-results/cumul2/`:
+
+- every proof VERIFIED, and on each instance a brute force over every assignment of the starts finds the same
+  solutions under the checkpoint model as under the time rows;
+- 121 instances are satisfiable, 104 of them with at least one time row, and only those count as evidence (29 are
+  infeasible at the root, where a derivation proves nothing, D-0053);
+- the mutation that cites, in the first case of the first derived point, the checkpoint row of another task (GCS's
+  `recover_wrong`) is REFUSED on 100 of the 104 ("not syntactically implied"). On the other 4 the pin's `rup` reaches the
+  right checkpoint through unit propagation, so the mutated case is still true and derivable. Writing the pins as `pol`
+  lines, as GCS does for speed, would also make the cited checkpoint load-bearing;
+- 15.6 proof lines a time row at 2 tasks, 18.9 at 3, 24.1 at 4, 29.4 at 5, 34.6 at 6 (the candidates at a point are
+  fewer than the tasks), against GCS's about 4 m^2 at m = 21;
+- on 18 of these instances (3 to 5 tasks, seeds 1 to 6) every derived row is, term for term after normalisation, a row of
+  the `.opb` baguette writes for the same FlatZinc model (release build `ba35a337`, `--bits-above none`).
+
+So the argument holds over baguette's order-literal rows, without per-time flags, and the eager version (step 2) can
+be written against this script as its specification.
+## D-0325  M25-gap-T4: a removed value as a fact of a reason (`x <> v`), and the learned clause restated over interval literals, behind `BAGUETTE_HOLE_FACTS=bounds|census|values|intervals` (default `bounds`). The rule of the measurement is written before its runs
+
+**Status**: DECIDED, the default stays `bounds` by section 5's rule (section 7). Built behind the switch on branch
+`wave169-holes` (not merged), checks in section 3, campaigns A and H measured. agent-holes (until the pause of
+2026-12-04 15:40), then agent-holes2.
+
+### 1. Why, and in which context the motivating numbers were taken
+
+D-0317 (`black-hole`) and D-0318 (`open_stacks`) traced two rows of the gap ledger, both over 2 600 times Chuffed, to
+one cause: a reason holds bound facts only, so a removed interior value is replaced by the facts of the entry that
+removed it (its remover), recursively. Reasons run to a hundred facts and learned clauses name the prefix of the
+schedule (`~s_k_ge_v \/ s_k_ge_(v+1)`, the negation of `s[k] = v`). Chuffed states `x != v` as a literal of its own.
+Those numbers were measured under the FIXED search with `dfs` (D-0317's 6 271 conflicts on black-hole_12, D-0318's 697
+conflicts for the value-Boolean rewrite of open_stacks) and hold for that search. The census agent-holes took on the
+morning of 2026-12-04 ran under the free search of the time, `dfs`, which went back one level per conflict (D-0219);
+it is stale since D-0330 made the free search jump to the asserting level, and is not quoted here.
+
+### 2. What is built
+
+A third fact `Reason.Differs {name; value}` (`x <> v`, v an interior hole when the fact is read), whose literal is the
+value literal `~x_eq_v` (option A of D-0317 section 4). No constructor of `Explanation.t` (D-0293 holds). The
+settings, read once from `BAGUETTE_HOLE_FACTS` (anything else fails):
+
+| setting | reasons | conflict analysis | learned clause |
+|---|---|---|---|
+| `bounds` (default) | bound facts only | a hole folded into its remover's facts | today's, byte for byte |
+| `census` | table, regular, inverse, member and circuit state `Differs` (element folds, section 3) | folded first, so the clause is `bounds`'s; under `BAGUETTE_DIAG=1` every conflict is also walked the other way and both clauses are measured | `bounds`'s |
+| `values` | as `census` | a `Differs` is a node located at its remover, kept as one literal below the conflict level | over order and value literals |
+| `intervals` | as `census` | as `values` | `values`'s clause RESTATED over interval literals (below) |
+
+The interval literal `x_in_a_b` (`a <= x <= b`, the spelling kept on 2026-12-04, `x_eq_a` when a = b) appears only in
+a learned clause (`Learn.to_intervals`): a run of value literals `x_eq_a .. x_eq_b` of one variable becomes `x_in_a_b`,
+and the two opposite order literals `~x_ge_a`, `x_ge_(b+1)` of one variable (the facts x >= a and x <= b) become the
+window `~x_in_a_b`. The restated clause is the same constraint, and what it can do changes in two ways. A window
+literal, once the rest of the clause is false, REMOVES a..b, where its two order literals, both open, forced nothing.
+And a merged literal counts the highest level of its members only, so the asserting level can be lower and the search
+jumps further. On open_stacks the window is exactly D-0318's pair: `~s_k_ge_v \/ s_k_ge_(v+1)` becomes `~s_k_eq_v`,
+"v is not at time k", which Chuffed's clause says.
+
+A reason never states an interval. The WIP of the pause had begun a fourth fact `Not_in {lo; hi}` coalesced in
+`Reason.facts`; it was dropped, because a run node located at its latest remover is expanded whole at the conflict
+level, values of lower levels with it, which makes the walk coarser than `values`'s, and because every consumer of a
+fact (the walk, the minimisation, the trace's bridges) would have needed a run case for a clause that the restatement
+gives anyway.
+
+The pieces, all inert under `bounds`:
+
+- `lib/core/prop/clause.ml` `Value_clause`: the learned clause holding a value or interval literal, propagated by two
+  watched literals over live domains. A false literal's facts are in the `values` language (the bounds that exclude
+  part of a..b, one `Differs` per interior hole of the rest, or the two bounds of a true window), so the walk sees one
+  language under both settings. Forcing `x_eq_v` fixes x, `x_in_a_b` moves the bounds into a..b, a window removes a..b
+  (a bound move when the range touches a bound, with that bound as one more fact; interior holes in one
+  `Store.remove_interior` entry otherwise). The justification is the clause, RUP through the literals' definitions.
+  `Pb.atom_of` declines an `Eq` literal, which is why this is a module of its own and not `Learned_clause`.
+- `lib/core/search.ml`, three call sites: `register_learned` registers a `Value_clause` where `Clause.of_lits`
+  declines a clause holding an `Eq` literal; `lit_status` reads an `Eq` literal; `assert_directly` asserts through one
+  run of a `Value_clause` (the CDCL loop asserts the UIP from the clause when no instance did).
+- `lib/core/analysis.ml`, `learn.ml`, `trace.ml`, `lib/proof/encoding.ml`, `lit.ml` (agent-holes, `99de7df5`): the
+  node at its remover, the census, the definition of `x_eq_v` on demand (`Encoding.ensure_hole_atom`, level 0, never
+  deleted, as the direct encoding) and the BRIDGE `~x_eq_v \/ ~R` from the remover's reason, filed at the remover's
+  level.
+- `Encoding.ensure_hole_atom ~run:true` writes, for a run literal of a learned clause, the lemmas `~x_eq_v \/ x_in_a_b`
+  (v = a..b) and `~x_in_a_b \/ x_eq_a \/ ... \/ x_eq_b`, each a `rup`: the first make the restated clause RUP where the
+  value clause was, the second let `Value_clause` state a false run literal as its holes. A window needs the definition
+  only.
+
+What it costs in clarity: one more fact kind every reader of a reason must handle (`Reason.is_bound` guards the
+accessors that assume a bound), a second learned-clause propagator beside `Learned_clause`, and the interval literal
+carried as an `Eq` whose owner holds the range (`Lit.interval_parts`); a default change would make it a fourth `Lit`
+constructor. The bits encoding never gets a `Differs` (`Reason.cite_hole`), so its holes stay folded.
+
+### 3. Checks (binary `82302fc2`, dev build md5 1f7bb3d5)
+
+`scripts/run_model_tests.sh` 320 of 320 and `scripts/free_model_tests.sh` 317 of 317 under each of the four settings,
+every proof verified, and the same again under `BAGUETTE_DEBUG=1`. Under `bounds` the release binary writes the same
+stdout, `.opb` and `.pbp` as main's gate-187 binary (`main-DEF2`, md5 60d9cc2c) on the 317 test models under both
+searches (634 runs, 0 differing, on `58a5ea8e` and again on `c8cdd936`; what `847db5ce` and `82302fc2` change after
+them is read only when a reason may hold a value or an interval literal, which `bounds` never builds). Four defects found on the way and fixed: a window removal at a bound needs that bound as a fact
+(`nvalue_unsat --bits-above none` and `argsort_opt` free, rejected proofs under `intervals`, `bad465bf`);
+`Value_clause` declared BOUNDS, so the engine's trigger mask did not wake it on the interior hole that made it unit
+(BAGUETTE_DEBUG's seed check on five models, `58a5ea8e`: it now declares CHECKING); and its first draft scanned the
+whole clause on every run, 40 % of a chessboard4 run under `values` in a profile (`c8cdd936`: a run returns at once
+while both watches are non-false; on chessboard4 over 30 s, 6.45 M instructions a conflict under `values` and 6.51 M
+under `intervals` against 6.03 M under `bounds`, where the draft took 9.73 M); and `Justify.validate_lit` looked an
+interval literal's owner up whole, mark and range included, so a learned clause over `x_in_a_b` cited by a line of the
+bits arm crashed (tiny-cvrp easy_04 under `intervals` with proof, in campaign `holes2`; `847db5ce`). A smoke pass of
+30 s with proof under `values` and `intervals` on the 17 instances of campaign A and 40 held-out instances (every
+tenth), each stopped run's proof given to veripb, then found the fifth: veripb refused java-routing trip_6_2 under
+`values` (83 proofs checked before it, all verified). `element` stated `x <> v` in reasons whose derivations are `pol`s
+adding the hole's own line, which holds the remover's facts, so the tail was not RUP against them. `element` now folds
+its holes under every setting (`82302fc2`; making it cite the value literal needs those summands to cite the literal's
+definition, not built), and the same run verifies. Table, regular, inverse, member and circuit justify a hole-reading
+line by one `rup` over its facts, which the definition of `x_eq_v` serves. The smoke pass is run again on `82302fc2`
+beside the first hours of campaign H (section 5). Unit tests: test_clause (h) for
+`Value_clause`, test_learn for `to_intervals`.
+
+### 4. Pilots, taken before the rule and not evidence
+
+Single runs on binary `9c43b154` (dev build), the new default search (the loop), on the busy node. black-hole_12 at
+60 s without proof: `bounds` unfinished after 759 conflicts, `values` and `intervals` solved after 405 and 412.
+open_stacks wbp_20_20_1 at 120 s without proof: `bounds` and `values` unfinished (44 264 and 25 312 conflicts),
+`intervals` proved the optimum in 28.8 s and 6 690 conflicts. On black-hole_12 with proof and `BAGUETTE_DIAG=1`, the
+`values` clause averaged 453 literals against 124 for the `bounds` clause of the same conflict (minimised 208 against
+73), and the proof grew to 334 MB in 60 s: the clause says more and costs more, and the campaigns measure which wins.
+
+### 5. The campaigns, and the rule (written before their runs)
+
+Binary `main-holes-82302fc2` (release profile, md5 f7cf626d, `/scratch/arthur/cdcl/bin/`), D-0328's job.sh (300 s,
+`--max-heap-mb 8192`, own `MemoryMax=32G` scope, veripb 3.0.2 on every complete answer with proof, 3 600 s,
+`MemoryMax=64G`), campaign directory `/scratch/arthur/cdcl/holes3` (a first launch in `holes1` with binary `58a5ea8e` was stopped after 24 runs when the profile above showed the draft propagator's cost, a second in `holes2` with `c8cdd936` after about 50 runs at the tiny-cvrp crash; neither is used; if the smoke pass on `82302fc2` finds a rejection, `holes3` stops the same way and this record says so), at most 12 runs at once while campaign s1 runs and
+30 afterwards. The search is the default (the loop, D-0330) unless an arm says `--fixed-search`. Nothing else changes.
+
+Campaign A, the instances that motivated the change (`bench/holes/accept.lst`, 17: three black-hole, three
+open_stacks, three nonogram, eight ledger rows whose models post the hole-punching globals): arms `B` (`bounds`, the
+default), `Bb` (the same again), `V` (`values`), `I` (`intervals`), both modes; and on the seven black-hole,
+open_stacks and nonogram rows of D-0317 to D-0319 the fixed search, `Bf`, `Vf`, `If`, both modes. Reported per instance
+and arm: complete or not, time, conflicts, proof verified. ROADMAP's acceptance is read off it (open_stacks
+wbp_20_20_1 proved, black-hole layout_25 solved, proofs verified; non_med_3 under the fixed search). No default
+follows from A alone: it is the set the change was built for.
+
+Campaign H, the 400 held-out instances (`bench/tuning/heldout.lst`, `/scratch/arthur/cdcl/fzn/heldout`): arms `B`,
+`Bb`, `V`, `I`, both modes.
+
+The rule. A prototype X in {V, I} becomes the free search's default iff, against `B` on H:
+
+- (a) no proof of X is REJECTED, in either mode;
+- (b) in BOTH modes no loss beyond the noise: net complete answers (verified in the proof mode) at least -|net(`Bb`)|,
+  and the best-objective share on the optimisation instances neither completes (ties a half) at least
+  min(share(`Bb`), 1 - share(`Bb`));
+- (c) in at least ONE mode a gain beyond the noise: net above |net(`Bb`)|, or the share at least share(`Bb`) + 0.05;
+- (d) the 95 % bootstrap interval of the time ratio where both complete does not lie entirely above 1, in either mode.
+
+When both pass, the one with the larger net in the proof mode, then `I` (the richer statement). A rejected proof is a
+bug: it is fixed and the campaign of that arm run again. Each lost complete answer of the chosen arm is listed with its
+explanation. The default change goes in its own commit, the diff lanes re-recorded in their own commit, a fresh-clone
+gate before the merge (the orchestrator's). Revert: the default commit alone; `BAGUETTE_HOLE_FACTS=bounds` gives
+today's solver byte for byte.
+
+Why this rule and not D-0328's ("the default unless a bug"): the jump was a correction of the search's logic, while a
+value literal is a choice of language with a measured cost on both sides (section 4: longer clauses and proofs against
+fewer conflicts), so it has to show a gain.
+
+### 6. Campaign A, the instances that motivated the change (measured 2026-12-04, `holes3`, binary `82302fc2`)
+
+The default search (the loop of D-0330) unless the arm ends in `f` (`--fixed-search`), 300 s, the node shared with
+campaign s1 and other agents (load 95 to 100 on 192 cores; B against Bb shows the timing noise, up to 15 %). A cell is
+the time in seconds of a complete answer and its conflicts, `V` when veripb verified its proof; `-` unfinished, `sol`
+an optimisation stopped on an incumbent. `bench/holes/accept_table.py` prints the full table from
+`/scratch/arthur/cdcl/holes3/out`.
+
+| instance | mode | B | Bb | V (values) | I (intervals) |
+|---|---|---|---|---|---|
+| black-hole layout_25 | N | - | - | 29.3 / 1 526 | 163.3 / 8 060 |
+| black-hole 12 | N | 275.6 / 3 275 | 278.4 / 3 275 | 101.3 / 4 886 | 34.6 / 1 949 |
+| black-hole 18 | N | - | - | 27.4 / 1 603 | 11.9 / 799 |
+| black-hole 18 | P | - | - | - | 139.4 / 799 V |
+| open_stacks wbp_20_20_1 | N | sol | sol | sol | 8.0 / 3 124 |
+| open_stacks wbp_20_20_1 | P | sol | sol | sol | 26.1 / 3 124 V |
+| rotating-workforce e-25-s-7 | N | - | - | 40.4 / 22 502 | 51.4 / 22 502 |
+| rotating-workforce e-25-s-7 | P | - | - | 132.9 / 22 502 V | 138.3 / 22 502 V |
+| chessboard4 | N | 143.8 / 47 662 | 153.1 / 47 662 | 259.6 / 53 835 | 221.6 / 53 587 |
+| chessboard4 | P | 273.3 V | 246.5 V | sol | sol |
+| tiny-cvrp easy_04 | N | 221.0 / 73 725 | 198.6 / 73 725 | 277.9 / 70 925 | 226.6 / 73 506 |
+| spot5 54 | N | 133.9 / 66 653 | 128.1 / 66 653 | sol (85 122 conflicts) | sol (86 983) |
+| black-hole 12, fixed search | N | - (5 872 conflicts) | | 63.0 / 2 698 | 67.3 / 2 643 |
+| black-hole 12, fixed search | P | - | | 251.9 / 2 698 V | 237.9 / 2 643 V |
+
+Unchanged by the setting: the three nonograms (non_med_3 204 conflicts in every arm under the default search,
+non_awful_1 unfinished; under the fixed search non_med_3 stays unfinished in every arm, 4 600 to 5 200 conflicts, so
+D-0319's acceptance against Chuffed's 74 failures is not met: the nonogram rows go through `regular`, whose reasons name
+letters, and this change does not touch them). Unfinished in every arm: open_stacks problem_20_20_1 and wbo_10_20_1,
+traveling-tppv, cable_tree_wiring A031, both elitserien (the incumbents at the stop are compared in campaign H's way,
+not here). No proof rejected, none refused.
+
+Read against ROADMAP's acceptance: open_stacks wbp_20_20_1 is proved under `intervals` (3 124 conflicts, 26 s with
+its proof verified; D-0318's value-Boolean rewrite took 697), not under `values`: the window literal `~s_k_eq_v` is
+what does it, as section 2 expected. black-hole layout_25 is solved under both, without proof only (with proof the
+proof's cost keeps every arm under 1 800 conflicts in 300 s). black-hole 12 and 18 and rotating-workforce e-25-s-7 go
+from unfinished or 276 s to 12 to 101 s. Lost: chessboard4 (proved by B in 144 s, by V and I in 222 to 260 s, and
+not within 300 s with proof) and spot5 54 (B 134 s, V and I unfinished with more conflicts than B needed), both a
+search that does not converge as fast rather than a dearer conflict (more conflicts in the same time).
+
+### 7. Campaign H, the 400 held-out instances, and the decision (measured 2026-12-04 to 05, `holes3`, binary `82302fc2`)
+
+3 200 runs, the default search (the loop), 300 s, at most 12 at once until campaign s1 ended (02:16), 30 afterwards,
+on a node at load 85 to 107 on 192 cores. `bench/tuning/cdcl/analyse.py` with `ARMS="B Bb V I" BASE=B FLOOR=Bb`;
+its output is `/cluster/arthur/baguette-results/holes/d0325-holes3-analysis.txt`, the runs
+`/cluster/arthur/baguette-results/holes/holes3-out/runs.tar.gz`.
+
+| mode | arm | complete (verified) | net vs B (gained / lost) | time ratio where both complete [95 %] | best-objective share where neither completes |
+|---|---|---|---|---|---|
+| N | B | 112 | | 1 | 0.500 |
+| N | Bb | 111 | -1 (+1 / -2) | 1.052 [1.014, 1.090] | 0.489 |
+| N | V | 107 | -5 (+4 / -9) | 0.963 [0.840, 1.102] | 0.493 |
+| N | I | 107 | -5 (+4 / -9) | 1.118 [0.972, 1.287] | 0.482 |
+| P | B | 93 (92) | | 1 | 0.500 |
+| P | Bb | 91 (90) | -2 (+1 / -3) | 0.982 [0.947, 1.018] | 0.480 |
+| P | V | 90 (90) | -2 (+8 / -10) | 1.048 [0.979, 1.114] | 0.515 |
+| P | I | 90 (90) | -2 (+8 / -10) | 1.081 [0.988, 1.191] | 0.467 |
+
+No proof rejected in any arm. The rule of section 5, arm by arm:
+
+- `V`: (a) holds; (b) fails without proof, net -5 against the floor -|net(Bb)| = -1 (with proof net -2 against -2 and
+  share 0.515 against 0.480 hold); (c) fails, no gain beyond the noise in either mode (share 0.515 against the 0.530 it
+  needed with proof); (d) holds.
+- `I`: (a) holds; (b) fails in both modes (net -5 without proof, share 0.467 against 0.480 with proof); (c) fails;
+  (d) holds.
+
+**Decision: the default stays `bounds`.** Neither prototype passes; `values` is the nearer, `intervals` the further.
+
+What the instances say (the lists are analyse.py's). Gained by `V` or `I` in some mode: black-hole layout_17 and 16
+(both arms), pentominoes 05 of 2011 and 2020, p1f-pjs 10 and soccer-computational (both, with proof), seat-moving and
+rotating-workforce Example1242 (`V`), mondoku and evm (`I`, and evm under `V` too). Lost by both arms: pentominoes 07,
+int_07 and the zayenz target instance, mapping mesh2x2, costas-array 16, filters ewf_1_2, depot-placement, mario
+easy_4, is and a community-detection (the last five with proof), openshop tai20-6 and binpack 11 (without proof); by
+one arm only: mario medium_1 (`V`), costas-array 15, perfect_square 195 and products-and-shelves (`I`). Medians over the
+instances with 50 conflicts or more: 0.95 to 0.99 of `bounds`'s conflicts in 300 s, the same propagator runs per
+conflict, so the losses are not the cost of a conflict (section 3 brought it within 7 %) but searches that end
+elsewhere: a clause over value literals is more general than its `bounds` twin (it holds for any remover of the hole)
+and longer (section 4), and on these families the jump it allows does not pay. The gains are where D-0317 and D-0318
+located the cause, holes punched by table, regular, inverse, member or circuit and read by another propagator; the
+losses are spread over permutation and packing models where `bounds` already did well.
+
+Where this leaves the task. The representation stays behind the switch, measured, with its proofs verified on the
+suites and on 109 stopped runs. Open, in the order the numbers suggest: (1) `element` folds its holes (section 3), and
+open_stacks' holes go through it, so the instance D-0318 traced is helped by the window literal of `intervals` and not
+by `values`; giving `element`'s derivations the value literal is the next piece of work; (2) a clause that mixes the two
+languages (a value literal only when its remover sits below the asserting level, the remover's facts otherwise) would
+keep `values`' gains without its longer clauses, measured the same way; (3) the nonogram rows go through `regular`,
+whose reasons name letters and are not touched here. The interval literal, if it is ever made a default, becomes a
+fourth `Lit` constructor (section 2).
+
+Revert: nothing to revert, no default changed. The switch is `BAGUETTE_HOLE_FACTS`; `bounds` is today's solver byte for
+byte (section 3).
+
+## D-0332  [AUTONOME] D-0328 step F: all_different and global_cardinality hand the PB-only analysis the inequality their pruning rests on (the Hall row, the capacity row), behind `BAGUETTE_ALLDIFF_ROW` and `BAGUETTE_GCC_ROW`; measured under `BAGUETTE_PB_ONLY`, out by the rule, so `off` by default (section 6)
+
+**Status**: DONE, not merged (agent-hallrows, 2026-12-05, branch `wave174-hallrows`). Sections 1 to 4 were written
+before the campaign `h1`, section 4b before `h2`; sections 5 and 6 give the results and the decision.
+
+### 1. Why
+
+D-0328 section 2: under `BAGUETTE_PB_ONLY=on` one PB conflict analysis reads every reason, and a reason whose
+propagator gives no inequality enters it as the clause of its facts, on which PB analysis is resolution. So the gain
+over clauses can only come from a propagator that hands the analysis a real inequality. D-0321 did it for cumulative;
+the inventory (`/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`) names all_different and
+global_cardinality next: their derivations count (a Hall set, a capacity) and the analysis never saw the count.
+
+A concrete case. Four variables `x1..x4` in `1..4`, all different, `x1, x2` in `[1, 2]` and `x4` in `[3, 4]`; stage 1
+pushes `x3` from 1 to 3. The clause the analysis read was "x3 >= 3, or one of the facts `x1 <= 2`, `x2 <= 2`,
+`x3 >= 1` fails". The row it reads now is
+
+    x1_ge_3 + x2_ge_3 + x3_ge_3 + x4_ge_3  >=  2          "at least two of the four are 3 or more"
+
+which no clause says, and which propagates `x3_ge_3` with slack 0 under the bounds before the push (`x1_ge_3`,
+`x2_ge_3` false, `x4_ge_3` true).
+
+### 2. What is built
+
+- **all_different** (`Alldiff.pb_row`, the module's section "the Hall row for PB conflict analysis"). For a stage 1
+  push or Hall conflict over the interval `V = [a, b]` of k values: `sum_{x in S} (~x_ge_a + x_ge_(b+1)) >= |S| - k`,
+  "at most k of S lie in V", each literal absent at a declared end. S is every variable whose declared domain meets
+  V except the STRADDLERS, whose two literals are both unassigned just before the entry (they would add two to the
+  slack where they can add one, D-0321's free task). Derived from lines on the page from the start: each variable's
+  at-least-one narrowed to V by the `excl` sums the Hall derivation already makes (here at the interval's ends) and
+  one division, the at-most-one per value (`amo`, pairs or the per-value line), each straddler cleared by its ladder
+  chain or a literal axiom, and the rungs that walk y's literal onto the analysis's pivot. Stage 2 (Regin's value sets,
+  not intervals) gives no row.
+- **global_cardinality** (`Gcc.pb_row`). Rule A's interval `[a, b]`: the sum of the `<=` halves of the values'
+  counting rows (`le_cid`, model rows), each variable's indicators telescoping into `~x_ge_a + x_ge_(b+1)`, a count
+  variable's ladder as the model has it, straddlers cleared by `drop_summands`. Rule (a) is the one-value case. Rule
+  C's conflicts too: the surplus is the capacity row of `[v, v]`, the shortfall the `>=` half of `v`'s row as the
+  `.opb` has it (its slack is the possible takers minus the count). Rule C's pushes and rule (b) give no row.
+- **The record** (I-X6). Each push logs its interval and target at the trail position it wrote, checked against the
+  entry before use; a conflict logs its interval with the trail's length, cleared at every call. Which variables
+  straddle is asked of the trail with the analysis's own predicate (a bound held before `at` iff it holds now and its
+  support is below `at`), so the row's slack is the one the analysis computes.
+- **The switches**: `BAGUETTE_ALLDIFF_ROW` and `BAGUETTE_GCC_ROW`, each `scope` (the row above), `hall` (the Hall
+  set and the target only: the clause again, over the interval's literals; for comparison), `off` (no row, before
+  D-0332), `auto` (`scope` when the analysis asking is `BAGUETTE_PB_ONLY`'s, `off` otherwise; the default until
+  section 6 made it `off`), and `tight` (section 4b). The default search learns the 1UIP clause and asks with
+  `q_pb_only = false`, so its bytes do not move under any setting.
+- **Counters** under `BAGUETTE_DIAG=1`: `diag: alldiff-rows` / `diag: gcc-rows` (rows handed for pushes and conflicts,
+  questions declined), and `diag: pb-derived offered= used= conflicts=` in `lib/core/pb_analysis.ml` (derived rows a
+  step was offered, how many it used rather than replacing by the entry's clause, derived conflict rows; cumulative's
+  are counted there too). The two pb_analysis.ml changes are these counters, 20 lines, nothing else.
+
+### 3. Tests
+
+- `test/unit/test_prop.ml`, `test_d0332_hall_rows`: 600 seeded scenes compiled from FlatZinc (an all_different or a
+  gcc, a variable `y` above a random subset of the x, random decisions on up to four levels). Every row the engine
+  hands the analysis for every entry of the instance and every conflict holds at every point of the declared box that
+  satisfies the constraint, propagates the entry's literal under the bounds before it (at the new bound and one rung
+  inside, the walk), a conflict's row is conflicting, and `auto` answers `q_pb_only` only. 752 and 622 pushes, 15 and 7
+  conflicts, 421 and 448 rows above a clause.
+- The derivations are the checker's: the 102 models of `test/models/` with an all_different or a gcc under
+  `BAGUETTE_PB_ONLY=on` with proof, every proof VERIFIED, every row offered used (68 rows, 29 conflict rows); with the
+  row's degree raised by one on purpose, veripb refuses the proofs (`Checking error`) and the optimum of `argsort_opt`
+  comes out wrong, so the rows are load-bearing.
+
+### 4. The measurement and its rule, written before the runs
+
+The question is D-0321 section 5's V2 for these two families: the single PB analysis with the rows against without
+them. Whether `BAGUETTE_PB_ONLY` becomes the default is not asked here (D-0328 section 4: it is 2 to 5 times slower
+than the clause path).
+
+**Instances.** The 120 instances of `bench/tuning/heldout.lst` whose flattened file
+(`/scratch/arthur/cdcl/fzn/heldout/`) calls `all_different_int` (95) or `baguette_global_cardinality` (31), 6 calling
+both; and two guards, `qr48_f3` (no all_different: a control the rows cannot touch) and `2011_costas-array_14`
+(`/scratch/arthur/cdcl/fzn/all/`).
+
+**Arms**, all under `BAGUETTE_PB_ONLY=on BAGUETTE_DIAG=1`, differing by their environment only: `p` (the rows off:
+`BAGUETTE_ALLDIFF_ROW=off BAGUETTE_GCC_ROW=off`), `pb` (`p` again, the floor) and `pr` (the default, `auto`, which is
+`scope` under the switch). Each with `--no-proof` and with `--proof`. One binary, the release build of the commit
+that holds this section, its md5 in the campaign's `launch.md5`. fataepyc-06, 300 s, `--max-heap-mb 8192`, own scope
+`MemoryMax=32G`, veripb 3.0.2 on every complete answer with proof (`bench/tuning/cdcl/job.sh`), the arms of one
+instance adjacent and rotated (`mkjobs.py`), at most 20 runs at once with the node cap at 84.
+
+**The rule** is D-0321 section 5's, as `bench/tuning/cdcl/analyse.py` computes it. The row is the principled side
+(the propagator computed an inequality, and the analysis should read it), so the measurement looks for a cost or a
+bug. X = `pr` stays out of the default iff, in either mode, against BASE = `p` with FLOOR = `pb`:
+
+- (i) its net complete answers (VERIFIED with proof) are below -|net(FLOOR)|;
+- (ii) the 95 % bootstrap interval of the geometric-mean time ratio, where both complete, lies entirely above 1;
+- (iii) its best-objective share on the instances neither completes is below min(share(FLOOR), 1 - share(FLOOR));
+- (iv) a guard complete (VERIFIED with proof) under BASE and under FLOOR is not complete under X;
+- (v) one of its proofs is REJECTED (a rejection is a bug, fixed and the campaign run again).
+
+Points (i), (ii), (iii) and (v) on the 120 held-out instances, (iv) on the two guards. If `pr` is not out, `auto`
+stays the default of both switches; if it is, their default becomes `off`, in its own commit (`git revert` of it gives
+`auto` back). Reported beside, deciding nothing: how often the analysis used the rows (`diag: pb-derived`), the
+conflicts and propagator runs per conflict, and the two families apart (all_different only, gcc only).
+
+### 4b. A second campaign `h2`: the `tight` row, its rule written before its runs (2026-12-05, 06:35 UTC)
+
+Written while `h1` (section 4) runs, after a look at its first 36 instances that decides nothing: under the `scope`
+row the single analysis makes about a fifth fewer conflicts in the same time (median ratio 0.78), and on a rotating
+workforce instance whose only rows are gcc's shortfall rows, 2.4 times fewer. A variable outside the interval whose
+literal left open is TRUE adds one to the slack and one to the degree: it changes nothing the row propagates and
+lengthens every row learned from it. `tight` (section 2's switches take it) clears those variables, and the gcc
+shortfall row loses its non-takers' true literals by literal axioms (each keeps its falsified one, the fact). Checked
+as `scope` is: the lane of section 3 holds `scope`, `tight` and `hall` to the same checks (526 and 668 rows above a
+clause), and the 102 models verify under `tight`.
+
+`h2` is section 4's campaign with `pt` (`BAGUETTE_ALLDIFF_ROW=tight BAGUETTE_GCC_ROW=tight`) in place of `pr`, on the
+same 122 instances, both modes, against `p` with the floor `pb`, one binary (the release build of the commit holding
+this section), the same five points. It is launched when `h1` ends. If `pr` is out by section 4 and `pt` is not,
+`auto` becomes `tight` under `BAGUETTE_PB_ONLY`; if both pass, the one with the larger net of complete answers with
+proof, then the better share, is `auto`'s; if both are out, the default of both switches becomes `off`. The change
+goes in its own commit.
+
+### 5. Results of `h1` (2026-12-05)
+
+`h1` ran from 05:15 to 09:00 UTC, 732 runs, binary `main-9667181a` (md5 `ebd549b0`, the release build of the commit
+holding section 4), at most 20 at once, fataepyc-06 at a load of 87 to 102 on 192 cores. No proof rejected, no
+resource stop. Everything below is the free search with the CDCL loop (D-0330) under `BAGUETTE_PB_ONLY=on`, 300 s.
+Tables by `bench/tuning/cdcl/analyse.py` in `/cluster/arthur/baguette-results/hallrows/h1/` (`verdict.txt`,
+`families.txt`, `guards.txt`, `usage.txt`, `lost_gained.txt`).
+
+**The rows are used.** On 104 of the 120 instances a row reached the analysis. Without proof: 860 020 rows offered for
+an entry and 857 879 used (99.75 %; the rest failed the reduction's postcondition and the entry's clause was read), and
+48 268 conflicts started from a row (all_different 594 654 push rows and 34 690 conflict rows, gcc 262 099 and
+34 137). The learned rows that say more than a clause go from a median share per instance of 0.425 to 0.733. The
+questions declined (1.7 M for all_different) are stage 2's entries and the pivots past a hole, which have no row.
+
+**What they cost.** In the same 300 s the arm with the rows makes fewer conflicts (median ratio 0.85 without proof,
+0.90 with it): the learned rows are longer and their propagation, which is most of a PB-only run (D-0328 section 4),
+costs more per conflict. On a rotating workforce instance whose only rows are gcc's shortfall rows, 2.4 times fewer.
+
+| comparison | mode | complete, p / pb / pr | gained / lost by pr | share of the floor | share of pr | time ratio of pr |
+|---|---|---|---|---|---|---|
+| `pr` against `p` | without proof | 11 / 11 / 8 | 1 / 4 | 0.483 | **0.465** | 1.073 [0.864, 1.304] |
+| `pr` against `p` | with proof | 9 / 9 / 8 | 1 / 2 | 0.536 | 0.488 | 0.966 [0.896, 1.035] |
+
+- Lost without proof: `2011_costas-array_15`, `2013_l2p_l2p13`, `2017_mario_mario_medium_1`,
+  `2025_stripboard_stripboard_w20_h15_l7_c6_n24`; with proof the first and the last. Gained in both modes:
+  `2018_seat-moving_sm-20-20-00` (39 s against no answer in 300 s). The losses are searches that went elsewhere, not
+  slower ones: costas 15 is solved in 2 764 conflicts without the rows and not in 3 488 with them; l2p13 uses 687
+  rows in the whole run.
+- Guards: `qr48_f3` (no all_different, a control) is the same search in every arm (3 683 conflicts), and
+  `2011_costas-array_14`, complete and VERIFIED under `p` and `pb` (3 338 conflicts), is not complete under `pr`.
+- By family: all_different alone (95) carries the losses (net -3 without proof, share 0.486); gcc alone (31), no
+  complete answer in any arm, share 0.432 without proof and 0.524 with it.
+
+**By section 4's rule `pr` is OUT**: without proof (i) net -3 against a floor of 0 and (iii) share 0.465 below 0.483;
+with proof (i) net -1; (iv) costas 14. No proof rejected. Section 4b decides what `auto` becomes once `h2` ends.
+
+### 6. Results of `h2` and the decision (2026-12-05)
+
+`h2` ran from 08:58 to 12:07 UTC, 732 runs, binary `main-8f126339` (md5 `6101ca65`, the release build of the commit
+holding section 4b), the same node, load and limits as `h1`. No proof rejected, no resource stop; one complete answer
+of `p` and of `pb` with proof (`2017_mario_mario_medium_1`) has its check killed at the limit, not refused. Tables in
+`/cluster/arthur/baguette-results/hallrows/h2/`.
+
+| comparison | mode | complete, p / pb / pt | gained / lost by pt | share of the floor | share of pt | time ratio of pt |
+|---|---|---|---|---|---|---|
+| `pt` against `p` | without proof | 12 / 11 / 11 | 4 / 5 | 0.517 | 0.541 | 1.020 [0.946, 1.142] |
+| `pt` against `p` | with proof | 11 / 11 / 10 | 4 / 4 | 0.488 | 0.565 | 0.980 [0.927, 1.026] |
+
+- Gained in both modes: `2011_costas-array_16` (113 s, 1 982 conflicts, against none in 300 s),
+  `2018_seat-moving_sm-20-20-00`, `2022_rotating-workforce-scheduling_rws-instance-e-90-s-2` (116 s against none:
+  the instance `h1`'s `scope` slowed 2.4 times), `2025_mondoku_12-12-8` (60 s against none). Lost: costas 15, l2p13,
+  `2021_seat-moving_sm-20-20-02`, stripboard, and mario without proof.
+- On the held-out instances `pt` passes points (i), (ii), (iii) and (v) in both modes (net -1 against a floor of 1
+  without proof, 0 with proof). Point (iv) fails: `2011_costas-array_14`, complete and VERIFIED under `p` and `pb`
+  (3 338 conflicts), is not complete under `pt` in either mode (5 277 conflicts in 300 s). `qr48_f3`: 3 683
+  conflicts in every arm.
+- What changed against `scope`: the conflicts in the same time go from a median ratio of 0.85 to 0.97 (0.96 with
+  proof); rows offered 891 196, used 888 638 (99.71 %), 97 034 conflicts started from a row; learned rows above a
+  clause, median share 0.445 without the rows and 0.648 with them.
+- By family, for information: gcc alone (31 instances) gains 2 and loses none in both modes, share 0.568 and 0.548;
+  all_different alone (95) gains 2 and loses 5 without proof, 4 with it.
+
+**The decision**, by section 4b as written: `pr` is out (section 5) and `pt` is out (point (iv), costas 14), so the
+default of both switches becomes `off`, in its own commit (`5e2b7116`, `[AUTONOME]`); `git revert` of it gives `auto`
+back. The default search is untouched by every setting: the differential lane, run on this branch with the rows
+built, gives 393 of 393 runs equal to main's reference (dev build `72a3c7b6`).
+
+**What the measurement says beyond the verdict.** The analysis reads the rows (more than 99 % of those offered pass
+the reduction's postcondition) and learns more rows that are not clauses, so the mechanism does what it was built
+for. The cost is the length of the rows learned from them: clearing the variables whose open literal is true
+(`tight`) recovers most of the conflict rate and turns the incumbents from worse to better (share 0.465 to 0.541
+without proof), and the complete answers then move by search divergence both ways (costas 16 gained, costas 14 and 15
+lost). gcc's rows alone look favourable on 31 instances, which is too few to decide on and was not the question asked.
+
+### 7. What is left
+
+- gcc's `tight` row alone, with its own rule, on a set with more global_cardinality instances than the 31 held out.
+- element: its prunings rest on clauses (a position excluded by its two rows, a result bound by the at-least-one
+  over the live positions and one division), and no counting enters them, so there is no inequality stronger than
+  the clause to hand over. Not built.
+- Stage 2 of all_different (Regin's value sets are not intervals): a row over order literals does not exist for them;
+  a row over value literals would need the analysis to read `Eq` literals as falsified, which it does not
+  (`Pb_analysis.falsified_before`).
+- The learned rows' length is the cost that decides these verdicts, as it decided D-0328 section 4's: integer terms
+  (a variable's run of rungs as one term) would shorten them for every family.
+
+### 8. Checks
+
+On the branch with the rows built (dev build `72a3c7b6`, `a679b11b`), every proof VERIFIED: `scripts/free_model_tests.sh`
+318 of 318 under `BAGUETTE_PB_ONLY=on` and again with both switches at `hall`, `scripts/run_model_tests.sh` 318 of 318
+under `BAGUETTE_PB_ONLY=on`, each in its own copy of `scripts/` and `test/`; the 102 all_different and gcc models under
+`BAGUETTE_PB_ONLY=on` with `BAGUETTE_DEBUG=1`, and under `tight`; `dune runtest --root . --force -j 16` under
+`ulimit -v 4000000` (exit 0, peak RSS 180 MB), the mutation lanes again under `BAGUETTE_PB_ONLY=on` (223 checks); the
+differential lane, 393 of 393 equal.
+
+## D-0331  M17-bench-series: the Challenge series after D-0330 (the CDCL loop as the free search), both arms, flambda `0ecbf564` of main `432647c`, fataepyc-04, 11.8 h. Verified with proof 398 + 116 = 514 (D-0310: 474, D-0306: 478), without proof 454 + 128 = 582 (D-0306: 580). Free category: summed score 14 761 with proof and 16 429 without (13 810 and 14 952), ranks 3 to 10 and 2 to 9. No proof rejected, one checker memory death
+
+**Status**: **MEASUREMENT**. Recorded 2026-12-05 (agent-series6, branch `wave173-series6`). Nothing under `lib/` or
+`bin/` changes. `tools/compare/readme_table.py` prints a series that started and ended on the same day as one date
+(D-0310's section regenerates byte for byte as before). `README.md`'s performance section is regenerated,
+`bench/series/HISTORY.md` gets its row and a sentence under the calibration note, and the branch takes `wave172-calib`
+(merged cleanly). Everything is in `/cluster/arthur/baguette-results/series6/`: the scripts (`common.sh`, `01_setup.sh`,
+`02_launch.sh`, `driver.sh`, `watch.sh`, `sync.sh`, `read.sh`, `read.py`, `gainloss.py`, `incumbents.py`),
+`01_setup.log`, `campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/` (rows and logs, no proof), `tables/`, `readme/`
+(`regen.sh`), `elit/` (section 6), `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Solver | flambda build (`make release-flambda`'s recipe, D-0302) `0ecbf56442767ba989497105f2cb69cb` of main `432647c9`, which is the merge of D-0330 (`df74db16`) plus WORKLOG and docs commits: nothing under `lib/`, `bin/` or `mznlib/` changed after `df74db16` |
+| Same proofs as the plain build | the plain release build of the same commit is `584f8cc4`. On the 10 test models of D-0306 stdout, `.opb` and `.pbp` are the same bytes (`01_setup.log`) |
+| The default is the loop | on the same 10 models the default writes the bytes of `--cdcl`, and `--no-cdcl` writes other bytes on 2 of them |
+| Arms | A: proof, default flags (the free search, now the CDCL loop of D-0330). C: `--no-proof`, default flags |
+| Flatten | not redone: `mznlib` and `tools/baguette.msc` are unchanged since D-0306's commit `c3cba2be` (checked by `01_setup.sh`), so both arms hard-link D-0306's 1 575 flattened files (25 fail, as in D-0266) |
+| Settings | D-0306's: 1 200 s, 16 GiB address space, heap budget 8 GiB, `MemoryMax=32G` per solver, no proof cap, veripb in a 64 GB cgroup with 3 600 s, verified proofs deleted, 2 000 GB floor. `CHECK_STOPPED=0` in every edition, 28 big-proof slots shared by the two arms |
+| Drivers | 32, one per arm and edition, all from the first minute (`driver.sh`, the environment of `run_series.sh`'s `arm_driver`). Workers set from the worker-hours each edition took in D-0310 (A) and D-0306 (C): A 55 (4 for 2017, 2019, 2022, 2020, 2014, 2025, 2021, 3 for the others), C 37 (3 for 2017, 2022, 2021, 2015, 2024, 2 for the others), 92 in all |
+| Node | fataepyc-04, idle at the launch (load 0.21), no other experiment during the run (the watcher's rule, `watch.sh`) |
+| Time | 2026-12-05 02:23:54 to 14:10:38 UTC. A ended at 12:02 (9.6 h), C at 14:10 (11.8 h). The work was what the allocation assumed (A 361 h of solving and 71 h of checking, D-0310 363 h and 122 h; C 342 h of solving, D-0306's arm C 331 h), but C's editions of 2 workers ended last, so the last 2 h ran on a quiet node (774 hours of work over 92 workers is 8.4 h; a pool of workers over all editions, not one driver per edition, is what would close that gap). 92 solver or checker processes at most, mean load 79 until A ended, available memory never under 1 598 GB, `/scratch` free never under 11 188 GB |
+| Volume | arm A wrote 15.5 TB of `.opb` and `.pbp`, deleted as checked. The 514 verified complete answers are 572 GB |
+
+### 2. Result per arm (1 575 flattened; `tables/arms.txt`, `arms_vs_d0310.txt`, `arms_vs_d0306A.txt`, `arms_vs_d0306C.txt`)
+
+| | A, D-0331 | D-0310 | D-0306 A | C, D-0331 | D-0306 C |
+|---|---|---|---|---|---|
+| OPT or UNSAT (verified) | 423 (398) | 410 (371) | 407 (374) | 454 (unverified) | 457 |
+| SAT on a satisfaction model (verified) | 116 (116) | 116 (103) | 117 (104) | 128 | 123 |
+| **complete answers counted** | **514 verified** | 474 | 478 | **582** | 580 |
+| complete, check hit 3 600 s | 25 | 52 | 46 | n/a | n/a |
+| incumbent, not proved optimal | 805 | 833 | 825 | 813 | 804 |
+| REFUSED | 20 | 19 | 46 | 14 | 28 |
+| REJECTED | 0 | 0 | 0 | n/a | n/a |
+| checker memory death | 1 | 2 | 1 | n/a | n/a |
+| ended before 1 200 s with an incumbent and no optimality claim | 21 | 31 | 72 | 19 | 52 |
+| summed score, free category | 14 761 | 13 810 | 13 620 | 16 429 | 14 952 |
+| ranks, free category | 3 to 10 | 3 to 13 | 3 to 14 | 2 to 9 | 2 to 12 |
+| summed score, fixed category (the number of `HISTORY.md`) | 7 236 | 6 703 | 6 612 | 8 024 | 7 255 |
+| ranks, fixed category | 2 to 5 | 2 to 8 | 2 to 8 | 1 to 4 | 1 to 6 |
+
+**No proof was rejected.** The one `CHECK-ERROR` is a checker memory death on `2014_liner-sf-repositioning_fm3_5`
+(22.2 GB of proof, veripb killed at its 64 GB cgroup after 344 s), the instance of one of D-0310's two. The run had
+ended at 635 s with an incumbent and no optimality claim, so no complete answer is concerned. The refusals: with proof
+17 heap budget, 2 without an error line (rc 5, the budget's exit), 1 declaration error; without proof 11, 2 and 1. Every
+SAT answer on a satisfaction model is verified (116 of 116), because D-0313 makes the proof of a satisfiable answer its
+solution.
+
+### 3. Rank per edition in the free category
+
+`challenge_rank.py --category=free --all` (`read.sh`, the `tools/compare/` of this branch), each arm inserted alone
+among that year's official entrants. An OPT or UNSAT of A whose proof is not VERIFIED is demoted, and C is trusted
+unverified.
+
+| edition | A, proof: rank / entrants, score | above | below | D-0310 | D-0306 A | C, no proof: rank, score | above | below | D-0306 C |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026 | 10 / 27, 1 238.4 | sabori_csp | cplex | 13 | 14 | 8, 1 449.3 | gurobi_12 | pumpkin | 11 |
+| 2025 | 10 / 21, 1 062.8 | gecode-fd | pumpkin | 8 | 8 | 5, 1 219.5 | picatsat | choco-solver (cp-sat) | 5 |
+| 2024 | 9 / 22, 1 183.5 | choco-solver (cp) | scip | 9 | 9 | 6, 1 248.8 | cplex | izplus | 6 |
+| 2023 | 5 / 18, 976.2 | gurobi | izplus | 5 | 5 | 4, 1 064.2 | picatsat | gurobi | 4 |
+| 2022 | 10 / 19, 825.4 | flatzingo 1.9 | cplex | 11 | 12 | 9, 928.9 | izplus | flatzingo 1.9 | 9 |
+| 2021 | 10 / 17, 625.8 | gecode-fd | mistral-2.0 | 9 | 9 | 7, 763.0 | cplex | geas | 7 |
+| 2020 | 6 / 17, 753.4 | mistral | mzn-cplex | 8 | 8 | 5, 852.5 | picatsat | mistral | 6 |
+| 2019 | 3 / 14, 713.9 | or-tools | izplus | 4 | 4 | 3, 827.5 | or-tools | izplus | 3 |
+| 2018 | 6 / 15, 701.5 | choco | haifacsp | 8 | 8 | 4, 799.8 | picatsat | mzn-cplex | 7 |
+| 2017 | 8 / 22, 1 113.1 | mistral | gecode-fd | 12 | 12 | 5, 1 234.9 | mzn-gurobi | lcg-glucose | 12 |
+| 2016 | 9 / 23, 1 119.5 | iZplus | Choco | 12 | 10 | 9, 1 217.4 | iZplus | Choco | 9 |
+| 2015 | 9 / 19, 838.3 | Choco | MinisatID | 11 | 11 | 8, 894.3 | JaCoP-fd | Choco | 10 |
+| 2014 | 4 / 17, 920.4 | iZplus | Choco | 5 | 6 | 4, 1 029.7 | iZplus | Choco | 4 |
+| 2013 | 3 / 18, 961.4 | opturion_cpx | or_tools | 4 | 4 | 2, 1 053.4 | chuffed | opturion_cpx | 4 |
+| 2012 | 3 / 17, 987.0 | g12_cpx | g12_lazyfd | 3 | 3 | 2, 1 054.0 | chuffed | g12_cpx | 3 |
+| 2011 | 3 / 14, 740.5 | cpx | gecode | 6 | 5 | 2, 792.5 | chuffed | cpx | 2 |
+| **sum** | **14 761** | | | 13 810 | 13 620 | **16 429** | | | 14 952 |
+
+A loses places in 2025 (8 to 10) and 2021 (9 to 10) and gains or keeps them in the 14 other editions. With the
+calibration of `bench/series/HISTORY.md` (`calibrate_ranks.py`, the era's pooled Chuffed ratio and the edition's own
+limit, `tables/calibration.txt`) the ranges become 3 to 11 with proof and 2 to 9 without.
+
+### 4. Against D-0310 and D-0306, instance by instance
+
+**This series measures every change merged between the commits at once**, and cannot separate them. Against D-0310
+(`0dec27a`) the proof arm carries D-0312 (lns2 the default), D-0313 (a SAT answer's proof is its solution), D-0314 (a
+reification against a constant written as rung clauses), D-0315 and D-0317 (same rows and proofs, cheaper), D-0323
+(`--full-proof`) and D-0330 (the CDCL loop). Against D-0306 (`9b600d7d`) the arm without proof carries D-0308 as well.
+D-0328 measured the loop ALONE on the 400 held-out instances at 300 s, against the one-level search with lns2. It found
+111 against 111 complete answers without proof, 95 against 93 verified with proof, and best objectives worse on the
+unfinished optimisation instances (share 0.43 and 0.39).
+
+**Complete answers** (`tables/gainloss_*.txt`; "status" = complete in one run only, "verification" = complete in both,
+verified in one only):
+
+| | gained by status | lost by status | gained by verification | lost by verification | net |
+|---|---|---|---|---|---|
+| A against D-0310 | 42 | 21 | 21 | 2 | +40 |
+| A against D-0306 A | 41 | 23 | 20 | 2 | +36 |
+| C against D-0306 C (unverified) | 45 | 43 | n/a | n/a | +2 |
+
+The 21 gained by verification against D-0310 are answers whose check hit the hour there. They are 11 SAT answers of
+satisfaction models (`pentominoes` 6, `pentominoes-int` 3, `pentominoes-zayenz` 1, `nonogram` non_med_3; D-0313) and 10
+optima, among them `sdn-chain` (2) and `smelt` (2), which D-0311 traced to big-M reified rows (D-0314). The 2 lost by
+verification, OPT in both with a check at the hour here, are `2024_community-detection_Polblogs.s2480.k2` (solved at
+668 s against 185 s) and `2025_is_BnMUR3YMRk`, which D-0328 already listed among the loop's losses.
+
+The 21 lost by status against D-0310 are 20 timeouts and one early stop with an incumbent (`2017_road-cons_road_26`).
+Ten of them were found in under 300 s by D-0310. The families: `elitserien` 5, `soccer-computational` 3,
+`skill-allocation` 2, and one each of `roster`, `still-life-wastage`, `nonogram` (dom_14), `on-call-rostering` (named by
+D-0328), `mario`, `openshop`, `fox-geese-corn`, `median-string`, `pennies-opt`, `network_50_cstr` (named by D-0328).
+Without proof, `elitserien` is 13 of the 43 losses. The family goes from 15 OPT of 20 in D-0306's arm C to 2 here, and
+from 9 to 0 with proof (section 6).
+
+**Best objective at the stop** (`incumbents.py`), on the optimisation instances neither run completes, the new run
+better / worse / equal, an incumbent in one run only counted for that run:
+
+| | better | worse | equal | share |
+|---|---|---|---|---|
+| A against D-0310 | 502 | 150 | 187 | 0.710 |
+| A against D-0306 A | 525 | 130 | 182 | 0.736 |
+| C against D-0306 C | 534 | 87 | 171 | 0.782 |
+| noise: D-0310 against D-0306 A (same search, another binary) | 67 | 66 | 737 | 0.501 |
+
+This is where the summed scores move, since C completes 2 more answers and gains 1 477 points. With D-0328's measurement
+of the loop alone (worse incumbents), the gain is not the loop's. D-0307 measured lns2 at a share of 0.74 and 0.73 on
+the held-out set, which is the size seen here.
+
+**Speed**, on the instances complete in both: A against D-0310, median wall 1.01 on 451 (sums 48 841 s -> 42 106 s),
+nodes per second 0.98, peak RSS 0.99; C against D-0306 C, 0.91 on 537 (55 232 s -> 48 334 s), nodes per second 0.94,
+peak RSS 1.02. Per instance in the Challenge's order: A wins 719, loses 323, ties 533 against D-0310; C wins 776, loses
+291, ties 508 against D-0306 C. Proof against no proof in this series (`tables/arms.txt`): wall 0.44 on 514, nodes per
+second 1.97, peak RSS 0.80. D-0310 and this series held 92 processes until arm A ended, whereas D-0306 had 13 to 90
+during its arm A.
+
+### 5. Reading
+
+The verified count rises by 40 on D-0310. About half of it (+19) is the checker reaching the end of proofs it could not
+end before, which is D-0313 and D-0314 at work. The other half (+21) is answers the solver now finds. Without proof the
+count of complete answers does not move (+2), which is what D-0328 measured for the loop alone, and the score rises
+through the solutions found on unfinished optimisation instances. The incumbent cost D-0330 stated for the loop is not
+visible here, because these numbers carry lns2's gain with it (D-0307: 0.74 and 0.73 on the held-out set). What the
+series does show against the new search is a family, `elitserien`, and a few named instances of D-0328.
+
+### 6. `elitserien`, looked at after the series (`elit/`)
+
+The family is 20 instances in four editions (2014, 2016, 2018, 2023). D-0306's arm C proved 15 optimal and this arm C 2,
+and D-0310 verified 9 where this arm A has none. Five instances D-0306's arm C solved in under 65 s, the series binary without proof,
+600 s, 20 runs at once on fataepyc-04 after the series (`elit/run.sh`, `elit/summary.txt`), one run each:
+
+| instance | default (loop + lns2) | `--no-cdcl` (one level + lns2) | `BAGUETTE_OPT=off` (loop, no guide) | both (one level, no guide) |
+|---|---|---|---|---|
+| 2014 handball12 | 324 s | 111 s | 35 s | 42 s |
+| 2018 handball6 | over 600 s | 163 s | 206 s | 48 s |
+| 2023 handball4 | over 600 s | 84 s | 64 s | 9 s |
+| 2023 handball8 | over 600 s | 591 s | 517 s | 49 s |
+| 2023 handball9 | over 600 s | over 600 s | 450 s | 33 s |
+
+Against the old search (one level, no guide), the guide alone is slower on all 5 (2.6 to over 18 times) and the loop
+alone on 4 of the 5 (4.3 to 14 times, and 0.8 on handball12), and together they lose 4 of the 5 within 600 s. These are
+single runs, and nothing here says why. The family belongs to the measurements that run on the new default (D-0329's
+strategies, M19-config-T20's guide).
+
+**Revert**: nothing in the solver changed. Reverting this branch's README commit restores D-0310's section, and its
+HISTORY commit removes the row.
+## D-0326  [AUTONOME] M21-memory-T5: the OCaml runtime's parameters (`space_overhead`, the minor heap) measured on the CDCL loop, on a set that includes runs that stop on memory. No setting removes a single memory stop, so by the rule written before the runs the defaults stay (`o=120`, D-0198's minor heap). Lowering `o` cuts the peak resident memory on the memory list by 9 to 32 % for 1.6 to 11.5 % more time per node
+
+**Status**: DECIDED by the rule (agent-gc2, 2026-12-05, autonomous mode): no default changes. Rule written by
+agent-gc on 2026-12-04 (`3db04be7`), amended for the new search before any run on it (2026-12-05, `feec90f5`).
+
+Context: the user, 2026-12-04, "il faudra mesurer et comparer pour trouver un choix de paramètre bon en général".
+D-0308 section 3 saw `OCAMLRUNPARAM=o=60` cut the peak resident memory by up to 46 % for up to 11 % more time on ten
+instances, measured on `dfs` (the free search of that day) with D-0308's fix. OCaml 5.1.1 reads `o` and `s` and
+ignores `i`, `a`, `O`, `w`, `h` (checked with `bench/gc/gcprobe.ml`), so the major heap increment of the task's row
+cannot be set on this switch.
+
+The rule, the instance lists, the arms and the confirmation on the held-out set are in `bench/gc/README.md`
+(sections "The rule, written before the sweep ran" and "The context, amended before any run on the new search").
+The amendment of 2026-12-05: the binary is the release build of main `432647c9` (sources of `df74db16`, the CDCL
+loop as the free search's default, D-0330), md5 `584f8cc4`; the partial sweep and the determinism check of
+2026-12-04 (binary `da098c24`, `dfs`) are discarded and rerun; the held-out threshold -1 of (H1) is checked against
+the floor of D-0329's `s1` on the new default (net -1 without proof, 0 with); at most 12 runs at once. The numbers of
+D-0308 are a hypothesis here, nothing rests on them.
+
+The search does not depend on the collector, on the new binary too (`bench/gc/determinism.py`, campaign
+`/scratch/arthur/gc/cdcl/det`, 2026-12-05, binary `584f8cc4`, the CDCL loop): eight instances at a node limit, both
+modes, under `o=120`, `o=40`, `o=200`, `s=1M`, `s=4M`. All 80 runs end on their node limit, and stdout, the search's
+counters and, with proof, the md5 of the `.pbp` and `.opb` are equal across the five settings in 16 of 16 instance
+x mode pairs (`/cluster/arthur/baguette-results/gc/cdcl/determinism.txt`). Peak resident memory at the same node:
+`o=40` 0.53 to 0.94 of `o=120`, `o=200` 1.02 to 1.57.
+
+### The sweep (`sweep1`)
+
+Campaign `/scratch/arthur/gc/cdcl/sweep1`, 2026-12-05 02:23 to 15:35 UTC, 1 920 runs, binary `584f8cc4` (release
+build, the CDCL loop of D-0330), 12 at once beside four other campaigns (node at 34 to 89 solver and checker
+processes), 300 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`. The 120 instances of
+`memory.lst` and `ordinary.lst`, both modes, eight arms. Table `/cluster/arthur/baguette-results/gc/cdcl/sweep1.txt`,
+outputs `sweep1-out.tgz` beside it. Every run exits 0 or 5 (a memory stop).
+
+| arm | memory stops N + P | peak RSS gm, memory list N / P | peak RSS gm, ordinary N / P | (t2) nodes def/arm at the limit, N | (t2) P | (t1) N / P | (c) lost | verdict |
+|---|---|---|---|---|---|---|---|---|
+| def | 16 + 21 | 1 | 1 | 1 | 1 | 1 | | |
+| defb (noise) | 16 + 21 | 1.000 / 1.001 | 0.995 / 1.001 | 1.007 [0.989, 1.028] | 1.004 [0.978, 1.033] | 1.018 / 0.969 | none | |
+| o40 | 16 + 21 | 0.684 / 0.745 | 0.552 / 0.551 | 1.115 [1.084, 1.150] | 1.093 [1.056, 1.136] | 1.045 / 1.017 | gfd-schedule (N) | fails (m), (t1), (t2), (c) |
+| o60 | 16 + 23 | 0.777 / 0.831 | 0.660 / 0.655 | 1.062 [1.035, 1.089] | 1.047 [1.016, 1.081] | 0.983 / 0.995 | gfd-schedule (N) | fails (m), (t2), (c) |
+| o80 | 16 + 21 | 0.866 / 0.910 | 0.769 / 0.767 | 1.029 [1.005, 1.052] | 1.016 [0.995, 1.039] | 1.045 / 0.907 | none | fails (m), (t1) |
+| o200 | 16 + 25 | 1.158 / 1.113 | 1.441 / 1.480 | 1.023 [1.002, 1.046] | 0.997 [0.969, 1.027] | 0.967 / 0.921 | none | fails (m) |
+| s1M | 17 + 22 | 1.007 / 0.993 | 0.983 / 0.987 | 1.012 [0.992, 1.032] | 1.014 [0.991, 1.036] | 0.995 / 0.991 | none | fails (m) |
+| s4M | 16 + 24 | 0.998 / 0.998 | 1.029 / 1.029 | 1.002 [0.985, 1.022] | 0.977 [0.954, 1.003] | 0.979 / 0.907 | none | fails (m) |
+
+(t1) rests on 12 or 13 instances without proof and 6 with proof (few finish in 300 s), (t2) on 73 to 89. Complete
+answers: 15 without proof and 7 with proof under `def`, the same under every arm but o40 and o60 without proof (14,
+they lose `2018_gfd-schedule_n100f7d50m20k10`) and o200 with proof (8, it gains a ProjectPlanner). The proof's bytes
+(`.pbp` and `.opb`) are equal across the arms on every instance completed with proof in two arms or more (7 of 7).
+
+Why no arm removes a memory stop. All 37 stops of `def` are the heap budget (`the heap budget is exhausted`), all in
+the search (each run has a node count), none with a solution yet, between 87 and 305 s. The budget refuses on the
+heap at the end of a major cycle (D-0200, `Encoding.heap_overrun`), which is the live data plus one cycle's unswept
+garbage. Lowering `o` makes the collector hold less garbage between cycles (hence the resident set), not less live
+data: on `2025_ihtc-2024-marte_i14` without proof the heap at the stop is 1.09 G words under `def` and 1.12 G under
+o40, and o40 stops the same 37 runs, at 0.49 to 1.75 times `def`'s wall time (22 of them within 10 %, 30 later). On this search and
+these limits the live heap passes 8 GiB on 16 of the 60 memory-list instances without proof and 21 with proof, and
+the collector's pacing is not what decides it. D-0308's `o=60` figures were peak resident memory, not stops, and
+that part holds on the new search: o60 cuts the peak by 17 to 35 %.
+
+### The decision, by the rule
+
+sweep1: no candidate passes, every one fails (m). The combinations: o* is the `o` arm first among those that pass,
+or, when none passes, the lowest (t2) among those that satisfy (m) and (c); none satisfies (m), so there is no o*.
+s* needs (t2) below 1 in both modes; s1M has 1.012 and 1.014, s4M 1.002 and 0.977, so there is no s*. The rule then
+gives `sweep2` no arm and no choice, and the held-out confirmation has nothing to confirm: it is not run, and none
+of the 400 held-out instances was touched. The defaults stay: OCaml's `space_overhead` 120 and D-0198's minor heap
+(2 M words under the series' 16 GiB of address space). `bin/main.ml` is unchanged.
+
+Why the rule is right to say no here, beyond its letter: the resident set this would save buys nothing under these
+limits (the largest peak is 10.8 GiB without proof and 11.5 with, against `MemoryMax=32G`), and the time it costs is
+measured, 1.6 to 11.5 % more per node for o80 to o40.
+
+When this does not apply. (1) Under a limit that binds on the RESIDENT set below the live data's peak plus its
+garbage (a cgroup of 8 to 12 GiB, a shared laptop), `OCAMLRUNPARAM=o=80` (13 % and 9 % less peak RSS on the memory
+list, 23 % on the others, 1.6 to 2.9 % more time per node) or `o=60` (17 to 35 % less, 4.7 to 6.2 % more) is the knob,
+and this table is its price list. (2) The numbers are those of the CDCL loop at 300 s with the series' memory
+settings: a change of the retention policy or of `--max-heap-mb` changes the live heap and is a new context. (3) The
+major heap increment of the task's row cannot be set on OCaml 5.1.1 (`gcprobe.ml`).
+
+For the next session: what fills the live heap past 8 GiB on those 37 runs (the learned database the loop keeps, or
+the encoding) is not measured here, and it is the lever on memory stops, where the collector is not.
+
+Revert: nothing changed in the solver.
+## D-0320  [AUTONOME] M19-config-T20: the incumbent guide on the CDCL loop (D-0330). lns2 against off with a noise arm, and two candidates written for the loop, the prefix decided again after a jump (`BAGUETTE_LNS_REPLACE=on`) and lns3's gate and decay on top of it. The rule is written before the runs
+
+**Status**: RULE WRITTEN, campaign g1 to run (agent-lns2, 2026-12-04, `wave166-lns`, in autonomous mode). agent-lns
+held this record until it was paused at 15:40 on 2026-12-04 and wrote nothing in it.
+
+### 1. Why, and which numbers are stale
+
+D-0330 made the CDCL loop the free search's default and stated its cost. On the optimisation instances of the held-out
+set that neither search completes, the loop's best objectives are worse (better 48 / worse 81 without proof, 44 / 95
+with, D-0328 section 5). The guide `lns2` (D-0307, the default since D-0312) is one of the two named suspects, because
+its 30-conflict neighbourhoods and its reading of exhaustion were designed and measured on `dfs`, the search that goes
+back one level at a conflict.
+
+Stale numbers. Everything D-0307 and D-0312 measured (lns2 against off, share 0.741 and 0.728, binary `5a0cd826`) was
+taken on dfs, so whether lns2 pays on the loop is a hypothesis here. The passes agent-lns ran on this branch before the
+pause (e1, t1, t2, t3 and n3 under `BAGUETTE_LNS_TUNE`, binaries `49dec47a` and `3a0964de`) were on dfs too and are not
+used. lns3's two constants (the gate of 2 Luby runs without improvement, the window share decaying to 1/8) were chosen
+on those passes, so they are pilot values from dfs.
+
+What D-0328's campaign e1 already says about the guide on the loop. Held-out set, 300 s, binary main-E1 (md5
+`36066a91`), the loop `L` against dfs `D`, both with lns2, the `--stats` line `opt-lns` summed over the 400 instances by
+`bench/tuning/lns/loop/analyse.py`. Without proof the loop's neighbourhoods improve less often (5 718 against 6 683), more
+of them end exhausted (127 337 against 105 501), and the median final fraction is 0.30 against 0.35. With proof, 3 955
+against 4 582 improved, fraction 0.25 against 0.40.
+
+The mechanism. The guide declares a neighbourhood EXHAUSTED when, once its prefix is placed, the order is asked at a
+level at or below the last prefix level. Under dfs that node is the second child of a prefix decision, so the free part
+under the whole prefix is closed. Under the loop a conflict jumps to the learned constraint's asserting level, which is
+often inside the prefix while the free part is far from closed. Such a neighbourhood ends early as exhausted, and the
+fraction's adaptation (-0.05 when exhausted, +0.05 when out of budget, CP-SAT's difficulty) answers by fixing fewer
+variables. A 60 s pilot on 12 tuning instances under both searches (binary `b15c04a2`, `BAGUETTE_DIAG=1`) points the
+same way, since 8 of the 9 that open neighbourhoods end more of them within 2 to 5 conflicts under the loop and finish
+at a lower fraction. That pilot is read for the mechanism only.
+
+### 2. What is built (switches, off by default)
+
+- `BAGUETTE_LNS_REPLACE=on` (`lib/core/guide.ml`, `walk_step`, and the header's last section). The prefix is read as a
+  set of assumptions, as in MiniSat's incremental interface. The literals the first placement decided are kept. After a
+  jump into the placed prefix, a walk passes the literals that hold, decides the first open one again, and declares the
+  neighbourhood exhausted at the first false one. The literals before that one, the learned constraints and the cut then
+  exclude it, so no improving solution extends the neighbourhood. Under dfs the walk reaches the old verdict at the same
+  node. No proof rule, because a decision is never a fact (D-0303).
+- `BAGUETTE_OPT=lns3` (agent-lns's code, unchanged): lns2 with a gate and a decay on when a window opens.
+- `BAGUETTE_LNS_BUDGET=N`, a neighbourhood's conflicts in place of 30, for stage g2.
+- Under `--stats`, an `opt-walk` line (walks, literals decided again, exhaustions found by the walk) when the switch is
+  on, and nothing new otherwise.
+
+Checks before the campaign (commit `60f04e97`, binary md5 `7b63faae`). The 33 optimisation models of `test/models/` give
+the same stdout, `.pbp` and `--stats` counters as main's binary of gate 187 (md5 `60d9cc2c`) under the default.
+`test_search_strategy` passes, with a hand-driven test of the walk and the replace arms added to the guide's solve lanes
+(every proof VERIFIED). `scripts/free_model_tests.sh` passes 317 of 317 under `BAGUETTE_LNS_REPLACE=on`, with lns2 and
+with lns3.
+
+### 3. Campaign g1 and its rule, written before the runs
+
+Campaign `/scratch/arthur/cdcl/lns-g1`, run by `bench/tuning/lns/loop/` (D-0328's `bench/tuning/cdcl/`, with the number
+of runs at once read from a file and the guide's counters kept). Binary md5 `7b63faae` (commit `60f04e97`). Instances:
+the 350 optimisation instances of `bench/tuning/heldout.lst`, flattened in `/scratch/arthur/cdcl/fzn/heldout/` (D-0315's
+files; D-0307 counted 348 because its detection missed two `solve` items that span several lines). 300 s, both modes
+(`--no-proof`, and `--proof` with veripb 3.0.2 `d5644ca4` on every complete answer, 3 600 s, `MemoryMax=64G`),
+`--max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, the arms of an instance adjacent and their order
+rotated, the instances in md5 order. At most 12 runs at once while D-0329's campaign s1 runs, 30 afterwards, on cores
+0-83 of fataepyc-06.
+
+Arms, all on today's default (the loop with Luby restarts, D-0330) and differing only in the guide:
+
+| arm | setting |
+|---|---|
+| `L` | the default, `lns2` |
+| `Lb` | the same again, the noise |
+| `O` | `BAGUETTE_OPT=off` |
+| `R` | `BAGUETTE_LNS_REPLACE=on` |
+| `RG` | `BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on` |
+
+Definitions, in one mode, for an arm X against an arm Y over the 350 instances. net(X, Y) is the number of complete
+answers X has and Y lacks minus the converse (answers verified by veripb in the proof mode). share(X, Y) is the share of
+the instances neither completes, and where one of them has a solution, on which X's best objective at the stop is
+better than Y's, a tie counting a half. time(X, Y) is the geometric mean of X's solve time over Y's where both complete,
+with a 95 % bootstrap interval (2 000 resamples). The noise is `Lb` against `L`, giving nb = |net(Lb, L)|, the share
+margin m = |share(Lb, L) - 0.5| + 0.05, and the stop floor |stops(Lb) - stops(L)| (a stop is exit 5 or 137).
+
+X BEATS Y in a mode iff
+- (a) share(X, Y) >= 0.5 + m and net(X, Y) >= -nb, or (a') net(X, Y) > nb and share(X, Y) >= 0.5 - m;
+- (c) the interval of time(X, Y) does not lie entirely above 1;
+- (d) X's stops exceed Y's by at most the stop floor;
+- (e) no proof of X is rejected.
+
+Path (a) is D-0307's rule with the noise arm of the default, path (a') D-0329's second way.
+
+The decisions, applied once the campaign has run.
+1. The guide's question. lns2 PAYS on the loop iff `L` beats `O` in both modes, COSTS iff `O` beats `L` in both modes,
+   and is NEUTRAL otherwise. Reported as it comes out.
+2. The default. A candidate X among `O`, `R` and `RG` replaces lns2 iff X beats `L` in both modes. When several do, the
+   one that beats each of the others in both modes, failing that the larger net in the proof mode, then the larger
+   share in the proof mode. When none does, lns2 stays.
+3. Reported beside: `R` against `O` (does the re-placed guide pay), `RG` against `R` (do lns3's gate and decay add
+   anything to it), the guide's counters per arm, the families. Every complete answer the chosen arm loses against `L`
+   is listed with what is known of why.
+4. A default change goes in its own commit and the diff lanes are re-recorded in their own commit. Reverting is that
+   commit, the switches stay.
+
+Stage g2, lns2's parameters. If the default after g1 is a guide, its neighbourhood budget is measured next with
+`BAGUETTE_LNS_BUDGET` (15 and 100 against 30), chosen on the tuning set's optimisation instances first as D-0307 did,
+with a held-out verdict only for a value that wins there. Its rule is appended here before its runs.
+
+### 4. Stage g2's rule, written before its runs (g1's results and decision are section 5)
+
+g1 makes `RG` (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on`) the default by decision 2 of section 3 (section 5). Its
+neighbourhood budget, 30 conflicts, was chosen for lns2 on dfs (D-0307), so it is measured here on the arm that becomes
+the default.
+
+Campaign `/scratch/arthur/cdcl/lns-g2`, the same binary (md5 `7b63faae`) and settings as g1, the 172 optimisation
+instances of D-0307's tuning set (`/cluster/arthur/baguette-results/lns/tuning.ids`, files in
+`/scratch/arthur/cdcl/fzn/all/`), without proof only (a choice, not a verdict), at most 30 runs at once. Arms, all
+`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on`: `X` (budget 30), `Xb` (the same again), `X15` (`BAGUETTE_LNS_BUDGET=15`),
+`X100` (`BAGUETTE_LNS_BUDGET=100`).
+
+The rule is section 3's "beats", with the noise of `Xb` against `X` and one change written now. In g1 the noise net was
+0 without proof, so path (a') let a net of +1 through (`R` against `L`). For g2 and g3 the noise net is floored at 1,
+nb = max(|net(Xb, X)|, 1), so path (a') needs a net of at least 2.
+- A budget B wins the tuning stage iff `XB` beats `X` without proof. When both win, the larger net, then the larger
+  share. When neither wins, 30 stays and the stage ends.
+- A winner B goes to stage g3 on the 350 held-out instances, both modes, arms `X`, `Xb` and `XB`, g1's settings. B
+  replaces 30 iff `XB` beats `X` in both modes, in its own commit.
+
+### 5. Campaign g1: the results, and the decision
+
+Campaign `/scratch/arthur/cdcl/lns-g1`, 3 500 runs from 2026-12-04 21:00 to 2026-12-05 09:22 UTC, binary md5 `7b63faae`
+(commit `60f04e97`), 12 runs at once until s1 ended at 02:16, then up to 30, on fataepyc-06 (load 64 to 107 at the runs'
+starts on 192 cores, at most 87 main and veripb processes of arthur's at a launch). Every run finished, veripb checked
+every complete answer of the proof mode, and none was rejected. One check ran out of its 3 600 s (`R` on mario easy_4,
+counted as not verified). Tables and run outputs without proofs in `/cluster/arthur/baguette-results/lns/g1/`.
+
+| | `L` | `Lb` | `O` | `R` | `RG` |
+|---|---|---|---|---|---|
+| complete, without proof | 76 | 76 | 81 | 77 | 85 |
+| complete and verified, with proof | 66 | 65 | 70 | 64 | 68 |
+| gained / lost against `L`, without proof | | 0 / 0 | 9 / 4 | 2 / 1 | 9 / 0 |
+| gained / lost against `L`, with proof | | 0 / 1 | 7 / 3 | 1 / 3 | 5 / 3 |
+| share against `L` where neither completes, without / with | | 0.493 / 0.507 | 0.274 / 0.284 | 0.536 / 0.518 | 0.500 / 0.504 |
+| time against `L` where both complete, without proof | | 0.995 [0.941, 1.046] | 0.935 [0.803, 1.096] | 0.991 [0.898, 1.088] | 0.929 [0.816, 1.051] |
+| time against `L`, with proof | | 0.995 [0.958, 1.035] | 1.010 [0.877, 1.165] | 1.076 [0.984, 1.181] | 0.976 [0.867, 1.103] |
+| neighbourhoods (improved), without proof | 194 926 (5 504) | 195 794 (5 483) | 0 | 182 763 (6 033) | 62 872 (3 524) |
+
+The noise (`Lb` against `L`): nb 0 without proof and 1 with, m 0.057 in both modes (threshold 0.557), stop floor 0.
+
+1. **The guide's question: NEUTRAL by the rule.** `L` against `O` has the share (0.726 and 0.716, that is 128 better and
+   30 worse without proof, 131 and 35 with) but a net of -5 and -4, below -nb. `O` against `L` has the net (+5, +4) but a
+   share of 0.274 and 0.284. On the loop lns2 trades complete answers for incumbents, where on dfs it gained both
+   (D-0307: net +4 and +3 against off). So the incumbent cost D-0330 stated is not lns2's doing.
+   Without the guide the loop's best objectives are far worse, and no arm here moves the share against `L` beyond the
+   noise. That cost is left to D-0329's strategies and to the jump itself.
+2. **The default: `RG` beats `L` in both modes**, by path (a'). Its net is +9 > 0 without proof and +2 > 1 with, its
+   share 0.500 and 0.504 is at least 0.443, both time intervals contain 1, it has no more stops, and no proof is
+   rejected. `R` does not beat `L` (net -2 with proof), nor does `O` (share). So lns3 with the walk becomes the default.
+3. Beside. `RG` beats `R` in both modes (net +8 and +4, share 0.472 and 0.475), so what `RG` gains over lns2 comes from
+   lns3's gate and decay. It opens a third of the neighbourhoods (62 872 against 182 763) and leaves those conflicts to
+   the free search, which is what completes answers. `RG` against `O` has the share 0.729 and 0.724 with a net of +4 and
+   -2, so the new default keeps the guide's incumbents and gets back most of the complete answers lns2 cost. lns3
+   without the walk was not measured. The walk alone against lns2 (`R` against `L`) is within the noise on both counts,
+   and it stays in the default because it is the reading of exhaustion that holds on the loop (section 1);
+   `BAGUETTE_LNS_REPLACE=off` removes it.
+
+The complete answers `RG` loses against `L` are three, all with proof and none without. mapping mesh2x2_mpeg (without
+proof `RG` completes at 292 s and `L` at 135 s, with proof `RG` passes 300 s), steelmillslab bench_13_0 (176 s against
+92 s without proof) and rect-euler british_isles (270 s against 69 s without proof, the optimum found at 3 s by both and
+its proof slower under `RG`). They are time losses near the limit where the gate holds back neighbourhoods that `L`
+opened from the first restart. No error, no rejected proof.
+
+A weakness of the rule, seen now. With nb = 0 without proof, path (a') let a net of +1 through (`R` against `L`). It
+does not change the decision, because `R` fails with proof and `RG`'s +9 is far above it, and section 4 floors nb at 1
+for g2 and g3.
+
+**Decision [AUTONOME]**: by decision 2 of section 3, the default becomes `BAGUETTE_OPT=lns3` with
+`BAGUETTE_LNS_REPLACE=on`, in its own commit, and the diff lanes are re-recorded in their own commit. lns3's two
+constants (the gate of 2 runs, the floor of 1/8) now hold as a pair measured on the loop, each one untuned there. To
+revert, revert those two commits. `BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off` gives the previous default's search.
+
+### 6. Stage g2: the budget on the tuning set, and stage g3 launched
+
+Campaign `/scratch/arthur/cdcl/lns-g2`, 688 runs without proof, 2026-12-05 09:20 to 11:10 UTC, binary md5 `7b63faae`,
+up to 30 at once on fataepyc-06. Tables and outputs in `/cluster/arthur/baguette-results/lns/g2/`.
+
+| | `X` (30) | `Xb` | `X15` | `X100` |
+|---|---|---|---|---|
+| complete | 41 | 41 | 43 | 42 |
+| gained / lost against `X` | | 1 / 1 | 2 / 0 | 2 / 1 |
+| share against `X` where neither completes | | 0.487 | 0.527 | 0.486 |
+| time against `X` where both complete | | 1.027 [0.991, 1.066] | 1.060 [0.980, 1.168] | 1.084 [1.003, 1.191] |
+| neighbourhoods (improved) | 36 080 (1 970) | 35 528 (1 918) | 58 205 (1 805) | 14 514 (1 472) |
+
+Noise: net 0, so nb = 1 by section 4's floor (`analyse.py` prints the unfloored 0, the verdicts below apply the floor),
+m 0.063. `X15` beats `X` by path (a'): net +2 > 1 (kidney-exchange 3_20_0.30_5 and smelt_4, the second also gained by
+`Xb`), share 0.527 at least 0.437, time interval across 1. `X100` does not (net +1, and its time interval lies above 1).
+So 15 wins the tuning stage, on a thin margin, and goes to stage g3 as section 4 says: campaign
+`/scratch/arthur/cdcl/lns-g3`, the 350 held-out instances, both modes, arms `X`, `Xb`, `X15`, binary `7b63faae`,
+launched at 11:11 UTC.
+
+### 7. elitserien, the family the Challenge series after D-0330 lost (D-0331, a guard)
+
+The Challenge series of D-0331 (agent-series6) found the family elitserien going from 15 optima to 2 without proof and
+from 9 verified to 0 with proof under main's default after D-0330 (the loop with lns2). Its rerun of five of them at
+600 s on fataepyc-04 put the cause in the interaction of the jump with lns2. Rerun here on fataepyc-06, the same five
+flattened files (md5 equal to the series'), binary `7b63faae`, 600 s without proof, `BAGUETTE_DIAG=1`, the six
+combinations of the search and the guide (outputs in `/cluster/arthur/baguette-results/lns/elit/`):
+
+| optimum proved within 600 s | dfs, off | dfs, lns2 | loop, off | loop, lns2 (`L`) | loop, lns2 + walk (`R`) | loop, lns3 + walk (`RG`, the new default) |
+|---|---|---|---|---|---|---|
+| of 5 | 5 (14 to 86 s) | 3 | 3 | 1 | 1 | 3 (110, 220, 383 s) |
+
+What the guide does there. On every one of the five the incumbent the free search finds early is optimal or close, and
+what is left is the proof of optimality. The neighbourhoods cannot improve it. Across the 15 runs with lns2 (dfs, `L`
+and `R`), 0 to 5 of 394 to 3 991 neighbourhoods improved, 92 to 99 % of them ended exhausted within a few conflicts, and
+the fraction ended at its floor of 0.10 (0.15 once). lns2 still gives them as many conflicts as the free runs (8 735 against 9 772 on
+handball12 under the loop), so the proof gets half the search, and every neighbourhood ends with a restart to level 0.
+Under the loop a neighbourhood ends sooner than under dfs (2 972 of them against 394 on handball12 in the same budget),
+so there are seven times as many of those restarts, and each one pays the descent again (the cost D-0328 section 5
+found in the losses of the jump). That is why lns2 costs more on the loop than on dfs here. lns3's decay brings the
+share down to its floor of 1/8 (796 conflicts in neighbourhoods against 6 963 free on handball12), and the new default
+proves as many as the loop without the guide (3 of 5). The gap that remains, 3 against dfs without the guide's 5, is
+the loop's own on this family.
+
+Left from this case: a window share that can reach 0 after a run of windows in which no neighbourhood improved (lns3's
+floor of 1/8 is a pilot constant from dfs), and the loop's re-descent on elitserien (D-0329's campaign). The three
+elitserien instances of the held-out set completed under no arm of g1 in 300 s, so g1 could not see this family.
+
+### 8. Stage g3: the budget of 15 on the held-out set, and the decision
+
+Campaign `/scratch/arthur/cdcl/lns-g3`, 2 100 runs from 2026-12-05 11:11 to 16:40 UTC, binary md5 `7b63faae`, up to 30
+at once (18 for 20 minutes while section 7's runs took 12), load 44 to 97 at the runs' starts. veripb checked every
+complete answer of the proof mode and rejected none. Three checks ran out of the hour, one per arm on the same instance
+(is BnMUR3YMRk). Tables and outputs in `/cluster/arthur/baguette-results/lns/g3/`.
+
+| | `X` (the new default, 30) | `Xb` | `X15` |
+|---|---|---|---|
+| complete, without proof | 89 | 90 | 93 |
+| complete and verified, with proof | 69 | 70 | 75 |
+| gained / lost against `X`, without / with proof | | 1 / 0, 1 / 0 | 4 / 0, 6 / 0 |
+| share against `X` where neither completes, without / with | | 0.493 / 0.509 | 0.467 / 0.450 |
+| time against `X` where both complete, without proof | | 1.000 [0.972, 1.032] | 0.970 [0.911, 1.032] |
+| time against `X`, with proof | | 1.009 [0.980, 1.043] | 0.981 [0.915, 1.048] |
+| neighbourhoods (improved), without proof | 71 137 (3 664) | 71 340 (3 630) | 120 359 (3 652) |
+
+The noise: nb = 1 in both modes, m 0.057 and 0.059. `X15` beats `X` in both modes by path (a'): net +4 > 1 and +6 > 1,
+share 0.467 >= 0.443 and 0.450 >= 0.441, both time intervals across 1, no stop more, no proof rejected. It loses no
+complete answer in either mode. Gained with proof: mapping mesh2x2_mpeg and rect-euler british_isles (two of the three
+g1 losses of `RG` against `L`), mapping mesh3x3_mp3_2, stochastic-vrp vrp-s3-v2-c7, seat-moving sm-20-20-02,
+products-and-shelves ps-25-01.
+
+Its cost, stated with it. The share on the unfinished instances is below one half in both modes (45 better and 59 worse
+without proof, 46 and 68 with), within the rule's margin but on the losing side, and the proof mode's 0.450 is 0.009
+above the threshold. Shorter neighbourhoods (15 conflicts) prove more, and improve the incumbent slightly less often per
+conflict.
+
+**Decision [AUTONOME]**: by section 4, lns3's neighbourhood budget becomes 15 conflicts (`unit * 3 / 20`), in its own
+commit, and the diff lanes are re-recorded in their own commit. lns2 keeps its 30, so that
+`BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off` still gives the search of the default before D-0320. To revert, revert
+those two commits; `BAGUETTE_LNS_BUDGET=30` gives the budget of section 5's default.
+
+### 9. Checks on the branch's head, and what is left
+
+Binary md5 `fc36da33` (commit `7a4be77b` and the references of `960a0f84`). `dune runtest --root . --force -j 16` under
+`ulimit -v 4000000`: 6 977 ok, 0 FAIL, peak RSS 180 MB. `scripts/free_model_tests.sh` 317 of 317 (every proof VERIFIED),
+`scripts/run_model_tests.sh` 317, `scripts/check_determinism.sh` 634 and 8 runs identical. The diff lane equals the
+re-recorded references, 393 of 393 and 377 of 377 under debug. On the 33 optimisation models of `test/models/` the
+default writes the same stdout, `.pbp` and counters as g3's `X15` arm, and `BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off`
+the same as the default before D-0320 (gate 187's search).
+
+This task's guard, mario_t_hard_5 of `bench/gap` (300 s without proof): under the loop no arm finds a first solution,
+whether lns2 (the old setting), off or the new default. With no incumbent the guide never acts, so this is the loop's
+case, not the guide's (dfs with off proved it in 46 s on 2026-12-03, binary `ca85bd37`, before the loop).
+
+Left. The window share can only fall to 1/8, and on elitserien a share that reaches 0 after a run of windows that
+improve nothing would give the proof the whole search (section 7). lns3's gate of 2 runs and floor of 1/8 are pilot
+constants from dfs, measured here only as a pair. lns3 without the walk was not measured on the loop. The merge needs a
+fresh-clone gate and, since two defaults change on purpose, a Challenge series.
+## D-0333  D-0328 section 4: a group-level watch for the learned PB rows (`BAGUETTE_PB_WAKE=watch`), and whether it becomes the wake of learned rows under `BAGUETTE_PB_ONLY`. The rule is written before the runs
+
+**Status**: DONE, not taken as the PB_ONLY wake (agent-pbwatch, branch `wave175-pbwatch`). Sections 1 to 5 were written before the campaign.
+The results and the decision are section 6.
+
+### 1. Why
+
+D-0328 section 4 measured where the single PB analysis loses its time. The learned PB rows are woken by every bound
+move of every variable they name, and the rows resolved from linear model rows carry whole ladder runs of one
+variable. `BAGUETTE_PB_WAKE=watch` (D-0328) watched the rows WITHOUT ladder groups only, with the condition "watched
+non-false coefficients reach degree + `cbound`", where `cbound` is the largest group of the ROW. On a row of long
+ladder runs that bound is a large part of the row, so the rows with groups kept the default wake, and on
+tpp_7_3_20_1 `Pb.grouped_quiet` and its binary searches were still half of the run.
+
+### 2. What is built (lib/core/prop/pb.ml, "WATCHED PROPAGATION of a learned row, by GROUP")
+
+- A GROUP is one (variable, polarity) run of the row, the run the D-0300 index keeps sorted by threshold. A row
+  without ladder groups is the case of one-term groups, so one rule replaces D-0328's term watch, and
+  `Learned.pb_instance` packs every learned row as `Pb.Learned_pb_watch` under the switch.
+- The row holds a REQUIREMENT on the weak end of some groups (positive: the terms with `k <= kp`, non-false iff
+  `hi >= kp`; negative: the terms with `k >= kn`, non-false iff `lo < kn`). The engine asks it only on their slots
+  (`watch_hi` or `watch_lo`, through D-0328's `Propagator.inst_watch_set`), and the advisor says yes iff a
+  requirement on the variable fails now: one index lookup, one domain read.
+- THE CONDITION is `sum of the amounts - the largest amount >= degree`. For any group g, the other groups then hold
+  at least the degree, so the slack is at least the non-false sum of g, which bounds every open effective
+  coefficient of g. It uses the largest WATCHED amount where D-0328 used the largest group of the row.
+- THE CHOICE after a run. (a) The requirements that hold are kept, then groups at their whole non-false amount round
+  the row, the last one at the shortest weak end that reaches the condition. (b) When the non-false terms cannot reach
+  it, every non-false term is required, then false terms latest falsified first until the condition holds or every
+  term is taken. A row whose sums may overflow requires every group whole, once.
+- A run of a row in (a) first makes the choice again, and skips the pass when (a) is reached (the condition says the
+  pass would do nothing). Otherwise the pass, then (b).
+- BAGUETTE_DEBUG checks every choice (`Pb.watch_ok`: the requirements hold, the amounts reach the condition, in (b) the
+  latest-first order), checks a skipped pass idle by its snapshot, and the engine's `sync_watch_set` and
+  `check_declined` do what they did for D-0328's watch. test/unit/test_pb.ml draws random rows over ladders of both
+  polarities and replays the engine's asks (only on watched slots), its pops and the pushes at the level a pop lands
+  on: when every ask of a call declined, a run of the bare row must change nothing. A mutation that drops the last
+  failing ask of a call, or the overcount the first version had in (b), fails it.
+- On the way: under BAGUETTE_DEBUG the check of the early-exit quiet check left a mismatched `max_open` for
+  `BAGUETTE_PB_WAKE=slack` (test_pb.ml's D-0300 check failed under BAGUETTE_DEBUG=1 on main). Fixed in its own commit,
+  debug only.
+- Tried and dropped: an incremental check of (a) that rereads only the variables an ask found failing, valid while
+  nothing was popped below the last check. The trail had been popped below it in two thirds of the checks, and it
+  saved 4 % of the instructions on QR48 and 0.4 % on tpp, for an argument about the engine's seed.
+
+### 3. Why I-P7 holds (the full argument is the module header's)
+
+In (a) every requirement was non-false at the row's last run, a requirement that fails was falsified by an entry the
+engine asked (yes) or by one already there at the last run (excluded), so a decline means every requirement holds and
+the condition, a property of the store alone, says the pass does nothing. In (b) a term falsified since the engine's
+seed point and not asked yes is an unrequired false term, and the latest-first order makes every required false term
+non-false again whenever such a term was popped and falsified again, so the decline is either at the seed point's
+fixpoint or under the condition.
+
+### 4. Checks before the campaign (binary `main-W7`, md5 `d3e2deae`, commit `66dc40f0`)
+
+- `dune runtest --root . --force -j 8` under `ulimit -v 4000000`: exit 0, 7 039 checks, peak RSS 180 MB.
+- Under `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch`: scripts/free_model_tests.sh 318 passed, 0 failed (the default
+  search, every proof verified, every printed solution checked); scripts/run_model_tests.sh 318 passed, 0 failed
+  (every proof verified, the no-proof runs identical, the order encoding, restarts, the SAT proof).
+- BAGUETTE_DEBUG runs under the two switches on QR48, tpp_7_3_20_1 and costas 14: section 6.
+- scripts/diff_lane.sh --tier all against bench/diff/reference: section 6 (the default does not use these paths).
+
+### 5. The campaign and its rule, written before the runs
+
+Arms, all on the free search (the CDCL loop, D-0330), binary `main-W7`: `A` = `BAGUETTE_PB_ONLY=on` (today's wake of
+learned rows), `Ab` = the same again (the noise), `W` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch`, `L` = the loop
+with clauses (no switch), as information. Instances: D-0328's probe set (every tenth line of
+bench/tuning/heldout.lst, 40 instances, `/scratch/arthur/cdcl/probe1/inst.lst`) and QR48 and costas 14 (tpp_7_3_20_1
+is in the probe set). 300 s, both modes (with proof, veripb 3.0.2 `d5644ca4` on every complete answer), the tools of
+bench/tuning/cdcl/ (mkjobs.py, launch.sh, job.sh, sched.sh, analyse.py), at most 20 runs at once.
+
+The rule. `W` becomes the wake of learned rows under `BAGUETTE_PB_ONLY` (and stays a switch otherwise) iff
+analyse.py, with `BASE=A FLOOR=Ab CANDS=W` and QR48, costas 14 and tpp_7_3_20_1 as controls, says `W` passes in both
+modes, that is none of: (i) net complete answers (verified with proof) below -|net(`Ab`)|; (ii) the time ratio's 95 %
+interval entirely above 1; (iii) the best-objective share on the instances neither completes below min(share(`Ab`),
+1 - share(`Ab`)); (iv) a control complete under `A` and `Ab` and not under `W`; (v) a rejected proof; AND the
+geometric mean of the time ratio `W`/`A` where both complete without proof is below 1. Every answer `W` loses
+against `A` and `Ab` is listed with its explanation. The change, if the rule says so, goes in its own commit (pb.ml:
+the wake when BAGUETTE_PB_WAKE is unset and BAGUETTE_PB_ONLY is on); its revert is that commit alone. The default
+solver (no BAGUETTE_PB_ONLY) does not change, so the diff lanes stay as they are.
+
+### 6. Results and decision (campaign `/scratch/arthur/cdcl/pbwatch1`, 336 of 336 runs, binary `main-W7` md5 `d3e2deae`)
+
+Checks of section 4. BAGUETTE_DEBUG under the two switches: QR48 UNSAT in 951 s, tpp_7_3_20_1 optimum proved in 1 683
+s, costas 14 stopped at 3 600 s, no check failed. scripts/diff_lane.sh --tier all: 393 of 393 runs equal the reference.
+
+Probes (one run each, no proof, instructions and wall time at a load of about 80; `T` is D-0328's term watch,
+binary `main-base` md5 `cfbeafaf`):
+
+| instance | A (default wake) | T (D-0328 watch) | W (this record) | L (loop with clauses) |
+|---|---|---|---|---|
+| QR48 | 89.7 G, 3 683 conflicts, 18.7 s | 72.7 G, 3 467, 20.8 s | 51.8 G, 3 395, 12.4 s | 32.8 G, 16 349, 9.2 s |
+| tpp_7_3_20_1 | 220.1 G, 2 891, 51.4 s | 323.0 G, 4 002, 82.6 s | 65.6 G, 1 823, 13.8 s | 36.4 G, 3 423, 8.8 s |
+| costas 14 (4 000 nodes) | 205 M per conflict | | 211 M per conflict | |
+
+The campaign (analyse.py, `BASE=A FLOOR=Ab CANDS=W`, tables in `/scratch/arthur/pbwatch/camp/analysis-A.txt`):
+
+| mode | arm | complete (verified) | gained / lost vs A | time ratio vs A, both complete | unfinished better / worse / equal (share) |
+|---|---|---|---|---|---|
+| no proof | Ab | 12 | +0 / -0 | 0.921 [0.819, 1.007] n=12 | 5 / 0 / 16 (0.619) |
+| no proof | W | 14 | +3 / -1 | 0.530 [0.302, 0.826] n=11 | 11 / 2 / 7 (0.725) |
+| no proof | L | 15 | +3 / -0 | 0.209 [0.077, 0.471] n=12 | 12 / 3 / 4 (0.737) |
+| proof | Ab | 11 (11) | +0 / -0 | 0.994 [0.896, 1.090] n=11 | 1 / 2 / 18 (0.476) |
+| proof | W | 14 (12) | +2 / -1 | 0.606 [0.336, 0.933] n=10 | 8 / 4 / 9 (0.595) |
+| proof | L | 15 (15) | +4 / -0 | 0.439 [0.264, 0.680] n=11 | 11 / 2 / 5 (0.750) |
+
+`A` completes 12 without proof and 11 with proof (all verified). No proof is rejected in any arm (49 verified). The two
+complete answers of `W` not counted as verified are compression_bin_10 and sdn-chain_d10n780-7 with proof, whose
+checks ran out of veripb's 3 600 s (exit 124, no verdict); `A` does not complete either, `L` completes both and its
+proofs verify in 96 s and 187 s. Propagator runs per conflict, median: `A` 14 199, `W` 2 851; conflicts in 300 s 1.29
+times `A`'s. `W` gains solbat sb_13_13_5_1, p1f 15 and (without proof) compression_bin_10.
+
+The rule. (i) net +2 and +1, (ii) the interval lies below 1 in both modes, (iii) shares 0.725 and 0.595 against the
+thresholds 0.381 and 0.476, (v) nothing rejected, the geometric mean is 0.530 below 1: all hold. (iv) FAILS: the
+control costas 14 is complete under `A` and `Ab` (a solution at 3 338 conflicts, 161 and 168 s) and not under `W`
+(4 954 conflicts without proof and 4 120 with proof in 300 s, no solution). The explanation is the search order: the
+deductions are the same, `W` queues the rows in another order and its tree does not meet a solution by 300 s, and at
+an equal node budget the two cost the same per conflict (205 and 211 M instructions), because on costas the watch's
+choice costs what `grouped_quiet` cost (each about 28 % of the run). `A` and `Ab` are the same search, so the noise
+arm cannot absorb a loss of search order.
+
+**Decision: by the rule written before the runs, `W` does not become the wake of learned rows under
+`BAGUETTE_PB_ONLY`.** It stays `BAGUETTE_PB_WAKE=watch`, a switch. Nothing to revert. Against the loop with clauses,
+for information: `W` is 2.01 times slower where both complete without proof ([1.08, 4.81], n=13) and 1.12 with proof
+([0.73, 1.63], n=11), completes 14 against 15, and `L` wins the unfinished instances (share of `W` 0.421 and 0.306,
+`/scratch/arthur/pbwatch/camp/analysis-L.txt`).
+
+What is left, in order of size. (1) The cost of the choice on rows of many groups (costas): the amounts of the kept
+requirements are recomputed by a binary search at each choice, and (b) reads every group; storing the amounts and
+choosing (b) less often are the next measurements. (2) The single PB analysis itself, about 200 M instructions per
+conflict on costas (D-0328 section 4: rows over integer terms). (3) The rule's control (iv) weighs one instance's
+search order as much as a bug; a later campaign of this wake should state the controls by what they test.
+
+## D-0334  [AUTONOME] M21-memory-T6: what fills the heap at the 37 memory stops of D-0326. Not the CDCL loop's learned database: at most 16 learned constraints at any stop, 0 to 2 % of the live heap. 17 of the 37 runs stop before the search (the compile, the proof's opening) and the other 20 at the root or within 1 249 nodes; what is live is the MODEL (propagator instances and the engine, the front end's model, the encoding, the store's per-variable records) and the root's trail. The budget also counts up to 4.3 GB of unswept garbage: `BAGUETTE_HEAP_READ=live` confirms a refusal on the live data, takes 12 of the 37 runs to the time limit, and is the default by a rule written before its runs
+
+**Status**: DECIDED by the rule (agent-heap2, 2026-12-05, autonomous mode, branch `wave176-heap2`, not merged).
+Sections 1, 2 and 4 (the rule) were written before the switch's runs (`c629e2df`), section 5's amendment before
+`sw2` (`bd9c085c`). `BAGUETTE_HEAP_READ=live` is the default in its own commit `63a30a71`; the model's share is a
+design question (section 6), nothing built.
+
+### 1. Context
+
+D-0326 found that no runtime parameter removes a memory stop: on its 120-instance sweep (binary `584f8cc4`, the
+CDCL loop of D-0330, 300 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`) the heap budget stops
+37 runs of `def` (16 without proof, 21 with), and it left open what fills the heap past 8 GiB on them, "the
+learned database the loop keeps, or the encoding". The earlier memory records (D-0218, D-0265, D-0273 to D-0277,
+D-0284) were measured on the old search and give the method only.
+
+One premise of D-0326 does not hold, and it is read from D-0326's own outputs
+(`/scratch/arthur/gc/cdcl/sweep1/out`): "all in the search (each run has a node count)" is true of 16 of the 37
+only. 21 stderr files carry no `limit:` line and no `stats: nodes`, because the refusal came before the search's
+handler was installed. The census below says where each run was.
+
+### 2. The census, and how it was taken
+
+`bench/heap2/memprobe.patch` (never merged) ports D-0218's census to today's main: under `BAGUETTE_MEMPROBE=<file>`
+the binary walks the live heap ONCE, inside the heap budget's refusal (`Encoding.refuse_heap`, the declaration
+check), where the search's stack is still live, after a `Gc.full_major`. Each named root is charged with the words it
+reaches that no earlier root reached, in two orders: `model` (D-0218's: the model's structures first) and `search`
+(the learned database, the learned instances, the trail and its reasons, the trace, the proof's tables first). A
+kind's two figures bound what it holds alone and what it reaches. What no root reaches is `unattributed`: the
+stack (the conflict being analysed, or during the compile the instances being built). The probe changes nothing
+the search reads: it registers its roots through weak pointers, so it keeps nothing alive, and it walks only at
+the stop. Its visited set takes up to 4 GiB outside the heap, so the census runs under 32 GiB of address space with
+`OCAMLRUNPARAM=s=2M` (the minor heap the series' 16 GiB gives, D-0198) and `--time-limit 600`; the budget and
+everything else are the series'. Every one of the 37 runs stops again on the heap budget under the probe.
+
+Binaries: base today's main `59ba0a99` (release md5 `8cd0f364`), probe `memprobe.patch` on it (md5 `d60970e1`,
+campaign `census4`; `census1` to `census3` were the probe's development, same stops). Tables:
+`/cluster/arthur/baguette-results/heap2/`.
+
+### 3. What is live at the 37 stops
+
+All 37 runs stop again on the budget under the probe. The walk finished on 36 of them. On the 37th
+(`mips_mesa.eval.gl_Map1f` without proof) the budget's own alarm ended the run during the probe's collection, an
+artefact of the probe.
+
+Where they stop. 16 stop in the compile and 1 when the proof is opened (pentominoes 15 `source`), so 17 never
+reach the search, and the CDCL loop cannot be what fills their heap. The other 20 stop in the search phase. Two
+of them are still at the root (pentominoes 10 `far`, table-layout), and the rest have visited 14 to 1 249 nodes
+with 0 to 16 conflicts. No run has more than 16 learned constraints in the database at its stop, and the
+database with its instances holds 0 to 2.0 % of the live heap even in the `search` order, which charges it
+first. D-0326's guess is answered: it is not the learned database.
+
+The live heap after a full collection is 4.6 to 8.8 GB. The groups, as shares of it in the `model` order
+(`bench/heap2/census.py`, per run in `/cluster/arthur/baguette-results/heap2/census4.txt`):
+
+| group | what it holds | mean over 36 runs | range |
+|---|---|---|---|
+| props | the model's propagator instances (built, or pending in the compile) and the engine's subscriptions | 31 % | 0 to 51 % |
+| encoding | the encoding's per-variable records (`ints`, `occurs`), its lemmas | 17 % | 2 to 63 % |
+| stack | what no root reaches: in the compile, the constraint being posted; in the search, the step running | 16 % | 0 to 65 % |
+| front | the front end's model, which the search keeps for the solution check and the output | 13 % | 1 to 41 % |
+| store | the store's per-variable records (domains, names, bound history) | 10 % | 1 to 22 % |
+| trail | the trail and its reasons | 8 % | 0 to 69 % |
+| proof | the writer's table of live constraints, the hash-consed explanations, the trace | 5 % | 0 to 39 % |
+| learned | the learned database and the learned instances | 0 % | 0 to 1 % |
+
+By family. The kinds named are those over 5 % of the live heap.
+
+| family (runs) | where | live GB | what holds it |
+|---|---|---|---|
+| proteindesign12 (11) | search, 14 to 74 nodes | 4.6 to 8.6 | the table instances 15 to 28 %, the store's records 7 to 22 %, the encoding's records 2 to 19 %, the trail and its reasons 9 to 14 % (2PCY: 69 %), the stack up to 26 %, the proof's live table 7 to 9 % with proof. 1CM1 has 5.33 M store variables, one selector per tuple (D-0206), about 1 KB each over the store, the encoding and the front end |
+| code-generator (9, census on 8) | compile 5, search 3 | 7.3 to 8.8 | the int_times instances 6 to 22 %, the engine's subscriptions 13 to 16 % in the search, the front end 7 to 24 %, the encoding 9 to 31 % |
+| ihtc-2024-marte (4) | i14 compile, i11 search at 1 249 nodes | 7.5 to 8.6 | the instances 25 to 51 % (subscriptions 15 %, int_eq_reif 9 %, int_lin_le and its reification, array_bool_and, bool_clause), the front end 10 to 18 %, the trail 15 % on i11 |
+| rcpsp-wet-diverse (2) | search, 115 to 174 nodes | 6.9 to 7.6 | 4.7 M instances: array_bool_and 20 to 22 %, subscriptions 14 to 18 % |
+| warehouse wlp22 (2) | compile | 8.3 to 8.7 | the front end 22 to 23 %, bool_clause 14 %, int_eq_reif and int_ne_reif 7 to 8 % each |
+| gt-sort (2) | compile | 7.7 to 7.8 | bool_clause, pending, 48 %, the front end 40 to 41 % |
+| yumi-dynamic, arithmetic-target (4) | compile | 7.4 to 7.7 | the stack 30 to 65 %, the int_times and int_div case split being posted (D-0276), its instances 6 to 13 % |
+| pentominoes (2) | root, proof opening | 7.8 to 8.4 | the encoding's lemmas 43 to 47 % (regular's backward chain, D-0146) |
+| table-layout (1) | root | 8.7 | the proof's live table 20 %, the store's domains 18 %, the trail 18 % |
+
+The budget reads more than the live heap. Its figure at the stop (the heap at a cycle end) minus the live heap
+after a full collection is 0.08 to 4.29 GB, median 1.04, over 1 GB on 19 runs and over 3 GB on 3 (four
+proteindesign runs read 8.6 to 8.9 GB with 4.6 to 6.8 GB live). That is the share section 4 measures.
+
+### 4. The switch `BAGUETTE_HEAP_READ=live`, and its rule, written before the runs
+
+What the budget reads today is the heap at the end of a major cycle, which counts the live data and what died
+during that cycle (swept during the next). Under `BAGUETTE_HEAP_READ=live` (`lib/proof/encoding.ml`, default
+`cycle`) a reading past the budget is confirmed by a full collection in place of the forced cycle, and the heap
+after it decides; the alarm no longer refuses on its own reading; D-0200's floor (one more confirmation only
+after `limit / 16` major words) and D-0308's resident reading are unchanged. A run that never passes its budget is
+the same run, byte for byte and collection for collection. D-0200 section 3 measured a full collection in place of
+the cycle on 1HZ5 at half speed for 680 s; the rule weighs that cost.
+
+Binary: release build of `wave176-heap2` at `5bad5a9d` (md5 `0317dc7a`). Arms: `def` (`OCAMLRUNPARAM=v=0x400`),
+`defb` (the same again, the noise floor), `live` (`BAGUETTE_HEAP_READ=live`). The series' settings: 300 s, 16 GiB
+of address space, `--max-heap-mb 8192`, own scope `MemoryMax=32G` (`bench/heap2/job.sh`), the three arms of one
+run adjacent in the job list.
+
+Sets:
+
+- M, the 37 runs of D-0326's `def` stopped by the heap budget (21 instances, in the mode they stopped in), on
+  fataepyc-04;
+- N, the 39 other instances of `bench/gc/memory.lst`, both modes: the runs near the budget, where full collections
+  cost time, on fataepyc-06;
+- H, a held-out sample, 40 instances of `bench/tuning/heldout.lst` (every tenth line from the fifth; none is in
+  `memory.lst`), both modes, on fataepyc-04.
+
+Per run (`bench/heap2/analyse.py`): complete (an optimum, UNSAT, or a satisfaction problem's solution, as the solver
+claims it); memory stop (the budget, the resident reading, the encoding estimate, a caught `Out_of_memory`); death
+(a line starting `Fatal error`, rc 137); the last objective printed; nodes; peak RSS; full collections forced.
+X against `def` on one instance and mode: X wins when X is complete and `def` is not, or neither is complete and X
+has a solution and `def` none, or both have an incumbent and X's is strictly better; `def` wins symmetrically. net
+= wins minus losses, floor(S) = |net(`defb` against `def` on S)|.
+
+`live` becomes the default iff all four hold:
+
+- (d) no death of `live` on any set;
+- (m) on M, `live` has strictly fewer memory stops than `def`, and net(`live`, M) > floor(M);
+- (n) on N and H together, net(`live`) >= -max(1, floor(N+H)), and no instance and mode complete under `def` and
+  `defb` is incomplete under `live`;
+- (p) every proof of the model suites verifies with the variable set (`scripts/run_model_tests.sh`, and `dune
+  runtest --force` under it).
+
+Otherwise the switch stays and the default stays `cycle`. A default change would be its own commit. Reported
+besides, deciding nothing: peak RSS of `live` against `def` on M (it is expected higher, since `live` runs past a
+cycle-end reading of 8 GiB), the full collections forced, and nodes at the limit on N.
+
+### 5. The runs of section 4's rule
+
+Campaign `sw1` (binary `0317dc7a`, `5bad5a9d`) was stopped from launching at 17:30 UTC, after 112 of 351 runs on
+fataepyc-04 and 60 of 234 on fataepyc-06 had started, because its partial table showed the implementation
+contradicting section 4. Section 4 says a run that never passes its budget is the same run "collection for
+collection". That was false of `5bad5a9d`: it forced a full collection in place of D-0200's forced cycle every
+time the ESTIMATE passed the budget, so it paid full collections on runs whose cycle-end heap never passes it (on
+the first 13 runs of N, 57 full collections where `def` forces none, and 0.93 of `def`'s nodes at the limit).
+`ef6d3568` keeps the forced cycle as `cycle` has it and adds the full collection only when that cycle's reading
+would refuse the run, which is what section 4 describes. Its partial numbers are reported below as `sw1`, and they
+decide nothing.
+
+Campaign `sw2` measures `ef6d3568` (release md5 `8604b9d5`) under section 4's rule, unchanged, written before its
+runs: the same sets, arms, settings and job lists (`bench/heap2/mkjobs.py`), all three arms run again on the new
+binary.
+
+`sw2`, 2026-12-05 17:35 to 18:40 UTC, 585 runs, every one done (tables `/cluster/arthur/baguette-results/heap2/sw2.txt`,
+`sw1-partial.txt`; outputs on fataepyc-04 and fataepyc-06 under `/scratch/arthur/heap2/sw2-*`).
+
+| set | runs per arm | memory stops def / defb / live | net defb, live against def | lost complete | full collections forced by live | nodes at the limit live/def | peak RSS gm def / live |
+|---|---|---|---|---|---|---|---|
+| M | 37 | 37 / 37 / **25** | +1, **+6** (6 wins, 0 losses) | 0 | 188 (1 to 15 a run) | | 8.93 / 9.22 GiB |
+| N | 78 | 1 / 0 / 0 | +7, +7 | 0 | 0 | 1.044 | 5.97 / 6.01 GiB |
+| H | 80 | 0 / 0 / 0 | +1, +3 | 0 (30 complete in each arm) | 0 | 1.002 | 0.61 / 0.61 GiB |
+
+The 12 runs of M that `live` takes to the time limit instead of a stop: proteindesign 1HZ5 (both editions, both
+modes), 2DHC (both modes), 2PCY with proof, 1UBI without proof, rcpsp-wet-diverse (both modes), code-generator
+auxWireBox with proof, ihtc i11 without proof. Their peak resident memory stays 8 to 10 GiB, so their live data
+stayed under the budget while the cycle-end reading passed it. The six wins: a better incumbent on 1HZ5 without
+proof (both editions) and on rcpsp without proof (3 solutions against 1), a first solution on ihtc i11 in both
+modes (with proof it still stops, later), and one on 1CM1 with proof, where `def`'s stop came before its first
+solution this time and `live`'s did not (both stop). The other 25 stop on live data past 8 GiB, as section 3
+predicts for the compile stops. No run of any set dies. On N and H,
+`live` forces no full collection at all: no run there reaches a cycle-end reading past its budget except the one
+memory stop of `def` on N, so `live` is `cycle` there collection for collection, and the net and the nodes ratio
+are the noise of the 300 s limit (`defb` against `def`: +7 on N). The 13 runs of H completed with proof in both
+`def` and `live` have the same `.pbp` and `.opb` bytes.
+
+`sw1` (the first implementation, partial, deciding nothing): on M the same 37 to 25 stops and +5, but on the 20
+runs of N it had reached, 106 full collections where `def` forces none, and 0.968 of `def`'s nodes at the limit.
+
+The rule. (d) no death: holds. (m) 25 < 37 stops and +6 > floor(M) = 1: holds. (n) +10 >= -max(1, 8) on N and H
+together, no complete answer lost: holds. (p) the model suites under `BAGUETTE_HEAP_READ=live` on `ef6d3568`: see
+section 7. By the rule `live` becomes the default.
+
+### 6. The largest share is the model, and what to do with it is a design question
+
+The largest group at the stops is the model's propagator instances with the engine's subscriptions, 31 % of the
+live heap on average and up to 51 %, plus most of the compile's stack share (the constraint being posted). It is
+not one structure. Across the 36 censuses it is spread over at least six families, and no single change of
+representation reaches more than a third of the runs. That makes it a design question, and the options are
+recorded here with what each would reach, measured at the stop. None is built.
+
+| option | what it changes | runs it reaches | share it would act on | where |
+|---|---|---|---|---|
+| (a) clauses and small Boolean rows in one flat store | `bool_clause`, `array_bool_and`, the reified comparisons of one Boolean as rows of an arena with watched literals, not one instance (record and closures) each | gt-sort 2, rcpsp 2, warehouse 2, ihtc 4 | 14 to 48 % (gt-sort's pending `bool_clause` 48 %, rcpsp's `array_bool_and` 20 to 22 %, warehouse 14 + 15 %, ihtc 6 to 11 % each family) | `lib/core/prop/clause.ml`, the engine's subscriptions (agent-pbwatch holds `engine.ml`) |
+| (b) the engine's subscriptions | the per-instance scope and wake arrays (`scopes`, `wake_static`, the dynamic lists) of millions of instances | code-generator 3, ihtc 2, rcpsp 2 | 13 to 18 % | `lib/core/engine.ml` |
+| (c) the int_times and int_div case split | the guarded rows of the value split (D-0276), whose posting is the compile's stack on yumi and arithmetic-target | code-generator 8, yumi 2, arithmetic-target 2 | 6 to 22 % built, 30 to 65 % on the stack | `lib/flatzinc/compile.ml`, `lib/core/prop/arith.ml`. `BAGUETTE_ARITH_SPLIT=bits` exists (D-0276): on these 10 runs it removes 2 stops, arithmetic-target's in both modes (27 solutions, 5 241 nodes at the limit, where `def` stops in the compile), lets mips gcc.real and pgp reach the search before they stop, and leaves 8 stopped (campaign `bits`, binary `0317dc7a` in `cycle`, information only) |
+| (d) the table's selectors | one store variable per tuple (D-0206): 0.35 to 5.3 M variables, about 760 to 830 bytes each over the store, the encoding and the front end, and one trail entry each once the root fixes it | proteindesign 11 | the per-variable records 29 to 50 %, the table instances 18 to 34 %, the trail 9 to 14 % (2PCY: 69 %, 360 k entries of 8.6 KB each) | `lib/core/prop/table.ml`, the store |
+| (e) the front end's model after the compile | the search keeps the whole `Model.t` for the solution check (`Model.check_assignment`, an oracle independent of the propagators) and the output | all 36 | 13 % mean, 40 % on gt-sort | `bin/main.ml`; the check is the reason it is kept, so a smaller copy, or a check against compiled rows, changes what the oracle is |
+| (f) the encoding's per-variable records | `ints` (a name table of `ivar` records) and `occurs` | all 36 | 2 to 23 % | `lib/proof/encoding.ml` |
+| (g) regular's backward-chain lemmas | derived and kept at the proof's opening (D-0146) | pentominoes 2 | 43 to 47 % | `lib/proof/encoding.ml`, `lib/core/prop/regular.ml` |
+
+What no memory limit at all would buy, as a bound on all of these together. The arm `nob` (fataepyc-04, base
+binary `8cd0f364`, no budget, no address-space limit, `MemoryMax=64G`, `s=2M`, 300 s) ran the 37 runs: none stops
+on memory, 36 reach the time limit and table-layout with proof proves UNSAT at the root, 20 hold a solution
+(sweep1's `def`: 13). Their peak resident memory is 12.5 to 45.2 GB (4 runs under 16 GiB, 9 between 16 and 24,
+24 above), so a change worth a few GB would move few of them under the series' limits, and the families above
+would each need their own.
+
+### 7. The decision, the checks, and what is left
+
+(p) `ef6d3568` under `BAGUETTE_HEAP_READ=live`: `dune runtest --root . --force -j 16` under `ulimit -v 4000000`
+passes with no failure, and `scripts/run_model_tests.sh` passes its 318 models with every proof verified, on both
+encodings, with the restarts, and under the SAT proof of D-0313. After the default commit the same two pass again,
+and the model suite under `BAGUETTE_HEAP_READ=cycle` too (logs `/cluster/arthur/baguette-results/heap2/f-*.log`). By the rule written in section 4, `live` becomes
+the default: commit `63a30a71` does that and nothing else (`BAGUETTE_HEAP_READ` unset now reads `live`,
+`cycle` gives D-0200's reading back). The test lanes of D-0200 are pinned to `cycle` there, the reading they are about. A Challenge series after the merge is the orchestrator's (CLAUDE.md), and is not run here.
+
+Revert: `git revert `63a30a71`` restores `cycle` as the default and keeps the switch; reverting `ef6d3568` and
+`49cedb73` removes the switch.
+
+What it costs, measured. On the runs that pass the budget, one cycle and one full collection per confirmation
+(1 to 15 a run on M), and up to 11 GiB resident instead of about 9 (the address space stays guarded by D-0308's
+reading). On a run that never passes its budget, nothing: `live` and `cycle` are the same run, collection for
+collection (N and H). `--max-heap-mb`'s help line ("stop when the OCaml heap passes N MB") is still true of the
+heap after a full collection; `bin/main.ml` is held by other sessions and is not touched here.
+
+When this does not apply. The numbers are the CDCL loop's at 300 s under the series' memory settings (16 GiB of
+address space, an 8 GiB budget, `MemoryMax=32G`). Under a cgroup that binds on the resident set near the budget
+(8 to 12 GiB), the garbage `live` lets the heap keep can be what kills the run, and `cycle` is the setting there.
+
+What is left, for the next session. The 25 runs still stopped stop on live data: they are section 6's design
+question, by family, and none of its options is built. `BAGUETTE_ARITH_SPLIT=bits` removes the two
+arithmetic-target stops (information only, no rule run). D-0326's statement that all its stops were in the search
+is corrected by section 3: 17 of the 37 never reach it.
+
 
 ## D-0323  M19-config-T22: `--full-proof` on the command line; `BAGUETTE_PB_GATE=auto` NOT made the default; its parameters to be measured as factors on the new search; on the new search (section 5) neither the gate, the true slack nor both pass the rule, both defaults stay
 
@@ -44542,6 +46407,13 @@ table lists what else could be done with these numbers:
 My recommendation is the third: the measurements point at the stopping criterion, and adopting `AT` now would make
 the instances that motivated the PB analysis (the codes) slower to win elsewhere.
 
+**The context these verdicts hold in.** While `dflt2` ran, main took three default changes that its binary does not
+have: the incumbent guide `lns3` with the walk and a budget of 15 conflicts (D-0320), cumulative edge-finding
+(D-0322, `BAGUETTE_CUMULATIVE=ef`) and the live heap reading at a budget stop (D-0334). The verdicts above are those of
+main `1d9b2590`'s defaults. The criterion most exposed is the best-objective share, which the guide moves on every
+optimisation instance; the codes condition, which decided `T` and `AT`, is on satisfaction instances without
+cumulative and does not depend on either.
+
 ## D-0324  M11-complexity-T25: `BAGUETTE_REIF_REASON=rung` measured, then decided: on the new search it does not pass the rule, the default stays `bound`
 
 **Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). No default changed. Resumed on 2026-12-05 by agent-defaults2 on the new default (D-0330): the section "On the new default" at the end, written before the runs. DECIDED on 2026-12-05 (the last section): `rung` does not pass, `BAGUETTE_REIF_REASON=bound` stays.
@@ -44607,3 +46479,7 @@ complete answer not verified within the hour in each arm (`is` BnMUR3YMRk). veri
 the held-out set the rung reasons buy no measurable checker time, where D-0314 section 9 saw more answers verified
 within the hour on D-0311's list of 24 reified instances (on `dfs`, chosen for their reified rows). Gained with proof:
 java-auto-gen binpack_11; lost without proof: team-assignment data2_4_15 (`L` 229 s).
+
+The verdict holds for main `1d9b2590`'s defaults. Main has since made `lns3` the guide (D-0320), cumulative
+edge-finding (D-0322) and the live heap reading (D-0334) defaults; the criterion that failed, (a), is the share of
+better incumbents, which the guide moves, so it is the one a run on today's main could change.
