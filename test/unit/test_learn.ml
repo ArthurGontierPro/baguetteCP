@@ -2641,6 +2641,7 @@ let test_d0321_cumulative_rows () =
   Pb.report_derived_premises := false;
   Baguette_core.Cumulative_energy.level := default_level;
   Cumulative.row_setting := default
+
 (* D-0325: [Learn.to_intervals] restates a learned clause over interval literals under
    BAGUETTE_HOLE_FACTS=intervals, and is the identity under every other setting. A run of
    value literals of one variable becomes [x_in_a_b] at its members' highest level; the two
