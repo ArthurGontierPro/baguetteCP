@@ -44696,6 +44696,38 @@ D-0321 section 5, both modes, 300 s. Arms B, `Bb` (B again, the floor), L = `ef`
 states it, with X = L, BASE = B, FLOOR = `Bb`, and (iv) on the guards. If L is not out, `BAGUETTE_CUMULATIVE=L`
 becomes the default in its own commit.
 
+### 6. Results of `n3` and the verdict (agent-cumul2, 2026-12-05)
+
+`n3` ran from 00:31 to 02:35 UTC on 2026-12-05, 408 runs, the binary of D-0321 section 5 (`main-a02d11ac`, md5
+`ba35a337`, where the row is `off` and so B = `d`, the default on the clause path before and after D-0321 section 6),
+no proof rejected. The free search with the CDCL loop, 300 s. Tables in `/cluster/arthur/baguette-results/cumul2/n3/`.
+
+On the 42 held-out instances:
+
+| arm | mode | complete (verified) | gained / lost against `d` | share | time ratio where both complete |
+|---|---|---|---|---|---|
+| `db` | without proof | 14 | 0 / 0 | 0.500 | 0.975 [0.871, 1.077] |
+| `ef` | without proof | 17 | 3 / 0 | 0.550 | 0.288 [0.054, 1.013] |
+| `ov` | without proof | 17 | 3 / 0 | 0.500 | 0.331 [0.056, 1.124] |
+| `db` | with proof | 11 | 0 / 0 | 0.438 | 0.987 [0.892, 1.087] |
+| `ef` | with proof | 16 | 5 / 0 | 0.450 | 0.998 [0.883, 1.152] |
+| `ov` | with proof | 15 | 4 / 0 | 0.400 | 1.044 [0.917, 1.194] |
+
+(`d` completes 14 without proof and 11 with.) `ef` gains `2013_rcpsp_12`, `2014_cyclic-rcpsp_hard_2` and
+`2021_perfect_square_57` in both modes, and with proof also `2012_filters_ewf_1_1`, `2016_filters_ewf_1_2` and
+`2021_perfect_square_195`. It loses none. On the 9 guards nothing is lost and `ef` gains `2021_perfect_square_205`
+with proof.
+
+**The verdict.** `ef` passes every point of D-0328's rule in both modes: net +3 and +5 against a floor of 0, no time
+interval above 1, shares 0.550 and 0.450 against thresholds of 0.500 and 0.438, no guard lost, no proof rejected. So
+`BAGUETTE_CUMULATIVE=ef` becomes the default, in a commit that holds nothing else, and the differential lanes are
+re-recorded in the next commit (4 of their 25 instances call cumulative). `ov`, for information, would have failed
+(iii) with proof (0.400).
+
+What it costs, from the counters (medians over the instances with 50 conflicts or more in both arms): with proof the
+propagator runs a conflict move from 5 383 to 5 413 and the decisions a conflict stay at 2.5, without proof from 6 912
+to 6 921. The proof sizes and checker times are in the run outputs and were not part of the rule.
+
 ## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, the derivation checked by VeriPB on a prototype outside the solver
 
 **Status**: DESIGN, with the derivation of section 4 checked by VeriPB on a prototype outside the solver (section 8;
