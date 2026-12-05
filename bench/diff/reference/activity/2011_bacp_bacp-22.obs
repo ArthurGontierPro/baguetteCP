@@ -21,10 +21,10 @@ out objective = 33;
 out course_period = array1d(1..50, [1, 1, 1, 4, 2, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 6, 5, 3, 5, 7, 6, 7, 8, 6, 6, 10, 9, 7, 7, 8, 8, 9, 5, 6, 6, 8, 7, 1, 4, 7, 10, 10, 10, 9, 9, 10, 3]);
 out ----------
 out objective = 32;
-out course_period = array1d(1..50, [1, 1, 1, 4, 2, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 6, 5, 5, 5, 7, 6, 7, 8, 6, 6, 10, 9, 7, 7, 8, 7, 9, 5, 8, 6, 8, 7, 1, 4, 6, 10, 10, 10, 9, 9, 10, 3]);
+out course_period = array1d(1..50, [1, 1, 1, 4, 2, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 6, 5, 5, 5, 7, 6, 7, 8, 6, 6, 10, 9, 7, 7, 8, 8, 9, 5, 8, 6, 7, 7, 1, 4, 6, 10, 10, 10, 9, 9, 10, 3]);
 out ----------
 out objective = 31;
-out course_period = array1d(1..50, [1, 1, 1, 4, 2, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 10, 4, 2, 5, 5, 5, 7, 6, 7, 8, 6, 6, 9, 9, 7, 7, 8, 7, 9, 5, 3, 8, 1, 7, 9, 6, 6, 10, 10, 10, 9, 8, 10, 4]);
+out course_period = array1d(1..50, [1, 1, 1, 4, 2, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 10, 4, 2, 5, 6, 5, 7, 6, 9, 8, 6, 6, 9, 9, 7, 7, 8, 8, 9, 5, 8, 3, 7, 7, 5, 3, 6, 10, 10, 10, 4, 9, 10, 1]);
 out ----------
 out ==========
 search ladder/cls 0 cls
@@ -34,85 +34,85 @@ search widest/wide 98 wide
 search bits/vars 61 vars
 search bitsrows/lines 122 lines
 search choices/groups 0 groups
-search nodes/nodes 2112 nodes
-search decisions/decs 1793 decs
-search conflicts/nodes 349 nodes
+search nodes/nodes 2162 nodes
+search decisions/decs 1937 decs
+search conflicts/nodes 258 nodes
 search maxdepth/levels 125 levels
 work exhausted/bool 1 bool 1 if
 search skipped/nodes 22 nodes
-search learned/cls 349 cls
-work later/asks 22842 asks
-work cites/memos 10176 memos
+search learned/cls 258 cls
+work later/asks 18960 asks
+work cites/memos 8376 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 440 added, 0 evicted, 440 swept, 0 live, 5 duplicate, 431 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:9,4:1,5:2,6:11,7:23,8:37,9:18,10:16,11:23,12:23,13:29,14:45,15:16,16:96
-search width 1:9,12:3,13:7,14:18,15:9,16:303
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 318 added, 0 evicted, 318 swept, 0 live, 4 duplicate, 309 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:9,5:4,6:13,7:5,8:14,9:14,10:16,11:10,12:10,13:15,14:21,15:25,16:102
+search width 1:9,12:2,13:3,14:16,15:10,16:218
 search globals/units 8 units
 search glob-prune/prunes 8 prunes
 search glob-confl/confl 9 confl
-search cls-inst/inst 340 inst
+search cls-inst/inst 249 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 236 prunes
-search pb-inst/inst 91 inst
+search cls-prune/prunes 185 prunes
+search pb-inst/inst 60 inst
 search pb-inst-no/rows 0 rows
-search pb-prune/prunes 62 prunes
-search pb-confl/confl 14 confl
-search minimised/lits 263 lits
-search i-s4-cross/lines 5713 lines
-search pb-tried/confl 349 confl
-search pb-learned/rows 91 rows
-search pb-fallback/confl 258 confl
+search pb-prune/prunes 54 prunes
+search pb-confl/confl 2 confl
+search minimised/lits 97 lits
+search i-s4-cross/lines 4152 lines
+search pb-tried/confl 258 confl
+search pb-learned/rows 60 rows
+search pb-fallback/confl 198 confl
 search pb-why first fallback reason: no PB row for instance <unknown>
-work pb-whys/recd 64 recd 42 x
-search pb-steps/pivots 275 pivots
+work pb-whys/recd 64 recd 41 x
+search pb-steps/pivots 132 pivots
 search pb-convert/rows 0 rows
 search pb-stronger/rows 0 rows
-search pb-nondeg/rows 91 rows
+search pb-nondeg/rows 60 rows
 search pb-lifted/rows 0 rows
 search pb-rungs/rungs 0 rungs
-search lvl-cmp/confl 91 confl
+search lvl-cmp/confl 60 confl
 search lvl-same/confl 2 confl
-search lvl-narrow/confl 77 confl
+search lvl-narrow/confl 53 confl
 search lvl-wide/confl 0 confl
-search lvl-incomp/confl 12 confl
+search lvl-incomp/confl 5 confl
 search lvl-empty/confl 0 confl
-search lvl-assert/confl 11 confl
+search lvl-assert/confl 2 confl
 search lvl-why first disagreement: closure {83,82,76,75,73,71,68,67,66,65,64,63,62,61,60,57,56,55,54,53,48,44,40,37,34,32,30,24,21,20,17,15,14,13,12,11,10,2} vs pb {83,71,68,67,66,64,55,54,40,34,21,17,13,11} (pb asserts at 68)
-search restarts/runs 5 runs
-search unexplored/nodes 1404 nodes
-search kept/levels 166 levels
-search activity/bumps 13736 bumps
-search opt-phase/decs 333 decs
-search opt-lns/nbhds 27 nbhds
-search opt-walk/walks 6 walks
-work int_eq_reif/inst 500 inst 28.1 runs/node 4.00 eff/node
-work int_le_reif/inst 450 inst 19.3 runs/node 3.88 eff/node
-work int_lin_le/inst 135 inst 18.9 runs/node 1.37 eff/node
-work bool2int/inst 950 inst 15.3 runs/node 8.03 eff/node
-work learned_pb/inst 91 inst 7.7 runs/node 0.03 eff/node
-work learned_clause/inst 340 inst 5.4 runs/node 0.11 eff/node
-work props/runs 199901 runs
-work eff/runs 36769 runs
-work contra/runs 340 runs
+search restarts/runs 4 runs
+search unexplored/nodes 1634 nodes
+search kept/levels 132 levels
+search activity/bumps 10054 bumps
+search opt-phase/decs 227 decs
+search opt-lns/nbhds 31 nbhds
+search opt-walk/walks 3 walks
+work int_eq_reif/inst 500 inst 23.3 runs/node 3.36 eff/node
+work int_lin_le/inst 135 inst 17.5 runs/node 1.22 eff/node
+work int_le_reif/inst 450 inst 15.9 runs/node 3.24 eff/node
+work bool2int/inst 950 inst 13.1 runs/node 6.74 eff/node
+work learned_pb/inst 60 inst 5.4 runs/node 0.02 eff/node
+work learned_clause/inst 249 inst 4.1 runs/node 0.09 eff/node
+work props/runs 171516 runs
+work eff/runs 31694 runs
+work contra/runs 249 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 234349 wakes
-work masked/wakes 16698 wakes
-work vetoed/wakes 6414 wakes
-work advised/wakes 8335 wakes
-work seeded/runs 35674 runs
-work skipped/slots 4639267 slots
-search rup/lines 22791 lines
-search pol/lines 25175 lines
-search pol-tokens/tokens 1377924 tokens
+work wakes/wakes 191355 wakes
+work masked/wakes 14061 wakes
+work vetoed/wakes 5045 wakes
+work advised/wakes 5724 wakes
+work seeded/runs 30792 runs
+work skipped/slots 4683193 slots
+search rup/lines 20009 lines
+search pol/lines 21212 lines
+search pol-tokens/tokens 1057861 tokens
 search pol-widest/tokens 196 tokens
-search atoms/atoms 753 atoms
-search atomlinks/lines 1279 lines
-search bridges/lines 1723 lines
-search boundlines/pairs 768 pairs
-search bitsprune/lines 23148 lines
+search atoms/atoms 742 atoms
+search atomlinks/lines 1257 lines
+search bridges/lines 1724 lines
+search boundlines/pairs 772 pairs
+search bitsprune/lines 19568 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
-search atoms/prune/atoms 0.033 atoms
+search atoms/prune/atoms 0.038 atoms
 opb 9b1cacead48d373abfde2131d0428b342d3fb2f772b2f455e9491e8bffec1287
-pbp ef973079757cf54c6b11d2d6620f09f13bd965a162f2620694c83fb89e9e1979
+pbp 16e50430a00eecdae009a3a52f177b0557618b07ef98ee69514cb8ce1a66fcbf

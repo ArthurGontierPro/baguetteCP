@@ -20,45 +20,45 @@ search bitsrows/lines 2 lines
 search choices/groups 0 groups
 search limit.nodes 1501
 search limit.decisions 1500
-search limit.conflicts 866
-search limit.learned 866
+search limit.conflicts 860
+search limit.learned 860
 search limit.pb-learned 0
-search limit.db 866
+search limit.db 860
 search limit.maxdepth 28
 search limit.incumbent 38
-work limit.props 171267
-work limit.eff 21722
-work limit.contra 862
+work limit.props 172530
+work limit.eff 21923
+work limit.contra 856
 search limit.at node
 search limit.signal none
 search nodes/nodes 1501 nodes
 search decisions/decs 1500 decs
-search conflicts/nodes 866 nodes
+search conflicts/nodes 860 nodes
 search maxdepth/levels 28 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
-search learned/cls 866 cls
-work later/asks 39912 asks
+search learned/cls 860 cls
+work later/asks 40455 asks
 work cites/memos 0 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 866 added, 0 evicted, 866 swept, 0 live, 0 duplicate, 862 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:4,2:16,3:49,4:77,5:78,6:87,7:85,8:86,9:79,10:66,11:64,12:42,13:37,14:34,15:29,16:33
-search width 1:4,3:6,4:12,5:9,6:79,7:3,8:84,9:11,10:111,11:8,12:74,13:11,14:62,15:3,16:389
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 860 added, 0 evicted, 860 swept, 0 live, 0 duplicate, 856 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:4,2:16,3:49,4:77,5:78,6:87,7:85,8:86,9:79,10:65,11:64,12:41,13:33,14:30,15:28,16:38
+search width 1:4,3:6,4:12,5:9,6:79,7:3,8:84,9:11,10:111,11:8,12:74,13:11,14:62,15:3,16:383
 search globals/units 4 units
 search glob-prune/prunes 4 prunes
 search glob-confl/confl 4 confl
-search cls-inst/inst 862 inst
+search cls-inst/inst 856 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 1576 prunes
+search cls-prune/prunes 1575 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 0 lits
 search i-s4-cross/lines 0 lines
-search pb-tried/confl 866 confl
+search pb-tried/confl 860 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 866 confl
+search pb-fallback/confl 860 confl
 search pb-why first fallback reason: no PB row for instance <unknown>
 work pb-whys/recd 64 recd 60 x
 search pb-steps/pivots 0 pivots
@@ -77,26 +77,26 @@ search lvl-assert/confl 0 confl
 search restarts/runs 6 runs
 search unexplored/nodes 0 nodes
 search kept/levels 0 levels
-search activity/bumps 6897 bumps
-search phases/vals 20373 vals
-search phase-used/decs 876 decs
-search opt-phase/decs 630 decs
-search opt-lns/nbhds 6 nbhds
-search opt-walk/walks 4 walks
-work int_lin_le_reif/inst 153 inst 63.6 runs/node 8.10 eff/node
-work learned_clause/inst 862 inst 24.1 runs/node 1.05 eff/node
-work bool_clause/inst 153 inst 11.8 runs/node 3.97 eff/node
+search activity/bumps 6853 bumps
+search phases/vals 20560 vals
+search phase-used/decs 867 decs
+search opt-phase/decs 622 decs
+search opt-lns/nbhds 7 nbhds
+search opt-walk/walks 3 walks
+work int_lin_le_reif/inst 153 inst 64.0 runs/node 8.21 eff/node
+work learned_clause/inst 856 inst 24.5 runs/node 1.05 eff/node
+work bool_clause/inst 153 inst 11.9 runs/node 3.98 eff/node
 work int_lin_le/inst 25 inst 8.7 runs/node 0.64 eff/node
 work cumulative/inst 3 inst 5.8 runs/node 0.72 eff/node
-work props/runs 171267 runs
-work eff/runs 21722 runs
-work contra/runs 862 runs
-work passes/snaps 24154 snaps
-work deductions/chgs 24943 chgs
-work wakes/wakes 652911 wakes
+work props/runs 172530 runs
+work eff/runs 21923 runs
+work contra/runs 856 runs
+work passes/snaps 24093 snaps
+work deductions/chgs 24745 chgs
+work wakes/wakes 667019 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 972 wakes
-work advised/wakes 224962 wakes
-work seeded/runs 81279 runs
-work skipped/slots 1495308 slots
+work vetoed/wakes 981 wakes
+work advised/wakes 232622 wakes
+work seeded/runs 82299 runs
+work skipped/slots 1497815 slots
 search no-proof/bool 1 bool
