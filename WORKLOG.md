@@ -851,6 +851,18 @@ section 1. Shares are inclusive, of the whole run.
 
 ## Handoff notes
 
+### 2026-12-05 04:30 (agent-cumul2, `wave167-cumul`, M25-gap-T3, D-0321, D-0322, D-0327): two defaults changed on the branch, not merged
+
+Main merged into the branch (`1fdc8c9f`). Measured on the CDCL loop (D-0330), binary `main-a02d11ac` (md5 `ba35a337`), rules
+written before the runs. Stage 1 (n1, 42 held-out + 9 guards, 612 runs): the cumulative row is OUT on the clause path (net -2
+without proof, share 0.413 with) and passes under `BAGUETTE_PB_ONLY=on`, so `BAGUETTE_CUMULATIVE_ROW=auto` is the default
+(`81e0ae9b`, the row reaches the PB_ONLY analysis only, default bytes unchanged). Stage 2 (n3, 408 runs): `ef` passes in both
+modes (+3 and +5 complete, no guard lost), so `BAGUETTE_CUMULATIVE=ef` is the default (`292f8392`), lanes re-recorded in
+`a70727ff` (only the 4 cumulative instances move). Cost to watch: on the 139 study instances `ef` has worse incumbents on
+unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prototype only (D-0327 section 8). The merge needs a
+gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
+`/cluster/arthur/baguette-results/cumul2/`.
+
 ### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 02:30 UTC)
 
 Ce qui est fait.
