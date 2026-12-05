@@ -45120,8 +45120,8 @@ byte (section 3).
 
 ## D-0333  D-0328 section 4: a group-level watch for the learned PB rows (`BAGUETTE_PB_WAKE=watch`), and whether it becomes the wake of learned rows under `BAGUETTE_PB_ONLY`. The rule is written before the runs
 
-**Status**: IN PROGRESS (agent-pbwatch, branch `wave175-pbwatch`). Sections 1 to 5 are written before the campaign.
-The results and the decision follow in section 6.
+**Status**: DONE, not taken as the PB_ONLY wake (agent-pbwatch, branch `wave175-pbwatch`). Sections 1 to 5 were written before the campaign.
+The results and the decision are section 6.
 
 ### 1. Why
 
