@@ -2492,11 +2492,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
                     if x < 0 then None
                     else
                       let lo, hi = bounds_at store x q in
-                      let mlo, mhi = if pp then (k, hi) else (lo, k - 1) in
-                      if mlo >= mhi then None
+                      let lo, hi = if pp then (k, hi) else (lo, k - 1) in
+                      if lo >= hi then None
                       else
                         let lifted, pieces, _ =
-                          I.move ri ~name ~x ~pos:pp ~lo:mlo ~hi:mhi ~onto:k
+                          I.move ri ~name ~x ~pos:pp ~lo ~hi ~onto:k
                         in
                         match ladder_chain ~ladder_id ~name ~pos:pp ~onto:k pieces with
                         | None -> None
@@ -2651,7 +2651,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
   let step (w : I.t) (cd : icand) =
     let e = Store.trail_entry store cd.i_at in
     let name = cd.i_name and x = cd.i_x and pos = cd.i_pos in
-    let onto, mlo, mhi =
+    let onto, lo, hi =
       if pos then
         let h = Domain.hi e.Store.now in
         (h + 1, h + 1, Domain.hi e.Store.old)
@@ -2661,7 +2661,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     in
     (* 1. the move *)
     let w1, pieces, _mass =
-      timed ph_combine (fun () -> I.move w ~name ~x ~pos ~lo:mlo ~hi:mhi ~onto)
+      timed ph_combine (fun () -> I.move w ~name ~x ~pos ~lo ~hi ~onto)
     in
     let move_summands, move_premises =
       match pieces with
