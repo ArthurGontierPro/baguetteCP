@@ -1406,13 +1406,36 @@ let () =
 
    [name_of] is only for the [No_row] message and may answer anything; a fallback reason
    nobody can read is a counter with no diagnosis behind it. *)
-let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
-    (c : Store.conflict) ~(row_of : int -> Propagator.pb_row option)
-    ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
-    ~(break_ladder : bool) ~(reduction : Reduce.t) ~(criterion : criterion) : result =
+(* BAGUETTE_PB_ONLY (D-0328). Is [p], made true by the trail entry [e], the entry's own
+   bound (the new lower bound [x >= lo], or the new upper bound [x <= hi]), or a weaker
+   rung of the same variable that the order ladder gives from it? A weaker rung can be
+   resolved on even when [e] is a decision: its reason is the ladder clause
+   [p \/ ~claim], which [Search.pb_entry_clause] writes. That merges the rungs one
+   entry falsified onto the entry's own literal, as the clause walk merges a weaker fact
+   into a stronger one; without it a row keeps several rungs of the decision variable
+   at the conflict level, none of them resolvable, and the analysis stops on [No_pivot].
+   A value or bit literal counts as the claim. *)
+let is_bound_claim (e : Store.entry) (p : Lit.t) =
+  match p.Lit.v with
+  | Lit.Ge (_, k) ->
+      if p.Lit.positive then k >= Domain.lo e.Store.now
+      else k - 1 <= Domain.hi e.Store.now
+  | Lit.Eq _ | Lit.Bit _ -> true
+
+let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
+    ?(entry_clause = fun ~at:_ ~pivot:_ -> None) ?(conflict_clause = fun () -> None)
+    ?(pb_only = false) store (c : Store.conflict)
+    ~(row_of : int -> Propagator.pb_row option) ~(name_of : int -> string)
+    ~(ladder_id : string -> int -> int option) ~(break_ladder : bool)
+    ~(reduction : Reduce.t) ~(criterion : criterion) : result =
   let conflict_level = Store.level store in
   let max_steps = Store.trail_length store + 1 in
-  let true_slack = !true_slack_setting and budget = !budget_setting in
+  (* Under BAGUETTE_PB_ONLY (D-0328) the caller forces the TRUE slack: a literal nothing
+     falsifies counts in the slack at every level, as the definition of slack says. The
+     default reads it at level 0, which makes a row look conflicting at every level and
+     stops the criterion after one elimination (D-0315 section 7 found it and kept it as a
+     switch, measured on the search that does not jump). *)
+  let true_slack = pb_only || !true_slack_setting and budget = !budget_setting in
   (* The trail does not move while [analyse] runs, so [falsified_at] is a pure function
      of the literal for the whole call; asked once per term per step by the pivot and
      once per term per criterion check by [level_of], it is memoised here (M6-T9).
@@ -1523,6 +1546,13 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
      with its coefficient in the row (D-0157): a row names a literal once
      ([Learned.make]), so this is the coefficient [coeff_of row l] would find by a second
      scan of the row. *)
+  (* Can the entry at [at] be resolved on for the row literal [l]: it has a reason, or
+     under BAGUETTE_PB_ONLY [~l] is a weaker rung than its bound ([is_bound_claim]). *)
+  let resolvable at l =
+    let e = Store.trail_entry store at in
+    (not (Reason.is_empty e.Store.reason))
+    || (pb_only && not (is_bound_claim e (Lit.negate l)))
+  in
   let pivot_of row at_of =
     List.fold_left
       (fun best (tm : Learned.term) ->
@@ -1530,7 +1560,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
         let at = at_of l in
         if at = Store.no_support then best
         else if Store.level_of_index store at <> conflict_level then best
-        else if Reason.is_empty (Store.trail_entry store at).Store.reason then best
+        else if not (resolvable at l) then best
         else
           match best with
           | Some (_, b, _) when b >= at -> best
@@ -1607,7 +1637,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
           if steps >= 1 then (
             sum := Checked.add !sum tm.Learned.coeff;
             if tm.Learned.coeff > !largest then largest := tm.Learned.coeff);
-          if not (Reason.is_empty (Store.trail_entry store at).Store.reason) then
+          if resolvable at tm.Learned.lit then
             match !best with
             | Some (_, b, _) when b >= at -> ()
             | _ -> best := Some (tm.Learned.lit, at, tm.Learned.coeff)))
@@ -1623,78 +1653,106 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     | None -> raise (Give_up No_pivot)
     | Some (l, at, a) ->
         let e = Store.trail_entry store at in
-        let reason_row, r0 =
-          timed ph_reason_row (fun () ->
-              match row_of e.Store.prop with
-              | None ->
-                  if steps = 0 then
-                    pd.Counters.pd_norow_first <- pd.Counters.pd_norow_first + 1;
-                  raise (Give_up (No_row (name_of e.Store.prop)))
-              | Some r -> (r, Learned.of_pb_row r))
-        in
         (* The pivot in the REASON is the complement: the conflict row carries [l]
            falsified, and the entry propagated [~l] true. *)
         let p = Lit.negate l in
-        (* Frozen at the propagation, not at the conflict. This is the I-X6 discharge and
-           the header says why it cannot be the conflict-time predicate. *)
-        let falsified_at_prop = falsified_before store ~at in
-        (* D-0153: the reason's bits blocks, at the bounds the propagation read and at
-           the pivot's own atom. [r] is [r0] when it has none. *)
-        let r, base, bridge_rows =
-          timed ph_instantiate (fun () ->
-              instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
-                ~falsified:falsified_at_prop)
-        in
-        (* D-0157: the same predicate, remembered for [r]'s literals, which [Reduce] and
-           [Ladder.lift] read term by term several times over. *)
-        let falsified = row_memo_bool (lits_array r) falsified_at_prop in
-        if coeff_of r p = None then raise (Give_up Pivot_not_in_reason);
-        (* One attempt at the reduction, as a result rather than a raise, so that the
-           M2-L11 ladder lift below can be a RETRY on the same pivot instead of a second
-           copy of this block. *)
-        let attempt candidate =
-          let v = { Reduce.row = candidate; pivot = p; falsified } in
-          match timed ph_reduce (fun () -> reduction.Reduce.reduce v) with
-          | None -> Error Reduction_declined
-          | Some o ->
-              if
-                timed ph_postcondition (fun () ->
-                    Reduce.postcondition_holds reduction v o)
-              then Ok o
-              else
-                Error
-                  (Postcondition_failed
-                     (Reduce.slack o.Reduce.reduced ~falsified, o.Reduce.divisor))
-        in
-        (* The ladder lift (lib/core/ladder.ml, M2-L11) is a RETRY. The bare model row
-           often does NOT PB-propagate the pivot our integer propagator legitimately
-           deduced, because the strength is in the order encoding's ladder implications
-           and those are separate .opb rows (D-0028). The bare row is tried FIRST and
-           unchanged -- so a conflict the bare row handles takes exactly the derivation it
-           would take without the lift, and the lift is purely additive -- and the lift is
-           the retry when it fails.
+        (* Everything below that depends on the reason row, as one function of it, so
+           that under BAGUETTE_PB_ONLY (D-0328) a model row whose reduction fails can be
+           replaced by the entry's clause, which always propagates the pivot with slack 0
+           under the frozen assignment ([Search.pb_entry_clause]). *)
+        let prepare ?(clause = false) ((reason_row : Propagator.pb_row), r0) =
+          (* Frozen at the propagation, not at the conflict. This is the I-X6 discharge and
+             the header says why it cannot be the conflict-time predicate. A CLAUSE reason
+             (BAGUETTE_PB_ONLY) is read just AFTER the entry: a ladder clause
+             [p \/ ~claim] rests on the entry's own bound, which is unassigned before it,
+             and "after" also leaves a facts clause with slack 0 ([p] true, every other
+             literal falsified before the entry). *)
+          let falsified_at_prop =
+            falsified_before store ~at:(if clause then at + 1 else at)
+          in
+          (* D-0153: the reason's bits blocks, at the bounds the propagation read and at
+             the pivot's own atom. [r] is [r0] when it has none. *)
+          let r, base, bridge_rows =
+            timed ph_instantiate (fun () ->
+                instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
+                  ~falsified:falsified_at_prop)
+          in
+          (* D-0157: the same predicate, remembered for [r]'s literals, which [Reduce] and
+             [Ladder.lift] read term by term several times over. *)
+          let falsified = row_memo_bool (lits_array r) falsified_at_prop in
+          if coeff_of r p = None then raise (Give_up Pivot_not_in_reason);
+          (* One attempt at the reduction, as a result rather than a raise, so that the
+             M2-L11 ladder lift below can be a RETRY on the same pivot instead of a second
+             copy of this block. *)
+          let attempt candidate =
+            let v = { Reduce.row = candidate; pivot = p; falsified } in
+            match timed ph_reduce (fun () -> reduction.Reduce.reduce v) with
+            | None -> Error Reduction_declined
+            | Some o ->
+                if
+                  timed ph_postcondition (fun () ->
+                      Reduce.postcondition_holds reduction v o)
+                then Ok o
+                else
+                  Error
+                    (Postcondition_failed
+                       (Reduce.slack o.Reduce.reduced ~falsified, o.Reduce.divisor))
+          in
+          (* The ladder lift (lib/core/ladder.ml, M2-L11) is a RETRY. The bare model row
+             often does NOT PB-propagate the pivot our integer propagator legitimately
+             deduced, because the strength is in the order encoding's ladder implications
+             and those are separate .opb rows (D-0028). The bare row is tried FIRST and
+             unchanged -- so a conflict the bare row handles takes exactly the derivation it
+             would take without the lift, and the lift is purely additive -- and the lift is
+             the retry when it fails.
 
-           A lift that does not help is not an error: the ORIGINAL failure is reported, so
-           [pb_fallback_rev]'s diagnosis still names the condition that actually stopped
-           the reduction rather than the rescue that also did not. *)
-        let o, wrap, lift =
-          match attempt r with
-          | Ok o -> (o, (fun e -> e), None)
-          | Error e0 -> (
-              let lifted =
-                try
-                  timed ph_lift (fun () ->
-                      Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id ())
-                with
-                | Checked.Overflow m -> raise (Give_up (Overflow m))
-                | Ladder.Stopped -> raise (Give_up Stopped)
-              in
-              match lifted with
-              | None -> raise (Give_up e0)
-              | Some lt -> (
-                  match attempt lt.Ladder.lifted with
-                  | Ok o -> (o, Ladder.derive ~break:break_ladder lt, Some lt)
-                  | Error _ -> raise (Give_up e0)))
+             A lift that does not help is not an error: the ORIGINAL failure is reported, so
+             [pb_fallback_rev]'s diagnosis still names the condition that actually stopped
+             the reduction rather than the rescue that also did not. *)
+          let o, wrap, lift =
+            match attempt r with
+            | Ok o -> (o, (fun e -> e), None)
+            | Error e0 -> (
+                let lifted =
+                  try
+                    timed ph_lift (fun () ->
+                        Ladder.lift ~stop ~row:r ~pivot:p ~falsified ~ladder_id ())
+                  with
+                  | Checked.Overflow m -> raise (Give_up (Overflow m))
+                  | Ladder.Stopped -> raise (Give_up Stopped)
+                in
+                match lifted with
+                | None -> raise (Give_up e0)
+                | Some lt -> (
+                    match attempt lt.Ladder.lifted with
+                    | Ok o -> (o, Ladder.derive ~break:break_ladder lt, Some lt)
+                    | Error _ -> raise (Give_up e0)))
+          in
+          (reason_row, r0, r, base, bridge_rows, o, wrap, lift)
+        in
+        let as_clause f =
+          match entry_clause ~at ~pivot:p with
+          | Some c -> prepare ~clause:true (c, Learned.of_pb_row c)
+          | None -> raise (Give_up f)
+        in
+        let reason_row, r0, r, base, bridge_rows, o, wrap, lift =
+          match timed ph_reason_row (fun () -> row_of e.Store.prop) with
+          | Some r -> (
+              try prepare (r, Learned.of_pb_row r)
+              with
+              | Give_up
+                  (( Postcondition_failed _ | Reduction_declined | Pivot_not_in_reason
+                   | Mixed_row _ ) as f)
+              ->
+                as_clause f)
+          | None -> (
+              (* BAGUETTE_PB_ONLY (D-0328): the entry's reason as the clause "its facts
+                 imply the pivot"; without it, the fallback. *)
+              try as_clause (No_row (name_of e.Store.prop))
+              with Give_up (No_row _) as x ->
+                if steps = 0 then
+                  pd.Counters.pd_norow_first <- pd.Counters.pd_norow_first + 1;
+                raise x)
         in
         (* I-X8 / D-0029: [Learned.combine] multiplies through [Checked], which RAISES
            past the cap. Caught here and turned into a fallback -- never wrapped, and
@@ -1758,9 +1816,14 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits) store
     let conflict_row, row0_opb =
       timed ph_conflict_row (fun () ->
           match row_of c.Store.c_prop with
-          | None ->
-              pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
-              raise (Give_up (No_row (name_of c.Store.c_prop)))
+          | None -> (
+              (* BAGUETTE_PB_ONLY (D-0328): the conflict's facts as the clause that
+                 refutes them, written by the caller. *)
+              match conflict_clause () with
+              | Some r -> (r, Learned.of_pb_row r)
+              | None ->
+                  pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
+                  raise (Give_up (No_row (name_of c.Store.c_prop))))
           | Some r -> (r, Learned.of_pb_row r))
     in
     (* D-0153: the conflict row's bits blocks, at the bounds in force at the conflict. *)
@@ -1914,12 +1977,12 @@ let more_than_a_clause (row : Learned.t) =
   List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
 
 (* [analyse_core] with the diagnosis's counts around it. *)
-let analyse ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
-    ~criterion : result =
+let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of ~name_of
+    ~ladder_id ~break_ladder ~reduction ~criterion : result =
   let t0 = if diag_on then Sys.time () else 0. in
   let run () =
-    analyse_core ?stop ?bits store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
-      ~criterion
+    analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
+      ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
   in
   let r =
     match !gate_setting with
