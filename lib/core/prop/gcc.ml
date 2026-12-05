@@ -381,10 +381,17 @@ type t = {
 (* D-0332, THE LOG OF THE CAPACITY PUSHES for [pb_row], as all_different's: [at.(i)] is the
    interval and the target of the rule A push (or rule (a)'s, the interval of one value)
    that wrote trail entry [i], checked against the entry before it is used; [failed] the
-   interval of the capacity conflict this instance reported last, with the trail's length
-   then, cleared at every call. *)
+   interval of the capacity conflict this instance reported last (rule A's, or rule C's
+   surplus or shortfall on one value), with the trail's length then, cleared at every
+   call. *)
 and pushed = { p_a : int; p_b : int; p_var : Var.t; p_name : string; p_lower : bool }
-and log = { mutable at : pushed option array; mutable failed : (int * int * int) option }
+
+(* [failed]: the trail's length, the interval, and whether the conflict was rule C's
+   SHORTFALL (fewer takers of [a] = [b] than its count), whose row is the `>=` half. *)
+and log = {
+  mutable at : pushed option array;
+  mutable failed : (int * int * int * bool) option;
+}
 
 let name = "global_cardinality"
 let consistency = Propagator.Checking
@@ -928,6 +935,17 @@ let le_row t j : Propagator.pb_row =
     r_base = None;
   }
 
+(* The `>=` half, likewise. *)
+let ge_row t j : Propagator.pb_row =
+  let c = t.cov.(j) in
+  let le = le_row t j in
+  {
+    Propagator.r_terms = List.map (fun (k, l) -> (-k, l)) le.Propagator.r_terms;
+    r_degree = -le.Propagator.r_degree;
+    r_cid = c.ge_cid;
+    r_base = None;
+  }
+
 let rung_row t name u : Propagator.pb_row =
   {
     Propagator.r_terms = [ (1, Lit.ge name u); (1, Lit.negate (Lit.ge name (u + 1))) ];
@@ -946,7 +964,8 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
     if setting = Row_off then None
     else if q.Propagator.q_at < 0 then
       match t.log.failed with
-      | Some (len, a, b) when len = Store.trail_length store -> Some (a, b, None, len)
+      | Some (len, a, b, false) when len = Store.trail_length store ->
+          Some (a, b, None, len)
       | _ -> None
     else if q.Propagator.q_at >= Array.length t.log.at then None
     else
@@ -965,7 +984,20 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
     !r
   in
   match record with
-  | None -> if setting = Row_off then None else decline ()
+  | None -> (
+      match t.log.failed with
+      | Some (len, v, _, true)
+        when setting <> Row_off && q.Propagator.q_at < 0 && len = Store.trail_length store
+        -> (
+          (* Rule C's shortfall: the `>=` half of [v]'s counting row as the .opb has it is
+             conflicting under the bounds at the conflict (its slack is the number of
+             possible takers minus what the count demands), so it is handed as it is. *)
+          match cover_of v with
+          | Some j ->
+              incr rows_conflicts;
+              Some (ge_row t j)
+          | None -> decline ())
+      | _ -> if setting = Row_off then None else decline ())
   | Some (a, b, push, at) -> (
       let covs = List.filter_map cover_of (range a b) in
       let y = match push with Some p -> Some p.p_var | None -> None in
@@ -1549,26 +1581,32 @@ let rule_c t store ~h ~dvs ~caps ~apply =
       let empty = dv = [] && counts_const [ k ] in
       let may = c.cconst + count_where (holds_v v) dv in
       let must = c.cconst + count_where (fixed_at v) dv in
+      (* D-0332: a push that empties the count under a decision is a conflict ([apply]'s
+         test), recorded for [pb_row]: the shortfall's row is the `>=` half, the
+         surplus's the capacity row of [v, v]. *)
+      let at_level = Store.level store > 0 in
       (if may < k.k_hi then
-         let lists () =
-           let dv = scope () in
-           (List.filter (holds_v v) dv, List.filter (fun s -> not (holds_v v s)) dv)
-         in
-         (* D-0234: a taker is cleared by two literal axioms, a non-taker by the bound
-            that excludes [v]. *)
-         let facts_of dv =
-           List.map
-             (fun s -> if holds_v v s then named_only s else excluding_bound s v)
-             dv
-           @ count_named k ~read:`Nothing
-         in
-         apply ~ahead:false ~who:(c.cname, c.cdlo, c.cdhi) ~lower:false c.cx may
-           (rebuilt_because h
-              ~concludes:(Some (Reason.at_most ~name:c.cname ~decl:c.cdhi may))
-              ~empty ~scope:scope_bounds ~facts_of
-              ~eager:(fun () -> dv)
-              (close_upper t ~k ~may (c_upper_expl t ~k ~lists ~may))));
-      if must > k.k_lo then
+         if at_level && may < k.k_lo then
+           t.log.failed <- Some (Store.trail_length store, v, v, true);
+       let lists () =
+         let dv = scope () in
+         (List.filter (holds_v v) dv, List.filter (fun s -> not (holds_v v s)) dv)
+       in
+       (* D-0234: a taker is cleared by two literal axioms, a non-taker by the bound
+          that excludes [v]. *)
+       let facts_of dv =
+         List.map (fun s -> if holds_v v s then named_only s else excluding_bound s v) dv
+         @ count_named k ~read:`Nothing
+       in
+       apply ~ahead:false ~who:(c.cname, c.cdlo, c.cdhi) ~lower:false c.cx may
+         (rebuilt_because h
+            ~concludes:(Some (Reason.at_most ~name:c.cname ~decl:c.cdhi may))
+            ~empty ~scope:scope_bounds ~facts_of
+            ~eager:(fun () -> dv)
+            (close_upper t ~k ~may (c_upper_expl t ~k ~lists ~may))));
+      if must > k.k_lo then (
+        if at_level && must > k.k_hi then
+          t.log.failed <- Some (Store.trail_length store, v, v, false);
         let lists () =
           let dv = scope () in
           (List.filter (fixed_at v) dv, List.filter (fun s -> not (fixed_at v s)) dv)
@@ -1586,7 +1624,7 @@ let rule_c t store ~h ~dvs ~caps ~apply =
              ~concludes:(Some (Reason.at_least ~name:c.cname ~decl:c.cdlo must))
              ~empty ~scope:scope_bounds ~facts_of
              ~eager:(fun () -> dv)
-             (close_lower t ~k ~must (c_lower_expl t ~k ~lists ~must))))
+             (close_lower t ~k ~must (c_lower_expl t ~k ~lists ~must)))))
     caps;
   ignore store
 
@@ -1687,7 +1725,7 @@ let pass t store =
     (if Store.level store > 0 then
        let d = Store.get store x in
        if if lower then bound > Domain.hi d else bound < Domain.lo d then
-         t.log.failed <- Some (len0, a, b));
+         t.log.failed <- Some (len0, a, b, false));
     apply ~ahead:true ~who:(y.s_name, y.s_dlo, y.s_dhi) ~lower (View.of_var x) bound
       (rebuilt_because h
          ~concludes:

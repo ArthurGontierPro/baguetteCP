@@ -8341,6 +8341,283 @@ let test_cumulative_pb_row () =
     (!pushes > 100 && !walked > 10 && !overloads > 10 && !above_one > 0);
   Cumulative.row_setting := default
 
+(* D-0332: the Hall row all_different hands PB conflict analysis ([Alldiff.pb_row]) and
+   global_cardinality's capacity row ([Gcc.pb_row]), on 600 seeded scenes compiled from
+   FlatZinc, driven by random decisions at levels 1 to 4. For every trail entry the
+   instance wrote and every conflict it reported, the row the engine hands the analysis
+   ([Engine.row_of], the analysis's own path):
+
+     - HOLDS at every point of the declared box that satisfies the constraint (the row is
+       a consequence of the model, whatever the trail);
+     - PROPAGATES the entry's literal under the bounds just before the entry (its
+       coefficient exceeds the slack), for the literal at the new bound and for the one a
+       rung inside it (the walk onto the pivot), and a conflict's row is conflicting;
+     - is handed to BAGUETTE_PB_ONLY's analysis only under [auto].
+
+   Whether the derivation ([r_base]) derives the row is the checker's question, asked by
+   the model suites under BAGUETTE_PB_ONLY=on. The counts keep it from passing on nothing. *)
+let test_d0332_hall_rows () =
+  let module Learned = Baguette_core.Learned in
+  let module Gcc = Baguette_core.Gcc in
+  let a_default = !Alldiff.row_setting and g_default = !Gcc.row_setting in
+  let rng = Random.State.make [| 3320 |] in
+  let unsound = ref 0 and weak = ref 0 and auto_bad = ref 0 in
+  let pushes = Array.make 2 0 and walked = Array.make 2 0 in
+  let conflicts = Array.make 2 0 and above_clause = Array.make 2 0 in
+  for case = 1 to 600 do
+    let fam = case mod 2 in
+    let n = 3 + Random.State.int rng 3 in
+    let decls =
+      List.init n (fun i ->
+          let lo = Random.State.int rng 3 in
+          (Printf.sprintf "x%d" i, lo, lo + 1 + Random.State.int rng 3))
+    in
+    let lo_all = List.fold_left (fun m (_, lo, _) -> min m lo) max_int decls in
+    let hi_all = List.fold_left (fun m (_, _, hi) -> max m hi) min_int decls in
+    (* gcc: a cover of consecutive values, constant counts, and one count variable
+       [c] on the first value one case in three. *)
+    let cover = List.init (hi_all - lo_all + 1) (fun i -> lo_all + i) in
+    (* Counts summing to n where the cover allows it, so most scenes are satisfiable at
+       the root and the decisions make the conflicts. *)
+    let counts =
+      let m = List.length cover in
+      let a = Array.make m 0 in
+      for _ = 1 to n do
+        let j = Random.State.int rng m in
+        a.(j) <- a.(j) + 1
+      done;
+      Array.to_list a
+    in
+    let var_count = fam = 1 && case mod 3 = 0 in
+    let src =
+      String.concat ""
+        (List.map (fun (x, lo, hi) -> Printf.sprintf "var %d..%d: %s;\n" lo hi x) decls)
+      ^ (if var_count then "var 0..2: c;\n" else "")
+      ^ (if fam = 0 then
+           Printf.sprintf "constraint all_different_int([%s]);\n"
+             (String.concat "," (List.map (fun (x, _, _) -> x) decls))
+         else
+           Printf.sprintf "constraint fzn_global_cardinality([%s],[%s],[%s]);\n"
+             (String.concat "," (List.map (fun (x, _, _) -> x) decls))
+             (String.concat "," (List.map string_of_int cover))
+             (String.concat ","
+                (List.mapi
+                   (fun j k -> if var_count && j = 0 then "c" else string_of_int k)
+                   counts)))
+      (* A variable [y] above a random subset of the x (x <= y), so that ONE decision on
+         [y] moves several bounds at once and can overfill an interval: alone, a
+         domain-consistent constraint never fails after a decision. *)
+      ^ Printf.sprintf "var %d..%d: y;\n" lo_all hi_all
+      ^ String.concat ""
+          (List.init n (fun i ->
+               if Random.State.int rng 3 = 0 then ""
+               else Printf.sprintf "constraint int_lin_le([1,-1],[x%d,y],0);\n" i))
+      ^ "solve satisfy;\n"
+    in
+    match compile_src src with
+    | exception _ -> ()
+    | c ->
+        let store = c.Compile.store and engine = c.Compile.engine in
+        let names =
+          List.map (fun (x, _, _) -> x) decls @ if var_count then [ "c" ] else []
+        in
+        let index_of x =
+          let rec go i = function
+            | [] -> -1
+            | y :: rest -> if String.equal x y then i else go (i + 1) rest
+          in
+          go 0 names
+        in
+        let box =
+          cartesian
+            (List.map (fun (_, lo, hi) -> (lo, hi)) decls
+            @ if var_count then [ (0, 2) ] else [])
+        in
+        let satisfies point =
+          let xs = List.filteri (fun i _ -> i < n) point in
+          if fam = 0 then List.length (List.sort_uniq Int.compare xs) = List.length xs
+          else
+            List.for_all2
+              (fun j (v, k) ->
+                let k = if var_count && j = 0 then List.nth point n else k in
+                List.length (List.filter (( = ) v) xs) = k)
+              (List.init (List.length cover) Fun.id)
+              (List.combine cover counts)
+        in
+        let lit_at point (l : Lit.t) =
+          match l.Lit.v with
+          | Lit.Ge (x, k) -> List.nth point (index_of x) >= k = l.Lit.positive
+          | _ -> false
+        in
+        let holds_at point row =
+          List.fold_left
+            (fun acc (tm : Learned.term) ->
+              if lit_at point tm.Learned.lit then acc + tm.Learned.coeff else acc)
+            0 (Learned.terms row)
+          >= Learned.degree row
+        in
+        let bounds_before i =
+          let b =
+            Array.of_list
+              (List.map
+                 (fun x ->
+                   let d = Store.get store (Option.get (Store.var_named store x)) in
+                   (Domain.lo d, Domain.hi d))
+                 names)
+          in
+          (* Every variable's bounds at [i]: the oldest entry at or after [i] on it holds
+             them in its [old], otherwise the live domain. *)
+          for j = Store.trail_length store - 1 downto i do
+            let en = Store.trail_entry store j in
+            let k = index_of (Store.name store en.Store.var) in
+            if k >= 0 then b.(k) <- (Domain.lo en.Store.old, Domain.hi en.Store.old)
+          done;
+          b
+        in
+        let slack bounds row =
+          List.fold_left
+            (fun acc (tm : Learned.term) ->
+              let falsified =
+                match tm.Learned.lit.Lit.v with
+                | Lit.Ge (x, k) ->
+                    let lo, hi = bounds.(index_of x) in
+                    if tm.Learned.lit.Lit.positive then hi < k else lo >= k
+                | _ -> false
+              in
+              if falsified then acc else acc + tm.Learned.coeff)
+            0 (Learned.terms row)
+          - Learned.degree row
+        in
+        let check_row (r : Propagator.pb_row) =
+          let row = Learned.of_pb_row r in
+          if
+            Learned.degree row > 1
+            && List.exists
+                 (fun (tm : Learned.term) -> tm.Learned.coeff < Learned.degree row)
+                 (Learned.terms row)
+          then above_clause.(fam) <- above_clause.(fam) + 1;
+          List.iter
+            (fun point ->
+              if satisfies point && not (holds_at point row) then incr unsound)
+            box;
+          row
+        in
+        let ask id q =
+          Alldiff.row_setting := Alldiff.Row_auto;
+          Gcc.row_setting := Gcc.Row_auto;
+          let off =
+            Engine.row_of engine store ~query:{ q with Propagator.q_pb_only = false } id
+          and on =
+            Engine.row_of engine store ~query:{ q with Propagator.q_pb_only = true } id
+          in
+          if Option.is_some off then incr auto_bad;
+          Alldiff.row_setting := Alldiff.Scope;
+          Gcc.row_setting := Gcc.Scope;
+          let scope = Engine.row_of engine store ~query:q id in
+          (match (on, scope) with
+          | Some a, Some b when a.Propagator.r_terms = b.Propagator.r_terms -> ()
+          | None, None -> ()
+          | _ -> incr auto_bad);
+          scope
+        in
+        let ours id =
+          Engine.name_of engine id = if fam = 0 then Alldiff.name else Gcc.name
+        in
+        let decide () =
+          let i = Random.State.int rng (n + 2) in
+          let name = if i >= n then "y" else Printf.sprintf "x%d" i in
+          let x = Option.get (Store.var_named store name) in
+          let d = Store.get store x in
+          if Domain.lo d < Domain.hi d then (
+            Store.new_level store;
+            let mid = Domain.lo d + Random.State.int rng (Domain.hi d - Domain.lo d) in
+            ignore
+              (if Random.State.bool rng then
+                 Store.set_hi store x mid
+                   (Reason.because ~concludes:None Reason.none
+                      (Explanation.decision (Lit.le name mid)))
+               else
+                 Store.set_lo store x (mid + 1)
+                   (Reason.because ~concludes:None Reason.none
+                      (Explanation.decision (Lit.ge name (mid + 1))))
+                : Store.outcome);
+            true)
+          else false
+        in
+        if Engine.propagate engine store = Engine.Fixpoint then (
+          let rec dive depth =
+            if depth < 4 && (decide () || decide () || decide ()) then
+              match Engine.propagate engine store with
+              | Engine.Conflict cf -> (
+                  if ours cf.Store.c_prop then
+                    match
+                      ask cf.Store.c_prop
+                        { Propagator.q_at = -1; q_pivot = None; q_pb_only = false }
+                    with
+                    | None -> ()
+                    | Some r ->
+                        conflicts.(fam) <- conflicts.(fam) + 1;
+                        let row = check_row r in
+                        if slack (bounds_before (Store.trail_length store)) row >= 0 then
+                          incr weak)
+              | Engine.Fixpoint -> dive (depth + 1)
+          in
+          dive 0;
+          for i = 0 to Store.trail_length store - 1 do
+            let en = Store.trail_entry store i in
+            if ours en.Store.prop then
+              let x = Store.name store en.Store.var in
+              let lo0 = Domain.lo en.Store.old and lo1 = Domain.lo en.Store.now in
+              let hi0 = Domain.hi en.Store.old and hi1 = Domain.hi en.Store.now in
+              let propagates pivot inside =
+                match
+                  ask en.Store.prop
+                    { Propagator.q_at = i; q_pivot = Some pivot; q_pb_only = false }
+                with
+                | None -> ()
+                | Some r -> (
+                    pushes.(fam) <- pushes.(fam) + 1;
+                    if inside then walked.(fam) <- walked.(fam) + 1;
+                    let row = check_row r in
+                    let sl = slack (bounds_before i) row in
+                    match
+                      List.find_opt
+                        (fun (tm : Learned.term) -> Lit.equal tm.Learned.lit pivot)
+                        (Learned.terms row)
+                    with
+                    | Some tm when sl >= 0 && tm.Learned.coeff > sl -> ()
+                    | _ -> incr weak)
+              in
+              if lo1 > lo0 then (
+                propagates (Lit.ge x lo1) false;
+                if lo1 > lo0 + 1 then propagates (Lit.ge x (lo0 + 1)) true)
+              else if hi1 < hi0 then (
+                propagates (Lit.le x hi1) false;
+                if hi1 < hi0 - 1 then propagates (Lit.le x (hi0 - 1)) true)
+          done)
+  done;
+  Alldiff.row_setting := a_default;
+  Gcc.row_setting := g_default;
+  check "D-0332: every Hall and capacity row holds over the declared box" (!unsound = 0);
+  check
+    "D-0332: every row propagates its entry's literal under the bounds before it, and a \
+     conflict's row is conflicting"
+    (!weak = 0);
+  check "D-0332: auto hands the row to BAGUETTE_PB_ONLY's analysis only" (!auto_bad = 0);
+  check
+    (Printf.sprintf
+       "D-0332: not vacuous (all_different: %d pushes, %d walked, %d conflicts, %d rows \
+        above a clause; gcc: %d, %d, %d, %d)"
+       pushes.(0) walked.(0) conflicts.(0) above_clause.(0) pushes.(1) walked.(1)
+       conflicts.(1) above_clause.(1))
+    (pushes.(0) > 50
+    && pushes.(1) > 50
+    && walked.(0) > 0
+    && conflicts.(0) > 0
+    && conflicts.(1) > 0
+    && above_clause.(0) > 0
+    && above_clause.(1) > 0)
+
 (* End to end with search, proof and checker. [order] is an input-order phase over the
    variables as listed; the value choice is the scene's. Returns what [run_veripb]
    needs and the outcome, which the caller checks. *)
@@ -12016,6 +12293,8 @@ let () =
   test_cumulative_rows ();
   test_cumulative_timetable_fixpoint ();
   test_cumulative_pb_row ();
+  (* D-0332: the Hall and capacity rows for the PB-only analysis. *)
+  test_d0332_hall_rows ();
   test_cumulative_search ();
   test_cumulative_energy ();
   (* M11-complexity-T3, D-0142: Linear's scratch array. *)
