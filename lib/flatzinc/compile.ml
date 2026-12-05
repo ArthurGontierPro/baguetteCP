@@ -1333,7 +1333,12 @@ let post_global_cardinality ctx pos (xs : Model.operand list) (cover : int array
      3.0.2 refused them. That cost the scope's width-proportional `red` lines (+13% on
      `2008_debruijn_binary`), and the encoding nothing read went with the call. *)
   let p = Gcc.make store encoding ~cover:cover_rows (List.map Var.of_int movable) in
-  [ (fun id -> Propagator.pack ~id (module Gcc : Propagator.S with type t = Gcc.t) p) ]
+  [
+    (fun id ->
+      Propagator.pack ~id ~row_at:(Gcc.pb_row p)
+        (module Gcc : Propagator.S with type t = Gcc.t)
+        p);
+  ]
 
 (* =============================================================== regular (M7-T28)
 
