@@ -44428,3 +44428,23 @@ The decisions, applied once the campaign has run.
 Stage g2, lns2's parameters. If the default after g1 is a guide, its neighbourhood budget is measured next with
 `BAGUETTE_LNS_BUDGET` (15 and 100 against 30), chosen on the tuning set's optimisation instances first as D-0307 did,
 with a held-out verdict only for a value that wins there. Its rule is appended here before its runs.
+
+### 4. Stage g2's rule, written before its runs (g1's results and decision are section 5)
+
+g1 makes `RG` (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on`) the default by decision 2 of section 3 (section 5). Its
+neighbourhood budget, 30 conflicts, was chosen for lns2 on dfs (D-0307), so it is measured here on the arm that becomes
+the default.
+
+Campaign `/scratch/arthur/cdcl/lns-g2`, the same binary (md5 `7b63faae`) and settings as g1, the 172 optimisation
+instances of D-0307's tuning set (`/cluster/arthur/baguette-results/lns/tuning.ids`, files in
+`/scratch/arthur/cdcl/fzn/all/`), without proof only (a choice, not a verdict), at most 30 runs at once. Arms, all
+`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on`: `X` (budget 30), `Xb` (the same again), `X15` (`BAGUETTE_LNS_BUDGET=15`),
+`X100` (`BAGUETTE_LNS_BUDGET=100`).
+
+The rule is section 3's "beats", with the noise of `Xb` against `X` and one change written now. In g1 the noise net was
+0 without proof, so path (a') let a net of +1 through (`R` against `L`). For g2 and g3 the noise net is floored at 1,
+nb = max(|net(Xb, X)|, 1), so path (a') needs a net of at least 2.
+- A budget B wins the tuning stage iff `XB` beats `X` without proof. When both win, the larger net, then the larger
+  share. When neither wins, 30 stays and the stage ends.
+- A winner B goes to stage g3 on the 350 held-out instances, both modes, arms `X`, `Xb` and `XB`, g1's settings. B
+  replaces 30 iff `XB` beats `X` in both modes, in its own commit.
