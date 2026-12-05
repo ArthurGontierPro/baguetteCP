@@ -46483,3 +46483,97 @@ java-auto-gen binpack_11; lost without proof: team-assignment data2_4_15 (`L` 22
 The verdict holds for main `1d9b2590`'s defaults. Main has since made `lns3` the guide (D-0320), cumulative
 edge-finding (D-0322) and the live heap reading (D-0334) defaults; the criterion that failed, (a), is the share of
 better incumbents, which the guide moves, so it is the one a run on today's main could change.
+
+## D-0337  [AUTONOME] M19-config-T24: the single PB analysis over INTEGER terms. A variable's run of rungs is one term with a range of thresholds in the working row, its reduction, its combination and its slack, and an elimination resolves every rung one trail entry falsified at once (`BAGUETTE_PB_TERMS=int`, under `BAGUETTE_PB_ONLY` only). The rule is written before the runs
+
+**Status**: IN PROGRESS (agent-intterms, branch `wave179-intterms`). Sections 1 to 3 are the design, written before
+the code.
+
+### 1. Why, and what was measured before the design
+
+The single PB analysis of D-0328 (`BAGUETTE_PB_ONLY=on`) with the group watch of D-0333 (`BAGUETTE_PB_WAKE=watch`) is
+2.0 times slower than the loop with clauses without proof, and the analysis is where half of it goes. Three probes on
+fataepyc-06 (release build of main `4941ff5e`, md5 `a92a3305`, both switches, `--no-proof`, 60 s, BAGUETTE_DIAG's
+`pb-cpu` timers, one run each at a load of 18):
+
+| instance | run | conflicts | analysis | eliminations a conflict | terms read an elimination |
+|---|---|---|---|---|---|
+| qr48_f3 | 8.7 s, UNSAT | 3 395 | 1.9 s | 19 | 56 |
+| tpp_7_3_20_1 | 12.6 s, optimum | 2 211 | 6.2 s | 38 | 339 |
+| costas 14 | 60 s, stopped | 1 993 | 29.8 s | 127 | 505 |
+
+Two things make an analysis long, and both come from the ladder. A row resolved from linear model rows names a
+variable by its run of rungs, `c [x>=k]` for every k of a range, so every combination, reduction and slack reads
+every rung. And the loop eliminates ONE rung at a time. When an entry lowered the upper bound of x from 9 to 5, the
+rungs `[x>=6] .. [x>=9]` of the working row are all falsified by that entry. The pivot is the first of them in literal
+order, `[x>=6]`, the entry's own bound, which is resolved against the entry's reason. Then `[x>=7]` is moved onto
+`[x>=6]` by the ladder clause of D-0328 (`[x>=7] \/ ~[x>=6]` read as a reason), which puts `[x>=6]` back, which is
+resolved against the same reason again, and so on. A run of r rungs costs r resolutions against the same reason and
+r - 1 ladder steps, each a merge of the whole row. That is costas's 127 eliminations a conflict.
+
+### 2. The representation and its invariants (`Learned.Irow`, lib/core/learned.ml)
+
+A row is `sum of terms >= degree` with every coefficient positive (the normal form of `Learned.make`). An integer term
+is a SEGMENT `(x, polarity, a, b, c)` with `a < b`, which stands for the `b - a` terms `c [x>=k]` (positive) or
+`c ~[x>=k]` (negative) for `k = a+1 .. b`. Literals that are not order literals (`Eq`, `Bit`) stay single terms.
+
+- I1. Segments are sorted by the variable's name as `Lit.compare` sorts it, then by `a`, so expanding them in order
+  gives the list `Learned.make` would give, term for term (`Irow.expand`).
+- I2. Two segments of one variable cover disjoint ranges of thresholds. A threshold carries one polarity at most,
+  because `c1 [x>=k] + c2 ~[x>=k]` is `min(c1, c2)` plus the difference on one side, as the checker normalises it.
+- I3. Two adjacent segments of one variable with the same polarity and coefficient are one segment (maximal runs), so
+  a row has one representation and equality is structural.
+- I4. A segment knows its store variable, looked up once by name when the segment is made.
+
+A model row of `int_lin_le` over order-encoded variables is one segment per variable. A combination keeps runs as runs
+wherever both sides are uniform, and splits a segment only where a bound or the other row's segment ends.
+
+### 3. What each operation becomes
+
+- **Conversion** of a fetched row (`Propagator.pb_row`, a list) to segments is one pass over its terms with the
+  variable's signed coefficient, then the normal form. The fetch itself still builds the list (lib/core/prop/linear.ml
+  is not changed here).
+- **Combination** `ca * A + cb * B` merges the two rows variable by variable. For one variable it sweeps the boundaries
+  of both rows' segments. On each piece the positive mass P and the negative mass N are constant, so the piece keeps
+  `|P - N|` on the dominant side and the degree loses `min(P, N)` times the piece's length. This is `Learned.combine`'s
+  rule applied to a range at once.
+- **Reduction** (`round_to_one` and `division`) reads the frozen assignment by variable. Under the bounds `[lo, hi]` just
+  before the entry, a positive segment's rungs `k > hi` are falsified and the others are not, so a segment splits into
+  at most two pieces plus the pivot's rung. The weakened pieces leave the degree, the kept ones are divided (rounded
+  up), the degree is divided. The postcondition (pivot coefficient 1, slack 0) is computed per piece. When it fails, the
+  ladder lift of M2-L11 is tried on the expanded row exactly as today (`Ladder.lift`, a rare retry), and so are the
+  bits instantiation (D-0153) and the entry clauses of D-0328, whose rows are short.
+- **The slack, the criterion and the pivot** read each variable once. With `[lo, hi]` its bounds now and `H` its upper
+  bound at the end of the level below the conflict, a positive segment's falsified rungs are `k > hi`, those falsified
+  at the conflict level are `hi < k <= H`, and the rest count in the slack (the true slack, which `BAGUETTE_PB_ONLY`
+  forces). The entries that falsified them are the upper-bound moves of x at the conflict level, read back along the
+  variable's bound history from its current support. The criterion is `assertive_slack` as before. The asserting level
+  and the level set of the learned row are computed on its expansion, once per learned row, by the existing functions.
+- **An elimination is an ENTRY, not a rung.** The pivot entry is the most recent conflict-level entry that falsified a
+  rung of the working row and can be resolved on. Let `K` be its bound (the rung whose negation it made true) and `R` the
+  other rungs of that variable and side it falsified, which are weaker than `K`. First every rung of `R` is moved onto
+  `K` (the degree does not change, `K`'s coefficient grows by their sum). Then, if the entry has a reason, `K` is
+  eliminated once against the reduced reason, multiplied by `K`'s coefficient. A decision has no reason, so its step
+  is the move alone and `K` stays. The positions of the pivot entries strictly decrease, so the loop ends (at most one
+  step per trail entry).
+- **Why it is the same derivation, summed.** The list loop's r resolutions against the same reduced reason add
+  `a_1 R' + ... + a_r R'`, and its ladder steps add the ladder clauses at the coefficients the rungs had, so the batched
+  step derives the same row the list loop derives when it resolves the run without stopping in between. It can stop in
+  between, because the criterion is checked after every step; moving rungs onto `K` leaves the slack below the conflict
+  level unchanged and raises `K`'s coefficient, so a row the list loop stops on in the middle of a run is one the
+  batched step's row dominates. The rows therefore differ, and the search with them: this is a new search, measured as
+  one (section 5), not a speed-up claimed equal.
+- **What the proof writes** is what it wrote, over the .opb's literals. A move cites the ladder rows `L_w` of the
+  variable (`[x>=w] + ~[x>=w+1] >= 1`, the .opb's own rows, D-0028) at the prefix sums of the moved coefficients, one
+  `pol` with the resolution's terms. On a bits variable, which has no ladder rows, a move cites the ladder clause of
+  D-0328 for each moved rung (the `rup` line `Search.pb_entry_clause` writes, as today). The reduction writes its
+  weakenings as literal axioms and its division, as today. The derivation is built once, when the row is stated, from
+  a record of the steps (`Explanation.deferred`), so a run without proof does not build it.
+- **The learned row and its propagator.** The row leaves the analysis expanded (`Learned.t`), because the page, the
+  database (lib/core/retention.ml) and the instance builder take that. lib/core/prop/pb.ml already holds a learned row
+  by (variable, polarity) group with its thresholds sorted (the layout of D-0300, `grouped_quiet`, the watch of
+  D-0333), so its propagation reads groups already. Whether its pass should read segments too is measured after the
+  analysis (section 6).
+
+What is not changed: the default (no `BAGUETTE_PB_ONLY`) and the list loop under `BAGUETTE_PB_ONLY` without the switch,
+byte for byte. lib/core/search.ml is not touched.
