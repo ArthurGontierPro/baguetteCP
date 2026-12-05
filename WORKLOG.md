@@ -1030,7 +1030,7 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
   ensemble plus large, edge-finding finit 6 instances de plus mais ses objectifs sont plus souvent moins bons
   (records D-0321, D-0322).
 - L'analyse PB seule peut maintenant écrire les marches d'échelle d'une variable comme un seul terme entier, derrière
-  un réglage (record D-0337, fusionné le 2026-12-05 au soir, gate 198 en cours). Un conflit coûte 15 à 18 %
+  un réglage (record D-0337, fusionné le 2026-12-05 au soir, gate 198 vert). Un conflit coûte 15 à 18 %
   d'instructions en moins et costas 14 est résolu dans les deux modes. La règle écrite avant les runs ne l'adopte
   pourtant pas, parce qu'une instance de codes n'est pas vérifiée à temps. Cette instance a fait la même recherche
   avec le même nombre d'instructions par conflit, mais à un moment où le nœud exécutait moins d'instructions par
@@ -1104,6 +1104,10 @@ debug 377 of 377), scaling ok. Binary md5 368e79ff.
 Gate 197 (fresh clone `baguette-gate-20261205j`, main `40337c9d`, D-0323/D-0324 records and tools): `make check` green,
 the same binary (md5 368e79ff), artefacts byte-identical, both diff lanes equal (393 of 393, debug 377 of 377), scaling
 ok.
+Gate 198 (fresh clone `baguette-gate-20261205k`, main `1223411c`, D-0337 integer terms behind BAGUETTE_PB_TERMS=int):
+its first launch on `26b11ece` failed `make check` on the width lint (`~lo:mlo ~hi:mhi`, a segment of `Learned.Irow`, read
+as a wide domain), fixed in `1223411c`. Relaunched: `make check` green, the 318 test models' artefacts byte-identical to
+gate 197's binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 f690a85f.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
