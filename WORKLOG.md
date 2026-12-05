@@ -990,6 +990,12 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
   une nouvelle façon de refixer les valeurs après un saut (+9 réponses sans preuve, +2 avec), et des voisinages de
   15 conflits au lieu de 30 (+4 et +6, rien de perdu). Sur elitserien, de 1 à 3 optima sur 5 ; le reste de l'écart
   avec l'ancienne recherche (5 sur 5) vient de la boucle elle-même.
+- Ce qui remplit le tas aux arrêts sur la limite mémoire (record D-0334, fusionné, gate 196 en cours) : le modèle
+  lui-même (les instances de propagateurs, les enregistrements par variable, le modèle gardé pour vérifier la
+  solution), pas les contraintes apprises (au plus 2 %) ; 17 de ces 37 runs s'arrêtent même avant la recherche.
+  Nouveau défaut : avant d'arrêter un run sur la limite, un ramasse-miettes complet, et l'arrêt seulement si le tas
+  reste au-dessus (37 arrêts deviennent 25, +6 réponses, rien de perdu). Réduire le modèle en mémoire est une
+  question de conception, avec sept options chiffrées dans le record.
 - Les paramètres du ramasse-miettes d'OCaml, mesurés sur la nouvelle recherche : aucun réglage ne supprime un seul
   arrêt sur la limite mémoire, car ces arrêts viennent de ce qui reste vivant dans le tas ; les réglages actuels
   restent (record D-0326, fusionné, gate 193 vert). Ce qui remplit le tas au-delà de 8 Go reste à mesurer.
