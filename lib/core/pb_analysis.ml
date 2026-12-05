@@ -2900,6 +2900,21 @@ let more_than_a_clause (row : Learned.t) =
   let d = Learned.degree row in
   List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
 
+(* The learned rows of the single PB analysis (BAGUETTE_PB_ONLY) and those of them that say
+   more than a clause (a coefficient below the degree), counted always and printed at exit
+   under BAGUETTE_CDCL_STATS=1 as one `pb-rows:` line on stderr, for the campaigns
+   (D-0338): two increments and a scan of the row a learned row, where BAGUETTE_DIAG's
+   `genuine` costs a clock read a phase. *)
+let rows_learned = ref 0
+let rows_richer = ref 0
+
+let () =
+  match Sys.getenv_opt "BAGUETTE_CDCL_STATS" with
+  | Some ("1" | "on") ->
+      at_exit (fun () ->
+          Printf.eprintf "pb-rows: learned=%d richer=%d\n%!" !rows_learned !rows_richer)
+  | _ -> ()
+
 (* [analyse_core] with the diagnosis's counts around it. *)
 let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of ~name_of
     ~ladder_id ~break_ladder ~reduction ~criterion : result =
@@ -2975,6 +2990,9 @@ let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of 
       pd.pd_fb.(i) <- pd.pd_fb.(i) + 1;
       pd.pd_cpu_fallback <- pd.pd_cpu_fallback +. dt
   | Learned_row t ->
+      if pb_only = Some true then (
+        incr rows_learned;
+        if more_than_a_clause t.row then incr rows_richer);
       pd.pd_learned <- pd.pd_learned + 1;
       pd.pd_steps <- pd.pd_steps + t.steps;
       pd.pd_lifts <- (pd.pd_lifts + if t.ladder_rungs > 0 then 1 else 0);
