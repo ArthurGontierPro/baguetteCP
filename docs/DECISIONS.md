@@ -44535,9 +44535,9 @@ combinations of the search and the guide (outputs in `/cluster/arthur/baguette-r
 | of 5 | 5 (14 to 86 s) | 3 | 3 | 1 | 1 | 3 (110, 220, 383 s) |
 
 What the guide does there. On every one of the five the incumbent the free search finds early is optimal or close, and
-what is left is the proof of optimality. The neighbourhoods cannot improve it: across the 15 runs of lns2 and of the
-walk, 0 to 5 of 1 300 to 4 000 neighbourhoods improved, 97 to 99 % of them ended exhausted within a few conflicts, and
-the fraction sat at its floor of 0.10. lns2 still gives them as many conflicts as the free runs (8 735 against 9 772 on
+what is left is the proof of optimality. The neighbourhoods cannot improve it. Across the 15 runs with lns2 (dfs, `L`
+and `R`), 0 to 5 of 394 to 3 991 neighbourhoods improved, 92 to 99 % of them ended exhausted within a few conflicts, and
+the fraction ended at its floor of 0.10 (0.15 once). lns2 still gives them as many conflicts as the free runs (8 735 against 9 772 on
 handball12 under the loop), so the proof gets half the search, and every neighbourhood ends with a restart to level 0.
 Under the loop a neighbourhood ends sooner than under dfs (2 972 of them against 394 on handball12 in the same budget),
 so there are seven times as many of those restarts, and each one pays the descent again (the cost D-0328 section 5
