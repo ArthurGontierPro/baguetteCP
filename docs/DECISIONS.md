@@ -45853,3 +45853,136 @@ Left. The window share can only fall to 1/8, and on elitserien a share that reac
 improve nothing would give the proof the whole search (section 7). lns3's gate of 2 runs and floor of 1/8 are pilot
 constants from dfs, measured here only as a pair. lns3 without the walk was not measured on the loop. The merge needs a
 fresh-clone gate and, since two defaults change on purpose, a Challenge series.
+## D-0333  D-0328 section 4: a group-level watch for the learned PB rows (`BAGUETTE_PB_WAKE=watch`), and whether it becomes the wake of learned rows under `BAGUETTE_PB_ONLY`. The rule is written before the runs
+
+**Status**: DONE, not taken as the PB_ONLY wake (agent-pbwatch, branch `wave175-pbwatch`). Sections 1 to 5 were written before the campaign.
+The results and the decision are section 6.
+
+### 1. Why
+
+D-0328 section 4 measured where the single PB analysis loses its time. The learned PB rows are woken by every bound
+move of every variable they name, and the rows resolved from linear model rows carry whole ladder runs of one
+variable. `BAGUETTE_PB_WAKE=watch` (D-0328) watched the rows WITHOUT ladder groups only, with the condition "watched
+non-false coefficients reach degree + `cbound`", where `cbound` is the largest group of the ROW. On a row of long
+ladder runs that bound is a large part of the row, so the rows with groups kept the default wake, and on
+tpp_7_3_20_1 `Pb.grouped_quiet` and its binary searches were still half of the run.
+
+### 2. What is built (lib/core/prop/pb.ml, "WATCHED PROPAGATION of a learned row, by GROUP")
+
+- A GROUP is one (variable, polarity) run of the row, the run the D-0300 index keeps sorted by threshold. A row
+  without ladder groups is the case of one-term groups, so one rule replaces D-0328's term watch, and
+  `Learned.pb_instance` packs every learned row as `Pb.Learned_pb_watch` under the switch.
+- The row holds a REQUIREMENT on the weak end of some groups (positive: the terms with `k <= kp`, non-false iff
+  `hi >= kp`; negative: the terms with `k >= kn`, non-false iff `lo < kn`). The engine asks it only on their slots
+  (`watch_hi` or `watch_lo`, through D-0328's `Propagator.inst_watch_set`), and the advisor says yes iff a
+  requirement on the variable fails now: one index lookup, one domain read.
+- THE CONDITION is `sum of the amounts - the largest amount >= degree`. For any group g, the other groups then hold
+  at least the degree, so the slack is at least the non-false sum of g, which bounds every open effective
+  coefficient of g. It uses the largest WATCHED amount where D-0328 used the largest group of the row.
+- THE CHOICE after a run. (a) The requirements that hold are kept, then groups at their whole non-false amount round
+  the row, the last one at the shortest weak end that reaches the condition. (b) When the non-false terms cannot reach
+  it, every non-false term is required, then false terms latest falsified first until the condition holds or every
+  term is taken. A row whose sums may overflow requires every group whole, once.
+- A run of a row in (a) first makes the choice again, and skips the pass when (a) is reached (the condition says the
+  pass would do nothing). Otherwise the pass, then (b).
+- BAGUETTE_DEBUG checks every choice (`Pb.watch_ok`: the requirements hold, the amounts reach the condition, in (b) the
+  latest-first order), checks a skipped pass idle by its snapshot, and the engine's `sync_watch_set` and
+  `check_declined` do what they did for D-0328's watch. test/unit/test_pb.ml draws random rows over ladders of both
+  polarities and replays the engine's asks (only on watched slots), its pops and the pushes at the level a pop lands
+  on: when every ask of a call declined, a run of the bare row must change nothing. A mutation that drops the last
+  failing ask of a call, or the overcount the first version had in (b), fails it.
+- On the way: under BAGUETTE_DEBUG the check of the early-exit quiet check left a mismatched `max_open` for
+  `BAGUETTE_PB_WAKE=slack` (test_pb.ml's D-0300 check failed under BAGUETTE_DEBUG=1 on main). Fixed in its own commit,
+  debug only.
+- Tried and dropped: an incremental check of (a) that rereads only the variables an ask found failing, valid while
+  nothing was popped below the last check. The trail had been popped below it in two thirds of the checks, and it
+  saved 4 % of the instructions on QR48 and 0.4 % on tpp, for an argument about the engine's seed.
+
+### 3. Why I-P7 holds (the full argument is the module header's)
+
+In (a) every requirement was non-false at the row's last run, a requirement that fails was falsified by an entry the
+engine asked (yes) or by one already there at the last run (excluded), so a decline means every requirement holds and
+the condition, a property of the store alone, says the pass does nothing. In (b) a term falsified since the engine's
+seed point and not asked yes is an unrequired false term, and the latest-first order makes every required false term
+non-false again whenever such a term was popped and falsified again, so the decline is either at the seed point's
+fixpoint or under the condition.
+
+### 4. Checks before the campaign (binary `main-W7`, md5 `d3e2deae`, commit `66dc40f0`)
+
+- `dune runtest --root . --force -j 8` under `ulimit -v 4000000`: exit 0, 7 039 checks, peak RSS 180 MB.
+- Under `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch`: scripts/free_model_tests.sh 318 passed, 0 failed (the default
+  search, every proof verified, every printed solution checked); scripts/run_model_tests.sh 318 passed, 0 failed
+  (every proof verified, the no-proof runs identical, the order encoding, restarts, the SAT proof).
+- BAGUETTE_DEBUG runs under the two switches on QR48, tpp_7_3_20_1 and costas 14: section 6.
+- scripts/diff_lane.sh --tier all against bench/diff/reference: section 6 (the default does not use these paths).
+
+### 5. The campaign and its rule, written before the runs
+
+Arms, all on the free search (the CDCL loop, D-0330), binary `main-W7`: `A` = `BAGUETTE_PB_ONLY=on` (today's wake of
+learned rows), `Ab` = the same again (the noise), `W` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch`, `L` = the loop
+with clauses (no switch), as information. Instances: D-0328's probe set (every tenth line of
+bench/tuning/heldout.lst, 40 instances, `/scratch/arthur/cdcl/probe1/inst.lst`) and QR48 and costas 14 (tpp_7_3_20_1
+is in the probe set). 300 s, both modes (with proof, veripb 3.0.2 `d5644ca4` on every complete answer), the tools of
+bench/tuning/cdcl/ (mkjobs.py, launch.sh, job.sh, sched.sh, analyse.py), at most 20 runs at once.
+
+The rule. `W` becomes the wake of learned rows under `BAGUETTE_PB_ONLY` (and stays a switch otherwise) iff
+analyse.py, with `BASE=A FLOOR=Ab CANDS=W` and QR48, costas 14 and tpp_7_3_20_1 as controls, says `W` passes in both
+modes, that is none of: (i) net complete answers (verified with proof) below -|net(`Ab`)|; (ii) the time ratio's 95 %
+interval entirely above 1; (iii) the best-objective share on the instances neither completes below min(share(`Ab`),
+1 - share(`Ab`)); (iv) a control complete under `A` and `Ab` and not under `W`; (v) a rejected proof; AND the
+geometric mean of the time ratio `W`/`A` where both complete without proof is below 1. Every answer `W` loses
+against `A` and `Ab` is listed with its explanation. The change, if the rule says so, goes in its own commit (pb.ml:
+the wake when BAGUETTE_PB_WAKE is unset and BAGUETTE_PB_ONLY is on); its revert is that commit alone. The default
+solver (no BAGUETTE_PB_ONLY) does not change, so the diff lanes stay as they are.
+
+### 6. Results and decision (campaign `/scratch/arthur/cdcl/pbwatch1`, 336 of 336 runs, binary `main-W7` md5 `d3e2deae`)
+
+Checks of section 4. BAGUETTE_DEBUG under the two switches: QR48 UNSAT in 951 s, tpp_7_3_20_1 optimum proved in 1 683
+s, costas 14 stopped at 3 600 s, no check failed. scripts/diff_lane.sh --tier all: 393 of 393 runs equal the reference.
+
+Probes (one run each, no proof, instructions and wall time at a load of about 80; `T` is D-0328's term watch,
+binary `main-base` md5 `cfbeafaf`):
+
+| instance | A (default wake) | T (D-0328 watch) | W (this record) | L (loop with clauses) |
+|---|---|---|---|---|
+| QR48 | 89.7 G, 3 683 conflicts, 18.7 s | 72.7 G, 3 467, 20.8 s | 51.8 G, 3 395, 12.4 s | 32.8 G, 16 349, 9.2 s |
+| tpp_7_3_20_1 | 220.1 G, 2 891, 51.4 s | 323.0 G, 4 002, 82.6 s | 65.6 G, 1 823, 13.8 s | 36.4 G, 3 423, 8.8 s |
+| costas 14 (4 000 nodes) | 205 M per conflict | | 211 M per conflict | |
+
+The campaign (analyse.py, `BASE=A FLOOR=Ab CANDS=W`, tables in `/scratch/arthur/pbwatch/camp/analysis-A.txt`):
+
+| mode | arm | complete (verified) | gained / lost vs A | time ratio vs A, both complete | unfinished better / worse / equal (share) |
+|---|---|---|---|---|---|
+| no proof | Ab | 12 | +0 / -0 | 0.921 [0.819, 1.007] n=12 | 5 / 0 / 16 (0.619) |
+| no proof | W | 14 | +3 / -1 | 0.530 [0.302, 0.826] n=11 | 11 / 2 / 7 (0.725) |
+| no proof | L | 15 | +3 / -0 | 0.209 [0.077, 0.471] n=12 | 12 / 3 / 4 (0.737) |
+| proof | Ab | 11 (11) | +0 / -0 | 0.994 [0.896, 1.090] n=11 | 1 / 2 / 18 (0.476) |
+| proof | W | 14 (12) | +2 / -1 | 0.606 [0.336, 0.933] n=10 | 8 / 4 / 9 (0.595) |
+| proof | L | 15 (15) | +4 / -0 | 0.439 [0.264, 0.680] n=11 | 11 / 2 / 5 (0.750) |
+
+`A` completes 12 without proof and 11 with proof (all verified). No proof is rejected in any arm (49 verified). The two
+complete answers of `W` not counted as verified are compression_bin_10 and sdn-chain_d10n780-7 with proof, whose
+checks ran out of veripb's 3 600 s (exit 124, no verdict); `A` does not complete either, `L` completes both and its
+proofs verify in 96 s and 187 s. Propagator runs per conflict, median: `A` 14 199, `W` 2 851; conflicts in 300 s 1.29
+times `A`'s. `W` gains solbat sb_13_13_5_1, p1f 15 and (without proof) compression_bin_10.
+
+The rule. (i) net +2 and +1, (ii) the interval lies below 1 in both modes, (iii) shares 0.725 and 0.595 against the
+thresholds 0.381 and 0.476, (v) nothing rejected, the geometric mean is 0.530 below 1: all hold. (iv) FAILS: the
+control costas 14 is complete under `A` and `Ab` (a solution at 3 338 conflicts, 161 and 168 s) and not under `W`
+(4 954 conflicts without proof and 4 120 with proof in 300 s, no solution). The explanation is the search order: the
+deductions are the same, `W` queues the rows in another order and its tree does not meet a solution by 300 s, and at
+an equal node budget the two cost the same per conflict (205 and 211 M instructions), because on costas the watch's
+choice costs what `grouped_quiet` cost (each about 28 % of the run). `A` and `Ab` are the same search, so the noise
+arm cannot absorb a loss of search order.
+
+**Decision: by the rule written before the runs, `W` does not become the wake of learned rows under
+`BAGUETTE_PB_ONLY`.** It stays `BAGUETTE_PB_WAKE=watch`, a switch. Nothing to revert. Against the loop with clauses,
+for information: `W` is 2.01 times slower where both complete without proof ([1.08, 4.81], n=13) and 1.12 with proof
+([0.73, 1.63], n=11), completes 14 against 15, and `L` wins the unfinished instances (share of `W` 0.421 and 0.306,
+`/scratch/arthur/pbwatch/camp/analysis-L.txt`).
+
+What is left, in order of size. (1) The cost of the choice on rows of many groups (costas): the amounts of the kept
+requirements are recomputed by a binary search at each choice, and (b) reads every group; storing the amounts and
+choosing (b) less often are the next measurements. (2) The single PB analysis itself, about 200 M instructions per
+conflict on costas (D-0328 section 4: rows over integer terms). (3) The rule's control (iv) weighs one instance's
+search order as much as a bug; a later campaign of this wake should state the controls by what they test.
