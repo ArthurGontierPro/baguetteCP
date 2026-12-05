@@ -44448,3 +44448,56 @@ nb = max(|net(Xb, X)|, 1), so path (a') needs a net of at least 2.
   share. When neither wins, 30 stays and the stage ends.
 - A winner B goes to stage g3 on the 350 held-out instances, both modes, arms `X`, `Xb` and `XB`, g1's settings. B
   replaces 30 iff `XB` beats `X` in both modes, in its own commit.
+
+### 5. Campaign g1: the results, and the decision
+
+Campaign `/scratch/arthur/cdcl/lns-g1`, 3 500 runs from 2026-12-04 21:00 to 2026-12-05 09:22 UTC, binary md5 `7b63faae`
+(commit `60f04e97`), 12 runs at once until s1 ended at 02:16, then up to 30, on fataepyc-06 (load 64 to 107 at the runs'
+starts on 192 cores, at most 87 main and veripb processes of arthur's at a launch). Every run finished, veripb checked
+every complete answer of the proof mode, and none was rejected. One check ran out of its 3 600 s (`R` on mario easy_4,
+counted as not verified). Tables and run outputs without proofs in `/cluster/arthur/baguette-results/lns/g1/`.
+
+| | `L` | `Lb` | `O` | `R` | `RG` |
+|---|---|---|---|---|---|
+| complete, without proof | 76 | 76 | 81 | 77 | 85 |
+| complete and verified, with proof | 66 | 65 | 70 | 64 | 68 |
+| gained / lost against `L`, without proof | | 0 / 0 | 9 / 4 | 2 / 1 | 9 / 0 |
+| gained / lost against `L`, with proof | | 0 / 1 | 7 / 3 | 1 / 3 | 5 / 3 |
+| share against `L` where neither completes, without / with | | 0.493 / 0.507 | 0.274 / 0.284 | 0.536 / 0.518 | 0.500 / 0.504 |
+| time against `L` where both complete, without proof | | 0.995 [0.941, 1.046] | 0.935 [0.803, 1.096] | 0.991 [0.898, 1.088] | 0.929 [0.816, 1.051] |
+| time against `L`, with proof | | 0.995 [0.958, 1.035] | 1.010 [0.877, 1.165] | 1.076 [0.984, 1.181] | 0.976 [0.867, 1.103] |
+| neighbourhoods (improved), without proof | 194 926 (5 504) | 195 794 (5 483) | 0 | 182 763 (6 033) | 62 872 (3 524) |
+
+The noise (`Lb` against `L`): nb 0 without proof and 1 with, m 0.057 in both modes (threshold 0.557), stop floor 0.
+
+1. **The guide's question: NEUTRAL by the rule.** `L` against `O` has the share (0.726 and 0.716, that is 128 better and
+   30 worse without proof, 131 and 35 with) but a net of -5 and -4, below -nb. `O` against `L` has the net (+5, +4) but a
+   share of 0.274 and 0.284. On the loop lns2 trades complete answers for incumbents, as it did on dfs only in the other
+   direction (D-0307 measured +4 / +3 complete answers there). So the incumbent cost D-0330 stated is not lns2's doing.
+   Without the guide the loop's best objectives are far worse, and no arm here moves the share against `L` beyond the
+   noise. That cost is left to D-0329's strategies and to the jump itself.
+2. **The default: `RG` beats `L` in both modes**, by path (a'). Its net is +9 > 0 without proof and +2 > 1 with, its
+   share 0.500 and 0.504 is at least 0.443, both time intervals contain 1, it has no more stops, and no proof is
+   rejected. `R` does not beat `L` (net -2 with proof), nor does `O` (share). So lns3 with the walk becomes the default.
+3. Beside. `RG` beats `R` in both modes (net +8 and +4, share 0.472 and 0.475), so what `RG` gains over lns2 comes from
+   lns3's gate and decay. It opens a third of the neighbourhoods (62 872 against 182 763) and leaves those conflicts to
+   the free search, which is what completes answers. `RG` against `O` has the share 0.729 and 0.724 with a net of +4 and
+   -2, so the new default keeps the guide's incumbents and gets back most of the complete answers lns2 cost. lns3
+   without the walk was not measured. The walk alone against lns2 (`R` against `L`) is within the noise on both counts,
+   and it stays in the default because it is the reading of exhaustion that holds on the loop (section 1);
+   `BAGUETTE_LNS_REPLACE=off` removes it.
+
+The complete answers `RG` loses against `L` are three, all with proof and none without. mapping mesh2x2_mpeg (without
+proof `RG` completes at 292 s and `L` at 135 s, with proof `RG` passes 300 s), steelmillslab bench_13_0 (176 s against
+92 s without proof) and rect-euler british_isles (270 s against 69 s without proof, the optimum found at 3 s by both and
+its proof slower under `RG`). They are time losses near the limit where the gate holds back neighbourhoods that `L`
+opened from the first restart. No error, no rejected proof.
+
+A weakness of the rule, seen now. With nb = 0 without proof, path (a') let a net of +1 through (`R` against `L`). It
+does not change the decision, because `R` fails with proof and `RG`'s +9 is far above it, and section 4 floors nb at 1
+for g2 and g3.
+
+**Decision [AUTONOME]**: by decision 2 of section 3, the default becomes `BAGUETTE_OPT=lns3` with
+`BAGUETTE_LNS_REPLACE=on`, in its own commit, and the diff lanes are re-recorded in their own commit. lns3's two
+constants (the gate of 2 runs, the floor of 1/8) now hold as a pair measured on the loop, each one untuned there. To
+revert, revert those two commits. `BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off` gives the previous default's search.
