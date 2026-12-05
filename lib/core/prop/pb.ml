@@ -1879,6 +1879,16 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
    overflow ([wplain] false) every group is required whole, once: the advisor is then
    BAGUETTE_PB_WAKE=false's on the falsifying slots, (b) with every term taken.
 
+   A RUN OF A ROW IN (a) first makes the choice again; when (a) is reached the pass is not
+   made, since the condition says it would do nothing (RoundingSat's watched propagation
+   looks for new watches before it propagates). Otherwise the pass, then (b): a pass only
+   lowers the non-false amounts, so (a), out of reach before it, is out of reach after it.
+   Measured on the three probes of D-0333 (instructions, one run each, the same search):
+   QR48 -11 %, tpp_7_3_20_1 -3 %. An INCREMENTAL check of (a) that rereads only the
+   variables an ask found failing (valid while nothing was popped below the last check) was
+   tried and dropped: the trail had been popped below the last check in two thirds of the
+   runs, and it saved 4 % on QR48, 0.4 % on tpp, for an argument about the engine's seed.
+
    WHY I-P7 HOLDS, backtracks included. Let R be the row's last run and F the fixpoint the
    engine's current call seeded from: a prefix of the current trail where the row was at
    its own fixpoint, every trail entry above it asked in this call, by the seed or by the
@@ -2007,45 +2017,76 @@ let neg_start (c : int array) q b need =
   done;
   !lo
 
-(* The slots of the requirements, and the variables that have one: a variable's lower
-   slot [3 x + 1] comes before its upper one [3 x + 2], and [wvar] is ascending, so the
-   slots come out sorted and distinct, as the engine wants them. A new array only when the
-   set changed, so the engine's physical test skips its merge otherwise. *)
-let set_slots s =
+(* The variables a choice gave a requirement, collected by [choose] in [wbuf] (module
+   scratch, written before it is read by every choice), and their slots: a variable's
+   lower slot [3 x + 1] before its upper one [3 x + 2], the variables ascending ([wvar] is),
+   so the slots come out sorted and distinct, as the engine wants them. A new slot array
+   only when the set changed, so that the engine's physical test skips its merge. *)
+let wbuf = ref (Array.make 64 0)
+
+let wbuf_add k j =
+  if k >= Array.length !wbuf then (
+    let b = Array.make (2 * k) 0 in
+    Array.blit !wbuf 0 b 0 k;
+    wbuf := b);
+  !wbuf.(k) <- j
+
+(* [wbuf.(0 .. nvars - 1)] ascending, but for [(a)]'s round: [wbuf.(0 .. nk - 1)] ascending
+   (the kept ones), then the round's additions in round order from [start], so an ascending
+   run of variables [>= start] and one [< start]. Merged here, without a sort. *)
+let sorted_vars nvars ~nk ~start =
+  let b = !wbuf in
+  if nk = nvars then Array.sub b 0 nvars
+  else
+    let out = Array.make nvars 0 in
+    (* the additions sorted: their part below [start], then their part from it *)
+    let split = ref nk in
+    while !split < nvars && b.(!split) >= start do
+      incr split
+    done;
+    let add_at q =
+      if q < nvars - !split then b.(!split + q) else b.(nk + q - (nvars - !split))
+    in
+    let na = nvars - nk in
+    let i = ref 0 and q = ref 0 and o = ref 0 in
+    while !o < nvars do
+      if !q >= na || (!i < nk && b.(!i) < add_at !q) then (
+        out.(!o) <- b.(!i);
+        incr i)
+      else (
+        out.(!o) <- add_at !q;
+        incr q);
+      incr o
+    done;
+    out
+
+let set_slots s (vars : int array) =
   let w = s.wix in
-  let nv = Array.length w.wvar in
-  let nw = ref 0 and ns = ref 0 in
-  for j = 0 to nv - 1 do
-    let p = s.kp.(j) <> min_int and n = s.kn.(j) <> max_int in
-    if p || n then incr nw;
-    if p then incr ns;
-    if n then incr ns
-  done;
-  let vars = Array.make !nw 0 and slots = Array.make !ns 0 in
-  let a = ref 0 and b = ref 0 in
-  for j = 0 to nv - 1 do
-    let p = s.kp.(j) <> min_int and n = s.kn.(j) <> max_int in
-    if p || n then (
-      vars.(!a) <- j;
-      incr a);
-    let x = Var.of_int w.wvar.(j) in
-    if n then (
-      slots.(!b) <- Propagator.watch_lo x;
-      incr b);
-    if p then (
-      slots.(!b) <- Propagator.watch_hi x;
-      incr b)
-  done;
+  let ns = ref 0 in
+  Array.iter
+    (fun j ->
+      if s.kp.(j) <> min_int then incr ns;
+      if s.kn.(j) <> max_int then incr ns)
+    vars;
+  let slots = Array.make !ns 0 and b = ref 0 in
+  Array.iter
+    (fun j ->
+      let x = Var.of_int w.wvar.(j) in
+      if s.kn.(j) <> max_int then (
+        slots.(!b) <- Propagator.watch_lo x;
+        incr b);
+      if s.kp.(j) <> min_int then (
+        slots.(!b) <- Propagator.watch_hi x;
+        incr b))
+    vars;
   s.wvars <- vars;
   let old = s.wslots in
-  let same =
-    Array.length old = !ns
-    &&
-    let r = ref true in
-    Array.iteri (fun i x -> if x <> Array.unsafe_get old i then r := false) slots;
-    !r
-  in
-  if not same then s.wslots <- slots
+  let same = ref (Array.length old = !ns) and k = ref 0 in
+  while !same && !k < !ns do
+    if Array.unsafe_get old !k <> Array.unsafe_get slots !k then same := false;
+    incr k
+  done;
+  if not !same then s.wslots <- slots
 
 (* The postcondition of a choice, checked under BAGUETTE_DEBUG and by test_pb.ml: the
    variables listed are those with a requirement, each requirement names a threshold of its
@@ -2091,7 +2132,9 @@ let watch_ok s store =
         done
     | _ -> ());
     let has = s.kp.(j) <> min_int || s.kn.(j) <> max_int in
-    if has <> Array.exists (fun v -> v = j) s.wvars then ok := false
+    if has <> Array.exists (fun v -> v = j) s.wvars then ok := false;
+    if j > 0 && j < Array.length s.wvars && s.wvars.(j - 1) >= s.wvars.(j) then
+      ok := false
   done;
   !ok
   && (s.wcase = 3
@@ -2103,8 +2146,9 @@ let watch_ok s store =
 let check_watch s store =
   Debug.check "D-0333: the group watch meets its condition" (fun () -> watch_ok s store)
 
-(* THE CHOICE (the section above). *)
-let choose s store =
+(* THE CHOICE (the section above), (a): [true] when it reached the condition. When it did
+   not, the requirements are half made and [choose_b] must follow before any ask. *)
+let choose_a s store =
   let t = s.wrow and w = s.wix in
   let nv = Array.length w.wvar and c = w.wcum and kv = t.kv and wt = w.wterm in
   let degree = t.degree in
@@ -2114,26 +2158,36 @@ let choose s store =
     sum := !sum + a;
     if a > !mx then mx := a
   in
-  (* (a)'s kept requirements: those of the last (a) choice that hold *)
-  if s.wcase = 1 then
-    Array.iter
-      (fun j ->
-        let d = Store.get store (Var.of_int w.wvar.(j)) in
-        let p0 = w.wfirst.(2 * j)
-        and p1 = w.wfirst.((2 * j) + 1)
-        and p2 = w.wfirst.((2 * j) + 2) in
-        if s.kp.(j) <> min_int then
-          if d.Domain.hi >= s.kp.(j) then
-            take (c.(first_above t w p0 p1 s.kp.(j)) - c.(p0))
-          else s.kp.(j) <- min_int;
-        if s.kn.(j) <> max_int then
-          if d.Domain.lo < s.kn.(j) then
-            take (c.(p2) - c.(first_above t w p1 p2 (s.kn.(j) - 1)))
-          else s.kn.(j) <- max_int)
-      s.wvars
-  else (
-    Array.fill s.kp 0 nv min_int;
-    Array.fill s.kn 0 nv max_int);
+  (* (a)'s kept requirements: those of the last (a) choice that hold, listed in [wbuf]
+     (ascending, as [wvars] is). After (b), every requirement goes. *)
+  let nk = ref 0 and dropped = ref (s.wcase <> 1) in
+  let old = s.wvars in
+  for i = 0 to Array.length old - 1 do
+    let j = Array.unsafe_get old i in
+    if s.wcase = 1 then (
+      let d = Store.get store (Var.of_int w.wvar.(j)) in
+      let p0 = w.wfirst.(2 * j)
+      and p1 = w.wfirst.((2 * j) + 1)
+      and p2 = w.wfirst.((2 * j) + 2) in
+      if s.kp.(j) <> min_int then
+        if d.Domain.hi >= s.kp.(j) then take (c.(first_above t w p0 p1 s.kp.(j)) - c.(p0))
+        else (
+          s.kp.(j) <- min_int;
+          dropped := true);
+      if s.kn.(j) <> max_int then
+        if d.Domain.lo < s.kn.(j) then
+          take (c.(p2) - c.(first_above t w p1 p2 (s.kn.(j) - 1)))
+        else (
+          s.kn.(j) <- max_int;
+          dropped := true);
+      if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
+        wbuf_add !nk j;
+        incr nk))
+    else (
+      s.kp.(j) <- min_int;
+      s.kn.(j) <- max_int)
+  done;
+  let na = ref !nk in
   (* (a)'s round: each group without a requirement, at its whole non-false amount, the
      last one at the shortest weak end that reaches the condition. *)
   let j = ref s.wnext and cnt = ref 0 in
@@ -2143,6 +2197,7 @@ let choose s store =
     let p0 = w.wfirst.(2 * jj)
     and p1 = w.wfirst.((2 * jj) + 1)
     and p2 = w.wfirst.((2 * jj) + 2) in
+    let had = s.kp.(jj) <> min_int || s.kn.(jj) <> max_int in
     (if p1 > p0 && s.kp.(jj) = min_int then
        let q = first_above t w p0 p1 d.Domain.hi in
        let a = c.(q) - c.(p0) in
@@ -2167,80 +2222,105 @@ let choose s store =
          else (
            s.kn.(jj) <- kv.(wt.(q));
            take a));
+    if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then (
+      wbuf_add !na jj;
+      incr na);
     incr cnt;
     j := if jj + 1 = nv then 0 else jj + 1
   done;
   if enough () then (
     s.wcase <- 1;
+    let start = s.wnext in
     s.wnext <- !j;
-    s.whist <- None)
-  else (
-    (* (b): every group's whole non-false part, then false terms latest falsified first *)
-    sum := 0;
-    mx := 0;
-    let amt = Array.make (2 * nv) 0 in
-    let len = ref 0 in
-    if Array.length !hkey < 2 * nv then (
-      hkey := Array.make (2 * nv) 0;
-      hgrp := Array.make (2 * nv) 0);
-    let push k g =
-      hup k g !len;
-      incr len
-    in
-    (* group [g]'s requirement grows by [inc] *)
-    let grow g inc =
-      amt.(g) <- amt.(g) + inc;
-      sum := !sum + inc;
-      if amt.(g) > !mx then mx := amt.(g)
-    in
-    for jj = 0 to nv - 1 do
-      let x = Var.of_int w.wvar.(jj) in
-      let d = Store.get store x in
-      let p0 = w.wfirst.(2 * jj)
-      and p1 = w.wfirst.((2 * jj) + 1)
-      and p2 = w.wfirst.((2 * jj) + 2) in
-      let q = first_above t w p0 p1 d.Domain.hi in
-      s.kp.(jj) <- (if q > p0 then kv.(wt.(q - 1)) else min_int);
-      s.cp.(jj) <- s.kp.(jj);
-      amt.(2 * jj) <- c.(q) - c.(p0);
-      take amt.(2 * jj);
-      if q < p1 then push (Store.hi_below store x kv.(wt.(q))) (2 * jj);
-      let r = first_above t w p1 p2 d.Domain.lo in
-      s.kn.(jj) <- (if r < p2 then kv.(wt.(r)) else max_int);
-      s.cn.(jj) <- s.kn.(jj);
-      amt.((2 * jj) + 1) <- c.(p2) - c.(r);
-      take amt.((2 * jj) + 1);
-      if r > p1 then push (Store.lo_at_least store x kv.(wt.(r - 1))) ((2 * jj) + 1)
-    done;
-    while (not (enough ())) && !len > 0 do
-      let g = !hgrp.(0) in
-      decr len;
-      if !len > 0 then hdown !hkey.(!len) !hgrp.(!len) !len 0;
-      let jj = g / 2 in
-      let x = Var.of_int w.wvar.(jj) in
-      let p0 = w.wfirst.(2 * jj)
-      and p1 = w.wfirst.((2 * jj) + 1)
-      and p2 = w.wfirst.((2 * jj) + 2) in
-      if g land 1 = 0 then (
-        (* the next false positive term, just above the requirement *)
-        let e = if s.kp.(jj) = min_int then p0 else first_above t w p0 p1 s.kp.(jj) in
-        s.kp.(jj) <- kv.(wt.(e));
-        let e' = first_above t w e p1 s.kp.(jj) in
-        grow g (c.(e') - c.(e));
-        if e' < p1 then push (Store.hi_below store x kv.(wt.(e'))) g)
-      else
-        let e =
-          if s.kn.(jj) = max_int then p2 else first_above t w p1 p2 (s.kn.(jj) - 1)
-        in
-        s.kn.(jj) <- kv.(wt.(e - 1));
-        let e' = first_above t w p1 e (s.kn.(jj) - 1) in
-        grow g (c.(e) - c.(e'));
-        if e' > p1 then push (Store.lo_at_least store x kv.(wt.(e' - 1))) g
-    done;
-    s.wcase <- 2;
-    s.whist <- Some (Store.history store));
-  set_slots s;
+    s.whist <- None;
+    (* every requirement held and none was added: the same slots *)
+    if !dropped || !na > !nk then set_slots s (sorted_vars !na ~nk:!nk ~start);
+    if Debug.enabled then check_watch s store;
+    true)
+  else false
+
+(* (b): every group's whole non-false part, then false terms latest falsified first. *)
+let choose_b s store =
+  let t = s.wrow and w = s.wix in
+  let nv = Array.length w.wvar and c = w.wcum and kv = t.kv and wt = w.wterm in
+  let degree = t.degree in
+  let sum = ref 0 and mx = ref 0 in
+  let enough () = !sum - !mx >= degree in
+  let take a =
+    sum := !sum + a;
+    if a > !mx then mx := a
+  in
+  (let amt = Array.make (2 * nv) 0 in
+   let len = ref 0 in
+   if Array.length !hkey < 2 * nv then (
+     hkey := Array.make (2 * nv) 0;
+     hgrp := Array.make (2 * nv) 0);
+   let push k g =
+     hup k g !len;
+     incr len
+   in
+   (* group [g]'s requirement grows by [inc] *)
+   let grow g inc =
+     amt.(g) <- amt.(g) + inc;
+     sum := !sum + inc;
+     if amt.(g) > !mx then mx := amt.(g)
+   in
+   for jj = 0 to nv - 1 do
+     let x = Var.of_int w.wvar.(jj) in
+     let d = Store.get store x in
+     let p0 = w.wfirst.(2 * jj)
+     and p1 = w.wfirst.((2 * jj) + 1)
+     and p2 = w.wfirst.((2 * jj) + 2) in
+     let q = first_above t w p0 p1 d.Domain.hi in
+     s.kp.(jj) <- (if q > p0 then kv.(wt.(q - 1)) else min_int);
+     s.cp.(jj) <- s.kp.(jj);
+     amt.(2 * jj) <- c.(q) - c.(p0);
+     take amt.(2 * jj);
+     if q < p1 then push (Store.hi_below store x kv.(wt.(q))) (2 * jj);
+     let r = first_above t w p1 p2 d.Domain.lo in
+     s.kn.(jj) <- (if r < p2 then kv.(wt.(r)) else max_int);
+     s.cn.(jj) <- s.kn.(jj);
+     amt.((2 * jj) + 1) <- c.(p2) - c.(r);
+     take amt.((2 * jj) + 1);
+     if r > p1 then push (Store.lo_at_least store x kv.(wt.(r - 1))) ((2 * jj) + 1)
+   done;
+   while (not (enough ())) && !len > 0 do
+     let g = !hgrp.(0) in
+     decr len;
+     if !len > 0 then hdown !hkey.(!len) !hgrp.(!len) !len 0;
+     let jj = g / 2 in
+     let x = Var.of_int w.wvar.(jj) in
+     let p0 = w.wfirst.(2 * jj)
+     and p1 = w.wfirst.((2 * jj) + 1)
+     and p2 = w.wfirst.((2 * jj) + 2) in
+     if g land 1 = 0 then (
+       (* the next false positive term, just above the requirement *)
+       let e = if s.kp.(jj) = min_int then p0 else first_above t w p0 p1 s.kp.(jj) in
+       s.kp.(jj) <- kv.(wt.(e));
+       let e' = first_above t w e p1 s.kp.(jj) in
+       grow g (c.(e') - c.(e));
+       if e' < p1 then push (Store.hi_below store x kv.(wt.(e'))) g)
+     else
+       let e =
+         if s.kn.(jj) = max_int then p2 else first_above t w p1 p2 (s.kn.(jj) - 1)
+       in
+       s.kn.(jj) <- kv.(wt.(e - 1));
+       let e' = first_above t w p1 e (s.kn.(jj) - 1) in
+       grow g (c.(e) - c.(e'));
+       if e' > p1 then push (Store.lo_at_least store x kv.(wt.(e' - 1))) g
+   done;
+   s.wcase <- 2;
+   s.whist <- Some (Store.history store);
+   let m = ref 0 in
+   for jj = 0 to nv - 1 do
+     if s.kp.(jj) <> min_int || s.kn.(jj) <> max_int then (
+       wbuf_add !m jj;
+       incr m)
+   done;
+   set_slots s (Array.sub !wbuf 0 !m));
   if Debug.enabled then check_watch s store
+
+let choose s store = if not (choose_a s store) then choose_b s store
 
 (* Every group whole, once: the rows whose sums may overflow. *)
 let choose_whole s =
@@ -2250,12 +2330,36 @@ let choose_whole s =
     and p1 = w.wfirst.((2 * j) + 1)
     and p2 = w.wfirst.((2 * j) + 2) in
     s.kp.(j) <- (if p1 > p0 then t.kv.(w.wterm.(p1 - 1)) else min_int);
-    s.kn.(j) <- (if p2 > p1 then t.kv.(w.wterm.(p1)) else max_int)
+    s.kn.(j) <- (if p2 > p1 then t.kv.(w.wterm.(p1)) else max_int);
+    wbuf_add j j
   done;
   s.wcase <- 3;
-  set_slots s
+  set_slots s (Array.sub !wbuf 0 (Array.length w.wvar))
 
 (* After a run: the choice kept while it holds (the section above), else made again. *)
+(* Whether the choice still holds (the section above): (a) every requirement; (b) every
+   non-false cut, while the trail is the choice's. *)
+let still_holds s store =
+  let w = s.wix in
+  let hp, hn =
+    if s.wcase = 1 then (s.kp, s.kn)
+    else
+      match s.whist with
+      | Some h when Store.history_live h -> (s.cp, s.cn)
+      | Some _ | None -> ([||], [||])
+  in
+  let vs = s.wvars in
+  let ok = ref (Array.length hp > 0 || Array.length vs = 0) and i = ref 0 in
+  while !ok && !i < Array.length vs do
+    let j = Array.unsafe_get vs !i in
+    let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+    if d.Domain.hi < Array.unsafe_get hp j || d.Domain.lo >= Array.unsafe_get hn j then
+      ok := false;
+    incr i
+  done;
+  !ok
+
+(* After a run: the choice kept while it holds, else made again. *)
 let rewatch s store =
   if s.wcase = 0 then (
     let w = windex_of s.wrow in
@@ -2266,31 +2370,14 @@ let rewatch s store =
     s.cp <- Array.make nv min_int;
     s.cn <- Array.make nv max_int;
     if not w.wplain then choose_whole s else choose s store)
-  else if s.wcase = 3 then ()
-  else
-    let w = s.wix in
-    let holds =
-      match s.wcase with
-      | 1 ->
-          Array.for_all
-            (fun j ->
-              let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
-              d.Domain.hi >= Array.unsafe_get s.kp j
-              && d.Domain.lo < Array.unsafe_get s.kn j)
-            s.wvars
-      | _ -> (
-          match s.whist with
-          | Some h when Store.history_live h ->
-              Array.for_all
-                (fun j ->
-                  let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
-                  d.Domain.hi >= Array.unsafe_get s.cp j
-                  && d.Domain.lo < Array.unsafe_get s.cn j)
-                s.wvars
-          | Some _ | None -> false)
-    in
-    if not holds then choose s store
+  else if s.wcase <> 3 && not (still_holds s store) then choose s store
 
+(* A row whose last choice was (a) is first asked whether (a) can be chosen again, the
+   kept requirements first: if so the pass has nothing to do (the condition), and it is not
+   made -- RoundingSat's watched propagation, which looks for new watches before it
+   propagates. Otherwise the pass, and (b) after it (a pass only lowers non-false sums: (a)
+   failed before it and fails after). Under BAGUETTE_DEBUG the skipped pass is checked
+   idle by its snapshot. *)
 module Learned_pb_watch = struct
   type t = wstate
 
@@ -2299,9 +2386,26 @@ module Learned_pb_watch = struct
   let vars s = vars s.wrow
 
   let propagate s store =
-    let r = propagate s.wrow store in
-    rewatch s store;
-    r
+    if s.wcase = 1 && choose_a s store then (
+      Debug.check "D-0333: a row whose requirements meet the condition is idle" (fun () ->
+          let t = s.wrow in
+          let slack = snapshot store t (layout t) in
+          let ok =
+            slack >= 0
+            && (scratch.n_open = 0
+               || (slack >= scratch.max_open && scratch.max_open < max_int))
+          in
+          scratch.max_open <- max_int;
+          ok);
+      Propagator.Fixpoint)
+    else if s.wcase = 1 then (
+      let r = propagate s.wrow store in
+      choose_b s store;
+      r)
+    else
+      let r = propagate s.wrow store in
+      rewatch s store;
+      r
 end
 
 (* The advisor of a row packed as [Learned_pb_watch]: a change of [v] is wanted iff a

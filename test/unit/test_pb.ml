@@ -1075,7 +1075,7 @@ let test_wake_index_random () =
 (* ---------------------------------------------------------------------------
    D-0333: BAGUETTE_PB_WAKE=watch's GROUP watch ([Pb.watch_of], [Pb.watch_advisor],
    [Pb.Learned_pb_watch]). Random rows over ladders of both polarities (so groups of
-   several rungs, and one-term groups), random levels of one or two pushes, pops of one or
+   several rungs, and one-term groups), random levels of one to four pushes, pops of one or
    more levels, pushes at the level a pop lands on (a backjump's asserted literal), as the
    engine sees them: a push is asked only when its slot is watched ([watch_hi] for an
    upper-bound move, [watch_lo] for a lower one); a yes runs the row (then its own pushes
@@ -1209,7 +1209,9 @@ let test_group_watch_random () =
               Store.new_level store;
               let b = bounds () in
               push_one ();
-              if Random.State.bool rng then push_one ();
+              for _ = 1 to Random.State.int rng 4 do
+                push_one ()
+              done;
               conflict := not (call b))
           done
         with Baguette_core.Checked.Overflow _ -> ())
