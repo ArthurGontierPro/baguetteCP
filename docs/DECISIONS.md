@@ -44370,4 +44370,4 @@ The search does not depend on the collector, on the new binary too (`bench/gc/de
 modes, under `o=120`, `o=40`, `o=200`, `s=1M`, `s=4M`. All 80 runs end on their node limit, and stdout, the search's
 counters and, with proof, the md5 of the `.pbp` and `.opb` are equal across the five settings in 16 of 16 instance
 x mode pairs (`/cluster/arthur/baguette-results/gc/cdcl/determinism.txt`). Peak resident memory at the same node:
-`o=40` 0.53 to 0.94 of `o=120`, `o=200` 1.04 to 1.57.
+`o=40` 0.53 to 0.94 of `o=120`, `o=200` 1.02 to 1.57.
