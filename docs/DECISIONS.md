@@ -46577,3 +46577,72 @@ wherever both sides are uniform, and splits a segment only where a bound or the 
 
 What is not changed: the default (no `BAGUETTE_PB_ONLY`) and the list loop under `BAGUETTE_PB_ONLY` without the switch,
 byte for byte. lib/core/search.ml is not touched.
+
+### 4. What was built (commit `3a81dbe9`)
+
+- `Learned.Irow` (lib/core/learned.ml, at the foot): the segments, `of_raw` (a fetched row into normal form), `expand`,
+  `combine`, `move` (the step's move, and the compact ladder lift). test/unit/test_learned.ml draws 3 000 random
+  pairs of rows over three short ladders with both polarities, repeated literals, negative coefficients and `Eq`
+  atoms, and checks `expand (of_raw r)` against `make` (netted as `combine` nets it), `combine` against
+  `Learned.combine` on the expansions, `move` against `Learned.add_multiples` of its ladder rows, and the canonical
+  form I1 to I4.
+- `Pb_analysis.analyse_int` (lib/core/pb_analysis.ml, "THE INTEGER LOOP"): taken by `analyse` when
+  `BAGUETTE_PB_TERMS=int`, `BAGUETTE_PB_ONLY` is on, the criterion is `assertive_slack`, the reduction is
+  `round_to_one` or `division`, and the conflict is above level 0; otherwise `analyse_core`, unchanged. The reduction
+  over segments (`reduce_int`) and its ladder lift; a row with a bits term (the bits encoding, D-0153) is instantiated
+  and reduced by the list rule on its expansion, which `analyse_core`'s `prepare` now calls as `reduce_or_lift`
+  (factored out, the same calls in the same order). Under BAGUETTE_DEBUG every reduction over segments is compared
+  with `Reduce`'s on the expansion, every move with the sum of its ladder rows, every `Irow.combine` with
+  `Learned.combine`, the frozen bounds with the trail scan, and the stopping row with the list criterion.
+- lib/core/prop/pb.ml, the group watch of D-0333, case (b): under the same switch the false terms of a group are taken
+  a falsifying ENTRY at a time (the run of thresholds one bound move falsified, all at one trail position), so the
+  order stays latest first with ties. test/unit/test_pb.ml's random replay of the engine's asks (D-0333) passes with
+  and without the switch, and under BAGUETTE_DEBUG.
+
+Probes (release build `6742bddd` of `3a81dbe9`, `--no-proof`, 300 s, one run each, fataepyc-06 at a load of 120 on
+192 cores; instructions by `perf stat`):
+
+| instance | `W` (PB_ONLY + watch) | `I` (`W` + `BAGUETTE_PB_TERMS=int`) |
+|---|---|---|
+| qr48_f3 | UNSAT, 3 395 conflicts, 19 eliminations a conflict, 44.3 G | the same search (no run of rungs), 44.6 G |
+| tpp_7_3_20_1 | optimum, 2 211 conflicts, 38 a conflict, analysis 9.3 s, 66.3 G | optimum, 2 399 conflicts, 23 a conflict, analysis 5.4 s, 52.5 G |
+| costas 14 | (D-0333: no solution in 300 s, 205 M instructions a conflict) | a solution at 847 conflicts, 42 a conflict, 40 M instructions a conflict, 33.9 G |
+
+On costas 15 (40 s, `perf record`) the analysis is now 3 % of the run, and the watch's choice (`choose_a`,
+`choose_b`, `grouped_quiet`) about 30 %.
+
+### 5. The campaign and its rule, written before the runs
+
+Binary `main-I2` (md5 `6742bddd`, release build of `3a81dbe9`). Arms: `W` = `BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=watch`; `Wb` = the same again (the noise); `I` = `W` with `BAGUETTE_PB_TERMS=int`; `L` = no switch,
+the CDCL loop with clauses (information). Instances (`/scratch/arthur/cdcl/intterms/camp/`, md5s in `fzn.md5`): the
+80 held-out instances of every fifth line of bench/tuning/heldout.lst (they hold D-0333's 40, tpp_7_3_20_1 among
+them), the 22 codes instances of D-0315 and D-0323, qr48_f3 and costas 14; the controls are qr48_f3, costas 14 and
+tpp_7_3_20_1. 300 s, both modes, bench/tuning/cdcl/'s tools (job.sh: `--stats --max-heap-mb 8192`, each run in its
+own scope with `MemoryMax=32G`, veripb 3.0.2 `d5644ca4` on every complete answer for at most 3 600 s), at most 30
+runs at once with NODECAP 84, cores 0 to 83 of fataepyc-06.
+
+**The rule.** With analyse.py (`BASE=W FLOOR=Wb CANDS=I`) on the 104 instances, in EACH mode, a complete answer with
+proof counted only when VERIFIED, `I` is NOT WORSE than `W` iff none of:
+
+- (i) a proof REJECTED in any arm;
+- (ii) net complete answers of `I` against `W` below -|net(`Wb`)|;
+- (iii) the 95 % interval of the time ratio `I`/`W` where both complete lies entirely above 1;
+- (iv) the best-objective share of `I` on the optimisation instances neither completes below min(share(`Wb`),
+  1 - share(`Wb`));
+- (v) a codes instance complete under `W` and under `Wb` and not under `I`.
+
+`I` is BETTER iff, in at least one mode, net(`I`) > |net(`Wb`)| or the interval of the time ratio lies entirely
+below 1. If `I` is NOT WORSE in both modes and BETTER in one, `BAGUETTE_PB_TERMS=int` becomes the representation of
+the single PB analysis, that is the setting when `BAGUETTE_PB_ONLY` is on and `BAGUETTE_PB_TERMS` is unset, in its own
+commit. The solver's default (no `BAGUETTE_PB_ONLY`) does not change, so the differential lanes stay as they are.
+Revert: that commit alone. Otherwise the switch stays and section 6 lists what `I` measured and which point it missed.
+
+The controls are reported, with every complete answer `I` loses against both `W` and `Wb` and its explanation; a
+control is a veto only through (i) or when its loss reveals a bug. D-0333 section 6 found that a control lost by a
+different search order weighs as much as a bug in a veto, and both arms here are different searches by construction
+(section 3).
+
+**Beside the rule, for D-0328's question** (the single PB analysis becomes the default once it is not slower than the
+loop with clauses): `I` against `L` in both modes, complete answers, the time ratio and the share. This campaign has
+no floor arm for `L`, so it decides nothing there; it says whether a campaign with one is worth running.
