@@ -25,90 +25,90 @@ search bits/vars 1 vars
 search bitsrows/lines 2 lines
 search choices/groups 0 groups
 search limit.nodes 10001
-search limit.decisions 5067
-search limit.conflicts 4933
-search limit.learned 4921
-search limit.pb-learned 12
+search limit.decisions 5070
+search limit.conflicts 4930
+search limit.learned 4916
+search limit.pb-learned 6
 search limit.db 500
 search limit.maxdepth 43
 search limit.incumbent 79
-work limit.props 2977708
-work limit.eff 219482
-work limit.contra 4927
+work limit.props 3154749
+work limit.eff 233568
+work limit.contra 4924
 search limit.at node
 search limit.signal none
 search nodes/nodes 10001 nodes
-search decisions/decs 5067 decs
-search conflicts/nodes 4933 nodes
+search decisions/decs 5070 decs
+search conflicts/nodes 4930 nodes
 search maxdepth/levels 43 levels
 work exhausted/bool 0 bool 1 if
-search skipped/nodes 119 nodes
-search learned/cls 4921 cls
-work later/asks 168458 asks
-work cites/memos 91669 memos
+search skipped/nodes 123 nodes
+search learned/cls 4916 cls
+work later/asks 179162 asks
+work cites/memos 102685 memos
 search convertible/cls 0 cls
-search retention lbd(cap=500) lbd(cap=500): 4933 added, 4433 evicted, 500 swept, 0 live, 1743 duplicate, 4927 cited, 13 pinned
-search lbd 1:6,2:1,3:29,4:158,5:384,6:746,7:1001,8:1015,9:790,10:457,11:225,12:88,13:12,14:8,15:1
-search width 1:6,3:1,4:3,5:4,6:22,7:4,8:34,9:2,10:56,11:18,12:58,13:20,14:73,15:51,16:4569
+search retention lbd(cap=500) lbd(cap=500): 4922 added, 4422 evicted, 500 swept, 0 live, 1633 duplicate, 4916 cited, 50 pinned
+search lbd 1:6,2:1,3:28,4:142,5:382,6:708,7:1012,8:1083,9:801,10:469,11:188,12:62,13:27,14:5,15:2
+search width 1:6,3:1,4:3,5:5,6:15,7:3,8:21,9:5,10:41,11:21,12:58,13:22,14:69,15:42,16:4604
 search globals/units 6 units
 search glob-prune/prunes 76 prunes
 search glob-confl/confl 6 confl
-search cls-inst/inst 4915 inst
+search cls-inst/inst 4910 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 16198 prunes
-search pb-inst/inst 12 inst
+search cls-prune/prunes 17885 prunes
+search pb-inst/inst 6 inst
 search pb-inst-no/rows 0 rows
-search pb-prune/prunes 596 prunes
-search pb-confl/confl 13 confl
-search minimised/lits 4901 lits
-search i-s4-cross/lines 107690 lines
-search pb-tried/confl 4921 confl
-search pb-learned/rows 12 rows
-search pb-fallback/confl 4909 confl
+search pb-prune/prunes 99 prunes
+search pb-confl/confl 2 confl
+search minimised/lits 4730 lits
+search i-s4-cross/lines 111518 lines
+search pb-tried/confl 4916 confl
+search pb-learned/rows 6 rows
+search pb-fallback/confl 4910 confl
 search pb-why first fallback reason: no PB row for instance <unknown>
 work pb-whys/recd 64 recd 39 x
-search pb-steps/pivots 12 pivots
+search pb-steps/pivots 6 pivots
 search pb-convert/rows 0 rows
 search pb-stronger/rows 0 rows
-search pb-nondeg/rows 12 rows
-search pb-lifted/rows 12 rows
-search pb-rungs/rungs 135 rungs
-search lvl-cmp/confl 12 confl
+search pb-nondeg/rows 6 rows
+search pb-lifted/rows 6 rows
+search pb-rungs/rungs 68 rungs
+search lvl-cmp/confl 6 confl
 search lvl-same/confl 0 confl
-search lvl-narrow/confl 1 confl
+search lvl-narrow/confl 0 confl
 search lvl-wide/confl 0 confl
-search lvl-incomp/confl 11 confl
+search lvl-incomp/confl 6 confl
 search lvl-empty/confl 0 confl
-search lvl-assert/confl 0 confl
-search lvl-why first disagreement: closure {18,17,16,15,14,13,12,11,10,7,6,5,4,3,1} vs pb {18,16,15,13,12,11,7,6,5,4,3} (pb asserts at 13)
-work int_lin_le_reif/inst 329 inst 171.7 runs/node 9.73 eff/node
-work learned_clause/inst 4915 inst 66.4 runs/node 1.62 eff/node
-work int_lin_le/inst 82 inst 36.2 runs/node 3.35 eff/node
-work bool_clause/inst 329 inst 12.4 runs/node 5.20 eff/node
-work cumulative/inst 4 inst 10.2 runs/node 1.99 eff/node
-work learned_pb/inst 12 inst 0.9 runs/node 0.06 eff/node
-work props/runs 2977708 runs
-work eff/runs 219482 runs
-work contra/runs 4927 runs
-work passes/snaps 146185 snaps
-work deductions/chgs 85580 chgs
-work wakes/wakes 8772069 wakes
+search lvl-assert/confl 1 confl
+search lvl-why first disagreement: closure {29,28,25,24,23,22,21,16} vs pb {29,25,20,16,14,13,12,11,7,4,3} (pb asserts at 14)
+work int_lin_le_reif/inst 329 inst 179.2 runs/node 10.00 eff/node
+work learned_clause/inst 4910 inst 71.6 runs/node 1.79 eff/node
+work int_lin_le/inst 82 inst 40.1 runs/node 3.58 eff/node
+work bool_clause/inst 329 inst 13.8 runs/node 5.84 eff/node
+work cumulative/inst 4 inst 10.6 runs/node 2.13 eff/node
+work learned_pb/inst 6 inst 0.2 runs/node 0.01 eff/node
+work props/runs 3154749 runs
+work eff/runs 233568 runs
+work contra/runs 4924 runs
+work passes/snaps 263021 snaps
+work deductions/chgs 94762 chgs
+work wakes/wakes 9370050 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 33602 wakes
-work advised/wakes 2652175 wakes
-work seeded/runs 1276547 runs
-work skipped/slots 28283586 slots
-search rup/lines 300799 lines
-search pol/lines 4279163 lines
-search pol-tokens/tokens 57006389 tokens
-search pol-widest/tokens 609 tokens
+work vetoed/wakes 35946 wakes
+work advised/wakes 2761091 wakes
+work seeded/runs 1306450 runs
+work skipped/slots 28929202 slots
+search rup/lines 321536 lines
+search pol/lines 4776668 lines
+search pol-tokens/tokens 68637194 tokens
+search pol-widest/tokens 2305 tokens
 search atoms/atoms 44 atoms
 search atomlinks/lines 84 lines
 search bridges/lines 135 lines
 search boundlines/pairs 0 pairs
-search bitsprune/lines 4229 lines
-search bitsladder/lines 4229 lines
+search bitsprune/lines 5428 lines
+search bitsladder/lines 5428 lines
 search bitsrup/lines 0 lines
-search atoms/prune/atoms 0.010 atoms
+search atoms/prune/atoms 0.008 atoms
 opb 27b7a4d637df57619748e3120da8395bda6a9b9857e39f67aaa2491dda697371
-pbp a30263789b6066986f293712f3cb459b669871f05f6e2a10dfb00d6861ca8d89
+pbp 0b85c8276b49db6b3131b569a8fe5df7763e5b22c9a5cc29848e858365f00652

@@ -118,7 +118,7 @@ work bool2int/inst 81 inst 1.6 runs/node 0.80 eff/node
 work props/runs 1715706 runs
 work eff/runs 84704 runs
 work contra/runs 941 runs
-work passes/snaps 10679 snaps
+work passes/snaps 14243 snaps
 work deductions/chgs 2991 chgs
 work wakes/wakes 3209138 wakes
 work masked/wakes 0 wakes
