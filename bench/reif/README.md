@@ -14,28 +14,32 @@ records the rung literal itself, so the learned clauses change and the search ch
 D-0311's list only (24 instances chosen for their reified rows), where it verified more answers within the
 hour and lost one. This is the held-out measurement that decides it.
 
-**What runs.** One binary, the release build (`make release`) of the commit that holds this section, main
-`60bcc470` (D-0323's `--full-proof` in, and `BAGUETTE_PB_GATE=always` still the default: the gate's default was
-held back on 2026-12-04 because a guard of `bench/gap` loses its answer under `auto`). Three arms, settings of
-that one binary:
+**What runs** (rewritten on 2026-12-05 by agent-defaults2 for the new default, D-0330; the first version named the
+release build of main `60bcc470` and the search before the jump). One binary, `main-60d9cc2c.exe` (md5 60d9cc2c), the
+dune default build of `wave168-defaults` at `a3c1bb11`, whose code is main `1d9b2590`'s. It is the binary of gate 187
+and of the orchestrator's campaign s1, so these numbers sit in the context of theirs. Three arms, settings of that one
+binary, named in the shared campaign `dflt2` (D-0323 section 4) `L`, `Lb` and `R`:
 
 | arm | setting |
 |---|---|
-| `def` | nothing set: today's default (`BAGUETTE_REIF_ROWS=clauses`, `BAGUETTE_REIF_REASON=bound`, `BAGUETTE_PB_GATE=always`, `BAGUETTE_OPT=lns2`) |
-| `defb` | the same again, the noise floor |
-| `clr` | `BAGUETTE_REIF_REASON=rung` |
+| `def` (`L`) | nothing set: today's default (the CDCL loop of D-0330, `BAGUETTE_REIF_ROWS=clauses`, `BAGUETTE_REIF_REASON=bound`, `BAGUETTE_PB_GATE=always`, `BAGUETTE_PB_SLACK=level0`, `BAGUETTE_OPT=lns2`) |
+| `defb` (`Lb`) | the same again, the noise floor |
+| `clr` (`R`) | `BAGUETTE_REIF_REASON=rung` |
 
-Two sets, in one job list (`bench/tuning/pb/mkjobs_verdict.py`), so that the runs of one instance are
-adjacent, the arm order rotates by one per instance and the mode order alternates:
+One job list with D-0323's arms (`bench/tuning/pb/dflt2_mkjobs.py`), so that the runs of one instance are adjacent,
+the arm order rotates by one per instance and the mode order alternates. `clr` runs on:
 
-- the 219 held-out instances of `affected.lst`. On the other 181 the rung form is never used, so the three
-  arms are one program;
-- the 40 guards and the 6 codes instances of `bench/gap` (`guard.lst`, `codes.lst`).
+- the 219 held-out instances of `affected.lst` (files `/scratch/arthur/cdcl/fzn/heldout`, byte-identical to the
+  census's). On the other 181 the rung form is never used, so the three arms are one program;
+- the guards and codes of `bench/gap` (`guard.lst`, `codes.lst`) whose `.opb` the rung form changes, by
+  `census_gc.sh` on this binary: 18 of the 40 guards, none of the 6 codes. On the others `clr` is `def`'s program,
+  so (f) holds there by construction.
 
-Each run as D-0315's verdict (`bench/tuning/pb/job.sh`): 300 s, `--stats --max-heap-mb 8192`, its own scope
-with `MemoryMax=32G`, `--no-proof` (N) and with proof (P), veripb 3.0.2 on every complete answer for at most
-3 600 s with `MemoryMax=64G`, each proof deleted after its check (kept and the campaign stopped if REJECTED),
-at most 250 GB of proofs on disk at a time.
+Each run as D-0328's campaigns (`bench/tuning/cdcl/job.sh`): 300 s, `--stats --max-heap-mb 8192`, its own scope
+with `MemoryMax=32G`, `--no-proof` (N) and with proof (P), veripb 3.0.2 `d5644ca4` on every complete answer for at
+most 3 600 s with `MemoryMax=64G`, each proof deleted after its check (kept and the campaign stopped if REJECTED),
+at most 300 GB of proofs on disk at a time. At most 20 runs at once on fataepyc-06, cores 0 to 83, a run starting
+only while the node's solver and checker processes are under 84.
 
 **The rule.** D-0307's (section 3 there), as `bench/tuning/pb/README.md` copies it, with `clr` the candidate,
 `def` the base and `defb` the floor. In EACH mode, on the 219 held-out instances:
