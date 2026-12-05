@@ -907,7 +907,7 @@ Ce qui tourne (fusions par moi, chacune après un gate).
   suspect du recul des objectifs), la valeur retirée comme fait d'une raison, cumulative et ses raisons en PB, le
   filtre de l'analyse PB et les raisons des réifications, les paramètres du ramasse-miettes.
 - Une série Challenge sur fataepyc-04 (libre), avec et sans preuve, sur la nouvelle recherche (record D-0331).
-- La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 189 en cours) : sur les
+- La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
 - Cumulative (fusionné, gate 188 vert) : le raisonnement par edge-finding devient le défaut (17 réponses
@@ -950,6 +950,10 @@ Gate 188 (fresh clone `baguette-gate-20261205a`, main `4d513bad`, cumulative edg
 check` green; of the 318 test models' artefacts against gate 187's binary only `diffn_opt.pbp` differs (diffn goes
 through cumulative's relaxations: expected; its stdout and .opb are identical); both diff lanes equal the references
 re-recorded on the branch (393 of 393, debug 377 of 377); scaling ok. Binary md5 8d2a5187.
+Gate 189 (main `6faf95f4`, the removed-value merge) failed `make check` on formatting (a blank line the conflict
+resolution dropped in test_learn.ml), fixed in `086c3032`. Gate 190 (fresh clone `baguette-gate-20261205c`, main
+`086c3032`): `make check` green, the 318 test models' artefacts byte-identical to gate 188's binary, both diff lanes
+equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 cfbeafaf.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
