@@ -70,6 +70,7 @@ search kept/levels 5029 levels
 search activity/bumps 20508 bumps
 search opt-phase/decs 0 decs
 search opt-lns/nbhds 0 nbhds
+search opt-walk/walks 0 walks
 work int_lin_le/inst 98 inst 61.8 runs/node 19.02 eff/node
 work learned_pb/inst 117 inst 51.9 runs/node 0.42 eff/node
 work learned_clause/inst 883 inst 46.6 runs/node 0.23 eff/node

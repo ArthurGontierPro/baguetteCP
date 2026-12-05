@@ -71,6 +71,7 @@ search phases/vals 46492 vals
 search phase-used/decs 1181 decs
 search opt-phase/decs 0 decs
 search opt-lns/nbhds 0 nbhds
+search opt-walk/walks 0 walks
 work int_lin_ne/inst 819 inst 75.3 runs/node 6.29 eff/node
 work int_lin_le_reif/inst 272 inst 26.6 runs/node 7.18 eff/node
 work array_bool_and/inst 533 inst 25.9 runs/node 5.85 eff/node

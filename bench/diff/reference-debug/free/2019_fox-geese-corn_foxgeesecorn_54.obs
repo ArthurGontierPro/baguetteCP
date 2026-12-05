@@ -25,477 +25,399 @@ out corn = array1d(1..3, [0, 0, 0]);
 out ----------
 out trips = 3;
 out objective = 1129;
-out fox = array1d(1..3, [118, 0, 0]);
-out geese = array1d(1..3, [60, 5, 7]);
-out corn = array1d(1..3, [0, 0, 0]);
+out fox = array1d(1..3, [118, 118, 118]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 1]);
 out ----------
 out trips = 3;
 out objective = 1130;
-out fox = array1d(1..3, [118, 116, 113]);
-out geese = array1d(1..3, [60, 0, 7]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1131;
-out fox = array1d(1..3, [118, 116, 11]);
-out geese = array1d(1..3, [60, 0, 150]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1132;
-out fox = array1d(1..3, [118, 112, 10]);
-out geese = array1d(1..3, [60, 0, 150]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1133;
-out fox = array1d(1..3, [118, 115, 11]);
-out geese = array1d(1..3, [60, 0, 150]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1134;
-out fox = array1d(1..3, [118, 115, 14]);
-out geese = array1d(1..3, [60, 0, 146]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1135;
-out fox = array1d(1..3, [118, 115, 12]);
-out geese = array1d(1..3, [60, 0, 149]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1136;
-out fox = array1d(1..3, [118, 117, 12]);
-out geese = array1d(1..3, [60, 0, 150]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1137;
-out fox = array1d(1..3, [118, 117, 15]);
-out geese = array1d(1..3, [60, 4, 150]);
-out corn = array1d(1..3, [0, 0, 0]);
-out ----------
-out trips = 3;
-out objective = 1138;
-out fox = array1d(1..3, [118, 117, 7]);
-out geese = array1d(1..3, [60, 4, 150]);
-out corn = array1d(1..3, [0, 0, 19]);
-out ----------
-out trips = 3;
-out objective = 1139;
-out fox = array1d(1..3, [118, 117, 5]);
-out geese = array1d(1..3, [60, 4, 153]);
-out corn = array1d(1..3, [0, 0, 19]);
-out ----------
-out trips = 3;
-out objective = 1140;
-out fox = array1d(1..3, [118, 118, 5]);
-out geese = array1d(1..3, [60, 4, 153]);
-out corn = array1d(1..3, [0, 0, 20]);
-out ----------
-out trips = 3;
-out objective = 1141;
-out fox = array1d(1..3, [118, 118, 8]);
-out geese = array1d(1..3, [60, 4, 149]);
-out corn = array1d(1..3, [0, 0, 20]);
-out ----------
-out trips = 3;
-out objective = 1142;
-out fox = array1d(1..3, [118, 118, 9]);
-out geese = array1d(1..3, [60, 4, 149]);
-out corn = array1d(1..3, [0, 0, 18]);
-out ----------
-out trips = 3;
-out objective = 1143;
-out fox = array1d(1..3, [118, 118, 9]);
-out geese = array1d(1..3, [60, 4, 154]);
-out corn = array1d(1..3, [0, 0, 10]);
-out ----------
-out trips = 3;
-out objective = 1144;
-out fox = array1d(1..3, [118, 115, 9]);
-out geese = array1d(1..3, [60, 5, 154]);
-out corn = array1d(1..3, [0, 0, 10]);
+out fox = array1d(1..3, [118, 62, 13]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 118]);
 out ----------
 out trips = 3;
 out objective = 1145;
-out fox = array1d(1..3, [118, 115, 7]);
-out geese = array1d(1..3, [60, 5, 157]);
-out corn = array1d(1..3, [0, 0, 10]);
-out ----------
-out trips = 3;
-out objective = 1146;
-out fox = array1d(1..3, [118, 118, 8]);
-out geese = array1d(1..3, [60, 5, 157]);
-out corn = array1d(1..3, [0, 0, 10]);
-out ----------
-out trips = 3;
-out objective = 1147;
-out fox = array1d(1..3, [118, 118, 11]);
-out geese = array1d(1..3, [60, 5, 153]);
-out corn = array1d(1..3, [0, 0, 10]);
-out ----------
-out trips = 3;
-out objective = 1148;
-out fox = array1d(1..3, [118, 115, 11]);
-out geese = array1d(1..3, [60, 6, 153]);
-out corn = array1d(1..3, [0, 0, 10]);
-out ----------
-out trips = 3;
-out objective = 1149;
-out fox = array1d(1..3, [118, 115, 15]);
-out geese = array1d(1..3, [60, 6, 153]);
-out corn = array1d(1..3, [0, 0, 1]);
-out ----------
-out trips = 3;
-out objective = 1150;
-out fox = array1d(1..3, [118, 115, 13]);
-out geese = array1d(1..3, [60, 6, 156]);
-out corn = array1d(1..3, [0, 0, 1]);
-out ----------
-out trips = 3;
-out objective = 1151;
-out fox = array1d(1..3, [118, 115, 13]);
-out geese = array1d(1..3, [60, 6, 155]);
-out corn = array1d(1..3, [0, 0, 3]);
+out fox = array1d(1..3, [118, 62, 13]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1152;
-out fox = array1d(1..3, [118, 112, 13]);
-out geese = array1d(1..3, [60, 6, 154]);
-out corn = array1d(1..3, [0, 0, 3]);
-out ----------
-out trips = 3;
-out objective = 1153;
-out fox = array1d(1..3, [118, 110, 13]);
-out geese = array1d(1..3, [60, 6, 154]);
-out corn = array1d(1..3, [0, 0, 2]);
-out ----------
-out trips = 3;
-out objective = 1154;
-out fox = array1d(1..3, [118, 110, 11]);
-out geese = array1d(1..3, [60, 6, 157]);
-out corn = array1d(1..3, [0, 0, 2]);
-out ----------
-out trips = 3;
-out objective = 1155;
-out fox = array1d(1..3, [118, 110, 11]);
-out geese = array1d(1..3, [60, 10, 157]);
-out corn = array1d(1..3, [0, 0, 9]);
-out ----------
-out trips = 3;
-out objective = 1156;
-out fox = array1d(1..3, [118, 110, 11]);
-out geese = array1d(1..3, [60, 8, 157]);
-out corn = array1d(1..3, [0, 0, 6]);
-out ----------
-out trips = 3;
-out objective = 1157;
-out fox = array1d(1..3, [118, 110, 9]);
-out geese = array1d(1..3, [60, 8, 160]);
-out corn = array1d(1..3, [0, 0, 6]);
-out ----------
-out trips = 3;
-out objective = 1158;
-out fox = array1d(1..3, [118, 108, 9]);
-out geese = array1d(1..3, [60, 8, 160]);
-out corn = array1d(1..3, [0, 0, 5]);
+out fox = array1d(1..3, [118, 62, 14]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1159;
-out fox = array1d(1..3, [118, 108, 9]);
-out geese = array1d(1..3, [60, 8, 159]);
-out corn = array1d(1..3, [0, 0, 7]);
-out ----------
-out trips = 3;
-out objective = 1160;
-out fox = array1d(1..3, [118, 108, 12]);
-out geese = array1d(1..3, [60, 8, 155]);
-out corn = array1d(1..3, [0, 0, 7]);
-out ----------
-out trips = 3;
-out objective = 1161;
-out fox = array1d(1..3, [118, 106, 12]);
-out geese = array1d(1..3, [60, 8, 155]);
-out corn = array1d(1..3, [0, 0, 6]);
-out ----------
-out trips = 3;
-out objective = 1162;
-out fox = array1d(1..3, [116, 106, 12]);
-out geese = array1d(1..3, [60, 7, 155]);
-out corn = array1d(1..3, [0, 0, 6]);
-out ----------
-out trips = 3;
-out objective = 1163;
-out fox = array1d(1..3, [116, 106, 12]);
-out geese = array1d(1..3, [60, 5, 155]);
-out corn = array1d(1..3, [0, 0, 3]);
-out ----------
-out trips = 3;
-out objective = 1164;
-out fox = array1d(1..3, [116, 106, 12]);
-out geese = array1d(1..3, [60, 5, 154]);
-out corn = array1d(1..3, [2, 0, 3]);
-out ----------
-out trips = 3;
-out objective = 1165;
-out fox = array1d(1..3, [116, 106, 12]);
-out geese = array1d(1..3, [60, 5, 153]);
-out corn = array1d(1..3, [2, 1, 6]);
+out fox = array1d(1..3, [118, 62, 15]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1166;
-out fox = array1d(1..3, [116, 106, 10]);
-out geese = array1d(1..3, [60, 2, 153]);
-out corn = array1d(1..3, [2, 1, 6]);
-out ----------
-out trips = 3;
-out objective = 1169;
-out fox = array1d(1..3, [116, 106, 10]);
-out geese = array1d(1..3, [60, 2, 153]);
-out corn = array1d(1..3, [2, 0, 6]);
-out ----------
-out trips = 3;
-out objective = 1170;
-out fox = array1d(1..3, [114, 106, 10]);
-out geese = array1d(1..3, [60, 4, 153]);
-out corn = array1d(1..3, [2, 2, 13]);
-out ----------
-out trips = 3;
-out objective = 1171;
-out fox = array1d(1..3, [115, 106, 9]);
-out geese = array1d(1..3, [60, 4, 153]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1172;
-out fox = array1d(1..3, [115, 106, 12]);
-out geese = array1d(1..3, [60, 4, 149]);
-out corn = array1d(1..3, [2, 0, 13]);
+out fox = array1d(1..3, [118, 62, 16]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1173;
-out fox = array1d(1..3, [115, 106, 15]);
-out geese = array1d(1..3, [60, 8, 149]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1174;
-out fox = array1d(1..3, [115, 106, 13]);
-out geese = array1d(1..3, [60, 8, 152]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1175;
-out fox = array1d(1..3, [116, 106, 10]);
-out geese = array1d(1..3, [60, 7, 155]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1176;
-out fox = array1d(1..3, [116, 106, 13]);
-out geese = array1d(1..3, [60, 7, 151]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1177;
-out fox = array1d(1..3, [116, 106, 11]);
-out geese = array1d(1..3, [60, 7, 154]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1178;
-out fox = array1d(1..3, [116, 106, 104]);
-out geese = array1d(1..3, [60, 7, 24]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1179;
-out fox = array1d(1..3, [116, 106, 107]);
-out geese = array1d(1..3, [60, 7, 20]);
-out corn = array1d(1..3, [2, 0, 13]);
+out fox = array1d(1..3, [118, 62, 17]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1180;
-out fox = array1d(1..3, [116, 106, 105]);
-out geese = array1d(1..3, [60, 7, 23]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1181;
-out fox = array1d(1..3, [116, 106, 108]);
-out geese = array1d(1..3, [60, 7, 19]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1182;
-out fox = array1d(1..3, [116, 106, 106]);
-out geese = array1d(1..3, [60, 7, 22]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1183;
-out fox = array1d(1..3, [116, 106, 104]);
-out geese = array1d(1..3, [60, 7, 25]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1184;
-out fox = array1d(1..3, [116, 106, 107]);
-out geese = array1d(1..3, [60, 7, 21]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1185;
-out fox = array1d(1..3, [116, 106, 105]);
-out geese = array1d(1..3, [60, 7, 24]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1186;
-out fox = array1d(1..3, [116, 106, 108]);
-out geese = array1d(1..3, [60, 7, 20]);
-out corn = array1d(1..3, [2, 0, 13]);
+out fox = array1d(1..3, [118, 62, 18]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1187;
-out fox = array1d(1..3, [116, 106, 106]);
-out geese = array1d(1..3, [60, 7, 23]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1188;
-out fox = array1d(1..3, [116, 106, 104]);
-out geese = array1d(1..3, [60, 7, 26]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1189;
-out fox = array1d(1..3, [116, 106, 107]);
-out geese = array1d(1..3, [60, 7, 22]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1190;
-out fox = array1d(1..3, [116, 106, 105]);
-out geese = array1d(1..3, [60, 7, 25]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1191;
-out fox = array1d(1..3, [116, 106, 108]);
-out geese = array1d(1..3, [60, 7, 21]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1192;
-out fox = array1d(1..3, [116, 106, 106]);
-out geese = array1d(1..3, [60, 7, 24]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1193;
-out fox = array1d(1..3, [116, 106, 104]);
-out geese = array1d(1..3, [60, 7, 27]);
-out corn = array1d(1..3, [2, 0, 13]);
+out fox = array1d(1..3, [118, 62, 19]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1194;
-out fox = array1d(1..3, [116, 106, 107]);
-out geese = array1d(1..3, [60, 7, 23]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1195;
-out fox = array1d(1..3, [116, 106, 105]);
-out geese = array1d(1..3, [60, 7, 26]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1196;
-out fox = array1d(1..3, [116, 106, 108]);
-out geese = array1d(1..3, [60, 7, 22]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1197;
-out fox = array1d(1..3, [116, 106, 106]);
-out geese = array1d(1..3, [60, 7, 25]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1198;
-out fox = array1d(1..3, [116, 106, 104]);
-out geese = array1d(1..3, [60, 7, 28]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1199;
-out fox = array1d(1..3, [116, 106, 107]);
-out geese = array1d(1..3, [60, 7, 24]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1200;
-out fox = array1d(1..3, [116, 106, 105]);
-out geese = array1d(1..3, [60, 7, 27]);
-out corn = array1d(1..3, [2, 0, 13]);
+out fox = array1d(1..3, [118, 62, 20]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1201;
-out fox = array1d(1..3, [116, 106, 108]);
-out geese = array1d(1..3, [60, 7, 23]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1202;
-out fox = array1d(1..3, [116, 106, 106]);
-out geese = array1d(1..3, [60, 7, 26]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1203;
-out fox = array1d(1..3, [116, 106, 104]);
-out geese = array1d(1..3, [60, 7, 29]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1204;
-out fox = array1d(1..3, [116, 106, 107]);
-out geese = array1d(1..3, [60, 7, 25]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1205;
-out fox = array1d(1..3, [116, 106, 105]);
-out geese = array1d(1..3, [60, 7, 28]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1206;
-out fox = array1d(1..3, [116, 106, 108]);
-out geese = array1d(1..3, [60, 7, 24]);
-out corn = array1d(1..3, [2, 0, 13]);
-out ----------
-out trips = 3;
-out objective = 1207;
-out fox = array1d(1..3, [116, 106, 106]);
-out geese = array1d(1..3, [60, 7, 27]);
-out corn = array1d(1..3, [2, 0, 13]);
+out fox = array1d(1..3, [118, 62, 21]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
 out objective = 1208;
-out fox = array1d(1..3, [116, 106, 104]);
-out geese = array1d(1..3, [60, 7, 30]);
-out corn = array1d(1..3, [2, 0, 13]);
+out fox = array1d(1..3, [118, 62, 22]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
 out ----------
 out trips = 3;
-out objective = 1209;
-out fox = array1d(1..3, [116, 106, 107]);
-out geese = array1d(1..3, [60, 7, 26]);
-out corn = array1d(1..3, [2, 0, 13]);
+out objective = 1215;
+out fox = array1d(1..3, [118, 62, 23]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1216;
+out fox = array1d(1..3, [118, 62, 24]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 121]);
+out ----------
+out trips = 3;
+out objective = 1217;
+out fox = array1d(1..3, [118, 62, 25]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 119]);
+out ----------
+out trips = 3;
+out objective = 1218;
+out fox = array1d(1..3, [118, 62, 26]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 117]);
+out ----------
+out trips = 3;
+out objective = 1219;
+out fox = array1d(1..3, [118, 62, 24]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 122]);
+out ----------
+out trips = 3;
+out objective = 1220;
+out fox = array1d(1..3, [118, 62, 25]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 120]);
+out ----------
+out trips = 3;
+out objective = 1221;
+out fox = array1d(1..3, [118, 62, 26]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 118]);
+out ----------
+out trips = 3;
+out objective = 1222;
+out fox = array1d(1..3, [118, 62, 24]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1223;
+out fox = array1d(1..3, [118, 62, 25]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 121]);
+out ----------
+out trips = 3;
+out objective = 1224;
+out fox = array1d(1..3, [118, 62, 26]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 119]);
+out ----------
+out trips = 3;
+out objective = 1225;
+out fox = array1d(1..3, [118, 62, 27]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 117]);
+out ----------
+out trips = 3;
+out objective = 1226;
+out fox = array1d(1..3, [118, 62, 25]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 122]);
+out ----------
+out trips = 3;
+out objective = 1227;
+out fox = array1d(1..3, [118, 62, 26]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 120]);
+out ----------
+out trips = 3;
+out objective = 1228;
+out fox = array1d(1..3, [118, 62, 27]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 118]);
+out ----------
+out trips = 3;
+out objective = 1229;
+out fox = array1d(1..3, [118, 62, 25]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1230;
+out fox = array1d(1..3, [118, 62, 26]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 121]);
+out ----------
+out trips = 3;
+out objective = 1231;
+out fox = array1d(1..3, [118, 62, 27]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 119]);
+out ----------
+out trips = 3;
+out objective = 1232;
+out fox = array1d(1..3, [118, 62, 28]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 117]);
+out ----------
+out trips = 3;
+out objective = 1233;
+out fox = array1d(1..3, [118, 62, 26]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 122]);
+out ----------
+out trips = 3;
+out objective = 1234;
+out fox = array1d(1..3, [118, 62, 27]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 120]);
+out ----------
+out trips = 3;
+out objective = 1235;
+out fox = array1d(1..3, [118, 62, 28]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 118]);
+out ----------
+out trips = 3;
+out objective = 1236;
+out fox = array1d(1..3, [118, 62, 26]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1237;
+out fox = array1d(1..3, [118, 62, 27]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 121]);
+out ----------
+out trips = 3;
+out objective = 1238;
+out fox = array1d(1..3, [118, 62, 28]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 119]);
+out ----------
+out trips = 3;
+out objective = 1239;
+out fox = array1d(1..3, [118, 62, 29]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 117]);
+out ----------
+out trips = 3;
+out objective = 1240;
+out fox = array1d(1..3, [118, 62, 27]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 122]);
+out ----------
+out trips = 3;
+out objective = 1241;
+out fox = array1d(1..3, [118, 62, 28]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 120]);
+out ----------
+out trips = 3;
+out objective = 1242;
+out fox = array1d(1..3, [118, 62, 29]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 118]);
+out ----------
+out trips = 3;
+out objective = 1243;
+out fox = array1d(1..3, [118, 62, 27]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1244;
+out fox = array1d(1..3, [118, 62, 28]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 121]);
+out ----------
+out trips = 3;
+out objective = 1245;
+out fox = array1d(1..3, [118, 62, 29]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 119]);
+out ----------
+out trips = 3;
+out objective = 1246;
+out fox = array1d(1..3, [118, 62, 30]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 117]);
+out ----------
+out trips = 3;
+out objective = 1247;
+out fox = array1d(1..3, [118, 62, 28]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 122]);
+out ----------
+out trips = 3;
+out objective = 1248;
+out fox = array1d(1..3, [118, 62, 29]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 120]);
+out ----------
+out trips = 3;
+out objective = 1249;
+out fox = array1d(1..3, [118, 62, 30]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 118]);
+out ----------
+out trips = 3;
+out objective = 1250;
+out fox = array1d(1..3, [118, 62, 28]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1251;
+out fox = array1d(1..3, [118, 62, 29]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 121]);
+out ----------
+out trips = 3;
+out objective = 1252;
+out fox = array1d(1..3, [118, 62, 30]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 119]);
+out ----------
+out trips = 3;
+out objective = 1253;
+out fox = array1d(1..3, [118, 62, 31]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 117]);
+out ----------
+out trips = 3;
+out objective = 1254;
+out fox = array1d(1..3, [118, 62, 29]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 122]);
+out ----------
+out trips = 3;
+out objective = 1255;
+out fox = array1d(1..3, [118, 62, 30]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 120]);
+out ----------
+out trips = 3;
+out objective = 1256;
+out fox = array1d(1..3, [118, 62, 31]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 118]);
+out ----------
+out trips = 3;
+out objective = 1257;
+out fox = array1d(1..3, [118, 62, 29]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1258;
+out fox = array1d(1..3, [118, 62, 30]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 121]);
+out ----------
+out trips = 3;
+out objective = 1259;
+out fox = array1d(1..3, [118, 62, 31]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 119]);
+out ----------
+out trips = 3;
+out objective = 1271;
+out fox = array1d(1..3, [118, 62, 31]);
+out geese = array1d(1..3, [60, 5, 5]);
+out corn = array1d(1..3, [0, 0, 123]);
+out ----------
+out trips = 3;
+out objective = 1612;
+out fox = array1d(1..3, [118, 62, 31]);
+out geese = array1d(1..3, [60, 5, 147]);
+out corn = array1d(1..3, [0, 0, 0]);
+out ----------
+out trips = 3;
+out objective = 1674;
+out fox = array1d(1..3, [118, 62, 62]);
+out geese = array1d(1..3, [60, 5, 116]);
+out corn = array1d(1..3, [0, 0, 0]);
+out ----------
+out trips = 3;
+out objective = 1677;
+out fox = array1d(1..3, [118, 61, 61]);
+out geese = array1d(1..3, [60, 5, 116]);
+out corn = array1d(1..3, [0, 0, 1]);
+out ----------
+out trips = 3;
+out objective = 1679;
+out fox = array1d(1..3, [118, 61, 61]);
+out geese = array1d(1..3, [60, 5, 117]);
+out corn = array1d(1..3, [0, 0, 0]);
+out ----------
+out trips = 3;
+out objective = 1684;
+out fox = array1d(1..3, [118, 61, 61]);
+out geese = array1d(1..3, [60, 4, 117]);
+out corn = array1d(1..3, [0, 0, 0]);
+out ----------
+out trips = 3;
+out objective = 1687;
+out fox = array1d(1..3, [118, 60, 60]);
+out geese = array1d(1..3, [60, 4, 117]);
+out corn = array1d(1..3, [0, 0, 1]);
+out ----------
+out trips = 3;
+out objective = 1689;
+out fox = array1d(1..3, [118, 60, 60]);
+out geese = array1d(1..3, [60, 4, 118]);
+out corn = array1d(1..3, [0, 0, 0]);
+out ----------
+out trips = 3;
+out objective = 1694;
+out fox = array1d(1..3, [118, 60, 60]);
+out geese = array1d(1..3, [60, 3, 118]);
+out corn = array1d(1..3, [0, 0, 0]);
 out ----------
 search ladder/cls 24 cls
 search opb/lines 869 lines
@@ -506,51 +428,51 @@ search bitsrows/lines 94 lines
 search choices/groups 0 groups
 search limit.nodes 1501
 search limit.decisions 1500
-search limit.conflicts 237
-search limit.learned 237
-search limit.pb-learned 6
-search limit.db 243
+search limit.conflicts 479
+search limit.learned 479
+search limit.pb-learned 0
+search limit.db 479
 search limit.maxdepth 54
-search limit.incumbent 1209
-work limit.props 216379
-work limit.eff 46712
-work limit.contra 154
+search limit.incumbent 1694
+work limit.props 335085
+work limit.eff 70043
+work limit.contra 409
 search limit.at node
 search limit.signal none
 search nodes/nodes 1501 nodes
 search decisions/decs 1500 decs
-search conflicts/nodes 237 nodes
+search conflicts/nodes 479 nodes
 search maxdepth/levels 54 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
-search learned/cls 237 cls
-work later/asks 165441 asks
+search learned/cls 479 cls
+work later/asks 277495 asks
 work cites/memos 0 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 243 added, 0 evicted, 243 swept, 0 live, 0 duplicate, 160 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:83,2:2,3:64,4:30,5:15,6:6,7:4,8:13,9:9,10:3,11:2,12:5,13:1
-search width 1:83,2:1,3:2,4:1,5:3,6:8,7:14,8:52,9:2,10:1,11:5,12:2,14:26,15:5,16:32
-search globals/units 83 units
-search glob-prune/prunes 83 prunes
-search glob-confl/confl 83 confl
-search cls-inst/inst 154 inst
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 479 added, 0 evicted, 479 swept, 0 live, 0 duplicate, 409 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:70,2:2,3:64,4:57,5:206,6:27,7:6,8:5,9:42
+search width 1:70,2:1,3:2,5:52,6:2,7:13,8:50,9:2,10:110,11:2,12:3,13:46,14:42,15:42,16:42
+search globals/units 70 units
+search glob-prune/prunes 70 prunes
+search glob-confl/confl 70 confl
+search cls-inst/inst 409 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 212 prunes
-search pb-inst/inst 6 inst
+search cls-prune/prunes 708 prunes
+search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 0 lits
-search i-s4-cross/lines 1025 lines
-search pb-tried/confl 237 confl
-search pb-learned/rows 6 rows
-search pb-fallback/confl 231 confl
+search i-s4-cross/lines 3318 lines
+search pb-tried/confl 479 confl
+search pb-learned/rows 0 rows
+search pb-fallback/confl 479 confl
 search pb-why first fallback reason: no PB row for instance int_lin_le_reif
 work pb-whys/recd 64 recd 37 x
-search pb-steps/pivots 12 pivots
+search pb-steps/pivots 0 pivots
 search pb-convert/rows 0 rows
 search pb-stronger/rows 0 rows
-search pb-nondeg/rows 6 rows
+search pb-nondeg/rows 0 rows
 search pb-lifted/rows 0 rows
 search pb-rungs/rungs 0 rungs
 search lvl-cmp/confl 0 confl
@@ -560,47 +482,47 @@ search lvl-wide/confl 0 confl
 search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-search restarts/runs 1 runs
+search restarts/runs 3 runs
 search unexplored/nodes 0 nodes
 search kept/levels 0 levels
-search activity/bumps 1876 bumps
-search phases/vals 22581 vals
-search phase-used/decs 869 decs
-search opt-phase/decs 862 decs
-search opt-lns/nbhds 46 nbhds
-work int_lin_le_reif/inst 70 inst 66.6 runs/node 13.00 eff/node
-work int_eq_reif/inst 69 inst 32.5 runs/node 7.16 eff/node
-work int_lin_le/inst 29 inst 14.7 runs/node 4.83 eff/node
-work bool_clause/inst 78 inst 9.9 runs/node 1.92 eff/node
-work array_bool_and/inst 140 inst 7.9 runs/node 2.26 eff/node
-work learned_clause/inst 154 inst 4.7 runs/node 0.14 eff/node
-work learned_pb/inst 6 inst 3.3 runs/node 0.00 eff/node
-work int_ne_reif/inst 16 inst 2.1 runs/node 0.85 eff/node
-work bool2int/inst 9 inst 1.1 runs/node 0.56 eff/node
-work array_int_element/inst 3 inst 0.8 runs/node 0.26 eff/node
-work int_le_reif/inst 6 inst 0.5 runs/node 0.13 eff/node
-work props/runs 216379 runs
-work eff/runs 46712 runs
-work contra/runs 154 runs
-work passes/snaps 11519 snaps
-work deductions/chgs 521 chgs
-work wakes/wakes 298211 wakes
-work masked/wakes 18 wakes
-work vetoed/wakes 9056 wakes
-work advised/wakes 25025 wakes
-work seeded/runs 35390 runs
-work skipped/slots 887640 slots
-search rup/lines 11709 lines
-search pol/lines 49591 lines
-search pol-tokens/tokens 517141 tokens
+search activity/bumps 4648 bumps
+search phases/vals 28328 vals
+search phase-used/decs 958 decs
+search opt-phase/decs 949 decs
+search opt-lns/nbhds 0 nbhds
+search opt-walk/walks 0 walks
+work int_lin_le_reif/inst 70 inst 93.3 runs/node 20.97 eff/node
+work int_eq_reif/inst 69 inst 47.1 runs/node 10.91 eff/node
+work learned_clause/inst 409 inst 36.0 runs/node 0.47 eff/node
+work int_lin_le/inst 29 inst 20.0 runs/node 7.19 eff/node
+work bool_clause/inst 78 inst 13.0 runs/node 2.51 eff/node
+work array_bool_and/inst 140 inst 8.7 runs/node 2.45 eff/node
+work int_ne_reif/inst 16 inst 2.3 runs/node 1.00 eff/node
+work bool2int/inst 9 inst 1.5 runs/node 0.75 eff/node
+work array_int_element/inst 3 inst 0.9 runs/node 0.31 eff/node
+work int_le_reif/inst 6 inst 0.4 runs/node 0.11 eff/node
+work props/runs 335085 runs
+work eff/runs 70043 runs
+work contra/runs 409 runs
+work passes/snaps 12461 snaps
+work deductions/chgs 567 chgs
+work wakes/wakes 558588 wakes
+work masked/wakes 20 wakes
+work vetoed/wakes 14789 wakes
+work advised/wakes 111630 wakes
+work seeded/runs 40795 runs
+work skipped/slots 1084245 slots
+search rup/lines 14968 lines
+search pol/lines 76555 lines
+search pol-tokens/tokens 810617 tokens
 search pol-widest/tokens 22 tokens
-search atoms/atoms 4932 atoms
-search atomlinks/lines 9494 lines
-search bridges/lines 158 lines
+search atoms/atoms 6044 atoms
+search atomlinks/lines 11734 lines
+search bridges/lines 157 lines
 search boundlines/pairs 6 pairs
-search bitsprune/lines 39944 lines
-search bitsladder/lines 377 lines
+search bitsprune/lines 64739 lines
+search bitsladder/lines 503 lines
 search bitsrup/lines 9 lines
-search atoms/prune/atoms 0.123 atoms
+search atoms/prune/atoms 0.093 atoms
 opb c3a7f67439f10555398cf44bff80debd17ea45bfa77143bf6faf23ce08e7141d
-pbp f2f67e4cdb86afecb2e46a010e56b2c0899215665685c7548283a27dfb077488
+pbp 37168d14a3c0e33adad0dbc964da7d3e729cb2b44e2d281ac11903adaf61c607

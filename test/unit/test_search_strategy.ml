@@ -1419,10 +1419,173 @@ let test_guide_stale_pick () =
       Store.backtrack store);
   G.unit := saved
 
+(* lns3's two rules on when a window opens (D-0320), driven by hand on a guide of four
+   variables with [unit] 10, so a window of luby(w) is 10 * luby(w) conflicts, and a
+   neighbourhood 3 (the budget set by hand: lns3's own is [unit] * 3 / 20, D-0320 s8). The GATE holds the first window until two Luby runs in a row have not
+   improved the incumbent, and is gone once a window has opened. The DECAY halves the share of
+   the next window after a window in which no neighbourhood improved, down to 1/8, saves up a
+   share too small for one neighbourhood, and doubles the share after a window that improved.
+   lns2 opens a window at the first Luby restart with an incumbent and keeps its share at 1. *)
+let test_guide_lns3_windows () =
+  let module G = Baguette_core.Guide in
+  let saved = !G.unit and saved_budget = !G.budget_override in
+  G.unit := 10;
+  G.budget_override := Some 3;
+  let asn = List.init 4 (fun i -> (Var.of_int i, 1)) in
+  (* the open window's neighbourhoods each spend their budget, none improves *)
+  let drain g =
+    let k = ref 0 in
+    while G.active g && !k < 1000 do
+      incr k;
+      if G.on_conflict g then G.on_restart g ~luby:false
+    done
+  in
+  let weight g w = contains (G.diag_line g) (Printf.sprintf "weight=%s " w) in
+  let g = G.create G.Lns3 4 in
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3: no incumbent, no window" (not (G.active g));
+  G.on_solution g asn;
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: no window after a run that improved" (not (G.active g));
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: none after one run without improvement" (not (G.active g));
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: a window after two runs without improvement" (G.active g);
+  drain g;
+  check "D-0320 lns3 decay: a window without improvement halves the share"
+    (weight g "0.500");
+  G.on_solution g asn;
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 gate: gone once a window has opened, after a run that improved"
+    (G.active g);
+  drain g;
+  check "D-0320 lns3 decay: halved again" (weight g "0.250");
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 decay: 2.5 conflicts are saved up, no window" (not (G.active g));
+  G.on_restart g ~luby:true;
+  check "D-0320 lns3 decay: 2.5 + 5 conflicts open a window" (G.active g);
+  drain g;
+  G.on_restart g ~luby:true;
+  drain g;
+  check "D-0320 lns3 decay: the share stops at 1/8" (weight g "0.125");
+  let k = ref 0 in
+  while (not (G.active g)) && !k < 64 do
+    incr k;
+    G.on_restart g ~luby:true
+  done;
+  G.on_solution g asn;
+  check "D-0320 lns3: the improving neighbourhood ends at its next conflict"
+    (G.on_conflict g);
+  G.on_restart g ~luby:false;
+  drain g;
+  check "D-0320 lns3 decay: a window that improved doubles the share"
+    (weight g "0.250" && G.n_improved g = 1);
+  let g2 = G.create G.Lns2 4 in
+  G.on_solution g2 asn;
+  G.on_restart g2 ~luby:true;
+  check "D-0320 lns2: a window at the first Luby restart with an incumbent" (G.active g2);
+  drain g2;
+  check "D-0320 lns2: the share stays 1" (weight g2 "1.000");
+  G.budget_override := saved_budget;
+  check "D-0320 s8: lns3's budget is 15 conflicts, lns2's 30, at the default unit"
+    (!G.budget_override <> None
+    ||
+    (G.unit := 100;
+     let r = G.budget_of G.Lns3 = 15 && G.budget_of G.Lns2 = 30 in
+     r));
+  G.unit := saved
+
+(* BAGUETTE_LNS_REPLACE (D-0320), driven by hand on a guide of six 0/1 variables: the
+   prefix is placed, the free part takes a decision, then the CDCL loop's jump back to
+   level 1 is played. With the switch on, the walk decides the open prefix literals again
+   and the neighbourhood goes on; a second jump whose asserted literal falsifies a prefix
+   literal is read as the neighbourhood exhausted. With it off, the first jump already is. *)
+let test_guide_replace () =
+  let module G = Baguette_core.Guide in
+  let n = 6 in
+  let why = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
+  let saved_unit = !G.unit and saved_replace = !G.replace in
+  G.unit := 10;
+  let run replace =
+    G.replace := replace;
+    let store =
+      Store.create
+        ~names:(Array.init n (Printf.sprintf "r%d"))
+        ~domains:(Array.make n (Domain.make 0 1))
+    in
+    let g = G.create G.Lns2 n in
+    G.on_solution g (List.init n (fun i -> (Var.of_int i, 1)));
+    G.on_restart g ~luby:true;
+    let node = ref 0 in
+    let ask () =
+      incr node;
+      G.pick g store ~node:!node
+    in
+    (* the placement: every pick decided at a new level *)
+    let rec place acc =
+      match ask () with
+      | Some (v, s) ->
+          Store.new_level store;
+          ignore (Store.fix store v s why);
+          place (v :: acc)
+      | None -> List.rev acc
+    in
+    let prefix = place [] in
+    let free = List.find (fun v -> not (List.mem v prefix)) (List.init n Var.of_int) in
+    let jump_to_1 () =
+      while Store.level store > 1 do
+        Store.backtrack store
+      done
+    in
+    (* the free part: one decision, then a conflict whose clause asserts at level 1 *)
+    Store.new_level store;
+    ignore (Store.fix store free 0 why);
+    ignore (ask ());
+    jump_to_1 ();
+    (g, store, prefix, ask, jump_to_1)
+  in
+  (* off: the jump is read as the neighbourhood exhausted *)
+  let g, _, prefix, ask, _ = run false in
+  check
+    (Printf.sprintf "D-0320 replace: the prefix fixes three of six (%d)"
+       (List.length prefix))
+    (List.length prefix = 3);
+  check "D-0320 replace off: after the jump the order is asked, no prefix" (ask () = None);
+  check "D-0320 replace off: the jump ends the neighbourhood" (G.on_conflict g);
+  G.on_restart g ~luby:false;
+  check "D-0320 replace off: read as exhausted" (G.n_exhausted g = 1);
+  (* on: the walk decides the prefix again *)
+  let g, store, prefix, ask, jump_to_1 = run true in
+  let p = Array.of_list prefix in
+  check "D-0320 replace on: the walk decides the second prefix literal again"
+    (ask () = Some (p.(1), 1));
+  Store.new_level store;
+  ignore (Store.fix store p.(1) 1 why);
+  check "D-0320 replace on: then the third" (ask () = Some (p.(2), 1));
+  Store.new_level store;
+  ignore (Store.fix store p.(2) 1 why);
+  check "D-0320 replace on: then the free part" (ask () = None);
+  check "D-0320 replace on: the neighbourhood goes on" (not (G.on_conflict g));
+  (* a second jump, whose asserted literal is the third prefix variable the other way *)
+  jump_to_1 ();
+  ignore (Store.fix store p.(2) 0 why);
+  check "D-0320 replace on: the walk decides the second literal again"
+    (ask () = Some (p.(1), 1));
+  Store.new_level store;
+  ignore (Store.fix store p.(1) 1 why);
+  check "D-0320 replace on: the false third literal ends the walk" (ask () = None);
+  check "D-0320 replace on: the neighbourhood ends at its next conflict" (G.on_conflict g);
+  G.on_restart g ~luby:false;
+  check "D-0320 replace on: read as exhausted" (G.n_exhausted g = 1);
+  G.unit := saved_unit;
+  G.replace := saved_replace
+
 let test_opt_guide () =
-  check "D-0312: BAGUETTE_OPT is lns2 unless set"
+  check "D-0320: BAGUETTE_OPT is lns3 unless set"
     (Sys.getenv_opt "BAGUETTE_OPT" <> None
-    || Search.default_config.Search.opt = Baguette_core.Guide.Lns2);
+    || Search.default_config.Search.opt = Baguette_core.Guide.Lns3);
+  check "D-0320: BAGUETTE_LNS_REPLACE is on unless set"
+    (Sys.getenv_opt "BAGUETTE_LNS_REPLACE" <> None || !Baguette_core.Guide.replace);
   check "D-0312: BAGUETTE_OPT=off names the search without the guide"
     (Baguette_core.Guide.mode_of_string "off" = Some Baguette_core.Guide.Off);
   let dir = Filename.temp_file "baguette_opt" "" in
@@ -1430,6 +1593,9 @@ let test_opt_guide () =
   Sys.mkdir dir 0o700;
   let saved_unit = !Baguette_core.Guide.unit in
   Baguette_core.Guide.unit := 2;
+  (* the arms named ...r run with BAGUETTE_LNS_REPLACE on (D-0320) *)
+  let saved_replace = !Baguette_core.Guide.replace in
+  let replaced mname = String.length mname = 5 && mname.[4] = 'r' in
   let free m =
     {
       Search.default_config with
@@ -1452,6 +1618,7 @@ let test_opt_guide () =
       List.iter
         (fun (mname, m) ->
           let tag = Printf.sprintf "%s_%s" name mname in
+          Baguette_core.Guide.replace := replaced mname;
           let r = solve_with dir tag src (free m) in
           check
             (Printf.sprintf "D-0303 %s %s: same optimum (%s)" name mname r.answer)
@@ -1518,8 +1685,12 @@ let test_opt_guide () =
           ("phase", Baguette_core.Guide.Phase);
           ("lns", Baguette_core.Guide.Lns);
           ("lns2", Baguette_core.Guide.Lns2);
+          ("lns3", Baguette_core.Guide.Lns3);
+          ("lns2r", Baguette_core.Guide.Lns2);
+          ("lns3r", Baguette_core.Guide.Lns3);
         ])
     [ ("knap", knap_src, "OPT 17"); ("assign", assign_src, "OPT 11") ];
+  Baguette_core.Guide.replace := saved_replace;
   (* Neighbourhoods of every size from one conflict up, on three models, under lns: each
      run answers as the guide off does and verifies. (The stale pick of D-0303 section 4
      does not occur on models this small; [test_guide_stale_pick] drives it by hand.) *)
@@ -1536,14 +1707,22 @@ let test_opt_guide () =
           in
           List.iter
             (fun (mname, m) ->
+              Baguette_core.Guide.replace := replaced mname;
               let r =
                 solve_with dir (Printf.sprintf "%s_u%d_%s" name u mname) src (free m)
               in
+              Baguette_core.Guide.replace := saved_replace;
               check
                 (Printf.sprintf "D-0303 %s %s unit %d: %s as off, %s" name mname u
                    r.answer r.verdict)
                 (r.answer = off.answer && contains r.verdict "VERIFIED" && r.live = 0))
-            [ ("lns", Baguette_core.Guide.Lns); ("lns2", Baguette_core.Guide.Lns2) ])
+            [
+              ("lns", Baguette_core.Guide.Lns);
+              ("lns2", Baguette_core.Guide.Lns2);
+              ("lns3", Baguette_core.Guide.Lns3);
+              ("lns2r", Baguette_core.Guide.Lns2);
+              ("lns3r", Baguette_core.Guide.Lns3);
+            ])
         [ ("knap", knap_src); ("assign", assign_src); ("queens6opt", queens ~opt:true 6) ])
     [ 1; 3; 5 ];
   Baguette_core.Guide.unit := saved_unit;
@@ -1587,6 +1766,8 @@ let test_opt_guide () =
 let () =
   print_endline "";
   test_guide_stale_pick ();
+  test_guide_lns3_windows ();
+  test_guide_replace ();
   test_opt_guide ();
   test_probe ();
   test_probe_budget ();
