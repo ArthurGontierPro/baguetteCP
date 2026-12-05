@@ -1047,12 +1047,14 @@ module Fact_tbl = Hashtbl.Make (struct
         x.value = y.value && x.decl = y.decl && String.equal x.name y.name
     | At_most x, At_most y ->
         x.value = y.value && x.decl = y.decl && String.equal x.name y.name
-    | At_least _, At_most _ | At_most _, At_least _ -> false
+    | Differs x, Differs y -> x.value = y.value && String.equal x.name y.name
+    | (At_least _ | At_most _ | Differs _), _ -> false
 
   let hash (f : t) =
     match f with
     | At_least { name; value; decl } -> Hashtbl.hash (0, name, value, decl)
     | At_most { name; value; decl } -> Hashtbl.hash (1, name, value, decl)
+    | Differs { name; value } -> Hashtbl.hash (2, name, value, 0)
 end)
 
 type fact_acc = { seen : unit Fact_tbl.t; mutable rev : Reason.fact list }
@@ -1081,6 +1083,13 @@ let add_facts seed fs =
       add_to acc fs;
       acc_facts acc
 
+(* The facts of the entry that removed [v]. NOT the hole itself `var <> v` under
+   BAGUETTE_HOLE_FACTS (D-0325), unlike table, regular, inverse, member and circuit: this
+   module's derivations are `pol`s that add the hole's OWN line ([hole_line], the
+   remover's explanation, and [index_hole_clause]), whose result holds the remover's facts,
+   so a tail stating `var <> v` instead is not RUP against them (veripb refused
+   java-routing trip_6_2 under `values`). Citing the value literal here needs those
+   summands to cite its definition instead, which is not built. *)
 let remover_facts h ~var v =
   match remover_at h ~var v with None -> [] | Some e -> Reason.facts e.Store.reason
 
@@ -1187,7 +1196,8 @@ let conflict_facts t fr =
   let dlo = Domain.lo fr.di and dhi = Domain.hi fr.di in
   let puncher_facts bp =
     match index_hole_puncher t fr bp with
-    | Some e when not (at_root_at fr.h e.Store.pos) -> Reason.facts e.Store.reason
+    | Some e when not (at_root_at fr.h e.Store.pos) ->
+        Reason.facts e.Store.reason (* not `idx <> bp`: see [remover_facts] (D-0325) *)
     | Some _ | None -> []
   in
   let of_pos p =

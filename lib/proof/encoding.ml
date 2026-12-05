@@ -556,6 +556,10 @@ type t = {
   mutable ladder_clauses : int;
   mutable widest : (string * int * int) option; (* name, lo, hi *)
   mutable direct_values : int;
+  hole_atoms : (string * int * int, unit) Hashtbl.t;
+      (* The value and interval literals [ensure_hole_atom] defined on demand
+         (BAGUETTE_HOLE_FACTS, D-0325), keyed (x, a, b): [a = b] is [x_eq_a]. Empty while
+         the switch is at [bounds]. *)
   mutable at_start : (Writer.t -> unit) list;
       (* [at_start_proof]'s callbacks, newest first; [start_proof] runs them oldest first
          at its end. *)
@@ -676,6 +680,7 @@ let create config =
     n_aux = 0;
     at_start = [];
     direct_wanted = Names.create 16;
+    hole_atoms = Hashtbl.create 16;
     alo = Hashtbl.create 16;
     ladder_clauses = 0;
     widest = None;
@@ -2389,6 +2394,90 @@ let ensure_direct t w x =
       done;
       v.direct <- Some d;
       d
+
+(* ---------------------------------------------------------------------------
+   A removed value's literal, defined on demand (BAGUETTE_HOLE_FACTS, D-0325)
+   ---------------------------------------------------------------------------
+
+   Under the switch a reason may state `x <> v` ([Reason.Differs]), and a trace line or
+   a learned clause then names [x_eq_v]. This defines that ONE literal the first time it
+   is named, with the three lines [ensure_direct] writes per value, in the same order and
+   under the same witnesses:
+
+       ~x_eq_v \/ x_ge_v          ~x_eq_v \/ ~x_ge_(v+1)          x_eq_v \/ ~x_ge_v \/ x_ge_(v+1)
+
+   at level 0 ([Writer.with_level]), so that no backtrack deletes a definition a later
+   line will cite. A variable whose full direct encoding [start_proof] wrote already has
+   the literal and gets nothing. Order variables only: a bits variable has no ladder in
+   the .opb, and [Reason.cite_hole] keeps its holes folded. Never deleted, as the full
+   direct encoding is not.
+
+   [hole_atom_lit] is the literal [x_eq_a] for [a = b]. The interval variant ([a < b],
+   [x_in_a_b]) has the same three lines with the rungs [a] and [b + 1].
+
+   [~run:true] (an interval literal that stands for a RUN of value literals in a learned
+   clause, lib/core/learn.ml's [to_intervals]) also writes, once per (x, a, b), the
+   lemmas that tie it to its values both ways, each a `rup` against the definitions and
+   the ladder:
+
+       ~x_eq_v \/ x_in_a_b   (v = a..b)          ~x_in_a_b \/ x_eq_a \/ ... \/ x_eq_b
+
+   The first make the restated clause RUP wherever the value clause was (a line citing
+   `x <> v` fires from ~x_in_a_b), the second lets [Clause.Value_clause] state a false
+   run literal as its holes. Their cost is b - a + 2 lines, b - a + 1 being the number of
+   value literals the run replaced. A window literal ([~x_in_a_b] in the clause, from two
+   bounds) needs only the definition. *)
+let hole_atom_lit x a b = if a = b then Lit.eq x a else Lit.within x a b
+
+let rec ensure_hole_atom ?(run = false) t w x a b =
+  let v = find t x in
+  (match v.repr with
+  | Bits _ ->
+      invalid_arg
+        (Printf.sprintf
+           "Encoding.ensure_hole_atom: `%s` is on the bits encoding (D-0325: its holes \
+            are folded, Reason.cite_hole)"
+           x)
+  | Order -> ());
+  if a = b && Option.is_some v.direct then ()
+  else if Hashtbl.mem t.hole_atoms (x, a, b) then ()
+  else (
+    Hashtbl.replace t.hole_atoms (x, a, b) ();
+    let zl = hole_atom_lit x a b in
+    let z = zl.Lit.v in
+    let origin = Printf.sprintf "hole literal %s (D-0325)" (Lit.to_string zl) in
+    Writer.with_level w 0 (fun () ->
+        if a > v.lo then
+          ignore
+            (Writer.red w ~origin
+               ~witness:[ (z, Writer.Zero) ]
+               (Opb.clause [ Lit.negate zl; Lit.ge x a ]));
+        if b < v.hi then
+          ignore
+            (Writer.red w ~origin
+               ~witness:[ (z, Writer.Zero) ]
+               (Opb.clause [ Lit.negate zl; Lit.le x b ]));
+        let body =
+          [ zl ]
+          @ (if a > v.lo then [ Lit.negate (Lit.ge x a) ] else [])
+          @ if b < v.hi then [ Lit.ge x (b + 1) ] else []
+        in
+        ignore (Writer.red w ~origin ~witness:[ (z, Writer.One) ] (Opb.clause body))));
+  if run && a < b && not (Hashtbl.mem t.hole_atoms (x ^ "\000run", a, b)) then (
+    Hashtbl.replace t.hole_atoms (x ^ "\000run", a, b) ();
+    let zl = hole_atom_lit x a b in
+    for u = a to b do
+      ensure_hole_atom t w x u u
+    done;
+    let origin = Printf.sprintf "run lemma of %s (D-0325)" (Lit.to_string zl) in
+    Writer.with_level w 0 (fun () ->
+        for u = a to b do
+          ignore (Writer.rup w ~origin (Opb.clause [ Lit.ne x u; zl ]))
+        done;
+        ignore
+          (Writer.rup w ~origin
+             (Opb.clause
+                (Lit.negate zl :: List.init (b - a + 1) (fun k -> Lit.eq x (a + k)))))))
 
 let direct t x =
   match (find t x).direct with Some d -> d | None -> raise (No_direct_encoding x)

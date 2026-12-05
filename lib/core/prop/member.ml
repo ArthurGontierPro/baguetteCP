@@ -338,7 +338,10 @@ let add_hi t s v = if s >= 0 && v < t.slot_dhi.(s) then add_key t ((2 * s) + 1) 
    it names a letter of this instance, else kept once as it is. *)
 let add_fact t (f : Reason.fact) =
   if Option.is_some (Reason.lit_of_fact f) then
-    match Hashtbl.find_opt t.slot_of_name (Reason.fact_owner f) with
+    match
+      if Reason.is_bound f then Hashtbl.find_opt t.slot_of_name (Reason.fact_owner f)
+      else None (* a removed value is no bound of a letter (D-0325) *)
+    with
     | Some s ->
         let key = (2 * s) + if Reason.fact_is_lower f then 0 else 1 in
         add_key t key (Reason.fact_value f)
@@ -396,9 +399,10 @@ let add_sel store t ~set i = add_tail t (sel_tail store t ~set i)
 let hole_facts store c v =
   match c with
   | Fixed _ -> []
-  | Cell { var; _ } -> (
+  | Cell { var; name; _ } -> (
       match Store.remover store ~before:(Store.trail_length store) ~var v with
       | None -> []
+      | Some _ when Reason.cite_hole name -> [ Reason.differs ~name v ] (* D-0325 *)
       | Some e -> Reason.facts e.Store.reason)
 
 let add_hole store t c v = List.iter (add_fact t) (hole_facts store c v)

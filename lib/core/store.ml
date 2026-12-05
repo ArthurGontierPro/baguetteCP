@@ -881,7 +881,8 @@ let agreement_holds t (j : Reason.justified) =
     match var_named t (Reason.fact_owner fact) with
     | None -> false
     | Some v ->
-        if Reason.fact_is_lower fact then lo_support t v <> no_support
+        if not (Reason.is_bound fact) then true (* a removed value (D-0325) *)
+        else if Reason.fact_is_lower fact then lo_support t v <> no_support
         else hi_support t v <> no_support
   in
   let named = Reason.owners j.reason in

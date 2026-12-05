@@ -662,6 +662,89 @@ let test_one_walk () =
        "E2a: ...and %d quiet runs MOVE a watch (> 300), the case the scan answers" !moved)
     (!moved > 300)
 
+(* ---------------------------------------------------------------------------
+   (h) D-0325: a learned clause over value and interval literals ([Value_clause])
+
+   Hand-built scenes, no proof: the propagator's semantics, literal by literal. The proof
+   side (the definitions, the run lemmas, the lines RUP) is checked by the model suites
+   run under BAGUETTE_HOLE_FACTS=values and intervals. *)
+let test_value_clause () =
+  let module V = Clause.Value_clause in
+  let module Reason = Baguette_core.Reason in
+  let module Explanation = Baguette_core.Explanation in
+  let module Lit = Baguette_proof.Lit in
+  let bounds = [ ("x", 0, 9); ("y", 0, 1) ] in
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  let x = var 0 and y = var 1 in
+  (* a run literal x_in_2_4, forced when y >= 1 is false *)
+  let store = mk_store bounds in
+  let lits = [ Lit.within "x" 2 4; Lit.ge "y" 1 ] in
+  check "D-0325 (h): a clause with an interval literal needs Value_clause" (V.needed lits);
+  (match V.make store ~decl:(decl_of bounds) lits with
+  | None -> check "D-0325 (h): Value_clause.make accepts x_in_2_4 \\/ y >= 1" false
+  | Some t ->
+      ignore (Store.set_hi store y 0 (decide (Lit.le "y" 0)));
+      let r = V.propagate t store in
+      let d = Store.get store x in
+      check "D-0325 (h): x_in_2_4 forced moves both bounds into 2..4"
+        (r = Propagator.Fixpoint && Domain.lo d = 2 && Domain.hi d = 4);
+      check "D-0325 (h): ...and the literal now reads true"
+        (V.status_of store (Lit.within "x" 2 4) = 1));
+  (* a window literal ~x_in_3_5, forced when y >= 1 is false, punches 3..5 *)
+  let store = mk_store bounds in
+  let lits = [ Lit.negate (Lit.within "x" 3 5); Lit.ge "y" 1 ] in
+  (match V.make store ~decl:(decl_of bounds) lits with
+  | None -> check "D-0325 (h): Value_clause.make accepts ~x_in_3_5 \\/ y >= 1" false
+  | Some t ->
+      ignore (Store.set_hi store y 0 (decide (Lit.le "y" 0)));
+      let r = V.propagate t store in
+      let d = Store.get store x in
+      check "D-0325 (h): ~x_in_3_5 forced removes 3, 4 and 5 and nothing else"
+        (r = Propagator.Fixpoint
+        && List.for_all (fun v -> not (Domain.mem d v)) [ 3; 4; 5 ]
+        && List.for_all (Domain.mem d) [ 0; 1; 2; 6; 7; 8; 9 ]);
+      check "D-0325 (h): ...as interior holes, one trail entry"
+        (Store.trail_length store = 2));
+  (* the window touching the lower bound is a bound move *)
+  let store = mk_store bounds in
+  let lits = [ Lit.negate (Lit.within "x" 0 3); Lit.ge "y" 1 ] in
+  (match V.make store ~decl:(decl_of bounds) lits with
+  | None -> check "D-0325 (h): Value_clause.make accepts ~x_in_0_3 \\/ y >= 1" false
+  | Some t ->
+      ignore (Store.set_hi store y 0 (decide (Lit.le "y" 0)));
+      ignore (V.propagate t store);
+      check "D-0325 (h): ~x_in_0_3 at the lower bound moves it to 4"
+        (Domain.lo (Store.get store x) = 4));
+  (* a value literal x_eq_5 with every other literal false fixes x; and a clause whose
+     every literal is false is a conflict *)
+  let store = mk_store bounds in
+  let lits = [ Lit.eq "x" 5; Lit.ge "y" 1 ] in
+  (match V.make store ~decl:(decl_of bounds) lits with
+  | None -> check "D-0325 (h): Value_clause.make accepts x_eq_5 \\/ y >= 1" false
+  | Some t ->
+      ignore (Store.set_hi store y 0 (decide (Lit.le "y" 0)));
+      ignore (V.propagate t store);
+      check "D-0325 (h): x_eq_5 forced fixes x at 5"
+        (Domain.value (Store.get store x) = Some 5));
+  let store = mk_store bounds in
+  (match V.make store ~decl:(decl_of bounds) lits with
+  | None -> ()
+  | Some t ->
+      ignore (Store.remove store x 5 (decide (Lit.ne "x" 5)));
+      ignore (Store.set_hi store y 0 (decide (Lit.le "y" 0)));
+      check "D-0325 (h): x_eq_5 \\/ y >= 1 with 5 removed and y <= 0 is a conflict"
+        (match V.propagate t store with Propagator.Conflict _ -> true | _ -> false));
+  (* the run literal's status: false only when no value of the run is left *)
+  let store = mk_store bounds in
+  List.iter (fun v -> ignore (Store.remove store x v (decide (Lit.ne "x" v)))) [ 3; 4 ];
+  check "D-0325 (h): x_in_3_5 is open while 5 is in the domain"
+    (V.status_of store (Lit.within "x" 3 5) = 0);
+  ignore (Store.remove store x 5 (decide (Lit.ne "x" 5)));
+  check "D-0325 (h): ...and false once 3, 4 and 5 are holes"
+    (V.status_of store (Lit.within "x" 3 5) = -1)
+
 let () =
   test_declared_levels ();
   test_bool_face_rejects_non_bool ();
@@ -672,6 +755,7 @@ let () =
   test_clause_instance ();
   test_citation_guard ();
   test_one_walk ();
+  test_value_clause ();
   if !failures > 0 then (
     Printf.printf "\n%d check(s) FAILED\n" !failures;
     exit 1)

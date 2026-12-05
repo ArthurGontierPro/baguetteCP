@@ -102,7 +102,35 @@ let render_sanitized ~neg x mid v =
   else put_digits b (p + lx + lm + m) a ld;
   Bytes.unsafe_to_string b
 
-let render ~neg x mid v = render_sanitized ~neg (sanitize x) mid v
+(* THE INTERVAL LITERAL of the D-0325 prototype (BAGUETTE_HOLE_FACTS=intervals), named
+   `x_in_a_b` (the spelling the user kept on 2026-12-04, PROOF-FORMAT section 3 not
+   amended: the switch is off by default). It is `x >= a /\ x <= b`, a < b, and a width-1
+   interval is [eq x a]. It is carried as an [Eq] literal whose OWNER is [x], the byte
+   [interval_mark], then [a] in decimal, and whose value is [b], so that [pbvar] keeps its
+   three constructors and no exhaustive match elsewhere moves (lib/core/pb_analysis.ml
+   reads an [Eq] as a non-order literal, which an interval literal is). What it costs:
+   [owner] answers the marked string for it, so a caller that looks the owner up must ask
+   [interval_parts] first, and the renderings below ([render], [eq_prefix]) read the mark.
+   A default change would replace this by a fourth constructor (D-0325 section 7). *)
+let interval_mark = '\001'
+
+let interval_parts owner =
+  match String.index_opt owner interval_mark with
+  | None -> None
+  | Some i ->
+      Some
+        ( String.sub owner 0 i,
+          int_of_string (String.sub owner (i + 1) (String.length owner - i - 1)) )
+
+(* The name of an [Eq] literal up to its value: `x_eq_`, or `x_in_a_` for an interval. *)
+let eq_prefix owner =
+  match interval_parts owner with
+  | None -> sanitize owner ^ "_eq_"
+  | Some (x, a) -> sanitize x ^ "_in_" ^ int_suffix a ^ "_"
+
+let render ~neg x mid v =
+  if String.contains x interval_mark then render_sanitized ~neg "" (eq_prefix x) v
+  else render_sanitized ~neg (sanitize x) mid v
 
 (* [string_of_int n], appended to [b] without the allocation (M11-complexity-T7). A
    [Buffer], not an [out_channel]: in OCaml 5 every [output_char]/[output_string] on a
@@ -152,6 +180,11 @@ let ge x v = pos (Ge (x, v))
 let le x v = neg (Ge (x, v + 1))
 let eq x v = pos (Eq (x, v))
 let ne x v = neg (Eq (x, v))
+
+(* [x in a..b] (D-0325's interval literal, see [interval_mark]); [eq x a] when a = b. *)
+let within x a b =
+  if a = b then eq x a
+  else pos (Eq (x ^ String.make 1 interval_mark ^ string_of_int a, b))
 
 (* Bit [i] of (x - lo) is set. Only [Encoding] builds one (M8-bits-encoding-T2). *)
 let bit x i = pos (Bit (x, i))

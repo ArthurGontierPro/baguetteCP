@@ -447,6 +447,10 @@ let create ~writer ~encoding =
      alive on tdtsp). A null writer has handed out no id, so nothing is shared under
      `--no-proof`. *)
   if not (Writer.is_null writer) then Explanation.intern_up_to (Writer.last_id writer);
+  (* BAGUETTE_HOLE_FACTS (D-0325): a removed value is stated as [x <> v] only for an
+     order-encoded variable, whose ladder defines [x_eq_v] (lib/core/reason.ml). *)
+  Reason.set_hole_citable (fun name ->
+      match Encoding.is_bits encoding name with b -> not b | exception _ -> false);
   {
     writer;
     encoding;
@@ -729,7 +733,13 @@ let validate_lit ctx (l : Lit.t) =
   let d =
     if d <> '\000' then d
     else
-      let owner = Lit.owner l.Lit.v in
+      (* D-0325's interval literal carries its range in its owner: the variable is the
+         part before the mark ([Lit.interval_parts]) *)
+      let owner =
+        match Lit.interval_parts (Lit.owner l.Lit.v) with
+        | Some (x, _) -> x
+        | None -> Lit.owner l.Lit.v
+      in
       if not (Encoding.is_declared ctx.encoding owner) then
         invalid_arg
           (Printf.sprintf
