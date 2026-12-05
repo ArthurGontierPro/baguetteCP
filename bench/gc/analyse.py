@@ -64,7 +64,8 @@ def load(n, sense, objname):
     else: st = "ERROR"
     complete = st in ("OPT", "UNSAT") or (st == "SAT" and sense == "-")
     memstop = bool(MEMSTOP.search(err)) or rc == 137
-    t = rd(n + ".time").split()
+    # /usr/bin/time writes "Command exited with non-zero status N" before its line on a non-zero exit
+    t = next((l.split() for l in rd(n + ".time").splitlines() if l.startswith("TIME ")), [])
     wall = float(t[1]) if len(t) >= 5 else None
     cpu = float(t[2]) + float(t[3]) if len(t) >= 5 else None
     rss = int(t[4]) if len(t) >= 5 else None
