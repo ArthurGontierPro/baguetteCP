@@ -46465,3 +46465,38 @@ The rule, D-0329's: `T` becomes the default iff, in BOTH modes (complete answers
 0.05; (c) the 95 % interval of its time ratio where both complete does not lie entirely above 1. Otherwise the
 switch stays, off. A rejected proof stops the campaign (job.sh's ALARM) and is a bug to fix before anything
 else. Each lost complete answer of `T` is listed. The default change, if any, goes in its own commit.
+
+### 7. The D-0328 losses and the quick probe (information, not the rule)
+
+The twelve instances D-0328 section 5 lost, 300 s, `/scratch/arthur/cdcl/ts-losses` (binary `main-x`, md5
+3be540b3: `8012ccb9`'s code minus the per-position cleanup plus section 5's engine experiment, which is inert
+unless BAGUETTE_TRAIL_EXEMPT=1). Arms: `L` (off), `T` (`on`), `K` (`keep`), `X` (`on` + the engine experiment).
+`C` a complete answer (with proof: `v` VERIFIED, `T` the checker's 3 600 s limit), seconds:
+
+| instance | L | T | K | X | L proof | T proof | X proof |
+|---|---|---|---|---|---|---|---|
+| 2011 pentominoes 05 (sat) | C 209 | C 8 | C 8 | C 8 | - | C 16 v | C 16 v |
+| 2011 solbat sb_13_13_5_1 (sat) | - | C 24 | - | C 26 | - | C 79 v | C 77 v |
+| 2013 cargo challenge10 | - | - | - | - | - | - | - |
+| 2013 on-call-rostering 10s-50d | - | - | - | - | - | - | - |
+| 2017 ma-path-finding g24_p10_a05 | C 292 | - | - | - | - | - | - |
+| 2019 rotating-workforce Example1242 (sat) | C 228 | - | C 59 | - | - | - | - |
+| 2020 p1f-pjs 10 | C 85 | C 37 | C 39 | C 40 | - | C 139 v | C 161 v |
+| 2020 pentominoes 05 (sat) | C 179 | C 9 | C 9 | C 9 | C 295 v | C 16 v | C 16 v |
+| 2024 network_50 MODEL2204190004 | - | - | - | - | - | - | - |
+| 2024 network_50 toy_network_1000_m | - | - | - | - | - | - | - |
+| 2025 is BnMUR3YMRk | C 2 | C 2 | C 2 | C 2 | C 16 T | C 24 T | C 24 T |
+| 2025 mondoku 12-12-8 | C 188 | - | - | - | - | - | - |
+
+Without proof `L` completes 7, `T`, `K` and `X` 5 each; with proof `T` and `X` verify 4 where `L` verifies 1. The
+gains are the satisfaction instances found in seconds, with ten to twenty times fewer conflicts (pentominoes 05:
+435 against 11 530): the replay changes the ORDER of the trail (a level's saved entries before the engine's own
+prunings), hence the reasons, the learned clauses and the search, so these are a perturbation of the search and
+not the re-descent made cheaper; neither network_50 instance completes in any arm.
+
+The quick probe `/scratch/arthur/trailsave/p1` (binary `main-ts5`, `256e3fa0` before the counters; 59 of its 80
+runs, the other 21 not launched once the node passed its cap): 36 proofs checked, every one VERIFIED, with the
+switch on and off, and 12 runs under BAGUETTE_DEBUG with the switch on, none raising (five of them ended at the
+600 s limit, their proofs ended where they stood and VERIFIED). Times without proof, where both complete, on a
+node at load 120: `on` slower on 10 of 12 (wwtpp ex02840 26 s against 43 s with the same 9 808 conflicts,
+stripboard 18 s against 43 s), faster on cargo challenge07 (14 against 10 s, other conflicts).
