@@ -44549,3 +44549,36 @@ the loop's own on this family.
 Left from this case: a window share that can reach 0 after a run of windows in which no neighbourhood improved (lns3's
 floor of 1/8 is a pilot constant from dfs), and the loop's re-descent on elitserien (D-0329's campaign). The three
 elitserien instances of the held-out set completed under no arm of g1 in 300 s, so g1 could not see this family.
+
+### 8. Stage g3: the budget of 15 on the held-out set, and the decision
+
+Campaign `/scratch/arthur/cdcl/lns-g3`, 2 100 runs from 2026-12-05 11:11 to 16:40 UTC, binary md5 `7b63faae`, up to 30
+at once (18 for 20 minutes while section 7's runs took 12), load 44 to 97 at the runs' starts. veripb checked every
+complete answer of the proof mode and rejected none. Three checks ran out of the hour, one per arm on the same instance
+(is BnMUR3YMRk). Tables and outputs in `/cluster/arthur/baguette-results/lns/g3/`.
+
+| | `X` (the new default, 30) | `Xb` | `X15` |
+|---|---|---|---|
+| complete, without proof | 89 | 90 | 93 |
+| complete and verified, with proof | 69 | 70 | 75 |
+| gained / lost against `X`, without / with proof | | 1 / 0, 1 / 0 | 4 / 0, 6 / 0 |
+| share against `X` where neither completes, without / with | | 0.493 / 0.509 | 0.467 / 0.450 |
+| time against `X` where both complete, without proof | | 1.000 [0.972, 1.032] | 0.970 [0.911, 1.032] |
+| time against `X`, with proof | | 1.009 [0.980, 1.043] | 0.981 [0.915, 1.048] |
+| neighbourhoods (improved), without proof | 71 137 (3 664) | 71 340 (3 630) | 120 359 (3 652) |
+
+The noise: nb = 1 in both modes, m 0.057 and 0.059. `X15` beats `X` in both modes by path (a'): net +4 > 1 and +6 > 1,
+share 0.467 >= 0.443 and 0.450 >= 0.441, both time intervals across 1, no stop more, no proof rejected. It loses no
+complete answer in either mode. Gained with proof: mapping mesh2x2_mpeg and rect-euler british_isles (two of the three
+g1 losses of `RG` against `L`), mapping mesh3x3_mp3_2, stochastic-vrp vrp-s3-v2-c7, seat-moving sm-20-20-02,
+products-and-shelves ps-25-01.
+
+Its cost, stated with it. The share on the unfinished instances is below one half in both modes (45 better and 59 worse
+without proof, 46 and 68 with), within the rule's margin but on the losing side, and the proof mode's 0.450 is 0.009
+above the threshold. Shorter neighbourhoods (15 conflicts) prove more, and improve the incumbent slightly less often per
+conflict.
+
+**Decision [AUTONOME]**: by section 4, lns3's neighbourhood budget becomes 15 conflicts (`unit * 3 / 20`), in its own
+commit, and the diff lanes are re-recorded in their own commit. lns2 keeps its 30, so that
+`BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off` still gives the search of the default before D-0320. To revert, revert
+those two commits; `BAGUETTE_LNS_BUDGET=30` gives the budget of section 5's default.
