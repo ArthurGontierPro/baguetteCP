@@ -8342,7 +8342,8 @@ let test_cumulative_pb_row () =
   Cumulative.row_setting := default
 
 (* D-0332: the Hall row all_different hands PB conflict analysis ([Alldiff.pb_row]) and
-   global_cardinality's capacity row ([Gcc.pb_row]), on 600 seeded scenes compiled from
+   global_cardinality's capacity row ([Gcc.pb_row]), under [scope], [tight] and [hall],
+   on 600 seeded scenes compiled from
    FlatZinc, driven by random decisions at levels 1 to 4. For every trail entry the
    instance wrote and every conflict it reported, the row the engine hands the analysis
    ([Engine.row_of], the analysis's own path):
@@ -8518,7 +8519,21 @@ let test_d0332_hall_rows () =
           | Some a, Some b when a.Propagator.r_terms = b.Propagator.r_terms -> ()
           | None, None -> ()
           | _ -> incr auto_bad);
-          scope
+          (* The two other settings, held to the same checks. *)
+          let other a g =
+            Alldiff.row_setting := a;
+            Gcc.row_setting := g;
+            let r = Engine.row_of engine store ~query:q id in
+            Alldiff.row_setting := Alldiff.Scope;
+            Gcc.row_setting := Gcc.Scope;
+            r
+          in
+          match scope with
+          | None -> []
+          | Some r ->
+              r
+              :: List.filter_map Fun.id
+                   [ other Alldiff.Tight Gcc.Tight; other Alldiff.Hall_set Gcc.Hall_set ]
         in
         let ours id =
           Engine.name_of engine id = if fam = 0 then Alldiff.name else Gcc.name
@@ -8554,12 +8569,15 @@ let test_d0332_hall_rows () =
                       ask cf.Store.c_prop
                         { Propagator.q_at = -1; q_pivot = None; q_pb_only = false }
                     with
-                    | None -> ()
-                    | Some r ->
+                    | [] -> ()
+                    | rows ->
                         conflicts.(fam) <- conflicts.(fam) + 1;
-                        let row = check_row r in
-                        if slack (bounds_before (Store.trail_length store)) row >= 0 then
-                          incr weak)
+                        List.iter
+                          (fun r ->
+                            let row = check_row r in
+                            if slack (bounds_before (Store.trail_length store)) row >= 0
+                            then incr weak)
+                          rows)
               | Engine.Fixpoint -> dive (depth + 1)
           in
           dive 0;
@@ -8574,19 +8592,22 @@ let test_d0332_hall_rows () =
                   ask en.Store.prop
                     { Propagator.q_at = i; q_pivot = Some pivot; q_pb_only = false }
                 with
-                | None -> ()
-                | Some r -> (
+                | [] -> ()
+                | rows ->
                     pushes.(fam) <- pushes.(fam) + 1;
                     if inside then walked.(fam) <- walked.(fam) + 1;
-                    let row = check_row r in
-                    let sl = slack (bounds_before i) row in
-                    match
-                      List.find_opt
-                        (fun (tm : Learned.term) -> Lit.equal tm.Learned.lit pivot)
-                        (Learned.terms row)
-                    with
-                    | Some tm when sl >= 0 && tm.Learned.coeff > sl -> ()
-                    | _ -> incr weak)
+                    List.iter
+                      (fun r ->
+                        let row = check_row r in
+                        let sl = slack (bounds_before i) row in
+                        match
+                          List.find_opt
+                            (fun (tm : Learned.term) -> Lit.equal tm.Learned.lit pivot)
+                            (Learned.terms row)
+                        with
+                        | Some tm when sl >= 0 && tm.Learned.coeff > sl -> ()
+                        | _ -> incr weak)
+                      rows
               in
               if lo1 > lo0 then (
                 propagates (Lit.ge x lo1) false;

@@ -1760,16 +1760,20 @@ let push_conflict store ~facts why =
    the target are the push's own record ([log]). The derivation is deferred: built only
    for a row that is learned, and only with a proof. *)
 
-(* BAGUETTE_ALLDIFF_ROW=scope|hall|off|auto (D-0332). [scope] is the row above, [hall] its
-   Hall set and target only, [off] no row (the entry's clause, as before D-0332). [auto],
+(* BAGUETTE_ALLDIFF_ROW=scope|tight|hall|off|auto (D-0332). [scope] is the row above,
+   [tight] the same less every variable whose literal left open is TRUE before the entry
+   (it adds one to the slack and one to the degree, and only lengthens the learned row),
+   [hall] its Hall set and target only, [off] no row (the entry's clause, as before
+   D-0332). [auto],
    the default, is [scope] for the analysis of BAGUETTE_PB_ONLY ([q_pb_only]) and [off]
    for every other, so the default search, which learns the 1UIP clause, moves no byte. *)
-type row_setting = Scope | Hall_set | Row_off | Row_auto
+type row_setting = Scope | Tight | Hall_set | Row_off | Row_auto
 
 let row_setting =
   ref
     (match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROW" with
     | Some "scope" -> Scope
+    | Some "tight" -> Tight
     | Some "hall" -> Hall_set
     | Some "off" -> Row_off
     | Some "auto" | None -> Row_auto
@@ -1904,6 +1908,13 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
               ||
               match setting with
               | Hall_set -> (not open_l) && not open_u
+              | Tight ->
+                  (* the literal left open is unassigned, not true *)
+                  ((not open_l) && not open_u)
+                  || open_l <> open_u
+                     && not
+                          (if open_l then held store ~at tm.x ~lower:false (a - 1)
+                           else held store ~at tm.x ~lower:true (b + 1))
               | Scope | Row_off | Row_auto -> not (open_l && open_u)
             in
             if keep then kept := (s, has_l, has_u) :: !kept

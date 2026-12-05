@@ -860,12 +860,13 @@ let prune_expl t ~a ~b ~halls ~caps ~y ~lower ~bound =
    Its derivation is the [le_cid] rows, the chains and the walk's rungs, every one an .opb
    row, so the premises are real rows. Same switch values, BAGUETTE_GCC_ROW. *)
 
-type row_setting = Scope | Hall_set | Row_off | Row_auto
+type row_setting = Scope | Tight | Hall_set | Row_off | Row_auto
 
 let row_setting =
   ref
     (match Sys.getenv_opt "BAGUETTE_GCC_ROW" with
     | Some "scope" -> Scope
+    | Some "tight" -> Tight
     | Some "hall" -> Hall_set
     | Some "off" -> Row_off
     | Some "auto" | None -> Row_auto
@@ -993,6 +994,52 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
              conflicting under the bounds at the conflict (its slack is the number of
              possible takers minus what the count demands), so it is handed as it is. *)
           match cover_of v with
+          | Some j when setting = Tight ->
+              (* [tight]: each variable that cannot take [v] keeps its falsified literal
+                 (the fact) and loses its TRUE one, by a literal axiom. *)
+              incr rows_conflicts;
+              let at = len in
+              let c = t.cov.(j) in
+              let ge = ge_row t j in
+              let drops =
+                Array.fold_right
+                  (fun i acc ->
+                    let tm = t.terms.(i) in
+                    if v < tm.decl_hi && held store ~at tm.x ~lower:false (v - 1) then
+                      Lit.ge tm.name (v + 1) :: acc
+                    else if v > tm.decl_lo && held store ~at tm.x ~lower:true (v + 1) then
+                      Lit.negate (Lit.ge tm.name v) :: acc
+                    else acc)
+                  t.declaring.(j) []
+              in
+              let dropped l =
+                List.exists (fun d -> Lit.equal d l || Lit.equal d (Lit.negate l)) drops
+              in
+              let n_neg = List.length (List.filter (fun d -> not d.Lit.positive) drops) in
+              Some
+                {
+                  Propagator.r_terms =
+                    List.filter (fun (_, l) -> not (dropped l)) ge.Propagator.r_terms;
+                  r_degree = ge.Propagator.r_degree - n_neg;
+                  r_cid = c.ge_cid;
+                  r_base =
+                    Some
+                      {
+                        Propagator.b_expl =
+                          Explanation.deferred (fun () ->
+                              match drops with
+                              | [] -> Explanation.model_row c.ge_cid
+                              | _ ->
+                                  Explanation.combine
+                                    [
+                                      cite c.ge_cid;
+                                      Explanation.weaken
+                                        (List.map (fun d -> (1, d)) drops);
+                                    ]
+                                    1);
+                        b_premises = lazy [ ge ];
+                      };
+                }
           | Some j ->
               incr rows_conflicts;
               Some (ge_row t j)
@@ -1013,6 +1060,12 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
               ||
               match setting with
               | Hall_set -> (not open_l) && not open_u
+              | Tight ->
+                  ((not open_l) && not open_u)
+                  || open_l <> open_u
+                     && not
+                          (if open_l then held store ~at tm.x ~lower:false (a - 1)
+                           else held store ~at tm.x ~lower:true (b + 1))
               | Scope | Row_off | Row_auto -> not (open_l && open_u)
             in
             if keep then kept := (tm, has_l, has_u) :: !kept
