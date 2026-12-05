@@ -5145,6 +5145,11 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             saved_item ~reuse engine store trace stats (p0 + k))
       in
       stats.ts_saved <- stats.ts_saved + (p1 - p0);
+      (* The positions the backjump undoes were read: their slots would only keep arrays
+         alive, up to a trail's worth of reasons. *)
+      for p = p0 to Stdlib.min (Array.length !origin) (Store.trail_length store) - 1 do
+        !origin.(p) <- None
+      done;
       Array.iteri
         (fun k item ->
           match item with
@@ -5547,6 +5552,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
                   let finish () =
                     backjump ctx stats store entry;
                     ts_discard ();
+                    origin := [||];
                     decisions := [];
                     chrono_fallbacks := [];
                     result := Some (NSat asn)
