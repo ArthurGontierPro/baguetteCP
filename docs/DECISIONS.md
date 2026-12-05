@@ -44349,7 +44349,7 @@ candidate to measure again with the guide once M19-config-T20 has its verdict.
 
 ## D-0323  M19-config-T22: `--full-proof` on the command line; `BAGUETTE_PB_GATE=auto` NOT made the default; its parameters to be measured as factors on the new search (WIP, paused)
 
-**Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). Part (b) is DONE and merged into main (`7a6674cc`, merge `60bcc470`). Part (a) is NOT done: the default stays `BAGUETTE_PB_GATE=always`. Nothing of this record changes a default.
+**Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). Part (b) is DONE and merged into main (`7a6674cc`, merge `60bcc470`). Part (a) is NOT done: the default stays `BAGUETTE_PB_GATE=always`. Nothing of this record changes a default. Resumed on 2026-12-05 by agent-defaults2 on the new default (D-0330): section 4 is the campaign and its rule, written before the runs.
 
 ### 1. Part (b): `--full-proof` (merged)
 
@@ -44369,10 +44369,127 @@ The guards of `bench/gap` were never part of D-0315 (they lie outside the held-o
 
 The plan is committed (`2b01cc9d`, `bench/tuning/pb/README.md` "D-0323: the gate's parameters as factors", `fac_prep.sh`; `fac_table.py` reads it in counts of instances): ten arms (`always`, `auto`, the gate alone, the budget alone, thresholds one in two and seven in eight, floors one in 9 and one in 513, budgets 500 and 50 000), the 173 tuning instances, the 40 guards and 6 codes instances, and the 4 watched held-out instances, 218 instances, with and without proof. It was started on fataepyc-06 at 15:21 UTC and **stopped at 15:35 UTC** on the orchestrator's instruction: the default search does not yet backjump to where the learned constraint allows (agent-cdcl, M19-config-T23, D-0328), so what PB learning and the gate that decides when to compute it are worth would be measured on a search about to change. The runs in flight were stopped by the campaign's own pidfiles (`stop_campaign.sh`, every process found by parentage from `all.jobs.pids`). **Nothing of it is kept**: the outputs, the job list and the binary were deleted. It restarts from zero once the backjump default is settled, on that binary, with a job list made again by `fac_prep.sh`.
 
+### 4. On the new default: the campaign `dflt2` and its rule, written before the runs (agent-defaults2, 2026-12-05)
+
+**Why it is measured again.** D-0315's verdict and the comparison of section 2 were taken on `dfs`, which went back
+one level after each conflict. Since D-0330 the free search jumps to the learned clause's asserting level (the CDCL
+loop). The gate decides whether a conflict is analysed in PB, and what an analysis is worth depends on the search that
+uses its row, so no number of D-0315 section 6 is evidence for this question. The ten-arm factor plan of section 3 is
+dropped. Its parameters were fixed on the tuning set under `dfs`, and the question asked now (the orchestrator's brief
+of 2026-12-05) is narrower: should `auto` as D-0315 fixed it, the true slack, or both, be the default on the new
+search.
+
+**Why the slack is the second factor.** The default `BAGUETTE_PB_SLACK=level0` reads a literal that nothing falsifies
+as falsified at level 0. A row then looks conflicting at every level and the analysis stops after one elimination
+(D-0315 section 7, D-0328 section 2). D-0315 kept `level0` because the search backjumped on the clause, so a row that
+asserts bought nothing. The loop still jumps on the clause (D-0328 section 3: the PB row is learned beside it, and
+under the default nothing jumps on the row), but after the jump the row is propagated at the jump level, where a row
+that asserts can prune and one that only "conflicts at every level" by the miscount may not. That argument and its
+converse are hypotheses on the new search, so the slack is crossed with the gate.
+
+**Context of every number this campaign gives.** Binary `/scratch/arthur/cdcl/dflt2/bin/main-60d9cc2c.exe` (md5
+60d9cc2c, the dune default build of `wave168-defaults` at `a3c1bb11`, whose code is main `1d9b2590`'s; it is the
+binary of gate 187 and of campaign s1). The free search with the CDCL loop (D-0330), `lns2`, Luby restarts on 100
+conflicts with the alternation of the two orders, phase saving, the rung form of the reifications (D-0314). fataepyc-06,
+beside four other agents' campaigns: at most 20 of these runs at once, and a run starts only while the node's solver
+and checker processes are under 84 (`sched.sh`'s NODECAP), on cores 0 to 83.
+
+**Arms**, settings of that one binary:
+
+| arm | setting |
+|---|---|
+| `L` | nothing set: the default (`BAGUETTE_PB_GATE=always`, `BAGUETTE_PB_SLACK=level0`, `BAGUETTE_REIF_REASON=bound`) |
+| `Lb` | the same again, the noise floor |
+| `A` | `BAGUETTE_PB_GATE=auto` (`global:4:64:3` with a budget of 2 000 terms an analysis, D-0315 section 5) |
+| `T` | `BAGUETTE_PB_SLACK=true` |
+| `AT` | both |
+| `R` | `BAGUETTE_REIF_REASON=rung`, D-0324's arm, only where the rung form changes the model (D-0324, "On the new default") |
+
+**Instances.** The 400 held-out instances (`bench/tuning/heldout.lst`, files `/scratch/arthur/cdcl/fzn/heldout`,
+D-0315's and D-0328's, byte-identical to the files of D-0314's census), the 22 codes instances of D-0315 (the 16 of
+codes-cp's 2 x 2 design on QR48 and D-0202's six, which need the PB analysis) and the 40 guards of
+`bench/gap/guard.lst`. 300 s, both modes, D-0328's protocol (`bench/tuning/cdcl/job.sh`): `--stats --max-heap-mb
+8192`, each run in its own scope with `MemoryMax=32G`, veripb 3.0.2 `d5644ca4` on every complete answer for at most
+3 600 s with `MemoryMax=64G`, each proof deleted after its check and kept if REJECTED (which stops the campaign). One
+job list (`bench/tuning/pb/dflt2_mkjobs.py`): the instances in md5 order, the runs of one instance adjacent, the arm
+order rotated by one per instance and the mode order alternating. 4 620 runs for the five arms of this record.
+
+**The rule.** For X in {`A`, `T`, `AT`}, against `L`, with `Lb` the floor, in EACH mode, on the 400 held-out
+instances. A complete answer with proof counts only when VERIFIED. net(Y) is Y's complete answers gained minus lost
+against `L`. share(Y) is the best-objective share against `L` on the optimisation instances neither completes and at
+least one has a value, ties counted a half. The time ratio Y/`L` is the geometric mean over the instances both
+complete, with a 95 % bootstrap interval (2 000 resamples). Stops are exits 5 and 137.
+
+NOT WORSE, every one of them in both modes:
+
+- (n1) no proof REJECTED, in any arm, on any set;
+- (n2) net(X) >= -|net(`Lb`)|;
+- (n3) share(X) >= min(share(`Lb`), 1 - share(`Lb`));
+- (n4) the interval of X/`L` does not lie entirely above 1;
+- (n5) X's stops exceed `L`'s by at most |stops(`Lb`) - stops(`L`)|;
+- (n6) codes: every codes instance complete under `L` and under `Lb` is complete under X, and the interval of X/`L`
+  where both complete on the codes does not lie entirely above the upper end of `Lb`/`L`'s (D-0315's (f) and (g));
+- (n7) guards: every guard complete under `L` and under `Lb` is complete under X (`bench/gap/README.md` step 6).
+
+BETTER, at least one of them in at least one mode:
+
+- (b1) net(X) > |net(`Lb`)|;
+- (b2) the interval of X/`L` lies entirely below 1;
+- (b3) share(X) >= max(share(`Lb`), 1 - share(`Lb`)) + 0.05.
+
+X passes iff it is NOT WORSE in both modes and BETTER in one. If several pass, the default becomes the one with the
+larger net with proof, then the one with the smaller time ratio with proof. The default then changes in one commit
+that holds nothing else (`default_gate`, and for `T` or `AT` the default of `true_slack_setting`, in
+`lib/core/pb_analysis.ml`, with its header's paragraph), the differential lanes are re-recorded in their own commit,
+and the merge waits for the orchestrator's fresh-clone gate. Revert: the default commit and the re-record. If none
+passes, both defaults stay and this record lists, for each arm, what it measured and which criterion it missed.
+
+**Why this rule and not D-0307's as D-0315 used it.** D-0307's (a) asks a best-objective share 0.05 above the floor.
+It was written for `lns2`, a change made to improve incumbents. The gate is made to save time, and the true slack
+makes the criterion compute what its documentation says. The user's words for this task (2026-12-04) are "c'est oui
+si c'est mieux". The rule above reads "better" as better beyond the noise on one of answers, time or incumbents, and
+worse beyond the noise on none of them, the codes and guards included. D-0315's `auto` on `dfs` would have met it
+(both time intervals below 1, net +1 and -1 against floors 0 and 1, shares 0.577 and 0.519 against thresholds 0.498
+and 0.492), so this rule is weaker than D-0307's on exactly the criterion `auto` missed. That is stated here before
+the runs, and it is the reason the rule is written before them.
+
+**Reported beside the rule, not part of it**: per arm and mode the instances gained and lost, the PB rows learned per
+conflict (median over the instances with 50 conflicts or more), the codes and guards complete, and D-0315's four
+watched held-out instances (hoist PU_2_8_1 and PU_2_8_4, portal small_3, orthorio challenge_03). The tables are
+`bench/tuning/pb/dflt2_rule.py`'s, the outputs go to `/cluster/arthur/baguette-results/defaults/dflt2/`.
+
 ## D-0324  M11-complexity-T25: `BAGUETTE_REIF_REASON=rung` measured, then decided (WIP, paused)
 
-**Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). No default changed.
+**Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). No default changed. Resumed on 2026-12-05 by agent-defaults2 on the new default (D-0330): the section "On the new default" at the end, written before the runs.
 
 The rule was written and committed before any held-out run (`d02a9d70`, `bench/reif/README.md` "D-0324"): D-0307's rule with `clr` (`BAGUETTE_REIF_REASON=rung`) against today's default and the default again as the floor, on the 219 held-out instances whose model the rung form changes, both modes, plus the guards and codes of `bench/gap` (none may lose its complete answer), 0 proofs rejected; verified answers, unverified complete answers and veripb's time reported beside it (`rr_checker.py`).
 
 The campaign (`rr_prep.sh`, 265 instances, both modes) was started on fataepyc-07 at 15:19 UTC and **stopped at 15:35 UTC**, for the reason D-0323 section 3 gives: the rung reasons change what is learned, and the search that uses what is learned is about to change. The runs in flight were stopped by the campaign's own pidfiles. **Nothing of it is kept**: outputs, job list and binary deleted. It restarts from zero once the backjump default is settled. Before that run, the sentence of `bench/reif/README.md` that names the binary and today's default (main `60bcc470`, the gate `always`) is rewritten for the new default, in a commit of its own, and the job list is made again by `rr_prep.sh`.
+
+### On the new default: the campaign, written before the runs (agent-defaults2, 2026-12-05)
+
+Resumed on the new default (D-0330: the free search jumps to the learned clause's asserting level). The rung reasons
+change what is learned, and the loop now uses what is learned to choose where the search goes, so nothing measured on
+`dfs` (D-0314 section 9 included) is evidence here.
+
+**The rule is the one committed in `d02a9d70`** (`bench/reif/README.md`, "D-0324"), unchanged: D-0307's (a) to (e) on
+the held-out instances whose model the rung form changes, and (f) on the guards and codes of `bench/gap`, in both
+modes. Only its paragraph "What runs" is rewritten, in a commit of its own, as the pause note above said. The arms are
+named in the shared campaign as `L` (= `def`), `Lb` (= `defb`) and `R` (= `clr`).
+
+**What runs.** The campaign `dflt2` of D-0323 section 4: the same binary (md5 60d9cc2c), the same protocol, the same
+node and caps, `L` and `Lb` shared between the two records. `R` runs on:
+
+- the 219 held-out instances of `bench/reif/affected.lst`. D-0314's census computed it on files byte-identical to the
+  campaign's (400 of 400 compared), and for this binary `bench/reif/census_gc.sh` (the `.opb` under
+  `BAGUETTE_REIF_ROWS=bigm` and under the default, compared at the first node) agrees on 20 of 20 checked, 10 drawn
+  from the list and 10 from outside it;
+- the guards and codes of `bench/gap` whose model the rung form changes, by the same census: 18 of the 40 guards (`/scratch/arthur/cdcl/dflt2/lists/r_gc.ids`). None of the 22
+  codes instances is changed. On an instance the rung form does not change, `R` is the default's program, so (f) holds
+  there by construction and is not run.
+
+474 runs for `R` (237 instances, both modes), beside D-0323's 4 620. `bench/tuning/pb/dflt2_rule.py` computes the rule
+and the checker's columns (complete, verified, not verified within the hour, veripb's time where both verify, proof
+bytes), which stay beside the rule as the README says. If `R` passes, `BAGUETTE_REIF_REASON`'s default becomes `rung`
+in one commit that holds nothing else (`lib/flatzinc/compile.ml`, `reif_reason_setting`, and the header's sentence),
+the differential lanes are re-recorded in their own commit, and the merge waits for the orchestrator's gate.

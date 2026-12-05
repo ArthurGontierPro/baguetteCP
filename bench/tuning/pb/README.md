@@ -136,3 +136,17 @@ interval), on the tuning set and on the guards and codes apart, and the watched 
 chooses ONE arm. Then that arm goes to the held-out set with a rule written here before its run, and with the guard
 condition: no guard and no codes instance loses its complete answer. If it passes both it becomes the default in
 its own commit; if not, the default stays and the record says which arm came closest and why.
+
+## D-0323 section 4: the gate and the slack on the new default (agent-defaults2, 2026-12-05)
+
+The factor plan above is dropped (D-0323 section 4 says why). The campaign `dflt2` measures `auto` (`A`), the true
+slack (`T`) and both (`AT`) against the default (`L`) and the default again (`Lb`), on the 400 held-out instances, the
+22 codes instances and the 40 guards of `bench/gap`, both modes, 300 s, on the CDCL loop of D-0330. D-0324's arm `R`
+shares the job list. The rule is D-0323 section 4's, written there before the runs.
+
+- `dflt2_mkjobs.py` makes the job list (every arm on every instance, `R` on the instances whose model the rung form
+  changes), in mkjobs.py's order.
+- `bench/tuning/cdcl/{launch,sched,job}.sh` run it, in `/scratch/arthur/cdcl/dflt2` (`lists/` holds the instance
+  lists, `fzn/` one link per instance, `bin/` the binary).
+- `dflt2_rule.py CAMPAIGN_DIR` prints both records' tables and verdicts. Run it with `python3 -I`, since this
+  directory's `signal.py` would shadow the standard library's module.
