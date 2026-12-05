@@ -247,6 +247,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0328 | 0 | The search jumps back as far as the learned constraint allows (the CDCL loop as the free search's default); BAGUETTE_PB_ONLY, the PB quiet checks and watch sets |
 | D-0329 | 0 | [AUTONOME] The free search's strategies measured on the jump (restarts, alternation, BAGUETTE_JUMP_REUSE) |
 | D-0330 | 0 | [AUTONOME] The CDCL loop becomes the free search's default, with its cost on the incumbents stated |
+| D-0334 | 5 | [AUTONOME] What fills the heap at the memory stops of the CDCL loop (the model, not the learned database), and BAGUETTE_HEAP_READ=live, the budget on the live data, the default by its rule |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 

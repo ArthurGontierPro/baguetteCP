@@ -45578,10 +45578,12 @@ the encoding) is not measured here, and it is the lever on memory stops, where t
 
 Revert: nothing changed in the solver.
 
-## D-0334  [AUTONOME] M21-memory-T6: what fills the heap at the 37 memory stops of D-0326. Not the CDCL loop's learned database: at most 16 learned constraints at any stop, 0 to 2 % of the live heap. 17 of the 37 runs stop before the search (the compile, the proof's opening) and the other 20 at the root or within 1 249 nodes; what is live is the MODEL (propagator instances and the engine, the front end's model, the encoding, the store's per-variable records) and the root's trail. The budget also counts up to 4.3 GB of unswept garbage. `BAGUETTE_HEAP_READ=live` measured by a rule written before its runs
+## D-0334  [AUTONOME] M21-memory-T6: what fills the heap at the 37 memory stops of D-0326. Not the CDCL loop's learned database: at most 16 learned constraints at any stop, 0 to 2 % of the live heap. 17 of the 37 runs stop before the search (the compile, the proof's opening) and the other 20 at the root or within 1 249 nodes; what is live is the MODEL (propagator instances and the engine, the front end's model, the encoding, the store's per-variable records) and the root's trail. The budget also counts up to 4.3 GB of unswept garbage: `BAGUETTE_HEAP_READ=live` confirms a refusal on the live data, takes 12 of the 37 runs to the time limit, and is the default by a rule written before its runs
 
-**Status**: IN PROGRESS (agent-heap2, 2026-12-05, autonomous mode, branch `wave176-heap2`). Sections 1, 2 and 4
-(the rule) are written before the switch's runs; section 3 (the census) and section 5 (the verdict) follow.
+**Status**: DECIDED by the rule (agent-heap2, 2026-12-05, autonomous mode, branch `wave176-heap2`, not merged).
+Sections 1, 2 and 4 (the rule) were written before the switch's runs (`c629e2df`), section 5's amendment before
+`sw2` (`bd9c085c`). `BAGUETTE_HEAP_READ=live` is the default in its own commit `63a30a71`; the model's share is a
+design question (section 6), nothing built.
 
 ### 1. Context
 
@@ -45772,3 +45774,30 @@ on memory, 36 reach the time limit and table-layout with proof proves UNSAT at t
 (sweep1's `def`: 13). Their peak resident memory is 12.5 to 45.2 GB (4 runs under 16 GiB, 9 between 16 and 24,
 24 above), so a change worth a few GB would move few of them under the series' limits, and the families above
 would each need their own.
+
+### 7. The decision, the checks, and what is left
+
+(p) `ef6d3568` under `BAGUETTE_HEAP_READ=live`: `dune runtest --root . --force -j 16` under `ulimit -v 4000000`
+passes with no failure, and `scripts/run_model_tests.sh` passes its 318 models with every proof verified, on both
+encodings, with the restarts, and under the SAT proof of D-0313. After the default commit the same two pass again,
+and the model suite under `BAGUETTE_HEAP_READ=cycle` too (logs `/cluster/arthur/baguette-results/heap2/f-*.log`). By the rule written in section 4, `live` becomes
+the default: commit `63a30a71` does that and nothing else (`BAGUETTE_HEAP_READ` unset now reads `live`,
+`cycle` gives D-0200's reading back). The test lanes of D-0200 are pinned to `cycle` there, the reading they are about. A Challenge series after the merge is the orchestrator's (CLAUDE.md), and is not run here.
+
+Revert: `git revert `63a30a71`` restores `cycle` as the default and keeps the switch; reverting `ef6d3568` and
+`49cedb73` removes the switch.
+
+What it costs, measured. On the runs that pass the budget, one cycle and one full collection per confirmation
+(1 to 15 a run on M), and up to 11 GiB resident instead of about 9 (the address space stays guarded by D-0308's
+reading). On a run that never passes its budget, nothing: `live` and `cycle` are the same run, collection for
+collection (N and H). `--max-heap-mb`'s help line ("stop when the OCaml heap passes N MB") is still true of the
+heap after a full collection; `bin/main.ml` is held by other sessions and is not touched here.
+
+When this does not apply. The numbers are the CDCL loop's at 300 s under the series' memory settings (16 GiB of
+address space, an 8 GiB budget, `MemoryMax=32G`). Under a cgroup that binds on the resident set near the budget
+(8 to 12 GiB), the garbage `live` lets the heap keep can be what kills the run, and `cycle` is the setting there.
+
+What is left, for the next session. The 25 runs still stopped stop on live data: they are section 6's design
+question, by family, and none of its options is built. `BAGUETTE_ARITH_SPLIT=bits` removes the two
+arithmetic-target stops (information only, no rule run). D-0326's statement that all its stops were in the search
+is corrected by section 3: 17 of the 37 never reach it.
