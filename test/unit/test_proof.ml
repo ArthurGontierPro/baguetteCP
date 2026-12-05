@@ -3552,6 +3552,37 @@ let test_m7t8_resource_guard () =
       check "D-0308 (e): the margin is a sixteenth of the limit, one MB either side"
         (refuses ~budget:8192 ~resident:9000 ~size:15361 ~cap:(Some 16384)
         && not (refuses ~budget:8192 ~resident:9000 ~size:15360 ~cap:(Some 16384)));
+      (* ---- D-0334: BAGUETTE_HEAP_READ=live, the budget on the live data ----
+
+         Under `live` a reading past the budget is confirmed by a FULL collection, and the
+         heap after it decides. Asserted at a budget 16 MB above the live heap, as D-0200's:
+         (a) 32 MB kept alive past the budget is still an overrun;
+         (b) 48 MB that was live when the last reading was taken and has died since is not:
+             the estimate counts it, the full collection sweeps it. *)
+      Encoding.For_tests.heap_read_live := true;
+      Gc.full_major ();
+      Encoding.For_tests.rebaseline ();
+      let budget =
+        Encoding.For_tests.mb_of_words (Encoding.For_tests.heap_words_now ()) + 16
+      in
+      let lim = Encoding.For_tests.words_of_mb budget in
+      let kept = Array.make (Encoding.For_tests.words_of_mb 32) 0 in
+      check
+        "D-0334 (a): under live, 32 MB kept past a budget 16 MB above the heap is an \
+         overrun"
+        (match Encoding.For_tests.heap_overrun budget with
+        | Some w -> w > lim
+        | None -> false);
+      ignore (Sys.opaque_identity kept);
+      let dying = Array.make (Encoding.For_tests.words_of_mb 48) 0 in
+      Gc.full_major ();
+      Encoding.For_tests.rebaseline ();
+      ignore (Sys.opaque_identity dying);
+      check "D-0334 (b): the reading counts 48 MB that has died since"
+        (Encoding.For_tests.heap_estimate () > lim);
+      check "D-0334 (b): and under live it is not refused, the full collection sweeps it"
+        (Encoding.For_tests.heap_overrun budget = None);
+      Encoding.For_tests.heap_read_live := false;
       (* The top-level Out_of_memory arm's wording (bin/main.ml, exit 5): it names the
          exception, so a harness can tell it from the budget, and the budget in force. *)
       Encoding.heap_limit_mb := Some 4242;
