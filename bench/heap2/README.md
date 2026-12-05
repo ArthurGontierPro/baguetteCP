@@ -12,4 +12,5 @@ The record is `docs/DECISIONS.md` D-0334. This directory holds its tools.
 - `job.sh`, `sched.sh`, `launch.sh`: bench/gc's (D-0326) with `PROBE`, `ADDR_KB`, `MEMMAX`, `MEMPER` and `HEAPMB`.
   Copy them to a directory of the campaign's own before launching: bash reads a script as it runs, and editing
   `job.sh` under a running campaign broke the end of the jobs then running (2026-12-05).
-- `mkjobs.py`, `analyse.py`: the switch campaign of D-0334 section 4 and its rule.
+- `mkjobs.py`, `analyse.py`: the switch campaign of D-0334 section 4 and its rule. `after.sh OLD ARGS...` waits
+  until campaign OLD has no job of mine running, then runs `launch.sh ARGS...` (how `sw2` followed `sw1`).
