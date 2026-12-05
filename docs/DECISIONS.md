@@ -45718,3 +45718,57 @@ decide nothing.
 Campaign `sw2` measures `ef6d3568` (release md5 `8604b9d5`) under section 4's rule, unchanged, written before its
 runs: the same sets, arms, settings and job lists (`bench/heap2/mkjobs.py`), all three arms run again on the new
 binary.
+
+`sw2`, 2026-12-05 17:35 to 18:40 UTC, 585 runs, every one done (tables `/cluster/arthur/baguette-results/heap2/sw2.txt`,
+`sw1-partial.txt`; outputs on fataepyc-04 and fataepyc-06 under `/scratch/arthur/heap2/sw2-*`).
+
+| set | runs per arm | memory stops def / defb / live | net defb, live against def | lost complete | full collections forced by live | nodes at the limit live/def | peak RSS gm def / live |
+|---|---|---|---|---|---|---|---|
+| M | 37 | 37 / 37 / **25** | +1, **+6** (6 wins, 0 losses) | 0 | 188 (1 to 15 a run) | | 8.93 / 9.22 GiB |
+| N | 78 | 1 / 0 / 0 | +7, +7 | 0 | 0 | 1.044 | 5.97 / 6.01 GiB |
+| H | 80 | 0 / 0 / 0 | +1, +3 | 0 (30 complete in each arm) | 0 | 1.002 | 0.61 / 0.61 GiB |
+
+The 12 runs of M that `live` takes to the time limit instead of a stop: proteindesign 1HZ5 (both editions, both
+modes), 2DHC (both modes), 2PCY with proof, 1UBI without proof, rcpsp-wet-diverse (both modes), code-generator
+auxWireBox with proof, ihtc i11 without proof. Their peak resident memory stays 8 to 10 GiB, so their live data
+stayed under the budget while the cycle-end reading passed it. The six wins: a better incumbent on 1HZ5 without
+proof (both editions) and on rcpsp without proof (3 solutions against 1), a first solution on ihtc i11 in both
+modes (with proof it still stops, later), and one on 1CM1 with proof, where `def`'s stop came before its first
+solution this time and `live`'s did not (both stop). The other 25 stop on live data past 8 GiB, as section 3
+predicts for the compile stops. No run of any set dies. On N and H,
+`live` forces no full collection at all: no run there reaches a cycle-end reading past its budget except the one
+memory stop of `def` on N, so `live` is `cycle` there collection for collection, and the net and the nodes ratio
+are the noise of the 300 s limit (`defb` against `def`: +7 on N). The 13 runs of H completed with proof in both
+`def` and `live` have the same `.pbp` and `.opb` bytes.
+
+`sw1` (the first implementation, partial, deciding nothing): on M the same 37 to 25 stops and +5, but on the 20
+runs of N it had reached, 106 full collections where `def` forces none, and 0.968 of `def`'s nodes at the limit.
+
+The rule. (d) no death: holds. (m) 25 < 37 stops and +6 > floor(M) = 1: holds. (n) +10 >= -max(1, 8) on N and H
+together, no complete answer lost: holds. (p) the model suites under `BAGUETTE_HEAP_READ=live` on `ef6d3568`: see
+section 7. By the rule `live` becomes the default.
+
+### 6. The largest share is the model, and what to do with it is a design question
+
+The largest group at the stops is the model's propagator instances with the engine's subscriptions, 31 % of the
+live heap on average and up to 51 %, plus most of the compile's stack share (the constraint being posted). It is
+not one structure. Across the 36 censuses it is spread over at least six families, and no single change of
+representation reaches more than a third of the runs. That makes it a design question, and the options are
+recorded here with what each would reach, measured at the stop. None is built.
+
+| option | what it changes | runs it reaches | share it would act on | where |
+|---|---|---|---|---|
+| (a) clauses and small Boolean rows in one flat store | `bool_clause`, `array_bool_and`, the reified comparisons of one Boolean as rows of an arena with watched literals, not one instance (record and closures) each | gt-sort 2, rcpsp 2, warehouse 2, ihtc 4 | 14 to 48 % (gt-sort's pending `bool_clause` 48 %, rcpsp's `array_bool_and` 20 to 22 %, warehouse 14 + 15 %, ihtc 6 to 11 % each family) | `lib/core/prop/clause.ml`, the engine's subscriptions (agent-pbwatch holds `engine.ml`) |
+| (b) the engine's subscriptions | the per-instance scope and wake arrays (`scopes`, `wake_static`, the dynamic lists) of millions of instances | code-generator 3, ihtc 2, rcpsp 2 | 13 to 18 % | `lib/core/engine.ml` |
+| (c) the int_times and int_div case split | the guarded rows of the value split (D-0276), whose posting is the compile's stack on yumi and arithmetic-target | code-generator 8, yumi 2, arithmetic-target 2 | 6 to 22 % built, 30 to 65 % on the stack | `lib/flatzinc/compile.ml`, `lib/core/prop/arith.ml`. `BAGUETTE_ARITH_SPLIT=bits` exists (D-0276): on these 10 runs it removes 2 stops, arithmetic-target's in both modes (27 solutions, 5 241 nodes at the limit, where `def` stops in the compile), lets mips gcc.real and pgp reach the search before they stop, and leaves 8 stopped (campaign `bits`, binary `0317dc7a` in `cycle`, information only) |
+| (d) the table's selectors | one store variable per tuple (D-0206): 0.35 to 5.3 M variables, about 760 to 830 bytes each over the store, the encoding and the front end, and one trail entry each once the root fixes it | proteindesign 11 | the per-variable records 29 to 50 %, the table instances 18 to 34 %, the trail 9 to 14 % (2PCY: 69 %, 360 k entries of 8.6 KB each) | `lib/core/prop/table.ml`, the store |
+| (e) the front end's model after the compile | the search keeps the whole `Model.t` for the solution check (`Model.check_assignment`, an oracle independent of the propagators) and the output | all 36 | 13 % mean, 40 % on gt-sort | `bin/main.ml`; the check is the reason it is kept, so a smaller copy, or a check against compiled rows, changes what the oracle is |
+| (f) the encoding's per-variable records | `ints` (a name table of `ivar` records) and `occurs` | all 36 | 2 to 23 % | `lib/proof/encoding.ml` |
+| (g) regular's backward-chain lemmas | derived and kept at the proof's opening (D-0146) | pentominoes 2 | 43 to 47 % | `lib/proof/encoding.ml`, `lib/core/prop/regular.ml` |
+
+What no memory limit at all would buy, as a bound on all of these together. The arm `nob` (fataepyc-04, base
+binary `8cd0f364`, no budget, no address-space limit, `MemoryMax=64G`, `s=2M`, 300 s) ran the 37 runs: none stops
+on memory, 36 reach the time limit and table-layout with proof proves UNSAT at the root, 20 hold a solution
+(sweep1's `def`: 13). Their peak resident memory is 12.5 to 45.2 GB (4 runs under 16 GiB, 9 between 16 and 24,
+24 above), so a change worth a few GB would move few of them under the series' limits, and the families above
+would each need their own.

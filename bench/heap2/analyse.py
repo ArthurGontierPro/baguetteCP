@@ -67,7 +67,7 @@ def load(n, sense, objname):
             m = pat.match(x)
             if m:
                 obj = int(m.group(1))
-    complete = rc == 0 and ((unsat and not nsols) or (done and nsols) or (sense == "-" and nsols > 0))
+    complete = rc == 0 and ((unsat and nsols == 0) or (done and nsols > 0) or (sense == "-" and nsols > 0))
     death = rc in (137, -1) or bool(DEATH.search(err)) or (rc == 2 and "baguette:" not in err)
     memstop = bool(MEMSTOP.search(err))
     t = next((x.split() for x in rd(n + ".time").splitlines() if x.startswith("TIME ")), [])
