@@ -44323,3 +44323,25 @@ measured next on the new default (D-0329, M19-config-T20). The fixed search keep
 `--no-cdcl` (or `BAGUETTE_CDCL=0`) gives the free search as it was, byte for byte.
 
 Revert: `git revert 67cd1d6a 5649d80a` (the default and the re-recorded references), nothing else depends on them.
+
+## D-0329 addendum (the orchestrator, 2026-12-05)  [AUTONOME] the strategies campaign s1: nothing replaces the loop's current strategies
+
+Campaign `/scratch/arthur/cdcl/s1`, 4 000 runs, 2026-12-04 20:18 to 2026-12-05 02:15 UTC, binary `main-DEF2` (md5
+60d9cc2c, the gate-187 binary), up to 56 at once beside three agents' campaigns (node at 77 to 87 solver and checker
+processes). Results copied to `/cluster/arthur/baguette-results/cdcl-pb/` (`analysis.LR.txt`, `analysis.Lnr.txt`,
+`analysis.Lann.txt`, `s1/out-noproofs.tgz`). No proof rejected in any arm.
+
+| arm against L | complete without proof (gained / lost) | best-objective share | verified with proof (gained / lost) | share | time with proof |
+|---|---|---|---|---|---|
+| Lb (noise) | 110 (+0 / -1) | 0.505 | 92 (+0 / -0) | 0.478 | 0.997 |
+| LR (keep the levels the order would redo) | 105 (+4 / -10) | 0.516 | 92 (+5 / -5) | 0.570 | 0.932 [0.806, 1.087] |
+| Lnr (no restarts) | 84 (+15 / -42) | 0.214 | 70 (+18 / -40) | 0.225 | 1.424 |
+| Lann (the annotation's order alone) | 91 (+7 / -27) | 0.493 | 79 (+11 / -24) | 0.482 | 1.413 [1.083, 1.886] |
+
+The rule of section 3: LR fails it without proof (net -6 against a floor of 1) and passes it with proof (net 0, share
+0.570 against 0.528); Lnr and Lann fail it in both modes. Nothing changes. What this says, on this set: restarts and
+the alternation of the two orders carry the loop as they carried `dfs` (without restarts it loses 27 and 22 answers);
+the three losses examined in D-0328 (network_50, mondoku) were instance cases, not the general behaviour. Keeping the
+levels the order would redo improves the incumbents (share 0.57 with proof, 88 better / 56 worse) and loses complete
+answers without proof on costas, pentominoes, black-hole, perfect_square among others: it stays a switch, the
+candidate to measure again with the guide once M19-config-T20 has its verdict.
