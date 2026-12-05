@@ -1176,9 +1176,16 @@ let rec propagate t store =
       (fun () ->
         let w = layout t in
         let slack = snapshot store t w in
-        slack >= 0
-        && (scratch.n_open = 0
-           || (slack >= scratch.max_open && scratch.max_open < max_int)));
+        let ok =
+          slack >= 0
+          && (scratch.n_open = 0
+             || (slack >= scratch.max_open && scratch.max_open < max_int))
+        in
+        (* The check's snapshot wrote [max_open]; the check leaves it "unknown" as the
+           quick check does, or BAGUETTE_PB_WAKE=slack's [settle] would pair it with a
+           stale [last_slack] under BAGUETTE_DEBUG only (test_pb.ml's D-0300 check). *)
+        scratch.max_open <- max_int;
+        ok);
     Propagator.Fixpoint)
   else if t.degree > 1 && grouped_quiet store t (layout t) then (
     Debug.check "D-0328: the grouped quiet check agrees with the full snapshot" (fun () ->
