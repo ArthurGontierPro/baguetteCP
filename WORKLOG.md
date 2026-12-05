@@ -980,6 +980,11 @@ Ce qui reste.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
+Trois lignes ajoutées à la feuille de route (au plus trois en mode autonome) : l'analyse PB sur des termes entiers
+(M19-config-T24, ce qui décidera si l'analyse PB seule peut devenir le défaut), le coût de la redescente après un
+long saut, en rejouant la trace défaite plutôt qu'en limitant le saut (M19-config-T25), et ce qui remplit le tas
+au-delà de 8 Go (M21-memory-T6).
+
 Les décisions prises seul, la plus lourde d'abord.
 
 - D-0330 : la nouvelle recherche devient le défaut, parce que la règle écrite avant la mesure le disait (aucune preuve
