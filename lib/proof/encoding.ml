@@ -1337,8 +1337,11 @@ let forced_at = ref neg_infinity
    from refusing in the middle of [heap_overrun] with no o_what to give. *)
 let forcing = ref false
 
-(* WHAT THE BUDGET READS: the heap at a cycle end (`cycle`, the default) or the LIVE data
-   (`live`), under BAGUETTE_HEAP_READ (M21-memory-T6, D-0334).
+(* WHAT THE BUDGET READS: the LIVE data (`live`, the default since D-0334's rule) or the heap
+   at a cycle end (`cycle`, D-0200's reading), under BAGUETTE_HEAP_READ (M21-memory-T6,
+   D-0334). Measured on the 37 memory stops of D-0326: 25 stop under `live`, the others
+   reach the time limit at 8 to 10 GiB resident, and on the runs that never pass the budget
+   the two are the same run, collection for collection.
 
    The cycle-end heap counts, besides the live data, what died during that cycle and is
    swept only during the next one. D-0334's census of the 37 runs D-0326 saw stopped by
@@ -1368,8 +1371,8 @@ let forcing = ref false
 let heap_read_live =
   ref
     (match Sys.getenv_opt "BAGUETTE_HEAP_READ" with
-    | None | Some ("" | "cycle") -> false
-    | Some "live" -> true
+    | Some "cycle" -> false
+    | None | Some ("" | "live") -> true
     | Some v ->
         Printf.eprintf "BAGUETTE_HEAP_READ: %S is not one of cycle, live.\n%!" v;
         exit 2)

@@ -3493,7 +3493,11 @@ let test_m7t8_resource_guard () =
          (b) 48 MB that died before the last collection, which the estimate (still on
              its old base) counts past the budget, is NOT one -- the forced cycle finds
              the heap under it. Without (b) a guard that refused on the estimate alone
-             would pass (a). *)
+             would pass (a).
+         Pinned to `cycle`, the reading these lanes are about; `live` (the default since
+         D-0334) has its own lane below. *)
+      let read_live = !Encoding.For_tests.heap_read_live in
+      Encoding.For_tests.heap_read_live := false;
       Gc.full_major ();
       Encoding.For_tests.rebaseline ();
       let budget =
@@ -3582,7 +3586,7 @@ let test_m7t8_resource_guard () =
         (Encoding.For_tests.heap_estimate () > lim);
       check "D-0334 (b): and under live it is not refused, the full collection sweeps it"
         (Encoding.For_tests.heap_overrun budget = None);
-      Encoding.For_tests.heap_read_live := false;
+      Encoding.For_tests.heap_read_live := read_live;
       (* The top-level Out_of_memory arm's wording (bin/main.ml, exit 5): it names the
          exception, so a harness can tell it from the budget, and the budget in force. *)
       Encoding.heap_limit_mb := Some 4242;
