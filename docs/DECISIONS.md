@@ -46738,3 +46738,35 @@ loop is the cheaper analysis on every instance where it changes anything, and th
    `Search.pb_row_jump` (two bound searches per term); reading them per segment is the next step outside this file.
 5. D-0328's question needs the single PB analysis at the loop's cost per conflict; the measurements above put it at
    about 2.4 times that.
+
+## D-0337 addendum (agent-pbcost, 2026-12-05)  [AUTONOME] criterion (v) of section 5 re-measured on a quiet node: X2_q48_fix_orbit_e1 with proof, three runs of `W` and three of `I`. The rule is written before the runs
+
+**Context.** Section 6 refused `BAGUETTE_PB_TERMS=int` on criterion (v) alone: X2_q48_fix_orbit_e1, verified under `W`
+(256 s) and `Wb` (255 s), had no answer under `I` in 300 s. The three runs did the same search (1 277 conflicts, no run
+of rungs in the rows) at the same instructions a conflict (548 M and 546 M), and `I`'s run executed 2.03 G
+instructions a second against `W`'s 2.73 G, launched within two seconds of each other at a load of 30. `W` finishes
+at 85 % of the limit, so a run that the node slows by 18 % loses its answer. One run an arm cannot separate the
+representation from the node; this addendum measures it again, with repetitions, on a node with nothing else running.
+
+**The measurement.** Binary: the release build of main `2b7f30fd` (the code of section 4, merged at `26b11ece`, plus
+the lint fix `1223411c`, which renames two bindings), md5 `a218e108`. Instance: the campaign's copy
+(md5 `cf1a9843`). Arms: `W` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch`, `I` = `W` with `BAGUETTE_PB_TERMS=int`,
+three runs each, with proof, 300 s, bench/tuning/cdcl/job.sh (perf stat for the instructions, veripb 3.0.2 `d5644ca4`
+on every complete answer). Placement: fataepyc-07 while its load from other experiments is at most 2 (at 23:02 UTC:
+load 1.0, the other experiment's single `veripb`, not touched). The six runs start together, each pinned to its own
+physical core with its SMT sibling idle, one `W` and one `I` on each of three core complexes of socket 0 (cores 18 and
+20, 24 and 26, 30 and 32), so that no arm gets a better place than the other.
+
+**The rule.** A run counts when its answer is complete and the checker VERIFIES its proof.
+
+- Any proof REJECTED in either arm: `int` is not adopted, and the rejection is a bug to report.
+- Otherwise, if `I` has at least as many verified runs as `W`, criterion (v) is read as passed: the answer lost in
+  section 6 was the node's. Every other point of section 5's rule passed in section 6, so `int` becomes the
+  representation of the single PB analysis: with `BAGUETTE_PB_ONLY=on` and `BAGUETTE_PB_TERMS` unset, the integer
+  loop runs and the group watch takes false terms an entry at a time; `BAGUETTE_PB_TERMS=lits` keeps the list form.
+  Its own commit. The solver's default (no `BAGUETTE_PB_ONLY`) does not change, so the differential lane stays equal
+  to its reference. Revert: that commit alone.
+- If `I` has fewer verified runs than `W`, the switch stays off, and the wall times and instructions say why.
+
+Reported beside the rule, deciding nothing: each run's wall time, conflicts, instructions, instructions a second and
+the checker's time.
