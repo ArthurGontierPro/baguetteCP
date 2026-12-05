@@ -966,6 +966,12 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
 - La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
+- Le guide d'optimisation, remesuré sur la nouvelle recherche (record D-0320, fusionné, gate 194 en cours) : il n'est
+  pas la cause du recul des objectifs, au contraire, sans lui les objectifs de la boucle sont bien pires (meilleurs
+  sur 27 % des comparaisons seulement). Deux changements par défaut, chacun dans son commit : sa version lns3 avec
+  une nouvelle façon de refixer les valeurs après un saut (+9 réponses sans preuve, +2 avec), et des voisinages de
+  15 conflits au lieu de 30 (+4 et +6, rien de perdu). Sur elitserien, de 1 à 3 optima sur 5 ; le reste de l'écart
+  avec l'ancienne recherche (5 sur 5) vient de la boucle elle-même.
 - Les paramètres du ramasse-miettes d'OCaml, mesurés sur la nouvelle recherche : aucun réglage ne supprime un seul
   arrêt sur la limite mémoire, car ces arrêts viennent de ce qui reste vivant dans le tas ; les réglages actuels
   restent (record D-0326, fusionné, gate 193 vert). Ce qui remplit le tas au-delà de 8 Go reste à mesurer.
