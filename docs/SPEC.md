@@ -392,10 +392,15 @@ and UNSAT is the empty clause derived at the root. `--no-cdcl` (or `BAGUETTE_CDC
 the depth-first search that goes back one level, which is the default search of a build
 before D-0328; `--fixed-search` keeps that depth-first search unless `--cdcl` is given.
 **In an optimisation the default search is also guided by the incumbent** (D-0312, the mode
-`lns2` of D-0303 and D-0307, off before D-0312). Once a solution exists, the value tried first
-for a variable is the one the incumbent gives it, and between two restarts the search visits
-neighbourhoods of the incumbent, each of which fixes a random part of the annotation's
-variables at their incumbent values for 30 conflicts and ends with a restart. The draw is
+`lns3` of D-0320 since D-0320, `lns2` of D-0303 and D-0307 from D-0312 to D-0320, off before
+D-0312). Once a solution exists, the value tried first for a variable is the one the incumbent
+gives it, and once two Luby runs in a row have not improved the incumbent the search visits,
+between two restarts, neighbourhoods of the incumbent, each of which fixes a random part of
+the annotation's variables at their incumbent values for 30 conflicts and ends with a restart.
+After a backjump into those fixed values they are decided again, and a neighbourhood ends early
+only when one of them has become impossible. A window of neighbourhoods that improves nothing
+halves the share of conflicts the next one gets, down to an eighth, and one that improves
+doubles it, up to the whole window. The draw is
 seeded by a constant, so a run stays deterministic. The guide changes which decisions are
 taken and when a restart is taken, and nothing else, so it adds no proof rule, the optimum
 and the status are those of the search without it, and only the intermediate solutions and
