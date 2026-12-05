@@ -961,7 +961,7 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
 - Les paramètres du ramasse-miettes d'OCaml, mesurés sur la nouvelle recherche : aucun réglage ne supprime un seul
   arrêt sur la limite mémoire, car ces arrêts viennent de ce qui reste vivant dans le tas ; les réglages actuels
-  restent (record D-0326, fusionné, gate 193 en cours). Ce qui remplit le tas au-delà de 8 Go reste à mesurer.
+  restent (record D-0326, fusionné, gate 193 vert). Ce qui remplit le tas au-delà de 8 Go reste à mesurer.
 - Alldiff et gcc donnent à l'analyse PB seule leurs inégalités de comptage (fusionné derrière deux réglages, gate 191
   vert). L'analyse s'en sert presque toujours et les contraintes apprises deviennent bien plus souvent plus fortes
   qu'une clause, mais elles s'allongent et coûtent ; par la règle écrite avant les runs, ce n'est pas le défaut de
@@ -1017,6 +1017,8 @@ Gate 191 (fresh clone `baguette-gate-20261205d`, main `6a94873b`, D-0332 alldiff
 Gate 192 (fresh clone `baguette-gate-20261205e`, main `6f0d5fbd`, D-0331 the series, README, HISTORY, calibration):
 `make check` green, the same binary as gate 191 (md5 3ee9a962), artefacts byte-identical, both diff lanes equal (393
 of 393, debug 377 of 377), scaling ok.
+Gate 193 (fresh clone `baguette-gate-20261205f`, main `9b5c0092`, D-0326 bench/gc): `make check` green, the same binary
+(md5 3ee9a962), artefacts byte-identical, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
