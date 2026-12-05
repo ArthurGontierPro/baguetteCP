@@ -296,6 +296,21 @@ Assertions guarded by `BAGUETTE_DEBUG=1` should check as many of these as is aff
   **Argued** for the default search: [dfs] pushes nothing from a learned constraint except
   through its own instance, so locks 1 and 2 cover it; D-0257 also measured it.
 
+- **I-X12** A replayed trail entry (D-0336, `BAGUETTE_TRAIL_SAVE`, off by default) is pushed only
+  when every fact of its reason holds in the store, and its trace line rests on the line the
+  entry's FIRST push wrote, which the backjump kept instead of deleting. That kept line has
+  exactly one owner at every moment: its level until the backjump, the saved segment from
+  there (`Writer.retag` to level 0, which no wipe reaches) until the entry is replayed, then
+  the level it is replayed at (retagged there, wiped with the new entry), or a deletion by
+  the segment when it is discarded unreplayed. It is I-X3 for a line the solver keeps across
+  a backjump: no line a live entry rests on is deleted, and none is deleted twice (I-X2).
+  BAGUETTE_DEBUG checks it at the save (each kept id live, tagged at its entry's level), at
+  the replay (each kept id still the segment's; the facts of an item the walk does not check
+  hold all the same) and at the discard (each id the segment's); the I-X2 audit at the
+  conclusion sees a kept line deleted twice or never. **Measured** on the unit lane
+  `test_trail_save` (50 runs, every proof VERIFIED, every id deleted) and the free-search
+  model tests with the switch on, under BAGUETTE_DEBUG too.
+
 - **I-S4** A trace line that cites a hole is supported only while that hole's own line is
   live, so **the cited line must outlive the citing line**. Since M1-T57 a settle line is
   RUP against the `.opb` *plus* earlier trace lines rather than standalone (D-0039,

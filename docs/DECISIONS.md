@@ -46391,3 +46391,77 @@ variables differs from that fixpoint (the differing set grows from the variables
 at the target level, plus every variable a non-replayed entry changes), is at its fixpoint there by the
 incremental seed's argument (its watched domains are those of a joint fixpoint it was at, D-0034), so its
 wake by a replayed entry can be dropped. Under BAGUETTE_DEBUG `check_skip` would run it.
+
+### 4. As built (`256e3fa0`), where it differs from section 2
+
+- The facts of a saved item are kept as two arrays (the owners' names, three ints a fact), and the
+  replayed entry's reason is a `Rebuilt` over them (D-0275's discipline: its own frozen data only). As
+  `Reason.fact` records they were a fifth of network_50's cycles in the major GC; converting names to
+  variable indices at the save was 12 % of its instructions, so the names are kept as they are.
+- The walk checks an item's facts only from the TAINT on: before it, every item was pushed or already
+  held, so the store is at least as strong on every variable as the old trail was at that item (by
+  induction over the walk: the target level is the old one plus the assertion, a holding `Dec` and a
+  pushed or held item leave each domain inside the old one after that entry), and facts that held there
+  hold now. Hickey and Bacchus's theorem 1, read over domains. An item stepped over unapplied (`Skip`,
+  dead) moves the taint past it; the carried rest of an older segment (`keep`) starts tainted.
+  BAGUETTE_DEBUG checks the facts of every item before the taint anyway.
+- A saved entry that a replay pushed is saved again from the same arrays, not materialised again (a
+  per-position record of what the replay pushed, keyed by the entry's physical identity, as
+  `Trace.resync` keys its own).
+- Counters (BAGUETTE_CDCL_STATS=1, the `ts_*` fields of `cdcl-stats`): items saved, not replayable by
+  shape, kept ids, facts materialised, pushed, trail entries pushed, held, dead, conflicts met,
+  unreached, the confirmation runs (`ts_conf_runs`: the propagator runs of the `Engine.propagate` calls
+  that follow a replay) and the entries they add (`ts_conf_new`), saves without materialisation.
+
+Checks on `256e3fa0` (and the invariant I-X12 written with it): the unit lane `test_trail_save` (five
+models, ten configurations: both settings, restarts and phases, the alternation, no learning, `--chrono
+1`, the PB jump; same answers as `dfs`, every proof VERIFIED, every id deleted, no new rule kind; 11 256
+entries saved, 8 109 lines kept, 3 621 replayed), also under BAGUETTE_DEBUG; `dune runtest --root .
+--force -j 16` under `ulimit -v 4000000`, 7 353 ok and no failure, peak RSS 180 MB, with the switch off
+and again with BAGUETTE_TRAIL_SAVE=on (the mutation lanes included, 7 353 ok); the free-search model
+tests with the switch on, 318 of 318, every proof VERIFIED, also under BAGUETTE_DEBUG.
+
+### 5. The first measurements: network_50 and two quick instances (information, before the rule)
+
+Instructions (`perf stat -e instructions:u`), `--no-proof`, BAGUETTE_NODE_LIMIT=20000 on network_50
+MODEL2204190004 (the search is the same in every arm up to there: 44 conflicts), and the whole run on
+wwtpp-real ex02840_2400_100 (the same 9 808 conflicts in every arm). Binaries: `main-ts6` (`256e3fa0`
+plus counters, md5 in `/scratch/arthur/trailsave/probe`) and, for the engine rule of section 1, an
+UNCOMMITTED experiment (`main-x`, md5 3be540b3, patch `/scratch/arthur/cdcl/ts-losses/bin/
+exempt-experiment.patch`): engine.ml drops a replayed entry's wake for an instance born at or before the
+old fixpoint at the target level and none of whose watched variables is in the differing set; never for
+an instance indexed by its watched literals (a learned clause), whose watch would be left on a false
+literal.
+
+| | network_50: instructions, runs | wwtpp: instructions, runs |
+|---|---|---|
+| off (the loop today) | 79.6 G, 749 k | 95.1 G, 44.0 M |
+| `on` | 78.8 G, 520 k (490 k of them confirmation runs, which find 19 k entries beyond the 104 k replayed) | 108.6 G, 42.2 M (21.3 M confirmation runs, which find 3 039 entries beyond the 2.08 M replayed) |
+| `on` + the engine rule (experiment) | 77.3 G, 341 k (310 k confirmation) | 98.6 G, 33.6 M (12.8 M confirmation) |
+
+Where the instructions go, read off the profiles: on network_50 the saves materialise 387 facts per
+entry on average (long Linear rows; 55 M facts over 145 k saves, 69 % of them saved again from a
+replay's arrays), which with the GC costs as much as the propagation the replay removes; on wwtpp the
+saves are nearly free (2.08 M of 2.14 M saved again from arrays) and the loss is the replay itself, one
+push per entry costing about what the propagator's own pruning costs, plus the confirmation runs. What
+the replay removes is the CASCADE (an instance run several times on one level), and in this engine the
+cascade is shallow: on wwtpp it was 2 M of the 23 M runs the re-descent made. The rest is one run per
+woken instance per level, which the engine cannot skip without proving the instance at its fixpoint,
+and which on wwtpp falls mostly on learned clauses, the one kind the engine rule cannot exempt.
+
+### 6. The held-out campaign and its rule (written before the runs)
+
+Campaign `/scratch/arthur/cdcl/ts-h1`: the 400 held-out instances (`bench/tuning/heldout.lst`, flattened in
+`/scratch/arthur/cdcl/fzn/heldout`), the committed binary of section 4 (built from `wave178-trailsave`, md5 in
+`launch.md5`), 300 s, `--max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, both modes (without proof,
+and with proof checked by veripb 3.0.2 `d5644ca4` on every complete answer), D-0328's tools
+(`bench/tuning/cdcl/`). Arms: `L` (the default: the CDCL loop, trail saving off), `Lb` (the same again: the
+noise), `T` (BAGUETTE_TRAIL_SAVE=on). `keep` is measured on the D-0328 losses only (section 5's economics are
+the same for it).
+
+The rule, D-0329's: `T` becomes the default iff, in BOTH modes (complete answers VERIFIED in the proof mode):
+(a) no proof is rejected; (b) its net complete answers against `L` exceed |net(`Lb`)|, or are at least
+-|net(`Lb`)| with a best-objective share on the optimisation instances neither completes at least share(`Lb`) +
+0.05; (c) the 95 % interval of its time ratio where both complete does not lie entirely above 1. Otherwise the
+switch stays, off. A rejected proof stops the campaign (job.sh's ALARM) and is a bug to fix before anything
+else. Each lost complete answer of `T` is listed. The default change, if any, goes in its own commit.
