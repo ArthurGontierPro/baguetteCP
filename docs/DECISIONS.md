@@ -46620,7 +46620,12 @@ the CDCL loop with clauses (information). Instances (`/scratch/arthur/cdcl/intte
 them), the 22 codes instances of D-0315 and D-0323, qr48_f3 and costas 14; the controls are qr48_f3, costas 14 and
 tpp_7_3_20_1. 300 s, both modes, bench/tuning/cdcl/'s tools (job.sh: `--stats --max-heap-mb 8192`, each run in its
 own scope with `MemoryMax=32G`, veripb 3.0.2 `d5644ca4` on every complete answer for at most 3 600 s), at most 30
-runs at once with NODECAP 84, cores 0 to 83 of fataepyc-06.
+runs at once. Placement, decided before the launch: fataepyc-06 held 113 solver and checker processes (a Challenge
+series and a gate) against a NODECAP of 84, and fataepyc-07 was idle (load 1.0, one `veripb` of another experiment,
+not touched), so the campaign runs on fataepyc-07 (CLAUDE.md, the amendment of 2026-11-23) with D-0323's scheduler
+(`bench/tuning/pb/dflt2_sched.sh`: no launch while processes outside the campaign use 4 cores or more), cores 0 to
+95, launched by `bench/tuning/cdcl/intterms_launch07.sh`, the files copied and checked by md5. Every arm of every
+instance runs on that node.
 
 **The rule.** With analyse.py (`BASE=W FLOOR=Wb CANDS=I`) on the 104 instances, in EACH mode, a complete answer with
 proof counted only when VERIFIED, `I` is NOT WORSE than `W` iff none of:
