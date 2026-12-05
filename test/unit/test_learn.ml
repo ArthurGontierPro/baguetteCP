@@ -2575,8 +2575,12 @@ let test_d0321_cumulative_rows () =
          (fun f -> contains ~needle:"cumulative" f)
          (Search.stats_pb_fallbacks r.r_stats))
   in
-  (* The setting is made here, so the test says the same whatever the default is. *)
+  (* The settings are made here, so the test says the same whatever the defaults are: the
+     row, and the time-table alone (the energy rules of D-0322, the default since its
+     section 6, refute these models with other conflicts). *)
   let default = !Cumulative.row_setting in
+  let default_level = !Baguette_core.Cumulative_energy.level in
+  Baguette_core.Cumulative_energy.level := Baguette_core.Cumulative_energy.Timetable;
   Cumulative.row_setting := Cumulative.Cleared;
   (* The oracle below reads the premises of the cleared rows. *)
   Pb.report_derived_premises := true;
@@ -2635,6 +2639,7 @@ let test_d0321_cumulative_rows () =
   expect_accepted ~title:"D-0321: the two-unit overload" ~dir ~opb ~pbp;
   cleanup dir [ opb; pbp ];
   Pb.report_derived_premises := false;
+  Baguette_core.Cumulative_energy.level := default_level;
   Cumulative.row_setting := default
 
 let () =
