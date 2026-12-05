@@ -316,7 +316,9 @@
    Measured on the same trees, instructions per conflict in millions, release build,
    before D-0315 and after it (the one pass above, [Reduce]'s postcondition in two reads
    instead of seven and a table, [Ladder.lift]'s multipliers by prefix sums), with the
-   clause path alone in the third column:
+   clause path alone in the third column. CONTEXT: D-0315, on [dfs] (the search that went
+   back one level after a conflict, the default until D-0330) with the default slack; the
+   CDCL loop and BAGUETTE_PB_ONLY were not measured this way:
 
      2019 kidney-exchange 3_20_0.25_5      31.3     21.5      3.4
      2011 prize-collecting 25-5-5-9        32.0     25.9      5.6
@@ -363,10 +365,11 @@
        It is not incremental there either.
 
    An integer variable there is a few bits and never a ladder, so a row's length is the
-   number of variables. A working row indexed by variable, with an integer term kept as
-   (coefficient, variable, range of thresholds) instead of one literal per value, is the
-   change that would remove what is left. It reaches [Learned.t], which lib/core/prop/pb.ml,
-   [Retention] and [Explanation] share, and is not made here.
+   number of variables. A working row with an integer term kept as (coefficient,
+   variable, range of thresholds) instead of one literal per value is D-0337's
+   [Learned.Irow], and the analysis over it is [analyse_int] below ("THE INTEGER LOOP"),
+   behind BAGUETTE_PB_TERMS=int under BAGUETTE_PB_ONLY. The learned row still leaves it
+   as a [Learned.t], which lib/core/prop/pb.ml, [Retention] and [Explanation] share.
 
    ---------------------------------------------------------------------------
    Where the analysis is not worth its cost: the gate and the budget (D-0315)
@@ -385,17 +388,20 @@
    None reads a clock: the decisions are counts of analyses and of terms, so two runs
    make the same ones.
 
-   ALL THREE ARE OFF BY DEFAULT ([default_gate] is [Always]). On the 400 held-out
-   instances `auto` is faster in both modes (time where both finish 0.858 without proof and
-   0.889 with it, both intervals below 1), keeps every answer of the codes set, has no
-   proof rejected, and passes D-0307's rule without proof. With proof its share of better
-   incumbents is 0.519 against a threshold of 0.542, so by the rule it is not the default
-   (D-0315 section 6, and section 9 for what the user can decide).
+   ALL THREE ARE OFF BY DEFAULT ([default_gate] is [Always]), measured on two searches.
+   On [dfs] (D-0315 section 6, the 400 held-out instances) `auto` was faster in both modes
+   (time where both finish 0.858 without proof and 0.889 with it), kept the codes set and
+   missed D-0307's share with proof (0.519 against 0.542). On the CDCL loop, the default
+   since D-0330 (D-0323 section 5, the same 400, main `1d9b2590`'s defaults), `auto`
+   gains three complete answers without proof and loses three verified ones with proof
+   (costas-array 16, solbat 13_13_5_3, filters ewf_1_1, tpp 7_5_20_1), so by D-0323's rule
+   it is not the default either. Under BAGUETTE_PB_ONLY the gate is not used (the row is
+   the conflict's only learned constraint).
 
      THE GATE (BAGUETTE_PB_GATE, [gate]). THE SIGNAL is the share of the analyses that
      READ A ROW (the conflicting constraint has one) and gave a row that says MORE THAN A
      CLAUSE, that is, one with a coefficient below its degree ([more_than_a_clause]).
-     Measured over 219 instances (D-0315 section 5), that share is 0.96 to 0.99 on
+     Measured over 219 instances on [dfs] (D-0315 section 5), that share is 0.96 to 0.99 on
      the codes with sums, on `triangular` and on one `multi-knapsack` (13 instances, 7
      of them won by the analysis and none lost) and at most 0.67 on the other 206
      (22 won, 47 lost). A conflict whose constraint has no row (a clause, a [bool2int], a reified or a
@@ -429,14 +435,18 @@
      level 0 ([view]'s [c_level_of] answers 0 for both), which is not what [slack_at]
      says it computes. So [assertive_slack] stops early: of the rows learned on QR48
      with sums, 9 % assert at the level below the conflict when the literals that are
-     not falsified are counted (16 % on `triangular`), and the conflict check after a
-     combination is a test of the degree. Every learned row is still a conflicting row,
-     derived and checked, and the search backjumps on the clause, never on the row
-     (D-0056), so nothing is unsound. [true] counts those literals as RoundingSat's
-     [isAssertingBefore] does: the analysis then goes on until the row asserts (5.9
-     eliminations a row instead of 1.5), and on the codes orbit instances it needs MORE
-     conflicts (5 444 against 3 998, 9 585 against 4 060). The early rows are the useful
-     ones there. Left as it is, with the switch to measure it again.
+     not falsified are counted (16 % on `triangular`; D-0315, on [dfs]), and the conflict
+     check after a combination is a test of the degree. Every learned row is still a
+     conflicting row, derived and checked, and the default search jumps on the clause,
+     never on the row (D-0056, D-0330), so nothing is unsound. [true] counts those
+     literals as RoundingSat's [isAssertingBefore] does: the analysis then goes on until
+     the row asserts (5.9 eliminations a row instead of 1.5 on [dfs]), and the codes that
+     write parity as sums need MORE conflicts. On [dfs] (D-0315 section 7): 5 444 against
+     3 998 and 9 585 against 4 060 on the orbit instances. On the CDCL loop (D-0323
+     section 5): the codes take 1.25 times the time without proof and 1.21 with it, X2 q48
+     fix orbit e2 1 084 conflicts against 574. The early rows are the useful ones there.
+     Left as it is, with the switch. BAGUETTE_PB_ONLY forces the true slack (D-0328): its
+     row is the conflict's only learned constraint, and the jump is computed from it.
 
    ---------------------------------------------------------------------------
    Determinism
