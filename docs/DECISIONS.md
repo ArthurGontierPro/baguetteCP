@@ -46486,8 +46486,9 @@ better incumbents, which the guide moves, so it is the one a run on today's main
 
 ## D-0337  [AUTONOME] M19-config-T24: the single PB analysis over INTEGER terms. A variable's run of rungs is one term with a range of thresholds in the working row, its reduction, its combination and its slack, and an elimination resolves every rung one trail entry falsified at once (`BAGUETTE_PB_TERMS=int`, under `BAGUETTE_PB_ONLY` only). The rule is written before the runs
 
-**Status**: IN PROGRESS (agent-intterms, branch `wave179-intterms`). Sections 1 to 3 are the design, written before
-the code.
+**Status**: DONE, not adopted (agent-intterms, branch `wave179-intterms`). Sections 1 to 3 are the design, written
+before the code; section 5 is the rule, written before the runs; section 6 the results and the decision: by the
+rule, `BAGUETTE_PB_TERMS` stays a switch, off by default.
 
 ### 1. Why, and what was measured before the design
 
@@ -46651,3 +46652,89 @@ different search order weighs as much as a bug in a veto, and both arms here are
 **Beside the rule, for D-0328's question** (the single PB analysis becomes the default once it is not slower than the
 loop with clauses): `I` against `L` in both modes, complete answers, the time ratio and the share. This campaign has
 no floor arm for `L`, so it decides nothing there; it says whether a campaign with one is worth running.
+
+### 6. Results and decision (campaign `intterms`, 832 of 832 runs, binary `main-I2` md5 `6742bddd`)
+
+fataepyc-07, 20:44 to 22:55 UTC on 2026-12-05, at most 30 runs at once (load about 30), the other experiment's
+`veripb` running throughout and not touched. No proof REJECTED in any arm. Two complete answers with proof are not
+verified in each of `W`, `Wb` and `I` alike (compression_bin_10 and sdn-chain_d10n780-7: the checker reached its
+3 600 s). Tables: `/cluster/arthur/baguette-results/intterms/` (`analysis-W.txt` the rule, `analysis-L.txt` against
+the loop with clauses, `codes-controls.txt`, `instructions-per-conflict.txt`, the runs in `camp-out.tgz`).
+
+| mode | arm | complete (verified) | gained / lost vs `W` | time ratio vs `W`, both complete | unfinished better / worse / equal (share) |
+|---|---|---|---|---|---|
+| without proof | `W` | 37 | | | |
+| without proof | `Wb` | 37 | +0 / -0 | 1.006 [0.988, 1.026] n=37 | 3 / 2 / 41 (0.511) |
+| without proof | `I` | 38 | +2 / -1 | 0.965 [0.829, 1.086] n=36 | 11 / 10 / 25 (0.511) |
+| without proof | `L` | 42 | +8 / -3 | 0.653 [0.394, 1.043] n=34 | 17 / 9 / 16 (0.595) |
+| with proof | `W` | 35 (33) | | | |
+| with proof | `Wb` | 35 (33) | +0 / -0 | 1.015 [0.994, 1.036] n=33 | 2 / 2 / 43 (0.500) |
+| with proof | `I` | 35 (33) | +1 / -1 | 0.999 [0.897, 1.121] n=32 | 10 / 10 / 27 (0.500) |
+| with proof | `L` | 39 (39) | +9 / -3 | 0.878 [0.608, 1.357] n=30 | 15 / 13 / 16 (0.523) |
+
+The work a conflict costs, which the node's load does not move (`bench/tuning/cdcl/intterms_ipc.py`: instructions per
+conflict against `W`, geometric mean over the 96 and 95 instances with 50 conflicts or more): `Wb` 0.999 and 1.000,
+`I` 0.825 without proof and 0.853 with it (13 and 11 instances below 0.67, none above 1.5; multiple-constant-
+multiplication XU07_28 0.03, costas 14 0.17 and 0.25, orthorio challenge_13 0.19 and 0.25), `L` 0.338 and 0.454. On
+the instances without a run of rungs (qr48_f3 and the other codes) `I` does the same search as `W` with the same
+instructions (qr48_f3 44.1 G and 44.6 G, H_qr48_bag_def 440.0 G and 442.9 G, 10 088 conflicts each).
+
+**The rule, point by point.** (i) no proof rejected. (ii) net +1 without proof and 0 with it, against a floor of 0.
+(iii) both intervals contain 1. (iv) shares 0.511 and 0.500 against thresholds 0.489 and 0.500. (v) FAILS with proof:
+X2_q48_fix_orbit_e1, a codes instance verified under `W` (256 s) and `Wb` (255 s), has no answer under `I` in 300 s.
+BETTER holds without proof (net +1 above the floor of 0). So `I` is not NOT WORSE in the mode with proof, and **by
+the rule written before the runs `BAGUETTE_PB_TERMS=int` is not made the representation of the single PB analysis.**
+It stays a switch, off by default. Nothing to revert; the solver's default never changed.
+
+What (v) measured. On X2_q48_fix_orbit_e1 the three arms do the SAME search, the rows having no run of rungs: 1 277
+conflicts each without proof, with 428.5 G, 427.7 G and 428.0 G instructions; with proof `W` and `Wb` take 700 G
+for the 1 277 conflicts (548 M a conflict) and `I` 610 G for the first 1 118 of them in 300 s (546 M a conflict).
+`I`'s runs of this instance executed 2.03 G instructions a second with proof and 2.29 G without it, where `W`'s
+executed 2.73 G and 2.68 G, on the same node minutes apart. The loss is the node's, not the representation's. The rule
+reads wall-clock time at the limit and counts it; that is what it was written to do, and it is applied as written.
+
+The other answers that move, and why. Gained by `I`: costas 14 in both modes (a solution in 8.6 s and 13.0 s, where
+`W` and `Wb` have none in 300 s, at 0.17 and 0.25 of `W`'s instructions a conflict) and perfect_square 57 without
+proof (197 s, 40 749 conflicts, 21.7 M instructions a conflict against `W`'s 48.9 M, which stops at 35 042 conflicts
+with no answer). Lost by `I` without proof: team-assignment data2_4_15, a different search (the batched step learns
+other rows): `W` and `Wb` finish at 64 428 conflicts in 274 s and 268 s, `I` stops at 78 891 conflicts with the same
+cost a conflict (14.3 M against 14.2 M). The controls: qr48_f3 the same search; tpp_7_3_20_1 10.2 s without proof
+against 11.9 s and 11.2 s, 37.4 s with proof against 36.6 s and 37.0 s; costas 14 gained.
+
+Checks of the branch (dev build `028ce2e8` of `3a81dbe9`, the code of `main-I2`): `dune runtest --root . --force -j 16`
+under `ulimit -v 4000000` exit 0, 7 150 checks, peak RSS 180 MB; under `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch
+BAGUETTE_PB_TERMS=int`: scripts/free_model_tests.sh 318 passed under BAGUETTE_DEBUG=1, every proof verified,
+scripts/run_model_tests.sh 318 passed, test_mutation 223 checks passed; scripts/diff_lane.sh --tier all 393 of 393
+runs equal the reference (the default path does not move); `main-I2` under BAGUETTE_DEBUG=1 and the three switches:
+qr48_f3 UNSAT in 1 116 s, tpp_7_3_20_1 its optimum in 702 s, costas 14 a solution in 246 s, no check failed.
+
+**For D-0328's question** (the single PB analysis becomes the default once it is not slower than the loop with
+clauses), `I` against `L`: without proof 38 complete against 42 (+2 / -6), 1.53 times slower where both complete
+[1.06, 2.14], share 0.357; with proof 33 verified against 39 (+2 / -8), 1.14 [0.80, 1.56], share 0.477. A conflict
+still costs about 2.4 times the loop's (0.825 against 0.338 of `W`'s instructions without proof). It is not there,
+and a campaign with a floor arm on `L` is not worth running yet.
+
+The options, for whoever decides next:
+
+| option | what it takes | what the numbers above say |
+|---|---|---|
+| keep the switch off (the rule's verdict) | nothing | |
+| `int` under `BAGUETTE_PB_ONLY` anyway | one line in `pb_analysis.ml` (`terms_setting`) and `pb.ml` (`batch_false`) | 15 to 18 % fewer instructions a conflict, up to 30 times fewer on single instances, none above 1.5 times more; the one rule failure is a same-search instance the node ran slower |
+| measure again with the rule's (v) read on instructions where the search is the same | a campaign | separates the node from the representation; not run here |
+
+My recommendation is the second when `BAGUETTE_PB_ONLY` is next measured as a candidate default, since the integer
+loop is the cheaper analysis on every instance where it changes anything, and the third if a rule must decide it.
+
+### 7. What is left
+
+1. The watch's choice of D-0333 is now the largest cost on costas: `choose_a`, `choose_b` and `grouped_quiet` are
+   about 30 % of costas 15's run under `I`, where the analysis is 3 % (D-0333 section 6 item (1): store the kept
+   requirements' amounts, choose (b) less often).
+2. A row with a bits term (the default `--bits-above 0` puts every eligible variable on bits) is instantiated and
+   reduced by the list rule: on tpp_7_3_20_1 the instantiation and that reduction are about a fifth of the analysis.
+3. The reason is still fetched as a list (`Linear.pb_row` builds one term per rung) and converted: a segment form
+   handed by `Linear` would remove both.
+4. Per learned row, the expansion feeds `Retention`, `Pb.of_terms` (a name lookup per term), the levels and
+   `Search.pb_row_jump` (two bound searches per term); reading them per segment is the next step outside this file.
+5. D-0328's question needs the single PB analysis at the loop's cost per conflict; the measurements above put it at
+   about 2.4 times that.
