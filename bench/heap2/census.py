@@ -18,16 +18,15 @@ import sys
 
 GROUPS = [
     ("learned", lambda k: k in ("search.retention", "learned.engine")),
-    ("trail", lambda k: k in ("store.trail", "store.reasons")),
-    ("trace", lambda k: k == "search.trace"),
-    ("proof", lambda k: k.startswith("expl.") or k.startswith("writer.")),
-    ("props", lambda k: k.startswith("prop.")),
-    ("watch", lambda k: k == "engine.watch"),
-    ("store", lambda k: k in ("store.domains", "store.names", "store.bound_hist", "store.rest")),
-    ("encoding", lambda k: k.startswith("encoding.")),
+    ("props", lambda k: k.startswith("prop.") or k.startswith("compile.built.")
+     or k.startswith("compile.pending.") or k in ("engine.watch", "engine.rest")),
     ("front", lambda k: k in ("frontend.model", "compile.ctx", "compile.rest")),
-    ("other", lambda k: k in ("search.stats", "engine.rest", "justify.ctx")),
+    ("encoding", lambda k: k.startswith("encoding.") or k == "compile.encoding"),
+    ("store", lambda k: k in ("store.domains", "store.names", "store.bound_hist", "store.rest", "compile.store")),
+    ("trail", lambda k: k in ("store.trail", "store.reasons")),
+    ("proof", lambda k: k.startswith("expl.") or k.startswith("writer.") or k in ("justify.ctx", "search.trace")),
     ("stack", lambda k: k == "unattributed"),
+    ("other", lambda k: True),
 ]
 
 
@@ -88,6 +87,7 @@ def main():
     gnames = [g for g, _ in GROUPS]
     print("| run | phase | nodes | live GB | heap GB | order | " + " | ".join(gnames) + " |")
     print("|---|---|---|---|---|---|" + "---|" * len(gnames))
+    means = []
     for name, r in rows:
         live = r["gc"].get("live_words", 0)
         if not live:
@@ -103,6 +103,11 @@ def main():
             cells = " | ".join(f"{100 * gs[g] / live:.0f}" for g in gnames)
             print(f"| {name} | {r['phase']} | {r['nodes']} | {gb(live):.2f} | "
                   f"{gb(r['gc'].get('heap_words_quick', 0)):.2f} | {order} | {cells} |")
+        if not kinds:
+            gs = {g: 0 for g in gnames}
+            for k, w in r["kinds"]["model"].items():
+                gs[group(k)] += w
+            means.append({g: gs[g] / live for g in gnames})
         if kinds:
             for order in ("model", "search"):
                 ks = sorted(r["kinds"][order].items(), key=lambda x: -x[1])
@@ -112,6 +117,9 @@ def main():
                     "learned.n_engine", "learned.scope_vars", "store.trail_len", "store.arena_len",
                     "expl.hc_size", "writer.live", "trace.n_done", "trace.ids_rev", "engine.count"]
             print("    counts:", ", ".join(f"{k}={c[k]}" for k in keys if k in c), r["lfam"])
+    if means:
+        print(f"| mean of {len(means)} runs, `model` order | | | | | | "
+              + " | ".join(f"{100 * sum(m[g] for m in means) / len(means):.0f}" for g in gnames) + " |")
 
 
 if __name__ == "__main__":

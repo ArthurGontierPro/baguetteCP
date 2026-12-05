@@ -45578,7 +45578,7 @@ the encoding) is not measured here, and it is the lever on memory stops, where t
 
 Revert: nothing changed in the solver.
 
-## D-0334  [AUTONOME] M21-memory-T6: what fills the heap at the 37 memory stops of D-0326. Not the CDCL loop's learned database: at most 16 learned constraints at any stop, 0 to 2 % of the live heap. 18 of the 37 runs stop before the search (the compile, the proof's opening) and the other 19 at the root or within 1 249 nodes; what is live is the MODEL (propagator instances and the engine, the front end's model, the encoding, the store's per-variable records) and the root's trail. The budget also counts up to 4.3 GB of unswept garbage. `BAGUETTE_HEAP_READ=live` measured by a rule written before its runs
+## D-0334  [AUTONOME] M21-memory-T6: what fills the heap at the 37 memory stops of D-0326. Not the CDCL loop's learned database: at most 16 learned constraints at any stop, 0 to 2 % of the live heap. 17 of the 37 runs stop before the search (the compile, the proof's opening) and the other 20 at the root or within 1 249 nodes; what is live is the MODEL (propagator instances and the engine, the front end's model, the encoding, the store's per-variable records) and the root's trail. The budget also counts up to 4.3 GB of unswept garbage. `BAGUETTE_HEAP_READ=live` measured by a rule written before its runs
 
 **Status**: IN PROGRESS (agent-heap2, 2026-12-05, autonomous mode, branch `wave176-heap2`). Sections 1, 2 and 4
 (the rule) are written before the switch's runs; section 3 (the census) and section 5 (the verdict) follow.
@@ -45613,6 +45613,51 @@ everything else are the series'. Every one of the 37 runs stops again on the hea
 Binaries: base today's main `59ba0a99` (release md5 `8cd0f364`), probe `memprobe.patch` on it (md5 `d60970e1`,
 campaign `census4`; `census1` to `census3` were the probe's development, same stops). Tables:
 `/cluster/arthur/baguette-results/heap2/`.
+
+### 3. What is live at the 37 stops
+
+All 37 runs stop again on the budget under the probe. The walk finished on 36 of them. On the 37th
+(`mips_mesa.eval.gl_Map1f` without proof) the budget's own alarm ended the run during the probe's collection, an
+artefact of the probe.
+
+Where they stop. 16 stop in the compile and 1 when the proof is opened (pentominoes 15 `source`), so 17 never
+reach the search, and the CDCL loop cannot be what fills their heap. The other 20 stop in the search phase. Two
+of them are still at the root (pentominoes 10 `far`, table-layout), and the rest have visited 14 to 1 249 nodes
+with 0 to 16 conflicts. No run has more than 16 learned constraints in the database at its stop, and the
+database with its instances holds 0 to 2.0 % of the live heap even in the `search` order, which charges it
+first. D-0326's guess is answered: it is not the learned database.
+
+The live heap after a full collection is 4.6 to 8.8 GB. The groups, as shares of it in the `model` order
+(`bench/heap2/census.py`, per run in `/cluster/arthur/baguette-results/heap2/census4.txt`):
+
+| group | what it holds | mean over 36 runs | range |
+|---|---|---|---|
+| props | the model's propagator instances (built, or pending in the compile) and the engine's subscriptions | 31 % | 0 to 51 % |
+| encoding | the encoding's per-variable records (`ints`, `occurs`), its lemmas | 17 % | 2 to 63 % |
+| stack | what no root reaches: in the compile, the constraint being posted; in the search, the step running | 16 % | 0 to 65 % |
+| front | the front end's model, which the search keeps for the solution check and the output | 13 % | 1 to 41 % |
+| store | the store's per-variable records (domains, names, bound history) | 10 % | 1 to 22 % |
+| trail | the trail and its reasons | 8 % | 0 to 69 % |
+| proof | the writer's table of live constraints, the hash-consed explanations, the trace | 5 % | 0 to 39 % |
+| learned | the learned database and the learned instances | 0 % | 0 to 1 % |
+
+By family. The kinds named are those over 5 % of the live heap.
+
+| family (runs) | where | live GB | what holds it |
+|---|---|---|---|
+| proteindesign12 (11) | search, 14 to 74 nodes | 4.6 to 8.6 | the table instances 15 to 28 %, the store's records 7 to 22 %, the encoding's records 2 to 19 %, the trail and its reasons 9 to 14 % (2PCY: 69 %), the stack up to 26 %, the proof's live table 7 to 9 % with proof. 1CM1 has 5.33 M store variables, one selector per tuple (D-0206), about 1 KB each over the store, the encoding and the front end |
+| code-generator (9, census on 8) | compile 5, search 3 | 7.3 to 8.8 | the int_times instances 6 to 22 %, the engine's subscriptions 13 to 16 % in the search, the front end 7 to 24 %, the encoding 9 to 31 % |
+| ihtc-2024-marte (4) | i14 compile, i11 search at 1 249 nodes | 7.5 to 8.6 | the instances 25 to 51 % (subscriptions 15 %, int_eq_reif 9 %, int_lin_le and its reification, array_bool_and, bool_clause), the front end 10 to 18 %, the trail 15 % on i11 |
+| rcpsp-wet-diverse (2) | search, 115 to 174 nodes | 6.9 to 7.6 | 4.7 M instances: array_bool_and 20 to 22 %, subscriptions 14 to 18 % |
+| warehouse wlp22 (2) | compile | 8.3 to 8.7 | the front end 22 to 23 %, bool_clause 14 %, int_eq_reif and int_ne_reif 7 to 8 % each |
+| gt-sort (2) | compile | 7.7 to 7.8 | bool_clause, pending, 48 %, the front end 40 to 41 % |
+| yumi-dynamic, arithmetic-target (4) | compile | 7.4 to 7.7 | the stack 30 to 65 %, the int_times and int_div case split being posted (D-0276), its instances 6 to 13 % |
+| pentominoes (2) | root, proof opening | 7.8 to 8.4 | the encoding's lemmas 43 to 47 % (regular's backward chain, D-0146) |
+| table-layout (1) | root | 8.7 | the proof's live table 20 %, the store's domains 18 %, the trail 18 % |
+
+The budget reads more than the live heap. Its figure at the stop (the heap at a cycle end) minus the live heap
+after a full collection is 0.08 to 4.29 GB, median 1.04, over 1 GB on 19 runs and over 3 GB on 3 (four
+proteindesign runs read 8.6 to 8.9 GB with 4.6 to 6.8 GB live). That is the share section 4 measures.
 
 ### 4. The switch `BAGUETTE_HEAP_READ=live`, and its rule, written before the runs
 
