@@ -953,3 +953,365 @@ let decl_of_encoding enc name =
   match Encoding.domain enc name with
   | d -> Some d
   | exception Encoding.Undeclared _ -> None
+
+(* ===========================================================================
+   INTEGER TERMS: the working row of the single PB analysis (D-0337)
+   ===========================================================================
+
+   A row in which a variable's run of order literals with one coefficient is ONE term.
+   A SEGMENT [{ name; x; pos; a; b; c }] with [a < b] stands for the [b - a] terms
+
+     c [name >= k]     (pos = true)      or      c ~[name >= k]     (pos = false)
+
+   for [k = a + 1 .. b]. A model row of [int_lin_le] over order-encoded variables is one
+   segment per variable, where its expansion ([Linear.pb_row]) is one term per value of
+   the declared domain. lib/core/pb_analysis.ml's integer loop (BAGUETTE_PB_TERMS=int)
+   holds its working row, the reduced reasons and the combinations in this form, and the
+   learned row leaves it through [expand].
+
+   THE INVARIANTS, which make [expand] give exactly the list [make] gives (a solving-side
+   form of the same inequality, never a different one; D-0054's split):
+
+     I1  [segs] are sorted by the name as [Lit.compare] sorts it, then by [a]. Within a
+         name the ranges are disjoint, so expanding in order gives the literals in
+         [Lit.compare]'s order (by name, then by threshold).
+     I2  a threshold of a name carries one polarity at most: [c1 [x>=k] + c2 ~[x>=k]] is
+         [min c1 c2] (it leaves the degree) plus the difference on one side, which is
+         [walk]'s netting and the checker's normalisation.
+     I3  two adjacent segments of a name with the same polarity and the same
+         coefficient are one: the runs are maximal, so a row has ONE representation.
+     I4  every coefficient is >= 1, the degree is [make]'s.
+
+   [atoms] holds the terms that are not order literals ([Eq], [Bit]) as [make] holds
+   them; they sort after every [Ge] ([Lit.kind_rank]). [x] is the store variable of the
+   name ([Var.to_int]), looked up once when the segment is made, or [-1] when the store
+   does not know the name.
+
+   Arithmetic goes through [Checked] wherever [Learned.combine]'s reference does, so a
+   row that would overflow raises [Checked.Overflow] here too, and the analysis turns it
+   into its [Overflow] fallback. Every function below is checked against its list
+   counterpart under BAGUETTE_DEBUG ([expand] then the list function), and
+   test/unit/test_learned.ml draws random rows for the same comparisons. *)
+module Irow = struct
+  type row = t
+  type seg = { name : string; x : int; pos : bool; a : int; b : int; c : int }
+  type t = { segs : seg array; atoms : term list; degree : int }
+
+  let empty = { segs = [||]; atoms = []; degree = 0 }
+  let len (s : seg) = s.b - s.a
+
+  (* The literal of threshold [k] of [s]. *)
+  let lit_of (s : seg) k = { Lit.v = Lit.Ge (s.name, k); positive = s.pos }
+
+  (* The number of terms of the expansion. *)
+  let length t = Array.fold_left (fun n s -> n + len s) (List.length t.atoms) t.segs
+  let name_compare (x : string) y = if x == y then 0 else String.compare x y
+
+  (* --------------------------------------------------------------- building *)
+
+  (* A growable buffer of segments that merges a segment into the last one when I3 says
+     they are one. Segments are pushed in I1's order. *)
+  type buf = { mutable arr : seg array; mutable n : int }
+
+  let dummy = { name = ""; x = -1; pos = true; a = 0; b = 1; c = 1 }
+  let buf n = { arr = Array.make (Int.max 4 n) dummy; n = 0 }
+
+  let push bf (s : seg) =
+    if s.a < s.b && s.c > 0 then
+      if
+        bf.n > 0
+        &&
+        let l = bf.arr.(bf.n - 1) in
+        l.b = s.a && l.pos = s.pos && l.c = s.c && name_compare l.name s.name = 0
+      then
+        let l = bf.arr.(bf.n - 1) in
+        bf.arr.(bf.n - 1) <- { l with b = s.b }
+      else (
+        if bf.n = Array.length bf.arr then (
+          let a = Array.make (2 * bf.n) dummy in
+          Array.blit bf.arr 0 a 0 bf.n;
+          bf.arr <- a);
+        bf.arr.(bf.n) <- s;
+        bf.n <- bf.n + 1)
+
+  let contents bf = Array.sub bf.arr 0 bf.n
+
+  (* The pieces of one name given as SIGNED coefficients over the positive literal
+     ([s > 0]: [s [x>=k]]; [s < 0]: [|s| ~[x>=k]] with [|s|] taken out of the degree),
+     sorted by [a] and disjoint, pushed in normal form. Returns what the degree gains. *)
+  let push_signed bf ~name ~x (pieces : (int * int * int) list) =
+    List.fold_left
+      (fun gain (a, b, s) ->
+        if s > 0 then (
+          push bf { name; x; pos = true; a; b; c = s };
+          gain)
+        else if s < 0 then (
+          push bf { name; x; pos = false; a; b; c = -s };
+          Checked.add gain (Checked.mul (-s) (b - a)))
+        else gain)
+      0 pieces
+
+  (* Two lists of signed pieces of one name, each sorted and disjoint, swept into the
+     elementary pieces of their union: [f lo hi sx sy] for each, [sx] and [sy] the two
+     sides' signed coefficients there (0 where a side has nothing). In order. *)
+  let sweep (xs : (int * int * int) list) (ys : (int * int * int) list) f =
+    let rec go xs ys =
+      match (xs, ys) with
+      | [], [] -> ()
+      | (a, b, s) :: xt, [] ->
+          f a b s 0;
+          go xt []
+      | [], (a, b, s) :: yt ->
+          f a b 0 s;
+          go [] yt
+      | (xa, xb, xv) :: xt, (ya, yb, yv) :: yt ->
+          if xb <= ya then (
+            f xa xb xv 0;
+            go xt ys)
+          else if yb <= xa then (
+            f ya yb 0 yv;
+            go xs yt)
+          else if xa < ya then (
+            f xa ya xv 0;
+            go ((ya, xb, xv) :: xt) ys)
+          else if ya < xa then (
+            f ya xa 0 yv;
+            go xs ((xa, yb, yv) :: yt))
+          else
+            let e = Int.min xb yb in
+            f xa e xv yv;
+            go
+              (if xb > e then (e, xb, xv) :: xt else xt)
+              (if yb > e then (e, yb, yv) :: yt else yt)
+    in
+    go xs ys
+
+  (* The normal form of a list of signed runs over ANY names, in any order, possibly
+     overlapping, plus the atoms, over the signed degree [d]: I1 to I4 established. *)
+  let normalise ~(var_of : string -> int) (runs : (string * int * int * int) list)
+      (atoms : (int * Lit.t) list) (d : int) : t =
+    let runs =
+      List.stable_sort
+        (fun (n1, a1, _, _) (n2, a2, _, _) ->
+          let c = name_compare n1 n2 in
+          if c <> 0 then c else Int.compare a1 a2)
+        runs
+    in
+    let bf = buf (List.length runs) in
+    (* One name at a time: its runs summed into disjoint pieces. *)
+    let rec names gain = function
+      | [] -> gain
+      | (name, _, _, _) :: _ as l ->
+          let rec take acc = function
+            | (n, a, b, s) :: rest when name_compare n name = 0 ->
+                take ((a, b, s) :: acc) rest
+            | rest -> (List.rev acc, rest)
+          in
+          let mine, rest = take [] l in
+          let pieces =
+            List.fold_left
+              (fun acc p ->
+                let out = ref [] in
+                sweep acc [ p ] (fun lo hi sx sy ->
+                    out := (lo, hi, Checked.add sx sy) :: !out);
+                List.rev !out)
+              [] mine
+          in
+          let x = var_of name in
+          names (Checked.add gain (push_signed bf ~name ~x pieces)) rest
+    in
+    let gain = names 0 runs in
+    let am = make atoms 0 in
+    {
+      segs = contents bf;
+      atoms = am.terms;
+      degree = Checked.add (Checked.add d gain) am.degree;
+    }
+
+  (* A row as a list of [(coefficient, literal)] pairs over [degree], any coefficients
+     (a model row's expansion carries negative ones), into the normal form. One pass
+     cuts the list into runs of one name, consecutive thresholds and one signed
+     coefficient; a model row of [int_lin_le] is one run per variable. *)
+  let of_raw ~var_of (raw : (int * Lit.t) list) (degree : int) : t =
+    let runs = ref [] and atoms = ref [] and d = ref degree in
+    let cur_name = ref "" and cur_a = ref 0 and cur_b = ref 0 and cur_s = ref 0 in
+    let flush () =
+      if !cur_s <> 0 then runs := (!cur_name, !cur_a, !cur_b, !cur_s) :: !runs;
+      cur_s := 0
+    in
+    List.iter
+      (fun (c, (l : Lit.t)) ->
+        if c <> 0 then
+          match l.Lit.v with
+          | Lit.Ge (name, k) ->
+              (* [c ~[x>=k]] is [c - c [x>=k]]: signed [-c], degree less [c]. *)
+              let s = if l.Lit.positive then c else -c in
+              if not l.Lit.positive then d := Checked.sub !d c;
+              if !cur_s <> 0 && !cur_name == name && k = !cur_b + 1 && s = !cur_s then
+                cur_b := k
+              else (
+                flush ();
+                cur_name := name;
+                cur_a := k - 1;
+                cur_b := k;
+                cur_s := s)
+          | Lit.Eq _ | Lit.Bit _ -> atoms := (c, l) :: !atoms)
+      raw;
+    flush ();
+    normalise ~var_of (List.rev !runs) (List.rev !atoms) !d
+
+  let of_learned ~var_of (r : row) : t =
+    of_raw ~var_of (List.map (fun tm -> (tm.coeff, tm.lit)) r.terms) r.degree
+
+  (* ------------------------------------------------------------- reading *)
+
+  (* The expansion: exactly the [Learned.t] [make] gives for the same inequality.
+     Built from the last term back, so no reversal; constant stack. *)
+  let expand (t : t) : row =
+    let acc = ref t.atoms in
+    for i = Array.length t.segs - 1 downto 0 do
+      let s = t.segs.(i) in
+      for k = s.b downto s.a + 1 do
+        acc := { coeff = s.c; lit = lit_of s k } :: !acc
+      done
+    done;
+    { terms = !acc; degree = t.degree }
+
+  (* The coefficient of the literal [name >= k] at polarity [pos], 0 when absent. *)
+  let coeff t ~name ~pos k =
+    let r = ref 0 in
+    Array.iter
+      (fun (s : seg) ->
+        if s.pos = pos && s.a < k && k <= s.b && name_compare s.name name = 0 then
+          r := s.c)
+      t.segs;
+    !r
+
+  (* The index range [i, j) of [name]'s segments in [t.segs], found from [from] on
+     (I1: a name's segments are adjacent). *)
+  let range_of t ~from name =
+    let n = Array.length t.segs in
+    let i = ref from in
+    while !i < n && name_compare t.segs.(!i).name name <> 0 do
+      incr i
+    done;
+    let j = ref !i in
+    while !j < n && name_compare t.segs.(!j).name name = 0 do
+      incr j
+    done;
+    (!i, !j)
+
+  (* --------------------------------------------------------- arithmetic *)
+
+  let signed_pieces mult (segs : seg array) i j =
+    let rec go k acc =
+      if k < i then acc
+      else
+        let s = segs.(k) in
+        let v = Checked.mul mult s.c in
+        go (k - 1) ((s.a, s.b, if s.pos then v else -v) :: acc)
+    in
+    go (j - 1) []
+
+  (* [ca * p + cb * q] in normal form: [Learned.combine]'s rule, a range at once. On one
+     name, each elementary piece of the two rows' boundaries has a constant positive mass
+     P and negative mass N, keeps [|P - N|] on the larger side and takes [min P N] times
+     its length out of the degree ([walk]'s netting, term by term). *)
+  let combine (p : t) (ca : int) (q : t) (cb : int) : t =
+    let np = Array.length p.segs and nq = Array.length q.segs in
+    let bf = buf (np + nq) in
+    let dropped = ref 0 in
+    let copy (s : seg) m =
+      push bf (if m = 1 then s else { s with c = Checked.mul m s.c })
+    in
+    let rec go i j =
+      if i >= np && j >= nq then ()
+      else if j >= nq then (
+        copy p.segs.(i) ca;
+        go (i + 1) j)
+      else if i >= np then (
+        copy q.segs.(j) cb;
+        go i (j + 1))
+      else
+        let c = name_compare p.segs.(i).name q.segs.(j).name in
+        if c < 0 then (
+          copy p.segs.(i) ca;
+          go (i + 1) j)
+        else if c > 0 then (
+          copy q.segs.(j) cb;
+          go i (j + 1))
+        else
+          let name = p.segs.(i).name and x = p.segs.(i).x in
+          let _, i' = range_of p ~from:i name and _, j' = range_of q ~from:j name in
+          sweep (signed_pieces ca p.segs i i') (signed_pieces cb q.segs j j')
+            (fun lo hi sx sy ->
+              let pm = Checked.add (Int.max sx 0) (Int.max sy 0)
+              and nm = Checked.add (Int.max (-sx) 0) (Int.max (-sy) 0) in
+              let m = Int.min pm nm in
+              if m > 0 then dropped := Checked.add !dropped (Checked.mul m (hi - lo));
+              if pm > nm then push bf { name; x; pos = true; a = lo; b = hi; c = pm - nm }
+              else if nm > pm then
+                push bf { name; x; pos = false; a = lo; b = hi; c = nm - pm });
+          go i' j'
+    in
+    go 0 0;
+    let atoms, adeg =
+      match (p.atoms, q.atoms) with
+      | [], [] -> ([], 0)
+      | _ ->
+          let r =
+            combine { terms = p.atoms; degree = 0 } ca { terms = q.atoms; degree = 0 } cb
+          in
+          (r.terms, r.degree)
+    in
+    let degree =
+      Checked.add
+        (Checked.sub
+           (Checked.add (Checked.mul ca p.degree) (Checked.mul cb q.degree))
+           !dropped)
+        adeg
+    in
+    let r = { segs = contents bf; atoms; degree } in
+    Debug.check "D-0337: Irow.combine equals Learned.combine on the expansions" (fun () ->
+        equal (expand r) (combine_reference (expand p) ca (expand q) cb));
+    r
+
+  (* [t] with the terms of [name] at polarity [pos] and thresholds in [(lo, hi]] taken
+     out, the degree untouched, and the pieces taken out ([(a, b, c)], in order) with
+     their total mass. Not a row in normal form by itself when anything was taken: the
+     caller adds the mass back on another threshold ([move]). *)
+  let cut t ~name ~pos ~lo ~hi =
+    let bf = buf (Array.length t.segs + 1) and cut = ref [] and mass = ref 0 in
+    Array.iter
+      (fun (s : seg) ->
+        if s.pos <> pos || name_compare s.name name <> 0 || s.b <= lo || hi <= s.a then
+          push bf s
+        else
+          let a' = Int.max s.a lo and b' = Int.min s.b hi in
+          push bf { s with b = a' };
+          cut := (a', b', s.c) :: !cut;
+          mass := Checked.add !mass (Checked.mul s.c (b' - a'));
+          push bf { s with a = b' })
+      t.segs;
+    ({ t with segs = contents bf }, List.rev !cut, !mass)
+
+  (* THE MOVE of the analysis's step (D-0337): the terms of [name] at polarity [pos] on
+     the thresholds [(lo, hi]] carried onto the threshold [onto], their coefficients
+     summed there, the degree unchanged before the netting at [onto]. It is the sum of
+     ladder rows [L_w = [x>=w] + ~[x>=w+1] >= 1] at the prefix sums of the moved
+     coefficients (lib/core/ladder.ml's step, a range at once), or of the ladder clauses
+     [lit \/ ~claim] of D-0328 at the moved coefficients, which add up to the same row.
+     Returns the row, the pieces moved and their mass. *)
+  let move t ~name ~x ~pos ~lo ~hi ~onto =
+    let rest, pieces, mass = cut t ~name ~pos ~lo ~hi in
+    if mass = 0 then (t, [], 0)
+    else
+      let one =
+        {
+          segs = [| { name; x; pos; a = onto - 1; b = onto; c = mass } |];
+          atoms = [];
+          degree = 0;
+        }
+      in
+      (combine rest 1 one 1, pieces, mass)
+end

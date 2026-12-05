@@ -42,6 +42,7 @@ module Bool_clause = Baguette_core.Clause
 module Engine = Baguette_core.Engine
 module Justify = Baguette_core.Justify
 module Learned = Baguette_core.Learned
+module Ladder = Baguette_core.Ladder
 module Lit = Baguette_proof.Lit
 module Opb = Baguette_proof.Opb
 module Encoding = Baguette_proof.Encoding
@@ -1117,8 +1118,103 @@ let test_d0197_long_rows_small_stack () =
     | Ok l -> List.length l = n
     | Error _ -> false)
 
+(* ----------------------------------------------------------------- D-0337 *)
+
+(* [Learned.Irow], the integer terms of D-0337, against the list functions it stands for,
+   on random rows over three names with short ladders (thresholds -2 .. 6), both
+   polarities, repeated literals, negative coefficients and an [Eq] atom now and then:
+
+     - [of_raw] then [expand] is [make] with [c1 l + c2 ~l] netted as [combine] nets it
+       (I1 to I4 make the expansion that list);
+     - [combine] is [combine] on the expansions, at random multipliers;
+     - [move] (the step's move) is the sum of the ladder rows at the prefix sums of the
+       moved coefficients ([add_multiples] of [Ladder.ladder_row]s), both directions;
+     - the form is canonical: no two adjacent segments of a name with one polarity and
+       one coefficient, no two polarities on a threshold. *)
+let test_d0337_irow () =
+  let module I = Learned.Irow in
+  let rng = Random.State.make [| 0x0337; 1 |] in
+  let names = [| "ia"; "ib"; "ic" |] in
+  let var_of n = if n = "ic" then -1 else if n = "ia" then 0 else 1 in
+  let raw () =
+    let n = Random.State.int rng 12 in
+    List.init n (fun _ ->
+        if Random.State.int rng 15 = 0 then
+          (1 + Random.State.int rng 3, Lit.pos (Lit.Eq ("ia", Random.State.int rng 3)))
+        else
+          let x = names.(Random.State.int rng 3) in
+          let l = Lit.ge x (Random.State.int rng 9 - 2) in
+          let c = Random.State.int rng 7 - 3 in
+          (c, if Random.State.bool rng then Lit.negate l else l))
+  in
+  let canonical (t : I.t) =
+    let ok = ref true in
+    let n = Array.length t.I.segs in
+    for i = 0 to n - 1 do
+      let s = t.I.segs.(i) in
+      if s.I.a >= s.I.b || s.I.c < 1 then ok := false;
+      if i + 1 < n then (
+        let u = t.I.segs.(i + 1) in
+        let cn = I.name_compare s.I.name u.I.name in
+        if cn > 0 then ok := false;
+        if cn = 0 && u.I.a < s.I.b then ok := false;
+        if cn = 0 && u.I.a = s.I.b && u.I.pos = s.I.pos && u.I.c = s.I.c then ok := false)
+    done;
+    !ok
+  in
+  let ok_make = ref true
+  and ok_comb = ref true
+  and ok_move = ref true
+  and ok_can = ref true in
+  for _ = 1 to 3000 do
+    let r1 = raw () and r2 = raw () in
+    let d1 = Random.State.int rng 9 - 2 and d2 = Random.State.int rng 9 - 2 in
+    let i1 = I.of_raw ~var_of r1 d1 and i2 = I.of_raw ~var_of r2 d2 in
+    (* [make] merges a repeated literal but leaves [c1 l + c2 ~l] as two terms; the
+       netting is [combine]'s (and the checker's), so the reference is [make] then a
+       combination with the empty row. *)
+    let netted r d = Learned.combine (Learned.make r d) 1 (Learned.make [] 0) 1 in
+    if not (Learned.equal (I.expand i1) (netted r1 d1)) then ok_make := false;
+    if not (canonical i1 && canonical i2) then ok_can := false;
+    let ca = 1 + Random.State.int rng 3 and cb = 1 + Random.State.int rng 3 in
+    let c = I.combine i1 ca i2 cb in
+    if not (canonical c) then ok_can := false;
+    if
+      not (Learned.equal (I.expand c) (Learned.combine (I.expand i1) ca (I.expand i2) cb))
+    then ok_comb := false;
+    (* a move of one name's rungs at one polarity onto a rung beside the range *)
+    let name = names.(Random.State.int rng 2) and pos = Random.State.bool rng in
+    let lo = Random.State.int rng 6 - 1 in
+    let hi = lo + Random.State.int rng 4 in
+    let onto = if pos then lo else hi + 1 in
+    let moved, pieces, _ = I.move c ~name ~x:(var_of name) ~pos ~lo ~hi ~onto in
+    let rows =
+      List.concat_map
+        (fun (a, b, cf) ->
+          List.concat
+            (List.init (b - a) (fun i ->
+                 let k = a + 1 + i in
+                 (* the chain of rung [k] onto [onto] *)
+                 if pos then
+                   List.init (k - onto) (fun j ->
+                       (cf, Ladder.ladder_row ~name (onto + j)))
+                 else
+                   List.init (onto - k) (fun j -> (cf, Ladder.ladder_row ~name (k + j))))))
+        pieces
+    in
+    if not (canonical moved) then ok_can := false;
+    if not (Learned.equal (I.expand moved) (Learned.add_multiples (I.expand c) rows)) then
+      ok_move := false
+  done;
+  check "D-0337: Irow.of_raw then expand is Learned.make, netted (3 000 random rows)"
+    !ok_make;
+  check "D-0337: Irow.combine is Learned.combine on the expansions" !ok_comb;
+  check "D-0337: Irow.move is the sum of its ladder rows" !ok_move;
+  check "D-0337: every Irow is in the canonical form (I1 to I4)" !ok_can
+
 let () =
   test_t9_make ();
+  test_d0337_irow ();
   test_d0197_long_rows_small_stack ();
   test_t9_combine ();
   test_t9_add_multiples ();
