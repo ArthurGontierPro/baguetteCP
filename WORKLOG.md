@@ -990,7 +990,7 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
   une nouvelle façon de refixer les valeurs après un saut (+9 réponses sans preuve, +2 avec), et des voisinages de
   15 conflits au lieu de 30 (+4 et +6, rien de perdu). Sur elitserien, de 1 à 3 optima sur 5 ; le reste de l'écart
   avec l'ancienne recherche (5 sur 5) vient de la boucle elle-même.
-- Ce qui remplit le tas aux arrêts sur la limite mémoire (record D-0334, fusionné, gate 196 en cours) : le modèle
+- Ce qui remplit le tas aux arrêts sur la limite mémoire (record D-0334, fusionné, gate 196 vert) : le modèle
   lui-même (les instances de propagateurs, les enregistrements par variable, le modèle gardé pour vérifier la
   solution), pas les contraintes apprises (au plus 2 %) ; 17 de ces 37 runs s'arrêtent même avant la recherche.
   Nouveau défaut : avant d'arrêter un run sur la limite, un ramasse-miettes complet, et l'arrêt seulement si le tas
@@ -1068,6 +1068,9 @@ debug 377 of 377), scaling ok. Binary md5 29c4286f.
 Gate 195 (fresh clone `baguette-gate-20261205h`, main `f645171d`, D-0333 the group watch behind its switch): `make
 check` green, the 318 test models' artefacts byte-identical to gate 194's binary, both diff lanes equal (393 of 393,
 debug 377 of 377), scaling ok. Binary md5 94f8eb8e.
+Gate 196 (fresh clone `baguette-gate-20261205i`, main `69a246d1`, D-0334 the live heap reading by default): `make
+check` green, the 318 test models' artefacts byte-identical to gate 195's binary, both diff lanes equal (393 of 393,
+debug 377 of 377), scaling ok. Binary md5 368e79ff.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
