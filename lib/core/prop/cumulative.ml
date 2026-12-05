@@ -602,7 +602,8 @@ let push_facts ~time ~halls ~y ~lower =
    conflict through this family is learned as a clause, the behaviour before D-0321).
    [auto] is [cleared] when the analysis asking is BAGUETTE_PB_ONLY's ([q_pb_only]) and
    [off] otherwise: D-0321 section 6 measured the row on the CDCL loop, where it passes
-   D-0328's rule under BAGUETTE_PB_ONLY=on and does not on the clause path. *)
+   D-0328's rule under BAGUETTE_PB_ONLY=on and does not on the clause path, so [auto] is
+   the default. *)
 type row_setting = Cleared | Raw | No_row | Auto
 
 let row_setting =
@@ -611,7 +612,8 @@ let row_setting =
     | Some "cleared" -> Cleared
     | Some "raw" -> Raw
     | Some "auto" -> Auto
-    | None | Some "off" -> No_row
+    | Some "off" -> No_row
+    | None -> Auto
     | Some v ->
         Printf.eprintf "baguette: BAGUETTE_CUMULATIVE_ROW=%S is not a setting.\n%!" v;
         exit 2)
