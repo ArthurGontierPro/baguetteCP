@@ -1420,16 +1420,17 @@ let test_guide_stale_pick () =
   G.unit := saved
 
 (* lns3's two rules on when a window opens (D-0320), driven by hand on a guide of four
-   variables with [unit] 10, so a window of luby(w) is 10 * luby(w) conflicts and a
-   neighbourhood 3. The GATE holds the first window until two Luby runs in a row have not
+   variables with [unit] 10, so a window of luby(w) is 10 * luby(w) conflicts, and a
+   neighbourhood 3 (the budget set by hand: lns3's own is [unit] * 3 / 20, D-0320 s8). The GATE holds the first window until two Luby runs in a row have not
    improved the incumbent, and is gone once a window has opened. The DECAY halves the share of
    the next window after a window in which no neighbourhood improved, down to 1/8, saves up a
    share too small for one neighbourhood, and doubles the share after a window that improved.
    lns2 opens a window at the first Luby restart with an incumbent and keeps its share at 1. *)
 let test_guide_lns3_windows () =
   let module G = Baguette_core.Guide in
-  let saved = !G.unit in
+  let saved = !G.unit and saved_budget = !G.budget_override in
   G.unit := 10;
+  G.budget_override := Some 3;
   let asn = List.init 4 (fun i -> (Var.of_int i, 1)) in
   (* the open window's neighbourhoods each spend their budget, none improves *)
   let drain g =
@@ -1485,6 +1486,13 @@ let test_guide_lns3_windows () =
   check "D-0320 lns2: a window at the first Luby restart with an incumbent" (G.active g2);
   drain g2;
   check "D-0320 lns2: the share stays 1" (weight g2 "1.000");
+  G.budget_override := saved_budget;
+  check "D-0320 s8: lns3's budget is 15 conflicts, lns2's 30, at the default unit"
+    (!G.budget_override <> None
+    ||
+    (G.unit := 100;
+     let r = G.budget_of G.Lns3 = 15 && G.budget_of G.Lns2 = 30 in
+     r));
   G.unit := saved
 
 (* BAGUETTE_LNS_REPLACE (D-0320), driven by hand on a guide of six 0/1 variables: the

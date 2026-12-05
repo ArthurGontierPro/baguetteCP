@@ -164,7 +164,7 @@ let seed = 0x0303
 
 (* lns2's neighbourhood budget (D-0307): 30 conflicts at the default [unit], chosen on the
    tuning set among 15, 30, 50, 100 and 300, under the search that went back one level (dfs);
-   BAGUETTE_LNS_BUDGET replaces it ([budget2] below). *)
+   BAGUETTE_LNS_BUDGET replaces it ([budget_of] below). *)
 let budget2_default () = Stdlib.max 1 (!unit * 3 / 10)
 
 (* BAGUETTE_DIAG=1 (D-0307): why a neighbourhood ends. Counted always (a few increments per
@@ -174,7 +174,7 @@ let diag_on =
   match Sys.getenv_opt "BAGUETTE_DIAG" with Some ("1" | "on") -> true | _ -> false
 
 (* lns2 and lns3 draw the prefix from the search's variables and give a neighbourhood
-   [budget2 ()] conflicts. *)
+   [budget_of] conflicts. *)
 let structured = function Lns2 | Lns3 -> true | Off | Phase | Lns -> false
 
 (* lns3's two rules on WHEN a window opens (D-0320, the header's last section), both chosen
@@ -202,21 +202,31 @@ let replace =
              "baguette: BAGUETTE_LNS_REPLACE=%S is not a setting. Use on or off." v);
         exit 2)
 
-(* BAGUETTE_LNS_BUDGET=N (D-0320): a neighbourhood's budget in conflicts for lns2 and lns3, in
-   place of [budget2]'s 30. A measurement knob, unset by default. *)
-let budget_env =
-  match Sys.getenv_opt "BAGUETTE_LNS_BUDGET" with
-  | None | Some "" -> None
-  | Some v -> (
-      match int_of_string_opt v with
-      | Some n when n >= 1 -> Some n
-      | _ ->
-          prerr_endline
-            (Printf.sprintf "baguette: BAGUETTE_LNS_BUDGET=%S is not a positive integer."
-               v);
-          exit 2)
+(* lns3's neighbourhood budget (D-0320 section 8): 15 conflicts at the default [unit], chosen
+   among 15, 30 and 100 on the tuning set and judged on the held-out set, both under the CDCL
+   loop with the walk. lns2 keeps D-0307's 30. *)
+let budget3_default () = Stdlib.max 1 (!unit * 3 / 20)
 
-let budget2 () = match budget_env with Some n -> n | None -> budget2_default ()
+(* BAGUETTE_LNS_BUDGET=N (D-0320): a neighbourhood's budget in conflicts for lns2 and lns3, in
+   place of [budget2_default] and [budget3_default]. A measurement knob, unset by default; a
+   reference so that the unit tests can set it. *)
+let budget_override =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_LNS_BUDGET" with
+    | None | Some "" -> None
+    | Some v -> (
+        match int_of_string_opt v with
+        | Some n when n >= 1 -> Some n
+        | _ ->
+            prerr_endline
+              (Printf.sprintf
+                 "baguette: BAGUETTE_LNS_BUDGET=%S is not a positive integer." v);
+            exit 2))
+
+let budget_of mode =
+  match !budget_override with
+  | Some n -> n
+  | None -> ( match mode with Lns3 -> budget3_default () | _ -> budget2_default ())
 
 type diag = {
   mutable d_planned : int; (* prefix variables drawn, summed *)
@@ -424,7 +434,7 @@ let on_conflict t =
   t.diag.d_conf_nb <- t.diag.d_conf_nb + 1;
   t.nb_conflicts <- t.nb_conflicts + 1;
   t.window_left <- t.window_left - 1;
-  t.over || t.nb_conflicts >= if structured t.mode then budget2 () else !unit
+  t.over || t.nb_conflicts >= if structured t.mode then budget_of t.mode else !unit
 
 (* A conflict of a free run. *)
 let on_free_conflict t = t.diag.d_conf_free <- t.diag.d_conf_free + 1
@@ -524,7 +534,7 @@ let on_restart t ~luby =
       t.windows <- t.windows + 1;
       let quota = float_of_int (!unit * Restart.luby t.windows) *. t.weight in
       let budget =
-        float_of_int (if structured t.mode then budget2 () else Stdlib.min 1 !unit)
+        float_of_int (if structured t.mode then budget_of t.mode else Stdlib.min 1 !unit)
       in
       if t.mode = Lns3 && (not t.started) && t.stall_runs < gate_runs then
         t.diag.d_win_skip <- t.diag.d_win_skip + 1
