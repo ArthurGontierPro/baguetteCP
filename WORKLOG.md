@@ -850,6 +850,51 @@ section 1. Shares are inclusive, of the whole run.
 
 ## Handoff notes
 
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 02:30 UTC)
+
+Ce qui est fait.
+
+- La recherche libre remonte maintenant après un conflit jusqu'au niveau où la clause apprise force quelque chose,
+  au lieu de remonter d'un seul niveau. C'est le défaut depuis la fusion `df74db16` (gate 187 vert). `--no-cdcl`
+  redonne l'ancienne recherche à l'identique, et la recherche fixe n'a pas changé.
+  Sur les 400 instances mises de côté (300 s) : autant de réponses complètes sans preuve (111 contre 111), deux de
+  plus vérifiées avec preuve (95 contre 93), plus rapide là où les deux finissent. Le coût : sur les optimisations que
+  ni l'une ni l'autre ne finit, le meilleur objectif est moins bon (meilleur sur 48 instances, moins bon sur 81 sans
+  preuve ; 44 contre 95 avec). Les deux suspects sont le guide d'optimisation et les stratégies réglées sur l'ancienne
+  recherche (records D-0328 et D-0330).
+- Les stratégies remesurées sur la nouvelle recherche : rien ne fait mieux que les restarts et l'alternance actuels.
+  Sans restarts on perd 22 à 42 réponses (record D-0329).
+- Une seule analyse de conflit en PB, qui lit toutes les raisons (la clause d'un propagateur quand il n'a pas de
+  ligne, et les marches d'échelle d'une décision fusionnées), dont la contrainte apprise est la seule apprise et
+  donne le saut. Elle est derrière un réglage (`BAGUETTE_PB_ONLY=on`), car elle reste 2 à 5 fois plus lente que la
+  clause. Sur QR48, elle fait 4,4 fois moins de conflits que la clause, ce qui montre sa force ; son coût vient de la
+  propagation des contraintes PB apprises et de leur longueur (les marches d'échelle des variables entières). J'ai
+  écrit deux accélérations qui donnent exactement les mêmes déductions, et une surveillance des contraintes PB dans
+  le moteur (record D-0328 section 4).
+- Deux règles ajoutées à CLAUDE.md à ta demande : pas de jargon du projet dans les messages pour toi, et un chiffre ne
+  vaut que dans le contexte où il a été mesuré.
+
+Ce qui tourne (fusions par moi, chacune après un gate).
+
+- Les six tâches mises en pause hier sont reprises sur la nouvelle recherche : le guide d'optimisation (premier
+  suspect du recul des objectifs), la valeur retirée comme fait d'une raison, cumulative et ses raisons en PB, le
+  filtre de l'analyse PB et les raisons des réifications, les paramètres du ramasse-miettes.
+- Une série Challenge sur fataepyc-04 (libre), avec et sans preuve, sur la nouvelle recherche (record D-0331).
+
+Ce qui reste.
+
+- Rendre l'analyse PB seule aussi rapide que la clause : surveiller les contraintes PB par variable, puis écrire les
+  contraintes sur des termes entiers plutôt que marche par marche.
+- Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
+  `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
+
+Les décisions prises seul, la plus lourde d'abord.
+
+- D-0330 : la nouvelle recherche devient le défaut, parce que la règle écrite avant la mesure le disait (aucune preuve
+  rejetée, aucune perte due à un défaut), malgré le recul des objectifs, qui est noté avec ses deux suspects.
+  Annulation : `git revert 67cd1d6a 5649d80a`.
+- D-0329 : on garde les stratégies actuelles.
+
 ### 2026-12-04 16:30 (orchestrator): PAUSED, every agent stopped at 15:40, and why
 
 The default search (`dfs`) learns a clause but goes back one level, so learned constraints barely steer it. Every
