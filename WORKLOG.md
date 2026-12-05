@@ -924,6 +924,11 @@ Ce qui tourne (fusions par moi, chacune après un gate).
 - La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
+- Alldiff et gcc donnent à l'analyse PB seule leurs inégalités de comptage (fusionné derrière deux réglages, gate 191
+  en cours). L'analyse s'en sert presque toujours et les contraintes apprises deviennent bien plus souvent plus fortes
+  qu'une clause, mais elles s'allongent et coûtent ; par la règle écrite avant les runs, ce n'est pas le défaut de
+  l'analyse PB seule (une variante échoue sur costas 14 seulement ; gcc seul est favorable, à mesurer à part).
+  Record D-0332.
 - Cumulative (fusionné, gate 188 vert) : le raisonnement par edge-finding devient le défaut (17 réponses
   complètes contre 14 sans preuve, 16 contre 11 vérifiées, sur 42 instances, rien de perdu), et sa ligne de capacité
   n'est transmise qu'à l'analyse PB seule, parce qu'elle faisait perdre des réponses à l'analyse par clauses. Sur un

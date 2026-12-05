@@ -157,6 +157,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-05 10:40. Gate 190 green (D-0325 merged; gate 189 had failed on a blank line), main on GitHub (097f5472).
   agent-pbwatch launched (D-0333): a group-level watch for learned PB rows, the first of the PB-only cost items.
   Running: agent-lns2, agent-defaults2, agent-gc2, agent-hallrows, agent-pbwatch, agent-series6 (fataepyc-04).
+- 2026-12-05 12:10. agent-hallrows done (D-0332): alldiff and gcc rows for the PB-only analysis behind
+  BAGUETTE_ALLDIFF_ROW / BAGUETTE_GCC_ROW, used on 99.7 % of offers, learned rows more than a clause 0.43 -> 0.73,
+  not a candidate by its rule (cost of longer rows; costas 14 guard under `tight`), gcc alone favourable (+2, -0).
+  Merged 6a94873b, gate 191 running. What decides PB-only now is the length of learned rows: integer terms.
 
 ## Reserved numbers
 
