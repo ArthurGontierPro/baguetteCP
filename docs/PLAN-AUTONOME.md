@@ -69,7 +69,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
       are redone on the new default; the PB gate's question changes now that every conflict is analysed in PB; the
       OCaml runtime parameters depend on the heap profile, which PB learning changes). Relaunch them as agents, two
       or three at a time, each with its D-number reserved and a brief that says what changed and why.
-- [ ] H. A Challenge series on the new default, both arms (with and without proof), on a node chosen by its load
+- [x] H. (D-0331, agent-series6, merged 6f0d5fbd, gate 192 running: 514 verified with proof against 474, sum 14 761 against 13 810; 582 / 16 429 without proof; elitserien regression handed to agent-lns2) A Challenge series on the new default, both arms (with and without proof), on a node chosen by its load
       (fataepyc-04 only if free), README and `bench/series/HISTORY.md` regenerated.
 - [ ] I. The summary for the user at the top of `## Handoff notes` in WORKLOG.md, in French, without project jargon:
       what changed, the numbers with their context, the [AUTONOME] decisions, the most consequential first.

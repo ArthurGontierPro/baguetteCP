@@ -927,12 +927,21 @@ Ce qui est fait.
 - Deux règles ajoutées à CLAUDE.md à ta demande : pas de jargon du projet dans les messages pour toi, et un chiffre ne
   vaut que dans le contexte où il a été mesuré.
 
-Ce qui tourne (fusions par moi, chacune après un gate).
+Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
 
 - Les six tâches mises en pause hier sont reprises sur la nouvelle recherche : le guide d'optimisation (premier
   suspect du recul des objectifs), la valeur retirée comme fait d'une raison, cumulative et ses raisons en PB, le
   filtre de l'analyse PB et les raisons des réifications, les paramètres du ramasse-miettes.
-- Une série Challenge sur fataepyc-04 (libre), avec et sans preuve, sur la nouvelle recherche (record D-0331).
+- La série Challenge sur la nouvelle recherche est finie (record D-0331, fataepyc-04, 2026-12-05) : avec preuve, 514
+  réponses vérifiées contre 474 dans la série D-0310 et 478 dans D-0306, somme des scores de la catégorie libre 14 761
+  contre 13 810 (rangs 3 à 10) ; sans preuve, 582 réponses complètes contre 580 dans D-0306, somme 16 429 contre
+  14 952. Attention au contexte : le binaire contient aussi tout ce qui a été fusionné depuis D-0310 (le guide
+  d'optimisation par défaut, la preuve d'une réponse SAT réduite à sa solution, les réifications en clauses), et la
+  série ne peut pas séparer ces changements. Sur les 40 réponses vérifiées de plus, 19 viennent de vérifications
+  qui tiennent maintenant dans l'heure et 21 sont de vraies réponses nouvelles. Le score monte surtout par de
+  meilleures solutions sur les optimisations non finies. Une famille s'effondre, elitserien (15 optima à 2 sans
+  preuve) : la boucle seule et le guide seul la résolvent, les deux ensemble non ; transmis à l'agent du guide.
+  Le README et `bench/series/HISTORY.md` sont à jour (fusion en cours de gate).
 - La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
