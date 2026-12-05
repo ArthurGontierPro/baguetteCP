@@ -45702,3 +45702,19 @@ has a solution and `def` none, or both have an incumbent and X's is strictly bet
 Otherwise the switch stays and the default stays `cycle`. A default change would be its own commit. Reported
 besides, deciding nothing: peak RSS of `live` against `def` on M (it is expected higher, since `live` runs past a
 cycle-end reading of 8 GiB), the full collections forced, and nodes at the limit on N.
+
+### 5. The runs of section 4's rule
+
+Campaign `sw1` (binary `0317dc7a`, `5bad5a9d`) was stopped from launching at 17:30 UTC, after 112 of 351 runs on
+fataepyc-04 and 60 of 234 on fataepyc-06 had started, because its partial table showed the implementation
+contradicting section 4. Section 4 says a run that never passes its budget is the same run "collection for
+collection". That was false of `5bad5a9d`: it forced a full collection in place of D-0200's forced cycle every
+time the ESTIMATE passed the budget, so it paid full collections on runs whose cycle-end heap never passes it (on
+the first 13 runs of N, 57 full collections where `def` forces none, and 0.93 of `def`'s nodes at the limit).
+`ef6d3568` keeps the forced cycle as `cycle` has it and adds the full collection only when that cycle's reading
+would refuse the run, which is what section 4 describes. Its partial numbers are reported below as `sw1`, and they
+decide nothing.
+
+Campaign `sw2` measures `ef6d3568` (release md5 `8604b9d5`) under section 4's rule, unchanged, written before its
+runs: the same sets, arms, settings and job lists (`bench/heap2/mkjobs.py`), all three arms run again on the new
+binary.
