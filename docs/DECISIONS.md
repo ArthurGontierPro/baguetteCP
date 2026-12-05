@@ -44980,3 +44980,21 @@ Points (i), (ii), (iii) and (v) on the 120 held-out instances, (iv) on the two g
 stays the default of both switches; if it is, their default becomes `off`, in its own commit (`git revert` of it gives
 `auto` back). Reported beside, deciding nothing: how often the analysis used the rows (`diag: pb-derived`), the
 conflicts and propagator runs per conflict, and the two families apart (all_different only, gcc only).
+
+### 4b. A second campaign `h2`: the `tight` row, its rule written before its runs (2026-12-05, 06:35 UTC)
+
+Written while `h1` (section 4) runs, after a look at its first 36 instances that decides nothing: under the `scope`
+row the single analysis makes about a fifth fewer conflicts in the same time (median ratio 0.78), and on a rotating
+workforce instance whose only rows are gcc's shortfall rows, 2.4 times fewer. A variable outside the interval whose
+literal left open is TRUE adds one to the slack and one to the degree: it changes nothing the row propagates and
+lengthens every row learned from it. `tight` (section 2's switches take it) clears those variables, and the gcc
+shortfall row loses its non-takers' true literals by literal axioms (each keeps its falsified one, the fact). Checked
+as `scope` is: the lane of section 3 holds `scope`, `tight` and `hall` to the same checks (526 and 668 rows above a
+clause), and the 102 models verify under `tight`.
+
+`h2` is section 4's campaign with `pt` (`BAGUETTE_ALLDIFF_ROW=tight BAGUETTE_GCC_ROW=tight`) in place of `pr`, on the
+same 122 instances, both modes, against `p` with the floor `pb`, one binary (the release build of the commit holding
+this section), the same five points. It is launched when `h1` ends. If `pr` is out by section 4 and `pt` is not,
+`auto` becomes `tight` under `BAGUETTE_PB_ONLY`; if both pass, the one with the larger net of complete answers with
+proof, then the better share, is `auto`'s; if both are out, the default of both switches becomes `off`. The change
+goes in its own commit.
