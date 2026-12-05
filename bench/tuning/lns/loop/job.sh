@@ -47,7 +47,7 @@ if [ -n "$PF" ]; then
   fi
 fi
 # the stats block is long; keep the counters analyse.py reads and the tail
-grep -E '^(cdcl-stats|limit|stats: (nodes|decisions|conflicts|props|restarts|opt-lns|opt-walk|opt-phase|pb-learned|skipped|learned) )' $o.stderr > $o.counters
+grep -E '^(cdcl-stats|limit|diag: lns|stats: (nodes|decisions|conflicts|props|restarts|opt-lns|opt-walk|opt-phase|pb-learned|skipped|learned) )' $o.stderr > $o.counters
 tail -c 4000 $o.stderr > $o.stderr.tail && mv $o.stderr.tail $o.stderr
 touch $o.done
 rmdir $o.lock
