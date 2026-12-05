@@ -147,6 +147,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   nothing lost on 42 held-out instances and 9 guards; on a 139-instance study set +6 complete and faster, incumbents
   worse 20 / better 10). Stage 3 (checkpoint model) is a design and a checked prototype. Merged 4d513bad, gate 188
   running. A Challenge series is owed after it (combine with the next merges).
+- 2026-12-05 05:00. Gate 188 green (cumulative), main on GitHub (47a7a0c5). Step F started: agent-hallrows (D-0332)
+  makes alldiff then gcc hand their counting inequalities to the PB-only analysis through cumulative's `row_query`
+  pattern, measured under BAGUETTE_PB_ONLY with and without the rows. The PB-only cost work (group-level watch,
+  integer terms) waits for agent-defaults2 to release pb_analysis.ml.
 
 ## Reserved numbers
 
