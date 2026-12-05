@@ -44364,3 +44364,10 @@ loop as the free search's default, D-0330), md5 `584f8cc4`; the partial sweep an
 2026-12-04 (binary `da098c24`, `dfs`) are discarded and rerun; the held-out threshold -1 of (H1) is checked against
 the floor of D-0329's `s1` on the new default (net -1 without proof, 0 with); at most 12 runs at once. The numbers of
 D-0308 are a hypothesis here, nothing rests on them.
+
+The search does not depend on the collector, on the new binary too (`bench/gc/determinism.py`, campaign
+`/scratch/arthur/gc/cdcl/det`, 2026-12-05, binary `584f8cc4`, the CDCL loop): eight instances at a node limit, both
+modes, under `o=120`, `o=40`, `o=200`, `s=1M`, `s=4M`. All 80 runs end on their node limit, and stdout, the search's
+counters and, with proof, the md5 of the `.pbp` and `.opb` are equal across the five settings in 16 of 16 instance
+x mode pairs (`/cluster/arthur/baguette-results/gc/cdcl/determinism.txt`). Peak resident memory at the same node:
+`o=40` 0.53 to 0.94 of `o=120`, `o=200` 1.04 to 1.57.
