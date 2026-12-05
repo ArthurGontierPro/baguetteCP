@@ -45117,3 +45117,85 @@ fourth `Lit` constructor (section 2).
 
 Revert: nothing to revert, no default changed. The switch is `BAGUETTE_HOLE_FACTS`; `bounds` is today's solver byte for
 byte (section 3).
+
+## D-0333  D-0328 section 4: a group-level watch for the learned PB rows (`BAGUETTE_PB_WAKE=watch`), and whether it becomes the wake of learned rows under `BAGUETTE_PB_ONLY`. The rule is written before the runs
+
+**Status**: IN PROGRESS (agent-pbwatch, branch `wave175-pbwatch`). Sections 1 to 5 are written before the campaign.
+The results and the decision follow in section 6.
+
+### 1. Why
+
+D-0328 section 4 measured where the single PB analysis loses its time. The learned PB rows are woken by every bound
+move of every variable they name, and the rows resolved from linear model rows carry whole ladder runs of one
+variable. `BAGUETTE_PB_WAKE=watch` (D-0328) watched the rows WITHOUT ladder groups only, with the condition "watched
+non-false coefficients reach degree + `cbound`", where `cbound` is the largest group of the ROW. On a row of long
+ladder runs that bound is a large part of the row, so the rows with groups kept the default wake, and on
+tpp_7_3_20_1 `Pb.grouped_quiet` and its binary searches were still half of the run.
+
+### 2. What is built (lib/core/prop/pb.ml, "WATCHED PROPAGATION of a learned row, by GROUP")
+
+- A GROUP is one (variable, polarity) run of the row, the run the D-0300 index keeps sorted by threshold. A row
+  without ladder groups is the case of one-term groups, so one rule replaces D-0328's term watch, and
+  `Learned.pb_instance` packs every learned row as `Pb.Learned_pb_watch` under the switch.
+- The row holds a REQUIREMENT on the weak end of some groups (positive: the terms with `k <= kp`, non-false iff
+  `hi >= kp`; negative: the terms with `k >= kn`, non-false iff `lo < kn`). The engine asks it only on their slots
+  (`watch_hi` or `watch_lo`, through D-0328's `Propagator.inst_watch_set`), and the advisor says yes iff a
+  requirement on the variable fails now: one index lookup, one domain read.
+- THE CONDITION is `sum of the amounts - the largest amount >= degree`. For any group g, the other groups then hold
+  at least the degree, so the slack is at least the non-false sum of g, which bounds every open effective
+  coefficient of g. It uses the largest WATCHED amount where D-0328 used the largest group of the row.
+- THE CHOICE after a run. (a) The requirements that hold are kept, then groups at their whole non-false amount round
+  the row, the last one at the shortest weak end that reaches the condition. (b) When the non-false terms cannot reach
+  it, every non-false term is required, then false terms latest falsified first until the condition holds or every
+  term is taken. A row whose sums may overflow requires every group whole, once.
+- A run of a row in (a) first makes the choice again, and skips the pass when (a) is reached (the condition says the
+  pass would do nothing). Otherwise the pass, then (b).
+- BAGUETTE_DEBUG checks every choice (`Pb.watch_ok`: the requirements hold, the amounts reach the condition, in (b) the
+  latest-first order), checks a skipped pass idle by its snapshot, and the engine's `sync_watch_set` and
+  `check_declined` do what they did for D-0328's watch. test/unit/test_pb.ml draws random rows over ladders of both
+  polarities and replays the engine's asks (only on watched slots), its pops and the pushes at the level a pop lands
+  on: when every ask of a call declined, a run of the bare row must change nothing. A mutation that drops the last
+  failing ask of a call, or the overcount the first version had in (b), fails it.
+- On the way: under BAGUETTE_DEBUG the check of the early-exit quiet check left a mismatched `max_open` for
+  `BAGUETTE_PB_WAKE=slack` (test_pb.ml's D-0300 check failed under BAGUETTE_DEBUG=1 on main). Fixed in its own commit,
+  debug only.
+- Tried and dropped: an incremental check of (a) that rereads only the variables an ask found failing, valid while
+  nothing was popped below the last check. The trail had been popped below it in two thirds of the checks, and it
+  saved 4 % of the instructions on QR48 and 0.4 % on tpp, for an argument about the engine's seed.
+
+### 3. Why I-P7 holds (the full argument is the module header's)
+
+In (a) every requirement was non-false at the row's last run, a requirement that fails was falsified by an entry the
+engine asked (yes) or by one already there at the last run (excluded), so a decline means every requirement holds and
+the condition, a property of the store alone, says the pass does nothing. In (b) a term falsified since the engine's
+seed point and not asked yes is an unrequired false term, and the latest-first order makes every required false term
+non-false again whenever such a term was popped and falsified again, so the decline is either at the seed point's
+fixpoint or under the condition.
+
+### 4. Checks before the campaign (binary `main-W7`, md5 `d3e2deae`, commit `66dc40f0`)
+
+- `dune runtest --root . --force -j 8` under `ulimit -v 4000000`: exit 0, 7 039 checks, peak RSS 180 MB.
+- Under `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch`: scripts/free_model_tests.sh 318 passed, 0 failed (the default
+  search, every proof verified, every printed solution checked); scripts/run_model_tests.sh 318 passed, 0 failed
+  (every proof verified, the no-proof runs identical, the order encoding, restarts, the SAT proof).
+- BAGUETTE_DEBUG runs under the two switches on QR48, tpp_7_3_20_1 and costas 14: section 6.
+- scripts/diff_lane.sh --tier all against bench/diff/reference: section 6 (the default does not use these paths).
+
+### 5. The campaign and its rule, written before the runs
+
+Arms, all on the free search (the CDCL loop, D-0330), binary `main-W7`: `A` = `BAGUETTE_PB_ONLY=on` (today's wake of
+learned rows), `Ab` = the same again (the noise), `W` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch`, `L` = the loop
+with clauses (no switch), as information. Instances: D-0328's probe set (every tenth line of
+bench/tuning/heldout.lst, 40 instances, `/scratch/arthur/cdcl/probe1/inst.lst`) and QR48 and costas 14 (tpp_7_3_20_1
+is in the probe set). 300 s, both modes (with proof, veripb 3.0.2 `d5644ca4` on every complete answer), the tools of
+bench/tuning/cdcl/ (mkjobs.py, launch.sh, job.sh, sched.sh, analyse.py), at most 20 runs at once.
+
+The rule. `W` becomes the wake of learned rows under `BAGUETTE_PB_ONLY` (and stays a switch otherwise) iff
+analyse.py, with `BASE=A FLOOR=Ab CANDS=W` and QR48, costas 14 and tpp_7_3_20_1 as controls, says `W` passes in both
+modes, that is none of: (i) net complete answers (verified with proof) below -|net(`Ab`)|; (ii) the time ratio's 95 %
+interval entirely above 1; (iii) the best-objective share on the instances neither completes below min(share(`Ab`),
+1 - share(`Ab`)); (iv) a control complete under `A` and `Ab` and not under `W`; (v) a rejected proof; AND the
+geometric mean of the time ratio `W`/`A` where both complete without proof is below 1. Every answer `W` loses
+against `A` and `Ab` is listed with its explanation. The change, if the rule says so, goes in its own commit (pb.ml:
+the wake when BAGUETTE_PB_WAKE is unset and BAGUETTE_PB_ONLY is on); its revert is that commit alone. The default
+solver (no BAGUETTE_PB_ONLY) does not change, so the diff lanes stay as they are.
