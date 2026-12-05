@@ -44458,6 +44458,17 @@ conflict (median over the instances with 50 conflicts or more), the codes and gu
 watched held-out instances (hoist PU_2_8_1 and PU_2_8_4, portal small_3, orthorio challenge_03). The tables are
 `bench/tuning/pb/dflt2_rule.py`'s, the outputs go to `/cluster/arthur/baguette-results/defaults/dflt2/`.
 
+**Placement, changed at 02:40 UTC before any result was read** (the rule above is unchanged). Launched on fataepyc-06
+at 02:31 UTC (`87f0703c`). In six minutes 13 runs had started: the node sat at 84 to 96 solver and checker
+processes, three of the other schedulers launch up to 88, so a campaign capped at 84 runs only in their gaps. New
+launches there were stopped by `STOP`; the two instances already started (oocsp_racks_100_r1, pillars-and-planks
+p-d2) keep every arm on fataepyc-06 (its 9 remaining runs, at most 3 at once). The other 460 instances run on
+fataepyc-07, idle (load 1.0, one `veripb` of another experiment running for 21 days, not touched), at most 17 at
+once, so 20 at most in all, cores 0 to 95, files copied and checked by md5 (`lists/fzn.md5`). The scheduler there,
+`bench/tuning/pb/dflt2_sched.sh`, is `sched.sh` with one more condition: no launch while the 1-minute load is at or
+above this campaign's running jobs plus 8, so an experiment that starts on fataepyc-07 under any name makes it wait.
+Every instance runs all its arms on one node, so each comparison of the rule is made on one machine.
+
 ## D-0324  M11-complexity-T25: `BAGUETTE_REIF_REASON=rung` measured, then decided (WIP, paused)
 
 **Status**: WIP, PAUSED on 2026-12-04 at 15:35 UTC by the orchestrator (agent-defaults, branch `wave168-defaults`). No default changed. Resumed on 2026-12-05 by agent-defaults2 on the new default (D-0330): the section "On the new default" at the end, written before the runs.
