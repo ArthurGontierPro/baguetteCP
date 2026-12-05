@@ -46770,3 +46770,22 @@ physical core with its SMT sibling idle, one `W` and one `I` on each of three co
 
 Reported beside the rule, deciding nothing: each run's wall time, conflicts, instructions, instructions a second and
 the checker's time.
+
+**Result** (fataepyc-07, 23:04 to 23:21 UTC, load 1 from the other experiment's `veripb` before the launch and 7 with
+the six runs; runs in `/cluster/arthur/baguette-results/pbcost/x2/`):
+
+| run | core | wall | conflicts | instructions | per second | checker |
+|---|---|---|---|---|---|---|
+| `W` 1 | 18 | 261.0 s | 1 277 | 701.3 G | 2.69 G | VERIFIED UNSATISFIABLE, 413 s |
+| `W` 2 | 24 | 258.8 s | 1 277 | 701.3 G | 2.71 G | VERIFIED UNSATISFIABLE, 403 s |
+| `W` 3 | 30 | 261.0 s | 1 277 | 701.3 G | 2.69 G | VERIFIED UNSATISFIABLE, 424 s |
+| `I` 1 | 20 | 260.5 s | 1 277 | 700.6 G | 2.69 G | VERIFIED UNSATISFIABLE, 441 s |
+| `I` 2 | 26 | 264.8 s | 1 277 | 700.1 G | 2.64 G | VERIFIED UNSATISFIABLE, 429 s |
+| `I` 3 | 32 | 264.1 s | 1 277 | 700.0 G | 2.65 G | VERIFIED UNSATISFIABLE, 417 s |
+
+No proof rejected; `I` verified 3 times, `W` 3 times. By the rule, criterion (v) is read as passed and **`int` becomes
+the representation of the single PB analysis**: `BAGUETTE_PB_TERMS` unset means `int` (read by the analysis under
+`BAGUETTE_PB_ONLY` only, as before), and `lits` keeps the list loop; the group watch's (b) batching follows it
+(`Pb.batch_false`: `int`, or unset under `BAGUETTE_PB_ONLY=on`). Commit `M19-config-T24 (D-0337 addendum)`, its own,
+the revert. The same search at the same instructions, 1 to 2 % of wall time apart on six cores of one node: the
+section 6 loss (2.03 against 2.73 G instructions a second) was the node's at a load of 30, not the representation's.

@@ -1872,7 +1872,7 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
    whole non-false part, then FALSE terms, latest falsified first ([Store.hi_below] and
    [Store.lo_at_least] give the trail position that falsified a term), each extending its
    group's requirement outward from its cut, until the condition holds or every term is
-   taken. Under BAGUETTE_PB_TERMS=int (D-0337) a group's false terms are taken a
+   taken. With the integer terms ([batch_false], D-0337) a group's false terms are taken a
    falsifying ENTRY at a time, every threshold one bound move falsified at once: the
    order is still latest first, with ties at one position, which is what the argument
    below reads. A requirement that takes a false term fails now: every move of its slot is asked
@@ -1948,9 +1948,18 @@ type wstate = {
 
 let watch_wanted = wake_mode = Wake_watch
 
-(* D-0337: (b)'s false terms a falsifying entry at a time, under BAGUETTE_PB_TERMS=int (the
-   integer terms of the single PB analysis, which lib/core/pb_analysis.ml reads and checks). *)
-let batch_false = Sys.getenv_opt "BAGUETTE_PB_TERMS" = Some "int"
+(* D-0337: (b)'s false terms a falsifying entry at a time, with the integer terms of the
+   single PB analysis (lib/core/pb_analysis.ml reads and checks them): under
+   BAGUETTE_PB_TERMS=int, and under BAGUETTE_PB_ONLY=on unless BAGUETTE_PB_TERMS=lits (D-0337's
+   addendum). *)
+let batch_false =
+  match Sys.getenv_opt "BAGUETTE_PB_TERMS" with
+  | Some "int" -> true
+  | Some _ -> false
+  | None -> (
+      match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
+      | Some ("1" | "on") -> true
+      | _ -> false)
 
 (* The heap of (b)'s false terms, one candidate per group keyed by the trail position that
    falsified it, largest first: module scratch like [scratch], written before it is read
@@ -2300,7 +2309,7 @@ let choose_b s store =
      let p0 = w.wfirst.(2 * jj)
      and p1 = w.wfirst.((2 * jj) + 1)
      and p2 = w.wfirst.((2 * jj) + 2) in
-     (* Under BAGUETTE_PB_TERMS=int (D-0337) a group's false terms are taken a falsifying
+     (* With the integer terms ([batch_false], D-0337) a group's false terms are taken a falsifying
         ENTRY at a time: the entry at [key] moved the bound over a run of thresholds, all
         falsified at [key], so the order stays latest first (ties at one position). *)
      let entry_bound upper =

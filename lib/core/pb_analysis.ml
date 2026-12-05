@@ -368,7 +368,8 @@
    number of variables. A working row with an integer term kept as (coefficient,
    variable, range of thresholds) instead of one literal per value is D-0337's
    [Learned.Irow], and the analysis over it is [analyse_int] below ("THE INTEGER LOOP"),
-   behind BAGUETTE_PB_TERMS=int under BAGUETTE_PB_ONLY. The learned row still leaves it
+   under BAGUETTE_PB_ONLY (BAGUETTE_PB_TERMS=lits keeps the list loop there, D-0337's
+   addendum). The learned row still leaves it
    as a [Learned.t], which lib/core/prop/pb.ml, [Retention] and [Explanation] share.
 
    ---------------------------------------------------------------------------
@@ -2062,7 +2063,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
   | Checked.Overflow m -> Fallback (Overflow m)
 
 (* ===========================================================================
-   THE INTEGER LOOP (D-0337, BAGUETTE_PB_TERMS=int, under BAGUETTE_PB_ONLY only)
+   THE INTEGER LOOP (D-0337, under BAGUETTE_PB_ONLY only, unless BAGUETTE_PB_TERMS=lits)
    ===========================================================================
 
    The same analysis as [analyse_core] under BAGUETTE_PB_ONLY (the true slack,
@@ -2115,11 +2116,15 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    sets [report_derived_premises], and left empty otherwise (nothing in a solve reads
    them). *)
 
+(* The integer loop is the representation of the single PB analysis since D-0337's
+   addendum (criterion (v) measured again: verified 3 times out of 3 under both forms):
+   unset is [int], which [analyse] reads under BAGUETTE_PB_ONLY only; [lits] keeps the
+   list loop there. *)
 let terms_setting =
   ref
     (match Sys.getenv_opt "BAGUETTE_PB_TERMS" with
-    | None | Some "lits" -> false
-    | Some "int" -> true
+    | None | Some "int" -> true
+    | Some "lits" -> false
     | Some v -> bad_switch "BAGUETTE_PB_TERMS" v)
 
 (* The upper bound of [x] just before trail position [q]: the [now] of the newest mover of
@@ -2900,8 +2905,8 @@ let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of 
     ~ladder_id ~break_ladder ~reduction ~criterion : result =
   let t0 = if diag_on then Sys.time () else 0. in
   let run () =
-    (* D-0337: the integer loop, under BAGUETTE_PB_ONLY with BAGUETTE_PB_TERMS=int, for the
-       criterion and the reductions it is written for, above level 0. *)
+    (* D-0337: the integer loop, under BAGUETTE_PB_ONLY unless BAGUETTE_PB_TERMS=lits, for
+       the criterion and the reductions it is written for, above level 0. *)
     if
       !terms_setting && pb_only = Some true && criterion == assertive_slack
       && (reduction == Reduce.round_to_one || reduction == Reduce.division)
