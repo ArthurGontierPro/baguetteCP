@@ -161,6 +161,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   BAGUETTE_ALLDIFF_ROW / BAGUETTE_GCC_ROW, used on 99.7 % of offers, learned rows more than a clause 0.43 -> 0.73,
   not a candidate by its rule (cost of longer rows; costas 14 guard under `tight`), gcc alone favourable (+2, -0).
   Merged 6a94873b, gate 191 running. What decides PB-only now is the length of learned rows: integer terms.
+- 2026-12-05 20:30. Merged and gated since 12:00: D-0332 (gate 191), D-0331 the series (gate 192), D-0326 (gate 193),
+  D-0320 lns3 + budget 15 by default (gate 194, rcpsp_12 re-recorded where it combines with D-0322), D-0333 (gate
+  195), D-0334 the live heap reading by default (gate 196), D-0323/D-0324 no change (gate 197 running). Running:
+  agent-series7 (D-0335, the series after D-0320 and D-0322, fataepyc-04), agent-trailsave (D-0336, M19-config-T25),
+  agent-intterms (D-0337, M19-config-T24). Two agents had to be resumed after waiting hours on notifications that
+  never came (memory: project-state traps).
 
 ## Reserved numbers
 

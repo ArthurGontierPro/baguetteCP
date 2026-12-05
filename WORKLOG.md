@@ -993,6 +993,9 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
 - La valeur retirée comme littéral d'une clause apprise (fusionné derrière son réglage, gate 190 vert) : sur les
   instances qui la motivaient, black-hole et open_stacks se résolvent bien plus vite, mais sur les 400 instances elle
   perd 5 réponses sans preuve et 2 avec, donc elle n'est pas le défaut (record D-0325).
+- Le filtre de l'analyse PB et les raisons des réifications par marche, remesurés sur la nouvelle recherche (records
+  D-0323 et D-0324, fusionnés) : aucun ne passe sa règle, rien ne change. La « vraie » slack de l'analyse PB ralentit
+  les modèles de codes qui écrivent la parité en sommes (1,2 fois), ce qui reste vrai sur la nouvelle recherche.
 - Le guide d'optimisation, remesuré sur la nouvelle recherche (record D-0320, fusionné, gate 194 vert) : il n'est
   pas la cause du recul des objectifs, au contraire, sans lui les objectifs de la boucle sont bien pires (meilleurs
   sur 27 % des comparaisons seulement). Deux changements par défaut, chacun dans son commit : sa version lns3 avec
@@ -1021,6 +1024,8 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
 
 Ce qui reste.
 
+- En cours depuis le 2026-12-05 au soir : l'analyse PB sur des termes entiers (record D-0337) et le rejeu de la trace
+  défaite après un long saut (record D-0336), chacun par un agent.
 - Rendre l'analyse PB seule aussi rapide que la clause : surveiller les contraintes PB par variable, puis écrire les
   contraintes sur des termes entiers plutôt que marche par marche.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
