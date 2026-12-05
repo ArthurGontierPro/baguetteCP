@@ -952,7 +952,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 matin)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 23 h)
 
 Ce qui est fait.
 
@@ -1029,13 +1029,21 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
   n'est transmise qu'à l'analyse PB seule, parce qu'elle faisait perdre des réponses à l'analyse par clauses. Sur un
   ensemble plus large, edge-finding finit 6 instances de plus mais ses objectifs sont plus souvent moins bons
   (records D-0321, D-0322).
+- L'analyse PB seule peut maintenant écrire les marches d'échelle d'une variable comme un seul terme entier, derrière
+  un réglage (record D-0337, fusionné le 2026-12-05 au soir, gate 198 en cours). Un conflit coûte 15 à 18 %
+  d'instructions en moins et costas 14 est résolu dans les deux modes. La règle écrite avant les runs ne l'adopte
+  pourtant pas, parce qu'une instance de codes n'est pas vérifiée à temps. Cette instance a fait la même recherche
+  avec le même nombre d'instructions par conflit, mais à un moment où le nœud exécutait moins d'instructions par
+  seconde. Un agent la refait trois fois avant de trancher. Face à l'analyse par clauses, l'analyse PB seule reste
+  1,5 fois plus lente sans preuve et 1,14 fois avec (38 réponses complètes contre 42, 33 vérifiées contre 39, sur 80
+  instances mises de côté et les 22 instances de codes).
 
 Ce qui reste.
 
-- En cours depuis le 2026-12-05 au soir : l'analyse PB sur des termes entiers (record D-0337) et le rejeu de la trace
-  défaite après un long saut (record D-0336), chacun par un agent.
-- Rendre l'analyse PB seule aussi rapide que la clause : surveiller les contraintes PB par variable, puis écrire les
-  contraintes sur des termes entiers plutôt que marche par marche.
+- En cours depuis le 2026-12-05 au soir, chacun par un agent. Le rejeu de la trace défaite après un long saut (record
+  D-0336). Le coût restant de l'analyse PB seule, puis sa mesure comme défaut sur les 400 instances mises de côté, avec
+  et sans preuve (record D-0338). Sa règle suit ta direction. L'analyse PB seule devient le défaut si elle fait au
+  moins aussi bien que la clause, à l'écart près entre deux runs identiques, et ne perd aucune instance de codes.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 

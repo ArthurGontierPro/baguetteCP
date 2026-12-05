@@ -168,6 +168,13 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   agent-intterms (D-0337, M19-config-T24). Two agents had to be resumed after waiting hours on notifications that
   never came (memory: project-state traps).
 
+- 2026-12-05 23:10. agent-intterms done (D-0337): integer terms behind BAGUETTE_PB_TERMS=int, 0.825 / 0.853 of the
+  instructions a conflict, costas 14 solved, not adopted by its rule on one codes instance run on a slower node.
+  Merged 26b11ece; gate 198 failed make check's width lint on `~lo:mlo ~hi:mhi` (a segment, not a domain), fixed in
+  1223411c, gate 198 relaunched. agent-pbcost launched (D-0338): settle D-0337's failed criterion, cut the remaining
+  per-conflict cost, then the single PB analysis measured as the free search's default on the 400 held-out
+  instances, both modes, codes as guards. Running: agent-trailsave (D-0336), agent-series7 (D-0335), agent-pbcost.
+
 ## Reserved numbers
 
 D-0328 (the jump and the single PB analysis, their measurement and the default), D-0329 to D-0333 for this mission's
