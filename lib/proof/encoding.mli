@@ -333,6 +333,7 @@ module For_tests : sig
   val rebaseline : unit -> unit
   val heap_estimate : unit -> int
   val heap_overrun : int -> int option
+  val heap_read_live : bool ref
   val resident_refuses : limit:int -> resident:int -> size:int -> cap:int option -> bool
   val words_per_direct_value : proof:bool -> int
   val words_per_row_literal : int

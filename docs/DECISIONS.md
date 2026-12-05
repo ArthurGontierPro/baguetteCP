@@ -45986,3 +45986,227 @@ requirements are recomputed by a binary search at each choice, and (b) reads eve
 choosing (b) less often are the next measurements. (2) The single PB analysis itself, about 200 M instructions per
 conflict on costas (D-0328 section 4: rows over integer terms). (3) The rule's control (iv) weighs one instance's
 search order as much as a bug; a later campaign of this wake should state the controls by what they test.
+
+## D-0334  [AUTONOME] M21-memory-T6: what fills the heap at the 37 memory stops of D-0326. Not the CDCL loop's learned database: at most 16 learned constraints at any stop, 0 to 2 % of the live heap. 17 of the 37 runs stop before the search (the compile, the proof's opening) and the other 20 at the root or within 1 249 nodes; what is live is the MODEL (propagator instances and the engine, the front end's model, the encoding, the store's per-variable records) and the root's trail. The budget also counts up to 4.3 GB of unswept garbage: `BAGUETTE_HEAP_READ=live` confirms a refusal on the live data, takes 12 of the 37 runs to the time limit, and is the default by a rule written before its runs
+
+**Status**: DECIDED by the rule (agent-heap2, 2026-12-05, autonomous mode, branch `wave176-heap2`, not merged).
+Sections 1, 2 and 4 (the rule) were written before the switch's runs (`c629e2df`), section 5's amendment before
+`sw2` (`bd9c085c`). `BAGUETTE_HEAP_READ=live` is the default in its own commit `63a30a71`; the model's share is a
+design question (section 6), nothing built.
+
+### 1. Context
+
+D-0326 found that no runtime parameter removes a memory stop: on its 120-instance sweep (binary `584f8cc4`, the
+CDCL loop of D-0330, 300 s, 16 GiB of address space, `--max-heap-mb 8192`, `MemoryMax=32G`) the heap budget stops
+37 runs of `def` (16 without proof, 21 with), and it left open what fills the heap past 8 GiB on them, "the
+learned database the loop keeps, or the encoding". The earlier memory records (D-0218, D-0265, D-0273 to D-0277,
+D-0284) were measured on the old search and give the method only.
+
+One premise of D-0326 does not hold, and it is read from D-0326's own outputs
+(`/scratch/arthur/gc/cdcl/sweep1/out`): "all in the search (each run has a node count)" is true of 16 of the 37
+only. 21 stderr files carry no `limit:` line and no `stats: nodes`, because the refusal came before the search's
+handler was installed. The census below says where each run was.
+
+### 2. The census, and how it was taken
+
+`bench/heap2/memprobe.patch` (never merged) ports D-0218's census to today's main: under `BAGUETTE_MEMPROBE=<file>`
+the binary walks the live heap ONCE, inside the heap budget's refusal (`Encoding.refuse_heap`, the declaration
+check), where the search's stack is still live, after a `Gc.full_major`. Each named root is charged with the words it
+reaches that no earlier root reached, in two orders: `model` (D-0218's: the model's structures first) and `search`
+(the learned database, the learned instances, the trail and its reasons, the trace, the proof's tables first). A
+kind's two figures bound what it holds alone and what it reaches. What no root reaches is `unattributed`: the
+stack (the conflict being analysed, or during the compile the instances being built). The probe changes nothing
+the search reads: it registers its roots through weak pointers, so it keeps nothing alive, and it walks only at
+the stop. Its visited set takes up to 4 GiB outside the heap, so the census runs under 32 GiB of address space with
+`OCAMLRUNPARAM=s=2M` (the minor heap the series' 16 GiB gives, D-0198) and `--time-limit 600`; the budget and
+everything else are the series'. Every one of the 37 runs stops again on the heap budget under the probe.
+
+Binaries: base today's main `59ba0a99` (release md5 `8cd0f364`), probe `memprobe.patch` on it (md5 `d60970e1`,
+campaign `census4`; `census1` to `census3` were the probe's development, same stops). Tables:
+`/cluster/arthur/baguette-results/heap2/`.
+
+### 3. What is live at the 37 stops
+
+All 37 runs stop again on the budget under the probe. The walk finished on 36 of them. On the 37th
+(`mips_mesa.eval.gl_Map1f` without proof) the budget's own alarm ended the run during the probe's collection, an
+artefact of the probe.
+
+Where they stop. 16 stop in the compile and 1 when the proof is opened (pentominoes 15 `source`), so 17 never
+reach the search, and the CDCL loop cannot be what fills their heap. The other 20 stop in the search phase. Two
+of them are still at the root (pentominoes 10 `far`, table-layout), and the rest have visited 14 to 1 249 nodes
+with 0 to 16 conflicts. No run has more than 16 learned constraints in the database at its stop, and the
+database with its instances holds 0 to 2.0 % of the live heap even in the `search` order, which charges it
+first. D-0326's guess is answered: it is not the learned database.
+
+The live heap after a full collection is 4.6 to 8.8 GB. The groups, as shares of it in the `model` order
+(`bench/heap2/census.py`, per run in `/cluster/arthur/baguette-results/heap2/census4.txt`):
+
+| group | what it holds | mean over 36 runs | range |
+|---|---|---|---|
+| props | the model's propagator instances (built, or pending in the compile) and the engine's subscriptions | 31 % | 0 to 51 % |
+| encoding | the encoding's per-variable records (`ints`, `occurs`), its lemmas | 17 % | 2 to 63 % |
+| stack | what no root reaches: in the compile, the constraint being posted; in the search, the step running | 16 % | 0 to 65 % |
+| front | the front end's model, which the search keeps for the solution check and the output | 13 % | 1 to 41 % |
+| store | the store's per-variable records (domains, names, bound history) | 10 % | 1 to 22 % |
+| trail | the trail and its reasons | 8 % | 0 to 69 % |
+| proof | the writer's table of live constraints, the hash-consed explanations, the trace | 5 % | 0 to 39 % |
+| learned | the learned database and the learned instances | 0 % | 0 to 1 % |
+
+By family. The kinds named are those over 5 % of the live heap.
+
+| family (runs) | where | live GB | what holds it |
+|---|---|---|---|
+| proteindesign12 (11) | search, 14 to 74 nodes | 4.6 to 8.6 | the table instances 15 to 28 %, the store's records 7 to 22 %, the encoding's records 2 to 19 %, the trail and its reasons 9 to 14 % (2PCY: 69 %), the stack up to 26 %, the proof's live table 7 to 9 % with proof. 1CM1 has 5.33 M store variables, one selector per tuple (D-0206), about 1 KB each over the store, the encoding and the front end |
+| code-generator (9, census on 8) | compile 5, search 3 | 7.3 to 8.8 | the int_times instances 6 to 22 %, the engine's subscriptions 13 to 16 % in the search, the front end 7 to 24 %, the encoding 9 to 31 % |
+| ihtc-2024-marte (4) | i14 compile, i11 search at 1 249 nodes | 7.5 to 8.6 | the instances 25 to 51 % (subscriptions 15 %, int_eq_reif 9 %, int_lin_le and its reification, array_bool_and, bool_clause), the front end 10 to 18 %, the trail 15 % on i11 |
+| rcpsp-wet-diverse (2) | search, 115 to 174 nodes | 6.9 to 7.6 | 4.7 M instances: array_bool_and 20 to 22 %, subscriptions 14 to 18 % |
+| warehouse wlp22 (2) | compile | 8.3 to 8.7 | the front end 22 to 23 %, bool_clause 14 %, int_eq_reif and int_ne_reif 7 to 8 % each |
+| gt-sort (2) | compile | 7.7 to 7.8 | bool_clause, pending, 48 %, the front end 40 to 41 % |
+| yumi-dynamic, arithmetic-target (4) | compile | 7.4 to 7.7 | the stack 30 to 65 %, the int_times and int_div case split being posted (D-0276), its instances 6 to 13 % |
+| pentominoes (2) | root, proof opening | 7.8 to 8.4 | the encoding's lemmas 43 to 47 % (regular's backward chain, D-0146) |
+| table-layout (1) | root | 8.7 | the proof's live table 20 %, the store's domains 18 %, the trail 18 % |
+
+The budget reads more than the live heap. Its figure at the stop (the heap at a cycle end) minus the live heap
+after a full collection is 0.08 to 4.29 GB, median 1.04, over 1 GB on 19 runs and over 3 GB on 3 (four
+proteindesign runs read 8.6 to 8.9 GB with 4.6 to 6.8 GB live). That is the share section 4 measures.
+
+### 4. The switch `BAGUETTE_HEAP_READ=live`, and its rule, written before the runs
+
+What the budget reads today is the heap at the end of a major cycle, which counts the live data and what died
+during that cycle (swept during the next). Under `BAGUETTE_HEAP_READ=live` (`lib/proof/encoding.ml`, default
+`cycle`) a reading past the budget is confirmed by a full collection in place of the forced cycle, and the heap
+after it decides; the alarm no longer refuses on its own reading; D-0200's floor (one more confirmation only
+after `limit / 16` major words) and D-0308's resident reading are unchanged. A run that never passes its budget is
+the same run, byte for byte and collection for collection. D-0200 section 3 measured a full collection in place of
+the cycle on 1HZ5 at half speed for 680 s; the rule weighs that cost.
+
+Binary: release build of `wave176-heap2` at `5bad5a9d` (md5 `0317dc7a`). Arms: `def` (`OCAMLRUNPARAM=v=0x400`),
+`defb` (the same again, the noise floor), `live` (`BAGUETTE_HEAP_READ=live`). The series' settings: 300 s, 16 GiB
+of address space, `--max-heap-mb 8192`, own scope `MemoryMax=32G` (`bench/heap2/job.sh`), the three arms of one
+run adjacent in the job list.
+
+Sets:
+
+- M, the 37 runs of D-0326's `def` stopped by the heap budget (21 instances, in the mode they stopped in), on
+  fataepyc-04;
+- N, the 39 other instances of `bench/gc/memory.lst`, both modes: the runs near the budget, where full collections
+  cost time, on fataepyc-06;
+- H, a held-out sample, 40 instances of `bench/tuning/heldout.lst` (every tenth line from the fifth; none is in
+  `memory.lst`), both modes, on fataepyc-04.
+
+Per run (`bench/heap2/analyse.py`): complete (an optimum, UNSAT, or a satisfaction problem's solution, as the solver
+claims it); memory stop (the budget, the resident reading, the encoding estimate, a caught `Out_of_memory`); death
+(a line starting `Fatal error`, rc 137); the last objective printed; nodes; peak RSS; full collections forced.
+X against `def` on one instance and mode: X wins when X is complete and `def` is not, or neither is complete and X
+has a solution and `def` none, or both have an incumbent and X's is strictly better; `def` wins symmetrically. net
+= wins minus losses, floor(S) = |net(`defb` against `def` on S)|.
+
+`live` becomes the default iff all four hold:
+
+- (d) no death of `live` on any set;
+- (m) on M, `live` has strictly fewer memory stops than `def`, and net(`live`, M) > floor(M);
+- (n) on N and H together, net(`live`) >= -max(1, floor(N+H)), and no instance and mode complete under `def` and
+  `defb` is incomplete under `live`;
+- (p) every proof of the model suites verifies with the variable set (`scripts/run_model_tests.sh`, and `dune
+  runtest --force` under it).
+
+Otherwise the switch stays and the default stays `cycle`. A default change would be its own commit. Reported
+besides, deciding nothing: peak RSS of `live` against `def` on M (it is expected higher, since `live` runs past a
+cycle-end reading of 8 GiB), the full collections forced, and nodes at the limit on N.
+
+### 5. The runs of section 4's rule
+
+Campaign `sw1` (binary `0317dc7a`, `5bad5a9d`) was stopped from launching at 17:30 UTC, after 112 of 351 runs on
+fataepyc-04 and 60 of 234 on fataepyc-06 had started, because its partial table showed the implementation
+contradicting section 4. Section 4 says a run that never passes its budget is the same run "collection for
+collection". That was false of `5bad5a9d`: it forced a full collection in place of D-0200's forced cycle every
+time the ESTIMATE passed the budget, so it paid full collections on runs whose cycle-end heap never passes it (on
+the first 13 runs of N, 57 full collections where `def` forces none, and 0.93 of `def`'s nodes at the limit).
+`ef6d3568` keeps the forced cycle as `cycle` has it and adds the full collection only when that cycle's reading
+would refuse the run, which is what section 4 describes. Its partial numbers are reported below as `sw1`, and they
+decide nothing.
+
+Campaign `sw2` measures `ef6d3568` (release md5 `8604b9d5`) under section 4's rule, unchanged, written before its
+runs: the same sets, arms, settings and job lists (`bench/heap2/mkjobs.py`), all three arms run again on the new
+binary.
+
+`sw2`, 2026-12-05 17:35 to 18:40 UTC, 585 runs, every one done (tables `/cluster/arthur/baguette-results/heap2/sw2.txt`,
+`sw1-partial.txt`; outputs on fataepyc-04 and fataepyc-06 under `/scratch/arthur/heap2/sw2-*`).
+
+| set | runs per arm | memory stops def / defb / live | net defb, live against def | lost complete | full collections forced by live | nodes at the limit live/def | peak RSS gm def / live |
+|---|---|---|---|---|---|---|---|
+| M | 37 | 37 / 37 / **25** | +1, **+6** (6 wins, 0 losses) | 0 | 188 (1 to 15 a run) | | 8.93 / 9.22 GiB |
+| N | 78 | 1 / 0 / 0 | +7, +7 | 0 | 0 | 1.044 | 5.97 / 6.01 GiB |
+| H | 80 | 0 / 0 / 0 | +1, +3 | 0 (30 complete in each arm) | 0 | 1.002 | 0.61 / 0.61 GiB |
+
+The 12 runs of M that `live` takes to the time limit instead of a stop: proteindesign 1HZ5 (both editions, both
+modes), 2DHC (both modes), 2PCY with proof, 1UBI without proof, rcpsp-wet-diverse (both modes), code-generator
+auxWireBox with proof, ihtc i11 without proof. Their peak resident memory stays 8 to 10 GiB, so their live data
+stayed under the budget while the cycle-end reading passed it. The six wins: a better incumbent on 1HZ5 without
+proof (both editions) and on rcpsp without proof (3 solutions against 1), a first solution on ihtc i11 in both
+modes (with proof it still stops, later), and one on 1CM1 with proof, where `def`'s stop came before its first
+solution this time and `live`'s did not (both stop). The other 25 stop on live data past 8 GiB, as section 3
+predicts for the compile stops. No run of any set dies. On N and H,
+`live` forces no full collection at all: no run there reaches a cycle-end reading past its budget except the one
+memory stop of `def` on N, so `live` is `cycle` there collection for collection, and the net and the nodes ratio
+are the noise of the 300 s limit (`defb` against `def`: +7 on N). The 13 runs of H completed with proof in both
+`def` and `live` have the same `.pbp` and `.opb` bytes.
+
+`sw1` (the first implementation, partial, deciding nothing): on M the same 37 to 25 stops and +5, but on the 20
+runs of N it had reached, 106 full collections where `def` forces none, and 0.968 of `def`'s nodes at the limit.
+
+The rule. (d) no death: holds. (m) 25 < 37 stops and +6 > floor(M) = 1: holds. (n) +10 >= -max(1, 8) on N and H
+together, no complete answer lost: holds. (p) the model suites under `BAGUETTE_HEAP_READ=live` on `ef6d3568`: see
+section 7. By the rule `live` becomes the default.
+
+### 6. The largest share is the model, and what to do with it is a design question
+
+The largest group at the stops is the model's propagator instances with the engine's subscriptions, 31 % of the
+live heap on average and up to 51 %, plus most of the compile's stack share (the constraint being posted). It is
+not one structure. Across the 36 censuses it is spread over at least six families, and no single change of
+representation reaches more than a third of the runs. That makes it a design question, and the options are
+recorded here with what each would reach, measured at the stop. None is built.
+
+| option | what it changes | runs it reaches | share it would act on | where |
+|---|---|---|---|---|
+| (a) clauses and small Boolean rows in one flat store | `bool_clause`, `array_bool_and`, the reified comparisons of one Boolean as rows of an arena with watched literals, not one instance (record and closures) each | gt-sort 2, rcpsp 2, warehouse 2, ihtc 4 | 14 to 48 % (gt-sort's pending `bool_clause` 48 %, rcpsp's `array_bool_and` 20 to 22 %, warehouse 14 + 15 %, ihtc 6 to 11 % each family) | `lib/core/prop/clause.ml`, the engine's subscriptions (agent-pbwatch holds `engine.ml`) |
+| (b) the engine's subscriptions | the per-instance scope and wake arrays (`scopes`, `wake_static`, the dynamic lists) of millions of instances | code-generator 3, ihtc 2, rcpsp 2 | 13 to 18 % | `lib/core/engine.ml` |
+| (c) the int_times and int_div case split | the guarded rows of the value split (D-0276), whose posting is the compile's stack on yumi and arithmetic-target | code-generator 8, yumi 2, arithmetic-target 2 | 6 to 22 % built, 30 to 65 % on the stack | `lib/flatzinc/compile.ml`, `lib/core/prop/arith.ml`. `BAGUETTE_ARITH_SPLIT=bits` exists (D-0276): on these 10 runs it removes 2 stops, arithmetic-target's in both modes (27 solutions, 5 241 nodes at the limit, where `def` stops in the compile), lets mips gcc.real and pgp reach the search before they stop, and leaves 8 stopped (campaign `bits`, binary `0317dc7a` in `cycle`, information only) |
+| (d) the table's selectors | one store variable per tuple (D-0206): 0.35 to 5.3 M variables, about 760 to 830 bytes each over the store, the encoding and the front end, and one trail entry each once the root fixes it | proteindesign 11 | the per-variable records 29 to 50 %, the table instances 18 to 34 %, the trail 9 to 14 % (2PCY: 69 %, 360 k entries of 8.6 KB each) | `lib/core/prop/table.ml`, the store |
+| (e) the front end's model after the compile | the search keeps the whole `Model.t` for the solution check (`Model.check_assignment`, an oracle independent of the propagators) and the output | all 36 | 13 % mean, 40 % on gt-sort | `bin/main.ml`; the check is the reason it is kept, so a smaller copy, or a check against compiled rows, changes what the oracle is |
+| (f) the encoding's per-variable records | `ints` (a name table of `ivar` records) and `occurs` | all 36 | 2 to 23 % | `lib/proof/encoding.ml` |
+| (g) regular's backward-chain lemmas | derived and kept at the proof's opening (D-0146) | pentominoes 2 | 43 to 47 % | `lib/proof/encoding.ml`, `lib/core/prop/regular.ml` |
+
+What no memory limit at all would buy, as a bound on all of these together. The arm `nob` (fataepyc-04, base
+binary `8cd0f364`, no budget, no address-space limit, `MemoryMax=64G`, `s=2M`, 300 s) ran the 37 runs: none stops
+on memory, 36 reach the time limit and table-layout with proof proves UNSAT at the root, 20 hold a solution
+(sweep1's `def`: 13). Their peak resident memory is 12.5 to 45.2 GB (4 runs under 16 GiB, 9 between 16 and 24,
+24 above), so a change worth a few GB would move few of them under the series' limits, and the families above
+would each need their own.
+
+### 7. The decision, the checks, and what is left
+
+(p) `ef6d3568` under `BAGUETTE_HEAP_READ=live`: `dune runtest --root . --force -j 16` under `ulimit -v 4000000`
+passes with no failure, and `scripts/run_model_tests.sh` passes its 318 models with every proof verified, on both
+encodings, with the restarts, and under the SAT proof of D-0313. After the default commit the same two pass again,
+and the model suite under `BAGUETTE_HEAP_READ=cycle` too (logs `/cluster/arthur/baguette-results/heap2/f-*.log`). By the rule written in section 4, `live` becomes
+the default: commit `63a30a71` does that and nothing else (`BAGUETTE_HEAP_READ` unset now reads `live`,
+`cycle` gives D-0200's reading back). The test lanes of D-0200 are pinned to `cycle` there, the reading they are about. A Challenge series after the merge is the orchestrator's (CLAUDE.md), and is not run here.
+
+Revert: `git revert `63a30a71`` restores `cycle` as the default and keeps the switch; reverting `ef6d3568` and
+`49cedb73` removes the switch.
+
+What it costs, measured. On the runs that pass the budget, one cycle and one full collection per confirmation
+(1 to 15 a run on M), and up to 11 GiB resident instead of about 9 (the address space stays guarded by D-0308's
+reading). On a run that never passes its budget, nothing: `live` and `cycle` are the same run, collection for
+collection (N and H). `--max-heap-mb`'s help line ("stop when the OCaml heap passes N MB") is still true of the
+heap after a full collection; `bin/main.ml` is held by other sessions and is not touched here.
+
+When this does not apply. The numbers are the CDCL loop's at 300 s under the series' memory settings (16 GiB of
+address space, an 8 GiB budget, `MemoryMax=32G`). Under a cgroup that binds on the resident set near the budget
+(8 to 12 GiB), the garbage `live` lets the heap keep can be what kills the run, and `cycle` is the setting there.
+
+What is left, for the next session. The 25 runs still stopped stop on live data: they are section 6's design
+question, by family, and none of its options is built. `BAGUETTE_ARITH_SPLIT=bits` removes the two
+arithmetic-target stops (information only, no rule run). D-0326's statement that all its stops were in the search
+is corrected by section 3: 17 of the 37 never reach it.

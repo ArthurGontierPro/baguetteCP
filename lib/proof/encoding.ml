@@ -1337,16 +1337,63 @@ let forced_at = ref neg_infinity
    from refusing in the middle of [heap_overrun] with no o_what to give. *)
 let forcing = ref false
 
+(* WHAT THE BUDGET READS: the LIVE data (`live`, the default since D-0334's rule) or the heap
+   at a cycle end (`cycle`, D-0200's reading), under BAGUETTE_HEAP_READ (M21-memory-T6,
+   D-0334). Measured on the 37 memory stops of D-0326: 25 stop under `live`, the others
+   reach the time limit at 8 to 10 GiB resident, and on the runs that never pass the budget
+   the two are the same run, collection for collection.
+
+   The cycle-end heap counts, besides the live data, what died during that cycle and is
+   swept only during the next one. D-0334's census of the 37 runs D-0326 saw stopped by
+   the budget measured that share at the stop: 0.2 to 1.3 GB of an 8.6 to 9.2 GB reading on
+   most of them, and 3.4 to 4.3 GB on four proteindesign runs, whose live data was 4.6 to
+   5.4 GB when the budget refused them.
+
+   Under `live` a cycle-end reading past the budget, the one that refuses the run under
+   `cycle`, is confirmed by a FULL collection, which sweeps that garbage, and the heap after
+   it (an upper bound on the live data, fragmentation included) decides. The forced cycle
+   that comes first is `cycle`'s, so a run whose cycle-end heap never passes its budget is
+   the same run under both settings, collection for collection: the first implementation
+   forced the full collection in place of that cycle, and paid it on runs `cycle` never
+   stops (D-0334 section 5). No new bound is needed between two confirmations: the
+   estimate [heap_estimate] is rebased on the confirmed heap, so it stays under the budget
+   until the major words allocated since pass the room the confirmation found. D-0200's
+   floor holds as for the forced cycle: one more confirmation only after [limit / 16] major
+   words, so a run whose live data sits just under its budget is caught at most a
+   sixteenth past it, and pays a cycle and a full collection per sixteenth of its budget
+   allocated. That cost is what D-0200 section 3 measured against a full collection in
+   place of the cycle (1HZ5 at half speed), and what D-0334's rule weighs.
+
+   The alarm does not refuse under `live`: the cycle-end figure it reads is the one this
+   setting does not trust. The poll ([poll_heap], every tenth of a second of CPU) and the
+   declaration check refuse, through [heap_overrun]; D-0308's resident reading still
+   guards the address space. *)
+let heap_read_live =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_HEAP_READ" with
+    | Some "cycle" -> false
+    | None | Some ("" | "live") -> true
+    | Some v ->
+        Printf.eprintf "BAGUETTE_HEAP_READ: %S is not one of cycle, live.\n%!" v;
+        exit 2)
+
+let forced collect =
+  forcing := true;
+  Fun.protect ~finally:(fun () -> forcing := false) collect;
+  rebaseline ();
+  forced_at := !base_major
+
 let heap_overrun limit =
   let lim = words_of_mb limit in
   if heap_estimate () <= lim then None
   else if live_major_words () -. !forced_at < float_of_int (lim / 16) then None
   else (
-    forcing := true;
-    Fun.protect ~finally:(fun () -> forcing := false) Gc.major;
-    rebaseline ();
-    forced_at := !base_major;
-    if !base_heap > lim then Some !base_heap else None)
+    forced Gc.major;
+    if !base_heap <= lim then None
+    else if not !heap_read_live then Some !base_heap
+    else (
+      forced Gc.full_major;
+      if !base_heap > lim then Some !base_heap else None))
 
 let narrow_this = function
   | None -> "  No integer variable has been declared yet.\n"
@@ -1542,7 +1589,7 @@ let install_heap_guard ?address_space () =
            the moment the estimate's base is taken. *)
         rebaseline ();
         let w = !base_heap in
-        if w > words_of_mb limit && not !forcing then (
+        if w > words_of_mb limit && (not !forcing) && not !heap_read_live then (
           (match !alarm with
           | Some a ->
               Gc.delete_alarm a;
@@ -4470,6 +4517,7 @@ module For_tests = struct
   let rebaseline = rebaseline
   let heap_estimate = heap_estimate
   let heap_overrun = heap_overrun
+  let heap_read_live = heap_read_live
   let resident_refuses = resident_refuses
   let words_per_direct_value = words_per_direct_value
   let words_per_row_literal = words_per_row_literal
