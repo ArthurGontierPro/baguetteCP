@@ -44530,6 +44530,9 @@ neither arm completes:
   and propagator runs a conflict of `pr` are within 2 % of `p`'s.
 - For the record of D-0328 section 4 (not a verdict here): `p` against `d` on these 42 instances, 10 complete against 14
   without proof, time ratio 2.83 where both complete, a third of the conflicts.
+- On the 139 instances of the study set (D-0322's `n2`, without proof, no floor arm, for information): `dr` against
+  `d` 43 complete against 43 (2 gained, 2 lost), share 0.486, time ratio 1.118 [0.888, 1.455]; `pr` against `p` 38
+  against 38, share 0.521, time ratio 1.081 [0.909, 1.368]. Neither sample contradicts the verdicts.
 
 **The decision.** By the rule, as written before the runs. The default of `BAGUETTE_CUMULATIVE_ROW` becomes `auto`,
 which is `cleared` for the analysis of `BAGUETTE_PB_ONLY` and `off` for every other one. The analysis tells the family
@@ -44727,6 +44730,14 @@ re-recorded in the next commit (4 of their 25 instances call cumulative). `ov`, 
 What it costs, from the counters (medians over the instances with 50 conflicts or more in both arms): with proof the
 propagator runs a conflict move from 5 383 to 5 413 and the decisions a conflict stay at 2.5, without proof from 6 912
 to 6 921. The proof sizes and checker times are in the run outputs and were not part of the rule.
+
+**For information, `n2`** (02:17 to 04:19 UTC, the same binary, 695 runs without proof, on the 139 instances of the
+study set, none held out; no floor arm, so the noise of its shares is not measured there). `ef` against `d`: 49
+complete against 43 (6 gained, none lost), time ratio 0.586 [0.337, 0.905] where both complete, and on the
+optimisation instances neither completes a WORSE best objective more often than a better one (10 better, 20 worse,
+37 equal, share 0.425; `accap` holds 5 of the 20, the rest are spread over 11 families). That is the cost to watch:
+the held-out set gave `ef` a share of 0.550 without proof and 0.450 with, the study set 0.425 without. Tables in
+`/cluster/arthur/baguette-results/cumul2/n2/`.
 
 ## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, the derivation checked by VeriPB on a prototype outside the solver
 
