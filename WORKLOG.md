@@ -1053,6 +1053,9 @@ Gate 194 (fresh clone `baguette-gate-20261205g`, main `839e99ae`: the D-0320 mer
 where it combines with D-0322; a first launch on `5dbfec33`, without the re-record, was stopped): `make check` green,
 the 318 test models' artefacts (fixed search) byte-identical to gate 193's binary, both diff lanes equal (393 of 393,
 debug 377 of 377), scaling ok. Binary md5 29c4286f.
+Gate 195 (fresh clone `baguette-gate-20261205h`, main `f645171d`, D-0333 the group watch behind its switch): `make
+check` green, the 318 test models' artefacts byte-identical to gate 194's binary, both diff lanes equal (393 of 393,
+debug 377 of 377), scaling ok. Binary md5 94f8eb8e.
 
 ### 2026-12-04 (agent-reif, `wave162-reif`, D-0314): reifications against a constant are rung clauses by default, not merged
 
