@@ -44582,3 +44582,21 @@ conflict.
 commit, and the diff lanes are re-recorded in their own commit. lns2 keeps its 30, so that
 `BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off` still gives the search of the default before D-0320. To revert, revert
 those two commits; `BAGUETTE_LNS_BUDGET=30` gives the budget of section 5's default.
+
+### 9. Checks on the branch's head, and what is left
+
+Binary md5 `fc36da33` (commit `7a4be77b` and the references of `960a0f84`). `dune runtest --root . --force -j 16` under
+`ulimit -v 4000000`: 6 977 ok, 0 FAIL, peak RSS 180 MB. `scripts/free_model_tests.sh` 317 of 317 (every proof VERIFIED),
+`scripts/run_model_tests.sh` 317, `scripts/check_determinism.sh` 634 and 8 runs identical. The diff lane equals the
+re-recorded references, 393 of 393 and 377 of 377 under debug. On the 33 optimisation models of `test/models/` the
+default writes the same stdout, `.pbp` and counters as g3's `X15` arm, and `BAGUETTE_OPT=lns2 BAGUETTE_LNS_REPLACE=off`
+the same as the default before D-0320 (gate 187's search).
+
+This task's guard, mario_t_hard_5 of `bench/gap` (300 s without proof): under the loop no arm finds a first solution,
+whether lns2 (the old setting), off or the new default. With no incumbent the guide never acts, so this is the loop's
+case, not the guide's (dfs with off proved it in 46 s on 2026-12-03, binary `ca85bd37`, before the loop).
+
+Left. The window share can only fall to 1/8, and on elitserien a share that reaches 0 after a run of windows that
+improve nothing would give the proof the whole search (section 7). lns3's gate of 2 runs and floor of 1/8 are pilot
+constants from dfs, measured here only as a pair. lns3 without the walk was not measured on the loop. The merge needs a
+fresh-clone gate and, since two defaults change on purpose, a Challenge series.
