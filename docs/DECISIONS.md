@@ -44884,10 +44884,10 @@ Measured on 150 instances (seeds 1 to 30 at each size), VeriPB 3.0.2, `runs.tsv`
 So the argument holds over baguette's order-literal rows, without per-time flags, and the eager version (step 2) can
 be written against this script as its specification.
 
-## D-0332  D-0328 step F: all_different and global_cardinality hand the PB-only analysis the inequality their pruning rests on (the Hall row, the capacity row), behind `BAGUETTE_ALLDIFF_ROW` and `BAGUETTE_GCC_ROW`, `auto` by default (the row for `BAGUETTE_PB_ONLY` only)
+## D-0332  [AUTONOME] D-0328 step F: all_different and global_cardinality hand the PB-only analysis the inequality their pruning rests on (the Hall row, the capacity row), behind `BAGUETTE_ALLDIFF_ROW` and `BAGUETTE_GCC_ROW`; measured under `BAGUETTE_PB_ONLY`, out by the rule, so `off` by default (section 6)
 
-**Status**: IN PROGRESS (agent-hallrows, 2026-12-05, branch `wave174-hallrows`). Sections 1 to 4 are written before the
-campaign; the results and the decision follow them.
+**Status**: DONE, not merged (agent-hallrows, 2026-12-05, branch `wave174-hallrows`). Sections 1 to 4 were written
+before the campaign `h1`, section 4b before `h2`; sections 5 and 6 give the results and the decision.
 
 ### 1. Why
 
@@ -44928,8 +44928,9 @@ which no clause says, and which propagates `x3_ge_3` with slack 0 under the boun
   support is below `at`), so the row's slack is the one the analysis computes.
 - **The switches**: `BAGUETTE_ALLDIFF_ROW` and `BAGUETTE_GCC_ROW`, each `scope` (the row above), `hall` (the Hall
   set and the target only: the clause again, over the interval's literals; for comparison), `off` (no row, before
-  D-0332), `auto` (default: `scope` when the analysis asking is `BAGUETTE_PB_ONLY`'s, `off` otherwise). The default
-  search learns the 1UIP clause and asks with `q_pb_only = false`, so its bytes do not move.
+  D-0332), `auto` (`scope` when the analysis asking is `BAGUETTE_PB_ONLY`'s, `off` otherwise; the default until
+  section 6 made it `off`), and `tight` (section 4b). The default search learns the 1UIP clause and asks with
+  `q_pb_only = false`, so its bytes do not move under any setting.
 - **Counters** under `BAGUETTE_DIAG=1`: `diag: alldiff-rows` / `diag: gcc-rows` (rows handed for pushes and conflicts,
   questions declined), and `diag: pb-derived offered= used= conflicts=` in `lib/core/pb_analysis.ml` (derived rows a
   step was offered, how many it used rather than replacing by the entry's clause, derived conflict rows; cumulative's
@@ -45034,3 +45035,63 @@ costs more per conflict. On a rotating workforce instance whose only rows are gc
 
 **By section 4's rule `pr` is OUT**: without proof (i) net -3 against a floor of 0 and (iii) share 0.465 below 0.483;
 with proof (i) net -1; (iv) costas 14. No proof rejected. Section 4b decides what `auto` becomes once `h2` ends.
+
+### 6. Results of `h2` and the decision (2026-12-05)
+
+`h2` ran from 08:58 to 12:07 UTC, 732 runs, binary `main-8f126339` (md5 `6101ca65`, the release build of the commit
+holding section 4b), the same node, load and limits as `h1`. No proof rejected, no resource stop; one complete answer
+of `p` and of `pb` with proof (`2017_mario_mario_medium_1`) has its check killed at the limit, not refused. Tables in
+`/cluster/arthur/baguette-results/hallrows/h2/`.
+
+| comparison | mode | complete, p / pb / pt | gained / lost by pt | share of the floor | share of pt | time ratio of pt |
+|---|---|---|---|---|---|---|
+| `pt` against `p` | without proof | 12 / 11 / 11 | 4 / 5 | 0.517 | 0.541 | 1.020 [0.946, 1.142] |
+| `pt` against `p` | with proof | 11 / 11 / 10 | 4 / 4 | 0.488 | 0.565 | 0.980 [0.927, 1.026] |
+
+- Gained in both modes: `2011_costas-array_16` (113 s, 1 982 conflicts, against none in 300 s),
+  `2018_seat-moving_sm-20-20-00`, `2022_rotating-workforce-scheduling_rws-instance-e-90-s-2` (116 s against none:
+  the instance `h1`'s `scope` slowed 2.4 times), `2025_mondoku_12-12-8` (60 s against none). Lost: costas 15, l2p13,
+  `2021_seat-moving_sm-20-20-02`, stripboard, and mario without proof.
+- On the held-out instances `pt` passes points (i), (ii), (iii) and (v) in both modes (net -1 against a floor of 1
+  without proof, 0 with proof). Point (iv) fails: `2011_costas-array_14`, complete and VERIFIED under `p` and `pb`
+  (3 338 conflicts), is not complete under `pt` in either mode (5 277 conflicts in 300 s). `qr48_f3`: 3 683
+  conflicts in every arm.
+- What changed against `scope`: the conflicts in the same time go from a median ratio of 0.85 to 0.97 (0.96 with
+  proof); rows offered 891 196, used 888 638 (99.71 %), 97 034 conflicts started from a row; learned rows above a
+  clause, median share 0.445 without the rows and 0.648 with them.
+- By family, for information: gcc alone (31 instances) gains 2 and loses none in both modes, share 0.568 and 0.548;
+  all_different alone (95) gains 2 and loses 5 without proof, 4 with it.
+
+**The decision**, by section 4b as written: `pr` is out (section 5) and `pt` is out (point (iv), costas 14), so the
+default of both switches becomes `off`, in its own commit (`5e2b7116`, `[AUTONOME]`); `git revert` of it gives `auto`
+back. The default search is untouched by every setting: the differential lane, run on this branch with the rows
+built, gives 393 of 393 runs equal to main's reference (dev build `72a3c7b6`).
+
+**What the measurement says beyond the verdict.** The analysis reads the rows (more than 99 % of those offered pass
+the reduction's postcondition) and learns more rows that are not clauses, so the mechanism does what it was built
+for. The cost is the length of the rows learned from them: clearing the variables whose open literal is true
+(`tight`) recovers most of the conflict rate and turns the incumbents from worse to better (share 0.465 to 0.541
+without proof), and the complete answers then move by search divergence both ways (costas 16 gained, costas 14 and 15
+lost). gcc's rows alone look favourable on 31 instances, which is too few to decide on and was not the question asked.
+
+### 7. What is left
+
+- gcc's `tight` row alone, with its own rule, on a set with more global_cardinality instances than the 31 held out.
+- element: its prunings rest on clauses (a position excluded by its two rows, a result bound by the at-least-one
+  over the live positions and one division), and no counting enters them, so there is no inequality stronger than
+  the clause to hand over. Not built.
+- Stage 2 of all_different (Regin's value sets are not intervals): a row over order literals does not exist for them;
+  a row over value literals would need the analysis to read `Eq` literals as falsified, which it does not
+  (`Pb_analysis.falsified_before`).
+- The learned rows' length is the cost that decides these verdicts, as it decided D-0328 section 4's: integer terms
+  (a variable's run of rungs as one term) would shorten them for every family.
+
+### 8. Checks
+
+On the branch with the rows built (dev build `72a3c7b6`, `a679b11b`), every proof VERIFIED: `scripts/free_model_tests.sh`
+318 of 318 under `BAGUETTE_PB_ONLY=on` and again with both switches at `hall`, `scripts/run_model_tests.sh` 318 of 318
+under `BAGUETTE_PB_ONLY=on`, each in its own copy of `scripts/` and `test/`; the 102 all_different and gcc models under
+`BAGUETTE_PB_ONLY=on` with `BAGUETTE_DEBUG=1`, and under `tight`; `dune runtest --root . --force -j 16` under
+`ulimit -v 4000000` (exit 0, peak RSS 180 MB), the mutation lanes again under `BAGUETTE_PB_ONLY=on` (223 checks); the
+differential lane, 393 of 393 equal.
+
