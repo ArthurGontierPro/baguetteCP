@@ -46789,3 +46789,106 @@ the representation of the single PB analysis**: `BAGUETTE_PB_TERMS` unset means 
 (`Pb.batch_false`: `int`, or unset under `BAGUETTE_PB_ONLY=on`). Commit `M19-config-T24 (D-0337 addendum)`, its own,
 the revert. The same search at the same instructions, 1 to 2 % of wall time apart on six cores of one node: the
 section 6 loss (2.03 against 2.73 G instructions a second) was the node's at a load of 30, not the representation's.
+
+## D-0338  [AUTONOME] M19-config-T24 continued: the per-conflict cost of the single PB analysis (`BAGUETTE_PB_ONLY` with integer terms), then that analysis measured as the free search's default against the loop with clauses, on the 400 held-out instances with and without proof. The rule is written before the runs
+
+### 1. Context
+
+The user's direction (2026-12-04): one PB conflict analysis that reads every reason, a clause as its degree-1 case, one
+learned PB constraint per conflict, the search jumping back to the highest level where it forces something; richer
+explanations are the point. That path is `BAGUETTE_PB_ONLY=on` (D-0328 sections 1 to 4) with the group watch of
+D-0333 (`BAGUETTE_PB_WAKE=watch`) and, since D-0337's addendum, integer terms by default under it. It is correct (D-0337
+section 6: every proof verified on the free model lane) and slower: on D-0337's 104 instances a conflict costs about
+2.4 times the loop's (geometric mean of the instructions a conflict, 0.825 against 0.338 of `W`'s without proof), 38
+complete answers against 42 without proof, 33 verified against 39 with it.
+
+### 2. Where a conflict's cost goes, and what was changed (binaries named by md5, every measurement without proof)
+
+Where measured: release builds of main `2b7f30fd` (md5 `a218e108`, `base`) and of this branch, `BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=watch BAGUETTE_PB_TERMS=int`, the free search and the CDCL loop (today's defaults otherwise),
+fataepyc-06 under the load of other campaigns (instructions, which the load does not move; flat `perf record` profiles).
+
+- The five instances where D-0337's campaign shows the largest gap a conflict to the loop with clauses (H_qr72_bag_def
+  25 times, mario_easy_4 25, speck-optimisation medium_6 23, prize-collecting 30-5-6-7 23, concert-hall-cap 03 16),
+  90 s profiles cut by `bench/tuning/cdcl/pbcost_cat.py`: the learned rows' WATCH (D-0333's choice, its advisor, the
+  engine's slot sets) is 53 %, 54 % and 34 % of qr72, concert-hall and speck, where the analysis is 3 %, 3 % and 17 %;
+  on mario and prize-collecting the ANALYSIS is 55 % and 34 % (reasons with a bits term, which take the list path:
+  instantiation, reduction, the ladder lift) and the GC 25 % and 28 %. Under the loop with clauses the learned clauses'
+  propagation and the engine are 30 % to 65 % of the same runs.
+- Ten more held-out instances (40 s profiles): the watch 3 % to 36 % (median about 22 %), the analysis 11 % to 38 %,
+  the engine 6 % to 23 % (its walk asking the rows' advisors, `Engine.collect`, up to 15 %).
+- The 80 held-out instances of D-0337, 20 s each with `BAGUETTE_DIAG=1`: the analysis is 195 of 1 002 CPU seconds; its
+  phases, summed: the scan for the criterion 40 s, the combination 31 s, the reason row (`Linear.pb_row` as a list and
+  its conversion to segments) 28 s, the reduction 22 s, the bits instantiation 11 s.
+- On H_qr72_bag_def (30 s, counters added for the measurement only): 4.18 M runs of learned rows for 3 783 conflicts,
+  1 100 a conflict; 95 % of them end by choosing (a) again and propagate nothing (31 725 runs pruned); each reread 51
+  kept requirements on average, each with a domain read and one or two binary searches, and its round visited 10
+  groups.
+
+What was changed (lib/core/prop/pb.ml, the group watch; the same choices, so the same search: stdout and the search's
+counters equal to `base`'s on every instance below):
+
+1. The amounts of the kept requirements of an (a) choice, their sum and their largest are stored ([ap], [an], [wsum],
+   [wmx]): a run rereads each kept requirement's bound and no longer searches its amount; the largest is recomputed
+   only when a requirement of that amount goes. When nothing failed the slots are not rebuilt.
+2. `set_slots` as plain loops (its two closures were a tenth of qr72's run), and (b)'s amounts in module scratch (one
+   `Array.make` a choice before).
+3. Tried and NOT kept: (i) rereading only the groups the advisor answered yes since the choice (commit `31cd72d0`). It
+   is not sound: the engine runs a learned row born after the fixpoint its call seeds from without asking it
+   (`Engine.seed_dirty`, rule (b) of its incremental seed: a row learned before a backjump is re-seeded after it), so a
+   requirement can fail with no ask. `BAGUETTE_DEBUG`'s postcondition (`check_watch`) failed on three free model tests
+   under `BAGUETTE_PB_ONLY` (gccvar_hole_opt, opt_guide_knap_opt, restart_queens6_opt); fixed by `555ec772`. (ii) Reading
+   the bound before the conflict level once a variable in the scan, through two lazy values a variable: 0.5 % to 5 %
+   MORE instructions (the allocation of the lazies outweighs the list walk it saves), reverted.
+
+Instructions at a fixed node budget, `base` over the change (binary `main-B`, md5 `4a11e45b`): H_qr72_bag_def 1.241,
+qr48_f3 1.196, concert-hall-cap 03 1.151, speck medium_6 1.071, solbat sb_13_13_5_1 1.057, diameterc-mst 1.052,
+monomatch 1.031, open-stacks 10_20_1 1.013, team-assignment 1.004, cyclic-rcpsp hard_5 1.001; the version with the
+unsound reread (`main-A2`) measured 1.304 on qr72, 1.247 on qr48, 1.176 on concert-hall, 1.08 on speck, and 1.00 to
+1.068 on sixteen other held-out instances, costas 14 1.041 and tpp_7_3_20_1 1.045. So: up to a fifth of a conflict
+where the watch dominates, nothing where it does not.
+
+What is left, by size (none of it attempted here; each changes a structure, and the first two the search):
+- The watch's NUMBER of runs and asks: 1 100 runs a conflict on qr72, each requirement failing at the first move into
+  its group; the engine's slots are a variable and a direction, so every bound move on a watched slot asks every row
+  watching it; and a changed requirement set costs a pass over the set here and in `Engine.sync_watch_set`. A
+  threshold-keyed watch in the engine, or requirements chosen to fail later, are the next designs.
+- Reasons with a bits term still take the list path (mario, prize-collecting: the analysis is half the run).
+- The working row of the integer loop is sorted by name and copied by each combination; the scan and the combination
+  are O(row) a step (the criterion and the combination are 71 of the analysis's 150 s above). A dense working row
+  indexed by variable, with the slack kept incrementally, is RoundingSat's structure and the next step there.
+
+### 3. The campaign and its rule, written before the runs
+
+Binary `main-P3`: release build of `555ec772`, md5 `4a11e45b`. Arms: `L` = no switch (today's default: the free
+search, the CDCL loop of D-0330 learning clauses), `Lb` = `L` again (the noise), `P` = `BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=watch` (the single PB analysis, integer terms by default since D-0337's addendum, the group watch with
+section 2's change). Instances: the 400 held-out instances of bench/tuning/heldout.lst, the 22 codes instances of
+D-0315 and D-0323 and costas 14 (the guards): 423 instances, 2 538 runs. 300 s, both modes (complete answers without
+proof; with proof, answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), bench/tuning/cdcl's job.sh
+(`--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, perf stat for the instructions, the
+`cdcl-stats` and `pb-rows` lines). Placement, decided before the launch: fataepyc-06 holds another agent's 40 runs and a
+Challenge series, fataepyc-04 a Challenge series, fataepyc-07 is idle (load 1, the other experiment's single `veripb`,
+not touched), so the campaign runs on fataepyc-07 (CLAUDE.md, the amendment of 2026-11-23), launched from 06 by
+`bench/tuning/cdcl/pbcost_launch07.sh`, every arm of every instance on that node, at most 40 runs at once on cores 0 to
+95 (one thread of each physical core), with D-0323's scheduler waiting while other experiments use 4 cores or more.
+
+**The rule.** In each mode, with net(X) = complete answers of X that `L` lacks minus those `L` has and X lacks (with
+proof: verified answers), `P` becomes the free search's default iff
+
+- (i) no proof is REJECTED in any arm (a rejection is a bug, reported, and decides nothing until fixed);
+- (ii) in EACH mode, net(`P`) >= -|net(`Lb`)|: `P`'s complete (verified) answers are at least `L`'s minus the noise
+  between `L` and `Lb`;
+- (iii) no codes instance loses its answer: none of the 22 is complete under `L` (verified, with proof) and not under
+  `P`, in either mode. This is the user's hard condition (the codes need PB explanations).
+
+The rule reads the user's direction: the single PB analysis is the design, so it is held to not answering fewer
+instances than the clause loop beyond the noise, and nothing else is a veto. Reported beside it, deciding nothing: the
+time ratio `P`/`L` where both complete (geometric mean, 95 % bootstrap interval), the best-objective share on the
+optimisation instances neither completes, the resource stops, the instructions a conflict of `P` against `L`, and the
+learned rows of `P` that say more than a clause (`pb-rows`: a coefficient below the degree), in total and per instance.
+
+If `P` passes: the default change is prepared on this branch in its own commit (`BAGUETTE_PB_ONLY` on under the free
+search's CDCL loop with the group watch, `BAGUETTE_PB_ONLY=off` the switch back, the usage text and SPEC 3.4's sentence
+if they name the learned constraint), the diff lane re-recorded in a separate commit; the orchestrator gates and merges.
+Revert: the default commit alone. If `P` fails, nothing changes and section 4 says by how much and where.
