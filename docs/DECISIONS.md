@@ -44500,13 +44500,46 @@ them) run in D-0322's campaign `n2`, whose arms include `d`, `dr`, `p` and `pr` 
 proof. Its tables are reported beside the verdict and decide nothing for stage 1, so that the verdict rests on
 instances no choice was made on.
 
-### 6. Results
+### 6. Results of `n1` and the two verdicts (agent-cumul2, 2026-12-05)
 
-Written when `n1` ends, with the verdicts V1 and V2.
+`n1` ran from 20:57 UTC on 2026-12-04 to 00:27 on 2026-12-05, 612 runs, binary `main-a02d11ac` (md5 `ba35a337`, the
+release build of the commit that holds section 5), at most 12 at once beside the orchestrator's `s1`, no proof
+rejected, no resource stop beyond one instance that stops every arm. Everything below is the free search with the
+CDCL loop (D-0330), 300 s. Tables by `bench/tuning/cdcl/analyse.py` in `/cluster/arthur/baguette-results/cumul2/n1/`.
+
+On the 42 held-out instances, complete answers (verified with proof) and the best-objective share on the instances
+neither arm completes:
+
+| comparison | mode | complete, base / floor / row | gained / lost by the row | share of the floor | share of the row | time ratio of the row |
+|---|---|---|---|---|---|---|
+| V1, `dr` against `d` | without proof | 14 / 13 / 12 | 0 / 2 | 0.432 | 0.522 | 0.994 [0.673, 1.330] |
+| V1, `dr` against `d` | with proof | 12 / 11 / 12 | 1 / 1 | 0.565 | **0.413** | 1.028 [0.926, 1.147] |
+| V2, `pr` against `p` | without proof | 10 / 10 / 10 | 0 / 0 | 0.460 | 0.480 | 1.012 [0.818, 1.200] |
+| V2, `pr` against `p` | with proof | 9 / 9 / 10 | 1 / 0 | 0.558 | 0.520 | 1.112 [0.995, 1.243] |
+
+- V1: `dr` is OUT. Without proof its net is -2 against a floor of 1 (point (i)): it loses `2012_filters_ewf_1_1` and
+  `2016_filters_ewf_1_2`, two instances near the limit that the default run again also loses one of each mode. With
+  proof its share is 0.413 against a threshold of 0.435 (point (iii)). The row stays `off` on the clause path.
+- V2: `pr` passes every point in both modes (it gains `2017_rcpsp-wet_j30_1_3-wet` with proof), and no guard is lost.
+  So `cleared` becomes the row's default whenever `BAGUETTE_PB_ONLY=on`.
+- Guards (9): nothing lost in any arm. `dr` gains `2021_perfect_square_205` with proof (the guard `v1` had lost under
+  the old search); without proof it solves it in 7.7 s against 51.8 s.
+- What the row changes (medians over the instances with 50 conflicts or more): on the clause path it raises the PB
+  rows learned that say more than the clause from 8 495 to 20 167 in all and costs 1.4 times the propagator runs a
+  conflict (7 737 against 5 647). Under `BAGUETTE_PB_ONLY=on` the analysis already reads the clause of the facts when
+  there is no row, so the row changes less there.
+- For the record of D-0328 section 4 (not a verdict here): `p` against `d` on these 42 instances, 10 complete against 14
+  without proof, time ratio 2.83 where both complete, a third of the conflicts.
+
+**The decision.** By the rule, as written before the runs. The default of `BAGUETTE_CUMULATIVE_ROW` becomes `auto`,
+which is `cleared` for the analysis of `BAGUETTE_PB_ONLY` and `off` for every other one. The analysis tells the family
+through the query (`Propagator.row_query.q_pb_only`). On the default search the bytes do not move. The commit that
+makes `auto` the default holds nothing else, and `git revert` of it restores `off`.
 
 ### 7. What the stage leaves
 
-- The switch and the row are in, `off` by default until section 5's verdict.
+- The switch and the row are in, `auto` by default (section 6): the row reaches the single PB analysis of
+  `BAGUETTE_PB_ONLY` only. On the clause path it is out by D-0328's rule, by a margin of the size of the floor.
 - Under `BAGUETTE_CUMULATIVE=overload|ef` the same switch also hands the energy rules' window rows to the
   analysis (D-0322 section 4).
 - `gcc.ml` has no `pb_row` (section 3).

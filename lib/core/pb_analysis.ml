@@ -1779,7 +1779,9 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
             timed ph_reason_row (fun () ->
                 (* D-0321: the question names the entry and the literal it made true,
                    for a family whose row depends on the pruning. *)
-                let query = { Propagator.q_at = at; q_pivot = Some p } in
+                let query =
+                  { Propagator.q_at = at; q_pivot = Some p; q_pb_only = pb_only }
+                in
                 row_of ~query e.Store.prop)
           with
           | Some r -> (
@@ -1860,7 +1862,11 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
   try
     let conflict_row, row0_opb =
       timed ph_conflict_row (fun () ->
-          match row_of ~query:{ Propagator.q_at = -1; q_pivot = None } c.Store.c_prop with
+          match
+            row_of
+              ~query:{ Propagator.q_at = -1; q_pivot = None; q_pb_only = pb_only }
+              c.Store.c_prop
+          with
           | None -> (
               (* BAGUETTE_PB_ONLY (D-0328): the conflict's facts as the clause that
                  refutes them, written by the caller. *)

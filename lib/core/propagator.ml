@@ -122,9 +122,13 @@ and pb_base = { b_expl : Explanation.t; b_premises : pb_row list Lazy.t }
                 has one (the conflict has none). A family whose row holds one literal of
                 the pruned variable's ladder walks that literal onto the pivot.
 
+     [q_pb_only] whether the analysis asking is BAGUETTE_PB_ONLY's (D-0328), the one PB
+                analysis whose row is the conflict's only learned constraint. A family may
+                hand its row to that analysis only (D-0321 section 6).
+
    An instance answers from what it recorded at the push (I-X6: nothing read here may
    come from the live store), or [None]. *)
-type row_query = { q_at : int; q_pivot : Baguette_proof.Lit.t option }
+type row_query = { q_at : int; q_pivot : Baguette_proof.Lit.t option; q_pb_only : bool }
 
 (* A WATCH, as the engine's wake index keys it: the variable of one watched literal and
    the bound move that can FALSIFY it.

@@ -597,17 +597,20 @@ let push_facts ~time ~halls ~y ~lower =
    push's own (I-X6), and the store is asked for the trail's length and the entry's
    variable, to refuse a question about a pruning this instance did not record. *)
 
-(* BAGUETTE_CUMULATIVE_ROW=cleared|raw|off (D-0321). [cleared] is the row described
+(* BAGUETTE_CUMULATIVE_ROW=cleared|raw|off|auto (D-0321). [cleared] is the row described
    above. [raw] hands the capacity row as the .opb holds it, and [off] no row (every
    conflict through this family is learned as a clause, the behaviour before D-0321).
-   The default is [off] until D-0321's verdict. *)
-type row_setting = Cleared | Raw | No_row
+   [auto] is [cleared] when the analysis asking is BAGUETTE_PB_ONLY's ([q_pb_only]) and
+   [off] otherwise: D-0321 section 6 measured the row on the CDCL loop, where it passes
+   D-0328's rule under BAGUETTE_PB_ONLY=on and does not on the clause path. *)
+type row_setting = Cleared | Raw | No_row | Auto
 
 let row_setting =
   ref
     (match Sys.getenv_opt "BAGUETTE_CUMULATIVE_ROW" with
     | Some "cleared" -> Cleared
     | Some "raw" -> Raw
+    | Some "auto" -> Auto
     | None | Some "off" -> No_row
     | Some v ->
         Printf.eprintf "baguette: BAGUETTE_CUMULATIVE_ROW=%S is not a setting.\n%!" v;
@@ -665,8 +668,13 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
       | Some (Derived (Some v, _) as d) when moved v -> Some d
       | _ -> None
   in
-  match (record, !row_setting) with
-  | None, _ | _, No_row | Some (Derived _), Raw -> None
+  let setting =
+    match !row_setting with
+    | Auto -> if q.Propagator.q_pb_only then Cleared else No_row
+    | s -> s
+  in
+  match (record, setting) with
+  | None, _ | _, (No_row | Auto) | Some (Derived _), Raw -> None
   | Some (Derived (_, row)), Cleared -> row q.Propagator.q_pivot
   | Some (Tt p), Raw ->
       Some (opb_row t ~cid:p.p_row.cid ~time:p.p_row.rt ~avail:p.p_row.avail)

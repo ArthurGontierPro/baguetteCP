@@ -8189,6 +8189,7 @@ let test_cumulative_pb_row () =
   Cumulative.row_setting := Cumulative.Cleared;
   let rng = Random.State.make [| 9601 |] in
   let unsound = ref 0 and weak = ref 0 and drift = ref 0 and missing = ref 0 in
+  let auto_bad = ref 0 in
   let pushes = ref 0 and walked = ref 0 and overloads = ref 0 and above_one = ref 0 in
   for _ = 1 to 300 do
     let decls, cap, tasks = cumul_random_case rng in
@@ -8254,7 +8255,26 @@ let test_cumulative_pb_row () =
       b
     in
     let propagates i pivot =
-      match Cumulative.pb_row p store { Propagator.q_at = i; q_pivot = Some pivot } with
+      (* D-0321 section 6: [auto] hands the row to BAGUETTE_PB_ONLY's analysis and to no
+         other, and hands it the row [cleared] would. *)
+      let q b = { Propagator.q_at = i; q_pivot = Some pivot; q_pb_only = b } in
+      Cumulative.row_setting := Cumulative.Auto;
+      let on = Cumulative.pb_row p store (q true)
+      and off = Cumulative.pb_row p store (q false) in
+      Cumulative.row_setting := Cumulative.Cleared;
+      let cleared = Cumulative.pb_row p store (q false) in
+      if
+        Option.is_some off
+        || Option.is_some on <> Option.is_some cleared
+        ||
+        match (on, cleared) with
+        | Some a, Some b -> a.Propagator.r_terms <> b.Propagator.r_terms
+        | _ -> false
+      then incr auto_bad;
+      match
+        Cumulative.pb_row p store
+          { Propagator.q_at = i; q_pivot = Some pivot; q_pb_only = false }
+      with
       | None -> incr missing
       | Some r -> (
           follows r;
@@ -8271,7 +8291,10 @@ let test_cumulative_pb_row () =
     match Cumulative.propagate p store with
     | Propagator.Conflict _ -> (
         incr overloads;
-        match Cumulative.pb_row p store { Propagator.q_at = -1; q_pivot = None } with
+        match
+          Cumulative.pb_row p store
+            { Propagator.q_at = -1; q_pivot = None; q_pb_only = false }
+        with
         | None ->
             (* A row whose FIXED load alone overloads it is the model's own
                contradiction, reported at the root with no push behind it. *)
@@ -8301,6 +8324,8 @@ let test_cumulative_pb_row () =
         done
   done;
   check "D-0321: every push and every overload has a row" (!missing = 0);
+  check "D-0321 section 6: auto is cleared for BAGUETTE_PB_ONLY's analysis, off otherwise"
+    (!auto_bad = 0);
   check "D-0321: the row follows from the capacity row it names, over the declared box"
     (!unsound = 0);
   check "D-0321: its first premise is the .opb row of that id, term for term" (!drift = 0);
