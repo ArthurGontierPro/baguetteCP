@@ -8,13 +8,19 @@
 #   - the campaign's proofs on disk are under PROOFCAP GB (default 250: a proof is deleted after its check);
 #   - no $C/STOP and no $C/ALARM file (a REJECTED proof stops new launches, running jobs finish);
 #   - D-0323 section 4 (agent-defaults2), for fataepyc-07, where another experiment may start under another
-#     name than main or veripb: with LOADSLACK > 0, the 1-minute load average is under mine + LOADSLACK, so a
-#     process of anyone's that takes cores makes this campaign wait (CLAUDE.md: stop launching on 07 if another
-#     experiment starts). LOADSLACK=0, the default, is bench/tuning/cdcl/sched.sh unchanged.
-JOBS=$1; LOADSLACK=${LOADSLACK:-0}; MAXP=${MAXP:-28}; NODECAP=${NODECAP:-88}; MINFREE=${MINFREE:-2000}; PROOFCAP=${PROOFCAP:-250}
+#     name than main or veripb: with OTHERCPU > 0, the processes of anyone whose command line does not hold this
+#     campaign's directory, alive for 30 s or more, use less than OTHERCPU % of a core in all (ps's pcpu, summed), so an experiment that
+#     starts there makes this campaign wait (CLAUDE.md: stop launching on 07 if another experiment starts). The
+#     command line is read to COUNT, never to signal anything. OTHERCPU=0, the default, turns the check off.
+#     (A first version compared the 1-minute load with this campaign's running jobs plus a slack; the load lags a
+#     minute behind the jobs that end, so it held this campaign back on its own jobs.)
+#   - "mine" counts the live PIDs of EVERY job list of this campaign ($C/*.jobs.pids), so two schedulers of one
+#     campaign, or a new one started while an old one's jobs finish, stay under MAXP together.
+JOBS=$1; OTHERCPU=${OTHERCPU:-0}; MAXP=${MAXP:-28}; NODECAP=${NODECAP:-88}; MINFREE=${MINFREE:-2000}; PROOFCAP=${PROOFCAP:-250}
 proofs() { if [ -d $C/proofs ]; then du -s -BG $C/proofs 2>/dev/null | cut -f1 | tr -dc 0-9; else echo 0; fi; }
 : > $JOBS.pids
-running() { local n=0; for p in $(cat $JOBS.pids); do kill -0 $p 2>/dev/null && n=$((n+1)); done; echo $n; }
+running() { local n=0; for p in $(cat $C/*.jobs.pids 2>/dev/null); do kill -0 $p 2>/dev/null && n=$((n+1)); done; echo $n; }
+others() { ps -eo pcpu=,etimes=,args= | grep -vF "$C/" | awk '$2 >= 30 {s += $1} END {printf "%d", s}'; }
 node() { ps -u arthur -o comm= | grep -cE '^(main|veripb)'; }
 echo "first launch $(date -Is) node=$(node)" > $JOBS.started
 while read -r line; do
@@ -24,12 +30,12 @@ while read -r line; do
     mine=$(running)
     n=$(node)
     free=$(df -BG --output=avail /scratch | tail -1 | tr -dc 0-9)
-    load=$(cut -d' ' -f1 /proc/loadavg | cut -d. -f1)
-    if [ "$LOADSLACK" -gt 0 ] && [ "$load" -ge $((mine + LOADSLACK)) ]; then sleep 10; continue; fi
+    oc=0; [ "$OTHERCPU" -gt 0 ] && oc=$(others)
+    if [ "$OTHERCPU" -gt 0 ] && [ "$oc" -ge "$OTHERCPU" ]; then sleep 10; continue; fi
     if [ "$mine" -lt "$MAXP" ] && [ "$n" -lt "$NODECAP" ] && [ "$free" -gt "$MINFREE" ] && [ "$(proofs)" -lt "$PROOFCAP" ]; then break; fi
     sleep 10
   done
-  echo "$(date -Is) node=$n mine=$mine load=$load $line" | cut -d" " -f1-5 >> $JOBS.launchlog
+  echo "$(date -Is) node=$n mine=$mine others=$oc $line" | cut -d" " -f1-5 >> $JOBS.launchlog
   $TOOLS/job.sh $line &
   echo $! >> $JOBS.pids
   sleep 0.3
