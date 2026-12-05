@@ -44534,10 +44534,12 @@ No proof rejected in any arm. The rule of section 5, arm by arm:
 
 **Decision: the default stays `bounds`.** Neither prototype passes; `values` is the nearer, `intervals` the further.
 
-What the instances say. Gained by both, with or without proof: the black-hole rows (layout_17, 16), rotating-workforce
-Example1242, pentominoes 05 (both editions), seat-moving, soccer-computational, p1f-pjs, mondoku and evm (I). Lost by
-both: three pentominoes (07, int_07, zayenz target), costas-array 16, openshop tai20-6, mapping mesh2x2, binpack 11,
-community-detection, filters ewf_1_2, mario easy_4 and medium_1 (with proof), depot-placement, is. Medians over the
+What the instances say (the lists are analyse.py's). Gained by `V` or `I` in some mode: black-hole layout_17 and 16
+(both arms), pentominoes 05 of 2011 and 2020, p1f-pjs 10 and soccer-computational (both, with proof), seat-moving and
+rotating-workforce Example1242 (`V`), mondoku and evm (`I`, and evm under `V` too). Lost by both arms: pentominoes 07,
+int_07 and the zayenz target instance, mapping mesh2x2, costas-array 16, filters ewf_1_2, depot-placement, mario
+easy_4, is and a community-detection (the last five with proof), openshop tai20-6 and binpack 11 (without proof); by
+one arm only: mario medium_1 (`V`), costas-array 15, perfect_square 195 and products-and-shelves (`I`). Medians over the
 instances with 50 conflicts or more: 0.95 to 0.99 of `bounds`'s conflicts in 300 s, the same propagator runs per
 conflict, so the losses are not the cost of a conflict (section 3 brought it within 7 %) but searches that end
 elsewhere: a clause over value literals is more general than its `bounds` twin (it holds for any remover of the hole)
