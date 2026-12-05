@@ -46606,7 +46606,7 @@ Probes (release build `6742bddd` of `3a81dbe9`, `--no-proof`, 300 s, one run eac
 |---|---|---|
 | qr48_f3 | UNSAT, 3 395 conflicts, 19 eliminations a conflict, 44.3 G | the same search (no run of rungs), 44.6 G |
 | tpp_7_3_20_1 | optimum, 2 211 conflicts, 38 a conflict, analysis 9.3 s, 66.3 G | optimum, 2 399 conflicts, 23 a conflict, analysis 5.4 s, 52.5 G |
-| costas 14 | (D-0333: no solution in 300 s, 205 M instructions a conflict) | a solution at 847 conflicts, 42 a conflict, 40 M instructions a conflict, 33.9 G |
+| costas 14 | no solution in 300 s, 4 242 conflicts, 198 M instructions a conflict, 839.8 G | a solution at 847 conflicts (14.7 s), 42 eliminations a conflict, 40 M instructions a conflict, 33.9 G |
 
 On costas 15 (40 s, `perf record`) the analysis is now 3 % of the run, and the watch's choice (`choose_a`,
 `choose_b`, `grouped_quiet`) about 30 %.
