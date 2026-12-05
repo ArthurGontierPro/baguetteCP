@@ -3,113 +3,61 @@ out objective = 2250;
 out production_by_order = array1d(1..15, [1, 8, 2, 12, 10, 13, 11, 5, 6, 3, 7, 0, 0, 9, 4]);
 out inventory_periods = array1d(1..13, [5, 6, 1, 0, 2, 4, 4, 5, 0, 6, 7, 5, 9]);
 out ----------
-out objective = 2045;
-out production_by_order = array1d(1..15, [1, 8, 2, 12, 10, 11, 13, 5, 6, 3, 7, 0, 0, 9, 4]);
-out inventory_periods = array1d(1..13, [5, 6, 1, 0, 2, 4, 4, 5, 0, 6, 8, 5, 8]);
+out objective = 1874;
+out production_by_order = array1d(1..15, [1, 8, 2, 12, 13, 10, 11, 5, 6, 3, 7, 0, 0, 9, 4]);
+out inventory_periods = array1d(1..13, [5, 6, 1, 0, 2, 4, 4, 5, 0, 5, 7, 5, 10]);
 out ----------
-out objective = 2037;
-out production_by_order = array1d(1..15, [1, 8, 0, 12, 10, 5, 13, 6, 2, 3, 7, 0, 11, 9, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 1, 0, 4, 5, 4, 5, 0, 6, 1, 5, 8]);
+out objective = 1855;
+out production_by_order = array1d(1..15, [1, 8, 2, 12, 13, 10, 11, 5, 6, 3, 7, 0, 4, 9, 0]);
+out inventory_periods = array1d(1..13, [5, 6, 1, 2, 2, 4, 4, 5, 0, 5, 7, 5, 10]);
 out ----------
-out objective = 1781;
-out production_by_order = array1d(1..15, [1, 8, 12, 13, 10, 5, 0, 6, 2, 3, 7, 0, 11, 9, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 1, 0, 4, 5, 4, 5, 0, 6, 1, 6, 11]);
+out objective = 1738;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 13, 10, 11, 5, 6, 3, 7, 0, 4, 9, 0]);
+out inventory_periods = array1d(1..13, [4, 6, 1, 2, 2, 4, 4, 6, 0, 5, 7, 5, 10]);
 out ----------
-out objective = 1771;
-out production_by_order = array1d(1..15, [1, 8, 12, 13, 10, 5, 0, 6, 2, 3, 0, 7, 11, 9, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 1, 0, 4, 5, 3, 5, 0, 6, 1, 6, 11]);
+out objective = 1636;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 13, 10, 11, 5, 6, 3, 0, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 1, 2, 2, 4, 0, 6, 0, 5, 7, 5, 10]);
 out ----------
-out objective = 1761;
-out production_by_order = array1d(1..15, [1, 8, 12, 13, 10, 0, 5, 6, 2, 3, 0, 7, 11, 9, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 1, 0, 3, 5, 3, 5, 0, 6, 1, 6, 11]);
+out objective = 1626;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 13, 10, 11, 5, 6, 0, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 0, 2, 2, 4, 0, 6, 0, 5, 7, 5, 10]);
 out ----------
-out objective = 1751;
-out production_by_order = array1d(1..15, [1, 8, 12, 13, 10, 0, 5, 6, 2, 0, 3, 7, 11, 9, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 0, 0, 3, 5, 3, 5, 0, 6, 1, 6, 11]);
+out objective = 1616;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 13, 10, 11, 5, 0, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 0, 2, 2, 3, 0, 6, 0, 5, 7, 5, 10]);
 out ----------
-out objective = 1750;
-out production_by_order = array1d(1..15, [1, 8, 12, 13, 10, 0, 5, 6, 2, 0, 3, 9, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 0, 0, 3, 5, 1, 5, 2, 6, 1, 6, 11]);
+out objective = 1606;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 13, 10, 11, 0, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 0, 2, 1, 3, 0, 6, 0, 5, 7, 5, 10]);
 out ----------
-out objective = 1740;
-out production_by_order = array1d(1..15, [1, 8, 12, 13, 0, 10, 5, 6, 2, 0, 3, 9, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 0, 0, 3, 5, 1, 5, 2, 5, 1, 6, 11]);
+out objective = 1596;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 13, 10, 0, 11, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 0, 2, 1, 3, 0, 6, 0, 5, 6, 5, 10]);
 out ----------
-out objective = 1694;
-out production_by_order = array1d(1..15, [1, 8, 12, 13, 0, 0, 5, 6, 2, 3, 10, 9, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [5, 0, 1, 0, 3, 5, 1, 5, 2, 0, 1, 6, 11]);
+out objective = 1586;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 13, 0, 10, 11, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 0, 2, 1, 3, 0, 6, 0, 4, 6, 5, 10]);
 out ----------
-out objective = 1653;
-out production_by_order = array1d(1..15, [0, 8, 12, 13, 1, 0, 5, 6, 2, 3, 10, 9, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [1, 0, 1, 0, 3, 5, 1, 5, 2, 0, 1, 6, 11]);
+out objective = 1576;
+out production_by_order = array1d(1..15, [8, 1, 2, 12, 0, 13, 10, 11, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 0, 2, 1, 3, 0, 6, 0, 4, 6, 5, 9]);
 out ----------
-out objective = 1632;
-out production_by_order = array1d(1..15, [0, 0, 12, 13, 1, 8, 5, 6, 2, 3, 10, 9, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [1, 0, 1, 0, 3, 5, 1, 1, 2, 0, 1, 6, 11]);
+out objective = 1566;
+out production_by_order = array1d(1..15, [8, 1, 2, 0, 12, 13, 10, 11, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 6, 0, 2, 1, 3, 0, 6, 0, 4, 6, 4, 9]);
 out ----------
-out objective = 1594;
-out production_by_order = array1d(1..15, [8, 0, 12, 13, 1, 9, 5, 6, 2, 3, 10, 0, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [1, 0, 1, 0, 3, 5, 1, 6, 8, 0, 1, 6, 11]);
+out objective = 1556;
+out production_by_order = array1d(1..15, [8, 1, 0, 2, 12, 13, 10, 11, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [4, 5, 0, 2, 1, 3, 0, 6, 0, 4, 6, 4, 9]);
 out ----------
-out objective = 1570;
-out production_by_order = array1d(1..15, [8, 0, 12, 13, 1, 2, 5, 6, 9, 3, 10, 0, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [1, 3, 1, 0, 3, 5, 1, 6, 5, 0, 1, 6, 11]);
+out objective = 1546;
+out production_by_order = array1d(1..15, [8, 0, 1, 2, 12, 13, 10, 11, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [3, 5, 0, 2, 1, 3, 0, 6, 0, 4, 6, 4, 9]);
 out ----------
-out objective = 1524;
-out production_by_order = array1d(1..15, [8, 0, 12, 13, 1, 2, 5, 6, 3, 9, 10, 0, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [1, 3, 2, 0, 3, 5, 1, 6, 4, 0, 1, 6, 11]);
-out ----------
-out objective = 1514;
-out production_by_order = array1d(1..15, [0, 8, 12, 13, 1, 2, 5, 6, 3, 9, 10, 0, 11, 7, 4]);
-out inventory_periods = array1d(1..13, [1, 3, 2, 0, 3, 5, 1, 5, 4, 0, 1, 6, 11]);
-out ----------
-out objective = 1480;
-out production_by_order = array1d(1..15, [0, 8, 12, 13, 1, 2, 5, 6, 3, 4, 10, 11, 9, 7, 0]);
-out inventory_periods = array1d(1..13, [1, 3, 2, 5, 3, 5, 1, 5, 1, 0, 2, 6, 11]);
-out ----------
-out objective = 1429;
-out production_by_order = array1d(1..15, [8, 9, 12, 13, 1, 2, 5, 6, 3, 4, 10, 11, 0, 7, 0]);
-out inventory_periods = array1d(1..13, [1, 3, 2, 5, 3, 5, 1, 6, 12, 0, 2, 6, 11]);
-out ----------
-out objective = 1379;
-out production_by_order = array1d(1..15, [8, 9, 12, 13, 1, 2, 5, 0, 3, 4, 10, 11, 6, 7, 0]);
-out inventory_periods = array1d(1..13, [1, 3, 2, 5, 3, 0, 1, 6, 12, 0, 2, 6, 11]);
-out ----------
-out objective = 1369;
-out production_by_order = array1d(1..15, [8, 9, 12, 13, 1, 2, 0, 3, 5, 4, 10, 11, 6, 7, 0]);
-out inventory_periods = array1d(1..13, [1, 3, 3, 5, 1, 0, 1, 6, 12, 0, 2, 6, 11]);
-out ----------
-out objective = 1193;
-out production_by_order = array1d(1..15, [8, 9, 12, 13, 1, 2, 0, 3, 4, 5, 10, 11, 6, 7, 0]);
-out inventory_periods = array1d(1..13, [1, 3, 3, 6, 0, 0, 1, 6, 12, 0, 2, 6, 11]);
-out ----------
-out objective = 1183;
-out production_by_order = array1d(1..15, [8, 9, 12, 13, 1, 2, 0, 3, 4, 5, 10, 11, 6, 0, 7]);
-out inventory_periods = array1d(1..13, [1, 3, 3, 6, 0, 0, 0, 6, 12, 0, 2, 6, 11]);
-out ----------
-out objective = 1173;
-out production_by_order = array1d(1..15, [8, 9, 12, 13, 1, 0, 2, 3, 4, 5, 10, 11, 6, 0, 7]);
-out inventory_periods = array1d(1..13, [1, 2, 3, 6, 0, 0, 0, 6, 12, 0, 2, 6, 11]);
-out ----------
-out objective = 1163;
-out production_by_order = array1d(1..15, [8, 9, 12, 13, 0, 1, 2, 3, 4, 5, 10, 11, 6, 0, 7]);
-out inventory_periods = array1d(1..13, [0, 2, 3, 6, 0, 0, 0, 6, 12, 0, 2, 6, 11]);
-out ----------
-out objective = 1153;
-out production_by_order = array1d(1..15, [8, 9, 12, 0, 13, 1, 2, 3, 4, 5, 10, 11, 6, 0, 7]);
-out inventory_periods = array1d(1..13, [0, 2, 3, 6, 0, 0, 0, 6, 12, 0, 2, 6, 10]);
-out ----------
-out objective = 1143;
-out production_by_order = array1d(1..15, [8, 9, 0, 12, 13, 1, 2, 3, 4, 5, 10, 11, 6, 0, 7]);
-out inventory_periods = array1d(1..13, [0, 2, 3, 6, 0, 0, 0, 6, 12, 0, 2, 5, 10]);
-out ----------
-out objective = 1133;
-out production_by_order = array1d(1..15, [8, 0, 9, 12, 13, 1, 2, 3, 4, 5, 10, 11, 6, 0, 7]);
-out inventory_periods = array1d(1..13, [0, 2, 3, 6, 0, 0, 0, 6, 11, 0, 2, 5, 10]);
-out ----------
-out objective = 1123;
-out production_by_order = array1d(1..15, [0, 8, 9, 12, 13, 1, 2, 3, 4, 5, 10, 11, 6, 0, 7]);
-out inventory_periods = array1d(1..13, [0, 2, 3, 6, 0, 0, 0, 5, 11, 0, 2, 5, 10]);
+out objective = 1536;
+out production_by_order = array1d(1..15, [0, 8, 1, 2, 12, 13, 10, 11, 5, 6, 3, 0, 4, 9, 7]);
+out inventory_periods = array1d(1..13, [3, 5, 0, 2, 1, 3, 0, 5, 0, 4, 6, 4, 9]);
 out ----------
 search ladder/cls 5855 cls
 search opb/lines 14353 lines
@@ -119,103 +67,104 @@ search bits/vars 41 vars
 search bitsrows/lines 82 lines
 search choices/groups 0 groups
 search limit.nodes 2501
-search limit.decisions 1916
-search limit.conflicts 720
-search limit.learned 718
-search limit.pb-learned 20
-search limit.db 738
-search limit.maxdepth 50
-search limit.incumbent 1123
-work limit.props 605868
-work limit.eff 132846
-work limit.contra 692
+search limit.decisions 1823
+search limit.conflicts 775
+search limit.learned 772
+search limit.pb-learned 16
+search limit.db 788
+search limit.maxdepth 55
+search limit.incumbent 1536
+work limit.props 580102
+work limit.eff 120465
+work limit.contra 760
 search limit.at node
 search limit.signal none
 search nodes/nodes 2501 nodes
-search decisions/decs 1916 decs
-search conflicts/nodes 720 nodes
-search maxdepth/levels 50 levels
+search decisions/decs 1823 decs
+search conflicts/nodes 775 nodes
+search maxdepth/levels 55 levels
 work exhausted/bool 0 bool 1 if
-search skipped/nodes 1 nodes
-search learned/cls 718 cls
-work later/asks 951579 asks
-work cites/memos 28990 memos
+search skipped/nodes 2 nodes
+search learned/cls 772 cls
+work later/asks 1276745 asks
+work cites/memos 28162 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 738 added, 0 evicted, 738 swept, 0 live, 3 duplicate, 710 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:28,2:8,3:14,4:11,5:11,6:24,7:4,8:19,9:13,10:26,11:53,12:56,13:55,14:51,15:56,16:289
-search width 1:28,2:6,3:4,5:5,6:5,7:12,8:4,9:5,10:3,11:4,12:2,13:1,14:4,15:15,16:620
-search globals/units 28 units
-search glob-prune/prunes 32 prunes
-search glob-confl/confl 28 confl
-search cls-inst/inst 690 inst
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 788 added, 0 evicted, 788 swept, 0 live, 3 duplicate, 773 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:15,2:47,3:6,4:8,5:6,6:10,7:1,8:15,9:8,10:19,11:24,12:32,13:59,14:55,15:77,16:390
+search width 1:15,2:10,3:1,4:1,5:5,6:3,7:8,8:2,9:11,11:28,12:2,13:1,14:1,15:2,16:682
+search globals/units 15 units
+search glob-prune/prunes 20 prunes
+search glob-confl/confl 15 confl
+search cls-inst/inst 757 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 272 prunes
-search pb-inst/inst 20 inst
+search cls-prune/prunes 396 prunes
+search pb-inst/inst 16 inst
 search pb-inst-no/rows 0 rows
-search pb-prune/prunes 63 prunes
-search pb-confl/confl 3 confl
-search minimised/lits 299 lits
-search i-s4-cross/lines 28997 lines
-search pb-tried/confl 718 confl
-search pb-learned/rows 20 rows
-search pb-fallback/confl 698 confl
+search pb-prune/prunes 25 prunes
+search pb-confl/confl 1 confl
+search minimised/lits 153 lits
+search i-s4-cross/lines 32159 lines
+search pb-tried/confl 772 confl
+search pb-learned/rows 16 rows
+search pb-fallback/confl 756 confl
 search pb-why first fallback reason: no PB row for instance all_different_int
-work pb-whys/recd 64 recd 29 x
-search pb-steps/pivots 20 pivots
+work pb-whys/recd 64 recd 37 x
+search pb-steps/pivots 16 pivots
 search pb-convert/rows 0 rows
 search pb-stronger/rows 0 rows
-search pb-nondeg/rows 20 rows
-search pb-lifted/rows 12 rows
-search pb-rungs/rungs 1972 rungs
-search lvl-cmp/confl 20 confl
-search lvl-same/confl 0 confl
-search lvl-narrow/confl 18 confl
+search pb-nondeg/rows 16 rows
+search pb-lifted/rows 8 rows
+search pb-rungs/rungs 869 rungs
+search lvl-cmp/confl 16 confl
+search lvl-same/confl 4 confl
+search lvl-narrow/confl 12 confl
 search lvl-wide/confl 0 confl
-search lvl-incomp/confl 2 confl
+search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
-search lvl-assert/confl 17 confl
-search lvl-why first disagreement: closure {23,22,21,20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1} vs pb {23,19} (pb asserts at 0)
-search restarts/runs 6 runs
-search unexplored/nodes 1188 nodes
+search lvl-assert/confl 9 confl
+search lvl-why first disagreement: closure {20,19,18,17,15,14,13,12,11,10,9,8,7,6,5,4,3,1} vs pb {20,15} (pb asserts at 15)
+search restarts/runs 9 runs
+search unexplored/nodes 1044 nodes
 search kept/levels 0 levels
-search activity/bumps 19083 bumps
-search phases/vals 111082 vals
-search phase-used/decs 464 decs
-search opt-phase/decs 490 decs
-search opt-lns/nbhds 58 nbhds
-work int_eq_reif/inst 432 inst 98.8 runs/node 22.69 eff/node
-work int_ne_reif/inst 195 inst 49.4 runs/node 5.07 eff/node
-work int_lin_le/inst 90 inst 31.8 runs/node 8.76 eff/node
-work bool2int/inst 195 inst 18.6 runs/node 9.67 eff/node
-work bool_clause/inst 223 inst 17.5 runs/node 3.44 eff/node
-work learned_clause/inst 690 inst 8.8 runs/node 0.11 eff/node
-work int_lin_ne/inst 46 inst 6.7 runs/node 0.02 eff/node
-work array_int_element/inst 14 inst 5.1 runs/node 2.42 eff/node
-work learned_pb/inst 20 inst 2.8 runs/node 0.01 eff/node
-work global_cardinality/inst 1 inst 1.5 runs/node 0.62 eff/node
-work all_different_int/inst 1 inst 1.3 runs/node 0.31 eff/node
-work props/runs 605868 runs
-work eff/runs 132846 runs
-work contra/runs 692 runs
-work passes/snaps 31266 snaps
-work deductions/chgs 149212 chgs
-work wakes/wakes 984375 wakes
-work masked/wakes 350079 wakes
-work vetoed/wakes 25375 wakes
-work advised/wakes 122151 wakes
-work seeded/runs 142079 runs
-work skipped/slots 3790800 slots
-search rup/lines 232138 lines
-search pol/lines 136974 lines
-search pol-tokens/tokens 2865652 tokens
+search activity/bumps 21505 bumps
+search phases/vals 100001 vals
+search phase-used/decs 421 decs
+search opt-phase/decs 411 decs
+search opt-lns/nbhds 49 nbhds
+search opt-walk/walks 11 walks
+work int_eq_reif/inst 432 inst 85.9 runs/node 20.42 eff/node
+work int_ne_reif/inst 195 inst 41.4 runs/node 4.21 eff/node
+work int_lin_le/inst 90 inst 29.3 runs/node 8.35 eff/node
+work learned_clause/inst 757 inst 22.9 runs/node 0.16 eff/node
+work bool2int/inst 195 inst 16.9 runs/node 8.82 eff/node
+work bool_clause/inst 223 inst 15.2 runs/node 2.76 eff/node
+work learned_pb/inst 16 inst 6.5 runs/node 0.00 eff/node
+work int_lin_ne/inst 46 inst 6.2 runs/node 0.02 eff/node
+work array_int_element/inst 14 inst 5.4 runs/node 2.66 eff/node
+work global_cardinality/inst 1 inst 1.2 runs/node 0.51 eff/node
+work all_different_int/inst 1 inst 1.1 runs/node 0.26 eff/node
+work props/runs 580102 runs
+work eff/runs 120465 runs
+work contra/runs 760 runs
+work passes/snaps 30799 snaps
+work deductions/chgs 230504 chgs
+work wakes/wakes 1114592 wakes
+work masked/wakes 469253 wakes
+work vetoed/wakes 26078 wakes
+work advised/wakes 218771 wakes
+work seeded/runs 134093 runs
+work skipped/slots 3933335 slots
+search rup/lines 304937 lines
+search pol/lines 140972 lines
+search pol-tokens/tokens 3489000 tokens
 search pol-widest/tokens 723 tokens
-search atoms/atoms 1416 atoms
-search atomlinks/lines 2636 lines
-search bridges/lines 3921 lines
+search atoms/atoms 1414 atoms
+search atomlinks/lines 2644 lines
+search bridges/lines 4050 lines
 search boundlines/pairs 195 pairs
-search bitsprune/lines 56117 lines
-search bitsladder/lines 25817 lines
-search bitsrup/lines 9 lines
-search atoms/prune/atoms 0.025 atoms
+search bitsprune/lines 54776 lines
+search bitsladder/lines 26263 lines
+search bitsrup/lines 0 lines
+search atoms/prune/atoms 0.026 atoms
 opb a2aa3dcdb2b04d20c35590adb2d0876157cff0ad707f063c8d976d60c9870ab2
-pbp 328a38a9e7b5a3817d0c08607268fe2703a6ba0a73fe21b03eda49a47257fc2b
+pbp f076532b5ad2c8f2f9012cb0df4e59757c9f17c9781ab56af5de016631cc3b93
