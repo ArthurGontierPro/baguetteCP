@@ -150,3 +150,6 @@ shares the job list. The rule is D-0323 section 4's, written there before the ru
   lists, `fzn/` one link per instance, `bin/` the binary).
 - `dflt2_rule.py CAMPAIGN_DIR` prints both records' tables and verdicts. Run it with `python3 -I`, since this
   directory's `signal.py` would shadow the standard library's module.
+
+**Verdict** (D-0323 section 5, 2026-12-05): no arm passes, `BAGUETTE_PB_GATE=always` and `BAGUETTE_PB_SLACK=level0` stay.
+Tables and runs in `/cluster/arthur/baguette-results/defaults/dflt2/`.

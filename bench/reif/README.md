@@ -74,3 +74,6 @@ own, and nothing else of the rule changes.
 Tools: `rr_prep.sh` (the instance directory and the job list), `rr_checker.py` (the checker's columns), and
 D-0315's `bench/tuning/pb/` for the rest (`launch.sh`, `sched.sh`, `job.sh`, `stamp.py`, `analyse.py`). Tables
 and outputs in `/cluster/arthur/baguette-results/defaults/`.
+
+**Verdict on the new default** (D-0324, 2026-12-05): `clr` fails (a) in both modes and (f) with proof, the default
+stays `bound`. Tables and runs in `/cluster/arthur/baguette-results/defaults/dflt2/`.
