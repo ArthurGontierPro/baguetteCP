@@ -1139,6 +1139,13 @@ let ix10_table =
        the lines are often RUP anyway once their full tails are on them -- measured, not
        a reason to reclassify. *)
     ("cumulative.ml", Needs_derivation);
+    (* M25-gap-T3 (D-0322): the energy rules behind the time-table, the same family in a
+       second file. [Needs_derivation] for the same reason at a larger scale: an overload
+       or an edge-finding push sums the capacity rows of a whole window with the ladder
+       chains that telescope each task's indicators, and no single row propagates it.
+       Measured on the scene below (three tasks without a compulsory part: the bare line
+       `z >= 4` is refused). Every inference is made under [Store.deriving_ahead]. *)
+    ("cumulative_energy.ml", Needs_derivation);
     (* M7-T28 (D-0146): regular. Single_row in element.ml's sense -- one constraint,
        several rows (exactly-one per layer, START, ACCEPT, the forward rows) -- plus the
        backward-chain lemmas [Encoding.start_proof] derives before search, which are
@@ -1249,17 +1256,35 @@ let test_ix10_closure () =
       let needs =
         List.map fst (List.filter (fun (_, c) -> c = Needs_derivation) ix10_table)
       in
-      if needs <> [ "alldiff.ml"; "gcc.ml"; "cumulative.ml"; "member.ml"; "circuit.ml" ]
+      if
+        needs
+        <> [
+             "alldiff.ml";
+             "gcc.ml";
+             "cumulative.ml";
+             "cumulative_energy.ml";
+             "member.ml";
+             "circuit.ml";
+           ]
       then
         Printf.printf
           "     Needs_derivation is now %s. test_ix10_derive_ahead below drives\n\
-          \     `alldiff.ml`, `gcc.ml`, `cumulative.ml`, `member.ml`, `circuit.ml`, \
-           nothing\n\
+          \     `alldiff.ml`, `gcc.ml`, `cumulative.ml`, `cumulative_energy.ml`, \
+           `member.ml`,\n\
+          \     `circuit.ml`, nothing\n\
           \     else, so any other family here is classified but UNCHECKED: give it a\n\
           \     scene there. See D-0040.\n"
           (String.concat ", " needs);
       check "I-X10 closure: every Needs_derivation family is one the content check drives"
-        (needs = [ "alldiff.ml"; "gcc.ml"; "cumulative.ml"; "member.ml"; "circuit.ml" ])
+        (needs
+        = [
+            "alldiff.ml";
+            "gcc.ml";
+            "cumulative.ml";
+            "cumulative_energy.ml";
+            "member.ml";
+            "circuit.ml";
+          ])
 
 (* (b) CONTENT. The closure check is a name list; on its own it would pass forever even
    if I-X10 were false. This asserts the checker's actual verdict on the shape a
@@ -1480,6 +1505,24 @@ solve :: int_search([s3,s4,s2,s1,s0], input_order, indomain_max, complete) satis
 |}
 
 let ix10_cumul_line = "rup +1 ~s2_ge_2 +1 s2_ge_3 >= 1 ;"
+
+(* M25-gap-T3 (D-0322). The worked scene of lib/core/prop/cumulative_energy.ml's header,
+   under BAGUETTE_CUMULATIVE=ef: x and y of duration 2 with starts in 0..3 and z of
+   duration 3 at capacity 1. No task has a compulsory part, so no capacity row
+   propagates anything, and the window [0, 5) pushes z to 4 at the root. q makes the
+   model unsatisfiable from there (z + q <= 5 with q >= 2), so the line is written.
+   [ix10_energy_line] is refused standalone by 3.0.2, measured 2026-12-04. *)
+let ix10_energy_source =
+  {|var 0..3: x :: output_var;
+var 0..3: y :: output_var;
+var 0..6: z :: output_var;
+var 2..3: q :: output_var;
+constraint baguette_cumulative([x,y,z],[2,2,3],[1,1,1],1);
+constraint int_lin_le([1,1],[z,q],5);
+solve :: int_search([x,y,z,q], input_order, indomain_min, complete) satisfy;
+|}
+
+let ix10_energy_line = "rup +1 z_ge_4 >= 1 ;"
 
 (* M7-T28 (D-0159). member's one [Needs_derivation] shape: x1 and x2 over {1, 3} (declared
    holes), x3 and y over 1..3, w1 w2 w3 a pigeonhole only while x3 = 3. Largest-first on
@@ -2493,6 +2536,12 @@ let () =
     ~src:m7t24_hole_source ~claim:m7t24_hole_line ~outcome:`Sat ();
   test_ix10_derive_ahead ~use_order:true ~tag:"(M4-T10, a cumulative time-table push)"
     ~src:ix10_cumul_source ~claim:ix10_cumul_line ~outcome:`Sat ();
+  (let module E = Baguette_core.Cumulative_energy in
+  let default = !E.level in
+  E.level := E.Edge_finding;
+  test_ix10_derive_ahead ~use_order:true ~tag:"(M25-gap-T3, an edge-finding push)"
+    ~src:ix10_energy_source ~claim:ix10_energy_line ~outcome:`Unsat ();
+  E.level := default);
   test_ix10_derive_ahead ~use_order:true ~tag:"(M7-T28, a member value two holes exclude)"
     ~src:ix10_member_source ~claim:ix10_member_line ~outcome:`Sat ();
   test_ix10_derive_ahead ~use_order:true ~tag:"(M18-coverage-T3, a circuit prevent)"

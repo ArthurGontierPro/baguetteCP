@@ -8169,10 +8169,182 @@ let test_cumulative_timetable_fixpoint () =
        (Domain.lo d))
     (Domain.lo d = 4)
 
+(* D-0321: the row a push or an overload hands to PB conflict analysis
+   ([Cumulative.pb_row]), on the 300 seeded scenes of the soundness harness. For every
+   trail entry the propagator wrote and for every conflict it reported:
+
+     - the row FOLLOWS from the capacity row it names: at every point of the declared box
+       where that .opb row holds, the derived row holds (the clearing is sound, checked
+       against the row and not against the propagator's own terms);
+     - its first premise IS the .opb's row of that id, term for term;
+     - it PROPAGATES the push: under the bounds in force just before the entry, the
+       pivot's coefficient exceeds the slack, for the literal at the pushed bound and for
+       the literal one rung inside it (the walk onto the pivot);
+     - a conflict's row is conflicting under the bounds at the conflict.
+
+   The counts at the end keep it from passing on nothing. *)
+let test_cumulative_pb_row () =
+  let module Learned = Baguette_core.Learned in
+  let default = !Cumulative.row_setting in
+  Cumulative.row_setting := Cumulative.Cleared;
+  let rng = Random.State.make [| 9601 |] in
+  let unsound = ref 0 and weak = ref 0 and drift = ref 0 and missing = ref 0 in
+  let auto_bad = ref 0 in
+  let pushes = ref 0 and walked = ref 0 and overloads = ref 0 and above_one = ref 0 in
+  for _ = 1 to 300 do
+    let decls, cap, tasks = cumul_random_case rng in
+    let store, e, p = cumul_scene decls ~cap tasks in
+    let names = Array.of_list (List.map (fun (n, _, _) -> n) decls) in
+    let index_of x =
+      let rec go i = if String.equal names.(i) x then i else go (i + 1) in
+      go 0
+    in
+    let box = cartesian (List.map (fun (_, lo, hi) -> (lo, hi)) decls) in
+    let constraints = Array.of_list (Encoding.For_tests.constraints e) in
+    let lit_at point (l : Lit.t) =
+      match l.Lit.v with
+      | Lit.Ge (x, k) -> List.nth point (index_of x) >= k = l.Lit.positive
+      | _ -> false
+    in
+    let holds_at point (row : Learned.t) =
+      List.fold_left
+        (fun acc (tm : Learned.term) ->
+          if lit_at point tm.Learned.lit then acc + tm.Learned.coeff else acc)
+        0 (Learned.terms row)
+      >= Learned.degree row
+    in
+    let slack bounds (row : Learned.t) =
+      List.fold_left
+        (fun acc (tm : Learned.term) ->
+          let falsified =
+            match tm.Learned.lit.Lit.v with
+            | Lit.Ge (x, k) ->
+                let lo, hi = bounds.(index_of x) in
+                if tm.Learned.lit.Lit.positive then hi < k else lo >= k
+            | _ -> false
+          in
+          if falsified then acc else acc + tm.Learned.coeff)
+        0 (Learned.terms row)
+      - Learned.degree row
+    in
+    let follows (r : Propagator.pb_row) =
+      let row = Learned.of_pb_row r in
+      if Learned.degree row > 1 then incr above_one;
+      match r.Propagator.r_base with
+      | Some { Propagator.b_premises = (lazy (first :: _)); _ } ->
+          let mine = Learned.of_pb_row first in
+          let c = constraints.(first.Propagator.r_cid - 1) in
+          if
+            first.Propagator.r_cid <> r.Propagator.r_cid
+            || not
+                 (String.equal (Learned.to_string mine)
+                    (Learned.to_string (Learned.make c.Opb.terms c.Opb.rhs)))
+          then incr drift;
+          List.iter
+            (fun point ->
+              if holds_at point mine && not (holds_at point row) then incr unsound)
+            box
+      | _ -> incr drift
+    in
+    let bounds_before i =
+      let b = Array.of_list (List.map (fun (_, lo, hi) -> (lo, hi)) decls) in
+      for j = 0 to i - 1 do
+        let en = Store.trail_entry store j in
+        b.(Var.to_int en.Store.var) <- (Domain.lo en.Store.now, Domain.hi en.Store.now)
+      done;
+      b
+    in
+    let propagates i pivot =
+      (* D-0321 section 6: [auto] hands the row to BAGUETTE_PB_ONLY's analysis and to no
+         other, and hands it the row [cleared] would. *)
+      let q b = { Propagator.q_at = i; q_pivot = Some pivot; q_pb_only = b } in
+      Cumulative.row_setting := Cumulative.Auto;
+      let on = Cumulative.pb_row p store (q true)
+      and off = Cumulative.pb_row p store (q false) in
+      Cumulative.row_setting := Cumulative.Cleared;
+      let cleared = Cumulative.pb_row p store (q false) in
+      if
+        Option.is_some off
+        || Option.is_some on <> Option.is_some cleared
+        ||
+        match (on, cleared) with
+        | Some a, Some b -> a.Propagator.r_terms <> b.Propagator.r_terms
+        | _ -> false
+      then incr auto_bad;
+      match
+        Cumulative.pb_row p store
+          { Propagator.q_at = i; q_pivot = Some pivot; q_pb_only = false }
+      with
+      | None -> incr missing
+      | Some r -> (
+          follows r;
+          let row = Learned.of_pb_row r in
+          let sl = slack (bounds_before i) row in
+          match
+            List.find_opt
+              (fun (tm : Learned.term) -> Lit.equal tm.Learned.lit pivot)
+              (Learned.terms row)
+          with
+          | Some tm when sl >= 0 && tm.Learned.coeff > sl -> ()
+          | _ -> incr weak)
+    in
+    match Cumulative.propagate p store with
+    | Propagator.Conflict _ -> (
+        incr overloads;
+        match
+          Cumulative.pb_row p store
+            { Propagator.q_at = -1; q_pivot = None; q_pb_only = false }
+        with
+        | None ->
+            (* A row whose FIXED load alone overloads it is the model's own
+               contradiction, reported at the root with no push behind it. *)
+            if p.Cumulative.ground = None && p.Cumulative.overload = None then
+              incr missing
+        | Some r ->
+            follows r;
+            if slack (bounds_before (Store.trail_length store)) (Learned.of_pb_row r) >= 0
+            then incr weak)
+    | Propagator.Fixpoint ->
+        for i = 0 to Store.trail_length store - 1 do
+          let en = Store.trail_entry store i in
+          let x = names.(Var.to_int en.Store.var) in
+          let lo0 = Domain.lo en.Store.old and lo1 = Domain.lo en.Store.now in
+          let hi0 = Domain.hi en.Store.old and hi1 = Domain.hi en.Store.now in
+          incr pushes;
+          if lo1 > lo0 then (
+            propagates i (Lit.ge x lo1);
+            if lo1 > lo0 + 1 then (
+              incr walked;
+              propagates i (Lit.ge x (lo0 + 1))))
+          else (
+            propagates i (Lit.le x hi1);
+            if hi1 < hi0 - 1 then (
+              incr walked;
+              propagates i (Lit.le x (hi0 - 1))))
+        done
+  done;
+  check "D-0321: every push and every overload has a row" (!missing = 0);
+  check "D-0321 section 6: auto is cleared for BAGUETTE_PB_ONLY's analysis, off otherwise"
+    (!auto_bad = 0);
+  check "D-0321: the row follows from the capacity row it names, over the declared box"
+    (!unsound = 0);
+  check "D-0321: its first premise is the .opb row of that id, term for term" (!drift = 0);
+  check
+    "D-0321: the row propagates its push under the bounds before the entry, and a \
+     conflict's row is conflicting"
+    (!weak = 0);
+  check
+    (Printf.sprintf
+       "D-0321: not vacuous (%d pushes, %d of them asked one rung inside, %d overloads, \
+        %d rows of degree above 1)"
+       !pushes !walked !overloads !above_one)
+    (!pushes > 100 && !walked > 10 && !overloads > 10 && !above_one > 0);
+  Cumulative.row_setting := default
+
 (* End to end with search, proof and checker. [order] is an input-order phase over the
    variables as listed; the value choice is the scene's. Returns what [run_veripb]
    needs and the outcome, which the caller checks. *)
-let cumul_search_case dir ~file ~decls ~cap ~tasks ~vars ~value =
+let cumul_search_case ?(energy = false) dir ~file ~decls ~cap ~tasks ~vars ~value =
   let e = Encoding.create () in
   List.iter (fun (n, lo, hi) -> Encoding.declare_int e n ~lo ~hi) decls;
   let store = mk_store decls in
@@ -8188,9 +8360,15 @@ let cumul_search_case dir ~file ~decls ~cap ~tasks ~vars ~value =
   let engine =
     Engine.create
       [
-        Propagator.pack ~id:0
-          (module Cumulative : Propagator.S with type t = Cumulative.t)
-          p;
+        (if energy then
+           Propagator.pack ~id:0 ~row_at:(Cumulative.pb_row p)
+             (module Baguette_core.Cumulative_energy : Propagator.S
+               with type t = Cumulative.t)
+             p
+         else
+           Propagator.pack ~id:0
+             (module Cumulative : Propagator.S with type t = Cumulative.t)
+             p);
       ]
   in
   let order =
@@ -8315,6 +8493,249 @@ let test_cumulative_search () =
     (match outcome with Search.Unsat -> true | _ -> false);
   run_veripb ~name:"cumulative search: the UNSAT lane's refutation verifies"
     ~build:(fun _ -> (opb, pbp))
+
+(* ---------------------------------------------------------------------------
+   M25-gap-T3 stage 2 (D-0322): the energy rules of lib/core/prop/cumulative_energy.ml,
+   overload checking and edge-finding over the rows the model has.
+
+   (1) The derivation was worked out by hand and checked BEFORE the propagator was
+       written. The two hand-written proofs are kept here and checked on every run: an
+       overload over [0, 5) of three tasks of duration 2 at capacity 1 with starts at
+       most 3, and the edge-finding push of the module's header (z >= 4). A third proof
+       claims z >= 5 from the same sum and must be REFUSED, on the checker's wording.
+   (2) Soundness by brute force over the declared box, on seeded scenes, at both
+       levels: no supported value removed, a conflict only where the box has no
+       solution, a second run changes nothing; and the rules are not vacuous (they
+       prune or refute where the time-table alone does not).
+   (3) Under search, with the proof checked: the scenes with no solution that the
+       time-table does not refute at the root, at both levels.
+   --------------------------------------------------------------------------- *)
+module Cumulative_energy = Baguette_core.Cumulative_energy
+
+let hand_ladder x n =
+  String.concat ""
+    (List.init (n - 1) (fun k ->
+         Printf.sprintf "+1 ~%s_ge_%d +1 %s_ge_%d >= 1 ;\n" x (k + 2) x (k + 1)))
+
+(* Three tasks x, y, z of duration 2 and resource 1 at capacity 1, starts declared 0..5:
+   rows 13 to 19 are the capacity rows of t = 0..6 as [Cumulative.make] writes them, and
+   rows 20 to 22 say every start is at most 3. *)
+let hand_overload_opb =
+  "* #variable= 15 #constraint= 22\n" ^ hand_ladder "x" 5 ^ hand_ladder "y" 5
+  ^ hand_ladder "z" 5
+  ^ "+1 x_ge_1 +1 y_ge_1 +1 z_ge_1 >= 2 ;\n\
+     +1 x_ge_2 +1 y_ge_2 +1 z_ge_2 >= 2 ;\n\
+     -1 x_ge_1 +1 x_ge_3 -1 y_ge_1 +1 y_ge_3 -1 z_ge_1 +1 z_ge_3 >= -1 ;\n\
+     -1 x_ge_2 +1 x_ge_4 -1 y_ge_2 +1 y_ge_4 -1 z_ge_2 +1 z_ge_4 >= -1 ;\n\
+     -1 x_ge_3 +1 x_ge_5 -1 y_ge_3 +1 y_ge_5 -1 z_ge_3 +1 z_ge_5 >= -1 ;\n\
+     -1 x_ge_4 -1 y_ge_4 -1 z_ge_4 >= -1 ;\n\
+     -1 x_ge_5 -1 y_ge_5 -1 z_ge_5 >= -1 ;\n\
+     +1 ~x_ge_4 >= 1 ;\n\
+     +1 ~y_ge_4 >= 1 ;\n\
+     +1 ~z_ge_4 >= 1 ;\n"
+
+(* The rows of [0, 5) summed (line 23), each task's leftover walked onto its guard by
+   one rung (25), the three bounds (27): 0 >= 1. *)
+let hand_overload_pbp =
+  "pseudo-Boolean proof version 3.0\n\
+   f 22 ;\n\
+   pol 13 14 + 15 + 16 + 17 + ;\n\
+   ia +1 x_ge_4 +1 x_ge_5 +1 y_ge_4 +1 y_ge_5 +1 z_ge_4 +1 z_ge_5 >= 1 : 23 ;\n\
+   pol 23 4 + 8 + 12 + ;\n\
+   ia +2 x_ge_4 +2 y_ge_4 +2 z_ge_4 >= 1 : 25 ;\n\
+   pol 25 20 2 * + 21 2 * + 22 2 * + ;\n\
+   ia >= 1 : 27 ;\n\
+   output NONE ;\n\
+   conclusion UNSAT : 28 ;\n\
+   end pseudo-Boolean proof ;\n"
+
+(* x, y of duration 2 (starts declared 0..5, rows 21 and 22 say at most 3), z of
+   duration 3 (starts 0..6), capacity 1. Rows 14 to 20 are the capacity rows of
+   t = 0..6. *)
+let hand_ef_opb =
+  "* #variable= 16 #constraint= 22\n" ^ hand_ladder "x" 5 ^ hand_ladder "y" 5
+  ^ hand_ladder "z" 6
+  ^ "+1 x_ge_1 +1 y_ge_1 +1 z_ge_1 >= 2 ;\n\
+     +1 x_ge_2 +1 y_ge_2 +1 z_ge_2 >= 2 ;\n\
+     -1 x_ge_1 +1 x_ge_3 -1 y_ge_1 +1 y_ge_3 +1 z_ge_3 >= 0 ;\n\
+     -1 x_ge_2 +1 x_ge_4 -1 y_ge_2 +1 y_ge_4 -1 z_ge_1 +1 z_ge_4 >= -1 ;\n\
+     -1 x_ge_3 +1 x_ge_5 -1 y_ge_3 +1 y_ge_5 -1 z_ge_2 +1 z_ge_5 >= -1 ;\n\
+     -1 x_ge_4 -1 y_ge_4 -1 z_ge_3 +1 z_ge_6 >= -1 ;\n\
+     -1 x_ge_5 -1 y_ge_5 -1 z_ge_4 >= -1 ;\n\
+     +1 ~x_ge_4 >= 1 ;\n\
+     +1 ~y_ge_4 >= 1 ;\n"
+
+(* The rows of [0, 5) summed (23). x and y walk onto their guards, z_ge_5 onto the
+   conclusion's literal z_ge_4 (rung 12), and z_ge_3, which z <= 3 does not decide,
+   leaves by its literal axiom at the cost of 1 (25). The two bounds and one division
+   (27): z >= 4. [claim] is the last line's statement. *)
+let hand_ef_pbp claim =
+  Printf.sprintf
+    "pseudo-Boolean proof version 3.0\n\
+     f 22 ;\n\
+     pol 14 15 + 16 + 17 + 18 + ;\n\
+     ia +1 x_ge_4 +1 x_ge_5 +1 y_ge_4 +1 y_ge_5 +1 z_ge_3 +1 z_ge_4 +1 z_ge_5 >= 2 : 23 ;\n\
+     pol 23 4 + 8 + 12 + ~z_ge_3 + ;\n\
+     ia +2 x_ge_4 +2 y_ge_4 +2 z_ge_4 >= 1 : 25 ;\n\
+     pol 25 21 2 * + 22 2 * + 2 d ;\n\
+     ia %s >= 1 : 27 ;\n\
+     output NONE ;\n\
+     conclusion NONE ;\n\
+     end pseudo-Boolean proof ;\n"
+    claim
+
+let energy_random_case rng =
+  let n = 3 + Random.State.int rng 2 in
+  let cap = 1 + Random.State.int rng 2 in
+  let decls =
+    List.init n (fun i ->
+        let lo = Random.State.int rng 2 in
+        (Printf.sprintf "s%d" i, lo, lo + 1 + Random.State.int rng 5))
+  in
+  let tasks =
+    List.init n (fun i -> (i, 1 + Random.State.int rng 3, 1 + Random.State.int rng cap))
+  in
+  (decls, cap, tasks)
+
+let test_cumulative_energy () =
+  let write dir name text =
+    let p = Filename.concat dir name in
+    let oc = open_out p in
+    output_string oc text;
+    close_out oc;
+    p
+  in
+  (* (1) the hand-written proofs *)
+  run_veripb ~name:"D-0322: the hand-written overload derivation verifies"
+    ~build:(fun dir ->
+      (write dir "ov.opb" hand_overload_opb, write dir "ov.pbp" hand_overload_pbp));
+  run_veripb ~name:"D-0322: the hand-written edge-finding derivation verifies (z >= 4)"
+    ~build:(fun dir ->
+      (write dir "ef.opb" hand_ef_opb, write dir "ef.pbp" (hand_ef_pbp "+1 z_ge_4")));
+  run_veripb_rejects_saying
+    ~name:"D-0322: the same sum does not give z >= 5, and the checker says so"
+    ~build:(fun dir ->
+      (write dir "ef.opb" hand_ef_opb, write dir "ef.pbp" (hand_ef_pbp "+1 z_ge_5")))
+    ~saying:"not syntactically implied";
+  (* (1b) the same scene through the propagator: nothing by the time-table, z >= 4 by
+     edge-finding once x and y are at most 3. *)
+  let default = !Cumulative_energy.level in
+  let scene level =
+    Cumulative_energy.level := level;
+    let decls = [ ("x", 0, 3); ("y", 0, 3); ("z", 0, 6) ] in
+    let store, _, p = cumul_scene decls ~cap:1 [ (0, 2, 1); (1, 2, 1); (2, 3, 1) ] in
+    let r = Cumulative_energy.propagate p store in
+    (r, Domain.lo (Store.get store (var 2)))
+  in
+  check "D-0322: the worked scene, time-table alone: no push"
+    (scene Cumulative_energy.Timetable = (Propagator.Fixpoint, 0));
+  check "D-0322: the worked scene, overload checking alone: no push"
+    (scene Cumulative_energy.Overload = (Propagator.Fixpoint, 0));
+  check "D-0322: the worked scene, edge-finding: z >= 4"
+    (scene Cumulative_energy.Edge_finding = (Propagator.Fixpoint, 4));
+  (* (2) soundness by brute force *)
+  List.iter
+    (fun (level, tag) ->
+      Cumulative_energy.level := level;
+      let rng = Random.State.make [| 322 |] in
+      let unsound = ref 0 and refuted_sat = ref 0 and not_idem = ref 0 in
+      let stronger = ref 0 and refutes_more = ref 0 in
+      for _ = 1 to 400 do
+        let decls, cap, tasks = energy_random_case rng in
+        let store, _, p = cumul_scene decls ~cap tasks in
+        let tt_store, _, tt_p = cumul_scene decls ~cap tasks in
+        let tt = Cumulative.propagate tt_p tt_store in
+        let ranges = List.map (fun (_, lo, hi) -> (lo, hi)) decls in
+        let sols = List.filter (cumul_holds ~cap tasks) (cartesian ranges) in
+        match Cumulative_energy.propagate p store with
+        | Propagator.Conflict _ -> (
+            if sols <> [] then incr refuted_sat;
+            match tt with Propagator.Fixpoint -> incr refutes_more | _ -> ())
+        | Propagator.Fixpoint ->
+            List.iteri
+              (fun i (lo, hi) ->
+                let d = Store.get store (var i) in
+                let dt = Store.get tt_store (var i) in
+                if Domain.lo d > Domain.lo dt || Domain.hi d < Domain.hi dt then
+                  incr stronger;
+                for v = lo to hi do
+                  if List.exists (fun s -> List.nth s i = v) sols && not (Domain.mem d v)
+                  then incr unsound
+                done)
+              ranges;
+            let snap = Store.For_tests.snapshot store in
+            (match Cumulative_energy.propagate p store with
+            | Propagator.Fixpoint -> ()
+            | Propagator.Conflict _ -> incr not_idem);
+            if not (Store.For_tests.same_domains store snap) then incr not_idem
+      done;
+      check
+        (Printf.sprintf "D-0322 %s: I-P1, no supported start value removed (400 scenes)"
+           tag)
+        (!unsound = 0);
+      check
+        (Printf.sprintf "D-0322 %s: a conflict only where the box has no solution" tag)
+        (!refuted_sat = 0);
+      check
+        (Printf.sprintf "D-0322 %s: I-P2, a second run at the fixpoint changes nothing"
+           tag)
+        (!not_idem = 0);
+      check
+        (Printf.sprintf
+           "D-0322 %s: not vacuous (%d bounds beyond the time-table's, %d scenes refuted \
+            that it does not refute)"
+           tag !stronger !refutes_more)
+        (!refutes_more > 0 && (level = Cumulative_energy.Overload || !stronger > 0)))
+    [ (Cumulative_energy.Overload, "overload"); (Cumulative_energy.Edge_finding, "ef") ];
+  (* (3) under search, the proof checked. The conflicts are learned from, and with
+     BAGUETTE_CUMULATIVE_ROW=cleared PB conflict analysis is handed the window's row of
+     an energy inference (D-0321), so the lane runs with and without it. *)
+  let default_row = !Cumulative.row_setting in
+  List.iter
+    (fun (level, row, tag) ->
+      Cumulative_energy.level := level;
+      Cumulative.row_setting := row;
+      let rng = Random.State.make [| 3220 |] in
+      let done_ = ref 0 and tried = ref 0 in
+      while !done_ < 25 && !tried < 4000 do
+        incr tried;
+        let decls, cap, tasks = energy_random_case rng in
+        let ranges = List.map (fun (_, lo, hi) -> (lo, hi)) decls in
+        let unsat = not (List.exists (cumul_holds ~cap tasks) (cartesian ranges)) in
+        let tt_store, _, tt_p = cumul_scene decls ~cap tasks in
+        let root_open =
+          match Cumulative.propagate tt_p tt_store with
+          | Propagator.Fixpoint -> true
+          | Propagator.Conflict _ -> false
+        in
+        if unsat && root_open then (
+          incr done_;
+          let k = !done_ in
+          run_veripb
+            ~name:
+              (Printf.sprintf "D-0322 %s: scene %d refuted under search, proof verified"
+                 tag k) ~build:(fun dir ->
+              let outcome, opb, pbp, _ =
+                cumul_search_case ~energy:true dir ~file:"energy" ~decls ~cap ~tasks
+                  ~vars:(List.mapi (fun i _ -> i) decls)
+                  ~value:Search.indomain_min
+              in
+              if outcome <> Search.Unsat then (
+                incr failures;
+                Printf.printf "FAIL D-0322 %s: scene %d was not refuted\n" tag k);
+              (opb, pbp)))
+      done;
+      check
+        (Printf.sprintf "D-0322 %s: 25 scenes with no solution were searched" tag)
+        (!done_ = 25))
+    [
+      (Cumulative_energy.Overload, Cumulative.No_row, "overload");
+      (Cumulative_energy.Edge_finding, Cumulative.No_row, "ef");
+      (Cumulative_energy.Overload, Cumulative.Cleared, "overload, rows to PB analysis");
+      (Cumulative_energy.Edge_finding, Cumulative.Cleared, "ef, rows to PB analysis");
+    ];
+  Cumulative.row_setting := default_row;
+  Cumulative_energy.level := default
 
 (* ---------------------------------------------------------------------------
    M11-complexity-T3 (D-0142, E7): [Linear.propagate] without its two lists
@@ -11594,7 +12015,9 @@ let () =
   test_cumulative_checking ();
   test_cumulative_rows ();
   test_cumulative_timetable_fixpoint ();
+  test_cumulative_pb_row ();
   test_cumulative_search ();
+  test_cumulative_energy ();
   (* M11-complexity-T3, D-0142: Linear's scratch array. *)
   test_linear_scratch ();
   test_linear_in_range ();

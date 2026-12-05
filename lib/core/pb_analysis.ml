@@ -1283,6 +1283,15 @@ let coeff_of (row : Learned.t) (l : Lit.t) =
 
 exception Give_up of fallback
 
+(* Whether [antecedents] and [antecedent_rows] list the premises of a DERIVED reason row
+   (D-0321, [Propagator.pb_base]): the .opb rows its own derivation cites, a capacity row
+   and ladder rungs by the hundred for a window of cumulative. Nothing in a solve reads
+   them (the learned row's derivation cites those rows itself, and [cited_ids] reads the
+   derivation), and building them was 0.6 ms a learned row on an rcpsp instance. So they
+   are listed under BAGUETTE_DEBUG and for a test that sets this, which is where the
+   entailment oracle reads them, and left out otherwise. *)
+let report_derived_premises = ref false
+
 (* The diagnosis (BAGUETTE_DIAG=1, D-0315): what the analysis did and where its time went,
    one `diag: pb` line and one `diag: pb-cpu` line on stderr at exit. The counters are
    lib/core/counters.ml's [pb_diag]. Counted always (a few increments per elimination),
@@ -1425,9 +1434,9 @@ let is_bound_claim (e : Store.entry) (p : Lit.t) =
 let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     ?(entry_clause = fun ~at:_ ~pivot:_ -> None) ?(conflict_clause = fun () -> None)
     ?(pb_only = false) store (c : Store.conflict)
-    ~(row_of : int -> Propagator.pb_row option) ~(name_of : int -> string)
-    ~(ladder_id : string -> int -> int option) ~(break_ladder : bool)
-    ~(reduction : Reduce.t) ~(criterion : criterion) : result =
+    ~(row_of : ?query:Propagator.row_query -> int -> Propagator.pb_row option)
+    ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
+    ~(break_ladder : bool) ~(reduction : Reduce.t) ~(criterion : criterion) : result =
   let conflict_level = Store.level store in
   let max_steps = Store.trail_length store + 1 in
   (* Under BAGUETTE_PB_ONLY (D-0328) the caller forces the TRUE slack: a literal nothing
@@ -1493,13 +1502,13 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     spent := !spent + n;
     if budget > 0 && !spent > budget then raise (Give_up (Over_budget !spent))
   in
-  let row_of id =
+  let row_of ~query id =
     (if budget > 0 then
        match Hashtbl.find_opt mem.row_len id with
        | Some n when n >= 0 && !spent + n > budget ->
            raise (Give_up (Over_budget (!spent + n)))
        | _ -> ());
-    match row_of id with
+    match row_of ~query id with
     | None ->
         Hashtbl.replace mem.row_len id (-1);
         None
@@ -1511,15 +1520,45 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
   in
   (* For the diagnosis: eliminations done and terms read by them, in this call. *)
   let nsteps = ref 0 and work = ref 0 in
-  let instantiated r0 ~cid ~pivot ~falsified =
-    if not (Ladder.has_bits r0) then (r0, Explanation.model_row cid, [])
+  (* D-0321: a DERIVED reason row ([Propagator.pb_base], cumulative's cleared capacity
+     row) brings its own derivation, and its premises are the .opb rows that derivation
+     cites; every other row is its own premise and its derivation is its citation. *)
+  let base_of (r : Propagator.pb_row) =
+    match r.Propagator.r_base with
+    | Some b -> b.Propagator.b_expl
+    | None -> Explanation.model_row r.Propagator.r_cid
+  in
+  (* A derived row's premises are asked for only if a row is learned: a list per fetch
+     (a capacity row and the rungs of its clearing) is work an analysis that falls back
+     would have done for nothing. They are added after the others, in fetch order. *)
+  let late = ref [] in
+  let add_premises acc (r : Propagator.pb_row) r0 =
+    match r.Propagator.r_base with
+    | None -> add acc r.Propagator.r_cid r0
+    | Some b ->
+        late := b.Propagator.b_premises :: !late;
+        acc
+  in
+  let with_late acc =
+    if not (!report_derived_premises || Debug.enabled) then acc
+    else
+      List.fold_left
+        (fun acc premises ->
+          List.fold_left
+            (fun acc (pr : Propagator.pb_row) ->
+              add acc pr.Propagator.r_cid (Learned.of_pb_row pr))
+            acc (Lazy.force premises))
+        acc (List.rev !late)
+  in
+  let instantiated r0 ~from ~pivot ~falsified =
+    if not (Ladder.has_bits r0) then (r0, base_of from, [])
     else
       match Ladder.instantiate ~bits ~row:r0 ~pivot ~falsified with
       | Error m -> raise (Give_up (Mixed_row m))
       | Ok i ->
           bridges := !bridges + List.length i.Ladder.added;
           ( i.Ladder.inst,
-            Ladder.derive_instantiated i (Explanation.model_row cid),
+            Ladder.derive_instantiated i (base_of from),
             List.map (fun (_, id, r) -> (id, r)) i.Ladder.added )
   in
   (* A row is read through [row_memo] over its own literals -- [at_of] below -- built
@@ -1674,7 +1713,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
              the pivot's own atom. [r] is [r0] when it has none. *)
           let r, base, bridge_rows =
             timed ph_instantiate (fun () ->
-                instantiated r0 ~cid:reason_row.Propagator.r_cid ~pivot:(Some p)
+                instantiated r0 ~from:reason_row ~pivot:(Some p)
                   ~falsified:falsified_at_prop)
           in
           (* D-0157: the same predicate, remembered for [r]'s literals, which [Reduce] and
@@ -1736,7 +1775,15 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           | None -> raise (Give_up f)
         in
         let reason_row, r0, r, base, bridge_rows, o, wrap, lift =
-          match timed ph_reason_row (fun () -> row_of e.Store.prop) with
+          match
+            timed ph_reason_row (fun () ->
+                (* D-0321: the question names the entry and the literal it made true,
+                   for a family whose row depends on the pruning. *)
+                let query =
+                  { Propagator.q_at = at; q_pivot = Some p; q_pb_only = pb_only }
+                in
+                row_of ~query e.Store.prop)
+          with
           | Some r -> (
               try prepare (r, Learned.of_pb_row r)
               with
@@ -1795,7 +1842,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         in
         (* The model row is the premise as the .opb holds it ([r0]), and the bridges a
            bits block was instantiated through are premises beside it. *)
-        let acc = add (antecedents, rows) reason_row.Propagator.r_cid r0 in
+        let acc = add_premises (antecedents, rows) reason_row r0 in
         let acc = List.fold_left (fun acc (cid, br) -> add acc cid br) acc bridge_rows in
         (* The ladder rows are PREMISES of this derivation and are recorded as such. The
            entailment oracle reads [antecedent_rows], and a premise it was not shown is a
@@ -1815,7 +1862,11 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
   try
     let conflict_row, row0_opb =
       timed ph_conflict_row (fun () ->
-          match row_of c.Store.c_prop with
+          match
+            row_of
+              ~query:{ Propagator.q_at = -1; q_pivot = None; q_pb_only = pb_only }
+              c.Store.c_prop
+          with
           | None -> (
               (* BAGUETTE_PB_ONLY (D-0328): the conflict's facts as the clause that
                  refutes them, written by the caller. *)
@@ -1829,7 +1880,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     (* D-0153: the conflict row's bits blocks, at the bounds in force at the conflict. *)
     let row0, expl0, bridge_rows0 =
       timed ph_instantiate (fun () ->
-          instantiated row0_opb ~cid:conflict_row.Propagator.r_cid ~pivot:None
+          instantiated row0_opb ~from:conflict_row ~pivot:None
             ~falsified:(falsified_before store ~at:(Store.trail_length store)))
     in
     (* If our reconstruction of the conflicting row is not actually conflicting, the row
@@ -1923,6 +1974,7 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
                      && tm.Learned.coeff > s)
                    (Learned.terms row)
             then pd.Counters.pd_asserting <- pd.Counters.pd_asserting + 1);
+          let premises = lazy (with_late (antecedents, rows)) in
           Learned_row
             {
               row;
@@ -1931,8 +1983,8 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
               pivots = List.rev pivots;
               reduction_name = reduction.Reduce.name;
               criterion_name = criterion.crit_name;
-              antecedents = List.rev antecedents;
-              antecedent_rows = List.rev rows;
+              antecedents = List.rev (fst (Lazy.force premises));
+              antecedent_rows = List.rev (snd (Lazy.force premises));
               ladder_rungs = lifts;
               bits_bridges = !bridges;
               (* M2-L15, from the FROZEN view and at the moment the criterion stopped --
@@ -1949,11 +2001,10 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         in
         loop row' reader' expl' (steps + 1) pivots' antecedents' rows' lifts'
     in
-    Int_tbl.replace cited conflict_row.Propagator.r_cid ();
     let antecedents0, rows0 =
       List.fold_left
         (fun acc (cid, br) -> add acc cid br)
-        ([ conflict_row.Propagator.r_cid ], [ row0_opb ])
+        (add_premises ([], []) conflict_row row0_opb)
         bridge_rows0
     in
     loop row0 reader0 expl0 0 [] antecedents0 rows0 0

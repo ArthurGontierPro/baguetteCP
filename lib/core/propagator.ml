@@ -87,7 +87,48 @@ end
    and how often it is the answer is the fallback rate [Search] reports. D-0044 decided
    that the learned object is a PB inequality with the clause as its degree-1 case, so
    the clause path is permanent, and this field is the mechanism that makes it so. *)
-type pb_row = { r_terms : (int * Baguette_proof.Lit.t) list; r_degree : int; r_cid : int }
+type pb_row = {
+  r_terms : (int * Baguette_proof.Lit.t) list;
+  r_degree : int;
+  r_cid : int;
+  r_base : pb_base option;
+}
+
+(* A DERIVED reason row (D-0321). [r_base = None], every family but one, is the row above:
+   the .opb's own, and its derivation is the citation of [r_cid]. [Some b] says that
+   [r_terms >= r_degree] is NOT the row [r_cid] names but a consequence of it and of
+   other .opb rows: [b_expl] derives it, from model rows and literal axioms only (no
+   [Defining], no trace line, so I-S4's discharge in lib/core/pb_analysis.ml still
+   holds), and [b_premises] lists every .opb row [b_expl] cites, the row [r_cid] first,
+   each with [r_base = None], for the antecedents an analysis reports. It is lazy: the
+   analysis forces it for a row it learns, and most analyses learn none.
+
+   It exists for [Cumulative]. A time-table push rests on the capacity row of one time
+   point with the tasks it does not lean on CLEARED by their ladder chains
+   (cumulative.ml, "The derivation of a push"); the bare capacity row counts each such
+   task twice in its slack and does not PB-propagate the push, and no weakening inside a
+   reduction can recover what the ladder knows. So the family hands over the cleared row
+   with its derivation. The same reason the ladder lift exists (lib/core/ladder.ml), on
+   the other side of the row. *)
+and pb_base = { b_expl : Explanation.t; b_premises : pb_row list Lazy.t }
+
+(* WHICH row, for a family that holds several (D-0321). [Linear] is one row and answers
+   the same whatever is asked. [Cumulative] is one row per time point, and the row a
+   pruning rests on depends on the pruning, so the question names it:
+
+     [q_at]     the trail position of the entry whose reason is asked, or [-1] for the
+                conflict the instance has just reported;
+     [q_pivot]  the literal that entry made TRUE and the analysis resolves on, when it
+                has one (the conflict has none). A family whose row holds one literal of
+                the pruned variable's ladder walks that literal onto the pivot.
+
+     [q_pb_only] whether the analysis asking is BAGUETTE_PB_ONLY's (D-0328), the one PB
+                analysis whose row is the conflict's only learned constraint. A family may
+                hand its row to that analysis only (D-0321 section 6).
+
+   An instance answers from what it recorded at the push (I-X6: nothing read here may
+   come from the live store), or [None]. *)
+type row_query = { q_at : int; q_pivot : Baguette_proof.Lit.t option; q_pb_only : bool }
 
 (* A WATCH, as the engine's wake index keys it: the variable of one watched literal and
    the bound move that can FALSIFY it.
@@ -132,6 +173,9 @@ type instance = {
   inst_row : Store.t -> pb_row option;
       (* See [pb_row] above. [pack] defaults it to "no row", so a propagator family that
          has not been taught its own row is not silently credited with one. *)
+  inst_row_at : (Store.t -> row_query -> pb_row option) option;
+      (* [Some f] for a family whose row depends on the pruning ([row_query] above):
+         [Engine.row_of] asks [f] when it is given a query and [inst_row] otherwise. *)
   inst_advise : Store.t -> Var.t -> bool;
       (* The ADVISOR (Gecode's term). Asked by [Engine] before a wake on [v] is queued:
          [false] drops the wake. It may answer [false] only if, every change since this
@@ -218,7 +262,7 @@ let no_advisor = { ask = advise_always; watched = None; watch_set = None }
    stages, the second deliberately not claiming), [Gcc], [Element], [Maxmin] and
    [Bool2int] make no claim. The default is [false]: an instance whose packing site says
    nothing is re-woken off its own prunings, which is never unsound, only slower. *)
-let pack (type a) ?(row = no_row) ?(advise = no_advisor) ?(idempotent = false) ~id
+let pack (type a) ?(row = no_row) ?row_at ?(advise = no_advisor) ?(idempotent = false) ~id
     (module P : S with type t = a) (p : a) : instance =
   {
     id;
@@ -227,6 +271,7 @@ let pack (type a) ?(row = no_row) ?(advise = no_advisor) ?(idempotent = false) ~
     inst_vars = P.vars p;
     run = (fun store -> P.propagate p store);
     inst_row = row;
+    inst_row_at = row_at;
     inst_advise = advise.ask;
     inst_watched = advise.watched;
     inst_watch_set = advise.watch_set;

@@ -44345,3 +44345,541 @@ the three losses examined in D-0328 (network_50, mondoku) were instance cases, n
 levels the order would redo improves the incumbents (share 0.57 with proof, 88 better / 56 worse) and loses complete
 answers without proof on costas, pentominoes, black-hole, perfect_square among others: it stays a switch, the
 candidate to measure again with the guide once M19-config-T20 has its verdict.
+
+## D-0321  M25-gap-T3 stage 1: `Cumulative.pb_row`. A time-table push or overload hands PB conflict analysis the capacity row of its time point with the tasks it does not lean on cleared (the bare `.opb` row does not PB-propagate the push and learns nothing). Behind `BAGUETTE_CUMULATIVE_ROW=cleared|raw|off`, off by default.
+
+**Status**: IN PROGRESS on `wave167-cumul` (agent-cumul, then agent-cumul2 from the evening of 2026-12-04,
+fataepyc-06), not merged into main. The switch is in and off by default. Its verdict on today's default (the CDCL loop,
+D-0330) follows section 5's rule, written before the runs. No proof rule, no `Explanation` constructor, no normative
+sentence. With the switch off the search and the proofs are main's byte for byte (both differential lanes equal to
+their references, checked by agent-cumul before the merge of D-0330, to be checked again at the gate).
+
+**The question** (the user, 2026-12-03, relaying Ciaran McCreesh, the author of the Glasgow Constraint Solver): PB
+learning should work well with the more advanced cumulative propagators. Before D-0321 `cumulative.ml` defined no
+`pb_row`, so every conflict that went through a cumulative instance was learned as a clause. Stage 1 gives PB conflict
+analysis the row. Stage 2 (D-0322) adds the stronger rules.
+
+### 1. What PB conflict analysis needs from a reason row, and what the capacity row gives it
+
+Read: the headers of `lib/core/pb_analysis.ml`, `lib/core/ladder.ml`, `lib/core/propagator.ml` (`pb_row`) and
+`lib/core/prop/linear.ml` (`pb_row`), and D-0315 sections 1 and 5.
+
+The analysis resolves rows. For the entry at trail position `at` it asks the instance that made it for ONE row of the
+`.opb`, reduces it (`lib/core/reduce.ml`) so that the pivot has coefficient 1, and adds it to the row it holds. The
+reduction's postcondition asks that the reason row PROPAGATED the pivot under the bounds in force just before `at`
+(I-X6: the predicate is frozen at the propagation), that is, that its slack was below the pivot's coefficient.
+
+A cumulative instance has one row per time point, so "the row of the instance" has no meaning. The row a push rests on
+depends on the push. And the capacity row of time t, in `>=` form, is
+
+    sum_i  r_i ~s_i_ge_(a_i')  +  r_i s_i_ge_(b_i' + 1)   >=   (sum_i r_i) - avail(t)
+
+A task that the push does not lean on (it is neither compulsory at t nor the target) has both its literals unfalsified.
+It adds 2 r_k to the slack, where the ladder says it can add r_k at most, because one of the two literals is always
+true. So the bare row does not PB-propagate the push as soon as one such task is in it. The weakening inside a
+reduction pays r_k too much for each of them and the postcondition fails. This is the fact D-0096 measured for the
+`rup` of the trace line (refused with two such tasks), seen from the analysis. `Ladder.lift` does not repair it: it
+moves terms of the PIVOT's variable along its ladder, and what is missing here is the ladder of the other tasks.
+
+### 2. The choice: the cleared row, before the division
+
+Three candidates.
+
+| row handed over | what it is | PB-propagates the push | cost |
+|---|---|---|---|
+| `raw` | the capacity row as the `.opb` has it | only when every other task of the row has a literal falsified | none, it has an id |
+| `cleared` (chosen) | the capacity row plus, for every task the push does not lean on, its free chain `I_k >= 0` (`drop_summands`: ladder rungs, or one literal axiom at a clipped end). It is the row the push's own derivation starts from | always: the compulsory tasks' literals are false, the target's low literal is false, the slack is `avail - C`, below `r_j` exactly when the propagator pushed | it is not a row of the `.opb`, so it comes with its derivation |
+| the push's final line | `cleared` with the bound cancellations and the division by `r_j` | yes | it is a clause in all but name, and the division is the reduction's own job |
+
+`cleared` is chosen. It reads no bound (the clearing is a consequence of the model alone), every literal it holds is
+one the push read, and its degree is `C + r_j - avail`, which is above 1 when more than one unit of resource is
+missing. The division is NOT applied: reducing a reason is `lib/core/reduce.ml`'s swappable component, and it divides
+by the pivot's coefficient itself.
+
+Worked example (mine, `test/models/cumulative_pb_row_unsat.fzn`). Five tasks of duration 2 and resource 1 at capacity
+3. `u1 = u2 = w` and `u3 = u4 = u5 = z` by linear rows, `z <= w`, `w + z != 2`. The decision `w = 0` gives `z = 0`
+and the five tasks run at t = 1 together: the capacity is overloaded by TWO units. The conflict's row is the capacity
+row of t = 1, `u1_ge_2 + u2_ge_2 + u3_ge_2 + u4_ge_2 + u5_ge_2 >= 2` ("at most three of them start at 1 or
+before"), with nothing to clear. Resolving against the equalities gives the learned rows, as the checker reads them:
+
+    u1_ge_2 + u2_ge_2 + u3_ge_2 + ~u4_ge_1 + ~u5_ge_1 + 6 z_ge_1 >= 4      (first conflict)
+    ~u1_ge_1 + ~u2_ge_1 + ~u3_ge_1 + 2 ~z_ge_1 >= 2                        (second, from the row of t = 2)
+
+The second says "z is 0, or two of u1, u2, u3 are". A clause cannot say that. The proof is VERIFIED.
+
+The measurement behind the choice (`test/unit/test_learn.ml`, `test_d0321_cumulative_rows`): five unit tasks of
+duration 2 over four time points at capacity 2, refuted in 7 conflicts. `cleared` learns a row at 6 of them, `raw` at
+none (its row is not even conflicting, each free task being counted twice), `off` at none.
+
+### 3. The mechanism
+
+- **Which row** (`lib/core/propagator.ml`). `inst_row : Store.t -> pb_row option` cannot name a pruning. A family
+  with several rows packs `?row_at : Store.t -> row_query -> pb_row option`, and the query names the trail position of
+  the entry (`q_at`, or -1 for the conflict just reported) and the literal it made true (`q_pivot`).
+  `Engine.row_of` takes the query as an optional argument, so `lib/core/search.ml` is untouched.
+- **A derived row** (`Propagator.pb_base`). `pb_row` has a fourth field, `r_base`. `None` is every row before
+  D-0321. `Some { b_expl; b_premises }` says the terms are a consequence of the `.opb`: `b_expl` derives them from
+  model rows and literal axioms only (no `Defining`, no trace line, so I-S4's discharge in `pb_analysis.ml`'s header
+  holds unchanged) and `b_premises` lists the rows it cites. The analysis uses `b_expl` where it used the citation
+  of `r_cid`. This is the bits arm's shape (`Ladder.instantiate`, D-0153): a row rewritten through other `.opb` rows
+  before the analysis resolves on it.
+- **The log** (`lib/core/prop/cumulative.ml`). Each push records what it read (the row, the compulsory tasks, the
+  others, the target, the direction) in a slot indexed by the trail position it wrote, and each overload in a slot
+  with the trail's length. `pb_row` builds the row from that record, so nothing is read from a live domain (I-X6).
+  An entry at position i that names this instance was written by the push recorded at i, because every push that
+  lands records itself (I-T4 is what makes the name trustworthy).
+- **The pivot.** The row holds one literal of the target's ladder, the one at the pushed bound. The analysis may
+  resolve on another literal the same entry made true (a precedence row holds one per value), so the target's literal
+  is walked onto the pivot by `r_j` times the rungs between them. A pivot beyond the pushed bound (a bound settled
+  past a hole, I-X9) is not implied and the analysis falls back (`Pivot_not_in_reason`).
+- **`indicator_terms`** is now the one definition of a task's terms in a capacity row, read by `make` for the
+  `.opb` and by `pb_row` for the premise. `test_prop.ml` checks the premise against the `.opb`'s row term for term.
+
+**What was touched outside the brief's list, and why.** `lib/core/pb_analysis.ml` (the two places that fetch a row now
+pass the query, the derivation of a row is `b_expl` when it has one, and a derived row's premises are listed only for
+the oracle and under `BAGUETTE_DEBUG`, 40 lines), `lib/core/engine.ml` (`row_of` takes the query, 10 lines),
+`lib/core/prop/linear.ml` and `lib/core/learned.ml` (`r_base = None` in the two record literals),
+`test/unit/test_retention.ml` (three instance literals). The stage cannot exist without the first two: an instance
+with several rows has to be told which pruning is asked about. No behaviour of any other family changes (the lanes).
+
+**gcc.** `gcc.ml` has the same shape of rows and no `pb_row` either. The same code does not serve it: its rule A sums
+the counting rows of every value of a Hall interval, with the counts as views, and its rules B, C and the two
+single-value rules each have their own derivation. What D-0321 adds that gcc could use is `Propagator.pb_base`, a
+derived row with its derivation. Writing gcc's four derived rows is a task of its own and was not done.
+
+### 4. Tests
+
+- `test/unit/test_prop.ml`, `test_cumulative_pb_row`: on 300 seeded scenes, for every entry the propagator wrote (159)
+  and every overload (66), the row follows from the capacity row it names at every point of the declared box, its
+  first premise is the `.opb`'s row term for term, it propagates the push under the bounds before the entry (for the
+  literal at the pushed bound and for the literal one rung inside, 61 cases), and a conflict's row is conflicting. 88
+  of the rows have a degree above 1.
+- `test/unit/test_learn.ml`, `test_d0321_cumulative_rows`: the two models of section 2 under search, the entailment
+  oracle on every learned row against its reported premises, the three settings, the proofs checked.
+- `test/models/cumulative_pb_row_unsat.fzn` with its expected output.
+
+### 5. The measurement on the CDCL loop, and its rule, written before the runs (agent-cumul2, 2026-12-04)
+
+**The earlier numbers are not evidence.** The campaign `v1` (binary `75380fac`) and the factor study `st2` and `st3`
+(binary `c49f4560`) ran on the free search as it was before D-0330. That search learned a clause and went back one
+level, so a learned constraint never chose where the search went. The row changes what is learned, so its effect
+depends on the jump, and those runs say nothing about it on today's default. `v1`'s tables stay in
+`/cluster/arthur/baguette-results/cumul/v1/` as a record of that search and are not quoted below.
+
+**The context of the new runs.** Branch `wave167-cumul` with main merged at `38447139` (merge commit `1fdc8c9f`). The
+free search with the CDCL loop as its default (D-0330), restarts, `lns2` on optimisation, PB conflict analysis at
+every conflict with main's settings (the clause is learned and the search jumps on it, the PB row is learned beside
+it). One binary for every arm, the release build of the commit that holds this section, its md5 in each campaign's
+`launch.md5`. fataepyc-06, 300 s, `--max-heap-mb 8192`, own scope `MemoryMax=32G`, veripb 3.0.2 on every complete
+answer with proof, the proof deleted once checked (`bench/tuning/cdcl/job.sh`), the arms of one instance adjacent
+and rotated (`bench/tuning/cdcl/mkjobs.py`). The node is shared with the orchestrator's campaign `s1` (up to 56 runs)
+and with other agents, and this campaign runs at most 12 at once until `s1` ends.
+
+**Arms**, which differ by their environment only.
+
+| arm | setting |
+|---|---|
+| `d` | the default (the row `off`) |
+| `db` | the default again, the floor of `d` |
+| `dr` | `BAGUETTE_CUMULATIVE_ROW=cleared` |
+| `p` | `BAGUETTE_PB_ONLY=on` (one PB analysis that reads every reason, its row the conflict's only learned constraint, D-0328 section 2) |
+| `pb` | `p` again, the floor of `p` |
+| `pr` | `BAGUETTE_PB_ONLY=on BAGUETTE_CUMULATIVE_ROW=cleared` |
+
+Each arm runs with `--no-proof` and with `--proof`.
+
+**Instances.** The campaign `n1` runs the 42 instances of `bench/tuning/heldout.lst` whose flattened file calls
+`baguette_cumulative` (`lists/heldout_cumul.ids`, files in `/scratch/arthur/cdcl/fzn/heldout/`, D-0315's flattening,
+the same 42 as in D-0267's) and the 9 guards of `bench/gap/guard.lst` that call it (`lists/guard_cumul.ids`). The
+lists are in `/cluster/arthur/baguette-results/cumul/lists/`.
+
+**The rule** is D-0328's, as `bench/tuning/cdcl/analyse.py` computes it, and not D-0307's that `v1` used. The row is
+the principled side, because the propagator computed an inequality and the analysis should read it rather than a
+clause of its facts (the user's direction of 2026-12-04, everything in PB). So the measurement looks for a cost or a
+bug, and the row stays out of a default only if it is worse there. X stays out iff, in either mode, against BASE
+with FLOOR:
+
+- (i) its net complete answers (VERIFIED with proof) are below -|net(FLOOR)|;
+- (ii) the 95 % bootstrap interval of the geometric-mean time ratio, where both complete, lies entirely above 1;
+- (iii) its best-objective share on the instances neither completes is below min(share(FLOOR), 1 - share(FLOOR));
+- (iv) a guard complete (VERIFIED with proof) under BASE and under FLOOR is not complete under X;
+- (v) one of its proofs is REJECTED.
+
+Points (i), (ii), (iii) and (v) are read on the 42 held-out instances, and (iv) on the 9 guards.
+
+**Two verdicts, each for its own setting of `BAGUETTE_PB_ONLY`.**
+
+- V1, today's default: X = `dr`, BASE = `d`, FLOOR = `db`. If `dr` is not out, `cleared` becomes the row's default.
+- V2, under `BAGUETTE_PB_ONLY=on`: X = `pr`, BASE = `p`, FLOOR = `pb`. If `pr` is not out, `cleared` becomes the
+  row's default whenever `BAGUETTE_PB_ONLY=on`.
+
+A default that changes does so in its own commit, the differential lanes re-recorded in the next one if their bytes
+move, and `git revert` of the two restores `off`.
+
+**The study set, for information.** The 139 instances of `lists/study_all.ids` (none held out, the 9 guards among
+them) run in D-0322's campaign `n2`, whose arms include `d`, `dr`, `p` and `pr` without proof and B (`d` or `dr`, as V1 says) with
+proof. Its tables are reported beside the verdict and decide nothing for stage 1, so that the verdict rests on
+instances no choice was made on.
+
+### 6. Results of `n1` and the two verdicts (agent-cumul2, 2026-12-05)
+
+`n1` ran from 20:57 UTC on 2026-12-04 to 00:27 on 2026-12-05, 612 runs, binary `main-a02d11ac` (md5 `ba35a337`, the
+release build of the commit that holds section 5), at most 12 at once beside the orchestrator's `s1`, no proof
+rejected, no resource stop beyond one instance that stops every arm. Everything below is the free search with the
+CDCL loop (D-0330), 300 s. Tables by `bench/tuning/cdcl/analyse.py` in `/cluster/arthur/baguette-results/cumul2/n1/`.
+
+On the 42 held-out instances, complete answers (verified with proof) and the best-objective share on the instances
+neither arm completes:
+
+| comparison | mode | complete, base / floor / row | gained / lost by the row | share of the floor | share of the row | time ratio of the row |
+|---|---|---|---|---|---|---|
+| V1, `dr` against `d` | without proof | 14 / 13 / 12 | 0 / 2 | 0.432 | 0.522 | 0.994 [0.673, 1.330] |
+| V1, `dr` against `d` | with proof | 12 / 11 / 12 | 1 / 1 | 0.565 | **0.413** | 1.028 [0.926, 1.147] |
+| V2, `pr` against `p` | without proof | 10 / 10 / 10 | 0 / 0 | 0.460 | 0.480 | 1.012 [0.818, 1.200] |
+| V2, `pr` against `p` | with proof | 9 / 9 / 10 | 1 / 0 | 0.558 | 0.520 | 1.112 [0.995, 1.243] |
+
+- V1: `dr` is OUT. Without proof its net is -2 against a floor of 1 (point (i)): it loses `2012_filters_ewf_1_1` and
+  `2016_filters_ewf_1_2`, two instances near the limit that the default run again also loses one of each mode. With
+  proof its share is 0.413 against a threshold of 0.435 (point (iii)). The row stays `off` on the clause path.
+- V2: `pr` passes every point in both modes (it gains `2017_rcpsp-wet_j30_1_3-wet` with proof), and no guard is lost.
+  So `cleared` becomes the row's default whenever `BAGUETTE_PB_ONLY=on`.
+- Guards (9): nothing lost in any arm. `dr` gains `2021_perfect_square_205` with proof (the guard `v1` had lost under
+  the old search); without proof it solves it in 7.7 s against 51.8 s.
+- What the row changes (medians over the instances with 50 conflicts or more): on the clause path it raises the PB
+  rows learned that say more than the clause from 8 495 to 20 167 in all and costs 1.4 times the propagator runs a
+  conflict (7 737 against 5 647). Under `BAGUETTE_PB_ONLY=on` `analyse.py` reads no such counter, and the conflicts
+  and propagator runs a conflict of `pr` are within 2 % of `p`'s.
+- For the record of D-0328 section 4 (not a verdict here): `p` against `d` on these 42 instances, 10 complete against 14
+  without proof, time ratio 2.83 where both complete, a third of the conflicts.
+- On the 139 instances of the study set (D-0322's `n2`, without proof, no floor arm, for information): `dr` against
+  `d` 43 complete against 43 (2 gained, 2 lost), share 0.486, time ratio 1.118 [0.888, 1.455]; `pr` against `p` 38
+  against 38, share 0.521, time ratio 1.081 [0.909, 1.368]. Neither sample contradicts the verdicts.
+
+**The decision.** By the rule, as written before the runs. The default of `BAGUETTE_CUMULATIVE_ROW` becomes `auto`,
+which is `cleared` for the analysis of `BAGUETTE_PB_ONLY` and `off` for every other one. The analysis tells the family
+through the query (`Propagator.row_query.q_pb_only`). On the default search the bytes do not move. The commit that
+makes `auto` the default holds nothing else, and `git revert` of it restores `off`.
+
+### 7. What the stage leaves
+
+- The switch and the row are in, `auto` by default (section 6): the row reaches the single PB analysis of
+  `BAGUETTE_PB_ONLY` only. On the clause path it is out by D-0328's rule, by a margin of the size of the floor.
+- Under `BAGUETTE_CUMULATIVE=overload|ef` the same switch also hands the energy rules' window rows to the
+  analysis (D-0322 section 4).
+- `gcc.ml` has no `pb_row` (section 3).
+
+### 8. Checks
+
+On the merge with main `38447139` (commit `1fdc8c9f`, dev build md5 `2bf8aad3`), every proof VERIFIED:
+`scripts/free_model_tests.sh` 318 of 318 under `BAGUETTE_CUMULATIVE_ROW=cleared`, under `BAGUETTE_PB_ONLY=on` with and
+without it, and under `BAGUETTE_CUMULATIVE=ef` and `overload` with the row (and `ef` without it);
+`scripts/run_model_tests.sh` 318 of 318 under the same cumulative settings and the default. Each run had its own copy
+of `scripts/` and its own `test/out` (the suites write there, and two in one tree collide). Logs in
+`/scratch/arthur/cumul2/suites/`.
+
+
+## D-0322  M25-gap-T3 stage 2: energy reasoning for cumulative over the rows the model already has. Overload checking and time-table edge-finding, each justified by ONE window sum (the capacity rows of the window, each task's leftover order literals resolved into guards by ladder chains and literal axioms, under the negated conclusion for a push), behind `BAGUETTE_CUMULATIVE=tt|overload|ef`. No new `Explanation` constructor.
+
+**Status**: IN PROGRESS on `wave167-cumul` (agent-cumul, then agent-cumul2 from the evening of 2026-12-04,
+fataepyc-06), not merged into main. The rules are in behind `BAGUETTE_CUMULATIVE`, `tt` by default, and the verdict
+on today's default follows section 5's rule, written before the runs. No proof rule,
+no `Explanation` constructor. The `.opb`'s cumulative rows, the 5 000 horizon limit and mznlib are untouched (stage 3,
+the compact model, is the user's decision and is not started).
+
+### 1. What was read
+
+- The Glasgow Constraint Solver's public documentation, `dev_docs/cumulative-proof-logging.md` (the overload check and
+  its window-energy lemma, edge-finding "emitted under the negated conclusion", the reason-free guarded rows, TTEF
+  as "the same certificate with the profile added", and the advice to ask the derivation's own bound, not the
+  state's) and `dev_docs/disjunctive-proof-logging.md` (its section list), cloned read-only in
+  `/scratch/arthur/cumul/gcs`.
+- Published: Vilím, "Edge finding filtering algorithm for discrete cumulative resources in O(kn log n)" (CP 2009) and
+  "Timetable edge finding filtering algorithm for discrete cumulative resources" (CPAIOR 2011), for the rules and the
+  time-table energy count. Schutt, Feydy, Stuckey and Wallace, "Why cumulative decomposition is not as bad as it
+  sounds" (CP 2009) and "Explaining the cumulative propagator" (Constraints 2011), for the pointwise and lifted
+  explanations `cumulative.ml` already follows. Wolf and Schrader, "O(n log n) overload checking for the cumulative
+  constraint and its application" (INAP 2005). Flippo, Sidorov, Marijnissen, Smits and Demirović, "A multi-stage
+  proof logging framework to certify the correctness of CP solvers" (CP 2024), for PB justifications of time-table
+  filtering over a time-indexed encoding.
+- A draft by the GCS authors that the user made available on the node. It is not public and nothing of it is quoted
+  or restated here.
+
+### 2. The derivation, on paper
+
+The row of time t says `sum_i r_i I_i(t) <= avail(t)` with `I_i(t) = s_i_ge_(t - d_i + 1) - s_i_ge_(t + 1)`, the ends
+clipped to the declared range. Sum the rows of the time points of a window [L, U). The literals of one task
+TELESCOPE: `s_i_ge_(t + 1)` leaves at t and enters at t + d_i. What is left of a task whose run fits in the window is,
+in `>=` form,
+
+    - r_i x (s_i_ge_w for w in [L - d_i + 1, L])        the NEGATIVES
+    + r_i x (s_i_ge_w for w in [U - d_i + 1, U])        the POSITIVES
+
+If the task starts at L or later every negative is true, and if it ends by U every positive is false: the task takes
+`r_i d_i` of the window whatever its start. That is the window-energy argument (GCS's lemma), and over baguette's
+order-encoded rows it needs no activity variable, because the indicator is already a difference of two order
+literals. `Cumulative_energy.resolve` turns what is left of ONE task into a constant and at most two GUARD literals,
+each step a ladder chain or a literal axiom:
+
+| leftover literal | step | effect |
+|---|---|---|
+| a negative at or below the task's lower bound | walked up the ladder onto ONE guard `s_i >= g` | the guard is false under the bound, the degree gains its coefficient |
+| a positive above the upper bound | walked down onto ONE guard `s_i <= g` | false under the bound |
+| a negative and a positive above it that no bound decides | paired by the chain between them (an indicator is never negative) | no cost |
+| a positive nothing decides or pairs | removed by its literal axiom | costs its coefficient: the task may be running there |
+
+A task the inference does not lean on is resolved with no bound (pairs and axioms only). A guard of a bound a decision
+moved stays in the row and is the fact of the reason, LIFTED to the weakest literal that decides the same leftovers
+(as `cumulative.ml` lifts a compulsory part). A root bound is walked to itself and cancelled by `Defining`. What
+remains is `sum of guards >= X`, every guard false under the reason's facts.
+
+**The propagator acts on X, computed by this arithmetic.** The detection finds a candidate window by energy and slack
+in O(1). Then the derivation's own X is computed for that window, and the inference is made iff X >= 1. A time point
+without a row, a clipped end, a start two tasks share: none can make the propagator claim what the derivation does
+not give, because there is one arithmetic and not two.
+
+**An edge-finding push is the same sum under the negated conclusion.** For `s_j >= b` the high bound of j is taken to
+be b - 1. Its positives at b or above walk onto `s_j_ge_b`, the conclusion's literal, and those below cost. The
+strongest b whose X is still 1 or more is taken. That choice also makes X at most the conclusion's coefficient G, so
+ONE division by G leaves `s_j_ge_b + guards >= 1`, which the ladder lift of D-0010 then puts in the currency of a
+bound fact. The upper push is the mirror. A push past the task's own other bound is reported as the overload it is.
+
+**Worked example (mine; the hand-written proof is in `test/unit/test_prop.ml`, `hand_ef_opb` and `hand_ef_pbp`).** x
+and y of duration 2 with starts in 0..3, z of duration 3 with its start in 0..6, capacity 1. No task has a compulsory
+part, so the time-table sees nothing. The rows of t = 0..4 are
+
+    t=0   x_ge_1 + y_ge_1 + z_ge_1 >= 2
+    t=1   x_ge_2 + y_ge_2 + z_ge_2 >= 2
+    t=2   -x_ge_1 + x_ge_3 - y_ge_1 + y_ge_3 + z_ge_3 >= 0
+    t=3   -x_ge_2 + x_ge_4 - y_ge_2 + y_ge_4 - z_ge_1 + z_ge_4 >= -1
+    t=4   -x_ge_3 + x_ge_5 - y_ge_3 + y_ge_5 - z_ge_2 + z_ge_5 >= -1
+
+Their sum is `x_ge_4 + x_ge_5 + y_ge_4 + y_ge_5 + z_ge_3 + z_ge_4 + z_ge_5 >= 2` (the checker confirms it, an `ia`).
+x and y are at most 3: `x_ge_5` walks onto `x_ge_4` by one rung, likewise y. Suppose z <= 3: `z_ge_5` walks onto
+`z_ge_4`, and `z_ge_3`, which the supposition does not decide, leaves by its axiom at the cost of 1. That gives
+`2 x_ge_4 + 2 y_ge_4 + 2 z_ge_4 >= 1`. The two bounds and one division: `z_ge_4 >= 1`. For b = 5 the same sum gives
+X = 0 and nothing is claimed. Three lines of `pol`, VERIFIED by VeriPB 3.0.2, written and checked BEFORE the
+propagator. The same file with the last claim changed to `z_ge_5` is REFUSED ("not syntactically implied"), and so is
+the derivation without the axiom on `z_ge_3`. The overload example is three tasks of duration 2 with starts at most 3
+at capacity 1: the rows of [0, 5) sum to `x_ge_4 + x_ge_5 + y_ge_4 + y_ge_5 + z_ge_4 + z_ge_5 >= 1` (six units of
+work for five of room), and the three bounds close it to `0 >= 1` (`hand_overload_opb`, `hand_overload_pbp`).
+
+**No new `Explanation` constructor was needed**: `Combine`, `Weaken`, `Model_row` and `Defining`. The rows and the
+tasks that read no bound sit one level down, as `cumulative.ml`'s `cleared_row` does and for its reason (D-0026's
+agreement check).
+
+### 3. The rules, the detection and their complexity
+
+- `overload`: for every pair of a start L and an end U, the FREE energy of the tasks contained in [L, U) plus the
+  energy of the compulsory profile inside the window (Vilím's time-table count, by prefix sums) against the window's
+  supply (the rows' right-hand sides, and for a time point without a row the resource of the tasks that may run
+  there). O(n^2) windows a pass, O(1) each, plus O(horizon) for the two prefix arrays.
+- `ef` (includes `overload`): for each end U the window of least slack at or below each start, and a task that starts
+  inside it and may end after U is a candidate when its own free overlap exceeds the slack. The mirror for each start
+  L. O(n^2) a pass, one candidate a task and direction.
+- For a candidate, the derivation's arithmetic: O(tasks x width) for the window's leftovers, then O(d) a task. Every
+  task whose own bounds give more than no bound is kept (a contained task, a task whose compulsory part reaches into
+  the window), so the derivation is at least as strong as the detection's count.
+- The rules run after the time-table's fixpoint, and the time-table runs again after a push of theirs. Each pruning
+  is sound on its own snapshot (I-P6), so the interleaving is sound. The declared level stays CHECKING: the rules
+  prune more and no stronger level can be stated for them.
+- Not done: Theta-trees (agent-cumul measured the quadratic scan at 11 % of a run on `2013_rcpsp_13` under `perf`, on
+  the search before D-0330), not-first/not-last.
+
+### 4. PB conflict analysis is handed the window's row
+
+An energy inference records, in `cumulative.ml`'s log (D-0321), a function that builds its row for a pivot: the
+window's row `guards (+ G x conclusion) >= X`, every guard lifted, before the division, with its derivation (the rows
+of the window and the plans' rungs and axioms) and its premises. It is a pseudo-Boolean row with energies as
+coefficients and the overload as its degree. With `BAGUETTE_CUMULATIVE_ROW=cleared` the analysis resolves on it as on
+any row.
+
+### 5. The measurement on the CDCL loop, and its rule, written before the runs (agent-cumul2, 2026-12-04)
+
+Nothing of stage 2 was measured on today's default before this section. The study `st2` and `st3` of agent-cumul ran
+on the search before D-0330 (D-0321 section 5 says why that makes it stale) and its outputs are not used. The context
+of the runs below is D-0321 section 5's (binary, node, tools, 300 s, both modes).
+
+**The base B** is the default after D-0321's verdict V1, that is `d` if the row stays `off` and `dr` if `cleared`
+became the default. A level below runs with the row as in B.
+
+**Second amendment, 21:45 UTC, before any run of `n2` or `n3` and before any stage 2 run on the CDCL loop.** `n1` runs
+about two runs a minute, so a study that chooses the level and then a verdict would end in the morning. The level is
+now chosen by the principle instead of by a study, as stage 1's row is. `ef` includes `overload` and prunes more, with
+explanations PB analysis can read, so L = `ef`, and the verdict looks for its cost as D-0328's rule does. The study
+set keeps a role for information only.
+
+**Information, the campaign `n2`**, on the 139 instances of `lists/study_all.ids`, after `n3` in the queue, without
+proof: B, `ef` (the row as in B), the one of `d` and `dr` that is not B, `p` and `pr` (D-0321's information). It
+decides nothing.
+
+(The text this amendment replaces had a study `n2` choosing between `ov` and `ef` on the 139 instances, both modes,
+before the verdict. It is in the history of this file, commits `a02d11ac` and `44f5f2ee`.)
+
+**Verdict, the campaign `n3`**, launched first once V1 is read, on the 42 held-out instances and the 9 guards of
+D-0321 section 5, both modes, 300 s. Arms B, `Bb` (B again, the floor), L = `ef`, and `ov` for information. D-0328's rule as D-0321 section 5
+states it, with X = L, BASE = B, FLOOR = `Bb`, and (iv) on the guards. If L is not out, `BAGUETTE_CUMULATIVE=L`
+becomes the default in its own commit.
+
+### 6. Results of `n3` and the verdict (agent-cumul2, 2026-12-05)
+
+`n3` ran from 00:31 to 02:35 UTC on 2026-12-05, 408 runs, the binary of D-0321 section 5 (`main-a02d11ac`, md5
+`ba35a337`, where the row is `off` and so B = `d`, the default on the clause path before and after D-0321 section 6),
+no proof rejected. The free search with the CDCL loop, 300 s. Tables in `/cluster/arthur/baguette-results/cumul2/n3/`.
+
+On the 42 held-out instances:
+
+| arm | mode | complete (verified) | gained / lost against `d` | share | time ratio where both complete |
+|---|---|---|---|---|---|
+| `db` | without proof | 14 | 0 / 0 | 0.500 | 0.975 [0.871, 1.077] |
+| `ef` | without proof | 17 | 3 / 0 | 0.550 | 0.288 [0.054, 1.013] |
+| `ov` | without proof | 17 | 3 / 0 | 0.500 | 0.331 [0.056, 1.124] |
+| `db` | with proof | 11 | 0 / 0 | 0.438 | 0.987 [0.892, 1.087] |
+| `ef` | with proof | 16 | 5 / 0 | 0.450 | 0.998 [0.883, 1.152] |
+| `ov` | with proof | 15 | 4 / 0 | 0.400 | 1.044 [0.917, 1.194] |
+
+(`d` completes 14 without proof and 11 with.) `ef` gains `2013_rcpsp_12`, `2014_cyclic-rcpsp_hard_2` and
+`2021_perfect_square_57` in both modes, and with proof also `2012_filters_ewf_1_1`, `2016_filters_ewf_1_2` and
+`2021_perfect_square_195`. It loses none. On the 9 guards nothing is lost and `ef` gains `2021_perfect_square_205`
+with proof.
+
+**The verdict.** `ef` passes every point of D-0328's rule in both modes: net +3 and +5 against a floor of 0, no time
+interval above 1, shares 0.550 and 0.450 against thresholds of 0.500 and 0.438, no guard lost, no proof rejected. So
+`BAGUETTE_CUMULATIVE=ef` becomes the default, in a commit that holds nothing else, and the differential lanes are
+re-recorded in the next commit (4 of their 25 instances call cumulative). `ov`, for information, would have failed
+(iii) with proof (0.400).
+
+What it costs, from the counters (medians over the instances with 50 conflicts or more in both arms): with proof the
+propagator runs a conflict move from 5 383 to 5 413 and the decisions a conflict stay at 2.5, without proof from 6 912
+to 6 921. The proof sizes and checker times are in the run outputs and were not part of the rule.
+
+**For information, `n2`** (02:17 to 04:19 UTC, the same binary, 695 runs without proof, on the 139 instances of the
+study set, none held out; no floor arm, so the noise of its shares is not measured there). `ef` against `d`: 49
+complete against 43 (6 gained, none lost), time ratio 0.586 [0.337, 0.905] where both complete, and on the
+optimisation instances neither completes a WORSE best objective more often than a better one (10 better, 20 worse,
+37 equal, share 0.425; `accap` holds 5 of the 20, the rest are spread over 11 families). That is the cost to watch:
+the held-out set gave `ef` a share of 0.550 without proof and 0.450 with, the study set 0.425 without. Tables in
+`/cluster/arthur/baguette-results/cumul2/n2/`.
+
+## D-0327  M25-gap-T3 stage 3: the start-checkpoint model of cumulative (the capacity checked at the start of each task, O(n^2) rows and no horizon in the `.opb`), each time row the propagator cites derived in the proof. DESIGN, the derivation checked by VeriPB on a prototype outside the solver
+
+**Status**: DESIGN, with the derivation of section 4 checked by VeriPB on a prototype outside the solver (section 8;
+agent-cumul2, 2026-12-04). No solver code, no switch. At the takeover stage 3 consisted of one cross-session
+request of agent-cumul (a start-of-proof hook, now `Encoding.at_start_proof` on main since `31ddc762`, gate 186) and a
+name for the switch, `BAGUETTE_CUMULATIVE_MODEL=checkpoint`. This record states the design so that the implementation
+can start from it. It changes the `.opb` (PROOF-FORMAT section 3), so the switch stays off until it is measured and
+the user has the numbers.
+
+### 1. Why
+
+`cumulative.ml` writes one capacity row per time point at which the tasks that may run can exceed the capacity
+(D-0096). The `.opb` is O(tasks x horizon) before the search starts, whether or not any inference cites a row, and
+the builder refuses a horizon above 5 000 for that reason. ROADMAP M25-gap-T3 item (3) asks for a model without rows
+indexed by time.
+
+### 2. The reference, and in which context its numbers were measured
+
+The Glasgow Constraint Solver's public `dev_docs/cumulative-proof-logging.md` (cloned read-only in
+`/scratch/arthur/cumul/gcs`), sections "The start-checkpoint encoding, beside the time-indexed one (#780)",
+"Recovering `C_t` from the checkpoints" and "Recovering `C_t` from `C_{t-1}`: the chain (#1254)". GCS ships the
+start-checkpoint encoding as its only one. Its numbers (on `pack001`, VeriPB 42.3 s with the cubic scan against
+0.64 s with the chain, about 4 m^2 lines a time point at m = 21 candidates) were measured on GCS's own encoding, with
+per-time flags `before_{i,t}`, `after_{i,t}`, `active_{i,t}` that baguette does not have, by GCS's solver and its
+proof. Here they are hypotheses, to be measured on baguette's rows before anything rests on them.
+
+### 3. The model in baguette's terms
+
+For each ordered pair (i, j) of tasks whose declared windows can overlap, three reified comparisons and one
+checkpoint row per task:
+
+    before_ij <-> s_i <= s_j        after_ij <-> s_i + d_i >= s_j + 1        active_ij <-> before_ij /\ after_ij
+    C^start_j :   r_j + sum_{i != j} r_i active_ij  <=  cap
+
+The load profile only rises at the start of a task, so a time point over the capacity is dominated by the last start at
+or before it, and checking every start checks every peak. The comparisons are between two integer variables, so they
+take the big-M rows of `reif_lin_le.ml` (D-0314's rung form needs a constant). Under the default bits encoding those
+rows are linear over the bits. Size: O(n^2) rows of O(n) terms for the checkpoints, O(n^2) reified comparisons, no
+horizon.
+
+### 4. The time row, derived from the checkpoints by the chain
+
+Baguette's time row needs no per-time flag, because the indicator is already a difference of two order literals
+(D-0096): `I_i(t) = s_i_ge_(t - d_i + 1) - s_i_ge_(t + 1)`. Write `e_i(t) = s_i_ge_t - s_i_ge_(t + 1)`, "i starts at
+t", which the ladder clause keeps non-negative. Then, the clipped ends aside,
+
+    load(t)  =  load(t - 1)  +  sum_i r_i e_i(t)  -  sum_i r_i e_i(t - d_i)
+
+so if no task starts at t the load at t is at most the load at t - 1, which `C_{t-1}` bounds, and if j starts at t
+every task running at t is running when j starts, so `C^start_j` bounds the load at t. The steps for one t, all
+reason-free and at level 0, after GCS's chain:
+
+- `starts_at_j <-> s_j_ge_t /\ ~s_j_ge_(t + 1)`, two `red` lines a task (the "red pair" of the request);
+- `F_t <-> C_t`, two `red` lines, so that a case split whose conclusion is a row can be written as clauses;
+- the pins `~starts_at_j \/ ~I_i(t) \/ active_ij`, one `pol` each from the reverse halves of `before_ij`,
+  `after_ij`, `active_ij` and the ladder, m(m - 1) of them;
+- the no-start line, `C_{t-1}` plus `r_i x` the definition of `e_i(t)` plus `F_t`'s reverse half, one `pol`;
+- the case of each j, `C^start_j` plus its pins plus `F_t`'s reverse half, one `pol`;
+- the finish, the no-start line plus each case at its coefficient, then `F_t`'s forward half gives `C_t`.
+
+That is O(m^2) lines a time point for m tasks that may run there. The base of the chain is a point where no task can
+run, or the first row, whose no-start line has degree `C + 1` and is divided by it.
+
+### 5. How it enters the solver
+
+Eager first. Under the switch `Cumulative.make` writes the checkpoint model and no time row, and registers through
+`Encoding.at_start_proof` a callback that derives, in time order, every row the time-table posts today and records
+each row's id where `make` records the `.opb` id. Every derivation of D-0096, D-0321 and D-0322 then cites the same
+rows under other ids and is unchanged. The callback runs under the null writer of `--no-proof` too, so the ids are
+minted alike in both modes. This moves the rows from the model into the proof and lifts no limit. It is the step that
+can be checked against today's encoding row for row.
+
+Then lazy. A row is derived the first time an inference cites it, chaining from the nearest derived row below (GCS
+caps that reach at about m points and scans otherwise), during the search as the trace's derivations ahead are
+written. That needs the propagator's citations to pass through one function "the row of t", and it is what lifts the
+horizon limit, with variable durations, resources and optional tasks after it (GCS's sections on each).
+
+### 6. What it touches beyond cumulative.ml
+
+The `.opb` changes, so PROOF-FORMAT section 3 gains the checkpoint model, and `--e2e` (D-0187) must derive the
+checkpoint rows from `cake_pb_cp`'s verified `.opb`, whose own cumulative encoding is to be read first. `compile.ml`
+posts the pairs. Nothing in `Explanation.t` changes: `red` lines are already written by the encoding, and the chain is
+`pol`s over model rows and those definitions.
+
+### 7. The tests and the measurement, in order
+
+1. A hand-written `.opb` and `.pbp` for three tasks with the time rows deleted from the `.opb`, checked by VeriPB 3.0.2,
+   and the same proof with the row recovered from the neighbouring task's checkpoint, which must be REFUSED with the
+   checker's wording (GCS's `cumulative_overload_mutation_recover_wrong`).
+2. The eager version behind `BAGUETTE_CUMULATIVE_MODEL=checkpoint`: the unit scenes of `test_prop.ml` and the model
+   suites under the switch, every proof verified, and a check that the recovered row is the `.opb` row of today term
+   for term.
+3. On the study set of D-0321 section 5: `.opb` size, proof size, checker time and solve time, both modes, against
+   the time-indexed model, by a rule written in this record before the runs.
+4. The lazy version, then the horizon limit.
+
+### 8. The prototype: section 4 checked by VeriPB (step 1 of section 7, done)
+
+`bench/tuning/cumul/checkpoint_proto.py` draws a small instance (2 to 6 tasks, starts over declared ranges of 2 to 5
+values, durations 1 to 3, resources 1 to 3) and writes the checkpoint model of section 3 as an `.opb` with NO row
+indexed by time (the order ladder, the halves of `before_ij`, `after_ij`, `act_ij` the argument needs, one checkpoint
+row a task), and a `.pbp` that derives, by the chain of section 4, every row `cumulative.ml` posts, each ended by an
+`ia` of that row. The pins are `rup`, the cases and the no-start line `pol` with the literals they do not keep
+weakened, the finish a `rup`, the row a `pol` of `F_t`'s forward half. It also writes the instance as FlatZinc.
+
+Measured on 150 instances (seeds 1 to 30 at each size), VeriPB 3.0.2, `runs.tsv` in
+`/cluster/arthur/baguette-results/cumul2/`:
+
+- every proof VERIFIED, and on each instance a brute force over every assignment of the starts finds the same
+  solutions under the checkpoint model as under the time rows;
+- 121 instances are satisfiable, 104 of them with at least one time row, and only those count as evidence (29 are
+  infeasible at the root, where a derivation proves nothing, D-0053);
+- the mutation that cites, in the first case of the first derived point, the checkpoint row of another task (GCS's
+  `recover_wrong`) is REFUSED on 100 of the 104 ("not syntactically implied"). On the other 4 the pin's `rup` reaches the
+  right checkpoint through unit propagation, so the mutated case is still true and derivable. Writing the pins as `pol`
+  lines, as GCS does for speed, would also make the cited checkpoint load-bearing;
+- 15.6 proof lines a time row at 2 tasks, 18.9 at 3, 24.1 at 4, 29.4 at 5, 34.6 at 6 (the candidates at a point are
+  fewer than the tasks), against GCS's about 4 m^2 at m = 21;
+- on 18 of these instances (3 to 5 tasks, seeds 1 to 6) every derived row is, term for term after normalisation, a row of
+  the `.opb` baguette writes for the same FlatZinc model (release build `ba35a337`, `--bits-above none`).
+
+So the argument holds over baguette's order-literal rows, without per-time flags, and the eager version (step 2) can
+be written against this script as its specification.

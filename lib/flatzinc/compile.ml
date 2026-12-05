@@ -215,6 +215,7 @@ module Element = Baguette_core.Element
 module Gcc = Baguette_core.Gcc
 module Maxmin = Baguette_core.Maxmin
 module Cumulative = Baguette_core.Cumulative
+module Cumulative_energy = Baguette_core.Cumulative_energy
 
 (* The globals mznlib keeps whole instead of letting std decompose them. Each is one
    native propagator over rows this file posts: [Regular], a DFA as layered state flags
@@ -2123,7 +2124,12 @@ let post_cumulative ctx pos (ss : Model.operand list) (ds : int array) (rs : int
   let p = Cumulative.make store encoding ~cap specs in
   [
     (fun id ->
-      Propagator.pack ~id (module Cumulative : Propagator.S with type t = Cumulative.t) p);
+      (* The propagator is the time-table with the energy rules of
+         BAGUETTE_CUMULATIVE behind it (D-0322), over the instance and the rows
+         [Cumulative.make] built. *)
+      Propagator.pack ~id ~row_at:(Cumulative.pb_row p)
+        (module Cumulative_energy : Propagator.S with type t = Cumulative.t)
+        p);
   ]
 
 (* --------------------------------------------------------------- element (M4-T3)

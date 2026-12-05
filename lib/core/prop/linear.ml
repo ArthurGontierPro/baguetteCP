@@ -351,7 +351,12 @@ let pb_row ?(bits_n = fun _ -> None) store (t : t) : Propagator.pb_row =
       ([], 0) t.arr
   in
   let terms = List.concat (List.rev blocks) in
-  { Propagator.r_terms = terms; r_degree = Checked.sub const t.rhs; r_cid = t.row_id }
+  {
+    Propagator.r_terms = terms;
+    r_degree = Checked.sub const t.rhs;
+    r_cid = t.row_id;
+    r_base = None;
+  }
 
 (* -------------------------------------------------------------- integer division *)
 

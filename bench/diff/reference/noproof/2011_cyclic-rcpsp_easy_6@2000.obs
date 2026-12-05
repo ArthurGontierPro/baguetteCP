@@ -122,7 +122,7 @@ work learned_pb/inst 5 inst 1.0 runs/node 0.00 eff/node
 work props/runs 1717628 runs
 work eff/runs 84704 runs
 work contra/runs 941 runs
-work passes/snaps 10679 snaps
+work passes/snaps 14243 snaps
 work deductions/chgs 2991 chgs
 work wakes/wakes 3212402 wakes
 work masked/wakes 0 wakes

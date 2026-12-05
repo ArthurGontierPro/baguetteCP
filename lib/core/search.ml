@@ -2952,7 +2952,12 @@ let inner_stop cfg = if cfg.stop_poll_runs > 0 then cfg.stop else fun () -> fals
 let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option =
   let row_of_clause lits cid =
     Some
-      { Propagator.r_terms = List.map (fun l -> (1, l)) lits; r_degree = 1; r_cid = cid }
+      {
+        Propagator.r_terms = List.map (fun l -> (1, l)) lits;
+        r_degree = 1;
+        r_cid = cid;
+        r_base = None;
+      }
   in
   match pivot.Lit.v with
   | Lit.Eq _ | Lit.Bit _ -> None
@@ -3009,6 +3014,7 @@ let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row opt
           Propagator.r_terms = List.map (fun l -> (1, l)) lits;
           r_degree = 1;
           r_cid = cid;
+          r_base = None;
         }
 
 (* BAGUETTE_PB_ONLY (D-0328): a conflict whose propagator exposes no PB row starts the
@@ -3030,6 +3036,7 @@ let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row opt
           Propagator.r_terms = List.map (fun l -> (1, l)) lits;
           r_degree = 1;
           r_cid = cid;
+          r_base = None;
         }
 
 (* PB conflict analysis and the learned row's registration. [~sole] is BAGUETTE_PB_ONLY's
