@@ -936,6 +936,105 @@ let test_cdcl_loop () =
        !pb_rows !pb_jumps)
     (!pb_rows > 0)
 
+(* M19-config-T25 (D-0336): trail saving under the CDCL loop. Each configuration with
+   BAGUETTE_TRAIL_SAVE's two settings against [dfs] on the same models, through the real
+   checker: the same answer, the proof VERIFIED (every replayed entry's line is RUP against
+   the line its first push wrote, which the backjump kept), every id deleted (I-X2, audit
+   on: a kept line is deleted once, by the level it was replayed at or by the segment), no
+   rule kind the [dfs] proof lacks (the replay adds none), and, over the lane, entries
+   saved, kept lines and entries replayed. Off by default, and with it off nothing is
+   saved. *)
+let test_trail_save () =
+  check "M19-config-T25: trail saving is OFF unless BAGUETTE_TRAIL_SAVE turns it on"
+    (Sys.getenv_opt "BAGUETTE_TRAIL_SAVE" <> None
+    || Search.default_config.Search.trail_save = Search.Ts_off);
+  let dir = Filename.temp_file "baguette_trailsave" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let off =
+    { Search.default_config with Search.cdcl = false; Search.trail_save = Search.Ts_off }
+  in
+  let loop = { off with Search.cdcl = true; Search.chrono = None } in
+  let on = { loop with Search.trail_save = Search.Ts_on } in
+  let keep = { loop with Search.trail_save = Search.Ts_keep } in
+  let restarting c =
+    { c with Search.restarts = Restart.Luby 1; Search.phase_saving = true }
+  in
+  let configs =
+    [
+      ("loop", loop);
+      ("on", on);
+      ("keep", keep);
+      ("on+luby:1+phase", restarting on);
+      ("keep+luby:1+phase", restarting keep);
+      ( "on+alternate+luby:1+phase",
+        { (restarting on) with Search.search = Search.Alternate } );
+      ( "keep+alternate+luby:1+phase",
+        { (restarting keep) with Search.search = Search.Alternate } );
+      ("on+nolearn", { on with Search.learn = false; Search.pb = false });
+      ("on+chrono:1", { on with Search.chrono = Some 1 });
+      ("on+pbjump", { on with Search.pb_jump = true });
+    ]
+  in
+  let saved = ref 0 and kept = ref 0 and pushed = ref 0 and reused = ref 0 in
+  List.iter
+    (fun (name, src) ->
+      let base = solve_with dir (name ^ "_dfs") src off in
+      let base_kinds = rule_kinds base.proof in
+      List.iter
+        (fun (cname, config) ->
+          let tag =
+            Printf.sprintf "ts_%s_%s" name
+              (String.map (function ':' | '+' -> '_' | c -> c) cname)
+          in
+          let r = solve_with dir tag src config in
+          let st = r.stats in
+          if config.Search.trail_save = Search.Ts_off then
+            check
+              (Printf.sprintf "M19-T25 %s %s: nothing saved with the switch off" name
+                 cname)
+              (st.Search.ts_saved = 0 && st.Search.ts_pushed = 0)
+          else (
+            saved := !saved + st.Search.ts_saved;
+            kept := !kept + st.Search.ts_kept;
+            pushed := !pushed + st.Search.ts_pushed;
+            reused := !reused + st.Search.ts_reused);
+          check
+            (Printf.sprintf "M19-T25 %s %s: same answer as dfs (%s), proof %s" name cname
+               r.answer r.verdict)
+            (r.answer = base.answer && contains r.verdict "VERIFIED"
+            && contains r.verdict "UNSATISFIABLE" = contains base.verdict "UNSATISFIABLE"
+            );
+          check
+            (Printf.sprintf "M19-T25 %s %s: every id received is deleted" name cname)
+            (r.live = 0);
+          let extra =
+            List.filter (fun k -> not (List.mem k base_kinds)) (rule_kinds r.proof)
+          in
+          check
+            (Printf.sprintf "M19-T25 %s %s: no rule kind the dfs proof lacks%s" name cname
+               (if extra = [] then "" else ": " ^ String.concat "," extra))
+            (extra = []);
+          check
+            (Printf.sprintf
+               "M19-T25 %s %s: the loop ran (%d conflicts), its assertions held %d/%d"
+               name cname st.Search.conflicts st.Search.lo_asserting st.Search.lo_checked)
+            (st.Search.cdcl_run && st.Search.lo_asserting = st.Search.lo_checked))
+        configs)
+    [
+      ("pigeons54", pigeons);
+      ("queens8", queens 8);
+      ("queens10", queens 10);
+      ("queens6opt", queens ~opt:true 6);
+      ("queens8opt", queens ~opt:true 8);
+    ];
+  check
+    (Printf.sprintf
+       "M19-T25: entries saved %d, trace lines kept %d, entries replayed %d (%d saved \
+        again without materialising)"
+       !saved !kept !pushed !reused)
+    (!saved > 0 && !kept > 0 && !pushed > 0)
+
 (* M19-config-T23 (D-0328): the level a learned PB row asserts at, on a hand-built trail.
    p1 false at level 1, p2 false and p5 true at level 2, p3 false at level 3, p4 free; the
    conflict level is 3. A literal that is TRUE counts in the slack and is not propagated;
@@ -1773,6 +1872,7 @@ let () =
   test_probe_budget ();
   test_probe_yield ();
   test_cdcl_loop ();
+  test_trail_save ();
   test_pb_row_jump ();
   test_learned_kinds ();
   test_level_set ();

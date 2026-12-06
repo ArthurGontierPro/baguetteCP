@@ -1187,8 +1187,10 @@ let wipe_level t l =
     | (a : int) :: (b :: _ as rest) -> a < b && ascending rest
     | _ -> true
   in
+  (* [sort_uniq]: since D-0336 an id [retag] moved away from a level and back to it can
+     sit in that level's bucket twice (the old run and the new one); it is deleted once. *)
   let doomed =
-    if ascending !doomed_ids then !doomed_ids else List.sort Int.compare !doomed_ids
+    if ascending !doomed_ids then !doomed_ids else List.sort_uniq Int.compare !doomed_ids
   in
   (* The old whole-table computation, kept one wave as a BAGUETTE_DEBUG cross-check.
      [proof] cannot see [Baguette_core.Debug], hence its own read of the flag. *)
@@ -1204,6 +1206,40 @@ let wipe_level t l =
   List.iter (Itbl.remove t.tags) doomed;
   List.iter (del_run t) (runs doomed);
   if t.audit then List.iter (Itbl.remove t.live) doomed
+
+(* Move a live derived id to level [l] (D-0336, M19-config-T25: trail saving). The id's
+   tag becomes [l], and for [l > 0] a run of that one id goes in front of level [l]'s
+   bucket; the run it sat in at its old level stays where it is and is skipped there by
+   [wipe_level], which keeps an id only when its tag names the bucket's level (the tag is
+   the authority, see [by_lvl]). So from now on the id is deleted by [wipe_level l'] for
+   [l' <= l] and by nothing at the old level; at level 0 only an explicit [delete] retires
+   it. The one caller is the CDCL loop's saved trail: a backjump keeps the trace lines of
+   the entries it saves by moving them to level 0 before the wipe, and a replayed entry
+   takes its line back to the level it is pushed at. The null writer keeps no tag, so
+   there it does nothing. Refused for an id with no tag (a model row, an objective
+   constraint, a deleted id): moving what this writer does not track as a live derived id
+   would hand its deletion to a level that was never its owner. *)
+let retag t id l =
+  if l < 0 then invalid_arg "Writer.retag: negative level";
+  if not t.null then
+    match Itbl.find_opt t.tags id with
+    | None ->
+        invalid_arg
+          (Printf.sprintf "Writer.retag: @c%d is not a live derived id of this writer" id)
+    | Some lv when lv = l -> ()
+    | Some _ ->
+        Itbl.replace t.tags id l;
+        if l > 0 then (
+          if l >= Array.length t.by_lvl then (
+            let a = Array.make (max (l + 1) (2 * Array.length t.by_lvl)) [] in
+            Array.blit t.by_lvl 0 a 0 (Array.length t.by_lvl);
+            t.by_lvl <- a);
+          t.by_lvl.(l) <- { lo = id; hi = id } :: t.by_lvl.(l);
+          if l > t.by_hi then t.by_hi <- l)
+
+(* The level a live derived id is tagged at, [None] for an id with no tag ([tag_of],
+   which the tests reach, read by the saved trail's debug checks). *)
+let tag_level = tag_of
 
 (* ------------------------- the test hook, applied -----------------------
    Both are the identity for every writer [create] built: [t.hook] is [None] there and
