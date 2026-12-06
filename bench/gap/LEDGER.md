@@ -21,12 +21,13 @@ dom_14 near 254 s), so a status change above 250 s is read as noise.
 free search's default since D-0330, lns3 since D-0320, cumulative `ef` since D-0322), release binary
 `b9fbad781bf7754cff363d6b26d5ff6e`, `--no-proof`, 300 s, 24 pinned cores, node load about 55. Against `base-3e01228e`:
 core 31 of 109 complete (22 before), 23 status changes, 17 gained and 6 lost; guards 36 of 40 (39 before), 3 lost;
-codes 6 of 6 (4 before, qr72 both now UNSAT in about 95 s). The 9 losses read against switches on the same binary
+codes 6 of 6 (4 before, qr72 both now UNSAT in about 95 s). Seven of the 9 losses read against switches on the same binary
 (`/scratch/arthur/bisect-gap/`, 300 s, one run each): soccer-computational xIGData_24_16_14_2 (SAT, 10 s before),
 skill-allocation 1m_2, test-scheduling t50m20r10-17, mario t_hard_1 and t_hard_2 (no incumbent at all in 300 s),
 network_50 MODEL2204150001 and is vWQp9idqMs all complete under `--no-cdcl` (8, 26, 15, 254, 122, 161 and 274 s) and
 under none of `BAGUETTE_OPT=lns2` with the old walk and budget, `BAGUETTE_OPT=off`, `BAGUETTE_CUMULATIVE=tt`,
-`BAGUETTE_HEAP_READ=cycle`, except test-scheduling and is under the old guide. The loop itself loses them. On soccer
+`BAGUETTE_HEAP_READ=cycle`, except test-scheduling and is under the old guide. The loop itself loses them. The two not
+read (pattern-set-mining ionosphere and nside MEDIUM_200_50) were at 267 s and 210 s before. On soccer
 it runs 43 487 conflicts without a solution where `dfs` finds one after 3 763: the search goes elsewhere, it is not
 only a dearer conflict. Handed to M19-config-T3 (target and best phases, D-0339). The gap column of the rows below is
 still the first baseline's.
