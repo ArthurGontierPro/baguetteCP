@@ -1113,6 +1113,9 @@ Gate 198 (fresh clone `baguette-gate-20261205k`, main `1223411c`, D-0337 integer
 its first launch on `26b11ece` failed `make check` on the width lint (`~lo:mlo ~hi:mhi`, a segment of `Learned.Irow`, read
 as a wide domain), fixed in `1223411c`. Relaunched: `make check` green, the 318 test models' artefacts byte-identical to
 gate 197's binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 f690a85f.
+Gate 199 (fresh clone `baguette-gate-20261206a`, main `49340803`, D-0336 trail saving behind BAGUETTE_TRAIL_SAVE, off):
+`make check` green, the 318 test models' artefacts byte-identical to gate 198's binary, both diff lanes equal (393 of
+393, debug 377 of 377), scaling ok. Binary md5 4b4df449.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
