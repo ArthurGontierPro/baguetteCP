@@ -92,3 +92,20 @@ for m in "NP":
             g = math.exp(sum(math.log(r) for r in rs) / len(rs))
             print("  mode %s %s/L: %.3f over %d instances, below 0.67: %d, above 1.5: %d" % (
                 m, a, g, len(rs), sum(1 for r in rs if r < 0.67), sum(1 for r in rs if r > 1.5)))
+print("\n5. where L and P both complete: the conflicts P needed against L's, and the time (geometric means, instances")
+print("   with 20 conflicts or more in both), and the instances where P needed fewer conflicts")
+def conflicts(i, a, m):
+    g = re.search(r"conflicts=(\d+)", rd(os.path.join(out, "%s.%s%s.counters" % (i, a, m))))
+    return int(g.group(1)) if g else None
+for m in "NP":
+    rows = []
+    for i in ids:
+        if complete(i, "L", m) and complete(i, "P", m):
+            cp, cl, tp, tl = conflicts(i, "P", m), conflicts(i, "L", m), tm(i, "P", m), tm(i, "L", m)
+            if cp and cl and cp >= 20 and cl >= 20 and tp and tl:
+                rows.append((cp / cl, tp / max(tl, 0.01), i))
+    if rows:
+        gc = math.exp(sum(math.log(r[0]) for r in rows) / len(rows))
+        gt = math.exp(sum(math.log(r[1]) for r in rows) / len(rows))
+        print("  mode %s: n=%d, conflicts P/L %.2f, time P/L %.2f; P fewer conflicts on %d, fewer than half on %d" % (
+            m, len(rows), gc, gt, sum(1 for r in rows if r[0] < 1), sum(1 for r in rows if r[0] < 0.5)))
