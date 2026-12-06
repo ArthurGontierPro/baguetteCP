@@ -47107,8 +47107,8 @@ baseline `base-49340803`. Outputs in `/scratch/arthur/target/d1` to `d4`, copied
 | the undone decisions at the next conflict: true, false, open | 47 %, 0.6 %, 52 % | (all re-taken) | 67 %, 1.4 %, 32 % | |
 
 "Re-descent" compares each decision taken at a level `l` after a jump from `d` to `b` (with `b < l < d`, before the
-next conflict) with the decision that jump undid at `l`. A third of the decisions is "same variable, another literal"
-at most 1.3 %, so where the re-descent takes a variable again it takes the same value: phase saving does its work.
+next conflict) with the decision that jump undid at `l`. "The same variable with another literal" is at most 1.3 %
+of them, so where the re-descent takes a variable again it takes the same value, which is phase saving doing its work.
 
 Split by run (soccer, the run index's parity): on the annotation's runs 68 % the same decision and 26 % another
 variable with the undone one open, on the activity runs 50 % and 40 %; test-scheduling 61 % / 28 % and 37 % / 45 %. The
@@ -47192,3 +47192,17 @@ which is a limit on the jump the user rejected (2026-12-04), or makes a re-desce
 Checked: `test_search_strategy` (the queue, the target, the best and the rephase schedule on a hand-built store; the
 annotated queens of D-0309's lane on the loop with a restart every 3 conflicts and a rephase every 2: each setting the
 same optimum with a VERIFIED proof, three of the four writing another proof than off).
+
+### 3. The pilot, and which settings go on (the criterion written before its results were read)
+
+`run_gap.sh` (a copy in `/scratch/arthur/target/gaptools`, with a list `loss.lst` of the six core instances among the
+nine losses beside `guard.lst` and `codes.lst`: 52 instances, the other three losses being guards), 300 s,
+`--no-proof`, 10 pinned cores a pass, five passes at once. Labels `t-off-f0bd8d43` (the control: the same binary,
+switch off), `t-target-f0bd8d43`, `t-rephase-f0bd8d43`, `t-on-f0bd8d43` (binary `main-T1`, md5 `7456316e`, commit
+`f0bd8d43`) and `t-replay-c88d4a09` (binary `main-R1`, md5 `a5819cc3`, commit `c88d4a09`, whose code with the switches
+off is `f0bd8d43`'s).
+
+Criterion: a setting goes to the held-out campaign iff its complete answers on the 52 are at least the control's.
+Of the three target settings at most one goes, the one with the most complete answers, then the most of the nine
+losses back, then `on`. The replay goes if it passes the same test. If none passes, the held-out campaign runs the
+one with the most complete answers anyway, as a measurement of its cost, and no default can change from it.
