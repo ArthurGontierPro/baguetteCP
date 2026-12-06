@@ -46213,8 +46213,9 @@ is corrected by section 3: 17 of the 37 never reach it.
 
 ## D-0336  [AUTONOME] M19-config-T25: trail saving under the CDCL loop (Hickey and Bacchus, SAT 2020), behind `BAGUETTE_TRAIL_SAVE`, off by default. A replayed entry is an ordinary trail entry pushed by the search when every fact of its reason holds, justified by the trace line its first push already put on the page, which the backjump keeps instead of deleting
 
-**Status**: IN PROGRESS (agent-trailsave, branch `wave178-trailsave`, 2026-12-05). Sections 1 to 3 are
-written before the code; the measurement rule (section 4) before the runs.
+**Status**: DECIDED (agent-trailsave, branch `wave178-trailsave`, 2026-12-05/06, not merged): the switch stays,
+OFF, by the rule of section 6 written before the held-out runs (section 8). Sections 1 to 3 were written before the
+code, section 6 before the runs.
 
 ### 1. What the literature does, and what differs here
 
@@ -46452,8 +46453,8 @@ and which on wwtpp falls mostly on learned clauses, the one kind the engine rule
 ### 6. The held-out campaign and its rule (written before the runs)
 
 Campaign `/scratch/arthur/cdcl/ts-h1`: the 400 held-out instances (`bench/tuning/heldout.lst`, flattened in
-`/scratch/arthur/cdcl/fzn/heldout`), the committed binary of section 4 (built from `wave178-trailsave`, md5 in
-`launch.md5`), 300 s, `--max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, both modes (without proof,
+`/scratch/arthur/cdcl/fzn/heldout`), the committed binary `main-TS2` (`8012ccb9`, section 4's code with the
+per-position cleanup, md5 6672fa7c), 300 s, `--max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, both modes (without proof,
 and with proof checked by veripb 3.0.2 `d5644ca4` on every complete answer), D-0328's tools
 (`bench/tuning/cdcl/`). Arms: `L` (the default: the CDCL loop, trail saving off), `Lb` (the same again: the
 noise), `T` (BAGUETTE_TRAIL_SAVE=on). `keep` is measured on the D-0328 losses only (section 5's economics are
@@ -46500,3 +46501,52 @@ switch on and off, and 12 runs under BAGUETTE_DEBUG with the switch on, none rai
 600 s limit, their proofs ended where they stood and VERIFIED). Times without proof, where both complete, on a
 node at load 120: `on` slower on 10 of 12 (wwtpp ex02840 26 s against 43 s with the same 9 808 conflicts,
 stripboard 18 s against 43 s), faster on cargo challenge07 (14 against 10 s, other conflicts).
+
+### 8. The held-out campaign, and the decision
+
+`/scratch/arthur/cdcl/ts-h1`, 2 400 runs, 2026-12-05 21:20 to 2026-12-06 02:51 UTC, binary `main-TS2` (md5
+6672fa7c), up to 40 at once on fataepyc-06 (load 37 to 84 main and veripb processes); every complete answer's proof
+checked by veripb, none rejected. Copied to `/cluster/arthur/baguette-results/trailsave/` (`h1-analysis.txt`,
+`h1-out-noproofs.tgz`, with the losses probe and the quick probe beside them).
+
+| | L (off) | Lb (off again: the noise) | T (`on`) |
+|---|---|---|---|
+| complete, without proof | 126 | 125 (+0 / -1) | 121 (+6 / -11) |
+| complete and verified, with proof | 102 | 107 (+5 / -0) | 99 (+4 / -7) |
+| time where both complete, geometric mean [95 %] | 1 | 1.004 [0.989, 1.018] without, 1.019 [1.001, 1.039] with | 1.036 [0.922, 1.145] without, 1.020 [0.912, 1.130] with |
+| optimisation instances neither completes: better / worse (share) | | 15 / 12 (0.507) without, 16 / 19 (0.493) with | 58 / 49 (0.521) without, 59 / 46 (0.529) with |
+| rejected proofs | 0 | 0 | 0 |
+
+The rule of section 6: (a) holds; (b) fails in both modes: without proof net -5 against a floor of 1; with proof
+net -3, within the floor of 5, but a share of 0.529 below share(`Lb`) + 0.05 = 0.543; (c) holds in both modes. So
+**the switch stays, off**: `BAGUETTE_TRAIL_SAVE` is not the default, and with it off the search and the proofs are
+the loop's byte for byte (both differential lanes, 393 and 377 of 377 runs equal to the reference).
+
+The eleven lost without proof, each from its counters (L's time and conflicts to its answer, T's conflicts at the
+300 s stop): the SAME search, slower per conflict, on cyclic-rcpsp medium_3 (40 374 conflicts in 281 s, T 40 327
+in 300 s), black-hole 16 (2 204 in 135 s, T 2 191 in 300 s) and project-planning 16_8 (L 295 s, also lost by `Lb`):
+the save's and the replay's own cost (section 5). A DIFFERENT search, the replay having reordered the trail and so
+the learned clauses (section 7), on costas 16 (7 872 conflicts in 27 s, T 30 894 without an answer), pentominoes 07
+and pentominoes-int 07 (5 536, T 13 598 and 14 604), l2p13, rotating-workforce Example1242, seat-moving 20-20-02
+(6 004 in 27 s, T 44 074), evm-super-compilation block_6_0 and mondoku 12-12-8. The six gained (solbat 13_13_5_1,
+l2p2, fillomino 7x7_0, rcpsp-wet j30_43_10, team-assignment data2_4_15, harmony ode) are the same perturbation in
+the other direction. Lost with proof: costas 16, pentominoes 07, pentominoes-int 07, seat-moving 20-20-02 (as
+above) and mapping mesh2x2_mpeg, mapping mesh3x3_mp3_2, stochastic-vrp s3-v2-c7; gained: pentominoes 05, solbat
+13_13_5_1, cyclic-rcpsp hard_2, p1f-pjs 10.
+
+**What this says about the re-descent.** The user's question was how to remove its cost without jumping less.
+Measured here, the re-descent's cost is not where trail saving can take it in this solver: (1) the cascade, which
+the replay removes, is shallow (most woken instances run once per level anyway: 2 M of 23 M runs on wwtpp); (2) the
+confirmation runs, one per instance watching a replayed variable, stay, because the engine cannot know the instance
+at its fixpoint, and the one engine rule that would drop them soundly (section 5) cannot apply to learned clauses,
+whose watched literals must be moved; (3) a replayed entry costs about what the propagator's own pruning costs, and
+its reason must be materialised before the store is unwound (D-0224 section 1's history problem), which for long
+Linear rows costs as much as recomputing the pruning. Section 5's ceiling, with the engine rule and a save that costs
+nothing, is about 18 % of the instructions on network_50 and 7 % on wwtpp. What would remove more is making each
+re-descended level cheaper: the long rows' runs (an incremental slack for Linear), the learned PB rows' wakes (13 to
+22 % of network_50, D-0333's subject), and the learned clauses' watch maintenance.
+
+**Revert / reuse.** Nothing to revert in the default. The switch, `Writer.retag`, the counters, I-X12 and the unit
+lane stay on the branch; removing them is reverting `256e3fa0`, `8012ccb9` and the I-X12 lines of `468af970`.
+The engine experiment is not committed (`/scratch/arthur/cdcl/ts-losses/bin/exempt-experiment.patch`, copied to
+the results directory).
