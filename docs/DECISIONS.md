@@ -46938,7 +46938,7 @@ What the learned rows are, and what they buy (deciding nothing):
   and mapping mesh3x3 also need three times the conflicts.
 
 So the user's premise holds where it is measured: the PB rows cut the search (a quarter fewer conflicts where both
-finish, by up to 16 times on the codes' basis instances), and that is what wins the two orbit codes instances. What
+finish; on the codes, 17 times fewer on H_o7k2_bag_def, 4.7 to 5.4 times fewer on the three basis_e1 instances), and that is what wins the two orbit codes instances. What
 loses is the price of a conflict, about twice the loop's and up to 25 times on the instances with long rows, which
 section 2 traced to the watch of the learned rows, the reasons over bits terms and the working row's O(row) steps.
 
