@@ -47234,3 +47234,20 @@ then the larger share in the proof mode. Every complete answer the chosen arm lo
 known of why, and the nine losses of the ledger are reported beside. A default change goes in its own commit on
 `wave181-target`, the differential lanes are re-recorded in a separate commit, and reverting is that commit (the
 switch stays). When none passes, the switches stay off.
+
+**The pilot's results** (2026-12-06 04:02 to 04:20 UTC, load 15 to 55; tables in
+`/cluster/arthur/baguette-results/gap/t-*`). Complete answers of 52, against the control (42):
+
+| setting | complete | gained / lost against the control | the nine losses back | time where both complete (geometric mean) |
+|---|---|---|---|---|
+| control (off) | 42 | | none | 1 |
+| `target` | 43 | soccer / none | soccer | 1.021 |
+| `rephase` | 42 | soccer / solbat sb_15_15_6_3 | soccer | 1.060 |
+| `on` | 41 | none / solbat sb_15_15_6_3 | none | 1.031 |
+| `replay` | 45 | nside MEDIUM_200_50 (231 s), mario t_hard_5 (289 s), soccer (27 s), test-scheduling t50m20r10-17 (100 s) / solbat sb_15_15_6_3 | nside, soccer, test-scheduling | 0.979 |
+
+On the instances none completes, the target settings end with the control's objective on 8 of 9 (nside 2761 or 2777
+against 2766); the replay gives both mario instances an incumbent (3946 and 3363, none under the control) and the
+control's objective on the other four. The prediction of section 1 holds: the value choice moves almost nothing, the
+order of the re-descent moves the losses. By the criterion `target` (43) and `replay` (45) go to the held-out
+campaign, as `T` and `R`; `on` does not (41).
