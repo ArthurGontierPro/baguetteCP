@@ -46541,8 +46541,8 @@ confirmation runs, one per instance watching a replayed variable, stay, because 
 at its fixpoint, and the one engine rule that would drop them soundly (section 5) cannot apply to learned clauses,
 whose watched literals must be moved; (3) a replayed entry costs about what the propagator's own pruning costs, and
 its reason must be materialised before the store is unwound (D-0224 section 1's history problem), which for long
-Linear rows costs as much as recomputing the pruning. Section 5's ceiling, with the engine rule and a save that costs
-nothing, is about 18 % of the instructions on network_50 and 7 % on wwtpp. What would remove more is making each
+Linear rows costs as much as recomputing the pruning. The ceiling, estimated from section 5's profiles with the engine rule
+and a save that costs nothing (not measured), is about 18 % of the instructions on network_50 and 7 % on wwtpp. What would remove more is making each
 re-descended level cheaper: the long rows' runs (an incremental slack for Linear), the learned PB rows' wakes (13 to
 22 % of network_50, D-0333's subject), and the learned clauses' watch maintenance.
 
