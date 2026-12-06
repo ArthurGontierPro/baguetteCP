@@ -1629,6 +1629,32 @@ let phased (ph : Phase.t) (o : order) : order =
   | None -> ());
   full
 
+(* ------------------------------------- the re-descent replay (D-0339 section 3)
+
+   [replayed ph o] is [o] preceded by the decisions the CDCL loop's last backjumps undid
+   and the re-descent has not taken again ([Phase.next_replay]): each still open one is
+   taken as the one-literal decision it was, the same [Split] at the same literal and the
+   same side first, and [o] is asked once none is left (lib/core/phase.ml says why). It
+   goes on after [phased] and before [guided], so a neighbourhood's prefix, which follows
+   a restart and so an empty queue, is not delayed by it. *)
+let replayed (ph : Phase.t) (o : order) : order =
+  let pick store =
+    match Phase.next_replay ph store with
+    | None -> None
+    | Some (v, (l : Lit.t)) -> (
+        match l.Lit.v with
+        | Lit.Ge (_, k) ->
+            Some (Split { d_var = v; d_split = k - 1; d_high_first = l.Lit.positive })
+        | Lit.Eq _ | Lit.Bit _ -> None)
+  in
+  let full store cands = match pick store with Some c -> c | None -> o store cands in
+  (match staged_of o with
+  | Some st ->
+      Ephemeron.K1.Bucket.add staged_orders full (fun store ->
+          match pick store with Some c -> Some c | None -> st store)
+  | None -> ());
+  full
+
 (* ------------------------------ the incumbent as a guide (D-0303, M19-config-T7)
 
    [guided g o] is [o] with two changes, both of the kind [phased] makes (lib/core/guide.ml
@@ -2196,6 +2222,9 @@ type config = {
   activity_vars : Activity.vars;
   phase_vars : Phase.vars;
   phase_target : Phase.target;
+  redescent : bool;
+  (* D-0339 section 3: BAGUETTE_REDESCENT=replay, the CDCL loop's re-descent takes the
+     decisions a backjump undid first ([replayed]). OFF by default. *)
   (* D-0339: target and best phases with rephasing (lib/core/phase.ml), read from
      BAGUETTE_TARGET_PHASE here, [Target_off] by default; a value choice only. *)
   (* D-0309's two measurement switches (lib/core/activity.ml, lib/core/phase.ml), read
@@ -2268,6 +2297,7 @@ let default_config =
     activity_vars = Activity.vars_of_env ();
     phase_vars = Phase.vars_of_env ();
     phase_target = Phase.target_of_env ();
+    redescent = Phase.redescent_of_env ();
     chrono =
       (* The same discipline: a non-negative integer, or unset/off. *)
       (match Sys.getenv_opt "BAGUETTE_CHRONO" with
@@ -3656,6 +3686,20 @@ let phase_conflict stats store =
   | Some { st_phase = Some ph; _ } ->
       Phase.on_conflict ph store ~level:(Store.level store)
   | Some { st_phase = None; _ } | None -> ()
+
+(* D-0339 section 3: the CDCL loop's backjump from [d] to [target] undid the decisions of
+   the levels [target + 1 .. d - 1]; [decisions] holds one literal per open level above
+   [entry], newest first. Nothing unless BAGUETTE_REDESCENT=replay. *)
+let phase_jump stats ~entry ~d ~target (decisions : Lit.t list) =
+  match stats.strat with
+  | Some { st_phase = Some ph; _ } when Phase.redescent ph ->
+      let rec go l lvl acc =
+        match l with
+        | [] -> acc
+        | x :: r -> go r (lvl - 1) (if lvl > target && lvl < d then x :: acc else acc)
+      in
+      Phase.note_jump ph (go decisions (entry + List.length decisions) [])
+  | Some _ | None -> ()
 
 let phase_restart stats =
   match stats.strat with
@@ -5419,6 +5463,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
         ts_save ~target ~d;
         Phase.Descent.jump ~entry ~d ~target !decisions;
+        phase_jump stats ~entry ~d ~target !decisions;
         backjump ctx stats store target;
         drop_to target;
         repush target;
@@ -5503,6 +5548,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
         ts_save ~target ~d;
         Phase.Descent.jump ~entry ~d ~target !decisions;
+        phase_jump stats ~entry ~d ~target !decisions;
         backjump ctx stats store target;
         drop_to target;
         repush target;
@@ -5710,7 +5756,9 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
             st_restart = Restart.create policy;
             st_phase =
               (if ps then
-                 Some (Phase.create ~vars:config.phase_vars ~target:config.phase_target n)
+                 Some
+                   (Phase.create ~vars:config.phase_vars ~target:config.phase_target
+                      ~redescent:config.redescent n)
                else None);
             st_activity =
               (match mode with
@@ -5785,6 +5833,11 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
           match st.st_phase with
           | Some ph when not (config.search = Alternate && Phase.activity_runs_only ph) ->
               phased ph order
+          | _ -> order
+        in
+        let order =
+          match st.st_phase with
+          | Some ph when Phase.redescent ph -> replayed ph order
           | _ -> order
         in
         match st.st_guide with

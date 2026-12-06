@@ -640,6 +640,10 @@ let usage () =
   prerr_endline
     "                    every 1000 k conflicts, or both (D-0339). Default off.";
   prerr_endline
+    "  BAGUETTE_REDESCENT=off|replay  replay: after a backjump of the CDCL loop, the";
+  prerr_endline
+    "                    re-descent takes the undone decisions again first (D-0339).";
+  prerr_endline
     "  BAGUETTE_OPT=off|phase|lns|lns2|lns3  an optimisation under the free search: phase";
   prerr_endline
     "                    takes the incumbent's value first, lns adds neighbourhoods \
@@ -1901,14 +1905,21 @@ let report_strategy opts (st : Search.stats) =
           "values saved at a level's undo (--phase-saving)";
         Printf.eprintf "stats: %-10s %10d decs   %s\n" "phase-used" (Phase.n_used ph)
           "decisions whose value a saved phase chose";
-        if Phase.target_mode ph <> Phase.Target_off then
-          let used, taken, best, rb, ro = Phase.target_counters ph in
-          Printf.eprintf "stats: %-10s %10d decs   %s\n" "target" used
+        (if Phase.target_mode ph <> Phase.Target_off then
+           let used, taken, best, rb, ro = Phase.target_counters ph in
+           Printf.eprintf "stats: %-10s %10d decs   %s\n" "target" used
+             (Printf.sprintf
+                "decisions whose value the target phase chose (BAGUETTE_TARGET_PHASE, \
+                 D-0339): %d targets and %d bests taken, %d rephases to the best, %d to \
+                 the original"
+                taken best rb ro));
+        if Phase.redescent ph then
+          let n, tr, fa = Phase.replay_counters ph in
+          Printf.eprintf "stats: %-10s %10d decs   %s\n" "replayed" n
             (Printf.sprintf
-               "decisions whose value the target phase chose (BAGUETTE_TARGET_PHASE, \
-                D-0339): %d targets and %d bests taken, %d rephases to the best, %d to \
-                the original"
-               taken best rb ro));
+               "undone decisions the re-descent took again (BAGUETTE_REDESCENT=replay, \
+                D-0339); %d found true and %d found false on the way"
+               tr fa));
   (* BAGUETTE_OPT (D-0303): printed only when the guide was built. *)
   match Search.stats_guide st with
   | None -> ()

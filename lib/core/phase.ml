@@ -157,6 +157,43 @@ let target_of_env () =
    model that has a handful of conflicts; nothing else writes it. *)
 let rephase_interval = ref 1000
 
+(* ---------------------------------------------------------------------------
+   The re-descent replay (D-0339 section 3): BAGUETTE_REDESCENT=replay
+   ---------------------------------------------------------------------------
+
+   What D-0339 section 1 measured on the CDCL loop: after a backjump from [d] to [b], the
+   decisions of the levels [b + 1 .. d - 1] are undone though the learned constraint
+   names none of them, and the re-descent does not take them again. The saved values are
+   kept (at the next conflict 0.6 to 1.4 % of the undone decisions are false), but the
+   ORDER moves (26 to 45 % of the re-descent's decisions pick another variable while the
+   undone decision is still open: first-fail reads domains the assertion changed, the
+   activity order was just bumped), and the next conflict comes before half of them are
+   back.
+
+   Under [replay] the re-descent takes the undone decisions first, oldest first, each
+   still OPEN one as the same one-literal decision (a true one is skipped, the assertion
+   or its consequences implied it; a false one is skipped, they refuted it), and asks the
+   order only once none is left. The jump itself is untouched: the search still goes back
+   to the level the learned constraint asserts at, the constraint propagates there with
+   its own level, and everything after it is propagated under it. What is replayed is a
+   CHOICE of decisions, so the proof sees ordinary decisions, and no line is new.
+
+   The queue: a jump puts its undone decisions before what an earlier jump left unreplayed
+   (those came from deeper in an older trail); a restart (a Luby run or a neighbourhood's
+   end) empties it, since a restart is meant to change the order; [dfs] never fills it.
+   It is capped at [replay_cap] literals, the oldest dropped. *)
+let redescent_of_env () =
+  match Sys.getenv_opt "BAGUETTE_REDESCENT" with
+  | None | Some ("" | "off") -> false
+  | Some "replay" -> true
+  | Some v ->
+      prerr_endline
+        (Printf.sprintf
+           "baguette: BAGUETTE_REDESCENT=%S is not a setting. Use off or replay." v);
+      exit 2
+
+let replay_cap = 100_000
+
 type t = {
   value : int array;
   has : Bytes.t; (* '\001' where [value] holds a saved value *)
@@ -183,6 +220,15 @@ type t = {
   mutable n_best_taken : int;
   mutable n_rephase_best : int;
   mutable n_rephase_original : int;
+  redescent : bool;
+  mutable queue : Baguette_proof.Lit.t list;
+      (* the undone decisions to take again, oldest first *)
+  mutable queue_len : int;
+  mutable restarted : bool;
+      (* a restart since the last jump: that jump is the restart's *)
+  mutable n_replayed : int;
+  mutable n_replay_true : int;
+  mutable n_replay_false : int;
 }
 
 let uses_target t =
@@ -191,7 +237,7 @@ let uses_target t =
 let uses_rephase t =
   match t.target with Rephase_only | Target_rephase -> true | _ -> false
 
-let create ?(vars = All_vars) ?(target = Target_off) n_vars =
+let create ?(vars = All_vars) ?(target = Target_off) ?(redescent = false) n_vars =
   let arr () = if target = Target_off then [||] else Array.make n_vars 0 in
   {
     value = Array.make n_vars 0;
@@ -216,6 +262,13 @@ let create ?(vars = All_vars) ?(target = Target_off) n_vars =
     n_best_taken = 0;
     n_rephase_best = 0;
     n_rephase_original = 0;
+    redescent;
+    queue = [];
+    queue_len = 0;
+    restarted = false;
+    n_replayed = 0;
+    n_replay_true = 0;
+    n_replay_false = 0;
   }
 
 (* The annotation's variables, as store indices. Kept only under [Unannotated]. *)
@@ -304,6 +357,10 @@ let on_conflict t store ~level =
 (* A restart, [conflicts] conflicts into the solve: forget the target, and rephase when
    it is due. *)
 let on_restart t ~conflicts =
+  if t.redescent then (
+    t.queue <- [];
+    t.queue_len <- 0;
+    t.restarted <- true);
   if t.target <> Target_off then (
     if uses_target t then (
       t.t_cur <- t.t_cur + 1;
@@ -325,6 +382,60 @@ let on_restart t ~conflicts =
         Bytes.fill t.has 0 (Bytes.length t.has) '\000')))
 
 let activity_runs_only t = t.vars = Activity_runs
+
+(* The truth of an order literal in the store: 1 true, -1 false, 0 open; and its
+   variable. Any other literal answers 0 and no variable: decisions are order literals. *)
+let lit_in store (l : Baguette_proof.Lit.t) =
+  match l.Baguette_proof.Lit.v with
+  | Baguette_proof.Lit.Ge (nm, k) -> (
+      match Store.var_named store nm with
+      | None -> (0, None)
+      | Some x ->
+          let d = Store.get store x in
+          let s = if Domain.lo d >= k then 1 else if Domain.hi d < k then -1 else 0 in
+          ((if l.Baguette_proof.Lit.positive then s else -s), Some x))
+  | Baguette_proof.Lit.Eq _ | Baguette_proof.Lit.Bit _ -> (0, None)
+
+(* A backjump of the CDCL loop undid the decisions [undone] (oldest first): they go to
+   the front of the queue, unless the jump was a restart's. *)
+let note_jump t (undone : Baguette_proof.Lit.t list) =
+  if t.redescent then (
+    if t.restarted then t.restarted <- false
+    else
+      let n = List.length undone in
+      let rest =
+        if t.queue_len + n <= replay_cap then t.queue
+        else List.filteri (fun i _ -> i < replay_cap - n) t.queue
+      in
+      t.queue <- undone @ rest;
+      t.queue_len <- n + List.length rest)
+
+(* The next undone decision still open, with its variable; the true and false ones met
+   on the way are dropped. *)
+let next_replay t store =
+  let rec go = function
+    | [] ->
+        t.queue <- [];
+        t.queue_len <- 0;
+        None
+    | l :: rest -> (
+        t.queue_len <- t.queue_len - 1;
+        match lit_in store l with
+        | 0, Some x ->
+            t.queue <- rest;
+            t.n_replayed <- t.n_replayed + 1;
+            Some (x, l)
+        | 1, _ ->
+            t.n_replay_true <- t.n_replay_true + 1;
+            go rest
+        | _ ->
+            t.n_replay_false <- t.n_replay_false + 1;
+            go rest)
+  in
+  if t.redescent && t.queue <> [] then go t.queue else None
+
+let redescent t = t.redescent
+let replay_counters t = (t.n_replayed, t.n_replay_true, t.n_replay_false)
 let note_used t = t.n_used <- t.n_used + 1
 let n_saves t = t.n_saves
 let n_used t = t.n_used

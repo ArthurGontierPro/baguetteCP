@@ -728,9 +728,10 @@ let test_target_phase_search () =
     ^ Printf.sprintf
         "solve :: int_search([%s],input_order,indomain_max,complete) minimize c1;\n" cells
   in
-  let free target =
+  let free ?(redescent = false) target =
     {
       Search.default_config with
+      Search.redescent;
       Search.search = Search.Alternate;
       Search.restarts = Restart.Luby 3;
       Search.phase_saving = true;
@@ -750,8 +751,8 @@ let test_target_phase_search () =
     (contains base.verdict "VERIFIED" && base.restarts > 0);
   let moved = ref 0 in
   List.iter
-    (fun (name, target) ->
-      let r = solve_with dir ("d0339_" ^ name) src (free target) in
+    (fun (name, target, redescent) ->
+      let r = solve_with dir ("d0339_" ^ name) src (free ~redescent target) in
       if r.proof <> base.proof then incr moved;
       check
         (Printf.sprintf
@@ -760,15 +761,56 @@ let test_target_phase_search () =
         (r.answer = base.answer && contains r.verdict "VERIFIED" && r.live = 0
        && r.consistent))
     [
-      ("target", Phase.Target_only);
-      ("rephase", Phase.Rephase_only);
-      ("on", Phase.Target_rephase);
+      ("target", Phase.Target_only, false);
+      ("rephase", Phase.Rephase_only, false);
+      ("on", Phase.Target_rephase, false);
+      ("replay", Phase.Target_off, true);
     ];
   Phase.rephase_interval := saved;
   check
-    (Printf.sprintf "D-0339: %d of the 3 settings write another proof than off (>= 1)"
+    (Printf.sprintf "D-0339: %d of the 4 settings write another proof than off (>= 2)"
        !moved)
-    (!moved >= 1)
+    (!moved >= 2)
+
+(* D-0339 section 3: the re-descent replay's queue. A jump's undone decisions come out
+   oldest first, an open one as itself, a true or false one skipped; a restart's jump
+   adds nothing and a restart empties the queue; off never fills it. *)
+let test_replay_queue () =
+  check "D-0339: BAGUETTE_REDESCENT unset is off" (not (Phase.redescent_of_env ()));
+  let st =
+    Store.create ~names:[| "a"; "b"; "c" |]
+      ~domains:[| Domain.make 0 3; Domain.make 0 1; Domain.make 0 1 |]
+  in
+  let why =
+    Baguette_core.Reason.because ~concludes:None Baguette_core.Reason.none
+      (Baguette_core.Explanation.model_row 1)
+  in
+  ignore (Store.fix st (Var.of_int 1) 1 why);
+  (* b = 1: [b >= 1] is true, [b < 1] false, [a >= 2] and [c >= 1] open *)
+  let a2 = Lit.ge "a" 2 and b1 = Lit.ge "b" 1 and c1 = Lit.ge "c" 1 in
+  let ph = Phase.create ~redescent:true 3 in
+  Phase.note_jump ph [ b1; a2; Lit.negate b1; Lit.negate c1 ];
+  let first = Phase.next_replay ph st in
+  let second = Phase.next_replay ph st in
+  let third = Phase.next_replay ph st in
+  check
+    "D-0339 replay: a >= 2 (b >= 1 true, skipped), then c < 1 (b < 1 false, skipped), \
+     then none"
+    (first = Some (Var.of_int 0, a2)
+    && second = Some (Var.of_int 2, Lit.negate c1)
+    && third = None
+    && Phase.replay_counters ph = (2, 1, 1));
+  Phase.note_jump ph [ a2 ];
+  Phase.on_restart ph ~conflicts:5;
+  Phase.note_jump ph [ c1 ];
+  check "D-0339 replay: a restart empties the queue and its own jump adds nothing"
+    (Phase.next_replay ph st = None);
+  Phase.note_jump ph [ c1 ];
+  check "D-0339 replay: the next jump fills it again"
+    (Phase.next_replay ph st = Some (Var.of_int 2, c1));
+  let off = Phase.create 3 in
+  Phase.note_jump off [ a2 ];
+  check "D-0339 replay off: nothing is queued" (Phase.next_replay off st = None)
 
 (* The trail-reuse rule must actually keep a level somewhere, or the partial-restart lane
    above tested full restarts under another name. *)
@@ -2025,6 +2067,7 @@ let () =
   test_scope_switches_search ();
   test_target_phase ();
   test_target_phase_search ();
+  test_replay_queue ();
   test_luby ();
   test_schedules ();
   test_of_string ();
