@@ -958,7 +958,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-05 23 h)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-06 3 h 45)
 
 Ce qui est fait.
 
@@ -1043,6 +1043,20 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
   seconde. Un agent la refait trois fois avant de trancher. Face à l'analyse par clauses, l'analyse PB seule reste
   1,5 fois plus lente sans preuve et 1,14 fois avec (38 réponses complètes contre 42, 33 vérifiées contre 39, sur 80
   instances mises de côté et les 22 instances de codes).
+- Le rejeu de la partie défaite de la recherche après un long saut (Hickey et Bacchus) est construit derrière un réglage
+  (record D-0336, fusionné, gate 199 vert). Il ne devient pas le défaut, parce qu'il finit moins de réponses sur les
+  400 instances mises de côté (121 contre 126 sans preuve, 99 contre 102 vérifiées avec preuve). La redescente coûte
+  surtout la propagation de chaque niveau, et le rejeu n'en retire qu'une petite partie.
+- Le registre des écarts avec Chuffed a une nouvelle base mesurée sur la nouvelle recherche (2026-12-06). Sur les 109
+  instances difficiles, 31 réponses complètes contre 22, et les 6 instances de codes résolues contre 4. Mais 9
+  réponses que l'ancienne recherche trouvait sont perdues, dont un problème de satisfaction (soccer-computational)
+  résolu en 8 s par l'ancienne recherche et sans solution en 300 s par la nouvelle, et deux instances de mario où la
+  nouvelle ne trouve aucune solution. Sur 7 d'entre elles, rendre l'ancienne recherche suffit à retrouver la réponse,
+  et aucun autre réglage ne le fait. Sur soccer, la nouvelle recherche fait 43 487 conflits sans solution quand
+  l'ancienne en trouve une après 3 763. Elle ne paie donc pas seulement plus cher chaque conflit, elle cherche
+  ailleurs. Un agent cherche le mécanisme puis essaie les phases « cible » et « meilleure » des solveurs SAT récents
+  (Kissat). Elles gardent en mémoire l'affectation la plus profonde atteinte sans conflit, pour que la recherche y
+  revienne après un saut, sans limiter le saut (record D-0339).
 
 Ce qui reste.
 
@@ -1050,6 +1064,8 @@ Ce qui reste.
   D-0336). Le coût restant de l'analyse PB seule, puis sa mesure comme défaut sur les 400 instances mises de côté, avec
   et sans preuve (record D-0338). Sa règle suit ta direction. L'analyse PB seule devient le défaut si elle fait au
   moins aussi bien que la clause, à l'écart près entre deux runs identiques, et ne perd aucune instance de codes.
+- En cours depuis le 2026-12-06 à 3 h 40. Pourquoi la nouvelle recherche perd ces 9 réponses, puis les phases « cible »
+  et « meilleure » (record D-0339).
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
