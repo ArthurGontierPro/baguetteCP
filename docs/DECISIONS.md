@@ -46892,3 +46892,67 @@ If `P` passes: the default change is prepared on this branch in its own commit (
 search's CDCL loop with the group watch, `BAGUETTE_PB_ONLY=off` the switch back, the usage text and SPEC 3.4's sentence
 if they name the learned constraint), the diff lane re-recorded in a separate commit; the orchestrator gates and merges.
 Revert: the default commit alone. If `P` fails, nothing changes and section 4 says by how much and where.
+
+### 4. Results and decision (campaign `pbcost`, 2 538 of 2 538 runs, binary `main-P3` md5 `4a11e45b`)
+
+fataepyc-07, 2026-12-05 23:32 to 2026-12-06 04:51 UTC, 40 runs at once (load about 40), the other experiment's `veripb`
+running throughout and not touched. No proof REJECTED in any arm. `Lb` gave exactly `L`'s answers in both modes (the
+search is deterministic; only the wall times move), so the floor of (ii) is 0. Tables:
+`/cluster/arthur/baguette-results/pbcost/` (`analysis.txt`: analyse.py with `BASE=L FLOOR=Lb CANDS=P` and the codes as
+its controls; `extra.txt`: bench/tuning/cdcl/pbcost_extra.py; the runs in `camp-out.tgz`).
+
+| mode | arm | complete (verified) | gained / lost vs `L` | time ratio vs `L` where both complete | unfinished better / worse / equal (share) |
+|---|---|---|---|---|---|
+| without proof | `L` | 147 | | | |
+| without proof | `Lb` | 147 | +0 / -0 | 0.999 [0.991, 1.008] n=147 | 9 / 14 / 188 (0.488) |
+| without proof | `P` | 127 | +9 / -29 | 1.726 [1.408, 2.101] n=118 | 46 / 87 / 77 (0.402) |
+| with proof | `L` | 128 (127) | | | |
+| with proof | `Lb` | 128 (127) | +0 / -0 | 0.999 [0.991, 1.009] n=127 | 18 / 11 / 193 (0.516) |
+| with proof | `P` | 114 (104) | +6 / -29 | 1.208 [0.998, 1.450] n=98 | 64 / 78 / 84 (0.469) |
+
+**The rule, point by point.** (i) no proof rejected. (ii) FAILS in both modes: net(`P`) = -20 without proof and -23
+with it, against a floor of 0. (iii) FAILS: H_qr72_bag_def and H_qr72_bag_u1 are complete under `L` in both modes (84
+s and 86 s without proof, verified in 129 s and 132 s with it) and not under `P`; X2_q48f2_orbit_e2 is verified under
+`L` (293 s) and not under `P` (complete in 153 s without proof, not within 300 s with it). **By the rule written before
+the runs, the single PB analysis does not become the free search's default.** Nothing changes; `BAGUETTE_PB_ONLY` stays
+a switch, off.
+
+The codes the other way: `P` answers X2_q48_fix_orbit_e1 (179 s, verified in 275 s) and X2_q48w4_orbit_e1 (100 s,
+verified in 156 s), which `L` and `Lb` do not answer in 300 s in either mode; H_o7k2_bag_def in 3 s against 26 s. The
+other codes are answered by both, `P` slower on the qr48 bags (105 s against 9 s).
+
+What the learned rows are, and what they buy (deciding nothing):
+
+- `P` learned 6.8 M rows without proof and 4.5 M with it; 32.8 % and 36.9 % say more than a clause (a coefficient below
+  the degree). Per instance (406 and 399 instances with 50 rows or more) the share's quartiles are 0.14, 0.53 and 0.85;
+  36 and 38 instances learn clauses only. On the qr72 bags 95 % of the rows say more than a clause.
+- Where both complete (115 and 95 instances with 20 conflicts or more), `P` needs 0.77 and 0.75 of `L`'s conflicts
+  (geometric means; fewer on 63 and 53 of them, fewer than half on 21 and 18) and 1.70 and 1.21 times its time. Of the
+  answers `P` gains, 8 of 9 without proof are on instances where at least half the rows say more than a clause.
+- A conflict costs `P` 2.25 times `L`'s instructions without proof and 1.68 times with it (geometric means over 410
+  and 405 instances; above 1.5 times on 253 and 182, below 0.67 on 11 and 13). The losses split in two. Most are the
+  cost of a conflict: H_qr72_bag_u1 needs 89 290 conflicts under `L` at 3.4 M instructions each, `P` reaches 17 505 at
+  69 M; costas 16, solbat 13_13_5_3, mario easy_4 and hrc exp1-1-5145 are 10 to 25 times `L`'s cost a conflict. A few
+  are the search: pentominoes 07, pentominoes-int 04 and sudoku p20 learn clauses only under `P` (no row says more) and
+  need more conflicts than `L`'s 1UIP clauses (21 101 at the stop against 5 536 on pentominoes 07); perfect_square 195
+  and mapping mesh3x3 also need three times the conflicts.
+
+So the user's premise holds where it is measured: the PB rows cut the search (a quarter fewer conflicts where both
+finish, by up to 16 times on the codes' basis instances), and that is what wins the two orbit codes instances. What
+loses is the price of a conflict, about twice the loop's and up to 25 times on the instances with long rows, which
+section 2 traced to the watch of the learned rows, the reasons over bits terms and the working row's O(row) steps.
+
+### 5. What is left, for the single PB analysis to become the default
+
+In order of what the numbers above say they cost:
+
+1. The watch of the learned rows (section 2): about 1 100 runs a conflict on qr72, each an O(requirements) pass here and
+   in `Engine.sync_watch_set`, and the engine's asks by variable and direction. The two designs: a watch keyed by
+   threshold in the engine (lib/core/engine.ml, not in this claim), or requirements chosen to fail later (a weak end
+   per group rather than the whole non-false part), which changes the search and needs its own campaign.
+2. When the PB row is a clause, it should be at least the loop's 1UIP clause: on pentominoes 07, pentominoes-int 04 and
+   sudoku p20 every row is a clause and `P` needs more conflicts than `L`. The user's own argument (a clause analysis's
+   result can be written in PB) suggests learning the 1UIP clause when the PB analysis's row says nothing more.
+3. Reasons with a bits term in the integer loop (mario, prize-collecting: the analysis is half the run on the list
+   path), and a dense working row indexed by variable with the slack kept incrementally (RoundingSat's structure),
+   which removes the O(row) scan and combination of each step.
