@@ -47206,3 +47206,31 @@ Criterion: a setting goes to the held-out campaign iff its complete answers on t
 Of the three target settings at most one goes, the one with the most complete answers, then the most of the nine
 losses back, then `on`. The replay goes if it passes the same test. If none passes, the held-out campaign runs the
 one with the most complete answers anyway, as a measurement of its cost, and no default can change from it.
+
+### 4. The held-out campaign and its rule (written before the runs)
+
+Campaign `/scratch/arthur/cdcl/tg1`, run by `bench/tuning/cdcl/` (`mkjobs.py`, `launch.sh`, `sched.sh`, `job.sh`,
+`analyse.py`), the 400 instances of `bench/tuning/heldout.lst` (`/scratch/arthur/cdcl/fzn/heldout/`), 300 s, both modes
+(`--no-proof`; `--proof` with veripb 3.0.2 `d5644ca4` on every complete answer, 3 600 s, `MemoryMax=64G`),
+`--max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, the arms of an instance adjacent and rotated, at most
+40 runs at once on cores 0-83 of fataepyc-06. One binary for every arm. Arms: `L` (the default), `Lb` (the same again:
+the noise) and the setting or settings section 3 sends on (`T` for the target setting, `R` for the replay).
+
+Definitions, in one mode, for an arm X against `L` over the 400 instances (D-0320 section 3). net(X) is the number of
+complete answers X has and `L` lacks minus the converse (answers verified by veripb in the proof mode). share(X) is the
+share of the optimisation instances neither completes, where one of them has a solution, on which X's best objective
+at the stop is better, a tie counting a half. time(X) is the geometric mean of X's time over `L`'s where both complete,
+with a 95 % bootstrap interval. The noise: nb = max(|net(Lb)|, 1), m = |share(Lb) - 0.5| + 0.05, and the stop floor
+|stops(Lb) - stops(L)| (a stop is exit 5 or 137).
+
+X BEATS `L` in a mode iff
+- (a) share(X) >= 0.5 + m and net(X) >= -nb, or (a') net(X) > nb and share(X) >= 0.5 - m;
+- (c) the interval of time(X) does not lie entirely above 1;
+- (d) X's stops exceed `L`'s by at most the stop floor;
+- (e) no proof of X is rejected.
+
+X becomes the free search's default iff it beats `L` in both modes. When two do, the larger net in the proof mode,
+then the larger share in the proof mode. Every complete answer the chosen arm loses against `L` is listed with what is
+known of why, and the nine losses of the ledger are reported beside. A default change goes in its own commit on
+`wave181-target`, the differential lanes are re-recorded in a separate commit, and reverting is that commit (the
+switch stays). When none passes, the switches stay off.
