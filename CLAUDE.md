@@ -382,6 +382,11 @@ lib/core/       Baguette_core
                             by ladder chains and literal axioms, under the negated conclusion
                             for a push; the propagator acts on that sum's own arithmetic
                             (M25-gap-T3, D-0322)
+    cumulative_detect.ml    WHICH windows the energy rules try: the quadratic scan of D-0322,
+                            or a Theta-tree (the profile and the supply folded into B(t), gray
+                            tasks for edge-finding) that names the SAME windows in the same
+                            order; BAGUETTE_CUMULATIVE_DETECT=scan|tree|auto|check, auto
+                            (the tree from 40 tasks) by default (D-0340)
     regular.ml              regular (DFA) through mznlib's baguette_regular, DOMAIN
                             consistent over the letters and (n+1)*Q STATE FLAGS (store
                             variables, so a dead state is a trail entry); every pruning one

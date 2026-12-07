@@ -47078,3 +47078,74 @@ re-descended level cheaper: the long rows' runs (an incremental slack for Linear
 lane stay on the branch; removing them is reverting `256e3fa0`, `8012ccb9` and the I-X12 lines of `468af970`.
 The engine experiment is not committed (`/scratch/arthur/cdcl/ts-losses/bin/exempt-experiment.patch`, copied to
 the results directory).
+
+## D-0340  M25-gap-T3 continued: a Theta-tree detection for cumulative's energy rules that names EXACTLY the windows the quadratic scan names, so the prunings and the proof are byte-identical; `BAGUETTE_CUMULATIVE_DETECT=scan|tree|auto|check`, `auto` (the tree from 40 tasks) the default by the user's rule
+
+**Context.** The user, 2026-12-07, after reading D-0322's "not done: Theta-trees": "Can you test these faster
+algorithms? If they are faster to find the same explanation, we want them. The proof logging code will also be
+subject to optimisations later, so do not compare to the worst kid in class." D-0322 had left the Theta-tree out on
+one profile (the quadratic scan at 11 % of a run on `2013_rcpsp_13` under `perf`), measured on the search before
+D-0330, so stale by CLAUDE.md's rule, and the user's last sentence rules out the argument that the derivation costs
+more than the detection. The rule is the user's: the same explanations, and faster.
+
+**What the literature offers.** The rule baguette runs is Vilím's time-table edge-finding (CPAIOR 2011) over the
+time-table overload check, and that algorithm is O(n^2) in the paper itself (and in OR-Tools' implementation). The
+Theta-tree speed-ups are for other rules: classic edge-finding (Vilím, CP 2009, O(kn log n)), overload checking
+(Wolf and Schrader, INAP 2005), time-table extended edge-finding (Ouellet and Quimper, CP 2013, O(kn log n)). None
+gives the same prunings as the rule baguette runs, so no published algorithm could be dropped in.
+
+**The adaptation (lib/core/prop/cumulative_detect.ml, its header has the whole argument).**
+
+1. The scan's slack of [L, U) is supplied - e - profiled, two prefix sums and the free energy of the contained
+   tasks, so with B(t) = supply prefix - profile prefix it is B(U) - B(L) - e(L, U), and the least slack of an end U
+   is B(U) minus an energy envelope whose leaf term is B(L) where Vilím's is C L. The envelope's combination rule
+   never used the linearity of C L, so a Theta-tree computes it. The scan's "a window needs e > 0" becomes a second
+   envelope (positive energy and any energy).
+2. Edge-finding's candidate test, `r_j more > least slack over the starts <= est_j`, is the Theta-Lambda question
+   with j a gray task at its start's leaf, because the scan's `more` does not depend on the window's start (best_l <=
+   est_j <= lst_j, where the compulsory part begins) and equals j's free energy for U >= ect_j. Below ect_j it is
+   r_j (min(U, lst_j) - est_j): those (task, end) pairs are tested one by one, a prefix query each (phase 2).
+3. The scan keeps the latest end per task (lower side), with the first start of least slack. The tree sweeps the
+   ends downwards and takes the leftmost leaf of greatest envelope, which is that start. The upper side is the lower
+   side of the mirror t -> -t (checked term by term: est' = -lct, lct' = -est, lst' = -ect, B'(x) = -B(-x), and the
+   scan's tie-breaks map onto each other). Overloads: an end whose least slack is negative gets the scan of that end
+   as it was, starts descending, ends ascending, before any edge-finding window. The deadline is polled with the same
+   units.
+
+**What was measured** (fataepyc-06, shared; flambda builds of `wave182-theta`; the free search, D-0330's loop, its
+defaults of 2026-12-07; the 261 flattened cumulative instances of `/scratch/arthur/cumul/fzn`, agent-cumul2's set).
+
+- Random task sets (test/unit/test_prop.ml, 20 000 cases, equal starts, zero durations, compulsory parts, a B that
+  steps down as well as up): the tree's overload calls and candidates equal the scan's on all, 11 819 cases with
+  candidates on both sides and 25 942 with an overload.
+- `check` on every pass of real searches (both detections, compared): 261 instances, 120 s, no difference, twice
+  (the first tree and the allocation-free one, campaigns c1 and c3).
+- Byte identity with proof at a node budget (stdout, `.opb`, `.pbp` md5): 224 of 261 identical at 2 000 nodes and
+  120 s; the 37 others had stopped on the time limit, at different points; rerun at 300 nodes and 1 200 s, 34 of 35
+  identical (two had stopped while writing the `.opb`, before any search), and the last,
+  `2019_rcpsp-wet-diverse_j90_48_4`, reached the 600 s limit after 509 nodes in both arms (a slowness of its own: 10
+  conflicts in 600 s, stopped in the analysis).
+- The detection's own time (two `Sys.time` reads a pass under BAGUETTE_DIAG=1, the overload callback left out;
+  no proof, 1 000 nodes, 175 instances with the same search in both arms). The first tree allocated about 37 000
+  words a pass at 800 tasks, straight into the major heap, and on accap the run spent 27 % more instructions in the
+  collector than the scan's: fixed by reusing buffers (one flat array for the tree), two sorts, the overload test in
+  the sweep. Then, tree against scan by tasks per pass: 1.06 below 10, 1.03 at 10-15, 1.15 at 15-20, 1.03 at 20-30,
+  1.00 at 30-50, 0.76 at 50-100, 0.34 at 100-300, 0.38 above; all 175: 30.0 s against 61.7 s.
+- The whole run (cycles:u, median of three runs a setting, `auto` against `scan`, 1 000 nodes, 176 instances with
+  the same search in every run, campaign c6): 0.983 in total; below 40 tasks, where both run the scan, 0.999 and
+  0.991 with single instances between 0.92 and 1.09 (the noise of this measurement); 40 to 100 tasks 1.010 (median
+  1.025); above 100 tasks 0.868, with `2013_rcpsp_15` 0.61, `2026_nside_EASY_2000_500` 0.74, the accap instances 0.85
+  to 0.89, `2019_nside_EASY_200_50` 0.88.
+
+**Decision.** `auto` becomes the default (its own commit): the explanations are the same by construction and by every
+check above, and the runs are faster where the detection is a cost. 40 tasks is the crossover of the detection's own
+time on this set; the whole-run figure at 40 to 100 tasks (1.010) is within the noise, and any threshold from 30 to
+50 gives the same detection totals. The threshold was chosen on this set only (the free search, no proof, 1 000
+nodes); the header says so. `scan` stays as the specification, `check` as the test, and under BAGUETTE_DEBUG=1 the
+tree is compared with the scan before every pass it serves, so the debug lanes keep checking it.
+
+**Revert.** `BAGUETTE_CUMULATIVE_DETECT=scan` restores D-0322's detection with no other change; reverting the default
+commit makes it the default again.
+
+**Night run (in progress when written).** `/scratch/arthur/cdcl/dbg1` on fataepyc-04: the 400 held-out instances
+under BAGUETTE_DEBUG=1, both modes, 600 s, arm D with `check` and arm A driven by `auto`, every proof checked.
