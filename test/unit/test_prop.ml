@@ -7986,6 +7986,7 @@ let test_bits_reif_veripb () =
    Declared widths are single digits and horizons under 10 (D-0028). *)
 
 module Cumulative = Baguette_core.Cumulative
+module Cumulative_detect = Baguette_core.Cumulative_detect
 
 (* [tasks] is (variable index, duration, resource). *)
 let cumul_scene decls ~cap tasks =
@@ -8894,6 +8895,50 @@ let energy_random_case rng =
     List.init n (fun i -> (i, 1 + Random.State.int rng 3, 1 + Random.State.int rng cap))
   in
   (decls, cap, tasks)
+
+(* D-0340: the Theta-tree detection names exactly the windows the quadratic scan names
+   (overload calls in order, the lower and upper candidates), on random task sets with
+   equal starts, zero durations, compulsory parts and a supply less its profile, B, that
+   may step down as well as up. *)
+let test_cumulative_detect_tree () =
+  let rnd = Random.State.make [| 340 |] in
+  let bad = ref 0 in
+  for case = 1 to 20000 do
+    let n = Random.State.int rnd 13 in
+    let est = Array.init n (fun _ -> Random.State.int rnd 15) in
+    let dur = Array.init n (fun _ -> Random.State.int rnd 7) in
+    let lst = Array.init n (fun i -> est.(i) + Random.State.int rnd 6) in
+    let lct = Array.init n (fun i -> lst.(i) + dur.(i)) in
+    let res = Array.init n (fun _ -> 1 + Random.State.int rnd 4) in
+    let free =
+      Array.init n (fun i ->
+          res.(i) * (dur.(i) - Int.max 0 (est.(i) + dur.(i) - lst.(i))))
+    in
+    let lo = -2 and hi = 30 in
+    let steps = Array.init (hi - lo) (fun _ -> Random.State.int rnd 8 - 2) in
+    let pre = Array.make (hi - lo + 1) 0 in
+    Array.iteri (fun k s -> pre.(k + 1) <- pre.(k) + s) steps;
+    let b x = pre.(Int.max 0 (Int.min (hi - lo) (x - lo))) in
+    let inp = { Cumulative_detect.n; est; lct; lst; dur; res; free; b } in
+    List.iter
+      (fun ef ->
+        let calls_s = ref [] and calls_t = ref [] in
+        let rs =
+          Cumulative_detect.scan inp ~ef
+            ~poll:(fun _ -> ())
+            ~overload:(fun l u -> calls_s := (l, u) :: !calls_s)
+        and rt =
+          Cumulative_detect.tree inp ~ef
+            ~poll:(fun _ -> ())
+            ~overload:(fun l u -> calls_t := (l, u) :: !calls_t)
+        in
+        if rs <> rt || !calls_s <> !calls_t then (
+          incr bad;
+          if !bad <= 3 then
+            Printf.printf "  case %d ef=%b: %s\n" case ef (Cumulative_detect.show inp)))
+      [ false; true ]
+  done;
+  check "D-0340: the tree names the scan's windows on 20000 random task sets" (!bad = 0)
 
 let test_cumulative_energy () =
   let write dir name text =
@@ -12318,6 +12363,7 @@ let () =
   test_d0332_hall_rows ();
   test_cumulative_search ();
   test_cumulative_energy ();
+  test_cumulative_detect_tree ();
   (* M11-complexity-T3, D-0142: Linear's scratch array. *)
   test_linear_scratch ();
   test_linear_in_range ();

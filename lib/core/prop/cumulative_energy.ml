@@ -492,7 +492,7 @@ let pb_row t snaps w ~kept ~target pivot : Propagator.pb_row option =
 
 (* ------------------------------------------------------------------ the pass *)
 
-type candidate = { c_wl : int; c_wu : int; c_j : int }
+type candidate = Cumulative_detect.candidate = { c_wl : int; c_wu : int; c_j : int }
 
 (* One pass of the energy rules over a fresh snapshot. Returns whether a push landed;
    a conflict leaves as [Cumulative.Found]. *)
@@ -504,11 +504,9 @@ let pass t store =
   let pre = supply t in
   let horizon = Array.length t.rows in
   let clamp x = Int.max 0 (Int.min horizon (x - t.t0)) in
-  let supplied l u = pre.(clamp u) - pre.(clamp l) in
-  (* Read O(n^2) times by the detection: arrays, not closures over [snaps]. *)
+  (* the detection's input: arrays, not closures over [snaps] *)
   let est_of = Array.map (fun s -> s.s_lo) snaps
   and lct_of = Array.map (fun s -> s.s_hi + s.s_task.dur) snaps in
-  let est i = Array.unsafe_get est_of i and lct i = Array.unsafe_get lct_of i in
   let index_of s =
     let rec go i = if snaps.(i) == s then i else go (i + 1) in
     go 0
@@ -652,15 +650,15 @@ let pass t store =
   (* THE DETECTION, by energy and slack (Vilim's time-table edge-finding count): the
      tasks contained in [L, U) at their FREE energy, the part of them the profile does
      not hold, plus the profile's energy inside the window, against what the window
-     supplies. O(1) a window by prefix sums; the windows are the pairs of a start and
-     an end. *)
+     supplies. lib/core/prop/cumulative_detect.ml names the windows (the quadratic scan
+     of D-0322, or the Theta-tree of D-0340 that names the same ones); this module acts
+     on each through its derivation. *)
   let comp_lo i = snaps.(i).s_hi and comp_hi i = snaps.(i).s_lo + snaps.(i).s_task.dur in
   let free_of =
     Array.mapi
       (fun i s -> s.s_task.res * (s.s_task.dur - Int.max 0 (comp_hi i - comp_lo i)))
       snaps
   in
-  let free_energy i = Array.unsafe_get free_of i in
   let profile = Array.make (horizon + 2) 0 in
   for i = 0 to n - 1 do
     if comp_lo i < comp_hi i then (
@@ -677,104 +675,26 @@ let pass t store =
     sum := !sum + here
   done;
   profile.(horizon + 1) <- !sum;
-  let profiled l u = profile.(clamp u) - profile.(clamp l) in
-  (* the part of j's compulsory part inside [l, u) *)
-  let comp_in j l u = Int.max 0 (Int.min (comp_hi j) u - Int.max (comp_lo j) l) in
-  let by_est = Array.init n Fun.id and by_lct = Array.init n Fun.id in
-  Array.sort (fun a b -> compare (est a) (est b)) by_est;
-  Array.sort (fun a b -> compare (lct a) (lct b)) by_lct;
-  let ef = !level = Edge_finding in
-  let lower = Array.make n None and upper = Array.make n None in
-  let slack = Array.make n max_int in
-  (* For each end U: the energy contained in [L, U) as L goes down the starts, the
-     overload test, and for edge-finding the window of least slack at or below each
-     start. [slack.(k)] is the slack of the window that starts at the k-th start, kept
-     at the last task of a group of equal starts. *)
-  let last_u = ref min_int in
-  Array.iter
-    (fun iu ->
-      let wu = lct iu in
-      if wu <> !last_u then (
-        last_u := wu;
-        Baguette_proof.Deadline.poll n;
-        let e = ref 0 in
-        for k = n - 1 downto 0 do
-          let i = by_est.(k) in
-          let wl = est i in
-          if lct i <= wu then e := !e + free_energy i;
-          slack.(k) <- max_int;
-          if (k = 0 || est by_est.(k - 1) <> wl) && wl < wu && !e > 0 then (
-            let sl = supplied wl wu - !e - profiled wl wu in
-            if sl < 0 then overload wl wu;
-            slack.(k) <- sl)
-        done;
-        if ef then
-          let best = ref max_int and best_l = ref 0 in
-          let k = ref 0 in
-          while !k < n do
-            (* the group of equal starts: its window first, then its tasks *)
-            let wl = est by_est.(!k) in
-            if slack.(!k) < !best then (
-              best := slack.(!k);
-              best_l := wl);
-            let g = ref !k in
-            while !g < n && est by_est.(!g) = wl do
-              let j = by_est.(!g) in
-              let s = snaps.(j) in
-              (if !best < max_int && lct j > wu && wl < wu then
-                 let more = Int.min s.s_task.dur (wu - wl) - comp_in j !best_l wu in
-                 if s.s_task.res * more > !best then
-                   (* one candidate a task: the latest end *)
-                   match lower.(j) with
-                   | Some c when c.c_wu >= wu -> ()
-                   | _ -> lower.(j) <- Some { c_wl = !best_l; c_wu = wu; c_j = j });
-              incr g
-            done;
-            k := !g
-          done))
-    by_lct;
-  if ef then (
-    (* The mirror. For each start L: the energy contained in [L, U) as U goes up the
-       ends, and the window of least slack at or above each end. *)
-    let last_l = ref min_int in
-    Array.iter
-      (fun il ->
-        let wl = est il in
-        if wl <> !last_l then (
-          last_l := wl;
-          Baguette_proof.Deadline.poll n;
-          let e = ref 0 in
-          for k = 0 to n - 1 do
-            let i = by_lct.(k) in
-            let wu = lct i in
-            if est i >= wl then e := !e + free_energy i;
-            slack.(k) <- max_int;
-            if (k = n - 1 || lct by_lct.(k + 1) <> wu) && wl < wu && !e > 0 then
-              slack.(k) <- supplied wl wu - !e - profiled wl wu
-          done;
-          let best = ref max_int and best_u = ref 0 in
-          let k = ref (n - 1) in
-          while !k >= 0 do
-            let wu = lct by_lct.(!k) in
-            if slack.(!k) < !best then (
-              best := slack.(!k);
-              best_u := wu);
-            let g = ref !k in
-            while !g >= 0 && lct by_lct.(!g) = wu do
-              let j = by_lct.(!g) in
-              let s = snaps.(j) in
-              (if !best < max_int && est j < wl && wl < wu then
-                 let more = Int.min s.s_task.dur (wu - wl) - comp_in j wl !best_u in
-                 if s.s_task.res * more > !best then
-                   (* one candidate a task: the earliest start *)
-                   match upper.(j) with
-                   | Some c when c.c_wl <= wl -> ()
-                   | _ -> upper.(j) <- Some { c_wl = wl; c_wu = !best_u; c_j = j });
-              decr g
-            done;
-            k := !g
-          done))
-      by_est;
+  (* B(t): supplied (l, u) - profiled (l, u) = B(u) - B(l) *)
+  let b x =
+    let k = clamp x in
+    pre.(k) - profile.(k)
+  in
+  let lower, upper =
+    Cumulative_detect.detect
+      {
+        Cumulative_detect.n;
+        est = est_of;
+        lct = lct_of;
+        lst = Array.map (fun s -> s.s_hi) snaps;
+        dur = Array.map (fun s -> s.s_task.dur) snaps;
+        res = Array.map (fun s -> s.s_task.res) snaps;
+        free = free_of;
+        b;
+      }
+      ~ef:(!level = Edge_finding) ~poll:Baguette_proof.Deadline.poll ~overload
+  in
+  if !level = Edge_finding then (
     Array.iter (Option.iter edge_lower) lower;
     Array.iter (Option.iter edge_upper) upper);
   !moved
