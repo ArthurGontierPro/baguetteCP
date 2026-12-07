@@ -8902,7 +8902,7 @@ let energy_random_case rng =
    may step down as well as up. *)
 let test_cumulative_detect_tree () =
   let rnd = Random.State.make [| 340 |] in
-  let bad = ref 0 in
+  let bad = ref 0 and with_cand = ref 0 and with_over = ref 0 in
   for case = 1 to 20000 do
     let n = Random.State.int rnd 13 in
     let est = Array.init n (fun _ -> Random.State.int rnd 15) in
@@ -8932,12 +8932,22 @@ let test_cumulative_detect_tree () =
             ~poll:(fun _ -> ())
             ~overload:(fun l u -> calls_t := (l, u) :: !calls_t)
         in
+        if
+          ef
+          && Array.exists Option.is_some (fst rs)
+          && Array.exists Option.is_some (snd rs)
+        then incr with_cand;
+        if !calls_s <> [] then incr with_over;
         if rs <> rt || !calls_s <> !calls_t then (
           incr bad;
           if !bad <= 3 then
             Printf.printf "  case %d ef=%b: %s\n" case ef (Cumulative_detect.show inp)))
       [ false; true ]
   done;
+  (* the test means something only if the cases exercise both rules *)
+  Printf.printf "  %d cases with a lower and an upper candidate, %d with an overload\n"
+    !with_cand !with_over;
+  check "D-0340: the cases exercise the rules" (!with_cand > 1000 && !with_over > 1000);
   check "D-0340: the tree names the scan's windows on 20000 random task sets" (!bad = 0)
 
 let test_cumulative_energy () =
