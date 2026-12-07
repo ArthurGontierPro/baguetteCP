@@ -111,8 +111,9 @@ let () =
   at_exit (fun () ->
       if Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" && !n_det > 0 then
         Printf.eprintf
-          "diag: cumulative-detect passes=%d tasks=%d pairs=%d rescans=%d\n%!" !n_det
-          !n_tasks !n_pairs !n_rescan)
+          "diag: cumulative-detect passes=%d tasks=%d pairs=%d rescans=%d seconds=%.3f\n\
+           %!"
+          !n_det !n_tasks !n_pairs !n_rescan !t_det)
 
 (* ------------------------------------------------------------------- the scan *)
 
