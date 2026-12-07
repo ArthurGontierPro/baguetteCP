@@ -894,6 +894,12 @@ I-X10 line), CLAUDE.md and docs/ARCHITECTURE.md (the module maps). Not done: not
   `/cluster/arthur/baguette-results/target-tg1/analysis.txt`: target and replay both lose complete answers
   (net -6 and -9 without proof, -9 and -10 with proof), neither becomes a default. D-0339 still needs its
   results section written from that table.
+- First fuzz findings (07, 18:20, about 1 h in): 37 kept cases. 36 are `bag-error`, baguette refusing `bool_xor`
+  (outside SPEC 2.1; a mznlib redefinition or the builtin would remove them). One `STATUS-MISMATCH` (globals stream,
+  `seed33/globals-0/bad/33700_1025_STATUS-MISMATCH`, baguette UNSAT, Gecode and Chuffed OPT 0, CP-SAT UNSAT) is NOT a
+  baguette bug: `value_precede(1, 1, [x1,4,x2,1])` has s = t, and MiniZinc std's decomposition then forces
+  x1 != 1 and x2 = 1 and x2 != 1 (the flattened model is UNSAT with Gecode's solution fixed and gcc removed, checked
+  by hand); Gecode's and Chuffed's native value_precede treat s = t as true. The generator should not draw s = t.
 
 ### 2026-12-06 (agent-pbcost, `wave180-pbcost`, D-0337 addendum and D-0338, M19-config-T24): integer terms adopted under BAGUETTE_PB_ONLY, the watch cheaper, the single PB analysis not the default by its rule; not merged
 
