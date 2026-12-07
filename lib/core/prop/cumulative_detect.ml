@@ -19,7 +19,7 @@
             distance to the end (below), plus O(n) for each end at which a window is
             overloaded (a conflict is near: the scan of that end is run as it was);
      auto   the tree from [auto_from] tasks up, the scan below (both are the same
-            answers, so the choice is speed only);
+            answers, so the choice is speed only). THE DEFAULT since D-0340;
      check  both, compared, and a failure on any difference, then the scan (a
             measurement and a test mode, never a default). Under BAGUETTE_DEBUG=1 the
             same comparison runs before every pass the tree serves.
@@ -92,9 +92,9 @@ type kind = Scan | Tree | Auto | Check
 
 let kind =
   match Sys.getenv_opt "BAGUETTE_CUMULATIVE_DETECT" with
-  | None | Some "scan" -> Scan
+  | Some "scan" -> Scan
   | Some "tree" -> Tree
-  | Some "auto" -> Auto
+  | None | Some "auto" -> Auto
   | Some "check" -> Check
   | Some v ->
       Printf.eprintf "baguette: BAGUETTE_CUMULATIVE_DETECT=%S is not a setting.\n%!" v;
