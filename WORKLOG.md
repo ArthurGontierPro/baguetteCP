@@ -866,6 +866,24 @@ section 1. Shares are inclusive, of the whole run.
 
 ## Handoff notes
 
+### 2026-12-07 evening (laptop-theta): NIGHT RUNS, asked by the user before leaving; kill by these PIDs only
+
+- fataepyc-07: four fuzz lanes (`scripts/fuzz_lane.sh -j 16 -n 20000`, seeds 31 to 34) on main `4b8f8d72`
+  (dev build md5 `4b4df449`), out `/scratch/arthur/fuzz-night-20261207/seed3{1..4}` (07's scratch), lane PIDs in
+  its `lanes.pid`. 07 was idle (the user's 24-day veripb was stopped at the user's request this afternoon).
+- fataepyc-06: two fuzz lanes, same binary build, seeds 35 and 36, `/scratch/arthur/fuzz-night-20261207/`
+  (06's scratch, PIDs in `lanes.pid`); and D-0340's whole-run timing `/scratch/arthur/theta/c6` (PID in `pid`,
+  about an hour).
+- fataepyc-04: `/scratch/arthur/cdcl/dbg1` (sched PID in `sched.pid`): the 400 held-out instances under
+  BAGUETTE_DEBUG=1, both modes, 600 s, every complete answer's proof checked; arm D the default with
+  BAGUETTE_CUMULATIVE_DETECT=check (the tree compared with the scan on every pass), arm A driven by `auto`.
+  Binary wave182-theta `38a565be` flambda md5 `16fc069a`. README in the directory.
+- agent-target's held-out campaign `/scratch/arthur/cdcl/tg1` had COMPLETED on 2026-12-06 10:04 (3 200 runs,
+  no rejected proof) and was never analysed; analysed now with `bench/tuning/cdcl/analyse.py`, copy in
+  `/cluster/arthur/baguette-results/target-tg1/analysis.txt`: target and replay both lose complete answers
+  (net -6 and -9 without proof, -9 and -10 with proof), neither becomes a default. D-0339 still needs its
+  results section written from that table.
+
 ### 2026-12-06 (agent-pbcost, `wave180-pbcost`, D-0337 addendum and D-0338, M19-config-T24): integer terms adopted under BAGUETTE_PB_ONLY, the watch cheaper, the single PB analysis not the default by its rule; not merged
 
 Code: `lib/core/pb_analysis.ml` (`BAGUETTE_PB_TERMS` unset means `int`; a `pb-rows: learned= richer=` line at exit under BAGUETTE_CDCL_STATS=1), `lib/core/prop/pb.ml` (`batch_false` follows it; the (a) choice keeps its requirements' amounts, sum and largest; `set_slots` without closures; (b)'s amounts in scratch). The default path is unchanged: diff lane 393 of 393 equal, runtest --force 7 150 checks exit 0 (peak 180 MB), free model lane 318/318 under the default and 318/318 under BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch BAGUETTE_DEBUG=1, check_fmt and check_test_widths clean. The campaign's verdict and its numbers are D-0338 section 4; results in `/cluster/arthur/baguette-results/pbcost/`.
