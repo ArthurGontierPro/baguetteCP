@@ -20,8 +20,9 @@
             overloaded (a conflict is near: the scan of that end is run as it was);
      auto   the tree from [auto_from] tasks up, the scan below (both are the same
             answers, so the choice is speed only);
-     check  both, compared, and a failure on any difference (a measurement and a test
-            mode, never a default).
+     check  both, compared, and a failure on any difference, then the scan (a
+            measurement and a test mode, never a default). Under BAGUETTE_DEBUG=1 the
+            same comparison runs before every pass the tree serves.
 
    ---------------------------------------------------------------------------
    Why a Theta-tree applies to the time-table count
@@ -579,29 +580,27 @@ let timed run ~overload =
    above. Any value from 30 to 50 gives the same totals there. *)
 let auto_from = 40
 
+(* Both detections on [inp], compared; an invariant failure on any difference. Under
+   [Check], and under BAGUETTE_DEBUG=1 whenever the tree is about to be used, so the
+   debug lanes check every pass the tree serves. *)
+let compare_both inp ~ef =
+  let calls_s = ref [] and calls_t = ref [] in
+  let rs =
+    scan inp ~ef ~poll:(fun _ -> ()) ~overload:(fun l u -> calls_s := (l, u) :: !calls_s)
+  in
+  let rt =
+    tree inp ~ef ~poll:(fun _ -> ()) ~overload:(fun l u -> calls_t := (l, u) :: !calls_t)
+  in
+  if rs <> rt || !calls_s <> !calls_t then
+    failwith
+      ("invariant violated: D-0340 the cumulative detection, tree <> scan on " ^ show inp)
+
 let detect inp ~ef ~poll ~overload =
   incr n_det;
   n_tasks := !n_tasks + inp.n;
-  match kind with
-  | Scan -> timed (scan inp ~ef ~poll) ~overload
-  | Tree -> timed (tree inp ~ef ~poll) ~overload
-  | Auto ->
-      if inp.n >= auto_from then timed (tree inp ~ef ~poll) ~overload
-      else timed (scan inp ~ef ~poll) ~overload
-  | Check ->
-      let calls_s = ref [] and calls_t = ref [] in
-      let rs =
-        scan inp ~ef
-          ~poll:(fun _ -> ())
-          ~overload:(fun l u -> calls_s := (l, u) :: !calls_s)
-      in
-      let rt =
-        tree inp ~ef
-          ~poll:(fun _ -> ())
-          ~overload:(fun l u -> calls_t := (l, u) :: !calls_t)
-      in
-      if rs <> rt || !calls_s <> !calls_t then (
-        Printf.eprintf
-          "baguette: BAGUETTE_CUMULATIVE_DETECT=check: tree <> scan on %s\n%!" (show inp);
-        exit 3);
-      scan inp ~ef ~poll ~overload
+  let use_tree =
+    match kind with Tree -> true | Auto -> inp.n >= auto_from | _ -> false
+  in
+  if kind = Check || (use_tree && Debug.enabled) then compare_both inp ~ef;
+  if use_tree then timed (tree inp ~ef ~poll) ~overload
+  else timed (scan inp ~ef ~poll) ~overload

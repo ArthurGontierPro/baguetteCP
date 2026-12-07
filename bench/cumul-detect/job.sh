@@ -3,7 +3,7 @@
 #   job.sh PHASE INSTANCE.fzn
 # PHASE is one of
 #   check        BAGUETTE_CUMULATIVE_DETECT=check (both detections on every pass, compared;
-#                a difference exits 3 with "tree <> scan"), no proof, TL seconds;
+#                a difference fails with "tree <> scan" on stderr), no proof, TL seconds;
 #   id-scan      the scan with --proof at BAGUETTE_NODE_LIMIT=$IDNODES: stdout and proof
 #   id-tree      the tree, same; the two are compared byte for byte by analyse.sh;
 #   t-scan       the scan, no proof, BAGUETTE_NODE_LIMIT=$TNODES, BAGUETTE_DIAG=1, under
