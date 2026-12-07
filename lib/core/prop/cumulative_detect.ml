@@ -18,6 +18,8 @@
             O(log n) for each (task, end) pair where the task is shorter than its
             distance to the end (below), plus O(n) for each end at which a window is
             overloaded (a conflict is near: the scan of that end is run as it was);
+     auto   the tree from [auto_from] tasks up, the scan below (both are the same
+            answers, so the choice is speed only);
      check  both, compared, and a failure on any difference (a measurement and a test
             mode, never a default).
 
@@ -85,12 +87,13 @@ type input = {
 }
 
 type candidate = { c_wl : int; c_wu : int; c_j : int }
-type kind = Scan | Tree | Check
+type kind = Scan | Tree | Auto | Check
 
 let kind =
   match Sys.getenv_opt "BAGUETTE_CUMULATIVE_DETECT" with
   | None | Some "scan" -> Scan
   | Some "tree" -> Tree
+  | Some "auto" -> Auto
   | Some "check" -> Check
   | Some v ->
       Printf.eprintf "baguette: BAGUETTE_CUMULATIVE_DETECT=%S is not a setting.\n%!" v;
@@ -569,12 +572,22 @@ let timed run ~overload =
         raise x)
   else run ~overload
 
+(* [auto]: the tree from this many tasks up, the scan below. Chosen on the first
+   measurement of D-0340 (261 cumulative instances, the free search, flambda, no proof,
+   1 000 nodes, fataepyc-06 shared): the detection's own time, tree against scan, was
+   1.03 to 1.15 below 30 tasks, 1.00 from 30 to 50, 0.76 from 50 to 100 and 0.34 to 0.38
+   above. Any value from 30 to 50 gives the same totals there. *)
+let auto_from = 40
+
 let detect inp ~ef ~poll ~overload =
   incr n_det;
   n_tasks := !n_tasks + inp.n;
   match kind with
   | Scan -> timed (scan inp ~ef ~poll) ~overload
   | Tree -> timed (tree inp ~ef ~poll) ~overload
+  | Auto ->
+      if inp.n >= auto_from then timed (tree inp ~ef ~poll) ~overload
+      else timed (scan inp ~ef ~poll) ~overload
   | Check ->
       let calls_s = ref [] and calls_t = ref [] in
       let rs =
