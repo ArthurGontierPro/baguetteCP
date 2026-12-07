@@ -8,8 +8,9 @@
                 a conflict (Wolf and Schrader's overload checking, over the time-table);
      ef         time-table edge-finding: a task that starts inside the window, or ends
                 inside it, and would take more of it than those energies leave, is
-                pushed out of it (Vilim, CPAIOR 2011, for the count; the detection here
-                is the plain quadratic one, not a Theta-tree). `ef` includes `overload`.
+                pushed out of it (Vilim, CPAIOR 2011, for the count). `ef` includes
+                `overload`. WHICH windows are tried is cumulative_detect.ml's: the plain
+                quadratic scan, or a Theta-tree that names the same ones (D-0340).
 
    Consistency level: CHECKING, as cumulative.ml declares and for its reason: the new
    rules prune more and promise nothing more. Governed by docs/SPEC.md 3.2 and 3.3.
@@ -92,7 +93,7 @@
    runs again after a push of theirs, so the two interleave to a common fixpoint, each
    pruning sound on its own snapshot (I-P6).
 
-   Not done: no not-first/not-last, no Theta-tree, and the detection counts a task that
+   Not done: no not-first/not-last, and the detection counts a task that
    only overlaps the window at its compulsory part (the derivation gives it whatever its
    bounds give, sometimes more).
 
