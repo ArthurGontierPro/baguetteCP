@@ -8,7 +8,10 @@
 #   id-tree      the tree, same; the two are compared byte for byte by analyse.sh;
 #   t-scan       the scan, no proof, BAGUETTE_NODE_LIMIT=$TNODES, BAGUETTE_DIAG=1, under
 #   t-tree       perf stat (instructions): the searches are the same, so the difference
-#                in instructions is the detection's.
+#                in instructions is the detection's;
+#   r-D-K        repetition K of BAGUETTE_CUMULATIVE_DETECT=D (scan, tree, auto), no proof,
+#                BAGUETTE_NODE_LIMIT=$TNODES, perf stat cycles, instructions and task-clock:
+#                the whole run's time, for timing.py.
 # C (the campaign directory, under /scratch/arthur/), BIN, TL (default 120), IDNODES
 # (default 2000), TNODES (default 20000) come from the environment. Own scope MemoryMax=32G.
 set -u
@@ -26,10 +29,11 @@ case $P in
   id-tree) E=(BAGUETTE_CUMULATIVE_DETECT=tree BAGUETTE_NODE_LIMIT=$IDNODES); PF=(--proof $C/proofs/$N.tree) ;;
   t-scan) E=(BAGUETTE_CUMULATIVE_DETECT=scan BAGUETTE_NODE_LIMIT=$TNODES BAGUETTE_DIAG=1) ;;
   t-tree) E=(BAGUETTE_CUMULATIVE_DETECT=tree BAGUETTE_NODE_LIMIT=$TNODES BAGUETTE_DIAG=1) ;;
+  r-*-*) D=${P#r-}; D=${D%-*}; E=(BAGUETTE_CUMULATIVE_DETECT=$D BAGUETTE_NODE_LIMIT=$TNODES BAGUETTE_DIAG=1) ;;
   *) echo "job.sh: phase $P" >&2; exit 2 ;;
 esac
 env "${E[@]}" systemd-run --user --scope -q -p MemoryMax=32G \
-  perf stat -e instructions:u -x, -o $o.perf \
+  perf stat -e instructions:u,cycles:u,task-clock -x, -o $o.perf \
   /usr/bin/time -f 'TIME %e %M' -o $o.time \
   timeout -k 30 $((TL + 60)) $BIN "${PF[@]}" --stats --max-heap-mb 8192 --time-limit $TL $Z \
   > $o.stdout 2> $o.stderr
