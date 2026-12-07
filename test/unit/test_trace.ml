@@ -1043,6 +1043,10 @@ let ix10_table =
     (* Not a propagator: it renders bound-fact chains for a reason another propagator
        already justified, so it introduces no pruning of its own. *)
     ("order_reason.ml", Prunes_nothing);
+    (* D-0340: not a propagator. It names the windows cumulative_energy.ml's energy rules
+       try (the scan or the Theta-tree, the same windows); every pruning is
+       cumulative_energy.ml's, made through its own derivation. *)
+    ("cumulative_detect.ml", Prunes_nothing);
     (* M3-T4: the reification dispatcher. It owns no propagation -- it reads the
        reifier and calls one of three author-supplied pieces, each of which is an
        ordinary propagator that changes domains under its own justification. There is
