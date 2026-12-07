@@ -217,16 +217,30 @@ let scan inp ~ef ~poll ~overload =
 let neg = min_int / 4
 let add a c = if a <= neg || c <= neg then neg else a + c
 
-(* An array-backed complete binary tree over the tasks sorted by earliest start (one
-   leaf a task; padding leaves hold no window). Per node, over the leaves L under it,
-   with e(L) the white energy from L to the node's last leaf:
+(* Buffers reused from pass to pass, so that a pass allocates nothing the size of the
+   tree: a fresh tree each pass went straight to the major heap and cost more in the
+   collector than the tree saved (D-0340, the first measurement). The detection is not
+   reentrant (one pass at a time, and it calls nothing that detects), so one set is
+   enough. [buf k n] is the k-th buffer, at least [n] long; past what a pass writes it is
+   stale and never read. *)
+let pool = Array.make 24 [||]
 
-     e      white energy of the node
-     envz   max B(L) + e(L)                       every window
-     env    max B(L) + e(L), e(L) > 0             the scan's windows
-     el     e + the largest gray energy           (neg without a gray task)
-     envlz  max B(L) + e(L) + w_j, j gray at or after L
-     envl   the same with e(L) > 0
+let buf k n =
+  if Array.length pool.(k) < n then
+    pool.(k) <- Array.make (Int.max n (2 * Array.length pool.(k))) 0;
+  pool.(k)
+
+(* The tree, one array: node v's six values at 6v .. 6v + 5, leaves at [size] ..
+   [2 size - 1], one leaf a task in order of earliest start, padding leaves holding no
+   window. Over the leaves L under a node, with e(L) the white energy from L to the
+   node's last leaf:
+
+     +0 e      white energy of the node
+     +1 envz   max B(L) + e(L)                       every window
+     +2 env    max B(L) + e(L), e(L) > 0             the scan's windows
+     +3 el     e + the largest gray energy           (neg without a gray task)
+     +4 envlz  max B(L) + e(L) + w_j, j gray at or after L
+     +5 envl   the same with e(L) > 0
 
    A node's values from its children's, r the right child:
 
@@ -235,307 +249,294 @@ let add a c = if a <= neg || c <= neg then neg else a + c
      el    = max(el_l + e_r, e_l + el_r)
      envlz = max(envlz_r, envz_l + el_r, envlz_l + e_r)
      envl  = max(envl_r, (e_r > 0 ? envz_l : env_l) + el_r, (e_r > 0 ? envlz_l : envl_l) + e_r) *)
-type tree = {
-  size : int;
-  e : int array;
-  envz : int array;
-  env : int array;
-  el : int array;
-  envlz : int array;
-  envl : int array;
-}
+let pull nd v =
+  let o = 6 * v and l = 12 * v in
+  let r = l + 6 in
+  let er = nd.(r) in
+  let lz = if er > 0 then nd.(l + 1) else nd.(l + 2) in
+  let llz = if er > 0 then nd.(l + 4) else nd.(l + 5) in
+  nd.(o) <- nd.(l) + er;
+  nd.(o + 1) <- Int.max nd.(r + 1) (add nd.(l + 1) er);
+  nd.(o + 2) <- Int.max nd.(r + 2) (add lz er);
+  nd.(o + 3) <- Int.max (add nd.(l + 3) er) (add nd.(l) nd.(r + 3));
+  nd.(o + 4) <-
+    Int.max nd.(r + 4) (Int.max (add nd.(l + 1) nd.(r + 3)) (add nd.(l + 4) er));
+  nd.(o + 5) <- Int.max nd.(r + 5) (Int.max (add lz nd.(r + 3)) (add llz er))
 
-let make_tree n =
-  let size = ref 1 in
-  while !size < n do
-    size := 2 * !size
-  done;
-  let m = 2 * !size in
-  {
-    size = !size;
-    e = Array.make m 0;
-    envz = Array.make m neg;
-    env = Array.make m neg;
-    el = Array.make m neg;
-    envlz = Array.make m neg;
-    envl = Array.make m neg;
-  }
-
-let pull t v =
-  let l = 2 * v and r = (2 * v) + 1 in
-  let er = t.e.(r) in
-  t.e.(v) <- t.e.(l) + er;
-  t.envz.(v) <- Int.max t.envz.(r) (add t.envz.(l) er);
-  let lz = if er > 0 then t.envz.(l) else t.env.(l) in
-  t.env.(v) <- Int.max t.env.(r) (add lz er);
-  t.el.(v) <- Int.max (add t.el.(l) er) (add t.e.(l) t.el.(r));
-  t.envlz.(v) <-
-    Int.max t.envlz.(r) (Int.max (add t.envz.(l) t.el.(r)) (add t.envlz.(l) er));
-  let llz = if er > 0 then t.envlz.(l) else t.envl.(l) in
-  t.envl.(v) <- Int.max t.envl.(r) (Int.max (add lz t.el.(r)) (add llz er))
-
-let rebuild t =
-  for v = t.size - 1 downto 1 do
-    pull t v
-  done
-
-let rec up t v =
+let rec up nd v =
   if v >= 1 then (
-    pull t v;
-    up t (v / 2))
+    pull nd v;
+    up nd (v / 2))
 
-(* A leaf's three states: white with free energy [f], gray with energy [w], or off (a
-   start of windows, no energy). [bl] is B at the leaf's start. *)
-let leaf_white t p ~bl f =
-  let v = t.size + p in
-  t.e.(v) <- f;
-  t.envz.(v) <- bl + f;
-  t.env.(v) <- (if f > 0 then bl + f else neg);
-  t.el.(v) <- neg;
-  t.envlz.(v) <- neg;
-  t.envl.(v) <- neg
+(* A leaf's states: white with free energy [f], gray with energy [w], off (a start of
+   windows, no energy), or padding (no window). [bl] is B at the leaf's start. *)
+let set nd size p e envz env el envlz envl =
+  let o = 6 * (size + p) in
+  nd.(o) <- e;
+  nd.(o + 1) <- envz;
+  nd.(o + 2) <- env;
+  nd.(o + 3) <- el;
+  nd.(o + 4) <- envlz;
+  nd.(o + 5) <- envl
 
-let leaf_gray t p ~bl w =
-  let v = t.size + p in
-  t.e.(v) <- 0;
-  t.envz.(v) <- bl;
-  t.env.(v) <- neg;
-  t.el.(v) <- w;
-  t.envlz.(v) <- bl + w;
-  t.envl.(v) <- neg
+let white nd size p ~bl f =
+  set nd size p f (bl + f) (if f > 0 then bl + f else neg) neg neg neg
 
-let leaf_off t p ~bl =
-  let v = t.size + p in
-  t.e.(v) <- 0;
-  t.envz.(v) <- bl;
-  t.env.(v) <- neg;
-  t.el.(v) <- neg;
-  t.envlz.(v) <- neg;
-  t.envl.(v) <- neg
+let gray nd size p ~bl w = set nd size p 0 bl neg w (bl + w) neg
+let off nd size p ~bl = set nd size p 0 bl neg neg neg neg
 
-(* The gray leaf that realises [envl] ([pos]) or [envlz] at node [v]. *)
-let rec find_env t v ~pos =
-  if v >= t.size then v - t.size
+(* The gray leaf that realises envl ([pos]) or envlz at node [v]. *)
+let rec find_env nd size v ~pos =
+  if v >= size then v - size
   else
-    let l = 2 * v and r = (2 * v) + 1 in
-    let er = t.e.(r) in
-    let target = if pos then t.envl.(v) else t.envlz.(v) in
-    let rv = if pos then t.envl.(r) else t.envlz.(r) in
-    if rv = target then find_env t r ~pos
+    let o = 6 * v and l = 12 * v in
+    let r = l + 6 in
+    let er = nd.(r) in
+    let target = if pos then nd.(o + 5) else nd.(o + 4) in
+    let rv = if pos then nd.(r + 5) else nd.(r + 4) in
+    if rv = target then find_env nd size ((2 * v) + 1) ~pos
     else
-      let lz = if pos && er <= 0 then t.env.(l) else t.envz.(l) in
-      if add lz t.el.(r) = target then find_el t r else find_env t l ~pos:(pos && er <= 0)
+      let lz = if pos && er <= 0 then nd.(l + 2) else nd.(l + 1) in
+      if add lz nd.(r + 3) = target then find_el nd size ((2 * v) + 1)
+      else find_env nd size (2 * v) ~pos:(pos && er <= 0)
 
-and find_el t v =
-  if v >= t.size then v - t.size
+and find_el nd size v =
+  if v >= size then v - size
   else
-    let l = 2 * v and r = (2 * v) + 1 in
-    if add t.el.(l) t.e.(r) = t.el.(v) then find_el t l else find_el t r
+    let o = 6 * v and l = 12 * v in
+    if add nd.(l + 3) nd.(l + 6) = nd.(o + 3) then find_el nd size (2 * v)
+    else find_el nd size ((2 * v) + 1)
 
 (* The greatest B(L) + e(L) over the leaves 0..p with e(L) > 0 (e(L) counts every white
-   leaf from L to the LAST leaf, p bounds the start only), and the leftmost leaf that
+   leaf from L to the LAST leaf; p bounds the start only), and the leftmost leaf that
    reaches it; (neg, -1) if there is none. *)
-let prefix t p =
+let prefix nd size p =
   let best = ref neg and node = ref (-1) and right = ref 0 in
   let rec go v lo hi eright =
     if hi <= p then (
-      let value = add (if eright > 0 then t.envz.(v) else t.env.(v)) eright in
+      let value =
+        add (if eright > 0 then nd.((6 * v) + 1) else nd.((6 * v) + 2)) eright
+      in
       if value > !best then (
         best := value;
         node := v;
         right := eright))
     else if lo <= p then (
       let mid = (lo + hi) / 2 in
-      go (2 * v) lo mid (eright + t.e.((2 * v) + 1));
+      go (2 * v) lo mid (eright + nd.(6 * ((2 * v) + 1)));
       go ((2 * v) + 1) (mid + 1) hi eright)
   in
-  go 1 0 (t.size - 1) 0;
+  go 1 0 (size - 1) 0;
   if !node < 0 then (neg, -1)
   else
     let rec down v eright =
-      if v >= t.size then v - t.size
+      if v >= size then v - size
       else
-        let l = 2 * v and r = (2 * v) + 1 in
-        let el_ = eright + t.e.(r) in
-        let lv = add (if el_ > 0 then t.envz.(l) else t.env.(l)) el_ in
-        if lv = !best then down l el_ else down r eright
+        let l = 12 * v in
+        let el_ = eright + nd.(l + 6) in
+        let lv = add (if el_ > 0 then nd.(l + 1) else nd.(l + 2)) el_ in
+        if lv = !best then down (2 * v) el_ else down ((2 * v) + 1) eright
     in
     (!best, down !node !right)
 
-(* The tasks by earliest start, each one's leaf, and the last leaf of its start. *)
-let order inp =
-  let n = inp.n in
-  let by_est = Array.init n Fun.id in
-  Array.sort (fun a c -> compare inp.est.(a) inp.est.(c)) by_est;
-  let pos = Array.make n 0 in
-  Array.iteri (fun p i -> pos.(i) <- p) by_est;
-  let last = Array.make n 0 in
+(* One side of edge-finding over arrays: the tasks by earliest start [by_est] and by
+   latest end [by_lct], ascending, B at each task's start [be] and end [bl]. The ends are
+   swept DOWNWARDS; [record j l u] for each task's latest qualifying end u, with the start
+   l of least slack. With [ef] false, only [over]: called with each end whose least slack
+   is negative (and B there), ends descending. Phase 1 (a gray task whose energy is
+   constant, u >= thr) is the envelope's; phase 2 (est < u < thr) a prefix query a pair.
+   A task leaves phase 1 at the first end below its [thr], found by a binary search
+   among the ends and kept in a bucket per end. *)
+let sweep ~n ~est ~lct ~lst ~dur ~res ~free ~be ~bl ~by_est ~by_lct ~ef ~poll ~record
+    ~over =
+  let pos = buf 0 n and last = buf 1 n in
+  for p = 0 to n - 1 do
+    pos.(by_est.(p)) <- p
+  done;
   let p = ref (n - 1) in
   while !p >= 0 do
-    let s = inp.est.(by_est.(!p)) in
+    let s = est.(by_est.(!p)) in
     let q = ref !p in
-    while !q >= 0 && inp.est.(by_est.(!q)) = s do
+    while !q >= 0 && est.(by_est.(!q)) = s do
       last.(by_est.(!q)) <- !p;
       decr q
     done;
     p := !q
   done;
-  (by_est, pos, last)
-
-let by_lct inp =
-  let a = Array.init inp.n Fun.id in
-  Array.sort (fun x y -> compare inp.lct.(x) inp.lct.(y)) a;
-  a
-
-(* The overloads, in the scan's order: the ends upwards, and for an end whose least
-   slack is negative, the scan of that end, starts downwards. *)
-let overload_sweep inp ~by_est ~pos ~poll ~overload =
-  let n = inp.n in
-  let t = make_tree n in
-  for p = 0 to n - 1 do
-    leaf_off t p ~bl:(inp.b inp.est.(by_est.(p)))
+  (* the distinct ends, descending, and B there *)
+  let us = buf 2 n and ub = buf 3 n in
+  let nu = ref 0 in
+  for k = n - 1 downto 0 do
+    let i = by_lct.(k) in
+    if k = n - 1 || lct.(i) <> lct.(by_lct.(k + 1)) then (
+      us.(!nu) <- lct.(i);
+      ub.(!nu) <- bl.(i);
+      incr nu)
   done;
-  rebuild t;
-  let bl = by_lct inp in
-  let k = ref 0 in
-  while !k < n do
-    let wu = inp.lct.(bl.(!k)) in
-    while !k < n && inp.lct.(bl.(!k)) = wu do
-      let i = bl.(!k) in
-      let p = pos.(i) in
-      leaf_white t p ~bl:(inp.b inp.est.(i)) inp.free.(i);
-      up t ((t.size + p) / 2);
-      incr k
+  let nu = !nu in
+  let thr i = Int.max (est.(i) + dur.(i)) (est.(i) + 1) in
+  let head = buf 4 (nu + 1) and next = buf 5 n in
+  Array.fill head 0 (nu + 1) (-1);
+  if ef then
+    for i = 0 to n - 1 do
+      let t = thr i in
+      let lo = ref 0 and hi = ref nu in
+      while !lo < !hi do
+        let mid = (!lo + !hi) / 2 in
+        if us.(mid) >= t then lo := mid + 1 else hi := mid
+      done;
+      next.(i) <- head.(!lo);
+      head.(!lo) <- i
     done;
-    poll n;
-    if t.env.(1) > inp.b wu then (
-      incr n_rescan;
-      let e = ref 0 in
-      for k = n - 1 downto 0 do
-        let i = by_est.(k) in
-        let wl = inp.est.(i) in
-        if inp.lct.(i) <= wu then e := !e + inp.free.(i);
-        if (k = 0 || inp.est.(by_est.(k - 1)) <> wl) && wl < wu && !e > 0 then
-          if inp.b wu - inp.b wl - !e < 0 then overload wl wu
-      done)
-  done
-
-type state = White | Gray | Phase2 | Done
-
-(* The lower side of edge-finding: for each task, the latest end U at which it
-   qualifies, and the start of least slack; [record j l u]. *)
-let lower_sweep inp ~poll ~record =
-  let n = inp.n in
-  let by_est, pos, last = order inp in
-  let t = make_tree n in
-  let bl i = inp.b inp.est.(i) in
-  for p = 0 to n - 1 do
-    let i = by_est.(p) in
-    leaf_white t p ~bl:(bl i) inp.free.(i)
+  (* 0 white, 1 gray, 2 phase 2, 3 done *)
+  let state = buf 6 n in
+  Array.fill state 0 n 0;
+  let p2 = buf 7 n in
+  let np2 = ref 0 in
+  let size =
+    let s = ref 1 in
+    while !s < n do
+      s := 2 * !s
+    done;
+    !s
+  in
+  let nd = buf 8 (12 * size) in
+  for p = 0 to size - 1 do
+    if p < n then
+      let i = by_est.(p) in
+      white nd size p ~bl:be.(i) free.(i)
+    else set nd size p 0 neg neg neg neg neg
   done;
-  rebuild t;
-  let state = Array.make n White in
-  (* a gray task's energy is constant from [thr] up *)
-  let thr i = Int.max (inp.est.(i) + inp.dur.(i)) (inp.est.(i) + 1) in
-  let by_thr = Array.init n Fun.id in
-  Array.sort (fun a c -> compare (thr c) (thr a)) by_thr;
-  let q = ref 0 in
-  let bl_ = by_lct inp in
-  let k = ref (n - 1) in
-  let phase2 = ref [] in
-  let set_off i =
-    leaf_off t pos.(i) ~bl:(bl i);
-    up t ((t.size + pos.(i)) / 2)
+  for v = size - 1 downto 1 do
+    pull nd v
+  done;
+  let leave i =
+    off nd size pos.(i) ~bl:be.(i);
+    up nd ((size + pos.(i)) / 2)
   in
   let found i u =
-    state.(i) <- Done;
-    let _, leaf = prefix t last.(i) in
-    record i inp.est.(by_est.(leaf)) u
+    state.(i) <- 3;
+    let _, leaf = prefix nd size last.(i) in
+    record i est.(by_est.(leaf)) u
   in
-  while !k >= 0 do
-    let u = inp.lct.(bl_.(!k)) in
+  let k = ref (n - 1) in
+  for s = 0 to nu - 1 do
+    let u = us.(s) and bu = ub.(s) in
     poll n;
-    (* demote gray tasks whose energy is no longer constant *)
-    while !q < n && thr by_thr.(!q) > u do
-      let i = by_thr.(!q) in
-      if state.(i) = Gray then (
-        set_off i;
-        if inp.est.(i) < u then (
-          state.(i) <- Phase2;
-          phase2 := i :: !phase2)
-        else state.(i) <- Done);
-      incr q
+    (* gray tasks whose energy stops being constant here *)
+    let j = ref head.(s) in
+    while !j >= 0 do
+      let i = !j in
+      if state.(i) = 1 then (
+        leave i;
+        if est.(i) < u then (
+          state.(i) <- 2;
+          p2.(!np2) <- i;
+          incr np2)
+        else state.(i) <- 3);
+      j := next.(i)
     done;
-    (* phase 1: the gray tasks the envelope says qualify *)
-    while t.envl.(1) > inp.b u do
-      let p = find_env t 1 ~pos:true in
-      let i = by_est.(p) in
-      set_off i;
-      found i u
-    done;
-    (* phase 2: one prefix query a pair *)
-    phase2 :=
-      List.filter
-        (fun i ->
-          if state.(i) <> Phase2 then false
-          else if inp.est.(i) >= u then (
-            state.(i) <- Done;
-            false)
+    if nd.(8) > bu then over u bu;
+    if ef then (
+      (* phase 1 *)
+      while nd.(11) > bu do
+        let i = by_est.(find_env nd size 1 ~pos:true) in
+        leave i;
+        found i u
+      done;
+      (* phase 2, filtered in place *)
+      let m = ref 0 in
+      for x = 0 to !np2 - 1 do
+        let i = p2.(x) in
+        if state.(i) = 2 then
+          if est.(i) >= u then state.(i) <- 3
           else (
             incr n_pairs;
-            let w = inp.res.(i) * (Int.min u inp.lst.(i) - inp.est.(i)) in
-            let v, _ = prefix t last.(i) in
-            if v > neg && v + w > inp.b u then (
-              found i u;
-              false)
-            else true))
-        !phase2;
-    (* step to the next end down: the tasks of this end become gray *)
-    let k0 = !k in
-    while !k >= 0 && inp.lct.(bl_.(!k)) = u do
-      decr k
-    done;
-    if !k >= 0 then
-      let u' = inp.lct.(bl_.(!k)) in
-      for m = k0 downto !k + 1 do
-        let i = bl_.(m) in
-        if state.(i) = White then
-          if u' >= thr i then (
-            state.(i) <- Gray;
-            leaf_gray t pos.(i) ~bl:(bl i) inp.free.(i);
-            up t ((t.size + pos.(i)) / 2))
-          else (
-            set_off i;
-            if inp.est.(i) < u' then (
-              state.(i) <- Phase2;
-              phase2 := i :: !phase2)
-            else state.(i) <- Done)
-      done
+            let w = res.(i) * (Int.min u lst.(i) - est.(i)) in
+            let v, _ = prefix nd size last.(i) in
+            if v > neg && v + w > bu then found i u
+            else (
+              p2.(!m) <- i;
+              incr m))
+      done;
+      np2 := !m);
+    (* the tasks of this end leave Theta for the next end down *)
+    let u' = if s + 1 < nu then us.(s + 1) else min_int in
+    while !k >= 0 && lct.(by_lct.(!k)) = u do
+      let i = by_lct.(!k) in
+      decr k;
+      if s + 1 < nu then
+        if ef && u' >= thr i then (
+          state.(i) <- 1;
+          gray nd size pos.(i) ~bl:be.(i) free.(i);
+          up nd ((size + pos.(i)) / 2))
+        else (
+          leave i;
+          if ef && est.(i) < u' then (
+            state.(i) <- 2;
+            p2.(!np2) <- i;
+            incr np2)
+          else state.(i) <- 3)
+    done
   done
 
-(* t -> -t: a task [s, s + d) becomes [-s - d, -s), so est' = -lct, lct' = -est,
-   lst' = -ect, and B'(x) = -B(-x) keeps every slack. *)
-let mirror inp =
-  {
-    inp with
-    est = Array.map (fun x -> -x) inp.lct;
-    lct = Array.map (fun x -> -x) inp.est;
-    lst = Array.init inp.n (fun i -> -(inp.est.(i) + inp.dur.(i)));
-    b = (fun x -> -inp.b (-x));
-  }
+let sorted n key =
+  let a = Array.init n Fun.id in
+  Array.sort (fun x y -> Int.compare key.(x) key.(y)) a;
+  a
 
 let tree inp ~ef ~poll ~overload =
   let n = inp.n in
   let lower = Array.make n None and upper = Array.make n None in
   if n > 0 then (
-    let by_est, pos, _ = order inp in
-    overload_sweep inp ~by_est ~pos ~poll ~overload;
+    let est = inp.est and lct = inp.lct in
+    let be = buf 9 n and bl = buf 10 n in
+    for i = 0 to n - 1 do
+      be.(i) <- inp.b est.(i);
+      bl.(i) <- inp.b lct.(i)
+    done;
+    let by_est = sorted n est and by_lct = sorted n lct in
+    let overs = ref [] in
+    sweep ~n ~est ~lct ~lst:inp.lst ~dur:inp.dur ~res:inp.res ~free:inp.free ~be ~bl
+      ~by_est ~by_lct ~ef ~poll
+      ~record:(fun j l u -> lower.(j) <- Some { c_wl = l; c_wu = u; c_j = j })
+      ~over:(fun u bu -> overs := (u, bu) :: !overs);
+    (* the overloads in the scan's order: ends upwards, starts downwards *)
+    List.iter
+      (fun (wu, bu) ->
+        incr n_rescan;
+        let e = ref 0 in
+        for k = n - 1 downto 0 do
+          let i = by_est.(k) in
+          let wl = est.(i) in
+          if lct.(i) <= wu then e := !e + inp.free.(i);
+          if (k = 0 || est.(by_est.(k - 1)) <> wl) && wl < wu && !e > 0 then
+            if bu - be.(i) - !e < 0 then overload wl wu
+        done)
+      !overs;
     if ef then (
-      lower_sweep inp
-        ~poll:(fun _ -> ())
-        ~record:(fun j l u -> lower.(j) <- Some { c_wl = l; c_wu = u; c_j = j });
-      lower_sweep (mirror inp) ~poll ~record:(fun j l' u' ->
-          upper.(j) <- Some { c_wl = -u'; c_wu = -l'; c_j = j })));
+      (* the upper side: the lower side of the mirror t -> -t, where a task [s, s + d)
+         becomes [-s - d, -s): est' = -lct, lct' = -est, lst' = -ect, B'(x) = -B(-x) *)
+      let est' = buf 11 n
+      and lct' = buf 12 n
+      and lst' = buf 13 n in
+      let be' = buf 14 n
+      and bl' = buf 15 n
+      and by_est' = buf 16 n
+      and by_lct' = buf 17 n in
+      for i = 0 to n - 1 do
+        est'.(i) <- -lct.(i);
+        lct'.(i) <- -est.(i);
+        lst'.(i) <- -(est.(i) + inp.dur.(i));
+        be'.(i) <- -bl.(i);
+        bl'.(i) <- -be.(i);
+        by_est'.(i) <- by_lct.(n - 1 - i);
+        by_lct'.(i) <- by_est.(n - 1 - i)
+      done;
+      sweep ~n ~est:est' ~lct:lct' ~lst:lst' ~dur:inp.dur ~res:inp.res ~free:inp.free
+        ~be:be' ~bl:bl' ~by_est:by_est' ~by_lct:by_lct' ~ef:true ~poll
+        ~record:(fun j l' u' -> upper.(j) <- Some { c_wl = -u'; c_wu = -l'; c_j = j })
+        ~over:(fun _ _ -> ())));
   (lower, upper)
 
 (* ------------------------------------------------------------------ the entry *)
