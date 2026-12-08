@@ -866,6 +866,28 @@ section 1. Shares are inclusive, of the whole run.
 
 ## Handoff notes
 
+### 2026-12-08 morning (laptop-theta): the night runs' results
+
+- Fuzz, six lanes on main `4b8f8d72` (07 seeds 31-34, 06 seeds 35-36, about 7 h each, all finished): about 3.9 M
+  checks ok and NO proof rejected (the 27 Nov run had 121 PROOF-REJECTED in `configs`). Kept: 61 `bag-error`
+  (`bool_xor` refused), 61 MEMCAP, 26 FLATTEN-ERROR, 24 E2E-FAIL (13 a crash of the bridge script, `ValueError: not
+  enough values to unpack`; 11 "cake: no s line", cake_pb_cp gave no status: tooling, not a baguette proof), and 3
+  STATUS-MISMATCH. One is the value_precede s = t case of yesterday's note. The two others are ONE REAL WRONG
+  ANSWER, `07:/scratch/arthur/fuzz-night-20261207/seed33/incr-7/bad/33907_1857_STATUS-MISMATCH_{i,plain}`: an UNSAT
+  model that baguette answers OPT, because flattening with baguette's mznlib emits NO constraint and no
+  inconsistency warning. Minimal reproducer (07:`/tmp/incrbug/v.mzn`): `var -4..0: x2; var 0..1: x5; var bool: b1;
+  constraint b1 <-> (x5 >= x2); constraint b1 <-> (x5 in {-2,-1,1}); constraint x5 in {-3,0,3}; solve maximize x2;`.
+  Removing `set_in_reif` from mznlib/redefinitions.mzn (std's then applies) keeps the constraint; writing its body
+  with `b <-> forall/exists` instead of the direct `array_bool_and/or` call does NOT fix it; the same decomposition
+  written by hand in the model flattens correctly with both libraries; with `x5 in {-3,0,3}` FIRST, MiniZinc reports
+  the inconsistency. Not diagnosed further. Open for whoever takes it (no task row yet).
+- Orphans: the fuzz lane leaves `fzn-gecode` running when its harness times out (111 this morning, 15 from 27 Nov
+  yesterday): killed by PID, list in `fuzz-night-20261207/orphans-killed.pids` on each node. The lane should kill its
+  Gecode children (process group) at its timeout.
+- `/scratch/arthur/cdcl/dbg1` on 04 (1 600 runs, BAGUETTE_DEBUG=1, 600 s): no invariant violation, no tree <> scan,
+  81 proofs checked and all accepted; arms D (scan, tree checked each pass) and A (driven by auto) have the same 46
+  complete answers without proof. The "Fatal error" lines in stderr are the heap budget's message (exit 5).
+
 ### 2026-12-07 (laptop-theta, `wave182-theta`, D-0340, M25-gap-T3 continued): the cumulative detection by a Theta-tree, `auto` by default; MERGED, gate 201 recorded
 
 Gate 201 (`/scratch/arthur/gate201.status`, main `985a4a53`, binary `981b9bc8` against gate 199's `4b4df449`): make check
