@@ -6,7 +6,8 @@ build and its md5, the arms, `read_series.sh` for the tables), then
 `tools/compare/readme_table.py SERIES_DIR` writes the README's performance section from the same
 tables. Add the row here in the same commit as the regenerated README section. Since D-0281 the section opens
 with one comparison table per search against GCS and Chuffed (`--free-competitors`, `--fixed-competitors`); the
-command of its last regeneration is `/cluster/arthur/baguette-results/series6/readme/regen.sh` (D-0331; D-0310's is
+command of its last regeneration is `/cluster/arthur/baguette-results/series7/readme/regen.sh` (D-0335; D-0331's is
+`/cluster/arthur/baguette-results/series6/readme/regen.sh`, D-0310's is
 `/cluster/arthur/baguette-results/series5/readme/regen.sh`, D-0306's is
 `/cluster/arthur/baguette-results/series4/readme/regen.sh`, and
 the one before it, of D-0281, is `/cluster/arthur/baguette-results/readme/regen.sh`). A series without a
@@ -29,6 +30,7 @@ which search it is.
 
 | Date | Record | Commit | Binary | Differing settings | A (default, proof) | B (other search, proof) | C (default, `--no-proof`) | D (other search, `--no-proof`) |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-05 to 06 | D-0335, series7 | `997ad258` (main: D-0320 and D-0322 merged, lns3 with the walk and `ef` the defaults) | `bae58e4f` (**flambda**; the plain release build `bd7bf148` writes the same proofs on 10 test models) | D-0331's settings, fataepyc-04, ONE pool of 92 slots for 32 drivers (one per arm and edition), each edition longest first, `CHECK_STOPPED=0`, 28 big-proof slots; D-0331's flattened files (mznlib unchanged); written up by laptop-series7doc after agent-series7 stopped | free search, CDCL loop: 417 / 119 / 22 / 7 218 / 2 to 5 | not run | free search, CDCL loop: 482 / 128 / 14 / 8 004 / 1 to 4 (unverified) | not run |
 | 2026-12-05 | D-0331, series6 | `432647c` (main: the merge of D-0330 `df74db16` plus WORKLOG commits) | `0ecbf564` (**flambda**; the plain release build `584f8cc4` writes the same proofs on 10 test models, and the default writes `--cdcl`'s bytes on all 10) | D-0306's settings, fataepyc-04, 92 in all; arms A and C side by side, 32 drivers of 2 to 4 workers, one per arm and edition (A 55 workers, C 37), `CHECK_STOPPED=0`, 28 big-proof slots; D-0306's flattened files (mznlib unchanged); the free search is the CDCL loop (D-0330) | free search, CDCL loop: 398 / 116 / 20 / 7 236 / 2 to 5 | not run | free search, CDCL loop: 454 / 128 / 14 / 8 024 / 1 to 4 (unverified) | not run |
 | 2026-12-02 | D-0310, series5 | `0dec27a` (main, the merge of D-0308 plus a claim) | `363c9154` (**flambda**; the plain release build `8ec382be` writes the same proofs on 10 test models) | D-0306's settings, fataepyc-04, 92 in all; the proof arm ALONE, sixteen drivers of 5 or 6 workers, one edition each, `CHECK_STOPPED=0` in every edition; D-0306's flattened files (mznlib unchanged) | free search: 371 / 103 / 19 / 6 703 / 2 to 8 | not run | not run (D-0306's stands) | not run |
 | 2026-12-01 to 02 | D-0306, series4 | `9b600d7d` (main; the series commit `c3cba2be` adds harness options only) | `33fd8985` (**flambda**, D-0302; the plain release build `8d7b9b86` writes the same proofs on 10 test models) | D-0266's settings, fataepyc-04, 92 in all; arms A and C only; A's editions 2026 and 2025 with `CHECK_STOPPED=1`, the others 0; A run by several drivers (D-0306 section 3); flattened again (1 575, the same 25 fail); one checker memory death at 64 GB, on a stopped run | free search: 374 / 104 / 46 / 6 612 / 2 to 8 | not run | free search: 457 / 123 / 28 / 7 255 / 1 to 6 (unverified) | not run |
@@ -143,3 +145,5 @@ One or two places is noise, since in 2016 places 10 to 12 are 1.2 points apart. 
 Chuffed's and MiniZinc's versions mixed into the ratio, mostly easy instances behind it, and no timeout turned into an answer.
 
 D-0331 (2026-12-05, agent-series6), the same correction by `calibrate_ranks.py --arm=... --arm-trusted=...` (`/cluster/arthur/baguette-results/series6/tables/calibration.txt`): the free-category ranges become 3 to 11 with proof (3 to 10 raw) and 2 to 9 without (2 to 9 raw). The places lost are 2021 and 2022 with proof (10 to 11 each), 2024 and 2026 without (6 to 8, 8 to 9).
+
+D-0335 (2026-12-05 to 06, agent-series7), the same correction (`/cluster/arthur/baguette-results/series7/tables/calibration.txt`, era column): the free-category ranges stay 3 to 11 with proof and 2 to 9 without (the same raw). With proof 2011 gains a place (4 to 3) and 2021, 2023 and 2024 lose one each; without proof 2015 gains one (7 to 6) and 2023, 2024 and 2026 lose one each.
