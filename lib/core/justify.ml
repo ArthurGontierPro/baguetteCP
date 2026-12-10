@@ -1039,13 +1039,18 @@ let emit_weaken ctx lits =
    order -- the left fold is what the emitted text is, and a [Linear_term] with several
    cited explanations must land as the several [Term]s it replaced, not as one nested
    sum (M8-bits-encoding-T2; the determinism gate holds the text). *)
-let emit_summand ~emit ctx = function
-  | Explanation.Term (c, e) ->
+let emit_summand ?term ~emit ctx = function
+  | Explanation.Term (c, e) -> (
       if c < 1 then
         invalid_arg
           (Printf.sprintf "Justify.emit: Combine term coefficient must be >= 1, got %d" c);
-      let id = emit ctx e in
-      [ Pol.mul (Pol.id id) c ]
+      (* [term], when given, renders the operand itself ([emit_stating_flat], D-0344);
+         otherwise the operand is a line of its own, cited by id. *)
+      match term with
+      | Some f -> [ Pol.mul (f ctx e) c ]
+      | None ->
+          let id = emit ctx e in
+          [ Pol.mul (Pol.id id) c ])
   (* [Linear_term] in the ORDER arm (D-0132 section 2.4): the declared-range axiom chain
      when nothing is cited, one [Term] at |coeff| per cited explanation otherwise.
      Nothing is cited for a bound at its declared value, or for a bound resting on a
@@ -1160,7 +1165,7 @@ let combine_origin ctx n_summands divisor =
    [combine_line] builds the expression and the origin, with the operands emitted;
    [emit_combine] writes it. (The split served D-0158's share mode, which D-0172
    replaced by hash-consing.) *)
-let combine_line ~emit ctx c divisor =
+let combine_line ?term ~emit ctx c divisor =
   (* A [Weaken []] summand is a variable with NOTHING to weaken: declared on a single
      value (`var 7..7`), it has no order literal at all -- its whole contribution to the
      row is the constant the encoding already folded into the degree -- so
@@ -1188,7 +1193,7 @@ let combine_line ~emit ctx c divisor =
         n := !n + Explanation.summand_width s;
         List.iter
           (fun f -> expr := Some (match !expr with None -> f | Some a -> Pol.add a f))
-          (emit_summand ~emit ctx s)))
+          (emit_summand ?term ~emit ctx s)))
     c;
   let expr =
     match !expr with
@@ -1568,6 +1573,48 @@ let emit_stating ctx ~(claim : Opb.constr) (e : Explanation.t) : Writer.cid =
         emit ctx e
   in
   (* Under `--no-proof`: nothing stated and nothing forced; see [emit]. *)
+  if Writer.is_null ctx.writer then Writer.fresh ctx.writer ~origin:"no-proof: stated"
+  else go e
+
+(* A STATED DERIVATION AS ONE `pol` (D-0344), for the learned rows of the single PB
+   analysis (lib/core/pb_analysis.ml [introduce], under BAGUETTE_PB_ONLY). [emit_stating]
+   writes each [Combine] node of a derivation as a line of its own and cites it by id: a
+   learned row of k steps is k nested sums plus one reduced reason per step, each a
+   constraint in the checker's database. Written at level 0 and remembered by the
+   hash-consing table ([memoized]), none of them is ever deleted before the proof's end,
+   although nothing cites them once the row is stated. D-0344 section 4 measured what that
+   costs: on 2016 maximum-dag 25_04 the checker's time per byte grows along the proof
+   (0.2 s for the first 5 % of the file, 35 s for the last), 28 578 such lines live at its
+   end, every `rup` after them propagating over them, where the proof of the loop with
+   clauses checks in 17 s.
+
+   Here every [Combine] and [Deferred] node of the derivation is rendered INSIDE the one
+   expression ([inline_pol]: a [Term (c, e)] over such a node is the node's own
+   expression times [c], reverse Polish nests as the tree does), so the row is one `pol`,
+   its `ia` and the `pol`'s deletion ([Writer.pol_concluding_lazy]), and nothing else
+   stays. Every other node (a model row, a clause, a [Linear], a [Cut]) is cited by id
+   exactly as [emit] cites it. Sound for the same reason the chain is: VeriPB evaluates a
+   `pol` operation by operation, normalising after each, so the nested expression
+   computes what the chain of lines computed, step for step, and the `ia` checks the
+   claim against it as before. What it gives up is the sharing of an identical
+   sub-derivation between two learned rows through the hash-consing table, which costs
+   bytes, not checks. *)
+let rec inline_pol ctx (e : Explanation.t) : Pol.t =
+  match e with
+  | Explanation.Deferred _ -> inline_pol ctx (Explanation.force e)
+  | Explanation.Combine { divisor; _ } ->
+      fst (combine_line ~term:inline_pol ~emit ctx e divisor)
+  | _ -> Pol.id (emit ctx e)
+
+let emit_stating_flat ctx ~(claim : Opb.constr) (e : Explanation.t) : Writer.cid =
+  let rec go (e : Explanation.t) =
+    match e with
+    | Explanation.Deferred _ -> go (Explanation.force e)
+    | Explanation.Combine { divisor; _ } ->
+        let expr, origin = combine_line ~term:inline_pol ~emit ctx e divisor in
+        pol_stating ctx ~claim:(Some claim) ~origin expr
+    | _ -> emit_stating ctx ~claim e
+  in
   if Writer.is_null ctx.writer then Writer.fresh ctx.writer ~origin:"no-proof: stated"
   else go e
 

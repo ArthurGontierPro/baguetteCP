@@ -3648,10 +3648,23 @@ let bits_of_ctx (ctx : Justify.ctx) : Ladder.bits =
 
    I-X2: the id handed back is an id the caller must delete (lib/core/retention.ml does).
    Nothing else will, because no backjump's deletions reach level 0. *)
-let introduce ctx (t : t) : Writer.cid =
+let introduce ?(flat = false) ctx (t : t) : Writer.cid =
   timed ph_introduce (fun () ->
       Justify.with_level ctx 0 (fun () ->
-          Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation))
+          if flat then
+            Justify.emit_stating_flat ctx ~claim:(Learned.to_opb t.row) t.derivation
+          else Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation))
+
+(* D-0344: the single PB analysis's rows are stated as ONE `pol` each
+   ([Justify.emit_stating_flat], whose header has the measurement), which is what
+   [Search.pb_analyse_and_record] asks under BAGUETTE_PB_ONLY; BAGUETTE_PB_PROOF=steps
+   writes them a line per step, as before, for the measurement. The rows learned beside
+   the clause (the default search) keep [emit_stating]. *)
+let flat_setting =
+  match Sys.getenv_opt "BAGUETTE_PB_PROOF" with
+  | None | Some ("" | "flat") -> true
+  | Some "steps" -> false
+  | Some v -> bad_switch "BAGUETTE_PB_PROOF" v
 
 let to_string (t : t) =
   Printf.sprintf "[%s/%s] %s | %d step(s), pivots %s | cites %s" t.criterion_name

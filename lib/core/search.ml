@@ -3223,7 +3223,11 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
             List.for_all
               (fun id -> id >= 0)
               (Pb_analysis.cited_ids t.Pb_analysis.derivation));
-        let cid = Pb_analysis.introduce ctx t in
+        let cid =
+          Pb_analysis.introduce
+            ~flat:(cfg.pb_only && cfg.cdcl && Pb_analysis.flat_setting)
+            ctx t
+        in
         stats.n_pb_learned <- stats.n_pb_learned + 1;
         stats.n_pb_steps <- stats.n_pb_steps + t.Pb_analysis.steps;
         let converts = Learned.to_linear_row t.Pb_analysis.row ~decl <> None in
