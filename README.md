@@ -23,7 +23,7 @@ Written in OCaml 5, single-threaded, deterministic.
 | Global constraints, through `mznlib` | `bin_packing`, `bin_packing_capa` and `bin_packing_load` (one linear row per bin), `diffn` and `diffn_nonstrict` (pairwise rows plus two `cumulative` relaxations). The capacity rows of the two relaxations are rows of the model, so the proof uses them without deriving them (D-0213). `nvalue`, the reified `all_equal`, `alldifferent_except` and `all_different(xs, S)` (D-0233), `lex_less` and `lex_lesseq` over integers and Booleans, hence `lex_greater`, `lex_chain_*` and `lex2` (D-0239) |
 | Learning | 1UIP clause learning, the clause minimised over the order ladder (MiniSat's removal of root-level and re-derivable literals exists behind `BAGUETTE_MINIMISE` and is off by default, D-0241), and pseudo-Boolean conflict analysis (linear combination plus division or rounding), with a swappable retention policy for the learned database |
 | Explanations | each pruning carries a declarative reason (an `Explanation` value), turned into `pol` or `rup` steps only when the proof needs them. Reasons are hash-consed so shared sub-proofs are written once |
-| Search | free search by default since D-0261 (the activity order alternating with the model's annotation at each Luby restart, phase saving). The fixed search, the annotation alone (first-fail, smallest value when there is none) with no restarts, with `--fixed-search`. In an optimisation the free search is guided by the incumbent since D-0312: its value is tried first, and neighbourhoods around it are searched between restarts once the free search stops improving (`BAGUETTE_OPT=lns3` with `BAGUETTE_LNS_REPLACE=on` since D-0320, `lns2` of D-0307 before), and `BAGUETTE_OPT=off` removes the guide. A conflict-driven search, where the learned clause decides the backjump, is available with `--cdcl` (or `BAGUETTE_CDCL=1`) and off by default (D-0219) |
+| Search | free search by default since D-0261 (the activity order alternating with the model's annotation at each Luby restart, phase saving). The fixed search, the annotation alone (first-fail, smallest value when there is none) with no restarts, with `--fixed-search`. In an optimisation the free search is guided by the incumbent since D-0312: its value is tried first, and neighbourhoods around it are searched between restarts once the free search stops improving (`BAGUETTE_OPT=lns3` with `BAGUETTE_LNS_REPLACE=on` since D-0320, `lns2` of D-0307 before), and `BAGUETTE_OPT=off` removes the guide. After a conflict the free search jumps back to the level where the learned clause asserts a literal (the CDCL loop, the default since D-0330); `--no-cdcl` gives the depth-first search that goes back one level, and `--fixed-search` keeps it unless `--cdcl` is given |
 | Without proof | `--no-proof` runs the same search without writing a proof, as a measurement tool. Its answers are unverified |
 | Limits | `--time-limit`, `--max-heap-mb` (a clean refusal before memory runs out), caps on encoding size |
 | Symmetries | `tools/symmetry/` finds model symmetries with dejavu, outside the solver (`make sym`) |
@@ -270,11 +270,13 @@ and UNSAT answers against 339), but not on every model, because a good annotatio
 of optimality under it. In that series 41 instances end optimal under `--fixed-search` and at the
 time limit under the default, and 82 the other way round. Both write a proof the checker verifies.
 
-`--cdcl` replaces the default depth-first search with the CDCL loop of lazy clause
-generation: after a conflict, the learned clause sends the search back to the level where it
-asserts a literal and propagates there, and no branch nogood is written. It is off by default
-(D-0219). With it, `--chrono T` goes back a single level whenever the jump would skip more
-than T levels (chronological backtracking, D-0224).
+The free search runs the CDCL loop of lazy clause generation by default since D-0330 (it was
+`--cdcl`, off, from D-0219): after a conflict, the learned clause sends the search back to the
+level where it asserts a literal and propagates there, and no branch nogood is written.
+`--no-cdcl` gives the depth-first search that goes back one level, and the fixed search keeps
+that depth-first search unless `--cdcl` is given. `--chrono T` goes back a single level
+whenever the jump would skip more than T levels (chronological backtracking, D-0224); it is
+off, and the user rejected a threshold on the jump (2026-12-04).
 
 An `all_different` is stated in the `.opb` by one clause per pair of variables and shared
 value while that table has at most 16 000 000 rows, and by one at-most-one row per value above
