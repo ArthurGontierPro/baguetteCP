@@ -47772,8 +47772,8 @@ What the fix did, against D-0338 (both without proof unless said):
   411 and 405 instances; D-0338 2.25 and 1.68). The losses that remain are that cost: costas 15 and 16, solbat
   13_13_5_3, mapping mesh3x3, hrc, harmony and the two qr72 bags need fewer conflicts than `L` and do not finish
   (H_qr72_bag_def 15 643 conflicts at the stop in the probe, `L` 88 716 in 86 s). The fix moves none of them: the
-  qr72 rows are over Booleans, where the ladder reading changes nothing (0 ladder stops on the codes), and 95 % of their
-  rows say more than a clause.
+  qr72 rows are over Booleans, where the ladder reading changes nothing (no ladder stop on either qr72 bag, at most 32
+  on any of the 22 codes), and 94 and 95 % of their rows say more than a clause.
 - The codes the other way, as in D-0338: `P` answers X2_q48_fix_orbit_e1 (168 s, verified in 269 s) and
   X2_q48w4_orbit_e1 (98 s, verified in 149 s), which `L` and `Lb` do not answer in 300 s in either mode; H_o7k2_bag_def
   in 3 s against 26 s.
