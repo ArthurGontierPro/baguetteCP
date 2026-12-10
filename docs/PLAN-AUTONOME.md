@@ -197,6 +197,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   PID in leader.pid, run PIDs in pids): the 7 ledger losses --no-cdcl recovers, binary base-49340803 (md5 b9fbad78),
   arms def / keep (BAGUETTE_RETENTION=keep_all) / minrec (BAGUETTE_MINIMISE=rec) / both, 300 s, no proof, 28 runs on
   fataepyc-06. Read it against bisect-49340803's def and nocdcl.
+- 2026-12-10 13:05 nogood-test done (one run each, same binary). soccer: default none in 300 s (37 676 of 44 587
+  learned evicted), keep_all solution in 24 s, minimise rec 96 s, both 245 s. test-scheduling: rec optimum in 73 s
+  (default 19 solutions, no optimum). network: rec optimum at 298.7 s. mario 1 and 2: 24 to 30 conflicts in 300 s in
+  every arm. skill-allocation and is: unchanged. Launched agent-nogoods (D-0343, wave185-nogoods, fataepyc-04): the
+  400 held-out instances, both modes, arms L, Lb, K (keep_all), M (rec), KM, D-0338's rule. A default change waits for
+  D-0341's merge (bin/main.ml and learn.ml are agent-pbclause's).
 
 ## Reserved numbers
 
