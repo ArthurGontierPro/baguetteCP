@@ -224,6 +224,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   propagation for rows watched over most of their terms and a dense working row (D-0344 s7 items 1, 2), then P's
   campaign on the head. Left for later: the default's PB rows beside the clause still write a line a step (D-0344 s7
   item 5), one `pol` there changes the default's proof bytes. agent-seed's campaign at 3 794 / 4 000.
+- 2026-12-10 21:30 agent-seed done (D-0345): BAGUETTE_SEED (activity's last tie-break, the LNS seed; unset
+  byte-identical); three seeds give net -7 / -4 / 0 without proof and -7 / -2 / 0 with; floor nb 7, m 0.121 / 0.126;
+  re-read, rec and keep_all fail in both modes, defaults stay. Merged 7fd26b84, gate 208 after 207. agent-pbcost3 is
+  told by its brief to add the seed arms to its campaign since D-0345 is on main.
 
 ## Reserved numbers
 

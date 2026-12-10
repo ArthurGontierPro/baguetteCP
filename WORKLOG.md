@@ -1093,7 +1093,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 20 h 50)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 21 h 30)
 
 Ce qui est fait.
 
@@ -1252,13 +1252,18 @@ Ce qui reste.
   nettes, de meilleures solutions sur 60 % des optimisations non finies, 12 % plus rapide) et manque la règle avec
   preuve de deux réponses (4 nettes perdues). Les deux défauts restent donc. Sur ces 4 réponses, 7 des 12 pertes sont
   des casse-tête (costas, pentominoes, seat-moving, mapping) que perd tout changement du chemin de la recherche.
-- Ce constat touche la règle elle-même (record D-0345, en cours depuis le 2026-12-10 au soir). Le bruit de mesure de la
-  règle vient d'une seconde exécution du réglage par défaut, et la recherche est déterministe. Il ne mesure donc que le
-  bruit de chronométrage, et tout changement qui modifie le chemin de la recherche paie d'abord ces casse-tête. J'ai
-  décidé de mesurer ce bruit de chemin. Un agent ajoute une graine qui change seulement l'ordre entre variables à
-  égalité (sans graine, tout reste identique octet pour octet), mesure trois graines sur les 400 instances, propose la
-  règle avec ce bruit, et relit le résultat de la minimisation avec elle, en disant clairement que la règle a changé
-  après ce résultat.
+- Ce constat touche la règle elle-même (record D-0345, fusionné le 2026-12-10 au soir). Le bruit de mesure de la règle
+  venait d'une seconde exécution du réglage par défaut. Comme la recherche est déterministe, il ne mesurait que le
+  bruit de chronométrage. Une graine change maintenant l'ordre entre variables à égalité de score et de taille de
+  domaine, ainsi que le générateur des voisinages du guide d'optimisation. Sans graine, tout reste identique octet pour
+  octet. Sur les 400 instances, trois graines changent le nombre de conflits de presque toutes les instances résolues,
+  et chacune gagne et perd des réponses (de +7/-14 à +10/-10 sans preuve). Le bruit dû au chemin de la recherche vaut
+  donc 7 réponses dans chaque mode, contre 1 pour le chronométrage seul. La nouvelle règle demande à un changement de
+  gagner au moins 8 réponses nettes, ou de faire mieux que le défaut sur au moins 62 % des instances comparées sans
+  perdre plus de 7 réponses nettes. Chaque campagne fera tourner les trois graines à côté du défaut. Relues avec cette
+  règle, la minimisation et la durée de vie des nogoods échouent dans les deux modes, et les défauts ne changent pas.
+  La règle a été changée après le résultat de la minimisation, et le record le dit. La suite proposée est de faire
+  tourner chaque candidat sous les mêmes graines et de comparer les moyennes, ce qui réduirait ce bruit.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
