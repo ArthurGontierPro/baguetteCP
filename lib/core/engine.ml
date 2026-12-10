@@ -469,10 +469,15 @@ type t = {
           ask of its entries in [kd_ids]; [||] for every other instance. *)
   mutable kc_pos : int array array;
   mutable kc_var : int array array;
+  mutable kc_fail : (int -> unit) array;
+  mutable kc_full : (unit -> unit) array;
       (** id -> for a keyed instance (D-0344, its watch set by delta): [kc_pos.(id).(2 c)]
           and [.(2 c + 1)] where cell [c]'s lower and upper slot entries sit in [kd_ids]
           ([-1]: not watched), and [kc_var.(id).(c)] the cell's variable
-          ([Propagator.watch_cells]'s [wc_var]); [||] for every other instance. *)
+          ([Propagator.watch_cells]'s [wc_var]); [||] for every other instance.
+          [kc_fail.(id)] and [kc_full.(id)]: its [wc_fail] and [wc_full], called on each keyed
+          ask answered yes and on each run made without an ask; [ignore] before its first
+          run and for every other instance. *)
   mutable keyed : Bytes.t;
       (** id -> packed with [inst_watch_keys]: its slots sit in [kd_ids], not [dyn_ids],
           and [ks_pos] gives its positions there. Grown by [add] like [removed]. *)
@@ -1149,6 +1154,8 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
     t.kc_var.(id) <- var);
   t.ks_hi.(id) <- hi;
   t.ks_lo.(id) <- lo;
+  t.kc_fail.(id) <- wc.Propagator.wc_fail;
+  t.kc_full.(id) <- wc.Propagator.wc_full;
   let pos = t.kc_pos.(id) in
   wc.Propagator.wc_take (fun c ->
       let x = Array.unsafe_get var c in
@@ -1362,6 +1369,8 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       ks_lo = Array.make (Array.length triggers) [||];
       kc_pos = Array.make (Array.length triggers) [||];
       kc_var = Array.make (Array.length triggers) [||];
+      kc_fail = Array.make (Array.length triggers) ignore;
+      kc_full = Array.make (Array.length triggers) ignore;
       keyed = Flags.make (Array.length triggers);
       kd_ids = [||];
       kd_cell = [||];
@@ -1559,7 +1568,9 @@ let remove t id =
        if pos.((2 * c) + 1) >= 0 then kd_remove t ((3 * var.(c)) + 2) pos.((2 * c) + 1)
      done;
      t.kc_pos.(id) <- [||];
-     t.kc_var.(id) <- [||])
+     t.kc_var.(id) <- [||];
+     t.kc_fail.(id) <- ignore;
+     t.kc_full.(id) <- ignore)
    else Array.iteri (fun k s -> dyn_remove t s kp.(k)) ks;
    t.ks_slots.(id) <- [||];
    t.ks_pos.(id) <- [||];
@@ -1652,6 +1663,8 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.ks_lo <- room t.ks_lo id [||];
   t.kc_pos <- room t.kc_pos id [||];
   t.kc_var <- room t.kc_var id [||];
+  t.kc_fail <- room t.kc_fail id ignore;
+  t.kc_full <- room t.kc_full id ignore;
   t.keyed <- Flags.room t.keyed id;
   Flags.set t.keyed id (Option.is_some inst.Propagator.inst_watch_keys);
   t.dirty <- room t.dirty id false;
@@ -2026,6 +2039,7 @@ let watchers_of_new_entries ?self t store ~since =
         let id = Array.unsafe_get ids j in
         if keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
         then (
+          (Array.unsafe_get t.kc_fail id) (Array.unsafe_get cells j);
           dl.(!dn) <- id;
           incr dn)
       done)
@@ -2402,7 +2416,10 @@ let mark_dirty t id =
    still be marked: [remove] takes an id out of every wake list and out of the resting
    levels, but not out of [newborns] and [births], which only a fixpoint rewrites. The
    wake and seed paths keep the plain [mark_dirty], with no test added to them. *)
-let mark_born t id = if not (Flags.get t.removed id) then mark_dirty t id
+let mark_born t id =
+  if not (Flags.get t.removed id) then (
+    t.kc_full.(id) ();
+    mark_dirty t id)
 
 let seed_dirty t store ~since ~epoch =
   let n = t.count in
@@ -2433,11 +2450,15 @@ let seed_dirty t store ~since ~epoch =
       for j = 0 to nk - 1 do
         let id = ids.(j) in
         if id >= 0 && id < n && wakes_id t id ~bound then (
-          if t.born.(id) > epoch then mark_dirty t id
+          if t.born.(id) > epoch then (
+            t.kc_full.(id) ();
+            mark_dirty t id)
           else
             let yes = key_fails t d id cells.(j) in
             if Debug.enabled then check_key t store id v yes;
-            if yes then mark_dirty t id
+            if yes then (
+              t.kc_fail.(id) cells.(j);
+              mark_dirty t id)
             else (
               t.ctr.c_advised <- t.ctr.c_advised + 1;
               if Debug.enabled then t.declined <- (id, v) :: t.declined))
@@ -2551,8 +2572,12 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           -1
     in
     if since_epoch < 0 then (
-      (* Every slot: an ascending array is already a min-heap. *)
+      (* Every slot: an ascending array is already a min-heap. A keyed instance runs
+         without its failures named (D-0344). *)
       Array.fill dirty 0 n true;
+      for id = 0 to n - 1 do
+        t.kc_full.(id) ()
+      done;
       for id = 0 to n - 1 do
         t.heap.(id) <- id
       done;

@@ -1986,6 +1986,10 @@ type wstate = {
       (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose requirement a choice may have
           changed since the engine last took them ([take_touched]), [wnt] of them *)
   mutable wnt : int;  (** their number, [-1] for every cell *)
+  mutable wfail : int array;
+      (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose key the engine found failed since
+          the row's last run ([Propagator.watch_cells]'s [wc_fail]), [wnf] of them *)
+  mutable wnf : int;  (** their number, [-1] when the failures are not all named *)
   mutable wdelta : bool;
       (** packed with its keys ([watch_keys]): the engine follows its set by delta, so
           [wslots] is not kept and the choices touch cells *)
@@ -2079,6 +2083,8 @@ let watch_of row =
     wmx = 0;
     wtouch = [||];
     wnt = -1;
+    wfail = [||];
+    wnf = -1;
     wdelta = false;
   }
 
@@ -2296,6 +2302,28 @@ let touch s j =
 
 let touch_all s = s.wnt <- -1
 
+(* THE FAILURES NAMED BY THE ENGINE (D-0344): a keyed ask answered yes names the cell whose
+   requirement failed ([report_fail]); a run the engine makes without an ask says the
+   failures are not all named ([report_full]). A run of an (a) choice then rereads only the
+   named cells' requirements ([choose_a]'s [fails]) where it reread every kept requirement:
+   the others held at the end of the last run (every run ends on a choice that read them
+   all, or on (a) itself) and nothing asked falsified them. An empty list is read as "not
+   named" (a run nothing asked for). BAGUETTE_DEBUG checks after such a run that every kept
+   requirement holds. *)
+let report_fail s c =
+  let n = s.wnf in
+  if n >= 0 then
+    if n >= Array.length s.wix.wvar then s.wnf <- -1
+    else (
+      if n >= Array.length s.wfail then (
+        let b = Array.make (Int.max 8 (2 * n)) 0 in
+        Array.blit s.wfail 0 b 0 n;
+        s.wfail <- b);
+      Array.unsafe_set s.wfail n c;
+      s.wnf <- n + 1)
+
+let report_full s = s.wnf <- -1
+
 let take_touched s f =
   let n = s.wnt in
   if n < 0 then
@@ -2330,7 +2358,7 @@ let set_vars s vars = if s.wdelta then s.wvars <- vars else set_slots s vars
 
 (* THE CHOICE (the section above), (a): [true] when it reached the condition. When it did
    not, the requirements are half made and [choose_b] must follow before any ask. *)
-let choose_a s store =
+let choose_a ?(fails = -1) s store =
   let t = s.wrow and w = s.wix in
   let nv = Array.length w.wvar and c = w.wcum and kv = t.kv and wt = w.wterm in
   let degree = t.degree in
@@ -2354,23 +2382,55 @@ let choose_a s store =
       if a = !mx then lost_max := true;
       dropped := true
     in
-    for i = 0 to Array.length old - 1 do
-      let j = Array.unsafe_get old i in
-      let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
-      if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
-        drop s.ap.(j);
-        s.ap.(j) <- 0;
-        s.kp.(j) <- min_int;
-        touch s j);
-      if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
-        drop s.an.(j);
-        s.an.(j) <- 0;
-        s.kn.(j) <- max_int;
-        touch s j);
-      if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
-        wbuf_add !nk j;
-        incr nk)
-    done;
+    (* Rereading a requirement is written out twice, in the loop over every kept one and in
+       the loop over the named failures, rather than called: a closure here costs the run
+       2 to 4 % (its captured counters go to the heap). *)
+    if fails < 0 then
+      for i = 0 to Array.length old - 1 do
+        let j = Array.unsafe_get old i in
+        let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+        if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
+          drop s.ap.(j);
+          s.ap.(j) <- 0;
+          s.kp.(j) <- min_int;
+          touch s j);
+        if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
+          drop s.an.(j);
+          s.an.(j) <- 0;
+          s.kn.(j) <- max_int;
+          touch s j);
+        if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
+          wbuf_add !nk j;
+          incr nk)
+      done
+    else (
+      for k = 0 to fails - 1 do
+        let j = Array.unsafe_get s.wfail k in
+        let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+        if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
+          drop s.ap.(j);
+          s.ap.(j) <- 0;
+          s.kp.(j) <- min_int;
+          touch s j);
+        if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
+          drop s.an.(j);
+          s.an.(j) <- 0;
+          s.kn.(j) <- max_int;
+          touch s j)
+      done;
+      Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
+          Array.for_all
+            (fun j ->
+              let d = Store.get store (Var.of_int w.wvar.(j)) in
+              (s.kp.(j) = min_int || d.Domain.hi >= s.kp.(j))
+              && (s.kn.(j) = max_int || d.Domain.lo < s.kn.(j)))
+            old);
+      for i = 0 to Array.length old - 1 do
+        let j = Array.unsafe_get old i in
+        if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
+          wbuf_add !nk j;
+          incr nk)
+      done);
     (* the largest again, over the kept ones, when a requirement of that amount went *)
     if !lost_max then (
       mx := 0;
@@ -2623,7 +2683,10 @@ module Learned_pb_watch = struct
   let vars s = vars s.wrow
 
   let propagate s store =
-    if s.wcase = 1 && choose_a s store then (
+    (* the failures named since the last run, consumed by this run (D-0344) *)
+    let fails = if s.wnf > 0 then s.wnf else -1 in
+    s.wnf <- 0;
+    if s.wcase = 1 && choose_a ~fails s store then (
       Debug.check "D-0333: a row whose requirements meet the condition is idle" (fun () ->
           let t = s.wrow in
           let slack = snapshot store t (layout t) in
@@ -2673,4 +2736,6 @@ let watch_keys s =
       wc_lo = s.kn;
       wc_var = s.wix.wvar;
       wc_take = take_touched s;
+      wc_fail = report_fail s;
+      wc_full = (fun () -> report_full s);
     }
