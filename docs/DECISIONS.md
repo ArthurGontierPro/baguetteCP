@@ -48579,3 +48579,27 @@ If `P` passes: the default change in its own commit (`BAGUETTE_PB_ONLY` on under
 `rowclause` and the keyed wake, `BAGUETTE_PB_ONLY=off` the switch back), the diff lane re-recorded in a separate commit;
 the orchestrator gates and merges. Revert: the default commit alone. If `P` fails, nothing changes and section 6 says
 by how much and where, by instance family.
+
+### 5b. After the launch: the keyed watch set followed by delta (change 5, commit `7566da9a`, NOT in the campaign's binary)
+
+Written while the campaign of section 5 runs on `main-C2`; it changes no search, so it decides nothing in the rule and is
+measured at fixed budgets only. Section 7 item 1's measurement (made before it) found the group watch's requirements to
+be most of the row and 85 to 94 % of its runs changing the set, each change rebuilding the slot array and the engine
+merging the whole set. Under BAGUETTE_PB_WAKE=keyed a row's choices now mark the cells whose `kp` or `kn` they write
+([Pb.touch]; the (b) and whole choices mark every cell), and the engine brings its keyed index to those cells alone after
+the run ([Engine.sync_keyed]: a cell's upper slot is watched iff `kp` holds a threshold, its lower one iff `kn` does, each
+entry added or removed in O(1) through positions kept by cell, [kc_pos]); `wslots` is no longer built for a keyed row
+([Pb.watch_slots] computes it for test/unit/test_pb.ml). The entries of a slot are a set for every reader (the walk sorts
+the woken ids, the seed marks a heap), so the wakes are the same.
+
+Binary `main-6` (md5 `a36e4fb6`, the code of `7566da9a`) against `main-C2`, section 2's budgets, `BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=keyed BAGUETTE_PB_CLAUSE=rowclause`: H_qr72_bag_def 0.749 (20.1 to 15.1 M instructions a conflict),
+hrc 0.814 (141.2 to 114.9), solbat 0.860 (69.5 to 59.8), costas 16 1.005 (its rows sit in the (b) choice, which marks
+every cell), pentominoes, sudoku and mesh2x2 1.000 to 1.001; stdout and counters equal on all seven, and with proof the
+proof md5 too (0.875 to 1.002). The default search byte-identical (`L` on all seven with and without proof, stdout,
+counters and proof md5). `BAGUETTE_PB_WAKE=watch`, which keeps [set_slots], takes the same search at 1.000 to 1.028 of its
+instructions (the marking's tests). `dune runtest --force`: exit 0 (the D-0342 engine test comparing the keyed and the
+plain watch sets over 400 random searches included); the free model lane under `P` with BAGUETTE_DEBUG=1: 318 of 318.
+
+After it, at qr72's budget, the row's propagation is 39 % of `P` (the choice's own loops, `Pb.choose_a`, 17 %), the
+engine's delta 5.5 %; on hrc 24 % and 1.1 %.
