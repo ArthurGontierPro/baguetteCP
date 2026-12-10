@@ -47730,3 +47730,119 @@ Three levers, from section 1, with their measured size. Two of them do not limit
 
 Not explained by any of the three: skill-allocation 1m_2, which no variant of the loop proves and `dfs` proves in 378
 conflicts.
+
+## D-0343  [AUTONOME] M19-config-T6 continued: learned-clause retention (`tiered`) and minimisation (`off`), both chosen under `dfs`, measured again on the CDCL loop, on the 400 held-out instances with and without proof. The rule is written before the runs
+
+**Status**: IN PROGRESS (agent-nogoods, branch `wave185-nogoods`, 2026-12-10). Sections 1 to 3 were committed before
+any run of the campaign.
+
+### 1. Context: two defaults chosen under a search that is no longer the default
+
+Since D-0330 the free search runs the CDCL loop. After a conflict it jumps back to the learned clause's asserting
+level, and the learned clauses steer the re-descent. Before, `dfs` went back one level (D-0219). Two defaults decide
+which nogoods the loop keeps and how strong they are, and neither was measured on it.
+
+- **Retention `tiered`** (`Retention.default`: three LBD tiers on Glucose's schedule, D-0139's parameters `core<=2,
+  mid<=6, first=2000, inc=300, mid_every=10000`). D-0226 section 5 chose it against `keep_all`. Where that was
+  measured: D-0226's branch binary with D-0221's driver and sets (the tuning set at 300 s and 42 heap-refusal cases at
+  1 200 s), WITH proof, under the FIXED search (the annotation's order and `dfs`, the default configuration then; the
+  free search became the default with D-0261). Verified answers went from 20 to 25 on the tuning set, which D-0226
+  itself read as inside the spread of its guard arms (21 to 22), so "not worse, and lighter". The argument was
+  memory: the peak RSS of a run that times out fell to 0.67 times `keep_all`'s.
+- **Minimisation `off`** (`Learn.default_minimisation`). D-0241 built `root`, `local` and `rec` (MiniSat's recursive
+  minimisation over order literals) and kept `off`. Measured on the tuning set at 300 s under the fixed search (before
+  D-0261), `rec` cut the learned width by 27 % and gained 3 complete answers, with a score 0.010 to 0.015 below `off`
+  (noise 0.03). D-0301 measured `rec` again on the 400 held-out instances (release binary `cdb9129b` of main
+  `87cf2574`, 2026-12-01, fataepyc-06, 40 runs at once) under the FREE search with `dfs` (restarts, phase saving,
+  activity, lns3, before D-0330's loop). It found net +4 without proof and +3 with proof (floors 0 and 1), share 0.509
+  and 0.473, time ratio 0.979 [0.813, 1.175] and 0.931 [0.814, 1.081]. It failed D-0301's rule on the time point
+  alone, which asked for a ratio below 0.97 with an interval ending below 1.
+
+Why both are stale. Under `dfs` a learned clause barely steered the search (CLAUDE.md, "A number holds in the context
+it was measured in", first case), so whether it was kept or shortened moved little. On the loop the learned clause
+decides how far the search jumps, and a clause that is deleted leaves the re-descent free to enter its region again. A
+minimised clause has fewer literals, so its asserting level is lower or equal and the jump is at least as long. None of
+the three measurements above was taken under the loop.
+
+### 2. The pilot (motivating instances, not evidence for a default)
+
+The orchestrator ran it on 2026-12-10, one run each, with binary `/scratch/arthur/gap/runs/base-49340803/bin/main.exe`
+(md5 `b9fbad78`), 300 s, no proof, on fataepyc-06 at load about 40 (outputs `/scratch/arthur/nogood-test/out`, script
+`run.sh` there; the default and `--no-cdcl` of the same binary in `/scratch/arthur/bisect-gap/out`). The instances
+are the seven losses of the gap ledger (bench/gap/LEDGER.md, "Baseline on the CDCL loop") that `--no-cdcl` recovers.
+They were chosen because the loop loses them, so a gain on them says nothing about the 400.
+
+| instance | default (loop, `tiered`, `off`) | `keep_all` | `rec` | both | `--no-cdcl` |
+|---|---|---|---|---|---|
+| soccer-computational xIGData_24_16_14_2 | no solution in 300 s, 37 676 of 44 587 learned constraints evicted | solution at 24 s | solution at 96 s | solution at 245 s | solution at 8 s |
+| test-scheduling t50m20r10-17 | 19 solutions, no optimum (2 647 evicted) | as the default | optimum proved at 73 s | optimum proved at 73 s | optimum at 15 s |
+| network_50_cstr MODEL2204150001 | 1 solution (1 641 evicted) | 1 solution | optimum proved at 298.7 s | 4 solutions, no proof of optimality | optimum at 162 s |
+| mario t_hard 1 and 2 | 28 conflicts in 300 s | 25 to 26 | 27 to 30 | 24 to 27 | optimum at 254 s and 123 s |
+| skill-allocation 1m_2 | 2 solutions | 2 | 2 | 2 | optimum at 26 s |
+| is_vWQp9idqMs | 26 solutions | 26 | 26 | 26 | optimum at 275 s |
+
+Mario's two instances run 24 to 30 conflicts in 300 s in every arm, so they are not a question of nogoods (D-0339
+section 1, the cost of the re-descent). Skill-allocation and is_vWQp9idqMs do not move.
+
+### 3. The campaign and its rule, written before the runs
+
+**Campaign `nogoods`**, directory `/scratch/arthur/cdcl/nogoods04/camp` on fataepyc-04 (idle at 12:45 local time,
+load 0.08, no process of arthur's; fataepyc-06 and fataepyc-07 carry agent-pbwake2's and agent-pbclause's
+campaigns). One binary for every arm: the release build (`dune build --root . --profile release --build-dir
+_build_release bin/main.exe`) of `acc25e8e` (main `e07a8133` plus the claim commit, no code change), md5 `461aa934`
+(`461aa9344606019e6a5ea1d91d4882ec`). The 400 instances of `bench/tuning/heldout.lst`, D-0315's flattened files,
+copied from fataepyc-06's `/scratch/arthur/cdcl/fzn/heldout` and checked by md5 on arrival. 300 s, both modes
+(`--no-proof`, and `--proof` with veripb 3.0.2 `d5644ca4` on every complete answer, 3 600 s, `MemoryMax=64G`),
+`--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, perf stat for the instructions. Tools in
+`bench/tuning/cdcl/`: `mkjobs.py` (each instance's ten runs adjacent, the arm order rotated, the mode order
+alternated), D-0323's scheduler (`bench/tuning/pb/dflt2_sched.sh`, whose OTHERCPU check makes the campaign wait while
+another experiment uses 4 cores or more of the node), `nogoods_job.sh` (`job.sh` that also keeps the `stats:
+retention` and `stats: minimised` lines), `nogoods_launch04.sh`. At most 80 jobs of mine at once (a job is the solver
+run, then its check), on cores 0-95 (one thread of each physical core), launches paused while arthur's `main` and
+`veripb` processes on the node reach 92.
+
+**Arms.** `L`: no switch, today's default (the loop, `tiered`, `off`). `Lb`: `L` again, the noise. `K`:
+`BAGUETTE_RETENTION=keep_all`. `M`: `BAGUETTE_MINIMISE=rec`. `KM`: both.
+
+**The rule** is D-0339 section 4's, as written there. The brief names it "D-0338's rule, its section 4 'The held-out
+campaign and its rule'". That title is D-0339's section 4 (D-0338's rule, in its section 3, compares one arm `P` with
+codes instances as guards), and the output the brief points at (`/cluster/arthur/baguette-results/target-tg1/`) is
+D-0339's campaign. Definitions, in one mode, for an arm X against `L` over the 400 instances. net(X) is the number of
+complete answers X has and `L` lacks minus the converse (answers verified by veripb in the proof mode). share(X) is the
+share of the optimisation instances neither completes, where one of them has a solution, on which X's best objective
+at the stop is better, a tie counting a half. time(X) is the geometric mean of X's time over `L`'s where both
+complete, with a 95 % bootstrap interval. The noise: nb = max(|net(Lb)|, 1), m = |share(Lb) - 0.5| + 0.05, and the
+stop floor |stops(Lb) - stops(L)| (a stop is exit 5, the heap budget, or 137).
+
+X BEATS `L` in a mode iff
+- (a) share(X) >= 0.5 + m and net(X) >= -nb, or (a') net(X) > nb and share(X) >= 0.5 - m;
+- (c) the interval of time(X) does not lie entirely above 1;
+- (d) X's stops exceed `L`'s by at most the stop floor;
+- (e) no proof of X is rejected.
+
+The candidates are `K`, `M` and `KM`. One becomes the default iff it beats `L` in both modes. When several do, the
+larger net in the proof mode wins, then the larger share in the proof mode. `KM` changes both defaults, `K` the
+retention alone, `M` the minimisation alone. Every complete answer the chosen arm loses against `L` is listed. A
+rejected proof is a bug, reported, and decides nothing until fixed.
+
+`analyse.py` prints the quantities this rule reads (net, share, the time interval, the stops, the rejections) and also
+verdict lines (i) to (v), which are the older rule of D-0328 (its docstring). Those lines decide nothing here. A new
+script, `nogoods_rule.py`, reads the same runs through `analyse.py`'s own `load_run` and `arms_compare` and states
+D-0339's conditions arm by arm.
+
+**Reported beside, deciding nothing.** The stops split into heap refusals (exit 5) and kills (137); the peak RSS of
+the runs that time out in both X and `L`; with proof, the checker's time on the instances both verify, the checks that
+time out at 3 600 s, and the `.pbp` size (`keep_all` writes fewer deletions, so the checker's database grows); the
+evictions and the literals minimisation removed. Then the seven pilot instances of section 2 on the campaign binary,
+the five arms, no proof, one run each, as a side table that is not part of the rule (its runs go first in the job
+list, under ids that cannot collide with the 400's).
+
+**A `tiered:` arm with a larger budget**, only if `K` beats `L` without proof and fails with proof or on (d). Its
+parameters and the reason for them are written here before its runs. It runs on the same binary and node and is judged
+by the same rule against the same `L` and `Lb` runs. Its runs would be taken after the others, so the load differs
+from theirs, and the record says so beside its verdict.
+
+**What a decision changes, and how to revert it.** `bin/main.ml` and `lib/core/learn.ml` are claimed by
+agent-pbclause (D-0341), so this branch does not edit them. A winning arm's change is written here as one line and
+filed under `## Cross-session requests`, and the orchestrator applies it in its own commit after D-0341 merges.
+Reverting is that commit. The switches stay. When no arm passes, nothing changes.
