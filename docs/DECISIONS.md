@@ -48663,3 +48663,22 @@ Where `main-10`'s instructions go at the same budgets (millions a conflict; cate
 `main-C2`, and `main-11`): H_qr72_bag_def 2.5 / 21.3 / 20.1 / 10.0; hrc 13.4 / 150.2 / 141.2 / 86.4; solbat 14.4 /
 77.3 / 69.5 / 49.9; costas 16 6.8 / 79.4 / 75.6 / 75.3; sudoku p20 38.7 / 74.7 / 67.6 / 67.6; pentominoes 07 80.0 /
 85.2 / 84.8 / 84.8; mesh2x2 88.3 / 87.3 / 87.2 / 87.3.
+
+9. **[Irow.coeff] by index, the scan's two group refs not aliased** (commit `8d3a916c`): 0.990 to 1.000.
+10. **[Irow.combine] gallops over the working row** (commit `844fb993`). With multiplier 1 on the row (every step), the
+    row's segments before the reason's next name are found by a binary search on the names ([first_from]) and copied
+    as a block ([copy_block]: the first through [push], the rest as they are, the row being in normal form), where the
+    merge compared names and pushed every segment of the row at every step. The same pushes in the same order otherwise.
+    Against `main-H` (the release of `8d3a916c`, md5 `09562249`): sudoku 0.963, costas 0.965, solbat 0.963, hrc 0.970,
+    qr72 0.987, the others 0.999 to 1.000; stdout, counters and proof md5 equal.
+11. **[Irow.cut] around the moved variable's run as blocks** (commit `bb896d52`): only that run can be cut. Against
+    `main-15`: 0.973 to 1.000, the same bytes. After changes 9 to 11, `dune runtest --force` exit 0, the free model lane
+    under `P` with BAGUETTE_DEBUG=1 318 of 318 under `keyed` and under `watch`, the diff lane 393 of 393 (the default
+    byte-identical).
+
+`P` at the branch's head (`main-16`, md5 `08ec5a0d`, the release of `bb896d52`), millions of instructions a conflict at
+section 2's budgets, with `L` and the campaign's `main-C2` beside it: H_qr72_bag_def 2.5 / 20.1 / 9.7; hrc 13.4 / 141.2
+/ 81.9; solbat 14.4 / 69.5 / 46.3; costas 16 6.8 / 75.6 / 71.6; sudoku p20 38.7 / 67.6 / 63.2; pentominoes 07 80.0 /
+84.8 / 84.5; mesh2x2 88.3 / 87.2 / 87.3. So the price of a conflict against the loop's falls from 8.0 to 3.9 times on
+qr72, 10.5 to 6.1 on hrc, 4.8 to 3.2 on solbat, 1.75 to 1.63 on sudoku, and stays 11 times on costas, where the (b)
+choice is the cost (section 7 item 1).
