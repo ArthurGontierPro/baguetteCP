@@ -34,7 +34,9 @@
    two watched literals and not by its whole scope, and by the bound move that can falsify
    each; under BAGUETTE_REST_SATISFIED=on (off by default) a satisfied one RESTS on its
    true literal and leaves the index until a backtrack. Those are "the wake index of
-   watched literals", "the wake index by direction" and "RESTING", below.
+   watched literals", "the wake index by direction" and "RESTING", below. An instance
+   packed with a watch set and its KEYS (BAGUETTE_PB_WAKE=keyed, off by default) has its
+   advisor's answers read off the keys in the walk's loop, "THE KEYED WATCH SET" (D-0342).
 
    WHY EACH FILTER HAS A DEBUG CHECK. A filter that drops a wake it should have delivered
    crashes nothing and fails no proof: everything that WAS derived was derived correctly,
@@ -460,6 +462,23 @@ type t = {
       (** id -> the array the instance's [inst_watch_set] returned last time, as it
           returned it: the SAME array again (physically) means the same set, and the
           index is left as it is without sorting anything. *)
+  mutable ks_hi : int array array;
+  mutable ks_lo : int array array;
+      (** id -> for an instance packed with [inst_watch_keys] (D-0342), its own arrays of
+          thresholds by cell ([Propagator.watch_cells]'s [wc_hi] and [wc_lo]), read at every
+          ask of its entries in [kd_ids]; [||] for every other instance. *)
+  mutable keyed : Bytes.t;
+      (** id -> packed with [inst_watch_keys]: its slots sit in [kd_ids], not [dyn_ids],
+          and [ks_pos] gives its positions there. Grown by [add] like [removed]. *)
+  mutable kd_ids : int array array;
+  mutable kd_cell : int array array;
+  mutable kd_len : int array;
+      (** WATCH SLOT -> the KEYED instances that currently watch it (D-0342, "THE KEYED
+          WATCH SET"): [kd_ids.(s).(0 .. kd_len.(s) - 1)], in no particular order, and at
+          the same position, in [kd_cell], the cell of the slot's variable in the
+          instance's [ks_hi] and [ks_lo]. The invariant, kept by [sync_keyed], [kd_remove]
+          and [remove]: a keyed [id] is in [kd_ids.(s)] exactly once iff [s] is one of
+          [ks_slots.(id)], at [ks_pos], with the cell its last [inst_watch_keys] gave. *)
   mutable births : (int * int list) list;
   mutable newborns : int list;
       (** [born], inverted. [newborns] is every id whose [born] is
@@ -531,6 +550,7 @@ let vacant : Propagator.instance =
     inst_advise = Propagator.advise_always;
     inst_watched = None;
     inst_watch_set = None;
+    inst_watch_keys = None;
     inst_idempotent = false;
     inst_attach = Propagator.attach_never;
   }
@@ -749,7 +769,17 @@ let ensure_var t x =
     t.dyn_ids <- di;
     let dl = Array.make (3 * m) 0 in
     Array.blit t.dyn_len 0 dl 0 (3 * n);
-    t.dyn_len <- dl)
+    t.dyn_len <- dl;
+    let grow a =
+      let b = Array.make (3 * m) [||] in
+      Array.blit a 0 b 0 (min (Array.length a) (3 * n));
+      b
+    in
+    t.kd_ids <- grow t.kd_ids;
+    t.kd_cell <- grow t.kd_cell;
+    let kl = Array.make (3 * m) 0 in
+    Array.blit t.kd_len 0 kl 0 (min (Array.length t.kd_len) (3 * n));
+    t.kd_len <- kl)
 
 let dyn_push t x id =
   ensure_var t (x / 3);
@@ -791,6 +821,78 @@ let dyn_remove t x i =
         if ks.(m) < x then lo := m + 1 else hi := m
       done;
       if ks.(!lo) = x then t.ks_pos.(moved).(!lo) <- i))
+
+(* ---------------------------------------------------- THE KEYED WATCH SET (D-0342)
+
+   RULE. An instance packed with [inst_watch_keys] (under BAGUETTE_PB_WAKE=keyed, a learned
+   PB row's group watch, lib/core/prop/pb.ml) hands the engine, with its watch set, the
+   KEYS its advisor tests ([Propagator.watch_cells]): its own arrays of thresholds [hi] and
+   [lo] by cell, and the cell of each slot's variable; its advisor's answer to a change of
+   [x] is exactly [hi x < hi_arr.(c) || lo x >= lo_arr.(c)], the arrays read at the time of
+   the ask. Such an instance sits in [kd_ids], not [dyn_ids], each entry beside its cell
+   ([kd_cell]), and an ask of the entry is answered in the walk's loop from the two cells
+   over the variable's domain read once per trail entry ([keyed_wants]), where [dyn_ids]
+   calls the advisor's closure, which finds the variable in the row's index and reads the
+   domain again. On nfc 18_3_5 under BAGUETTE_PB_WAKE=watch 480 M of 520 M asks were
+   declined and the asks were 43 % of the run (D-0342 section 2).
+
+   The engine keeps the instance's arrays, not copies of the thresholds: a copy would have to
+   be written again at each of the instance's choices, an O(requirements) pass per run, which
+   cost triangular n14 10 % more instructions than the asks it saved (D-0342 section 4). The
+   arrays are read again only when the watch set changes, and a cell never changes for a
+   variable, so after a run with the same slots nothing here moves.
+
+   WHY THE SAME WAKES, IN THE SAME ORDER. Every slot asked is the slot [dyn_ids] would have
+   asked (the same direction rule, "the wake index by direction"), every instance on it is
+   visited, and each gets the advisor's own answer, read off the cells the advisor reads.
+   The veto, the mask and the counters are [wants]'s (an answer [false] is counted as
+   [advised]), and the woken ids go through the same [sort_desc_uniq] merge. So the woken
+   set of every entry is the one [dyn_ids] gave, hence the same queue, the same trail, the
+   same search and proof as BAGUETTE_PB_WAKE=watch, and the same [--stats] counters. What
+   goes is the closure call, the index lookup and the domain read per ask. I-P7 is the
+   advisor's, unchanged: a declined ask is one the advisor declines.
+
+   Under BAGUETTE_DEBUG every keyed answer of the walk and the seed is compared with the
+   advisor's ([check_key]), every declined one is recorded for [check_declined] like an
+   advisor's, the slots of the directions an entry does not ask are recorded as
+   [record_unasked] records [dyn_ids]', and after each run [sync_keyed] checks the
+   positions and, for every variable of the scope, that the cells answer as the advisor. *)
+
+let kd_push t x id cell =
+  ensure_var t (x / 3);
+  let len = t.kd_len.(x) in
+  let a = t.kd_ids.(x) in
+  if len >= Array.length a then (
+    let m = max 4 (2 * len) in
+    let grow b fill =
+      let c = Array.make m fill in
+      Array.blit b 0 c 0 len;
+      c
+    in
+    t.kd_ids.(x) <- grow a 0;
+    t.kd_cell.(x) <- grow t.kd_cell.(x) 0);
+  t.kd_ids.(x).(len) <- id;
+  t.kd_cell.(x).(len) <- cell;
+  t.kd_len.(x) <- len + 1;
+  len
+
+(* Swap-remove the entry at [i] of keyed slot [x], its cell with it; the entry moved into [i]
+   gets its position back in [ks_pos] (its slots are sorted: a binary search). *)
+let kd_remove t x i =
+  let len = t.kd_len.(x) in
+  let a = t.kd_ids.(x) in
+  let moved = a.(len - 1) in
+  a.(i) <- moved;
+  t.kd_cell.(x).(i) <- t.kd_cell.(x).(len - 1);
+  t.kd_len.(x) <- len - 1;
+  if i < len - 1 then (
+    let ks = t.ks_slots.(moved) in
+    let lo = ref 0 and hi = ref (Array.length ks - 1) in
+    while !lo < !hi do
+      let m = (!lo + !hi) lsr 1 in
+      if ks.(m) < x then lo := m + 1 else hi := m
+    done;
+    if Array.length ks > 0 && ks.(!lo) = x then t.ks_pos.(moved).(!lo) <- i)
 
 (* RESTING: a satisfied learned clause taken out of the wake index (M11-complexity-T17,
    D-0173). OFF by default: [Clause.Learned_clause] rests only when made with
@@ -1005,6 +1107,115 @@ let sync_watch_set t (inst : Propagator.instance) store
                   id inst.Propagator.inst_name)))
       nw)
 
+(* The keyed answer for instance [id] on a change of [v] over [v]'s domain [d], from the cell
+   [c] of its entry: the advisor's question ([Propagator.inst_watch_keys]). *)
+let[@inline] key_fails t (d : Domain.t) id c =
+  d.Domain.hi < Array.unsafe_get (Array.unsafe_get t.ks_hi id) c
+  || d.Domain.lo >= Array.unsafe_get (Array.unsafe_get t.ks_lo id) c
+
+(* Under BAGUETTE_DEBUG: the keyed answer is the advisor's (the contract of
+   [Propagator.inst_watch_keys]). *)
+let check_key t store id v yes =
+  let a = t.instances.(id).Propagator.inst_advise store v in
+  if a <> yes then
+    raise
+      (Bad_watch
+         (Printf.sprintf
+            "D-0342: propagator #%d %s's keys answer %b for a change of %s, its advisor \
+             %b"
+            id t.instances.(id).Propagator.inst_name yes (Store.name store v) a))
+
+(* THE KEYED WATCH SET after each run of a keyed instance: when its slot array is not the one
+   it returned last time, the slots merged as [sync_watch_set] merges them (into [kd_ids],
+   each new entry with its cell), and its two arrays read again; otherwise nothing. *)
+let sync_keyed t (inst : Propagator.instance) store (w : unit -> Propagator.watch array)
+    (wk : unit -> Propagator.watch_cells) =
+  let id = inst.Propagator.id in
+  let raw = w () in
+  if raw != t.ks_raw.(id) || Array.length raw = 0 then (
+    let wc = wk () in
+    let cell = wc.Propagator.wc_cell in
+    let nn = Array.length raw in
+    if Debug.enabled then (
+      if Array.length cell <> nn then
+        raise
+          (Bad_watch
+             (Printf.sprintf "D-0342: propagator #%d %s hands %d cells for %d slots" id
+                inst.Propagator.inst_name (Array.length cell) nn));
+      Array.iteri
+        (fun i x ->
+          if (i > 0 && x <= raw.(i - 1)) || x mod 3 = 0 then
+            raise
+              (Bad_watch
+                 (Printf.sprintf
+                    "D-0342: propagator #%d %s's keyed watch set is not sorted, distinct \
+                     and directional"
+                    id inst.Propagator.inst_name)))
+        raw);
+    let old = t.ks_slots.(id) and opos = t.ks_pos.(id) in
+    let no = Array.length old in
+    let npos = Array.make nn (-1) in
+    let i = ref 0 and j = ref 0 in
+    while !i < no || !j < nn do
+      if !j >= nn || (!i < no && old.(!i) < raw.(!j)) then (
+        kd_remove t old.(!i) opos.(!i);
+        incr i)
+      else if !i >= no || raw.(!j) < old.(!i) then (
+        npos.(!j) <- kd_push t raw.(!j) id cell.(!j);
+        incr j)
+      else (
+        (* a kept slot keeps its entry, and its cell: a variable's cell never changes *)
+        npos.(!j) <- opos.(!i);
+        incr i;
+        incr j)
+    done;
+    t.ks_raw.(id) <- raw;
+    t.ks_slots.(id) <- raw;
+    t.ks_pos.(id) <- npos;
+    t.ks_hi.(id) <- wc.Propagator.wc_hi;
+    t.ks_lo.(id) <- wc.Propagator.wc_lo);
+  if Debug.enabled then (
+    let nw = t.ks_slots.(id) in
+    let wc = wk () in
+    if wc.Propagator.wc_hi != t.ks_hi.(id) || wc.Propagator.wc_lo != t.ks_lo.(id) then
+      raise
+        (Bad_watch
+           (Printf.sprintf
+              "D-0342: propagator #%d %s replaced its threshold arrays without a new \
+               watch set"
+              id inst.Propagator.inst_name));
+    Array.iteri
+      (fun k s ->
+        let p = t.ks_pos.(id).(k) in
+        if
+          not
+            (p >= 0
+            && p < t.kd_len.(s)
+            && t.kd_ids.(s).(p) = id
+            && t.kd_cell.(s).(p) = wc.Propagator.wc_cell.(k))
+        then
+          raise
+            (Bad_watch
+               (Printf.sprintf "D-0342: the keyed index lost propagator #%d %s's slot %d"
+                  id inst.Propagator.inst_name s)))
+      nw;
+    if id >= 0 && id < Array.length t.scopes then
+      Array.iter
+        (fun x ->
+          let yes =
+            let r = ref false in
+            Array.iteri
+              (fun k s ->
+                if s / 3 = x then
+                  let p = t.ks_pos.(id).(k) in
+                  if key_fails t (Store.get store (Var.of_int x)) id t.kd_cell.(s).(p)
+                  then r := true)
+              nw;
+            !r
+          in
+          check_key t store id (Var.of_int x) yes)
+        t.scopes.(id))
+
 (* The instance as [t.instances] holds it: a self-watching one with its [run] wrapped so
    the index follows every run of it. *)
 let indexed t (inst : Propagator.instance) =
@@ -1016,6 +1227,17 @@ let indexed t (inst : Propagator.instance) =
   let inst = { inst with Propagator.inst_vars = [] } in
   match (inst.Propagator.inst_watched, inst.Propagator.inst_watch_set) with
   | None, None -> inst
+  | None, Some ws when Option.is_some inst.Propagator.inst_watch_keys ->
+      let wk = Option.get inst.Propagator.inst_watch_keys in
+      let run = inst.Propagator.run in
+      {
+        inst with
+        Propagator.run =
+          (fun store ->
+            let r = run store in
+            sync_keyed t inst store ws wk;
+            r);
+      }
   | None, Some ws ->
       let run = inst.Propagator.run in
       {
@@ -1157,6 +1379,12 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       ks_slots = Array.make (Array.length triggers) [||];
       ks_pos = Array.make (Array.length triggers) [||];
       ks_raw = Array.make (Array.length triggers) [||];
+      ks_hi = Array.make (Array.length triggers) [||];
+      ks_lo = Array.make (Array.length triggers) [||];
+      keyed = Flags.make (Array.length triggers);
+      kd_ids = [||];
+      kd_cell = [||];
+      kd_len = [||];
       births = [];
       newborns = List.rev_map (fun (i : Propagator.instance) -> i.Propagator.id) instances;
       heap = Array.make (Array.length triggers) 0;
@@ -1190,6 +1418,9 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
   Array.iteri
     (fun i inst ->
       index_static t inst;
+      if inst.Propagator.id >= 0 then
+        Flags.set t.keyed inst.Propagator.id
+          (Option.is_some inst.Propagator.inst_watch_keys);
       t.instances.(i) <- indexed t inst)
     t.instances;
   Array.iteri
@@ -1340,10 +1571,13 @@ let remove t id =
   t.wp1.(id) <- -1;
   t.wp2.(id) <- -1;
   (let ks = t.ks_slots.(id) and kp = t.ks_pos.(id) in
-   Array.iteri (fun k s -> dyn_remove t s kp.(k)) ks;
+   if Flags.get t.keyed id then Array.iteri (fun k s -> kd_remove t s kp.(k)) ks
+   else Array.iteri (fun k s -> dyn_remove t s kp.(k)) ks;
    t.ks_slots.(id) <- [||];
    t.ks_pos.(id) <- [||];
-   t.ks_raw.(id) <- [||]);
+   t.ks_raw.(id) <- [||];
+   t.ks_hi.(id) <- [||];
+   t.ks_lo.(id) <- [||]);
   Flags.set t.resting id false;
   Flags.set t.releasing id false;
   t.pending <- id :: t.pending
@@ -1426,6 +1660,10 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.ks_slots <- room t.ks_slots id [||];
   t.ks_pos <- room t.ks_pos id [||];
   t.ks_raw <- room t.ks_raw id [||];
+  t.ks_hi <- room t.ks_hi id [||];
+  t.ks_lo <- room t.ks_lo id [||];
+  t.keyed <- Flags.room t.keyed id;
+  Flags.set t.keyed id (Option.is_some inst.Propagator.inst_watch_keys);
   t.dirty <- room t.dirty id false;
   t.in_queue <- room t.in_queue id false;
   t.resting <- Flags.room t.resting id;
@@ -1626,7 +1864,14 @@ let record_unasked ?(skip = fun _ -> false) t (e : Store.entry) ~lo ~hi ~self =
       let id = t.dyn_ids.(sl).(j) in
       if id <> self && (not (skip id)) && wakes_id t id ~bound then
         t.declined <- (id, e.Store.var) :: t.declined
-    done
+    done;
+    (* the keyed instances of the slot too (D-0342) *)
+    if sl < Array.length t.kd_len then
+      for j = 0 to t.kd_len.(sl) - 1 do
+        let id = t.kd_ids.(sl).(j) in
+        if id <> self && (not (skip id)) && wakes_id t id ~bound then
+          t.declined <- (id, e.Store.var) :: t.declined
+      done
   in
   if not lo then record ((3 * x) + 1);
   if not hi then record ((3 * x) + 2)
@@ -1697,6 +1942,27 @@ let[@inline] wants t store ~vetoed ~self_id id bound v =
     t.ctr.c_masked <- t.ctr.c_masked + 1;
     false)
 
+(* [wants] for a KEYED instance (D-0342, "THE KEYED WATCH SET"): the same veto, mask and
+   counters, the advisor's answer read off the entry's cell [c] over [v]'s domain [d]. *)
+let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c =
+  if vetoed && id = self_id then (
+    t.ctr.c_vetoed <- t.ctr.c_vetoed + 1;
+    false)
+  else if wakes_id t id ~bound then (
+    incr wakes;
+    t.ctr.c_wakes <- t.ctr.c_wakes + 1;
+    let yes = key_fails t d id c in
+    if Debug.enabled then check_key t store id v yes;
+    if yes then true
+    else (
+      t.ctr.c_advised <- t.ctr.c_advised + 1;
+      if Debug.enabled then t.declined <- (id, v) :: t.declined;
+      false))
+  else (
+    incr masked_wakes;
+    t.ctr.c_masked <- t.ctr.c_masked + 1;
+    false)
+
 (* THE WAKE WALK: every newly-touched variable's watchers, for the trail entries pushed
    since [since] (the positions [since .. trail_length - 1]), with the veto, the mask and
    the advisor applied ([wants]), in the order [propagate] enqueues them.
@@ -1754,6 +2020,26 @@ let watchers_of_new_entries ?self t store ~since =
           incr dn)
       done)
   in
+  (* The keyed instances of one slot that want this entry, into the same scratch, their
+     asks answered from their cells over [v]'s domain, read once (D-0342). *)
+  let kcollect bound v sl =
+    let nk = t.kd_len.(sl) in
+    if nk > 0 then (
+      let d = Store.get store v in
+      if Array.length !wake_scratch < !dn + nk then (
+        let b = Array.make (2 * (!dn + nk)) 0 in
+        Array.blit !wake_scratch 0 b 0 !dn;
+        wake_scratch := b);
+      let dl = !wake_scratch in
+      let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) in
+      for j = 0 to nk - 1 do
+        let id = Array.unsafe_get ids j in
+        if keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
+        then (
+          dl.(!dn) <- id;
+          incr dn)
+      done)
+  in
   for i = Store.trail_length store - 1 downto since do
     let e : Store.entry = Store.trail_entry store i in
     let x = Var.to_int e.var in
@@ -1775,19 +2061,29 @@ let watchers_of_new_entries ?self t store ~since =
         + (if lo then t.dyn_len.(sl + 1) else 0)
         + if hi then t.dyn_len.(sl + 2) else 0
       in
+      (* the keyed instances of the slots asked (D-0342); none on [3x] *)
+      let nk =
+        (if lo then t.kd_len.(sl + 1) else 0) + if hi then t.kd_len.(sl + 2) else 0
+      in
       if Debug.enabled then
         record_unasked t e ~lo ~hi ~self:(if vetoed then self_id else -1);
-      if ns > 0 || nd > 0 then (
+      if ns > 0 || nd > 0 || nk > 0 then (
         let bound = lm || hm in
         (* The self-watching instances that want this entry, DESCENDING, to be merged
            into the static ones by id (see "the wake index of watched literals"). One
            instance can sit in two of the slots asked (two watches on [x]), hence the
-           duplicates [sort_desc_uniq] drops. [dk] is the next one to merge. *)
+           duplicates [sort_desc_uniq] drops. [dk] is the next one to merge. The keyed
+           ones are visited after the others of each slot, which changes no woken set
+           ([sort_desc_uniq] sorts it). *)
         dn := 0;
-        if nd > 0 then (
+        if nd > 0 || nk > 0 then (
           collect bound e.var sl;
-          if lo then collect bound e.var (sl + 1);
-          if hi then collect bound e.var (sl + 2);
+          if lo then (
+            collect bound e.var (sl + 1);
+            kcollect bound e.var (sl + 1));
+          if hi then (
+            collect bound e.var (sl + 2);
+            kcollect bound e.var (sl + 2));
           dn := sort_desc_uniq !wake_scratch !dn);
         (* The merge, as two plain loops (D-0243): the static ids newest first (the
            array from its last cell down), each preceded by the self-watching ids
@@ -2131,10 +2427,30 @@ let seed_dirty t store ~since ~epoch =
   in
   let mark_slot bound v sl =
     let nd = t.dyn_len.(sl) in
-    if nd > 0 then
-      let ids = if Debug.enabled then Array.sub t.dyn_ids.(sl) 0 nd else t.dyn_ids.(sl) in
-      for j = 0 to nd - 1 do
-        mark bound v ids.(j)
+    (if nd > 0 then
+       let ids =
+         if Debug.enabled then Array.sub t.dyn_ids.(sl) 0 nd else t.dyn_ids.(sl)
+       in
+       for j = 0 to nd - 1 do
+         mark bound v ids.(j)
+       done);
+    (* The keyed instances of the slot, [mark] with the advisor's answer read off their
+       cells (D-0342, "THE KEYED WATCH SET"); counted and recorded as [advises] would. *)
+    let nk = t.kd_len.(sl) in
+    if nk > 0 then
+      let d = Store.get store v in
+      let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) in
+      for j = 0 to nk - 1 do
+        let id = ids.(j) in
+        if id >= 0 && id < n && wakes_id t id ~bound then (
+          if t.born.(id) > epoch then mark_dirty t id
+          else
+            let yes = key_fails t d id cells.(j) in
+            if Debug.enabled then check_key t store id v yes;
+            if yes then mark_dirty t id
+            else (
+              t.ctr.c_advised <- t.ctr.c_advised + 1;
+              if Debug.enabled then t.declined <- (id, v) :: t.declined))
       done
   in
   for i = Store.trail_length store - 1 downto since do
@@ -2146,8 +2462,8 @@ let seed_dirty t store ~since ~epoch =
       let sl = 3 * x and lo = lo_moved e and hi = hi_moved e in
       let nd =
         t.dyn_len.(sl)
-        + (if lo then t.dyn_len.(sl + 1) else 0)
-        + if hi then t.dyn_len.(sl + 2) else 0
+        + (if lo then t.dyn_len.(sl + 1) + t.kd_len.(sl + 1) else 0)
+        + if hi then t.dyn_len.(sl + 2) + t.kd_len.(sl + 2) else 0
       in
       if Debug.enabled then
         record_unasked t e ~lo ~hi ~self:(-1) ~skip:(fun id -> t.born.(id) > epoch);

@@ -161,6 +161,14 @@ let watch_var (w : watch) = Var.of_int (w / 3)
    proofs: BAGUETTE_REST_SATISFIED=on turns it on. *)
 let rests : watch = -1
 
+(* The KEYS of a watch set ([inst_watch_keys], D-0342): [wc_cell] is parallel to the watch
+   set, each slot a [watch_lo] or a [watch_hi], and gives the CELL of the slot's variable
+   (the slots of one variable share it); [wc_hi] and [wc_lo] are the instance's own arrays of
+   thresholds by cell, [min_int] and [max_int] for none, which its runs write and its
+   advisor reads. The engine keeps the arrays, not their contents, and reads them when it
+   asks. *)
+type watch_cells = { wc_cell : int array; wc_hi : int array; wc_lo : int array }
+
 (* The engine holds a heterogeneous collection of propagators, so it needs them erased to
    a common type. Packing at registration time keeps [propagate] a plain closure call on
    the hot path instead of a first-class-module application. *)
@@ -207,6 +215,14 @@ type instance = {
          engine then indexes the instance under those slots, re-read after each run, and
          wakes it from them only. At most one of [inst_watched] and [inst_watch_set] is
          [Some]. Under BAGUETTE_DEBUG the claim is checked after every run. *)
+  inst_watch_keys : (unit -> watch_cells) option;
+      (* [Some k] only beside [inst_watch_set = Some w] (D-0342), see [watch_cells]: the
+         advisor's answer to a change of [v] is EXACTLY [hi v < wc_hi.(c) || lo v >= wc_lo.(c)]
+         with [c] the cell of [v]'s slots, the two arrays read at the time of the ask. The
+         engine then answers the asks on those slots itself, without calling the advisor
+         (lib/core/engine.ml, "THE KEYED WATCH SET"): the same answers, so the same wakes in
+         the same order. Read after a run whose watch set changed. Under BAGUETTE_DEBUG every
+         keyed answer is compared with the advisor's. *)
   inst_idempotent : bool;
       (* The CLAIM that one call of [run] reaches this instance's own fixpoint: run it
          again straight after, with nothing else having moved, and it prunes nothing and
@@ -262,8 +278,10 @@ let no_advisor = { ask = advise_always; watched = None; watch_set = None }
    stages, the second deliberately not claiming), [Gcc], [Element], [Maxmin] and
    [Bool2int] make no claim. The default is [false]: an instance whose packing site says
    nothing is re-woken off its own prunings, which is never unsound, only slower. *)
-let pack (type a) ?(row = no_row) ?row_at ?(advise = no_advisor) ?(idempotent = false) ~id
-    (module P : S with type t = a) (p : a) : instance =
+let pack (type a) ?(row = no_row) ?row_at ?(advise = no_advisor) ?watch_keys
+    ?(idempotent = false) ~id (module P : S with type t = a) (p : a) : instance =
+  if Option.is_some watch_keys && Option.is_none advise.watch_set then
+    invalid_arg "Propagator.pack: ~watch_keys needs an advisor with a watch set (D-0342)";
   {
     id;
     inst_name = P.name;
@@ -275,6 +293,7 @@ let pack (type a) ?(row = no_row) ?row_at ?(advise = no_advisor) ?(idempotent = 
     inst_advise = advise.ask;
     inst_watched = advise.watched;
     inst_watch_set = advise.watch_set;
+    inst_watch_keys = watch_keys;
     inst_idempotent = idempotent;
     inst_attach = attach_never;
   }

@@ -1091,7 +1091,11 @@ let test_group_watch_random () =
   let sound = ref true and post = ref true in
   let asks = ref 0 and declined = ref 0 and unasked = ref 0 and calls_idle = ref 0 in
   let runs = ref 0 and pops = ref 0 and case_a = ref 0 and case_b = ref 0 in
-  let whole = ref 0 and grouped = ref 0 in
+  let whole = ref 0 and grouped = ref 0 and keys_ok = ref true in
+  (* D-0342: the keys of BAGUETTE_PB_WAKE=keyed built whatever the setting, so that each ask
+     below also checks them against the advisor. *)
+  let keys_before = !Pb.keys_on in
+  Pb.keys_on := true;
   let decide lit =
     Reason.because ~concludes:None Reason.none (Explanation.decision lit)
   in
@@ -1131,7 +1135,24 @@ let test_group_watch_random () =
                     (true, all_no))
                   else (
                     incr asks;
-                    if adv.Propagator.ask store v then (true, false)
+                    let yes = adv.Propagator.ask store v in
+                    (* D-0342: the keys answer as the advisor ([Propagator.inst_watch_keys]) *)
+                    let kyes = ref false in
+                    let wc = Pb.watch_keys s () in
+                    Array.iteri
+                      (fun k w ->
+                        if Propagator.watch_var w = v then
+                          let c = wc.Propagator.wc_cell.(k) in
+                          if
+                            Domain.hi d < wc.Propagator.wc_hi.(c)
+                            || Domain.lo d >= wc.Propagator.wc_lo.(c)
+                          then kyes := true)
+                      s.Pb.wslots;
+                    if
+                      !kyes <> yes
+                      || Array.length wc.Propagator.wc_cell <> Array.length s.Pb.wslots
+                    then keys_ok := false;
+                    if yes then (true, false)
                     else (
                       incr declined;
                       (true, all_no)))
@@ -1218,6 +1239,8 @@ let test_group_watch_random () =
   done;
   check "D-0333: when every ask of a call declined, a run changes nothing (I-P7)" !sound;
   check "D-0333: every choice meets its postcondition" !post;
+  check "D-0342: the keys answer every ask as the advisor does" !keys_ok;
+  Pb.keys_on := keys_before;
   Printf.printf
     "     %d asks, %d declined, %d moves on unwatched slots, %d idle calls, %d runs (%d \
      choices in case a, %d in b), %d pops, %d grouped rows, %d whole\n"
