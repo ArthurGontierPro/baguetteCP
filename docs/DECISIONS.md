@@ -48603,3 +48603,49 @@ plain watch sets over 400 random searches included); the free model lane under `
 
 After it, at qr72's budget, the row's propagation is 39 % of `P` (the choice's own loops, `Pb.choose_a`, 17 %), the
 engine's delta 5.5 %; on hrc 24 % and 1.1 %.
+
+### 5c. After the launch, two more on the keyed watch (changes 6 and 7, NOT in the campaign's binary)
+
+6. **The (a) round passes a group required on every side it has without reading its variable** ([Pb.choose_a], commit
+   `53ed1b6e`): on the rows whose watch is most of the row most of the round's visits were such groups, each a domain
+   read. Same choice. Against `main-6`: 0.978 to 1.000 of the instructions under `keyed`, 0.984 to 1.000 under `watch`,
+   stdout, counters and proof md5 equal.
+7. **The failures named by the engine** (commit `276d3541`; [Pb.report_fail], [Pb.report_full], [Engine.kc_fail], [Engine.kc_full];
+   `Propagator.watch_cells`'s `wc_fail` and `wc_full`). The keyed walk and the keyed seed name to the row the cell of each
+   ask they answer yes; the runs the engine makes without an ask (the newborn rule, [mark_born], a seed of every slot)
+   say the failures are not all named. A run of an (a) choice then rereads only the named cells' requirements, and every
+   kept one when they are not all named or none is (a run nothing asked for). Why it is complete: every run ends on a
+   choice that read all its requirements (the full loop, (b), the whole choice) or on (a) itself, the row's own
+   prunings are not asked (the veto) but are read by the choice that ends the run that made them, and every other
+   falsification of a watched term is an entry asked on its slot, in the walk or again in the next call's seed when a
+   call ends in a conflict (D-0342's I-P7 argument), named when answered yes. This is D-0338 section 2's rejected
+   reread (`31cd72d0`, the groups the advisor answered yes) made sound: what that version missed was exactly the
+   newborn rule's runs without an ask, which now say so. BAGUETTE_DEBUG checks after every such run that every kept
+   requirement holds. The rereading is written out twice rather than called: a closure there (its captured counters on
+   the heap) cost 2 to 4 % under `watch` and lost half the gain under `keyed`, measured. Against `main-7` (`main-10`,
+   md5 `64489c3a`): H_qr72_bag_def 0.928, hrc 0.948, solbat 0.962, the others 1.000 to 1.002 under `keyed`; `watch`
+   1.000 to 1.001; stdout, counters and proof md5 equal.
+
+So from `main-0` to `main-10`, `P` at section 2's budgets (millions of instructions a conflict, `L` beside it):
+
+| instance | `L` | `PR` `main-0` | `P` `main-C2` (the campaign) | `P` `main-10` |
+|---|---|---|---|---|
+| pentominoes 07 | 80.0 | 85.2 | 84.8 | 84.8 |
+| sudoku p20 | 38.7 | 74.7 | 67.6 | 67.6 |
+| H_qr72_bag_def | 2.5 | 21.3 | 20.1 | 13.7 |
+| mapping mesh2x2 | 88.3 | 87.3 | 87.2 | 87.3 |
+| costas-array 16 | 6.8 | 79.4 | 75.6 | 76.0 |
+| solbat 13_13_5_3 | 14.4 | 77.3 | 69.5 | 57.1 |
+| hrc exp1-1-5145 | 13.4 | 150.2 | 141.2 | 107.0 |
+
+Where `main-10`'s instructions go at the same budgets (millions a conflict; categories as in section 2):
+
+| instance | total | learned rows' propagation | PB analysis | model's propagators | store | GC | names | engine | other |
+|---|---|---|---|---|---|---|---|---|---|
+| pentominoes 07 | 84.8 | 0.1 | 1.0 | 52.1 | 7.0 | 12.0 | 1.0 | 0.8 | 10.4 |
+| sudoku p20 | 67.6 | 0.8 | 11.0 | 8.6 | 12.5 | 19.0 | 5.4 | 2.4 | 7.4 |
+| H_qr72_bag_def | 13.7 | 7.5 | 1.2 | 0.0 | 0.6 | 0.9 | 0.7 | 1.7 | 1.3 |
+| mapping mesh2x2 | 87.3 | 3.4 | 10.7 | 3.0 | 5.0 | 36.0 | 7.6 | 4.9 | 16.1 |
+| costas-array 16 | 76.0 | 30.5 | 7.2 | 1.8 | 10.7 | 13.1 | 3.3 | 3.7 | 5.6 |
+| solbat 13_13_5_3 | 57.1 | 16.0 | 7.7 | 3.7 | 3.4 | 12.7 | 3.1 | 4.0 | 6.3 |
+| hrc exp1-1-5145 | 107.0 | 43.1 | 9.8 | 5.6 | 4.1 | 25.2 | 4.6 | 5.7 | 8.2 |
