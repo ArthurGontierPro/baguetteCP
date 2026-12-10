@@ -47470,7 +47470,7 @@ In order of what the numbers above say they cost:
    path), and a dense working row indexed by variable with the slack kept incrementally (RoundingSat's structure),
    which removes the O(row) scan and combination of each step.
 
-## D-0342  M20-pernode-T4 continued: the wake of the learned PB rows under the default search. Where their time goes, D-0333's group watch (`BAGUETTE_PB_WAKE=watch`) measured as their wake under the CDCL loop, and a watch index keyed by threshold in the engine. The rules are written before the runs
+## D-0342  [AUTONOME] M20-pernode-T4 continued: the wake of the learned PB rows under the default search. Where their time goes, D-0333's group watch (`BAGUETTE_PB_WAKE=watch`) measured as their wake under the CDCL loop, and a watch index keyed by threshold in the engine. The rules are written before the runs
 
 **Status**: IN PROGRESS (agent-pbwake2, branch `wave184-pbwake2`, from main `76f7e340`).
 
