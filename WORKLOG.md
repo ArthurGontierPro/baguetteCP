@@ -1286,6 +1286,9 @@ byte-identical to gate 202's binary, both diff lanes equal (393 of 393, debug 37
 Gate 204 (fresh clone `baguette-gate-20261210c`, main `1a3327bc`, D-0342 the keyed watch set behind
 BAGUETTE_PB_WAKE=keyed, off): `make check` green, the 318 test models' artefacts byte-identical to gate 203's binary,
 both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 0342576f.
+Gate 205 (fresh clone `baguette-gate-20261210d`, main `3bcbe21a`, D-0341 the single PB analysis's stop and jump by
+group, its measurement switches off): `make check` green, the 318 test models' artefacts byte-identical to gate 204's
+binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 54a2724e.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
