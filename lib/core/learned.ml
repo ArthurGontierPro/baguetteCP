@@ -1357,18 +1357,29 @@ module Irow = struct
      their total mass. Not a row in normal form by itself when anything was taken: the
      caller adds the mass back on another threshold ([move]). *)
   let cut t ~name ~x ~pos ~lo ~hi =
-    let bf = buf (Array.length t.segs + 1) and cut = ref [] and mass = ref 0 in
-    Array.iter
-      (fun (s : seg) ->
-        if s.pos <> pos || (not (is_var s ~x name)) || s.b <= lo || hi <= s.a then
-          push bf s
-        else
-          let a' = Int.max s.a lo and b' = Int.min s.b hi in
-          push bf { s with b = a' };
-          cut := (a', b', s.c) :: !cut;
-          mass := Checked.add !mass (Checked.mul s.c (b' - a'));
-          push bf { s with a = b' })
-      t.segs;
+    let n = Array.length t.segs in
+    let bf = buf (n + 1) and cut = ref [] and mass = ref 0 in
+    let one (s : seg) =
+      if s.pos <> pos || (not (is_var s ~x name)) || s.b <= lo || hi <= s.a then push bf s
+      else
+        let a' = Int.max s.a lo and b' = Int.min s.b hi in
+        push bf { s with b = a' };
+        cut := (a', b', s.c) :: !cut;
+        mass := Checked.add !mass (Checked.mul s.c (b' - a'));
+        push bf { s with a = b' }
+    in
+    (* D-0344: only [name]'s run can be cut; the segments before and after it are copied as
+       blocks ([first_from], [copy_block]: the same pushes) *)
+    let i = first_from t.segs 0 { dummy with name; x } in
+    let j = ref i in
+    while !j < n && is_var t.segs.(!j) ~x name do
+      incr j
+    done;
+    copy_block bf t.segs 0 i;
+    for k = i to !j - 1 do
+      one t.segs.(k)
+    done;
+    copy_block bf t.segs !j n;
     ({ t with segs = contents bf }, List.rev !cut, !mass)
 
   (* THE MOVE of the analysis's step (D-0337): the terms of [name] at polarity [pos] on
