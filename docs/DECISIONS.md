@@ -47514,7 +47514,9 @@ strong, so the weakest unassigned rung of a group is forced as soon as the group
 `~x65>=10 + ~x65>=9 + ~x65>=8 + ~x65>=7 + (literals false below level 15) >= 1` does propagate x65 < 10 at level 14
 there; the analysis did not know it.
 
-So the loss on the clause-only instances is the stop, not the arithmetic, not the reductions, not minimisation.
+So where a row that is a clause was weaker than the 1UIP clause on these instances, the cause is the stop, not the
+arithmetic, the reductions or the minimisation. Section 2b says what that does and does not explain of the conflict
+counts.
 
 ### 2a. The pairs, measured (binary `main-R5`, md5 `326a81a1`, release build of this branch, `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch BAGUETTE_PB_VS_CLAUSE=1`, without proof, 2 000 nodes, fataepyc-06 under the load of other campaigns)
 
@@ -47541,6 +47543,50 @@ incomparable with.
 | costas 14 | ladder | 712 (solved) | 4 | 55 | 12 | 641 | 2 / 27 | 11 (7) | 566 |
 | H_qr48_bag_def | both | 1 645 | 284 | 1 347 | 0 | 14 | 3 / 0 | 167 (0) | 0 |
 | H_qr72_bag_def | both | 1 377 | 190 | 1 176 | 0 | 11 | 0 / 0 | 149 (0) | 0 |
+
+### 2b. After the fix the rows are the 1UIP clauses there, and the conflict counts move with the path
+
+With the stop through the ladder the rows of pentominoes 07, pentominoes-int 04 and sudoku p20 are the 1UIP clause, as
+constraints, at 1 740 of 1 742, 911 of 915 and 1 497 of 1 509 conflicts, with the same jump at every conflict but
+three (table above). pentominoes-int 04 is then solved in L's 915 conflicts. The other two are not, and the arms below
+say why the conflict counts cannot be read as a weaker learned constraint there. 300 s, without proof, fataepyc-06
+(load 60 to 70 of other campaigns), release builds of this branch (`main-R3` md5 `8209f9fc` for `L`, `P0`, `P1`, `P2`;
+`main-R4` `7acde7f6` for `P1L`; `main-R5` `326a81a1` for the others), conflicts at the answer, or at the stop (`stop`).
+pentominoes-int 07 is pentominoes 07's problem in another encoding (5 536 conflicts under `L` in both).
+
+| arm | what it is | pentominoes 07 | pentominoes-int 04 | sudoku p20 | pentominoes-int 07 |
+|---|---|---|---|---|---|
+| `L` | the default: clause learning, clause.ml carries the clause | 5 536 (92 s) | 915 (110 s) | 12 694 (152 s) | 5 536 (87 s) |
+| `Lc` | `L` with the engine's queue in cost classes (`BAGUETTE_PRIORITY=classes`) | 15 164 (204 s) | 931 (101 s) | 23 943 (252 s) | |
+| `P0` | D-0338's `P` (`BAGUETTE_PB_STOP=lits`) | 21 149 stop | 2 200 stop | 17 267 stop | 19 089 stop |
+| `P1` | the stop through the ladder | 18 607 stop | 915 (114 s) | 17 945 stop | 18 798 stop |
+| `P1L` | `P1` and the clause LBD | 17 703 stop | 915 (107 s) | 17 562 stop | 21 329 stop |
+| `P1c` | `P1` with the queue in cost classes | 23 430 stop | 1 884 (216 s) | 15 251 stop | |
+| `P1n` | `P1` without the group watch (`BAGUETTE_PB_WAKE` unset) | 8 480 (200 s) | | 5 172 (150 s) | 8 480 (203 s) |
+| `P2` | `P1`, a clause row giving way to the 1UIP clause (`BAGUETTE_PB_CLAUSE=uip`), clause.ml carries it | 5 536 (96 s) | 915 (110 s) | 12 694 (219 s) | 5 536 (83 s) |
+| `P3` | `P2` with pb.ml carrying the same clause (`uiprow`) | 18 837 stop | | 16 271 stop | 19 973 stop |
+| `P3n` | `P3` without the group watch | 11 666 stop | | 8 094 stop | 12 235 stop |
+
+`P2` is `L` to the conflict (every row there is a clause, so it learns L's clauses and its trail is L's). `P3` learns
+the very same clauses and only hands them to pb.ml's instance instead of clause.ml's, and it does not finish either
+instance; `L` itself needs 1.9 to 2.7 times its conflicts when only the order of the engine's queue changes (`Lc`), and
+`P1` without the watch solves sudoku p20 in 5 172 conflicts, fewer than `L`. On a node-budget bisection of pentominoes
+07 (`BAGUETTE_NODE_LIMIT`), `P1` and `L` take the same decisions and conflicts up to 640 nodes and part before 1 280;
+`P3` parts between 1 280 and 2 560. So on these instances the number of conflicts to the answer is a property of the
+path, which any change of propagation order moves by a factor of two to three; it does not measure the strength of
+what is learned, and the three instances of D-0338 section 5 item 2 are not evidence of a weaker learned constraint
+once the stop reads the ladder. What is left of "a row weaker than the 1UIP clause" is the second mechanism below.
+
+**A second mechanism, where the reasons are model rows** (perfect_square 195, black-hole 16, mapping mesh3x3: 295,
+362 and 26 of the rows that are clauses are weaker than the 1UIP clause or incomparable with it, after the fix). A
+pair of perfect_square 195 (conflict level 5, a row that is a clause): the clause holds `~x1330>=127`, falsified at
+level 3; the row's group of x1330 is `~x1330>=127` and `~x1330>=157`, which as a clause is `x1330 < 157`, falsified at
+level 4. The clause walk reads the propagator's explanation, whose facts are the weakest bounds that justify the
+pruning ([Linear]'s explanation names x1330 >= 127); the PB analysis reads the model row reduced under the assignment
+at the propagation, and a reduction keeps every FALSIFIED rung of the reason (it weakens only the unfalsified ones), so
+the rungs between the needed bound and the current one come along and the row rests on the later, stronger fact.
+Lifting the reduced reason (weakening falsified rungs while the reason still propagates its pivot) is the cure inside
+the analysis; it is not built here (section 7).
 
 ### 3. The change (inside the PB analysis), and why it is sound
 
