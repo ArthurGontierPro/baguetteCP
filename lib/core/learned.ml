@@ -1010,6 +1010,22 @@ module Irow = struct
   let length t = Array.fold_left (fun n s -> n + len s) (List.length t.atoms) t.segs
   let name_compare (x : string) y = if x == y then 0 else String.compare x y
 
+  (* D-0344: are two segments of one variable? A segment's [x] is [var_of] of its name in
+     the analysis that built it (the store's index, [-1] for a name the store lacks), the
+     same function of the name for every segment of one row, so two segments with an index
+     are of one variable iff their indices are equal, and one with an index and one without
+     are not. Only two without an index compare their names. It replaces [name_compare ...
+     = 0] in the hot loops (push, the merge of [combine], [range_of], [cut], [coeff]): the
+     names of one variable reach a row as different strings (a model row's, a ladder
+     row's, the move's), so the physical test failed and each equal pair cost a
+     [String.compare] to its last byte, about 5 % of a run under BAGUETTE_PB_ONLY on
+     sudoku p20 (D-0344 section 3). The ORDER of the segments is still the names'. *)
+  let[@inline] same_var (s : seg) (u : seg) =
+    if s.x >= 0 || u.x >= 0 then s.x = u.x else name_compare s.name u.name = 0
+
+  let[@inline] is_var (s : seg) ~x name =
+    if s.x >= 0 || x >= 0 then s.x = x else name_compare s.name name = 0
+
   (* --------------------------------------------------------------- building *)
 
   (* A growable buffer of segments that merges a segment into the last one when I3 says
@@ -1025,7 +1041,7 @@ module Irow = struct
         bf.n > 0
         &&
         let l = bf.arr.(bf.n - 1) in
-        l.b = s.a && l.pos = s.pos && l.c = s.c && name_compare l.name s.name = 0
+        l.b = s.a && l.pos = s.pos && l.c = s.c && same_var l s
       then
         let l = bf.arr.(bf.n - 1) in
         bf.arr.(bf.n - 1) <- { l with b = s.b }
@@ -1204,6 +1220,17 @@ module Irow = struct
     done;
     (!i, !j)
 
+  (* [range_of] from a segment of [t] at [from]: the end [j] of its variable's run
+     ([same_var], D-0344). *)
+  let run_end t ~from =
+    let n = Array.length t.segs in
+    let s0 = t.segs.(from) in
+    let j = ref (from + 1) in
+    while !j < n && same_var t.segs.(!j) s0 do
+      incr j
+    done;
+    !j
+
   (* --------------------------------------------------------- arithmetic *)
 
   let signed_pieces mult (segs : seg array) i j =
@@ -1236,7 +1263,10 @@ module Irow = struct
         copy q.segs.(j) cb;
         go i (j + 1))
       else
-        let c = name_compare p.segs.(i).name q.segs.(j).name in
+        let c =
+          if same_var p.segs.(i) q.segs.(j) then 0
+          else name_compare p.segs.(i).name q.segs.(j).name
+        in
         if c < 0 then (
           copy p.segs.(i) ca;
           go (i + 1) j)
@@ -1245,7 +1275,7 @@ module Irow = struct
           go i (j + 1))
         else
           let name = p.segs.(i).name and x = p.segs.(i).x in
-          let _, i' = range_of p ~from:i name and _, j' = range_of q ~from:j name in
+          let i' = run_end p ~from:i and j' = run_end q ~from:j in
           sweep (signed_pieces ca p.segs i i') (signed_pieces cb q.segs j j')
             (fun lo hi sx sy ->
               let pm = Checked.add (Int.max sx 0) (Int.max sy 0)
@@ -1283,11 +1313,11 @@ module Irow = struct
      out, the degree untouched, and the pieces taken out ([(a, b, c)], in order) with
      their total mass. Not a row in normal form by itself when anything was taken: the
      caller adds the mass back on another threshold ([move]). *)
-  let cut t ~name ~pos ~lo ~hi =
+  let cut t ~name ~x ~pos ~lo ~hi =
     let bf = buf (Array.length t.segs + 1) and cut = ref [] and mass = ref 0 in
     Array.iter
       (fun (s : seg) ->
-        if s.pos <> pos || name_compare s.name name <> 0 || s.b <= lo || hi <= s.a then
+        if s.pos <> pos || (not (is_var s ~x name)) || s.b <= lo || hi <= s.a then
           push bf s
         else
           let a' = Int.max s.a lo and b' = Int.min s.b hi in
@@ -1306,7 +1336,7 @@ module Irow = struct
      [lit \/ ~claim] of D-0328 at the moved coefficients, which add up to the same row.
      Returns the row, the pieces moved and their mass. *)
   let move t ~name ~x ~pos ~lo ~hi ~onto =
-    let rest, pieces, mass = cut t ~name ~pos ~lo ~hi in
+    let rest, pieces, mass = cut t ~name ~x ~pos ~lo ~hi in
     if mass = 0 then (t, [], 0)
     else
       let one =
