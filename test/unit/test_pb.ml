@@ -1252,10 +1252,193 @@ let test_group_watch_random () =
     (!declined > 300 && !unasked > 300 && !case_a > 300 && !case_b > 300 && !pops > 300
    && !grouped > 300 && !whole > 10)
 
+(* ---------------------------------------------------------------------------
+   D-0346: BAGUETTE_PB_WAKE=count's COUNTING rows ([Pb.count_fail], [Pb.count_own],
+   [Pb.count_hook]), on the random rows, levels, pops and backjump pushes of the group watch
+   test above, as the engine drives them: [Pb.count_hook] at the start of every call (the
+   undo); then, for every bound that moved since the call's start, the key of its cell is
+   tested on the side the move can falsify, and a failed key is handed to [wc_fail] with
+   the call's start as its tag, whose answer decides the run; a run's own pushes are not
+   asked (the self-wake veto). When every ask of a call declined, a run of the bare row
+   must change nothing (I-P7), and after every run and every call the counter's invariant
+   holds ([Pb.count_ok]: every count at most the truth). *)
+let test_count_random () =
+  print_endline "\n-- D-0346: the counting rows on random rows";
+  let boxes = [ ("x", (0, 7)); ("y", (0, 7)); ("z", (0, 3)); ("u", (0, 1)) ] in
+  let decl = decl_of boxes in
+  let rng = Random.State.make [| 0x0346 |] in
+  let sound = ref true and inv = ref true in
+  let asks = ref 0 and declined = ref 0 and calls_idle = ref 0 and runs = ref 0 in
+  let pops = ref 0 and exact = ref 0 and counted = ref 0 in
+  let keys_before = !Pb.keys_on and count_before = !Pb.count_on in
+  Pb.keys_on := true;
+  Pb.count_on := true;
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  for _ = 1 to 2500 do
+    let n = 2 + Random.State.int rng 14 in
+    let raw =
+      List.init n (fun _ ->
+          let nm, (lo, hi) = List.nth boxes (Random.State.int rng 4) in
+          let k = lo + 1 + Random.State.int rng (hi - lo) in
+          let l = if Random.State.bool rng then Lit.ge nm k else Lit.le nm (k - 1) in
+          (1 + Random.State.int rng 4, l))
+    in
+    let total = List.fold_left (fun s (c, _) -> s + c) 0 raw in
+    let degree = 1 + Random.State.int rng (Int.max 1 (2 * total / 3)) in
+    let store = store_of boxes in
+    Pb.count_hook store;
+    match Pb.of_terms store ~decl ~degree raw with
+    | None -> ()
+    | Some row ->
+        let s = Pb.watch_of row in
+        let wc = Pb.watch_keys s () in
+        let bounds () = List.init 4 (fun i -> Store.get store (Var.of_int i)) in
+        (* The engine's asks for the bounds that moved between [before] and now, tagged
+           [since]: [true] when one wanted the run. *)
+        let ask_moved before since =
+          List.fold_left
+            (fun yes (i, (d0 : Domain.t)) ->
+              let v = Var.of_int i in
+              let d = Store.get store v in
+              let c = Pb.find_var s.Pb.wix i in
+              let ask moved fails =
+                if (not moved) || c < 0 then false
+                else (
+                  incr asks;
+                  if fails then (
+                    let wc = Pb.watch_keys s () in
+                    let y = wc.Propagator.wc_fail store c d since in
+                    if not y then incr declined;
+                    y)
+                  else (
+                    incr declined;
+                    false))
+              in
+              let y1 =
+                ask (Domain.hi d < Domain.hi d0) (c >= 0 && Domain.hi d < s.Pb.kp.(c))
+              in
+              let y2 =
+                ask (Domain.lo d > Domain.lo d0) (c >= 0 && Domain.lo d >= s.Pb.kn.(c))
+              in
+              yes || y1 || y2)
+            false
+            (List.mapi (fun i d -> (i, d)) before)
+        in
+        let idle () =
+          let before = Store.trail_length store in
+          match Pb.propagate row store with
+          | Propagator.Fixpoint -> Store.trail_length store = before
+          | Propagator.Conflict _ -> false
+        in
+        let check_inv () =
+          if s.Pb.wcase = 4 then (
+            if not (Pb.count_ok s store) then inv := false;
+            incr counted;
+            (* exact when not stale: every pop in this test is of whole levels *)
+            let w = s.Pb.wix in
+            let ok = ref true in
+            Array.iteri
+              (fun j x ->
+                let dd = Store.get store (Var.of_int x) in
+                let p0 = w.Pb.wfirst.(2 * j)
+                and p1 = w.Pb.wfirst.((2 * j) + 1)
+                and p2 = w.Pb.wfirst.((2 * j) + 2) in
+                let c = w.Pb.wcum in
+                let tp = c.(Pb.first_above row w p0 p1 (Domain.hi dd)) - c.(p0)
+                and tn = c.(p2) - c.(Pb.first_above row w p1 p2 (Domain.lo dd)) in
+                if s.Pb.cnp.(j) <> tp || s.Pb.cnn.(j) <> tn then ok := false)
+              w.Pb.wvar;
+            if !ok || s.Pb.cstale then incr exact)
+        in
+        (* Another propagator's run inside the same call, after the hook: its pushes are
+           asked in a walk of their own, tagged with the trail length before them. *)
+        let other_run push_one =
+          let b = bounds () and t1 = Store.trail_length store in
+          push_one ();
+          ask_moved b t1
+        in
+        let rec call ?(push_one = fun () -> ()) before since =
+          Pb.count_hook store;
+          let yes = ask_moved before since in
+          let yes = if Random.State.bool rng then other_run push_one || yes else yes in
+          check_inv ();
+          if not yes then (
+            incr calls_idle;
+            if not (idle ()) then sound := false;
+            true)
+          else (
+            incr runs;
+            let b = bounds () and t0 = Store.trail_length store in
+            let r = Pb.Learned_pb_watch.propagate s store in
+            check_inv ();
+            match r with
+            | Propagator.Fixpoint -> call ~push_one b t0
+            | Propagator.Conflict _ -> false)
+        in
+        ignore wc;
+        incr runs;
+        let first = Pb.Learned_pb_watch.propagate s store in
+        check_inv ();
+        let alive = ref (first = Propagator.Fixpoint) and step = ref 0 in
+        let push_one () =
+          let i = Random.State.int rng 4 in
+          let v = Var.of_int i in
+          let d = Store.get store v in
+          let lo = Domain.lo d and hi = Domain.hi d in
+          if lo < hi then
+            let nm = fst (List.nth boxes i) in
+            let c = lo + Random.State.int rng (hi - lo) in
+            if Random.State.bool rng then
+              ignore (Store.set_hi store v c (decide (Lit.le nm c)))
+            else ignore (Store.set_lo store v (c + 1) (decide (Lit.ge nm (c + 1))))
+        in
+        let conflict = ref (not !alive) in
+        alive := true;
+        while !alive && !step < 24 do
+          incr step;
+          if !conflict || (Store.level store > 0 && Random.State.int rng 4 = 0) then
+            if Store.level store = 0 then alive := false
+            else (
+              incr pops;
+              let k = 1 + Random.State.int rng (Store.level store) in
+              for _ = 1 to k do
+                Store.backtrack store
+              done;
+              conflict := false;
+              if Random.State.bool rng then (
+                let b = bounds () and t0 = Store.trail_length store in
+                push_one ();
+                conflict := not (call ~push_one b t0)))
+          else (
+            Store.new_level store;
+            let b = bounds () and t0 = Store.trail_length store in
+            push_one ();
+            for _ = 1 to Random.State.int rng 4 do
+              push_one ()
+            done;
+            conflict := not (call ~push_one b t0))
+        done
+  done;
+  check "D-0346: when every ask of a call declined, a run changes nothing (I-P7)" !sound;
+  check "D-0346: every count is at most the truth, the keys its cuts" !inv;
+  Pb.keys_on := keys_before;
+  Pb.count_on := count_before;
+  Printf.printf
+    "     %d asks, %d declined, %d idle calls, %d runs, %d pops, %d of %d checks exact \
+     or stale\n"
+    !asks !declined !calls_idle !runs !pops !exact !counted;
+  check "D-0346: the draw reaches declines, runs and pops"
+    (!declined > 300 && !runs > 300 && !pops > 300);
+  check "D-0346: the undo keeps the counts exact when the pops are of whole levels"
+    (!exact = !counted)
+
 let () =
   test_since_wake ();
   test_wake_index_random ();
   test_group_watch_random ();
+  test_count_random ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();

@@ -469,15 +469,16 @@ type t = {
           ask of its entries in [kd_ids]; [||] for every other instance. *)
   mutable kc_pos : int array array;
   mutable kc_var : int array array;
-  mutable kc_fail : (int -> unit) array;
+  mutable kc_fail : (Store.t -> int -> Domain.t -> int -> bool) array;
   mutable kc_full : (unit -> unit) array;
       (** id -> for a keyed instance (D-0344, its watch set by delta): [kc_pos.(id).(2 c)]
           and [.(2 c + 1)] where cell [c]'s lower and upper slot entries sit in [kd_ids]
           ([-1]: not watched), and [kc_var.(id).(c)] the cell's variable
           ([Propagator.watch_cells]'s [wc_var]); [||] for every other instance.
           [kc_fail.(id)] and [kc_full.(id)]: its [wc_fail] and [wc_full], called on each keyed
-          ask answered yes and on each run made without an ask; [ignore] before its first
-          run and for every other instance. *)
+          ask answered yes (its answer is whether the instance still wants the run, D-0346:
+          a counting row may decline) and on each run made without an ask; [fail_yes] and
+          [ignore] before its first run and for every other instance. *)
   mutable keyed : Bytes.t;
       (** id -> packed with [inst_watch_keys]: its slots sit in [kd_ids], not [dyn_ids],
           and [ks_pos] gives its positions there. Grown by [add] like [removed]. *)
@@ -1112,6 +1113,9 @@ let sync_watch_set t (inst : Propagator.instance) store
                   id inst.Propagator.inst_name)))
       nw)
 
+(* [kc_fail]'s placeholder: a run wanted, nothing recorded (D-0346). *)
+let fail_yes (_ : Store.t) (_ : int) (_ : Domain.t) (_ : int) = true
+
 (* The keyed answer for instance [id] on a change of [v] over [v]'s domain [d], from the cell
    [c] of its entry: the advisor's question ([Propagator.inst_watch_keys]). *)
 let[@inline] key_fails t (d : Domain.t) id c =
@@ -1369,7 +1373,7 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       ks_lo = Array.make (Array.length triggers) [||];
       kc_pos = Array.make (Array.length triggers) [||];
       kc_var = Array.make (Array.length triggers) [||];
-      kc_fail = Array.make (Array.length triggers) ignore;
+      kc_fail = Array.make (Array.length triggers) fail_yes;
       kc_full = Array.make (Array.length triggers) ignore;
       keyed = Flags.make (Array.length triggers);
       kd_ids = [||];
@@ -1569,7 +1573,7 @@ let remove t id =
      done;
      t.kc_pos.(id) <- [||];
      t.kc_var.(id) <- [||];
-     t.kc_fail.(id) <- ignore;
+     t.kc_fail.(id) <- fail_yes;
      t.kc_full.(id) <- ignore)
    else Array.iteri (fun k s -> dyn_remove t s kp.(k)) ks;
    t.ks_slots.(id) <- [||];
@@ -1663,7 +1667,7 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.ks_lo <- room t.ks_lo id [||];
   t.kc_pos <- room t.kc_pos id [||];
   t.kc_var <- room t.kc_var id [||];
-  t.kc_fail <- room t.kc_fail id ignore;
+  t.kc_fail <- room t.kc_fail id fail_yes;
   t.kc_full <- room t.kc_full id ignore;
   t.keyed <- Flags.room t.keyed id;
   Flags.set t.keyed id (Option.is_some inst.Propagator.inst_watch_keys);
@@ -1945,6 +1949,12 @@ let[@inline] wants t store ~vetoed ~self_id id bound v =
     t.ctr.c_masked <- t.ctr.c_masked + 1;
     false)
 
+(* A keyed ask declined, by its key or by its instance's [wc_fail] (D-0346): counted and,
+   under BAGUETTE_DEBUG, recorded for [check_declined], as [advises] does an advisor's. *)
+let[@inline] count_declined t id v =
+  t.ctr.c_advised <- t.ctr.c_advised + 1;
+  if Debug.enabled then t.declined <- (id, v) :: t.declined
+
 (* [wants] for a KEYED instance (D-0342, "THE KEYED WATCH SET"): the same veto, mask and
    counters, the advisor's answer read off the entry's cell [c] over [v]'s domain [d]. *)
 let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c =
@@ -1956,11 +1966,10 @@ let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c =
     t.ctr.c_wakes <- t.ctr.c_wakes + 1;
     let yes = key_fails t d id c in
     if Debug.enabled then check_key t store id v yes;
-    if yes then true
-    else (
-      t.ctr.c_advised <- t.ctr.c_advised + 1;
-      if Debug.enabled then t.declined <- (id, v) :: t.declined;
-      false))
+    yes
+    ||
+    (count_declined t id v;
+     false))
   else (
     incr masked_wakes;
     t.ctr.c_masked <- t.ctr.c_masked + 1;
@@ -2038,10 +2047,11 @@ let watchers_of_new_entries ?self t store ~since =
       for j = 0 to nk - 1 do
         let id = Array.unsafe_get ids j in
         if keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
-        then (
-          (Array.unsafe_get t.kc_fail id) (Array.unsafe_get cells j);
-          dl.(!dn) <- id;
-          incr dn)
+        then
+          if (Array.unsafe_get t.kc_fail id) store (Array.unsafe_get cells j) d since then (
+            dl.(!dn) <- id;
+            incr dn)
+          else count_declined t id v
       done)
   in
   for i = Store.trail_length store - 1 downto since do
@@ -2456,12 +2466,8 @@ let seed_dirty t store ~since ~epoch =
           else
             let yes = key_fails t d id cells.(j) in
             if Debug.enabled then check_key t store id v yes;
-            if yes then (
-              t.kc_fail.(id) cells.(j);
-              mark_dirty t id)
-            else (
-              t.ctr.c_advised <- t.ctr.c_advised + 1;
-              if Debug.enabled then t.declined <- (id, v) :: t.declined))
+            if yes && t.kc_fail.(id) store cells.(j) d since then mark_dirty t id
+            else count_declined t id v)
       done
   in
   for i = Store.trail_length store - 1 downto since do
@@ -2524,6 +2530,7 @@ let check_skip (inst : Propagator.instance) (store : Store.t) : unit =
    per cost class ([loops_by_class]). Returns [Conflict] at the first failing run, and
    raises [Stopped] when the [?stop] poll says yes. *)
 let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) : outcome =
+  !Propagator.before_propagate store;
   let n = n_instances t in
   if t.pending <> [] then purge t;
   if n = 0 then Fixpoint
