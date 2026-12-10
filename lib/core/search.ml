@@ -3107,6 +3107,25 @@ let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row opt
           r_base = None;
         }
 
+(* D-0341, BAGUETTE_PB_CLAUSE=stronger: does the clause path's 1UIP clause of this conflict
+   say something [row] does not? The walk writes nothing; [Pb_analysis.vs_clause] compares
+   the two over the level-0 bounds. A row it cannot read is kept. *)
+let uip_clause_wins engine store ctx stats cfg (c : Store.conflict) (row : Learned.t) =
+  match
+    Learn.at_conflict ~policy:cfg.policy ~closure:false store c
+      ~scope_of:(Engine.scope engine)
+      ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+  with
+  | exception Baguette_proof.Deadline.Stop ->
+      stats.stopped_in_analysis <- true;
+      raise Limit_hit
+  | None -> false
+  | Some l -> (
+      match Pb_analysis.vs_clause store ~row ~clause:(Learn.lits l) with
+      | Pb_analysis.Vs_clause_stronger | Pb_analysis.Vs_incomparable -> true
+      | Pb_analysis.Vs_equal | Pb_analysis.Vs_row_stronger | Pb_analysis.Vs_unread ->
+          false)
+
 (* PB conflict analysis and the learned row's registration. [~sole] is BAGUETTE_PB_ONLY's
    path (D-0328): the row is the conflict's only learned constraint, so its LBD is its own
    (the decision levels of its falsified literals, [t.levels]), it gets its runtime
@@ -3147,9 +3166,12 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
             Pb_analysis.fallback_to_string f :: stats.pb_fallback_rev;
         None
     | Pb_analysis.Learned_row t
-      when sole && Pb_analysis.clause_form_uip
-           && not (Pb_analysis.more_than_a_clause t.Pb_analysis.row) ->
-        (* D-0341's measurement switch: the 1UIP clause is learned instead, by the
+      when sole
+           && Pb_analysis.clause_form <> Pb_analysis.Form_row
+           && (not (Pb_analysis.more_than_a_clause t.Pb_analysis.row))
+           && (Pb_analysis.clause_form <> Pb_analysis.Form_stronger
+              || uip_clause_wins engine store ctx stats cfg c t.Pb_analysis.row) ->
+        (* D-0341 (BAGUETTE_PB_CLAUSE): the 1UIP clause is learned instead, by the
            caller's clause path; nothing of this row is recorded. *)
         incr Pb_analysis.uip_taken;
         None
@@ -3865,8 +3887,16 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) engine store ctx trace 
            knob says -- an asserting backjump with no consumer re-takes the decision and
            re-derives the conflict ([Learn]'s header, the loop argument). *)
         if cfg.propagate_learned || cfg.cdcl then
-          register_learned engine store ctx stats ~rest_satisfied:cfg.rest_satisfied ~cid
-            ~lits:(Learn.lits l);
+          if cfg.pb_only && Pb_analysis.clause_form = Pb_analysis.Form_uiprow then
+            (* D-0341's measurement arm BAGUETTE_PB_CLAUSE=uiprow: the same clause, its
+               instance a PB row. *)
+            ignore
+              (register_learned_pb engine store ctx stats ~bump:0 ~cid
+                 ~row:(Learn.clause l)
+                : bool)
+          else
+            register_learned engine store ctx stats ~rest_satisfied:cfg.rest_satisfied
+              ~cid ~lits:(Learn.lits l);
         (* D-0257: the CDCL loop asserts this clause's UIP from the clause itself when no
            consumer did, and that line, written at the next conflict, rests on the clause.
            Held, so neither this [reduce] nor the PB row's below evicts it; [cdcl]

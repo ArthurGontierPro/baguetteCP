@@ -91,6 +91,11 @@
    it. It has not been re-generalised: [Analysis.one_uip] is untouched and its
    postcondition is still its own.
 
+   Under BAGUETTE_PB_ONLY the integer loop reads the same slack THROUGH THE LADDER, as
+   the learned row's propagator does (D-0341, "THE STOP, READ THROUGH THE LADDER" below);
+   [assertive_slack] here, which the list loop and the analysis beside the clause use,
+   still reads a literal at a time.
+
    [first_resolution] is the second criterion, and it is here for the reason a second
    implementation always is -- a component with one instance is a constant wearing a
    record. It stops after exactly one elimination, guarantees nothing about levels, and
@@ -2107,6 +2112,26 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    falsified before [e]. So the pivot entries' positions strictly decrease (one step per
    trail entry at most, [max_steps]).
 
+   THE STOP, READ THROUGH THE LADDER (D-0341). The row stops when it would conflict or
+   propagate one level below the conflict AS lib/core/prop/pb.ml PROPAGATES IT: there a
+   rung's effective coefficient is the sum of the non-false rungs of its (variable,
+   polarity) group at least as strong, so the weakest unassigned rung of a group is forced
+   once the group's UNASSIGNED MASS exceeds the slack. The scan reads, per variable, its
+   bounds before the conflict level ([lb], [hb], the [old] of the level's first movers)
+   and sums each group's rungs [lb < k <= hb]; the stop is [s < 0 || largest > s ||
+   group mass > s] ([largest > s] the literal test it had before, kept). Why: a variable
+   whose bound moved several times at the conflict level leaves one rung per move in the
+   row (the move above merges only the rungs ONE entry falsified), and read rung by rung
+   those are several conflict-level literals, so the literal test resolved past the point
+   where the clause walk, which keeps one fact per bound ([Analysis.stronger]), has its
+   UIP; on pentominoes 07 that made rows weaker than the 1UIP clause or incomparable with
+   it at 67 conflicts in 974, and on rows that are clauses the two now agree but for a
+   handful (D-0341 section 2). Sound: the stop chooses only where the loop ends; the row it
+   ends on is derived by the same steps, so its [pol] and [ia] are what they were. What the
+   stop owes is the search's progress, and it keeps it: the row forces something at the
+   level [Search.pb_row_jump] (read the same way) sends the search to, through pb.ml's
+   group rule. BAGUETTE_PB_STOP=lits restores the literal test and the literal jump.
+
    THE PROOF is the list loop's kind of line: a [pol] per step adding the ladder rows (or
    ladder clauses) and the reduced reason (literal axioms, then a division) to the row so
    far, over the .opb's literals. It is built from a record of the steps when the row is
@@ -2149,14 +2174,24 @@ let ladder_stop_setting =
 (* The stops the ladder reading made and the literal one would not have. *)
 let ladder_stops = ref 0
 
-(* D-0341, a measurement switch: BAGUETTE_PB_CLAUSE=uip makes the single PB analysis's
-   conflict learn the clause path's 1UIP clause instead of its row when the row says no
-   more than a clause ([more_than_a_clause] false), through the clause path's own `rup`;
-   one learned constraint still, the jump from it. [row], the default, learns the row. *)
-let clause_form_uip =
+(* D-0341: which constraint a conflict of the single PB analysis learns when its row says
+   no more than a clause ([more_than_a_clause] false), BAGUETTE_PB_CLAUSE:
+     [row]      the row (D-0328's rule);
+     [uip]      the clause path's 1UIP clause, through the clause path's own `rup` and its
+                learned-clause instance (lib/core/prop/clause.ml), the row dropped;
+     [uiprow]   [uip] with the clause's instance a PB row (lib/core/prop/pb.ml): which
+                propagator carries it, the rest equal;
+     [stronger] the 1UIP clause when the row does not imply it ([vs_clause] answers the
+                clause stronger, or the two incomparable), the row otherwise.
+   Each is one learned constraint, and the jump is taken from it. *)
+type clause_form = Form_row | Form_uip | Form_uiprow | Form_stronger
+
+let clause_form =
   match Sys.getenv_opt "BAGUETTE_PB_CLAUSE" with
-  | None | Some ("" | "row") -> false
-  | Some "uip" -> true
+  | None | Some ("" | "row") -> Form_row
+  | Some "uip" -> Form_uip
+  | Some "uiprow" -> Form_uiprow
+  | Some "stronger" -> Form_stronger
   | Some v -> bad_switch "BAGUETTE_PB_CLAUSE" v
 
 let uip_taken = ref 0
