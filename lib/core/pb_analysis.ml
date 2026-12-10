@@ -2182,9 +2182,13 @@ let ladder_stops = ref 0
      [uiprow]   [uip] with the clause's instance a PB row (lib/core/prop/pb.ml): which
                 propagator carries it, the rest equal;
      [stronger] the 1UIP clause when the row does not imply it ([vs_clause] answers the
-                clause stronger, or the two incomparable), the row otherwise.
+                clause stronger, or the two incomparable), the row otherwise;
+     [rowclause] the row, as [row], with its runtime instance a learned CLAUSE
+                (lib/core/prop/clause.ml's two watched literals over the row's literals,
+                the same row and the same proof id): which propagator carries it, the row
+                unchanged ([uiprow]'s converse).
    Each is one learned constraint, and the jump is taken from it. *)
-type clause_form = Form_row | Form_uip | Form_uiprow | Form_stronger
+type clause_form = Form_row | Form_uip | Form_uiprow | Form_stronger | Form_rowclause
 
 let clause_form =
   match Sys.getenv_opt "BAGUETTE_PB_CLAUSE" with
@@ -2192,9 +2196,11 @@ let clause_form =
   | Some "uip" -> Form_uip
   | Some "uiprow" -> Form_uiprow
   | Some "stronger" -> Form_stronger
+  | Some "rowclause" -> Form_rowclause
   | Some v -> bad_switch "BAGUETTE_PB_CLAUSE" v
 
 let uip_taken = ref 0
+let rows_as_clauses = ref 0
 
 (* D-0341: the LBD of a row that says no more than a clause, read as the clause it is: per
    (variable, polarity) group only its WEAKEST falsified rung counts (the one falsified
@@ -3143,6 +3149,35 @@ let more_than_a_clause (row : Learned.t) =
   let d = Learned.degree row in
   List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
 
+(* D-0341: the clause a row that says no more than a clause IS, one literal per
+   (variable, polarity) group: the weakest rung of each group (the smallest threshold of a
+   positive group, the largest of a negative one), which every stronger rung of the group
+   implies through the ladder, so the disjunction is the row's. A value or bit literal is
+   kept as it is. lib/core/prop/clause.ml's learned clause takes one literal per group. *)
+let clause_lits (row : Learned.t) : Lit.t list =
+  let best = Hashtbl.create 16 and order = ref [] and others = ref [] in
+  List.iter
+    (fun (tm : Learned.term) ->
+      let l = tm.Learned.lit in
+      match l.Lit.v with
+      | Lit.Ge (n, k) -> (
+          let key = (n, l.Lit.positive) in
+          match Hashtbl.find_opt best key with
+          | None ->
+              Hashtbl.replace best key k;
+              order := key :: !order
+          | Some k0 ->
+              if (l.Lit.positive && k < k0) || ((not l.Lit.positive) && k > k0) then
+                Hashtbl.replace best key k)
+      | Lit.Eq _ | Lit.Bit _ ->
+          if not (List.exists (Lit.equal l) !others) then others := l :: !others)
+    (Learned.terms row);
+  List.rev_map
+    (fun ((n, pos) as key) ->
+      { Lit.v = Lit.Ge (n, Hashtbl.find best key); positive = pos })
+    !order
+  @ List.rev !others
+
 let clause_lbd store (row : Learned.t) : int option =
   let d = Learned.degree row in
   if
@@ -3181,8 +3216,11 @@ let () =
   | Some ("1" | "on") ->
       at_exit (fun () ->
           Printf.eprintf
-            "pb-rows: learned=%d richer=%d ladder_stops=%d uip_taken=%d lifted=%d\n%!"
-            !rows_learned !rows_richer !ladder_stops !uip_taken !lifted_mass)
+            "pb-rows: learned=%d richer=%d ladder_stops=%d uip_taken=%d lifted=%d \
+             as_clause=%d\n\
+             %!"
+            !rows_learned !rows_richer !ladder_stops !uip_taken !lifted_mass
+            !rows_as_clauses)
   | _ -> ()
 
 (* ---------------------------------------------- the 1UIP clause beside the row (D-0341)

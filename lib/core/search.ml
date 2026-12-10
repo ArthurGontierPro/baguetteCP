@@ -3133,8 +3133,9 @@ let uip_clause_wins engine store ctx stats cfg (c : Store.conflict) (row : Learn
    propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
    trace line of its propagation at the jump level rests on it, as a learned clause's
    does). Answers the analysis, the row's id and whether its instance is on the engine. *)
-let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.conflict)
-    ~clause_converts ~lbd ~decl : (Pb_analysis.t * Writer.cid * bool) option =
+let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
+    (c : Store.conflict) ~clause_converts ~lbd ~decl :
+    (Pb_analysis.t * Writer.cid * bool) option =
   if not (cfg.learn && cfg.pb) then None
   else (
     stats.n_pb_attempts <- stats.n_pb_attempts + 1;
@@ -3167,7 +3168,11 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
         None
     | Pb_analysis.Learned_row t
       when sole
-           && Pb_analysis.clause_form <> Pb_analysis.Form_row
+           && (match Pb_analysis.clause_form with
+              | Pb_analysis.Form_uip | Pb_analysis.Form_uiprow | Pb_analysis.Form_stronger
+                ->
+                  true
+              | Pb_analysis.Form_row | Pb_analysis.Form_rowclause -> false)
            && (not (Pb_analysis.more_than_a_clause t.Pb_analysis.row))
            && (Pb_analysis.clause_form <> Pb_analysis.Form_stronger
               || uip_clause_wins engine store ctx stats cfg c t.Pb_analysis.row) ->
@@ -3225,9 +3230,23 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
            call a constraint the next line is about to give a consumer. *)
         let registered =
           (cfg.propagate_learned || sole)
-          && register_learned_pb engine store ctx stats
-               ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
-               ~cid ~row:t.Pb_analysis.row
+          &&
+          match register_clause with
+          | Some reg
+            when sole
+                 && Pb_analysis.clause_form = Pb_analysis.Form_rowclause
+                 && not (Pb_analysis.more_than_a_clause t.Pb_analysis.row) ->
+              (* D-0341, BAGUETTE_PB_CLAUSE=rowclause: the row is a clause, so its
+                 instance is the learned clause's (two watched literals over the clause
+                 the row is, [Pb_analysis.clause_lits], the same row and proof id); [reg]
+                 answers whether an instance (or a learned unit) was made. *)
+              let made = reg ~cid ~lits:(Pb_analysis.clause_lits t.Pb_analysis.row) in
+              if made then incr Pb_analysis.rows_as_clauses;
+              made
+          | Some _ | None ->
+              register_learned_pb engine store ctx stats
+                ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
+                ~cid ~row:t.Pb_analysis.row
         in
         if registered then stats.last_pb <- Some t.Pb_analysis.row;
         if sole then Retention.hold stats.db ~cid;
@@ -5430,8 +5449,15 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
                 ~clause_jump:(fst (asserting_level ~entry levelled))
                 ~row_jump
         in
+        let register_clause ~cid ~lits =
+          let made () = stats.n_clause_instances + List.length stats.globals_rev in
+          let n0 = made () in
+          register_learned engine store ctx stats ~rest_satisfied:cfg.rest_satisfied ~cid
+            ~lits;
+          made () > n0
+        in
         match
-          pb_analyse_and_record ~sole:true engine store ctx stats cfg c
+          pb_analyse_and_record ~register_clause ~sole:true engine store ctx stats cfg c
             ~clause_converts:false ~lbd:0
             ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
         with
