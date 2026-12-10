@@ -2917,8 +2917,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         (if ladder then
            let u = count (Int.max s.I.a lb) (Int.min s.I.b hb) in
            if u > 0 then
-             let g = if s.I.pos then gpos else gneg in
-             g := Checked.add !g (Checked.mul c u));
+             (* not through an alias of the two refs, which would put them on the heap *)
+             if s.I.pos then gpos := Checked.add !gpos (Checked.mul c u)
+             else gneg := Checked.add !gneg (Checked.mul c u));
         match cand with
         | Some p -> (
             match !best with
@@ -3006,7 +3007,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     in
     (* 2. the resolution of [onto] *)
     let lit_onto = { Lit.v = Lit.Ge (name, onto); positive = pos } in
-    let a = I.coeff w1 ~name ~pos onto in
+    let a = I.coeff w1 ~name ~x ~pos onto in
     if Reason.is_empty e.Store.reason || a = 0 then
       (w1, lit_onto, move_summands, move_premises)
     else

@@ -1196,13 +1196,13 @@ module Irow = struct
     done;
     { terms = !acc; degree = t.degree }
 
-  (* The coefficient of the literal [name >= k] at polarity [pos], 0 when absent. *)
-  let coeff t ~name ~pos k =
+  (* The coefficient of the literal [name >= k] at polarity [pos], 0 when absent. [x] is the
+     name's index ([is_var], D-0344: no string compared per segment). *)
+  let coeff t ~name ~x ~pos k =
     let r = ref 0 in
     Array.iter
       (fun (s : seg) ->
-        if s.pos = pos && s.a < k && k <= s.b && name_compare s.name name = 0 then
-          r := s.c)
+        if s.pos = pos && s.a < k && k <= s.b && is_var s ~x name then r := s.c)
       t.segs;
     !r
 
