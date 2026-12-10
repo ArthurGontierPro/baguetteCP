@@ -1082,6 +1082,85 @@ let test_pb_row_jump () =
         (got = want))
     cases
 
+(* D-0341: the jump and the classification of a row against a clause, read through the
+   ladder. x in 0..20; level 1 sets p1 false; level 2 raises lo(x) to 9 and then to 10
+   (two entries); level 3 sets p3 false. The row ~[x>=9] + ~[x>=10] >= 1 is the unit
+   "x < 10": read literal by literal its two rungs are two literals of coefficient 1 against
+   a slack of 1, and it asserts nowhere below level 2, where both are false; read through
+   the ladder they are one group of mass 2 > 1, and it asserts x < 10 at level 0. With p1
+   beside them, "x < 10 or p1", the ladder reading forces x < 10 at level 1, where p1 is
+   false, and the literal one again waits for level 2. *)
+let test_pb_row_jump_ladder () =
+  let module Learned = Baguette_core.Learned in
+  let module Pb_analysis = Baguette_core.Pb_analysis in
+  let names = [| "p1"; "x"; "p3" |] in
+  let s =
+    Store.create ~names ~domains:[| Domain.make 0 1; Domain.make 0 20; Domain.make 0 1 |]
+  in
+  let r = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
+  Store.new_level s;
+  ignore (Store.set_hi s (Var.of_int 0) 0 r : Store.outcome);
+  Store.new_level s;
+  ignore (Store.set_lo s (Var.of_int 1) 9 r : Store.outcome);
+  ignore (Store.set_lo s (Var.of_int 1) 10 r : Store.outcome);
+  Store.new_level s;
+  ignore (Store.set_hi s (Var.of_int 2) 0 r : Store.outcome);
+  let xn k = Lit.neg (Lit.Ge ("x", k))
+  and p i = Lit.pos (Lit.Ge (Printf.sprintf "p%d" i, 1)) in
+  let row terms degree = Learned.make terms degree in
+  let jump ~ladder terms degree =
+    let saved = !Pb_analysis.ladder_stop_setting in
+    Pb_analysis.ladder_stop_setting := ladder;
+    let j = Search.pb_row_jump s ~entry:0 ~top:3 (row terms degree) in
+    Pb_analysis.ladder_stop_setting := saved;
+    j
+  in
+  let unit_x = [ (1, xn 9); (1, xn 10) ] in
+  let show = function None -> "none" | Some l -> string_of_int l in
+  List.iter
+    (fun (what, got, want) ->
+      check (Printf.sprintf "D-0341 pb_row_jump: %s (got %s)" what (show got)) (got = want))
+    [
+      ( "~[x>=9] + ~[x>=10] >= 1, literal by literal: level 2, where it conflicts",
+        jump ~ladder:false unit_x 1,
+        Some 2 );
+      ( "~[x>=9] + ~[x>=10] >= 1, through the ladder: level 0",
+        jump ~ladder:true unit_x 1,
+        Some 0 );
+      ( "~[x>=9] + ~[x>=10] + p1 >= 1, through the ladder: level 1",
+        jump ~ladder:true ((1, p 1) :: unit_x) 1,
+        Some 1 );
+      ( "~[x>=9] + ~[x>=10] + p1 >= 1, literal by literal: level 2",
+        jump ~ladder:false ((1, p 1) :: unit_x) 1,
+        Some 2 );
+    ];
+  (* [Pb_analysis.vs_clause] over the bounds at level 0 (x in 0..20, p1 and p3 in 0..1). *)
+  let vs terms degree clause = Pb_analysis.vs_clause s ~row:(row terms degree) ~clause in
+  let name = function
+    | Pb_analysis.Vs_equal -> "equal"
+    | Pb_analysis.Vs_row_stronger -> "row stronger"
+    | Pb_analysis.Vs_clause_stronger -> "clause stronger"
+    | Pb_analysis.Vs_incomparable -> "incomparable"
+    | Pb_analysis.Vs_unread -> "unread"
+  in
+  List.iter
+    (fun (what, got, want) ->
+      check (Printf.sprintf "D-0341 vs_clause: %s (got %s)" what (name got)) (got = want))
+    [
+      ( "56 ~[x>=10] + ~[x>=9] >= 1 is the clause x < 10",
+        vs [ (56, xn 10); (1, xn 9) ] 1 [ xn 10 ],
+        Pb_analysis.Vs_equal );
+      ( "x < 9 is stronger than x < 10",
+        vs [ (1, xn 9) ] 1 [ xn 10 ],
+        Pb_analysis.Vs_row_stronger );
+      ( "x < 10 or p1 is weaker than x < 10",
+        vs [ (1, xn 10); (1, p 1) ] 1 [ xn 10 ],
+        Pb_analysis.Vs_clause_stronger );
+      ( "2 ~[x>=10] + p1 + p3 >= 2 against x < 9 or p1: incomparable",
+        vs [ (2, xn 10); (1, p 1); (1, p 3) ] 2 [ xn 9; p 1 ],
+        Pb_analysis.Vs_incomparable );
+    ]
+
 (* ------------------------------------------- M19-config-T8 (D-0250): probing at the root
 
    Three small models, each built so that the root fixpoint does not see what one probe
@@ -1874,6 +1953,7 @@ let () =
   test_cdcl_loop ();
   test_trail_save ();
   test_pb_row_jump ();
+  test_pb_row_jump_ladder ();
   test_learned_kinds ();
   test_level_set ();
   test_marks_and_unfixed ();

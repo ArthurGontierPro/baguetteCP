@@ -3146,6 +3146,13 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
           stats.pb_fallback_rev <-
             Pb_analysis.fallback_to_string f :: stats.pb_fallback_rev;
         None
+    | Pb_analysis.Learned_row t
+      when sole && Pb_analysis.clause_form_uip
+           && not (Pb_analysis.more_than_a_clause t.Pb_analysis.row) ->
+        (* D-0341's measurement switch: the 1UIP clause is learned instead, by the
+           caller's clause path; nothing of this row is recorded. *)
+        incr Pb_analysis.uip_taken;
+        None
     | Pb_analysis.Learned_row t ->
         Debug.check
           "I-S4: a PB derivation cites only lines on the page (model rows, and under \
@@ -3179,7 +3186,13 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
            rather than dressed up, and a later row that gives [Pb_analysis] levelled
            literals should replace it. Registering it transfers I-X2's obligation to the
            database. *)
-        let lbd = if sole then List.length t.Pb_analysis.levels else lbd in
+        let lbd =
+          if not sole then lbd
+          else
+            match Pb_analysis.clause_lbd store t.Pb_analysis.row with
+            | Some b -> b
+            | None -> List.length t.Pb_analysis.levels
+        in
         ignore
           (Retention.add stats.db ~cid ~row:t.Pb_analysis.row ~lbd
              ~origin:"M2-L6 learned PB row");
@@ -4635,6 +4648,33 @@ let pb_row_jump store ~entry ~top (row : Learned.t) : int option =
     let n = top - entry + 1 in
     let fals = Array.make n 0 and umax = Array.make n 0 in
     let bucket l = if l >= top then n - 1 else l - entry in
+    (* D-0341: read through the ladder (BAGUETTE_PB_STOP, [ladder] by default), the
+       amount a level can force on one (variable, polarity) group is the sum of its rungs
+       unassigned there, as lib/core/prop/pb.ml propagates; [groups] gathers each group's
+       (bucket, coefficient) pairs, and [umax.(k)] becomes the largest group sum of the
+       rungs assigned at bucket k or later. The literal reading is a group per term. *)
+    let ladder = !Pb_analysis.ladder_stop_setting in
+    let groups = Hashtbl.create 16 in
+    (* each group's running sum, latest bucket first: at bucket [k] it is the mass of the
+       group's rungs assigned at [k] or later; [false] on an overflow *)
+    let group_sums () =
+      match
+        Hashtbl.iter
+          (fun _ kcs ->
+            ignore
+              (List.fold_left
+                 (fun acc (k, c) ->
+                   let acc = Checked.add acc c in
+                   if acc > umax.(k) then umax.(k) <- acc;
+                   acc)
+                 0
+                 (List.sort (fun (a, _) (b, _) -> Int.compare b a) kcs)
+                : int))
+          groups
+      with
+      | exception Checked.Overflow _ -> false
+      | () -> true
+    in
     match
       List.fold_left
         (fun sum (tm : Learned.term) ->
@@ -4644,7 +4684,11 @@ let pb_row_jump store ~entry ~top (row : Learned.t) : int option =
           let u = Stdlib.min f t in
           (if u > entry then
              let k = bucket u in
-             if c > umax.(k) then umax.(k) <- c);
+             if ladder then
+               let key = (Lit.owner l.Lit.v, l.Lit.positive) in
+               Hashtbl.replace groups key
+                 ((k, c) :: Option.value (Hashtbl.find_opt groups key) ~default:[])
+             else if c > umax.(k) then umax.(k) <- c);
           if f <= entry then sum
           else (
             fals.(bucket f) <- fals.(bucket f) + c;
@@ -4652,6 +4696,7 @@ let pb_row_jump store ~entry ~top (row : Learned.t) : int option =
         0 terms
     with
     | exception Checked.Overflow _ -> None
+    | _ when not (group_sums ()) -> None
     | s0 ->
         (* umax.(k) becomes the largest coefficient of a literal assigned at bucket k or
            later, i.e. unassigned at every level below it *)
@@ -5330,13 +5375,40 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        instance is declined, or when its jump level cannot be computed (counted). *)
     let sole =
       if cfg.pb_only && cfg.learn && cfg.pb then
+        (* D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE): the clause path's 1UIP clause of
+           the same conflict, computed before the analysis writes anything, learned
+           nowhere. *)
+        let vs =
+          if Pb_analysis.vs_clause_setting < 0 then None
+          else
+            match
+              Learn.at_conflict ~policy:cfg.policy ~closure:false store c
+                ~scope_of:(Engine.scope engine)
+                ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+            with
+            | Some l -> Some (Learn.levelled l)
+            | None -> None
+            | exception Baguette_proof.Deadline.Stop ->
+                stats.stopped_in_analysis <- true;
+                raise Limit_hit
+        in
+        let vs_record t row_jump =
+          match vs with
+          | None -> ()
+          | Some levelled ->
+              Pb_analysis.record_vs_clause store ~t ~clause:levelled
+                ~clause_jump:(fst (asserting_level ~entry levelled))
+                ~row_jump
+        in
         match
           pb_analyse_and_record ~sole:true engine store ctx stats cfg c
             ~clause_converts:false ~lbd:0
             ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
         with
         | Some (t, _, true) -> (
-            match pb_row_jump store ~entry ~top:d t.Pb_analysis.row with
+            let j = pb_row_jump store ~entry ~top:d t.Pb_analysis.row in
+            vs_record t j;
+            match j with
             | Some l -> Some (t, l)
             | None ->
                 stats.lo_pb_nojump <- stats.lo_pb_nojump + 1;
@@ -5363,7 +5435,11 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
            clause (D-0329). *)
         (match stats.strat with
         | Some st -> (
-            st.st_lbd <- Some (List.length t.Pb_analysis.levels);
+            st.st_lbd <-
+              Some
+                (match Pb_analysis.clause_lbd store t.Pb_analysis.row with
+                | Some b -> b
+                | None -> List.length t.Pb_analysis.levels);
             match st.st_activity with
             | Some a ->
                 Activity.bump_lits a store
