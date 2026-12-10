@@ -1142,7 +1142,7 @@ let grouped_quiet store t w =
    per group (tpp_7_3_20_1: 41 s with the grouped check alone, 71 s with this one first). *)
 let quick_enabled =
   match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
-  | None | Some ("" | "all" | "watch") -> true
+  | None | Some ("" | "all" | "watch" | "keyed") -> true
   | _ -> false
 
 let quick_quiet store t w =
@@ -1406,7 +1406,7 @@ let falsified_since store t ~upto v =
   in
   go 0
 
-type wake = Wake_all | Wake_false | Wake_new | Wake_slack | Wake_watch
+type wake = Wake_all | Wake_false | Wake_new | Wake_slack | Wake_watch | Wake_keyed
 
 let wake_mode =
   match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
@@ -1415,11 +1415,12 @@ let wake_mode =
   | Some "new" -> Wake_new
   | Some "slack" -> Wake_slack
   | Some "watch" -> Wake_watch
+  | Some "keyed" -> Wake_keyed
   | Some s ->
       prerr_endline
         (Printf.sprintf
-           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false, new, slack \
-            or watch."
+           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false, new, slack, \
+            watch or keyed."
            s);
       exit 2
 
@@ -1438,7 +1439,8 @@ let () =
           | Wake_false -> "false"
           | Wake_new -> "new"
           | Wake_slack -> "slack"
-          | Wake_watch -> "watch")
+          | Wake_watch -> "watch"
+          | Wake_keyed -> "keyed")
           Counters.c.pb_asks Counters.c.pb_asks_false Counters.c.pb_asks_new)
 
 (* ------------------------------------------------------------------ the index *)
@@ -1710,7 +1712,7 @@ module Learned_pb_since = struct
         | Propagator.Conflict _ as r ->
             s.last <- None;
             r)
-    | Wake_all | Wake_false | Wake_new | Wake_watch ->
+    | Wake_all | Wake_false | Wake_new | Wake_watch | Wake_keyed ->
         s.last <- Some (Store.history store);
         propagate s.row store
 end
@@ -1817,13 +1819,13 @@ let since_advisor s : Propagator.advisor =
       let n = f && since_new store s v in
       if n then Counters.c.pb_asks_new <- Counters.c.pb_asks_new + 1;
       match wake_mode with
-      | Wake_all | Wake_watch -> true
+      | Wake_all | Wake_watch | Wake_keyed -> true
       | Wake_false -> f
       | Wake_new -> n
       | Wake_slack -> since_slack store s v)
     else
       match wake_mode with
-      | Wake_all | Wake_watch -> true
+      | Wake_all | Wake_watch | Wake_keyed -> true
       | Wake_false -> false_now store s v
       | Wake_new -> since_new store s v
       | Wake_slack -> since_slack store s v
@@ -1832,7 +1834,9 @@ let since_advisor s : Propagator.advisor =
 
 (* Whether [Learned.pb_instance] packs [Learned_pb_since] with [since_advisor] (the switch
    or the diagnosis) or [Learned_pb] with the engine's default. *)
-let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watch)
+let since_wanted =
+  wake_diag
+  || (wake_mode <> Wake_all && wake_mode <> Wake_watch && wake_mode <> Wake_keyed)
 
 (* ------------------------------------------------------------------------------------
    WATCHED PROPAGATION of a learned row, by GROUP (D-0328, D-0333), BAGUETTE_PB_WAKE=watch.
@@ -1933,7 +1937,23 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
 
    Same answers as the default wake, so the same deductions; the ORDER in which the engine
    runs instances differs (a row is no longer queued on every change), hence other trees
-   and proofs. A switch. *)
+   and proofs. A switch.
+
+   THE KEYS (D-0342), BAGUETTE_PB_WAKE=keyed. The same watch, its thresholds handed to the
+   engine ([Propagator.inst_watch_keys]): the arrays [kp] and [kn] themselves, and with each
+   slot the CELL of its variable in them ([wcell], the variable's index [j] in [wix]). The
+   advisor's answer is [hi < kp.(j) || lo >= kn.(j)] ([watch_advisor]), so the engine reads
+   those two cells in its loop instead of calling it, which saves the call, the index lookup
+   and a domain read per ask (lib/core/engine.ml, "THE KEYED WATCH SET"). D-0342 section 2
+   measured the asks at 9 % to 43 % of a run under [watch], most of them declined on nfc.
+   The arrays are the row's own, read at ask time as the advisor reads them, so nothing is
+   copied when a requirement changes: a key the engine kept would have to be written at
+   every choice, an O(requirements) pass per run that cost triangular n14 10 % more
+   instructions (D-0342 section 4). [kp] and [kn] are allocated once ([rewatch], the first
+   run) and written only by the row's runs, and a cell never changes for a variable; the
+   cells are built and replaced with [wslots]. Same answers, hence the same search and the
+   same bytes as [watch]; test/unit/test_pb.ml checks the cells against the advisor on every
+   ask of its random rows, and BAGUETTE_DEBUG checks them in the engine. *)
 type wstate = {
   wrow : t;
   mutable wix : windex;  (** built at the first choice *)
@@ -1949,6 +1969,10 @@ type wstate = {
       (** (b) only: the same for the negative run, unchanged while [lo < cn] *)
   mutable wvars : int array;  (** the variables of [wix] with a requirement, ascending *)
   mutable wslots : Propagator.watch array;  (** their slots, sorted and distinct *)
+  mutable wcell : int array;
+      (** BAGUETTE_PB_WAKE=keyed only (D-0342): parallel to [wslots], each slot's variable
+          as its index in [wix] (the cell of [kp] and [kn] the advisor reads for it); built
+          and replaced with [wslots] ([set_slots]), [[||]] under [watch]. *)
   mutable wcase : int;
       (** 0 no choice yet (every ask yes), 1 (a), 2 (b), 3 every group whole (overflow) *)
   mutable wnext : int;  (** where the next round of (a) starts, a variable of [wix] *)
@@ -1960,7 +1984,18 @@ type wstate = {
   mutable wmx : int;  (** (a) only: their largest *)
 }
 
-let watch_wanted = wake_mode = Wake_watch
+let watch_wanted = wake_mode = Wake_watch || wake_mode = Wake_keyed
+
+(* BAGUETTE_PB_WAKE=keyed (D-0342): the group watch, its requirements handed to the engine
+   as KEYS ([Propagator.inst_watch_keys]), so that the asks on its slots are answered in the
+   engine's loop without the advisor's call (lib/core/engine.ml, "THE KEYED WATCH SET"). The
+   same answers as [watch_advisor]'s, hence the same wakes, the same order and the same
+   search as [watch]. *)
+let keys_on = ref (wake_mode = Wake_keyed)
+
+(* [keys_on] is a reference only so that test/unit/test_pb.ml can build the keys under any
+   setting; the solver reads it, never writes it. *)
+let keys_wanted () = !keys_on
 
 (* D-0337: (b)'s false terms a falsifying entry at a time, with the integer terms of the
    single PB analysis (lib/core/pb_analysis.ml reads and checks them): under
@@ -2027,6 +2062,7 @@ let watch_of row =
     cn = [||];
     wvars = [||];
     wslots = [||];
+    wcell = [||];
     wcase = 0;
     wnext = 0;
     whist = None;
@@ -2107,25 +2143,43 @@ let set_slots s (vars : int array) =
     if Array.unsafe_get s.kp j <> min_int then incr ns;
     if Array.unsafe_get s.kn j <> max_int then incr ns
   done;
-  let slots = Array.make !ns 0 and b = ref 0 in
-  for i = 0 to Array.length vars - 1 do
-    let j = Array.unsafe_get vars i in
-    let x = Var.of_int (Array.unsafe_get w.wvar j) in
+  let ns = !ns in
+  s.wvars <- vars;
+  (* The slots, [watch_lo x] then [watch_hi x] per variable, compared with the last ones in
+     place: a new array only when the set changed, which is what the engine's merge reads
+     ([Engine.sync_watch_set]). Under BAGUETTE_PB_WAKE=keyed each slot's cell beside it
+     (D-0342). *)
+  let old = s.wslots in
+  let same = ref (Array.length old = ns) and b = ref 0 and i = ref 0 in
+  while !same && !i < Array.length vars do
+    let j = Array.unsafe_get vars !i in
+    let x3 = 3 * Array.unsafe_get w.wvar j in
     if Array.unsafe_get s.kn j <> max_int then (
-      Array.unsafe_set slots !b (Propagator.watch_lo x);
+      if Array.unsafe_get old !b <> x3 + 1 then same := false;
       incr b);
     if Array.unsafe_get s.kp j <> min_int then (
-      Array.unsafe_set slots !b (Propagator.watch_hi x);
-      incr b)
+      if Array.unsafe_get old !b <> x3 + 2 then same := false;
+      incr b);
+    incr i
   done;
-  s.wvars <- vars;
-  let old = s.wslots in
-  let same = ref (Array.length old = !ns) and k = ref 0 in
-  while !same && !k < !ns do
-    if Array.unsafe_get old !k <> Array.unsafe_get slots !k then same := false;
-    incr k
-  done;
-  if not !same then s.wslots <- slots
+  if not !same then (
+    let keyed = keys_wanted () in
+    let slots = Array.make ns 0 and cells = if keyed then Array.make ns 0 else [||] in
+    let b = ref 0 in
+    for i = 0 to Array.length vars - 1 do
+      let j = Array.unsafe_get vars i in
+      let x = Var.of_int (Array.unsafe_get w.wvar j) in
+      if Array.unsafe_get s.kn j <> max_int then (
+        Array.unsafe_set slots !b (Propagator.watch_lo x);
+        if keyed then Array.unsafe_set cells !b j;
+        incr b);
+      if Array.unsafe_get s.kp j <> min_int then (
+        Array.unsafe_set slots !b (Propagator.watch_hi x);
+        if keyed then Array.unsafe_set cells !b j;
+        incr b)
+    done;
+    s.wslots <- slots;
+    s.wcell <- cells)
 
 (* The postcondition of a choice, checked under BAGUETTE_DEBUG and by test_pb.ml: the
    variables listed are those with a requirement, each requirement names a threshold of its
@@ -2529,3 +2583,9 @@ let watch_advisor s : Propagator.advisor =
     d.Domain.hi < Array.unsafe_get s.kp j || d.Domain.lo >= Array.unsafe_get s.kn j
   in
   { Propagator.ask; watched = None; watch_set = Some (fun () -> s.wslots) }
+
+(* The keys of a row packed as [Learned_pb_watch] under BAGUETTE_PB_WAKE=keyed
+   ([Propagator.inst_watch_keys]): each slot's cell, and the two arrays [watch_advisor]
+   reads, [kp] and [kn], themselves. They are allocated once, at the row's first run
+   ([rewatch]), and only written after, by the row's own runs. *)
+let watch_keys s () = { Propagator.wc_cell = s.wcell; wc_hi = s.kp; wc_lo = s.kn }

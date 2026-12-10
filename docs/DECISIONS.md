@@ -47730,3 +47730,273 @@ Three levers, from section 1, with their measured size. Two of them do not limit
 
 Not explained by any of the three: skill-allocation 1m_2, which no variant of the loop proves and `dfs` proves in 378
 conflicts.
+
+## D-0342  [AUTONOME] M20-pernode-T4 continued: the wake of the learned PB rows under the default search. Where their time goes, D-0333's group watch (`BAGUETTE_PB_WAKE=watch`) measured as their wake under the CDCL loop, and a watch index keyed by threshold in the engine. The rules are written before the runs
+
+**Status**: DECIDED (agent-pbwake2, branch `wave184-pbwake2`, from main `76f7e340`, 2026-12-10): neither the group
+watch (`watch`) nor its keyed index (`keyed`, built here, the same search for fewer cycles) becomes the default wake of
+learned PB rows, by the rule of sections 3 and 5 written before the runs (section 6: net -5 answers without proof and
+-2 and -3 with proof against floors 0 and 1). Nothing in the default changes. Section 2 is the profile, section 4 the
+keyed index, section 7 what is left.
+
+### 1. Context
+
+The default search is the CDCL loop (D-0330). At each conflict it learns the 1UIP clause and runs the PB conflict
+analysis beside it, and a PB row that says more than a clause is kept and propagates (`Pb.Learned_pb`). Such a row
+declares BOUNDS and no advisor, so the engine wakes it on every bound move of every variable it names
+(`BAGUETTE_PB_WAKE=all`, the default). D-0339 section 1 profiled 90 s of soccer-computational xIGData_24_16_14_2 under
+the default and found the learned rows' quiet checks at 52 % of the samples. D-0333 built a group watch for these rows
+(`BAGUETTE_PB_WAKE=watch`) and measured it only under `BAGUETTE_PB_ONLY`, where its search order cost costas 14 its
+solution; D-0338 kept the amounts of its requirements. Neither measured it as the wake of learned rows under the
+default search, which is the question here. D-0300 and D-0304's `slack` and `new` wakes were measured on `dfs` and are
+stale (CLAUDE.md, "A number holds in the context it was measured in").
+
+### 2. Where the learned rows' time goes (measured 2026-12-10)
+
+Where. Binary `main-base`, the release build of main `76f7e340` (md5 `a98a0f34`), `--no-proof`, 90 s, the default
+search (the loop, lns3, Luby restarts on 100 conflicts, phase saving, `BAGUETTE_PB_WAKE` unset), one run each,
+fataepyc-06 at a load of 3 to 15. `perf record -F 499`, flat profiles cut by `bench/tuning/cdcl/pbwake_cat.py`
+(its header defines the categories). Instances: soccer and test-scheduling t50m20r10-17 (D-0339's), and the four
+held-out instances where D-0338's campaign shows the learned rows running most per node under the default
+(`stats: learned_pb` runs per node): nfc 18_3_5, multi-knapsack mknap2-2, triangular n14, hoist PU_3_8_5. `D` is the
+default wake, `W` is `BAGUETTE_PB_WAKE=watch`. Outputs in `/scratch/arthur/cdcl/pbwake2/prof1`.
+
+| instance | arm | conflicts in 90 s | learned rows | their runs per node | quiet | pass | choice | asks | walk | engine | model |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| soccer | D | 19 674 | 3 188 | 289 | 48.8 | 1.6 | 0 | 1.5 | 6.8 | 5.7 | 11.1 |
+| soccer | W | 40 846 | 2 293 | 18 | 3.6 | 1.1 | 10.7 | 8.9 | 4.6 | 8.1 | 25.5 |
+| test-scheduling | D | 1 816 | 3 | 0.3 | 0.8 | 1.2 | 0 | 0.4 | 8.6 | 11.0 | 39.1 |
+| test-scheduling | W | 1 719 | 3 | 0.0 | 0.7 | 1.0 | 0 | 0.4 | 8.9 | 11.2 | 38.8 |
+| nfc 18_3_5 | D | 10 882 | 6 455 | 5 887 | 17.1 | 3.9 | 0 | 3.9 | 19.9 | 20.0 | 1.1 |
+| nfc 18_3_5 | W | 34 099 | 18 352 | 49 | 3.1 | 1.2 | 2.1 | 43.3 | 1.6 | 3.9 | 3.4 |
+| mknap2-2 | D | 19 275 | 18 537 | 2 549 | 26.8 | 14.6 | 0 | 0.6 | 19.9 | 10.5 | 3.3 |
+| mknap2-2 | W | 9 696 | 9 253 | 791 | 5.0 | 4.4 | 45.0 | 30.1 | 0.9 | 1.7 | 1.7 |
+| triangular n14 | D | 9 172 | 8 896 | 3 166 | 44.7 | 30.5 | 0 | 0.4 | 7.3 | 6.4 | 0.8 |
+| triangular n14 | W | 12 573 | 12 108 | 919 | 1.9 | 0.9 | 38.6 | 29.3 | 0.8 | 5.7 | 1.5 |
+| hoist PU_3_8_5 | D | 34 356 | 2 791 | 1 774 | 10.0 | 4.0 | 0 | 7.9 | 10.1 | 15.7 | 26.0 |
+| hoist PU_3_8_5 | W | 38 771 | 3 608 | 67 | 4.1 | 3.0 | 0.7 | 13.9 | 6.5 | 11.4 | 33.3 |
+
+(Percent of the samples. "quiet" is the default wake's quiet checks, `grouped_quiet` with its binary searches and
+`quick_quiet`; "choice" is the watch's choice of requirements; "asks" is the engine's asks of the self-watching
+instances, learned clauses included, with the advisors and the slot sets' upkeep; "walk" is the rest of the wake walk.)
+
+What it says.
+- Under the default wake the learned rows cost 10 % to 49 % of a run in their quiet checks alone, 75 % on
+  triangular n14 with the pass. Most of their runs do nothing: 0.13 to 2 effectful runs a node against 289 to 5 887
+  runs a node. The wake walk that delivers them is another 7 % to 20 %.
+- test-scheduling has 3 learned rows: its 2 to 3 times the runs per conflict of `dfs` (D-0339) are not theirs.
+- Under the watch the rows run 3 to 120 times less often, and conflicts in 90 s rise 1.1 to 3.1 times, except on
+  mknap2-2 where they halve. What remains is split between the CHOICE (0.7 % to 45 %; mknap2-2 and triangular n14,
+  where most runs choose again) and the engine's ASKS (9 % to 43 %; on nfc 480 M of its 520 M wakes are asks the
+  advisor declines, `stats: advised`). On mknap2-2 the advisor declines none: its rows sit in case (b) of D-0333's
+  choice, where a requirement holds a false term and every move on its slot is asked yes, so they are woken as often
+  as by the default wake and pay the choice on top.
+
+### 3. Campaign c1: the group watch as the wake of learned rows under the default, and its rule, written before the runs
+
+Binary `main-base` (section 2). Arms, all the default search: `L` = no switch (the default wake), `Lb` = `L` again
+(the noise), `W` = `BAGUETTE_PB_WAKE=watch`. Instances: the 400 held-out instances of bench/tuning/heldout.lst
+(flattened in `/scratch/arthur/cdcl/fzn/heldout`). 300 s, both modes (complete answers without proof; with proof,
+answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), the tools of bench/tuning/cdcl/ (mkjobs.py with
+the arms rotated per instance, job.sh: `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, perf
+stat for the instructions), 2 400 runs, at most 40 at once on cores 0-83 of fataepyc-06 (`MAXP=40 NODECAP=88`).
+Directory `/scratch/arthur/cdcl/pbwake2/c1`.
+
+Definitions, in one mode, against `L`: net(X) is the number of complete answers X has and `L` lacks minus the
+converse (verified answers in the proof mode); share(X) is the share of the instances neither completes, and where
+one of them has a solution, on which X's best objective at the stop is better, a tie counting a half; time(X) is the
+geometric mean of X's solve time over `L`'s where both complete, with a 95 % bootstrap interval.
+
+**The rule.** The same deductions in another order are held to what a search change is held to, which is D-0333's
+rule without its control clause. `W` becomes the wake of learned PB rows under the default (`BAGUETTE_PB_WAKE` unset)
+iff analyse.py with `ARMS="L Lb W" BASE=L FLOOR=Lb CANDS=W` says, in EACH mode,
+- (i) net(`W`) >= -|net(`Lb`)|;
+- (ii) the interval of time(`W`) does not lie entirely above 1;
+- (iii) share(`W`) >= min(share(`Lb`), 1 - share(`Lb`));
+- (iv) no proof of `W` is rejected (a rejection in any arm is a bug, reported, and decides nothing until fixed);
+and the geometric mean of time(`W`) without proof is below 1 (the watch exists to be cheaper; one that is not faster
+where both complete is not taken for nothing).
+
+No control instance. D-0333's control (iv) lost costas 14 to the search order alone (its section 6, point 3); here the
+order changes by design, so a lost answer weighs in (i) like any other. Every answer `W` loses against both `L` and
+`Lb` is listed with its explanation. Reported beside, deciding nothing: resource stops, conflicts and propagator runs
+per conflict (analyse.py's counters), the learned rows' runs per node.
+
+If `W` passes: the default change in its own commit (lib/core/prop/pb.ml, `wake_mode` when the variable is unset;
+`BAGUETTE_PB_WAKE=all` gives the old wake back byte for byte), the diff lane re-recorded in a separate commit, the
+orchestrator gates and merges. Revert: the default commit alone. If `W` fails, nothing changes.
+
+### 4. The keyed watch set (`BAGUETTE_PB_WAKE=keyed`): what is built, and its cost at fixed budgets
+
+Section 2 leaves the watch's cost in two places, the CHOICE of requirements (`Pb.choose_a`, `choose_b`, `set_slots`)
+and the engine's ASKS. D-0338 section 5 named a watch keyed by threshold in the engine for the second. Built here
+(lib/core/engine.ml "THE KEYED WATCH SET", lib/core/prop/pb.ml "THE KEYS", `Propagator.inst_watch_keys`), behind
+`BAGUETTE_PB_WAKE=keyed`:
+
+- The row hands the engine, with its watch set, the two arrays its advisor reads (`kp`, `kn`, by variable of its
+  index) and, parallel to the slots, each slot's CELL in them. The advisor's answer to a change of `x` is
+  `hi x < kp.(c) || lo x >= kn.(c)`, so the engine answers each ask in the walk's loop from the entry's cell and the
+  variable's domain read once per trail entry, where the watch set calls the advisor's closure, which finds the
+  variable in the row's hash index and reads the domain again. Keyed rows sit in their own slot arrays (`kd_ids`,
+  `kd_cell`), learned clauses stay in `dyn_ids`.
+- Every slot asked is the slot the watch set asks, every row on it is visited, the answer is the advisor's read off
+  the cells the advisor reads, and the veto, the mask, the counters and the `sort_desc_uniq` merge are `wants`'. So
+  the woken set of every trail entry is the watch's: the same search, the same proof, the same `--stats` counters.
+  I-P7 is the advisor's, unchanged.
+- Checks. BAGUETTE_DEBUG compares every keyed answer of the walk and the seed with the advisor's, records each
+  declined one for `check_declined`, records the unasked directions as `record_unasked` does, and after every run
+  checks the positions, the cells, that the arrays were not replaced, and that the cells answer as the advisor for
+  every variable of the scope. test/unit/test_pb.ml's D-0333 test checks the cells against the advisor on each of its
+  22 209 asks.
+- On the way, for both `watch` and `keyed`: `Pb.set_slots` compares the slots with the last ones before it builds a
+  new array, and builds one only when the set changed (it allocated one at every choice). Same arrays, same search.
+
+What was tried first and changed. The first version copied each requirement's threshold into the engine's entry
+(`kd_kp`, `kd_kn` per slot), which needs a write at every choice that moves a threshold: after each run the row
+compared its keys with the last ones, built a new key array, and the engine merged them, two more O(requirements)
+passes a run. At 20 000 nodes (no proof, `perf stat` instructions, binary `main-K3` md5 `c3c751c4` against
+`main-base` under `watch`, same stdout and counters on every instance): nfc 18_3_5 0.960, nfc 30_5_12 0.980,
+mknap2-1 0.973, city-position 7-04 0.981, but triangular n14 1.101, triangular n17 1.096, diameterc-mst
+c_v15_a105_d6 1.075, where nearly every run chooses again (`Pb.choose_a` is a quarter of their instructions). Keeping
+the row's own arrays removes those passes: nothing is written when a threshold moves, and the engine re-reads the
+arrays only when the slot set changes.
+
+Measured (binary `main-K4` md5 `dd4b3d22`, the code of commit `3de40dbd` before its formatting, against `main-base`
+under `watch`; `perf stat` instructions and cycles, no proof, fataepyc-06 at a load of 60 to 80, so the cycles are
+noisy, about 10 % between two runs of the same code):
+
+| instance | nodes | instructions K / W | cycles K / W | stdout, counters |
+|---|---|---|---|---|
+| triangular n14 | 20 000 | 0.983 | 0.751 | same |
+| nfc 18_3_5 | 20 000 | 0.960 | 0.886 | same |
+| mknap2-1 | 20 000 | 0.922 | 0.631 | same |
+| diameterc-mst c_v15_a105_d6 | 20 000 | 0.997 | 0.927 | same |
+| hoist PU_3_8_5 | 20 000 | 0.993 | 0.909 | same |
+
+With proof at 3 000 nodes, on triangular n14, nfc 18_3_5, soccer, diameterc-mst and hoist PU_3_8_5, the `.opb` and
+the `.pbp` of `keyed` (`main-K4`) and of `watch` (`main-base`) have the same md5, and so do stdout and the counters.
+The cycles fall more than the instructions: an ask of the watch set is a chain of dependent loads (the instance, its
+closure, the row's state, its hash index, the domain) and a keyed ask reads two arrays in order and one cell in each of
+the row's two arrays.
+
+What remains of the watch's cost is the CHOICE (section 2: up to 45 % of a run on mknap2-2 and triangular n14, where
+nearly every run chooses again). It changes which thresholds are watched, hence the search, and is not touched here.
+
+Checks on commit `3de40dbd` (dev build md5 `1f15a8c0`), fataepyc-06:
+- `dune runtest --root . --force -j 4` under `ulimit -v 4000000`: exit 0, 7 360 checks, peak RSS 180 MB; test_pb's
+  D-0342 check (the cells against the advisor) passes. Added after (commit `8d543138`): test_engine's D-0342 test, the
+  same random learned rows packed as `watch` and as `keyed` in two engines, 400 random searches with backtracks and
+  rows removed between calls (7 220 propagate calls, 111 conflicts, 4 137 declined asks, 573 removals): the same
+  outcomes, trails, wakes, declines and runs; with `lo >= kn` mutated into `lo > kn` in the keyed answer it fails.
+- `BAGUETTE_PB_WAKE=keyed BAGUETTE_DEBUG=1` scripts/free_model_tests.sh: 318 passed, 0 failed (every proof verified,
+  every printed solution checked). `BAGUETTE_PB_WAKE=keyed` scripts/run_model_tests.sh: 318 passed, 0 failed (the
+  fixed search, restarts, the SAT proof, every proof verified, the no-proof runs identical). Before the campaign,
+  `BAGUETTE_PB_WAKE=watch BAGUETTE_DEBUG=1` free_model_tests.sh on main's binary: 318 passed.
+- `BAGUETTE_PB_WAKE=keyed BAGUETTE_DEBUG=1`, 900 s each, no proof: triangular n14 (6 613 nodes), nfc 18_3_5 (12 011
+  nodes, 20.0 M declined asks each checked), soccer (31 136 nodes, 4.0 M declined), mknap2-2 (2 438 nodes): no check
+  failed.
+- scripts/diff_lane.sh --tier all (the default search): 393 of 393 runs equal the reference.
+
+### 5. Campaign c1k: the keyed watch as the wake of learned rows, and its rule, written before its runs
+
+Arm `K` = `BAGUETTE_PB_WAKE=keyed`, binary `main-K5` (release build of commit `3de40dbd`, md5 `15a5c9ed`), the 400
+held-out instances, both modes, 300 s, job.sh's settings, run in c1's directory by a second scheduler
+(`bench/tuning/cdcl/pbwake_sched.sh`, its own job list `c1k.jobs` in mkjobs.py's order) while c1 runs, both
+schedulers sharing one cap through the campaign's locks (`/scratch/arthur/cdcl/pbwake2/c1/MAXP`, 34 runs at once from
+c1k's launch at 09:41; c1 ran 40 at once from 09:13 to 09:32, then 30 under pbwake_sched.sh, which took over c1's list
+when sched.sh was stopped, so that the fixed-budget measurements above fit under the session's cap of 40). `K` is compared with c1's `L` and `Lb`: the default
+search of `main-K5` writes the same bytes as `main-base`'s (checked on the diff lane before the decision, section 6).
+`K`'s runs of an instance are not adjacent in time to its `L` and `Lb` runs, as mkjobs.py would place them; the load
+on the node is the same campaigns' over the whole period.
+
+**The rule** is section 3's, with `K` for `W`: analyse.py with `ARMS="L Lb K" BASE=L FLOOR=Lb CANDS=K`, in EACH mode
+(i) net(`K`) >= -|net(`Lb`)|, (ii) the interval of time(`K`) not entirely above 1, (iii) share(`K`) >=
+min(share(`Lb`), 1 - share(`Lb`)), (iv) no proof of `K` rejected; and the geometric mean of time(`K`) without proof
+below 1.
+
+The decision. `K` and `W` make the same search, `K` at a lower cost, so if both pass, `K` becomes the wake of learned
+rows under the default (`BAGUETTE_PB_WAKE` unset); if only one passes, that one; if neither, nothing changes. The
+change goes in its own commit (`wake_mode` when the variable is unset; `BAGUETTE_PB_WAKE=all` gives today's wake back
+byte for byte), the diff lane re-recorded in a separate commit.
+
+### 6. Campaigns c1 and c1k: results and decision (3 200 of 3 200 runs)
+
+Run on fataepyc-06, 09:13 to 15:18, cores 0-83; `L`, `Lb`, `W` on `main-base` (md5 `a98a0f34`), `K` on `main-K5` (md5
+`15a5c9ed`). Tables by analyse.py: `/cluster/arthur/baguette-results/pbwake2/analysis-W.txt` and `analysis-K.txt`
+(and `analysis-KvsW.txt`), the run outputs in `c1-out.tgz` there. 432 proofs verified, none rejected; one instance
+(2025 is BnMUR3YMRk) completes with proof in all four arms and its check runs out of veripb's 3 600 s in all four.
+The cap: c1 ran 40 at once from 09:13 to 09:32, 30 to 09:41, 34 to 10:17, 38 after, c1k under the same cap; from
+09:31 to about 09:36 the fixed-budget runs of section 4 (42 of them) were on top of c1's 40, above the session's cap of
+40, by my mistake in setting c1's cap at the cap.
+
+| mode | arm | complete (verified) | gained / lost vs `L` | time ratio vs `L`, both complete | unfinished better / worse / equal (share) | stops |
+|---|---|---|---|---|---|---|
+| no proof | `L` | 131 | | | | 4 |
+| no proof | `Lb` | 131 | +0 / -0 | 0.992 [0.979, 1.005] n=131 | 11 / 18 / 182 (0.483) | 4 |
+| no proof | `W` | 126 | +2 / -7 | 0.964 [0.909, 1.013] n=124 | 54 / 23 / 135 (0.573) | 4 |
+| no proof | `K` | 126 | +2 / -7 | 0.954 [0.900, 1.003] n=124 | 50 / 24 / 138 (0.561) | 4 |
+| proof | `L` | 110 (109) | | | | 4 |
+| proof | `Lb` | 111 (110) | +1 / -0 | 1.012 [0.990, 1.034] n=109 | 17 / 16 / 186 (0.502) | 4 |
+| proof | `W` | 108 (107) | +3 / -5 | 0.951 [0.894, 1.000] n=104 | 44 / 29 / 148 (0.534) | 4 |
+| proof | `K` | 107 (106) | +2 / -5 | 0.967 [0.909, 1.018] n=104 | 48 / 31 / 145 (0.538) | 4 |
+
+Propagator runs per conflict, median over the 389 instances with 50 conflicts or more (no proof): `L` 4 810, `W`
+3 811, `K` 3 799; the median ratio of conflicts in 300 s to `L`'s is 1.00 for all three arms. `K` against `W` (the same
+search): time ratio 0.992 [0.974, 1.009] without proof and 1.016 [0.995, 1.039] with proof, the same answers without
+proof, one fewer with proof (p1f-pjs 10). On the instances that complete the asks are a small part of a run, so the
+keyed index's gain (section 4) does not show there.
+
+**The rule.** (i) FAILS for both arms in both modes: net(`W`) = -5 and -2, net(`K`) = -5 and -3, against the floors 0
+and 1. (ii) holds (no interval entirely above 1), (iii) holds (`W` 0.573 and 0.534, `K` 0.561 and 0.538, against 0.483
+and 0.498), (iv) nothing rejected, and the geometric means without proof are below 1 (0.964, 0.954). **Decision: by
+the rule written before the runs, neither `W` nor `K` becomes the wake of learned PB rows under the default.** Nothing
+changes: `BAGUETTE_PB_WAKE` unset is `all` as before, `watch` and `keyed` stay switches, and there is nothing to
+revert.
+
+The answers lost against both `L` and `Lb` (the same seven for `W` and `K` without proof), each with its explanation
+(per-run conflicts and times from the outputs):
+- The SEARCH ORDER: the watch reaches more conflicts than `L` needed and not the answer. costas-array 16 (both modes:
+  `L` finds the solution at 7 872 conflicts, 26 s; `W` and `K` 22 116 and 23 205 conflicts in 300 s without one), solbat
+  sb_13_13_5_3 (both modes: `L` at 5 307 conflicts, 22 s; `W` and `K` 41 000 to 45 000), mapping mesh3x3_mp3_2 (both
+  modes: `L`'s optimum at 12 032 conflicts, 73 s; `W` and `K` 58 000 to 64 000 conflicts without proving it),
+  cyclic-rcpsp medium_3 (`L` 243 s and `Lb` 270 s at 40 374 conflicts; `W` and `K` at 42 000 to 44 000 at 300 s), and with
+  proof cyclic-rcpsp hard_2 (`L` 286 s, `Lb` 272 s; without proof `W` and `K` need 16 183 conflicts where `L` needs
+  10 245, 228 s and 181 s against 126 s). The same order goes the other way on solbat sb_13_13_5_1 (gained in both
+  modes: 8 400 conflicts, 43 to 57 s, where `L` has no solution at 35 000) and cargo challenge10 (gained without proof).
+  This is the kind of loss D-0333 met on costas 14 under `BAGUETTE_PB_ONLY`.
+- The watch's COST: `W` and `K` make fewer conflicts in 300 s than `L` made to answer. java-auto-gen pizza_8_3 (`L`'s
+  optimum at 29 578 conflicts, 251 s; `W` and `K` 14 200 to 14 500 in 300 s, 2.4 times slower a conflict) and ghoulomb
+  4-9-10 (`L` at 8 713, 80 s; `W` 7 968 and `K` 8 722 in 300 s, 3.4 times slower). Profiled for 90 s under `K` (no
+  proof, `/scratch/arthur/cdcl/pbwake2/prof6`): the choice is 50 % and 56 % of the run, nearly all of it case (b)
+  (`Pb.choose_b` with its binary searches in `first_above` and its heap of false terms, and `Store.hi_crossing`,
+  `lo_crossing`, which find the entry that falsified each), where `L` spends 11 % and 23 % in the quiet checks.
+- The cost of the CONFLICTS the other order reaches: mapping mesh2x2_mpeg (both modes: `L`'s optimum at 6 363
+  conflicts, 100 s; `W` and `K` 4 300 to 4 500 conflicts in 300 s). Here the watch itself is 1 % of `K`'s run (its rows
+  run 14 times a node against 741 under `L`), and the PB analysis is 43 % of it (`Pb_analysis`, `Learned`, the literal
+  compares) and the GC 26 %, against 28 % and 15 % under `L`: a conflict of `K`'s search costs 2.3 times one of `L`'s,
+  in its analysis.
+
+### 7. What is left
+
+1. Under the default wake the learned rows' quiet checks stay where section 2 found them, 10 % to 49 % of a run on the
+   profiled instances (`grouped_quiet`, two binary searches per group per run, on every bound move of every variable
+   the row names). That cost is the default's today.
+2. The group watch's case (b). A row whose non-false terms cannot reach the condition requires false terms, so every
+   move on its slots wakes it, and each run makes the (b) choice again: every group read with a binary search, a heap
+   of false terms with a trail lookup each. It is what loses pizza_8_3 and ghoulomb 4-9-10 (section 6) and what made
+   mknap2-2 slower under the watch (section 2). Choosing (b) less often, or keeping its order across runs while the
+   trail holds it, is D-0333's point 1 and the next measurement; it keeps the search of the watch, so section 4's
+   fixed-budget comparison checks it.
+3. The keyed index (section 4) is ready behind `BAGUETTE_PB_WAKE=keyed` and makes the same search as `watch` for fewer
+   cycles; a later wake built on the group watch should be measured as `keyed`. The learned clauses' asks are the other
+   half of `Engine.collect` (10 % of nfc 18_3_5 under `keyed`); the same keys (each watch's threshold, read by the
+   engine) would serve `Clause.Learned_clause`, in lib/core/prop/clause.ml.
+4. Tried and not kept: a choice that takes each group's SATISFIED weak end first (the terms `k <= lo`, or `k > hi`),
+   which a backtrack alone can make fail, and the round as before when they do not reach the condition
+   (`BAGUETTE_PB_WATCH_CHOICE=sat`, binary `main-S1` md5 `0d0112d9`, never committed). At 20 000 nodes under `keyed`:
+   triangular n14 450.2 G instructions against 255.4 G and 911 runs of a learned row a node against 839, mknap2-2
+   1 427.6 G against 1 076.5 G and 1 094 against 1 001, nfc 18_3_5 50.2 G against 49.9 G. The rows that run often sit so
+   close to propagating that their satisfied ends rarely reach the condition, and the attempt is paid on top.
+5. The search-order losses (section 6) are not a cost. A rule for a wake, which changes the order by design, could
+   weigh an answer lost to the order apart from one lost to the cost, as D-0333's point 3 already asked; this record's
+   rule did not, and decides by it.

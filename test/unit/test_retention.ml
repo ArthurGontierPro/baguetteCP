@@ -952,6 +952,7 @@ let test_d_mid_demotion () =
       inst_advise = Baguette_core.Propagator.advise_always;
       inst_watched = None;
       inst_watch_set = None;
+      inst_watch_keys = None;
       inst_idempotent = false;
       inst_attach = Baguette_core.Propagator.attach_never;
     }
@@ -1012,6 +1013,7 @@ let test_d_gate () =
       inst_advise = P.advise_always;
       inst_watched = None;
       inst_watch_set = None;
+      inst_watch_keys = None;
       inst_idempotent = false;
       inst_attach = Baguette_core.Propagator.attach_never;
     }
@@ -1099,6 +1101,7 @@ let d0226_instance ~id ~calls (w : int array Weak.t) : Baguette_core.Propagator.
     inst_advise = P.advise_always;
     inst_watched = None;
     inst_watch_set = None;
+    inst_watch_keys = None;
     inst_idempotent = false;
     inst_attach = P.attach_never;
   }
