@@ -48779,3 +48779,22 @@ in this campaign.
    the same change would apply there, in a commit of its own since it changes the default's proof bytes.
 6. **The campaign's binary is `main-C2`**: changes 5 to 7 (section 5b and 5c) came after the launch and are measured at
    fixed budgets only. A next campaign of the single PB analysis takes `main-10` or later.
+
+### 6b. After the campaign: the branch's head on the instances that decide (deciding nothing)
+
+Binary `main-16` (md5 `08ec5a0d`, the release of `bb896d52`: changes 1 to 11), arms `L` (byte-identical to `main-C2`'s)
+and `P` (the campaign's settings), both modes, 300 s, job.sh as in section 5, on 56 instances chosen AFTER the campaign:
+the 22 codes, costas 14, the seven trajectory puzzles and every instance `P` gained or lost in section 6 (so the set is
+biased towards `P`'s losses, and this decides nothing). fataepyc-06 and -07, 20:13 to 20:40 UTC; runs in
+`/cluster/arthur/baguette-results/pbcost2/targeted/`.
+
+| mode | `L` (head) | `P` (head) | the campaign's `L` | the campaign's `P` |
+|---|---|---|---|---|
+| without proof | 46 | 33 | 46 | 29 |
+| with proof (verified) | 33 | 25 | 31 | 22 |
+
+What changes 5 to 11 recover there: without proof pattern-set-mining hypothyroid-k1 (254 s), evm-super-compilation
+block_6_0 (277 s), harmony twinkle (263 s) and mondoku 12-12-8 (279 s); with proof costas-array 15 (293 s), nmseq 99
+(280 s) and X2_q48_fix_orbit_e1 (261 s, which `L` does not answer). Still lost: both qr72 bags (in neither mode within
+300 s), costas-array 16, both mapping instances, hrc, depot-placement ts225_6, project-planning, and the rest of the
+section 6 list.
