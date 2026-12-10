@@ -2392,44 +2392,47 @@ let choose_a s store =
   let j = ref s.wnext and cnt = ref 0 in
   while (not (enough ())) && !cnt < nv do
     let jj = !j in
-    let d = Store.get store (Var.of_int w.wvar.(jj)) in
     let p0 = w.wfirst.(2 * jj)
     and p1 = w.wfirst.((2 * jj) + 1)
     and p2 = w.wfirst.((2 * jj) + 2) in
-    let had = s.kp.(jj) <> min_int || s.kn.(jj) <> max_int in
     let kp0 = s.kp.(jj) and kn0 = s.kn.(jj) in
-    (if p1 > p0 && s.kp.(jj) = min_int then
-       let q = first_above t w p0 p1 d.Domain.hi in
-       let a = c.(q) - c.(p0) in
-       if a > 0 then
-         let need = degree - (!sum - !mx) in
-         if need <= a && need <= !mx then (
-           let e = pos_end c p0 q need in
-           s.kp.(jj) <- kv.(wt.(e - 1));
-           s.ap.(jj) <- c.(e) - c.(p0);
-           take s.ap.(jj))
-         else (
-           s.kp.(jj) <- kv.(wt.(q - 1));
-           s.ap.(jj) <- a;
-           take a));
-    (if (not (enough ())) && p2 > p1 && s.kn.(jj) = max_int then
-       let q = first_above t w p1 p2 d.Domain.lo in
-       let a = c.(p2) - c.(q) in
-       if a > 0 then
-         let need = degree - (!sum - !mx) in
-         if need <= a && need <= !mx then (
-           let e = neg_start c q p2 need in
-           s.kn.(jj) <- kv.(wt.(e));
-           s.an.(jj) <- c.(p2) - c.(e);
-           take s.an.(jj))
-         else (
-           s.kn.(jj) <- kv.(wt.(q));
-           s.an.(jj) <- a;
-           take a));
-    if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then (
-      wbuf_add !na jj;
-      incr na);
-    if s.kp.(jj) <> kp0 || s.kn.(jj) <> kn0 then touch s jj;
+    (* D-0344: a group required on every side it has is passed without reading its
+       variable (most of the round on rows whose watch is most of the row) *)
+    if (p1 > p0 && kp0 = min_int) || (p2 > p1 && kn0 = max_int) then (
+      let d = Store.get store (Var.of_int w.wvar.(jj)) in
+      let had = kp0 <> min_int || kn0 <> max_int in
+      (if p1 > p0 && s.kp.(jj) = min_int then
+         let q = first_above t w p0 p1 d.Domain.hi in
+         let a = c.(q) - c.(p0) in
+         if a > 0 then
+           let need = degree - (!sum - !mx) in
+           if need <= a && need <= !mx then (
+             let e = pos_end c p0 q need in
+             s.kp.(jj) <- kv.(wt.(e - 1));
+             s.ap.(jj) <- c.(e) - c.(p0);
+             take s.ap.(jj))
+           else (
+             s.kp.(jj) <- kv.(wt.(q - 1));
+             s.ap.(jj) <- a;
+             take a));
+      (if (not (enough ())) && p2 > p1 && s.kn.(jj) = max_int then
+         let q = first_above t w p1 p2 d.Domain.lo in
+         let a = c.(p2) - c.(q) in
+         if a > 0 then
+           let need = degree - (!sum - !mx) in
+           if need <= a && need <= !mx then (
+             let e = neg_start c q p2 need in
+             s.kn.(jj) <- kv.(wt.(e));
+             s.an.(jj) <- c.(p2) - c.(e);
+             take s.an.(jj))
+           else (
+             s.kn.(jj) <- kv.(wt.(q));
+             s.an.(jj) <- a;
+             take a));
+      if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then (
+        wbuf_add !na jj;
+        incr na);
+      if s.kp.(jj) <> kp0 || s.kn.(jj) <> kn0 then touch s jj);
     incr cnt;
     j := if jj + 1 = nv then 0 else jj + 1
   done;
