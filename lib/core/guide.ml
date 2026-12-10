@@ -56,7 +56,10 @@
    The fixed FRACTION adapts as in CP-SAT's difficulty: exhausted means too easy, fix
    less (-0.05); budget means too hard, fix more (+0.05); within [0.1, 0.95], from 0.5.
    The prefix is drawn from every store variable by a generator seeded with a constant,
-   so a run is deterministic (scripts/check_determinism.sh).
+   so a run is deterministic (scripts/check_determinism.sh). Under BAGUETTE_SEED=<int>
+   (D-0345, read by lib/core/activity.ml) the generator is seeded with the constant AND
+   that integer, so another seed draws other neighbourhoods of the same sizes; unset, it
+   is the constant alone, as before.
 
    LNS2 (`BAGUETTE_OPT=lns2`, D-0307) differs in two things, both measured on the tuning set:
    the prefix is drawn from the variables of the model's SEARCH ANNOTATION (every store
@@ -352,7 +355,9 @@ let create ?obj mode n =
     cands = Array.init n (fun i -> i);
     inc = Array.make n 0;
     has_inc = false;
-    rng = Random.State.make [| seed |];
+    rng =
+      Random.State.make
+        (match !Activity.seed with None -> [| seed |] | Some s -> [| seed; s |]);
     perm = Array.init n (fun i -> i);
     fixed = [||];
     cursor = 0;

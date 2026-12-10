@@ -49045,3 +49045,290 @@ block_6_0 (277 s), harmony twinkle (263 s) and mondoku 12-12-8 (279 s); with pro
 (280 s) and X2_q48_fix_orbit_e1 (261 s, which `L` does not answer). Still lost: both qr72 bags (in neither mode within
 300 s), costas-array 16, both mapping instances, hrc, depot-placement ts225_6, project-planning, and the rest of the
 section 6 list.
+
+## D-0345  [AUTONOME] M19-config-T6 continued: a seeded tie-break (`BAGUETTE_SEED`) and the held-out set's TRAJECTORY noise floor; the rule future campaigns use, and D-0343's arms read again against it. The floor's definition and the rule's form are written before the runs
+
+**Status**: DECIDED (agent-seed, branch `wave187-seed`, 2026-12-10): `BAGUETTE_SEED` is built, unset by default and
+byte-identical unset. The trajectory floor of the 400 held-out instances is a net of 7 answers in both modes and an
+incumbent share margin of 0.121 without proof and 0.126 with (the timing floor alone was 1 and about 0.06), and the
+proposed rule for future campaigns is D-0339's with that floor and three seed arms in every campaign (section 5).
+Applied to D-0343's arms, as an application of a rule changed after their result: no arm beats the default in both
+modes, so **no default changes** (`rec` now fails in both modes on its share, inside what a seed alone does). Sections
+1 to 3 were committed before any run of the campaign `seed`, sections 4 to 6 after it.
+
+### 1. Why: the floor of every rule since D-0330 measures timing, and a change of the search pays for its trajectory
+
+Every default decision since D-0330 reads a rule on the 400 held-out instances (`bench/tuning/heldout.lst`) whose
+noise floor is an arm `Lb` that runs the default again. The search is deterministic, so `Lb` makes the same decisions
+as `L` and differs from it only where the clock decides (an answer found near 300 s, a check near 3 600 s). Its net
+is 0 to 2 answers in every campaign so far (D-0339 section 5, D-0342, D-0343 section 4).
+
+A change of the search does more than that, because it moves the whole trajectory. D-0339 section 5 found that the
+target phases, the replay and D-0336's trail saving lose the same satisfaction puzzles first (costas-array 16,
+pentominoes 07, pentominoes-int 07, seat-moving sm-20-20-00 and sm-20-20-02, mapping mesh2x2_mpeg and mesh3x3_mp3_2,
+black-hole 16, sudoku fixed p20), whatever the change does. D-0343 section 4 found the same seven puzzles among the
+12 proof-mode losses of `BAGUETTE_MINIMISE=rec`, which beat the default without proof (net +3, share 0.596, time 0.877)
+and missed with proof by two answers (net -4 against a floor of -2). `Lb` lost none of them. D-0341 section 2b
+measured the size of the effect on two instances: when only the order of the engine's queue changes, the loop needs
+1.9 to 2.7 times its conflicts on pentominoes 07 and sudoku p20. So the floor of these rules measures the noise of
+the clock, a net on this set charges any change of the search with those puzzles before it says anything about the
+idea, and the rule cannot tell a change that is worse from one that is merely different.
+
+The orchestrator's decision (2026-12-10), recorded here as the orchestrator's: measure the noise of a changed
+trajectory with a semantically neutral perturbation of the default search, and use it as the floor of future rules.
+D-0343 section 5 item 2 had named the perturbation (the tie-break of the variable order under a seed, which baguette
+did not have) and declined to change its own rule after the fact. This record builds it, measures it, writes the rule
+that uses it, and then applies that rule to D-0343's arms. That application uses a rule changed after D-0343's result
+was known, and section 5 says so beside every verdict it gives.
+
+### 2. What is built: `BAGUETTE_SEED=<int>`, unset by default (commit `811f6d50`)
+
+Unset, the solver is the default, byte for byte: `lib/core/activity.ml`'s `select` takes the loop it took before
+(the seeded loop is a separate function), and `lib/core/guide.ml`'s generator is seeded with its constant alone, as
+before. Set to an integer, two things change and nothing else.
+
+- **The activity order's last tie-break.** `select` ranks candidates by score, then by the smallest live domain, then
+  by the earliest candidate. Under a seed the last of these is replaced by a seeded order: a random permutation of the
+  store variables, drawn once when the heuristic is created (Fisher-Yates over OCaml's `Random.State`, so one seed
+  gives one permutation on every machine), and among candidates of equal score and equal domain size the one first in
+  that permutation wins. A higher score and a smaller domain still win over it (the unit test checks both).
+- **The LNS generator** (`Guide`, lns3 under the free search's optimisation runs) is seeded with its constant
+  `0x0303` and the integer, so another seed draws other neighbourhoods of the same sizes and kinds.
+
+Why it is neutral: it only reorders choices the heuristic itself ranks as equal, and draws other neighbourhoods from
+the same distribution. Propagation, learning, the scores, the restarts, the saved phases and the value choice are
+untouched, and a decision is never a fact of the proof, so every proof keeps its shape. What it is not: it is not a
+draw of the default's own trajectory. The default breaks ties by the order of the model's declarations, which a
+modeller may have chosen with the search in mind, while a seed breaks them at random. Section 3 says what the
+campaign reads to tell the two apart. The seed is read once at start-up (exit 2 on anything but an integer, as the
+other knobs); `bin/main.ml`'s `-r SEED`, parsed and unused, is left as it is, because that file is not claimed here.
+Where the seed acts in the default search: the free search alternates the annotation's order (even Luby runs) and the
+activity order (odd runs), so the seed changes nothing before the first restart, and the guide exists only in an
+optimisation run.
+
+Checks, on the worktree's build of `811f6d50` (debug profile, md5 `d0c7377b`):
+- `dune runtest --root . --force` under `ulimit -v 4000000`: 7 428 `ok`, 0 `FAIL`, exit 0. It includes the new test
+  appended at the end of `test/unit/test_search_strategy.ml` (unset, a tie of score and size goes to the earliest
+  candidate; under seeds 1 to 5 it goes to the permutation's first, and a higher score or a smaller domain still wins;
+  pigeons 5/4, queens 8, a knapsack and an assignment, under the activity order and the alternation, answer under
+  seeds 1 and 2 what they answer unset, every proof VERIFIED with every id deleted, one seed twice writes the same
+  proof, and some seeded proof differs from the unset one).
+- The differential lane with the seed unset (`scripts/diff_lane.sh --full -j 16`, which unsets every `BAGUETTE_*` of
+  the caller): 393 of 393 runs equal the reference (stdout, counters, proof hashes). Its `BAGUETTE_DEBUG` pass was
+  still running when these sections were committed, and its result is in section 4.
+- The free search's model lane under `BAGUETTE_SEED=1` (`scripts/free_model_tests.sh`): 318 passed, 0 failed, 0
+  skipped. Every proof verified, every status and objective the fixed search's, the same stdout without a proof, and
+  191 printed solutions verified satisfiable by a second proved run.
+
+### 3. The campaign, the floor and the rule, written before the runs
+
+**Campaign `seed`**, directory `/scratch/arthur/cdcl/seed04/camp` on fataepyc-04 (idle at 16:53 UTC, load 0.08, no
+process of arthur's; agent-nogoods finished there at 16:36). One binary for every arm: the release build
+(`dune build --root . --profile release --build-dir _build_release bin/main.exe`) of `811f6d50`, md5 `60f4e690`
+(`60f4e690ccabd5bcb5bf0a6b94aa32db`). Its default search is main's: `811f6d50` is main `619a9658` plus the claim and
+the seed, and the differential lane above is equal with the seed unset. The 400 instances of
+`bench/tuning/heldout.lst`, the flattened files of `/scratch/arthur/cdcl/fzn/heldout` on fataepyc-06, checked by md5
+on arrival against D-0343's list. 300 s, both modes (`--no-proof`, and `--proof` with veripb 3.0.2 `d5644ca4` on
+every complete answer, 3 600 s, `MemoryMax=64G`), `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G`
+scope, at most 80 jobs of mine at once on cores 0-95, launches paused while arthur's `main` and `veripb` processes on
+the node reach 92, and while other processes use 4 cores or more (D-0323's scheduler). The tools are D-0343's, in
+`bench/tuning/cdcl/`: `mkjobs.py` (each instance's ten runs adjacent, the arm order rotated, the mode order
+alternated), `bench/tuning/pb/dflt2_sched.sh`, `nogoods_job.sh` as the job, and three new scripts. `seed_job.sh`
+writes the job's own PID beside its output and execs `nogoods_job.sh`, `seed_start.sh` writes the scheduler's own PID
+and execs it, and `seed_launch04.sh` copies and launches. The analysis is `seed_rule.py`, which reads the runs through
+`analyse.py`'s `load_run` and `arms_compare`, as `nogoods_rule.py` does. Proofs are deleted once checked (a rejected
+one is kept and stops the campaign). The run files are copied to `/cluster/arthur/baguette-results/seed/`.
+
+**Arms.** `L`: no switch, the default. `Lb`: `L` again, the noise of timing. `S1`, `S2`, `S3`: `BAGUETTE_SEED=1`, `2`,
+`3`. Four thousand runs.
+
+**What is reported**, per mode, for each arm against `L`: complete (VERIFIED with proof), gained and lost, net, the
+share of the unfinished optimisation instances where the arm's incumbent is better (a tie a half), the time ratio
+where both complete with its 95 % bootstrap interval, the stops (exit 5 or 137), the rejected proofs and the checks
+over 3 600 s. Then every instance a seed moves, with its family and each arm's outcome, and whether the seed reached
+the search (the complete runs whose conflict count differs from `L`'s, and the conflict ratio where both ran 50 or
+more).
+
+**The trajectory floor**, per mode, with A ranging over `Lb`, `S1`, `S2`, `S3`:
+- nb_T = max(max_A |net(A)|, 1);
+- m_T = max_A |share(A) - 0.5| + 0.05;
+- the stop floor sf_T = max_A |stops(A) - stops(L)|;
+- the FRAGILE set F = the instances whose completion under at least one of `S1`, `S2`, `S3` differs from `L`'s.
+
+This is D-0339's floor with the seed arms beside `Lb` (D-0339 used `Lb` alone). The maximum over three seeds is a
+noise level that a neutral change exceeds about one time in four, as one `Lb` was for the timing.
+
+**The rule proposed for future campaigns** is D-0339 section 4's, with that floor. X BEATS `L` in a mode iff (a)
+share(X) >= 0.5 + m_T and net(X) >= -nb_T, or (a') net(X) > nb_T and share(X) >= 0.5 - m_T; (c) the interval of
+time(X) does not lie entirely above 1; (d) stops(X) - stops(L) <= sf_T; (e) no proof of X is rejected. X becomes the
+default iff it beats `L` in both modes, and when several do, the larger net with proof, then the larger share with
+proof. Reported beside, deciding nothing: X's net on F and off F, and the answers X loses off F, which no neutral
+change of trajectory lost. A campaign runs `L`, `Lb` and two or three seed arms beside its candidates, so that its
+floor is measured in its own context (CLAUDE.md, "A number holds in the context it was measured in"). One that cannot
+afford them may reuse the latest measured floor if the default search is byte-identical to the one it was measured on
+(the differential lane equal to the same reference), the same instances, time limit, node and load, and says so.
+
+**The sign of the seeds' nets is read before the floor is used.** If all three seed arms lose net answers beyond the
+timing floor and gain few, the default's tie-break (the model's declaration order) carries information on those
+instances, the seed is a worse heuristic there rather than another draw, and the floor overstates the noise of a
+change that keeps that tie-break. The floor is defined as above whatever the sign, and the record then says that every
+verdict resting on it rests on this caveat. If the seeds gain and lose in both directions, they are draws, and the
+default's answers on F were one draw among them.
+
+**The application to D-0343's arms**, defined now and run after the campaign. D-0343's runs
+(`/cluster/arthur/baguette-results/nogoods/out`, binary `461aa934` of main `e07a8133`) are read with the same
+script. First its `L` and `Lb` against this campaign's `L`, per mode: gained, lost, net and share. The orchestrator's
+claim that every merge since `e07a8133` is byte-identical for the default search (gates 204 to 206) predicts a net
+within the timing floor; a larger one means the two campaigns are not one context, and the application then says so
+and is not used for a default. Then `K`, `M` and `KM` against D-0343's own `L`, with nb = max(nb_T, |net(Lb_343)|,
+1), m = max(m_T, |share(Lb_343) - 0.5| + 0.05) and the stop floor max(sf_T, |stops(Lb_343) - stops(L_343)|), the
+floor of D-0343's own timing noise and of this campaign's trajectory noise together. If an arm beats `L` in both modes
+by this rule, it becomes the default: for `M`, `Learn.default_minimisation` in `lib/core/learn.ml` (read from
+`BAGUETTE_MINIMISE`) goes from `off` to `rec`, in its own commit on `wave187-seed`, and the differential lane is
+re-recorded (`make diff ARGS="--tier all -j 16 --update"`) in a second commit. `learn.ml` sits in the orchestrator's
+own claim row (M19-config-T23), and the orchestrator released it for this one line. Reverting is the first commit and
+the lane's re-record. For `K` the line would be `Retention.default` in `lib/core/retention.ml`, which this record
+would claim first. If none passes, nothing changes and section 5 says what the new floor changes in D-0343's verdicts.
+
+Every verdict of that application is marked as one, because the rule's form was written after D-0343's result was
+known and because the orchestrator asked for this floor in response to it. The form is fixed here before any number
+of the floor exists, and its numbers come from runs that do not contain `K`, `M` or `KM`.
+
+### 4. Results (campaign `seed`, 4 000 of 4 000 runs, binary md5 `60f4e690`)
+
+Run on fataepyc-04 from 17:00 to 20:46 UTC on 2026-12-10, at most 80 jobs of mine at once (load 70 to 80), no other
+experiment on the node (the other processes stayed under 3.1 cores, below the scheduler's threshold of 4, so it
+never paused). 524 complete answers went to veripb with proof: 517 VERIFIED, 7 checks over 3 600 s
+(is_BnMUR3YMRk in all five arms, as in D-0343, and cyclic-rcpsp hard_2 under `L` and `Lb`), **none rejected**, and no
+proof is left on disk. The differential lane's `BAGUETTE_DEBUG` pass that was running when section 3 was committed
+ended with 377 of 377 runs equal to the reference (the 16 others are the standing entries of
+`bench/diff/debug-skip.tsv`). The tables are `seed_rule.py`'s (`/cluster/arthur/baguette-results/seed/rule.txt`), the
+runs are in `out/` there with the ids, the families and the md5 list beside them.
+
+Without proof (400 instances):
+
+| arm | complete | gained / lost vs `L` | net | unfinished: better / worse / equal (share) | time where both complete [95 %] | stops |
+|---|---|---|---|---|---|---|
+| `L` (default) | 127 | | | | 1 | 4 |
+| `Lb` (again: timing) | 128 | +2 / -1 | +1 | 12 / 14 / 184 (0.495) | 1.005 [0.992, 1.018] | 4 |
+| `S1` (seed 1) | 120 | +7 / -14 | -7 | 77 / 47 / 87 (0.571) | 1.017 [0.926, 1.122] | 4 |
+| `S2` (seed 2) | 123 | +4 / -8 | -4 | 69 / 62 / 84 (0.516) | 0.938 [0.833, 1.055] | 4 |
+| `S3` (seed 3) | 127 | +10 / -10 | 0 | 71 / 50 / 89 (0.550) | 0.971 [0.874, 1.076] | 4 |
+
+With proof (complete and verified, 400 instances):
+
+| arm | verified | gained / lost vs `L` | net | unfinished: better / worse / equal (share) | time where both complete [95 %] | stops | checks over 3 600 s |
+|---|---|---|---|---|---|---|---|
+| `L` | 105 | | | | 1 | 4 | 2 |
+| `Lb` | 106 | +1 / -0 | +1 | 10 / 16 / 197 (0.487) | 1.014 [1.003, 1.027] | 4 | 2 |
+| `S1` | 98 | +4 / -11 | -7 | 73 / 57 / 97 (0.535) | 1.024 [0.927, 1.137] | 4 | 1 |
+| `S2` | 103 | +4 / -6 | -2 | 71 / 64 / 91 (0.515) | 0.943 [0.838, 1.065] | 4 | 1 |
+| `S3` | 105 | +7 / -7 | 0 | 79 / 45 / 100 (0.576) | 0.975 [0.880, 1.082] | 4 | 1 |
+
+**The seed reaches the search.** Of the instances both `L` and a seed arm complete without proof, the conflict count
+differs on 92 of 113, 97 of 119 and 95 of 117 (`Lb`: 0 of 126, as a deterministic search must give). Over the 389
+instances with 50 conflicts or more in both, the median conflict ratio to `L` is 1.00 for every seed, with a 10th to
+90th percentile of 0.73 to 1.41 (`Lb`: 0.96 to 1.04, the clock alone). With proof the same, 75 to 79 of 94 to 99.
+
+**Which instances move.** Without proof 31 instances (the fragile set F) complete under some seed and not under `L`,
+or the converse; with proof 23. By family, summed over the three seeds (lost / gained), without proof: seat-moving
+6/0, black-hole 3/1, solbat 1/3, collaborative-construction 0/3, mapping 3/0, pattern-set-mining 3/0,
+pentominoes-zayenz 3/0, project-planning 1/2, atsp 2/0, cargo 0/2, costas-array 2/0, evm-super-compilation 2/0,
+fillomino 0/2, pentominoes-int 2/0, rotating-workforce-scheduling 0/2, and one each for nine others. With proof:
+mapping 6/0, seat-moving 6/0, rotating-workforce 0/4, cyclic-rcpsp 0/3, nonogram 3/0, costas-array 2/0, mondoku 0/2,
+p1f-pjs 0/2, pentominoes-int 2/0, solbat 1/1, and one each for seven others.
+- Lost by all three seeds: seat-moving sm-20-20-00 and sm-20-20-02 in both modes (`L` proves them in 10 and 22 s,
+  every seed stops at 262), black-hole 16, pattern-set-mining hypothyroid-k1 and pentominoes-zayenz size 10 without
+  proof, mapping mesh2x2_mpeg and mesh3x3_mp3_2 with proof.
+- Gained by all three seeds: solbat sb_13_13_5_1 and collaborative-construction 37 without proof, rotating-workforce
+  Example1242 and cyclic-rcpsp hard_2 with proof. The last is a check timeout of `L`'s and `Lb`'s proofs at 3 600 s,
+  which the seeds' shorter runs (48 to 268 s) avoid.
+- Lost or gained by one or two seeds: the rest, among them the puzzles of section 1 (costas-array 16 lost by S1 and
+  S3, pentominoes 07 and pentominoes-int 07 by S1 alone, pentominoes-int 04 by S3 alone; S2 solves all four faster
+  than `L`).
+
+**The sign of the seeds' nets** (section 3's test, read before the floor is used). The nets are -7, -4 and 0 without
+proof and -7, -2 and 0 with, a mean of -3.7 and -3.0. Not all three lose beyond the timing floor (`S3` is at 0 in both
+modes with +10 / -10 and +7 / -7), and every seed both gains and loses. By section 3 the seeds are read as draws, and
+the default's answers on F as one draw among them. Two facts temper that reading and are stated with it. The default
+is on the good side of the draw more often than not on completions (the mean net is negative, and nine instance-modes
+are lost by all three seeds, five without proof and four with, against four gained by all three, one of which is a
+check timeout), and on the bad side on incumbents (the six shares are all above 0.5, from 0.515 to 0.576). Every arm is
+compared with the same single `L` run, so whatever luck that run had moves every comparison the same way. D-0343's
+`M` keeps the default's tie-break and loses the same puzzles as the seeds (section 5), so what loses them is the change
+of trajectory itself, whatever causes it.
+
+### 5. The trajectory floor, the proposed rule, and the re-read of D-0343's arms
+
+**The floor** (section 3's definitions, over `Lb`, `S1`, `S2`, `S3`):
+
+| | nb_T | m_T | stop floor | F | the timing floor alone (D-0339: nb, m) |
+|---|---|---|---|---|---|
+| without proof | 7 | 0.121 | 0 | 31 instances | 1, 0.055 |
+| with proof | 7 | 0.126 | 0 | 23 instances | 1, 0.063 |
+
+**The proposed rule**, for every future held-out campaign. It is D-0339 section 4's with this floor, as section 3 wrote
+it. In a mode, X BEATS `L` iff (a) share(X) >= 0.5 + m_T and net(X) >= -nb_T, or (a') net(X) > nb_T and share(X) >=
+0.5 - m_T; (c) the interval of time(X) does not lie entirely above 1; (d) stops(X) - stops(L) <= the stop floor; (e) no
+proof of X is rejected. X becomes the default iff it beats `L` in both modes (several: the larger net with proof, then
+the larger share with proof). With today's numbers a candidate needs an incumbent share of at least 0.621 without
+proof and 0.626 with proof while losing at most 7 answers net, or a net of 8 answers or more. Reported beside and
+deciding nothing: X's net on F and off F, and the answers X loses off F. A campaign runs `L`, `Lb` and `S1`, `S2`, `S3`
+beside its candidates (three arms of 800 runs, about two hours of fataepyc-04 at 80 jobs), so that the floor is
+measured in its own context. One that cannot afford them reuses this floor only if its default search is
+byte-identical to the one measured here (the differential lane equal to today's reference), on the same 400
+instances at 300 s, at 80 runs at once on fataepyc-04, and says so. Any change of the default search, of the time
+limit or of the load measures it again.
+
+**The application to D-0343's arms.** It uses a rule whose form was written after D-0343's result was known, so it is
+an application of a changed rule, and it decides only because the orchestrator asked for exactly this re-read.
+
+*Same context.* D-0343's `L` (binary `461aa934` of main `e07a8133`) against this campaign's `L` (`60f4e690`): net -1
+without proof (harmony ode, which `L` here completes at 276 s), share 0.514, time 1.003 [0.991, 1.017]; net -1 with
+proof (l2p13), share 0.502, time 1.011 [1.000, 1.022]. D-0343's `Lb` against this `L`: net 0 and +1. Both lie within
+the timing floor, as gates 204 to 206 predict, so the two campaigns run the same default search and the floor applies.
+
+*Verdicts* (D-0343's runs against its own `L`, the floor max(nb_T, |net(Lb_343)|, 1) = 7 in both modes, m = 0.121 and
+0.126, stop floor 0):
+
+| arm | mode | net | share | time [95 %] | D-0343's rule (its `Lb`) | the trajectory floor |
+|---|---|---|---|---|---|---|
+| `K` (`keep_all`) | without proof | -10 | 0.433 | 1.066 [0.982, 1.169] | does not beat `L` | does not beat `L` (net -10 < -7, share below 0.621) |
+| `K` | with proof | -1 | 0.486 | 1.035 [0.972, 1.097] | does not beat `L` | does not beat `L` (share 0.486 < 0.626, net -1 not > 7) |
+| `M` (`rec`) | without proof | +3 | 0.596 | 0.877 [0.760, 1.014] | **beats `L`** | does not beat `L` (share 0.596 < 0.621, net +3 not > 7) |
+| `M` | with proof | -4 | 0.580 | 0.871 [0.753, 1.019] | does not beat `L` (net -4 < -2) | does not beat `L` (net -4 >= -7 now holds, share 0.580 < 0.626) |
+| `KM` | without proof | -9 | 0.570 | 0.893 [0.771, 1.040] | does not beat `L` | does not beat `L` |
+| `KM` | with proof | -5 | 0.565 | 0.869 [0.749, 1.018] | does not beat `L` | does not beat `L` |
+
+Beside, deciding nothing: `M` without proof has net +1 on F and +2 off F, and loses three answers off F (l2p13, sudoku
+fixed p20, sdn-chain d10n780-7). With proof it has net -3 on F and -1 off F; 9 of its 12 losses are in F (costas-array
+16, pentominoes 07, pentominoes-int 04 and 07, solbat sb_13_13_5_3, both mapping, both seat-moving), and 3 are not
+(perfect_square 57, sdn-chain d10n780-7 and d26n600-5). `K` has -5 / -5 and -1 / 0, `KM` -5 / -4 and -4 / -1.
+
+**Decision: no default changes.** No arm beats `L` in both modes under the trajectory floor, so minimisation stays
+`off` and retention `tiered`, and nothing is committed to `lib/core/learn.ml` or `lib/core/retention.ml`. What the new
+floor changes in D-0343's verdicts: for `M` it removes the obstacle D-0343 found (with proof its net of -4 is now
+within the noise of a changed trajectory) and adds another, in both modes. Its incumbent share of 0.58 to 0.60 is
+what a seed alone reaches against the same `L` (0.515 to 0.576, so the floor asks for 0.62), and its +3 answers
+without proof are well inside the seeds' spread of -7 to 0. On this evidence `rec` is indistinguishable from a change
+of trajectory on answers and incumbents. Its time is the one quantity where it lies outside every seed (0.877 and
+0.871 against the seeds' 0.938 to 1.024), but both intervals contain 1. `K` and `KM` fail under either floor.
+
+### 6. What is left
+
+1. **The floor is wide because each arm is one draw against one draw.** With one run of `L` and one of X, a change of
+   trajectory alone moves the net by up to 7 answers and the share by up to 0.08, so the rule above can only see
+   effects larger than that, and it would have passed none of the candidates of D-0339, D-0342 or D-0343. The cure is
+   to average over draws. Running the candidate under the same seeds (X, X+S1, X+S2, X+S3) and comparing its mean net
+   and share with the mean over `L`, `S1`, `S2`, `S3` divides the trajectory noise of each side by about the square
+   root of the number of draws, and removes the luck of the single `L` run that section 4 saw on both completions and
+   incumbents. It costs three more arms per candidate. That is a different rule, not tested here, and a session that
+   adopts it writes it before its runs. The candidate it would try first is `rec`, whose time is the one signal that
+   lies outside the seeds.
+2. **Three seeds estimate the floor coarsely.** The maximum of three |net| values is about the 75th percentile of
+   the noise; five seeds would pin it closer, at 1 600 more runs.
+3. **The contexts.** The numbers of sections 4 and 5 hold for the free search's CDCL loop of main `619a9658` (lns3
+   with the walk, Luby restarts, phase saving, `tiered`, `off`), release binary `60f4e690`, the 400 held-out
+   instances, 300 s, with and without proof, 80 runs at once on fataepyc-04. The seed perturbs the activity order's
+   ties and the LNS neighbourhoods only. A different neutral perturbation (the engine's queue order, the value
+   choice) could give a different floor, and this one is the floor of these two.
