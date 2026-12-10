@@ -187,6 +187,16 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   R -9/-10, neither a default); resumed to write D-0339's results. Launched agent-pbclause (D-0341: the PB analysis's
   clause at least the 1UIP clause, then PB_ONLY again) and agent-pbwake2 (D-0342: learned PB rows' propagation under
   the default, 52 % of soccer's samples).
+- 2026-12-10 12:45 (the user, back for questions: "les clauses sont incluses dans le PB, il fallait juste adapter les
+  algos optimisés de clauses au PB"; are the long jump's losses a lack of nogoods or too weak explanations?). Two
+  findings from the code. (1) Under PB_ONLY a learned row that is a clause is registered by
+  Search.register_learned_pb as a generic Pb.Learned_pb (no watches, woken on every bound move), where the clause
+  path's 1UIP clause gets Clause.Learned_clause's two watches: sent to agent-pbclause (its uip vs uiprow arms isolate
+  it; make a clause row a Learned_clause instance). (2) Retention (`tiered`, D-0226) and minimisation (`off`, D-0241,
+  D-0301) were chosen under dfs and never measured again since D-0330. Campaign /scratch/arthur/nogood-test (leader
+  PID in leader.pid, run PIDs in pids): the 7 ledger losses --no-cdcl recovers, binary base-49340803 (md5 b9fbad78),
+  arms def / keep (BAGUETTE_RETENTION=keep_all) / minrec (BAGUETTE_MINIMISE=rec) / both, 300 s, no proof, 28 runs on
+  fataepyc-06. Read it against bisect-49340803's def and nocdcl.
 
 ## Reserved numbers
 
