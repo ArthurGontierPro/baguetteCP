@@ -47471,8 +47471,9 @@ In order of what the numbers above say they cost:
    which removes the O(row) scan and combination of each step.
 ## D-0339  [AUTONOME] M19-config-T3 continued: why the CDCL loop loses answers `dfs` finds fast. The re-descent after a jump goes elsewhere (the saved values are kept, the variable order moves) and, on long jumps, costs a full re-propagation; target and best phases (Biere and Fleury, POS 2020) act on the values only. Both built behind switches, off: `BAGUETTE_TARGET_PHASE` and `BAGUETTE_REDESCENT=replay`
 
-**Status**: IN PROGRESS (agent-target, branch `wave181-target`, 2026-12-06). Section 1 is the diagnosis, section 2 what
-was built from it, section 4 the rule, written before the held-out runs.
+**Status**: DECIDED (agent-target, branch `wave181-target`, 2026-12-06 to 12-10, not merged): both switches stay OFF,
+by the rule of section 4 written before the held-out runs (section 5). Section 1 is the diagnosis, section 2 what was
+built from it, section 3 the pilot, section 6 what the mechanism leaves open.
 
 ### 1. The mechanism, measured
 
@@ -47641,3 +47642,91 @@ then the larger share in the proof mode. Every complete answer the chosen arm lo
 known of why, and the nine losses of the ledger are reported beside. A default change goes in its own commit on
 `wave181-target`, the differential lanes are re-recorded in a separate commit, and reverting is that commit (the
 switch stays). When none passes, the switches stay off.
+
+### 5. The held-out campaign, and the decision
+
+`/scratch/arthur/cdcl/tg1`, 3 200 runs, 2026-12-06 04:19 to 10:04 UTC, binary `main-TG1` (md5 `a5819cc3`, commit
+`c88d4a09`: main `5865666f` plus the two switches, which with both off is the default search byte for byte, 393 of 393
+differential runs equal to the reference), the free search as it stood on main `5865666f` (the loop, lns3 with the walk,
+Luby restarts on 100 conflicts, phase saving, the alternation of the annotation and the activity order), up to 40 runs
+at once on cores 0-83 of fataepyc-06. Every complete answer's proof was checked by veripb; none was rejected. The
+analysis (`bench/tuning/cdcl/analyse.py`, run on the laptop after the campaign) is copied to
+`/cluster/arthur/baguette-results/target-tg1/analysis.txt`.
+
+Without proof:
+
+| | L (default) | Lb (again: the noise) | T (`BAGUETTE_TARGET_PHASE=target`) | R (`BAGUETTE_REDESCENT=replay`) |
+|---|---|---|---|---|
+| complete | 131 | 130 (+0 / -1) | 125 (+5 / -11) | 122 (+6 / -15) |
+| time where both complete, geometric mean [95 %] | 1 | 0.988 [0.970, 1.005] | 0.981 [0.868, 1.111] | 1.048 [0.896, 1.221] |
+| unfinished: better / worse / equal (share) | | 15 / 11 / 185 (0.509) | 51 / 63 / 98 (0.472) | 65 / 62 / 85 (0.507) |
+| stops, rejected proofs | 4, 0 | 4, 0 | 4, 0 | 4, 0 |
+| counters (medians over 387 to 389 instances with 50 conflicts or more): conflicts ratio, nodes ratio, decisions per conflict, propagator runs per conflict | 1, 1, 2.5, 4 852 | 1.00, 1.00, 2.5, 4 850 | 1.00, 1.00, 2.5, 4 922 | 1.00, 1.11, 2.8, 5 002 |
+
+With proof (complete and verified):
+
+| | L | Lb | T | R |
+|---|---|---|---|---|
+| complete and verified | 109 | 108 (+0 / -1) | 100 (+3 / -12) | 99 (+3 / -13) |
+| time where both complete [95 %] | 1 | 0.998 [0.983, 1.012] | 0.966 [0.851, 1.090] | 1.008 [0.867, 1.180] |
+| unfinished: better / worse / equal (share) | | 21 / 16 / 185 (0.511) | 63 / 60 / 100 (0.507) | 68 / 68 / 88 (0.500) |
+| counters: nodes ratio, decisions per conflict | 1, 2.7 | 1.00, 2.7 | 1.00, 2.6 | 1.07, 2.9 |
+
+Gained and lost against `L`:
+- `T` without proof, gained: solbat sb_13_13_5_1, l2p l2p2, community-detection Strike.s2.k8, rcpsp-wet j30_43_10,
+  collaborative-construction 37. Lost: costas-array 15 and 16, pentominoes 07, black-hole 16, pentominoes-int 07,
+  mapping mesh2x2_mpeg and mesh3x3_mp3_2, seat-moving sm-20-20-00 and sm-20-20-02, evm-super-compilation block_6_0,
+  sudoku fixed p20. With proof, gained: solbat sb_13_13_5_1, p1f-pjs 10, mondoku 12-12-8. Lost: costas-array 15 and
+  16, depot-placement ts225_6, pentominoes 07, pentominoes-int 07, stochastic-vrp vrp-s3-v2-c7 (2014 and 2019),
+  mapping mesh2x2_mpeg and mesh3x3_mp3_2, seat-moving sm-20-20-00 and sm-20-20-02, products-and-shelves ps-25-01.
+- `R` without proof, gained: solbat sb_13_13_5_1, cargo challenge10, l2p l2p2, on-call-rostering 10s-50d, rcpsp-wet
+  j30_43_10, team-assignment data2_4_15. Lost: costas-array 15, depot-placement ts225_6, black-hole 16, nonogram dom_10,
+  pattern-set-mining hypothyroid-k1, project-planning 16_8, hrc exp1-1-5145 and exp2-1-4795, seat-moving sm-20-20-00,
+  rotating-workforce Example1242, evm-super-compilation block_6_0, sudoku fixed p20, harmony ode and twinkle, mondoku
+  12-12-8. With proof, gained: solbat sb_13_13_5_1, on-call-rostering 10s-50d, p1f-pjs 10. Lost: costas-array 15,
+  depot-placement ts225_6, nonogram non_awful_3 and dom_10, pentominoes-int 04, stochastic-vrp vrp-s3-v2-c7 (2014 and
+  2019), mapping mesh2x2_mpeg and mesh3x3_mp3_2, oocsp_racks 030_e6_cc, seat-moving sm-20-20-00, rotating-workforce
+  Example1242, products-and-shelves ps-25-01.
+
+**The rule of section 4.** The noise: |net(`Lb`)| = 1 in both modes, so nb = 1; m = |0.509 - 0.5| + 0.05 = 0.059
+without proof and 0.061 with; the stop floor is 0. `T`: net -6 and share 0.472 without proof, net -9 and share 0.507
+with, so neither (a) (share at least 0.559 or 0.561) nor (a') (net above 1) holds in either mode. `R`: net -9 and share
+0.507 without proof, net -10 and share 0.500 with, the same. (c), (d) and (e) hold for both: the time intervals contain
+1, the stops are `L`'s 4, no proof was rejected. **Neither beats `L`, in either mode; both switches stay off**, and the
+default search is unchanged (nothing to revert; the switches, the counters and the tests stay on the branch).
+
+**Against section 1's prediction.** Target phases act on the values, which section 1 found were not where the
+re-descent goes astray, and the pilot moved nothing but soccer. The held-out set adds that they are not neutral: the
+value of the longest conflict-free trail costs 6 and 9 answers, mostly satisfaction puzzles where the loop's answer
+comes from one lucky trajectory (costas-array, pentominoes, pentominoes-int, seat-moving, mapping, sudoku). Those are
+the instances D-0336's trail saving lost too (costas-array 16, pentominoes 07, pentominoes-int 07, seat-moving
+sm-20-20-02, mapping mesh2x2 and mesh3x3, evm block_6_0, black-hole 16): any perturbation of the search loses them,
+so a net on this set carries that cost before it says anything about the idea. The replay acts on the order, which
+section 1 pointed at, and does what the mechanism says: the re-descent re-takes what it undid (decisions per conflict
+2.5 to 2.8, nodes 1.11), and among its gains are three of the loop's losses against `dfs` on D-0328's campaign
+(solbat sb_13_13_5_1, cargo challenge10, on-call-rostering 10s-50d), among its losses one of the loop's gains there
+(nonogram dom_10). It moves the loop back toward `dfs`, in both directions, and loses more than it gains: the order
+change after a jump is a cost on the nine losses and a gain elsewhere, and on the held-out set the gain is larger.
+
+### 6. What the mechanism leaves open, for the next session
+
+Three levers, from section 1, with their measured size. Two of them do not limit the jump.
+
+1. **The re-descent's order** (section 1 point 1). On soccer, test-scheduling and skill-allocation the loop needs 14 to
+   35 times the conflicts `dfs` needed and still has no answer. Making the re-descent take the undone decisions again
+   (the replay, which keeps the jump) brings back 3 of the 9 losses and costs net 9 and 10 on the held-out set (section
+   5); target and best phases (values only) cost net 6 and 9. A value or order choice that keeps the jump is not, on
+   this evidence, where the losses are recovered without paying elsewhere. Does not limit the jump.
+2. **The re-descent's cost on long jumps** (point 2, mario). Each conflict re-takes about 9 700 decisions: 9 718
+   decisions and 448 518 propagator runs per conflict against `dfs`'s 39.5 and 54 870, 27 conflicts in 300 s. Keeping
+   the levels (`BAGUETTE_JUMP_REUSE=on`) proves the optimum in 213 s, but that limits the jump, which the user rejected.
+   Making a re-descended level cheaper does not limit it; D-0336 section 8 puts its ceiling at 7 to 18 % of the
+   instructions, far from the factor of about 150 in time per conflict on mario (11 s against `dfs`'s 0.075 s).
+3. **The learned PB rows' propagation** (point 3). 52 % of the loop's samples on soccer (`Pb.first_le_desc` 24.7 %,
+   `Pb.grouped_quiet` 22.7 %, `Pb.first_gt_asc` 2.1 %) against 25 % under `dfs`, and 2 to 3 times `dfs`'s propagator
+   runs per conflict on soccer, test-scheduling and skill-allocation. It makes each conflict dearer, so at most about
+   halves soccer's time per conflict; with the PB analysis off none of the three optimisation instances came back.
+   Does not limit the jump. D-0338's subject.
+
+Not explained by any of the three: skill-allocation 1m_2, which no variant of the loop proves and `dfs` proves in 378
+conflicts.
