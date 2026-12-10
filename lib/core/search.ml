@@ -3142,6 +3142,25 @@ let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row opt
           r_base = None;
         }
 
+(* D-0341, BAGUETTE_PB_CLAUSE=stronger: does the clause path's 1UIP clause of this conflict
+   say something [row] does not? The walk writes nothing; [Pb_analysis.vs_clause] compares
+   the two over the level-0 bounds. A row it cannot read is kept. *)
+let uip_clause_wins engine store ctx stats cfg (c : Store.conflict) (row : Learned.t) =
+  match
+    Learn.at_conflict ~policy:cfg.policy ~closure:false store c
+      ~scope_of:(Engine.scope engine)
+      ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+  with
+  | exception Baguette_proof.Deadline.Stop ->
+      stats.stopped_in_analysis <- true;
+      raise Limit_hit
+  | None -> false
+  | Some l -> (
+      match Pb_analysis.vs_clause store ~row ~clause:(Learn.lits l) with
+      | Pb_analysis.Vs_clause_stronger | Pb_analysis.Vs_incomparable -> true
+      | Pb_analysis.Vs_equal | Pb_analysis.Vs_row_stronger | Pb_analysis.Vs_unread ->
+          false)
+
 (* PB conflict analysis and the learned row's registration. [~sole] is BAGUETTE_PB_ONLY's
    path (D-0328): the row is the conflict's only learned constraint, so its LBD is its own
    (the decision levels of its falsified literals, [t.levels]), it gets its runtime
@@ -3149,8 +3168,9 @@ let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row opt
    propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
    trace line of its propagation at the jump level rests on it, as a learned clause's
    does). Answers the analysis, the row's id and whether its instance is on the engine. *)
-let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.conflict)
-    ~clause_converts ~lbd ~decl : (Pb_analysis.t * Writer.cid * bool) option =
+let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
+    (c : Store.conflict) ~clause_converts ~lbd ~decl :
+    (Pb_analysis.t * Writer.cid * bool) option =
   if not (cfg.learn && cfg.pb) then None
   else (
     stats.n_pb_attempts <- stats.n_pb_attempts + 1;
@@ -3180,6 +3200,20 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
         if List.length stats.pb_fallback_rev < pb_reason_cap then
           stats.pb_fallback_rev <-
             Pb_analysis.fallback_to_string f :: stats.pb_fallback_rev;
+        None
+    | Pb_analysis.Learned_row t
+      when sole
+           && (match Pb_analysis.clause_form with
+              | Pb_analysis.Form_uip | Pb_analysis.Form_uiprow | Pb_analysis.Form_stronger
+                ->
+                  true
+              | Pb_analysis.Form_row | Pb_analysis.Form_rowclause -> false)
+           && (not (Pb_analysis.more_than_a_clause t.Pb_analysis.row))
+           && (Pb_analysis.clause_form <> Pb_analysis.Form_stronger
+              || uip_clause_wins engine store ctx stats cfg c t.Pb_analysis.row) ->
+        (* D-0341 (BAGUETTE_PB_CLAUSE): the 1UIP clause is learned instead, by the
+           caller's clause path; nothing of this row is recorded. *)
+        incr Pb_analysis.uip_taken;
         None
     | Pb_analysis.Learned_row t ->
         Debug.check
@@ -3214,7 +3248,13 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
            rather than dressed up, and a later row that gives [Pb_analysis] levelled
            literals should replace it. Registering it transfers I-X2's obligation to the
            database. *)
-        let lbd = if sole then List.length t.Pb_analysis.levels else lbd in
+        let lbd =
+          if not sole then lbd
+          else
+            match Pb_analysis.clause_lbd store t.Pb_analysis.row with
+            | Some b -> b
+            | None -> List.length t.Pb_analysis.levels
+        in
         ignore
           (Retention.add stats.db ~cid ~row:t.Pb_analysis.row ~lbd
              ~origin:"M2-L6 learned PB row");
@@ -3225,9 +3265,23 @@ let rec pb_analyse_and_record ~sole engine store ctx stats cfg (c : Store.confli
            call a constraint the next line is about to give a consumer. *)
         let registered =
           (cfg.propagate_learned || sole)
-          && register_learned_pb engine store ctx stats
-               ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
-               ~cid ~row:t.Pb_analysis.row
+          &&
+          match register_clause with
+          | Some reg
+            when sole
+                 && Pb_analysis.clause_form = Pb_analysis.Form_rowclause
+                 && not (Pb_analysis.more_than_a_clause t.Pb_analysis.row) ->
+              (* D-0341, BAGUETTE_PB_CLAUSE=rowclause: the row is a clause, so its
+                 instance is the learned clause's (two watched literals over the clause
+                 the row is, [Pb_analysis.clause_lits], the same row and proof id); [reg]
+                 answers whether an instance (or a learned unit) was made. *)
+              let made = reg ~cid ~lits:(Pb_analysis.clause_lits t.Pb_analysis.row) in
+              if made then incr Pb_analysis.rows_as_clauses;
+              made
+          | Some _ | None ->
+              register_learned_pb engine store ctx stats
+                ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
+                ~cid ~row:t.Pb_analysis.row
         in
         if registered then stats.last_pb <- Some t.Pb_analysis.row;
         if sole then Retention.hold stats.db ~cid;
@@ -3918,8 +3972,16 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) engine store ctx trace 
            knob says -- an asserting backjump with no consumer re-takes the decision and
            re-derives the conflict ([Learn]'s header, the loop argument). *)
         if cfg.propagate_learned || cfg.cdcl then
-          register_learned engine store ctx stats ~rest_satisfied:cfg.rest_satisfied ~cid
-            ~lits:(Learn.lits l);
+          if cfg.pb_only && Pb_analysis.clause_form = Pb_analysis.Form_uiprow then
+            (* D-0341's measurement arm BAGUETTE_PB_CLAUSE=uiprow: the same clause, its
+               instance a PB row. *)
+            ignore
+              (register_learned_pb engine store ctx stats ~bump:0 ~cid
+                 ~row:(Learn.clause l)
+                : bool)
+          else
+            register_learned engine store ctx stats ~rest_satisfied:cfg.rest_satisfied
+              ~cid ~lits:(Learn.lits l);
         (* D-0257: the CDCL loop asserts this clause's UIP from the clause itself when no
            consumer did, and that line, written at the next conflict, rests on the clause.
            Held, so neither this [reduce] nor the PB row's below evicts it; [cdcl]
@@ -4707,6 +4769,33 @@ let pb_row_jump store ~entry ~top (row : Learned.t) : int option =
     let n = top - entry + 1 in
     let fals = Array.make n 0 and umax = Array.make n 0 in
     let bucket l = if l >= top then n - 1 else l - entry in
+    (* D-0341: read through the ladder (BAGUETTE_PB_STOP, [ladder] by default), the
+       amount a level can force on one (variable, polarity) group is the sum of its rungs
+       unassigned there, as lib/core/prop/pb.ml propagates; [groups] gathers each group's
+       (bucket, coefficient) pairs, and [umax.(k)] becomes the largest group sum of the
+       rungs assigned at bucket k or later. The literal reading is a group per term. *)
+    let ladder = !Pb_analysis.ladder_stop_setting in
+    let groups = Hashtbl.create 16 in
+    (* each group's running sum, latest bucket first: at bucket [k] it is the mass of the
+       group's rungs assigned at [k] or later; [false] on an overflow *)
+    let group_sums () =
+      match
+        Hashtbl.iter
+          (fun _ kcs ->
+            ignore
+              (List.fold_left
+                 (fun acc (k, c) ->
+                   let acc = Checked.add acc c in
+                   if acc > umax.(k) then umax.(k) <- acc;
+                   acc)
+                 0
+                 (List.sort (fun (a, _) (b, _) -> Int.compare b a) kcs)
+                : int))
+          groups
+      with
+      | exception Checked.Overflow _ -> false
+      | () -> true
+    in
     match
       List.fold_left
         (fun sum (tm : Learned.term) ->
@@ -4716,7 +4805,11 @@ let pb_row_jump store ~entry ~top (row : Learned.t) : int option =
           let u = Stdlib.min f t in
           (if u > entry then
              let k = bucket u in
-             if c > umax.(k) then umax.(k) <- c);
+             if ladder then
+               let key = (Lit.owner l.Lit.v, l.Lit.positive) in
+               Hashtbl.replace groups key
+                 ((k, c) :: Option.value (Hashtbl.find_opt groups key) ~default:[])
+             else if c > umax.(k) then umax.(k) <- c);
           if f <= entry then sum
           else (
             fals.(bucket f) <- fals.(bucket f) + c;
@@ -4724,6 +4817,7 @@ let pb_row_jump store ~entry ~top (row : Learned.t) : int option =
         0 terms
     with
     | exception Checked.Overflow _ -> None
+    | _ when not (group_sums ()) -> None
     | s0 ->
         (* umax.(k) becomes the largest coefficient of a literal assigned at bucket k or
            later, i.e. unassigned at every level below it *)
@@ -5406,13 +5500,47 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        instance is declined, or when its jump level cannot be computed (counted). *)
     let sole =
       if cfg.pb_only && cfg.learn && cfg.pb then
+        (* D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE): the clause path's 1UIP clause of
+           the same conflict, computed before the analysis writes anything, learned
+           nowhere. *)
+        let vs =
+          if Pb_analysis.vs_clause_setting < 0 then None
+          else
+            match
+              Learn.at_conflict ~policy:cfg.policy ~closure:false store c
+                ~scope_of:(Engine.scope engine)
+                ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+            with
+            | Some l -> Some (Learn.levelled l)
+            | None -> None
+            | exception Baguette_proof.Deadline.Stop ->
+                stats.stopped_in_analysis <- true;
+                raise Limit_hit
+        in
+        let vs_record t row_jump =
+          match vs with
+          | None -> ()
+          | Some levelled ->
+              Pb_analysis.record_vs_clause store ~t ~clause:levelled
+                ~clause_jump:(fst (asserting_level ~entry levelled))
+                ~row_jump
+        in
+        let register_clause ~cid ~lits =
+          let made () = stats.n_clause_instances + List.length stats.globals_rev in
+          let n0 = made () in
+          register_learned engine store ctx stats ~rest_satisfied:cfg.rest_satisfied ~cid
+            ~lits;
+          made () > n0
+        in
         match
-          pb_analyse_and_record ~sole:true engine store ctx stats cfg c
+          pb_analyse_and_record ~register_clause ~sole:true engine store ctx stats cfg c
             ~clause_converts:false ~lbd:0
             ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
         with
         | Some (t, _, true) -> (
-            match pb_row_jump store ~entry ~top:d t.Pb_analysis.row with
+            let j = pb_row_jump store ~entry ~top:d t.Pb_analysis.row in
+            vs_record t j;
+            match j with
             | Some l -> Some (t, l)
             | None ->
                 stats.lo_pb_nojump <- stats.lo_pb_nojump + 1;
@@ -5439,7 +5567,11 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
            clause (D-0329). *)
         (match stats.strat with
         | Some st -> (
-            st.st_lbd <- Some (List.length t.Pb_analysis.levels);
+            st.st_lbd <-
+              Some
+                (match Pb_analysis.clause_lbd store t.Pb_analysis.row with
+                | Some b -> b
+                | None -> List.length t.Pb_analysis.levels);
             match st.st_activity with
             | Some a ->
                 Activity.bump_lits a store

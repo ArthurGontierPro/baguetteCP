@@ -91,6 +91,11 @@
    it. It has not been re-generalised: [Analysis.one_uip] is untouched and its
    postcondition is still its own.
 
+   Under BAGUETTE_PB_ONLY the integer loop reads the same slack THROUGH THE LADDER, as
+   the learned row's propagator does (D-0341, "THE STOP, READ THROUGH THE LADDER" below);
+   [assertive_slack] here, which the list loop and the analysis beside the clause use,
+   still reads a literal at a time.
+
    [first_resolution] is the second criterion, and it is here for the reason a second
    implementation always is -- a component with one instance is a constant wearing a
    record. It stops after exactly one elimination, guarantees nothing about levels, and
@@ -2107,6 +2112,26 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    falsified before [e]. So the pivot entries' positions strictly decrease (one step per
    trail entry at most, [max_steps]).
 
+   THE STOP, READ THROUGH THE LADDER (D-0341). The row stops when it would conflict or
+   propagate one level below the conflict AS lib/core/prop/pb.ml PROPAGATES IT: there a
+   rung's effective coefficient is the sum of the non-false rungs of its (variable,
+   polarity) group at least as strong, so the weakest unassigned rung of a group is forced
+   once the group's UNASSIGNED MASS exceeds the slack. The scan reads, per variable, its
+   bounds before the conflict level ([lb], [hb], the [old] of the level's first movers)
+   and sums each group's rungs [lb < k <= hb]; the stop is [s < 0 || largest > s ||
+   group mass > s] ([largest > s] the literal test it had before, kept). Why: a variable
+   whose bound moved several times at the conflict level leaves one rung per move in the
+   row (the move above merges only the rungs ONE entry falsified), and read rung by rung
+   those are several conflict-level literals, so the literal test resolved past the point
+   where the clause walk, which keeps one fact per bound ([Analysis.stronger]), has its
+   UIP; on pentominoes 07 that made rows weaker than the 1UIP clause or incomparable with
+   it at 67 conflicts in 974, and on rows that are clauses the two now agree but for a
+   handful (D-0341 section 2). Sound: the stop chooses only where the loop ends; the row it
+   ends on is derived by the same steps, so its [pol] and [ia] are what they were. What the
+   stop owes is the search's progress, and it keeps it: the row forces something at the
+   level [Search.pb_row_jump] (read the same way) sends the search to, through pb.ml's
+   group rule. BAGUETTE_PB_STOP=lits restores the literal test and the literal jump.
+
    THE PROOF is the list loop's kind of line: a [pol] per step adding the ladder rows (or
    ladder clauses) and the reduced reason (literal axioms, then a division) to the row so
    far, over the .opb's literals. It is built from a record of the steps when the row is
@@ -2126,6 +2151,69 @@ let terms_setting =
     | None | Some "int" -> true
     | Some "lits" -> false
     | Some v -> bad_switch "BAGUETTE_PB_TERMS" v)
+
+(* D-0341: the single PB analysis stops when its row would propagate one level below the
+   conflict READ THROUGH THE LADDER, as lib/core/prop/pb.ml propagates a learned row: a
+   rung's effective coefficient there is the sum of the non-false rungs of its (variable,
+   polarity) group at least as strong as it, so the weakest unassigned rung of a group is
+   forced as soon as the group's unassigned mass exceeds the slack. The literal test
+   ([largest > s]) reads each rung alone and misses that. Where it matters: a variable
+   whose bound moved several times at the conflict level leaves one rung per move in the
+   row ([x >= 9] by one entry, [x >= 10] by the next), each a conflict-level literal for
+   the literal test, which then resolves past the point where the clause walk stops
+   (lib/core/analysis.ml keeps only the strongest fact of a bound, [stronger]: one
+   conflict-level literal, the UIP). BAGUETTE_PB_STOP=lits keeps the literal test (and the
+   literal jump in [Search.pb_row_jump]). *)
+let ladder_stop_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_STOP" with
+    | None | Some ("" | "ladder") -> true
+    | Some "lits" -> false
+    | Some v -> bad_switch "BAGUETTE_PB_STOP" v)
+
+(* The stops the ladder reading made and the literal one would not have. *)
+let ladder_stops = ref 0
+
+(* D-0341: which constraint a conflict of the single PB analysis learns when its row says
+   no more than a clause ([more_than_a_clause] false), BAGUETTE_PB_CLAUSE:
+     [row]      the row (D-0328's rule);
+     [uip]      the clause path's 1UIP clause, through the clause path's own `rup` and its
+                learned-clause instance (lib/core/prop/clause.ml), the row dropped;
+     [uiprow]   [uip] with the clause's instance a PB row (lib/core/prop/pb.ml): which
+                propagator carries it, the rest equal;
+     [stronger] the 1UIP clause when the row does not imply it ([vs_clause] answers the
+                clause stronger, or the two incomparable), the row otherwise;
+     [rowclause] the row, as [row], with its runtime instance a learned CLAUSE
+                (lib/core/prop/clause.ml's two watched literals over the row's literals,
+                the same row and the same proof id): which propagator carries it, the row
+                unchanged ([uiprow]'s converse).
+   Each is one learned constraint, and the jump is taken from it. *)
+type clause_form = Form_row | Form_uip | Form_uiprow | Form_stronger | Form_rowclause
+
+let clause_form =
+  match Sys.getenv_opt "BAGUETTE_PB_CLAUSE" with
+  | None | Some ("" | "row") -> Form_row
+  | Some "uip" -> Form_uip
+  | Some "uiprow" -> Form_uiprow
+  | Some "stronger" -> Form_stronger
+  | Some "rowclause" -> Form_rowclause
+  | Some v -> bad_switch "BAGUETTE_PB_CLAUSE" v
+
+let uip_taken = ref 0
+let rows_as_clauses = ref 0
+
+(* D-0341: the LBD of a row that says no more than a clause, read as the clause it is: per
+   (variable, polarity) group only its WEAKEST falsified rung counts (the one falsified
+   last, at the highest level), which is the literal the clause path's semantic
+   minimisation keeps ([Learn.minimise], [Analysis.stronger]); level 0 is dropped as in
+   [row_levels]. A stronger rung of the same group falsified earlier adds its level to
+   [levels] and nothing to what the clause says. [None] for a row that says more than a
+   clause. BAGUETTE_PB_LBD=all keeps [levels] for every row. *)
+let clause_lbd_setting =
+  match Sys.getenv_opt "BAGUETTE_PB_LBD" with
+  | None | Some ("" | "clause") -> true
+  | Some "all" -> false
+  | Some v -> bad_switch "BAGUETTE_PB_LBD" v
 
 (* The upper bound of [x] just before trail position [q]: the [now] of the newest mover of
    that bound below [q]; with none, the [old] of the oldest mover, or the store's domain
@@ -2162,6 +2250,39 @@ let bounds_at store x q =
     (fun () -> r = bounds_before store ~at:q (Var.of_int x));
   r
 
+(* The ladder reading of the stop, literal by literal over the expansion: the
+   specification [analyse_int]'s scan is checked against under BAGUETTE_DEBUG. [q] is the
+   conflict level's first trail position; [level_of] the frozen view's. *)
+let ladder_asserts_reference store ~q ~lvl ~(level_of : Lit.t -> int) (row : Learned.t) =
+  let masses = Hashtbl.create 16 in
+  let sum = ref 0 in
+  List.iter
+    (fun (tm : Learned.term) ->
+      let l = tm.Learned.lit and c = tm.Learned.coeff in
+      let x =
+        match l.Lit.v with
+        | Lit.Ge (n, _) -> (
+            match Store.var_named store n with Some v -> Var.to_int v | None -> -1)
+        | Lit.Eq _ | Lit.Bit _ -> -1
+      in
+      match l.Lit.v with
+      | Lit.Ge (n, k) when x >= 0 ->
+          let lb, hb = bounds_at store x q in
+          let fals = if l.Lit.positive then k > hb else k <= lb in
+          if not fals then sum := !sum + c;
+          if lb < k && k <= hb then
+            let key = (n, l.Lit.positive) in
+            Hashtbl.replace masses key
+              (c + Option.value (Hashtbl.find_opt masses key) ~default:0)
+      | _ ->
+          if level_of l > lvl then (
+            sum := !sum + c;
+            let key = (Lit.to_string l, true) in
+            Hashtbl.replace masses key c))
+    (Learned.terms row);
+  let s = !sum - Learned.degree row in
+  s < 0 || Hashtbl.fold (fun _ m acc -> acc || m > s) masses false
+
 (* The entries at or after [q] that moved one bound of [x], newest first. *)
 let movers store x ~upper q =
   let rec go p acc =
@@ -2185,6 +2306,37 @@ type icand = { i_at : int; i_name : string; i_x : int; i_pos : bool }
    [Reduce.conflicting_invariant] and, for these two rules, the rest of their
    postconditions by construction), the weakened terms as pieces [(seg, a, b)] in row
    order. *)
+(* D-0341, BAGUETTE_PB_LIFT=on (off by default, a measurement): LIFT the reason before
+   its reduction, as a propagator's explanation names the weakest bounds that justify its
+   pruning. The reason propagated its pivot with slack [s] below the pivot's coefficient
+   [d]; weakening FALSIFIED rungs raises the slack by their coefficients and keeps the
+   propagation while it stays below [d], so up to [d - 1 - s] of falsified mass is
+   weakened away, the most recently falsified first (the variables whose bound before
+   [q] was set latest, each from the rungs nearest its bound). The reduced reason then
+   rests on earlier, weaker facts; the reduction's postcondition (slack 0 after the
+   division) holds as before, the slack before it being in [0, d). Sound: weakening is
+   literal axioms, the same step as weakening an unfalsified literal. *)
+let lift_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_LIFT" with
+    | None | Some ("" | "off") -> false
+    | Some "on" -> true
+    | Some v -> bad_switch "BAGUETTE_PB_LIFT" v)
+
+let lifted_mass = ref 0
+
+(* The trail position of the entry that set [x]'s upper (lower) bound in force just before
+   [q], or -1 for the declared bound. *)
+let support_before store x ~upper q =
+  let rec back p =
+    if p = Store.no_support then -1
+    else if p < q then p
+    else
+      let e = Store.trail_entry store p in
+      back (if upper then e.Store.sup_hi else e.Store.sup_lo)
+  in
+  back (if upper then Store.hi_support store x else Store.lo_support store x)
+
 let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
     ~(pivot : Lit.t) ~q =
   let module I = Learned.Irow in
@@ -2219,6 +2371,50 @@ let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
         else
           let d = ps.I.c in
           let up x = if x <= 0 then 0 else Checked.ceildiv x d in
+          (* D-0341's lift: [lift.(i)] rungs of segment [i] to weaken, falsified ones. *)
+          let lift = Array.make (Array.length r.I.segs) 0 in
+          if !lift_setting then (
+            let nf0 = ref 0 and cands = ref [] in
+            Array.iteri
+              (fun i (s : I.seg) ->
+                let l, h = bounds s.I.x in
+                let open_n, false_n =
+                  if s.I.pos then
+                    let m = Int.max s.I.a (Int.min s.I.b h) in
+                    (m - s.I.a, s.I.b - m)
+                  else
+                    let m = Int.max s.I.a (Int.min s.I.b l) in
+                    (s.I.b - m, m - s.I.a)
+                in
+                nf0 := Checked.add !nf0 (Checked.mul s.I.c open_n);
+                if false_n > 0 && s.I.x >= 0 then
+                  let pos = support_before store s.I.x ~upper:s.I.pos q in
+                  (* nearest its bound first: ascending thresholds for a positive
+                     segment, descending for a negative one *)
+                  let near = if s.I.pos then -s.I.a else s.I.b in
+                  cands := (pos, s.I.x, s.I.pos, near, i, false_n) :: !cands)
+              r.I.segs;
+            List.iter
+              (fun (tm : Learned.term) -> nf0 := Checked.add !nf0 tm.Learned.coeff)
+              r.I.atoms;
+            let room = ref (d - 1 - Checked.sub !nf0 r.I.degree) in
+            let blocked = Hashtbl.create 8 in
+            List.iter
+              (fun (_, x, pos, _, i, n) ->
+                let c = r.I.segs.(i).I.c in
+                if !room >= c && not (Hashtbl.mem blocked (x, pos)) then (
+                  let t = Int.min n (!room / c) in
+                  lift.(i) <- t;
+                  room := !room - (t * c);
+                  lifted_mass := !lifted_mass + (t * c);
+                  if t < n then Hashtbl.replace blocked (x, pos) ())
+                else Hashtbl.replace blocked (x, pos) ())
+              (List.sort
+                 (fun (p1, x1, _, n1, _, _) (p2, x2, _, n2, _, _) ->
+                   if p1 <> p2 then Int.compare p2 p1
+                   else if x1 <> x2 then Int.compare x1 x2
+                   else Int.compare n2 n1)
+                 !cands));
           let bf = I.buf (Array.length r.I.segs + 2) in
           let deg = ref r.I.degree and nf = ref 0 and weakened = ref [] in
           let open_piece i (s : I.seg) u v =
@@ -2244,18 +2440,26 @@ let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
           let false_piece (s : I.seg) u v =
             if u < v then I.push bf { s with I.a = u; b = v; c = up s.I.c }
           in
+          let lifted_piece (s : I.seg) u v =
+            if u < v then (
+              deg := Checked.sub !deg (Checked.mul s.I.c (v - u));
+              weakened := (s, u, v) :: !weakened)
+          in
           Array.iteri
             (fun i (s : I.seg) ->
               let l, h = bounds s.I.x in
+              let t = lift.(i) in
               if s.I.pos then (
                 (* [x>=k] is falsified iff k > h *)
                 let m = Int.max s.I.a (Int.min s.I.b h) in
                 open_piece i s s.I.a m;
-                false_piece s m s.I.b)
+                lifted_piece s m (m + t);
+                false_piece s (m + t) s.I.b)
               else
                 (* ~[x>=k] is falsified iff k <= l *)
                 let m = Int.max s.I.a (Int.min s.I.b l) in
-                false_piece s s.I.a m;
+                false_piece s s.I.a (m - t);
+                lifted_piece s (m - t) m;
                 open_piece i s m s.I.b)
             r.I.segs;
           (* The atoms ([Eq]) are never falsified ([falsified_before]). *)
@@ -2468,11 +2672,24 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           (fun () ->
             let falsified = falsified_before store ~at:q in
             let v = { Reduce.row = I.expand rr; pivot; falsified } in
-            match reduction.Reduce.reduce v with
-            | None -> false
-            | Some o ->
-                Learned.equal o.Reduce.reduced (I.expand reduced)
-                && Reduce.postcondition_holds reduction v o);
+            if !lift_setting then
+              (* D-0341's lift weakens falsified rungs [Reduce] keeps: the postcondition
+                 is checked on its own, the pivot at 1 and the slack 0 *)
+              let e = I.expand reduced in
+              coeff_of e pivot = Some 1
+              && Checked.sub
+                   (List.fold_left
+                      (fun a (tm : Learned.term) ->
+                        if falsified tm.Learned.lit then a else a + tm.Learned.coeff)
+                      0 (Learned.terms e))
+                   (Learned.degree e)
+                 = 0
+            else
+              match reduction.Reduce.reduce v with
+              | None -> false
+              | Some o ->
+                  Learned.equal o.Reduce.reduced (I.expand reduced)
+                  && Reduce.postcondition_holds reduction v o);
         let derive () =
           Reduce.derivation ~weakened:(weakened_axioms pieces watoms) ~divisor:d (wrap ())
         in
@@ -2542,6 +2759,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
   (* --------------------------------------------------------------- the scan *)
   let scan (w : I.t) ~steps =
     let sum = ref 0 and largest = ref 0 and free = ref 0 and best = ref None in
+    let glargest = ref 0 in
     let n = Array.length w.I.segs in
     let i = ref 0 in
     while !i < n do
@@ -2557,6 +2775,22 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
       in
       let up_movers = lazy (if x < 0 then [] else movers store x ~upper:true q_cl)
       and lo_movers = lazy (if x < 0 then [] else movers store x ~upper:false q_cl) in
+      (* D-0341, the stop read through the ladder: the variable's bounds before the
+         conflict level, and the mass of each of its two groups (its positive rungs, its
+         negative ones) unassigned there, the rungs [lb < k <= hb] of either polarity. *)
+      let ladder = steps >= 1 && x >= 0 && !ladder_stop_setting in
+      let lb, hb =
+        if not ladder then (0, 0)
+        else
+          let before mv now get =
+            match mv with
+            | [] -> now
+            | _ -> get (snd (List.nth mv (List.length mv - 1))).Store.old
+          in
+          ( before (Lazy.force lo_movers) lo Domain.lo,
+            before (Lazy.force up_movers) hi Domain.hi )
+      in
+      let gpos = ref 0 and gneg = ref 0 in
       for k = !i to j - 1 do
         Baguette_proof.Deadline.poll 1;
         let s = w.I.segs.(k) in
@@ -2627,6 +2861,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         if ncl > 0 && steps >= 1 then (
           sum := Checked.add !sum (Checked.mul c ncl);
           if c > !largest then largest := c);
+        (if ladder then
+           let u = count (Int.max s.I.a lb) (Int.min s.I.b hb) in
+           if u > 0 then
+             let g = if s.I.pos then gpos else gneg in
+             g := Checked.add !g (Checked.mul c u));
         match cand with
         | Some p -> (
             match !best with
@@ -2634,6 +2873,8 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
             | _ -> best := Some { i_at = p; i_name = s.I.name; i_x = x; i_pos = s.I.pos })
         | None -> ()
       done;
+      if !gpos > !glargest then glargest := !gpos;
+      if !gneg > !glargest then glargest := !gneg;
       i := j
     done;
     List.iter
@@ -2648,7 +2889,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
       let m = Array.length w.I.segs + List.length w.I.atoms in
       work := !work + m;
       pd.Counters.pd_terms <- pd.Counters.pd_terms + m);
-    (!best, !sum, !largest)
+    (!best, !sum, !largest, !glargest)
   in
   (* ----------------------------------------------------------------- a step *)
   (* What a step adds to the derivation, kept as closures until the row is stated: the
@@ -2801,12 +3042,16 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
       (if max_terms > 0 then
          let n = I.length w in
          if n > max_terms then raise (Give_up (Too_long n)));
-      let best, sum, largest = timed ph_criterion (fun () -> scan w ~steps) in
+      let best, sum, largest, glargest = timed ph_criterion (fun () -> scan w ~steps) in
       let stops =
         steps >= 1
         &&
         let s = Checked.sub sum w.I.degree in
         s < 0 || largest > s
+        || glargest > s
+           &&
+           (incr ladder_stops;
+            true)
       in
       if stops then (
         timed ph_finish @@ fun () ->
@@ -2858,7 +3103,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           }
         in
         Debug.check "D-0337: the integer scan's criterion agrees with the list criterion"
-          (fun () -> assertive_slack.stop v);
+          (fun () ->
+            assertive_slack.stop v
+            || !ladder_stop_setting
+               && ladder_asserts_reference store ~q:q_cl ~lvl:(conflict_level - 1)
+                    ~level_of:v.c_level_of row);
         Learned_row
           {
             row;
@@ -2900,6 +3149,60 @@ let more_than_a_clause (row : Learned.t) =
   let d = Learned.degree row in
   List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
 
+(* D-0341: the clause a row that says no more than a clause IS, one literal per
+   (variable, polarity) group: the weakest rung of each group (the smallest threshold of a
+   positive group, the largest of a negative one), which every stronger rung of the group
+   implies through the ladder, so the disjunction is the row's. A value or bit literal is
+   kept as it is. lib/core/prop/clause.ml's learned clause takes one literal per group. *)
+let clause_lits (row : Learned.t) : Lit.t list =
+  let best = Hashtbl.create 16 and order = ref [] and others = ref [] in
+  List.iter
+    (fun (tm : Learned.term) ->
+      let l = tm.Learned.lit in
+      match l.Lit.v with
+      | Lit.Ge (n, k) -> (
+          let key = (n, l.Lit.positive) in
+          match Hashtbl.find_opt best key with
+          | None ->
+              Hashtbl.replace best key k;
+              order := key :: !order
+          | Some k0 ->
+              if (l.Lit.positive && k < k0) || ((not l.Lit.positive) && k > k0) then
+                Hashtbl.replace best key k)
+      | Lit.Eq _ | Lit.Bit _ ->
+          if not (List.exists (Lit.equal l) !others) then others := l :: !others)
+    (Learned.terms row);
+  List.rev_map
+    (fun ((n, pos) as key) ->
+      { Lit.v = Lit.Ge (n, Hashtbl.find best key); positive = pos })
+    !order
+  @ List.rev !others
+
+let clause_lbd store (row : Learned.t) : int option =
+  let d = Learned.degree row in
+  if
+    (not clause_lbd_setting)
+    || List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d) (Learned.terms row)
+  then None
+  else
+    let top = Hashtbl.create 16 in
+    List.iter
+      (fun (tm : Learned.term) ->
+        let l = tm.Learned.lit in
+        let at = falsified_at store l in
+        let lvl =
+          if at = Store.no_support then max_int else Store.level_of_index store at
+        in
+        let key = (Lit.owner l.Lit.v, l.Lit.positive) in
+        match Hashtbl.find_opt top key with
+        | Some v when v >= lvl -> ()
+        | _ -> Hashtbl.replace top key lvl)
+      (Learned.terms row);
+    let levels =
+      Hashtbl.fold (fun _ v acc -> if v > 0 && v < max_int then v :: acc else acc) top []
+    in
+    Some (List.length (List.sort_uniq Int.compare levels))
+
 (* The learned rows of the single PB analysis (BAGUETTE_PB_ONLY) and those of them that say
    more than a clause (a coefficient below the degree), counted always and printed at exit
    under BAGUETTE_CDCL_STATS=1 as one `pb-rows:` line on stderr, for the campaigns
@@ -2912,8 +3215,251 @@ let () =
   match Sys.getenv_opt "BAGUETTE_CDCL_STATS" with
   | Some ("1" | "on") ->
       at_exit (fun () ->
-          Printf.eprintf "pb-rows: learned=%d richer=%d\n%!" !rows_learned !rows_richer)
+          Printf.eprintf
+            "pb-rows: learned=%d richer=%d ladder_stops=%d uip_taken=%d lifted=%d \
+             as_clause=%d\n\
+             %!"
+            !rows_learned !rows_richer !ladder_stops !uip_taken !lifted_mass
+            !rows_as_clauses)
   | _ -> ()
+
+(* ---------------------------------------------- the 1UIP clause beside the row (D-0341)
+
+   BAGUETTE_PB_VS_CLAUSE=1 (or [dump:N]), a diagnostic that changes no decision: under
+   BAGUETTE_PB_ONLY, [Search] also runs the clause path's 1UIP walk at each conflict
+   ([Learn.at_conflict], which writes nothing and learns nothing) and hands its clause
+   here with the learned row. [vs_clause] classifies the pair as constraints over the
+   integer variables they name, each variable over its bounds at level 0 (holes are not
+   read): the row implies the clause, the clause implies the row, both (equivalent), or
+   neither. A row or a clause with a value or bit literal is not read ([Vs_unread]).
+
+   Each variable's part of a row is piecewise constant in its value, with steps at the
+   thresholds of its literals, so a maximum or a minimum over an interval is read at the
+   interval's low end and at every threshold inside it. "The row implies the clause" is
+   "no value that falsifies every literal of the clause reaches the row's degree", the
+   largest sum of the row over those values summed variable by variable; "the clause
+   implies the row" is, for each literal of the clause, "the smallest sum of the row with
+   that literal true reaches the degree". Exact over the bounds, not over the holes. *)
+type vs_clause =
+  | Vs_equal
+  | Vs_row_stronger
+  | Vs_clause_stronger
+  | Vs_incomparable
+  | Vs_unread
+
+let vs_clause_setting =
+  match Sys.getenv_opt "BAGUETTE_PB_VS_CLAUSE" with
+  | None | Some ("" | "0" | "off") -> -1
+  | Some ("1" | "on") -> 0
+  | Some v -> (
+      match String.split_on_char ':' v with
+      | [ "dump"; n ] -> (
+          match int_of_string_opt n with
+          | Some n -> n
+          | None -> bad_switch "BAGUETTE_PB_VS_CLAUSE" v)
+      | _ -> bad_switch "BAGUETTE_PB_VS_CLAUSE" v)
+
+let vs_clause store ~(row : Learned.t) ~(clause : Lit.t list) : vs_clause =
+  let q0 = Store.trail_mark_at store 0 in
+  let tbl = Hashtbl.create 16 in
+  let readable (l : Lit.t) =
+    match l.Lit.v with
+    | Lit.Ge (n, _) -> Store.var_named store n <> None
+    | Lit.Eq (n, _) -> Lit.interval_parts n = None && Store.var_named store n <> None
+    | Lit.Bit _ -> false
+  in
+  let terms = Learned.terms row in
+  if
+    not
+      (List.for_all (fun (tm : Learned.term) -> readable tm.Learned.lit) terms
+      && List.for_all readable clause)
+  then Vs_unread
+  else
+    let owner (l : Lit.t) = Lit.owner l.Lit.v in
+    let holds (l : Lit.t) v =
+      match l.Lit.v with
+      | Lit.Ge (_, k) -> v >= k = l.Lit.positive
+      | Lit.Eq (_, b) -> v = b = l.Lit.positive
+      | Lit.Bit _ -> false
+    in
+    let add n (l : Lit.t) c =
+      let rs, cs = match Hashtbl.find_opt tbl n with Some p -> p | None -> ([], []) in
+      Hashtbl.replace tbl n
+        (match c with Some c -> ((c, l) :: rs, cs) | None -> (rs, l :: cs))
+    in
+    List.iter
+      (fun (tm : Learned.term) ->
+        add (owner tm.Learned.lit) tm.Learned.lit (Some tm.Learned.coeff))
+      terms;
+    List.iter (fun l -> add (owner l) l None) clause;
+    (* each variable: its level-0 interval and the points its pieces start at *)
+    let info =
+      Hashtbl.fold
+        (fun n (rs, cs) acc ->
+          let x =
+            match Store.var_named store n with Some v -> Var.to_int v | None -> -1
+          in
+          let lo, hi = bounds_at store x q0 in
+          let pts = ref [ lo ] in
+          let pt v = if v > lo && v <= hi then pts := v :: !pts in
+          List.iter
+            (fun (l : Lit.t) ->
+              match l.Lit.v with
+              | Lit.Ge (_, k) -> pt k
+              | Lit.Eq (_, b) ->
+                  pt b;
+                  pt (b + 1)
+              | Lit.Bit _ -> ())
+            (List.map snd rs @ cs);
+          (n, List.sort_uniq Int.compare !pts, rs, cs) :: acc)
+        tbl []
+    in
+    let part rs v =
+      List.fold_left (fun a (c, l) -> if holds l v then a + c else a) 0 rs
+    in
+    let degree = Learned.degree row in
+    (* the row implies the clause *)
+    let row_implies =
+      let tautology = ref false in
+      let mx =
+        List.fold_left
+          (fun acc (_, pts, rs, cs) ->
+            let ok =
+              List.filter (fun v -> List.for_all (fun l -> not (holds l v)) cs) pts
+            in
+            if ok = [] then (
+              tautology := true;
+              acc)
+            else acc + List.fold_left (fun m v -> Int.max m (part rs v)) 0 ok)
+          0 info
+      in
+      !tautology || mx < degree
+    in
+    let clause_implies =
+      List.for_all
+        (fun l ->
+          let n = owner l in
+          let mn, possible =
+            List.fold_left
+              (fun (acc, poss) (n', pts, rs, _) ->
+                let ok = if String.equal n n' then List.filter (holds l) pts else pts in
+                if ok = [] then (acc, false)
+                else
+                  ( acc + List.fold_left (fun m v -> Int.min m (part rs v)) max_int ok,
+                    poss ))
+              (0, true) info
+          in
+          (not possible) || mn >= degree)
+        clause
+    in
+    match (row_implies, clause_implies) with
+    | true, true -> Vs_equal
+    | true, false -> Vs_row_stronger
+    | false, true -> Vs_clause_stronger
+    | false, false -> Vs_incomparable
+
+(* The counts, printed at exit as one `pb-vs-clause:` line on stderr. [vc_n] pairs; the
+   five classes; the jumps (the row's [pb_row_jump] against the clause's asserting level:
+   lower is a longer jump); the LBDs; the rows that are clauses ([more_than_a_clause]
+   false) and, among them, those the clause is strictly stronger than. *)
+let vc = Array.make 16 0
+
+let vc_names =
+  [|
+    "n";
+    "equal";
+    "row_stronger";
+    "clause_stronger";
+    "incomparable";
+    "unread";
+    "jump_row_lower";
+    "jump_same";
+    "jump_row_higher";
+    "row_nojump";
+    "row_clause";
+    "row_clause_weaker";
+    "lbd_row_lower";
+    "lbd_same";
+    "lbd_row_higher";
+    "row_clause_same_lits";
+  |]
+
+let () =
+  if vs_clause_setting >= 0 then
+    at_exit (fun () ->
+        Printf.eprintf "pb-vs-clause: %s\n%!"
+          (String.concat " "
+             (Array.to_list
+                (Array.mapi (fun i n -> Printf.sprintf "%s=%d" n vc.(i)) vc_names))))
+
+let vc_dumped = ref 0
+
+(* One conflict's pair, recorded (and printed while BAGUETTE_PB_VS_CLAUSE=dump:N has not
+   printed N pairs that are not equivalent). [clause] is the 1UIP clause with each
+   literal's level; [clause_jump] its asserting level; [row_jump] the row's
+   ([None]: no level below the conflict's). *)
+let record_vs_clause store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
+    ~(row_jump : int option) =
+  let inc i = vc.(i) <- vc.(i) + 1 in
+  inc 0;
+  let k = vs_clause store ~row:t.row ~clause:(List.map fst clause) in
+  inc
+    (match k with
+    | Vs_equal -> 1
+    | Vs_row_stronger -> 2
+    | Vs_clause_stronger -> 3
+    | Vs_incomparable -> 4
+    | Vs_unread -> 5);
+  (match row_jump with
+  | None -> inc 9
+  | Some l -> inc (if l < clause_jump then 6 else if l = clause_jump then 7 else 8));
+  let is_clause = not (more_than_a_clause t.row) in
+  if is_clause then (
+    inc 10;
+    (match k with Vs_clause_stronger | Vs_incomparable -> inc 11 | _ -> ());
+    let sort ls = List.sort_uniq compare ls in
+    if
+      sort (List.map (fun (tm : Learned.term) -> tm.Learned.lit) (Learned.terms t.row))
+      = sort (List.map fst clause)
+    then inc 15);
+  let lbd_c =
+    List.length
+      (List.sort_uniq Int.compare (List.filter (fun l -> l > 0) (List.map snd clause)))
+  in
+  let lbd_r =
+    match clause_lbd store t.row with Some b -> b | None -> List.length t.levels
+  in
+  inc (if lbd_r < lbd_c then 12 else if lbd_r = lbd_c then 13 else 14);
+  if vs_clause_setting > 0 && !vc_dumped < vs_clause_setting && k <> Vs_equal then (
+    incr vc_dumped;
+    let lvl l =
+      let at = falsified_at store l in
+      if at = Store.no_support then -1 else Store.level_of_index store at
+    in
+    Printf.eprintf
+      "pb-vs-clause pair %d: %s, conflict level %d, row steps %d, row jump %s, clause \
+       jump %d\n\
+      \  clause:" vc.(0)
+      (match k with
+      | Vs_equal -> "equal"
+      | Vs_row_stronger -> "row stronger"
+      | Vs_clause_stronger -> "clause stronger"
+      | Vs_incomparable -> "incomparable"
+      | Vs_unread -> "unread")
+      t.conflict_level t.steps
+      (match row_jump with Some l -> string_of_int l | None -> "none")
+      clause_jump;
+    List.iter (fun (l, v) -> Printf.eprintf " %s@%d" (Lit.to_string l) v) clause;
+    Printf.eprintf "\n  row (>= %d):" (Learned.degree t.row);
+    List.iter
+      (fun (tm : Learned.term) ->
+        Printf.eprintf " %d %s@%d" tm.Learned.coeff
+          (Lit.to_string tm.Learned.lit)
+          (lvl tm.Learned.lit))
+      (Learned.terms t.row);
+    Printf.eprintf "\n  pivots:";
+    List.iter (fun l -> Printf.eprintf " %s" (Lit.to_string l)) t.pivots;
+    Printf.eprintf "\n%!")
 
 (* [analyse_core] with the diagnosis's counts around it. *)
 let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of ~name_of

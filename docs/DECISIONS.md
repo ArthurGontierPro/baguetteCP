@@ -48000,3 +48000,386 @@ The answers lost against both `L` and `Lb` (the same seven for `W` and `K` witho
 5. The search-order losses (section 6) are not a cost. A rule for a wake, which changes the order by design, could
    weigh an answer lost to the order apart from one lost to the cost, as D-0333's point 3 already asked; this record's
    rule did not, and decides by it.
+
+## D-0341  [AUTONOME] M19-config-T24 continued again: the single PB analysis's learned row against the loop's 1UIP clause on the same conflict; the stop and the jump read through the ladder, as the learned row propagates; then `BAGUETTE_PB_ONLY` measured again as the free search's default. The rule is written before the runs
+
+**Status**: DECIDED (agent-pbclause, branch `wave183-pbclause` from main `76f7e340`). The single PB analysis is NOT
+the free search's default, by the rule of section 5 (net -17 without proof and -20 with it, the two qr72 codes lost;
+section 6); the default search is byte-identical (the diff lane). The fix of section 3 is the PB_ONLY path's own
+(the stop and the jump through the ladder, on by default under `BAGUETTE_PB_ONLY`); `BAGUETTE_PB_CLAUSE=rowclause` is
+the form a next campaign takes (section 4b). Sections 1 to 5 were written before their runs; 4b's rule before its
+probe.
+
+### 1. Context
+
+D-0338 section 4: under `BAGUETTE_PB_ONLY` (one PB conflict analysis, its row the only learned constraint, the jump from
+the row) pentominoes 07, pentominoes-int 04 and sudoku p20 learn rows that say no more than a clause, and need more
+conflicts than the loop with 1UIP clauses (`L`): 21 101 at the 300 s stop against 5 536 on pentominoes 07, 2 483
+against 915 on pentominoes-int 04, 20 094 against 12 694 on sudoku p20 (D-0338's runs, binary `4a11e45b`, release,
+without proof). Its section 5 item 2 asked that a row which is a clause be at least the 1UIP clause. RoundingSat's
+analysis is resolution when every reason is a clause and stops on the 1UIP clause; ours stops on slack and handles
+order literals through ladder steps, so the two can differ.
+
+Where D-0338's losses fall, by the share of `P`'s rows that say more than a clause (its runs without proof, the 406
+instances with 50 rows or more): rows nearly all clauses (under 1 %, 61 instances) `L` 22 complete, `P` 19 (+1 / -4:
+pentominoes 07, pentominoes-int 04 and 07, sudoku p20); mostly clauses (1 to 50 %, 134) `L` 43, `P` 32 (+0 / -11);
+mostly richer (211) `L` 73, `P` 67 (+8 / -14). Half the losses are on instances whose rows are mostly clauses.
+
+### 2. The diagnostic, and the mechanism it found
+
+`BAGUETTE_PB_VS_CLAUSE=1` (or `dump:N`, which prints the first N pairs that are not equivalent), a diagnostic that
+changes no decision (checked: under `BAGUETTE_PB_STOP=lits` the stdout and the search's counters of a 800-node run of
+pentominoes 07 are those of the binary without it). Under `BAGUETTE_PB_ONLY`, at each conflict, the clause path's 1UIP
+walk ([Learn.at_conflict], `~closure:false`, which writes nothing) runs before the PB analysis, and the pair is
+classified by [Pb_analysis.vs_clause] as constraints over the integer variables they name, each over its bounds at
+level 0 (holes not read): equivalent, the row strictly stronger, the clause strictly stronger, incomparable. Beside it:
+the row's jump ([Search.pb_row_jump]) against the clause's asserting level, the two LBDs, and whether the row is a
+clause (no coefficient below the degree). One `pb-vs-clause:` line on stderr at exit.
+
+**The mechanism.** A pair printed by `dump` on pentominoes 07 (conflict level 15, the row learned after 6 steps): the
+1UIP clause has one literal at level 15, `~x65>=10` (the fact x65 >= 10), and asserts at 13. The PB analysis's
+pivots are `~x64>=9, ~x64>=8, ~x65>=10, ~x65>=9, ~x65>=8, ~x65>=7`: x65's lower bound rose four times at level 15
+(7, 8, 9, 10, four trail entries), and the working row held one rung per rise, each falsified by its own entry. Read
+literal by literal, those are four conflict-level literals, the row does not propagate at level 14 by the slack test
+(`largest > slack`: each coefficient alone is below the slack), and the analysis resolved all four entries, past the
+clause walk's UIP, to a row whose last conflict-level literal is `x35>=10` (asserting at 14, a shorter jump). The clause
+walk never sees four literals there: lib/core/analysis.ml keeps one fact per bound of a variable, the strongest
+([Analysis.stronger], "without it the 1UIP count would see two thresholds for one variable as two conflict-level
+literals"), so x65 >= 10 is one node, the UIP. D-0337's move ([Learned.Irow.move]) carries onto one rung only the rungs
+the SAME entry falsified.
+
+The literal test is also weaker than the learned row's own propagator. lib/core/prop/pb.ml propagates a row through its
+(variable, polarity) groups: a rung's effective coefficient is the sum of the non-false rungs of its group at least as
+strong, so the weakest unassigned rung of a group is forced as soon as the group's unassigned mass exceeds the slack.
+`~x65>=10 + ~x65>=9 + ~x65>=8 + ~x65>=7 + (literals false below level 15) >= 1` does propagate x65 < 10 at level 14
+there; the analysis did not know it.
+
+So where a row that is a clause was weaker than the 1UIP clause on these instances, the cause is the stop, not the
+arithmetic, the reductions or the minimisation. Section 2b says what that does and does not explain of the conflict
+counts.
+
+### 2a. The pairs, measured (binary `main-R5`, md5 `326a81a1`, release build of this branch, `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch BAGUETTE_PB_VS_CLAUSE=1`, without proof, 2 000 nodes, fataepyc-06 under the load of other campaigns)
+
+Each cell is a count of conflicts. "lits" is the stop before this record (`BAGUETTE_PB_STOP=lits BAGUETTE_PB_LBD=all`),
+"ladder" the stop of section 3. Equal / row stronger / clause stronger / incomparable are the classes of section 2;
+"jump +" counts the conflicts where the row's jump is SHORTER than the clause's (the row asserts at a higher level);
+"clause rows" the rows that say no more than a clause, "weaker" those of them the clause is stronger than or
+incomparable with.
+
+| instance | stop | conflicts | equal | row stronger | clause stronger | incomparable | jump - / + | clause rows (weaker) | ladder stops |
+|---|---|---|---|---|---|---|---|---|---|
+| pentominoes 07 | lits | 1 772 | 1 644 | 16 | 41 | 71 | 0 / 43 | 1 772 (112) | |
+| pentominoes 07 | ladder | 1 742 | 1 740 | 0 | 2 | 0 | 0 / 0 | 1 742 (2) | 1 119 |
+| pentominoes-int 04 | lits | 1 742 | 1 669 | 17 | 10 | 46 | 0 / 47 | 1 742 (56) | |
+| pentominoes-int 04 | ladder | 915 (solved) | 911 | 2 | 2 | 0 | 0 / 0 | 915 (2) | 311 |
+| sudoku p20 | lits | 1 503 | 1 490 | 3 | 0 | 10 | 0 / 3 | 1 503 (10) | |
+| sudoku p20 | ladder | 1 509 | 1 497 | 3 | 0 | 9 | 0 / 3 | 1 509 (9) | 3 |
+| perfect_square 195 | lits | 1 497 | 222 | 98 | 562 | 615 | 2 / 15 | 806 (590) | |
+| perfect_square 195 | ladder | 1 595 | 997 | 262 | 278 | 58 | 0 / 8 | 1 289 (295) | 1 277 |
+| mapping mesh3x3 mp3_2 | lits | 532 | 160 | 254 | 31 | 87 | 17 / 1 | 199 (54) | |
+| mapping mesh3x3 mp3_2 | ladder | 449 | 230 | 181 | 28 | 10 | 4 / 0 | 229 (26) | 25 |
+| black-hole 16 | lits | 1 685 | 747 | 125 | 615 | 198 | 0 / 8 | 1 395 (715) | |
+| black-hole 16 | ladder | 1 663 | 1 102 | 153 | 363 | 45 | 0 / 0 | 1 369 (362) | 1 329 |
+| costas 14 | lits | 841 (solved) | 6 | 66 | 7 | 762 | 0 / 41 | 11 (5) | |
+| costas 14 | ladder | 712 (solved) | 4 | 55 | 12 | 641 | 2 / 27 | 11 (7) | 566 |
+| H_qr48_bag_def | both | 1 645 | 284 | 1 347 | 0 | 14 | 3 / 0 | 167 (0) | 0 |
+| H_qr72_bag_def | both | 1 377 | 190 | 1 176 | 0 | 11 | 0 / 0 | 149 (0) | 0 |
+
+### 2b. After the fix the rows are the 1UIP clauses there, and the conflict counts move with the path
+
+With the stop through the ladder the rows of pentominoes 07, pentominoes-int 04 and sudoku p20 are the 1UIP clause, as
+constraints, at 1 740 of 1 742, 911 of 915 and 1 497 of 1 509 conflicts, with the same jump at every conflict but
+three (table above). pentominoes-int 04 is then solved in L's 915 conflicts. The other two are not, and the arms below
+say why the conflict counts cannot be read as a weaker learned constraint there. 300 s, without proof, fataepyc-06
+(load 60 to 70 of other campaigns), release builds of this branch (`main-R3` md5 `8209f9fc` for `L`, `P0`, `P1`, `P2`;
+`main-R4` `7acde7f6` for `P1L`; `main-R5` `326a81a1` for the others), conflicts at the answer, or at the stop (`stop`).
+pentominoes-int 07 is pentominoes 07's problem in another encoding (5 536 conflicts under `L` in both).
+
+| arm | what it is | pentominoes 07 | pentominoes-int 04 | sudoku p20 | pentominoes-int 07 |
+|---|---|---|---|---|---|
+| `L` | the default: clause learning, clause.ml carries the clause | 5 536 (92 s) | 915 (110 s) | 12 694 (152 s) | 5 536 (87 s) |
+| `Lc` | `L` with the engine's queue in cost classes (`BAGUETTE_PRIORITY=classes`) | 15 164 (204 s) | 931 (101 s) | 23 943 (252 s) | |
+| `P0` | D-0338's `P` (`BAGUETTE_PB_STOP=lits`) | 21 149 stop | 2 200 stop | 17 267 stop | 19 089 stop |
+| `P1` | the stop through the ladder | 18 607 stop | 915 (114 s) | 17 945 stop | 18 798 stop |
+| `P1L` | `P1` and the clause LBD | 17 703 stop | 915 (107 s) | 17 562 stop | 21 329 stop |
+| `P1c` | `P1` with the queue in cost classes | 23 430 stop | 1 884 (216 s) | 15 251 stop | |
+| `P1n` | `P1` without the group watch (`BAGUETTE_PB_WAKE` unset) | 8 480 (200 s) | | 5 172 (150 s) | 8 480 (203 s) |
+| `P2` | `P1`, a clause row giving way to the 1UIP clause (`BAGUETTE_PB_CLAUSE=uip`), clause.ml carries it | 5 536 (96 s) | 915 (110 s) | 12 694 (219 s) | 5 536 (83 s) |
+| `P3` | `P2` with pb.ml carrying the same clause (`uiprow`) | 18 837 stop | | 16 271 stop | 19 973 stop |
+| `P3n` | `P3` without the group watch | 11 666 stop | | 8 094 stop | 12 235 stop |
+
+`P2` is `L` to the conflict (every row there is a clause, so it learns L's clauses and its trail is L's). `P3` learns
+the very same clauses and only hands them to pb.ml's instance instead of clause.ml's, and it does not finish either
+instance; `L` itself needs 1.9 to 2.7 times its conflicts when only the order of the engine's queue changes (`Lc`), and
+`P1` without the watch solves sudoku p20 in 5 172 conflicts, fewer than `L`. On a node-budget bisection of pentominoes
+07 (`BAGUETTE_NODE_LIMIT`), `P1` and `L` take the same decisions and conflicts up to 640 nodes and part before 1 280;
+`P3` parts between 1 280 and 2 560. So on these instances the number of conflicts to the answer is a property of the
+path, which any change of propagation order moves by a factor of two to three; it does not measure the strength of
+what is learned, and the three instances of D-0338 section 5 item 2 are not evidence of a weaker learned constraint
+once the stop reads the ladder. What is left of "a row weaker than the 1UIP clause" is the paragraph below.
+
+**What is left: rows that rest on stronger facts than the clause.** On perfect_square 195, black-hole 16 and mapping
+mesh3x3, 295, 362 and 26 of the rows that are clauses remain weaker than the 1UIP clause or incomparable with it after
+the fix. In every pair traced the row and the clause name the same variables and differ in the threshold of one or two
+of them: on perfect_square 195 (conflict level 5) the clause holds `~x1330>=127`, falsified at level 3, and the row's
+group of x1330 is `~x1330>=127, ~x1330>=157`, as a clause `x1330 < 157`, falsified at level 4; on black-hole 16
+(conflict level 26) the clause holds `~x67>=35` and the row `~x67>=44`, both falsified at level 22. The clause walk
+reads each propagator's explanation, whose facts are the weakest bounds that justify its pruning (lib/core/analysis.ml
+resolves a fact by the entry that first made it true); the row ends on the rungs the reasons' PB forms and the moves
+put there, which can be the bound an entry reached rather than the one a later step needed. On perfect_square the
+reasons are linear model rows, whose reduction keeps every falsified rung (it weakens only the unfalsified ones), and
+lifting them (section 7, `BAGUETTE_PB_LIFT`) moves some of those pairs; on black-hole it lifts almost nothing (22 units
+of coefficient in 1 663 conflicts) and the pairs stay, so the cause there is not traced. Where the two thresholds were
+falsified at the same level, as on black-hole, the jump and the LBD are the clause's; the row is a weaker clause, not a
+later one. `BAGUETTE_PB_CLAUSE=stronger` closes the gap by construction.
+
+### 3. The change (inside the PB analysis), and why it is sound
+
+1. **The stop reads the row through the ladder** (lib/core/pb_analysis.ml, [analyse_int]'s scan,
+   `BAGUETTE_PB_STOP=ladder`, the default; `lits` the reading before). Per variable the scan already reads the bounds now
+   and the movers of the conflict level; it now also takes the bounds before the level (lb, hb) and sums, per group,
+   the coefficients of the rungs unassigned there (`lb < k <= hb`, either polarity). The row stops when its slack at
+   the level below the conflict is negative, or when its largest coefficient exceeds it (the test before), or when one
+   group's unassigned mass exceeds it. That is exactly "pb.ml would conflict or propagate at that level". Soundness:
+   the stop decides only WHERE the analysis ends; every row it can end on is the same derivation as before (the same
+   `pol` lines, the same `ia`), so the proof is unchanged in kind and every line still checks. What the stop must
+   guarantee is the search's progress: the row must force something at the level the search jumps to, and it does,
+   through pb.ml's group rule.
+2. **The jump reads the row the same way** ([Search.pb_row_jump]): the amount a level can force on a group is the sum
+   of its rungs unassigned there, so `umax` is now the largest group sum rather than the largest coefficient (one pass
+   over the terms, a sort per group). Without it the search would compute the jump with the literal reading and find
+   no level where the row asserts (`pb_nojump`), and fall back to the clause walk.
+3. **The LBD of a row that is a clause** ([Pb_analysis.clause_lbd], `BAGUETTE_PB_LBD=clause`, the default; `all` the
+   count before): per group only the level of its weakest falsified rung, the literal the clause path's minimisation
+   keeps; a row that says more than a clause keeps the levels of all its falsified literals. It only moves the
+   retention tier and the restart heuristics' input.
+4. Measurement switches, off: `BAGUETTE_PB_CLAUSE=uip` learns the clause walk's 1UIP clause instead of a row that says
+   no more than a clause (the row is analysed and dropped, nothing of it is written or registered; one learned
+   constraint, through the clause path's own `rup` and its clause instance, and the jump from it); `uiprow` is `uip`
+   with pb.ml carrying that clause; `stronger` learns the 1UIP clause only when the row (a clause) does not imply it
+   ([Search.uip_clause_wins], [Pb_analysis.vs_clause] over the level-0 bounds), which makes the learned constraint never
+   weaker than the 1UIP clause by construction. `BAGUETTE_PB_LIFT=on` lifts a reason before its reduction (section 7).
+
+None of these is read outside `BAGUETTE_PB_ONLY`'s path except [Search.pb_row_jump] beside the clause (D-0328's
+comparison counters and `BAGUETTE_PB_JUMP`, off), so the default search is byte-identical (section 6, the diff lane).
+
+### 4. The probe that chooses `P`'s form, and its rule (written while the probe runs, before reading it)
+
+Three forms of the fix are built: `PA` (section 3, items 1 to 3: the stop and the jump through the ladder, the clause
+LBD; the row is always learned), `PS` (`PA` with `BAGUETTE_PB_CLAUSE=stronger`: a row that says no more than a clause
+and does not imply the 1UIP clause gives way to the clause), `PU` (`PA` with `BAGUETTE_PB_CLAUSE=uip`: every row that
+says no more than a clause gives way to the 1UIP clause). The probe, binary `main-R6` (md5 `167fd09c`, release of
+commit `4c9ddec8`), fataepyc-07, 300 s, without proof: every tenth instance of the held-out list (40) and eleven named
+ones (pentominoes 07, pentominoes-int 04, sudoku p20, perfect_square 195, mapping mesh3x3 mp3_2, costas 14 and 16,
+solbat 13_13_5_3, H_qr48_bag_def, H_qr72_bag_def, X2_q48f2_orbit_e2), arms `L`, `P0` (D-0338's `P`: `PA` with
+`BAGUETTE_PB_STOP=lits BAGUETTE_PB_LBD=all`), `PA`, `PS`, `PU`. The probe's instances are held-out instances, so the
+choice leans on 40 of the 400 the campaign then measures; it chooses among three forms of one fix and decides no
+default, and the bias is stated rather than removed.
+
+**The rule.** `P` is `PA` (the fix inside the PB analysis, the user's direction) unless `PS` or `PU` has at least two
+more complete answers than `PA` on the probe; then the one of them with more (`PS` on a tie, the smaller change).
+
+
+**The probe's results** (2026-12-10 09:35 to 10:00 UTC, fataepyc-07 alone, 40 runs at once, 255 of 255 runs; tables
+and runs in `/cluster/arthur/baguette-results/pbclause/probe/`). Complete answers of 51, without proof; time and
+conflicts are geometric means against `L` where both complete (20 or more conflicts for the conflicts), the instructions
+a conflict over the instances with 50 conflicts or more in both:
+
+| arm | complete | against `L` | time | conflicts | instructions a conflict | rows learned (richer than a clause) | stops through the ladder | 1UIP clauses taken |
+|---|---|---|---|---|---|---|---|---|
+| `L` | 23 | | | | | | | |
+| `P0` | 16 | +1 / -8 | 2.38 (n=15) | 0.97 | 2.61 | 938 073 (329 624) | | |
+| `PA` | 17 | +1 / -7 | 2.26 (n=16) | 0.87 | 2.76 | 870 305 (309 834) | 134 129 | |
+| `PS` | 18 | +0 / -5 | 3.11 (n=18) | 0.86 | 3.50 | 739 462 (268 232) | 108 364 | 56 630 |
+| `PU` | 19 | +0 / -4 | 2.21 (n=19) | 0.84 | 2.63 | 970 906 (326 405) | 122 276 | 644 501 |
+
+The instances where the arms differ (time to the answer, or `-`, and the conflicts):
+
+| instance | `L` | `P0` | `PA` | `PS` | `PU` |
+|---|---|---|---|---|---|
+| costas-array 16 | 26 s (7 872) | - (5 024) | - (4 082) | - (3 757) | - (3 754) |
+| pentominoes 07 | 78 s (5 536) | - (22 765) | - (21 279) | 157 s (9 534) | 84 s (5 536) |
+| solbat 13_13_5_1 | - (34 953) | 75 s (3 165) | 200 s (6 298) | - (8 329) | - (8 198) |
+| solbat 13_13_5_3 | 19 s (5 307) | - (9 117) | - (10 096) | - (10 830) | - (10 150) |
+| mario easy_4 | 6 s (2 165) | - (5 015) | - (5 105) | 157 s (2 292) | 117 s (2 189) |
+| mapping mesh3x3 mp3_2 | 65 s (12 032) | - (37 687) | - (21 084) | - (3 768) | - (30 650) |
+| perfect_square 195 | 15 s (3 316) | - (26 013) | 79 s (4 450) | 11 s (967) | 10 s (967) |
+| sudoku p20 | 121 s (12 694) | - (20 326) | - (18 848) | - (13 482) | 197 s (12 694) |
+| H_qr72_bag_def | 86 s (88 716) | - (15 754) | - (15 461) | - (15 674) | - (15 643) |
+
+**By the rule, `P` is `PU`**: 19 complete answers against `PA`'s 17 (`PS` 18). The stop through the ladder alone
+(`PA`) recovers pentominoes-int 04 and perfect_square 195 from `P0`; the 1UIP clause in place of a row that is a clause
+(`PU`) recovers pentominoes 07, sudoku p20 and mario easy_4 as well, and its perfect_square 195 needs 967 conflicts
+against `L`'s 3 316 (the rows that say more than a clause are kept, and do the rest). `PS`'s comparison costs it 3.50
+times `L`'s instructions a conflict against `PU`'s 2.63. What `P0` to `PU` all lose to `L` is the cost of a conflict
+(costas 16, solbat 13_13_5_3, mesh3x3 and qr72 need fewer conflicts than `L` and do not finish).
+
+### 4b. The orchestrator's request: which propagator carries a row that is a clause (written before its runs)
+
+The orchestrator, 2026-12-10, during the campaign of section 5: under `BAGUETTE_PB_ONLY` a learned row that is a clause
+gets pb.ml's generic instance, while the clause walk's 1UIP clause gets clause.ml's learned clause with two watched
+literals, so the same clause costs more to propagate when the PB analysis learns it; the user's point is that the
+clause algorithms carry over to PB, the clause being the degree-1 case. Asked: (1) the difference between `uip` and
+`uiprow`, which isolates the carrier; (2) a row that is a clause carried by clause.ml, the same row and proof id.
+
+Built: `BAGUETTE_PB_CLAUSE=rowclause` ([Search.pb_analyse_and_record], commit `0306c0e6`). The row is stated and filed
+as under `row`; its instance is clause.ml's learned clause over the clause the row IS, one literal per (variable,
+polarity) group, the weakest ([Pb_analysis.clause_lits]; clause.ml's learned clause requires one literal per group,
+D-0142 section 5, and its debug check refused the row's own literal list on 24 test models). Its propagations are
+lines resting on the row and the order ladder; the free model lane under it with `BAGUETTE_DEBUG=1` verifies every
+proof, 318 of 318, the bits models included.
+
+The probe, binary `main-R11` (md5 `d3f120fc`, release of `0306c0e6`), the same 51 instances, 300 s, fataepyc-07: arms
+`PR` = `PA` with `BAGUETTE_PB_CLAUSE=rowclause` (without proof, and with proof with every complete answer's proof
+checked), `PUr` = `PU` with `uiprow` (without proof). `L`, `PA` and `PU` are section 4's runs, after a check that
+`main-R11` takes the same search as `main-R6` under them. **The rule.** (a) A proof of `PR` REJECTED is a bug, and
+`rowclause` stays a switch until it is fixed. (b) Otherwise `PR` is the form section 5's campaign would have taken
+in `PU`'s place, and the one a next campaign takes, if its complete answers without proof are at least `PU`'s
+minus one (it keeps the row the analysis derived, the user's direction, at the price of one answer of noise);
+otherwise `PU` stays. Reported beside it: `PU` against `PUr` and `PA` against `PR` (complete answers, conflicts and
+instructions a conflict against `L`), which is the carrier's cost asked in (1).
+
+**Results** (fataepyc-07, 2026-12-10 14:45 to 15:59 UTC, 153 runs, at most 40 at once; `/cluster/arthur/baguette-results/pbclause/probe2/`). `main-R11` takes `main-R6`'s search under `row` and `uip` (perfect_square 195, 800 nodes: the same stdout and counters). Without proof, 51 instances:
+
+| arm | complete | against `L` | time | conflicts | instructions a conflict |
+|---|---|---|---|---|---|
+| `L` | 23 | | | | |
+| `PA` (pb.ml carries the row) | 17 | +1 / -7 | 2.26 (n=16) | 0.87 | 2.76 |
+| `PR` (clause.ml carries the row) | 20 | +0 / -3 | 2.49 (n=20) | 1.03 | 2.71 |
+| `PU` (the 1UIP clause, clause.ml) | 19 | +0 / -4 | 2.21 (n=19) | 0.84 | 2.63 |
+| `PUr` (the 1UIP clause, pb.ml) | 18 | +0 / -5 | 2.43 (n=18) | 0.89 | 2.75 |
+
+| instance | `L` | `PA` | `PR` | `PU` | `PUr` |
+|---|---|---|---|---|---|
+| costas-array 16 | 26 s (7 872) | - (4 082) | - (4 125) | - (3 754) | - (3 712) |
+| pentominoes 07 | 78 s (5 536) | - (21 279) | 140 s (10 477) | 84 s (5 536) | - (22 779) |
+| solbat 13_13_5_1 | - (34 953) | 200 s (6 298) | - (8 079) | - (8 198) | - (8 170) |
+| solbat 13_13_5_3 | 19 s (5 307) | - (10 096) | 184 s (7 889) | - (10 150) | - (10 693) |
+| mario easy_4 | 6 s (2 165) | - (5 105) | 188 s (3 470) | 117 s (2 189) | 117 s (2 189) |
+| mapping mesh3x3 mp3_2 | 65 s (12 032) | - (21 084) | - (27 150) | - (30 650) | 258 s (26 349) |
+| sudoku p20 | 121 s (12 694) | - (18 848) | 233 s (15 121) | 197 s (12 694) | - (18 587) |
+| H_qr72_bag_def | 86 s (88 716) | - (15 461) | - (15 666) | - (15 643) | - (16 337) |
+
+The carrier's cost, asked in (1). On the 47 instances with 50 conflicts or more, pb.ml carrying the clauses costs
+`PUr` 2.75 times `L`'s instructions a conflict against `PU`'s 2.63 (4.6 % more), and `PA` 2.76 against `PR`'s 2.71
+(1.8 %). Where the searches are the same, pentominoes 07 and pentominoes-int 07 at 600 nodes (500 conflicts in every
+arm, binary `main-R11`, the setup's 10.64 G instructions taken off), a conflict costs `L` 76.8 M instructions, `PU`
+79.0 M, `PUr` 79.2 M (+0.3 %), `PR` 79.0 M, `PA` 80.1 M (+1.4 % against `PR`): there the regular propagator is the
+conflict, and the carrier is a small part of it. What the carrier changes more is the path: `PUr` loses pentominoes 07
+and sudoku p20, which `PU` answers in `L`'s own conflicts, as `P3` did in section 2b.
+
+**By the rule:** (a) no proof of `PR` rejected: with proof it gives 19 answers, 17 verified and 2 whose check does not end within 3 600 s (compression bin_10 and sdn-chain d10n780-7, the two whose `P` proofs timed out in section 6 too); (b) `PR` has 20 complete answers against `PU`'s 19, so `PR`, the row carried by
+the learned-clause propagator, is the form a next campaign takes in `PU`'s place. It keeps the row the PB analysis
+derived (the user's direction) and the clause algorithm for it (the orchestrator's request); section 5's campaign ran
+`PU` and its verdict stands as measured.
+
+### 5. The campaign and its rule, written before the runs (D-0338's rule, as it is)
+
+Binary `main-C` (release build of commit `ddd6c50f`, md5 `a78c6ef8`). Arms: `L` = no switch (today's default: the free
+search, the CDCL loop learning 1UIP clauses), `Lb` = `L` again (the noise), `P` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch BAGUETTE_PB_CLAUSE=uip` (the single PB analysis
+with section 3's fix in the form section 4 chose, `PU`: the stop and the jump through the ladder, and a row that says no more than a clause giving way to the 1UIP clause; integer terms and the group watch as in D-0338's `P`).
+Instances: the 400 held-out instances of bench/tuning/heldout.lst, the 22 codes instances and costas 14 (the guards):
+423 instances, 2 538 runs, `/scratch/arthur/cdcl/pbclause/camp/all.ids`. 300 s, both modes (complete answers without
+proof; with proof, answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), bench/tuning/cdcl's job.sh
+(`--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope). Placement: fataepyc-07 (idle at the launch,
+load under 1, the other experiment's processes not touched), launched from 06 by
+`bench/tuning/cdcl/pbclause_launch07.sh`, at most 40 runs at once on cores 0 to 95, D-0323's scheduler waiting while
+other experiments use 4 cores or more.
+
+**The rule** (D-0338 section 3, unchanged). In each mode, with net(X) = complete answers of X that `L` lacks minus those
+`L` has and X lacks (with proof: verified answers), `P` becomes the free search's default iff
+
+- (i) no proof is REJECTED in any arm (a rejection is a bug, reported, and decides nothing until fixed);
+- (ii) in EACH mode, net(`P`) >= -|net(`Lb`)|;
+- (iii) no codes instance loses its answer: none of the 22 is complete under `L` (verified, with proof) and not under
+  `P`, in either mode.
+
+Reported beside it, deciding nothing: the time ratio `P`/`L` where both complete, the best-objective share on the
+optimisation instances neither completes, the resource stops, the conflicts and the instructions a conflict of `P`
+against `L`, the learned rows that say more than a clause, the stops the ladder made (`pb-rows`), and D-0338's numbers
+for the same instances.
+
+If `P` passes: the default change in its own commit (`BAGUETTE_PB_ONLY` on under the free search's CDCL loop with the
+group watch for its rows and the 1UIP clause for a conflict whose row is a clause, `BAGUETTE_PB_ONLY=off` the switch back, the usage text, SPEC 3.4's sentence if it names the
+learned constraint), the diff lane re-recorded in a separate commit; the orchestrator gates and merges. Revert: the
+default commit alone. If `P` fails, nothing changes and section 6 says by how much and where.
+
+### 6. Results and decision (campaign `pbclause`, 2 538 of 2 538 runs, binary `main-C` md5 `a78c6ef8`)
+
+fataepyc-07, 2026-12-10 10:01 to 14:47 UTC, 40 runs at once (load about 40), nothing else of the user's running there.
+No proof REJECTED in any arm. `Lb` gave exactly `L`'s answers in both modes, so the floor of (ii) is 0. Tables:
+`/cluster/arthur/baguette-results/pbclause/` (`analysis.txt`: analyse.py with `BASE=L FLOOR=Lb CANDS=P` and the codes
+as its controls; `extra.txt`: pbcost_extra.py; the runs in `camp-out.tgz`). D-0338's `P` (binary `4a11e45b`, the same
+instances and settings, 2026-12-05) beside it.
+
+| mode | arm | complete (verified) | gained / lost vs `L` | time ratio vs `L` where both complete | unfinished better / worse / equal (share) | D-0338's `P` |
+|---|---|---|---|---|---|---|
+| without proof | `L` | 147 | | | | |
+| without proof | `Lb` | 147 | +0 / -0 | 1.008 [0.998, 1.018] n=147 | 16 / 9 / 187 (0.517) | |
+| without proof | `P` | 130 | +4 / -21 | 1.721 [1.423, 2.058] n=126 | 41 / 94 / 79 (0.376) | 127, +9 / -29 |
+| with proof | `L` | 128 (127) | | | | |
+| with proof | `Lb` | 128 (127) | +0 / -0 | 0.994 [0.985, 1.002] n=127 | 11 / 15 / 196 (0.491) | |
+| with proof | `P` | 113 (107) | +4 / -24 | 1.141 [0.967, 1.346] n=103 | 48 / 87 / 90 (0.413) | 114 (104), +6 / -29 |
+
+**The rule, point by point.** (i) no proof rejected. (ii) FAILS in both modes: net(`P`) = -17 without proof and -20
+with it, against a floor of 0 (D-0338: -20 and -23). (iii) FAILS: H_qr72_bag_def and H_qr72_bag_u1 are complete under
+`L` in both modes (90 s and 89 s without proof, verified in 128 s and 133 s) and not under `P`; X2_q48f2_orbit_e2 is
+verified under `L` (295 s) and not under `P` (complete in 124 s without proof). **By the rule written before the runs,
+the single PB analysis does not become the free search's default.** Nothing changes in the default; `BAGUETTE_PB_ONLY`
+stays a switch, off, and on this branch it now carries the fix of section 3 and the switch `BAGUETTE_PB_CLAUSE`.
+
+What the fix did, against D-0338 (both without proof unless said):
+
+- The losses on instances whose rows are clauses are gone. Split by D-0338's share of rows that say more than a clause:
+  nearly all clauses (61 instances) `L` 22, `P` 22 (+0 / -0; D-0338 +1 / -4: pentominoes 07, pentominoes-int 04 and
+  07, sudoku p20); mostly clauses (134) `L` 43, `P` 35 (+0 / -8; D-0338 -11); mostly richer (211) `L` 73, `P` 64 (+4
+  / -13; D-0338 +8 / -14). mario easy_4 and perfect_square 195, lost under D-0338's `P`, are answered.
+- `P` learned 7.37 M rows without proof and 4.80 M with it; 31.1 % and 35.0 % say more than a clause, and the others
+  (5.08 M and 3.12 M) gave way to the 1UIP clause; 0.84 M and 0.54 M stops were made through the ladder. Where both
+  complete (123 and 100 instances with 20 conflicts or more) `P` needs 0.78 and 0.76 of `L`'s conflicts.
+- A conflict still costs `P` 2.28 times `L`'s instructions without proof and 1.68 times with it (geometric means over
+  411 and 405 instances; D-0338 2.25 and 1.68). The losses that remain are that cost: costas 15 and 16, solbat
+  13_13_5_3, mapping mesh3x3, hrc, harmony and the two qr72 bags need fewer conflicts than `L` and do not finish
+  (H_qr72_bag_def 15 643 conflicts at the stop in the probe, `L` 88 716 in 86 s). The fix moves none of them: the
+  qr72 rows are over Booleans, where the ladder reading changes nothing (no ladder stop on either qr72 bag, at most 32
+  on any of the 22 codes), and 94 and 95 % of their rows say more than a clause.
+- With proof, 6 of `P`'s 113 answers are not verified because veripb does not finish within 3 600 s (maximum-dag
+  25_06, compression bin_10, is BnMUR3YMRk, skill-allocation 5d_1, community-detection rnd_n100, sdn-chain
+  d10n780-7; proofs of 0.36 to 2.5 GB), where `L`'s proofs of five of them verify in 63 to 837 s (`L`: 1 such answer).
+  Five of the 24 answers `P` loses with proof are lost to the checker, not to the search.
+- The codes the other way, as in D-0338: `P` answers X2_q48_fix_orbit_e1 (168 s, verified in 269 s) and
+  X2_q48w4_orbit_e1 (98 s, verified in 149 s), which `L` and `Lb` do not answer in 300 s in either mode; H_o7k2_bag_def
+  in 3 s against 26 s.
+
+So D-0338 section 5 item 2 is done, and the single PB analysis now answers what the loop answers where its rows are
+clauses; what keeps it from the default is the price of a conflict on the instances with rich rows (D-0338 section 5
+items 1 and 3), the qr72 codes first.
+
+### 7. What is left
+
+1. **Rows that rest on stronger facts than the clause** (section 2b). `BAGUETTE_PB_LIFT=on` (built, off) lifts a reason
+   before its reduction: falsified rungs are weakened, the most recently falsified first, while the reason still
+   propagates its pivot (the slack below the pivot's coefficient), which keeps [Reduce]'s postcondition (slack 0 after
+   the division). The free model lane under it verifies every proof (318 of 318, `BAGUETTE_DEBUG=1`). At 2 000 nodes
+   (binary `main-R8`, md5 `b1b3ac69`) it moves perfect_square 195 from 997 equal / 278 clause stronger / 58
+   incomparable to 831 / 217 / 140 (62 rows with a lower LBD than the clause, against 4), mapping mesh3x3 from 230 /
+   28 / 10 to 216 / 28 / 10, black-hole 16 not at all (it lifts 22 units there), and leaves costas 14's search
+   unchanged although it lifts there. It is not the clause walk's choice of facts and it is not measured in a campaign.
+   `BAGUETTE_PB_CLAUSE=stronger` gives the guarantee by construction instead.
+2. **What carries a clause.** `P3` against `P2` (section 2b): the same 1UIP clauses carried by pb.ml instead of
+   clause.ml change the path enough to lose pentominoes 07 and sudoku p20 at 300 s, and the probe's `PU` against
+   `PA` points the same way (mario easy_4, pentominoes 07, sudoku p20). Whether that is a property of pb.ml carrying a
+   clause or the path's variance (which `Lc` shows is large there) is not measured on many instances; a campaign of
+   `uip` against `uiprow` would say.
+3. **Rows that find no jump.** On H_qr48_bag_def 3 rows in 1 645 (31 under the lift) assert by the analysis's stop
+   and at no level by [Search.pb_row_jump] (`pb_nojump`), and the loop then falls back to the clause walk with the row
+   already registered. One way for the two to disagree is the literal test (`largest > s`), which also counts a
+   literal TRUE one level below the conflict, where it propagates nothing; the jump counts only unassigned ones, as
+   the group mass does. The two rows traced (a temporary print, not kept) hold some twenty literals TRUE since levels 3
+   to 16, of coefficients 13 to 16, each of which the literal test counts as a literal it could propagate.
+4. D-0338 section 5 items 1 and 3 (the watch's runs, reasons with bits terms, a dense working row) are untouched, and
+   they are what the cost a conflict is made of.
+5. **The checker's time on the rows' proofs** (section 6): five answers with proof are lost because veripb does not
+   check `P`'s proof within the hour where `L`'s checks in minutes. Which lines take the time (the rows' `pol`
+   derivations, the `ia` restatements, or the reason clauses written at each conflict) is not measured.
+6. **`rowclause` as the form** (section 4b): a next campaign of the single PB analysis takes `PR`.
