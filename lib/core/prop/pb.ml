@@ -1982,6 +1982,13 @@ type wstate = {
   mutable an : int array;  (** (a) only: the same for the negative one *)
   mutable wsum : int;  (** (a) only: the sum of [ap] and [an] over [wvars] *)
   mutable wmx : int;  (** (a) only: their largest *)
+  mutable wtouch : int array;
+      (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose requirement a choice may have
+          changed since the engine last took them ([take_touched]), [wnt] of them *)
+  mutable wnt : int;  (** their number, [-1] for every cell *)
+  mutable wdelta : bool;
+      (** packed with its keys ([watch_keys]): the engine follows its set by delta, so
+          [wslots] is not kept and the choices touch cells *)
 }
 
 let watch_wanted = wake_mode = Wake_watch || wake_mode = Wake_keyed
@@ -2070,6 +2077,9 @@ let watch_of row =
     an = [||];
     wsum = 0;
     wmx = 0;
+    wtouch = [||];
+    wnt = -1;
+    wdelta = false;
   }
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
@@ -2263,6 +2273,61 @@ let check_amounts s =
         s.wvars;
       !ok && !sum = s.wsum && !mx = s.wmx)
 
+(* THE WATCH SET BY DELTA (D-0344), under BAGUETTE_PB_WAKE=keyed. Every cell whose [kp] or
+   [kn] a choice writes is TOUCHED, and the engine, after the run, reads the touched cells
+   alone ([Propagator.watch_cells]'s [wc_take], [Engine.sync_keyed]): a cell has its upper
+   slot iff [kp] holds a threshold and its lower one iff [kn] does, so the engine's index
+   follows the set without the requirement and slot arrays rebuilt at each change and merged
+   (a run that changed the set rebuilt [wvars]'s slots and the engine merged the whole set:
+   D-0344 section 7 measured 85 to 94 % of the runs changing it, the rebuild 11 % of hrc's
+   instructions and 23 % of qr72's). The set, the asks and the wakes are the same, so the
+   search is. More touches than cells, and the (b) and whole choices, touch every cell. *)
+let touch s j =
+  let n = s.wnt in
+  if s.wdelta && n >= 0 then
+    if n >= Array.length s.wix.wvar then s.wnt <- -1
+    else (
+      if n >= Array.length s.wtouch then (
+        let b = Array.make (Int.max 8 (2 * n)) 0 in
+        Array.blit s.wtouch 0 b 0 n;
+        s.wtouch <- b);
+      Array.unsafe_set s.wtouch n j;
+      s.wnt <- n + 1)
+
+let touch_all s = s.wnt <- -1
+
+let take_touched s f =
+  let n = s.wnt in
+  if n < 0 then
+    for j = 0 to Array.length s.wix.wvar - 1 do
+      f j
+    done
+  else
+    for k = 0 to n - 1 do
+      f (Array.unsafe_get s.wtouch k)
+    done;
+  s.wnt <- 0
+
+(* The slots and their cells as [set_slots] builds them, from [wvars], [kp] and [kn]: what
+   the engine's index holds under BAGUETTE_PB_WAKE=keyed, where [wslots] is not kept
+   (test/unit/test_pb.ml and the debug checks read it here). *)
+let watch_slots s =
+  let w = s.wix in
+  let sl = ref [] in
+  Array.iter
+    (fun j ->
+      let x = Var.of_int w.wvar.(j) in
+      if s.kn.(j) <> max_int then sl := (Propagator.watch_lo x, j) :: !sl;
+      if s.kp.(j) <> min_int then sl := (Propagator.watch_hi x, j) :: !sl)
+    s.wvars;
+  let l = List.rev !sl in
+  (Array.of_list (List.map fst l), Array.of_list (List.map snd l))
+
+(* The requirement set after a choice: [vars] its cells, ascending. Under [keyed] the slots
+   are the engine's to follow from the touched cells (a row packed with its keys);
+   otherwise [set_slots]. *)
+let set_vars s vars = if s.wdelta then s.wvars <- vars else set_slots s vars
+
 (* THE CHOICE (the section above), (a): [true] when it reached the condition. When it did
    not, the requirements are half made and [choose_b] must follow before any ask. *)
 let choose_a s store =
@@ -2295,11 +2360,13 @@ let choose_a s store =
       if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
         drop s.ap.(j);
         s.ap.(j) <- 0;
-        s.kp.(j) <- min_int);
+        s.kp.(j) <- min_int;
+        touch s j);
       if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
         drop s.an.(j);
         s.an.(j) <- 0;
-        s.kn.(j) <- max_int);
+        s.kn.(j) <- max_int;
+        touch s j);
       if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
         wbuf_add !nk j;
         incr nk)
@@ -2316,7 +2383,8 @@ let choose_a s store =
     for i = 0 to Array.length old - 1 do
       let j = Array.unsafe_get old i in
       s.kp.(j) <- min_int;
-      s.kn.(j) <- max_int
+      s.kn.(j) <- max_int;
+      touch s j
     done;
   let na = ref !nk in
   (* (a)'s round: each group without a requirement, at its whole non-false amount, the
@@ -2329,6 +2397,7 @@ let choose_a s store =
     and p1 = w.wfirst.((2 * jj) + 1)
     and p2 = w.wfirst.((2 * jj) + 2) in
     let had = s.kp.(jj) <> min_int || s.kn.(jj) <> max_int in
+    let kp0 = s.kp.(jj) and kn0 = s.kn.(jj) in
     (if p1 > p0 && s.kp.(jj) = min_int then
        let q = first_above t w p0 p1 d.Domain.hi in
        let a = c.(q) - c.(p0) in
@@ -2360,6 +2429,7 @@ let choose_a s store =
     if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then (
       wbuf_add !na jj;
       incr na);
+    if s.kp.(jj) <> kp0 || s.kn.(jj) <> kn0 then touch s jj;
     incr cnt;
     j := if jj + 1 = nv then 0 else jj + 1
   done;
@@ -2371,7 +2441,7 @@ let choose_a s store =
     s.wnext <- !j;
     s.whist <- None;
     (* every requirement held and none was added: the same slots *)
-    if !dropped || !na > !nk then set_slots s (sorted_vars !na ~nk:!nk ~start);
+    if !dropped || !na > !nk then set_vars s (sorted_vars !na ~nk:!nk ~start);
     if Debug.enabled then (
       check_watch s store;
       check_amounts s);
@@ -2477,7 +2547,8 @@ let choose_b s store =
        wbuf_add !m jj;
        incr m)
    done;
-   set_slots s (Array.sub !wbuf 0 !m));
+   touch_all s;
+   set_vars s (Array.sub !wbuf 0 !m));
   if Debug.enabled then check_watch s store
 
 let choose s store = if not (choose_a s store) then choose_b s store
@@ -2494,7 +2565,8 @@ let choose_whole s =
     wbuf_add j j
   done;
   s.wcase <- 3;
-  set_slots s (Array.sub !wbuf 0 (Array.length w.wvar))
+  touch_all s;
+  set_vars s (Array.sub !wbuf 0 (Array.length w.wvar))
 
 (* After a run: the choice kept while it holds (the section above), else made again. *)
 (* Whether the choice still holds (the section above): (a) every requirement; (b) every
@@ -2587,5 +2659,15 @@ let watch_advisor s : Propagator.advisor =
 (* The keys of a row packed as [Learned_pb_watch] under BAGUETTE_PB_WAKE=keyed
    ([Propagator.inst_watch_keys]): each slot's cell, and the two arrays [watch_advisor]
    reads, [kp] and [kn], themselves. They are allocated once, at the row's first run
-   ([rewatch]), and only written after, by the row's own runs. *)
-let watch_keys s () = { Propagator.wc_cell = s.wcell; wc_hi = s.kp; wc_lo = s.kn }
+   ([rewatch]), and only written after, by the row's own runs. Making them marks the row
+   [wdelta] (D-0344): its set is the engine's to follow by delta. *)
+let watch_keys s =
+  s.wdelta <- true;
+  fun () ->
+    {
+      Propagator.wc_cell = s.wcell;
+      wc_hi = s.kp;
+      wc_lo = s.kn;
+      wc_var = s.wix.wvar;
+      wc_take = take_touched s;
+    }
