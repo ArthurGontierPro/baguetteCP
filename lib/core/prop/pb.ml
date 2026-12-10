@@ -1990,6 +1990,10 @@ type wstate = {
       (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose key the engine found failed since
           the row's last run ([Propagator.watch_cells]'s [wc_fail]), [wnf] of them *)
   mutable wnf : int;  (** their number, [-1] when the failures are not all named *)
+  mutable wvn : int;
+      (** [wdelta] (D-0344): the requirement set is [wvars.(0 .. wvn - 1)], in no order,
+          [wvars] of capacity the row's cells *)
+  mutable wvpos : int array;  (** [wdelta]: each cell's index in [wvars], [-1] for none *)
   mutable wdelta : bool;
       (** packed with its keys ([watch_keys]): the engine follows its set by delta, so
           [wslots] is not kept and the choices touch cells *)
@@ -2085,6 +2089,8 @@ let watch_of row =
     wnt = -1;
     wfail = [||];
     wnf = -1;
+    wvn = 0;
+    wvpos = [||];
     wdelta = false;
   }
 
@@ -2149,6 +2155,38 @@ let sorted_vars nvars ~nk ~start =
       incr o
     done;
     out
+
+(* THE REQUIREMENT SET WITHOUT ORDER (D-0344), for a row followed by delta ([wdelta]): the
+   engine no longer reads it as a sorted slot array, so a cell enters and leaves it in O(1)
+   ([wvpos]) where a change rebuilt the sorted array ([sorted_vars]) and listed every kept
+   cell again (8 % of qr72's instructions after change 7). The set's members and the
+   choices are the same; only [set_slots], under [watch], reads the order. *)
+let wv_len s = if s.wdelta then s.wvn else Array.length s.wvars
+
+let wv_mem s j =
+  if s.wdelta then s.wvpos.(j) >= 0 else Array.exists (fun v -> v = j) s.wvars
+
+let wv_add s j =
+  if s.wvpos.(j) < 0 then (
+    s.wvars.(s.wvn) <- j;
+    s.wvpos.(j) <- s.wvn;
+    s.wvn <- s.wvn + 1)
+
+let wv_remove s j =
+  let p = s.wvpos.(j) in
+  if p >= 0 then (
+    let last = s.wvn - 1 in
+    let k = s.wvars.(last) in
+    s.wvars.(p) <- k;
+    s.wvpos.(k) <- p;
+    s.wvpos.(j) <- -1;
+    s.wvn <- last)
+
+let wv_clear s =
+  for i = 0 to s.wvn - 1 do
+    s.wvpos.(s.wvars.(i)) <- -1
+  done;
+  s.wvn <- 0
 
 let set_slots s (vars : int array) =
   let w = s.wix in
@@ -2241,9 +2279,12 @@ let watch_ok s store =
         done
     | _ -> ());
     let has = s.kp.(j) <> min_int || s.kn.(j) <> max_int in
-    if has <> Array.exists (fun v -> v = j) s.wvars then ok := false;
-    if j > 0 && j < Array.length s.wvars && s.wvars.(j - 1) >= s.wvars.(j) then
-      ok := false
+    if has <> wv_mem s j then ok := false;
+    if
+      (not s.wdelta) && j > 0
+      && j < Array.length s.wvars
+      && s.wvars.(j - 1) >= s.wvars.(j)
+    then ok := false
   done;
   !ok
   && (s.wcase = 3
@@ -2276,7 +2317,7 @@ let check_amounts s =
           if rp <> s.ap.(j) || rn <> s.an.(j) then ok := false;
           sum := !sum + rp + rn;
           mx := Int.max !mx (Int.max rp rn))
-        s.wvars;
+        (Array.sub s.wvars 0 (wv_len s));
       !ok && !sum = s.wsum && !mx = s.wmx)
 
 (* THE WATCH SET BY DELTA (D-0344), under BAGUETTE_PB_WAKE=keyed. Every cell whose [kp] or
@@ -2342,12 +2383,12 @@ let take_touched s f =
 let watch_slots s =
   let w = s.wix in
   let sl = ref [] in
-  Array.iter
-    (fun j ->
-      let x = Var.of_int w.wvar.(j) in
-      if s.kn.(j) <> max_int then sl := (Propagator.watch_lo x, j) :: !sl;
-      if s.kp.(j) <> min_int then sl := (Propagator.watch_hi x, j) :: !sl)
-    s.wvars;
+  for i = 0 to wv_len s - 1 do
+    let j = s.wvars.(i) in
+    let x = Var.of_int w.wvar.(j) in
+    if s.kn.(j) <> max_int then sl := (Propagator.watch_lo x, j) :: !sl;
+    if s.kp.(j) <> min_int then sl := (Propagator.watch_hi x, j) :: !sl
+  done;
   let l = List.rev !sl in
   (Array.of_list (List.map fst l), Array.of_list (List.map snd l))
 
@@ -2382,63 +2423,125 @@ let choose_a ?(fails = -1) s store =
       if a = !mx then lost_max := true;
       dropped := true
     in
-    (* Rereading a requirement is written out twice, in the loop over every kept one and in
-       the loop over the named failures, rather than called: a closure here costs the run
-       2 to 4 % (its captured counters go to the heap). *)
-    if fails < 0 then
-      for i = 0 to Array.length old - 1 do
-        let j = Array.unsafe_get old i in
-        let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
-        if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
-          drop s.ap.(j);
-          s.ap.(j) <- 0;
-          s.kp.(j) <- min_int;
-          touch s j);
-        if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
-          drop s.an.(j);
-          s.an.(j) <- 0;
-          s.kn.(j) <- max_int;
-          touch s j);
-        if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
-          wbuf_add !nk j;
-          incr nk)
-      done
-    else (
-      for k = 0 to fails - 1 do
-        let j = Array.unsafe_get s.wfail k in
-        let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
-        if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
-          drop s.ap.(j);
-          s.ap.(j) <- 0;
-          s.kp.(j) <- min_int;
-          touch s j);
-        if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
-          drop s.an.(j);
-          s.an.(j) <- 0;
-          s.kn.(j) <- max_int;
-          touch s j)
-      done;
-      Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
-          Array.for_all
-            (fun j ->
+    if s.wdelta then (
+      (* the set without order: a cell left with no requirement leaves it (D-0344) *)
+      if fails < 0 then
+        for i = s.wvn - 1 downto 0 do
+          let j = Array.unsafe_get s.wvars i in
+          let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+          if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
+            drop s.ap.(j);
+            s.ap.(j) <- 0;
+            s.kp.(j) <- min_int;
+            touch s j);
+          if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
+            drop s.an.(j);
+            s.an.(j) <- 0;
+            s.kn.(j) <- max_int;
+            touch s j);
+          if s.kp.(j) = min_int && s.kn.(j) = max_int then wv_remove s j
+        done
+      else (
+        for k = 0 to fails - 1 do
+          let j = Array.unsafe_get s.wfail k in
+          if s.wvpos.(j) >= 0 then (
+            let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+            if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
+              drop s.ap.(j);
+              s.ap.(j) <- 0;
+              s.kp.(j) <- min_int;
+              touch s j);
+            if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
+              drop s.an.(j);
+              s.an.(j) <- 0;
+              s.kn.(j) <- max_int;
+              touch s j);
+            if s.kp.(j) = min_int && s.kn.(j) = max_int then wv_remove s j)
+        done;
+        Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
+            let ok = ref true in
+            for i = 0 to s.wvn - 1 do
+              let j = s.wvars.(i) in
               let d = Store.get store (Var.of_int w.wvar.(j)) in
-              (s.kp.(j) = min_int || d.Domain.hi >= s.kp.(j))
-              && (s.kn.(j) = max_int || d.Domain.lo < s.kn.(j)))
-            old);
-      for i = 0 to Array.length old - 1 do
-        let j = Array.unsafe_get old i in
-        if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
-          wbuf_add !nk j;
-          incr nk)
-      done);
-    (* the largest again, over the kept ones, when a requirement of that amount went *)
-    if !lost_max then (
-      mx := 0;
-      for i = 0 to !nk - 1 do
-        let j = Array.unsafe_get !wbuf i in
-        if s.ap.(j) > !mx then mx := s.ap.(j);
-        if s.an.(j) > !mx then mx := s.an.(j)
-      done))
+              if
+                (s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j))
+                || (s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j))
+              then ok := false
+            done;
+            !ok));
+      if !lost_max then (
+        mx := 0;
+        for i = 0 to s.wvn - 1 do
+          let j = Array.unsafe_get s.wvars i in
+          if s.ap.(j) > !mx then mx := s.ap.(j);
+          if s.an.(j) > !mx then mx := s.an.(j)
+        done))
+    else (
+      (* Rereading a requirement is written out twice, in the loop over every kept one and in
+         the loop over the named failures, rather than called: a closure here costs the run
+         2 to 4 % (its captured counters go to the heap). *)
+      if fails < 0 then
+        for i = 0 to Array.length old - 1 do
+          let j = Array.unsafe_get old i in
+          let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+          if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
+            drop s.ap.(j);
+            s.ap.(j) <- 0;
+            s.kp.(j) <- min_int;
+            touch s j);
+          if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
+            drop s.an.(j);
+            s.an.(j) <- 0;
+            s.kn.(j) <- max_int;
+            touch s j);
+          if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
+            wbuf_add !nk j;
+            incr nk)
+        done
+      else (
+        for k = 0 to fails - 1 do
+          let j = Array.unsafe_get s.wfail k in
+          let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+          if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
+            drop s.ap.(j);
+            s.ap.(j) <- 0;
+            s.kp.(j) <- min_int;
+            touch s j);
+          if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
+            drop s.an.(j);
+            s.an.(j) <- 0;
+            s.kn.(j) <- max_int;
+            touch s j)
+        done;
+        Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
+            Array.for_all
+              (fun j ->
+                let d = Store.get store (Var.of_int w.wvar.(j)) in
+                (s.kp.(j) = min_int || d.Domain.hi >= s.kp.(j))
+                && (s.kn.(j) = max_int || d.Domain.lo < s.kn.(j)))
+              old);
+        for i = 0 to Array.length old - 1 do
+          let j = Array.unsafe_get old i in
+          if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
+            wbuf_add !nk j;
+            incr nk)
+        done);
+      (* the largest again, over the kept ones, when a requirement of that amount went *)
+      if !lost_max then (
+        mx := 0;
+        for i = 0 to !nk - 1 do
+          let j = Array.unsafe_get !wbuf i in
+          if s.ap.(j) > !mx then mx := s.ap.(j);
+          if s.an.(j) > !mx then mx := s.an.(j)
+        done)))
+  else if s.wdelta then (
+    for i = 0 to s.wvn - 1 do
+      let j = Array.unsafe_get s.wvars i in
+      s.kp.(j) <- min_int;
+      s.kn.(j) <- max_int;
+      touch s j
+    done;
+    wv_clear s)
   else
     for i = 0 to Array.length old - 1 do
       let j = Array.unsafe_get old i in
@@ -2489,9 +2592,11 @@ let choose_a ?(fails = -1) s store =
              s.kn.(jj) <- kv.(wt.(q));
              s.an.(jj) <- a;
              take a));
-      if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then (
-        wbuf_add !na jj;
-        incr na);
+      if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then
+        if s.wdelta then wv_add s jj
+        else (
+          wbuf_add !na jj;
+          incr na);
       if s.kp.(jj) <> kp0 || s.kn.(jj) <> kn0 then touch s jj);
     incr cnt;
     j := if jj + 1 = nv then 0 else jj + 1
@@ -2504,7 +2609,8 @@ let choose_a ?(fails = -1) s store =
     s.wnext <- !j;
     s.whist <- None;
     (* every requirement held and none was added: the same slots *)
-    if !dropped || !na > !nk then set_vars s (sorted_vars !na ~nk:!nk ~start);
+    if (not s.wdelta) && (!dropped || !na > !nk) then
+      set_vars s (sorted_vars !na ~nk:!nk ~start);
     if Debug.enabled then (
       check_watch s store;
       check_amounts s);
@@ -2604,14 +2710,20 @@ let choose_b s store =
    done;
    s.wcase <- 2;
    s.whist <- Some (Store.history store);
-   let m = ref 0 in
-   for jj = 0 to nv - 1 do
-     if s.kp.(jj) <> min_int || s.kn.(jj) <> max_int then (
-       wbuf_add !m jj;
-       incr m)
-   done;
    touch_all s;
-   set_vars s (Array.sub !wbuf 0 !m));
+   if s.wdelta then (
+     wv_clear s;
+     for jj = 0 to nv - 1 do
+       if s.kp.(jj) <> min_int || s.kn.(jj) <> max_int then wv_add s jj
+     done)
+   else
+     let m = ref 0 in
+     for jj = 0 to nv - 1 do
+       if s.kp.(jj) <> min_int || s.kn.(jj) <> max_int then (
+         wbuf_add !m jj;
+         incr m)
+     done;
+     set_vars s (Array.sub !wbuf 0 !m));
   if Debug.enabled then check_watch s store
 
 let choose s store = if not (choose_a s store) then choose_b s store
@@ -2625,11 +2737,11 @@ let choose_whole s =
     and p2 = w.wfirst.((2 * j) + 2) in
     s.kp.(j) <- (if p1 > p0 then t.kv.(w.wterm.(p1 - 1)) else min_int);
     s.kn.(j) <- (if p2 > p1 then t.kv.(w.wterm.(p1)) else max_int);
-    wbuf_add j j
+    if s.wdelta then wv_add s j else wbuf_add j j
   done;
   s.wcase <- 3;
   touch_all s;
-  set_vars s (Array.sub !wbuf 0 (Array.length w.wvar))
+  if not s.wdelta then set_vars s (Array.sub !wbuf 0 (Array.length w.wvar))
 
 (* After a run: the choice kept while it holds (the section above), else made again. *)
 (* Whether the choice still holds (the section above): (a) every requirement; (b) every
@@ -2643,9 +2755,9 @@ let still_holds s store =
       | Some h when Store.history_live h -> (s.cp, s.cn)
       | Some _ | None -> ([||], [||])
   in
-  let vs = s.wvars in
-  let ok = ref (Array.length hp > 0 || Array.length vs = 0) and i = ref 0 in
-  while !ok && !i < Array.length vs do
+  let vs = s.wvars and nvs = wv_len s in
+  let ok = ref (Array.length hp > 0 || nvs = 0) and i = ref 0 in
+  while !ok && !i < nvs do
     let j = Array.unsafe_get vs !i in
     let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
     if d.Domain.hi < Array.unsafe_get hp j || d.Domain.lo >= Array.unsafe_get hn j then
@@ -2666,6 +2778,10 @@ let rewatch s store =
     s.cn <- Array.make nv max_int;
     s.ap <- Array.make nv 0;
     s.an <- Array.make nv 0;
+    if s.wdelta then (
+      s.wvars <- Array.make nv 0;
+      s.wvpos <- Array.make nv (-1);
+      s.wvn <- 0);
     if not w.wplain then choose_whole s else choose s store)
   else if s.wcase <> 3 && not (still_holds s store) then choose s store
 
@@ -2728,7 +2844,9 @@ let watch_advisor s : Propagator.advisor =
    ([rewatch]), and only written after, by the row's own runs. Making them marks the row
    [wdelta] (D-0344): its set is the engine's to follow by delta. *)
 let watch_keys s =
-  s.wdelta <- true;
+  (* only before the first run, which sizes the set by the mode (a test that asks for the
+     keys of a row already running keeps it on the sorted set) *)
+  if s.wcase = 0 then s.wdelta <- true;
   fun () ->
     {
       Propagator.wc_cell = s.wcell;
