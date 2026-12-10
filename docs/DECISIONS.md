@@ -47643,3 +47643,69 @@ default, and the bias is stated rather than removed.
 
 **The rule.** `P` is `PA` (the fix inside the PB analysis, the user's direction) unless `PS` or `PU` has at least two
 more complete answers than `PA` on the probe; then the one of them with more (`PS` on a tie, the smaller change).
+
+
+**The probe's results** (2026-12-10 09:35 to 10:00 UTC, fataepyc-07 alone, 40 runs at once, 255 of 255 runs; tables
+and runs in `/cluster/arthur/baguette-results/pbclause/probe/`). Complete answers of 51, without proof; time and
+conflicts are geometric means against `L` where both complete (20 or more conflicts for the conflicts), the instructions
+a conflict over the instances with 50 conflicts or more in both:
+
+| arm | complete | against `L` | time | conflicts | instructions a conflict | rows learned (richer than a clause) | stops through the ladder | 1UIP clauses taken |
+|---|---|---|---|---|---|---|---|---|
+| `L` | 23 | | | | | | | |
+| `P0` | 16 | +1 / -8 | 2.38 (n=15) | 0.97 | 2.61 | 938 073 (329 624) | | |
+| `PA` | 17 | +1 / -7 | 2.26 (n=16) | 0.87 | 2.76 | 870 305 (309 834) | 134 129 | |
+| `PS` | 18 | +0 / -5 | 3.11 (n=18) | 0.86 | 3.50 | 739 462 (268 232) | 108 364 | 56 630 |
+| `PU` | 19 | +0 / -4 | 2.21 (n=19) | 0.84 | 2.63 | 970 906 (326 405) | 122 276 | 644 501 |
+
+The instances where the arms differ (time to the answer, or `-`, and the conflicts):
+
+| instance | `L` | `P0` | `PA` | `PS` | `PU` |
+|---|---|---|---|---|---|
+| costas-array 16 | 26 s (7 872) | - (5 024) | - (4 082) | - (3 757) | - (3 754) |
+| pentominoes 07 | 78 s (5 536) | - (22 765) | - (21 279) | 157 s (9 534) | 84 s (5 536) |
+| solbat 13_13_5_1 | - (34 953) | 75 s (3 165) | 200 s (6 298) | - (8 329) | - (8 198) |
+| solbat 13_13_5_3 | 19 s (5 307) | - (9 117) | - (10 096) | - (10 830) | - (10 150) |
+| mario easy_4 | 6 s (2 165) | - (5 015) | - (5 105) | 157 s (2 292) | 117 s (2 189) |
+| mapping mesh3x3 mp3_2 | 65 s (12 032) | - (37 687) | - (21 084) | - (3 768) | - (30 650) |
+| perfect_square 195 | 15 s (3 316) | - (26 013) | 79 s (4 450) | 11 s (967) | 10 s (967) |
+| sudoku p20 | 121 s (12 694) | - (20 326) | - (18 848) | - (13 482) | 197 s (12 694) |
+| H_qr72_bag_def | 86 s (88 716) | - (15 754) | - (15 461) | - (15 674) | - (15 643) |
+
+**By the rule, `P` is `PU`**: 19 complete answers against `PA`'s 17 (`PS` 18). The stop through the ladder alone
+(`PA`) recovers pentominoes-int 04 and perfect_square 195 from `P0`; the 1UIP clause in place of a row that is a clause
+(`PU`) recovers pentominoes 07, sudoku p20 and mario easy_4 as well, and its perfect_square 195 needs 967 conflicts
+against `L`'s 3 316 (the rows that say more than a clause are kept, and do the rest). `PS`'s comparison costs it 3.50
+times `L`'s instructions a conflict against `PU`'s 2.63. What `P0` to `PU` all lose to `L` is the cost of a conflict
+(costas 16, solbat 13_13_5_3, mesh3x3 and qr72 need fewer conflicts than `L` and do not finish).
+
+### 5. The campaign and its rule, written before the runs (D-0338's rule, as it is)
+
+Binary `main-C` (release build of commit `ddd6c50f`, md5 `a78c6ef8`). Arms: `L` = no switch (today's default: the free
+search, the CDCL loop learning 1UIP clauses), `Lb` = `L` again (the noise), `P` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=watch BAGUETTE_PB_CLAUSE=uip` (the single PB analysis
+with section 3's fix in the form section 4 chose, `PU`: the stop and the jump through the ladder, and a row that says no more than a clause giving way to the 1UIP clause; integer terms and the group watch as in D-0338's `P`).
+Instances: the 400 held-out instances of bench/tuning/heldout.lst, the 22 codes instances and costas 14 (the guards):
+423 instances, 2 538 runs, `/scratch/arthur/cdcl/pbclause/camp/all.ids`. 300 s, both modes (complete answers without
+proof; with proof, answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), bench/tuning/cdcl's job.sh
+(`--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope). Placement: fataepyc-07 (idle at the launch,
+load under 1, the other experiment's processes not touched), launched from 06 by
+`bench/tuning/cdcl/pbclause_launch07.sh`, at most 40 runs at once on cores 0 to 95, D-0323's scheduler waiting while
+other experiments use 4 cores or more.
+
+**The rule** (D-0338 section 3, unchanged). In each mode, with net(X) = complete answers of X that `L` lacks minus those
+`L` has and X lacks (with proof: verified answers), `P` becomes the free search's default iff
+
+- (i) no proof is REJECTED in any arm (a rejection is a bug, reported, and decides nothing until fixed);
+- (ii) in EACH mode, net(`P`) >= -|net(`Lb`)|;
+- (iii) no codes instance loses its answer: none of the 22 is complete under `L` (verified, with proof) and not under
+  `P`, in either mode.
+
+Reported beside it, deciding nothing: the time ratio `P`/`L` where both complete, the best-objective share on the
+optimisation instances neither completes, the resource stops, the conflicts and the instructions a conflict of `P`
+against `L`, the learned rows that say more than a clause, the stops the ladder made (`pb-rows`), and D-0338's numbers
+for the same instances.
+
+If `P` passes: the default change in its own commit (`BAGUETTE_PB_ONLY` on under the free search's CDCL loop with the
+group watch for its rows and the 1UIP clause for a conflict whose row is a clause, `BAGUETTE_PB_ONLY=off` the switch back, the usage text, SPEC 3.4's sentence if it names the
+learned constraint), the diff lane re-recorded in a separate commit; the orchestrator gates and merges. Revert: the
+default commit alone. If `P` fails, nothing changes and section 6 says by how much and where.
