@@ -3291,7 +3291,9 @@ let record_vs_clause store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
     List.length
       (List.sort_uniq Int.compare (List.filter (fun l -> l > 0) (List.map snd clause)))
   in
-  let lbd_r = List.length t.levels in
+  let lbd_r =
+    match clause_lbd store t.row with Some b -> b | None -> List.length t.levels
+  in
   inc (if lbd_r < lbd_c then 12 else if lbd_r = lbd_c then 13 else 14);
   if vs_clause_setting > 0 && !vc_dumped < vs_clause_setting && k <> Vs_equal then (
     incr vc_dumped;
