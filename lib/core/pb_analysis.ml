@@ -2300,6 +2300,37 @@ type icand = { i_at : int; i_name : string; i_x : int; i_pos : bool }
    [Reduce.conflicting_invariant] and, for these two rules, the rest of their
    postconditions by construction), the weakened terms as pieces [(seg, a, b)] in row
    order. *)
+(* D-0341, BAGUETTE_PB_LIFT=on (off by default, a measurement): LIFT the reason before
+   its reduction, as a propagator's explanation names the weakest bounds that justify its
+   pruning. The reason propagated its pivot with slack [s] below the pivot's coefficient
+   [d]; weakening FALSIFIED rungs raises the slack by their coefficients and keeps the
+   propagation while it stays below [d], so up to [d - 1 - s] of falsified mass is
+   weakened away, the most recently falsified first (the variables whose bound before
+   [q] was set latest, each from the rungs nearest its bound). The reduced reason then
+   rests on earlier, weaker facts; the reduction's postcondition (slack 0 after the
+   division) holds as before, the slack before it being in [0, d). Sound: weakening is
+   literal axioms, the same step as weakening an unfalsified literal. *)
+let lift_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_LIFT" with
+    | None | Some ("" | "off") -> false
+    | Some "on" -> true
+    | Some v -> bad_switch "BAGUETTE_PB_LIFT" v)
+
+let lifted_mass = ref 0
+
+(* The trail position of the entry that set [x]'s upper (lower) bound in force just before
+   [q], or -1 for the declared bound. *)
+let support_before store x ~upper q =
+  let rec back p =
+    if p = Store.no_support then -1
+    else if p < q then p
+    else
+      let e = Store.trail_entry store p in
+      back (if upper then e.Store.sup_hi else e.Store.sup_lo)
+  in
+  back (if upper then Store.hi_support store x else Store.lo_support store x)
+
 let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
     ~(pivot : Lit.t) ~q =
   let module I = Learned.Irow in
@@ -2334,6 +2365,50 @@ let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
         else
           let d = ps.I.c in
           let up x = if x <= 0 then 0 else Checked.ceildiv x d in
+          (* D-0341's lift: [lift.(i)] rungs of segment [i] to weaken, falsified ones. *)
+          let lift = Array.make (Array.length r.I.segs) 0 in
+          if !lift_setting then (
+            let nf0 = ref 0 and cands = ref [] in
+            Array.iteri
+              (fun i (s : I.seg) ->
+                let l, h = bounds s.I.x in
+                let open_n, false_n =
+                  if s.I.pos then
+                    let m = Int.max s.I.a (Int.min s.I.b h) in
+                    (m - s.I.a, s.I.b - m)
+                  else
+                    let m = Int.max s.I.a (Int.min s.I.b l) in
+                    (s.I.b - m, m - s.I.a)
+                in
+                nf0 := Checked.add !nf0 (Checked.mul s.I.c open_n);
+                if false_n > 0 && s.I.x >= 0 then
+                  let pos = support_before store s.I.x ~upper:s.I.pos q in
+                  (* nearest its bound first: ascending thresholds for a positive
+                     segment, descending for a negative one *)
+                  let near = if s.I.pos then -s.I.a else s.I.b in
+                  cands := (pos, s.I.x, s.I.pos, near, i, false_n) :: !cands)
+              r.I.segs;
+            List.iter
+              (fun (tm : Learned.term) -> nf0 := Checked.add !nf0 tm.Learned.coeff)
+              r.I.atoms;
+            let room = ref (d - 1 - Checked.sub !nf0 r.I.degree) in
+            let blocked = Hashtbl.create 8 in
+            List.iter
+              (fun (_, x, pos, _, i, n) ->
+                let c = r.I.segs.(i).I.c in
+                if !room >= c && not (Hashtbl.mem blocked (x, pos)) then (
+                  let t = Int.min n (!room / c) in
+                  lift.(i) <- t;
+                  room := !room - (t * c);
+                  lifted_mass := !lifted_mass + (t * c);
+                  if t < n then Hashtbl.replace blocked (x, pos) ())
+                else Hashtbl.replace blocked (x, pos) ())
+              (List.sort
+                 (fun (p1, x1, _, n1, _, _) (p2, x2, _, n2, _, _) ->
+                   if p1 <> p2 then Int.compare p2 p1
+                   else if x1 <> x2 then Int.compare x1 x2
+                   else Int.compare n2 n1)
+                 !cands));
           let bf = I.buf (Array.length r.I.segs + 2) in
           let deg = ref r.I.degree and nf = ref 0 and weakened = ref [] in
           let open_piece i (s : I.seg) u v =
@@ -2359,18 +2434,26 @@ let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
           let false_piece (s : I.seg) u v =
             if u < v then I.push bf { s with I.a = u; b = v; c = up s.I.c }
           in
+          let lifted_piece (s : I.seg) u v =
+            if u < v then (
+              deg := Checked.sub !deg (Checked.mul s.I.c (v - u));
+              weakened := (s, u, v) :: !weakened)
+          in
           Array.iteri
             (fun i (s : I.seg) ->
               let l, h = bounds s.I.x in
+              let t = lift.(i) in
               if s.I.pos then (
                 (* [x>=k] is falsified iff k > h *)
                 let m = Int.max s.I.a (Int.min s.I.b h) in
                 open_piece i s s.I.a m;
-                false_piece s m s.I.b)
+                lifted_piece s m (m + t);
+                false_piece s (m + t) s.I.b)
               else
                 (* ~[x>=k] is falsified iff k <= l *)
                 let m = Int.max s.I.a (Int.min s.I.b l) in
-                false_piece s s.I.a m;
+                false_piece s s.I.a (m - t);
+                lifted_piece s (m - t) m;
                 open_piece i s m s.I.b)
             r.I.segs;
           (* The atoms ([Eq]) are never falsified ([falsified_before]). *)
@@ -2583,11 +2666,24 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           (fun () ->
             let falsified = falsified_before store ~at:q in
             let v = { Reduce.row = I.expand rr; pivot; falsified } in
-            match reduction.Reduce.reduce v with
-            | None -> false
-            | Some o ->
-                Learned.equal o.Reduce.reduced (I.expand reduced)
-                && Reduce.postcondition_holds reduction v o);
+            if !lift_setting then
+              (* D-0341's lift weakens falsified rungs [Reduce] keeps: the postcondition
+                 is checked on its own, the pivot at 1 and the slack 0 *)
+              let e = I.expand reduced in
+              coeff_of e pivot = Some 1
+              && Checked.sub
+                   (List.fold_left
+                      (fun a (tm : Learned.term) ->
+                        if falsified tm.Learned.lit then a else a + tm.Learned.coeff)
+                      0 (Learned.terms e))
+                   (Learned.degree e)
+                 = 0
+            else
+              match reduction.Reduce.reduce v with
+              | None -> false
+              | Some o ->
+                  Learned.equal o.Reduce.reduced (I.expand reduced)
+                  && Reduce.postcondition_holds reduction v o);
         let derive () =
           Reduce.derivation ~weakened:(weakened_axioms pieces watoms) ~divisor:d (wrap ())
         in
@@ -3084,8 +3180,9 @@ let () =
   match Sys.getenv_opt "BAGUETTE_CDCL_STATS" with
   | Some ("1" | "on") ->
       at_exit (fun () ->
-          Printf.eprintf "pb-rows: learned=%d richer=%d ladder_stops=%d uip_taken=%d\n%!"
-            !rows_learned !rows_richer !ladder_stops !uip_taken)
+          Printf.eprintf
+            "pb-rows: learned=%d richer=%d ladder_stops=%d uip_taken=%d lifted=%d\n%!"
+            !rows_learned !rows_richer !ladder_stops !uip_taken !lifted_mass)
   | _ -> ()
 
 (* ---------------------------------------------- the 1UIP clause beside the row (D-0341)
