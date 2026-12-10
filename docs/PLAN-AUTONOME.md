@@ -174,6 +174,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   1223411c, gate 198 relaunched. agent-pbcost launched (D-0338): settle D-0337's failed criterion, cut the remaining
   per-conflict cost, then the single PB analysis measured as the free search's default on the 400 held-out
   instances, both modes, codes as guards. Running: agent-trailsave (D-0336), agent-series7 (D-0335), agent-pbcost.
+- 2026-12-06 03:45. agent-trailsave done (D-0336): trail saving behind BAGUETTE_TRAIL_SAVE, off by its rule (121 vs
+  126 complete, 99 vs 102 verified). Merged 49340803, gate 199 green. The gap ledger's baseline on the loop
+  (base-49340803): core 31/109 (22 before), codes 6/6, but 9 answers lost, 7 of which come back under --no-cdcl alone
+  (soccer SAT 8 s under dfs, no solution in 300 s on the loop after 43 487 conflicts; both mario with no incumbent).
+  agent-target launched (D-0339, M19-config-T3): the mechanism, then target and best phases, the jump kept whole.
+  Running: agent-pbcost (D-0338), agent-target (D-0339), agent-series7 (D-0335).
 
 ## Reserved numbers
 
