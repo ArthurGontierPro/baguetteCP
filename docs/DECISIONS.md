@@ -48680,5 +48680,5 @@ Where `main-10`'s instructions go at the same budgets (millions a conflict; cate
 section 2's budgets, with `L` and the campaign's `main-C2` beside it: H_qr72_bag_def 2.5 / 20.1 / 9.7; hrc 13.4 / 141.2
 / 81.9; solbat 14.4 / 69.5 / 46.3; costas 16 6.8 / 75.6 / 71.6; sudoku p20 38.7 / 67.6 / 63.2; pentominoes 07 80.0 /
 84.8 / 84.5; mesh2x2 88.3 / 87.2 / 87.3. So the price of a conflict against the loop's falls from 8.0 to 3.9 times on
-qr72, 10.5 to 6.1 on hrc, 4.8 to 3.2 on solbat, 1.75 to 1.63 on sudoku, and stays 11 times on costas, where the (b)
+qr72, 10.5 to 6.1 on hrc, 4.8 to 3.2 on solbat, 1.75 to 1.63 on sudoku, and only 11.1 to 10.5 on costas, where the (b)
 choice is the cost (section 7 item 1).
