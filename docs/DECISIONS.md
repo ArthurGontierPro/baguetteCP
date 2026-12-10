@@ -48683,13 +48683,11 @@ section 2's budgets, with `L` and the campaign's `main-C2` beside it: H_qr72_bag
 qr72, 10.5 to 6.1 on hrc, 4.8 to 3.2 on solbat, 1.75 to 1.63 on sudoku, and only 11.1 to 10.5 on costas, where the (b)
 choice is the cost (section 7 item 1).
 
-### 6. Results and decision (campaign `pbcost2`, binary `main-C2` md5 `fc6d7870`, 2 537 of 2 538 runs at this writing)
+### 6. Results and decision (campaign `pbcost2`, binary `main-C2` md5 `fc6d7870`, 2 538 of 2 538 runs)
 
 fataepyc-07 and fataepyc-06, 2026-12-10 17:55 to 20:16 UTC, at most 40 runs at once on each, every arm of an instance on
-one node; nothing of the user's other experiments ran on 07 (its scheduler's check never waited). One proof check is
-still running at this writing (opt-cryptoanalysis r4 under `P` with proof: complete in 253 s, a 2 GB proof; `L`'s
-verifies in 990 s); the with-proof counts below read it as not verified, and the verdict does not depend on it. No proof
-REJECTED in any arm. Tables: `/cluster/arthur/baguette-results/pbcost2/` (`analysis.txt`: analyse.py with `BASE=L
+one node, the last proof check ending at 20:23; nothing of the user's other experiments ran on 07 (its scheduler's check
+never waited). No proof REJECTED in any arm. Tables: `/cluster/arthur/baguette-results/pbcost2/` (`analysis.txt`: analyse.py with `BASE=L
 FLOOR=Lb CANDS=P` and the codes as its controls; `extra.txt`: pbcost_extra.py; `family.txt`:
 bench/tuning/cdcl/pbcost2_family.py). D-0341's `P` (`uip`, `watch`, binary `a78c6ef8`) beside it.
 
@@ -48698,15 +48696,15 @@ bench/tuning/cdcl/pbcost2_family.py). D-0341's `P` (`uip`, `watch`, binary `a78c
 | without proof | `L` | 147 | | | | |
 | without proof | `Lb` | 146 | +0 / -1 | 1.003 [0.993, 1.013] n=146 | 14 / 10 / 187 (0.509) | |
 | without proof | `P` | 130 | +5 / -22 | 1.742 [1.454, 2.079] n=125 | 47 / 87 / 79 (0.406) | 130, +4 / -21 |
-| with proof | `L` | 126 (125) | | | | |
-| with proof | `Lb` | 125 (124) | +0 / -1 | 0.997 [0.989, 1.005] n=124 | 12 / 14 / 197 (0.496) | |
-| with proof | `P` | 117 (116) | +5 / -15 | 1.223 [1.033, 1.434] n=111 | 63 / 78 / 84 (0.467) | 113 (107), +4 / -24 |
+| with proof | `L` | 127 (126) | | | | |
+| with proof | `Lb` | 126 (125) | +0 / -1 | 0.997 [0.989, 1.004] n=125 | 12 / 14 / 197 (0.496) | |
+| with proof | `P` | 118 (117) | +5 / -14 | 1.228 [1.045, 1.425] n=112 | 63 / 78 / 84 (0.467) | 113 (107), +4 / -24 |
 
 (`Lb` lost cyclic-rcpsp medium_3 without proof and mondoku 12-12-8 with proof by its timing, so the floor is 1 in each
-mode. With proof analyse.py counts 422 instances, the pending one aside: there `P` is +5 / -14.)
+mode. The last check, opt-cryptoanalysis r4 under `P` with proof, a 2 GB proof, verified in 1 605 s, `L`'s in 990 s.)
 
-**The rule, point by point.** (i) no proof rejected. (ii) FAILS in both modes: net(`P`) = -17 without proof and -10 with
-it (-9 if the pending check verifies), against a floor of -1 (D-0341: -17 and -20). (iii) FAILS: H_qr72_bag_def and
+**The rule, point by point.** (i) no proof rejected. (ii) FAILS in both modes: net(`P`) = -17 without proof and -9 with
+it, against a floor of -1 (D-0341: -17 and -20). (iii) FAILS: H_qr72_bag_def and
 H_qr72_bag_u1 are complete under `L` in both modes (87 s and 105 s without proof, verified in 134 s and 133 s) and not
 under `P`; X2_q48f2_orbit_e2 is verified under `L` (296 s) and not under `P` (complete in 149 s without proof). **By the
 rule written before the runs, the single PB analysis does not become the free search's default.** Nothing changes in
@@ -48714,7 +48712,7 @@ the default; `BAGUETTE_PB_ONLY` stays a switch, off.
 
 What moved, against D-0341 (deciding nothing):
 
-- **With proof the loss is halved** (-20 to -10): the checker now finishes `P`'s proofs. One `P` proof times out within
+- **With proof the loss is more than halved** (-20 to -9): the checker now finishes `P`'s proofs. One `P` proof times out within
   the hour (is BnMUR3YMRk, which also times out under `L` and `Lb`), against six in D-0341; maximum-dag 25_06,
   compression bin_10, skill-allocation 5d_1, community-detection rnd_n100 and sdn-chain d10n780-7, lost to the checker
   there, are no longer lost to it (section 4's change).
