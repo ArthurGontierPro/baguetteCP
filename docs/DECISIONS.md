@@ -47608,8 +47608,12 @@ the analysis; it is not built here (section 7).
    count before): per group only the level of its weakest falsified rung, the literal the clause path's minimisation
    keeps; a row that says more than a clause keeps the levels of all its falsified literals. It only moves the
    retention tier and the restart heuristics' input.
-4. A measurement arm, off: `BAGUETTE_PB_CLAUSE=uip` learns the clause walk's 1UIP clause instead of a row that says no
-   more than a clause (the row is analysed and dropped; one learned constraint, through the clause path's own `rup`).
+4. Measurement switches, off: `BAGUETTE_PB_CLAUSE=uip` learns the clause walk's 1UIP clause instead of a row that says
+   no more than a clause (the row is analysed and dropped, nothing of it is written or registered; one learned
+   constraint, through the clause path's own `rup` and its clause instance, and the jump from it); `uiprow` is `uip`
+   with pb.ml carrying that clause; `stronger` learns the 1UIP clause only when the row (a clause) does not imply it
+   ([Search.uip_clause_wins], [Pb_analysis.vs_clause] over the level-0 bounds), which makes the learned constraint never
+   weaker than the 1UIP clause by construction. `BAGUETTE_PB_LIFT=on` lifts a reason before its reduction (section 7).
 
 None of these is read outside `BAGUETTE_PB_ONLY`'s path except [Search.pb_row_jump] beside the clause (D-0328's
 comparison counters and `BAGUETTE_PB_JUMP`, off), so the default search is byte-identical (section 6, the diff lane).
