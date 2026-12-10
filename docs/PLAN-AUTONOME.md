@@ -180,6 +180,13 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   (soccer SAT 8 s under dfs, no solution in 300 s on the loop after 43 487 conflicts; both mario with no incumbent).
   agent-target launched (D-0339, M19-config-T3): the mechanism, then target and best phases, the jump kept whole.
   Running: agent-pbcost (D-0338), agent-target (D-0339), agent-series7 (D-0335).
+- 2026-12-10 09:30. The weekly usage limit stopped this session and agent-target and agent-series7 from 2026-12-06 05:00
+  to 2026-12-10 09:00. Meanwhile laptop sessions merged D-0340 (gates 200, 201) and wrote up D-0335 (536 verified, 610
+  complete). agent-pbcost had finished (D-0338: PB_ONLY not the default, 127 vs 147 and 104 vs 127, qr72 lost; int
+  terms the PB_ONLY form): merged b21e65b3, gate 202 running. agent-target's campaign tg1 had completed (T net -6/-9,
+  R -9/-10, neither a default); resumed to write D-0339's results. Launched agent-pbclause (D-0341: the PB analysis's
+  clause at least the 1UIP clause, then PB_ONLY again) and agent-pbwake2 (D-0342: learned PB rows' propagation under
+  the default, 52 % of soccer's samples).
 
 ## Reserved numbers
 

@@ -20,7 +20,6 @@ of it to every session and stopping at a broken line before it even reached the 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
 | M19-config-T23 continued with the user (D-0328): one PB conflict analysis that reads every reason (an explanation's inequality, a clause as degree 1), one learned PB constraint per conflict, the search jumps to the highest level where it forces something (the user, 2026-12-04). Takes over agent-cdcl's branch, and pb_analysis.ml from agent-defaults (paused) | (pb_analysis.ml, learned.ml, pb.ml and search.ml's learning path handed to agent-pbcost on 2026-12-05 23:10; the CDCL loop's backjump to agent-trailsave), lib/core/learn.ml, lib/core/reduce.ml, lib/core/trace.ml (a trace line's id only), (pb.ml, learned.ml, engine.ml handed to agent-pbwatch on 2026-12-05), bench/tuning/cdcl/, test/unit/, docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | orchestrator baguette-92 (worktree /scratch/arthur/wt-cdcl171, wave171-cdcl) | 2026-12-04 |
-| M19-config-T3 continued (D-0339): why the CDCL loop loses answers `dfs` finds fast (soccer-computational SAT at 8 s, mario t_hard_1/2 with no incumbent, test-scheduling, skill-allocation, network_50, is: ledger baseline base-49340803), then target and best phases with rephasing (Kissat) behind a switch, measured on the held-out set | lib/core/phase.ml, lib/core/search.ml (the decision's value choice and the restart's rephase hook only; NOT the learning path, agent-pbcost; NOT the backjump), lib/core/restart.ml, lib/core/activity.ml (only if needed), bin/main.ml (a switch; a default only in its own commit), test/unit/, bench/tuning/cdcl/ (new scripts), bench/diff/reference (re-record commit only if a default changes), docs/DECISIONS.md (D-0339), docs/ROADMAP.md (the T3 row) | agent-target (worktree /scratch/arthur/wt-target, wave181-target) | 2026-12-06 |
 | M19-config-T24 continued again (D-0341): the single PB analysis's clause case at least the loop's 1UIP clause, written in PB (D-0338 section 5 item 2, the user's argument of 2026-12-04), then BAGUETTE_PB_ONLY measured again as the free search's default | lib/core/pb_analysis.ml, lib/core/learn.ml, lib/core/reduce.ml, lib/core/search.ml (the learning path only), lib/core/trace.ml (a line's id only), bin/main.ml (a default switch only, in its own commit), test/unit/, bench/tuning/cdcl/ (new scripts), bench/diff/reference (re-record commit only if a default changes), docs/DECISIONS.md (D-0341), docs/ROADMAP.md (the T24 row); NOT learned.ml, pb.ml, engine.ml (agent-pbwake2) | agent-pbclause (worktree /scratch/arthur/wt-pbclause, wave183-pbclause) | 2026-12-10 |
 | M20-pernode-T4 continued (D-0342): the learned PB rows' propagation under the DEFAULT search (52 % of soccer's samples in Pb's quiet checks, D-0339 section 1): BAGUETTE_PB_WAKE=watch measured as the default wake, then a watch keyed by threshold in the engine (D-0338 section 5 item 1) | lib/core/prop/pb.ml, lib/core/engine.ml, lib/core/propagator.ml, lib/core/learned.ml (the PB instance only), lib/core/retention.ml (only if an instance's form changes), test/unit/, bench/tuning/cdcl/ (new scripts), bench/diff/reference (re-record commit only if a default changes), docs/DECISIONS.md (D-0342), docs/ROADMAP.md (the M20-pernode-T4 row) | agent-pbwake2 (worktree /scratch/arthur/wt-pbwake2, wave184-pbwake2) | 2026-12-10 |
 
@@ -866,8 +865,15 @@ section 1. Shares are inclusive, of the whole run.
 | M19-config-T24, the single PB analysis over integer terms (D-0337) | agent-intterms (`wave179-intterms`, not merged) | 2026-12-05 | **D-0337.** `Learned.Irow` (a variable's run of rungs as one segment) and `Pb_analysis.analyse_int` (an elimination is a trail entry: its rungs moved onto its bound by the ladder rows, one resolution), behind `BAGUETTE_PB_TERMS=int` under `BAGUETTE_PB_ONLY`; the group watch's (b) takes false terms an entry at a time under the same switch. Campaign `intterms` (832 runs, fataepyc-07, binary `6742bddd`): 0 rejected; instructions a conflict 0.825 / 0.853 of `W`'s (13 / 11 instances below 0.67, none above 1.5); costas 14 solved in both modes; by the rule NOT adopted: (v) fails with proof on X2_q48_fix_orbit_e1, the same search at the same instructions a conflict on a slower node. Against the clause loop still 1.53 / 1.14 times slower, 38 vs 42 and 33 vs 39 verified. No default changed |
 | M19-config-T24 continued, the single PB analysis's cost and the default candidate (D-0337 addendum, D-0338) | agent-pbcost (`wave180-pbcost`, not merged) | 2026-12-06 | **D-0337 addendum:** X2_q48_fix_orbit_e1 with proof on a quiet fataepyc-07, 3 runs each, verified 3 of 3 under `W` and `I`, so integer terms are the representation under BAGUETTE_PB_ONLY (`b2ee4b1a`, `BAGUETTE_PB_TERMS=lits` the switch back). **D-0338:** the group watch keeps its (a) requirements' amounts (`555ec772`; a reread of the groups asked yes only, `31cd72d0`, was unsound and is reverted there), the same search at up to 0.81 of the instructions a conflict; a `pb-rows:` line under BAGUETTE_CDCL_STATS. Campaign `pbcost` (2 538 runs, fataepyc-07, `main-P3` md5 `4a11e45b`): P = PB_ONLY is NOT the default by its rule, 127 vs 147 complete, 104 vs 127 verified, the qr72 codes lost; no proof rejected. No default changed |
 | M17-bench-series, the Challenge series after D-0320 and D-0322 (D-0335) | agent-series7 (runs, tables, notes, `regen.sh`), written up by laptop-series7doc straight on main | 2026-12-05, released 2026-12-08 | **D-0335.** Verified with proof 536 (D-0331: 514), complete without proof 610 (582), no proof rejected; summed free score 14 807 and 16 429; best objectives of the unfinished optimisations worse more often than better (section 4); the moves attributed by reruns, 32 to the guide (D-0320), 9 gains to edge-finding (D-0322). README section regenerated, HISTORY row added |
+| M19-config-T3 continued: why the CDCL loop loses answers `dfs` finds fast, then target and best phases (D-0339) | agent-target (`wave181-target`, not merged) | 2026-12-06, released 2026-12-10 | **D-0339 [AUTONOME].** Mechanism measured on four of the ledger's nine losses (`BAGUETTE_DESCENT_DIAG=1`): after a jump the re-descent keeps the saved values but the variable order moves (a third of its decisions take another variable, half the undone decisions not back by the next conflict); on long jumps it re-propagates everything (mario: 9 718 decisions per conflict, 27 conflicts in 300 s); the learned PB rows are 52 % of soccer's samples. Built, off: `BAGUETTE_TARGET_PHASE=off|target|rephase|on` (Kissat's target and best phases, rephasing) and `BAGUETTE_REDESCENT=replay` (the re-descent re-takes the undone decisions, the jump kept). Pilot 52: target 43, replay 45 against 42. Held-out `tg1` (binary a5819cc3, 3 200 runs, no proof rejected): T net -6 / -9, R net -9 / -10; neither beats the default by section 4's rule, both stay off. Default byte-identical (diff lane 393/393), free model lane 318/318 under off, target=on and replay, runtest 0 FAIL. |
 
 ## Handoff notes
+
+### 2026-12-10 (agent-target): D-0339 decided, both switches stay off
+
+- Target and best phases (`BAGUETTE_TARGET_PHASE`) and the re-descent replay (`BAGUETTE_REDESCENT=replay`) are on `wave181-target`, off and byte-identical; neither beats the default on the held-out set (T net -6 / -9, R net -9 / -10), so nothing to merge for the default. The branch also carries `BAGUETTE_DESCENT_DIAG=1` (jump lengths, re-descent against the undone decisions, per-run depth).
+- D-0339 section 6 lists what is left: the re-descent's order (target and replay both cost answers), its cost on long jumps (mario, a factor of about 150 in time per conflict; keeping the levels limits the jump), and the learned PB rows' propagation (52 % of soccer's samples, D-0342's subject). The first and third do not limit the jump.
+- skill-allocation 1m_2 is not explained by any of them: no variant of the loop proves it, `dfs` does in 378 conflicts.
 
 ### 2026-12-08 (laptop-series7doc): D-0335 written up, README regenerated
 
@@ -1035,7 +1041,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-06 3 h 45)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 9 h 30)
 
 Ce qui est fait.
 
@@ -1137,12 +1143,29 @@ Ce qui tourne ou a tourné (fusions par moi, chacune après un gate).
 
 Ce qui reste.
 
-- En cours depuis le 2026-12-05 au soir, chacun par un agent. Le rejeu de la trace défaite après un long saut (record
-  D-0336). Le coût restant de l'analyse PB seule, puis sa mesure comme défaut sur les 400 instances mises de côté, avec
-  et sans preuve (record D-0338). Sa règle suit ta direction. L'analyse PB seule devient le défaut si elle fait au
-  moins aussi bien que la clause, à l'écart près entre deux runs identiques, et ne perd aucune instance de codes.
-- En cours depuis le 2026-12-06 à 3 h 40. Pourquoi la nouvelle recherche perd ces 9 réponses, puis les phases « cible »
-  et « meilleure » (record D-0339).
+- L'analyse PB seule mesurée comme défaut (record D-0338, fusionné le 2026-12-10, gate 202). Elle ne passe pas sa
+  règle. Sur les 400 instances mises de côté et les instances de codes, 127 réponses complètes contre 147 pour la
+  clause sans preuve, 104 vérifiées contre 127 avec preuve, et elle perd les deux instances qr72 des codes (elle en
+  gagne deux autres que la clause ne résout jamais). Là où les deux finissent, elle fait 0,77 fois les conflits de la
+  clause, mais chaque conflit coûte 2,25 fois plus. Sur pentominoes et sudoku, toutes ses contraintes apprises sont des
+  clauses, et elle a besoin de plus de conflits que la clause. Sa clause est donc moins bonne que celle de l'analyse
+  par clauses, ce qui ne devrait pas arriver. Les termes entiers sont maintenant la forme de l'analyse PB seule.
+- Les 9 réponses perdues par la nouvelle recherche (record D-0339). Le mécanisme est mesuré sur 4 d'entre elles.
+  Après un saut, la recherche redescend avec les mêmes valeurs mais pas dans le même ordre, et un tiers de ses
+  décisions prennent une autre variable. Sur mario, chaque conflit refait 9 700 décisions identiques pour revenir à la
+  même profondeur. Et la propagation des contraintes PB apprises prend 52 % du temps sur soccer. Les phases « cible »
+  et « meilleure » agissent sur les valeurs, qui ne sont pas la cause, et elles perdent des réponses sur les 400
+  instances, de même qu'une redescente qui rejoue l'ordre d'avant le saut. Aucune ne devient le défaut.
+- La série Challenge après le guide lns3 et cumulative edge-finding (record D-0335, écrit par une session du
+  portable le 2026-12-08). 536 réponses vérifiées avec preuve contre 514 dans la série précédente, et 610 complètes
+  sans preuve contre 582. Aucune preuve rejetée.
+- Mon quota hebdomadaire a été épuisé du 2026-12-06 à 5 h au 2026-12-10 à 9 h. Deux agents se sont arrêtés en route,
+  et rien n'a été perdu. Pendant ce temps, des sessions du portable ont fusionné une détection plus rapide des règles
+  d'énergie de cumulative (record D-0340) et écrit la série.
+- En cours depuis le 2026-12-10, chacun par un agent. Rendre la clause apprise par l'analyse PB seule au moins aussi
+  forte que celle de l'analyse par clauses, écrite en PB comme tu l'as proposé, puis la mesurer de nouveau comme
+  défaut (record D-0341). Et réduire le coût de propagation des contraintes PB apprises dans la recherche par défaut
+  (record D-0342).
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
