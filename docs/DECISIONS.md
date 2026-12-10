@@ -47469,3 +47469,94 @@ In order of what the numbers above say they cost:
 3. Reasons with a bits term in the integer loop (mario, prize-collecting: the analysis is half the run on the list
    path), and a dense working row indexed by variable with the slack kept incrementally (RoundingSat's structure),
    which removes the O(row) scan and combination of each step.
+
+## D-0342  M20-pernode-T4 continued: the wake of the learned PB rows under the default search. Where their time goes, D-0333's group watch (`BAGUETTE_PB_WAKE=watch`) measured as their wake under the CDCL loop, and a watch index keyed by threshold in the engine. The rules are written before the runs
+
+**Status**: IN PROGRESS (agent-pbwake2, branch `wave184-pbwake2`, from main `76f7e340`).
+
+### 1. Context
+
+The default search is the CDCL loop (D-0330). At each conflict it learns the 1UIP clause and runs the PB conflict
+analysis beside it, and a PB row that says more than a clause is kept and propagates (`Pb.Learned_pb`). Such a row
+declares BOUNDS and no advisor, so the engine wakes it on every bound move of every variable it names
+(`BAGUETTE_PB_WAKE=all`, the default). D-0339 section 1 profiled 90 s of soccer-computational xIGData_24_16_14_2 under
+the default and found the learned rows' quiet checks at 52 % of the samples. D-0333 built a group watch for these rows
+(`BAGUETTE_PB_WAKE=watch`) and measured it only under `BAGUETTE_PB_ONLY`, where its search order cost costas 14 its
+solution; D-0338 kept the amounts of its requirements. Neither measured it as the wake of learned rows under the
+default search, which is the question here. D-0300 and D-0304's `slack` and `new` wakes were measured on `dfs` and are
+stale (CLAUDE.md, "A number holds in the context it was measured in").
+
+### 2. Where the learned rows' time goes (measured 2026-12-10)
+
+Where. Binary `main-base`, the release build of main `76f7e340` (md5 `a98a0f34`), `--no-proof`, 90 s, the default
+search (the loop, lns3, Luby restarts on 100 conflicts, phase saving, `BAGUETTE_PB_WAKE` unset), one run each,
+fataepyc-06 at a load of 3 to 15. `perf record -F 499`, flat profiles cut by `bench/tuning/cdcl/pbwake_cat.py`
+(its header defines the categories). Instances: soccer and test-scheduling t50m20r10-17 (D-0339's), and the four
+held-out instances where D-0338's campaign shows the learned rows running most per node under the default
+(`stats: learned_pb` runs per node): nfc 18_3_5, multi-knapsack mknap2-2, triangular n14, hoist PU_3_8_5. `D` is the
+default wake, `W` is `BAGUETTE_PB_WAKE=watch`. Outputs in `/scratch/arthur/cdcl/pbwake2/prof1`.
+
+| instance | arm | conflicts in 90 s | learned rows | their runs per node | quiet | pass | choice | asks | walk | engine | model |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| soccer | D | 19 674 | 3 188 | 289 | 48.8 | 1.6 | 0 | 1.5 | 6.8 | 5.7 | 11.1 |
+| soccer | W | 40 846 | 2 293 | 18 | 3.6 | 1.1 | 10.7 | 8.9 | 4.6 | 8.1 | 25.5 |
+| test-scheduling | D | 1 816 | 3 | 0.3 | 0.8 | 1.2 | 0 | 0.4 | 8.6 | 11.0 | 39.1 |
+| test-scheduling | W | 1 719 | 3 | 0.0 | 0.7 | 1.0 | 0 | 0.4 | 8.9 | 11.2 | 38.8 |
+| nfc 18_3_5 | D | 10 882 | 6 455 | 5 887 | 17.1 | 3.9 | 0 | 3.9 | 19.9 | 20.0 | 1.1 |
+| nfc 18_3_5 | W | 34 099 | 18 352 | 49 | 3.1 | 1.2 | 2.1 | 43.3 | 1.6 | 3.9 | 3.4 |
+| mknap2-2 | D | 19 275 | 18 537 | 2 549 | 26.8 | 14.6 | 0 | 0.6 | 19.9 | 10.5 | 3.3 |
+| mknap2-2 | W | 9 696 | 9 253 | 791 | 5.0 | 4.4 | 45.0 | 30.1 | 0.9 | 1.7 | 1.7 |
+| triangular n14 | D | 9 172 | 8 896 | 3 166 | 44.7 | 30.5 | 0 | 0.4 | 7.3 | 6.4 | 0.8 |
+| triangular n14 | W | 12 573 | 12 108 | 919 | 1.9 | 0.9 | 38.6 | 29.3 | 0.8 | 5.7 | 1.5 |
+| hoist PU_3_8_5 | D | 34 356 | 2 791 | 1 774 | 10.0 | 4.0 | 0 | 7.9 | 10.1 | 15.7 | 26.0 |
+| hoist PU_3_8_5 | W | 38 771 | 3 608 | 67 | 4.1 | 3.0 | 0.7 | 13.9 | 6.5 | 11.4 | 33.3 |
+
+(Percent of the samples. "quiet" is the default wake's quiet checks, `grouped_quiet` with its binary searches and
+`quick_quiet`; "choice" is the watch's choice of requirements; "asks" is the engine's asks of the self-watching
+instances, learned clauses included, with the advisors and the slot sets' upkeep; "walk" is the rest of the wake walk.)
+
+What it says.
+- Under the default wake the learned rows cost 10 % to 49 % of a run in their quiet checks alone, 75 % on
+  triangular n14 with the pass. Most of their runs do nothing: 0.13 to 2 effectful runs a node against 289 to 5 887
+  runs a node. The wake walk that delivers them is another 7 % to 20 %.
+- test-scheduling has 3 learned rows: its 2 to 3 times the runs per conflict of `dfs` (D-0339) are not theirs.
+- Under the watch the rows run 3 to 120 times less often, and conflicts in 90 s rise 1.1 to 3.1 times, except on
+  mknap2-2 where they halve. What remains is split between the CHOICE (0.7 % to 45 %; mknap2-2 and triangular n14,
+  where most runs choose again) and the engine's ASKS (9 % to 43 %; on nfc 480 M of its 520 M wakes are asks the
+  advisor declines, `stats: advised`). On mknap2-2 the advisor declines none: its rows sit in case (b) of D-0333's
+  choice, where a requirement holds a false term and every move on its slot is asked yes, so they are woken as often
+  as by the default wake and pay the choice on top.
+
+### 3. Campaign c1: the group watch as the wake of learned rows under the default, and its rule, written before the runs
+
+Binary `main-base` (section 2). Arms, all the default search: `L` = no switch (the default wake), `Lb` = `L` again
+(the noise), `W` = `BAGUETTE_PB_WAKE=watch`. Instances: the 400 held-out instances of bench/tuning/heldout.lst
+(flattened in `/scratch/arthur/cdcl/fzn/heldout`). 300 s, both modes (complete answers without proof; with proof,
+answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), the tools of bench/tuning/cdcl/ (mkjobs.py with
+the arms rotated per instance, job.sh: `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, perf
+stat for the instructions), 2 400 runs, at most 40 at once on cores 0-83 of fataepyc-06 (`MAXP=40 NODECAP=88`).
+Directory `/scratch/arthur/cdcl/pbwake2/c1`.
+
+Definitions, in one mode, against `L`: net(X) is the number of complete answers X has and `L` lacks minus the
+converse (verified answers in the proof mode); share(X) is the share of the instances neither completes, and where
+one of them has a solution, on which X's best objective at the stop is better, a tie counting a half; time(X) is the
+geometric mean of X's solve time over `L`'s where both complete, with a 95 % bootstrap interval.
+
+**The rule.** The same deductions in another order are held to what a search change is held to, which is D-0333's
+rule without its control clause. `W` becomes the wake of learned PB rows under the default (`BAGUETTE_PB_WAKE` unset)
+iff analyse.py with `ARMS="L Lb W" BASE=L FLOOR=Lb CANDS=W` says, in EACH mode,
+- (i) net(`W`) >= -|net(`Lb`)|;
+- (ii) the interval of time(`W`) does not lie entirely above 1;
+- (iii) share(`W`) >= min(share(`Lb`), 1 - share(`Lb`));
+- (iv) no proof of `W` is rejected (a rejection in any arm is a bug, reported, and decides nothing until fixed);
+and the geometric mean of time(`W`) without proof is below 1 (the watch exists to be cheaper; one that is not faster
+where both complete is not taken for nothing).
+
+No control instance. D-0333's control (iv) lost costas 14 to the search order alone (its section 6, point 3); here the
+order changes by design, so a lost answer weighs in (i) like any other. Every answer `W` loses against both `L` and
+`Lb` is listed with its explanation. Reported beside, deciding nothing: resource stops, conflicts and propagator runs
+per conflict (analyse.py's counters), the learned rows' runs per node.
+
+If `W` passes: the default change in its own commit (lib/core/prop/pb.ml, `wake_mode` when the variable is unset;
+`BAGUETTE_PB_WAKE=all` gives the old wake back byte for byte), the diff lane re-recorded in a separate commit, the
+orchestrator gates and merges. Revert: the default commit alone. If `W` fails, nothing changes.
