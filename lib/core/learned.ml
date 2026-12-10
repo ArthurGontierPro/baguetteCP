@@ -1247,6 +1247,39 @@ module Irow = struct
      name, each elementary piece of the two rows' boundaries has a constant positive mass
      P and negative mass N, keeps [|P - N|] on the larger side and takes [min P N] times
      its length out of the degree ([walk]'s netting, term by term). *)
+  (* THE MERGE GALLOPS over the working row (D-0344). A step adds a reason of a few
+     segments to a working row of many, multiplier 1 on the row ([ca = 1]): the merge walked
+     every segment of the row, a name comparison and a [push] each, to change the few the
+     reason names. Here the row's segments before the reason's next name are found by a
+     binary search on the names ([first_from]) and copied as a block: the first through
+     [push] (it may merge with what precedes it), the rest as they are, since the row is in
+     normal form (no two adjacent segments mergeable, I3) and the first's merge cannot make
+     it mergeable with the second (a merged segment keeps the first's sign, coefficient and
+     variable, and its end). The same pushes in the same order otherwise, so the same row;
+     BAGUETTE_DEBUG compares the result with [Learned.combine]'s as before. *)
+  let first_from (p : seg array) i (s : seg) =
+    (* the first index in [i, Array.length p) whose name is not before [s]'s *)
+    let lo = ref i and hi = ref (Array.length p) in
+    while !lo < !hi do
+      let m = (!lo + !hi) lsr 1 in
+      let u = Array.unsafe_get p m in
+      if (not (same_var u s)) && name_compare u.name s.name < 0 then lo := m + 1
+      else hi := m
+    done;
+    !lo
+
+  let copy_block bf (p : seg array) a b =
+    if a < b then (
+      push bf p.(a);
+      let k = b - a - 1 in
+      if k > 0 then (
+        if bf.n + k > Array.length bf.arr then (
+          let arr = Array.make (Int.max (2 * Array.length bf.arr) (bf.n + k)) dummy in
+          Array.blit bf.arr 0 arr 0 bf.n;
+          bf.arr <- arr);
+        Array.blit p (a + 1) bf.arr bf.n k;
+        bf.n <- bf.n + k))
+
   let combine (p : t) (ca : int) (q : t) (cb : int) : t =
     let np = Array.length p.segs and nq = Array.length q.segs in
     let bf = buf (np + nq) in
@@ -1254,7 +1287,17 @@ module Irow = struct
     let copy (s : seg) m =
       push bf (if m = 1 then s else { s with c = Checked.mul m s.c })
     in
+    let gallop = ca = 1 && 8 * nq < np in
     let rec go i j =
+      if i >= np && j >= nq then ()
+      else if gallop && j < nq && i < np then (
+        (* the row's segments before the reason's next name, as a block *)
+        let i' = first_from p.segs i q.segs.(j) in
+        if i' > i then copy_block bf p.segs i i';
+        if i' < np then go_one i' j else go i' j)
+      else if gallop && j >= nq then copy_block bf p.segs i np
+      else go_one i j
+    and go_one i j =
       if i >= np && j >= nq then ()
       else if j >= nq then (
         copy p.segs.(i) ca;
