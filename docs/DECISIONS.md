@@ -47485,6 +47485,11 @@ without proof). Its section 5 item 2 asked that a row which is a clause be at le
 analysis is resolution when every reason is a clause and stops on the 1UIP clause; ours stops on slack and handles
 order literals through ladder steps, so the two can differ.
 
+Where D-0338's losses fall, by the share of `P`'s rows that say more than a clause (its runs without proof, the 406
+instances with 50 rows or more): rows nearly all clauses (under 1 %, 61 instances) `L` 22 complete, `P` 19 (+1 / -4:
+pentominoes 07, pentominoes-int 04 and 07, sudoku p20); mostly clauses (1 to 50 %, 134) `L` 43, `P` 32 (+0 / -11);
+mostly richer (211) `L` 73, `P` 67 (+8 / -14). Half the losses are on instances whose rows are mostly clauses.
+
 ### 2. The diagnostic, and the mechanism it found
 
 `BAGUETTE_PB_VS_CLAUSE=1` (or `dump:N`, which prints the first N pairs that are not equivalent), a diagnostic that
