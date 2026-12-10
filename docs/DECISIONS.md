@@ -47472,8 +47472,12 @@ In order of what the numbers above say they cost:
 
 ## D-0341  M19-config-T24 continued again: the single PB analysis's learned row against the loop's 1UIP clause on the same conflict; the stop and the jump read through the ladder, as the learned row propagates; then `BAGUETTE_PB_ONLY` measured again as the free search's default. The rule is written before the runs
 
-**Status**: agent-pbclause, branch `wave183-pbclause` from main `76f7e340`. Sections 1 to 4 are written before the
-campaign of section 5; its results and the decision follow.
+**Status**: DECIDED (agent-pbclause, branch `wave183-pbclause` from main `76f7e340`). The single PB analysis is NOT
+the free search's default, by the rule of section 5 (net -17 without proof and -20 with it, the two qr72 codes lost;
+section 6); the default search is byte-identical (the diff lane). The fix of section 3 is the PB_ONLY path's own
+(the stop and the jump through the ladder, on by default under `BAGUETTE_PB_ONLY`); `BAGUETTE_PB_CLAUSE=rowclause` is
+the form a next campaign takes (section 4b). Sections 1 to 5 were written before their runs; 4b's rule before its
+probe.
 
 ### 1. Context
 
