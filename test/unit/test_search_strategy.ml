@@ -1161,6 +1161,26 @@ let test_pb_row_jump_ladder () =
         Pb_analysis.Vs_incomparable );
     ]
 
+(* D-0341: the LBD of a row that is a clause counts each group's weakest falsified rung
+   only. lo(x) rises to 9 at level 1 and to 10 at level 2; ~[x>=9] + ~[x>=10] >= 1 is the
+   clause "x < 10", whose literal is falsified at level 2: one level, where the row's
+   falsified literals sit at two. A row that says more than a clause is not read. *)
+let test_clause_lbd () =
+  let module Learned = Baguette_core.Learned in
+  let module Pb_analysis = Baguette_core.Pb_analysis in
+  let s = Store.create ~names:[| "x" |] ~domains:[| Domain.make 0 20 |] in
+  let r = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
+  Store.new_level s;
+  ignore (Store.set_lo s (Var.of_int 0) 9 r : Store.outcome);
+  Store.new_level s;
+  ignore (Store.set_lo s (Var.of_int 0) 10 r : Store.outcome);
+  let xn k = Lit.neg (Lit.Ge ("x", k)) in
+  let lbd terms degree = Pb_analysis.clause_lbd s (Learned.make terms degree) in
+  check "D-0341 clause_lbd: ~[x>=9] + ~[x>=10] >= 1 counts level 2 only"
+    (lbd [ (1, xn 9); (1, xn 10) ] 1 = Some 1);
+  check "D-0341 clause_lbd: 2 ~[x>=9] + ~[x>=10] >= 2 says more than a clause, not read"
+    (lbd [ (2, xn 9); (1, xn 10) ] 2 = None)
+
 (* ------------------------------------------- M19-config-T8 (D-0250): probing at the root
 
    Three small models, each built so that the root fixpoint does not see what one probe
@@ -1954,6 +1974,7 @@ let () =
   test_trail_save ();
   test_pb_row_jump ();
   test_pb_row_jump_ladder ();
+  test_clause_lbd ();
   test_learned_kinds ();
   test_level_set ();
   test_marks_and_unfixed ();
