@@ -203,6 +203,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   every arm. skill-allocation and is: unchanged. Launched agent-nogoods (D-0343, wave185-nogoods, fataepyc-04): the
   400 held-out instances, both modes, arms L, Lb, K (keep_all), M (rec), KM, D-0338's rule. A default change waits for
   D-0341's merge (bin/main.ml and learn.ml are agent-pbclause's).
+- 2026-12-10 15:25 agent-pbwake2 done (D-0342): watch and keyed fail rule (i) (net -5/-2 and -5/-3), default
+  unchanged; keyed (same search as watch, 0.92 to 1.00 of its instructions) behind its switch. Merged 1a3327bc, gate
+  204 running (clone baguette-gate-20261210c). Stopped three orphan wait loops of agent-holes2 (since 2026-12-04, on
+  dead campaigns holes1 and holes2) at the user's request.
 
 ## Reserved numbers
 

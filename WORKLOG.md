@@ -1048,7 +1048,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 9 h 30)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 15 h 30)
 
 Ce qui est fait.
 
@@ -1169,10 +1169,21 @@ Ce qui reste.
 - Mon quota hebdomadaire a été épuisé du 2026-12-06 à 5 h au 2026-12-10 à 9 h. Deux agents se sont arrêtés en route,
   et rien n'a été perdu. Pendant ce temps, des sessions du portable ont fusionné une détection plus rapide des règles
   d'énergie de cumulative (record D-0340) et écrit la série.
-- En cours depuis le 2026-12-10, chacun par un agent. Rendre la clause apprise par l'analyse PB seule au moins aussi
-  forte que celle de l'analyse par clauses, écrite en PB comme tu l'as proposé, puis la mesurer de nouveau comme
-  défaut (record D-0341). Et réduire le coût de propagation des contraintes PB apprises dans la recherche par défaut
-  (record D-0342).
+- En cours depuis le 2026-12-10. Rendre la clause apprise par l'analyse PB seule au moins aussi forte que celle de
+  l'analyse par clauses, écrite en PB comme tu l'as proposé, puis la mesurer de nouveau comme défaut (record D-0341).
+  L'agent a trouvé pourquoi elle était plus faible. Quand la borne d'une variable monte plusieurs fois au niveau du
+  conflit, l'analyse comptait chaque marche d'échelle comme un littéral à part et dépassait le point d'implication
+  unique. J'ai aussi trouvé qu'une contrainte PB apprise qui est une clause n'a pas les deux littéraux surveillés de la
+  clause apprise par l'analyse par clauses, et je le lui ai transmis.
+- Le coût de propagation des contraintes PB apprises dans la recherche par défaut (record D-0342, fusionné le
+  2026-12-10). Elles prennent 10 % à 49 % du temps en vérifications qui ne déduisent rien sur les instances où elles
+  tournent le plus. La surveillance par groupe, et une version intégrée au moteur qui fait exactement la même recherche,
+  les font tourner 3 à 120 fois moins souvent, mais perdent 5 réponses sans preuve et 2 ou 3 avec sur les 400 instances
+  mises de côté. Elles restent derrière leur réglage.
+- La durée de vie et la minimisation des nogoods (record D-0343, en cours depuis le 2026-12-10 sur fataepyc-04). Ces deux
+  défauts avaient été choisis sur l'ancienne recherche. Sur soccer, la base efface 37 676 des 44 587 nogoods appris,
+  et en les gardant tous la solution arrive en 24 s au lieu de rien en 300 s. La minimisation retrouve l'optimum de
+  test-scheduling en 73 s. La mesure sur les 400 instances tourne.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
