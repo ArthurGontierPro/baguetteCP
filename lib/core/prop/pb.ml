@@ -1872,7 +1872,7 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
    whole non-false part, then FALSE terms, latest falsified first ([Store.hi_below] and
    [Store.lo_at_least] give the trail position that falsified a term), each extending its
    group's requirement outward from its cut, until the condition holds or every term is
-   taken. Under BAGUETTE_PB_TERMS=int (D-0337) a group's false terms are taken a
+   taken. With the integer terms ([batch_false], D-0337) a group's false terms are taken a
    falsifying ENTRY at a time, every threshold one bound move falsified at once: the
    order is still latest first, with ties at one position, which is what the argument
    below reads. A requirement that takes a false term fails now: every move of its slot is asked
@@ -1887,10 +1887,19 @@ let since_wanted = wake_diag || (wake_mode <> Wake_all && wake_mode <> Wake_watc
    looks for new watches before it propagates). Otherwise the pass, then (b): a pass only
    lowers the non-false amounts, so (a), out of reach before it, is out of reach after it.
    Measured on the three probes of D-0333 (instructions, one run each, the same search):
-   QR48 -11 %, tpp_7_3_20_1 -3 %. An INCREMENTAL check of (a) that rereads only the
-   variables an ask found failing (valid while nothing was popped below the last check) was
-   tried and dropped: the trail had been popped below the last check in two thirds of the
-   runs, and it saved 4 % on QR48, 0.4 % on tpp, for an argument about the engine's seed.
+   QR48 -11 %, tpp_7_3_20_1 -3 %.
+
+   THE KEPT REQUIREMENTS' AMOUNTS ARE STORED (D-0338). A run in (a) rereads each kept
+   requirement's bound only, and its amount, the sum and the largest are stored ([ap], [an],
+   [wsum], [wmx]), where each kept requirement cost a binary search: a kept requirement's
+   threshold does not move, so its amount is the search's, and the choice, hence the search,
+   is the same. Reading only the groups the advisor answered yes since the choice was tried
+   and is NOT sound here: the engine runs a learned row born after the fixpoint its call
+   seeds from without asking it ([Engine.seed_dirty]: a row learned before a backjump is
+   re-seeded after the backjump), so a requirement can fail with no ask; BAGUETTE_DEBUG's
+   [check_watch] caught it on test/models/gccvar_hole_opt. D-0333 had restricted such a
+   reread to runs with nothing popped below the last check, which does not cover that case
+   either (a pop that stays above the choice).
 
    WHY I-P7 HOLDS, backtracks included. Let R be the row's last run and F the fixpoint the
    engine's current call seeded from: a prefix of the current trail where the row was at
@@ -1944,13 +1953,27 @@ type wstate = {
       (** 0 no choice yet (every ask yes), 1 (a), 2 (b), 3 every group whole (overflow) *)
   mutable wnext : int;  (** where the next round of (a) starts, a variable of [wix] *)
   mutable whist : Store.history option;  (** (b): the trail at the choice *)
+  mutable ap : int array;
+      (** (a) only: the amount of the positive requirement of each variable, 0 for none *)
+  mutable an : int array;  (** (a) only: the same for the negative one *)
+  mutable wsum : int;  (** (a) only: the sum of [ap] and [an] over [wvars] *)
+  mutable wmx : int;  (** (a) only: their largest *)
 }
 
 let watch_wanted = wake_mode = Wake_watch
 
-(* D-0337: (b)'s false terms a falsifying entry at a time, under BAGUETTE_PB_TERMS=int (the
-   integer terms of the single PB analysis, which lib/core/pb_analysis.ml reads and checks). *)
-let batch_false = Sys.getenv_opt "BAGUETTE_PB_TERMS" = Some "int"
+(* D-0337: (b)'s false terms a falsifying entry at a time, with the integer terms of the
+   single PB analysis (lib/core/pb_analysis.ml reads and checks them): under
+   BAGUETTE_PB_TERMS=int, and under BAGUETTE_PB_ONLY=on unless BAGUETTE_PB_TERMS=lits (D-0337's
+   addendum). *)
+let batch_false =
+  match Sys.getenv_opt "BAGUETTE_PB_TERMS" with
+  | Some "int" -> true
+  | Some _ -> false
+  | None -> (
+      match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
+      | Some ("1" | "on") -> true
+      | _ -> false)
 
 (* The heap of (b)'s false terms, one candidate per group keyed by the trail position that
    falsified it, largest first: module scratch like [scratch], written before it is read
@@ -1958,6 +1981,10 @@ let batch_false = Sys.getenv_opt "BAGUETTE_PB_TERMS" = Some "int"
    negative one. *)
 let hkey = ref (Array.make 64 0)
 let hgrp = ref (Array.make 64 0)
+
+(* (b)'s amount per group, module scratch like [hkey] (one [Array.make] a choice before
+   D-0338): every cell [choose_b] reads it wrote first in the same choice. *)
+let bamt = ref (Array.make 64 0)
 
 let rec hup k g i =
   let key = !hkey and grp = !hgrp in
@@ -2003,6 +2030,10 @@ let watch_of row =
     wcase = 0;
     wnext = 0;
     whist = None;
+    ap = [||];
+    an = [||];
+    wsum = 0;
+    wmx = 0;
   }
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
@@ -2070,22 +2101,23 @@ let sorted_vars nvars ~nk ~start =
 let set_slots s (vars : int array) =
   let w = s.wix in
   let ns = ref 0 in
-  Array.iter
-    (fun j ->
-      if s.kp.(j) <> min_int then incr ns;
-      if s.kn.(j) <> max_int then incr ns)
-    vars;
+  (* plain loops: the two closures this was were a tenth of H_qr72_bag_def's run (D-0338) *)
+  for i = 0 to Array.length vars - 1 do
+    let j = Array.unsafe_get vars i in
+    if Array.unsafe_get s.kp j <> min_int then incr ns;
+    if Array.unsafe_get s.kn j <> max_int then incr ns
+  done;
   let slots = Array.make !ns 0 and b = ref 0 in
-  Array.iter
-    (fun j ->
-      let x = Var.of_int w.wvar.(j) in
-      if s.kn.(j) <> max_int then (
-        slots.(!b) <- Propagator.watch_lo x;
-        incr b);
-      if s.kp.(j) <> min_int then (
-        slots.(!b) <- Propagator.watch_hi x;
-        incr b))
-    vars;
+  for i = 0 to Array.length vars - 1 do
+    let j = Array.unsafe_get vars i in
+    let x = Var.of_int (Array.unsafe_get w.wvar j) in
+    if Array.unsafe_get s.kn j <> max_int then (
+      Array.unsafe_set slots !b (Propagator.watch_lo x);
+      incr b);
+    if Array.unsafe_get s.kp j <> min_int then (
+      Array.unsafe_set slots !b (Propagator.watch_hi x);
+      incr b)
+  done;
   s.wvars <- vars;
   let old = s.wslots in
   let same = ref (Array.length old = !ns) and k = ref 0 in
@@ -2153,6 +2185,30 @@ let watch_ok s store =
 let check_watch s store =
   Debug.check "D-0333: the group watch meets its condition" (fun () -> watch_ok s store)
 
+(* (a)'s stored amounts (D-0338) are those a binary search gives for each requirement, and
+   [wsum] and [wmx] their sum and largest. *)
+let check_amounts s =
+  Debug.check "D-0338: (a)'s stored amounts are its requirements'" (fun () ->
+      let t = s.wrow and w = s.wix in
+      let c = w.wcum in
+      let sum = ref 0 and mx = ref 0 and ok = ref true in
+      Array.iter
+        (fun j ->
+          let p0 = w.wfirst.(2 * j)
+          and p1 = w.wfirst.((2 * j) + 1)
+          and p2 = w.wfirst.((2 * j) + 2) in
+          let rp =
+            if s.kp.(j) = min_int then 0 else c.(first_above t w p0 p1 s.kp.(j)) - c.(p0)
+          and rn =
+            if s.kn.(j) = max_int then 0
+            else c.(p2) - c.(first_above t w p1 p2 (s.kn.(j) - 1))
+          in
+          if rp <> s.ap.(j) || rn <> s.an.(j) then ok := false;
+          sum := !sum + rp + rn;
+          mx := Int.max !mx (Int.max rp rn))
+        s.wvars;
+      !ok && !sum = s.wsum && !mx = s.wmx)
+
 (* THE CHOICE (the section above), (a): [true] when it reached the condition. When it did
    not, the requirements are half made and [choose_b] must follow before any ask. *)
 let choose_a s store =
@@ -2166,34 +2222,48 @@ let choose_a s store =
     if a > !mx then mx := a
   in
   (* (a)'s kept requirements: those of the last (a) choice that hold, listed in [wbuf]
-     (ascending, as [wvars] is). After (b), every requirement goes. *)
+     (ascending, as [wvars] is), with their stored amounts (D-0338: the section above).
+     After (b), every requirement goes. *)
   let nk = ref 0 and dropped = ref (s.wcase <> 1) in
   let old = s.wvars in
-  for i = 0 to Array.length old - 1 do
-    let j = Array.unsafe_get old i in
-    if s.wcase = 1 then (
-      let d = Store.get store (Var.of_int w.wvar.(j)) in
-      let p0 = w.wfirst.(2 * j)
-      and p1 = w.wfirst.((2 * j) + 1)
-      and p2 = w.wfirst.((2 * j) + 2) in
-      if s.kp.(j) <> min_int then
-        if d.Domain.hi >= s.kp.(j) then take (c.(first_above t w p0 p1 s.kp.(j)) - c.(p0))
-        else (
-          s.kp.(j) <- min_int;
-          dropped := true);
-      if s.kn.(j) <> max_int then
-        if d.Domain.lo < s.kn.(j) then
-          take (c.(p2) - c.(first_above t w p1 p2 (s.kn.(j) - 1)))
-        else (
-          s.kn.(j) <- max_int;
-          dropped := true);
+  if s.wcase = 1 then (
+    sum := s.wsum;
+    mx := s.wmx;
+    let lost_max = ref false in
+    let drop a =
+      sum := !sum - a;
+      if a = !mx then lost_max := true;
+      dropped := true
+    in
+    for i = 0 to Array.length old - 1 do
+      let j = Array.unsafe_get old i in
+      let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
+      if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
+        drop s.ap.(j);
+        s.ap.(j) <- 0;
+        s.kp.(j) <- min_int);
+      if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
+        drop s.an.(j);
+        s.an.(j) <- 0;
+        s.kn.(j) <- max_int);
       if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
         wbuf_add !nk j;
-        incr nk))
-    else (
+        incr nk)
+    done;
+    (* the largest again, over the kept ones, when a requirement of that amount went *)
+    if !lost_max then (
+      mx := 0;
+      for i = 0 to !nk - 1 do
+        let j = Array.unsafe_get !wbuf i in
+        if s.ap.(j) > !mx then mx := s.ap.(j);
+        if s.an.(j) > !mx then mx := s.an.(j)
+      done))
+  else
+    for i = 0 to Array.length old - 1 do
+      let j = Array.unsafe_get old i in
       s.kp.(j) <- min_int;
-      s.kn.(j) <- max_int)
-  done;
+      s.kn.(j) <- max_int
+    done;
   let na = ref !nk in
   (* (a)'s round: each group without a requirement, at its whole non-false amount, the
      last one at the shortest weak end that reaches the condition. *)
@@ -2213,9 +2283,11 @@ let choose_a s store =
          if need <= a && need <= !mx then (
            let e = pos_end c p0 q need in
            s.kp.(jj) <- kv.(wt.(e - 1));
-           take (c.(e) - c.(p0)))
+           s.ap.(jj) <- c.(e) - c.(p0);
+           take s.ap.(jj))
          else (
            s.kp.(jj) <- kv.(wt.(q - 1));
+           s.ap.(jj) <- a;
            take a));
     (if (not (enough ())) && p2 > p1 && s.kn.(jj) = max_int then
        let q = first_above t w p1 p2 d.Domain.lo in
@@ -2225,9 +2297,11 @@ let choose_a s store =
          if need <= a && need <= !mx then (
            let e = neg_start c q p2 need in
            s.kn.(jj) <- kv.(wt.(e));
-           take (c.(p2) - c.(e)))
+           s.an.(jj) <- c.(p2) - c.(e);
+           take s.an.(jj))
          else (
            s.kn.(jj) <- kv.(wt.(q));
+           s.an.(jj) <- a;
            take a));
     if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then (
       wbuf_add !na jj;
@@ -2237,12 +2311,16 @@ let choose_a s store =
   done;
   if enough () then (
     s.wcase <- 1;
+    s.wsum <- !sum;
+    s.wmx <- !mx;
     let start = s.wnext in
     s.wnext <- !j;
     s.whist <- None;
     (* every requirement held and none was added: the same slots *)
     if !dropped || !na > !nk then set_slots s (sorted_vars !na ~nk:!nk ~start);
-    if Debug.enabled then check_watch s store;
+    if Debug.enabled then (
+      check_watch s store;
+      check_amounts s);
     true)
   else false
 
@@ -2257,11 +2335,12 @@ let choose_b s store =
     sum := !sum + a;
     if a > !mx then mx := a
   in
-  (let amt = Array.make (2 * nv) 0 in
-   let len = ref 0 in
-   if Array.length !hkey < 2 * nv then (
+  (if Array.length !hkey < 2 * nv then (
      hkey := Array.make (2 * nv) 0;
-     hgrp := Array.make (2 * nv) 0);
+     hgrp := Array.make (2 * nv) 0;
+     bamt := Array.make (2 * nv) 0);
+   let amt = !bamt in
+   let len = ref 0 in
    let push k g =
      hup k g !len;
      incr len
@@ -2278,6 +2357,9 @@ let choose_b s store =
      let p0 = w.wfirst.(2 * jj)
      and p1 = w.wfirst.((2 * jj) + 1)
      and p2 = w.wfirst.((2 * jj) + 2) in
+     (* (a)'s amounts are zero outside (a), a failed round's included *)
+     s.ap.(jj) <- 0;
+     s.an.(jj) <- 0;
      let q = first_above t w p0 p1 d.Domain.hi in
      s.kp.(jj) <- (if q > p0 then kv.(wt.(q - 1)) else min_int);
      s.cp.(jj) <- s.kp.(jj);
@@ -2300,7 +2382,7 @@ let choose_b s store =
      let p0 = w.wfirst.(2 * jj)
      and p1 = w.wfirst.((2 * jj) + 1)
      and p2 = w.wfirst.((2 * jj) + 2) in
-     (* Under BAGUETTE_PB_TERMS=int (D-0337) a group's false terms are taken a falsifying
+     (* With the integer terms ([batch_false], D-0337) a group's false terms are taken a falsifying
         ENTRY at a time: the entry at [key] moved the bound over a run of thresholds, all
         falsified at [key], so the order stays latest first (ties at one position). *)
      let entry_bound upper =
@@ -2393,6 +2475,8 @@ let rewatch s store =
     s.kn <- Array.make nv max_int;
     s.cp <- Array.make nv min_int;
     s.cn <- Array.make nv max_int;
+    s.ap <- Array.make nv 0;
+    s.an <- Array.make nv 0;
     if not w.wplain then choose_whole s else choose s store)
   else if s.wcase <> 3 && not (still_holds s store) then choose s store
 
