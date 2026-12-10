@@ -56,7 +56,33 @@
 
    Floats, but no hashing and no clock: the same conflicts bump the same variables in the
    same order, every operation is IEEE-deterministic on one machine, and two runs of one
-   binary make the same decisions (scripts/check_determinism.sh). *)
+   binary make the same decisions (scripts/check_determinism.sh).
+
+   ---------------------------------------------------------------------------
+   The seed (BAGUETTE_SEED=<int>, D-0345): a neutral perturbation of the trajectory
+   ---------------------------------------------------------------------------
+
+   Unset, the default, is everything above, byte for byte: [rank] is [None] and [select]
+   takes the code path it took before the seed existed. Set to an integer, it changes two
+   things and nothing else:
+   - here, the LAST tie-break of [select]: among candidates of equal score AND equal live
+     domain size, the one with the smallest [rank], where [rank] is a random permutation
+     of the store variables drawn once, at [create], from the seed (Fisher-Yates over
+     OCaml's [Random.State], so one seed gives one permutation on every machine), instead
+     of the earliest candidate;
+   - in lib/core/guide.ml, the LNS generator, which draws from the seed as well as from
+     its constant [Guide.seed].
+   Why it is neutral: it only reorders choices the heuristic itself ranks as equal (same
+   score, same first-fail size), and draws other neighbourhoods of the same size and
+   kind. Propagation, learning, the scores, the restarts and the value choice are
+   untouched, and a decision is never a proof fact (lib/core/search.ml's header), so
+   every proof keeps its shape and verifies. What it is for: the search is deterministic,
+   so re-running the default measures only the noise of timing; a seed changes the
+   trajectory without changing the solver, and the spread of the answers over a few
+   seeds is the noise floor a change of the search must clear (D-0345). It is a
+   measurement switch, not a tuning knob: no seed is better than another by design.
+   Anything else than an integer FAILS (exit 2), as the other knobs do, and it is read
+   once, when the program starts. *)
 
 module Lit = Baguette_proof.Lit
 
@@ -95,6 +121,35 @@ let vars_of_env () =
                v);
           exit 2)
 
+(* The seed, read once at start-up; [None] (unset) is the default and today's order. A
+   reference so that test/unit/test_search_strategy.ml can solve under two seeds in one
+   process; nothing in lib/ or bin/ sets it. lib/core/guide.ml reads it too. *)
+let seed_of_env () =
+  match Sys.getenv_opt "BAGUETTE_SEED" with
+  | None -> None
+  | Some v -> (
+      match int_of_string_opt (String.trim v) with
+      | Some s -> Some s
+      | None ->
+          prerr_endline
+            (Printf.sprintf "baguette: BAGUETTE_SEED=%S is not a setting. Use an integer."
+               v);
+          exit 2)
+
+let seed : int option ref = ref (seed_of_env ())
+
+(* A random permutation of [0, n), drawn from [s] alone (Fisher-Yates). *)
+let permutation s n =
+  let rng = Random.State.make [| s |] in
+  let p = Array.init n (fun i -> i) in
+  for i = n - 1 downto 1 do
+    let j = Random.State.int rng (i + 1) in
+    let x = p.(i) in
+    p.(i) <- p.(j);
+    p.(j) <- x
+  done;
+  p
+
 type t = {
   score : float array;
   mutable inc : float;
@@ -105,6 +160,9 @@ type t = {
       (* [Some m] once [set_search_vars] has run with a non-empty list: m.[i] = '\001'
          iff variable i is named by the annotation. [select] restricts itself to it under
          [Search_vars] only; under [All_vars] it is read by the diagnosis alone *)
+  rank : int array option;
+      (* [Some r] under a seed: r.(i) is variable i's place in the seeded order that breaks
+         a tie of score and size; [None] unset, the earliest candidate wins (D-0345) *)
 }
 
 let create ?(vars = All_vars) n_vars =
@@ -115,6 +173,7 @@ let create ?(vars = All_vars) n_vars =
     n_rescales = 0;
     vars;
     scope = None;
+    rank = Option.map (fun s -> permutation s n_vars) !seed;
   }
 
 (* The annotation's variables, as store indices. *)
@@ -195,8 +254,9 @@ let decay t =
   if t.inc > rescale_at then rescale t
 
 (* The candidate with the highest score, ties to the smallest live domain, then to the
-   earliest. [cands] is non-empty (Search's contract for an order). *)
-let select_all t store (cands : Var.t array) =
+   earliest, or under a seed to the smallest [rank] (D-0345). [cands] is non-empty
+   (Search's contract for an order). The unseeded loop is the one before the seed. *)
+let select_seeded t rank store (cands : Var.t array) =
   let best = ref cands.(0) in
   let bs = ref (score t cands.(0)) in
   let bsize = ref (Domain.size (Store.get store cands.(0))) in
@@ -209,11 +269,34 @@ let select_all t store (cands : Var.t array) =
       bsize := Domain.size (Store.get store v))
     else if s = !bs then
       let size = Domain.size (Store.get store v) in
-      if size < !bsize then (
+      if size < !bsize || (size = !bsize && rank.(Var.to_int v) < rank.(Var.to_int !best))
+      then (
         best := v;
         bsize := size)
   done;
   !best
+
+let select_all t store (cands : Var.t array) =
+  match t.rank with
+  | Some rank -> select_seeded t rank store cands
+  | None ->
+      let best = ref cands.(0) in
+      let bs = ref (score t cands.(0)) in
+      let bsize = ref (Domain.size (Store.get store cands.(0))) in
+      for i = 1 to Array.length cands - 1 do
+        let v = cands.(i) in
+        let s = score t v in
+        if s > !bs then (
+          best := v;
+          bs := s;
+          bsize := Domain.size (Store.get store v))
+        else if s = !bs then
+          let size = Domain.size (Store.get store v) in
+          if size < !bsize then (
+            best := v;
+            bsize := size)
+      done;
+      !best
 
 (* [select_all] over the candidates the annotation names, under [Search_vars] and while
    one of them is a candidate (D-0309); over all of them otherwise, which is the default. *)

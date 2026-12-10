@@ -2179,3 +2179,110 @@ let () =
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
   else print_endline "\nsearch-strategy tests passed"
+
+(* ------------------------------------------------ D-0345: the seed (BAGUETTE_SEED)
+
+   Appended after the main block on purpose (test/unit/ is claimed by another session;
+   appending a test is the agreed exception), so it runs once that block has passed and
+   exits 1 itself on a failure. Two kinds of check. [select]: unset, the earliest of the
+   equal candidates wins, as before the seed; under a seed, the one first in the seeded
+   order, and a higher score or a smaller domain still wins over that order. The search:
+   under seeds 1 and 2 the answers are those of the unset run, every proof VERIFIED, one
+   seed twice writes the same proof, and some proof differs from the unset one (the seed
+   reaches the search). *)
+module Activity_s = Baguette_core.Activity
+
+let test_seed () =
+  let saved = !Activity_s.seed in
+  let v i = Var.of_int i in
+  let store =
+    Store.create ~names:[| "p"; "q"; "r"; "s" |]
+      ~domains:[| Domain.make 0 1; Domain.make 0 1; Domain.make 0 1; Domain.make 0 1 |]
+  in
+  let cands = [| v 0; v 1; v 2; v 3 |] in
+  Activity_s.seed := None;
+  check "D-0345: unset, a tie of score and size goes to the earliest candidate (p)"
+    (Var.to_int (Activity_s.select (Activity_s.create 4) store cands) = 0);
+  let moved = ref false in
+  List.iter
+    (fun s ->
+      Activity_s.seed := Some s;
+      let a = Activity_s.create 4 in
+      let rank = Activity_s.permutation s 4 in
+      let first = ref 0 in
+      Array.iteri (fun i r -> if r < rank.(!first) then first := i) rank;
+      let c = Var.to_int (Activity_s.select a store cands) in
+      if c <> 0 then moved := true;
+      check
+        (Printf.sprintf "D-0345: seed %d, the tie goes to the seeded order's first (%d)" s
+           c)
+        (c = !first);
+      Activity_s.bump_lits a store [ Lit.pos (Lit.Ge ("s", 1)) ];
+      check
+        (Printf.sprintf "D-0345: seed %d, a higher score still wins over the order" s)
+        (Var.to_int (Activity_s.select a store cands) = 3))
+    [ 1; 2; 3; 4; 5 ];
+  check "D-0345: some seed moves the tie away from the earliest candidate" !moved;
+  let store2 =
+    Store.create ~names:[| "p"; "q"; "r" |]
+      ~domains:[| Domain.make 0 3; Domain.make 0 3; Domain.make 0 1 |]
+  in
+  List.iter
+    (fun s ->
+      Activity_s.seed := Some s;
+      check
+        (Printf.sprintf "D-0345: seed %d, the smallest domain still wins over the order" s)
+        (Var.to_int (Activity_s.select (Activity_s.create 3) store2 [| v 0; v 1; v 2 |])
+        = 2))
+    [ 1; 2; 3 ];
+  let dir = Filename.temp_file "baguette_seed" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let saved_unit = !Baguette_core.Guide.unit in
+  Baguette_core.Guide.unit := 2;
+  let cfg m =
+    {
+      Search.default_config with
+      Search.restarts = Restart.Luby 1;
+      Search.phase_saving = true;
+      Search.search = m;
+    }
+  in
+  let differs = ref false in
+  List.iter
+    (fun (name, src, mode) ->
+      Activity_s.seed := None;
+      let base = solve_with dir (name ^ "_unset") src (cfg mode) in
+      check
+        (Printf.sprintf "D-0345 %s unset: %s, %s" name base.answer base.verdict)
+        (contains base.verdict "VERIFIED");
+      List.iter
+        (fun s ->
+          Activity_s.seed := Some s;
+          let r = solve_with dir (Printf.sprintf "%s_s%d" name s) src (cfg mode) in
+          let r2 = solve_with dir (Printf.sprintf "%s_s%db" name s) src (cfg mode) in
+          if r.proof <> base.proof then differs := true;
+          check
+            (Printf.sprintf "D-0345 %s seed %d: the unset run's answer (%s), %s" name s
+               r.answer r.verdict)
+            (r.answer = base.answer && contains r.verdict "VERIFIED" && r.live = 0);
+          check
+            (Printf.sprintf "D-0345 %s seed %d: one seed twice, the same proof" name s)
+            (r.proof = r2.proof))
+        [ 1; 2 ])
+    [
+      ("pigeons", pigeons, Search.Activity_order);
+      ("queens8", queens 8, Search.Alternate);
+      ("knap", knap_src, Search.Alternate);
+      ("assign", assign_src, Search.Activity_order);
+    ];
+  check "D-0345: some seeded proof differs from the unset one" !differs;
+  Baguette_core.Guide.unit := saved_unit;
+  Activity_s.seed := saved
+
+let () =
+  test_seed ();
+  if !failures > 0 then (
+    Printf.printf "\n%d failure(s)\n" !failures;
+    exit 1)
+  else print_endline "\nseed tests passed"
