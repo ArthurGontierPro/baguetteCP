@@ -207,6 +207,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   unchanged; keyed (same search as watch, 0.92 to 1.00 of its instructions) behind its switch. Merged 1a3327bc, gate
   204 running (clone baguette-gate-20261210c). Stopped three orphan wait loops of agent-holes2 (since 2026-12-04, on
   dead campaigns holes1 and holes2) at the user's request.
+- 2026-12-10 16:05 agent-pbclause done (D-0341): stop and jump by group, clause rows equal the 1UIP clause; P's form
+  `uip` then `rowclause` built (clause rows carried by clause.ml); campaign net -17 / -20 (D-0338 -20 / -23), 2.28x
+  instructions per conflict, 5 checker timeouts with proof. Not the default. Merged 3bcbe21a, gate 205 running (the
+  first wait loop read setsid's parent PID; gate205.pid now holds the script's). Launched agent-pbcost2 (D-0344,
+  wave186-pbcost2, fataepyc-07 then 06): the cost per conflict, the checker time, then P again as the default.
 
 ## Reserved numbers
 
