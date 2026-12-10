@@ -3203,9 +3203,12 @@ let count_own s store t0 =
 
 (* The invariant of the counter, under BAGUETTE_DEBUG at the start and the end of each run
    (every walk done): each key is the strongest counted threshold of its side ([never_p] /
-   [never_n] when none and the side has terms), the counts their sums and AT MOST THE
-   TRUTH ((i) of the section above), [cmx] above each, [cslack] their sum minus the
-   degree. Exactness is not checked: a pop inside a walk's range leaves its counts low. *)
+   [never_n] when none and the side has terms), the counts their sums, [cmx] above each,
+   [cslack] their sum minus the degree, and, the row not stale, every count AT MOST THE
+   TRUTH ((i) of the section above). A stale row's counts may be above it (a run the
+   engine made without asking: entries of its cells were not counted), and it counts every
+   cell again before it answers an ask or ends a run. Exactness is not checked: a pop
+   inside a walk's range leaves its counts low. *)
 let count_ok s store =
   let t = s.wrow and w = s.wix in
   let c = w.wcum in
@@ -3229,7 +3232,7 @@ let count_ok s store =
     let d = Store.get store (Var.of_int w.wvar.(j)) in
     let tp = c.(first_above t w p0 p1 d.Domain.hi) - c.(p0)
     and tn = c.(p2) - c.(first_above t w p1 p2 d.Domain.lo) in
-    if s.cnp.(j) > tp || s.cnn.(j) > tn then ok := false;
+    if (not s.cstale) && (s.cnp.(j) > tp || s.cnn.(j) > tn) then ok := false;
     sum := !sum + s.cnp.(j) + s.cnn.(j)
   done;
   !ok && s.cslack = !sum - t.degree
