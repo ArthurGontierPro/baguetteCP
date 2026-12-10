@@ -48682,3 +48682,104 @@ section 2's budgets, with `L` and the campaign's `main-C2` beside it: H_qr72_bag
 84.8 / 84.5; mesh2x2 88.3 / 87.2 / 87.3. So the price of a conflict against the loop's falls from 8.0 to 3.9 times on
 qr72, 10.5 to 6.1 on hrc, 4.8 to 3.2 on solbat, 1.75 to 1.63 on sudoku, and only 11.1 to 10.5 on costas, where the (b)
 choice is the cost (section 7 item 1).
+
+### 6. Results and decision (campaign `pbcost2`, binary `main-C2` md5 `fc6d7870`, 2 537 of 2 538 runs at this writing)
+
+fataepyc-07 and fataepyc-06, 2026-12-10 17:55 to 20:16 UTC, at most 40 runs at once on each, every arm of an instance on
+one node; nothing of the user's other experiments ran on 07 (its scheduler's check never waited). One proof check is
+still running at this writing (opt-cryptoanalysis r4 under `P` with proof: complete in 253 s, a 2 GB proof; `L`'s
+verifies in 990 s); the with-proof counts below read it as not verified, and the verdict does not depend on it. No proof
+REJECTED in any arm. Tables: `/cluster/arthur/baguette-results/pbcost2/` (`analysis.txt`: analyse.py with `BASE=L
+FLOOR=Lb CANDS=P` and the codes as its controls; `extra.txt`: pbcost_extra.py; `family.txt`:
+bench/tuning/cdcl/pbcost2_family.py). D-0341's `P` (`uip`, `watch`, binary `a78c6ef8`) beside it.
+
+| mode | arm | complete (verified) | gained / lost vs `L` | time ratio vs `L` where both complete | unfinished better / worse / equal (share) | D-0341's `P` |
+|---|---|---|---|---|---|---|
+| without proof | `L` | 147 | | | | |
+| without proof | `Lb` | 146 | +0 / -1 | 1.003 [0.993, 1.013] n=146 | 14 / 10 / 187 (0.509) | |
+| without proof | `P` | 130 | +5 / -22 | 1.742 [1.454, 2.079] n=125 | 47 / 87 / 79 (0.406) | 130, +4 / -21 |
+| with proof | `L` | 126 (125) | | | | |
+| with proof | `Lb` | 125 (124) | +0 / -1 | 0.997 [0.989, 1.005] n=124 | 12 / 14 / 197 (0.496) | |
+| with proof | `P` | 117 (116) | +5 / -15 | 1.223 [1.033, 1.434] n=111 | 63 / 78 / 84 (0.467) | 113 (107), +4 / -24 |
+
+(`Lb` lost cyclic-rcpsp medium_3 without proof and mondoku 12-12-8 with proof by its timing, so the floor is 1 in each
+mode. With proof analyse.py counts 422 instances, the pending one aside: there `P` is +5 / -14.)
+
+**The rule, point by point.** (i) no proof rejected. (ii) FAILS in both modes: net(`P`) = -17 without proof and -10 with
+it (-9 if the pending check verifies), against a floor of -1 (D-0341: -17 and -20). (iii) FAILS: H_qr72_bag_def and
+H_qr72_bag_u1 are complete under `L` in both modes (87 s and 105 s without proof, verified in 134 s and 133 s) and not
+under `P`; X2_q48f2_orbit_e2 is verified under `L` (296 s) and not under `P` (complete in 149 s without proof). **By the
+rule written before the runs, the single PB analysis does not become the free search's default.** Nothing changes in
+the default; `BAGUETTE_PB_ONLY` stays a switch, off.
+
+What moved, against D-0341 (deciding nothing):
+
+- **With proof the loss is halved** (-20 to -10): the checker now finishes `P`'s proofs. One `P` proof times out within
+  the hour (is BnMUR3YMRk, which also times out under `L` and `Lb`), against six in D-0341; maximum-dag 25_06,
+  compression bin_10, skill-allocation 5d_1, community-detection rnd_n100 and sdn-chain d10n780-7, lost to the checker
+  there, are no longer lost to it (section 4's change).
+- Instructions a conflict of `P` against `L` (geometric means over the instances with 50 conflicts or more in both):
+  2.17 without proof over 410 instances, 1.62 with it over 404 (D-0341: 2.28 and 1.68). By the share of `P`'s rows that
+  say more than a clause, without proof: nearly all clauses (under 0.1, 92 instances) 1.17 times, `L` 22 answers and
+  `P` 23; mostly clauses (0.1 to 0.5, 113) 1.67 times, `L` 28 and `P` 21; mostly richer (211) 3.24 times, `L` 60 and
+  `P` 52. The families with the highest ratio are all rich-row families (prize-collecting 27, largescheduling 22,
+  mario 19, speck 17, costas-array 15, community-detection 15, hrc 14, concert-hall 13: `family.txt`).
+- Where both complete `P` needs 0.85 and 0.82 of `L`'s conflicts (122 and 108 instances), fewer on 68 and 62, fewer
+  than half on 19 and 19; 32.5 % and 36.2 % of its rows say more than a clause.
+- The codes the other way, as before: `P` answers X2_q48_fix_orbit_e1 (177 s) and X2_q48w4_orbit_e1 (105 s, verified in
+  157 s), which `L` and `Lb` do not answer in 300 s; H_o7k2_bag_def in 3 s against 28 s.
+- The seven puzzles D-0343 found lost first by any change of trajectory, reported apart: `P` loses costas-array 16 and
+  both mapping instances (mesh2x2_mpeg, mesh3x3_mp3_2) in both modes, and answers pentominoes 07 and pentominoes-int 07
+  (150 s and 148 s, 10 477 conflicts against `L`'s 5 536) and both seat-moving (16 s and 38 s against 9 s and 19 s).
+  Of the 22 losses without proof, 3 are on that list.
+
+So the campaign measures the checker fixed and the price of a conflict down by a twentieth on its binary; what keeps
+the single PB analysis from the default is that price on the rows that say more than a clause, 3.2 times the loop's
+there, the qr72 codes first. Changes 5 to 11 (sections 5b and 5c), measured at fixed budgets after the launch, take
+qr72 from 8.0 to 3.9 times the loop's instructions a conflict and hrc from 10.5 to 6.1; they are on the branch and not
+in this campaign.
+
+### 7. What is left, measured (for the next session)
+
+1. **The keyed group watch, after changes 5 to 7.** Its rebuild by set (change 5) and its reread of every kept
+   requirement (change 7) are gone; what remains on the rows that say more than a clause is (main-10, section 5c's
+   table) 7.5 M a conflict on qr72, 16 on solbat, 30.5 on costas, 43 on hrc, against `L`'s 2.5, 14.4, 6.8 and 13.4 in
+   all. Counters added for the measurement and not kept (on `main-3`'s code, `keyed`, section 2's budgets) give its
+   shape: on hrc 482 runs of learned rows a conflict, the watched groups 77 % of the row's 501, the round visiting 119
+   groups a run; qr72 717 runs, 54 of 76 groups; solbat 142 of 277; costas 29 of 57. What is left per run: the round
+   (still a walk over the groups from the last one added), [sorted_vars] (the requirement array rebuilt in order when
+   the set changes; the order is now read by nothing but [set_slots] under `watch` and the debug checks, so an unordered
+   set with positions by cell would remove it), the engine's per-ask work, and on costas the (b) choice (every group,
+   two binary searches and a trail lookup per false term, `Store.hi_below` / `lo_at_least`: the store's 10.7 M), which
+   D-0342 section 7 item 2 already names. Beyond that, the number of runs: when the watch must be most of the row, every
+   falsification of a watched term is a run; RoundingSat's answer for such rows is COUNTING propagation (the slack
+   lowered by the falsified mass of the cell that moved), and the per-cell channel change 7 built ([wc_fail]) is what
+   it needs.
+2. **The analysis's representation on clausal reasons.** After changes 1 and 3 the single PB analysis is about 11 M
+   instructions a conflict on sudoku p20 against the clause walk's 4.5 M. Words allocated by phase (`BAGUETTE_DIAG=1`,
+   `Gc.minor_words` around [timed]'s phases, a build not kept; sudoku p20 at 3 000 nodes, 2 226 conflicts, 2 544 M words
+   in all): the reason rows 528 M (the trace line's clause as a constraint, [Search.pb_entry_clause], then
+   [Irow.of_raw]'s sort and sweeps), the scan 278 M, the combination 153 M, the reduction 108 M; hrc: 90, 147, 21 and
+   40 M of 517 M. The working row is immutable segments copied by each step, and the scan walks every segment at every
+   step. RoundingSat's structure (a dense working row indexed by variable, the slack and the largest coefficient kept
+   incrementally, the pivot found by walking the trail back as the clause walk does) is the change that would make a
+   degree-1 step cost a resolution step; it has to reproduce [Irow]'s normal form (the move onto K, the netting of a
+   variable's two polarities) to keep the rows, so it is a rewrite of [analyse_int]'s loop, not a local change.
+3. **The GC** is now the largest single cost on sudoku (19 M a conflict against `L`'s 7.6), mesh2x2 (36 against 21)
+   and hrc (25). No runtime setting moves it: `OCAMLRUNPARAM=o=200` (a major collection half as often) gives `P` 0.948 to
+   0.991 of its instructions and `L` 0.977 to 0.990, and a minor heap of 16 M or 64 M words 0.980 to 1.004, the same
+   search; not changed. It falls with the allocations of items 1 and 2 (four fifths of qr72's promoted words were the
+   watch's rebuilt arrays before change 5).
+4. **Tried and not kept:** the scan's per-segment tuple, option and [List.find_map] closure replaced by integers and a
+   recursive function: 0.999 to 1.001 of the instructions, the same bytes, reverted. The reread of change 7 through a
+   closure: lost half its gain, written out instead. Skipping the (a) attempt after a (b) choice whose trail still
+   holds (no group's non-false amount can have grown): 0.884 on costas but another search there (904 conflicts
+   against 901 at 1 000 nodes) and other wakes on hrc and mesh2x2, because an (a) failure under kept requirements
+   counts a kept group at its stored weak end, not its whole non-false amount, so the (a) that failed before the (b)
+   choice is not the most (a) can do; reverted.
+5. **The checker** (section 4): with one `pol` a learned row, 2016 maximum-dag 25_04 checks in 37 s against `L`'s
+   17 s, still growing along the file; what remains is the learned rows themselves, PB constraints in the database
+   where `L`'s are clauses. The default search's rows learned beside the clause keep a line a step (70 live on 25_04);
+   the same change would apply there, in a commit of its own since it changes the default's proof bytes.
+6. **The campaign's binary is `main-C2`**: changes 5 to 7 (section 5b and 5c) came after the launch and are measured at
+   fixed budgets only. A next campaign of the single PB analysis takes `main-10` or later.
