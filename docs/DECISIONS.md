@@ -47735,6 +47735,53 @@ group watch for its rows and the 1UIP clause for a conflict whose row is a claus
 learned constraint), the diff lane re-recorded in a separate commit; the orchestrator gates and merges. Revert: the
 default commit alone. If `P` fails, nothing changes and section 6 says by how much and where.
 
+### 6. Results and decision (campaign `pbclause`, 2 538 of 2 538 runs, binary `main-C` md5 `a78c6ef8`)
+
+fataepyc-07, 2026-12-10 10:01 to 14:47 UTC, 40 runs at once (load about 40), nothing else of the user's running there.
+No proof REJECTED in any arm. `Lb` gave exactly `L`'s answers in both modes, so the floor of (ii) is 0. Tables:
+`/cluster/arthur/baguette-results/pbclause/` (`analysis.txt`: analyse.py with `BASE=L FLOOR=Lb CANDS=P` and the codes
+as its controls; `extra.txt`: pbcost_extra.py; the runs in `camp-out.tgz`). D-0338's `P` (binary `4a11e45b`, the same
+instances and settings, 2026-12-05) beside it.
+
+| mode | arm | complete (verified) | gained / lost vs `L` | time ratio vs `L` where both complete | unfinished better / worse / equal (share) | D-0338's `P` |
+|---|---|---|---|---|---|---|
+| without proof | `L` | 147 | | | | |
+| without proof | `Lb` | 147 | +0 / -0 | 1.008 [0.998, 1.018] n=147 | 16 / 9 / 187 (0.517) | |
+| without proof | `P` | 130 | +4 / -21 | 1.721 [1.423, 2.058] n=126 | 41 / 94 / 79 (0.376) | 127, +9 / -29 |
+| with proof | `L` | 128 (127) | | | | |
+| with proof | `Lb` | 128 (127) | +0 / -0 | 0.994 [0.985, 1.002] n=127 | 11 / 15 / 196 (0.491) | |
+| with proof | `P` | 113 (107) | +4 / -24 | 1.141 [0.967, 1.346] n=103 | 48 / 87 / 90 (0.413) | 114 (104), +6 / -29 |
+
+**The rule, point by point.** (i) no proof rejected. (ii) FAILS in both modes: net(`P`) = -17 without proof and -20
+with it, against a floor of 0 (D-0338: -20 and -23). (iii) FAILS: H_qr72_bag_def and H_qr72_bag_u1 are complete under
+`L` in both modes (90 s and 89 s without proof, verified in 128 s and 133 s) and not under `P`; X2_q48f2_orbit_e2 is
+verified under `L` (295 s) and not under `P` (complete in 124 s without proof). **By the rule written before the runs,
+the single PB analysis does not become the free search's default.** Nothing changes in the default; `BAGUETTE_PB_ONLY`
+stays a switch, off, and on this branch it now carries the fix of section 3 and the switch `BAGUETTE_PB_CLAUSE`.
+
+What the fix did, against D-0338 (both without proof unless said):
+
+- The losses on instances whose rows are clauses are gone. Split by D-0338's share of rows that say more than a clause:
+  nearly all clauses (61 instances) `L` 22, `P` 22 (+0 / -0; D-0338 +1 / -4: pentominoes 07, pentominoes-int 04 and
+  07, sudoku p20); mostly clauses (134) `L` 43, `P` 35 (+0 / -8; D-0338 -11); mostly richer (211) `L` 73, `P` 64 (+4
+  / -13; D-0338 +8 / -14). mario easy_4 and perfect_square 195, lost under D-0338's `P`, are answered.
+- `P` learned 7.37 M rows without proof and 4.80 M with it; 31.1 % and 35.0 % say more than a clause, and the others
+  (5.08 M and 3.12 M) gave way to the 1UIP clause; 0.84 M and 0.54 M stops were made through the ladder. Where both
+  complete (123 and 100 instances with 20 conflicts or more) `P` needs 0.78 and 0.76 of `L`'s conflicts.
+- A conflict still costs `P` 2.28 times `L`'s instructions without proof and 1.68 times with it (geometric means over
+  411 and 405 instances; D-0338 2.25 and 1.68). The losses that remain are that cost: costas 15 and 16, solbat
+  13_13_5_3, mapping mesh3x3, hrc, harmony and the two qr72 bags need fewer conflicts than `L` and do not finish
+  (H_qr72_bag_def 15 643 conflicts at the stop in the probe, `L` 88 716 in 86 s). The fix moves none of them: the
+  qr72 rows are over Booleans, where the ladder reading changes nothing (0 ladder stops on the codes), and 95 % of their
+  rows say more than a clause.
+- The codes the other way, as in D-0338: `P` answers X2_q48_fix_orbit_e1 (168 s, verified in 269 s) and
+  X2_q48w4_orbit_e1 (98 s, verified in 149 s), which `L` and `Lb` do not answer in 300 s in either mode; H_o7k2_bag_def
+  in 3 s against 26 s.
+
+So D-0338 section 5 item 2 is done, and the single PB analysis now answers what the loop answers where its rows are
+clauses; what keeps it from the default is the price of a conflict on the instances with rich rows (D-0338 section 5
+items 1 and 3), the qr72 codes first.
+
 ### 7. What is left
 
 1. **Rows that rest on stronger facts than the clause** (section 2b). `BAGUETTE_PB_LIFT=on` (built, off) lifts a reason
