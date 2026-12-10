@@ -1275,6 +1275,9 @@ amounts): `make check` green, the 318 test models' artefacts byte-identical to g
 Gate 203 (fresh clone `baguette-gate-20261210b`, main `d555607e`, D-0339 target phases and the re-descent replay behind
 switches, off, and the descent diagnosis behind BAGUETTE_DESCENT_DIAG): `make check` green, the 318 test models' artefacts
 byte-identical to gate 202's binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 5c742581.
+Gate 204 (fresh clone `baguette-gate-20261210c`, main `1a3327bc`, D-0342 the keyed watch set behind
+BAGUETTE_PB_WAKE=keyed, off): `make check` green, the 318 test models' artefacts byte-identical to gate 203's binary,
+both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 0342576f.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
