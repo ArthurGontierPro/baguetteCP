@@ -47560,3 +47560,81 @@ per conflict (analyse.py's counters), the learned rows' runs per node.
 If `W` passes: the default change in its own commit (lib/core/prop/pb.ml, `wake_mode` when the variable is unset;
 `BAGUETTE_PB_WAKE=all` gives the old wake back byte for byte), the diff lane re-recorded in a separate commit, the
 orchestrator gates and merges. Revert: the default commit alone. If `W` fails, nothing changes.
+
+### 4. The keyed watch set (`BAGUETTE_PB_WAKE=keyed`): what is built, and its cost at fixed budgets
+
+Section 2 leaves the watch's cost in two places, the CHOICE of requirements (`Pb.choose_a`, `choose_b`, `set_slots`)
+and the engine's ASKS. D-0338 section 5 named a watch keyed by threshold in the engine for the second. Built here
+(lib/core/engine.ml "THE KEYED WATCH SET", lib/core/prop/pb.ml "THE KEYS", `Propagator.inst_watch_keys`), behind
+`BAGUETTE_PB_WAKE=keyed`:
+
+- The row hands the engine, with its watch set, the two arrays its advisor reads (`kp`, `kn`, by variable of its
+  index) and, parallel to the slots, each slot's CELL in them. The advisor's answer to a change of `x` is
+  `hi x < kp.(c) || lo x >= kn.(c)`, so the engine answers each ask in the walk's loop from the entry's cell and the
+  variable's domain read once per trail entry, where the watch set calls the advisor's closure, which finds the
+  variable in the row's hash index and reads the domain again. Keyed rows sit in their own slot arrays (`kd_ids`,
+  `kd_cell`), learned clauses stay in `dyn_ids`.
+- Every slot asked is the slot the watch set asks, every row on it is visited, the answer is the advisor's read off
+  the cells the advisor reads, and the veto, the mask, the counters and the `sort_desc_uniq` merge are `wants`'. So
+  the woken set of every trail entry is the watch's: the same search, the same proof, the same `--stats` counters.
+  I-P7 is the advisor's, unchanged.
+- Checks. BAGUETTE_DEBUG compares every keyed answer of the walk and the seed with the advisor's, records each
+  declined one for `check_declined`, records the unasked directions as `record_unasked` does, and after every run
+  checks the positions, the cells, that the arrays were not replaced, and that the cells answer as the advisor for
+  every variable of the scope. test/unit/test_pb.ml's D-0333 test checks the cells against the advisor on each of its
+  22 209 asks.
+- On the way, for both `watch` and `keyed`: `Pb.set_slots` compares the slots with the last ones before it builds a
+  new array, and builds one only when the set changed (it allocated one at every choice). Same arrays, same search.
+
+What was tried first and changed. The first version copied each requirement's threshold into the engine's entry
+(`kd_kp`, `kd_kn` per slot), which needs a write at every choice that moves a threshold: after each run the row
+compared its keys with the last ones, built a new key array, and the engine merged them, two more O(requirements)
+passes a run. At 20 000 nodes (no proof, `perf stat` instructions, binary `main-K3` md5 `c3c751c4` against
+`main-base` under `watch`, same stdout and counters on every instance): nfc 18_3_5 0.960, nfc 30_5_12 0.980,
+mknap2-1 0.973, city-position 7-04 0.981, but triangular n14 1.101, triangular n17 1.096, diameterc-mst
+c_v15_a105_d6 1.075, where nearly every run chooses again (`Pb.choose_a` is a quarter of their instructions). Keeping
+the row's own arrays removes those passes: nothing is written when a threshold moves, and the engine re-reads the
+arrays only when the slot set changes.
+
+Measured (binary `main-K4` md5 `dd4b3d22`, the code of commit `3de40dbd` before its formatting, against `main-base`
+under `watch`; `perf stat` instructions and cycles, no proof, fataepyc-06 at a load of 60 to 80, so the cycles are
+noisy, about 10 % between two runs of the same code):
+
+| instance | nodes | instructions K / W | cycles K / W | stdout, counters |
+|---|---|---|---|---|
+| triangular n14 | 20 000 | 0.983 | 0.751 | same |
+| nfc 18_3_5 | 20 000 | 0.960 | 0.886 | same |
+| mknap2-1 | 20 000 | 0.922 | 0.631 | same |
+| diameterc-mst c_v15_a105_d6 | 20 000 | 0.997 | 0.927 | same |
+| hoist PU_3_8_5 | 20 000 | 0.993 | 0.909 | same |
+
+With proof at 3 000 nodes, on triangular n14, nfc 18_3_5, soccer, diameterc-mst and hoist PU_3_8_5, the `.opb` and
+the `.pbp` of `keyed` (`main-K4`) and of `watch` (`main-base`) have the same md5, and so do stdout and the counters.
+The cycles fall more than the instructions: an ask of the watch set is a chain of dependent loads (the instance, its
+closure, the row's state, its hash index, the domain) and a keyed ask reads two arrays in order and one cell in each of
+the row's two arrays.
+
+What remains of the watch's cost is the CHOICE (section 2: up to 45 % of a run on mknap2-2 and triangular n14, where
+nearly every run chooses again). It changes which thresholds are watched, hence the search, and is not touched here.
+
+### 5. Campaign c1k: the keyed watch as the wake of learned rows, and its rule, written before its runs
+
+Arm `K` = `BAGUETTE_PB_WAKE=keyed`, binary `main-K5` (release build of commit `3de40dbd`, md5 `15a5c9ed`), the 400
+held-out instances, both modes, 300 s, job.sh's settings, run in c1's directory by a second scheduler
+(`bench/tuning/cdcl/pbwake_sched.sh`, its own job list `c1k.jobs` in mkjobs.py's order) while c1 runs, both
+schedulers sharing one cap through the campaign's locks (`/scratch/arthur/cdcl/pbwake2/c1/MAXP`, 34 runs at once from
+c1k's launch at 09:41; c1 ran 40 at once from 09:13 to 09:32, then 30 under pbwake_sched.sh, which took over c1's list
+when sched.sh was stopped, so that the fixed-budget measurements above fit under the session's cap of 40). `K` is compared with c1's `L` and `Lb`: the default
+search of `main-K5` writes the same bytes as `main-base`'s (checked on the diff lane before the decision, section 6).
+`K`'s runs of an instance are not adjacent in time to its `L` and `Lb` runs, as mkjobs.py would place them; the load
+on the node is the same campaigns' over the whole period.
+
+**The rule** is section 3's, with `K` for `W`: analyse.py with `ARMS="L Lb K" BASE=L FLOOR=Lb CANDS=K`, in EACH mode
+(i) net(`K`) >= -|net(`Lb`)|, (ii) the interval of time(`K`) not entirely above 1, (iii) share(`K`) >=
+min(share(`Lb`), 1 - share(`Lb`)), (iv) no proof of `K` rejected; and the geometric mean of time(`K`) without proof
+below 1.
+
+The decision. `K` and `W` make the same search, `K` at a lower cost, so if both pass, `K` becomes the wake of learned
+rows under the default (`BAGUETTE_PB_WAKE` unset); if only one passes, that one; if neither, nothing changes. The
+change goes in its own commit (`wake_mode` when the variable is unset; `BAGUETTE_PB_WAKE=all` gives today's wake back
+byte for byte), the diff lane re-recorded in a separate commit.
