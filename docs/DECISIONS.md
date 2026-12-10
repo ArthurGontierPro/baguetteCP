@@ -47679,6 +47679,31 @@ against `L`'s 3 316 (the rows that say more than a clause are kept, and do the r
 times `L`'s instructions a conflict against `PU`'s 2.63. What `P0` to `PU` all lose to `L` is the cost of a conflict
 (costas 16, solbat 13_13_5_3, mesh3x3 and qr72 need fewer conflicts than `L` and do not finish).
 
+### 4b. The orchestrator's request: which propagator carries a row that is a clause (written before its runs)
+
+The orchestrator, 2026-12-10, during the campaign of section 5: under `BAGUETTE_PB_ONLY` a learned row that is a clause
+gets pb.ml's generic instance, while the clause walk's 1UIP clause gets clause.ml's learned clause with two watched
+literals, so the same clause costs more to propagate when the PB analysis learns it; the user's point is that the
+clause algorithms carry over to PB, the clause being the degree-1 case. Asked: (1) the difference between `uip` and
+`uiprow`, which isolates the carrier; (2) a row that is a clause carried by clause.ml, the same row and proof id.
+
+Built: `BAGUETTE_PB_CLAUSE=rowclause` ([Search.pb_analyse_and_record], commit `0306c0e6`). The row is stated and filed
+as under `row`; its instance is clause.ml's learned clause over the clause the row IS, one literal per (variable,
+polarity) group, the weakest ([Pb_analysis.clause_lits]; clause.ml's learned clause requires one literal per group,
+D-0142 section 5, and its debug check refused the row's own literal list on 24 test models). Its propagations are
+lines resting on the row and the order ladder; the free model lane under it with `BAGUETTE_DEBUG=1` verifies every
+proof, 318 of 318, the bits models included.
+
+The probe, binary `main-R11` (md5 `d3f120fc`, release of `0306c0e6`), the same 51 instances, 300 s, fataepyc-07: arms
+`PR` = `PA` with `BAGUETTE_PB_CLAUSE=rowclause` (without proof, and with proof with every complete answer's proof
+checked), `PUr` = `PU` with `uiprow` (without proof). `L`, `PA` and `PU` are section 4's runs, after a check that
+`main-R11` takes the same search as `main-R6` under them. **The rule.** (a) A proof of `PR` REJECTED is a bug, and
+`rowclause` stays a switch until it is fixed. (b) Otherwise `PR` is the form section 5's campaign would have taken
+in `PU`'s place, and the one a next campaign takes, if its complete answers without proof are at least `PU`'s
+minus one (it keeps the row the analysis derived, the user's direction, at the price of one answer of noise);
+otherwise `PU` stays. Reported beside it: `PU` against `PUr` and `PA` against `PR` (complete answers, conflicts and
+instructions a conflict against `L`), which is the carrier's cost asked in (1).
+
 ### 5. The campaign and its rule, written before the runs (D-0338's rule, as it is)
 
 Binary `main-C` (release build of commit `ddd6c50f`, md5 `a78c6ef8`). Arms: `L` = no switch (today's default: the free
