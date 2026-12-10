@@ -2878,6 +2878,136 @@ let test_d0246_same_fixpoint_linear () =
   check "D-0246: off and classes reach the same domains on three linear rows"
     (r0 = Engine.Fixpoint && r1 = Engine.Fixpoint && d0 = d1)
 
+(* ---------------------------------------------------------------------------
+   D-0342: THE KEYED WATCH SET. The same learned PB rows, packed as the group watch twice:
+   with its watch set alone (the engine asks the advisor, [dyn_ids]) and with its keys too
+   ([Propagator.inst_watch_keys], the engine answers from the row's own arrays, [kd_ids]).
+   Random searches over ladders of both polarities, levels of one or two pushes, backtracks,
+   and now and then a row removed from both engines between two calls ([Engine.remove], the
+   database's eviction): both engines must give the same outcomes and the same trails, and
+   the same work counters (wakes, declined asks, runs), the keyed engine having answered
+   every ask the advisor would have. *)
+let test_d0342_keyed_same_as_watch () =
+  let module Pb = Baguette_core.Pb in
+  let bounds = [ ("x", 0, 7); ("y", 0, 7); ("z", 0, 3); ("u", 0, 1) ] in
+  let nv = List.length bounds in
+  let decl name =
+    List.find_map (fun (n, lo, hi) -> if n = name then Some (lo, hi) else None) bounds
+  in
+  let keys_before = !Pb.keys_on in
+  Pb.keys_on := true;
+  let rng = Random.State.make [| 0x0342 |] in
+  let lit () =
+    let nm, lo, hi = List.nth bounds (Random.State.int rng nv) in
+    let k = lo + 1 + Random.State.int rng (hi - lo) in
+    if Random.State.bool rng then Lit.ge nm k else Lit.le nm (k - 1)
+  in
+  let trail store =
+    List.init (Store.trail_length store) (fun i ->
+        let e = Store.trail_entry store i in
+        (Var.to_int e.Store.var, Domain.lo e.Store.now, Domain.hi e.Store.now))
+  in
+  let scenes = 400 and agree = ref 0 and steps = ref 0 and conflicts = ref 0 in
+  let removed = ref 0 and declined = ref 0 and same_ctr = ref true in
+  for _ = 1 to scenes do
+    let rows =
+      List.init
+        (4 + Random.State.int rng 8)
+        (fun _ ->
+          let raw =
+            List.init
+              (2 + Random.State.int rng 10)
+              (fun _ -> (1 + Random.State.int rng 4, lit ()))
+          in
+          let total = List.fold_left (fun a (c, _) -> a + c) 0 raw in
+          (1 + Random.State.int rng (Int.max 1 (total / 2)), raw))
+    in
+    let build keyed =
+      let store = mk_store bounds in
+      let insts =
+        List.filter_map (fun (degree, raw) -> Pb.of_terms store ~decl ~degree raw) rows
+        |> List.mapi (fun id p ->
+               let s = Pb.watch_of p in
+               let watch_keys = if keyed then Some (Pb.watch_keys s) else None in
+               Propagator.pack ~id ~advise:(Pb.watch_advisor s) ?watch_keys
+                 (module Pb.Learned_pb_watch : Propagator.S with type t = Pb.wstate)
+                 s)
+      in
+      (store, Engine.create insts, List.length insts)
+    in
+    let s1, e1, n = build false and s2, e2, _ = build true in
+    let live = Array.make n true in
+    let ok = ref true in
+    let step () =
+      let r1 =
+        try Ok (Engine.propagate e1 s1) with ex -> Error (Printexc.to_string ex)
+      in
+      let r2 =
+        try Ok (Engine.propagate e2 s2) with ex -> Error (Printexc.to_string ex)
+      in
+      incr steps;
+      let kind = function
+        | Ok Engine.Fixpoint -> "fix"
+        | Ok (Engine.Conflict _) -> "conflict"
+        | Error m -> m
+      in
+      if kind r1 <> kind r2 || trail s1 <> trail s2 then ok := false;
+      kind r1
+    in
+    let rec go depth =
+      if depth < 8 && !ok then
+        match step () with
+        | "fix" ->
+            (if n > 0 && Random.State.int rng 10 = 0 then
+               let id = Random.State.int rng n in
+               if live.(id) then (
+                 live.(id) <- false;
+                 incr removed;
+                 Engine.remove e1 id;
+                 Engine.remove e2 id));
+            let v = Random.State.int rng nv in
+            let d = Store.get s1 (var v) in
+            if Domain.lo d < Domain.hi d then (
+              let k = Domain.lo d + Random.State.int rng (Domain.hi d - Domain.lo d) in
+              let up = Random.State.bool rng in
+              List.iter
+                (fun s ->
+                  Store.new_level s;
+                  ignore
+                    (if up then Store.set_lo s (var v) (k + 1) no_facts_placeholder
+                     else Store.set_hi s (var v) k no_facts_placeholder))
+                [ s1; s2 ];
+              go (depth + 1);
+              if Random.State.int rng 3 = 0 then (
+                List.iter Store.backtrack [ s1; s2 ];
+                go depth))
+            else go (depth + 1)
+        | "conflict" -> incr conflicts
+        | _ -> ok := false
+    in
+    go 0;
+    if !ok then incr agree;
+    let c1 = Engine.counters e1 and c2 = Engine.counters e2 in
+    declined := !declined + c2.Engine.c_advised;
+    if
+      c1.Engine.c_wakes <> c2.Engine.c_wakes
+      || c1.Engine.c_advised <> c2.Engine.c_advised
+      || c1.Engine.c_runs <> c2.Engine.c_runs
+    then same_ctr := false
+  done;
+  Pb.keys_on := keys_before;
+  check
+    (Printf.sprintf
+       "D-0342: %d random searches (%d propagate calls, %d conflicts, %d rows removed), \
+        the keyed watch set and the watch set give the same outcomes and trails"
+       scenes !steps !conflicts !removed)
+    (!agree = scenes);
+  check "D-0342: ...and the same wakes, declined asks and runs" !same_ctr;
+  check
+    (Printf.sprintf "D-0342: ...over enough conflicts, declines and removals (%d, %d, %d)"
+       !conflicts !declined !removed)
+    (!conflicts > 100 && !declined > 100 && !removed > 20)
+
 let () =
   test_fixpoint_tightens_and_settles ();
   test_conflict_carries_explanation ();
@@ -2929,6 +3059,7 @@ let () =
   test_d0246_classes_order ();
   test_d0246_same_fixpoint_linear ();
   test_d0287_two_order ();
+  test_d0342_keyed_same_as_watch ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
