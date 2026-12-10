@@ -47709,3 +47709,28 @@ If `P` passes: the default change in its own commit (`BAGUETTE_PB_ONLY` on under
 group watch for its rows and the 1UIP clause for a conflict whose row is a clause, `BAGUETTE_PB_ONLY=off` the switch back, the usage text, SPEC 3.4's sentence if it names the
 learned constraint), the diff lane re-recorded in a separate commit; the orchestrator gates and merges. Revert: the
 default commit alone. If `P` fails, nothing changes and section 6 says by how much and where.
+
+### 7. What is left
+
+1. **Rows that rest on stronger facts than the clause** (section 2b). `BAGUETTE_PB_LIFT=on` (built, off) lifts a reason
+   before its reduction: falsified rungs are weakened, the most recently falsified first, while the reason still
+   propagates its pivot (the slack below the pivot's coefficient), which keeps [Reduce]'s postcondition (slack 0 after
+   the division). The free model lane under it verifies every proof (318 of 318, `BAGUETTE_DEBUG=1`). At 2 000 nodes
+   (binary `main-R8`, md5 `b1b3ac69`) it moves perfect_square 195 from 997 equal / 278 clause stronger / 58
+   incomparable to 831 / 217 / 140 (62 rows with a lower LBD than the clause, against 4), mapping mesh3x3 from 230 /
+   28 / 10 to 216 / 28 / 10, black-hole 16 not at all (it lifts 22 units there), and leaves costas 14's search
+   unchanged although it lifts there. It is not the clause walk's choice of facts and it is not measured in a campaign.
+   `BAGUETTE_PB_CLAUSE=stronger` gives the guarantee by construction instead.
+2. **What carries a clause.** `P3` against `P2` (section 2b): the same 1UIP clauses carried by pb.ml instead of
+   clause.ml change the path enough to lose pentominoes 07 and sudoku p20 at 300 s, and the probe's `PU` against
+   `PA` points the same way (mario easy_4, pentominoes 07, sudoku p20). Whether that is a property of pb.ml carrying a
+   clause or the path's variance (which `Lc` shows is large there) is not measured on many instances; a campaign of
+   `uip` against `uiprow` would say.
+3. **Rows that find no jump.** On H_qr48_bag_def 3 rows in 1 645 (31 under the lift) assert by the analysis's stop
+   and at no level by [Search.pb_row_jump] (`pb_nojump`), and the loop then falls back to the clause walk with the row
+   already registered. One way for the two to disagree is the literal test (`largest > s`), which also counts a
+   literal TRUE one level below the conflict, where it propagates nothing; the jump counts only unassigned ones, as
+   the group mass does. The two rows traced (a temporary print, not kept) hold some twenty literals TRUE since levels 3
+   to 16, of coefficients 13 to 16, each of which the literal test counts as a literal it could propagate.
+4. D-0338 section 5 items 1 and 3 (the watch's runs, reasons with bits terms, a dense working row) are untouched, and
+   they are what the cost a conflict is made of.
