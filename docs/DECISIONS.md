@@ -48649,3 +48649,17 @@ Where `main-10`'s instructions go at the same budgets (millions a conflict; cate
 | costas-array 16 | 76.0 | 30.5 | 7.2 | 1.8 | 10.7 | 13.1 | 3.3 | 3.7 | 5.6 |
 | solbat 13_13_5_3 | 57.1 | 16.0 | 7.7 | 3.7 | 3.4 | 12.7 | 3.1 | 4.0 | 6.3 |
 | hrc exp1-1-5145 | 107.0 | 43.1 | 9.8 | 5.6 | 4.1 | 25.2 | 4.6 | 5.7 | 8.2 |
+
+8. **A keyed row's requirement set without order** (commit `16c232dc`; [Pb.wv_add], [wv_remove], [wvpos]). Since
+   change 5 nothing reads a keyed row's set in order (only [set_slots] under `watch` and the debug checks), so a cell
+   enters and leaves it in O(1) where each change rebuilt the sorted array ([sorted_vars]) and listed every kept cell
+   again: the two loops of [choose_a] that remained O(set) a run. Same set, same choices. Against `main-10` (`main-11`,
+   md5 `c057c6a8`): H_qr72_bag_def 0.731, hrc 0.807, solbat 0.874, costas 0.990, the others 1.000 under `keyed`; `watch`
+   1.000 to 1.001; stdout, counters and proof md5 equal. `dune runtest --force`: exit 0; the free model lane under `P`
+   with BAGUETTE_DEBUG=1: 318 of 318 (binary `main-12`, md5 `333ea8b8`, the same instructions as `main-11` on qr72,
+   hrc and costas).
+
+`P` after change 8, millions of instructions a conflict at section 2's budgets (`L`, then `main-0`'s `PR`, the campaign's
+`main-C2`, and `main-11`): H_qr72_bag_def 2.5 / 21.3 / 20.1 / 10.0; hrc 13.4 / 150.2 / 141.2 / 86.4; solbat 14.4 /
+77.3 / 69.5 / 49.9; costas 16 6.8 / 79.4 / 75.6 / 75.3; sudoku p20 38.7 / 74.7 / 67.6 / 67.6; pentominoes 07 80.0 /
+85.2 / 84.8 / 84.8; mesh2x2 88.3 / 87.3 / 87.2 / 87.3.
