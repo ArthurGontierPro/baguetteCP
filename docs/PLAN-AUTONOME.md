@@ -217,6 +217,13 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   (floor 1 / 2), 7 of its 12 proof losses the trajectory-fragile puzzles. Merged db88aac3, gate 206 running. Decided
   [D-0345, agent-seed, wave187-seed, fataepyc-04]: BAGUETTE_SEED (seeded tie-break of the activity order and the guide's
   LNS), seeds 1 to 3 on the held-out set as the trajectory floor, the proposed rule, then D-0343's arms re-read.
+- 2026-12-10 20:45 agent-pbcost2 done (D-0344): P's conflict 3.9x L on qr72 and 6.1x on hrc (8.0 and 10.5 before),
+  nine changes, eight byte-identical; one `pol` per learned row cuts veripb (25_04 273 s to 37 s). Campaign on
+  fc6d7870 (changes 1 to 3 only): net -17 without proof, -9 with (D-0341 -17 / -20), qr72 bags lost; not the default.
+  Merged 6f5be9f5, gate 207 running. Launched agent-pbcost3 (D-0346, wave188-pbcost3, fataepyc-06/07): counting
+  propagation for rows watched over most of their terms and a dense working row (D-0344 s7 items 1, 2), then P's
+  campaign on the head. Left for later: the default's PB rows beside the clause still write a line a step (D-0344 s7
+  item 5), one `pol` there changes the default's proof bytes. agent-seed's campaign at 3 794 / 4 000.
 
 ## Reserved numbers
 

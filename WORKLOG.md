@@ -1087,7 +1087,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 17 h 00)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 20 h 50)
 
 Ce qui est fait.
 
@@ -1218,9 +1218,22 @@ Ce qui reste.
   pas le défaut pour autant. Sur les 400 instances et les codes, elle perd 17 réponses nettes sans preuve et 20 avec
   (avant, 20 et 23), parce qu'un conflit coûte 2,28 fois plus d'instructions, et que sur 5 réponses le vérificateur ne
   finit pas sa preuve dans l'heure.
-- En cours depuis le 2026-12-10 au soir (record D-0344). Mesurer où part ce coût par conflit, le ramener à celui de la
-  clause là où les raisons sont des clauses, réduire le temps du vérificateur, puis mesurer de nouveau l'analyse PB
-  seule comme défaut.
+- Le coût par conflit de l'analyse PB seule (record D-0344, fusionné le 2026-12-10 au soir). Un conflit coûtait 8 fois
+  les instructions de la boucle par clauses sur qr72 et 10,5 fois sur hrc. Il en coûte maintenant 3,9 et 6,1 fois.
+  Neuf changements y contribuent, et huit d'entre eux gardent la recherche identique octet pour octet. Le plus gros
+  gain vient de la surveillance par groupe des contraintes apprises, qui ne reconstruit plus ses tableaux à chaque
+  réveil et ne relit plus que les conditions qui ont échoué. Le vérificateur passait l'essentiel de son temps sur les
+  lignes intermédiaires de chaque contrainte apprise, qui restaient toutes vivantes jusqu'à la fin de la preuve.
+  Chaque contrainte apprise s'écrit maintenant en une seule ligne, et une preuve qui prenait 273 s se vérifie en 37 s
+  (17 s pour la clause). Deux autres qui dépassaient l'heure se vérifient en 341 s et 242 s. Sur les 400 instances et
+  les codes, la campagne lancée avant les six derniers changements perd encore 17 réponses nettes sans preuve, et 9
+  avec preuve au lieu de 20. Elle ne passe donc pas la règle écrite avant les runs, et elle perd toujours les deux
+  instances qr72. Les défauts ne changent pas.
+- En cours depuis le 2026-12-10 à 20 h 45 (record D-0346). Reprendre les deux structures de RoundingSat qui manquent
+  encore. La première propage une contrainte apprise qui doit surveiller presque tous ses termes en comptant la marge
+  perdue, au lieu de la relire à chaque terme faussé. La seconde garde la contrainte en cours d'analyse dans un tableau
+  indexé par variable, pour qu'une étape sur une clause coûte ce que coûte une résolution. Puis mesurer de nouveau
+  l'analyse PB seule comme défaut.
 - Le coût de propagation des contraintes PB apprises dans la recherche par défaut (record D-0342, fusionné le
   2026-12-10). Elles prennent 10 % à 49 % du temps en vérifications qui ne déduisent rien sur les instances où elles
   tournent le plus. La surveillance par groupe, et une version intégrée au moteur qui fait exactement la même recherche,
