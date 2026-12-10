@@ -47708,7 +47708,7 @@ minus one (it keeps the row the analysis derived, the user's direction, at the p
 otherwise `PU` stays. Reported beside it: `PU` against `PUr` and `PA` against `PR` (complete answers, conflicts and
 instructions a conflict against `L`), which is the carrier's cost asked in (1).
 
-**Results** (fataepyc-07, 2026-12-10 14:45 to __END__ UTC, 153 runs, at most 40 at once; `/cluster/arthur/baguette-results/pbclause/probe2/`). `main-R11` takes `main-R6`'s search under `row` and `uip` (perfect_square 195, 800 nodes: the same stdout and counters). Without proof, 51 instances:
+**Results** (fataepyc-07, 2026-12-10 14:45 to 15:59 UTC, 153 runs, at most 40 at once; `/cluster/arthur/baguette-results/pbclause/probe2/`). `main-R11` takes `main-R6`'s search under `row` and `uip` (perfect_square 195, 800 nodes: the same stdout and counters). Without proof, 51 instances:
 
 | arm | complete | against `L` | time | conflicts | instructions a conflict |
 |---|---|---|---|---|---|
@@ -47737,7 +47737,7 @@ arm, binary `main-R11`, the setup's 10.64 G instructions taken off), a conflict 
 conflict, and the carrier is a small part of it. What the carrier changes more is the path: `PUr` loses pentominoes 07
 and sudoku p20, which `PU` answers in `L`'s own conflicts, as `P3` did in section 2b.
 
-**By the rule:** (a) __PRCHECK__; (b) `PR` has 20 complete answers against `PU`'s 19, so `PR`, the row carried by
+**By the rule:** (a) no proof of `PR` rejected: with proof it gives 19 answers, 17 verified and 2 whose check does not end within 3 600 s (compression bin_10 and sdn-chain d10n780-7, the two whose `P` proofs timed out in section 6 too); (b) `PR` has 20 complete answers against `PU`'s 19, so `PR`, the row carried by
 the learned-clause propagator, is the form a next campaign takes in `PU`'s place. It keeps the row the PB analysis
 derived (the user's direction) and the clause algorithm for it (the orchestrator's request); section 5's campaign ran
 `PU` and its verdict stands as measured.
