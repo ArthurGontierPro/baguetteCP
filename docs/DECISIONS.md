@@ -47619,7 +47619,10 @@ nearly every run chooses again). It changes which thresholds are watched, hence 
 
 Checks on commit `3de40dbd` (dev build md5 `1f15a8c0`), fataepyc-06:
 - `dune runtest --root . --force -j 4` under `ulimit -v 4000000`: exit 0, 7 360 checks, peak RSS 180 MB; test_pb's
-  D-0342 check (the cells against the advisor) passes.
+  D-0342 check (the cells against the advisor) passes. Added after (commit `8d543138`): test_engine's D-0342 test, the
+  same random learned rows packed as `watch` and as `keyed` in two engines, 400 random searches with backtracks and
+  rows removed between calls (7 220 propagate calls, 111 conflicts, 4 137 declined asks, 573 removals): the same
+  outcomes, trails, wakes, declines and runs; with `lo >= kn` mutated into `lo > kn` in the keyed answer it fails.
 - `BAGUETTE_PB_WAKE=keyed BAGUETTE_DEBUG=1` scripts/free_model_tests.sh: 318 passed, 0 failed (every proof verified,
   every printed solution checked). `BAGUETTE_PB_WAKE=keyed` scripts/run_model_tests.sh: 318 passed, 0 failed (the
   fixed search, restarts, the SAT proof, every proof verified, the no-proof runs identical). Before the campaign,
