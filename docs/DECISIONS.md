@@ -47704,6 +47704,40 @@ minus one (it keeps the row the analysis derived, the user's direction, at the p
 otherwise `PU` stays. Reported beside it: `PU` against `PUr` and `PA` against `PR` (complete answers, conflicts and
 instructions a conflict against `L`), which is the carrier's cost asked in (1).
 
+**Results** (fataepyc-07, 2026-12-10 14:45 to __END__ UTC, 153 runs, at most 40 at once; `/cluster/arthur/baguette-results/pbclause/probe2/`). `main-R11` takes `main-R6`'s search under `row` and `uip` (perfect_square 195, 800 nodes: the same stdout and counters). Without proof, 51 instances:
+
+| arm | complete | against `L` | time | conflicts | instructions a conflict |
+|---|---|---|---|---|---|
+| `L` | 23 | | | | |
+| `PA` (pb.ml carries the row) | 17 | +1 / -7 | 2.26 (n=16) | 0.87 | 2.76 |
+| `PR` (clause.ml carries the row) | 20 | +0 / -3 | 2.49 (n=20) | 1.03 | 2.71 |
+| `PU` (the 1UIP clause, clause.ml) | 19 | +0 / -4 | 2.21 (n=19) | 0.84 | 2.63 |
+| `PUr` (the 1UIP clause, pb.ml) | 18 | +0 / -5 | 2.43 (n=18) | 0.89 | 2.75 |
+
+| instance | `L` | `PA` | `PR` | `PU` | `PUr` |
+|---|---|---|---|---|---|
+| costas-array 16 | 26 s (7 872) | - (4 082) | - (4 125) | - (3 754) | - (3 712) |
+| pentominoes 07 | 78 s (5 536) | - (21 279) | 140 s (10 477) | 84 s (5 536) | - (22 779) |
+| solbat 13_13_5_1 | - (34 953) | 200 s (6 298) | - (8 079) | - (8 198) | - (8 170) |
+| solbat 13_13_5_3 | 19 s (5 307) | - (10 096) | 184 s (7 889) | - (10 150) | - (10 693) |
+| mario easy_4 | 6 s (2 165) | - (5 105) | 188 s (3 470) | 117 s (2 189) | 117 s (2 189) |
+| mapping mesh3x3 mp3_2 | 65 s (12 032) | - (21 084) | - (27 150) | - (30 650) | 258 s (26 349) |
+| sudoku p20 | 121 s (12 694) | - (18 848) | 233 s (15 121) | 197 s (12 694) | - (18 587) |
+| H_qr72_bag_def | 86 s (88 716) | - (15 461) | - (15 666) | - (15 643) | - (16 337) |
+
+The carrier's cost, asked in (1). On the 47 instances with 50 conflicts or more, pb.ml carrying the clauses costs
+`PUr` 2.75 times `L`'s instructions a conflict against `PU`'s 2.63 (4.6 % more), and `PA` 2.76 against `PR`'s 2.71
+(1.8 %). Where the searches are the same, pentominoes 07 and pentominoes-int 07 at 600 nodes (500 conflicts in every
+arm, binary `main-R11`, the setup's 10.64 G instructions taken off), a conflict costs `L` 76.8 M instructions, `PU`
+79.0 M, `PUr` 79.2 M (+0.3 %), `PR` 79.0 M, `PA` 80.1 M (+1.4 % against `PR`): there the regular propagator is the
+conflict, and the carrier is a small part of it. What the carrier changes more is the path: `PUr` loses pentominoes 07
+and sudoku p20, which `PU` answers in `L`'s own conflicts, as `P3` did in section 2b.
+
+**By the rule:** (a) __PRCHECK__; (b) `PR` has 20 complete answers against `PU`'s 19, so `PR`, the row carried by
+the learned-clause propagator, is the form a next campaign takes in `PU`'s place. It keeps the row the PB analysis
+derived (the user's direction) and the clause algorithm for it (the orchestrator's request); section 5's campaign ran
+`PU` and its verdict stands as measured.
+
 ### 5. The campaign and its rule, written before the runs (D-0338's rule, as it is)
 
 Binary `main-C` (release build of commit `ddd6c50f`, md5 `a78c6ef8`). Arms: `L` = no switch (today's default: the free
@@ -47774,6 +47808,10 @@ What the fix did, against D-0338 (both without proof unless said):
   (H_qr72_bag_def 15 643 conflicts at the stop in the probe, `L` 88 716 in 86 s). The fix moves none of them: the
   qr72 rows are over Booleans, where the ladder reading changes nothing (no ladder stop on either qr72 bag, at most 32
   on any of the 22 codes), and 94 and 95 % of their rows say more than a clause.
+- With proof, 6 of `P`'s 113 answers are not verified because veripb does not finish within 3 600 s (maximum-dag
+  25_06, compression bin_10, is BnMUR3YMRk, skill-allocation 5d_1, community-detection rnd_n100, sdn-chain
+  d10n780-7; proofs of 0.36 to 2.5 GB), where `L`'s proofs of five of them verify in 63 to 837 s (`L`: 1 such answer).
+  Five of the 24 answers `P` loses with proof are lost to the checker, not to the search.
 - The codes the other way, as in D-0338: `P` answers X2_q48_fix_orbit_e1 (168 s, verified in 269 s) and
   X2_q48w4_orbit_e1 (98 s, verified in 149 s), which `L` and `Lb` do not answer in 300 s in either mode; H_o7k2_bag_def
   in 3 s against 26 s.
@@ -47806,3 +47844,7 @@ items 1 and 3), the qr72 codes first.
    to 16, of coefficients 13 to 16, each of which the literal test counts as a literal it could propagate.
 4. D-0338 section 5 items 1 and 3 (the watch's runs, reasons with bits terms, a dense working row) are untouched, and
    they are what the cost a conflict is made of.
+5. **The checker's time on the rows' proofs** (section 6): five answers with proof are lost because veripb does not
+   check `P`'s proof within the hour where `L`'s checks in minutes. Which lines take the time (the rows' `pol`
+   derivations, the `ia` restatements, or the reason clauses written at each conflict) is not measured.
+6. **`rowclause` as the form** (section 4b): a next campaign of the single PB analysis takes `PR`.
