@@ -47797,7 +47797,9 @@ copied from fataepyc-06's `/scratch/arthur/cdcl/fzn/heldout` and checked by md5 
 `bench/tuning/cdcl/`: `mkjobs.py` (each instance's ten runs adjacent, the arm order rotated, the mode order
 alternated), D-0323's scheduler (`bench/tuning/pb/dflt2_sched.sh`, whose OTHERCPU check makes the campaign wait while
 another experiment uses 4 cores or more of the node), `nogoods_job.sh` (`job.sh` that also keeps the `stats:
-retention` and `stats: minimised` lines), `nogoods_launch04.sh`. At most 80 jobs of mine at once (a job is the solver
+retention` line and the learned width histogram `stats: width`), `nogoods_launch04.sh`. A smoke on fataepyc-04 before
+the launch (soccer 20 s without proof, pillars-and-planks p-d2 60 s with proof, each arm): every setting accepted, exit
+0, the counters differ from `L`'s in every arm, the four proofs VERIFIED. At most 80 jobs of mine at once (a job is the solver
 run, then its check), on cores 0-95 (one thread of each physical core), launches paused while arthur's `main` and
 `veripb` processes on the node reach 92.
 
