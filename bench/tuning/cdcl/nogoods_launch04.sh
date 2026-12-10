@@ -22,6 +22,8 @@ scp -q "$SRC/fzn.md5" $H:$C/fzn.md5
 scp -q "$T/nogoods_job.sh" $H:$C/tools/job.sh
 scp -q "$T/stamp.py" $H:$C/tools/
 scp -q "$T/../pb/dflt2_sched.sh" $H:$C/tools/sched.sh
+# dune leaves the binary read-only, so a copy from an earlier launch is removed first
+ssh $H "rm -f $C/bin/$(basename $B)"
 scp -q "$B" $H:$C/bin/
 scp -q "$J" $H:$C/
 ssh $H "cd $C/fzn && md5sum -c --quiet ../fzn.md5 && echo fzn md5 ok; md5sum $C/bin/$(basename $B)"
