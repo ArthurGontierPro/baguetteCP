@@ -47576,18 +47576,22 @@ instance; `L` itself needs 1.9 to 2.7 times its conflicts when only the order of
 `P3` parts between 1 280 and 2 560. So on these instances the number of conflicts to the answer is a property of the
 path, which any change of propagation order moves by a factor of two to three; it does not measure the strength of
 what is learned, and the three instances of D-0338 section 5 item 2 are not evidence of a weaker learned constraint
-once the stop reads the ladder. What is left of "a row weaker than the 1UIP clause" is the second mechanism below.
+once the stop reads the ladder. What is left of "a row weaker than the 1UIP clause" is the paragraph below.
 
-**A second mechanism, where the reasons are model rows** (perfect_square 195, black-hole 16, mapping mesh3x3: 295,
-362 and 26 of the rows that are clauses are weaker than the 1UIP clause or incomparable with it, after the fix). A
-pair of perfect_square 195 (conflict level 5, a row that is a clause): the clause holds `~x1330>=127`, falsified at
-level 3; the row's group of x1330 is `~x1330>=127` and `~x1330>=157`, which as a clause is `x1330 < 157`, falsified at
-level 4. The clause walk reads the propagator's explanation, whose facts are the weakest bounds that justify the
-pruning ([Linear]'s explanation names x1330 >= 127); the PB analysis reads the model row reduced under the assignment
-at the propagation, and a reduction keeps every FALSIFIED rung of the reason (it weakens only the unfalsified ones), so
-the rungs between the needed bound and the current one come along and the row rests on the later, stronger fact.
-Lifting the reduced reason (weakening falsified rungs while the reason still propagates its pivot) is the cure inside
-the analysis; it is not built here (section 7).
+**What is left: rows that rest on stronger facts than the clause.** On perfect_square 195, black-hole 16 and mapping
+mesh3x3, 295, 362 and 26 of the rows that are clauses remain weaker than the 1UIP clause or incomparable with it after
+the fix. In every pair traced the row and the clause name the same variables and differ in the threshold of one or two
+of them: on perfect_square 195 (conflict level 5) the clause holds `~x1330>=127`, falsified at level 3, and the row's
+group of x1330 is `~x1330>=127, ~x1330>=157`, as a clause `x1330 < 157`, falsified at level 4; on black-hole 16
+(conflict level 26) the clause holds `~x67>=35` and the row `~x67>=44`, both falsified at level 22. The clause walk
+reads each propagator's explanation, whose facts are the weakest bounds that justify its pruning (lib/core/analysis.ml
+resolves a fact by the entry that first made it true); the row ends on the rungs the reasons' PB forms and the moves
+put there, which can be the bound an entry reached rather than the one a later step needed. On perfect_square the
+reasons are linear model rows, whose reduction keeps every falsified rung (it weakens only the unfalsified ones), and
+lifting them (section 7, `BAGUETTE_PB_LIFT`) moves some of those pairs; on black-hole it lifts almost nothing (22 units
+of coefficient in 1 663 conflicts) and the pairs stay, so the cause there is not traced. Where the two thresholds were
+falsified at the same level, as on black-hole, the jump and the LBD are the clause's; the row is a weaker clause, not a
+later one. `BAGUETTE_PB_CLAUSE=stronger` closes the gap by construction.
 
 ### 3. The change (inside the PB analysis), and why it is sound
 
