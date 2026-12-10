@@ -48741,22 +48741,20 @@ in this campaign.
 
 ### 7. What is left, measured (for the next session)
 
-1. **The keyed group watch, after changes 5 to 7.** Its rebuild by set (change 5) and its reread of every kept
-   requirement (change 7) are gone; what remains on the rows that say more than a clause is (main-10, section 5c's
-   table) 7.5 M a conflict on qr72, 16 on solbat, 30.5 on costas, 43 on hrc, against `L`'s 2.5, 14.4, 6.8 and 13.4 in
-   all. Counters added for the measurement and not kept (on `main-3`'s code, `keyed`, section 2's budgets) give its
+1. **The keyed group watch, after changes 5 to 8.** Its rebuild by set (change 5), its reread of every kept
+   requirement (change 7) and its sorted requirement array (change 8) are gone; on `main-10` (section 5c's table, before
+   change 8) the rows' propagation was 7.5 M a conflict on qr72, 16 on solbat, 30.5 on costas, 43 on hrc, against `L`'s
+   2.5, 14.4, 6.8 and 13.4 in all, and change 8 took a quarter of qr72's run and a fifth of hrc's. Counters added for the measurement and not kept (on `main-3`'s code, `keyed`, section 2's budgets) give its
    shape: on hrc 482 runs of learned rows a conflict, the watched groups 77 % of the row's 501, the round visiting 119
    groups a run; qr72 717 runs, 54 of 76 groups; solbat 142 of 277; costas 29 of 57. What is left per run: the round
-   (still a walk over the groups from the last one added), [sorted_vars] (the requirement array rebuilt in order when
-   the set changes; the order is now read by nothing but [set_slots] under `watch` and the debug checks, so an unordered
-   set with positions by cell would remove it), the engine's per-ask work, and on costas the (b) choice (every group,
+   (still a walk over the groups from the last one added), the engine's per-ask work, and on costas the (b) choice (every group,
    two binary searches and a trail lookup per false term, `Store.hi_below` / `lo_at_least`: the store's 10.7 M), which
    D-0342 section 7 item 2 already names. Beyond that, the number of runs: when the watch must be most of the row, every
    falsification of a watched term is a run; RoundingSat's answer for such rows is COUNTING propagation (the slack
    lowered by the falsified mass of the cell that moved), and the per-cell channel change 7 built ([wc_fail]) is what
    it needs.
-2. **The analysis's representation on clausal reasons.** After changes 1 and 3 the single PB analysis is about 11 M
-   instructions a conflict on sudoku p20 against the clause walk's 4.5 M. Words allocated by phase (`BAGUETTE_DIAG=1`,
+2. **The analysis's representation on clausal reasons.** After changes 1, 3, 10 and 11 the single PB analysis is
+   about 10 M instructions a conflict on sudoku p20 against the clause walk's 4.5 M. Words allocated by phase (`BAGUETTE_DIAG=1`,
    `Gc.minor_words` around [timed]'s phases, a build not kept; sudoku p20 at 3 000 nodes, 2 226 conflicts, 2 544 M words
    in all): the reason rows 528 M (the trace line's clause as a constraint, [Search.pb_entry_clause], then
    [Irow.of_raw]'s sort and sweeps), the scan 278 M, the combination 153 M, the reduction 108 M; hrc: 90, 147, 21 and
