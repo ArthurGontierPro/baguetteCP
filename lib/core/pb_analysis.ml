@@ -2293,6 +2293,74 @@ let movers store x ~upper q =
   in
   go (if upper then Store.hi_support store x else Store.lo_support store x) []
 
+(* THE SCAN'S READS OF A VARIABLE, ONCE PER ANALYSIS (D-0344). [analyse_int]'s scan reads,
+   for each variable of the working row, its bounds now, the movers of each bound at the
+   conflict level ([movers], newest first) and the bounds before that level (the oldest
+   mover's [old]). It reads them again at every step, for every variable of the row, where
+   only the row changed: the store is the conflict's throughout the analysis (nothing in it
+   moves a domain or pushes a trail entry; the proof-side work it does, the ladder clauses
+   and the bits bridges, writes lines, not bounds). So each variable's reads are taken once
+   per analysis and kept here, stamped with the analysis ([gen]); the scan's answers, hence
+   the rows, the proof and the search, are the same. On D-0344's profiles the scan was 7 to
+   16 % of a run under BAGUETTE_PB_ONLY, its two lazies, the movers' walks and their
+   [List.nth] a large part of it. BAGUETTE_DEBUG checks every hit against fresh reads. *)
+module Vread = struct
+  let gen = ref 0
+  let stamp = ref [||]
+  let lo = ref [||]
+  let hi = ref [||]
+  let lb = ref [||]
+  let hb = ref [||]
+  let up : (int * Store.entry) list array ref = ref [||]
+  let dn : (int * Store.entry) list array ref = ref [||]
+  let start () = incr gen
+
+  let grow x =
+    let n = Array.length !stamp in
+    if x >= n then (
+      let m = Int.max (x + 1) (2 * n) in
+      let ext a d =
+        let b = Array.make m d in
+        Array.blit a 0 b 0 n;
+        b
+      in
+      stamp := ext !stamp (-1);
+      lo := ext !lo 0;
+      hi := ext !hi 0;
+      lb := ext !lb 0;
+      hb := ext !hb 0;
+      up := ext !up [];
+      dn := ext !dn [])
+
+  (* The bound before the oldest mover of a non-empty list, or [now]. *)
+  let before (mv : (int * Store.entry) list) now get =
+    match mv with
+    | [] -> now
+    | _ -> get (snd (List.nth mv (List.length mv - 1))).Store.old
+
+  (* [x >= 0]: its reads at the conflict whose level starts at trail position [q]. *)
+  let fill store ~q x =
+    grow x;
+    if Array.unsafe_get !stamp x <> !gen then (
+      let d = Store.get store x in
+      let l = Domain.lo d and h = Domain.hi d in
+      let u = movers store x ~upper:true q and v = movers store x ~upper:false q in
+      !stamp.(x) <- !gen;
+      !lo.(x) <- l;
+      !hi.(x) <- h;
+      !up.(x) <- u;
+      !dn.(x) <- v;
+      !hb.(x) <- before u h Domain.hi;
+      !lb.(x) <- before v l Domain.lo)
+    else
+      Debug.check "D-0344: a variable's reads do not move during one analysis" (fun () ->
+          let d = Store.get store x in
+          Domain.lo d = !lo.(x)
+          && Domain.hi d = !hi.(x)
+          && List.map fst (movers store x ~upper:true q) = List.map fst !up.(x)
+          && List.map fst (movers store x ~upper:false q) = List.map fst !dn.(x))
+end
+
 (* A candidate pivot entry: its position, and the variable and polarity of the row's rungs
    it falsified. *)
 type icand = { i_at : int; i_name : string; i_x : int; i_pos : bool }
@@ -2573,6 +2641,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     else fun ~divisor a -> a mod divisor = 0
   in
   let premises_wanted = !report_derived_premises || Debug.enabled in
+  Vread.start ();
   let var_named = var_named_last store in
   let var_of name = match var_named name with Some v -> Var.to_int v | None -> -1 in
   (* The first trail position of the conflict level. *)
@@ -2764,32 +2833,20 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     let i = ref 0 in
     while !i < n do
       let s0 = w.I.segs.(!i) in
-      let _, j = I.range_of w ~from:!i s0.I.name in
+      let j = I.run_end w ~from:!i in
       let x = s0.I.x in
-      (* this variable's reads, once *)
-      let lo, hi =
-        if x < 0 then (min_int, max_int)
-        else
-          let d = Store.get store x in
-          (Domain.lo d, Domain.hi d)
-      in
-      let up_movers = lazy (if x < 0 then [] else movers store x ~upper:true q_cl)
-      and lo_movers = lazy (if x < 0 then [] else movers store x ~upper:false q_cl) in
+      (* this variable's reads, once per analysis ([Vread], D-0344) *)
+      if x >= 0 then Vread.fill store ~q:q_cl x;
+      let lo = if x < 0 then min_int else Array.unsafe_get !Vread.lo x
+      and hi = if x < 0 then max_int else Array.unsafe_get !Vread.hi x in
+      let up_movers = if x < 0 then [] else Array.unsafe_get !Vread.up x
+      and lo_movers = if x < 0 then [] else Array.unsafe_get !Vread.dn x in
       (* D-0341, the stop read through the ladder: the variable's bounds before the
          conflict level, and the mass of each of its two groups (its positive rungs, its
          negative ones) unassigned there, the rungs [lb < k <= hb] of either polarity. *)
       let ladder = steps >= 1 && x >= 0 && !ladder_stop_setting in
-      let lb, hb =
-        if not ladder then (0, 0)
-        else
-          let before mv now get =
-            match mv with
-            | [] -> now
-            | _ -> get (snd (List.nth mv (List.length mv - 1))).Store.old
-          in
-          ( before (Lazy.force lo_movers) lo Domain.lo,
-            before (Lazy.force up_movers) hi Domain.hi )
-      in
+      let lb = if not ladder then 0 else Array.unsafe_get !Vread.lb x
+      and hb = if not ladder then 0 else Array.unsafe_get !Vread.hb x in
       let gpos = ref 0 and gneg = ref 0 in
       for k = !i to j - 1 do
         Baguette_proof.Deadline.poll 1;
@@ -2800,13 +2857,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           if s.I.pos then
             (* [x>=k]: falsified iff k > hi *)
             let nf = count s.I.a (Int.min s.I.b hi) in
-            let mv = Lazy.force up_movers in
+            let mv = up_movers in
             match mv with
             | [] -> (nf, 0, None)
             | _ ->
-                let h_before =
-                  Domain.hi (snd (List.nth mv (List.length mv - 1))).Store.old
-                in
+                let h_before = Array.unsafe_get !Vread.hb x in
                 let ncl = count (Int.max s.I.a hi) (Int.min s.I.b h_before) in
                 let cand =
                   if ncl = 0 then None
@@ -2827,13 +2882,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           else
             (* ~[x>=k]: falsified iff k <= lo *)
             let nf = count (Int.max s.I.a lo) s.I.b in
-            let mv = Lazy.force lo_movers in
+            let mv = lo_movers in
             match mv with
             | [] -> (nf, 0, None)
             | _ ->
-                let l_before =
-                  Domain.lo (snd (List.nth mv (List.length mv - 1))).Store.old
-                in
+                let l_before = Array.unsafe_get !Vread.lb x in
                 let ncl = count (Int.max s.I.a l_before) (Int.min s.I.b lo) in
                 let cand =
                   if ncl = 0 then None
@@ -2864,8 +2917,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         (if ladder then
            let u = count (Int.max s.I.a lb) (Int.min s.I.b hb) in
            if u > 0 then
-             let g = if s.I.pos then gpos else gneg in
-             g := Checked.add !g (Checked.mul c u));
+             (* not through an alias of the two refs, which would put them on the heap *)
+             if s.I.pos then gpos := Checked.add !gpos (Checked.mul c u)
+             else gneg := Checked.add !gneg (Checked.mul c u));
         match cand with
         | Some p -> (
             match !best with
@@ -2953,7 +3007,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     in
     (* 2. the resolution of [onto] *)
     let lit_onto = { Lit.v = Lit.Ge (name, onto); positive = pos } in
-    let a = I.coeff w1 ~name ~pos onto in
+    let a = I.coeff w1 ~name ~x ~pos onto in
     if Reason.is_empty e.Store.reason || a = 0 then
       (w1, lit_onto, move_summands, move_premises)
     else
@@ -3595,10 +3649,23 @@ let bits_of_ctx (ctx : Justify.ctx) : Ladder.bits =
 
    I-X2: the id handed back is an id the caller must delete (lib/core/retention.ml does).
    Nothing else will, because no backjump's deletions reach level 0. *)
-let introduce ctx (t : t) : Writer.cid =
+let introduce ?(flat = false) ctx (t : t) : Writer.cid =
   timed ph_introduce (fun () ->
       Justify.with_level ctx 0 (fun () ->
-          Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation))
+          if flat then
+            Justify.emit_stating_flat ctx ~claim:(Learned.to_opb t.row) t.derivation
+          else Justify.emit_stating ctx ~claim:(Learned.to_opb t.row) t.derivation))
+
+(* D-0344: the single PB analysis's rows are stated as ONE `pol` each
+   ([Justify.emit_stating_flat], whose header has the measurement), which is what
+   [Search.pb_analyse_and_record] asks under BAGUETTE_PB_ONLY; BAGUETTE_PB_PROOF=steps
+   writes them a line per step, as before, for the measurement. The rows learned beside
+   the clause (the default search) keep [emit_stating]. *)
+let flat_setting =
+  match Sys.getenv_opt "BAGUETTE_PB_PROOF" with
+  | None | Some ("" | "flat") -> true
+  | Some "steps" -> false
+  | Some v -> bad_switch "BAGUETTE_PB_PROOF" v
 
 let to_string (t : t) =
   Printf.sprintf "[%s/%s] %s | %d step(s), pivots %s | cites %s" t.criterion_name

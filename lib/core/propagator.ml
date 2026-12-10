@@ -166,8 +166,29 @@ let rests : watch = -1
    (the slots of one variable share it); [wc_hi] and [wc_lo] are the instance's own arrays of
    thresholds by cell, [min_int] and [max_int] for none, which its runs write and its
    advisor reads. The engine keeps the arrays, not their contents, and reads them when it
-   asks. *)
-type watch_cells = { wc_cell : int array; wc_hi : int array; wc_lo : int array }
+   asks.
+
+   [wc_var] and [wc_take] (D-0344) are the instance's watch set BY DELTA: [wc_var] gives the
+   variable of each cell, and [wc_take f] calls [f] on every cell whose requirement may have
+   changed since the last [wc_take] (every cell the first time), then forgets them. A cell
+   [c] has the slot [watch_hi] of its variable iff [wc_hi.(c) <> min_int] and [watch_lo]
+   iff [wc_lo.(c) <> max_int], so the engine brings its index to the set from those cells
+   alone ([Engine.sync_keyed]). [wc_cell] is the cell of each slot of [inst_watch_set]'s
+   array, read by the tests only since D-0344.
+
+   [wc_fail c] (D-0344) tells the instance that its key failed on cell [c] (an ask answered
+   yes), and [wc_full ()] that it will run without its failures all named (a run the
+   engine makes without an ask: the newborn rule, a seed of every slot), so that a run
+   reads only the named cells when every failure since its last run was named. *)
+type watch_cells = {
+  wc_cell : int array;
+  wc_hi : int array;
+  wc_lo : int array;
+  wc_var : int array;
+  wc_take : (int -> unit) -> unit;
+  wc_fail : int -> unit;
+  wc_full : unit -> unit;
+}
 
 (* The engine holds a heterogeneous collection of propagators, so it needs them erased to
    a common type. Packing at registration time keeps [propagate] a plain closure call on

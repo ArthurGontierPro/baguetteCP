@@ -1010,6 +1010,22 @@ module Irow = struct
   let length t = Array.fold_left (fun n s -> n + len s) (List.length t.atoms) t.segs
   let name_compare (x : string) y = if x == y then 0 else String.compare x y
 
+  (* D-0344: are two segments of one variable? A segment's [x] is [var_of] of its name in
+     the analysis that built it (the store's index, [-1] for a name the store lacks), the
+     same function of the name for every segment of one row, so two segments with an index
+     are of one variable iff their indices are equal, and one with an index and one without
+     are not. Only two without an index compare their names. It replaces [name_compare ...
+     = 0] in the hot loops (push, the merge of [combine], [range_of], [cut], [coeff]): the
+     names of one variable reach a row as different strings (a model row's, a ladder
+     row's, the move's), so the physical test failed and each equal pair cost a
+     [String.compare] to its last byte, about 5 % of a run under BAGUETTE_PB_ONLY on
+     sudoku p20 (D-0344 section 3). The ORDER of the segments is still the names'. *)
+  let[@inline] same_var (s : seg) (u : seg) =
+    if s.x >= 0 || u.x >= 0 then s.x = u.x else name_compare s.name u.name = 0
+
+  let[@inline] is_var (s : seg) ~x name =
+    if s.x >= 0 || x >= 0 then s.x = x else name_compare s.name name = 0
+
   (* --------------------------------------------------------------- building *)
 
   (* A growable buffer of segments that merges a segment into the last one when I3 says
@@ -1025,7 +1041,7 @@ module Irow = struct
         bf.n > 0
         &&
         let l = bf.arr.(bf.n - 1) in
-        l.b = s.a && l.pos = s.pos && l.c = s.c && name_compare l.name s.name = 0
+        l.b = s.a && l.pos = s.pos && l.c = s.c && same_var l s
       then
         let l = bf.arr.(bf.n - 1) in
         bf.arr.(bf.n - 1) <- { l with b = s.b }
@@ -1180,13 +1196,13 @@ module Irow = struct
     done;
     { terms = !acc; degree = t.degree }
 
-  (* The coefficient of the literal [name >= k] at polarity [pos], 0 when absent. *)
-  let coeff t ~name ~pos k =
+  (* The coefficient of the literal [name >= k] at polarity [pos], 0 when absent. [x] is the
+     name's index ([is_var], D-0344: no string compared per segment). *)
+  let coeff t ~name ~x ~pos k =
     let r = ref 0 in
     Array.iter
       (fun (s : seg) ->
-        if s.pos = pos && s.a < k && k <= s.b && name_compare s.name name = 0 then
-          r := s.c)
+        if s.pos = pos && s.a < k && k <= s.b && is_var s ~x name then r := s.c)
       t.segs;
     !r
 
@@ -1204,6 +1220,17 @@ module Irow = struct
     done;
     (!i, !j)
 
+  (* [range_of] from a segment of [t] at [from]: the end [j] of its variable's run
+     ([same_var], D-0344). *)
+  let run_end t ~from =
+    let n = Array.length t.segs in
+    let s0 = t.segs.(from) in
+    let j = ref (from + 1) in
+    while !j < n && same_var t.segs.(!j) s0 do
+      incr j
+    done;
+    !j
+
   (* --------------------------------------------------------- arithmetic *)
 
   let signed_pieces mult (segs : seg array) i j =
@@ -1220,6 +1247,39 @@ module Irow = struct
      name, each elementary piece of the two rows' boundaries has a constant positive mass
      P and negative mass N, keeps [|P - N|] on the larger side and takes [min P N] times
      its length out of the degree ([walk]'s netting, term by term). *)
+  (* THE MERGE GALLOPS over the working row (D-0344). A step adds a reason of a few
+     segments to a working row of many, multiplier 1 on the row ([ca = 1]): the merge walked
+     every segment of the row, a name comparison and a [push] each, to change the few the
+     reason names. Here the row's segments before the reason's next name are found by a
+     binary search on the names ([first_from]) and copied as a block: the first through
+     [push] (it may merge with what precedes it), the rest as they are, since the row is in
+     normal form (no two adjacent segments mergeable, I3) and the first's merge cannot make
+     it mergeable with the second (a merged segment keeps the first's sign, coefficient and
+     variable, and its end). The same pushes in the same order otherwise, so the same row;
+     BAGUETTE_DEBUG compares the result with [Learned.combine]'s as before. *)
+  let first_from (p : seg array) i (s : seg) =
+    (* the first index in [i, Array.length p) whose name is not before [s]'s *)
+    let lo = ref i and hi = ref (Array.length p) in
+    while !lo < !hi do
+      let m = (!lo + !hi) lsr 1 in
+      let u = Array.unsafe_get p m in
+      if (not (same_var u s)) && name_compare u.name s.name < 0 then lo := m + 1
+      else hi := m
+    done;
+    !lo
+
+  let copy_block bf (p : seg array) a b =
+    if a < b then (
+      push bf p.(a);
+      let k = b - a - 1 in
+      if k > 0 then (
+        if bf.n + k > Array.length bf.arr then (
+          let arr = Array.make (Int.max (2 * Array.length bf.arr) (bf.n + k)) dummy in
+          Array.blit bf.arr 0 arr 0 bf.n;
+          bf.arr <- arr);
+        Array.blit p (a + 1) bf.arr bf.n k;
+        bf.n <- bf.n + k))
+
   let combine (p : t) (ca : int) (q : t) (cb : int) : t =
     let np = Array.length p.segs and nq = Array.length q.segs in
     let bf = buf (np + nq) in
@@ -1227,7 +1287,17 @@ module Irow = struct
     let copy (s : seg) m =
       push bf (if m = 1 then s else { s with c = Checked.mul m s.c })
     in
+    let gallop = ca = 1 && 8 * nq < np in
     let rec go i j =
+      if i >= np && j >= nq then ()
+      else if gallop && j < nq && i < np then (
+        (* the row's segments before the reason's next name, as a block *)
+        let i' = first_from p.segs i q.segs.(j) in
+        if i' > i then copy_block bf p.segs i i';
+        if i' < np then go_one i' j else go i' j)
+      else if gallop && j >= nq then copy_block bf p.segs i np
+      else go_one i j
+    and go_one i j =
       if i >= np && j >= nq then ()
       else if j >= nq then (
         copy p.segs.(i) ca;
@@ -1236,7 +1306,10 @@ module Irow = struct
         copy q.segs.(j) cb;
         go i (j + 1))
       else
-        let c = name_compare p.segs.(i).name q.segs.(j).name in
+        let c =
+          if same_var p.segs.(i) q.segs.(j) then 0
+          else name_compare p.segs.(i).name q.segs.(j).name
+        in
         if c < 0 then (
           copy p.segs.(i) ca;
           go (i + 1) j)
@@ -1245,7 +1318,7 @@ module Irow = struct
           go i (j + 1))
         else
           let name = p.segs.(i).name and x = p.segs.(i).x in
-          let _, i' = range_of p ~from:i name and _, j' = range_of q ~from:j name in
+          let i' = run_end p ~from:i and j' = run_end q ~from:j in
           sweep (signed_pieces ca p.segs i i') (signed_pieces cb q.segs j j')
             (fun lo hi sx sy ->
               let pm = Checked.add (Int.max sx 0) (Int.max sy 0)
@@ -1283,19 +1356,30 @@ module Irow = struct
      out, the degree untouched, and the pieces taken out ([(a, b, c)], in order) with
      their total mass. Not a row in normal form by itself when anything was taken: the
      caller adds the mass back on another threshold ([move]). *)
-  let cut t ~name ~pos ~lo ~hi =
-    let bf = buf (Array.length t.segs + 1) and cut = ref [] and mass = ref 0 in
-    Array.iter
-      (fun (s : seg) ->
-        if s.pos <> pos || name_compare s.name name <> 0 || s.b <= lo || hi <= s.a then
-          push bf s
-        else
-          let a' = Int.max s.a lo and b' = Int.min s.b hi in
-          push bf { s with b = a' };
-          cut := (a', b', s.c) :: !cut;
-          mass := Checked.add !mass (Checked.mul s.c (b' - a'));
-          push bf { s with a = b' })
-      t.segs;
+  let cut t ~name ~x ~pos ~lo ~hi =
+    let n = Array.length t.segs in
+    let bf = buf (n + 1) and cut = ref [] and mass = ref 0 in
+    let one (s : seg) =
+      if s.pos <> pos || (not (is_var s ~x name)) || s.b <= lo || hi <= s.a then push bf s
+      else
+        let a' = Int.max s.a lo and b' = Int.min s.b hi in
+        push bf { s with b = a' };
+        cut := (a', b', s.c) :: !cut;
+        mass := Checked.add !mass (Checked.mul s.c (b' - a'));
+        push bf { s with a = b' }
+    in
+    (* D-0344: only [name]'s run can be cut; the segments before and after it are copied as
+       blocks ([first_from], [copy_block]: the same pushes) *)
+    let i = first_from t.segs 0 { dummy with name; x } in
+    let j = ref i in
+    while !j < n && is_var t.segs.(!j) ~x name do
+      incr j
+    done;
+    copy_block bf t.segs 0 i;
+    for k = i to !j - 1 do
+      one t.segs.(k)
+    done;
+    copy_block bf t.segs !j n;
     ({ t with segs = contents bf }, List.rev !cut, !mass)
 
   (* THE MOVE of the analysis's step (D-0337): the terms of [name] at polarity [pos] on
@@ -1306,7 +1390,7 @@ module Irow = struct
      [lit \/ ~claim] of D-0328 at the moved coefficients, which add up to the same row.
      Returns the row, the pieces moved and their mass. *)
   let move t ~name ~x ~pos ~lo ~hi ~onto =
-    let rest, pieces, mass = cut t ~name ~pos ~lo ~hi in
+    let rest, pieces, mass = cut t ~name ~x ~pos ~lo ~hi in
     if mass = 0 then (t, [], 0)
     else
       let one =

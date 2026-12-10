@@ -1120,7 +1120,9 @@ let test_group_watch_random () =
         try
           let s = Pb.watch_of row in
           let adv = Pb.watch_advisor s in
-          let watched slot = Array.exists (fun w -> w = slot) s.Pb.wslots in
+          (* D-0344: under the keys the slots are the engine's to follow, [Pb.watch_slots]
+             gives them *)
+          let watched slot = Array.exists (fun w -> w = slot) (fst (Pb.watch_slots s)) in
           let bounds () = List.init 4 (fun i -> Store.get store (Var.of_int i)) in
           (* The engine's asks for the bounds that moved between [before] and now. *)
           let ask_moved before =
@@ -1139,19 +1141,18 @@ let test_group_watch_random () =
                     (* D-0342: the keys answer as the advisor ([Propagator.inst_watch_keys]) *)
                     let kyes = ref false in
                     let wc = Pb.watch_keys s () in
+                    let slots, cells = Pb.watch_slots s in
                     Array.iteri
                       (fun k w ->
                         if Propagator.watch_var w = v then
-                          let c = wc.Propagator.wc_cell.(k) in
+                          let c = cells.(k) in
                           if
                             Domain.hi d < wc.Propagator.wc_hi.(c)
                             || Domain.lo d >= wc.Propagator.wc_lo.(c)
                           then kyes := true)
-                      s.Pb.wslots;
-                    if
-                      !kyes <> yes
-                      || Array.length wc.Propagator.wc_cell <> Array.length s.Pb.wslots
-                    then keys_ok := false;
+                      slots;
+                    if !kyes <> yes || Array.length cells <> Array.length slots then
+                      keys_ok := false;
                     if yes then (true, false)
                     else (
                       incr declined;

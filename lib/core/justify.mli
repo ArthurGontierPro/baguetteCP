@@ -57,6 +57,11 @@ val emit : ctx -> Explanation.t -> Baguette_proof.Writer.cid
 val emit_stating :
   ctx -> claim:Baguette_proof.Opb.constr -> Explanation.t -> Baguette_proof.Writer.cid
 
+val emit_stating_flat :
+  ctx -> claim:Baguette_proof.Opb.constr -> Explanation.t -> Baguette_proof.Writer.cid
+(** [emit_stating] with every [Combine] and [Deferred] node of the derivation rendered inside
+    one `pol` (D-0344): the learned rows of the single PB analysis. *)
+
 val is_bits_derivation : Explanation.t -> bool
 
 val emit_bits_pruning :
