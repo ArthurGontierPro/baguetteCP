@@ -1061,6 +1061,7 @@ let report_learning_enabled =
   match Sys.getenv_opt "BAGUETTE_CDCL_STATS" with Some ("1" | "on") -> true | _ -> false
 
 let report_learning s =
+  Phase.Descent.report ~loop:s.cdcl_run;
   if report_learning_enabled then
     Printf.eprintf
       "cdcl-stats: loop=%s nodes=%d decisions=%d conflicts=%d learned=%d resumes=%d \
@@ -1625,6 +1626,32 @@ let phased (ph : Phase.t) (o : order) : order =
   | Some st ->
       Ephemeron.K1.Bucket.add staged_orders full (fun store ->
           Option.map (apply store) (st store))
+  | None -> ());
+  full
+
+(* ------------------------------------- the re-descent replay (D-0339 section 3)
+
+   [replayed ph o] is [o] preceded by the decisions the CDCL loop's last backjumps undid
+   and the re-descent has not taken again ([Phase.next_replay]): each still open one is
+   taken as the one-literal decision it was, the same [Split] at the same literal and the
+   same side first, and [o] is asked once none is left (lib/core/phase.ml says why). It
+   goes on after [phased] and before [guided], so a neighbourhood's prefix, which follows
+   a restart and so an empty queue, is not delayed by it. *)
+let replayed (ph : Phase.t) (o : order) : order =
+  let pick store =
+    match Phase.next_replay ph store with
+    | None -> None
+    | Some (v, (l : Lit.t)) -> (
+        match l.Lit.v with
+        | Lit.Ge (_, k) ->
+            Some (Split { d_var = v; d_split = k - 1; d_high_first = l.Lit.positive })
+        | Lit.Eq _ | Lit.Bit _ -> None)
+  in
+  let full store cands = match pick store with Some c -> c | None -> o store cands in
+  (match staged_of o with
+  | Some st ->
+      Ephemeron.K1.Bucket.add staged_orders full (fun store ->
+          match pick store with Some c -> Some c | None -> st store)
   | None -> ());
   full
 
@@ -2194,8 +2221,14 @@ type config = {
          [strat]); under `--fixed-search` it is ignored. *)
   activity_vars : Activity.vars;
   phase_vars : Phase.vars;
-      (* D-0309's two measurement switches (lib/core/activity.ml, lib/core/phase.ml), read
-         from BAGUETTE_ACTIVITY_VARS and BAGUETTE_PHASE_VARS here, [All_vars] by default. *)
+  phase_target : Phase.target;
+  redescent : bool;
+  (* D-0339 section 3: BAGUETTE_REDESCENT=replay, the CDCL loop's re-descent takes the
+     decisions a backjump undid first ([replayed]). OFF by default. *)
+  (* D-0339: target and best phases with rephasing (lib/core/phase.ml), read from
+     BAGUETTE_TARGET_PHASE here, [Target_off] by default; a value choice only. *)
+  (* D-0309's two measurement switches (lib/core/activity.ml, lib/core/phase.ml), read
+     from BAGUETTE_ACTIVITY_VARS and BAGUETTE_PHASE_VARS here, [All_vars] by default. *)
   chrono : int option;
       (* Chronological backtracking for long jumps (D-0224, M19-config-T11), under [cdcl]
          only. [Some t]: when the backjump to the
@@ -2263,6 +2296,8 @@ let default_config =
     opt = Guide.mode_of_env ();
     activity_vars = Activity.vars_of_env ();
     phase_vars = Phase.vars_of_env ();
+    phase_target = Phase.target_of_env ();
+    redescent = Phase.redescent_of_env ();
     chrono =
       (* The same discipline: a non-negative integer, or unset/off. *)
       (match Sys.getenv_opt "BAGUETTE_CHRONO" with
@@ -3644,6 +3679,33 @@ let undo_level stats store =
   | Some { st_phase = None; _ } | None -> ());
   Store.backtrack store
 
+(* D-0339: a conflict, before its backjump, offers its conflict-free trail to the target
+   and best phases (lib/core/phase.ml); nothing under BAGUETTE_TARGET_PHASE=off. *)
+let phase_conflict stats store =
+  match stats.strat with
+  | Some { st_phase = Some ph; _ } ->
+      Phase.on_conflict ph store ~level:(Store.level store)
+  | Some { st_phase = None; _ } | None -> ()
+
+(* D-0339 section 3: the CDCL loop's backjump from [d] to [target] undid the decisions of
+   the levels [target + 1 .. d - 1]; [decisions] holds one literal per open level above
+   [entry], newest first. Nothing unless BAGUETTE_REDESCENT=replay. *)
+let phase_jump stats ~entry ~d ~target (decisions : Lit.t list) =
+  match stats.strat with
+  | Some { st_phase = Some ph; _ } when Phase.redescent ph ->
+      let rec go l lvl acc =
+        match l with
+        | [] -> acc
+        | x :: r -> go r (lvl - 1) (if lvl > target && lvl < d then x :: acc else acc)
+      in
+      Phase.note_jump ph (go decisions (entry + List.length decisions) [])
+  | Some _ | None -> ()
+
+let phase_restart stats =
+  match stats.strat with
+  | Some { st_phase = Some ph; _ } -> Phase.on_restart ph ~conflicts:stats.conflicts
+  | Some { st_phase = None; _ } | None -> ()
+
 (* [level_set ls l] is [List.mem l ls] for a list of decision
    levels, answered from a byte per level. Levels are never negative; a list that held
    one would be answered by the scan, so the function is [List.mem] on every list.
@@ -3686,6 +3748,8 @@ let restart_after_conflict stats store (c : Store.conflict) decisions =
              and its end is a restart to level 0 by the path below, no new line. *)
           if Guide.on_conflict g && lbd <> None then (
             Guide.on_restart g ~luby:false;
+            Phase.Descent.restart ();
+            phase_restart stats;
             Some 0)
           else None
       | guide ->
@@ -3693,6 +3757,8 @@ let restart_after_conflict stats store (c : Store.conflict) decisions =
           Restart.on_conflict st.st_restart ~lbd;
           if lbd <> None && Restart.due st.st_restart then (
             Restart.on_restart st.st_restart;
+            Phase.Descent.restart ();
+            phase_restart stats;
             (match guide with Some g -> Guide.on_restart g ~luby:true | None -> ());
             match st.st_activity with
             | Some a when st.st_reuse ->
@@ -3912,6 +3978,8 @@ and dfs engine store ctx trace stats cfg (order : order) (decisions : Lit.t list
       raise Limit_hit
   | Engine.Conflict c -> (
       stats.conflicts <- stats.conflicts + 1;
+      Phase.Descent.conflict store ~d:(Store.level store);
+      phase_conflict stats store;
       (* [c] carries the reporting instance's id ([c.Store.c_prop], since M2-T7) as well
          as its explanation and its bound facts. Clause learning's resolution (M2-L3)
          starts from exactly this constraint. *)
@@ -4109,6 +4177,9 @@ and branch_split engine store ctx trace stats cfg order decisions (dec : decisio
   (* The node count (M1-T36). One decision taken, and this decision sits one deeper than
      the ancestors it was handed. *)
   stats.decisions <- stats.decisions + 1;
+  Phase.Descent.decision store
+    ~level:(Store.level store + 1)
+    (if dec.d_high_first then lit else Lit.negate lit);
   (* O(depth) per node, a walk of one list cell per open level, which no profile of the
      lane shows (D-0186). *)
   let depth = List.length decisions + 1 in
@@ -4272,6 +4343,7 @@ and branch_assign engine store ctx trace stats cfg order decisions (a : assign) 
   let p = Store.level store in
   stats.decisions <- stats.decisions + 2;
   stats.assigns <- stats.assigns + 1;
+  Phase.Descent.decision store ~level:(p + 1) dec_ge;
   let depth = List.length decisions + 2 in
   if depth > stats.max_depth then stats.max_depth <- depth;
   let push what outcome lvl =
@@ -5285,6 +5357,9 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
         let lit = Lit.ge (Store.name store v) (k + 1) in
         ensure_decision_atom ctx lit;
         stats.decisions <- stats.decisions + 1;
+        Phase.Descent.decision store
+          ~level:(Store.level store + 1)
+          (if dec.d_high_first then lit else Lit.negate lit);
         if dec.d_high_first then assume v lit ~lower:true (k + 1)
         else assume v (Lit.negate lit) ~lower:false k
     | Assign a ->
@@ -5300,6 +5375,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
         ensure_decision_atom ctx dec_le;
         stats.decisions <- stats.decisions + 2;
         stats.assigns <- stats.assigns + 1;
+        Phase.Descent.decision store ~level:(Store.level store + 1) dec_ge;
         assume v dec_ge ~lower:true m;
         assume v dec_le ~lower:false m);
     let depth = Store.level store - entry in
@@ -5386,6 +5462,8 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             stats.lo_undone
             + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
         ts_save ~target ~d;
+        Phase.Descent.jump ~entry ~d ~target !decisions;
+        phase_jump stats ~entry ~d ~target !decisions;
         backjump ctx stats store target;
         drop_to target;
         repush target;
@@ -5469,6 +5547,8 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             stats.lo_undone
             + (Store.trail_mark_at store (d - 1) - Store.trail_mark_at store target);
         ts_save ~target ~d;
+        Phase.Descent.jump ~entry ~d ~target !decisions;
+        phase_jump stats ~entry ~d ~target !decisions;
         backjump ctx stats store target;
         drop_to target;
         repush target;
@@ -5522,6 +5602,8 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
     | Engine.Conflict c ->
         expect := None;
         stats.conflicts <- stats.conflicts + 1;
+        Phase.Descent.conflict store ~d:(Store.level store);
+        phase_conflict stats store;
         if Store.level store <= entry then (
           result := Some (NFail ([], close_root_conflict ctx trace store c));
           ts_discard ())
@@ -5673,7 +5755,11 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
           {
             st_restart = Restart.create policy;
             st_phase =
-              (if ps then Some (Phase.create ~vars:config.phase_vars n) else None);
+              (if ps then
+                 Some
+                   (Phase.create ~vars:config.phase_vars ~target:config.phase_target
+                      ~redescent:config.redescent n)
+               else None);
             st_activity =
               (match mode with
               | Annotated -> None
@@ -5702,6 +5788,19 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
                       (fun p -> Array.to_list (Array.map Var.to_int p.p_vars))
                       phases)))
   | _ -> ());
+  (* D-0339's descent diagnosis (BAGUETTE_DESCENT_DIAG=1 only): fixed counts over the
+     annotation's variables, every variable when there is none. *)
+  if Phase.Descent.on then
+    Phase.Descent.start
+      ~cands:
+        (match Ephemeron.K1.Bucket.find sequence_phases order with
+        | None -> [||]
+        | Some phases ->
+            Array.of_list
+              (List.sort_uniq Int.compare
+                 (List.concat_map
+                    (fun p -> Array.to_list (Array.map Var.to_int p.p_vars))
+                    phases)));
   (* D-0309: the annotation's variables, for BAGUETTE_ACTIVITY_VARS=search and
      BAGUETTE_PHASE_VARS=unannotated (both no-ops under their default, all). *)
   (match (stats.strat, Ephemeron.K1.Bucket.find sequence_phases order) with
@@ -5734,6 +5833,11 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
           match st.st_phase with
           | Some ph when not (config.search = Alternate && Phase.activity_runs_only ph) ->
               phased ph order
+          | _ -> order
+        in
+        let order =
+          match st.st_phase with
+          | Some ph when Phase.redescent ph -> replayed ph order
           | _ -> order
         in
         match st.st_guide with

@@ -628,6 +628,190 @@ let test_scope_switches_search () =
        !moved)
     (!moved >= 1)
 
+(* D-0339: the target and best phases and rephasing, BAGUETTE_TARGET_PHASE. A conflict
+   at level 2 offers the trail below level 2 (a = 2) as the target and the best; a later
+   saved value of a (1) loses to the target until a restart forgets it; the first rephase
+   puts the best back as the saved value, the second forgets every saved value. Under
+   [off] the target never exists. *)
+let test_target_phase () =
+  check "D-0339: the settings' spelling, and nothing else"
+    (Phase.target_of_string "off" = Some Phase.Target_off
+    && Phase.target_of_string "target" = Some Phase.Target_only
+    && Phase.target_of_string "rephase" = Some Phase.Rephase_only
+    && Phase.target_of_string "on" = Some Phase.Target_rephase
+    && Phase.target_of_string "" = None
+    && Phase.target_of_string "best" = None);
+  let v i = Var.of_int i in
+  let why =
+    Baguette_core.Reason.because ~concludes:None Baguette_core.Reason.none
+      (Baguette_core.Explanation.model_row 1)
+  in
+  let run target =
+    let st =
+      Store.create ~names:[| "a"; "b"; "c" |]
+        ~domains:[| Domain.make 0 3; Domain.make 0 1; Domain.make 0 1 |]
+    in
+    let ph = Phase.create ~target 3 in
+    (* a = 2 on level 1, b = 1 on level 2, a conflict at level 2 *)
+    Store.new_level st;
+    ignore (Store.fix st (v 0) 2 why);
+    Store.new_level st;
+    ignore (Store.fix st (v 1) 1 why);
+    Phase.on_conflict ph st ~level:2;
+    Phase.save_level ph st;
+    Store.backtrack st;
+    Phase.save_level ph st;
+    Store.backtrack st;
+    (* a = 1 on level 1, undone: the saved value of a is now 1 *)
+    Store.new_level st;
+    ignore (Store.fix st (v 0) 1 why);
+    Phase.save_level ph st;
+    Store.backtrack st;
+    let first = (Phase.saved ph st (v 0), Phase.saved ph st (v 1)) in
+    Phase.on_restart ph ~conflicts:10;
+    let after_restart = Phase.saved ph st (v 0) in
+    Phase.on_restart ph ~conflicts:1000;
+    let after_best = (Phase.saved ph st (v 0), Phase.saved ph st (v 1)) in
+    Phase.on_restart ph ~conflicts:2999;
+    let early = Phase.saved ph st (v 0) in
+    Phase.on_restart ph ~conflicts:3000;
+    let after_original = (Phase.saved ph st (v 0), Phase.saved ph st (v 1)) in
+    (first, after_restart, after_best, early, after_original)
+  in
+  let first, after_restart, after_best, early, after_original =
+    run Phase.Target_rephase
+  in
+  check
+    "D-0339 on: the target (a = 2, the trail below the conflict level) beats the saved 1"
+    (first = (Some 2, Some 1));
+  check "D-0339 on: a restart forgets the target, the saved value comes back"
+    (after_restart = Some 1);
+  check "D-0339 on: the first rephase (at 1000 conflicts) puts the best back (a = 2)"
+    (after_best = (Some 2, Some 1) && early = Some 2);
+  check "D-0339 on: the second (1000 + 2000 conflicts) forgets every saved value"
+    (after_original = (None, None));
+  let first, after_restart, _, _, _ = run Phase.Target_only in
+  check "D-0339 target: the target, never a rephase"
+    (first = (Some 2, Some 1) && after_restart = Some 1);
+  let first, _, after_best, _, after_original = run Phase.Rephase_only in
+  check "D-0339 rephase: no target, but the best and then the original"
+    (first = (Some 1, Some 1)
+    && after_best = (Some 2, Some 1)
+    && after_original = (None, None));
+  let first, after_restart, after_best, _, after_original = run Phase.Target_off in
+  check "D-0339 off: the saved values, untouched by conflicts and restarts"
+    (first = (Some 1, Some 1)
+    && after_restart = Some 1
+    && after_best = (Some 1, Some 1)
+    && after_original = (Some 1, Some 1))
+
+(* ... and end to end, through the real checker, on the annotated optimisation queens of
+   D-0309's lane, under the free search on the CDCL loop with Luby restarts on a unit of 3
+   conflicts (a target lives within a run), a rephase every few conflicts and no
+   incumbent guide. Each setting answers what off answers with a VERIFIED proof, and
+   at least one moves the search. *)
+let test_target_phase_search () =
+  let dir = Filename.temp_file "baguette_d0339" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let cells =
+    String.concat ","
+      (List.concat
+         (List.init 6 (fun i ->
+              List.init 6 (fun j -> Printf.sprintf "b%d%d" (i + 1) (j + 1)))))
+  in
+  let src =
+    let q = queens ~opt:true 6 and plain = "solve minimize c1;\n" in
+    let n = String.length q - String.length plain in
+    assert (String.sub q n (String.length plain) = plain);
+    String.sub q 0 n
+    ^ Printf.sprintf
+        "solve :: int_search([%s],input_order,indomain_max,complete) minimize c1;\n" cells
+  in
+  let free ?(redescent = false) target =
+    {
+      Search.default_config with
+      Search.redescent;
+      Search.search = Search.Alternate;
+      Search.restarts = Restart.Luby 3;
+      Search.phase_saving = true;
+      Search.phase_target = target;
+      Search.cdcl = true;
+      (* without the incumbent's value choice, which would take over every value after
+         the first solution (D-0303) *)
+      Search.opt = Baguette_core.Guide.Off;
+    }
+  in
+  let saved = !Phase.rephase_interval in
+  Phase.rephase_interval := 2;
+  let base = solve_with dir "d0339_off" src (free Phase.Target_off) in
+  check
+    (Printf.sprintf "D-0339 free search, target phases off: %s, %s, %d restarts"
+       base.answer base.verdict base.restarts)
+    (contains base.verdict "VERIFIED" && base.restarts > 0);
+  let moved = ref 0 in
+  List.iter
+    (fun (name, target, redescent) ->
+      let r = solve_with dir ("d0339_" ^ name) src (free ~redescent target) in
+      if r.proof <> base.proof then incr moved;
+      check
+        (Printf.sprintf
+           "D-0339 %s: same answer (%s), VERIFIED, ids deleted, node identity" name
+           r.answer)
+        (r.answer = base.answer && contains r.verdict "VERIFIED" && r.live = 0
+       && r.consistent))
+    [
+      ("target", Phase.Target_only, false);
+      ("rephase", Phase.Rephase_only, false);
+      ("on", Phase.Target_rephase, false);
+      ("replay", Phase.Target_off, true);
+    ];
+  Phase.rephase_interval := saved;
+  check
+    (Printf.sprintf "D-0339: %d of the 4 settings write another proof than off (>= 2)"
+       !moved)
+    (!moved >= 2)
+
+(* D-0339 section 3: the re-descent replay's queue. A jump's undone decisions come out
+   oldest first, an open one as itself, a true or false one skipped; a restart's jump
+   adds nothing and a restart empties the queue; off never fills it. *)
+let test_replay_queue () =
+  check "D-0339: BAGUETTE_REDESCENT unset is off" (not (Phase.redescent_of_env ()));
+  let st =
+    Store.create ~names:[| "a"; "b"; "c" |]
+      ~domains:[| Domain.make 0 3; Domain.make 0 1; Domain.make 0 1 |]
+  in
+  let why =
+    Baguette_core.Reason.because ~concludes:None Baguette_core.Reason.none
+      (Baguette_core.Explanation.model_row 1)
+  in
+  ignore (Store.fix st (Var.of_int 1) 1 why);
+  (* b = 1: [b >= 1] is true, [b < 1] false, [a >= 2] and [c >= 1] open *)
+  let a2 = Lit.ge "a" 2 and b1 = Lit.ge "b" 1 and c1 = Lit.ge "c" 1 in
+  let ph = Phase.create ~redescent:true 3 in
+  Phase.note_jump ph [ b1; a2; Lit.negate b1; Lit.negate c1 ];
+  let first = Phase.next_replay ph st in
+  let second = Phase.next_replay ph st in
+  let third = Phase.next_replay ph st in
+  check
+    "D-0339 replay: a >= 2 (b >= 1 true, skipped), then c < 1 (b < 1 false, skipped), \
+     then none"
+    (first = Some (Var.of_int 0, a2)
+    && second = Some (Var.of_int 2, Lit.negate c1)
+    && third = None
+    && Phase.replay_counters ph = (2, 1, 1));
+  Phase.note_jump ph [ a2 ];
+  Phase.on_restart ph ~conflicts:5;
+  Phase.note_jump ph [ c1 ];
+  check "D-0339 replay: a restart empties the queue and its own jump adds nothing"
+    (Phase.next_replay ph st = None);
+  Phase.note_jump ph [ c1 ];
+  check "D-0339 replay: the next jump fills it again"
+    (Phase.next_replay ph st = Some (Var.of_int 2, c1));
+  let off = Phase.create 3 in
+  Phase.note_jump off [ a2 ];
+  check "D-0339 replay off: nothing is queued" (Phase.next_replay off st = None)
+
 (* The trail-reuse rule must actually keep a level somewhere, or the partial-restart lane
    above tested full restarts under another name. *)
 let test_reuse_keeps_levels () =
@@ -1881,6 +2065,9 @@ let () =
   test_activity_unit ();
   test_scope_switches ();
   test_scope_switches_search ();
+  test_target_phase ();
+  test_target_phase_search ();
+  test_replay_queue ();
   test_luby ();
   test_schedules ();
   test_of_string ();
