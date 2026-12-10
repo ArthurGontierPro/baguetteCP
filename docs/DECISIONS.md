@@ -47617,6 +47617,18 @@ the row's two arrays.
 What remains of the watch's cost is the CHOICE (section 2: up to 45 % of a run on mknap2-2 and triangular n14, where
 nearly every run chooses again). It changes which thresholds are watched, hence the search, and is not touched here.
 
+Checks on commit `3de40dbd` (dev build md5 `1f15a8c0`), fataepyc-06:
+- `dune runtest --root . --force -j 4` under `ulimit -v 4000000`: exit 0, 7 360 checks, peak RSS 180 MB; test_pb's
+  D-0342 check (the cells against the advisor) passes.
+- `BAGUETTE_PB_WAKE=keyed BAGUETTE_DEBUG=1` scripts/free_model_tests.sh: 318 passed, 0 failed (every proof verified,
+  every printed solution checked). `BAGUETTE_PB_WAKE=keyed` scripts/run_model_tests.sh: 318 passed, 0 failed (the
+  fixed search, restarts, the SAT proof, every proof verified, the no-proof runs identical). Before the campaign,
+  `BAGUETTE_PB_WAKE=watch BAGUETTE_DEBUG=1` free_model_tests.sh on main's binary: 318 passed.
+- `BAGUETTE_PB_WAKE=keyed BAGUETTE_DEBUG=1`, 900 s each, no proof: triangular n14 (6 613 nodes), nfc 18_3_5 (12 011
+  nodes, 20.0 M declined asks each checked), soccer (31 136 nodes, 4.0 M declined), mknap2-2 (2 438 nodes): no check
+  failed.
+- scripts/diff_lane.sh --tier all (the default search): 393 of 393 runs equal the reference.
+
 ### 5. Campaign c1k: the keyed watch as the wake of learned rows, and its rule, written before its runs
 
 Arm `K` = `BAGUETTE_PB_WAKE=keyed`, binary `main-K5` (release build of commit `3de40dbd`, md5 `15a5c9ed`), the 400
