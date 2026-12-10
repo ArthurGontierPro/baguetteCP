@@ -49332,3 +49332,126 @@ of trajectory on answers and incumbents. Its time is the one quantity where it l
    instances, 300 s, with and without proof, 80 runs at once on fataepyc-04. The seed perturbs the activity order's
    ties and the LNS neighbourhoods only. A different neutral perturbation (the engine's queue order, the value
    choice) could give a different floor, and this one is the floor of these two.
+
+## D-0347  [AUTONOME] M19-config-T6 continued: learned-clause minimisation (`BAGUETTE_MINIMISE=rec`) under the seeds of D-0345, the MEANS over four draws of each side compared on the 400 held-out instances, with and without proof. The rule is written before the runs
+
+**Status**: sections 1 to 3 written and committed before any run of the campaign `recseed` (agent-recseed, branch
+`wave189-recseed`, 2026-12-10). Sections 4 and 5 follow the runs.
+
+### 1. Context
+
+D-0343 measured `BAGUETTE_MINIMISE=rec` (MiniSat's recursive minimisation of the 1UIP clause, D-0241) on the CDCL loop,
+the free search's default since D-0330, against the default `off`. Without proof it gained (net +3, incumbent share
+0.596, time 0.877 [0.760, 1.014]). With proof it lost (net -4, share 0.580, time 0.871 [0.753, 1.019]), and seven of its
+twelve losses with proof were the trajectory-fragile puzzles that every change of the search path loses. D-0345 then
+built `BAGUETTE_SEED` (a seeded last tie-break of the activity order and a seeded LNS generator, byte-identical unset)
+and measured with it what a change of trajectory alone does on this set. Three seeds against one run of the default move
+the net by up to 7 answers and the share up to 0.576, in both modes. Under that floor `rec` fails in both modes, because
+its share (0.58 to 0.60) and its net (+3, -4) are what a seed alone reaches. Its time is the one quantity outside every
+seed (0.877 and 0.871 against the seeds' 0.938 to 1.024), and both intervals still contain 1.
+
+D-0345 section 6 item 1 says why that floor is wide. Each arm is one draw against one draw, so the luck of one run of
+`L` and one run of X both enter every comparison. Its cure is to run the candidate under the same seeds and compare
+means over draws. That divides the trajectory noise of each side by about the square root of the number of draws.
+This record does that for `rec`, the candidate D-0345 names first.
+
+### 2. The campaign and the arms
+
+**Campaign `recseed`**, directory `/scratch/arthur/cdcl/recseed04/camp` on fataepyc-04 (idle at 20:54 UTC, load 0.03,
+no process of arthur's, `/scratch` 1 % used). One binary for every arm, the release build (`dune build --root .
+--profile release --build-dir _build_release bin/main.exe`) of main `f183b4b9` (the claim commit on top of D-0345's
+merge, so it carries D-0344's merge too), md5 `f71cf4da` (`f71cf4da1c07a34b99bee3e789f7e77e`). The 400 instances of
+`bench/tuning/heldout.lst`, the flattened files of `/scratch/arthur/cdcl/fzn/heldout` on fataepyc-06, checked by md5
+on arrival. 300 s, both modes (`--no-proof`, and `--proof` with veripb 3.0.2 `d5644ca4` on every complete answer,
+3 600 s, `MemoryMax=64G`), `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, at most 80 jobs of
+mine at once on cores 0-95, launches paused while arthur's `main` and `veripb` processes on the node reach 92 and while
+other processes use 4 cores or more. The tools are D-0345's: `mkjobs.py`, the scheduler `bench/tuning/pb/dflt2_sched.sh`,
+`seed_job.sh` (which writes the job's PID and execs `nogoods_job.sh`), `seed_start.sh` (the scheduler's PID), and two
+copies with this campaign's directory, `recseed_launch04.sh` and `recseed_sync.sh`. The analysis is `recseed_rule.py`,
+which reads the runs through `analyse.py`'s `load_run` and `arms_compare` and `seed_rule.py`'s `compare`, as D-0345
+did. Proofs are deleted once checked (a rejected one is kept and stops the campaign). The run files are copied to
+`/cluster/arthur/baguette-results/recseed/`. A smoke on fataepyc-06 before the launch (pillars-and-planks p-d2, 40 s
+with proof, `L` and `rec` with seed 1): both exit 0, the conflicts and the learned widths differ, both proofs VERIFIED.
+
+**Arms**, 5 arms of 800 runs, 4 000 runs.
+- The X side: `M` (`BAGUETTE_MINIMISE=rec`), `MS1`, `MS2`, `MS3` (`rec` and `BAGUETTE_SEED=1`, `2`, `3`).
+- The L side: `L` (no switch, the default) run again in this campaign as its control, and `S1`, `S2`, `S3`
+  (`BAGUETTE_SEED=1`, `2`, `3`) REUSED from D-0345 (`/cluster/arthur/baguette-results/seed/out`, binary `60f4e690`).
+
+**Why the seed arms may be reused**, the two checks of the brief. First, the default search of this binary is
+byte-identical to D-0345's. D-0345's binary passed the differential lane against the reference recorded at
+`19924d3c`, and this worktree's debug build of `f183b4b9` (md5 `51afc344`) passes it against the same reference,
+393 of 393 runs equal (stdout, counters, proof hashes, `scripts/diff_lane.sh --tier all -j 16`, 104 s). The code that
+changed between them is D-0344's merge (`pb_analysis.ml`, `prop/pb.ml`, `propagator.ml`, `search.ml`), whose own record
+found the default byte-identical (393 of 393). Since the lane unsets every `BAGUETTE_*`, a seeded run of either binary
+takes the same decisions only if the seed's code is untouched too, and it is (`activity.ml` and `guide.ml` did not
+change since `811f6d50`). Second, after the campaign, this campaign's `L` is compared with D-0345's `L`. If the net is
+within D-0345's timing floor (|net| <= 1) and the share too (|share - 0.5| <= 0.055 without proof, 0.063 with), the two
+campaigns are one context and S1 to S3 are reused. If not (D-0344 made a node cheaper, so the same decisions run faster,
+or the load differs), `S1`, `S2` and `S3` are run again in this campaign on the same binary (2 400 runs) and the rule
+reads those. Section 4 says which.
+
+### 3. The rule on means, written before the runs
+
+**The statistics**, in one mode, over the 400 instances, with the X side x in {M, MS1, MS2, MS3} and the L side l in
+{L, S1, S2, S3}.
+- net_bar = the mean number of complete answers (VERIFIED with proof) of the X side minus that of the L side. It is
+  also the mean of the 16 cross nets x against l, and the mean of the four paired nets (M vs L, MSk vs Sk), because a
+  net is a difference of counts. So pairing changes nothing for the net.
+- share_bar = the mean over the 16 cross pairs (x, l) of share(x vs l), each pair's share D-0339's (the unfinished
+  optimisation instances where one has a solution, a tie a half). The cross form is chosen over the four paired shares
+  because a seed does not make the two trajectories alike (rec changes the learned clauses from the first conflict on,
+  and D-0345 measured a seed moving the conflict count on 80 % of instances), so the pairs MSk and Sk share nothing
+  the 16 pairs do not, and 16 pairs average the pair-level noise of the share (the part that is neither side's draw)
+  four times further than 4.
+- time_bar = the geometric mean of time(x) / time(l) over every cross pair and every instance both complete, with a
+  95 % bootstrap interval that resamples instances, each with all its ratios (the 16 ratios of one instance are not
+  independent).
+- stops_bar = the mean stops (exit 5 or 137) of the X side minus the L side's; rejected = the X side's rejected proofs.
+
+**The floor.** D-0345's floor (nb_T = 7, m_T = 0.121 without proof and 0.126 with, stop floor 0) is the largest of three
+single-draw comparisons, a level a neutral change reaches about one time in four. A single-draw net X - L has the
+variance 2 sigma^2 of two draws, and a mean of four draws against a mean of four has 2 sigma^2 / 4, so the same
+quantile of the noise is half as far. Hence nb_M = nb_T / 2 = 3.5 and m_M = (m_T - 0.05) / 2 + 0.05 (the 0.05 is
+D-0339's fixed margin, kept whole), 0.086 without proof and 0.088 with. Then an estimate from D-0345's own draws,
+computed before the runs with `recseed_rule.py --null`. D-0345's four draws of the default (L, S1, S2, S3) split two
+against two in three ways, and each split's mean net and cross share, scaled by 1/sqrt(2) to four against four:
+- without proof: nets -1.50, +1.50, +5.50, so 1.06, 1.06, 3.89 scaled; shares 0.500, 0.449, 0.482, so |share - 0.5| at
+  most 0.036 scaled. The completions per draw are 127, 120, 123, 127, a standard deviation of 3.40, so a four-against-four
+  net has a standard deviation of about 2.41;
+- with proof: nets -2.50, +2.50, +4.50, so 1.77, 1.77, 3.18; |share - 0.5| at most 0.031 scaled; completions 105, 98,
+  103, 105, standard deviation 3.30, about 2.34 for the four-against-four net.
+The floor is the larger of the two estimates.
+
+| | nb_M | m_M | stop floor sf_M |
+|---|---|---|---|
+| without proof | 3.89 (the splits; nb_T / 2 = 3.50) | 0.086 | 0.25 |
+| with proof | 3.50 (nb_T / 2; the splits 3.18) | 0.088 | 0.25 |
+
+nb_M is about 1.5 standard deviations of a neutral four-against-four net in both modes. The stop floor is
+max(sf_T / 2, 0.25), that is one stop more in one of the four draws (D-0345's stops were the same four heap refusals
+in every arm, so its floor of 0 would refuse a single new kill in one draw).
+
+**The rule.** In a mode, `rec` BEATS `L` iff
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of the X side is rejected.
+
+`rec` becomes the default iff it beats `L` in both modes. Then `Learn.default_minimisation` (read from
+`BAGUETTE_MINIMISE` in `lib/core/learn.ml`) goes from `off` to `rec` in its own commit, and the differential lane is
+re-recorded (`scripts/diff_lane.sh --tier all -j 16 --update`, `scripts/README.md`) in a second commit. Reverting is
+those two commits. Otherwise the default stays `off`. A rejected proof is a bug, reported, and decides nothing until
+fixed.
+
+**Reported beside, deciding nothing**: each arm against `L` and the four paired comparisons (M vs L, MSk vs Sk) in
+D-0345's table form; D-0345's single-draw rule on `M` vs `L`, which this campaign's `M` and `L` reproduce or not
+(D-0343 measured +3 / -4); the instances whose completions differ between the sides (out of four) by family; the
+learned width histogram (`stats: width`) as the check that `rec` acts.
+
+**The contexts.** The free search's CDCL loop of main `f183b4b9` (lns3 with the walk, Luby restarts, phase saving,
+retention `tiered`, minimisation `off`, every conflict analysed by the PB analysis with its clause), release binary
+`f71cf4da` for X and `L`, `60f4e690` for the reused seed arms (the same default search, section 2), the 400 held-out
+instances, 300 s, with and without proof, 80 runs at once on fataepyc-04. The seed perturbs the activity order's ties
+and the LNS neighbourhoods only. The floor assumes `rec`'s trajectory noise is the default's (the same seeds act on
+the same tie-break), which the four X draws' own spread of completions is reported against.
