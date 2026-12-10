@@ -212,6 +212,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   instructions per conflict, 5 checker timeouts with proof. Not the default. Merged 3bcbe21a, gate 205 running (the
   first wait loop read setsid's parent PID; gate205.pid now holds the script's). Launched agent-pbcost2 (D-0344,
   wave186-pbcost2, fataepyc-07 then 06): the cost per conflict, the checker time, then P again as the default.
+- 2026-12-10 16:45 agent-pbcost2's Bash call hung 24 min on setsid'ed perf children (all 7 runs exit 255, perf -m too
+  large): TaskStop, resumed with the cause. agent-nogoods done (D-0343): no arm passes, tiered and off stay; rec +3 / -4
+  (floor 1 / 2), 7 of its 12 proof losses the trajectory-fragile puzzles. Merged db88aac3, gate 206 running. Decided
+  [D-0345, agent-seed, wave187-seed, fataepyc-04]: BAGUETTE_SEED (seeded tie-break of the activity order and the guide's
+  LNS), seeds 1 to 3 on the held-out set as the trajectory floor, the proposed rule, then D-0343's arms re-read.
 
 ## Reserved numbers
 

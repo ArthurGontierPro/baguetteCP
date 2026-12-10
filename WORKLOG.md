@@ -1072,7 +1072,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 16 h 10)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 17 h 00)
 
 Ce qui est fait.
 
@@ -1211,10 +1211,20 @@ Ce qui reste.
   tournent le plus. La surveillance par groupe, et une version intégrée au moteur qui fait exactement la même recherche,
   les font tourner 3 à 120 fois moins souvent, mais perdent 5 réponses sans preuve et 2 ou 3 avec sur les 400 instances
   mises de côté. Elles restent derrière leur réglage.
-- La durée de vie et la minimisation des nogoods (record D-0343, en cours depuis le 2026-12-10 sur fataepyc-04). Ces deux
-  défauts avaient été choisis sur l'ancienne recherche. Sur soccer, la base efface 37 676 des 44 587 nogoods appris,
-  et en les gardant tous la solution arrive en 24 s au lieu de rien en 300 s. La minimisation retrouve l'optimum de
-  test-scheduling en 73 s. La mesure sur les 400 instances tourne.
+- La durée de vie et la minimisation des nogoods (record D-0343, fusionné le 2026-12-10). Ces deux défauts avaient été
+  choisis sur l'ancienne recherche. Sur soccer, la base efface 37 676 des 44 587 nogoods appris, et en les gardant tous
+  la solution arrive en 23 s au lieu de rien en 300 s. Mais sur les 400 instances, tout garder perd 10 réponses sans
+  preuve, parce que chaque conflit coûte 24 % de propagation en plus. La minimisation gagne sans preuve (3 réponses
+  nettes, de meilleures solutions sur 60 % des optimisations non finies, 12 % plus rapide) et manque la règle avec
+  preuve de deux réponses (4 nettes perdues). Les deux défauts restent donc. Sur ces 4 réponses, 7 des 12 pertes sont
+  des casse-tête (costas, pentominoes, seat-moving, mapping) que perd tout changement du chemin de la recherche.
+- Ce constat touche la règle elle-même (record D-0345, en cours depuis le 2026-12-10 au soir). Le bruit de mesure de la
+  règle vient d'une seconde exécution du réglage par défaut, et la recherche est déterministe. Il ne mesure donc que le
+  bruit de chronométrage, et tout changement qui modifie le chemin de la recherche paie d'abord ces casse-tête. J'ai
+  décidé de mesurer ce bruit de chemin. Un agent ajoute une graine qui change seulement l'ordre entre variables à
+  égalité (sans graine, tout reste identique octet pour octet), mesure trois graines sur les 400 instances, propose la
+  règle avec ce bruit, et relit le résultat de la minimisation avec elle, en disant clairement que la règle a changé
+  après ce résultat.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
