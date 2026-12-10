@@ -48383,3 +48383,250 @@ items 1 and 3), the qr72 codes first.
    check `P`'s proof within the hour where `L`'s checks in minutes. Which lines take the time (the rows' `pol`
    derivations, the `ia` restatements, or the reason clauses written at each conflict) is not measured.
 6. **`rowclause` as the form** (section 4b): a next campaign of the single PB analysis takes `PR`.
+## D-0343  [AUTONOME] M19-config-T6 continued: learned-clause retention (`tiered`) and minimisation (`off`), both chosen under `dfs`, measured again on the CDCL loop, on the 400 held-out instances with and without proof. The rule is written before the runs
+
+**Status**: DECIDED (agent-nogoods, branch `wave185-nogoods`, 2026-12-10, measurement only, no `lib/` or `bin/`
+change): **both defaults stay** (`tiered`, `off`). No candidate beats `L` in both modes by the rule of section 3,
+written and committed before the runs. `rec` beats `L` without proof (net +3, share 0.596) and fails with proof on the
+net alone (-4 against a floor of -2, share 0.580). `keep_all` loses in both modes. Sections 1 to 3 were committed
+before any run of the campaign, sections 4 and 5 after it.
+
+### 1. Context: two defaults chosen under a search that is no longer the default
+
+Since D-0330 the free search runs the CDCL loop. After a conflict it jumps back to the learned clause's asserting
+level, and the learned clauses steer the re-descent. Before, `dfs` went back one level (D-0219). Two defaults decide
+which nogoods the loop keeps and how strong they are, and neither was measured on it.
+
+- **Retention `tiered`** (`Retention.default`: three LBD tiers on Glucose's schedule, D-0139's parameters `core<=2,
+  mid<=6, first=2000, inc=300, mid_every=10000`). D-0226 section 5 chose it against `keep_all`. Where that was
+  measured: D-0226's branch binary with D-0221's driver and sets (the tuning set at 300 s and 42 heap-refusal cases at
+  1 200 s), WITH proof, under the FIXED search (the annotation's order and `dfs`, the default configuration then; the
+  free search became the default with D-0261). Verified answers went from 20 to 25 on the tuning set, which D-0226
+  itself read as inside the spread of its guard arms (21 to 22), so "not worse, and lighter". The argument was
+  memory: the peak RSS of a run that times out fell to 0.67 times `keep_all`'s.
+- **Minimisation `off`** (`Learn.default_minimisation`). D-0241 built `root`, `local` and `rec` (MiniSat's recursive
+  minimisation over order literals) and kept `off`. Measured on the tuning set at 300 s under the fixed search (before
+  D-0261), `rec` cut the learned width by 27 % and gained 3 complete answers, with a score 0.010 to 0.015 below `off`
+  (noise 0.03). D-0301 measured `rec` again on the 400 held-out instances (release binary `cdb9129b` of main
+  `87cf2574`, 2026-12-01, fataepyc-06, 40 runs at once) under the FREE search with `dfs` (restarts, phase saving,
+  activity, lns3, before D-0330's loop). It found net +4 without proof and +3 with proof (floors 0 and 1), share 0.509
+  and 0.473, time ratio 0.979 [0.813, 1.175] and 0.931 [0.814, 1.081]. It failed D-0301's rule on the time point
+  alone, which asked for a ratio below 0.97 with an interval ending below 1.
+
+Why both are stale. Under `dfs` a learned clause barely steered the search (CLAUDE.md, "A number holds in the context
+it was measured in", first case), so whether it was kept or shortened moved little. On the loop the learned clause
+decides how far the search jumps, and a clause that is deleted leaves the re-descent free to enter its region again. A
+minimised clause has fewer literals, so its asserting level is lower or equal and the jump is at least as long. None of
+the three measurements above was taken under the loop.
+
+### 2. The pilot (motivating instances, not evidence for a default)
+
+The orchestrator ran it on 2026-12-10, one run each, with binary `/scratch/arthur/gap/runs/base-49340803/bin/main.exe`
+(md5 `b9fbad78`), 300 s, no proof, on fataepyc-06 at load about 40 (outputs `/scratch/arthur/nogood-test/out`, script
+`run.sh` there; the default and `--no-cdcl` of the same binary in `/scratch/arthur/bisect-gap/out`). The instances
+are the seven losses of the gap ledger (bench/gap/LEDGER.md, "Baseline on the CDCL loop") that `--no-cdcl` recovers.
+They were chosen because the loop loses them, so a gain on them says nothing about the 400.
+
+| instance | default (loop, `tiered`, `off`) | `keep_all` | `rec` | both | `--no-cdcl` |
+|---|---|---|---|---|---|
+| soccer-computational xIGData_24_16_14_2 | no solution in 300 s, 37 676 of 44 587 learned constraints evicted | solution at 24 s | solution at 96 s | solution at 245 s | solution at 8 s |
+| test-scheduling t50m20r10-17 | 19 solutions, no optimum (2 647 evicted) | as the default | optimum proved at 73 s | optimum proved at 73 s | optimum at 15 s |
+| network_50_cstr MODEL2204150001 | 1 solution (1 641 evicted) | 1 solution | optimum proved at 298.7 s | 4 solutions, no proof of optimality | optimum at 162 s |
+| mario t_hard 1 and 2 | 28 conflicts in 300 s | 25 to 26 | 27 to 30 | 24 to 27 | optimum at 254 s and 123 s |
+| skill-allocation 1m_2 | 2 solutions | 2 | 2 | 2 | optimum at 26 s |
+| is_vWQp9idqMs | 26 solutions | 26 | 26 | 26 | optimum at 275 s |
+
+Mario's two instances run 24 to 30 conflicts in 300 s in every arm, so they are not a question of nogoods (D-0339
+section 1, the cost of the re-descent). Skill-allocation and is_vWQp9idqMs do not move.
+
+### 3. The campaign and its rule, written before the runs
+
+**Campaign `nogoods`**, directory `/scratch/arthur/cdcl/nogoods04/camp` on fataepyc-04 (idle at 12:45 local time,
+load 0.08, no process of arthur's; fataepyc-06 and fataepyc-07 carry agent-pbwake2's and agent-pbclause's
+campaigns). One binary for every arm: the release build (`dune build --root . --profile release --build-dir
+_build_release bin/main.exe`) of `acc25e8e` (main `e07a8133` plus the claim commit, no code change), md5 `461aa934`
+(`461aa9344606019e6a5ea1d91d4882ec`). The 400 instances of `bench/tuning/heldout.lst`, D-0315's flattened files,
+copied from fataepyc-06's `/scratch/arthur/cdcl/fzn/heldout` and checked by md5 on arrival. 300 s, both modes
+(`--no-proof`, and `--proof` with veripb 3.0.2 `d5644ca4` on every complete answer, 3 600 s, `MemoryMax=64G`),
+`--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, perf stat for the instructions. Tools in
+`bench/tuning/cdcl/`: `mkjobs.py` (each instance's ten runs adjacent, the arm order rotated, the mode order
+alternated), D-0323's scheduler (`bench/tuning/pb/dflt2_sched.sh`, whose OTHERCPU check makes the campaign wait while
+another experiment uses 4 cores or more of the node), `nogoods_job.sh` (`job.sh` that also keeps the `stats:
+retention` line and the learned width histogram `stats: width`), `nogoods_launch04.sh`. A smoke on fataepyc-04 before
+the launch (soccer 20 s without proof, pillars-and-planks p-d2 60 s with proof, each arm): every setting accepted, exit
+0, the counters differ from `L`'s in every arm, the four proofs VERIFIED. At most 80 jobs of mine at once (a job is the solver
+run, then its check), on cores 0-95 (one thread of each physical core), launches paused while arthur's `main` and
+`veripb` processes on the node reach 92.
+
+**Arms.** `L`: no switch, today's default (the loop, `tiered`, `off`). `Lb`: `L` again, the noise. `K`:
+`BAGUETTE_RETENTION=keep_all`. `M`: `BAGUETTE_MINIMISE=rec`. `KM`: both.
+
+**The rule** is D-0339 section 4's, as written there. The brief names it "D-0338's rule, its section 4 'The held-out
+campaign and its rule'". That title is D-0339's section 4 (D-0338's rule, in its section 3, compares one arm `P` with
+codes instances as guards), and the output the brief points at (`/cluster/arthur/baguette-results/target-tg1/`) is
+D-0339's campaign. Definitions, in one mode, for an arm X against `L` over the 400 instances. net(X) is the number of
+complete answers X has and `L` lacks minus the converse (answers verified by veripb in the proof mode). share(X) is the
+share of the optimisation instances neither completes, where one of them has a solution, on which X's best objective
+at the stop is better, a tie counting a half. time(X) is the geometric mean of X's time over `L`'s where both
+complete, with a 95 % bootstrap interval. The noise: nb = max(|net(Lb)|, 1), m = |share(Lb) - 0.5| + 0.05, and the
+stop floor |stops(Lb) - stops(L)| (a stop is exit 5, the heap budget, or 137).
+
+X BEATS `L` in a mode iff
+- (a) share(X) >= 0.5 + m and net(X) >= -nb, or (a') net(X) > nb and share(X) >= 0.5 - m;
+- (c) the interval of time(X) does not lie entirely above 1;
+- (d) X's stops exceed `L`'s by at most the stop floor;
+- (e) no proof of X is rejected.
+
+The candidates are `K`, `M` and `KM`. One becomes the default iff it beats `L` in both modes. When several do, the
+larger net in the proof mode wins, then the larger share in the proof mode. `KM` changes both defaults, `K` the
+retention alone, `M` the minimisation alone. Every complete answer the chosen arm loses against `L` is listed. A
+rejected proof is a bug, reported, and decides nothing until fixed.
+
+`analyse.py` prints the quantities this rule reads (net, share, the time interval, the stops, the rejections) and also
+verdict lines (i) to (v), which are the older rule of D-0328 (its docstring). Those lines decide nothing here. A new
+script, `nogoods_rule.py`, reads the same runs through `analyse.py`'s own `load_run` and `arms_compare` and states
+D-0339's conditions arm by arm.
+
+**Reported beside, deciding nothing.** The stops split into heap refusals (exit 5) and kills (137); the peak RSS of
+the runs that time out in both X and `L`; with proof, the checker's time on the instances both verify, the checks that
+time out at 3 600 s, and the `.pbp` size (`keep_all` writes fewer deletions, so the checker's database grows); the
+evictions and the literals minimisation removed. Then the seven pilot instances of section 2 on the campaign binary,
+the five arms, no proof, one run each, as a side table that is not part of the rule (its runs go first in the job
+list, under ids that cannot collide with the 400's).
+
+**A `tiered:` arm with a larger budget**, only if `K` beats `L` without proof and fails with proof or on (d). Its
+parameters and the reason for them are written here before its runs. It runs on the same binary and node and is judged
+by the same rule against the same `L` and `Lb` runs. Its runs would be taken after the others, so the load differs
+from theirs, and the record says so beside its verdict.
+
+**What a decision changes, and how to revert it.** `bin/main.ml` and `lib/core/learn.ml` are claimed by
+agent-pbclause (D-0341), so this branch does not edit them. A winning arm's change is written here as one line and
+filed under `## Cross-session requests`, and the orchestrator applies it in its own commit after D-0341 merges.
+Reverting is that commit. The switches stay. When no arm passes, nothing changes.
+
+### 4. Results and decision (campaign `nogoods`, 4 035 of 4 035 runs, binary md5 `461aa934`)
+
+Run on fataepyc-04 from 12:53 to 16:36 UTC on 2026-12-10, 78 to 80 jobs at once, load 70 to 80, no other experiment on
+the node (the scheduler's count of other processes stayed below its threshold, so it never paused). Every complete
+answer's proof went to veripb and **none was rejected**. The tables are `nogoods_rule.py`'s
+(`/cluster/arthur/baguette-results/nogoods/rule.txt`) and `analyse.py`'s (`analysis.txt` there), and the runs
+themselves are in `out/` there, proofs deleted once checked. The two scripts count the same answers.
+
+Without proof (400 instances):
+
+| arm | complete | gained / lost vs `L` | net | unfinished: better / worse / equal (share) | time where both complete [95 %] | stops |
+|---|---|---|---|---|---|---|
+| `L` (default) | 126 | | | | 1 | 4 |
+| `Lb` (again: the noise) | 127 | +2 / -1 | +1 | 11 / 8 / 192 (0.507) | 1.008 [0.994, 1.021] | 4 |
+| `K` (`keep_all`) | 116 | +2 / -12 | -10 | 38 / 67 / 110 (0.433) | 1.066 [0.982, 1.169] | 4 |
+| `M` (`rec`) | 129 | +14 / -11 | +3 | 81 / 41 / 86 (0.596) | 0.877 [0.760, 1.014] | 4 |
+| `KM` (both) | 117 | +8 / -17 | -9 | 80 / 50 / 83 (0.570) | 0.893 [0.771, 1.040] | 4 |
+
+With proof (complete and verified, 400 instances):
+
+| arm | verified | gained / lost vs `L` | net | unfinished: better / worse / equal (share) | time where both complete [95 %] | stops | checks over 3 600 s |
+|---|---|---|---|---|---|---|---|
+| `L` | 104 | | | | 1 | 4 | 1 |
+| `Lb` | 106 | +2 / -0 | +2 | 7 / 12 / 203 (0.489) | 0.996 [0.982, 1.010] | 4 | 2 |
+| `K` | 103 | +5 / -6 | -1 | 37 / 43 / 140 (0.486) | 1.035 [0.972, 1.097] | 4 | 1 |
+| `M` | 100 | +8 / -12 | -4 | 88 / 52 / 85 (0.580) | 0.871 [0.753, 1.019] | 4 | 1 |
+| `KM` | 99 | +6 / -11 | -5 | 81 / 52 / 90 (0.565) | 0.869 [0.749, 1.018] | 4 | 1 |
+
+**The rule of section 3.** Without proof nb = 1, m = 0.057 (share 0.557 for (a), 0.443 for (a')), stop floor 0. With
+proof nb = 2, m = 0.061 (0.561 and 0.439), stop floor 0. (c), (d) and (e) hold for every arm in both modes: every time
+interval contains 1, every arm has `L`'s 4 stops, no proof was rejected.
+- `K`: net -10 and share 0.433 without proof, net -1 and share 0.486 with. Neither (a) nor (a') in either mode.
+  **Does not beat `L`.**
+- `M`: without proof net +3 >= -1 with share 0.596 >= 0.557, so (a) holds, and (a') too. **Beats `L` without proof.**
+  With proof share 0.580 >= 0.561 but net -4 < -2, so (a) fails, and (a') needs net > 2. **Does not beat `L` with
+  proof**, by two answers.
+- `KM`: net -9 without proof, -5 with. **Does not beat `L`.**
+
+**No candidate beats `L` in both modes, so both defaults stay**: retention `tiered`, minimisation `off`. Nothing to
+apply and nothing to revert, and the switches stay as they are. `analyse.py`'s own verdict lines (D-0328's rule, which
+decides nothing here) say the same, with `M` passing without proof and failing with proof on its net.
+
+The `tiered:` arm of section 3 was not run, because its condition (`K` beats `L` without proof) does not hold. `K`
+loses without proof by 10 answers and on the incumbents.
+
+**Beside the rule (deciding nothing).**
+
+| | `L` | `Lb` | `K` | `M` | `KM` |
+|---|---|---|---|---|---|
+| stops (all exit 5, the 8 GiB heap budget), both modes | 4 | 4 | 4 | 4 | 4 |
+| peak RSS of the runs that time out in both, median MB without / with proof | 734 / 895 | 742 / 899 | 1 241 / 1 182 | 603 / 732 | 896 / 927 |
+| the same, median ratio to `L` without / with proof | 1 | 1.00 / 1.00 | 1.39 / 1.19 | 0.89 / 0.90 | 1.08 / 1.05 |
+| learned constraints added, all 400 instances, without proof (millions) | 11.7 | 11.7 | 8.3 | 11.5 | 8.3 |
+| of which evicted | 8.9 | 8.9 | 0 | 8.6 | 0 |
+| conflicts, median ratio to `L` (instances with 50 or more), without / with proof | 1 | 1.00 / 1.00 | 0.93 / 0.99 | 0.97 / 0.98 | 0.85 / 0.92 |
+| propagator runs per conflict, median, without proof | 4 810 | 4 810 | 5 944 | 4 715 | 5 546 |
+| checker time where both verify, seconds summed, arm / `L` (instances) | 14 530 (104) | 14 574 / 14 530 (104) | 13 406 / 13 150 (98) | 12 780 / 13 021 (92) | 13 735 / 13 226 (93) |
+| checker time ratio to `L`, geometric mean | 1 | 1.00 | 1.02 | 0.95 | 0.97 |
+| `.pbp` written over the 400 runs with proof, GB | 1 098 | 1 098 | 1 023 | 1 122 | 1 056 |
+| `.pbp` median ratio to `L`, runs that time out in both | 1 | 1.00 | 0.97 | 1.00 | 0.94 |
+
+The four stops are the same four instances in every arm and mode (arithmetic-target 4108 and 6872, ihtc-2024-marte
+i14, warehouse wlp22), so they are not a question of nogoods. `keep_all` adds no stop in 300 s, though the runs that
+time out hold 1.2 to 1.4 times `L`'s memory. With proof, `keep_all` neither slows the checker (1.02) nor grows the
+proofs, because it runs fewer conflicts in the same time: each conflict wakes the larger database (propagator runs
+per conflict +24 % without proof) and the proof has fewer lines to delete. The check that exceeds 3 600 s is
+is_BnMUR3YMRk in every arm (and cyclic-rcpsp hard_2 once in `Lb`). The learned-width histogram of `--stats` caps at 16
+literals, and most learned clauses are wider, so its mean moves only 3 % under `rec` (0.97). It is no measure of
+`rec`'s cut, which D-0241 measured at 27 % with its own counter.
+
+**Where `M`'s answers move.** Without proof, `M` loses 11 answers that `L` finds early (seat-moving sm-20-20-00 at
+10 s and sm-20-20-02 at 21 s, costas-array 16 at 27 s, solbat sb_13_13_5_3 at 27 s, sdn-chain d10n780-7 at 58 s,
+mapping mesh3x3_mp3_2 at 76 s, l2p l2p13, black-hole 16, mapping mesh2x2_mpeg, sudoku fixed p20, pattern-set-mining
+hypothyroid-k1 at 204 s). It gains 14 that it completes late (solbat sb_13_13_5_1 at 51 s, network_50_cstr 2204190004,
+depot-placement ulysses22_5, l2p l2p2, cargo challenge10, community-detection Strike.s2.k8, hrc exp2-1-4795,
+project-planning 16_7, harmony ode, kidney-exchange 3_20_0.40_3, grid-colouring 10_10, fillomino 7x7_0, cyclic-rcpsp
+medium_3, rcpsp-wet j30_43_10 at 294 s). With proof it loses 12 (sdn-chain d26n600-5 and d10n780-7, seat-moving
+sm-20-20-00 and -02, solbat sb_13_13_5_3, costas-array 16, pentominoes-int 07 and 04, pentominoes 07, mapping
+mesh3x3_mp3_2 and mesh2x2_mpeg, perfect_square 57) and gains 8 (rotating-workforce Example1242, cyclic-rcpsp hard_2,
+mondoku 12-12-8, solbat sb_13_13_5_1, p1f-pjs 10, community-detection Strike.s2.k8, l2p l2p2, depot-placement
+ulysses22_5). Seven of the 12 losses with proof (costas-array 16, pentominoes 07, pentominoes-int 07, seat-moving both,
+mapping both) are on D-0339 section 5's list of satisfaction puzzles that any perturbation of the search loses (target
+phases and the replay lost them too, D-0336's trail saving as well), while `Lb`, which replays the same search, loses
+none of them. So the floor this rule uses measures the noise of timing and not the noise of a changed trajectory, and a
+net on this set charges any change of the search with those puzzles first. This explains part of `M`'s proof-mode
+loss and does not change the verdict, which the rule written before the runs gives.
+
+**The pilot's seven instances on the campaign binary** (no proof, one run per arm, not part of the rule).
+
+| instance | `L` | `Lb` | `K` | `M` | `KM` |
+|---|---|---|---|---|---|
+| soccer-computational xIGData_24_16_14_2 | no solution, 39 149 conflicts, 37 676 evicted | no solution | solution at 23 s (9 020 conflicts) | solution at 97 s | solution at 221 s |
+| test-scheduling t50m20r10-17 | best 4516 at the stop | best 4516 | best 4516 | optimum 4488 proved at 70 s (629 conflicts) | optimum 4488 at 70 s |
+| network_50_cstr MODEL2204150001 | best 3 | best 3 | best 3 | optimum 3 proved at 291 s | best 3 |
+| mario t_hard 1 and 2 | no solution, 29 conflicts | the same | the same | the same | the same |
+| skill-allocation 1m_2 | best 3 | best 3 | best 3 | best 3 | best 3 |
+| is_vWQp9idqMs | best 79360 | best 79360 | best 79360 | best 79360 | best 79360 |
+
+The orchestrator's pilot is reproduced on the campaign binary and on another node, with the same outcome in every
+cell and the times within 10 %. Its three gains (soccer
+under `keep_all`, test-scheduling and network under `rec`) are real and repeatable, and the 400 held-out instances do
+not follow them. `keep_all`'s 23 s on soccer is the exception, because on the held-out set it loses 12 answers and gains 2.
+
+### 5. What is left
+
+1. **Learned PB rows under `BAGUETTE_PB_ONLY` (D-0338, D-0341).** There, retention also decides the life of the
+   learned PB rows, which are the only learned constraints and whose propagation is the per-conflict cost (D-0339
+   section 1, D-0342). This campaign measured retention and minimisation on the loop that learns clauses, today's
+   default. If the single PB analysis becomes the default, both questions must be measured again under it, and
+   minimisation then acts only through the clause case of D-0341 (the analysis's row at least the 1UIP clause, which
+   `rec` makes shorter). Under `rec` the conflicts whose learned PB row asserts strictly below the clause's level (a
+   longer jump than the clause's) fall from 24 122 to 3 845 without proof (`analyse.py`'s last column), because the
+   minimised clause already jumps that far.
+2. **`rec` with proof.** It passes without proof and misses by two answers with proof, with a share of 0.580 and a
+   time ratio of 0.87 in both modes whose intervals contain 1. Its losses are concentrated on the puzzles any change of
+   trajectory loses. The open method question is D-0339's. A floor arm that perturbs the trajectory (for example the
+   tie-break of the variable order under a seed, which baguette does not have today) would measure that noise, and a
+   rule using it would have to be written before its runs. This record does not change its rule after the fact.
+3. **`keep_all` is not the cure for soccer.** The pilot's motivating instance gains from keeping every clause (D-0339
+   section 1 measured soccer's conflict cost in Pb's checks). On the held-out set the larger database costs 24 % more
+   propagator runs per conflict and 10 answers. A retention that keeps soccer's clauses without that cost (a larger
+   `tiered` budget, or LBD measured on the loop's levels) would be a new arm with its own rule, not run here.
+4. **The contexts.** The numbers of section 4 hold for the free search's CDCL loop of main `e07a8133` (lns3 with the
+   walk, Luby restarts, phase saving, `tiered`, `off`), release binary `461aa934`, the 400 held-out instances, 300 s,
+   with and without proof, 80 runs at once on fataepyc-04. They replace D-0226's and D-0301's numbers as the basis of
+   both defaults, and they hold until one of those defaults changes again.
