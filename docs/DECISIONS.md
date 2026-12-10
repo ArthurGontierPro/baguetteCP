@@ -47538,6 +47538,7 @@ incomparable with.
 | perfect_square 195 | ladder | 1 595 | 997 | 262 | 278 | 58 | 0 / 8 | 1 289 (295) | 1 277 |
 | mapping mesh3x3 mp3_2 | lits | 532 | 160 | 254 | 31 | 87 | 17 / 1 | 199 (54) | |
 | mapping mesh3x3 mp3_2 | ladder | 449 | 230 | 181 | 28 | 10 | 4 / 0 | 229 (26) | 25 |
+| black-hole 16 | lits | 1 685 | 747 | 125 | 615 | 198 | 0 / 8 | 1 395 (715) | |
 | black-hole 16 | ladder | 1 663 | 1 102 | 153 | 363 | 45 | 0 / 0 | 1 369 (362) | 1 329 |
 | costas 14 | lits | 841 (solved) | 6 | 66 | 7 | 762 | 0 / 41 | 11 (5) | |
 | costas 14 | ladder | 712 (solved) | 4 | 55 | 12 | 641 | 2 / 27 | 11 (7) | 566 |
