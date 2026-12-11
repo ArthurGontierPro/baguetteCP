@@ -50787,6 +50787,7 @@ With proof at b6 (`h5`, `m5Pv`): `P` + open test + hybrid 1.187 times `L`'s pric
 + hybrid 1.053 (`Q` 1.063); the qr72 bags 18.6 and 20.4 M a conflict under `P` + both (`P` 30.8 and 30.0), 8.7 and 8.6
 under `Q` + both (`Q` 8.6 and 8.8, `L` 5.2 and 5.1). Every proof of these runs (both arms, three budgets,
 bench/tuning/cdcl/pbcount_runner_v.sh) is checked by veripb 3.0.2 (`d5644ca4`) before it is deleted, timeout 3 600 s:
-258 of 264 verified at this writing, none rejected, the six largest (b6, 9 to 19 GB) still being checked. The largest proofs: whirlpool d12 at b6 about 25 GB, ptv pax_period_20_5a about 17 GB, black-hole 16
+all 264 VERIFIED (210 bounds, 48 with no conclusion at the node limit, 4 satisfiable, 2 unsatisfiable), none rejected,
+none timed out. The largest proofs: whirlpool d12 at b6 about 25 GB, ptv pax_period_20_5a about 17 GB, black-hole 16
 about 13 GB. One run of section 2 was stopped by hand: `Pk` on whirlpool d12 with proof at b6, its proof at 25 GB after
 33 minutes (an arm with no role left; its price is missing from `Pk`'s b6 with proof, 39 instances).
