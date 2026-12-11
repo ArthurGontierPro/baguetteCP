@@ -50689,8 +50689,8 @@ conflicts (H_qr72_bag_u1 alike: 61 241 asks a conflict at b6, hits 33 %).
    cut, while the counts say the row is near; the newborn rule covers a row's first count but not this. Under the hybrid
    a stale row now asks at every move of its sides until it counts again; the test passes on eight seeds with it. The
    first version reread every kept requirement at a watched ask (`2ad38421`, `h4`); naming the failure (`4e6b70c8`,
-   `h5`) took 5 to 21 % off at b1 on the five instances tried (H_qr72_bag_def 10.8 to 8.5 M a conflict), with the same
-   search. Named, an ask in the middle of a walk may keep a requirement an older entry of the walk falsified; that
+   `h5`) took 4 to 21 % off on the five instances tried (b1, costas and tc-graph-color at b3; H_qr72_bag_def 10.8 to 8.5
+   M a conflict), with the same search. Named, an ask in the middle of a walk may keep a requirement an older entry of the walk falsified; that
    entry's ask drops it before the walk ends, so the walk ends sound, but (a)'s debug postcondition over the store does
    not hold at that ask: four models of the free lane failed on it under BAGUETTE_DEBUG (no proof was rejected), and
    `2630838d` makes the check only where every failure is named (the engine's check of every declined ask after the
