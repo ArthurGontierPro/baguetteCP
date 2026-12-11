@@ -1109,13 +1109,17 @@ module Irow = struct
      overlapping, plus the atoms, over the signed degree [d]: I1 to I4 established. *)
   let normalise ~(var_of : string -> int) (runs : (string * int * int * int) list)
       (atoms : (int * Lit.t) list) (d : int) : t =
-    let runs =
-      List.stable_sort
-        (fun (n1, a1, _, _) (n2, a2, _, _) ->
-          let c = name_compare n1 n2 in
-          if c <> 0 then c else Int.compare a1 a2)
-        runs
+    let cmp (n1, a1, _, _) (n2, a2, _, _) =
+      let c = name_compare n1 n2 in
+      if c <> 0 then c else Int.compare a1 a2
     in
+    (* A row read off a learned row or a model row arrives sorted: one pass says so, and a
+       stable sort of a sorted list is that list (D-0348). *)
+    let rec sorted = function
+      | x :: (y :: _ as rest) -> cmp x y <= 0 && sorted rest
+      | [ _ ] | [] -> true
+    in
+    let runs = if sorted runs then runs else List.stable_sort cmp runs in
     let bf = buf (List.length runs) in
     (* One name at a time: its runs summed into disjoint pieces. *)
     let rec names gain = function
@@ -1128,13 +1132,16 @@ module Irow = struct
           in
           let mine, rest = take [] l in
           let pieces =
-            List.fold_left
-              (fun acc p ->
-                let out = ref [] in
-                sweep acc [ p ] (fun lo hi sx sy ->
-                    out := (lo, hi, Checked.add sx sy) :: !out);
-                List.rev !out)
-              [] mine
+            match mine with
+            | [ _ ] -> mine (* one run: the sweep gives it back, its sum [0 + s] *)
+            | _ ->
+                List.fold_left
+                  (fun acc p ->
+                    let out = ref [] in
+                    sweep acc [ p ] (fun lo hi sx sy ->
+                        out := (lo, hi, Checked.add sx sy) :: !out);
+                    List.rev !out)
+                  [] mine
           in
           let x = var_of name in
           names (Checked.add gain (push_signed bf ~name ~x pieces)) rest
