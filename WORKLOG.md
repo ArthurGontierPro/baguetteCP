@@ -1398,6 +1398,9 @@ Gate 208 (fresh clone `baguette-gate-20261210g`, main `7fd26b84`, D-0345 BAGUETT
 Gate 209 (fresh clone `baguette-gate-20261211a`, main `13ba8215`, D-0346 counting propagation and a dense working row,
 behind BAGUETTE_PB_ONLY and BAGUETTE_PB_WAKE=count): `make check` green, the 318 test models' artefacts byte-identical
 to gate 208's binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 4ddb45f7.
+Gate 210 (fresh clone `baguette-gate-20261211b`, main `cd6e0188`, D-0347 scripts and the record only): `make check`
+green, the binary identical to gate 209's (md5 4ddb45f7), the 318 test models' artefacts byte-identical, both diff lanes equal (393 of 393, debug
+377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
