@@ -256,6 +256,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   is a clause, but the 40-instance held-out sample's P/L rises (1.267 to 1.353), so not the form. The sample says P/L a
   conflict after D-0349 is 1.267 without proof and 0.996 WITH proof (the seven said 1.74 / 1.05). Merged 93379c63, gate
   213 running. agent-pbcost4 resumed on D-0352: where P's answers are lost, price or search, instance by instance.
+- 2026-12-11 21:40 D-0352 done and merged (709192df, gate 214 running): P's net loss is all price (pbcost4 -76 price
+  +11 search without proof, -40 +6 with), the price grows with the counted rows alive (hrc 28.8 to 67.9 M a conflict
+  from 8k to 48k nodes, L 16.3), so fixed budgets understate it. Change G (BAGUETTE_PB_PROPAGATE_MAX, a switch): Q = P
+  with cap 50, campaign pbcost6 net_bar -4.00 / 0.00, time 1.363 / 1.118, both qr72 bags lost with proof (rows of 79
+  terms), (f) holds: not the default. Next lever (D-0352 section 7): the counting's price (engine-side counter or a cap
+  on counted occurrences), then the bits rows' list path. Step F still waits on P/Q being cheap.
 
 ## Reserved numbers
 

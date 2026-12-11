@@ -1161,7 +1161,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 15 h 20)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 21 h 45)
 
 Ce qui est fait.
 
@@ -1381,6 +1381,23 @@ Ce qui reste.
   sans preuve 1,27 fois plus. Les sept instances exagéraient donc l'écart. Puisqu'elle perd encore des réponses avec
   preuve à prix égal, l'agent cherche maintenant, instance par instance, si chaque réponse perdue vient du prix d'un
   conflit ou du nombre de conflits (record D-0352).
+- D'où viennent les réponses que perd l'analyse PB seule (record D-0352, fusionné le 2026-12-11 vers 21 h 40). Toute
+  la perte vient du prix d'un conflit, et sur le nombre de conflits l'analyse PB seule gagne au contraire. Instance par
+  instance, la campagne précédente perd 76 réponses par le prix et en gagne 11 par la recherche sans preuve, et avec
+  preuve elle en perd 40 et en gagne 6. Ce prix grandit au cours d'un run avec le nombre de contraintes PB apprises
+  encore vivantes, parce que chacune compte ses littéraux faux. Sur hrc il passe de 28,8 à 67,9 millions
+  d'instructions par conflit entre 8 000 et 48 000 nœuds, quand l'analyse par clauses en coûte 16,3. Les mesures à
+  budget fixe ne voyaient que le début des runs, et c'est pourquoi l'échantillon de 40 instances semblait bon marché.
+  L'agent a donc essayé une variante qui ne garde aucune contrainte apprise de plus de 50 termes et apprend dans ce
+  cas la clause de l'analyse par clauses. Le seuil de 50 a été choisi sur 26 des 400 instances mises de côté. Sur les
+  400, avec quatre exécutions de chaque côté et une règle écrite avant les runs, cette variante fait jeu égal avec
+  preuve (0 réponse d'écart en moyenne) et perd 4 réponses sans preuve. Là où les deux finissent, elle est 36 % plus
+  lente sans preuve et 12 % avec. Sur les 337 instances qui n'ont pas servi à choisir le seuil, l'écart reste dans le
+  bruit (1,25 réponse en moins dans chaque mode). Elle perd encore avec preuve les deux instances qr72 de codes, dont
+  les contraintes apprises ont 79 termes et passent donc sous le seuil. Elle n'est pas le défaut et reste derrière un
+  réglage (`BAGUETTE_PB_PROPAGATE_MAX`). Ce qui reste à faire, c'est rendre moins cher le comptage dans les
+  contraintes apprises (un compteur tenu par le moteur, ou un seuil sur le nombre de comptages plutôt que sur la
+  longueur), puis le prix des contraintes sur les bits.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
