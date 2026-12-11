@@ -34,7 +34,7 @@ import analyse as an  # noqa: E402
 import seed_rule as sr  # noqa: E402  (compare, row, header)
 
 ac = an.ac
-XS = ["P", "PS1", "PS2", "PS3"]
+XS = os.environ.get("XARMS", "P PS1 PS2 PS3").split()  # D-0352 reads Q QS1 QS2 QS3
 LS = ["L", "S1", "S2", "S3"]
 PAIRS = list(zip(XS, LS))
 NB_T = {"N": 7, "P": 7}

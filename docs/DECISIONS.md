@@ -50419,3 +50419,50 @@ gained instances under today's `L` (section 4's rerun), then measure the chosen 
 the sample, and on the 68 lost and gained instances with three draws a side. A campaign follows only by the
 orchestrator's condition (the sample's price 10 % lower, or the price class of the lost instances removed), its rule
 written here before its runs.
+
+### 4. Under today's `L`, and the cap: the 68 instances `P` gained or lost in pbcost4, three draws a side
+
+The 68 instances where some draw of pbcost4 differed, run again under today's default (`L` with `rec`, D-0349), `S1`,
+`S2`, `S3` against `PS1`, `PS2`, `PS3`, both modes, 300 s (binary `e0`, fataepyc-07 and -06, 816 runs, `rerun/`):
+
+| mode | `P` against `L`: losses / gains / net | price: losses / net | search: losses / net |
+|---|---|---|---|
+| without proof | 61 / 26 / -35 | 45 / -43 | 16 / +8 |
+| with proof | 47 / 33 / -14 | 21 / -20 | 26 / +6 |
+
+The picture holds under the new `L`: the price explains the net loss, the search gains. A probe on the 26 instances with
+a price loss (seed 1, without proof, `probe/`): `L` answers 23, `P` 5, `P` with `BAGUETTE_PB_PROPAGATE_MAX` 50, 100, 200
+answers 20, 16, 16, and with `BAGUETTE_PB_MAX_TERMS=100` 18 (both qr72 bags at 50 only, in 197 s and 180 s). So N = 50.
+
+**Change G** (`b1738676`): under BAGUETTE_PB_ONLY a row longer than BAGUETTE_PB_PROPAGATE_MAX is not stated (it would
+get no instance; before, it was stated and held and the conflict learned its clause beside it); the conflict learns the
+clause loop's 1UIP clause. Call `Q` = `P` with `BAGUETTE_PB_PROPAGATE_MAX=50`. On the 68 instances, three draws a side
+(binary `e1`, `cap/`): `Q` against `L` net +2 without proof (losses 26, gains 28; price losses 14, net -14) and -2 with
+proof (30 / 28; price 13, net -11); `Q` against `P` +37 and +12. The checks: the default and `P` without the switch are
+byte-identical (diff lane 393 of 393), the free model lane under `Q` with BAGUETTE_DEBUG=1 318 of 318, `dune runtest
+--force` exit 0. The orchestrator's condition for a campaign (the loss class that explains most of the net loss on the
+lost instances removed) is met: on those instances the net loss is gone in both modes.
+
+### 5. The campaign and its rule, written before the runs
+
+**Campaign `pbcost6`.** Binary `e2`, the release build of `b1738676` (md5 `717cf1df`). The 423 instances of D-0348's
+campaign (the 400 held-out, the 22 codes, costas 14), dealt in md5 order of the id two to fataepyc-07 for one to
+fataepyc-06, every run of an instance on one node, at most 76 jobs at once on 07 and 36 on 06 (fataepyc-04 carries the
+Challenge series), D-0323's scheduler, D-0347's launch and job (seed_start.sh, seed_job.sh, nogoods_job.sh). 300 s,
+both modes (with proof, answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), `--stats --max-heap-mb
+8192`, each run in its own `MemoryMax=32G` scope. 6 768 runs.
+
+**Arms**, eight, both modes. The L side: `L` (no switch: the free search's CDCL loop, `rec`), `S1`, `S2`, `S3`
+(`BAGUETTE_SEED=1, 2, 3`). The Q side: `Q` (`BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50`), `QS1`, `QS2`, `QS3`.
+
+**The rule** is D-0348 section 5's, word for word with `Q` for `P`: D-0347's rule on means over the 400 held-out
+instances (net_bar, share_bar over the 16 cross pairs, time_bar with its bootstrap interval, stops_bar), the floor from
+this campaign's four L-side draws (nb_M = max(nb_T / 2, the 2-against-2 splits' scaled |net|), m_M = max((m_T - 0.05)
+/ 2, the splits' scaled |share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), D-0345's nb_T 7, m_T 0.121 without proof and
+0.126 with, sf_T 0), `Q` beats `L` in a mode iff (a) or (a'), (c), (d)
+and (e) hold; a codes instance is LOST iff the L side completes it in at least two more of its four draws than the Q
+side; `Q` becomes the free search's default iff it beats `L` in both modes and loses no codes instance, the default
+change in its own commit (`BAGUETTE_PB_ONLY` on with `rowclause`, the `count` wake and the cap 50 under the free search),
+the differential lane re-recorded in its own commit after it. Otherwise nothing changes. The analysis is
+bench/tuning/cdcl/pbcost4_rule.py with the arms renamed (`P`, `PS1`.. read as `Q`, `QS1`..).
