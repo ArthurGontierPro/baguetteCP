@@ -4049,7 +4049,7 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) ?precomputed engine sto
         | Some st -> (
             st.st_lbd <- Some (Learn.lbd l);
             match st.st_activity with
-            | Some a -> Activity.bump_lits a store (Learn.lits l)
+            | Some a -> Activity.bump_lits a store (Learn.bump_lits l)
             | None -> ())
         | None -> ());
         stats.n_learned <- stats.n_learned + 1;
