@@ -49799,3 +49799,119 @@ by the `L` against `L` check), the 400 held-out instances, 300 s, with and witho
    Five seeds per side would shrink nb_M by a further 10 % and estimate it better, at 1 600 runs per seed pair.
 3. **The X side reused the L side's seeds** (`MSk` and `Sk` with the same k). The paired shares (0.556, 0.585, 0.498
    without proof) are no tighter than the cross ones, which supports section 3's choice of the cross form.
+
+## D-0349  [AUTONOME] M19-config-T6 continued: a rule for a candidate whose gain is speed, and a confirmatory campaign of learned-clause minimisation (`BAGUETTE_MINIMISE=rec`) on FRESH seeds, three draws a side, with and without proof. The rule is written before the runs
+
+**Status**: sections 1 to 3 written and committed before any run of the campaign `recseed2` (agent-recseed, branch
+`wave191-recseed2`, 2026-12-11). The launch waits for agent-pbcost4's campaign (D-0348) to free the nodes. Sections 4
+and 5 follow the runs.
+
+### 1. Context and the orchestrator's decision
+
+D-0347 measured `rec` against the default over four draws a side (the default and seeds 1 to 3 against `rec` and the
+same seeds) and found it 12 % to 13 % faster where both complete, in both modes, with 95 % intervals entirely below 1
+(0.873 [0.781, 0.974] without proof, 0.882 [0.786, 0.988] with), and inside the noise on answers (net +3.25 and -0.50
+against floors of 3.89 and 3.50) and on incumbents (share 0.554 and 0.548). Its rule asked for a gain in answers or a
+share margin and counted time only as a veto, so `rec` failed. D-0347 section 6 item 1 said that a rule letting a
+robust speed gain pass a candidate with no measurable loss would pass `rec`, and that whether such a gain is worth a
+default is the question of what the default optimises.
+
+**The orchestrator's decision (2026-12-11), recorded here as the orchestrator's, [AUTONOME].** In autonomous mode the
+user's question falls to the sessions, and the answer recorded is that a robust speed gain with no measurable loss on
+answers and incumbents is worth a default. The reasons are the project's rule that a principled change that passes its
+measured rule becomes the default (the user's feedback, "the default is the best version"), and that recursive
+minimisation is standard in every CDCL solver (MiniSat, Glucose, CaDiCaL, Chuffed's clause learning), so it is the
+principled default and `off` is the exception that would need a reason. But D-0347's data formed this hypothesis, so they
+cannot also confirm it. The test is a confirmatory campaign on fresh draws, under a rule written before those runs, and
+no run of D-0345 or D-0347 enters its verdict. How to revert the decision: it changes no code by itself. If the
+campaign passes, the default commit and the lane's re-record are two commits that revert alone.
+
+### 2. The campaign and the arms
+
+**Campaign `recseed2`**, directory `/scratch/arthur/cdcl/recseed2_04/camp` on fataepyc-04, launched only once
+agent-pbcost4's campaign has ended (it runs 90 runs across fataepyc-04, -06 and -07 until about 05:30 UTC, and the cap
+is 92 in total). One binary for every arm, the release build (`dune build --root . --profile release --build-dir
+_build_release bin/main.exe`) of main `e0769635` (D-0346 and D-0347 merged), md5 `fbfe1246`
+(`fbfe124629835d5c6dacacdd4184d9db`). Since every arm runs this binary, no byte-identity with an earlier binary is
+needed for the comparison. Its default search is checked anyway before the launch (the differential lane, `--tier all
+-j 16`, against the current reference), because the record states its context and because a re-record would follow a
+pass. The rest is D-0347's campaign: the 400 instances of `bench/tuning/heldout.lst` (the flattened files of
+`/scratch/arthur/cdcl/fzn/heldout` on fataepyc-06, checked by md5 on arrival), 300 s, both modes (`--no-proof`, and
+`--proof` with veripb 3.0.2 `d5644ca4` on every complete answer, 3 600 s, `MemoryMax=64G`), `--stats --max-heap-mb
+8192`, each run in its own `MemoryMax=32G` scope, at most 80 jobs of mine at once on cores 0-95, launches paused while
+arthur's `main` and `veripb` processes on the node reach 92 and while other processes use 4 cores or more. The tools:
+`mkjobs.py`, the scheduler `bench/tuning/pb/dflt2_sched.sh`, `seed_job.sh`, `seed_start.sh`, and copies with this
+campaign's directory, `recseed2_launch04.sh` and `recseed2_sync.sh`. The analysis is `recseed2_rule.py`, which reads the
+runs through `analyse.py` and `recseed_rule.py`'s `cross` (the statistics of D-0347 section 3). Proofs are deleted once
+checked, a rejected one is kept and stops the campaign. The run files go to `/cluster/arthur/baguette-results/recseed2/`.
+
+**Arms**, 6 arms of 800 runs, 4 800 runs, all seeds fresh (no seed of D-0345 or D-0347).
+- The L side: `LS4`, `LS5`, `LS6` (`BAGUETTE_SEED=4`, `5`, `6`).
+- The X side: `MS4`, `MS5`, `MS6` (`BAGUETTE_MINIMISE=rec` and `BAGUETTE_SEED=4`, `5`, `6`).
+
+No unseeded arm runs, so the unseeded default is not on either side. That is a choice of the orchestrator's brief and
+it has a cost, stated here. D-0345 found the seeds slightly worse than the unseeded default on completions (mean net
+-3.7 and -3.0), so the declaration-order tie-break may carry information. This campaign therefore compares `rec` with
+`off` under seeded tie-breaks, and the conclusion transfers to the unseeded default only as far as `rec`'s effect does
+not depend on the tie-break. D-0347's unseeded pair (M against L: time 0.867 and 0.883) lies inside its seeded pairs'
+range (0.847 to 0.911), which is the evidence that it does not, and it is not part of this verdict.
+
+### 3. The rule, written before the runs
+
+**The statistics** are D-0347 section 3's, over the 3 x 3 = 9 cross pairs (x in {MS4, MS5, MS6}, l in {LS4, LS5, LS6}),
+in one mode, over the 400 instances. net_bar is the mean completions (VERIFIED with proof) of the X side minus the L
+side's. share_bar is the mean over the 9 pairs of D-0339's share. time_bar is the geometric mean of time(x) / time(l)
+over every cross pair and every instance both complete (the solver's wall time, max(t, 0.05)), with a 95 % bootstrap
+interval that resamples instances, each with all its ratios. stops_bar is the X side's mean stops (exit 5 or 137) minus
+the L side's.
+
+**The floor for three draws against three.** As in D-0347, the larger of two estimates. D-0345's single-draw floor
+nb_T = 7 scaled to three against three is 7 / sqrt(3) = 4.04 (a single-draw net has variance 2 sigma^2, a mean of three
+against three 2 sigma^2 / 3). The two-against-two splits of D-0345's four default draws (nets -1.50, +1.50, +5.50
+without proof and -2.50, +2.50, +4.50 with) scaled by sqrt(2/3) give 4.49 and 3.67. So **nb3 = 4.49 without proof and
+4.04 with proof** (`recseed2_rule.py --null`). That is about 1.6 standard deviations of a neutral three-against-three
+net (D-0345's completions per draw have a standard deviation of 3.4 and 3.3, times sqrt(2/3) gives 2.8 and 2.7).
+
+**The rule.** In a mode, `rec` PASSES iff
+- (a) the 95 % interval of time_bar lies entirely below 1;
+- (b) net_bar >= -nb3;
+- (c) share_bar >= 0.5;
+- (d) no proof of the X side is rejected, and stops_bar <= 0 (no more stops than the L side);
+- (e) no codes instance is lost in a majority of draws. The held-out set has none (no id or family names one), so (e)
+  is vacuous here, and the record says so rather than inventing guards after the fact.
+
+`rec` becomes the default iff it passes in both modes. Then `default_minimisation` in `lib/core/learn.ml` (read when
+`BAGUETTE_MINIMISE` is unset) goes from `Min_off` to `Min_rec` in its own commit, with its header comment naming D-0349,
+and the differential lane is re-recorded (`scripts/diff_lane.sh --tier all -j 16 --update`, `scripts/README.md`) in a
+second commit. Otherwise the default stays `off`, and the confirmation is recorded as failed, whatever D-0347 showed.
+
+**What was checked in the brief's rule, and what was kept.**
+- (a) is the one condition the hypothesis rests on, so it is the strict one: a two-sided 95 % interval, that is a
+  one-sided test at 2.5 %. The interval resamples instances, so it asks whether the gain holds over instances like
+  these, beyond the trajectory noise. **Its power is stated before the runs.** Over D-0347's own seeded draws three
+  against three (MS1 to MS3 against S1 to S3, planning data only, not part of this verdict) the interval is
+  [0.783, 0.982] without proof and [0.795, 0.997] with. Most of its width is the spread of the ratios over instances,
+  which more draws do not shrink (D-0347's four against four gave [0.781, 0.974], hardly narrower), and fresh draws on
+  the same instances move the point estimate by the trajectory noise only. So the condition is likely to hold without
+  proof and is close to a coin toss with proof. That is accepted: a one-sided 5 % test would be the usual level for a
+  directional confirmation, but the brief set 2.5 %, and loosening the level after looking at planning numbers would
+  look like fitting the rule to the expected result. A failure of (a) with proof and a point estimate near 0.88 is
+  then a failure of the confirmation, recorded as such, and not a reason to rerun.
+- (b) is a non-inferiority margin at the measured noise, as D-0347's (a) was. (c) asks for no margin at all, which is
+  stricter than (b): a share below 0.5 by any amount fails. That is kept, because a speed gain bought with worse
+  incumbents is not the claim. Both sides are seeded, so the luck of an unseeded run (D-0345 section 4 found every seed
+  above 0.5 against its `L`) does not bias the share either way.
+- (d) "no more stops" is strict (stops_bar <= 0, where D-0347 allowed 0.25). It is kept: in the 13 arms of D-0345 and
+  D-0347 the stops were the same four heap refusals in every arm, so a new stop is a change, not noise.
+- One addition, deciding nothing: with proof, the checker's time ratio over the cross pairs both verify, and the
+  checks over 3 600 s per arm. A minimised clause may cost the checker more unit propagation for each `rup`, and a check
+  that times out already counts against (b) as a lost verified answer.
+
+**Reported beside, deciding nothing**: each draw against its own seed, every arm against `LS4`, the instances whose
+completions differ between the sides (out of three) with their families.
+
+**The contexts.** The free search's CDCL loop of main `e0769635` (lns3 with the walk, Luby restarts, phase saving,
+retention `tiered`, minimisation `off`, every conflict analysed by the PB analysis), release binary `fbfe1246`, seeds 4
+to 6 on both sides, the 400 held-out instances (used by many campaigns since D-0315, so held out from tuning but no
+longer fresh as instances: this campaign confirms over trajectories, not over new instances), 300 s, with and without
+proof, 80 runs at once on fataepyc-04.
