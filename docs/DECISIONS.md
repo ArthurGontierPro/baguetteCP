@@ -49736,3 +49736,81 @@ bench/tuning/cdcl/pbcost4_rule.py (D-0347's recseed_rule.py, all eight arms read
 retention `tiered`, minimisation `off`), release binary `27c6da04`, the 423 instances, 300 s, with and without proof, 30
 runs at once on each of fataepyc-06, -07 and -04. The seed perturbs the activity order's ties and the LNS neighbourhoods
 only (D-0345), under `P` as under `L`.
+
+### 6. Results and decision (campaign `pbcost4`, binary `c7` md5 `27c6da04`, 6 768 of 6 768 runs)
+
+fataepyc-06, -07 and -04, 2026-12-11 00:49 to 06:33 UTC (the last job lists done at 06:09, 06:15 and 06:28), 30 runs at
+once on each; no proof REJECTED in any arm (no ALARM on any node), no proof left on /scratch. Another campaign
+(agent-recseed's `recseed2`) started on fataepyc-04 at 06:31, after this one's last launch there. Before the launch: the
+differential lane on the head 393 of 393 runs equal (102 s, the default byte-identical), and the free model lane under
+`P` with BAGUETTE_DEBUG=1 318 of 318 PASS (every proof verified). Tables in `/cluster/arthur/baguette-results/pbcost4/`:
+`rule.txt` (pbcost4_rule.py: the rule on means over the 400 held-out instances, the codes, costas 14),
+`analysis-single.txt` (analyse.py, `L` and `P` alone over the 423: D-0346's single-draw reading), `extra.txt`,
+`family.txt`, `fixed/` (sections 2 and 3's runs, the profiles' reports, the binaries' md5s).
+
+| mode | side | complete per draw (verified) | mean | each draw against `L`: net, share |
+|---|---|---|---|---|
+| without proof | L side (`L`, `S1`, `S2`, `S3`) | 132, 125, 128, 130 | 128.75 | `S1` -7, 0.549; `S2` -4, 0.519; `S3` -2, 0.535 |
+| without proof | P side (`P`, `PS1`, `PS2`, `PS3`) | 115, 108, 116, 111 | 112.50 | -17, 0.483; -24, 0.462; -16, 0.483; -21, 0.438 |
+| with proof | L side | 112, 103, 110, 109 | 108.50 | -9, 0.522; -2, 0.504; -3, 0.563 |
+| with proof | P side | 105, 97, 101, 101 | 101.00 | -7, 0.498; -15, 0.471; -11, 0.504; -11, 0.469 |
+
+**The floor** (section 5, from this campaign's four L-side draws): the 2-against-2 splits give a scaled net of at most
+3.18 without proof and 3.54 with, a scaled |share - 0.5| of at most 0.028 and 0.027; so nb_M 3.50 / 3.54, m_M 0.085 /
+0.088, sf_M 0.25. (D-0347's, from D-0345's draws on fataepyc-04: 3.89 / 3.50 and 0.086 / 0.088.)
+
+**The rule, point by point.**
+- Without proof: net_bar -16.25, share_bar 0.437 (16 pairs from 0.404 to 0.483), time_bar 1.457 [1.224, 1.733], stops_bar
+  0. (a) fails (share below 0.585, net below -3.50), (a') fails, (c) FAILS (the interval lies entirely above 1), (d) and
+  (e) hold. `P` does not beat `L`.
+- With proof: net_bar -7.50, share_bar 0.469, time_bar 1.137 [0.998, 1.298], stops_bar 0, no rejection. (a) and (a') fail
+  (net -7.50 below -3.54, share below 0.588), (c), (d), (e) hold. `P` does not beat `L`.
+- The codes, on draws: `P` LOSES H_qr72_bag_def and H_qr72_bag_u1 in both modes (0 of 4 draws against 4 of 4; `L`'s
+  median 76 s and 82 s without proof, verified in 112 s and 118 s), and X2_q48f2_orbit_e2 with proof (0 of 4 against 4
+  of 4, `L`'s median 288 s, at the edge of the limit; `P` answers it in 150 s without proof). `P` GAINS X2_q48_fix_orbit_e1
+  and X2_q48w4_orbit_e1 in both modes (4 of 4 against 0 of 4; 133 s and 77 s without proof, verified in 211 s and 115 s).
+
+**By the rule written before the runs, the single PB analysis does not become the free search's default.** Nothing
+changes in the default; `BAGUETTE_PB_ONLY` stays a switch, off. Changes A to E stay: they are byte-identical for every
+arm, and B1 and E make the default itself cheaper (section 3).
+
+What the seeds say (deciding nothing). Without proof the P side's four draws lose 16 to 24 answers against `L` where the
+L side's own seeds lose 2 to 7: the loss is not a draw, it is the price of a conflict (time_bar 1.46 where both
+complete). With proof the means differ by 7.5 answers, twice the floor of 3.54, and the time interval contains 1; the
+single draw of D-0346 (net -7, within D-0345's single-draw floor of 7) was not a lucky draw of `L`: the P side loses on
+average what that one draw lost. The instances lost by every P draw and kept by every L draw: without proof
+project-planning 16_7 and 16_8, ghoulomb 4-9-10, fillomino 7x7_0, both stochastic-vrp det, java-auto-gen pizza_8_3, both
+hrc, kidney-exchange 3_20, harmony ode and twinkle, monitor-placement rf6461; with proof depot-placement ts225_6, both
+stochastic-vrp det, perfect_square 57, monitor-placement rf6461. Gained by every P draw and by no L draw, in both modes:
+l2p 2 and on-call-rostering 4s-23d (D-0346's gains, kept under every seed).
+
+**D-0346's single-draw reading** on this campaign (`P` against `L`, the 423): net -17 (+8 / -25) without proof, -8 (+7 /
+-15) with; D-0346: -16 and -7. **The price of a conflict** over the campaign (geometric means over the instances with 50
+conflicts or more in both): `P`/`L` 1.584 without proof over 411 instances and 1.329 with over 405 (D-0346: 1.62 and
+1.34). Against D-0346's campaign, on the same instances, the instructions a conflict of `P` are 0.969 of pbcost3's
+without proof and 0.987 with, `L`'s 0.990 and 0.998. So the changes that take a seventh to a quarter off the price on
+section 3's rich instances (hrc 0.85, costas 0.85, mesh2x2 0.74, sudoku 0.88) take 3 % off it over the held-out set: the
+forced minor collections cost only where learned rows exceed 256 terms, which section 1's instances were chosen for. Where
+both complete `P` needs 0.85 (without proof) and 0.81 (with) of `L`'s conflicts; 31.8 % and 35.7 % of its rows say more
+than a clause. The families with the highest price are D-0346's (largescheduling 20.9, mario 19.6, prize-collecting
+17.8, tdtsp 7.2, community-detection 6.3, concert-hall 6.0, costas 5.9, depot-placement 5.8).
+
+### 7. What is left (for the next session)
+
+1. **The counting asks are now the largest cost of the rows that say more than a clause.** On `c7` they are 45 % of the
+   instruction samples on H_qr72_bag_def (`count_cell` 25 %, `row_undo` 12 %, `Engine.kcollect` 7.5 %) and about 12 % on
+   hrc: 21.9 M asks at 5 000 nodes on qr72, 1.8 % answered yes, every count logged undone. Change C showed that the
+   cost is memory more than instructions (cycles 0.93 to 0.99 for the same instructions). What would move it: the
+   engine answering a counting row's ask itself, as D-0342 did for the keys (the slack, the cut and the log in the
+   engine's own arrays, no closure call through `kc_fail` and no second read of the row's fields), or fewer asks
+   (RoundingSat's hybrid, watched rows where the watch is small: D-0346 found the watch at 71 % of qr72's rows, so not
+   there).
+2. **The price of a conflict elsewhere is the analysis, not the GC.** After B1 the GC is 5.8 M a conflict on hrc (`L`
+   1.2) and 3.2 on costas (`L` 0.6), the rest of the promotion being the rows' own words and the search's; on sudoku the
+   analysis and its record are 17 % of `P`'s instructions against the clause walk's 13 % of fewer (`Irow.normalise` 4 %,
+   the combination 2.6 %, the entry clauses 2 %).
+3. **Section 1's seven instances overstate what a change takes off the held-out set**: B1's gain was where rows exceed 256
+   terms. A next pure-speed change is better measured on a sample of the held-out instances too (instructions a conflict
+   at a fixed budget, the geometric mean), beside the seven.
+4. **The codes.** Both qr72 bags are lost by every draw in both modes (`L` 76 to 118 s); the qr72 price is the counting
+   asks (item 1). X2_q48f2_orbit_e2 with proof is at the edge of the limit for `L` (288 s).
