@@ -233,6 +233,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   -7, qr72 bags lost, not the default; with proof within D-0345's floor. Merged 13ba8215, gate 209 running. Launched
   agent-pbcost4 (D-0348, wave190-pbcost4): the learned rows' memory and GC, the counting asks, clausal analysis, then
   a campaign with seed arms on both sides (D-0347's rule on means if final). agent-recseed's campaign ends ~01:00.
+- 2026-12-11 01:10 agent-recseed done (D-0347): rec over four draws a side, time 0.873 / 0.882 (intervals below 1),
+  net +3.25 / -0.50, share 0.554 / 0.548, fails the rule on means (time a veto only). Merged cd6e0188, gate 210 running.
+  Decided [D-0349]: a speed gain with no measurable loss is worth a default; the rule that says so is written before a
+  confirmatory campaign on fresh seeds S4 to S6 (agent-recseed resumed, launches after agent-pbcost4's campaign,
+  ~05:30, which holds 90 of the 92 slots on 04, 06 and 07 now).
 
 ## Reserved numbers
 

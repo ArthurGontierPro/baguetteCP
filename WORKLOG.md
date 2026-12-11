@@ -1116,7 +1116,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 00 h 15)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 01 h 15)
 
 Ce qui est fait.
 
@@ -1296,6 +1296,16 @@ Ce qui reste.
   règle, la minimisation et la durée de vie des nogoods échouent dans les deux modes, et les défauts ne changent pas.
   La règle a été changée après le résultat de la minimisation, et le record le dit. La suite proposée est de faire
   tourner chaque candidat sous les mêmes graines et de comparer les moyennes, ce qui réduirait ce bruit.
+- La minimisation des clauses apprises, mesurée sur quatre exécutions de chaque côté (record D-0347, fusionné le
+  2026-12-11 vers 1 h). Les trois graines du défaut déjà mesurées ont été réutilisées, parce que la recherche par défaut
+  n'a pas changé depuis. La minimisation est 12 % plus rapide là où les deux finissent, dans les deux modes, avec un
+  intervalle de confiance entièrement sous 1. Sur les réponses, elle gagne 3,25 réponses en moyenne sans preuve et en
+  perd 0,5 avec, ce qui reste dans le bruit. La perte de 4 réponses avec preuve mesurée la veille était donc un
+  tirage. Elle ne passe pas la règle, parce que la règle ne compte le temps que comme veto. J'ai décidé (record
+  D-0349) qu'un gain de vitesse net, sans perte mesurable sur les réponses ni sur les solutions, vaut un défaut. Comme
+  cette campagne a suggéré l'hypothèse, elle ne peut pas aussi la confirmer. Une règle qui compte le temps est donc
+  écrite avant une campagne de confirmation sur trois graines nouvelles de chaque côté, lancée quand les nœuds se
+  libèrent vers 5 h 30.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
