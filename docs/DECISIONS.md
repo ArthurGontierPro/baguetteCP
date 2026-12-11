@@ -50524,3 +50524,132 @@ rows are 79 terms, under the cap, and counted (section 3).
    the counting, as D-0350 section 3 found them.
 3. The cap of 50 was chosen on 26 held-out instances, seed 1, without proof; a cap measured on instances outside the
    held-out set, and with proof, before any later campaign rests on it.
+
+## D-0353  [AUTONOME] M19-config-T24 continued: the single PB analysis's LATE price, measured at three budgets (where the asks go, how far the rows alive sit from propagation, the runs that prune nothing), then the lever the measurement names
+
+agent-pbcount, 2026-12-11, branch `wave195-pbcount` (from main `f5a3f92d`). The question after D-0352 section 2: the
+price of a conflict of the single PB analysis (`P` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause`) grows along a run, because a counting row is asked at every falsification of a counted
+term, and the fixed budgets of D-0344, D-0346 and D-0350 measured only its early part. Measure that growth first (where
+the asks go, how small a Devriendt watch would be on the rows alive, how many asks end in a run that prunes nothing),
+then build the lever the numbers name, behind a switch.
+
+### 1. Where measured
+
+Binaries, release builds of this branch: `h0` md5 `717cf1df` (the branch base, the same file as D-0352's `e2`, the
+pbcost6 campaign's binary) for every price; `h1` md5 `d70ce936` (`h0` plus BAGUETTE_PB_COUNT_DIAG, commit `5810ebda`
+before ocamlformat; the formatted build `7ac9cf52` gives the same stdout, counters and diagnosis lines on hrc
+exp1-1-5145 at 8 000 nodes) for the diagnosis. The diagnosis decides nothing: on hrc at 8 000 nodes `h1` with it on and
+off gives the same stdout and counters.
+
+THREE BUDGETS (bench/tuning/cdcl/pbcount_jobs.sh): D-0350's 40-instance sample (`/scratch/arthur/pbcost5/sample.lst`,
+each instance's budget the nodes `P` reached in 15 s at its campaign rate) at 1, 3 and 6 times its budget, and four
+instances outside it, hrc exp1-1-5145 and both qr72 bags from 8 000 nodes (8 000 / 24 000 / 48 000, D-0352's three) and
+costas-array 16 from 1 200, written b1, b3, b6. Kidney 3_20_0.40_3, lot-sizing pigment15d, on-call 4s-23d and
+tc-graph-color k9_39 are sample instances. `BAGUETTE_NODE_LIMIT`, `--stats --max-heap-mb 8192`, each run in its own
+`MemoryMax=32G` scope, instructions by `perf stat -e instructions:u` (bench/tuning/cdcl/pbcount_runner.sh). Without
+proof on fataepyc-07 (76 runs at once, the node otherwise idle), with proof on fataepyc-06 (36 at once, load 8 to 45
+from other agents; instructions do not depend on the load). Arms on `h0`: `L` (no switch, today's default), `P`, `Pk`
+(`P` with `BAGUETTE_PB_WAKE=keyed`: the group watch of D-0333 on every learned row instead of counting), `Q` (`P` with
+`BAGUETTE_PB_PROPAGATE_MAX=50`, D-0352's change G). The price of a conflict is the run's instructions over its
+conflicts; the sample's statistic is D-0350's (the geometric mean of the ratio over the instances with 50 conflicts or
+more in both arms). Outputs: `/scratch/arthur/pbcount07/m1N` (without proof, on 07), `/scratch/arthur/pbcount/m1P`
+(with proof), `/scratch/arthur/pbcount07/d1N` (the diagnosis at b6), `/scratch/arthur/pbcount/prof1`, `prof2` (flat
+profiles sampled on instructions at b6, bench/tuning/cdcl/pbcount_prof.sh, read by pbcost2_cat.py).
+
+### 2. The price grows with the budget, for `P` and less for `Q`
+
+The sample, instructions a conflict over `L`'s (the sample's conflicts at b1 / b3 / b6: `L` 41 642 / 140 002 / 293 694,
+`P` 41 151 / 145 892 / 296 593):
+
+| arm | without proof b1 | b3 | b6 | with proof b1 | b3 | b6 |
+|---|---|---|---|---|---|---|
+| `P` | 1.267 | 1.463 | 1.533 | 1.096 | 1.234 | (section 5) |
+| `Pk` (group watch on every row) | 1.353 | 1.628 | 1.814 | 1.155 | 1.334 | (section 5) |
+| `Q` (cap 50) | 1.094 | 1.175 | 1.187 | 0.996 | 1.073 | (section 5) |
+
+b1 reproduces D-0350's baseline (1.267) and D-0352's `Q` (1.094) exactly. The named instances, millions of instructions
+a conflict without proof (b1 / b3 / b6):
+
+| instance | `L` | `P` | `Pk` | `Q` |
+|---|---|---|---|---|
+| hrc exp1-1-5145 | 14.9 / 15.8 / 16.3 | 28.8 / 42.9 / 67.9 | 73.0 / 107.9 / 156.0 | 20.2 / 21.0 / 22.1 |
+| H_qr72_bag_def | 2.5 / 3.0 / 3.3 | 11.9 / 21.2 / 28.5 | 11.7 / 32.3 / 45.7 | 5.0 / 6.0 / 6.5 |
+| H_qr72_bag_u1 | 3.0 / 2.9 / 3.3 | 13.4 / 22.8 / 27.6 | 19.4 / 32.8 / 47.6 | 4.9 / 5.8 / 6.7 |
+| costas-array 16 | 7.3 / 8.8 / 11.0 | 30.6 / 58.0 / 95.8 | 76.0 / 166.2 / 300.8 | 9.6 / 9.6 / 9.9 |
+| kidney 3_20_0.40_3 | 21.3 / 10.1 / 8.2 | 13.9 / 29.8 / 42.3 | 20.3 / 33.3 / 37.3 | 12.2 / 17.8 / 30.5 |
+| lot-sizing pigment15d | 17.1 / 16.6 / 15.5 | 50.6 / 59.1 / 63.4 | 52.0 / 60.9 / 69.2 | 30.4 / 33.6 / 33.1 |
+| on-call 4s-23d | 2.0 / 2.8 / 3.6 | 5.9 / 13.2 / 15.3 | 6.5 / 15.6 / 27.1 | 3.2 / 6.0 / 6.0 (solved) |
+| tc-graph-color k9_39 | 3.8 / 3.8 / 4.2 | 8.2 / 12.9 / 16.6 | 9.4 / 22.1 / 33.0 | 5.3 / 6.0 / 6.0 |
+
+So the late regime exists on the sample too (`P` 1.267 to 1.533, with proof 1.096 to 1.234 at b3; b6 with proof was still running at this writing), and the cap removes most of
+it where rows are long (hrc and costas are flat under `Q`), but not on kidney, where `Q`'s price also grows (12.2 to
+30.5) while `L`'s falls. The group watch on every row is worse than counting at every budget and grows faster.
+
+### 3. Where the asks go, and the runs (the diagnosis, `h1`, b6 runs read at the dumps that follow each budget's conflicts)
+
+BAGUETTE_PB_COUNT_DIAG (lib/core/prop/pb.ml, "THE COUNTING DIAGNOSIS"; lib/core/search.ml `cdiag_conflict`) samples one
+ask in 64 and, at each ask sampled, computes from the counts before the ask the MINIMAL WATCH: the fewest (variable,
+polarity) groups, largest non-false amount first, whose sum minus the largest reaches the degree (the group watch's
+condition, Devriendt's "watched coefficients at least the degree plus the largest"); the ask HITS when its group is
+among them (ties counted in) or no watch exists (NEAR). A hit is an ask a minimal watch would also get. Every 500
+conflicts it measures every row alive the same way from the store, and prints the learned database (bench/tuning/cdcl/
+pbcount_diag.py reads it).
+
+The sample under `P`, all its asks over the b6 runs: 874 M asks, 10.6 % answered yes, 25.7 M runs of which **98.5 %
+prune nothing**. Under `Q`: 139 M asks, 4.1 % yes, 3.1 M runs, 90.4 % prune nothing. By the rows' size, the share of
+`P`'s asks, their hits, and the minimal watch at the ask as a share of the row's non-false groups:
+
+| budget | rows of | share of the asks | hit | near | minimal watch |
+|---|---|---|---|---|---|
+| b1 | 31-100 terms | 35.8 % | 53.0 % | 33.1 % | 19.5 % |
+| b1 | 101-300 | 35.5 % | 37.1 % | 2.5 % | 19.5 % |
+| b1 | > 300 | 26.5 % | 21.7 % | 4.2 % | 11.5 % |
+| b6 | 31-100 | 30.2 % | 46.0 % | 21.3 % | 21.9 % |
+| b6 | 101-300 | 30.8 % | 36.4 % | 4.1 % | 25.3 % |
+| b6 | > 300 | 36.5 % | 18.5 % | 2.8 % | 11.5 % |
+
+Rows of 30 terms or fewer receive under 3 % of the asks. By age the hypothesis that old rows sit far from propagation
+does not hold: at b6 the rows learned 5 000 to 20 000 conflicts earlier get 7.2 % of the asks and hit 48 %, the rows
+under 5 000 conflicts old 93 % and 31 to 33 % (the default retention keeps few old local rows). By LBD the rows above 6
+get 89 % of the asks and hit 29 to 38 %. The rows alive at b6 (sample, every 500 conflicts, measured at the conflict):
+44 891 rows of 10.5 M terms, 4.8 M of them non-false, 13 to 14 % near, the minimal watch 19 % (rows over 300 terms) to
+33 % of the non-false groups; at b1 15 192 rows of 4.8 M terms. Per instance at b6 (`P`): costas-array 16 107 347 asks a conflict (23 823 at b1, 56 771 at b3), 18 % yes, **2 239 runs a conflict, 99.6 % idle** (643 at b1), 3 748 rows of 3.07 M terms alive (1 453 rows of 0.86 M at b1), hit 27 %; hrc and the qr72 bags were still running at this writing (section 5 adds them);
+kidney 3_20_0.40_3 13 024 asks a conflict, 0.39 % yes, 2 037 rows of 1.67 M terms alive, hit 16 %; lot-sizing 6 595,
+7.6 %, 1 032 rows of 1.62 M terms, hit 19 %; on-call 19 739, 4.6 %, 528 runs a conflict 98.9 % idle, hit 33 %;
+tc-graph-color 10 223, 5.7 %, 194 runs a conflict 98.9 % idle, hit 66 %; multi-knapsack mknap2-2 15 026 asks, 81 % yes,
+1 351 runs a conflict 99.9 % idle, hit 84 % (80 % near). Under `Q` the qr72 bags (rows of 79 terms, counted) get 4 744
+and 4 041 asks a conflict, **73 % hits**, 205 and 289 runs a conflict 94.5 % and 95.6 % idle.
+
+The group watch on every row (`Pk`) asks less and runs more: on-call 4 641 failed requirements a conflict and 3 161 runs
+(99.7 % idle) where `P` has 19 739 asks and 528 runs; hrc 5 209 and 2 724; mknap2-2 12 969 and 1 163 (99.9 % idle). A
+run of a watched row goes through the engine's queue and re-chooses its watch, and in (b) makes the pass; that is why
+`Pk` costs more than `P` though it asks a quarter as often.
+
+The flat profiles at b6 (`P`): the counting asks (`Pb.count_cell`, `row_undo`, `Engine.kcollect`) are 19 to 33 % of the
+instructions (tc-graph-color 29 %, accap 19.5 %, mknap2-2 33 %, monomatch 21.5 %), `Pb.count_max` (the bound brought
+down at every yes) 4 to 11.5 %, the runs (`status_at`, `snapshot`, `grouped_quiet`, `run_one`, the queue's `sift_min`)
+10 to 20 %. Under `Q` the counting is a small part of the excess over `L` except on on-call (the rows' runs 2.6 of `Q`'s
+6.0 M a conflict, `L` 3.6): on kidney (`Q` 30.5 against `L` 8.2) and lot-sizing (33.1 against 15.5) the excess is the
+PB analysis and its records (the analysis 3.6 and 2.8, `Learned.` 2.2 and 1.6, `Reduce.` 1.5 and 1.1, literal names 2.8
+and 2.0, the GC 5.0 and 4.7, hashing 2.8 and 3.0 M a conflict), D-0350 section 3's list path for bits rows.
+
+### 4. What the numbers name
+
+1. **The runs that prune nothing** (98.5 % of `P`'s runs, 90 % of `Q`'s, on qr72 under `Q` 95 %). A counting row is run
+   when its slack falls below its largest counted group, and a counted group's mass includes its TRUE terms, which
+   cannot be forced: a satisfied term of a large coefficient keeps the row running at every ask that lowers the slack
+   (the hypothesis, not measured here; the lever measures it). RoundingSat's counting loop looks only at the
+   unassigned terms whose coefficient exceeds the slack. This is the lever on every instance with runs, `Q` included.
+2. **The asks of the long rows** (`P`): a minimal watch would get 18.5 % of the asks of the rows over 300 terms and 36 %
+   of those of 101 to 300; overall about a third. RoundingSat's hybrid (watched where the watch is small) would save at
+   most two thirds of `P`'s asks, less on qr72 (73 % hits) and on mknap (84 %), and `Pk` shows that a watch whose
+   failure is a run through the engine costs more than the asks it saves. A hybrid pays only if a failed watch is
+   replaced inside the ask, which is an engine change (the slots are walked while the ask is answered).
+3. Retention by counted terms and the engine-side counter: the first changes which rows are kept (a search change of
+   its own kind, not a price), the second D-0350 section 4 left with its lifetime problem; neither is first by these
+   numbers.
+4. **What no counting lever reaches**: `Q`'s excess over `L` on the sample is mostly the PB analysis (kidney, lot-sizing,
+   accap, neighbours). The condition for a campaign (the candidate's price at b6 15 % below the better of `P` and `Q`
+   without proof, that is about 1.01 times `L`'s) asks more than the counting costs `Q` on most of the sample; it is
+   recorded here before the lever is built that the condition is unlikely to be met by a counting lever alone.
