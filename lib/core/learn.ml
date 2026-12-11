@@ -849,10 +849,10 @@ let measure_minimisation store raw policy =
    [?minimisation] picks [Analysis.minimise_cut]'s rules, applied to the 1UIP cut after
    its postcondition is checked and before [minimise] (M19-config-T6, D-0241); the
    default is [!minimisation], BAGUETTE_MINIMISE's. [l_cut] is the cut as minimised. *)
-let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m store
+let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m ?on_resolve store
     (c : Store.conflict) ~(scope_of : int -> int array option)
     ~(decl : string -> (int * int) option) : t option =
-  match Analysis.analyse store c ~scope_of ~criterion:Analysis.one_uip with
+  match Analysis.analyse ?on_resolve store c ~scope_of ~criterion:Analysis.one_uip with
   | Error _ -> None
   | Ok raw -> (
       let raw_folds = Analysis.(last_folds.hole_folds, last_folds.hole_fold_facts) in
