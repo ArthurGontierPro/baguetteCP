@@ -69,7 +69,8 @@ lib/core/       Baguette_core
                             minimisation, its `rup` derivation and the backjump it
                             licenses (M2-L3). Removing root-level and re-derivable
                             literals from the learned clause is BAGUETTE_MINIMISE
-                            (off, root, local, rec), `off` by default (D-0241)
+                            (off, root, local, rec), `rec` by default since D-0349
+                            (`off` before, D-0241)
   analysis.ml               the implication graph and the cut, AS DATA. The criterion
                             is a swappable record carrying its own postcondition
                             (M2-L2)

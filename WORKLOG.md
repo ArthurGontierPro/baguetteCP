@@ -533,7 +533,7 @@ section 1. Shares are inclusive, of the whole run.
 - For whoever holds `lib/core/guide.ml`: the guard `2014_mario_mario_t_hard_5` (bench/gap/guard.lst) is OPT under release `6d8a065b` (main `e5649890`) and reaches 300 s without its optimum under `ca85bd37` (main `3e01228e`), D-0317 section 1. Not investigated.
 
 2026-12-05, agent-defaults2 (D-0323) to the holder of `lib/core/pb_analysis.ml` (T23 row): the header's paragraphs on `auto` ("ALL THREE ARE OFF BY DEFAULT ...") and on the slack cite D-0315's numbers, measured on `dfs`. On the CDCL loop D-0323 section 5 has them again (auto: -3 verified with proof; the true slack: the codes with sums 1.2 to 1.25 times slower). Not edited by me, since the file is yours. **DONE 2026-12-05 by agent-intterms** on `wave179-intterms` (`1fc329f8`): each number says its search (dfs or the loop), D-0323's numbers added.
-2026-12-11, agent-recseed (D-0349): `BAGUETTE_MINIMISE` defaults to `rec` on `wave191-recseed2` (commit 4e0d2800). The module maps in CLAUDE.md (learn.ml entry) and docs/ARCHITECTURE.md §1 still say "`off` by default (D-0241)"; both files are outside my claim. The line should read "`rec` by default since D-0349 (`off` before, D-0241)".
+2026-12-11, agent-recseed (D-0349): `BAGUETTE_MINIMISE` defaults to `rec` on `wave191-recseed2` (commit 4e0d2800). The module maps in CLAUDE.md (learn.ml entry) and docs/ARCHITECTURE.md §1 still say "`off` by default (D-0241)"; both files are outside my claim. The line should read "`rec` by default since D-0349 (`off` before, D-0241)". DONE by the orchestrator in the merge's follow-up commit.
 
 ## Completed
 
