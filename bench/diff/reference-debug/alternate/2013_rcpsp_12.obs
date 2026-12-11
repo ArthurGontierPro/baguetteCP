@@ -3,15 +3,8 @@ out objective = 41;
 out s = array1d(1..19, [0, 4, 4, 6, 4, 6, 7, 10, 13, 24, 7, 13, 10, 27, 30, 36, 19, 18, 21]);
 out ----------
 out objective = 40;
-out s = array1d(1..19, [0, 27, 7, 9, 4, 29, 7, 10, 13, 36, 23, 13, 30, 4, 30, 24, 19, 18, 21]);
+out s = array1d(1..19, [0, 4, 4, 11, 4, 6, 10, 18, 23, 15, 7, 24, 10, 7, 34, 29, 13, 18, 21]);
 out ----------
-out objective = 39;
-out s = array1d(1..19, [0, 27, 7, 9, 4, 29, 7, 10, 13, 36, 23, 13, 30, 4, 30, 24, 19, 18, 21]);
-out ----------
-out objective = 38;
-out s = array1d(1..19, [0, 4, 7, 9, 23, 23, 7, 10, 13, 35, 26, 13, 30, 4, 29, 24, 19, 18, 21]);
-out ----------
-out ==========
 search ladder/cls 1254 cls
 search opb/lines 1956 lines
 search direct/vals 0 vals
@@ -19,34 +12,47 @@ search widest/wide 67 wide
 search bits/vars 1 vars
 search bitsrows/lines 2 lines
 search choices/groups 0 groups
-search nodes/nodes 1498 nodes
-search decisions/decs 1126 decs
-search conflicts/nodes 419 nodes
-search maxdepth/levels 26 levels
-work exhausted/bool 1 bool 1 if
-search skipped/nodes 28 nodes
-search learned/cls 416 cls
-work later/asks 36353 asks
-work cites/memos 9599 memos
+search limit.nodes 1501
+search limit.decisions 1098
+search limit.conflicts 445
+search limit.learned 445
+search limit.pb-learned 0
+search limit.db 445
+search limit.maxdepth 29
+search limit.incumbent 40
+work limit.props 107191
+work limit.eff 14005
+work limit.contra 443
+search limit.at node
+search limit.signal none
+search nodes/nodes 1501 nodes
+search decisions/decs 1098 decs
+search conflicts/nodes 445 nodes
+search maxdepth/levels 29 levels
+work exhausted/bool 0 bool 1 if
+search skipped/nodes 58 nodes
+search learned/cls 445 cls
+work later/asks 37515 asks
+work cites/memos 10150 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 416 added, 0 evicted, 416 swept, 0 live, 3 duplicate, 412 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:4,2:1,3:13,4:18,5:20,6:29,7:25,8:35,9:30,10:26,11:30,12:33,13:46,14:15,15:22,16:69
-search width 1:4,3:1,5:3,6:31,7:10,8:24,9:13,10:30,11:2,12:36,13:5,14:23,15:5,16:229
-search globals/units 4 units
-search glob-prune/prunes 6 prunes
-search glob-confl/confl 4 confl
-search cls-inst/inst 412 inst
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 445 added, 0 evicted, 445 swept, 0 live, 5 duplicate, 443 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:2,2:17,3:46,4:53,5:26,6:42,7:37,8:38,9:37,10:35,11:25,12:21,13:23,14:8,15:14,16:21
+search width 1:2,2:1,3:24,4:35,5:30,6:39,7:26,8:30,9:28,10:28,11:23,12:18,13:14,14:19,15:16,16:112
+search globals/units 2 units
+search glob-prune/prunes 4 prunes
+search glob-confl/confl 2 confl
+search cls-inst/inst 443 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 263 prunes
+search cls-prune/prunes 328 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
-search minimised/lits 16 lits
-search i-s4-cross/lines 2986 lines
-search pb-tried/confl 416 confl
+search minimised/lits 11 lits
+search i-s4-cross/lines 3585 lines
+search pb-tried/confl 445 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 416 confl
+search pb-fallback/confl 445 confl
 search pb-why first fallback reason: no PB row for instance <unknown>
 work pb-whys/recd 64 recd 62 x
 search pb-steps/pivots 0 pivots
@@ -63,41 +69,41 @@ search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
 search restarts/runs 6 runs
-search unexplored/nodes 727 nodes
+search unexplored/nodes 635 nodes
 search kept/levels 0 levels
-search activity/bumps 4006 bumps
-search phases/vals 13376 vals
-search phase-used/decs 342 decs
-search opt-phase/decs 316 decs
-search opt-lns/nbhds 42 nbhds
-search opt-walk/walks 16 walks
-work int_lin_le_reif/inst 153 inst 40.0 runs/node 5.10 eff/node
-work bool_clause/inst 153 inst 9.2 runs/node 2.85 eff/node
-work learned_clause/inst 412 inst 8.9 runs/node 0.18 eff/node
-work int_lin_le/inst 25 inst 6.2 runs/node 0.56 eff/node
-work cumulative/inst 3 inst 3.6 runs/node 0.41 eff/node
-work props/runs 101639 runs
-work eff/runs 13612 runs
-work contra/runs 415 runs
-work passes/snaps 22549 snaps
-work deductions/chgs 12336 chgs
-work wakes/wakes 234891 wakes
+search activity/bumps 3108 bumps
+search phases/vals 13592 vals
+search phase-used/decs 362 decs
+search opt-phase/decs 274 decs
+search opt-lns/nbhds 37 nbhds
+search opt-walk/walks 23 walks
+work int_lin_le_reif/inst 153 inst 42.3 runs/node 5.21 eff/node
+work learned_clause/inst 443 inst 9.5 runs/node 0.22 eff/node
+work bool_clause/inst 153 inst 9.5 runs/node 2.95 eff/node
+work int_lin_le/inst 25 inst 6.5 runs/node 0.50 eff/node
+work cumulative/inst 3 inst 3.7 runs/node 0.45 eff/node
+work props/runs 107191 runs
+work eff/runs 14005 runs
+work contra/runs 443 runs
+work passes/snaps 22921 snaps
+work deductions/chgs 12637 chgs
+work wakes/wakes 264891 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 855 wakes
-work advised/wakes 65262 wakes
-work seeded/runs 66094 runs
-work skipped/slots 639279 slots
-search rup/lines 27273 lines
-search pol/lines 314994 lines
-search pol-tokens/tokens 3603524 tokens
-search pol-widest/tokens 1035 tokens
-search atoms/atoms 25 atoms
-search atomlinks/lines 46 lines
+work vetoed/wakes 763 wakes
+work advised/wakes 79092 wakes
+work seeded/runs 65661 runs
+work skipped/slots 643129 slots
+search rup/lines 27858 lines
+search pol/lines 309199 lines
+search pol-tokens/tokens 3620815 tokens
+search pol-widest/tokens 1117 tokens
+search atoms/atoms 26 atoms
+search atomlinks/lines 48 lines
 search bridges/lines 125 lines
 search boundlines/pairs 0 pairs
-search bitsprune/lines 347 lines
-search bitsladder/lines 347 lines
+search bitsprune/lines 332 lines
+search bitsladder/lines 332 lines
 search bitsrup/lines 0 lines
-search atoms/prune/atoms 0.072 atoms
+search atoms/prune/atoms 0.078 atoms
 opb c010db8e9f9775726deb4329ad066103de0eeeb43459cb997f499e6b8eff0d3c
-pbp f2f4ecd0bb317e3e0e9867e6ff17b249cce36246cc145e14028ce0264570da3f
+pbp a77e8c43fa3350db447b854d3581e415f81906ec9e2d29e7f378cfa8da8a77e8

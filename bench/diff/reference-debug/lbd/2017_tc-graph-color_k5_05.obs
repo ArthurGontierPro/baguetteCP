@@ -8,46 +8,46 @@ search bits/vars 137 vars
 search bitsrows/lines 274 lines
 search choices/groups 0 groups
 search limit.nodes 1501
-search limit.decisions 758
-search limit.conflicts 742
-search limit.learned 742
+search limit.decisions 759
+search limit.conflicts 741
+search limit.learned 741
 search limit.pb-learned 0
 search limit.db 500
 search limit.maxdepth 32
 search limit.incumbent none
-work limit.props 317598
-work limit.eff 59129
-work limit.contra 742
+work limit.props 317483
+work limit.eff 59131
+work limit.contra 741
 search limit.at node
 search limit.signal none
 search nodes/nodes 1501 nodes
-search decisions/decs 758 decs
-search conflicts/nodes 742 nodes
+search decisions/decs 759 decs
+search conflicts/nodes 741 nodes
 search maxdepth/levels 32 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 4 nodes
-search learned/cls 742 cls
-work later/asks 118236 asks
-work cites/memos 18195 memos
+search learned/cls 741 cls
+work later/asks 125157 asks
+work cites/memos 18196 memos
 search convertible/cls 1 cls
-search retention lbd(cap=500) lbd(cap=500): 742 added, 242 evicted, 500 swept, 0 live, 21 duplicate, 742 cited, 55 pinned
-search lbd 1:1,2:2,3:19,4:49,5:89,6:75,7:84,8:72,9:60,10:48,11:49,12:55,13:42,14:30,15:23,16:44
-search width 1:1,2:1,3:18,4:3,5:68,6:6,7:44,8:61,9:34,10:39,11:41,12:32,13:35,14:37,15:16,16:306
+search retention lbd(cap=500) lbd(cap=500): 741 added, 241 evicted, 500 swept, 0 live, 20 duplicate, 741 cited, 56 pinned
+search lbd 1:1,2:2,3:19,4:51,5:88,6:75,7:84,8:72,9:59,10:49,11:47,12:55,13:42,14:30,15:24,16:43
+search width 1:1,2:1,3:18,4:4,5:71,6:12,7:40,8:63,9:34,10:34,11:40,12:34,13:39,14:29,15:22,16:299
 search globals/units 1 units
 search glob-prune/prunes 1 prunes
 search glob-confl/confl 0 confl
-search cls-inst/inst 741 inst
+search cls-inst/inst 740 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 2301 prunes
+search cls-prune/prunes 2299 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
-search minimised/lits 1281 lits
-search i-s4-cross/lines 9802 lines
-search pb-tried/confl 742 confl
+search minimised/lits 1279 lits
+search i-s4-cross/lines 10027 lines
+search pb-tried/confl 741 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 742 confl
+search pb-fallback/confl 741 confl
 search pb-why first fallback reason: no PB row for instance bool2int
 work pb-whys/recd 64 recd 45 x
 search pb-steps/pivots 0 pivots
@@ -63,39 +63,39 @@ search lvl-wide/confl 0 confl
 search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-work int_lin_ne/inst 819 inst 71.3 runs/node 6.02 eff/node
-work learned_clause/inst 741 inst 32.7 runs/node 1.53 eff/node
+work int_lin_ne/inst 819 inst 71.2 runs/node 6.01 eff/node
+work learned_clause/inst 740 inst 32.8 runs/node 1.53 eff/node
 work array_bool_and/inst 533 inst 28.9 runs/node 6.42 eff/node
-work int_lin_le_reif/inst 272 inst 24.7 runs/node 7.94 eff/node
-work int_eq_reif/inst 255 inst 22.2 runs/node 4.77 eff/node
-work bool_not/inst 270 inst 16.3 runs/node 5.51 eff/node
+work int_lin_le_reif/inst 272 inst 24.6 runs/node 7.94 eff/node
+work int_eq_reif/inst 255 inst 22.1 runs/node 4.76 eff/node
+work bool_not/inst 270 inst 16.3 runs/node 5.52 eff/node
 work bool2int/inst 135 inst 10.0 runs/node 5.40 eff/node
 work int_lin_le/inst 9 inst 3.6 runs/node 1.71 eff/node
 work bool_clause/inst 151 inst 1.8 runs/node 0.05 eff/node
 work int_le_reif/inst 16 inst 0.1 runs/node 0.03 eff/node
 work int_ne_reif/inst 9 inst 0.1 runs/node 0.02 eff/node
-work props/runs 317598 runs
-work eff/runs 59129 runs
-work contra/runs 742 runs
+work props/runs 317483 runs
+work eff/runs 59131 runs
+work contra/runs 741 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 502553 wakes
-work masked/wakes 20032 wakes
-work vetoed/wakes 3028 wakes
-work advised/wakes 50100 wakes
-work seeded/runs 143573 runs
-work skipped/slots 4000720 slots
-search rup/lines 39904 lines
-search pol/lines 31189 lines
-search pol-tokens/tokens 1031784 tokens
+work wakes/wakes 502802 wakes
+work masked/wakes 20008 wakes
+work vetoed/wakes 3031 wakes
+work advised/wakes 50285 wakes
+work seeded/runs 143490 runs
+work skipped/slots 4001919 slots
+search rup/lines 39937 lines
+search pol/lines 31166 lines
+search pol-tokens/tokens 1032236 tokens
 search pol-widest/tokens 278 tokens
 search atoms/atoms 408 atoms
 search atomlinks/lines 388 lines
 search bridges/lines 679 lines
 search boundlines/pairs 135 pairs
-search bitsprune/lines 30801 lines
+search bitsprune/lines 30778 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.013 atoms
 opb a71eac4ca5cb2625d5bb6e1e4cdd31eca7c77a46b42e97d3c9e1d31a23fae55a
-pbp 5070248676dae2ef20d4277220ad9d392b5bb3087aa67fda7dda9953d56cb179
+pbp e2a5a2a980db403fe34e9a227fe5f7fa35d43fd81dd5c737604210ac334466f1

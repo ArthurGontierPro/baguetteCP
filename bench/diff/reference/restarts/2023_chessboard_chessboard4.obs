@@ -97,46 +97,46 @@ search bits/vars 1 vars
 search bitsrows/lines 2 lines
 search choices/groups 0 groups
 search limit.nodes 2501
-search limit.decisions 2003
-search limit.conflicts 574
-search limit.learned 574
+search limit.decisions 2004
+search limit.conflicts 572
+search limit.learned 572
 search limit.pb-learned 0
-search limit.db 574
+search limit.db 572
 search limit.maxdepth 37
 search limit.incumbent 25
-work limit.props 1349094
-work limit.eff 277694
-work limit.contra 556
+work limit.props 1342024
+work limit.eff 275567
+work limit.contra 554
 search limit.at node
 search limit.signal none
 search nodes/nodes 2501 nodes
-search decisions/decs 2003 decs
-search conflicts/nodes 574 nodes
+search decisions/decs 2004 decs
+search conflicts/nodes 572 nodes
 search maxdepth/levels 37 levels
 work exhausted/bool 0 bool 1 if
-search skipped/nodes 45 nodes
-search learned/cls 574 cls
-work later/asks 116029 asks
-work cites/memos 30837 memos
-search convertible/cls 12 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 574 added, 0 evicted, 574 swept, 0 live, 7 duplicate, 556 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:18,2:2,3:14,4:37,5:9,7:3,8:2,9:15,10:20,11:41,12:44,13:57,14:57,15:54,16:201
-search width 1:18,2:1,3:5,4:37,5:6,6:13,16:494
+search skipped/nodes 54 nodes
+search learned/cls 572 cls
+work later/asks 136007 asks
+work cites/memos 30603 memos
+search convertible/cls 185 cls
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 572 added, 0 evicted, 572 swept, 0 live, 7 duplicate, 554 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:18,2:11,3:17,4:34,6:3,7:3,8:15,9:24,10:37,11:50,12:59,13:76,14:44,15:45,16:136
+search width 1:18,2:4,3:15,4:43,16:492
 search globals/units 18 units
 search glob-prune/prunes 18 prunes
 search glob-confl/confl 18 confl
-search cls-inst/inst 556 inst
+search cls-inst/inst 554 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 2502 prunes
+search cls-prune/prunes 2435 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
-search minimised/lits 46 lits
-search i-s4-cross/lines 14188 lines
-search pb-tried/confl 574 confl
+search minimised/lits 45 lits
+search i-s4-cross/lines 14428 lines
+search pb-tried/confl 572 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 574 confl
+search pb-fallback/confl 572 confl
 search pb-why first fallback reason: no PB row for instance <unknown>
 work pb-whys/recd 64 recd 22 x
 search pb-steps/pivots 0 pivots
@@ -153,47 +153,47 @@ search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
 search restarts/runs 12 runs
-search unexplored/nodes 1455 nodes
+search unexplored/nodes 1438 nodes
 search kept/levels 0 levels
-search phases/vals 259791 vals
-search phase-used/decs 975 decs
-search opt-phase/decs 993 decs
-search opt-lns/nbhds 66 nbhds
-search opt-walk/walks 18 walks
-work array_bool_and/inst 2081 inst 186.4 runs/node 25.78 eff/node
-work int_lin_le_reif/inst 508 inst 123.6 runs/node 25.73 eff/node
-work bool_clause/inst 988 inst 91.3 runs/node 15.70 eff/node
-work int_le_reif/inst 148 inst 24.2 runs/node 8.05 eff/node
-work int_ne_reif/inst 147 inst 24.1 runs/node 7.94 eff/node
+search phases/vals 257286 vals
+search phase-used/decs 981 decs
+search opt-phase/decs 998 decs
+search opt-lns/nbhds 65 nbhds
+search opt-walk/walks 19 walks
+work array_bool_and/inst 2081 inst 185.5 runs/node 25.56 eff/node
+work int_lin_le_reif/inst 508 inst 122.3 runs/node 25.49 eff/node
+work bool_clause/inst 988 inst 91.5 runs/node 15.61 eff/node
+work int_ne_reif/inst 147 inst 24.0 runs/node 7.92 eff/node
+work int_le_reif/inst 148 inst 23.9 runs/node 8.00 eff/node
 work bool_not/inst 384 inst 23.3 runs/node 6.98 eff/node
-work learned_clause/inst 556 inst 22.7 runs/node 1.00 eff/node
-work array_int_element/inst 98 inst 20.4 runs/node 9.65 eff/node
-work int_eq_reif/inst 51 inst 9.3 runs/node 3.80 eff/node
-work bool2int/inst 49 inst 6.2 runs/node 3.44 eff/node
-work global_cardinality/inst 1 inst 4.3 runs/node 2.12 eff/node
-work int_lin_le/inst 8 inst 3.7 runs/node 0.84 eff/node
-work props/runs 1349094 runs
-work eff/runs 277694 runs
-work contra/runs 556 runs
-work passes/snaps 91087 snaps
-work deductions/chgs 34255 chgs
-work wakes/wakes 1764924 wakes
-work masked/wakes 1734 wakes
-work vetoed/wakes 8339 wakes
-work advised/wakes 4849 wakes
-work seeded/runs 135676 runs
-work skipped/slots 11985964 slots
-search rup/lines 282650 lines
-search pol/lines 12476 lines
-search pol-tokens/tokens 1566057 tokens
+work learned_clause/inst 554 inst 22.7 runs/node 0.97 eff/node
+work array_int_element/inst 98 inst 20.2 runs/node 9.55 eff/node
+work int_eq_reif/inst 51 inst 9.2 runs/node 3.76 eff/node
+work bool2int/inst 49 inst 6.1 runs/node 3.41 eff/node
+work global_cardinality/inst 1 inst 4.3 runs/node 2.10 eff/node
+work int_lin_le/inst 8 inst 3.7 runs/node 0.83 eff/node
+work props/runs 1342024 runs
+work eff/runs 275567 runs
+work contra/runs 554 runs
+work passes/snaps 90238 snaps
+work deductions/chgs 34242 chgs
+work wakes/wakes 1751656 wakes
+work masked/wakes 1751 wakes
+work vetoed/wakes 8324 wakes
+work advised/wakes 5694 wakes
+work seeded/runs 135382 runs
+work skipped/slots 11977943 slots
+search rup/lines 280756 lines
+search pol/lines 12522 lines
+search pol-tokens/tokens 1570501 tokens
 search pol-widest/tokens 2357 tokens
 search atoms/atoms 49 atoms
 search atomlinks/lines 93 lines
 search bridges/lines 49 lines
 search boundlines/pairs 49 pairs
-search bitsprune/lines 8220 lines
+search bitsprune/lines 8200 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.006 atoms
 opb 3568875126c66dcf2b2875a1126e6f5f29be8ba902c5f74a87f84452b058c565
-pbp 3f5bbdab81f12d67ec04d833909f14f021d48d2cbab465212743cbaebb9ef001
+pbp 5e225566ae69d2c727b97e4dfc619c985443f1c93f76b1a89a1472d78b0453e4

@@ -31,7 +31,7 @@ search learned/cls 2469 cls
 work later/asks 42652 asks
 work cites/memos 69197 memos
 search convertible/cls 735 cls
-search retention lbd(cap=500) lbd(cap=500): 2469 added, 1969 evicted, 500 swept, 0 live, 210 duplicate, 0 cited, 0 pinned
+search retention lbd(cap=500) lbd(cap=500): 2469 added, 1969 evicted, 500 swept, 0 live, 172 duplicate, 0 cited, 0 pinned
 search lbd 1:1,16:2468
 search width 1:1,16:2468
 search globals/units 1 units
@@ -92,4 +92,4 @@ search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.002 atoms
 opb 154f7e2bc3c9b654121a8dd32f6cd22cfe264c1a83cb48234e14d31a8db099f0
-pbp 9b68a0cc1ec3ab911710ca4eebc7304c1f8a9713b123d56dce4407c1e8ada778
+pbp 2f7fc15a6b07d76b83646b797b0a79ec2efbb018c8b9d15408d9215604c4f781

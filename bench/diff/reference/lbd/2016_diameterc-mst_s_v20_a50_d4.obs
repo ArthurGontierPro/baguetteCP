@@ -15,8 +15,8 @@ search limit.pb-learned 0
 search limit.db 500
 search limit.maxdepth 36
 search limit.incumbent none
-work limit.props 1499291
-work limit.eff 311635
+work limit.props 1499280
+work limit.eff 311634
 work limit.contra 1994
 search limit.at node
 search limit.signal none
@@ -27,7 +27,7 @@ search maxdepth/levels 36 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
 search learned/cls 1994 cls
-work later/asks 162794 asks
+work later/asks 234180 asks
 work cites/memos 51689 memos
 search convertible/cls 376 cls
 search retention lbd(cap=500) lbd(cap=500): 1994 added, 1494 evicted, 500 swept, 0 live, 35 duplicate, 1994 cited, 188 pinned
@@ -44,7 +44,7 @@ search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 558 lits
-search i-s4-cross/lines 71789 lines
+search i-s4-cross/lines 71822 lines
 search pb-tried/confl 1994 confl
 search pb-learned/rows 0 rows
 search pb-fallback/confl 1994 confl
@@ -72,28 +72,28 @@ work learned_clause/inst 1994 inst 31.3 runs/node 0.65 eff/node
 work bool2int/inst 50 inst 11.5 runs/node 6.52 eff/node
 work int_lin_le/inst 4 inst 6.0 runs/node 1.79 eff/node
 work int_le_reif/inst 20 inst 0.8 runs/node 0.00 eff/node
-work props/runs 1499291 runs
-work eff/runs 311635 runs
+work props/runs 1499280 runs
+work eff/runs 311634 runs
 work contra/runs 1994 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 2159378 wakes
+work wakes/wakes 2159337 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 23992 wakes
+work vetoed/wakes 23991 wakes
 work advised/wakes 4487 wakes
-work seeded/runs 357768 runs
-work skipped/slots 15688849 slots
+work seeded/runs 357776 runs
+work skipped/slots 15688841 slots
 search rup/lines 157627 lines
-search pol/lines 190913 lines
-search pol-tokens/tokens 3657498 tokens
+search pol/lines 190912 lines
+search pol-tokens/tokens 3657294 tokens
 search pol-widest/tokens 204 tokens
 search atoms/atoms 899 atoms
 search atomlinks/lines 1359 lines
 search bridges/lines 1472 lines
 search boundlines/pairs 50 pairs
-search bitsprune/lines 189554 lines
+search bitsprune/lines 189553 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.005 atoms
 opb 934b2fbc50de7dc157b4aa99608fc78a7dc2a55041864449bb0109f342d9094a
-pbp 6bf21d635b18f0720129031c9115450d57f63e754a522647e1e56ce6f06d68cc
+pbp cb026966aca07e7c8807f7c16b58c0deb5c3cf7e71a956db2634819f68f9e69f

@@ -16,8 +16,8 @@ search limit.pb-learned 0
 search limit.db 731
 search limit.maxdepth 55
 search limit.incumbent 36
-work limit.props 781074
-work limit.eff 70458
+work limit.props 777511
+work limit.eff 70202
 work limit.contra 730
 search limit.at node
 search limit.signal none
@@ -28,8 +28,8 @@ search maxdepth/levels 55 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 1 nodes
 search learned/cls 731 cls
-work later/asks 38400 asks
-work cites/memos 17105 memos
+work later/asks 38416 asks
+work cites/memos 14788 memos
 search convertible/cls 79 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 731 added, 0 evicted, 731 swept, 0 live, 0 duplicate, 730 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
 search lbd 1:1,16:730
@@ -45,7 +45,7 @@ search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 0 lits
-search i-s4-cross/lines 58922 lines
+search i-s4-cross/lines 52754 lines
 search pb-tried/confl 0 confl
 search pb-learned/rows 0 rows
 search pb-fallback/confl 0 confl
@@ -62,33 +62,33 @@ search lvl-wide/confl 0 confl
 search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-work array_bool_and/inst 4959 inst 403.6 runs/node 40.64 eff/node
-work bool_clause/inst 65 inst 69.6 runs/node 0.02 eff/node
-work learned_clause/inst 730 inst 36.4 runs/node 0.31 eff/node
+work array_bool_and/inst 4959 inst 401.2 runs/node 40.47 eff/node
+work bool_clause/inst 65 inst 69.4 runs/node 0.02 eff/node
+work learned_clause/inst 730 inst 36.5 runs/node 0.31 eff/node
 work bool2int/inst 58 inst 8.6 runs/node 5.34 eff/node
 work int_lin_le/inst 2 inst 2.2 runs/node 0.63 eff/node
-work props/runs 781074 runs
-work eff/runs 70458 runs
+work props/runs 777511 runs
+work eff/runs 70202 runs
 work contra/runs 730 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 2050495 wakes
+work wakes/wakes 2037921 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 7386 wakes
+work vetoed/wakes 7378 wakes
 work advised/wakes 0 wakes
-work seeded/runs 252767 runs
-work skipped/slots 7883668 slots
-search rup/lines 72630 lines
-search pol/lines 7502 lines
-search pol-tokens/tokens 887014 tokens
+work seeded/runs 252927 runs
+work skipped/slots 7883508 slots
+search rup/lines 72374 lines
+search pol/lines 7494 lines
+search pol-tokens/tokens 886054 tokens
 search pol-widest/tokens 120 tokens
 search atoms/atoms 59 atoms
 search atomlinks/lines 115 lines
 search bridges/lines 58 lines
 search boundlines/pairs 58 pairs
-search bitsprune/lines 7386 lines
+search bitsprune/lines 7378 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.008 atoms
 opb 154f7e2bc3c9b654121a8dd32f6cd22cfe264c1a83cb48234e14d31a8db099f0
-pbp 69cef881b28285f2e677bcd8222eb78da23142833293ee2318eaab92d7b9ff2a
+pbp 58a1c20d44740d86830ab451859990c595ce62feec7e2f74110a580fbd65047f

@@ -15,8 +15,8 @@ search limit.pb-learned 0
 search limit.db 507
 search limit.maxdepth 26
 search limit.incumbent none
-work limit.props 636367
-work limit.eff 134873
+work limit.props 636357
+work limit.eff 134872
 work limit.contra 743
 search limit.at node
 search limit.signal none
@@ -27,7 +27,7 @@ search maxdepth/levels 26 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
 search learned/cls 743 cls
-work later/asks 327505 asks
+work later/asks 355142 asks
 work cites/memos 21132 memos
 search convertible/cls 95 cls
 search retention fifo(cap=500) fifo(cap=500): 743 added, 236 evicted, 507 swept, 0 live, 2 duplicate, 743 cited, 1363 pinned
@@ -44,7 +44,7 @@ search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 54 lits
-search i-s4-cross/lines 27068 lines
+search i-s4-cross/lines 27106 lines
 search pb-tried/confl 743 confl
 search pb-learned/rows 0 rows
 search pb-fallback/confl 743 confl
@@ -72,28 +72,28 @@ work learned_clause/inst 743 inst 31.0 runs/node 0.77 eff/node
 work bool2int/inst 50 inst 11.3 runs/node 6.55 eff/node
 work int_lin_le/inst 4 inst 6.5 runs/node 1.91 eff/node
 work int_le_reif/inst 20 inst 1.0 runs/node 0.01 eff/node
-work props/runs 636367 runs
-work eff/runs 134873 runs
+work props/runs 636357 runs
+work eff/runs 134872 runs
 work contra/runs 743 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 902709 wakes
+work wakes/wakes 902663 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 8896 wakes
+work vetoed/wakes 8895 wakes
 work advised/wakes 1659 wakes
-work seeded/runs 156309 runs
-work skipped/slots 4923398 slots
+work seeded/runs 156320 runs
+work skipped/slots 4923387 slots
 search rup/lines 63595 lines
-search pol/lines 86170 lines
-search pol-tokens/tokens 1597682 tokens
+search pol/lines 86169 lines
+search pol-tokens/tokens 1597478 tokens
 search pol-widest/tokens 204 tokens
 search atoms/atoms 815 atoms
 search atomlinks/lines 1191 lines
 search bridges/lines 1472 lines
 search boundlines/pairs 50 pairs
-search bitsprune/lines 84979 lines
+search bitsprune/lines 84978 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.010 atoms
 opb 934b2fbc50de7dc157b4aa99608fc78a7dc2a55041864449bb0109f342d9094a
-pbp 30bc645477ba13b7c8beca447a16c457f9aea82105d341304f6a35b218c0f120
+pbp 9f6b24f9a53842c0366fd06afdc2b33b100f2f0fc5f033f3e655e9e22a68ec14

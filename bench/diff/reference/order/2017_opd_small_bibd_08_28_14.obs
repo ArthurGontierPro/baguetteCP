@@ -47,8 +47,8 @@ search maxdepth/levels 123 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 619 nodes
 search learned/cls 2147 cls
-work later/asks 224091 asks
-work cites/memos 33407 memos
+work later/asks 280128 asks
+work cites/memos 33391 memos
 search convertible/cls 410 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 2266 added, 973 evicted, 1293 swept, 0 live, 107 duplicate, 2259 cited, 2 pinned, 1 reductions, 973 detached, 2 locked
 search lbd 1:7,4:3,5:19,6:20,7:34,8:64,9:100,10:114,11:90,12:71,13:65,14:90,15:140,16:1330
@@ -64,7 +64,7 @@ search pb-inst-no/rows 0 rows
 search pb-prune/prunes 5150 prunes
 search pb-confl/confl 645 confl
 search minimised/lits 0 lits
-search i-s4-cross/lines 43232 lines
+search i-s4-cross/lines 43236 lines
 search pb-tried/confl 2147 confl
 search pb-learned/rows 119 rows
 search pb-fallback/confl 2028 confl
@@ -96,12 +96,12 @@ work eff/runs 207517 runs
 work contra/runs 2140 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 1344493 wakes
+work wakes/wakes 1344490 wakes
 work masked/wakes 0 wakes
 work vetoed/wakes 46104 wakes
 work advised/wakes 0 wakes
-work seeded/runs 370285 runs
-work skipped/slots 46394119 slots
+work seeded/runs 370283 runs
+work skipped/slots 46394121 slots
 search rup/lines 223870 lines
 search pol/lines 119 lines
 search pol-tokens/tokens 357 tokens
@@ -114,4 +114,4 @@ search bitsprune/lines 0 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 opb fd586246a58580458718ffd8ea9aec6cd6d897f2c2236d329b97d929a736d676
-pbp e566b80c447e4f3634856668c89cebaa3d2595d2644dadda0401b543831b9302
+pbp 4714a2f9cfd15f6c5e2a09dcc875a700969fbb6062cb3a2d98631237666ebac2

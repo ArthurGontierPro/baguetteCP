@@ -31,7 +31,7 @@ search learned/cls 2469 cls
 work later/asks 42652 asks
 work cites/memos 69197 memos
 search convertible/cls 735 cls
-search retention fifo(cap=500) fifo(cap=500): 2469 added, 1969 evicted, 500 swept, 0 live, 210 duplicate, 0 cited, 0 pinned
+search retention fifo(cap=500) fifo(cap=500): 2469 added, 1969 evicted, 500 swept, 0 live, 172 duplicate, 0 cited, 0 pinned
 search lbd 1:1,16:2468
 search width 1:1,16:2468
 search globals/units 1 units
@@ -92,4 +92,4 @@ search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.002 atoms
 opb 154f7e2bc3c9b654121a8dd32f6cd22cfe264c1a83cb48234e14d31a8db099f0
-pbp 94073443771f7206b7f73c3a419c984d925c95d8630447fb99eb58c846834228
+pbp 8d6eb24b26a68b3fc5c34a6e1898bcbb6823579f8d0b01556887d327872a14f6

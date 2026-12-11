@@ -27,12 +27,12 @@ search maxdepth/levels 90 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 1280 nodes
 search learned/cls 90 cls
-work later/asks 171070 asks
+work later/asks 171572 asks
 work cites/memos 840 memos
 search convertible/cls 68 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 90 added, 0 evicted, 90 swept, 0 live, 0 duplicate, 90 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 4:70,5:20
-search width 7:90
+search lbd 3:2,4:68,5:20
+search width 5:2,7:88
 search globals/units 0 units
 search glob-prune/prunes 0 prunes
 search glob-confl/confl 0 confl
@@ -90,4 +90,4 @@ search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.017 atoms
 opb b28ee070cf8bdca93faa53f43d756526234df94f7ccb597521763909ece0435f
-pbp efd2471727acb5bcdbec58e38a9db5f6b2010dec55c2888772fef8f8f838ebc7
+pbp 767558b5d3f24e5315ab437fba7a9be77537fc2b79dbb9dda68bf44bafd691f4

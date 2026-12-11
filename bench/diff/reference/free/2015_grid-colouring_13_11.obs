@@ -1,6 +1,9 @@
 rc 0
 out objective = 10;
-out X_INTRODUCED_0_ = array1d(1..143, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 3, 4, 1, 4, 4, 4, 4, 4, 4, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 2, 3, 2, 3, 4, 4, 5, 6, 7, 1, 7, 2, 1, 3, 2, 4, 5, 4, 6, 7, 8, 8, 1, 2, 3, 4, 5, 6, 6, 7, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 6, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 7, 6, 7, 7, 9, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 10, 1, 10, 10, 10, 10, 10, 10, 10, 10, 10]);
+out X_INTRODUCED_0_ = array1d(1..143, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 3, 2, 4, 3, 1, 4, 4, 4, 4, 4, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 2, 1, 2, 3, 4, 4, 5, 6, 7, 7, 7, 2, 1, 3, 2, 4, 5, 4, 6, 7, 8, 8, 2, 1, 3, 4, 2, 5, 6, 7, 7, 8, 9, 1, 2, 3, 4, 5, 6, 6, 7, 8, 7, 8, 1, 2, 3, 4, 5, 6, 7, 6, 7, 8, 9, 1, 2, 3, 4, 5, 4, 9, 9, 9, 9, 9, 10, 1, 10, 10, 10, 10, 10, 10, 10, 10, 10]);
+out ----------
+out objective = 8;
+out X_INTRODUCED_0_ = array1d(1..143, [6, 3, 1, 6, 1, 1, 1, 2, 1, 6, 2, 6, 2, 2, 2, 2, 2, 1, 2, 2, 3, 1, 6, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 3, 2, 4, 3, 1, 4, 4, 4, 4, 4, 6, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 2, 3, 2, 3, 4, 4, 5, 6, 7, 7, 7, 2, 1, 3, 2, 4, 5, 4, 6, 7, 8, 8, 2, 3, 3, 4, 2, 5, 6, 7, 7, 8, 1, 1, 2, 3, 4, 5, 6, 6, 7, 8, 7, 8, 6, 2, 3, 4, 5, 6, 7, 6, 7, 8, 1, 6, 2, 3, 4, 5, 4, 2, 1, 1, 1, 1, 7, 3, 7, 7, 7, 7, 1, 1, 2, 2, 2]);
 out ----------
 search ladder/cls 0 cls
 search opb/lines 20444 lines
@@ -11,45 +14,45 @@ search bitsrows/lines 288 lines
 search choices/groups 0 groups
 search limit.nodes 5001
 search limit.decisions 5000
-search limit.conflicts 446
-search limit.learned 446
+search limit.conflicts 466
+search limit.learned 466
 search limit.pb-learned 0
-search limit.db 446
+search limit.db 466
 search limit.maxdepth 453
-search limit.incumbent 10
-work limit.props 778823
-work limit.eff 101559
-work limit.contra 445
+search limit.incumbent 8
+work limit.props 787538
+work limit.eff 103279
+work limit.contra 464
 search limit.at node
 search limit.signal none
 search nodes/nodes 5001 nodes
 search decisions/decs 5000 decs
-search conflicts/nodes 446 nodes
+search conflicts/nodes 466 nodes
 search maxdepth/levels 453 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
-search learned/cls 446 cls
-work later/asks 46513 asks
+search learned/cls 466 cls
+work later/asks 50007 asks
 work cites/memos 0 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 446 added, 0 evicted, 446 swept, 0 live, 0 duplicate, 445 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:1,3:140,4:55,5:225,6:22,7:3
-search width 1:1,5:162,6:20,7:249,8:3,9:10,10:1
-search globals/units 1 units
-search glob-prune/prunes 1 prunes
-search glob-confl/confl 1 confl
-search cls-inst/inst 445 inst
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 466 added, 0 evicted, 466 swept, 0 live, 0 duplicate, 464 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:2,3:134,4:48,5:244,6:37,7:1
+search width 1:2,4:2,5:156,6:47,7:240,8:5,9:10,10:4
+search globals/units 2 units
+search glob-prune/prunes 2 prunes
+search glob-confl/confl 2 confl
+search cls-inst/inst 464 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 2030 prunes
+search cls-prune/prunes 1839 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 0 lits
-search i-s4-cross/lines 2123 lines
-search pb-tried/confl 446 confl
+search i-s4-cross/lines 2243 lines
+search pb-tried/confl 466 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 446 confl
+search pb-fallback/confl 466 confl
 search pb-why first fallback reason: no PB row for instance bool_clause
 work pb-whys/recd 64 recd 64 x
 search pb-steps/pivots 0 pivots
@@ -68,40 +71,40 @@ search lvl-assert/confl 0 confl
 search restarts/runs 3 runs
 search unexplored/nodes 0 nodes
 search kept/levels 0 levels
-search activity/bumps 2762 bumps
-search phases/vals 98298 vals
-search phase-used/decs 4149 decs
-search opt-phase/decs 815 decs
+search activity/bumps 2886 bumps
+search phases/vals 103961 vals
+search phase-used/decs 4127 decs
+search opt-phase/decs 534 decs
 search opt-lns/nbhds 0 nbhds
 search opt-walk/walks 0 walks
-work int_lin_le_reif/inst 3494 inst 61.9 runs/node 9.32 eff/node
-work bool_clause/inst 4290 inst 43.3 runs/node 0.04 eff/node
-work array_bool_and/inst 5241 inst 29.4 runs/node 5.41 eff/node
-work bool_not/inst 3494 inst 16.7 runs/node 5.07 eff/node
-work int_lin_le/inst 143 inst 3.3 runs/node 0.07 eff/node
-work learned_clause/inst 445 inst 1.2 runs/node 0.41 eff/node
-work props/runs 778823 runs
-work eff/runs 101559 runs
-work contra/runs 445 runs
+work int_lin_le_reif/inst 3494 inst 62.9 runs/node 9.50 eff/node
+work bool_clause/inst 4290 inst 43.6 runs/node 0.04 eff/node
+work array_bool_and/inst 5241 inst 29.6 runs/node 5.48 eff/node
+work bool_not/inst 3494 inst 16.9 runs/node 5.14 eff/node
+work int_lin_le/inst 143 inst 3.3 runs/node 0.12 eff/node
+work learned_clause/inst 464 inst 1.3 runs/node 0.37 eff/node
+work props/runs 787538 runs
+work eff/runs 103279 runs
+work contra/runs 464 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 753846 wakes
+work wakes/wakes 767488 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 337 wakes
-work advised/wakes 6554 wakes
-work seeded/runs 272882 runs
-work skipped/slots 91895751 slots
-search rup/lines 57516 lines
-search pol/lines 46792 lines
-search pol-tokens/tokens 462574 tokens
+work vetoed/wakes 617 wakes
+work advised/wakes 6960 wakes
+work seeded/runs 284740 runs
+work skipped/slots 92180069 slots
+search rup/lines 59255 lines
+search pol/lines 48574 lines
+search pol-tokens/tokens 480360 tokens
 search pol-widest/tokens 10 tokens
-search atoms/atoms 978 atoms
-search atomlinks/lines 998 lines
-search bridges/lines 3488 lines
+search atoms/atoms 961 atoms
+search atomlinks/lines 996 lines
+search bridges/lines 3494 lines
 search boundlines/pairs 0 pairs
-search bitsprune/lines 45793 lines
+search bitsprune/lines 47576 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
-search atoms/prune/atoms 0.021 atoms
+search atoms/prune/atoms 0.020 atoms
 opb ca9d25f5a64cc581808074ff2404e11b0cc86c883ba8206217692f18ee622191
-pbp 96d3eb5437b4e12c70c547c90c8d0955685736c5bb32daf66087bfe57f6b23b0
+pbp f2b7bcb80561121a0ab519aedb66138504118dda33e85b1c3b0281a531408c89

@@ -15,8 +15,8 @@ search limit.pb-learned 0
 search limit.db 743
 search limit.maxdepth 26
 search limit.incumbent none
-work limit.props 642781
-work limit.eff 135847
+work limit.props 642772
+work limit.eff 135846
 work limit.contra 743
 search limit.at node
 search limit.signal none
@@ -27,7 +27,7 @@ search maxdepth/levels 26 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
 search learned/cls 743 cls
-work later/asks 267240 asks
+work later/asks 294967 asks
 work cites/memos 21281 memos
 search convertible/cls 100 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 743 added, 0 evicted, 743 swept, 0 live, 0 duplicate, 743 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
@@ -72,15 +72,15 @@ work learned_clause/inst 743 inst 32.9 runs/node 0.80 eff/node
 work bool2int/inst 50 inst 11.3 runs/node 6.64 eff/node
 work int_lin_le/inst 4 inst 6.6 runs/node 1.93 eff/node
 work int_le_reif/inst 20 inst 1.0 runs/node 0.01 eff/node
-work props/runs 642781 runs
-work eff/runs 135847 runs
+work props/runs 642772 runs
+work eff/runs 135846 runs
 work contra/runs 743 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 913184 wakes
+work wakes/wakes 913142 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 9052 wakes
+work vetoed/wakes 9051 wakes
 work advised/wakes 1668 wakes
-work seeded/runs 157416 runs
-work skipped/slots 4922285 slots
+work seeded/runs 157424 runs
+work skipped/slots 4922277 slots
 search no-proof/bool 1 bool

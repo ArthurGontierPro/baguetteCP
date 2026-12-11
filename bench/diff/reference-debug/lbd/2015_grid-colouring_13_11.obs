@@ -35,7 +35,7 @@ search maxdepth/levels 635 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 87 nodes
 search learned/cls 657 cls
-work later/asks 116044 asks
+work later/asks 118766 asks
 work cites/memos 7817 memos
 search convertible/cls 0 cls
 search retention lbd(cap=500) lbd(cap=500): 657 added, 157 evicted, 500 swept, 0 live, 3 duplicate, 654 cited, 0 pinned
@@ -52,7 +52,7 @@ search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 678 lits
-search i-s4-cross/lines 3071 lines
+search i-s4-cross/lines 3101 lines
 search pb-tried/confl 657 confl
 search pb-learned/rows 0 rows
 search pb-fallback/confl 657 confl
@@ -101,4 +101,4 @@ search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.032 atoms
 opb ca9d25f5a64cc581808074ff2404e11b0cc86c883ba8206217692f18ee622191
-pbp 8a78abe80a18a20cb1a2b253a6ecde38cd6b6b53e4d43eb7fba558dc13922666
+pbp 50ba5ac91d9fdcef00ae7e8a7b3f7370ec650a2eea466067562cca5f90ce3303

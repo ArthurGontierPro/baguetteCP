@@ -27,12 +27,12 @@ search maxdepth/levels 63 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 249 nodes
 search learned/cls 56 cls
-work later/asks 184551 asks
+work later/asks 184869 asks
 work cites/memos 1241 memos
 search convertible/cls 35 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 56 added, 0 evicted, 56 swept, 0 live, 0 duplicate, 56 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
 search lbd 3:5,4:36,5:14,6:1
-search width 5:5,7:50,8:1
+search width 5:5,6:1,7:50
 search globals/units 0 units
 search glob-prune/prunes 0 prunes
 search glob-confl/confl 0 confl
@@ -84,7 +84,7 @@ work deductions/chgs 0 chgs
 work wakes/wakes 234657 wakes
 work masked/wakes 0 wakes
 work vetoed/wakes 3087 wakes
-work advised/wakes 276 wakes
+work advised/wakes 285 wakes
 work seeded/runs 93923 runs
 work skipped/slots 4611822 slots
 search rup/lines 11634 lines
@@ -100,4 +100,4 @@ search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.012 atoms
 opb b28ee070cf8bdca93faa53f43d756526234df94f7ccb597521763909ece0435f
-pbp 4f6db92947f802c6225290baa0a65f9354a76d0e8b1c3a9118bba3403bda53ed
+pbp f038dfcdc8ec0f00d811fde3ec8e0bb7f8536cb78ee115618c3e928245872b03

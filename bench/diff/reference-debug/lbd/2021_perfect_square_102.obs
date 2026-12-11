@@ -27,7 +27,7 @@ search maxdepth/levels 198 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 189 nodes
 search learned/cls 643 cls
-work later/asks 89843 asks
+work later/asks 92545 asks
 work cites/memos 3810 memos
 search convertible/cls 65 cls
 search retention lbd(cap=500) lbd(cap=500): 643 added, 130 evicted, 513 swept, 0 live, 122 duplicate, 643 cited, 1732 pinned
