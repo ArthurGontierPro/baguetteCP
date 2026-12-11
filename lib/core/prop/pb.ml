@@ -567,17 +567,42 @@ let atom_at t i =
 (* The row as [term]s, for tests and for whoever wants to read it: built on each call. *)
 let terms t = List.init t.n_terms (fun i -> { coeff = t.coef.(i); a = atom_at t i })
 
+(* The filler of [finish]'s literal array: a constant the compiler places outside the heap
+   (pb_analysis.ml's [filler], D-0191), overwritten before the array is read. *)
+let lit_filler : Lit.t = { Lit.v = Lit.Ge ("", 0); positive = true }
+
 (* From parallel lists, in term order: the coefficients, the atoms, and the literal each
-   atom renders to. *)
+   atom renders to.
+
+   NO ARRAY HERE IS MADE FROM A YOUNG BLOCK (D-0348). [Array.of_list], [Array.map] and
+   [Array.init] create their array with its first element as the initial value, and an
+   array of more than 256 words made from a young block runs a whole minor collection
+   first (D-0191: the runtime will not create that many major-to-minor pointers at once).
+   The atoms and the literals of a learned row are young (the analysis has just built
+   them), so before D-0348 every learned row of more than 256 terms forced a minor
+   collection here, which promoted everything the search had live in a minor heap of 4 M
+   words: on hrc exp1-1-5145 at 8 000 nodes without proof, 1 273 of the run's 1 367 minor
+   collections and 177 M of its 180 M promoted words. The per-term arrays are therefore
+   made from constants and filled in one walk over the lists. *)
 let finish (coefs : int list) (atoms : atom list) (lits : Lit.t list) degree =
-  let coef = Array.of_list coefs in
-  let n = Array.length coef in
-  let av = Array.of_list atoms in
-  let xv = Array.map (fun a -> a.x) av
-  and kv = Array.map (fun a -> a.k) av
-  and dlo = Array.map (fun a -> a.decl_lo) av
-  and dhi = Array.map (fun a -> a.decl_hi) av in
-  let pv = Bytes.init n (fun i -> if av.(i).positive then '\001' else '\000') in
+  let n = List.length atoms in
+  let coef = Array.make n 0
+  and xv = Array.make n (Var.of_int 0)
+  and kv = Array.make n 0
+  and dlo = Array.make n 0
+  and dhi = Array.make n 0
+  and pv = Bytes.make n '\000'
+  and la = Array.make n lit_filler in
+  List.iteri (fun i c -> Array.unsafe_set coef i c) coefs;
+  List.iteri
+    (fun i a ->
+      Array.unsafe_set xv i a.x;
+      Array.unsafe_set kv i a.k;
+      Array.unsafe_set dlo i a.decl_lo;
+      Array.unsafe_set dhi i a.decl_hi;
+      if a.positive then Bytes.unsafe_set pv i '\001')
+    atoms;
+  List.iteri (fun i l -> Array.unsafe_set la i l) lits;
   {
     degree;
     n_terms = n;
@@ -587,7 +612,7 @@ let finish (coefs : int list) (atoms : atom list) (lits : Lit.t list) degree =
     pv;
     dlo = share dlo;
     dhi = share dhi;
-    lits = Array.of_list lits;
+    lits = la;
     expl_all =
       (if Explanation.built_is_identity () then unbuilt else Explanation.clause lits);
     scan = { f1 = -1; f2 = -1 };
