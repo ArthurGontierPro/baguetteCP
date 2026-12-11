@@ -8,46 +8,46 @@ search bits/vars 137 vars
 search bitsrows/lines 274 lines
 search choices/groups 0 groups
 search limit.nodes 8001
-search limit.decisions 6827
-search limit.conflicts 1616
-search limit.learned 1616
+search limit.decisions 6900
+search limit.conflicts 1496
+search limit.learned 1496
 search limit.pb-learned 0
-search limit.db 1616
-search limit.maxdepth 26
+search limit.db 1496
+search limit.maxdepth 29
 search limit.incumbent none
-work limit.props 2664519
-work limit.eff 544007
-work limit.contra 1616
+work limit.props 2543425
+work limit.eff 499930
+work limit.contra 1496
 search limit.at node
 search limit.signal none
 search nodes/nodes 8001 nodes
-search decisions/decs 6827 decs
-search conflicts/nodes 1616 nodes
-search maxdepth/levels 26 levels
+search decisions/decs 6900 decs
+search conflicts/nodes 1496 nodes
+search maxdepth/levels 29 levels
 work exhausted/bool 0 bool 1 if
-search skipped/nodes 10 nodes
-search learned/cls 1616 cls
-work later/asks 270778 asks
-work cites/memos 73096 memos
-search convertible/cls 2 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 1616 added, 0 evicted, 1616 swept, 0 live, 5 duplicate, 1616 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:1,2:8,3:42,4:80,5:159,6:187,7:160,8:165,9:147,10:108,11:119,12:107,13:89,14:94,15:51,16:99
-search width 1:1,2:3,3:21,4:9,5:90,6:14,7:55,8:87,9:61,10:93,11:73,12:69,13:50,14:44,15:42,16:904
-search globals/units 1 units
-search glob-prune/prunes 1 prunes
+search skipped/nodes 13 nodes
+search learned/cls 1496 cls
+work later/asks 267261 asks
+work cites/memos 65309 memos
+search convertible/cls 1 cls
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 1496 added, 0 evicted, 1496 swept, 0 live, 6 duplicate, 1496 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:2,2:8,3:44,4:111,5:171,6:174,7:157,8:160,9:112,10:97,11:102,12:97,13:99,14:59,15:47,16:56
+search width 1:2,3:19,4:6,5:87,6:16,7:92,8:40,9:79,10:96,11:50,12:52,13:47,14:32,15:32,16:846
+search globals/units 2 units
+search glob-prune/prunes 3 prunes
 search glob-confl/confl 0 confl
-search cls-inst/inst 1615 inst
+search cls-inst/inst 1494 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 10189 prunes
+search cls-prune/prunes 9852 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
-search minimised/lits 337 lits
-search i-s4-cross/lines 29134 lines
-search pb-tried/confl 1616 confl
+search minimised/lits 331 lits
+search i-s4-cross/lines 29341 lines
+search pb-tried/confl 1496 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 1616 confl
+search pb-fallback/confl 1496 confl
 search pb-why first fallback reason: no PB row for instance bool2int
 work pb-whys/recd 64 recd 33 x
 search pb-steps/pivots 0 pivots
@@ -63,47 +63,47 @@ search lvl-wide/confl 0 confl
 search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-search restarts/runs 443 runs
-search unexplored/nodes 5642 nodes
+search restarts/runs 396 runs
+search unexplored/nodes 5784 nodes
 search kept/levels 0 levels
-search phases/vals 499831 vals
-search phase-used/decs 6064 decs
+search phases/vals 456449 vals
+search phase-used/decs 6182 decs
 search opt-phase/decs 0 decs
 search opt-lns/nbhds 0 nbhds
 search opt-walk/walks 0 walks
-work int_lin_ne/inst 819 inst 99.9 runs/node 4.94 eff/node
-work array_bool_and/inst 533 inst 54.8 runs/node 13.18 eff/node
-work int_lin_le_reif/inst 272 inst 44.3 runs/node 15.25 eff/node
-work int_eq_reif/inst 255 inst 40.5 runs/node 13.73 eff/node
-work bool_not/inst 270 inst 29.1 runs/node 7.91 eff/node
-work learned_clause/inst 1615 inst 27.9 runs/node 1.27 eff/node
-work bool2int/inst 135 inst 15.5 runs/node 7.90 eff/node
-work bool_clause/inst 151 inst 14.7 runs/node 1.18 eff/node
-work int_lin_le/inst 9 inst 3.8 runs/node 1.55 eff/node
-work int_le_reif/inst 16 inst 1.6 runs/node 0.69 eff/node
-work int_ne_reif/inst 9 inst 0.9 runs/node 0.40 eff/node
-work props/runs 2664519 runs
-work eff/runs 544007 runs
-work contra/runs 1616 runs
+work int_lin_ne/inst 819 inst 91.5 runs/node 4.64 eff/node
+work array_bool_and/inst 533 inst 51.9 runs/node 11.99 eff/node
+work int_lin_le_reif/inst 272 inst 45.4 runs/node 13.83 eff/node
+work int_eq_reif/inst 255 inst 40.6 runs/node 12.42 eff/node
+work bool_not/inst 270 inst 26.7 runs/node 7.23 eff/node
+work learned_clause/inst 1494 inst 26.2 runs/node 1.23 eff/node
+work bool2int/inst 135 inst 14.2 runs/node 7.24 eff/node
+work bool_clause/inst 151 inst 14.0 runs/node 1.09 eff/node
+work int_lin_le/inst 9 inst 4.2 runs/node 1.72 eff/node
+work int_le_reif/inst 16 inst 2.1 runs/node 0.70 eff/node
+work int_ne_reif/inst 9 inst 1.2 runs/node 0.40 eff/node
+work props/runs 2543425 runs
+work eff/runs 499930 runs
+work contra/runs 1496 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 4687508 wakes
-work masked/wakes 77792 wakes
-work vetoed/wakes 13905 wakes
-work advised/wakes 681518 wakes
-work seeded/runs 646869 runs
-work skipped/slots 26744490 slots
-search rup/lines 274173 lines
-search pol/lines 321053 lines
-search pol-tokens/tokens 6859564 tokens
+work wakes/wakes 4202403 wakes
+work masked/wakes 73622 wakes
+work vetoed/wakes 14571 wakes
+work advised/wakes 490323 wakes
+work seeded/runs 622101 runs
+work skipped/slots 26015359 slots
+search rup/lines 251021 lines
+search pol/lines 295298 lines
+search pol-tokens/tokens 6982324 tokens
 search pol-widest/tokens 278 tokens
-search atoms/atoms 410 atoms
-search atomlinks/lines 370 lines
+search atoms/atoms 415 atoms
+search atomlinks/lines 380 lines
 search bridges/lines 679 lines
 search boundlines/pairs 135 pairs
-search bitsprune/lines 320683 lines
+search bitsprune/lines 294918 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.001 atoms
 opb a71eac4ca5cb2625d5bb6e1e4cdd31eca7c77a46b42e97d3c9e1d31a23fae55a
-pbp 3350c04c9de565dea3ad37c1e2c0cfd770ccc99e85989989f5a2922053567726
+pbp 7b325c64cea1a2b64a355fed31bf541788bd10f0566b95920670186b1626176d

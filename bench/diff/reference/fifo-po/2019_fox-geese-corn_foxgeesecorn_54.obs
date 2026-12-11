@@ -38,12 +38,12 @@ search maxdepth/levels 149 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 80 nodes
 search learned/cls 1458 cls
-work later/asks 153303 asks
+work later/asks 173411 asks
 work cites/memos 36371 memos
 search convertible/cls 0 cls
 search retention fifo(cap=500) fifo(cap=500): 1458 added, 958 evicted, 500 swept, 0 live, 14 duplicate, 0 cited, 0 pinned
 search lbd 1:2,3:26,4:122,5:140,6:48,7:67,8:1053
-search width 1:2,3:16,4:10,5:6,6:116,7:87,8:51,9:2,10:1,14:1091,16:76
+search width 1:2,3:16,4:12,5:4,6:116,7:126,8:14,9:1,14:1091,15:76
 search globals/units 2 units
 search glob-prune/prunes 4 prunes
 search glob-confl/confl 2 confl
@@ -55,7 +55,7 @@ search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 61 lits
-search i-s4-cross/lines 15719 lines
+search i-s4-cross/lines 16144 lines
 search pb-tried/confl 1458 confl
 search pb-learned/rows 0 rows
 search pb-fallback/confl 1458 confl
@@ -107,4 +107,4 @@ search bitsladder/lines 39 lines
 search bitsrup/lines 5 lines
 search atoms/prune/atoms 0.055 atoms
 opb c3a7f67439f10555398cf44bff80debd17ea45bfa77143bf6faf23ce08e7141d
-pbp 4893f6b94c0ab1a38eb9b476ba9a5ad85ef9a065d79dab28bb1b26c9a61b226a
+pbp 75a9795e4f17ad6f6622f3984d924f196a25b3b41761abe836e5090ff87bc02e

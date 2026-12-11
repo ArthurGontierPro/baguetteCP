@@ -27,7 +27,7 @@ search maxdepth/levels 199 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 4 nodes
 search learned/cls 736 cls
-work later/asks 304266 asks
+work later/asks 307946 asks
 work cites/memos 6998 memos
 search convertible/cls 368 cls
 search retention fifo(cap=500) fifo(cap=500): 736 added, 236 evicted, 500 swept, 0 live, 732 duplicate, 0 cited, 0 pinned

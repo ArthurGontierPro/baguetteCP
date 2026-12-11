@@ -52,46 +52,46 @@ search bits/vars 1 vars
 search bitsrows/lines 2 lines
 search choices/groups 0 groups
 search limit.nodes 2501
-search limit.decisions 1262
-search limit.conflicts 1238
-search limit.learned 1225
+search limit.decisions 1261
+search limit.conflicts 1239
+search limit.learned 1226
 search limit.pb-learned 0
-search limit.db 1225
+search limit.db 1226
 search limit.maxdepth 29
 search limit.incumbent 16
-work limit.props 1506918
-work limit.eff 345233
-work limit.contra 1229
+work limit.props 1507343
+work limit.eff 345516
+work limit.contra 1230
 search limit.at node
 search limit.signal none
 search nodes/nodes 2501 nodes
-search decisions/decs 1262 decs
-search conflicts/nodes 1238 nodes
+search decisions/decs 1261 decs
+search conflicts/nodes 1239 nodes
 search maxdepth/levels 29 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 15 nodes
-search learned/cls 1225 cls
-work later/asks 154231 asks
-work cites/memos 30811 memos
-search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 1225 added, 0 evicted, 1225 swept, 0 live, 0 duplicate, 1216 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:9,3:76,4:59,5:5,6:1,7:6,8:67,9:81,10:124,11:139,12:166,13:183,14:169,15:102,16:38
-search width 1:9,3:19,4:88,5:29,6:4,16:1076
+search learned/cls 1226 cls
+work later/asks 230419 asks
+work cites/memos 30817 memos
+search convertible/cls 2 cls
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 1226 added, 0 evicted, 1226 swept, 0 live, 0 duplicate, 1217 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:9,2:59,3:74,4:7,5:1,6:6,7:67,8:81,9:126,10:138,11:169,12:181,13:169,14:101,15:25,16:13
+search width 1:9,2:59,3:74,4:7,11:1,16:1076
 search globals/units 9 units
 search glob-prune/prunes 58 prunes
 search glob-confl/confl 9 confl
-search cls-inst/inst 1216 inst
+search cls-inst/inst 1217 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 3493 prunes
+search cls-prune/prunes 3498 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
-search minimised/lits 2971 lits
-search i-s4-cross/lines 43087 lines
-search pb-tried/confl 1225 confl
+search minimised/lits 2965 lits
+search i-s4-cross/lines 43611 lines
+search pb-tried/confl 1226 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 1225 confl
+search pb-fallback/confl 1226 confl
 search pb-why first fallback reason: no PB row for instance <unknown>
 work pb-whys/recd 64 recd 17 x
 search pb-steps/pivots 0 pivots
@@ -107,40 +107,40 @@ search lvl-wide/confl 0 confl
 search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-work array_bool_and/inst 2081 inst 220.1 runs/node 35.89 eff/node
-work bool_clause/inst 988 inst 133.3 runs/node 25.43 eff/node
-work int_lin_le_reif/inst 508 inst 111.2 runs/node 34.95 eff/node
-work learned_clause/inst 1216 inst 39.2 runs/node 1.40 eff/node
-work int_ne_reif/inst 147 inst 21.2 runs/node 8.38 eff/node
-work bool_not/inst 384 inst 19.3 runs/node 5.85 eff/node
-work int_le_reif/inst 148 inst 18.6 runs/node 8.06 eff/node
-work array_int_element/inst 98 inst 17.3 runs/node 8.75 eff/node
-work int_eq_reif/inst 51 inst 8.9 runs/node 3.57 eff/node
+work array_bool_and/inst 2081 inst 220.2 runs/node 35.90 eff/node
+work bool_clause/inst 988 inst 133.3 runs/node 25.44 eff/node
+work int_lin_le_reif/inst 508 inst 111.3 runs/node 34.99 eff/node
+work learned_clause/inst 1217 inst 39.1 runs/node 1.40 eff/node
+work int_ne_reif/inst 147 inst 21.2 runs/node 8.39 eff/node
+work bool_not/inst 384 inst 19.3 runs/node 5.84 eff/node
+work int_le_reif/inst 148 inst 18.7 runs/node 8.07 eff/node
+work array_int_element/inst 98 inst 17.3 runs/node 8.76 eff/node
+work int_eq_reif/inst 51 inst 8.9 runs/node 3.58 eff/node
 work bool2int/inst 49 inst 5.1 runs/node 2.94 eff/node
 work int_lin_le/inst 8 inst 4.5 runs/node 0.78 eff/node
 work global_cardinality/inst 1 inst 3.8 runs/node 2.06 eff/node
-work props/runs 1506918 runs
-work eff/runs 345233 runs
-work contra/runs 1229 runs
-work passes/snaps 79785 snaps
-work deductions/chgs 38700 chgs
-work wakes/wakes 2125754 wakes
-work masked/wakes 36511 wakes
-work vetoed/wakes 6987 wakes
-work advised/wakes 32386 wakes
-work seeded/runs 174601 runs
-work skipped/slots 12438445 slots
-search rup/lines 361108 lines
-search pol/lines 12937 lines
-search pol-tokens/tokens 1586414 tokens
+work props/runs 1507343 runs
+work eff/runs 345516 runs
+work contra/runs 1230 runs
+work passes/snaps 79861 snaps
+work deductions/chgs 38748 chgs
+work wakes/wakes 2127435 wakes
+work masked/wakes 36480 wakes
+work vetoed/wakes 6997 wakes
+work advised/wakes 32449 wakes
+work seeded/runs 174375 runs
+work skipped/slots 12438798 slots
+search rup/lines 361444 lines
+search pol/lines 12956 lines
+search pol-tokens/tokens 1588701 tokens
 search pol-widest/tokens 2357 tokens
 search atoms/atoms 33 atoms
 search atomlinks/lines 62 lines
 search bridges/lines 49 lines
 search boundlines/pairs 49 pairs
-search bitsprune/lines 7276 lines
+search bitsprune/lines 7288 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.005 atoms
 opb 3568875126c66dcf2b2875a1126e6f5f29be8ba902c5f74a87f84452b058c565
-pbp 63a1ae8304fe9b212e16725d12ca52cdddac57e09ca5127a465ea25683123a62
+pbp 448e354cb19ca4df6535732b4bb0790f98203cfe149a1f6ca4214b98dfa9c5fc

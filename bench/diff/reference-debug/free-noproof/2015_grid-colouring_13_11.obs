@@ -9,45 +9,45 @@ search bitsrows/lines 288 lines
 search choices/groups 0 groups
 search limit.nodes 1501
 search limit.decisions 1500
-search limit.conflicts 157
-search limit.learned 157
+search limit.conflicts 156
+search limit.learned 156
 search limit.pb-learned 0
-search limit.db 157
+search limit.db 156
 search limit.maxdepth 231
 search limit.incumbent none
-work limit.props 247203
-work limit.eff 28671
-work limit.contra 157
+work limit.props 247193
+work limit.eff 28669
+work limit.contra 156
 search limit.at node
 search limit.signal none
 search nodes/nodes 1501 nodes
 search decisions/decs 1500 decs
-search conflicts/nodes 157 nodes
+search conflicts/nodes 156 nodes
 search maxdepth/levels 231 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
-search learned/cls 157 cls
-work later/asks 42080 asks
+search learned/cls 156 cls
+work later/asks 42568 asks
 work cites/memos 0 memos
 search convertible/cls 0 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 157 added, 0 evicted, 157 swept, 0 live, 0 duplicate, 157 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 3:70,4:11,5:74,6:1,7:1
-search width 5:80,6:19,7:56,8:1,10:1
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 156 added, 0 evicted, 156 swept, 0 live, 0 duplicate, 156 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 3:70,4:10,5:74,6:1,7:1
+search width 4:1,5:79,6:18,7:56,8:1,10:1
 search globals/units 0 units
 search glob-prune/prunes 0 prunes
 search glob-confl/confl 0 confl
-search cls-inst/inst 157 inst
+search cls-inst/inst 156 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 510 prunes
+search cls-prune/prunes 508 prunes
 search pb-inst/inst 0 inst
 search pb-inst-no/rows 0 rows
 search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 0 lits
 search i-s4-cross/lines 0 lines
-search pb-tried/confl 157 confl
+search pb-tried/confl 156 confl
 search pb-learned/rows 0 rows
-search pb-fallback/confl 157 confl
+search pb-fallback/confl 156 confl
 search pb-why first fallback reason: no PB row for instance bool_clause
 work pb-whys/recd 64 recd 64 x
 search pb-steps/pivots 0 pivots
@@ -66,8 +66,8 @@ search lvl-assert/confl 0 confl
 search restarts/runs 1 runs
 search unexplored/nodes 0 nodes
 search kept/levels 0 levels
-search activity/bumps 924 bumps
-search phases/vals 26409 vals
+search activity/bumps 917 bumps
+search phases/vals 26403 vals
 search phase-used/decs 1172 decs
 search opt-phase/decs 0 decs
 search opt-lns/nbhds 0 nbhds
@@ -77,16 +77,16 @@ work bool_clause/inst 4290 inst 47.1 runs/node 0.04 eff/node
 work array_bool_and/inst 5241 inst 31.9 runs/node 4.80 eff/node
 work bool_not/inst 3494 inst 17.7 runs/node 4.64 eff/node
 work int_lin_le/inst 143 inst 5.5 runs/node 0.03 eff/node
-work learned_clause/inst 157 inst 1.4 runs/node 0.34 eff/node
-work props/runs 247203 runs
-work eff/runs 28671 runs
-work contra/runs 157 runs
+work learned_clause/inst 156 inst 1.4 runs/node 0.34 eff/node
+work props/runs 247193 runs
+work eff/runs 28669 runs
+work contra/runs 156 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 210489 wakes
+work wakes/wakes 210470 wakes
 work masked/wakes 0 wakes
 work vetoed/wakes 46 wakes
 work advised/wakes 1596 wakes
-work seeded/runs 98054 runs
-work skipped/slots 27665651 slots
+work seeded/runs 98040 runs
+work skipped/slots 27648040 slots
 search no-proof/bool 1 bool

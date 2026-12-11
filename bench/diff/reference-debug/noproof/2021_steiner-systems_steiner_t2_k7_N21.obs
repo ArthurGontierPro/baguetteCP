@@ -27,7 +27,7 @@ search maxdepth/levels 38 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 33 nodes
 search learned/cls 722 cls
-work later/asks 114994 asks
+work later/asks 118905 asks
 work cites/memos 15453 memos
 search convertible/cls 722 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 722 added, 0 evicted, 722 swept, 0 live, 0 duplicate, 722 cited, 0 pinned, 0 reductions, 0 detached, 0 locked

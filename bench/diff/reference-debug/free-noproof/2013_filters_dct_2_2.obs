@@ -27,12 +27,12 @@ search maxdepth/levels 57 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
 search learned/cls 74 cls
-work later/asks 131224 asks
+work later/asks 131724 asks
 work cites/memos 0 memos
 search convertible/cls 36 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 74 added, 0 evicted, 74 swept, 0 live, 0 duplicate, 74 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 3:6,4:64,5:4
-search width 5:6,7:68
+search lbd 3:13,4:57,5:4
+search width 5:13,7:61
 search globals/units 0 units
 search glob-prune/prunes 0 prunes
 search glob-confl/confl 0 confl
@@ -66,7 +66,7 @@ search lvl-assert/confl 0 confl
 search restarts/runs 0 runs
 search unexplored/nodes 0 nodes
 search kept/levels 0 levels
-search activity/bumps 506 bumps
+search activity/bumps 492 bumps
 search phases/vals 43532 vals
 search phase-used/decs 1283 decs
 search opt-phase/decs 0 decs

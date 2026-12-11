@@ -29,3 +29,4 @@
 2026-12-04T18:19Z md5=08cf00aa4b980b4c5820b06703f46cd1 commit=1a5af7fc host=fataepyc-06 tier=all runs=46
 2026-12-05T02:47Z md5=8d2a51876ff2be009dc62acb54cb72e4 commit=292f8392 host=fataepyc-06 tier=all runs=393
 2026-12-05T17:06Z md5=29c4286f52c30ccfb91607b2427313cb commit=19924d3c host=fataepyc-06 tier=all runs=115
+2026-12-11T11:13Z md5=2ab4e52a7715a1e70a23ff8cbfb48596 commit=4e0d2800 host=fataepyc-04 tier=all runs=393 (D-0349: BAGUETTE_MINIMISE=rec the default; recorded from an rsync copy of the worktree without .git, commit written by hand)

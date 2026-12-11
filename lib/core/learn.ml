@@ -159,7 +159,7 @@
    [Analysis.minimise_cut] removes before this reduction runs: literals FALSE AT THE ROOT
    (7 % of them) and literals the kept ones re-derive through the implication graph,
    MiniSat's recursive minimisation (17 % more). BAGUETTE_MINIMISE selects them (default
-   off); the soundness argument is the header of [Analysis.minimise_cut]'s section.
+   rec since D-0349); the soundness argument is the header of [Analysis.minimise_cut]'s section.
 
    ---------------------------------------------------------------------------
    I-S4, discharged -- and what it turns out to be about
@@ -337,7 +337,12 @@ type minimisation =
 (* the break: [Analysis.min_config]'s [min_break_unchecked]. Tests only, so no
    spelling of BAGUETTE_MINIMISE selects it. *)
 
-let default_minimisation = Min_off
+(* [rec] by default since D-0349 (2026-12-11): on fresh seeds, three draws a side, it is 10 %
+   faster where both complete in both modes (one-sided 95 % bounds 0.998 and 0.999, a margin
+   of a thousandth with proof) with no measurable loss in answers or incumbents (D-0347
+   measured 12 % on four other draws a side). [off] (BAGUETTE_MINIMISE=off) is the
+   default before it; reverting is this line. *)
+let default_minimisation = Min_rec
 
 let minimisation_name = function
   | Min_off -> "off"
