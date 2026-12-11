@@ -49578,3 +49578,161 @@ the price of a conflict on the rows that say more than a clause (1.97 times the 
    order expansion of a linear row at every query, the final row's expansion and its levels).
 4. **A seeded campaign** of `P` on this head, D-0345's rule with its seed arms, would say whether the proof-mode loss
    (net -7, within the floor) is a draw.
+
+## D-0348  [AUTONOME] M19-config-T24 continued: the learned PB rows' memory and the minor collections it forced, the counting asks, the analysis on clausal rows, then the single PB analysis measured again as the free search's default under the seeds, the means of four draws of each side compared. The rule is written before the runs
+
+agent-pbcost4, 2026-12-11, branch `wave190-pbcost4` (from main `37f502c2`, D-0346 merged as `13ba8215`). Context: D-0346
+section 7 items 1 to 4. The user's direction (docs/PLAN-AUTONOME.md): every explanation in PB, one PB analysis, the
+clause its degree-1 case, the optimised clause algorithms adapted to PB. D-0347 (agent-recseed, the rule on means over
+seeded draws) is not on main at this writing (`git log origin/main | grep D-0347` empty); its sections 1 to 3 are final
+on `origin/wave189-recseed` (`5e5b01dd`, committed before its runs), and section 5 below takes its rule.
+
+### 1. Where measured
+
+Without proof unless said, at D-0344 section 2's budgets (`BAGUETTE_NODE_LIMIT`: pentominoes 07 3 000 nodes, sudoku p20
+6 000, H_qr72_bag_def 5 000, mapping mesh2x2_mpeg 10 000, costas-array 16 1 000, solbat sb_13_13_5_3 10 000, hrc
+exp1-1-5145 8 000; with proof a fifth of each), the free search and the CDCL loop (today's defaults), fataepyc-06 (load
+1 to 8). Arms: `L` = no switch (the default: the loop learning 1UIP clauses, with PB rows beside them), `P` =
+`BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause` (D-0346's campaign form). Release binaries of
+this branch: `c0` md5 `fbfe1246` (main `37f502c2`), `c1` `edf33000` (change A), `c2` (B1), `c3` (C), `c4` (C2), `c5`
+(D), `c6` = `c7` `27c6da04` (E, the head `fd89e41c`, the campaign's binary). Instructions by `perf stat -e
+instructions:u` (bench/tuning/cdcl/pbcost2_ab.sh, its reader comparing stdout, the `--stats` counters but the timing ones,
+and with proof the proof's md5), profiles by pbcost2_prof.sh (`-m 8`), call graphs by `perf record --call-graph dwarf`
+(pbcost2_stacks.py). Words by a build not kept (`BAGUETTE_MEMDIAG`: `Obj.reachable_words` of every sixteenth learned
+row's `Pb.t`, its counting state and its packed instance, beyond the store's names and, from change D on, the shared
+literal table; `Gc.minor_words` and `promoted_words` around the analysis, the record and its parts; `OCAMLRUNPARAM=v=0x400`).
+Outputs in `/scratch/arthur/pbcost4/` (ab0 to ab6p, prof0, prof2, prof5, md0 to md7, cyc3, cg5).
+
+### 2. What the memory measurement found first: minor collections forced by the learned rows
+
+On `c0`, hrc at 8 000 nodes: `P` promotes 199 M words for 1 703 conflicts (`L` 16 M for 1 818), its heap tops at 76 M
+words (`L` 9.6 M), 1 349 minor collections (`L` 155); costas 68 M promoted (`L` 4 M), sudoku 520 M (`L` 349 M). By phase:
+197 M of hrc's 199 M words are promoted inside the analysis and its record, and of those 177 M inside
+`Learned.pb_instance`, which allocates 18 000 words a row but sits in 1 273 of the run's 1 367 minor collections. The
+cause is D-0191's trap again: `Pb.finish` built the row's arrays with `Array.of_list` and `Array.map`, which create the
+array from its first element, and an array of more than 256 words made from a YOUNG block runs a whole minor collection
+first (checked on this OCaml 5.1.1: `Array.of_list` of 1 000 young records, 3 collections; of 200, none). The atoms and the
+literals of a learned row are young, so every learned row of more than 256 terms forced a minor collection of a 4 M-word
+minor heap, promoting whatever the search had live there. The learned rows themselves were about 23 M of the 199 M.
+The rest of the promotion inside the analysis came from the steps' closures: the premises closure held each reason's
+`pb_row` and a move without ladder rows held its entry clauses as rows, so every reason row stayed live until the row
+was stated.
+
+### 3. What was changed (each its own commit, each measured against the binary before it)
+
+Every change is pure speed or memory: stdout, the `--stats` counters and, with proof, the proof's md5 equal to the
+binary before it on all seven, in both arms (so `L`, the default, byte-identical throughout); `dune runtest --root .
+--force` exit 0 after each of C to E.
+
+- **A** (`401f0e18`, lib/core/pb_analysis.ml "WHAT AN ANALYSIS KEEPS"): a step keeps its premises closure only when the
+  premises are wanted (BAGUETTE_DEBUG or a test), a move's summands keep (coefficient, id) pairs, and without a proof
+  (null writer: `Justify.emit` never forces the `Deferred` derivation) the summands are not kept. `P` 0.755 to 1.000 of
+  its instructions a conflict without proof (mesh2x2 0.755, costas 0.906, sudoku 0.939, hrc 0.974), 0.942 to 1.000 with.
+- **B1** (`34b6ee52`, lib/core/prop/pb.ml [finish]): the per-term arrays are made from constants and filled in one walk.
+  hrc's minor collections 1 367 -> 292 and its promoted words 180 M -> 94 M; `P` 0.893 to 1.000 (hrc 0.893, solbat
+  0.926, sudoku 0.933, costas 0.937), with proof 0.929 to 1.000; `L` 0.894 to 1.000 (sudoku 0.894, mesh2x2 0.953: the
+  default's PB rows learned beside the clause paid the same collections).
+- **C** (`fdb0de84`, pb.ml "COUNTING PROPAGATION"): a counting row's two cuts and two counts per cell side by side in one
+  array (`cc`, four ints a cell), its undo log one array of four ints a record, written inline, undone with the row's
+  fields read once; the group watch's four per-cell arrays not allocated for a counting row. Instructions 1.000 to
+  1.017, cycles 0.933 to 0.988 (three runs each of costas 16, hrc, H_qr72_bag_def).
+- **C2** (`b653b36f`): a counting row keeps no requirement set (every cell has a key from its first count on, so the set
+  is every cell, taken by the engine at once) and no hash table of its variables (`find_var` searches the ascending
+  `wvar`). Instructions 0.997 to 1.003.
+- **D** (`257ddd6b`, pb.ml "ONE RECORD PER LITERAL"): `Pb.of_terms` keeps per store and per variable of declared width
+  up to 256 the first record of each literal a row names, and later rows name it (a literal is compared by structure,
+  BAGUETTE_DEBUG checks the equality). Instructions 0.997 to 1.001.
+- **E** (`fd89e41c`, lib/core/learned.ml [Irow.normalise]): the sort of runs already sorted is skipped (a reason read off
+  a learned or model row arrives sorted), and a name with one run is its own piece. `P` 0.972 to 1.001 (hrc 0.972,
+  solbat 0.978, qr72 0.980).
+
+**Words per learned row** (its `Pb.t` and its counting state, the sampled rows' mean), `c0` -> `c5`: hrc exp1-1-5145
+(454 terms) 15 653 -> 8 934; H_qr72_bag_def (79) 2 796 -> 1 585; costas 16 (606) 13 412 -> 9 249; solbat (221) 8 061
+-> 4 748; mesh2x2 (1 115 terms over wider variables, no shared literals) 21 610 -> 21 050. The shared literal table
+holds 42 000 words on hrc for 1 384 rows. **The GC** (millions of instructions a conflict, the profile's category):
+hrc 10.7 -> 6.0 (B1) -> 5.8 (D), `L` 1.2; costas 8.0 -> 3.4 -> 3.2, `L` 0.6; sudoku 11.6 -> 5.5 -> 5.6, `L` 7.6 -> 3.7;
+mesh2x2 36.0 -> 15.7, `L` 21.2 -> 17.5. Heap top on hrc 76.3 M -> 56.1 M words, promoted 199 M -> 91 M. So most of the
+GC was the forced collections (B1), not the rows' size; the rows halved (C, C2, D) took 0.2 M more a conflict.
+
+**The counting asks** (item 2), profiled on `c2`: on qr72 21.9 M asks at 5 000 nodes, 1.8 % answered yes, 21.87 M
+records undone; `Pb.count_cell` 24 % of the samples, `row_undo` 10 %, `Engine.kcollect` 8.6 %. The cut search is not the
+cost (hrc and costas: one-term cells, no step; qr72 1.36 steps a positive side, 52 000 binary searches in 3.2 M); the
+samples sit on loads (instruction sampling skids onto the instruction after a stall), so the cost is the cells' memory,
+spread over a dozen blocks a row. Change C put a cell's numbers together: cycles 0.93 to 0.99, instructions unchanged.
+What is left there is the number of asks, which counting makes inherent (every falsification of a counted rung), and
+the engine's per-ask path (a closure call through `kc_fail`, the key read through `ks_hi.(id)`).
+
+**The analysis on clausal rows** (item 3), call graph on sudoku p20 at 2 000 nodes (`c5`): the analysis and its record are
+17.4 % of `P`'s instructions (`L`'s clause walk 12.6 % of fewer); inside, the step 11.7 % (the reason's preparation 6.9 %,
+of which `Irow.normalise` 4.1 %; the combination 2.6 %; `Search.pb_entry_clause` 2.0 %). Change E took nothing on sudoku
+(1.001) and 2 to 3 % on the rich rows, where the reasons are learned rows read back sorted.
+
+| instance | `L` `c0` | `L` `c7` | `P` `c0` | `P` `c7` | `P`/`L` `c7` | with proof (a fifth): `L` / `P` `c7`, md5 `L` / `P` (= `c0`'s) |
+|---|---|---|---|---|---|---|
+| pentominoes 07 | 79.99 | 79.99 | 84.38 | 84.41 | 1.06 | 143.3 / 145.3, `818923f5` / `4b169019` |
+| sudoku p20 | 38.66 | 34.56 | 51.25 | 44.96 | 1.30 | 251.4 / 275.7, `6c01dd89` / `8a9fa9b1` |
+| H_qr72_bag_def | 2.47 | 2.46 | 7.75 | 7.66 | 3.11 | 3.48 / 5.00, `1e89bc27` / `3e166a0f` |
+| mapping mesh2x2 | 88.51 | 84.11 | 83.30 | 61.93 | 0.74 | 143.3 / 154.3, `48f1b100` / `c8aacd0f` |
+| costas-array 16 | 6.81 | 6.79 | 32.26 | 27.47 | 4.05 | 27.9 / 44.1, `6da7c832` / `a6a7254b` |
+| solbat 13_13_5_3 | 14.42 | 13.98 | 24.37 | 21.60 | 1.55 | 32.3 / 46.3, `1eb87142` / `53ee57c4` |
+| hrc exp1-1-5145 | 13.35 | 13.35 | 38.68 | 32.81 | 2.46 | 84.6 / 47.5, `7e2245e7` / `7e477952` |
+
+(Millions of instructions a conflict; the conflicts are the same before and after in each arm: 2 622 / 2 634, 4 561 /
+4 607, 3 207 / 3 250, 1 825 / 1 695, 866 / 882, 2 387 / 479, 1 818 / 1 703. solbat's `P` finds a solution at 479.)
+
+### 4. The default search
+
+Every change is byte-identical for `L` at section 1's budgets (above). The differential lane on the head and the free
+model lane under `P` with BAGUETTE_DEBUG=1 are in section 6 (they ran beside the campaign's launch).
+
+### 5. The campaign and its rule, written before the runs
+
+**Campaign `pbcost4`.** Binary `c7`, the release build of `fd89e41c`, md5 `27c6da04` (`27c6da04bb2a1c614834a5c53a6662aa`).
+The 423 instances of D-0346's campaign (`/scratch/arthur/cdcl/pbclause/camp`: the 400 held-out of
+bench/tuning/heldout.lst, the 22 codes instances, costas 14; md5-checked on arrival), dealt in md5 order of the id to
+fataepyc-06, fataepyc-07 and fataepyc-04 in turn (141 each, every run of an instance on one node), bench/tuning/cdcl's
+pbcost4_jobs.sh and pbcost4_launch.sh (D-0347's launch: seed_start.sh, seed_job.sh, nogoods_job.sh, D-0323's scheduler),
+at most 30 jobs at once on each node (90 in all), cores 0 to 95, the scheduler waiting on a node while another
+experiment uses 4 cores or more. 300 s, both modes (complete answers without proof; with proof, answers whose proof
+veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G`
+scope. 6 768 runs. Results to `/cluster/arthur/baguette-results/pbcost4/`.
+
+**Arms**, eight, both modes. The L side: `L` (no switch), `S1`, `S2`, `S3` (`BAGUETTE_SEED=1, 2, 3`). The P side: `P`
+(`BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause`), `PS1`, `PS2`, `PS3` (`P` with
+`BAGUETTE_SEED=1, 2, 3`). No `Lb`: the rule on means measures its floor on the four L-side draws. Every arm runs in this
+campaign: changes B1 and E make `L` itself faster than D-0345's binary, so D-0345's seed arms are not this context.
+
+**The rule** (D-0347 section 3's rule on means; its statistics over the 400 held-out instances). In one mode, with the
+P side x in {P, PS1, PS2, PS3} and the L side l in {L, S1, S2, S3}: net_bar = the mean complete answers (VERIFIED with
+proof) of the P side minus the L side's; share_bar = the mean over the 16 cross pairs of D-0339's incumbent share;
+time_bar = the geometric mean of time(x) / time(l) over every cross pair and every instance both complete, its 95 %
+bootstrap interval resampling instances; stops_bar = the mean stops (exit 5 or 137) of the P side minus the L side's.
+The floor: D-0347's formula, its splits taken from THIS campaign's four L-side draws (split two against two in the three
+ways, each split's mean net and cross share scaled by 1/sqrt(2) to four against four): nb_M = max(nb_T / 2, the largest
+scaled |net|), m_M = max((m_T - 0.05) / 2, the largest scaled |share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), with
+D-0345's nb_T = 7, m_T = 0.121 without proof and 0.126 with, sf_T = 0. `P` BEATS `L` in a mode iff
+
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of the P side is rejected (a rejection is a bug, reported, and decides nothing until fixed).
+
+**The codes** (D-0338's point (iii), read on draws). A codes instance is LOST by `P` in a mode iff the L side completes
+it (verified, with proof) in at least two more of its four draws than the P side does. A difference of one draw (a
+single draw losing an instance that the other three keep, on either side) is the trajectory noise the seeds measure: it
+is listed and decides nothing.
+
+`P` becomes the free search's default iff it beats `L` in both modes and loses no codes instance. Then the default
+change goes in its own commit (`BAGUETTE_PB_ONLY` on under the free search's CDCL loop, with `rowclause` and the `count`
+wake, `BAGUETTE_PB_ONLY=off` the switch back), the differential lane re-recorded in a separate commit after it; the
+orchestrator gates and merges. Revert: the default commit and the re-record. Otherwise nothing changes.
+
+Reported beside, deciding nothing: every arm against `L`, the four paired comparisons (`P` vs `L`, `PSk` vs `Sk`),
+D-0346's single-draw reading of `P` vs `L`, the instances whose completions differ between the sides by family, the
+codes' completions out of four with their times, costas 14, and the qr72 bags. The analysis is
+bench/tuning/cdcl/pbcost4_rule.py (D-0347's recseed_rule.py, all eight arms read from this campaign).
+
+**The contexts.** The free search's CDCL loop of main `37f502c2` (lns3 with the walk, Luby restarts, phase saving,
+retention `tiered`, minimisation `off`), release binary `27c6da04`, the 423 instances, 300 s, with and without proof, 30
+runs at once on each of fataepyc-06, -07 and -04. The seed perturbs the activity order's ties and the LNS neighbourhoods
+only (D-0345), under `P` as under `L`.
