@@ -50726,10 +50726,10 @@ statistic):
 |---|---|---|---|---|---|---|
 | `P` | 1.267 | 1.463 | 1.533 | 1.096 | 1.233 | 1.249 |
 | `P` + open test | 1.260 | 1.431 | 1.492 | 1.100 | 1.215 | 1.238 |
-| `P` + open test + hybrid | 1.232 | 1.360 | **1.404** | 1.089 | 1.180 (39) | section 10 |
+| `P` + open test + hybrid | 1.232 | 1.360 | **1.404** | 1.089 | 1.181 | 1.187 |
 | `Q` | 1.094 | 1.175 | 1.187 | 0.996 | 1.061 | 1.063 |
 | `Q` + open test | 1.117 | 1.193 | 1.179 | 1.014 | 1.079 | 1.056 |
-| `Q` + open test + hybrid | 1.111 | 1.184 | **1.167** | 1.012 | 1.077 | section 10 |
+| `Q` + open test + hybrid | 1.111 | 1.184 | **1.167** | 1.012 | 1.077 | 1.053 |
 
 The named instances, millions of instructions a conflict at b6 without proof (`L` / `P` / `P` + open / `P` + open +
 hybrid / `Q` / `Q` + open + hybrid): H_qr72_bag_def 3.3 / 28.5 / 25.6 / **16.5** / 6.5 / **6.5**; H_qr72_bag_u1 3.3 /
@@ -50759,7 +50759,7 @@ bags' price falls. The better of `P` and `Q` is `Q` (1.187 at b6). The candidate
 is **1.7 % below `Q`**; `P` + open test + hybrid 1.404, 18 % above it. The qr72 bags under `Q` + open + hybrid: 6.5 and
 6.4 M a conflict against `Q`'s 6.5 and 6.7 (`P` + open + hybrid 16.5 and 17.9). **The condition fails at its first
 clause, so no campaign runs and no rule is written**; with proof `Q` with both rises above `Q` already at b1 and b3 (1.012 and 1.077 against 0.996 and 1.061), so its second
-clause fails too (b6 with proof in section 10).
+clause fails there; at b6 with proof it is 1.053 against 1.063 (section 10).
 Section 4 item 4 said so before the levers were built: `Q`'s excess over `L` on the sample is mostly the PB analysis,
 which no counting lever reaches. Nothing changes by default: `BAGUETTE_PB_COUNT_OPEN` and `BAGUETTE_PB_HYBRID` stay
 switches, off (the default does not use counting rows at all, and `P`, `Q` are byte-identical with them off).
@@ -50783,8 +50783,10 @@ switches, off (the default does not use counting rows at all, and `P`, `Q` are b
 
 ### 10. With proof at the largest budget, and the checker
 
-Every proof of the hybrid's price runs (`h5`, both arms, three budgets, `m5Pv`, bench/tuning/cdcl/pbcount_runner_v.sh) is
-checked by veripb 3.0.2 (`d5644ca4`) before it is deleted, timeout 3 600 s: at this writing 197 verified, none rejected, the
-b6 runs still being checked (the largest proofs are whirlpool d12's, about 25 GB, and ptv's and black-hole's, 5 to 10 GB
-at b3). One run of section 2 was stopped by hand: `Pk` on whirlpool d12 with proof at b6, its proof at 25 GB after 33
-minutes (an arm with no role left; its price is missing from `Pk`'s b6 with proof, 39 instances).
+With proof at b6 (`h5`, `m5Pv`): `P` + open test + hybrid 1.187 times `L`'s price a conflict (`P` 1.249), `Q` + open test
++ hybrid 1.053 (`Q` 1.063); the qr72 bags 18.6 and 20.4 M a conflict under `P` + both (`P` 30.8 and 30.0), 8.7 and 8.6
+under `Q` + both (`Q` 8.6 and 8.8, `L` 5.2 and 5.1). Every proof of these runs (both arms, three budgets,
+bench/tuning/cdcl/pbcount_runner_v.sh) is checked by veripb 3.0.2 (`d5644ca4`) before it is deleted, timeout 3 600 s:
+258 of 264 verified at this writing, none rejected, the six largest (b6, 9 to 19 GB) still being checked. The largest proofs: whirlpool d12 at b6 about 25 GB, ptv pax_period_20_5a about 17 GB, black-hole 16
+about 13 GB. One run of section 2 was stopped by hand: `Pk` on whirlpool d12 with proof at b6, its proof at 25 GB after
+33 minutes (an arm with no role left; its price is missing from `Pk`'s b6 with proof, 39 instances).
