@@ -789,6 +789,9 @@ type stats = {
          or no level below the conflict), so the conflict also learned its clause. *)
   mutable lo_pb_nojump_lits : int; (* ...of which the row holds a value or bit literal. *)
   mutable lo_pb_declined : int; (* ...rows whose runtime instance was declined, idem. *)
+  mutable lo_pb_capped : int;
+      (* D-0352: rows over BAGUETTE_PB_PROPAGATE_MAX not stated under BAGUETTE_PB_ONLY, the
+         conflict learning its clause instead. *)
   mutable lo_pb_walked : int;
       (* BAGUETTE_PB_CLAUSE=walk (D-0350): conflicts learned as the clause loop learns them
          because their 1UIP walk resolved only clauses ("THE CLAUSE CASE" in [cdcl]). *)
@@ -918,6 +921,7 @@ let stats_create () =
     lo_pb_nojump = 0;
     lo_pb_declined = 0;
     lo_pb_nojump_lits = 0;
+    lo_pb_capped = 0;
     lo_pb_walked = 0;
     lo_pb_walk_rich = 0;
     clausal = Bytes.empty;
@@ -1098,7 +1102,9 @@ let report_learning s =
   (* D-0350, under BAGUETTE_PB_CLAUSE=walk or walkrow only (both are 0 otherwise, and
      nothing printed) *)
   if report_learning_enabled && s.lo_pb_walked + s.lo_pb_walk_rich > 0 then
-    Printf.eprintf "pb-walk: walked=%d rich=%d\n%!" s.lo_pb_walked s.lo_pb_walk_rich
+    Printf.eprintf "pb-walk: walked=%d rich=%d\n%!" s.lo_pb_walked s.lo_pb_walk_rich;
+  if report_learning_enabled && s.lo_pb_capped > 0 then
+    Printf.eprintf "pb-capped: %d\n%!" s.lo_pb_capped
 
 (* The node count M1-T36's identity predicts (above [type stats]), widened term by term
    and never relaxed to an inequality, which would stop catching the off-by-one it
@@ -3288,6 +3294,17 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
         (* D-0341 (BAGUETTE_PB_CLAUSE): the 1UIP clause is learned instead, by the
            caller's clause path; nothing of this row is recorded. *)
         incr Pb_analysis.uip_taken;
+        None
+    | Pb_analysis.Learned_row t
+      when sole
+           && Learned.propagate_max_terms > 0
+           && List.length (Learned.terms t.Pb_analysis.row) > Learned.propagate_max_terms
+      ->
+        (* D-0352: under BAGUETTE_PB_ONLY a row longer than BAGUETTE_PB_PROPAGATE_MAX, which
+           would get no instance, is not stated: the conflict learns its 1UIP clause, the
+           clause loop's, as for a row that is a clause under [Form_uip]. A long row's
+           counting is what makes [P]'s price grow along a run (D-0352 section 2). *)
+        stats.lo_pb_capped <- stats.lo_pb_capped + 1;
         None
     | Pb_analysis.Learned_row t ->
         Debug.check
