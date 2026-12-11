@@ -20,7 +20,7 @@ of it to every session and stopping at a broken line before it even reached the 
 | Task | Files being touched | Session | Since |
 |---|---|---|---|
 | M19-config-T23 continued with the user (D-0328): one PB conflict analysis that reads every reason (an explanation's inequality, a clause as degree 1), one learned PB constraint per conflict, the search jumps to the highest level where it forces something (the user, 2026-12-04). Takes over agent-cdcl's branch, and pb_analysis.ml from agent-defaults (paused) | (pb_analysis.ml, learned.ml, pb.ml and search.ml's learning path handed to agent-pbcost on 2026-12-05 23:10; the CDCL loop's backjump to agent-trailsave), lib/core/learn.ml, lib/core/reduce.ml, lib/core/trace.ml (a trace line's id only), (pb.ml, learned.ml, engine.ml handed to agent-pbwatch on 2026-12-05), bench/tuning/cdcl/, test/unit/, docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | orchestrator baguette-92 (worktree /scratch/arthur/wt-cdcl171, wave171-cdcl) | 2026-12-04 |
-| M19-config-T6 continued (D-0345): a seeded tie-break (`BAGUETTE_SEED`, unset = today's bytes) in the activity heuristic's ties and the guide's LNS generator, then the held-out set's TRAJECTORY noise floor (arms L, Lb, S1, S2, S3, both modes, fataepyc-04) and the rule future campaigns use; D-0343's arms re-read against it | lib/core/activity.ml, lib/core/guide.ml (its `seed`), lib/core/phase.ml (only if needed), test/unit/test_search_strategy.ml (one test APPENDED at the end: the agreed exception to agent-pbcost2's claim on test/unit/), bench/tuning/cdcl/ (new scripts), lib/core/learn.ml (a default line only, its own commit, only if an arm passes the new rule), bench/diff/reference (re-record commit only then), docs/DECISIONS.md (D-0345), docs/ROADMAP.md (the M19-config-T6 row) | agent-seed (worktree /scratch/arthur/wt-seed, wave187-seed) | 2026-12-10 |
+| M19-config-T6 continued (D-0347): learned-clause minimisation (`BAGUETTE_MINIMISE=rec`) under the seeds of D-0345 (arms M, M+S1, M+S2, M+S3, L as control; L+S1..S3 reused when the default is byte-identical), means compared by a rule written before the runs, both modes, fataepyc-04; default change only if it passes | lib/core/learn.ml (a default line only, its own commit, only if the rule passes), bench/tuning/cdcl/ (new scripts), bench/diff/reference (re-record commit only then), docs/DECISIONS.md (D-0347), docs/ROADMAP.md (the M19-config-T6 row) | agent-recseed (worktree /scratch/arthur/wt-recseed, wave189-recseed) | 2026-12-10 |
 
 ## Cross-session requests
 
@@ -30,7 +30,7 @@ of it to every session and stopping at a broken line before it even reached the 
 2026-12-05, orchestrator: D-0333 is agent-pbwatch (D-0328 section 4: a group-level watch for learned PB rows with ladder groups).
 2026-12-05, orchestrator: D-0334 is agent-heap2 (M21-memory-T6: what fills the live heap past 8 GiB under the new default). D-0335 is agent-series7 (the Challenge series after D-0320 and D-0322, fataepyc-04). D-0336 is agent-trailsave (M19-config-T25, the re-descent after a long jump). D-0337 is agent-intterms (M19-config-T24, the single PB analysis over integer terms). D-0338 is agent-pbcost (M19-config-T24 continued: the PB analysis's remaining cost, then that analysis as the default candidate). D-0339 is agent-target (M19-config-T3 continued: the loop's losses against dfs, target and best phases). Any other session takes D-0340 or above.
 2026-12-07, laptop-theta: D-0340 is laptop-theta (M25-gap-T3 continued, the faster detection of cumulative's energy rules). D-0339 is agent-target's.
-2026-12-10, orchestrator: D-0341 is agent-pbclause (M19-config-T24 continued again: the PB analysis's clause case at least the 1UIP clause). D-0342 is agent-pbwake2 (M20-pernode-T4 continued: the learned PB rows' propagation under the default). D-0343 is agent-nogoods (M19-config-T6 continued: learned-clause retention and minimisation measured again on the CDCL loop). D-0344 is agent-pbcost2 (M19-config-T24 continued: the single PB analysis's cost per conflict and its checker time). D-0345 is agent-seed (M19-config-T6 continued: a seeded tie-break and the held-out set's trajectory noise floor). D-0346 is agent-pbcost3 (M19-config-T24 continued: counting propagation for learned rows whose watch covers most of the row, and a dense working row for the analysis, D-0344 section 7 items 1 and 2). Any other session takes D-0347 or above.
+2026-12-10, orchestrator: D-0341 is agent-pbclause (M19-config-T24 continued again: the PB analysis's clause case at least the 1UIP clause). D-0342 is agent-pbwake2 (M20-pernode-T4 continued: the learned PB rows' propagation under the default). D-0343 is agent-nogoods (M19-config-T6 continued: learned-clause retention and minimisation measured again on the CDCL loop). D-0344 is agent-pbcost2 (M19-config-T24 continued: the single PB analysis's cost per conflict and its checker time). D-0345 is agent-seed (M19-config-T6 continued: a seeded tie-break and the held-out set's trajectory noise floor). D-0346 is agent-pbcost3 (M19-config-T24 continued: counting propagation for learned rows whose watch covers most of the row, and a dense working row for the analysis, D-0344 section 7 items 1 and 2). D-0347 is agent-recseed (M19-config-T6 continued: learned-clause minimisation `rec` under the seeds, means compared, D-0345 section 6 item 1). Any other session takes D-0348 or above.
 
 2026-12-04, agent-holes2 (M25-gap-T4, D-0325) to the holder of `lib/core/search.ml` (orchestrator, T23): branch `wave169-holes` touches search.ml at three call sites into `Clause.Value_clause` (`register_learned`'s declined branch, `lit_status`'s `Eq` arm, `assert_directly`'s fallback), all inert under the default `BAGUETTE_HOLE_FACTS=bounds`; to take or adjust at the merge.
 
@@ -540,6 +540,7 @@ section 1. Shares are inclusive, of the whole run.
 |---|---|---|---|
 | M19-config-T24 continued, counting propagation for learned PB rows and a dense working row for the single PB analysis (D-0346) | agent-pbcost3 (`wave188-pbcost3`, not merged) | 2026-12-10, released 2026-12-11 | **D-0346 [AUTONOME]. No default changed.** Change 1: learned rows count (RoundingSat's counter kept by the engine's asks, undone with the trail; `BAGUETTE_PB_WAKE=count`): 0.46 to 0.86 of keyed's instructions a conflict on the rich rows, another search. Change 2: a dense working row for the analysis (`Pb_analysis.Drow`, `BAGUETTE_PB_DENSE`, on): 0.77 to 1.00, byte-identical. Campaign `pbcost3` (`b7` md5 `7b954693`, 2 538 runs): net -16 without proof, -7 with, the qr72 bags lost: not the default by its rule; with proof within D-0345's trajectory floor; the price of a conflict 1.62 / 1.34 times the loop's (D-0344: 2.17 / 1.62). The default byte-identical (diff lane 393 of 393). |
 | M19-config-T24 continued, the single PB analysis's cost per conflict and its checker time (D-0344) | agent-pbcost2 (`wave186-pbcost2`, not merged) | 2026-12-10 | **D-0344 [AUTONOME].** Profile at fixed budgets of `BAGUETTE_PB_ONLY` (`rowclause`) against the loop: on rows that say more than a clause the group watch's choice (rebuilt and merged at each change, every kept requirement reread) and the GC dominate; on clausal rows the analysis's immutable working row (scanned and copied at every step). Eleven changes, all with the same search (stdout, counters and proof md5 equal at fixed budgets), the default byte-identical (diff lane 393/393): the scan's reads once per analysis, Irow by index, ONE `pol` per learned row (veripb 273 s to 37 s on maximum-dag 25_04, the two hour-long timeouts verified in 341 s and 242 s), the keyed watch set by delta, the failures named by the engine, the set without order, the round skip, the galloping merge and cut. Campaign `pbcost2` (binary with changes 1 to 3, `keyed`): net -17 / -9 (D-0341 -17 / -20), checker timeouts 1 (as `L`), qr72 bags lost: not the default by its rule. The branch's head: qr72 3.9 and hrc 6.1 times the loop's instructions a conflict (8.0 and 10.5 before), 4 + 3 more answers on the 56 deciding instances |
+| M19-config-T6 continued, a seeded tie-break and the held-out set's trajectory noise floor (D-0345) | agent-seed (`wave187-seed`, not merged; code: `BAGUETTE_SEED`, unset and byte-identical) | 2026-12-10 | **D-0345 [AUTONOME].** `BAGUETTE_SEED=<int>` (lib/core/activity.ml, guide.ml): a seeded last tie-break among activity candidates of equal score and domain size, and a seeded LNS generator; unset = today's bytes (diff lane 393/393, debug 377/377, unit 7 428 ok, free model lane under seed 1 318/318). Campaign `seed` on fataepyc-04, 4 000 runs, binary `60f4e690`, arms L, Lb, S1-S3, both modes, 0 proofs rejected: seed nets -7/-4/0 without proof and -7/-2/0 with, shares 0.515 to 0.576, so the trajectory floor is nb 7 and m 0.121/0.126 (the timing floor was 1 and 0.06). Proposed rule: D-0339's with that floor, S1-S3 in every campaign. Re-read of D-0343 (an application of a changed rule): no arm beats L in both modes, `rec` now fails in both on its share; no default changes. Results in /cluster/arthur/baguette-results/seed/ |
 | M19-config-T24 continued again, the single PB analysis's clause case and BAGUETTE_PB_ONLY measured again as the default (D-0341) | agent-pbclause (`wave183-pbclause`, not merged) | 2026-12-10 | **D-0341.** The integer loop's stop read the row a rung at a time, so a bound moved several times at the conflict level counted as several conflict-level literals and the analysis resolved past the clause walk's UIP; the stop and `Search.pb_row_jump` now read the row through the ladder as pb.ml propagates it (`BAGUETTE_PB_STOP=ladder`, default; a clause row filed with the clause's LBD). `BAGUETTE_PB_CLAUSE=uip|uiprow|stronger|rowclause`, `BAGUETTE_PB_VS_CLAUSE`, `BAGUETTE_PB_LIFT` are switches, off. Campaign `pbclause` (`PU`, 2 538 runs, fataepyc-07, binary `a78c6ef8`): no proof rejected, net -17 / -20 against a floor of 0, H_qr72_bag_def/u1 and X2_q48f2_orbit_e2 lost: NOT the default by its rule. The clause-only losses of D-0338 are gone; what remains is the cost of a conflict (2.28x) and 5 answers lost to the checker. Follow-up probe: `rowclause` 20 / `uip` 19 / `uiprow` 18 of 51, the form for a next campaign. Default byte-identical (diff lane 393/393). |
 | M19-config-T6 continued, retention and minimisation measured again on the CDCL loop (D-0343) | agent-nogoods (`wave185-nogoods`, not merged, measurement only) | 2026-12-10 | **D-0343 [AUTONOME].** Campaign `nogoods` on fataepyc-04, 4 035 runs, binary md5 `461aa934` (main `e07a8133`), the 400 held-out instances with and without proof, arms L, Lb, K (`keep_all`), M (`BAGUETTE_MINIMISE=rec`), KM, judged by D-0339 section 4's rule written before the runs. No arm beats L in both modes, so both defaults stay (`tiered`, `off`), nothing to apply. K net -10 / -1, share 0.433 / 0.486; M net +3 / -4 (floor 1 / 2), share 0.596 / 0.580, so it passes without proof and misses by two answers with proof; KM net -9 / -5. No proof rejected, the same 4 heap stops in every arm. Tools: `bench/tuning/cdcl/nogoods_{job.sh,launch04.sh,rule.py}`; runs and tables in `/cluster/arthur/baguette-results/nogoods/` |
 | M25-gap-T3 continued, a faster detection for cumulative's energy rules (D-0340) | laptop-theta (`wave182-theta`, MERGED 985a4a53, gate 201 green) | 2026-12-07 | **D-0340.** `lib/core/prop/cumulative_detect.ml`: the quadratic scan of D-0322 and a Theta-tree naming the same windows (the profile and the supply folded into B(t), gray tasks for edge-finding); `BAGUETTE_CUMULATIVE_DETECT=auto` (tree from 40 tasks) the default by the user's rule. Detection 0.49 of the scan's time on 175 instances, whole runs 0.87 above 100 tasks; byte-identical proofs. |
@@ -900,6 +901,12 @@ section 1. Shares are inclusive, of the whole run.
   (costas 10.5, the (b) choice), the analysis on clausal rows about twice the clause walk (a dense working row is the
   fix), the GC. Merge: the branch is on `aededba9`; DECISIONS.md appends after D-0341 (keep D-0343 and D-0345 beside it).
 
+### 2026-12-10 (agent-seed): D-0345 decided, the trajectory noise floor measured, no default changes
+
+- `BAGUETTE_SEED=<int>` changes only the activity order's last tie-break (a seeded permutation among equal score and size) and the LNS generator's seed; unset it is byte-identical. Three seeds against the default on the 400 held-out instances move the net by -7, -4, 0 (no proof) and -7, -2, 0 (proof) and the incumbent share up to 0.576, against a timing floor of 1 answer: one run per arm cannot see effects below 7 answers.
+- Proposed rule (D-0345 section 5): D-0339's conditions with nb 7, m 0.121 / 0.126, and S1-S3 in every campaign (or this floor reused only on a byte-identical default, same set, limit, node and load). Applied to D-0343: `rec` and both other arms fail in both modes, so minimisation stays `off`, retention `tiered`; nothing to apply.
+- Next: section 6 item 1, the candidate under the same seeds and the means compared, would shrink the floor; `rec` (time 0.87, outside every seed) is the first to try. Runs and `rule.txt` in /cluster/arthur/baguette-results/seed/.
+
 ### 2026-12-10 (agent-pbclause, `wave183-pbclause`, D-0341): the PB analysis's clause case fixed; not the default by its rule
 
 - The mechanism: the integer loop's stop read the row a rung at a time, so a variable whose bound moved several times at
@@ -1101,7 +1108,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 17 h 00)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 21 h 30)
 
 Ce qui est fait.
 
@@ -1232,9 +1239,22 @@ Ce qui reste.
   pas le défaut pour autant. Sur les 400 instances et les codes, elle perd 17 réponses nettes sans preuve et 20 avec
   (avant, 20 et 23), parce qu'un conflit coûte 2,28 fois plus d'instructions, et que sur 5 réponses le vérificateur ne
   finit pas sa preuve dans l'heure.
-- En cours depuis le 2026-12-10 au soir (record D-0344). Mesurer où part ce coût par conflit, le ramener à celui de la
-  clause là où les raisons sont des clauses, réduire le temps du vérificateur, puis mesurer de nouveau l'analyse PB
-  seule comme défaut.
+- Le coût par conflit de l'analyse PB seule (record D-0344, fusionné le 2026-12-10 au soir). Un conflit coûtait 8 fois
+  les instructions de la boucle par clauses sur qr72 et 10,5 fois sur hrc. Il en coûte maintenant 3,9 et 6,1 fois.
+  Neuf changements y contribuent, et huit d'entre eux gardent la recherche identique octet pour octet. Le plus gros
+  gain vient de la surveillance par groupe des contraintes apprises, qui ne reconstruit plus ses tableaux à chaque
+  réveil et ne relit plus que les conditions qui ont échoué. Le vérificateur passait l'essentiel de son temps sur les
+  lignes intermédiaires de chaque contrainte apprise, qui restaient toutes vivantes jusqu'à la fin de la preuve.
+  Chaque contrainte apprise s'écrit maintenant en une seule ligne, et une preuve qui prenait 273 s se vérifie en 37 s
+  (17 s pour la clause). Deux autres qui dépassaient l'heure se vérifient en 341 s et 242 s. Sur les 400 instances et
+  les codes, la campagne lancée avant les six derniers changements perd encore 17 réponses nettes sans preuve, et 9
+  avec preuve au lieu de 20. Elle ne passe donc pas la règle écrite avant les runs, et elle perd toujours les deux
+  instances qr72. Les défauts ne changent pas.
+- En cours depuis le 2026-12-10 à 20 h 45 (record D-0346). Reprendre les deux structures de RoundingSat qui manquent
+  encore. La première propage une contrainte apprise qui doit surveiller presque tous ses termes en comptant la marge
+  perdue, au lieu de la relire à chaque terme faussé. La seconde garde la contrainte en cours d'analyse dans un tableau
+  indexé par variable, pour qu'une étape sur une clause coûte ce que coûte une résolution. Puis mesurer de nouveau
+  l'analyse PB seule comme défaut.
 - Le coût de propagation des contraintes PB apprises dans la recherche par défaut (record D-0342, fusionné le
   2026-12-10). Elles prennent 10 % à 49 % du temps en vérifications qui ne déduisent rien sur les instances où elles
   tournent le plus. La surveillance par groupe, et une version intégrée au moteur qui fait exactement la même recherche,
@@ -1247,13 +1267,18 @@ Ce qui reste.
   nettes, de meilleures solutions sur 60 % des optimisations non finies, 12 % plus rapide) et manque la règle avec
   preuve de deux réponses (4 nettes perdues). Les deux défauts restent donc. Sur ces 4 réponses, 7 des 12 pertes sont
   des casse-tête (costas, pentominoes, seat-moving, mapping) que perd tout changement du chemin de la recherche.
-- Ce constat touche la règle elle-même (record D-0345, en cours depuis le 2026-12-10 au soir). Le bruit de mesure de la
-  règle vient d'une seconde exécution du réglage par défaut, et la recherche est déterministe. Il ne mesure donc que le
-  bruit de chronométrage, et tout changement qui modifie le chemin de la recherche paie d'abord ces casse-tête. J'ai
-  décidé de mesurer ce bruit de chemin. Un agent ajoute une graine qui change seulement l'ordre entre variables à
-  égalité (sans graine, tout reste identique octet pour octet), mesure trois graines sur les 400 instances, propose la
-  règle avec ce bruit, et relit le résultat de la minimisation avec elle, en disant clairement que la règle a changé
-  après ce résultat.
+- Ce constat touche la règle elle-même (record D-0345, fusionné le 2026-12-10 au soir). Le bruit de mesure de la règle
+  venait d'une seconde exécution du réglage par défaut. Comme la recherche est déterministe, il ne mesurait que le
+  bruit de chronométrage. Une graine change maintenant l'ordre entre variables à égalité de score et de taille de
+  domaine, ainsi que le générateur des voisinages du guide d'optimisation. Sans graine, tout reste identique octet pour
+  octet. Sur les 400 instances, trois graines changent le nombre de conflits de presque toutes les instances résolues,
+  et chacune gagne et perd des réponses (de +7/-14 à +10/-10 sans preuve). Le bruit dû au chemin de la recherche vaut
+  donc 7 réponses dans chaque mode, contre 1 pour le chronométrage seul. La nouvelle règle demande à un changement de
+  gagner au moins 8 réponses nettes, ou de faire mieux que le défaut sur au moins 62 % des instances comparées sans
+  perdre plus de 7 réponses nettes. Chaque campagne fera tourner les trois graines à côté du défaut. Relues avec cette
+  règle, la minimisation et la durée de vie des nogoods échouent dans les deux modes, et les défauts ne changent pas.
+  La règle a été changée après le résultat de la minimisation, et le record le dit. La suite proposée est de faire
+  tourner chaque candidat sous les mêmes graines et de comparer les moyennes, ce qui réduirait ce bruit.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
@@ -1336,6 +1361,13 @@ binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary
 Gate 206 (fresh clone `baguette-gate-20261210e`, main `db88aac3`, D-0343 scripts and the record only): `make check`
 green, the binary identical to gate 205's (md5 54a2724e), the 318 test models' artefacts byte-identical, both diff
 lanes equal (393 of 393, debug 377 of 377), scaling ok.
+Gate 207 (fresh clone `baguette-gate-20261210f`, main `6f5be9f5`, D-0344 the single PB analysis's cost cut and one
+`pol` a learned row, all behind BAGUETTE_PB_ONLY, off): `make check` green, the 318 test models' artefacts
+byte-identical to gate 206's binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5
+c6b37e5c.
+Gate 208 (fresh clone `baguette-gate-20261210g`, main `7fd26b84`, D-0345 BAGUETTE_SEED, unset byte-identical):
+`make check` green, the 318 test models' artefacts byte-identical to gate 207's binary, both diff lanes equal (393 of
+393, debug 377 of 377), scaling ok. Binary md5 51afc344.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
