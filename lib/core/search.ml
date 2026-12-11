@@ -3177,6 +3177,7 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
     match
       (* A row with a bits term is instantiated through its atoms' bridges (D-0153). *)
       Pb_analysis.analyse ~stop:(inner_stop cfg) ~bits:(Pb_analysis.bits_of_ctx ctx)
+        ~proof:(not (Writer.is_null ctx.Justify.writer))
         ?entry_clause:
           (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause store ctx stats)
            else None)
