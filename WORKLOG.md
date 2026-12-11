@@ -1152,7 +1152,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 12 h 00)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 16 h 30)
 
 Ce qui est fait.
 
@@ -1360,6 +1360,18 @@ Ce qui reste.
   une limite. Avec preuve, la borne de l'intervalle de temps passe sous 1 de justesse (0,999), et le record le dit.
   La minimisation est maintenant le réglage par défaut, dans son propre commit (`4e0d2800`, à annuler pour revenir en
   arrière), et la référence des comparaisons est ré-enregistrée dans un autre. Une série Challenge suit.
+- La clause comme cas de degré 1 de l'analyse PB (record D-0350, fusionné le 2026-12-11 vers 16 h). L'analyse PB
+  seule commence maintenant par le parcours de l'analyse par clauses, avec sa minimisation. Si toutes les raisons
+  rencontrées sont des clauses, elle apprend exactement la clause de l'analyse par clauses. Sinon elle s'arrête à la
+  première raison plus riche et fait l'analyse PB. Là où tout est clause, elle coûte maintenant exactement ce que coûte
+  l'analyse par clauses (sudoku 34,81 contre 34,80 millions d'instructions par conflit, pentominoes 75,74 contre
+  75,72). Mais sur 40 instances tirées des 400 mises de côté, ce parcours coûte plus cher qu'il ne rapporte. Sur les
+  instances mixtes, la contrainte PB revient moins cher que la clause (java-routing 32,8 contre 58,7). Il reste donc
+  derrière un réglage. Le même échantillon donne une mesure plus juste que les sept instances utilisées jusqu'ici. Avec
+  preuve, un conflit de l'analyse PB seule coûte en moyenne autant qu'un conflit de l'analyse par clauses (0,996), et
+  sans preuve 1,27 fois plus. Les sept instances exagéraient donc l'écart. Puisqu'elle perd encore des réponses avec
+  preuve à prix égal, l'agent cherche maintenant, instance par instance, si chaque réponse perdue vient du prix d'un
+  conflit ou du nombre de conflits (record D-0352).
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 

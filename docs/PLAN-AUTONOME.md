@@ -251,6 +251,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   0.535; no rejection, no new stop). Merged ab89ca68 with the default commit 4e0d2800 and the re-record de9aaf9d; module
   maps fixed (885f91f3); gate 212 green (41 proof artefacts differ as intended). agent-pbcost4 told to rebase D-0350 on
   the new L. Challenge series owed: agent-series8 (D-0351, wave193-series8) on fataepyc-04, D-0335's settings.
+- 2026-12-11 16:30 agent-pbcost4 had hung 7.7 h on one Bash call (06:49 to 14:30, nothing running); stopped and resumed.
+  D-0350 done: P's clause case as the clause loop (BAGUETTE_PB_CLAUSE=walk|walkrow, a switch): P = L where every reason
+  is a clause, but the 40-instance held-out sample's P/L rises (1.267 to 1.353), so not the form. The sample says P/L a
+  conflict after D-0349 is 1.267 without proof and 0.996 WITH proof (the seven said 1.74 / 1.05). Merged 93379c63, gate
+  213 running. agent-pbcost4 resumed on D-0352: where P's answers are lost, price or search, instance by instance.
 
 ## Reserved numbers
 
