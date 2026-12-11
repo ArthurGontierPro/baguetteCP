@@ -49978,8 +49978,10 @@ The rule as committed in `3f68173f`, in each mode:
 | without proof | 0.998, yes | +2.67 >= -4.49, yes | 0.541, yes | 0, 0, yes | none in the set, vacuous | **passes** |
 | with proof | 0.999, yes | -1.00 >= -4.04, yes | 0.535, yes | 0, 0, yes | vacuous | **passes** |
 
-**Decision: `rec` becomes the default** (`default_minimisation = Min_rec` in `lib/core/learn.ml`, its own commit), and
-the differential lane is re-recorded in its own commit. `BAGUETTE_MINIMISE=off` gives the previous default, and
+**Decision: `rec` becomes the default** (`default_minimisation = Min_rec` in `lib/core/learn.ml`, its own commit
+`4e0d2800`, `dune runtest --root . --force` on fataepyc-04 7 432 ok and 0 FAIL), and the differential lane is
+re-recorded in its own commit (`de9aaf9d`, debug build md5 `2ab4e52a`, 345 of 393 plain runs and 329 of 377 debug runs
+changed, every proof accepted by veripb). `BAGUETTE_MINIMISE=off` gives the previous default, and
 reverting is those two commits.
 
 **How close it is, stated beside the verdict and deciding nothing.** Condition (a) passes by 0.002 without proof and
