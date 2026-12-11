@@ -1410,6 +1410,15 @@ Ce qui reste.
   contraintes apprises (un compteur tenu par le moteur, ou un seuil sur le nombre de comptages plutôt que sur la
   longueur), puis le prix des contraintes sur les bits. Un nouvel agent mesure maintenant ce comptage tard dans les
   runs, là où le prix se paie, avant de construire ce que la mesure désigne (record D-0353).
+- La série Challenge après le passage de la minimisation récursive au défaut (record D-0351, fusionnée le 2026-12-11
+  vers 21 h 45). Avec preuve, 545 réponses vérifiées contre 536 dans la série précédente (record D-0335), et sans
+  preuve 642 réponses complètes contre 610. La somme des scores de la catégorie libre passe de 14 807 à 15 032 avec
+  preuve (rangs 2 à 11) et de 16 429 à 16 694 sans preuve (rangs 2 à 9). Aucune preuve n'est rejetée. Sur les
+  optimisations que la recherche ne finit pas, le meilleur objectif est meilleur sur 305 instances et moins bon sur 179
+  avec preuve, et sans preuve meilleur sur 285 et moins bon sur 178. Une famille perd beaucoup, road-cons, jusqu'à 12
+  fois plus lente avec la minimisation (road_16 sans preuve en 174 s, contre 14 s sans minimisation). Avec preuve,
+  quatre de ses réponses sont perdues, parce que leurs preuves de 23 à 28 Go font dépasser au vérificateur ses 64 Go de
+  mémoire. Un agent en cherche la cause (record D-0354).
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 

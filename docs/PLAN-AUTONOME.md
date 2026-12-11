@@ -262,6 +262,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   with cap 50, campaign pbcost6 net_bar -4.00 / 0.00, time 1.363 / 1.118, both qr72 bags lost with proof (rows of 79
   terms), (f) holds: not the default. Next lever (D-0352 section 7): the counting's price (engine-side counter or a cap
   on counted occurrences), then the bits rows' list path. Step F still waits on P/Q being cheap.
+- 2026-12-11 21:50 agent-pbcount launched on D-0353 (the late price: the counting that grows with the rows alive,
+  measured at several budgets, then RoundingSat's per-row hybrid of watched and counted rows, a retention bounding the
+  counted terms alive, or the engine-side counter, as the numbers say). D-0351 merged (ab469d14): series after D-0349,
+  545 verified / 642 complete (536 / 610 before), no rejection; road-cons up to 12x slower under rec, four proofs over
+  the checker's 64 GB. agent-roadcons launched on D-0354 (that cause and its fix). Gate 215 after gate 214.
 
 ## Reserved numbers
 
