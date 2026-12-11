@@ -50361,3 +50361,166 @@ and `walkrow` are switches under `BAGUETTE_PB_ONLY`.
    price each has shown on the instance, rather than by the shape of the reasons.
 4. A next pure-speed change is measured on this sample beside the seven (`sample.lst`; the seven gave 1.736 where the
    sample gives 1.267).
+
+## D-0352  [AUTONOME] M19-config-T24 continued: where the single PB analysis loses answers against the clause loop, price a conflict or number of conflicts, instance by instance; then the lever that names
+
+agent-pbcost4, 2026-12-11, branch `wave194-pbcost6` (from main `d884b34d`: D-0349's `rec` default and D-0350's switches).
+The orchestrator's question after D-0350: on the held-out sample `P`'s price a conflict is the clause loop's on average
+with proof (0.996) and 1.267 times it without, yet `P` loses answers. Is the difference the price of a conflict or the
+number of conflicts?
+
+### 1. The decomposition of campaign `pbcost4` (bench/tuning/cdcl/pbcost6_decomp.py)
+
+For every draw pair (`P`/`L`, `PS1`/`S1`, `PS2`/`S2`, `PS3`/`S3`), mode and instance whose completion differs (with proof:
+a VERIFIED answer), the loser is the arm without the answer. Class `search`: the loser ran to its limit and made at least
+as many conflicts as the winner needed; `price`: it made fewer (at the winner's price a conflict it would have reached
+them); `check` and `stop` (an unverified proof, a refusal) did not occur. pbcost4's `L` had minimisation `off`.
+
+| mode | `P` loses | `P` gains | net | price: losses / gains / net | search: losses / gains / net |
+|---|---|---|---|---|---|
+| without proof (4 draws) | 107 | 42 | -65 | 77 / 1 / -76 | 30 / 41 / +11 |
+| with proof (4 draws) | 69 | 35 | -34 | 42 / 2 / -40 | 27 / 33 / +6 |
+
+**The price of a conflict explains all of the net loss; on the number of conflicts `P` gains** (it needs fewer conflicts
+where it wins: league, l2p 2, on-call-rostering, cargo, grid-colouring). On the price losses the loser's time a
+conflict is 3.64 times the winner's (median; quartiles 2.60 and 8.23) without proof, 2.03 (1.31, 7.48) with. They are
+28 instances without proof and 17 with; those lost in every draw: project-planning 16_7 and 16_8 (2.4 times), ghoulomb
+4-9-10 (8), fillomino 7x7_0 (2.1), both stochastic-vrp det (2.8), java-auto-gen pizza_8_3 (5), hrc exp1 and exp2 (5 to
+8.6), kidney-exchange 3_20 (4), harmony ode and twinkle (3.5), both qr72 bags (14 to 17); with proof both stochastic-vrp,
+perfect_square 57 (1.2), the qr72 bags (10), X2_q48f2_orbit_e2 (1.2).
+
+### 2. The mechanism: `P`'s price a conflict grows along the run, `L`'s does not
+
+Those ratios are two to eight times what fixed budgets measure (hrc: 2.0 at D-0344's budget). The price grows with the
+number of learned rows alive. hrc exp1-1-5145, without proof, binary `e0` (release of `d884b34d`, md5 `35b03d7f`):
+
+| `P` at | conflicts | M instructions a conflict | counting asks a conflict | rows learned / evicted |
+|---|---|---|---|---|
+| 8 000 nodes | 679 | 28.8 | 2 767 | 700 / 0 |
+| 24 000 | 1 777 | 42.9 | 12 981 | 1 844 / 0 |
+| 48 000 | 4 957 | 67.9 | 33 538 | 5 172 / 2 408 |
+
+`L` at 48 000 nodes: 13 289 conflicts at 16.3 M a conflict. A counting row is asked at every falsification of any of its
+counted terms, so a bound move asks every live row that names its variable: with thousands of rows of hundreds of terms
+over a few hundred variables, the asks a conflict grow with the rows alive, where a clause is asked on its two watches.
+The flat profile at 48 000 nodes: the rows' counting and runs (`pbpass`) 25.0 M a conflict and the engine's asks 5.2
+(`Pb.count_cell` 16 %, `row_undo` 6 %, `Engine.kcollect` 4.7 %, `count_max` 2.1 %, the rows' quiet checks and passes 7 %),
+the GC 9.3 (`L` 1.4), the analysis 4.2: of the 51.6 M a conflict `P` pays beyond `L`, the rows' propagation is 30.
+
+### 3. The lever, and what is measured before it is built
+
+The rows whose size makes this growth are the long ones. Two switches exist already: `BAGUETTE_PB_PROPAGATE_MAX=N` (a
+learned row of more than N terms gets no instance; under BAGUETTE_PB_ONLY the conflict then learns its 1UIP clause, the
+clause loop's, as for a declined instance) and `BAGUETTE_PB_MAX_TERMS=N` (the analysis gives up when its working row
+passes N terms, and the conflict falls back to the clause). A first probe, 300 s without proof on four instances `P` loses
+in every draw: under `PROPAGATE_MAX` 100 and 200, hrc exp1-1-5145 and ghoulomb 4-9-10 are answered (`P` alone loses
+them in all four draws); qr72 (rows of 79 terms) and costas 16 are not. The plan: choose the form and N on the lost and
+gained instances under today's `L` (section 4's rerun), then measure the chosen form at fixed budgets on the seven and
+the sample, and on the 68 lost and gained instances with three draws a side. A campaign follows only by the
+orchestrator's condition (the sample's price 10 % lower, or the price class of the lost instances removed), its rule
+written here before its runs.
+
+### 4. Under today's `L`, and the cap: the 68 instances `P` gained or lost in pbcost4, three draws a side
+
+The 68 instances where some draw of pbcost4 differed, run again under today's default (`L` with `rec`, D-0349), `S1`,
+`S2`, `S3` against `PS1`, `PS2`, `PS3`, both modes, 300 s (binary `e0`, fataepyc-07 and -06, 816 runs, `rerun/`):
+
+| mode | `P` against `L`: losses / gains / net | price: losses / net | search: losses / net |
+|---|---|---|---|
+| without proof | 61 / 26 / -35 | 45 / -43 | 16 / +8 |
+| with proof | 47 / 33 / -14 | 21 / -20 | 26 / +6 |
+
+The picture holds under the new `L`: the price explains the net loss, the search gains. A probe on the 26 instances with
+a price loss (seed 1, without proof, `probe/`): `L` answers 23, `P` 5, `P` with `BAGUETTE_PB_PROPAGATE_MAX` 50, 100, 200
+answers 20, 16, 16, and with `BAGUETTE_PB_MAX_TERMS=100` 18 (both qr72 bags at 50 only, in 197 s and 180 s). So N = 50.
+
+**Change G** (`b1738676`): under BAGUETTE_PB_ONLY a row longer than BAGUETTE_PB_PROPAGATE_MAX is not stated (it would
+get no instance; before, it was stated and held and the conflict learned its clause beside it); the conflict learns the
+clause loop's 1UIP clause. Call `Q` = `P` with `BAGUETTE_PB_PROPAGATE_MAX=50`. On the 68 instances, three draws a side
+(binary `e1`, `cap/`): `Q` against `L` net +2 without proof (losses 26, gains 28; price losses 14, net -14) and -2 with
+proof (30 / 28; price 13, net -11); `Q` against `P` +37 and +12. The checks: the default and `P` without the switch are
+byte-identical (diff lane 393 of 393), the free model lane under `Q` with BAGUETTE_DEBUG=1 318 of 318, `dune runtest
+--force` exit 0. The orchestrator's condition for a campaign (the loss class that explains most of the net loss on the
+lost instances removed) is met: on those instances the net loss is gone in both modes.
+
+**At fixed budgets** (binary `e1`, the same code; D-0350's sample and D-0344's seven): `Q`/`L` a conflict 1.094 on the
+sample without proof (`P` 1.267: `Q`/`P` 0.864, the 10 % of the orchestrator's other condition) and 0.996 with proof (as
+`P`); on the seven `Q`/`L` 1.192 without proof (`P` 1.736; costas 16 9.71 against `P`'s 27.86 M a conflict, qr72 4.97
+against 8.07, hrc 20.25 against 28.83, mesh2x2 48.45 against 64.15, solbat 19.18 against 26.16, pentominoes 73.33 against
+84.41, sudoku 42.62 against 43.01) and 1.120 with proof (`P` 1.049).
+
+### 5. The campaign and its rule, written before the runs
+
+**Campaign `pbcost6`.** Binary `e2`, the release build of `b1738676` (md5 `717cf1df`). The 423 instances of D-0348's
+campaign (the 400 held-out, the 22 codes, costas 14), dealt in md5 order of the id two to fataepyc-07 for one to
+fataepyc-06, every run of an instance on one node, at most 76 jobs at once on 07 and 36 on 06 (fataepyc-04 carries the
+Challenge series), D-0323's scheduler, D-0347's launch and job (seed_start.sh, seed_job.sh, nogoods_job.sh). 300 s,
+both modes (with proof, answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), `--stats --max-heap-mb
+8192`, each run in its own `MemoryMax=32G` scope. 6 768 runs.
+
+**Arms**, eight, both modes. The L side: `L` (no switch: the free search's CDCL loop, `rec`), `S1`, `S2`, `S3`
+(`BAGUETTE_SEED=1, 2, 3`). The Q side: `Q` (`BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50`), `QS1`, `QS2`, `QS3`.
+
+**The rule** is D-0348 section 5's, word for word with `Q` for `P`: D-0347's rule on means over the 400 held-out
+instances (net_bar, share_bar over the 16 cross pairs, time_bar with its bootstrap interval, stops_bar), the floor from
+this campaign's four L-side draws (nb_M = max(nb_T / 2, the 2-against-2 splits' scaled |net|), m_M = max((m_T - 0.05)
+/ 2, the splits' scaled |share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), D-0345's nb_T 7, m_T 0.121 without proof and
+0.126 with, sf_T 0), `Q` beats `L` in a mode iff (a) or (a'), (c), (d)
+and (e) hold; a codes instance is LOST iff the L side completes it in at least two more of its four draws than the Q
+side; `Q` becomes the free search's default iff it beats `L` in both modes and loses no codes instance, the default
+change in its own commit (`BAGUETTE_PB_ONLY` on with `rowclause`, the `count` wake and the cap 50 under the free search),
+the differential lane re-recorded in its own commit after it. Otherwise nothing changes. The analysis is
+bench/tuning/cdcl/pbcost4_rule.py with the arms renamed (`P`, `PS1`.. read as `Q`, `QS1`..).
+
+**Amendment by the orchestrator, 2026-12-11, written while pbcost6 runs and before any of its results was read.** N = 50
+was chosen on instances of the held-out set itself (the 26 price-loss instances among the 68 that differed in pbcost4,
+seed 1, without proof), and the verdict counts those same instances, so part of `Q`'s net on the 400 is selection. A
+condition (f) is added: on the held-out instances OUTSIDE the 68 used to choose the form and N, `Q`'s net_bar is not
+below minus nb_M (the same floor as the 400's, not rescaled), in each mode where `Q` is to beat `L`. `Q` becomes the
+default only if (f) holds too. The 68 hold 63 held-out instances (the other 5 are codes instances), so the set is 337
+instances, bench/tuning/cdcl/pbcost6_heldout_outside68.ids; (f) is read by pbcost4_rule.py run on that list, its net_bar
+compared with the 400's nb_M. Section 6 reports the 400 and the 337 side by side, and if `Q` becomes a default the module
+header where BAGUETTE_PB_PROPAGATE_MAX's 50 lives says that 50 was chosen on a probe of 26 held-out instances without
+proof.
+
+### 6. Results and decision (campaign `pbcost6`, binary `e2` md5 `717cf1df`, 6 768 of 6 768 runs)
+
+fataepyc-07 and -06, 2026-12-11 16:45 to 21:20 UTC, 76 and 36 runs at once; no proof REJECTED in any arm (no ALARM), no
+proof left on /scratch. Tables in `/cluster/arthur/baguette-results/pbcost6/camp/` (`rule.txt` the 400, `rule-outside68.txt`
+the 337 of the amendment, `decomp.txt` section 1's decomposition of `Q` against `L`, `analysis-single.txt`).
+
+| mode | set | L side per draw (mean) | Q side per draw (mean) | net_bar | share_bar | time_bar [95 %] | floor nb_M / m_M |
+|---|---|---|---|---|---|---|---|
+| without proof | the 400 | 130, 128, 126, 126 (127.50) | 122, 123, 122, 127 (123.50) | -4.00 | 0.480 | 1.363 [1.182, 1.590] | 3.50 / 0.085 |
+| without proof | the 337 | 89, 90, 88, 88 (88.75) | 87, 88, 88, 87 (87.50) | -1.25 | 0.478 | 1.286 [1.108, 1.506] | |
+| with proof | the 400 | 101, 103, 103, 107 (103.50) | 104, 103, 104, 103 (103.50) | 0.00 | 0.489 | 1.118 [0.989, 1.254] | 3.50 / 0.088 |
+| with proof | the 337 | 82, 84, 84, 85 (83.75) | 82, 82, 83, 83 (82.50) | -1.25 | 0.490 | 1.054 [0.950, 1.159] | |
+
+**The rule, point by point.** Without proof: (a) fails (share 0.480 below 0.585; net -4.00 below -3.50), (a') fails, (c)
+FAILS (the time interval lies entirely above 1), (d) and (e) hold: `Q` does not beat `L`. With proof: (a) and (a') fail
+(net 0.00, share 0.489: equal, not better), (c), (d), (e) hold: `Q` does not beat `L`. (f) holds in both modes (net_bar
+-1.25 on the 337, above -3.50). The codes: `Q` loses H_qr72_bag_def without proof (1 of 4 draws against 4 of 4) and both
+qr72 bags with proof (0 of 4 against 4 of 4, `L` 165 s and 144 s); it answers H_qr72_bag_u1 in 3 of 4 draws without proof
+(a draw apart) and gains X2_q48_fix_orbit_e1 and X2_q48w4_orbit_e1 in both modes (4 of 4 against 0 of 4). **By the rule
+written before the runs, `Q` does not become the default.** Nothing changes; `BAGUETTE_PB_PROPAGATE_MAX` stays a switch,
+off, and the 50 is recorded here as chosen on a probe of 26 held-out instances without proof.
+
+What moved (deciding nothing). Against D-0348's `P` the loss is gone in answers: `Q` is within the floor of `L` with
+proof (net 0.00, every Q draw at 103 or 104 where `L`'s range over its own seeds is 101 to 107) and 4 answers short
+without proof, where `P` lost 16.25 and 7.50 (against the `L` of minimisation `off`; against today's `L` on the 68 it lost
+35 and 14, section 4). The decomposition of `Q` against `L` over the 423, per draw: without proof 53 losses and 41 gains,
+net -12 (price -24, search +12); with proof 42 and 42, net 0 (price -6, search +5, a check gain +1). The price losses' time
+a conflict is 1.98 times the winner's (median) without proof, 2.36 with, where `P`'s was 3.64 and 2.03. What keeps `Q`
+from the default is now the price where both finish (time_bar 1.363 without proof) and the qr72 bags with proof: their
+rows are 79 terms, under the cap, and counted (section 3).
+
+### 7. What is left
+
+1. The qr72 bags: rows of 79 terms under the cap, counted, their asks 45 % of the run (D-0348 section 7); the
+   engine-side counter (D-0350 section 4, the evicted rows' lifetime) or a cap read in counted occurrences rather than
+   in terms.
+2. The time where both finish without proof (1.363): the remaining price, the PB analysis's list path for bits rows and
+   the counting, as D-0350 section 3 found them.
+3. The cap of 50 was chosen on 26 held-out instances, seed 1, without proof; a cap measured on instances outside the
+   held-out set, and with proof, before any later campaign rests on it.
