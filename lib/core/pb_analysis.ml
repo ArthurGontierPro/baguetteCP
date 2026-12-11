@@ -1410,11 +1410,11 @@ let () =
     at_exit (fun () ->
         if !rs_list + !rs_int > 0 then
           Printf.eprintf
-            "diag: pb-reasons list=%d list_terms=%d list_bits=%d list_ok=%d list_lifted=%d \
-             int=%d int_terms=%d bits_int=%d\n%!"
+            "diag: pb-reasons list=%d list_terms=%d list_bits=%d list_ok=%d \
+             list_lifted=%d int=%d int_terms=%d bits_int=%d\n\
+             %!"
             !rs_list !rs_list_terms !rs_list_bits !rs_list_ok !rs_list_lifted !rs_int
-            !rs_int_terms
-            !rs_bits_int)
+            !rs_int_terms !rs_bits_int)
 
 let () =
   if diag_on then
@@ -2116,10 +2116,12 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         ([Search.pb_entry_clause], as the list loop cites it).
      2. THE RESOLUTION, when [e] has a reason: [K] is eliminated against the reason
         reduced on [~K] (the claim), multiplied by [K]'s coefficient, as the list loop
-        eliminates a pivot. The reason is reduced over segments ([reduce_int]); when its
-        postcondition fails, or the row has a bits term, the list rule takes over on its
-        expansion ([reduce_or_lift], [Ladder.instantiate]), and when that fails too the
-        entry's clause (D-0328), exactly as in [analyse_core].
+        eliminates a pivot. The reason is reduced over segments ([reduce_int]), a row
+        with a bits term first instantiated on segments ("THE BITS ARM ON SEGMENTS",
+        D-0355; the list rule, [Ladder.instantiate] and [reduce_or_lift] on the expansion,
+        kept for a row that arm does not recognise); when the postcondition fails the
+        ladder lift over segments is the retry, and when that fails too the entry's
+        clause (D-0328), exactly as in [analyse_core].
    The list loop resolves the same run one rung at a time, the bound [K] first in literal
    order, so a run of r rungs costs it r resolutions against the same reason and r - 1
    ladder steps; the step above is their sum (D-0337 section 3 says when the two rows
@@ -3297,6 +3299,208 @@ let ladder_chain ~ladder_id ~name ~pos ~onto pieces =
      lib/core/search.ml).
    The derivation, when it is forced, is the same expression built from the same summands:
    the same proof bytes, and without a proof the same search, since nothing reads it. *)
+(* ===========================================================================
+   THE BITS ARM ON SEGMENTS (D-0355)
+   ===========================================================================
+
+   [Ladder.instantiate]'s rewrite of a row with a bits term, made on the propagator's
+   own terms into a [Learned.Irow] instead of on a [Learned.t] list, so that such a
+   reason takes the integer loop's reduction ([reduce_int]) and its ladder lift like any
+   other reason, instead of [Learned.of_pb_row], [Ladder.instantiate], [reduce_or_lift]
+   over lists and [Irow.of_learned] (the LIST path). D-0355 section 2: on kidney-exchange
+   that path was 41 % of the run under `Q` at the largest budget, a few reasons of 1 800
+   terms a conflict at 4 M instructions each, 94 % of them given up after the work.
+
+   THE SAME ROW. A block [a * X'] (every bit [i] of [x] at [a * 2^i], one polarity) is
+   replaced as lib/core/ladder.ml's bits arm says: a positive block by [a * B2_(u+1)] at
+   the upper bound [u] in force (by [a * @ub] at the declared high), a negative one by [a *
+   B1_l] at the lower bound [l] (by [a * @lb] at the declared low), the block of the
+   pivot's variable at the pivot's own atom when the polarities match. Each addition
+   cancels the block's bits (their sum [a (2^n - 1)] leaves the degree) and leaves the
+   atom at [a K] or [a k]. So the instantiated row is the row's other terms plus one atom
+   a block, over the degree [d + sum (a deg(B) - a (2^n - 1))], and [Irow]'s normal form of
+   it is unique, which makes its expansion the [Learned.t] [Ladder.instantiate] builds
+   (BAGUETTE_DEBUG compares the two, row and added lines). The bound in force is
+   [Ladder.frozen_hi]'s answer read off the bound chains ([bounds_at], the same frozen
+   assignment, I-X6): the smallest [u] in [lo, hi] with [x <= u] established before [q] is
+   [hb] clamped to [lo, hi], and [frozen_lo] mirrors it.
+
+   THE SAME PROOF. The added lines are named in [Ladder.instantiate]'s order (the blocks
+   in the order of their names, as [Learned.make] sorts bits literals) and MINTED in that
+   order ([bits.bridge] is [Encoding.ensure_atom]), at the same point of the analysis,
+   so the proof's lines are the ones the list path wrote. Every row this function does
+   not recognise as made of clean blocks (a bit missing or repeated, two polarities in a
+   block, a coefficient off [a * 2^i], an [Eq] literal, a variable [bits] does not know,
+   a pivot outside its range, any product that would leave [Checked]'s range) is
+   answered [None] BEFORE anything is minted, and the caller takes the list path, which
+   does what it always did with it (its [Mixed_row], its [Overflow]). The one [None] after
+   the minting is an overflow of the row's own arithmetic, below 2^50 not reachable, and
+   it would still write nothing new: the list path then asks [bits.bridge] for the same
+   atoms in the same order, which [Encoding.ensure_atom] answers from its memo.
+
+   Under BAGUETTE_PB_LIFT=on (D-0341's lift inside [reduce_int], which the list path does
+   not have) a row with a bits term keeps the list path, so that switch's rows are what
+   they were. *)
+type binst = {
+  bi_row : Learned.Irow.t;  (** the row with every bits block replaced *)
+  bi_added : (int * int) list;
+      (** (multiplier, constraint id) of the lines added, in [Ladder.instantiate]'s order *)
+  bi_rows : unit -> (int * Learned.t) list;
+      (** the same lines as (id, row), for premises *)
+}
+
+let instantiate_int ~(bits : Ladder.bits) ~(var_of : string -> int) store ~q
+    ~(pivot : Lit.t option) (r : Propagator.pb_row) : binst option =
+  let module I = Learned.Irow in
+  let exception Decline in
+  (* Far inside [Checked]'s range, so that no sum the list path makes in another order
+     can overflow where this one does not: the products and the degree stay below 2^50,
+     and a row with a larger one is left to the list path. *)
+  let big v = v > 1 lsl 50 || v < -(1 lsl 50) in
+  try
+    (* One pass: the bits terms, sign-normalised as [Learned.make] does, the others kept
+       as the propagator gave them ([Irow.of_raw] normalises those itself). *)
+    let d = ref r.Propagator.r_degree and others = ref [] and bitst = ref [] in
+    List.iter
+      (fun ((c, (l : Lit.t)) as t) ->
+        match l.Lit.v with
+        | Lit.Bit (x, i) ->
+            if c > 0 then bitst := (x, i, c, l.Lit.positive) :: !bitst
+            else if c < 0 then (
+              d := Checked.sub !d c;
+              bitst := (x, i, Checked.neg c, not l.Lit.positive) :: !bitst)
+        | Lit.Eq _ -> raise Decline
+        | Lit.Ge _ -> others := t :: !others)
+      r.Propagator.r_terms;
+    let by_name (x1, i1, _, _) (x2, i2, _, _) =
+      let c = if x1 == x2 then 0 else String.compare x1 x2 in
+      if c <> 0 then c else Int.compare i1 i2
+    in
+    let bitst = List.sort by_name !bitst in
+    (* The blocks, in name order: (x, a, positive, lo, hi, n). *)
+    let rec blocks acc = function
+      | [] -> List.rev acc
+      | (x, 0, a, pos) :: rest ->
+          let lo, hi, n =
+            match bits.Ladder.bits_var x with Some b -> b | None -> raise Decline
+          in
+          let rec take i = function
+            | (y, j, c, p) :: rest when y == x || String.equal y x ->
+                if j <> i || p <> pos || c <> Checked.mul a (1 lsl i) then raise Decline;
+                take (i + 1) rest
+            | rest -> (i, rest)
+          in
+          let m, rest = take 1 rest in
+          if m <> n then raise Decline;
+          blocks ((x, a, pos, lo, hi, n) :: acc) rest
+      | _ -> raise Decline
+    in
+    let blocks = blocks [] bitst in
+    (* Each block's line, read before anything is minted: its atom ([Some v]) or the
+       declared bound row, the atom's term, and what it adds to the degree; every product
+       [Ladder.instantiate] makes, through [Checked]. *)
+    let planned =
+      List.map
+        (fun (x, a, pos, lo, hi, n) ->
+          let at_pivot =
+            match pivot with
+            | Some ({ Lit.v = Lit.Ge (y, v); _ } as p)
+              when String.equal x y && Bool.equal p.Lit.positive pos ->
+                if v <= lo || v > hi then raise Decline;
+                Some v
+            | _ -> None
+          in
+          let xv = var_of x in
+          if xv < 0 then raise Decline;
+          let atom =
+            match at_pivot with
+            | Some _ -> at_pivot
+            | None ->
+                let l, h = bounds_at store xv q in
+                if pos then
+                  let u = Int.min hi (Int.max lo h) in
+                  if u >= hi then None else Some (u + 1)
+                else
+                  let l = Int.min hi (Int.max lo l) in
+                  if l <= lo then None else Some l
+          in
+          let full = (1 lsl n) - 1 in
+          for i = 0 to n - 1 do
+            ignore (Checked.mul a (1 lsl i))
+          done;
+          let coef, deg =
+            match (pos, atom) with
+            | true, Some v -> ((1 lsl n) - (v - lo), (1 lsl n) - (v - lo))
+            | true, None -> (0, full - (hi - lo))
+            | false, Some v -> (v - lo, v - lo)
+            | false, None -> (0, 0)
+          in
+          let ac = Checked.mul a coef and ad = Checked.mul a deg in
+          let af = Checked.mul a full in
+          if big af || big ad then raise Decline;
+          (x, a, pos, lo, hi, n, atom, ac, Checked.sub ad af))
+        blocks
+    in
+    let gain =
+      List.fold_left (fun g (_, _, _, _, _, _, _, _, dg) -> Checked.add g dg) 0 planned
+    in
+    let degree = Checked.add !d gain in
+    if big !d || big degree then raise Decline;
+    (* Minted now, in block order, as [Ladder.instantiate]'s [List.map block blocks]. *)
+    let added =
+      List.map
+        (fun (x, a, pos, _, _, _, atom, _, _) ->
+          let cid =
+            match (pos, atom) with
+            | true, Some v -> snd (bits.Ladder.bridge x v)
+            | true, None -> snd (bits.Ladder.bound_rows x)
+            | false, Some v -> fst (bits.Ladder.bridge x v)
+            | false, None -> fst (bits.Ladder.bound_rows x)
+          in
+          (a, cid))
+        planned
+    in
+    let atoms =
+      List.filter_map
+        (fun (x, _, pos, _, _, _, atom, ac, _) ->
+          match atom with
+          | None -> None
+          | Some v ->
+              let l = Lit.ge x v in
+              Some (ac, if pos then l else Lit.negate l))
+        planned
+    in
+    let row =
+      I.combine
+        (I.of_raw ~var_of (List.rev !others) degree)
+        1 (I.of_raw ~var_of atoms 0) 1
+    in
+    let bi_rows () =
+      List.map2
+        (fun (x, _, pos, lo, hi, n, atom, _, _) (_, cid) ->
+          ( cid,
+            match (pos, atom) with
+            | true, Some v -> Ladder.b2_row x ~lo ~n v
+            | true, None -> Ladder.ub_row x ~lo ~hi ~n
+            | false, Some v -> Ladder.b1_row x ~lo ~n v
+            | false, None -> Ladder.lb_row x ~n ))
+        planned added
+    in
+    Some { bi_row = row; bi_added = added; bi_rows }
+  with Decline | Checked.Overflow _ -> None
+
+(* The derivation of the instantiated row from the reason's own, as
+   [Ladder.derive_instantiated]: one `pol` adding the lines at their multipliers. *)
+let derive_binst (added : (int * int) list) (e : Explanation.t) : Explanation.t =
+  match added with
+  | [] -> e
+  | _ ->
+      Explanation.combine
+        (Explanation.term 1 e
+        :: List.map (fun (m, cid) -> Explanation.term m (Explanation.model_row cid)) added
+        )
+        1
+
 let no_summands () = []
 
 let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = true)
@@ -3371,8 +3575,10 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
   (* A reason, prepared: reduced on [pivot] under the assignment just before [at] (just
      after it for a clause, as [analyse_core]'s [prepare]), as segments, with the summand
      the derivation adds for it at coefficient 1 (a closure: built when the row is
-     stated) and its premises (a closure). Over segments when the row has no bits term and
-     the bare reduction holds; otherwise the list rule on its expansion. *)
+     stated) and its premises (a closure). Over segments, a row with a bits term
+     instantiated on segments first ([instantiate_int], D-0355); the list rule on its
+     expansion only for a bits row that function does not recognise, or under
+     BAGUETTE_PB_LIFT=on. *)
   let prepare ?(clause = false) (r : Propagator.pb_row) ~at ~(pivot : Lit.t) =
     let q = if clause then at + 1 else at in
     let base = base_of r in
@@ -3419,15 +3625,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       in
       (I.of_learned ~var_of o.Reduce.reduced, derive, prem)
     in
-    if has_bit r then list_path ()
-    else
-      let ri =
-        timed ph_reason_row (fun () ->
-            I.of_raw ~var_of r.Propagator.r_terms r.Propagator.r_degree)
-      in
-      if diag_on then (
-        incr rs_int;
-        rs_int_terms := !rs_int_terms + List.length r.Propagator.r_terms);
+    (* A reason over segments: [ri], derived from the reason's own derivation by [base ()]
+       (the reason itself, or its bits blocks instantiated), with [extra0] the lines that
+       derivation adds beyond the reason (premises only). Reduced over segments, with the
+       ladder lift as the retry. *)
+    let on_segments (ri : I.t) (base : unit -> Explanation.t) extra0 =
       (* A reduction that holds, with the derivation of the row it reduced from [base]
          ([wrap]) and that row's premises beyond the reason's own ([extra]). *)
       let finish (rr : I.t) wrap extra (reduced, pieces, watoms, d) =
@@ -3458,12 +3660,12 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
         in
         let prem =
           if not premises_wanted then fun () -> []
-          else fun () -> premises_of r (Learned.of_pb_row r) @ extra ()
+          else fun () -> premises_of r (Learned.of_pb_row r) @ extra0 () @ extra ()
         in
         (reduced, derive, prem)
       in
       match timed ph_reduce (fun () -> reduce_int store ~keep ri ~pivot ~q) with
-      | Ok res -> finish ri (fun () -> base) (fun () -> []) res
+      | Ok res -> finish ri base (fun () -> []) res
       | Error (Pivot_not_in_reason as f) -> raise (Give_up f)
       | Error e0 -> (
           (* THE LADDER LIFT over segments (M2-L11, [Ladder.lift] a range at once): the
@@ -3502,7 +3704,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
                   let wrap () =
                     let bump = ref break_ladder in
                     Explanation.combine
-                      (Explanation.term 1 base
+                      (Explanation.term 1 (base ())
                       :: List.map
                            (fun (_, m, cid) ->
                              let m =
@@ -3521,6 +3723,41 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
                         (fun (v, _, cid) -> (cid, Ladder.ladder_row ~name v))
                         (rows ()))
                     res))
+    in
+    if has_bit r then (
+      if !lift_setting then list_path ()
+      else
+        match
+          timed ph_instantiate (fun () ->
+              instantiate_int ~bits ~var_of store ~q ~pivot:(Some pivot) r)
+        with
+        | None -> list_path ()
+        | Some bi ->
+            Debug.check "D-0355: the bits arm on segments is Ladder.instantiate's"
+              (fun () ->
+                match
+                  Ladder.instantiate ~bits ~row:(Learned.of_pb_row r) ~pivot:(Some pivot)
+                    ~falsified:(falsified_before store ~at:q)
+                with
+                | Error _ -> false
+                | Ok i ->
+                    Learned.equal i.Ladder.inst (I.expand bi.bi_row)
+                    && List.map (fun (m, cid, _) -> (m, cid)) i.Ladder.added = bi.bi_added);
+            if diag_on then (
+              incr rs_bits_int;
+              rs_int_terms := !rs_int_terms + List.length r.Propagator.r_terms);
+            on_segments bi.bi_row
+              (fun () -> derive_binst bi.bi_added base)
+              (if premises_wanted then bi.bi_rows else fun () -> []))
+    else
+      let ri =
+        timed ph_reason_row (fun () ->
+            I.of_raw ~var_of r.Propagator.r_terms r.Propagator.r_degree)
+      in
+      if diag_on then (
+        incr rs_int;
+        rs_int_terms := !rs_int_terms + List.length r.Propagator.r_terms);
+      on_segments ri (fun () -> base) (fun () -> [])
   in
   (* --------------------------------------------------------------- the scan *)
   let scan (w : I.t) ~steps =
@@ -3845,19 +4082,48 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
           expl0,
           fun () -> premises_of conflict_row (Learned.of_pb_row conflict_row) )
       else
-        let r0 = Learned.of_pb_row conflict_row in
-        match
-          timed ph_instantiate (fun () ->
-              Ladder.instantiate ~bits ~row:r0 ~pivot:None
-                ~falsified:(falsified_before store ~at:(Store.trail_length store)))
-        with
-        | Error m -> raise (Give_up (Mixed_row m))
-        | Ok i ->
-            ( I.of_learned ~var_of i.Ladder.inst,
-              Ladder.derive_instantiated i expl0,
-              fun () ->
-                premises_of conflict_row r0
-                @ List.map (fun (_, id, r) -> (id, r)) i.Ladder.added )
+        let list_path () =
+          let r0 = Learned.of_pb_row conflict_row in
+          match
+            timed ph_instantiate (fun () ->
+                Ladder.instantiate ~bits ~row:r0 ~pivot:None
+                  ~falsified:(falsified_before store ~at:(Store.trail_length store)))
+          with
+          | Error m -> raise (Give_up (Mixed_row m))
+          | Ok i ->
+              ( I.of_learned ~var_of i.Ladder.inst,
+                Ladder.derive_instantiated i expl0,
+                fun () ->
+                  premises_of conflict_row r0
+                  @ List.map (fun (_, id, r) -> (id, r)) i.Ladder.added )
+        in
+        (* D-0355: on segments, the list path for a row it does not recognise *)
+        if !lift_setting then list_path ()
+        else
+          let q = Store.trail_length store in
+          match
+            timed ph_instantiate (fun () ->
+                instantiate_int ~bits ~var_of store ~q ~pivot:None conflict_row)
+          with
+          | None -> list_path ()
+          | Some bi ->
+              Debug.check "D-0355: the conflict row's bits arm on segments" (fun () ->
+                  match
+                    Ladder.instantiate ~bits
+                      ~row:(Learned.of_pb_row conflict_row)
+                      ~pivot:None
+                      ~falsified:(falsified_before store ~at:q)
+                  with
+                  | Error _ -> false
+                  | Ok i ->
+                      Learned.equal i.Ladder.inst (I.expand bi.bi_row)
+                      && List.map (fun (m, cid, _) -> (m, cid)) i.Ladder.added
+                         = bi.bi_added);
+              ( bi.bi_row,
+                derive_binst bi.bi_added expl0,
+                fun () ->
+                  premises_of conflict_row (Learned.of_pb_row conflict_row)
+                  @ bi.bi_rows () )
     in
     if diag_on then
       pd.Counters.pd_conflict_terms <- pd.Counters.pd_conflict_terms + I.length w0;
