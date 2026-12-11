@@ -49873,7 +49873,8 @@ without proof and -2.50, +2.50, +4.50 with) scaled by sqrt(2/3) give 4.49 and 3.
 net (D-0345's completions per draw have a standard deviation of 3.4 and 3.3, times sqrt(2/3) gives 2.8 and 2.7).
 
 **The rule.** In a mode, `rec` PASSES iff
-- (a) the 95 % interval of time_bar lies entirely below 1;
+- (a) the one-sided test of time_bar: the 95th percentile of its bootstrap, that is the upper bound of a two-sided
+  90 % interval, lies below 1 (the orchestrator's amendment, below);
 - (b) net_bar >= -nb3;
 - (c) share_bar >= 0.5;
 - (d) no proof of the X side is rejected, and stops_bar <= 0 (no more stops than the L side);
@@ -49886,17 +49887,27 @@ and the differential lane is re-recorded (`scripts/diff_lane.sh --tier all -j 16
 second commit. Otherwise the default stays `off`, and the confirmation is recorded as failed, whatever D-0347 showed.
 
 **What was checked in the brief's rule, and what was kept.**
-- (a) is the one condition the hypothesis rests on, so it is the strict one: a two-sided 95 % interval, that is a
-  one-sided test at 2.5 %. The interval resamples instances, so it asks whether the gain holds over instances like
-  these, beyond the trajectory noise. **Its power is stated before the runs.** Over D-0347's own seeded draws three
-  against three (MS1 to MS3 against S1 to S3, planning data only, not part of this verdict) the interval is
-  [0.783, 0.982] without proof and [0.795, 0.997] with. Most of its width is the spread of the ratios over instances,
-  which more draws do not shrink (D-0347's four against four gave [0.781, 0.974], hardly narrower), and fresh draws on
-  the same instances move the point estimate by the trajectory noise only. So the condition is likely to hold without
-  proof and is close to a coin toss with proof. That is accepted: a one-sided 5 % test would be the usual level for a
-  directional confirmation, but the brief set 2.5 %, and loosening the level after looking at planning numbers would
-  look like fitting the rule to the expected result. A failure of (a) with proof and a point estimate near 0.88 is
-  then a failure of the confirmation, recorded as such, and not a reason to rerun.
+- (a) is the one condition the hypothesis rests on. The bootstrap resamples instances, so it asks whether the gain
+  holds over instances like these, beyond the trajectory noise. The first version of this section (commit `64ce2092`)
+  kept the brief's two-sided 95 % interval, a one-sided test at 2.5 %, and stated its power before the runs: over
+  D-0347's own seeded draws three against three (MS1 to MS3 against S1 to S3, planning data only, not part of this
+  verdict) its upper bound was 0.982 without proof and 0.997 with, so a coin toss with proof.
+  **The orchestrator's amendment (2026-12-11, before any run of `recseed2`, recorded as the orchestrator's,
+  [AUTONOME]).** The hypothesis is directional and was stated before the data (`rec` is faster), so (a) is the
+  one-sided test at 5 %, the 95th percentile of the bootstrap. That is the standard test for a directional hypothesis,
+  and it is not a loosening after the fact because no fresh run exists yet. The cost is stated: if `rec` did not change
+  the time, (a) alone would pass one time in twenty instead of one in forty, and (b) to (d) still have to hold.
+- **Three or four draws a side**, measured on D-0347's data before any run, as the orchestrator asked (the 95th
+  percentile of the same bootstrap, seed 347). Four against four (M, MS1 to MS3 against L, S1 to S3): 0.955 without
+  proof and 0.972 with. Each of the four three-against-three subsets of those draws: 0.945 to 0.974 without proof and
+  0.972 to 0.980 with (point estimates 0.859 to 0.890 and 0.875 to 0.891). The fourth draw moves the with-proof bound
+  by 0.000 to 0.008, against a margin below 1 of 0.02 to 0.03, because the bound's width is the spread of the ratios
+  over instances, which more draws do not shrink. That is not material, so **three draws a side** (S4 to S6), and the
+  1 600 runs of S7 are not spent. On these planning numbers (a) is likely to hold in both modes if `rec`'s effect is
+  what D-0347 measured, and fails with proof if the fresh point estimate comes out about 0.02 to 0.03 above D-0347's.
+  A failure of (a) is a failure of the confirmation, recorded as such, and not a reason to rerun. `recseed2_rule.py` was dry-run before the
+  launch on D-0347's draws relabelled as S4 to S6 (planning data, its output decides nothing), to check that it reads
+  the runs and states every condition.
 - (b) is a non-inferiority margin at the measured noise, as D-0347's (a) was. (c) asks for no margin at all, which is
   stricter than (b): a share below 0.5 by any amount fails. That is kept, because a speed gain bought with worse
   incumbents is not the claim. Both sides are seeded, so the luck of an unseeded run (D-0345 section 4 found every seed
