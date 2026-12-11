@@ -654,6 +654,48 @@ let atom_of store ~(decl : string -> (int * int) option) (l : Lit.t) : atom opti
    thing a learned instance must not be. (Dropping a literal from a CLAUSE is also
    strengthening -- same argument, which is why [Clause.of_lits] declined wholesale
    too.) *)
+(* ONE RECORD PER LITERAL (D-0348). The literals of the rows [of_terms] makes (the learned
+   rows) are kept in a table of this store, per variable, by threshold and polarity: the
+   first row that names `x >= k` (or `x <= k - 1`) keeps the record it was handed, and every
+   later row names that record instead of its own. A literal is an immutable value compared
+   by structure (as [interned] above, rule 2), so which of two equal records a row holds is
+   unobservable; a learned row's literals were six words each (the record and its [Ge]),
+   about two fifths of a row's words on hrc exp1-1-5145, and every row learned over a
+   variable repeats them. Only variables of declared width up to [lit_table_max] get a
+   table (two cells a threshold, made when a row first names the variable); a literal
+   outside the ladder, or of a wider variable, is kept as handed. *)
+type lit_table = { mutable lt_owner : string array; mutable lt : Lit.t array array }
+
+let lit_table = { lt_owner = [||]; lt = [||] }
+let lit_table_max = 256
+
+let shared_lit store (a : atom) (l : Lit.t) =
+  let w = a.decl_hi - a.decl_lo in
+  if a.k <= a.decl_lo || a.k > a.decl_hi || w > lit_table_max then l
+  else
+    let names = Store.names store in
+    if lit_table.lt_owner != names then (
+      lit_table.lt_owner <- names;
+      lit_table.lt <- Array.make (Array.length names) [||]);
+    let x = Var.to_int a.x in
+    let cells =
+      let c = Array.unsafe_get lit_table.lt x in
+      if Array.length c = 2 * w then c
+      else
+        let c = Array.make (2 * w) lit_filler in
+        lit_table.lt.(x) <- c;
+        c
+    in
+    let i = (2 * (a.k - a.decl_lo - 1)) + if a.positive then 0 else 1 in
+    let e = Array.unsafe_get cells i in
+    if e != lit_filler then (
+      Debug.check "D-0348: a shared literal is the literal it replaces" (fun () ->
+          Lit.equal e l);
+      e)
+    else (
+      cells.(i) <- l;
+      l)
+
 let of_terms store ~decl ~degree (raw : (int * Lit.t) list) : t option =
   let rec go cs atoms lits = function
     | [] -> Some (finish (List.rev cs) (List.rev atoms) (List.rev lits) degree)
@@ -662,11 +704,11 @@ let of_terms store ~decl ~degree (raw : (int * Lit.t) list) : t option =
         else
           match atom_of store ~decl l with
           | None -> None
-          (* The literal handed over is the one kept, shared with the caller's row (the
-             flat learned-row layout of D-0226). [pb_lit a] is equal to it ([atom_of]
-             reads [k] and the polarity off it and nothing else), so the explanations
-             built from either are the same. *)
-          | Some a -> go (c :: cs) (a :: atoms) (l :: lits) rest)
+          (* The literal kept is the store's record of it ([shared_lit]), equal to the one
+             handed over. [pb_lit a] is equal to it ([atom_of] reads [k] and the polarity
+             off it and nothing else), so the explanations built from either are the
+             same. *)
+          | Some a -> go (c :: cs) (a :: atoms) (shared_lit store a l :: lits) rest)
   in
   go [] [] [] raw
 
