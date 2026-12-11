@@ -50738,7 +50738,7 @@ node (`/scratch/arthur/roadcons-d0354/s1`); wall seconds and conflicts, every co
 | 2014 road_16 | 15.3 s, 102 | 196.0 s, 2 033 | 16.0 s, 141 |
 | 2017 road_18 | 27.7 s, 102 | 309.6 s, 1 456 | 29.3 s, 131 |
 | 2017 road_25 | 48.0 s, 102 | 222.7 s, 752 | 53.8 s, 315 |
-| 2017 road_26 | 99.1 s, 102 | (section 5) | 99.3 s, 295 |
+| 2017 road_26 | 99.1 s, 102 | 905.2 s, 1 087 | 99.3 s, 295 |
 | 2017 road_33 | 291.7 s, 138 | 504.0 s, 709 | 489.7 s, 789 |
 
 (road_20 and road_17, which no setting completed in the series, in section 5.) On six of the seven instances `rec`
@@ -50753,8 +50753,8 @@ under `MemoryMax=64G` (`/scratch/arthur/roadcons-d0354/p2`):
 |---|---|---|---|
 | 2014 road_16 | 82.6 s, 2.69 GB | 82.2 s, 2.68 GB, VERIFIED in 154 s (8.4 GB) | 1 174 s, 26.9 GB, checker killed at 64 GB |
 | 2017 road_18 | 148.9 s, 4.56 GB | 143.8 s, 4.57 GB, VERIFIED in 242 s (12.9 GB) | 945 s, 27.6 GB, killed |
-| 2017 road_25 | 236.5 s, 6.72 GB | 228.3 s, 6.73 GB, (section 5) | 800 s, 22.7 GB, killed |
-| 2017 road_26 | (section 5) | (section 5) | 1 172 s, 24.2 GB, killed |
+| 2017 road_25 | 236.5 s, 6.72 GB | 228.3 s, 6.73 GB, VERIFIED in 525 s (24.3 GB) | 800 s, 22.7 GB, killed |
+| 2017 road_26 | 442.7 s, 11.49 GB | 465.5 s, 11.48 GB, VERIFIED in 759 s (32.2 GB) | 1 172 s, 24.2 GB, killed |
 
 ### 4. The rule for making `cut` the default, written before the runs
 
@@ -50825,3 +50825,38 @@ nothing (it is another candidate) and is not kept.
 (`bench/tuning/set.lst`, the 175 of its instances flattened in `/scratch/arthur/cdcl/fzn/all`, none held out), the
 default against `cut`, one unseeded draw each, without proof, 300 s, binary `c603f79c`, to see whether `cut` is
 grossly worse somewhere before 6 400 runs are spent. Its result is reported in section 5 and decides nothing.
+
+### 5. Results before the campaign (planning and context, deciding nothing)
+
+**road_20 and road_17**, which no setting completes (1 200 s, same runs as section 3's table): best objectives
+(minimised) road_20 `off` 29 292, `rec` 16 060, `cut` 22 377; road_17 `off` 13 799, `rec` 13 560, `cut` 13 684. One
+draw each: on these two `rec`'s incumbents are the best and `cut` lies between.
+
+**road_33, the one instance `cut` does not repair.** Traced like road_16 (the instrumented build, fataepyc-06,
+`/cluster/arthur/baguette-results/roadcons-d0354/runs/06-r33`): `off` 264 s and 138 conflicts, `cut` 424 s and 789,
+`cut` with the LBD of the raw cut too 427 s and 789. All three find the same 14 solutions at the same conflicts up
+to the first restart (conflict 100), so the bumps are the same there; `off`'s activity run then finds two more and
+proves at conflict 138, and `cut`'s needs a second restart. With the scores equal at the restart, what differs is
+the clauses themselves: the minimised ones propagate where `off`'s do not, and that sends the descent elsewhere. That
+part of the loss is the trajectory's, not a cost of the rule.
+
+**The minimisation's own price, by perf** (flambda `c603f79c`, road_16 under `rec`, `BAGUETTE_NODE_LIMIT=8000`, 1 628
+conflicts, `perf record -F 499 --call-graph dwarf` on fataepyc-06): `Analysis.minimise_cut` and what it calls are 5.2 %
+of the samples (the dwarf stacks reach `main` in only 26 % of them, so this is a lower bound; by its own clock, section
+2, 10 %), spread over `locate` (4.5 % inclusive), the hash tables and the recursion, no hot spot. The run's time is
+the propagators (`Linear.propagate` 10.8 % and `prune_term` 8.2 % self) and the GC. Nothing there to fix for road-cons.
+
+**The pilot on the tuning set** (`/cluster/arthur/baguette-results/roadcons-d0354/runs/04/tune/p1`, one unseeded
+draw a side, no proof, 300 s, 44 at once on fataepyc-04): complete 54 (default) and 53 (`cut`), 2 gained and 3 lost;
+`cut`'s time 1.092 of the default's over the 51 both complete (single draws: D-0349 measured single-draw ratios of
+0.96 to 1.09 between two seeds of one setting). Read after section 4 was committed.
+
+**A calibration the rule did not check before it was committed.** The bootstrap's one-sided bound lies about 0.10
+above the point estimate over four draws against four on this set (the dry run of section 4 on D-0349's draws: 0.895
+and 0.995 without proof, 0.900 and 0.995 with). So (a)'s margin of 1.05 passes only a point estimate near 0.95 or
+below: as written, the rule asks `cut` to be about 5 % FASTER than the default, not merely no slower, and a neutral
+`cut` fails it. That was not intended (section 4 says non-inferiority), and it was found after the pilot was read
+(1.092). Changing the margin now would be changing it after seeing data that point to a slower `cut`, so the rule
+stays as committed, and the record states that its (a) is stricter than its words. The campaign's point estimates
+and answers are reported whatever (a) says.
+
