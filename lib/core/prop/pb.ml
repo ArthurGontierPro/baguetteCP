@@ -2110,6 +2110,16 @@ type wstate = {
       (** a backtrack went below [cbase]: counts low, resync at next use *)
   mutable cgen : int;  (** the undo generation of the records ([ugen]) *)
   mutable creg : int;  (** the last undo bucket the row was put in *)
+  mutable cob : int;
+      (** BAGUETTE_PB_COUNT_OPEN (D-0353): the OPEN BOUND, at least every side's counted
+          coefficients that are not true, while [cob_len] says it holds *)
+  mutable cob_len : int;
+      (** the trail length when [cob] was taken, [-1] for none: [cob] holds while the trail
+          still holds that prefix ([cob_wit] its last entry) *)
+  mutable cob_wit : Store.entry;
+  mutable wdg : int;
+      (** BAGUETTE_PB_COUNT_DIAG (D-0353): the row's record in the diagnosis, [-1] for none.
+          Read and written by the diagnosis only. *)
 }
 
 let watch_wanted =
@@ -2119,6 +2129,33 @@ let watch_wanted =
    reference only so that test/unit/test_pb.ml can count under any setting (it then calls
    [count_hook] itself, as the engine would); the solver reads it, never writes it. *)
 let count_on = ref (wake_mode = Wake_count)
+
+(* BAGUETTE_PB_HYBRID=on (D-0353): under BAGUETTE_PB_WAKE=count, a counting row far from
+   propagation is WATCHED, its watch replaced inside the ask ("THE HYBRID" below); a
+   reference so that test/unit/test_pb.ml can run under it. Off by default. *)
+let hybrid_on =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_HYBRID" with
+    | None | Some ("" | "0" | "off") -> false
+    | Some ("1" | "on") -> true
+    | Some v ->
+        prerr_endline
+          (Printf.sprintf
+             "baguette: BAGUETTE_PB_HYBRID=%S is not a setting. Use on or off." v);
+        exit 2)
+
+(* BAGUETTE_PB_COUNT_OPEN=on (D-0353): the open test, "THE OPEN TEST" below; a reference so
+   that test/unit/test_pb.ml can run the counting test under it. Off by default. *)
+let count_open =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_COUNT_OPEN" with
+    | None | Some ("" | "0" | "off") -> false
+    | Some ("1" | "on") -> true
+    | Some v ->
+        prerr_endline
+          (Printf.sprintf
+             "baguette: BAGUETTE_PB_COUNT_OPEN=%S is not a setting. Use on or off." v);
+        exit 2)
 
 (* BAGUETTE_PB_WAKE=keyed (D-0342): the group watch, its requirements handed to the engine
    as KEYS ([Propagator.inst_watch_keys]), so that the asks on its slots are answered in the
@@ -2220,6 +2257,10 @@ let watch_of row =
     cstale = false;
     cgen = -1;
     creg = -1;
+    cob = 0;
+    cob_len = -1;
+    cob_wit = Store.dummy_entry;
+    wdg = -1;
   }
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
@@ -2534,7 +2575,7 @@ let set_vars s vars = if s.wdelta then s.wvars <- vars else set_slots s vars
 
 (* THE CHOICE (the section above), (a): [true] when it reached the condition. When it did
    not, the requirements are half made and [choose_b] must follow before any ask. *)
-let choose_a ?(fails = -1) s store =
+let choose_a ?(fails = -1) ?(named_all = true) s store =
   let t = s.wrow and w = s.wix in
   let nv = Array.length w.wvar and c = w.wcum and kv = t.kv and wt = w.wterm in
   let degree = t.degree in
@@ -2593,17 +2634,18 @@ let choose_a ?(fails = -1) s store =
               touch s j);
             if s.kp.(j) = min_int && s.kn.(j) = max_int then wv_remove s j)
         done;
-        Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
-            let ok = ref true in
-            for i = 0 to s.wvn - 1 do
-              let j = s.wvars.(i) in
-              let d = Store.get store (Var.of_int w.wvar.(j)) in
-              if
-                (s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j))
-                || (s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j))
-              then ok := false
-            done;
-            !ok));
+        if named_all then
+          Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
+              let ok = ref true in
+              for i = 0 to s.wvn - 1 do
+                let j = s.wvars.(i) in
+                let d = Store.get store (Var.of_int w.wvar.(j)) in
+                if
+                  (s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j))
+                  || (s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j))
+                then ok := false
+              done;
+              !ok));
       if !lost_max then (
         mx := 0;
         for i = 0 to s.wvn - 1 do
@@ -2648,13 +2690,14 @@ let choose_a ?(fails = -1) s store =
             s.kn.(j) <- max_int;
             touch s j)
         done;
-        Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
-            Array.for_all
-              (fun j ->
-                let d = Store.get store (Var.of_int w.wvar.(j)) in
-                (s.kp.(j) = min_int || d.Domain.hi >= s.kp.(j))
-                && (s.kn.(j) = max_int || d.Domain.lo < s.kn.(j)))
-              old);
+        if named_all then
+          Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
+              Array.for_all
+                (fun j ->
+                  let d = Store.get store (Var.of_int w.wvar.(j)) in
+                  (s.kp.(j) = min_int || d.Domain.hi >= s.kp.(j))
+                  && (s.kn.(j) = max_int || d.Domain.lo < s.kn.(j)))
+                old);
         for i = 0 to Array.length old - 1 do
           let j = Array.unsafe_get old i in
           if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
@@ -2747,7 +2790,10 @@ let choose_a ?(fails = -1) s store =
     if (not s.wdelta) && (!dropped || !na > !nk) then
       set_vars s (sorted_vars !na ~nk:!nk ~start);
     if Debug.enabled then (
-      check_watch s store;
+      (* an ask of THE HYBRID that names one failure may keep a requirement an older entry
+         of its walk falsified, which that entry's ask drops before the walk ends ("THE
+         HYBRID"): the postcondition over the store is not this ask's *)
+      if named_all then check_watch s store;
       check_amounts s);
     true)
   else false
@@ -2970,7 +3016,84 @@ let choose_whole s =
    SAME DEDUCTIONS, OTHER ORDER. A run happens only when the counter allows a pruning, so
    fewer runs than the group watch, and the engine runs instances in another order: other
    trees and proofs than [keyed]. Under the switch only; the rows whose sums may overflow
-   keep the whole watch ([choose_whole], [wcase = 3]). *)
+   keep the whole watch ([choose_whole], [wcase = 3]).
+
+   THE OPEN TEST (D-0353), BAGUETTE_PB_COUNT_OPEN=on, off by default. The test above runs
+   the row when [cslack] falls below the largest count, and a count is the mass of a
+   group's NON-FALSE terms, its TRUE ones included; a true term cannot be forced. D-0353
+   measured 98.5 % of the counting rows' runs pruning nothing over its 40-instance sample
+   at six times D-0350's budgets (costas-array 16: 2 239 runs a conflict, 99.6 % idle).
+   Under the switch the row keeps an OPEN BOUND [cob], at least every side's C_g - T_g,
+   with C_g its count and T_g the coefficients of its counted terms true over the current
+   domain (a positive term `x >= k` is true iff [k <= lo], a negative one `x <= k - 1` iff
+   [k > hi]). An ask that the test above would answer yes is declined when [cslack >= 0]
+   and [cslack >= cob]; when [cob] does not settle it, [count_open_bound] takes it again
+   (one pass over the counts, a binary search on each side whose count exceeds the bound so
+   far, [cmx] brought down in the same pass) and the ask is a yes iff [cslack < cob].
+   RoundingSat's counting loop skips the assigned terms the same way, among those whose
+   coefficient exceeds the slack.
+   Why a decline is sound: let S be the true slack and N_g the true non-false mass of g.
+   By (i) on the groups other than g, S >= cslack - C_g + N_g. An open term of g has an
+   effective coefficient at most the mass of g's non-false terms that are not true
+   ([effective] adds non-false terms of g at least as strong as the term, and every one of
+   them is open when the term is), so at most N_g - T*_g with T*_g the mass of ALL of g's
+   true terms, and T*_g >= T_g. So C_g - T_g <= cslack gives S >= N_g - T_g >= every open
+   effective coefficient of g, and cslack >= 0 gives S >= 0: [pass] finds no conflict and
+   nothing forceable.
+   Why [cob] stays a bound while the trail holds the prefix it was taken on ([cob_len],
+   its last entry [cob_wit] still there, [cob_holds]): above that prefix a count only falls
+   (an ask) or is restored by the undo to a value it had after that point, never above it,
+   and domains only narrow, so T_g only grows; a resync, the one other way a count rises,
+   drops [cob]. A count above the truth for a moment inside a walk (see (iii)) only makes
+   [cob] larger. Each ask evaluates the test on the counts after its own count and the
+   domains of the walk, which do not move during the walk; the last ask of a walk that
+   changed a count therefore evaluated the walk's final counts, which satisfy (i), and a
+   row no ask reached has nothing newly falsified, so it is where its last run or
+   decline left it. Under BAGUETTE_DEBUG every decline is run by the engine
+   ([check_declined]), as for the test above. Fewer runs, so another order and other
+   trees: a switch.
+
+   THE HYBRID (D-0353), BAGUETTE_PB_HYBRID=on under BAGUETTE_PB_WAKE=count, off by default.
+   RoundingSat's hybrid (Devriendt, CP 2020): a row whose watch would be small is WATCHED,
+   asked only when a watched term is falsified, like the clause's two watched literals; a
+   row near propagation is COUNTED. D-0353 measured that a minimal watch would get about a
+   third of the counting asks over its sample (18.5 % of those of the rows over 300 terms)
+   and that the group watch on every row ([keyed]) costs more than counting because a
+   failed watch is a RUN through the engine's queue. So here the watch is replaced INSIDE
+   THE ASK, and a row moves between the two:
+   - counting to watched: an ask the counting row DECLINES, when the counts say a watch of
+     about half the counted groups or fewer exists ([far]: the counted mass at least twice
+     the degree plus the largest count), turns it to the group watch's (a), chosen over the
+     current domains ([to_watch]); its counting records are dropped ([cgen]);
+   - a watched row's ask (a requirement failed): (a) is chosen again with that failure
+     named ([hybrid_fail]), the other kept requirements taken as they were, and the ask
+     declines when (a) holds; when (a) cannot be reached the row counts again from the
+     store ([count_resync]) and answers as a counting row. Inside a walk a requirement
+     falsified by an OLDER entry is not named yet, so a decline in the middle of a walk may
+     have counted it; but the walk visits that entry before it ends, its key fails, and
+     that ask drops it and chooses again (or counts): the row's last ask of the walk has
+     every requirement that failed in the walk named, so the state the walk ends on is
+     sound, and the engine runs the row if any ask said yes. (The debug check of [choose_a]
+     that every unnamed requirement holds is therefore not made here; BAGUETTE_DEBUG's
+     [check_declined] runs every declined row after the walk instead.) A run of a watched row that fails (a) counts after its pass
+     instead of choosing (b).
+   The ask changes the row's keys while the engine walks a slot: the engine brings the
+   row's slots to them at the end of the walk or seed ([Propagator.keys_moved],
+   lib/core/engine.ml "KEYS MOVED BY AN ASK"); a dropped key already reads [min_int] /
+   [max_int] and an added one was chosen over the walk's domains, so nothing is missed.
+   Why a decline is sound: a watched decline is the group watch's condition, a property of
+   the current store, met by requirements all non-false now; after it, a requirement can
+   only be falsified by a later entry, which its slot (synced before anything runs) asks,
+   and a pop only widens it. A counting decline is the counting argument above, with one
+   addition: a row that turned to counting at depth (a resync inside an ask) has counts no
+   undo restores, and a pop below that point leaves uncounted terms non-false whose later
+   falsification no cut would ask, while the counts may say the row is near. The newborn
+   rule covers this for a row's first count, but not here; so under the hybrid a stale row
+   (a pop below [cbase], [row_undo]) has every key set to fail at every move of its side
+   ([max_int] / [min_int]) until its next ask counts it again from the store. The random
+   test of test/unit/test_pb.ml found that hole (a decline the bare row then pruned) before
+   the stale keys, and passes with them on six seeds. Another order and other trees: a
+   switch. *)
 
 let ugen = ref 0
 let count_asks = ref 0
@@ -2979,15 +3102,24 @@ let count_runs = ref 0
 let count_low = ref 0
 let count_resyncs = ref 0
 let count_undone = ref 0
+let count_open_declined = ref 0
+let hyb_to_watch = ref 0
+let hyb_to_watch_failed = ref 0
+let hyb_asks = ref 0
+let hyb_to_count = ref 0
+let hyb_run_to_count = ref 0
 
 let () =
   if wake_diag && wake_mode = Wake_count then
     at_exit (fun () ->
         Printf.eprintf
           "diag: learned_pb_count asks=%d yes=%d runs=%d resyncs=%d low=%d undone=%d \
-           gen=%d\n\
+           gen=%d open_declined=%d hybrid: to_watch=%d failed=%d watched_asks=%d \
+           to_count=%d run_to_count=%d\n\
            %!"
-          !count_asks !count_yes !count_runs !count_resyncs !count_low !count_undone !ugen)
+          !count_asks !count_yes !count_runs !count_resyncs !count_low !count_undone !ugen
+          !count_open_declined !hyb_to_watch !hyb_to_watch_failed !hyb_asks !hyb_to_count
+          !hyb_run_to_count)
 
 (* A key that never fails, kept where a side has terms and none is counted non-false, so
    that the side's slot stays watched (the undo may restore a key there). [key_fails] tests
@@ -3076,7 +3208,18 @@ let row_undo s l =
     s.lg_n <- !n;
     s.cslack <- !slack;
     s.cmx <- !mx;
-    if l < s.cbase then s.cstale <- true)
+    if l < s.cbase then (
+      s.cstale <- true;
+      (* THE HYBRID's stale keys (D-0353, "THE HYBRID"): every side with terms asks at
+         every move until the row counts again *)
+      if !hybrid_on then
+        let wf = w.wfirst in
+        for j = 0 to Array.length w.wvar - 1 do
+          if Array.unsafe_get wf ((2 * j) + 1) > Array.unsafe_get wf (2 * j) then
+            Array.unsafe_set kp j max_int;
+          if Array.unsafe_get wf ((2 * j) + 2) > Array.unsafe_get wf ((2 * j) + 1) then
+            Array.unsafe_set kn j min_int
+        done))
 
 (* Whether bucket [b]'s position was popped since the bucket was filled: the trail no
    longer reaches it, or holds another entry there (each entry is a record of its own). *)
@@ -3193,6 +3336,7 @@ let count_resync s store =
   if s.wcase = 4 && cs > s.cslack then incr count_low;
   s.cslack <- cs;
   s.cmx <- !mx;
+  s.cob_len <- -1;
   s.lg_n <- 0;
   s.cstale <- false;
   s.cgen <- !ugen;
@@ -3268,21 +3412,385 @@ let count_cell s store ~tag j (d : Domain.t) =
     Array.unsafe_set kn j
       (if r < p2 then Array.unsafe_get kv (Array.unsafe_get wt r) else never_n))
 
+(* ------------------------------------------------------------------------------------
+   THE COUNTING DIAGNOSIS (D-0353), BAGUETTE_PB_COUNT_DIAG=1. It decides nothing: it reads
+   the rows' counts and the store and prints, every BAGUETTE_PB_COUNT_DIAG_EVERY conflicts
+   (1 000 by default, the clock [cdiag_clock] that lib/core/search.ml sets), where the
+   learned rows' asks go and how far the rows alive sit from propagation.
+
+   THE MINIMAL WATCH of a row over amounts A (one per non-empty group, a group the
+   (variable, polarity) run of its rungs, its amount the non-false part's coefficients):
+   the group watch's condition (the section "WATCHED PROPAGATION") with the largest groups
+   first, the fewest groups [k] with  sum of the k largest  -  the largest  >=  degree
+   (Devriendt, CP 2020: watched coefficients at least the degree plus the largest one).
+   When no [k] exists the row is NEAR: no watch over non-false terms, the group watch's
+   (b). Measured at a sample of the asks (one in [cdiag_sample]) from the counts before
+   the ask, and for every row alive at a dump from the store. An ask HITS the watch when
+   its group is among the [k] (ties counted in) or the row is near: a watch would have been
+   asked too. *)
+let cdiag = Sys.getenv_opt "BAGUETTE_PB_COUNT_DIAG" = Some "1"
+
+let cdiag_every =
+  match Option.bind (Sys.getenv_opt "BAGUETTE_PB_COUNT_DIAG_EVERY") int_of_string_opt with
+  | Some n when n > 0 -> n
+  | _ -> 1000
+
+let cdiag_sample =
+  match
+    Option.bind (Sys.getenv_opt "BAGUETTE_PB_COUNT_DIAG_SAMPLE") int_of_string_opt
+  with
+  | Some n when n > 0 -> n
+  | _ -> 64
+
+let cdiag_lbd = ref 0
+let cdiag_clock = ref 0
+
+type drow = { d_s : wstate; d_id : int; d_lbd : int; d_birth : int; mutable d_asks : int }
+
+let cd_rows : drow array ref = ref [||]
+let cd_n = ref 0
+
+(* Buckets: size (terms) <= 10, 30, 100, 300, more; LBD <= 2, 6, 15, 40, more; age
+   (conflicts since the row was learned) < 1 000, 5 000, 20 000, 50 000, more. *)
+let bk_size n =
+  if n <= 10 then 0
+  else if n <= 30 then 1
+  else if n <= 100 then 2
+  else if n <= 300 then 3
+  else 4
+
+let bk_lbd l =
+  if l <= 2 then 0
+  else if l <= 6 then 1
+  else if l <= 15 then 2
+  else if l <= 40 then 3
+  else 4
+
+let bk_age a =
+  if a < 1000 then 0
+  else if a < 5000 then 1
+  else if a < 20000 then 2
+  else if a < 50000 then 3
+  else 4
+
+(* The window's ask-weighted numbers, [dim * 5 + bucket], dim 0 size, 1 LBD, 2 age:
+   asks, sampled asks, the sampled asks' summed watch share of the non-false groups and of
+   the row's groups (in thousandths), near, hits. *)
+let w_asks = Array.make 15 0
+let w_samp = Array.make 15 0
+let w_sh = Array.make 15 0
+let w_shr = Array.make 15 0
+let w_near = Array.make 15 0
+let w_hit = Array.make 15 0
+let w_yes = ref 0
+let w_runs = ref 0
+let w_idle = ref 0
+let w_wasks = ref 0
+let w_wruns = ref 0
+let w_widle = ref 0
+let w_all = ref 0
+let cd_buf = ref (Array.make 64 0)
+
+let cdiag_register s ~id =
+  if cdiag then (
+    if !cd_n >= Array.length !cd_rows then (
+      let a =
+        Array.make
+          (Int.max 64 (2 * !cd_n))
+          { d_s = s; d_id = -1; d_lbd = 0; d_birth = 0; d_asks = 0 }
+      in
+      Array.blit !cd_rows 0 a 0 !cd_n;
+      cd_rows := a);
+    !cd_rows.(!cd_n) <-
+      { d_s = s; d_id = id; d_lbd = !cdiag_lbd; d_birth = !cdiag_clock; d_asks = 0 };
+    s.wdg <- !cd_n;
+    incr cd_n)
+
+(* The minimal watch over the first [m] amounts of [cd_buf]: (k, non-empty groups), k = -1
+   when near. *)
+let min_watch m degree =
+  let a = Array.sub !cd_buf 0 m in
+  Array.sort (fun x y -> Int.compare y x) a;
+  let g = ref 0 in
+  Array.iter (fun x -> if x > 0 then incr g) a;
+  let k = ref (-1) and sum = ref 0 and i = ref 1 in
+  while !k < 0 && !i < m && a.(!i) > 0 do
+    sum := !sum + a.(!i);
+    if !sum >= degree then k := !i + 1;
+    incr i
+  done;
+  if degree <= 0 then k := 1;
+  let kth = if !k > 0 then a.(!k - 1) else 0 in
+  (!k, !g, kth)
+
+let cd_put m x =
+  if m >= Array.length !cd_buf then (
+    let b = Array.make ((2 * m) + 2) 0 in
+    Array.blit !cd_buf 0 b 0 m;
+    cd_buf := b);
+  !cd_buf.(m) <- x
+
+(* At an ask of a counting row on cell [j], BEFORE the cell is counted again. *)
+let cdiag_ask s store j (d : Domain.t) =
+  if s.wdg >= 0 then (
+    let r = !cd_rows.(s.wdg) in
+    r.d_asks <- r.d_asks + 1;
+    let t = s.wrow in
+    let b0 = bk_size t.n_terms
+    and b1 = 5 + bk_lbd r.d_lbd
+    and b2 = 10 + bk_age (!cdiag_clock - r.d_birth) in
+    List.iter (fun b -> w_asks.(b) <- w_asks.(b) + 1) [ b0; b1; b2 ];
+    incr w_all;
+    if !w_all mod cdiag_sample = 0 && not (s.cstale || s.cgen <> !ugen) then (
+      let cc = s.cc and w = s.wix in
+      let nv = Array.length w.wvar in
+      let gr = ref 0 in
+      for c = 0 to nv - 1 do
+        cd_put (2 * c) cc.((4 * c) + 1);
+        cd_put ((2 * c) + 1) cc.((4 * c) + 3);
+        if w.wfirst.((2 * c) + 1) > w.wfirst.(2 * c) then incr gr;
+        if w.wfirst.((2 * c) + 2) > w.wfirst.((2 * c) + 1) then incr gr
+      done;
+      let k, g, kth = min_watch (2 * nv) t.degree in
+      (* the asked group: the side(s) whose key fails over [d] *)
+      let ap = if d.Domain.hi < s.kp.(j) then cc.((4 * j) + 1) else 0
+      and an = if d.Domain.lo >= s.kn.(j) then cc.((4 * j) + 3) else 0 in
+      let hit = k < 0 || (ap > 0 && ap >= kth) || (an > 0 && an >= kth) in
+      List.iter
+        (fun b ->
+          w_samp.(b) <- w_samp.(b) + 1;
+          if k < 0 then w_near.(b) <- w_near.(b) + 1
+          else (
+            w_sh.(b) <- w_sh.(b) + (1000 * k / Int.max 1 g);
+            w_shr.(b) <- w_shr.(b) + (1000 * k / Int.max 1 !gr));
+          if hit then w_hit.(b) <- w_hit.(b) + 1)
+        [ b0; b1; b2 ];
+      ignore store))
+
+(* A dump: the window's asks and runs, then every row alive ([live] the engine's answer by
+   instance id) measured from the store; the dead rows leave the registry. *)
+let cdiag_dump store ~live =
+  let clk = !cdiag_clock in
+  Printf.eprintf
+    "cdiag-win clock=%d asks=%d yes=%d runs=%d idle=%d wasks=%d wruns=%d widle=%d\n" clk
+    !w_all !w_yes !w_runs !w_idle !w_wasks !w_wruns !w_widle;
+  let dims = [| "size"; "lbd"; "age" |] in
+  for b = 0 to 14 do
+    if w_asks.(b) > 0 then
+      Printf.eprintf
+        "cdiag-wbk clock=%d dim=%s b=%d asks=%d samp=%d near=%d hit=%d sh=%d shr=%d\n" clk
+        dims.(b / 5)
+        (b mod 5) w_asks.(b) w_samp.(b) w_near.(b) w_hit.(b)
+        (if w_samp.(b) > w_near.(b) then w_sh.(b) / (w_samp.(b) - w_near.(b)) else 0)
+        (if w_samp.(b) > w_near.(b) then w_shr.(b) / (w_samp.(b) - w_near.(b)) else 0)
+  done;
+  List.iter (fun a -> Array.fill a 0 15 0) [ w_asks; w_samp; w_sh; w_shr; w_near; w_hit ];
+  List.iter (fun r -> r := 0) [ w_all; w_yes; w_runs; w_idle; w_wasks; w_wruns; w_widle ];
+  (* rows alive *)
+  let rows = Array.make 15 0
+  and terms = Array.make 15 0
+  and nft = Array.make 15 0
+  and sh = Array.make 15 0
+  and near = Array.make 15 0
+  and asks = Array.make 15 0
+  and built = Array.make 15 0 in
+  let alive = ref 0 and tt = ref 0 and tnf = ref 0 and unbuilt = ref 0 and keep = ref 0 in
+  for i = 0 to !cd_n - 1 do
+    let r = !cd_rows.(i) in
+    if live r.d_id then (
+      !cd_rows.(!keep) <- r;
+      r.d_s.wdg <- !keep;
+      incr keep;
+      incr alive;
+      let s = r.d_s in
+      let t = s.wrow in
+      tt := !tt + t.n_terms;
+      let bs = [ bk_size t.n_terms; 5 + bk_lbd r.d_lbd; 10 + bk_age (clk - r.d_birth) ] in
+      List.iter
+        (fun b ->
+          rows.(b) <- rows.(b) + 1;
+          terms.(b) <- terms.(b) + t.n_terms;
+          asks.(b) <- asks.(b) + r.d_asks)
+        bs;
+      r.d_asks <- 0;
+      if s.wcase = 0 || Array.length s.wix.wvar = 0 then incr unbuilt
+      else
+        let w = s.wix and c = s.wix.wcum in
+        let nv = Array.length w.wvar in
+        let nf = ref 0 in
+        for j = 0 to nv - 1 do
+          let d = Store.get store (Var.of_int w.wvar.(j)) in
+          let p0 = w.wfirst.(2 * j)
+          and p1 = w.wfirst.((2 * j) + 1)
+          and p2 = w.wfirst.((2 * j) + 2) in
+          let q = first_above t w p0 p1 d.Domain.hi
+          and rr = first_above t w p1 p2 d.Domain.lo in
+          cd_put (2 * j) (c.(q) - c.(p0));
+          cd_put ((2 * j) + 1) (c.(p2) - c.(rr));
+          nf := !nf + (q - p0) + (p2 - rr)
+        done;
+        let k, g, _ = min_watch (2 * nv) t.degree in
+        tnf := !tnf + !nf;
+        List.iter
+          (fun b ->
+            built.(b) <- built.(b) + 1;
+            nft.(b) <- nft.(b) + !nf;
+            if k < 0 then near.(b) <- near.(b) + 1
+            else sh.(b) <- sh.(b) + (1000 * k / Int.max 1 g))
+          bs)
+    else r.d_s.wdg <- -1
+  done;
+  cd_n := !keep;
+  Printf.eprintf "cdiag-alive clock=%d rows=%d terms=%d nonfalse=%d unbuilt=%d level=%d\n"
+    clk !alive !tt !tnf !unbuilt (Store.level store);
+  for b = 0 to 14 do
+    if rows.(b) > 0 then
+      Printf.eprintf
+        "cdiag-abk clock=%d dim=%s b=%d rows=%d terms=%d nonfalse=%d built=%d near=%d \
+         sh=%d asks=%d\n"
+        clk
+        dims.(b / 5)
+        (b mod 5) rows.(b) terms.(b) nft.(b) built.(b) near.(b)
+        (if built.(b) > near.(b) then sh.(b) / (built.(b) - near.(b)) else 0)
+        asks.(b)
+  done;
+  flush stderr
+
 (* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d], in
    the walk that started at [since]; count it again and want the run iff the counter may
    allow a pruning (the section above). *)
-let count_fail s store j (d : Domain.t) since =
-  incr count_asks;
-  if s.cstale || s.cgen <> !ugen then count_resync s store
-  else count_cell s store ~tag:since j d;
-  let yes =
+(* THE OPEN TEST (the section above): the open bound taken again, every side's counted
+   coefficients minus those of its counted terms true over the current domain, a side
+   whose count does not exceed the bound so far passed without reading its domain; [cmx]
+   brought down to the largest count in the same pass. *)
+let count_open_bound s store =
+  let t = s.wrow and w = s.wix and cc = s.cc in
+  let c = w.wcum and wf = w.wfirst in
+  let nv = Array.length w.wvar in
+  let b = ref 0 and mx = ref 0 in
+  for jj = 0 to nv - 1 do
+    let np = Array.unsafe_get cc ((4 * jj) + 1)
+    and nn = Array.unsafe_get cc ((4 * jj) + 3) in
+    if np > !mx then mx := np;
+    if nn > !mx then mx := nn;
+    if np > !b || nn > !b then (
+      let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar jj)) in
+      (if np > !b then
+         (* the counted positive terms [p0, q); true iff k <= lo *)
+         let p0 = Array.unsafe_get wf (2 * jj) and q = Array.unsafe_get cc (4 * jj) in
+         let tq = first_above t w p0 q d.Domain.lo in
+         let o = np - (Array.unsafe_get c tq - Array.unsafe_get c p0) in
+         if o > !b then b := o);
+      if nn > !b then
+        (* the counted negative terms [r, p2); true iff k > hi *)
+        let r = Array.unsafe_get cc ((4 * jj) + 2)
+        and p2 = Array.unsafe_get wf ((2 * jj) + 2) in
+        let tr = first_above t w r p2 d.Domain.hi in
+        let o = nn - (Array.unsafe_get c p2 - Array.unsafe_get c tr) in
+        if o > !b then b := o)
+  done;
+  s.cmx <- !mx;
+  s.cob <- !b;
+  let len = Store.trail_length store in
+  s.cob_len <- len;
+  s.cob_wit <- (if len > 0 then Store.trail_entry store (len - 1) else Store.dummy_entry)
+
+(* Whether [cob] still holds: nothing popped below the prefix it was taken on. *)
+let cob_holds s store =
+  let len = s.cob_len in
+  len >= 0
+  && Store.trail_length store >= len
+  && (len = 0 || Store.trail_entry store (len - 1) == s.cob_wit)
+
+(* The counting row's answer on its counts as they stand: the test of the section above,
+   or the open test under BAGUETTE_PB_COUNT_OPEN. *)
+let count_test s store =
+  if not !count_open then
     s.cslack < s.cmx
     &&
     (count_max s;
      s.cslack < s.cmx)
+  else if s.cslack >= s.cmx then false
+  else if s.cslack < 0 then true
+  else if cob_holds s store && s.cslack >= s.cob then (
+    incr count_open_declined;
+    false)
+  else (
+    count_open_bound s store;
+    s.cslack < s.cob
+    ||
+    (incr count_open_declined;
+     false))
+
+(* THE HYBRID (the section above): a counting row turned to a watch, inside an ask that
+   declined. The requirements start empty and (a) chooses them over the current domains;
+   the counting state is dropped (its records no longer undone, [cgen]), and every cell is
+   touched for the engine, which syncs the slots at the end of the walk. [true] when (a)
+   reached its condition; otherwise the row counts again, from the store. *)
+let to_watch s store =
+  let nv = Array.length s.wix.wvar in
+  Array.fill s.kp 0 nv min_int;
+  Array.fill s.kn 0 nv max_int;
+  Array.fill s.ap 0 nv 0;
+  Array.fill s.an 0 nv 0;
+  wv_clear s;
+  s.wsum <- 0;
+  s.wmx <- 0;
+  s.wnf <- 0;
+  s.cgen <- -1;
+  s.lg_n <- 0;
+  s.cob_len <- -1;
+  s.wcase <- 2;
+  touch_all s;
+  Propagator.keys_moved := true;
+  if choose_a s store then (
+    incr hyb_to_watch;
+    true)
+  else (
+    incr hyb_to_watch_failed;
+    count_resync s store;
+    false)
+
+(* Far from propagation by the counts: the counted mass at least twice the degree plus the
+   largest count, so that a watch of about half the counted groups or fewer exists (the
+   equal-groups case; with unequal groups (a) needs fewer). *)
+let[@inline] far s = 2 * (s.wrow.degree + s.cmx) <= s.cslack + s.wrow.degree
+
+let count_fail s store j (d : Domain.t) since =
+  incr count_asks;
+  if cdiag then cdiag_ask s store j d;
+  if s.cstale || s.cgen <> !ugen then count_resync s store
+  else count_cell s store ~tag:since j d;
+  let yes = count_test s store in
+  let yes =
+    if (not yes) && !hybrid_on && far s then
+      if to_watch s store then false else count_test s store
+    else yes
   in
   if yes then incr count_yes;
+  if cdiag && yes then incr w_yes;
   yes
+
+(* THE HYBRID, a watched row's ask on cell [c]: (a) chosen again with [c]'s failure named,
+   the other requirements as they were (the section above says why the walk ends sound);
+   declined when (a) holds, else the row counts again from the store and answers as a
+   counting row. *)
+let hybrid_fail s store c =
+  incr hyb_asks;
+  if cdiag then incr w_wasks;
+  s.wnf <- 0;
+  report_fail s c;
+  let fails = s.wnf in
+  s.wnf <- 0;
+  Propagator.keys_moved := true;
+  if choose_a ~fails ~named_all:false s store then false
+  else (
+    incr hyb_to_count;
+    count_resync s store;
+    let yes = count_test s store in
+    if yes then incr count_yes;
+    if cdiag && yes then incr w_yes;
+    yes)
 
 (* After a run of a counting row: its own prunings, which the engine does not ask it about
    (the self-wake veto), counted under the run's tag [t0]. *)
@@ -3312,13 +3820,27 @@ let count_ok s store =
     and p1 = w.wfirst.((2 * j) + 1)
     and p2 = w.wfirst.((2 * j) + 2) in
     let kp = s.kp.(j) and kn = s.kn.(j) in
-    let q = if kp = min_int || kp = never_p then p0 else first_above t w p0 p1 kp in
-    let r = if kn = max_int || kn = never_n then p2 else first_above t w p1 p2 (kn - 1) in
+    (* a stale row under BAGUETTE_PB_HYBRID asks at every move: its keys are not cuts, and
+       its cuts are read off its counts *)
+    let skeys = s.cstale && !hybrid_on in
+    let q =
+      if skeys then s.cc.(4 * j)
+      else if kp = min_int || kp = never_p then p0
+      else first_above t w p0 p1 kp
+    in
+    let r =
+      if skeys then s.cc.((4 * j) + 2)
+      else if kn = max_int || kn = never_n then p2
+      else first_above t w p1 p2 (kn - 1)
+    in
     if kp = min_int <> (p1 = p0) || kn = max_int <> (p2 = p1) then ok := false;
-    if kp <> min_int && kp <> never_p && (q = p0 || t.kv.(w.wterm.(q - 1)) <> kp) then
-      ok := false;
-    if kn <> max_int && kn <> never_n && (r = p2 || t.kv.(w.wterm.(r)) <> kn) then
-      ok := false;
+    if
+      (not skeys) && kp <> min_int && kp <> never_p
+      && (q = p0 || t.kv.(w.wterm.(q - 1)) <> kp)
+    then ok := false;
+    if
+      (not skeys) && kn <> max_int && kn <> never_n && (r = p2 || t.kv.(w.wterm.(r)) <> kn)
+    then ok := false;
     let cnp = s.cc.((4 * j) + 1) and cnn = s.cc.((4 * j) + 3) in
     if cnp <> c.(q) - c.(p0) || cnn <> c.(p2) - c.(r) then ok := false;
     if s.cc.(4 * j) <> q || s.cc.((4 * j) + 2) <> r then ok := false;
@@ -3364,12 +3886,15 @@ let rewatch s store =
     s.kp <- Array.make nv min_int;
     s.kn <- Array.make nv max_int;
     let counting = w.wplain && !count_on && s.wdelta in
-    if s.wdelta && not counting then (
+    (* under BAGUETTE_PB_HYBRID a counting row may turn to a watch: the group watch's arrays
+       too (D-0353) *)
+    let watchable = (not counting) || !hybrid_on in
+    if s.wdelta && watchable then (
       s.wvars <- Array.make nv 0;
       s.wvpos <- Array.make nv (-1);
       s.wvn <- 0);
     (* the group watch's own arrays, which a counting row never reads (D-0348) *)
-    if not counting then (
+    if watchable then (
       s.cp <- Array.make nv min_int;
       s.cn <- Array.make nv max_int;
       s.ap <- Array.make nv 0;
@@ -3394,7 +3919,7 @@ module Learned_pb_watch = struct
   let consistency = consistency
   let vars s = vars s.wrow
 
-  let propagate s store =
+  let propagate0 s store =
     (* the failures named since the last run, consumed by this run (D-0344) *)
     let fails = if s.wnf > 0 then s.wnf else -1 in
     s.wnf <- 0;
@@ -3412,14 +3937,23 @@ module Learned_pb_watch = struct
       Propagator.Fixpoint)
     else if s.wcase = 1 then (
       let r = propagate s.wrow store in
-      choose_b s store;
+      (* THE HYBRID: a watched row whose watch cannot be chosen again counts *)
+      if !hybrid_on && Array.length s.cc > 0 then (
+        incr hyb_run_to_count;
+        count_resync s store)
+      else choose_b s store;
       r)
     else if s.wcase = 4 then (
       incr count_runs;
+      if cdiag then incr w_runs;
       Debug.check "D-0346: a counting row's counts at the start of a run" (fun () ->
           count_ok s store);
       let t0 = Store.trail_length store in
       let r = propagate s.wrow store in
+      (if cdiag then
+         match r with
+         | Propagator.Fixpoint when Store.trail_length store = t0 -> incr w_idle
+         | Propagator.Fixpoint | Propagator.Conflict _ -> ());
       count_own s store t0;
       Debug.check "D-0346: a counting row's counts are its keys' and the truth" (fun () ->
           count_ok s store);
@@ -3428,6 +3962,18 @@ module Learned_pb_watch = struct
       let r = propagate s.wrow store in
       rewatch s store;
       r
+
+  let propagate s store =
+    if cdiag && s.wcase <> 4 then (
+      (* BAGUETTE_PB_COUNT_DIAG (D-0353): a run of a watched row, idle or not *)
+      incr w_wruns;
+      let t0 = Store.trail_length store in
+      let r = propagate0 s store in
+      (match r with
+      | Propagator.Fixpoint when Store.trail_length store = t0 -> incr w_widle
+      | Propagator.Fixpoint | Propagator.Conflict _ -> ());
+      r)
+    else propagate0 s store
 end
 
 (* The advisor of a row packed as [Learned_pb_watch]: a change of [v] is wanted iff a
@@ -3463,7 +4009,10 @@ let watch_keys s =
       wc_fail =
         (fun store c d since ->
           if s.wcase = 4 then count_fail s store c d since
+          else if s.wcase = 1 && !hybrid_on && Array.length s.cc > 0 then
+            hybrid_fail s store c
           else (
+            if cdiag then incr w_wasks;
             report_fail s c;
             true));
       wc_full = (fun () -> if s.wcase = 4 then s.cstale <- true else report_full s);

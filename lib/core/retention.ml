@@ -377,6 +377,7 @@ type entry = {
 
 let entry_cid e = e.e_cid
 let entry_lbd e = e.e_lbd
+let entry_size e = e.e_size
 let entry_seq e = e.e_seq
 let entry_origin e = e.e_origin
 let entry_tier e = e.e_tier

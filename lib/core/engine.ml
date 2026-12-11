@@ -526,6 +526,10 @@ type t = {
       (** id -> taken out of this engine by [remove] ("REMOVING an instance"). Its slot in
           [instances] holds a [tombstone], it is in no wake list once [purge] has run, and
           it is never marked dirty again. Indexed by id, grown by [add] like [dirty]. *)
+  mutable kmoved : int list;
+      (** the keyed instances whose ask moved their keys in the current walk or seed
+          ([Propagator.keys_moved], D-0353), synced at its end by [sync_moved]; empty
+          between walks *)
   mutable pending : int list;
       (** removed ids whose [wake_static] entries are still there, purged
           together by [purge] at the start of the next [propagate], so that a reduction
@@ -1206,6 +1210,30 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
           check_key t store id (Var.of_int x) !yes)
         t.scopes.(id))
 
+(* KEYS MOVED BY AN ASK (D-0353, BAGUETTE_PB_HYBRID). An instance may change its keys inside
+   its [wc_fail] ([Propagator.keys_moved]): a watched learned row replaces a failed watch, or
+   turns to counting. The walk (or the seed) is iterating a slot when that happens, so its
+   slots are brought to the new keys only at the END of the walk or the seed ([sync_moved],
+   [sync_keyed] over its touched cells), before anything runs. In between nothing is missed:
+   a key it dropped already reads [min_int] / [max_int] in its own arrays, which the walk
+   reads at every ask, so the slot entry left behind never fails; a key it added was chosen
+   over the current domains, which do not move during the walk, so no entry of this walk
+   fails it; and no entry is pushed before the sync. *)
+let key_moved t id =
+  Propagator.keys_moved := false;
+  t.kmoved <- id :: t.kmoved
+
+let sync_moved t store =
+  let ids = t.kmoved in
+  t.kmoved <- [];
+  List.iter
+    (fun id ->
+      let inst = t.instances.(id) in
+      match (inst.Propagator.inst_watch_set, inst.Propagator.inst_watch_keys) with
+      | Some ws, Some wk -> sync_keyed t inst store ws wk
+      | _ -> ())
+    ids
+
 (* The instance as [t.instances] holds it: a self-watching one with its [run] wrapped so
    the index follows every run of it. *)
 let indexed t (inst : Propagator.instance) =
@@ -1391,6 +1419,7 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       releasing = Flags.make (Array.length triggers);
       released = [];
       removed = Flags.make (Array.length triggers);
+      kmoved = [];
       pending = [];
       priority = priority_default;
       class_queue = class_queue_default;
@@ -2053,11 +2082,12 @@ let watchers_of_new_entries ?self t store ~since =
       for j = 0 to nk - 1 do
         let id = Array.unsafe_get ids j in
         if keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
-        then
+        then (
           if (Array.unsafe_get t.kc_fail id) store (Array.unsafe_get cells j) d since then (
             dl.(!dn) <- id;
             incr dn)
-          else count_declined t id v
+          else count_declined t id v;
+          if !Propagator.keys_moved then key_moved t id)
       done)
   in
   for i = Store.trail_length store - 1 downto since do
@@ -2127,6 +2157,7 @@ let watchers_of_new_entries ?self t store ~since =
     let x = Var.to_int (Store.trail_entry store i).Store.var in
     if x < Bytes.length t.moved then Bytes.unsafe_set t.moved x '\000'
   done;
+  if t.kmoved <> [] then sync_moved t store;
   !acc
 
 (* ------------------------------------------- attribution, checked by reading it back *)
@@ -2473,7 +2504,8 @@ let seed_dirty t store ~since ~epoch =
             let yes = key_fails t d id cells.(j) in
             if Debug.enabled then check_key t store id v yes;
             if yes && t.kc_fail.(id) store cells.(j) d since then mark_dirty t id
-            else count_declined t id v)
+            else count_declined t id v;
+            if !Propagator.keys_moved then key_moved t id)
       done
   in
   for i = Store.trail_length store - 1 downto since do
@@ -2500,7 +2532,8 @@ let seed_dirty t store ~since ~epoch =
         mark_slot bound e.var sl;
         if lo then mark_slot bound e.var (sl + 1);
         if hi then mark_slot bound e.var (sl + 2)))
-  done
+  done;
+  if t.kmoved <> [] then sync_moved t store
 
 (* Under BAGUETTE_DEBUG, the run a skipped slot would have made under the full seed,
    made after all, and required to do nothing. Same exception and same

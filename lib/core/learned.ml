@@ -928,14 +928,16 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
            (variable, polarity) run of its rungs is one requirement on one slot, a row
            without groups the case of one-term groups (lib/core/prop/pb.ml, "WATCHED
            PROPAGATION"). *)
-        if Pb.watch_wanted then
+        if Pb.watch_wanted then (
           let s = Pb.watch_of p in
+          (* BAGUETTE_PB_COUNT_DIAG (D-0353): the row in the diagnosis, which decides nothing *)
+          Pb.cdiag_register s ~id;
           (* BAGUETTE_PB_WAKE=keyed (D-0342): the same watch, its asks answered by the
              engine from the requirements' thresholds. *)
           let watch_keys = if Pb.keys_wanted () then Some (Pb.watch_keys s) else None in
           Propagator.pack ~id ~row ~advise:(Pb.watch_advisor s) ?watch_keys
             (module Pb.Learned_pb_watch : Propagator.S with type t = Pb.wstate)
-            s
+            s)
         else if Pb.since_wanted then
           let s = Pb.since_of p in
           Propagator.pack ~id ~row ~advise:(Pb.since_advisor s)

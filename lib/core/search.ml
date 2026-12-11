@@ -3001,6 +3001,25 @@ let entry_claim store (e : Store.entry) =
     Lit.le name (Domain.hi e.Store.now)
   else Lit.ge name (Domain.lo e.Store.now)
 
+(* BAGUETTE_PB_COUNT_DIAG (D-0353): the diagnosis's clock, and every
+   BAGUETTE_PB_COUNT_DIAG_EVERY conflicts its dump with the learned database's size (every
+   live entry and its terms, and the same for the PB rows). Decides nothing. *)
+let cdiag_conflict stats engine store =
+  Pb.cdiag_clock := stats.conflicts;
+  if stats.conflicts mod Pb.cdiag_every = 0 then (
+    let n = ref 0 and terms = ref 0 and pn = ref 0 and pt = ref 0 in
+    List.iter
+      (fun e ->
+        incr n;
+        terms := !terms + Retention.entry_size e;
+        if Retention.entry_origin e = "M2-L6 learned PB row" then (
+          incr pn;
+          pt := !pt + Retention.entry_size e))
+      (Retention.live_entries stats.db);
+    Printf.eprintf "cdiag-db clock=%d live=%d terms=%d pbrows=%d pbterms=%d\n"
+      stats.conflicts !n !terms !pn !pt;
+    Pb.cdiag_dump store ~live:(fun id -> not (Engine.removed engine id)))
+
 let register_learned_pb engine store ctx stats ~bump ~cid ~(row : Learned.t) =
   let decl = Learned.decl_of_encoding ctx.Justify.encoding in
   let id = Engine.next_id engine in
@@ -3358,6 +3377,8 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
            because [cite] replaces an entry's freedom to be evicted and the entry has to
            exist first, and BEFORE [reduce], so that a policy cannot evict on this very
            call a constraint the next line is about to give a consumer. *)
+        (* BAGUETTE_PB_COUNT_DIAG (D-0353): the row's LBD for the diagnosis *)
+        Pb.cdiag_lbd := lbd;
         let registered =
           (cfg.propagate_learned || sole)
           &&
@@ -4141,6 +4162,7 @@ and dfs engine store ctx trace stats cfg (order : order) (decisions : Lit.t list
       raise Limit_hit
   | Engine.Conflict c -> (
       stats.conflicts <- stats.conflicts + 1;
+      if Pb.cdiag then cdiag_conflict stats engine store;
       Phase.Descent.conflict store ~d:(Store.level store);
       phase_conflict stats store;
       (* [c] carries the reporting instance's id ([c.Store.c_prop], since M2-T7) as well
@@ -5877,6 +5899,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
     | Engine.Conflict c ->
         expect := None;
         stats.conflicts <- stats.conflicts + 1;
+        if Pb.cdiag then cdiag_conflict stats engine store;
         Phase.Descent.conflict store ~d:(Store.level store);
         phase_conflict stats store;
         if Store.level store <= entry then (
