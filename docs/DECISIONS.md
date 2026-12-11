@@ -50483,3 +50483,44 @@ instances, bench/tuning/cdcl/pbcost6_heldout_outside68.ids; (f) is read by pbcos
 compared with the 400's nb_M. Section 6 reports the 400 and the 337 side by side, and if `Q` becomes a default the module
 header where BAGUETTE_PB_PROPAGATE_MAX's 50 lives says that 50 was chosen on a probe of 26 held-out instances without
 proof.
+
+### 6. Results and decision (campaign `pbcost6`, binary `e2` md5 `717cf1df`, 6 768 of 6 768 runs)
+
+fataepyc-07 and -06, 2026-12-11 16:45 to 21:20 UTC, 76 and 36 runs at once; no proof REJECTED in any arm (no ALARM), no
+proof left on /scratch. Tables in `/cluster/arthur/baguette-results/pbcost6/camp/` (`rule.txt` the 400, `rule-outside68.txt`
+the 337 of the amendment, `decomp.txt` section 1's decomposition of `Q` against `L`, `analysis-single.txt`).
+
+| mode | set | L side per draw (mean) | Q side per draw (mean) | net_bar | share_bar | time_bar [95 %] | floor nb_M / m_M |
+|---|---|---|---|---|---|---|---|
+| without proof | the 400 | 130, 128, 126, 126 (127.50) | 122, 123, 122, 127 (123.50) | -4.00 | 0.480 | 1.363 [1.182, 1.590] | 3.50 / 0.085 |
+| without proof | the 337 | 89, 90, 88, 88 (88.75) | 87, 88, 88, 87 (87.50) | -1.25 | 0.478 | 1.286 [1.108, 1.506] | |
+| with proof | the 400 | 101, 103, 103, 107 (103.50) | 104, 103, 104, 103 (103.50) | 0.00 | 0.489 | 1.118 [0.989, 1.254] | 3.50 / 0.088 |
+| with proof | the 337 | 82, 84, 84, 85 (83.75) | 82, 82, 83, 83 (82.50) | -1.25 | 0.490 | 1.054 [0.950, 1.159] | |
+
+**The rule, point by point.** Without proof: (a) fails (share 0.480 below 0.585; net -4.00 below -3.50), (a') fails, (c)
+FAILS (the time interval lies entirely above 1), (d) and (e) hold: `Q` does not beat `L`. With proof: (a) and (a') fail
+(net 0.00, share 0.489: equal, not better), (c), (d), (e) hold: `Q` does not beat `L`. (f) holds in both modes (net_bar
+-1.25 on the 337, above -3.50). The codes: `Q` loses H_qr72_bag_def without proof (1 of 4 draws against 4 of 4) and both
+qr72 bags with proof (0 of 4 against 4 of 4, `L` 165 s and 144 s); it answers H_qr72_bag_u1 in 3 of 4 draws without proof
+(a draw apart) and gains X2_q48_fix_orbit_e1 and X2_q48w4_orbit_e1 in both modes (4 of 4 against 0 of 4). **By the rule
+written before the runs, `Q` does not become the default.** Nothing changes; `BAGUETTE_PB_PROPAGATE_MAX` stays a switch,
+off, and the 50 is recorded here as chosen on a probe of 26 held-out instances without proof.
+
+What moved (deciding nothing). Against D-0348's `P` the loss is gone in answers: `Q` is within the floor of `L` with
+proof (net 0.00, every Q draw at 103 or 104 where `L`'s range over its own seeds is 101 to 107) and 4 answers short
+without proof, where `P` lost 16.25 and 7.50 (against the `L` of minimisation `off`; against today's `L` on the 68 it lost
+35 and 14, section 4). The decomposition of `Q` against `L` over the 423, per draw: without proof 53 losses and 41 gains,
+net -12 (price -24, search +12); with proof 42 and 42, net 0 (price -6, search +5, a check gain +1). The price losses' time
+a conflict is 1.98 times the winner's (median) without proof, 2.36 with, where `P`'s was 3.64 and 2.03. What keeps `Q`
+from the default is now the price where both finish (time_bar 1.363 without proof) and the qr72 bags with proof: their
+rows are 79 terms, under the cap, and counted (section 3).
+
+### 7. What is left
+
+1. The qr72 bags: rows of 79 terms under the cap, counted, their asks 45 % of the run (D-0348 section 7); the
+   engine-side counter (D-0350 section 4, the evicted rows' lifetime) or a cap read in counted occurrences rather than
+   in terms.
+2. The time where both finish without proof (1.363): the remaining price, the PB analysis's list path for bits rows and
+   the counting, as D-0350 section 3 found them.
+3. The cap of 50 was chosen on 26 held-out instances, seed 1, without proof; a cap measured on instances outside the
+   held-out set, and with proof, before any later campaign rests on it.
