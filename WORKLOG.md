@@ -1182,7 +1182,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 21 h 45)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 00 h 45)
 
 Ce qui est fait.
 
@@ -1420,6 +1420,19 @@ Ce qui reste.
   contraintes apprises (un compteur tenu par le moteur, ou un seuil sur le nombre de comptages plutôt que sur la
   longueur), puis le prix des contraintes sur les bits. Un nouvel agent mesure maintenant ce comptage tard dans les
   runs, là où le prix se paie, avant de construire ce que la mesure désigne (record D-0353).
+- Le comptage dans les contraintes PB apprises, mesuré tard dans les runs (record D-0353, fusionné le 2026-12-12 vers
+  0 h 40). L'échantillon de 40 instances a été repris à 1, 3 et 6 fois ses budgets. Sans preuve, un conflit de
+  l'analyse PB seule coûte 1,27 puis 1,46 puis 1,53 fois un conflit de l'analyse par clauses. La variante limitée à 50
+  termes coûte 1,09 puis 1,18 puis 1,19 fois. Avec preuve, c'est 1,10 puis 1,23 puis 1,25 fois, et 1,00 puis 1,06 puis
+  1,06 fois. Presque tous les passages d'une contrainte comptée ne déduisent rien (98,5 %). L'agent a écrit deux
+  accélérations, derrière des réglages. La première ne fait passer une contrainte que si ses termes encore ouverts
+  peuvent forcer quelque chose. La seconde, celle des solveurs PB, surveille seulement quelques littéraux des
+  contraintes loin de propager et compte les autres. Ensemble, elles retirent la moitié de la croissance du prix de
+  l'analyse PB seule (1,40 au lieu de 1,53 au plus grand budget), et toutes leurs preuves passent le vérificateur. Elles
+  ne changent presque rien à la variante limitée (1,17 au lieu de 1,19), si bien que la condition d'une campagne
+  (15 % de mieux) n'est pas remplie. Ce qui reste coûteux dans la variante limitée, c'est l'analyse elle-même sur les
+  contraintes qui contiennent des variables en bits (kidney, lot-sizing), et ce prix grandit aussi au cours d'un run.
+  Un nouvel agent s'en occupe (record D-0355).
 - La série Challenge après le passage de la minimisation récursive au défaut (record D-0351, fusionnée le 2026-12-11
   vers 21 h 45). Avec preuve, 545 réponses vérifiées contre 536 dans la série précédente (record D-0335), et sans
   preuve 642 réponses complètes contre 610. La somme des scores de la catégorie libre passe de 14 807 à 15 032 avec
