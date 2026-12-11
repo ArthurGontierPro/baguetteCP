@@ -49244,7 +49244,7 @@ and -3 off F; with proof, -4 on F and -3 off F. Off F `P` loses, without proof, 
 4-9-10, both stochastic-vrp det, hrc exp1-1-5145, kidney-exchange 3_20, harmony twinkle and monitor-placement rf6461,
 and gains league model50-4-4, l2p 2, on-call-rostering 4s-23d, celar graph05 and hoist PU_2_8_1; with proof it loses
 depot-placement ts225_6, amaze 2012-03-19, l2p 13, both stochastic-vrp det, perfect_square 57 and monitor-placement
-rf6461, and gains the same four but celar. A seeded follow-up campaign would tell whether the proof-mode loss is a
+rf6461, and gains league, l2p 2, on-call-rostering and hoist. A seeded follow-up campaign would tell whether the proof-mode loss is a
 trajectory draw.
 
 What moved, against D-0344 (deciding nothing):
