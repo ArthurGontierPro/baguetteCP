@@ -2123,6 +2123,19 @@ let watch_wanted =
    [count_hook] itself, as the engine would); the solver reads it, never writes it. *)
 let count_on = ref (wake_mode = Wake_count)
 
+(* BAGUETTE_PB_COUNT_OPEN=on (D-0353): the open test, "THE OPEN TEST" below; a reference so
+   that test/unit/test_pb.ml can run the counting test under it. Off by default. *)
+let count_open =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_COUNT_OPEN" with
+    | None | Some ("" | "0" | "off") -> false
+    | Some ("1" | "on") -> true
+    | Some v ->
+        prerr_endline
+          (Printf.sprintf
+             "baguette: BAGUETTE_PB_COUNT_OPEN=%S is not a setting. Use on or off." v);
+        exit 2)
+
 (* BAGUETTE_PB_WAKE=keyed (D-0342): the group watch, its requirements handed to the engine
    as KEYS ([Propagator.inst_watch_keys]), so that the asks on its slots are answered in the
    engine's loop without the advisor's call (lib/core/engine.ml, "THE KEYED WATCH SET"). The
@@ -2974,7 +2987,35 @@ let choose_whole s =
    SAME DEDUCTIONS, OTHER ORDER. A run happens only when the counter allows a pruning, so
    fewer runs than the group watch, and the engine runs instances in another order: other
    trees and proofs than [keyed]. Under the switch only; the rows whose sums may overflow
-   keep the whole watch ([choose_whole], [wcase = 3]). *)
+   keep the whole watch ([choose_whole], [wcase = 3]).
+
+   THE OPEN TEST (D-0353), BAGUETTE_PB_COUNT_OPEN=on, off by default. The test above runs
+   the row when [cslack] falls below the largest count, and a count is the mass of a
+   group's NON-FALSE terms, its TRUE ones included; a true term cannot be forced. D-0353
+   measured 98.5 % of the counting rows' runs pruning nothing over its 40-instance sample
+   at six times D-0350's budgets (costas-array 16: 2 239 runs a conflict, 99.6 % idle).
+   Under the switch an ask that the test above would answer yes is answered yes only when
+   [cslack < 0] or some side of some cell has its counted terms that are not true now
+   outweigh [cslack]:  C_g - T_g > cslack,  with T_g the coefficients of the counted terms
+   of g true over the current domain (a positive term `x >= k` is true iff [k <= lo], a
+   negative one `x <= k - 1` iff [k > hi]; [count_open_exceeds], one pass over the counts
+   and a binary search on each side whose count exceeds [cslack]). RoundingSat's counting
+   loop skips the assigned terms the same way, among those whose coefficient exceeds the
+   slack.
+   Why a decline is sound: let S be the true slack and N_g the true non-false mass of g.
+   By (i) on the groups other than g, S >= cslack - C_g + N_g. An open term of g has an
+   effective coefficient at most the mass of g's non-false terms that are not true
+   ([effective] adds non-false terms of g at least as strong as the term, and every one of
+   them is open when the term is), so at most N_g - T*_g with T*_g the mass of ALL of g's
+   true terms, and T*_g >= T_g. So C_g - T_g <= cslack gives S >= N_g - T_g >= every open
+   effective coefficient of g, and cslack >= 0 gives S >= 0: [pass] finds no conflict and
+   nothing forceable. Each ask evaluates the test on the counts after its own count and
+   the domains of the walk, which do not move during the walk; the last ask of a walk that
+   changed a count therefore evaluated the walk's final counts, which satisfy (i), and a
+   row no ask reached has nothing newly falsified, so it is where its last run or
+   decline left it. Low counts only make C_g smaller, which (i) allows. Under
+   BAGUETTE_DEBUG every decline is run by the engine ([check_declined]), as for the test
+   above. Fewer runs, so another order and other trees: a switch. *)
 
 let ugen = ref 0
 let count_asks = ref 0
@@ -2983,15 +3024,17 @@ let count_runs = ref 0
 let count_low = ref 0
 let count_resyncs = ref 0
 let count_undone = ref 0
+let count_open_declined = ref 0
 
 let () =
   if wake_diag && wake_mode = Wake_count then
     at_exit (fun () ->
         Printf.eprintf
           "diag: learned_pb_count asks=%d yes=%d runs=%d resyncs=%d low=%d undone=%d \
-           gen=%d\n\
+           gen=%d open_declined=%d\n\
            %!"
-          !count_asks !count_yes !count_runs !count_resyncs !count_low !count_undone !ugen)
+          !count_asks !count_yes !count_runs !count_resyncs !count_low !count_undone !ugen
+          !count_open_declined)
 
 (* A key that never fails, kept where a side has terms and none is counted non-false, so
    that the side's slot stays watched (the undo may restore a key there). [key_fails] tests
@@ -3519,6 +3562,36 @@ let cdiag_dump store ~live =
 (* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d], in
    the walk that started at [since]; count it again and want the run iff the counter may
    allow a pruning (the section above). *)
+(* THE OPEN TEST (the section above): whether some side of some cell has its counted terms
+   that are not true over the current domain outweigh [cslack]. *)
+let count_open_exceeds s store =
+  let t = s.wrow and w = s.wix and cc = s.cc in
+  let c = w.wcum and wf = w.wfirst in
+  let slack = s.cslack in
+  let nv = Array.length w.wvar in
+  let found = ref false and j = ref 0 in
+  while (not !found) && !j < nv do
+    let jj = !j in
+    let np = Array.unsafe_get cc ((4 * jj) + 1)
+    and nn = Array.unsafe_get cc ((4 * jj) + 3) in
+    if np > slack || nn > slack then (
+      let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar jj)) in
+      (if np > slack then
+         (* the counted positive terms [p0, q); true iff k <= lo *)
+         let p0 = Array.unsafe_get wf (2 * jj) and q = Array.unsafe_get cc (4 * jj) in
+         let tq = first_above t w p0 q d.Domain.lo in
+         if np - (Array.unsafe_get c tq - Array.unsafe_get c p0) > slack then
+           found := true);
+      if (not !found) && nn > slack then
+        (* the counted negative terms [r, p2); true iff k > hi *)
+        let r = Array.unsafe_get cc ((4 * jj) + 2)
+        and p2 = Array.unsafe_get wf ((2 * jj) + 2) in
+        let tr = first_above t w r p2 d.Domain.hi in
+        if nn - (Array.unsafe_get c p2 - Array.unsafe_get c tr) > slack then found := true);
+    incr j
+  done;
+  !found
+
 let count_fail s store j (d : Domain.t) since =
   incr count_asks;
   if cdiag then cdiag_ask s store j d;
@@ -3529,6 +3602,13 @@ let count_fail s store j (d : Domain.t) since =
     &&
     (count_max s;
      s.cslack < s.cmx)
+  in
+  let yes =
+    yes
+    && ((not !count_open) || s.cslack < 0 || count_open_exceeds s store
+       ||
+       (incr count_open_declined;
+        false))
   in
   if yes then incr count_yes;
   if cdiag && yes then incr w_yes;

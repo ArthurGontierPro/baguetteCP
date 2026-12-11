@@ -1262,17 +1262,24 @@ let test_group_watch_random () =
    asked (the self-wake veto). When every ask of a call declined, a run of the bare row
    must change nothing (I-P7), and after every run and every call the counter's invariant
    holds ([Pb.count_ok]: every count at most the truth). *)
-let test_count_random () =
-  print_endline "\n-- D-0346: the counting rows on random rows";
+(* With [open_] (D-0353, BAGUETTE_PB_COUNT_OPEN): the same draw under the open test, on a
+   seed of its own; the same checks, and the runs that prune nothing counted for both. *)
+let test_count_random ?(open_ = false) () =
+  print_endline
+    (if open_ then "\n-- D-0353: the counting rows on random rows, under the open test"
+     else "\n-- D-0346: the counting rows on random rows");
   let boxes = [ ("x", (0, 7)); ("y", (0, 7)); ("z", (0, 3)); ("u", (0, 1)) ] in
   let decl = decl_of boxes in
-  let rng = Random.State.make [| 0x0346 |] in
+  let rng = Random.State.make [| (if open_ then 0x0353 else 0x0346) |] in
   let sound = ref true and inv = ref true in
   let asks = ref 0 and declined = ref 0 and calls_idle = ref 0 and runs = ref 0 in
+  let idle_runs = ref 0 in
   let pops = ref 0 and exact = ref 0 and counted = ref 0 in
   let keys_before = !Pb.keys_on and count_before = !Pb.count_on in
+  let open_before = !Pb.count_open in
   Pb.keys_on := true;
   Pb.count_on := true;
+  Pb.count_open := open_;
   let decide lit =
     Reason.because ~concludes:None Reason.none (Explanation.decision lit)
   in
@@ -1372,6 +1379,9 @@ let test_count_random () =
             incr runs;
             let b = bounds () and t0 = Store.trail_length store in
             let r = Pb.Learned_pb_watch.propagate s store in
+            (match r with
+            | Propagator.Fixpoint when Store.trail_length store = t0 -> incr idle_runs
+            | Propagator.Fixpoint | Propagator.Conflict _ -> ());
             check_inv ();
             match r with
             | Propagator.Fixpoint -> call ~push_one b t0
@@ -1425,10 +1435,11 @@ let test_count_random () =
   check "D-0346: every count is at most the truth, the keys its cuts" !inv;
   Pb.keys_on := keys_before;
   Pb.count_on := count_before;
+  Pb.count_open := open_before;
   Printf.printf
-    "     %d asks, %d declined, %d idle calls, %d runs, %d pops, %d of %d checks exact \
-     or stale\n"
-    !asks !declined !calls_idle !runs !pops !exact !counted;
+    "     %d asks, %d declined, %d idle calls, %d runs (%d asked runs pruned nothing), \
+     %d pops, %d of %d checks exact or stale\n"
+    !asks !declined !calls_idle !runs !idle_runs !pops !exact !counted;
   check "D-0346: the draw reaches declines, runs and pops"
     (!declined > 300 && !runs > 300 && !pops > 300);
   check "D-0346: the undo keeps the counts exact when the pops are of whole levels"
@@ -1439,6 +1450,7 @@ let () =
   test_wake_index_random ();
   test_group_watch_random ();
   test_count_random ();
+  test_count_random ~open_:true ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();
