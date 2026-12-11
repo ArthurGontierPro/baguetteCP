@@ -1139,7 +1139,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 07 h 00)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 12 h 00)
 
 Ce qui est fait.
 
@@ -1339,8 +1339,14 @@ Ce qui reste.
   tirage. Elle ne passe pas la règle, parce que la règle ne compte le temps que comme veto. J'ai décidé (record
   D-0349) qu'un gain de vitesse net, sans perte mesurable sur les réponses ni sur les solutions, vaut un défaut. Comme
   cette campagne a suggéré l'hypothèse, elle ne peut pas aussi la confirmer. Une règle qui compte le temps est donc
-  écrite avant une campagne de confirmation sur trois graines nouvelles de chaque côté. Elle tourne depuis le
-  2026-12-11 à 6 h 30 sur fataepyc-04, pour environ 4 h 30.
+  écrite avant une campagne de confirmation sur trois graines nouvelles de chaque côté. Cette campagne confirme le
+  gain (record D-0349, fusionné le 2026-12-11 vers 12 h). Là où les deux finissent, la minimisation est 10 % plus
+  rapide sans preuve et 9 % avec, et le vérificateur passe 10 % de temps en moins sur ses preuves. Elle gagne 2,67
+  réponses nettes en moyenne sans preuve et en perd 1 avec, ce qui reste dans le bruit, et elle donne de meilleures
+  solutions sur 54 % des optimisations non finies sans preuve et 53 % avec. Aucune preuve n'est rejetée et aucun run de plus ne s'arrête sur
+  une limite. Avec preuve, la borne de l'intervalle de temps passe sous 1 de justesse (0,999), et le record le dit.
+  La minimisation est maintenant le réglage par défaut, dans son propre commit (`4e0d2800`, à annuler pour revenir en
+  arrière), et la référence des comparaisons est ré-enregistrée dans un autre. Une série Challenge suit.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
@@ -1440,6 +1446,11 @@ green, the binary identical to gate 209's (md5 4ddb45f7), the 318 test models' a
 Gate 211 (fresh clone `baguette-gate-20261211c`, main `54b29532`, D-0348 changes A to E, byte-identical in both arms): `make check`
 green (174 s, peak RSS 174 MB), the binary changed (md5 4ddb45f7 to d4a99850), the 318 test models' artefacts byte-identical to gate 210's,
 both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 212 (fresh clone `baguette-gate-20261211d`, main `885f91f3`, D-0349 merged: `BAGUETTE_MINIMISE` defaults to `rec`, the diff lanes re-recorded):
+`make check` green (178 s, peak RSS 174 MB), the binary changed (md5 d4a99850 to d8aefa2b), 41 of the 318 test models' artefacts differ from
+gate 211's, every one a `.pbp` (no answer and no `.opb` changes), as intended since the learned clauses change; both diff lanes equal the new
+reference (393 of 393, debug 377 of 377), scaling ok. A Challenge series is owed (the default search changed).
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
