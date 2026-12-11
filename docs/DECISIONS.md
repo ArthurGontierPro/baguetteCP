@@ -50250,3 +50250,41 @@ fataepyc-04.
 3. **The module maps** in CLAUDE.md and `docs/ARCHITECTURE.md` §1 still say "`off` by default (D-0241)" for
    `BAGUETTE_MINIMISE`; neither file is in this record's claim, so the change is filed under `## Cross-session
    requests`.
+
+## D-0351  M17-bench-series: the Challenge series after D-0349 (learned-clause minimisation `rec` the default), both arms, flambda `c90f3672` of main `ae99548b`, fataepyc-04, from 2026-12-11 11:57. RUNNING
+
+**Status**: **MEASUREMENT**, running (this header and the results sections are written when the runs end). Runs by
+agent-series8 (branch `wave193-series8`). Nothing under `lib/` or `bin/` changes. Everything is in
+`/cluster/arthur/baguette-results/series8/`: the scripts, copied from series7 (D-0335) with only the paths, the
+commit, the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`, `02_launch.sh`,
+`driver.sh`, `watch.sh`, `sync.sh`, `pool_slot.py`, `read.sh`, `read.py`, `gainloss.py`, `incumbents.py`,
+`families.py`, `readme/regen.sh`), `01_setup.log`, `00_defaultcheck.log`, `campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/`
+(rows and logs, no proof), `tables/`, `readme/`, `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Commit | `ae99548b` (main; its solver sources are those of `38aae663`, the gate 212 commit, which `ae99548b` follows with two lines of WORKLOG and PLAN-AUTONOME) |
+| Binary | flambda `c90f3672` (switch baguette-flambda, -O3, D-0302); the plain release build `dd137623` writes the same bytes of answer, `.opb` and `.pbp` on 10 test models, and the checker accepts `chain_sat`'s (`01_setup.log`) |
+| Defaults checked before the runs | the binary's default against the explicit settings of every default since D-0335 (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on BAGUETTE_CUMULATIVE=ef BAGUETTE_CUMULATIVE_DETECT=auto BAGUETTE_HEAP_READ=live BAGUETTE_MINIMISE=rec`) with proof on 50 test models: the same bytes on 50 of 50; `BAGUETTE_MINIMISE=off` (D-0335's minimisation) writes other bytes on 21 of them, `BAGUETTE_CUMULATIVE_DETECT=scan` and `BAGUETTE_HEAP_READ=cycle` on none (`01_setup.log`). On five Challenge instances (handball, two rcpsp, mrcpsp, ATSP) without proof at 20 000 nodes, the default's stdout equals the explicit settings' on 5 of 5 and differs from `off`'s on 5 of 5 (`00_defaultcheck.log`) |
+| Arms | A (default, proof), C (default, `--no-proof`); no fixed-search arm, so the README's fixed table stays on D-0266 |
+| Settings | D-0335's: 1 200 s, 16 GiB address space and `MemoryMax=32G` a solve, `--max-heap-mb 8192`, check limit 3 600 s at `MemoryMax=64G` (series7's setting for the checker, kept), VeriPB 3.0.2; 32 drivers (one per arm and edition) on ONE pool of 92 slots, `CHECK_STOPPED=0`, 28 big-proof slots, each edition longest first by D-0335's times |
+| Instances | D-0306's 1 575 flattened files by hard link (mznlib and `tools/baguette.msc` unchanged since `c3cba2be`), 25 flatten failures |
+
+What the series measures. The merges between D-0335's commit `997ad258` and `38aae663` (`git log --merges`), by
+what they do to the default search:
+
+| merge | record | the default |
+|---|---|---|
+| `ab89ca68` | D-0349 | **changes its bytes**: learned-clause minimisation `rec` the default (`4e0d2800`); gate 212 found 41 proof artefacts different, as intended |
+| `69a246d1` | D-0334 | **changes its bytes near the heap budget only**: `BAGUETTE_HEAP_READ=live` the default (`63a30a71`), a full collection before a budget stop; byte-identical on the 50 test models above, so it moves only runs that reach 8 GiB |
+| `003ab2fc`, `985a4a53` | D-0340 | byte-identical, faster: cumulative's energy rules detect their windows by a Theta-tree from 40 tasks (`BAGUETTE_CUMULATIVE_DETECT=auto`, `f52b30e7`), naming the scan's windows exactly |
+| `54b29532` | D-0348 | byte-identical, faster: changes A to E of the single PB analysis are behind its switch, and B1 also speeds the default |
+| `cd6e0188`, `db88aac3`, `7fd26b84` | D-0347, D-0343, D-0345 | byte-identical (records and scripts; `BAGUETTE_SEED` unset is byte-identical) |
+| `13ba8215`, `6f5be9f5`, `3bcbe21a`, `1a3327bc`, `b21e65b3`, `26b11ece`, `49340803`, `d555607e` | D-0346, D-0344, D-0341, D-0342, D-0338, D-0337, D-0336, D-0339 | byte-identical by their diff lanes (switches, off) |
+| `40337c9d` | D-0323, D-0324 | records, rules and campaign tools only |
+
+So against D-0335 the answers move by D-0349's minimisation (everywhere a conflict is analysed) and D-0334's heap
+reading (at the budget only), and the time by those two and the speed-ups of D-0340 and D-0348. The series does not
+separate them.
