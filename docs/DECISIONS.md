@@ -50527,6 +50527,8 @@ rows are 79 terms, under the cap, and counted (section 3).
 
 ## D-0353  [AUTONOME] M19-config-T24 continued: the single PB analysis's LATE price, measured at three budgets (where the asks go, how far the rows alive sit from propagation, the runs that prune nothing), then the lever the measurement names
 
+**Status**: DONE (agent-pbcount, `wave195-pbcount`, 2026-12-11). Measured at three budgets (sections 1 to 5), then two levers built behind switches, off by default (section 6): the open test (`BAGUETTE_PB_COUNT_OPEN`) and RoundingSat's hybrid with the watch replaced inside the ask (`BAGUETTE_PB_HYBRID`). They halve `P`'s late growth on the sample (1.533 to 1.404 times `L`'s price a conflict at six times the budgets) and do not move `Q` (1.187 to 1.167); the orchestrator's condition for a campaign (15 % below the better of `P` and `Q`) fails, so no campaign ran and no default changed (section 8). Sections 1 to 4 were committed (`aee56a81`) before any lever was built.
+
 agent-pbcount, 2026-12-11, branch `wave195-pbcount` (from main `f5a3f92d`). The question after D-0352 section 2: the
 price of a conflict of the single PB analysis (`P` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
 BAGUETTE_PB_CLAUSE=rowclause`) grows along a run, because a counting row is asked at every falsification of a counted
@@ -50653,3 +50655,136 @@ and 2.0, the GC 5.0 and 4.7, hashing 2.8 and 3.0 M a conflict), D-0350 section 3
    accap, neighbours). The condition for a campaign (the candidate's price at b6 15 % below the better of `P` and `Q`
    without proof, that is about 1.01 times `L`'s) asks more than the counting costs `Q` on most of the sample; it is
    recorded here before the lever is built that the condition is unlikely to be met by a counting lever alone.
+
+### 5. The numbers still running when section 4 was written
+
+With proof, the sample (40 instances; `Pk` 39 at b6, whirlpool d12 still running): `P`/`L` 1.096, 1.233, **1.249**;
+`Pk` 1.155, 1.347, 1.441; `Q` 0.996, 1.061, **1.063** (b3 and b6 complete, so they replace the b3 cells of section
+2, which were read on 39 instances). The named instances at b6 without proof, `P` / `Pk`: H_qr72_bag_def 28.5 / 45.7
+M a conflict, H_qr72_bag_u1 27.6 / 47.6, costas 16 95.8 / 300.8, hrc `Pk` 156.0 (section 2 has them). The diagnosis at
+b6 under `P`: hrc exp1-1-5145 7 643, 21 830 and 40 047 asks a conflict at b1, b3, b6, under 1.3 % yes, 63 to 176 runs a
+conflict 91 to 93 % idle, 50 % hits, 1 836 rows of 853 k terms alive at 4 500 conflicts; H_qr72_bag_def 24 359, 41 927,
+46 474 asks, 207 to 548 runs a conflict 95 to 97 % idle, hits 43 % to 37 %, 9 382 rows of 844 k terms alive at 35 000
+conflicts (H_qr72_bag_u1 alike: 61 241 asks a conflict at b6, hits 33 %).
+
+### 6. What was built, behind switches, off by default
+
+1. **The open test** (`BAGUETTE_PB_COUNT_OPEN=on`; lib/core/prop/pb.ml "THE OPEN TEST"; `e8f8fb6a`, then `21d810c2`).
+   A counting row's ask that the counting test would answer yes is answered yes only when some group's counted terms
+   that are NOT TRUE outweigh the slack (C_g - T_g > cslack): a true term cannot be forced. The bound is kept per row
+   while the trail holds the prefix it was taken on, so a declined ask costs no pass over the cells (the first version,
+   `e8f8fb6a`, scanned at every such ask and cost more instructions on costas and mknap than the runs it saved). The
+   soundness argument is in the header. On costas 16 at 1 200 nodes the runs fall from 300 378 to 21 654 and the
+   yes answers from 1.55 M to 80 177 (`P` and `P` with the switch, `h3`, BAGUETTE_PB_WAKE_DIAG). test/unit/test_pb.ml's
+   counting test runs again under it (42 405 asks, 51 545 calls every ask of which declined and the bare row then idle,
+   77 asked runs pruning nothing against 3 301 without the switch).
+2. **The hybrid** (`BAGUETTE_PB_HYBRID=on` under `BAGUETTE_PB_WAKE=count`; pb.ml "THE HYBRID", lib/core/engine.ml "KEYS
+   MOVED BY AN ASK", `Propagator.keys_moved`; `2ad38421`, then `4e6b70c8`). RoundingSat's hybrid with the watch replaced
+   INSIDE THE ASK, which is what `Pk` lacked: a counting row that declines an ask while its counts say a watch of about
+   half its counted groups or fewer exists turns to the group watch's (a); a watched row's ask chooses (a) again with
+   its failure named and declines, or, when (a) cannot be reached, counts again from the store. The engine syncs the
+   slots of a row whose ask moved its keys at the end of the walk or seed. The random test found a hole in the first
+   version (a decline the bare row then pruned): a row that turned to counting inside an ask at depth has counts no undo
+   restores, and after a pop below that point uncounted terms are non-false again and their falsification asked by no
+   cut, while the counts say the row is near; the newborn rule covers a row's first count but not this. Under the hybrid
+   a stale row now asks at every move of its sides until it counts again; the test passes on eight seeds with it. The
+   first version reread every kept requirement at a watched ask (`2ad38421`, `h4`); naming the failure (`4e6b70c8`,
+   `h5`) took 5 to 21 % off at b1 on the five instances tried (H_qr72_bag_def 10.8 to 8.5 M a conflict), with the same
+   search. Named, an ask in the middle of a walk may keep a requirement an older entry of the walk falsified; that
+   entry's ask drops it before the walk ends, so the walk ends sound, but (a)'s debug postcondition over the store does
+   not hold at that ask: four models of the free lane failed on it under BAGUETTE_DEBUG (no proof was rejected), and
+   `2630838d` makes the check only where every failure is named (the engine's check of every declined ask after the
+   walk stays).
+3. **Not built.** (b) a retention bounding the counted terms alive changes which rows are kept, a search change of its
+   own kind: it would land between `P` and `Q` by construction, and section 4 shows `Q`'s remaining excess is not the
+   counting. (c) the engine-side counter: it makes an ask cheaper, not rarer; under `Q` the counting is under 10 % of the
+   instructions (section 7), under `P` the hybrid removes asks first, and its lifetime problem (D-0350 section 4)
+   stays. (d) a cap in counted occurrences for
+   the qr72 bags: under `Q` the qr72 rows are 79 terms and their minimal watch gets 73 % of their asks; the hybrid's
+   result on them is in section 7.
+
+The checks, on the dev build of each commit (bench/tuning/cdcl/pbcount_checks.sh, `/scratch/arthur/pbcount/chk/`):
+`dune runtest --root . --force` exit 0; the diff lane 393 of 393 equal to the reference (the default byte-identical;
+`e8f8fb6a`, `2ad38421`, `4e6b70c8`); the free model lane with BAGUETTE_DEBUG=1, 318 of 318 (every proof verified by
+veripb, the debug checks of the walk, the seed and every declined ask on) under `P` with the open test (`e8f8fb6a`),
+`P` with the open test and the hybrid (`2ad38421`; `4e6b70c8` failed four models on (a)'s debug postcondition, item 2
+above, and `2630838d` passes; `2630838d` also under `Q` with both, 318 of 318; its runtest exit 0 and its diff lane 393
+of 393 too; its scaling lane ok, every line within its threshold). Switches off, the same runs as `h0`, byte for byte
+(stdout and every counter but time): `P` on `h2` 81 of 81 at b1 and b3, on `h3` 88 of 88, on `h4` 44 of 44 at b1; `L` on `h2` 89 of 89, on
+`h4` 44 of 44. `h6` (`2630838d`, the debug-only change) gives `h5`'s stdout and counters on four instances. With the
+hybrid the search differs from the open test's only by the order of runs (a watched row declines where the counting
+row's test, from counts that may be low, would have run it to no effect): the named instances have the same trees at
+b1 and b3, lot-sizing and on-call differ at b6.
+
+### 7. The price a conflict, before and after (sample geometric mean over `L`; binaries `h0` `717cf1df` for `L`, `P`, `Q`; `h3` `c79ead05` for the open test; `h5` `0cf6a0ad` for the hybrid)
+
+The sample, instructions a conflict over `L`'s (`L`, `P`, `Q` read on `h0`, `m1N` and `m1P`; the open test on `h3`,
+`m3N` and `m3P`; the hybrid on `h5`, `m5N` and `m5Pv`, whose proofs veripb checks, section 10; 38 to 40 instances, D-0350's
+statistic):
+
+| arm | without proof b1 | b3 | b6 | with proof b1 | b3 | b6 |
+|---|---|---|---|---|---|---|
+| `P` | 1.267 | 1.463 | 1.533 | 1.096 | 1.233 | 1.249 |
+| `P` + open test | 1.260 | 1.431 | 1.492 | 1.100 | 1.215 | 1.238 |
+| `P` + open test + hybrid | 1.232 | 1.360 | **1.404** | 1.089 | 1.180 (39) | section 10 |
+| `Q` | 1.094 | 1.175 | 1.187 | 0.996 | 1.061 | 1.063 |
+| `Q` + open test | 1.117 | 1.193 | 1.179 | 1.014 | 1.079 | 1.056 |
+| `Q` + open test + hybrid | 1.111 | 1.184 | **1.167** | 1.012 | 1.077 | section 10 |
+
+The named instances, millions of instructions a conflict at b6 without proof (`L` / `P` / `P` + open / `P` + open +
+hybrid / `Q` / `Q` + open + hybrid): H_qr72_bag_def 3.3 / 28.5 / 25.6 / **16.5** / 6.5 / **6.5**; H_qr72_bag_u1 3.3 /
+27.6 / 30.3 / **17.9** / 6.7 / **6.4**; costas-array 16 11.0 / 95.8 / 64.2 / 53.2 / 9.9 / 9.9; on-call 4s-23d 3.6 / 15.3
+/ 12.0 / 8.8 / 6.0 / 6.1; tc-graph-color k9_39 4.2 / 16.6 / 14.5 / 13.3 / 6.0 / 6.0; kidney 3_20_0.40_3 8.2 / 42.3 /
+40.1 / 36.0 / 30.5 / 23.7; lot-sizing pigment15d 15.5 / 63.4 / 59.7 / 60.9 / 33.1 / 31.8; hrc exp1-1-5145 16.3 / 67.9 /
+69.8 / **75.3** / 22.1 / 21.3. With the open test and the hybrid `P`'s late growth is about halved on the sample
+(1.267 to 1.404 where it was 1.267 to 1.533), the qr72 bags fall by 35 to 42 % and costas by 44 %, but hrc rises: its
+profile at b6 has `row_undo` at 18 % and the re-counting of stale rows (`count_open_bound`, `count_cell`), the price of
+the switches to counting inside an ask at depth (section 6 item 2: a row that turned to counting at depth is stale after
+the next pop below it and is counted again at its next ask). Under `Q` neither lever moves the price (rows of 50 terms or
+fewer, little counting): the flat profiles at b6 put the counting under 10 % of `Q`'s instructions on hrc, tc-graph,
+costas and qr72 (count_cell 7.9 % on qr72), on-call aside (the watch's choice 10 %).
+
+THE LEARNED DATABASE ALIVE (the diagnosis's dumps, the sample at the budget's conflicts): `L` keeps 46 730 / 101 461 /
+158 701 clauses of 2.39 / 4.65 / 6.41 M literals at b1 / b3 / b6; `P` 44 830 / 103 185 / 159 597 entries of 7.65 / 13.7 /
+18.6 M terms, of which 15 192 / 31 120 / 45 091 counted rows of 4.82 / 8.22 / 10.5 M terms (2.06 / 4.07 / 4.76 M
+non-false at the dump); `Q` 46 348 / 94 535 / 150 010 entries of 2.51 / 4.35 / 6.47 M terms, 13 997 counted rows of 0.47
+M terms at b6. The retention keeps as many entries under `P` as under `L` (it counts entries, not terms), and `P`'s are
+three times longer.
+
+### 8. The condition for a campaign, and the verdict
+
+The condition the orchestrator set for a seeded campaign: at the largest budget, the candidate's price a conflict on the
+sample falls by at least 15 % against the better of `P` and `Q` without proof, does not rise with proof, and the qr72
+bags' price falls. The better of `P` and `Q` is `Q` (1.187 at b6). The candidates: `Q` + open test + hybrid 1.167, that
+is **1.7 % below `Q`**; `P` + open test + hybrid 1.404, 18 % above it. The qr72 bags under `Q` + open + hybrid: 6.5 and
+6.4 M a conflict against `Q`'s 6.5 and 6.7 (`P` + open + hybrid 16.5 and 17.9). **The condition fails at its first
+clause, so no campaign runs and no rule is written**; with proof `Q` with both rises above `Q` already at b1 and b3 (1.012 and 1.077 against 0.996 and 1.061), so its second
+clause fails too (b6 with proof in section 10).
+Section 4 item 4 said so before the levers were built: `Q`'s excess over `L` on the sample is mostly the PB analysis,
+which no counting lever reaches. Nothing changes by default: `BAGUETTE_PB_COUNT_OPEN` and `BAGUETTE_PB_HYBRID` stay
+switches, off (the default does not use counting rows at all, and `P`, `Q` are byte-identical with them off).
+
+### 9. What is left
+
+1. **`Q`'s excess is the analysis, and it grows along a run too.** kidney-exchange 3_20_0.40_3 under `Q`: 12.2, 17.8,
+   30.5 M a conflict at b1, b3, b6 while `L` falls 21.3 to 8.2; its profile is the analysis, its records, literal names,
+   the GC and hashing (section 3), D-0350 section 3's list path for bits rows. That is the next lever for the single PB
+   analysis's price, before the richer reasons the mission waits for (alldiff, gcc, element).
+2. **Under `P`, after both levers, the counting is still 20 to 40 % at b6** (costas `count_cell` 19 %, `row_undo` 10 %,
+   `kcollect` 9 %; qr72 22, 9, 11 %), and on hrc the hybrid costs more than it saves: a row switched to counting inside
+   an ask at depth is stale after the next pop below it and asks at every move until it counts again (the hole the
+   random test found, section 6). Undoing the switch with the trail (the watch kept and restored on a pop below the
+   switch, so the row is watched again instead of stale) would remove that cost; not built.
+3. `P` keeps three times `L`'s terms alive (18.6 M against 6.4 M on the sample at b6) with as many entries: a retention
+   that counts terms (lever (b)) would trim `P` toward `Q` by dropping long rows, which is `Q`'s cap again by other
+   means; not built for that reason.
+4. The open test and the hybrid change nothing under the default and little under `Q`; if the analysis's price comes
+   down (item 1), measure `P` + open + hybrid again at three budgets, since under `P` they halve the late growth.
+
+### 10. With proof at the largest budget, and the checker
+
+Every proof of the hybrid's price runs (`h5`, both arms, three budgets, `m5Pv`, bench/tuning/cdcl/pbcount_runner_v.sh) is
+checked by veripb 3.0.2 (`d5644ca4`) before it is deleted, timeout 3 600 s: at this writing 197 verified, none rejected, the
+b6 runs still being checked (the largest proofs are whirlpool d12's, about 25 GB, and ptv's and black-hole's, 5 to 10 GB
+at b3). One run of section 2 was stopped by hand: `Pk` on whirlpool d12 with proof at b6, its proof at 25 GB after 33
+minutes (an arm with no role left; its price is missing from `Pk`'s b6 with proof, 39 instances).
