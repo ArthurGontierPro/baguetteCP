@@ -21,6 +21,7 @@ of it to every session and stopping at a broken line before it even reached the 
 |---|---|---|---|
 | M19-config-T23 continued with the user (D-0328): one PB conflict analysis that reads every reason (an explanation's inequality, a clause as degree 1), one learned PB constraint per conflict, the search jumps to the highest level where it forces something (the user, 2026-12-04). Takes over agent-cdcl's branch, and pb_analysis.ml from agent-defaults (paused) | (pb_analysis.ml, learned.ml, pb.ml and search.ml's learning path handed to agent-pbcost on 2026-12-05 23:10; the CDCL loop's backjump to agent-trailsave), lib/core/learn.ml, lib/core/reduce.ml, lib/core/trace.ml (a trace line's id only), (pb.ml, learned.ml, engine.ml handed to agent-pbwatch on 2026-12-05), bench/tuning/cdcl/, test/unit/, docs/DECISIONS.md, docs/ROADMAP.md (the T23 row) | orchestrator baguette-92 (worktree /scratch/arthur/wt-cdcl171, wave171-cdcl) | 2026-12-04 |
 | M19-config-T6 continued (D-0349): a rule for a candidate whose gain is speed (D-0347 section 6 item 1), written before the runs, and a confirmatory campaign of `BAGUETTE_MINIMISE=rec` on FRESH seeds (S4 to S6 on both sides), both modes, after agent-pbcost4's campaign frees the nodes; default change only if the rule passes | lib/core/learn.ml (a default line only, its own commit, only if the rule passes), bench/tuning/cdcl/ (new scripts), bench/diff/reference (re-record commit only then), docs/DECISIONS.md (D-0349), docs/ROADMAP.md (the M19-config-T6 row) | agent-recseed (worktree /scratch/arthur/wt-recseed2, wave191-recseed2) | 2026-12-11 |
+| M19-config-T24 continued (D-0350): the single PB analysis's degree-1 case run as the clause walk (sudoku and pentominoes at the clause loop's price), the counting asks answered by the engine (qr72), the gap on costas and hrc profiled and cut (D-0348 section 7); each change measured at fixed budgets on D-0344's seven AND a held-out sample; the held-out campaign with D-0347's rule on means only if the sample's price of a conflict falls by 10 % or more; default change only if the rule passes | lib/core/pb_analysis.ml, lib/core/learned.ml, lib/core/reduce.ml, lib/core/learn.ml (the clause walk shared, if needed; not its default line, which agent-recseed holds), lib/core/search.ml (the learning path), lib/core/retention.ml (a learned row's entry only), lib/core/prop/pb.ml, lib/core/prop/clause.ml, lib/core/engine.ml, lib/core/justify.ml, lib/core/propagator.ml, bin/main.ml (a default switch only, its own commit), test/unit/test_pb.ml, test/unit/test_learned.ml, bench/tuning/cdcl/ (new scripts), bench/diff/reference (re-record commit only if a default changes), docs/DECISIONS.md (D-0350), docs/ROADMAP.md (the M19-config-T24 row) | agent-pbcost4 (worktree /scratch/arthur/wt-pbcost5, wave192-pbcost5) | 2026-12-11 |
 
 ## Cross-session requests
 
@@ -30,7 +31,7 @@ of it to every session and stopping at a broken line before it even reached the 
 2026-12-05, orchestrator: D-0333 is agent-pbwatch (D-0328 section 4: a group-level watch for learned PB rows with ladder groups).
 2026-12-05, orchestrator: D-0334 is agent-heap2 (M21-memory-T6: what fills the live heap past 8 GiB under the new default). D-0335 is agent-series7 (the Challenge series after D-0320 and D-0322, fataepyc-04). D-0336 is agent-trailsave (M19-config-T25, the re-descent after a long jump). D-0337 is agent-intterms (M19-config-T24, the single PB analysis over integer terms). D-0338 is agent-pbcost (M19-config-T24 continued: the PB analysis's remaining cost, then that analysis as the default candidate). D-0339 is agent-target (M19-config-T3 continued: the loop's losses against dfs, target and best phases). Any other session takes D-0340 or above.
 2026-12-07, laptop-theta: D-0340 is laptop-theta (M25-gap-T3 continued, the faster detection of cumulative's energy rules). D-0339 is agent-target's.
-2026-12-10, orchestrator: D-0341 is agent-pbclause (M19-config-T24 continued again: the PB analysis's clause case at least the 1UIP clause). D-0342 is agent-pbwake2 (M20-pernode-T4 continued: the learned PB rows' propagation under the default). D-0343 is agent-nogoods (M19-config-T6 continued: learned-clause retention and minimisation measured again on the CDCL loop). D-0344 is agent-pbcost2 (M19-config-T24 continued: the single PB analysis's cost per conflict and its checker time). D-0345 is agent-seed (M19-config-T6 continued: a seeded tie-break and the held-out set's trajectory noise floor). D-0346 is agent-pbcost3 (M19-config-T24 continued: counting propagation for learned rows whose watch covers most of the row, and a dense working row for the analysis, D-0344 section 7 items 1 and 2). D-0347 is agent-recseed (M19-config-T6 continued: learned-clause minimisation `rec` under the seeds, means compared, D-0345 section 6 item 1). D-0348 is agent-pbcost4 (M19-config-T24 continued: the learned PB rows' memory and GC, the counting asks, the analysis on clausal rows, then a seeded campaign of the single PB analysis). D-0349 is agent-recseed again (M19-config-T6 continued: a rule for a candidate whose gain is speed, written before a confirmatory campaign of `rec` on fresh seeds). Any other session takes D-0350 or above.
+2026-12-10, orchestrator: D-0341 is agent-pbclause (M19-config-T24 continued again: the PB analysis's clause case at least the 1UIP clause). D-0342 is agent-pbwake2 (M20-pernode-T4 continued: the learned PB rows' propagation under the default). D-0343 is agent-nogoods (M19-config-T6 continued: learned-clause retention and minimisation measured again on the CDCL loop). D-0344 is agent-pbcost2 (M19-config-T24 continued: the single PB analysis's cost per conflict and its checker time). D-0345 is agent-seed (M19-config-T6 continued: a seeded tie-break and the held-out set's trajectory noise floor). D-0346 is agent-pbcost3 (M19-config-T24 continued: counting propagation for learned rows whose watch covers most of the row, and a dense working row for the analysis, D-0344 section 7 items 1 and 2). D-0347 is agent-recseed (M19-config-T6 continued: learned-clause minimisation `rec` under the seeds, means compared, D-0345 section 6 item 1). D-0348 is agent-pbcost4 (M19-config-T24 continued: the learned PB rows' memory and GC, the counting asks, the analysis on clausal rows, then a seeded campaign of the single PB analysis). D-0349 is agent-recseed again (M19-config-T6 continued: a rule for a candidate whose gain is speed, written before a confirmatory campaign of `rec` on fresh seeds). D-0350 is agent-pbcost4 again (M19-config-T24 continued: the single PB analysis's degree-1 case as the clause walk, the counting asks answered by the engine, the gap on costas and hrc). Any other session takes D-0351 or above.
 
 2026-12-04, agent-holes2 (M25-gap-T4, D-0325) to the holder of `lib/core/search.ml` (orchestrator, T23): branch `wave169-holes` touches search.ml at three call sites into `Clause.Value_clause` (`register_learned`'s declined branch, `lit_status`'s `Eq` arm, `assert_directly`'s fallback), all inert under the default `BAGUETTE_HOLE_FACTS=bounds`; to take or adjust at the merge.
 
@@ -1131,7 +1132,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 01 h 15)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 07 h 00)
 
 Ce qui est fait.
 
@@ -1283,10 +1284,22 @@ Ce qui reste.
   encore 16 réponses nettes sans preuve et 7 avec, et toujours les deux instances qr72, que la clause résout en 83 à
   91 s. Elle ne passe donc pas la règle. Avec preuve, sa perte de 7 réponses reste dans le bruit dû au chemin de la
   recherche.
-- En cours depuis le 2026-12-11 à minuit (record D-0348). La mémoire des contraintes apprises. Sur hrc, une contrainte
-  de 420 termes occupe environ 23 000 mots, et le ramasse-miettes coûte autant que tout le conflit de la clause. Puis
-  le coût de la mise à jour des marges sur qr72 et celui de l'analyse quand les raisons sont des clauses, et enfin une
-  campagne avec trois graines de chaque côté, pour savoir si la perte avec preuve est du bruit.
+- La mémoire des contraintes apprises par l'analyse PB seule (record D-0348, fusionné le 2026-12-11 vers 7 h). Six
+  changements, chacun dans son commit, gardent exactement la même recherche dans les deux analyses. Le plus utile
+  corrige un piège d'OCaml. Chaque contrainte apprise de plus de 256 termes construisait ses tableaux d'une façon qui
+  forçait un passage du ramasse-miettes sur toute la jeune génération, et sur hrc cela faisait 1 273 des 1 367
+  passages. Sur hrc, une contrainte apprise occupe maintenant 8 900 mots au lieu de 15 700, et le ramasse-miettes
+  coûte deux fois moins par conflit. La recherche par défaut en profite aussi (sur sudoku, un conflit coûte 11 %
+  d'instructions en moins). Sur les sept instances de mesure, un conflit de l'analyse PB seule coûte 0 à 26 % de
+  moins (mesh2x2 26 %, hrc 15 %, sudoku 12 %). Sur les 400 instances, le gain moyen n'est que de 3 % sans preuve et
+  1 % avec, parce que le piège ne touchait que les longues contraintes. Un conflit coûte donc encore 1,58 fois celui
+  de la boucle par clauses sans preuve et 1,33 fois avec. La campagne avec quatre exécutions de chaque côté confirme
+  la perte, avec 16,25 réponses nettes en moins sans preuve et 7,5 avec, alors que le bruit dû au chemin de la
+  recherche vaut 3,5 réponses pour des moyennes de quatre exécutions. Elle perd les deux instances qr72 dans toutes
+  ses exécutions, et en gagne deux autres des codes dans toutes. Aucune preuve n'est rejetée. Elle ne devient pas le
+  défaut. Ce qui reste est la mise à jour des marges, qui fait maintenant 45 % des instructions sur qr72 et coûte
+  surtout en accès mémoire, et l'analyse quand les raisons sont des clauses (17 % des instructions de l'analyse PB
+  seule sur sudoku, contre 13 % pour la clause).
 - Le coût de propagation des contraintes PB apprises dans la recherche par défaut (record D-0342, fusionné le
   2026-12-10). Elles prennent 10 % à 49 % du temps en vérifications qui ne déduisent rien sur les instances où elles
   tournent le plus. La surveillance par groupe, et une version intégrée au moteur qui fait exactement la même recherche,
@@ -1319,8 +1332,8 @@ Ce qui reste.
   tirage. Elle ne passe pas la règle, parce que la règle ne compte le temps que comme veto. J'ai décidé (record
   D-0349) qu'un gain de vitesse net, sans perte mesurable sur les réponses ni sur les solutions, vaut un défaut. Comme
   cette campagne a suggéré l'hypothèse, elle ne peut pas aussi la confirmer. Une règle qui compte le temps est donc
-  écrite avant une campagne de confirmation sur trois graines nouvelles de chaque côté, lancée quand les nœuds se
-  libèrent vers 5 h 30.
+  écrite avant une campagne de confirmation sur trois graines nouvelles de chaque côté. Elle tourne depuis le
+  2026-12-11 à 6 h 30 sur fataepyc-04, pour environ 4 h 30.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 

@@ -238,6 +238,14 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   Decided [D-0349]: a speed gain with no measurable loss is worth a default; the rule that says so is written before a
   confirmatory campaign on fresh seeds S4 to S6 (agent-recseed resumed, launches after agent-pbcost4's campaign,
   ~05:30, which holds 90 of the 92 slots on 04, 06 and 07 now).
+- 2026-12-11 06:50 agent-pbcost4 done (D-0348): changes A to E byte-identical in both arms; B1 (a row's arrays built
+  from a young block forced a whole minor collection per row over 256 terms) also speeds L; P's conflict 1.58x L
+  without proof, 1.33x with; campaign on means of four draws a side net -16.25 / -7.50 (floor 3.5), qr72 bags lost by
+  every draw, not the default. Merged 54b29532, gate 211 running. agent-recseed's confirmatory campaign (D-0349) runs
+  on fataepyc-04 since 06:30 (~4.5 h). agent-pbcost4 resumed on D-0350 (wave192-pbcost5): P's degree-1 case as the
+  clause walk (the user's "adapt the clause algorithms to PB": sudoku 1.30x, pentominoes 1.06x), the counting asks
+  answered by the engine (qr72 3.11x), the gap on costas (4.05x) and hrc (2.46x); a campaign only if a held-out
+  sample's price of a conflict falls by 10 % or more.
 
 ## Reserved numbers
 
