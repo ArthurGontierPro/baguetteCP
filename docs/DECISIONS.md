@@ -50630,3 +50630,81 @@ against D-0331; two runs of the same search give about as many better as worse (
 
 **Revert.** Nothing to revert: a measurement. The README's previous section is D-0335's
 (`/cluster/arthur/baguette-results/series7/readme/regen.sh`).
+
+## D-0354  [AUTONOME] M19-config-T6 continued: why `road-cons` is up to 12 times slower under learned-clause minimisation `rec` (D-0351). The search, not the minimisation's price: the minimised clause bumps fewer variables in the activity heuristic, and the first activity run after the first restart no longer lands on the optimum. A switch `BAGUETTE_BUMP=learned|cut` (the cut's literals before the rules), inert by default
+
+**Status**: IN PROGRESS (agent-roadcons, branch `wave196-roadcons`, 2026-12-11). Sections 1 and 2 were written
+before any change to `lib/`.
+
+### 1. Context
+
+D-0349 made `BAGUETTE_MINIMISE=rec` the default (root-level literals and literals the kept ones re-derive are removed
+from each learned clause, `lib/core/analysis.ml` [minimise_cut]). The Challenge series after it (D-0351) found one
+family where it costs a lot: `road-cons`, without proof 5 to 17 times slower than D-0335 (road_16 20 s to 335 s,
+road_26 123 s to 1 055 s), with proof four answers lost (road_16 of 2014, road_18, road_25, road_26 of 2017), their
+23 to 28 GB proofs past the checker's 64 GB. The task: where the time and the proof go, then fix what the numbers name.
+
+### 2. Where the time and the proof go (measured before any change)
+
+**Where.** Binary flambda `c9657231` (`c96572318a505d7455e6b046586b1ae6`, release profile on the `baguette-flambda`
+switch, commit `2e3d7f38`), fataepyc-04 (192 cores, idle: load below 2), each run in its own `MemoryMax=32G` scope,
+`ulimit -v 16 GiB`, D-0335's command line (`--stats --max-heap-mb 8192`, `--no-proof` unless said), 1 200 s, the
+free search's defaults (the CDCL loop, Luby restarts every 100, the activity order on odd runs, the incumbent's
+phase), only `BAGUETTE_MINIMISE` varied. The instance is `2014_road-cons_road_16` (the series' flattened file, md5
+`3a099003`). Scripts and outputs: `/cluster/arthur/baguette-results/roadcons-d0354/` and
+`/scratch/arthur/roadcons-d0354/{m1,m2,p1}` on fataepyc-04.
+
+| setting | wall | nodes | conflicts | restarts | solutions | minimisation CPU | learned literals (raw cut) | removed root / rec |
+|---|---|---|---|---|---|---|---|---|
+| off | 14.4 s | 689 | 102 | 1 | 7 | 0.001 s | 318 295 (318 295) | 0 / 0 |
+| root | 149 s | 17 688 | 2 033 | 12 | 97 | 0.19 s | 1 922 781 (2 852 418) | 929 637 / 0 |
+| local | 101 s | 12 906 | 1 208 | 6 | 73 | 2.8 s | 780 304 (1 597 027) | 551 185 / 265 538 |
+| rec (the default) | 173 s | 16 757 | 2 033 | 10 | 86 | 17.8 s | 901 296 (2 956 215) | 919 469 / 1 135 450 |
+
+(`BAGUETTE_DIAG=1 BAGUETTE_MINIMISE_STATS=2`; the same binary without them, `rec` 174.6 s and `off` 14.2 s, same
+stdout.) Off's clauses are enormous, 3 150 literals on average, 94 of 101 over 64, LBD above 16 for 75.
+
+- **The price of a conflict does not rise.** Wall per conflict: `off` 0.14 s, `root` 0.073 s, `local` 0.084 s, `rec`
+  0.085 s. The minimisation's own CPU under `rec` is 17.8 s of 173 s (8.8 ms a conflict, 10 %), and `root`, whose
+  minimisation costs 0.19 s in all, loses as much as `rec`. So the recursion's cost (memo, abstract-level filter) is
+  not the cause, and neither is any proof line: the minimisation writes none (a removed literal is re-derived by the
+  checker's unit propagation inside the learned clause's `rup`, [minimise_cut]'s header).
+- **The search diverges.** The other settings take 12 to 20 times the conflicts to the same proved optimum (8 346).
+- **The proof follows the nodes.** `2014_road-cons_road_11` with proof (same binary, `/scratch/arthur/roadcons-d0354/p1`):
+  `off` 11.0 s, 469 nodes, 102 conflicts, a 0.41 GB `.pbp`; `rec` 113.6 s, 5 471 nodes, 1 842 conflicts, 3.95 GB.
+  0.87 MB a node under `off` and 0.72 MB under `rec`: the proof is larger because the search is longer, by 9.6 times,
+  and its lines are the trace's (8.2 M `pol` against 0.81 M), not the minimisation's.
+
+**What diverges, and why.** A trace of the learned clauses, the solutions and the restarts (a throwaway instrumented
+build of the same commit, `8c8792ab`, never committed) shows `off`, `root` and `rec` IDENTICAL up to the first
+restart: the same six solutions at the same conflicts (0, 3, 19, 22, 24, 38). The minimisation moved the asserting
+level in 4 (`root`) and 7 (`rec`) conflicts of about 2 000, the first at conflict 1 950 and 1 903. At conflict 100 the Luby restart switches the free search to its
+activity order. Under `off` that first activity descent lands on the optimum 8 346 at once, with no conflict, and two
+conflicts later the optimum is proved. Under `root` and `rec` it does not, and the search finds 97 and 86 solutions
+(against 7) before it reaches 8 346. The activity order is the scores, and the scores are bumped by
+[Activity.bump_lits] on the LEARNED clause's literals, after minimisation. `root` and `rec` remove 31 % and 69 % of
+them, and the variables they remove are no longer credited to the conflict.
+
+Two switches of the instrumented build separate the consumers of the minimised clause:
+
+| setting | wall | nodes | conflicts | solutions |
+|---|---|---|---|---|
+| `root` | 149.9 s | 17 688 | 2 033 | 97 |
+| `root`, LBD from the raw cut (retention, restarts) | 149.3 s | 17 688 | 2 033 | 97 |
+| `root`, bumps on the raw cut | 14.0 s | 690 | 138 | 7 |
+| `rec` | 174.7 s | 16 757 | 2 033 | 86 |
+| `rec`, bumps on the raw cut | 15.4 s | 693 | 141 | 7 |
+| `rec`, both | 14.7 s | 693 | 141 | 7 |
+| `off` | 14.7 s | 689 | 102 | 7 |
+
+The bumps are the whole of the loss on road_16: learning the minimised clauses and bumping the variables of the cut
+before the rules gives back `off`'s trajectory (the same seven solutions) and its time. The LBD is not involved (Luby
+restarts do not read it, and the 2 000 clauses never reach the retention's limits).
+
+**Is it principled.** Every CDCL solver whose minimisation D-0241 took credits the conflict independently of the
+minimisation. MiniSat and Glucose bump each variable as the 1UIP walk meets it, before `litRedundant` runs; CaDiCaL
+bumps every literal the analysis saw. The minimisation is meant to shorten the clause, and the heuristic is not
+meant to move with it. What `cut` bumps is the clause `off` learns from the same conflict, so it restores `off`'s
+heuristic exactly while keeping `rec`'s clauses. It is not MiniSat's set either: the root-level literals are bumped
+(a level-0 bound of an open integer variable, which the SAT solvers do not have), and the conflict-side nodes the
+1UIP walk resolves away are not (they never were here, under any setting).
