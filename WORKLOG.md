@@ -1152,7 +1152,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 16 h 30)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 15 h 20)
 
 Ce qui est fait.
 
@@ -1360,7 +1360,7 @@ Ce qui reste.
   une limite. Avec preuve, la borne de l'intervalle de temps passe sous 1 de justesse (0,999), et le record le dit.
   La minimisation est maintenant le réglage par défaut, dans son propre commit (`4e0d2800`, à annuler pour revenir en
   arrière), et la référence des comparaisons est ré-enregistrée dans un autre. Une série Challenge suit.
-- La clause comme cas de degré 1 de l'analyse PB (record D-0350, fusionné le 2026-12-11 vers 16 h). L'analyse PB
+- La clause comme cas de degré 1 de l'analyse PB (record D-0350, fusionné le 2026-12-11 vers 15 h). L'analyse PB
   seule commence maintenant par le parcours de l'analyse par clauses, avec sa minimisation. Si toutes les raisons
   rencontrées sont des clauses, elle apprend exactement la clause de l'analyse par clauses. Sinon elle s'arrête à la
   première raison plus riche et fait l'analyse PB. Là où tout est clause, elle coûte maintenant exactement ce que coûte
@@ -1476,6 +1476,10 @@ Gate 212 (fresh clone `baguette-gate-20261211d`, main `885f91f3`, D-0349 merged:
 `make check` green (178 s, peak RSS 174 MB), the binary changed (md5 d4a99850 to d8aefa2b), 41 of the 318 test models' artefacts differ from
 gate 211's, every one a `.pbp` (no answer and no `.opb` changes), as intended since the learned clauses change; both diff lanes equal the new
 reference (393 of 393, debug 377 of 377), scaling ok. A Challenge series is owed (the default search changed).
+
+Gate 213 (fresh clone `baguette-gate-20261211e`, main `93379c63`, D-0350: the clause case as the clause loop behind `BAGUETTE_PB_CLAUSE=walk|walkrow`, defaults
+unchanged): `make check` green (178 s, peak RSS 174 MB), the binary changed (md5 d8aefa2b to 950fd3b0), the 318 test models' artefacts
+byte-identical to gate 212's, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
