@@ -246,6 +246,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   clause walk (the user's "adapt the clause algorithms to PB": sudoku 1.30x, pentominoes 1.06x), the counting asks
   answered by the engine (qr72 3.11x), the gap on costas (4.05x) and hrc (2.46x); a campaign only if a held-out
   sample's price of a conflict falls by 10 % or more.
+- 2026-12-11 12:00 agent-recseed done (D-0349): rec on fresh seeds S4 to S6 passes the speed rule in both modes (time
+  0.898 / 0.907, one-sided bounds 0.998 / 0.999, the with-proof one at the boundary; net +2.67 / -1.00; share 0.541 /
+  0.535; no rejection, no new stop). Merged ab89ca68 with the default commit 4e0d2800 and the re-record de9aaf9d; module
+  maps fixed (885f91f3); gate 212 green (41 proof artefacts differ as intended). agent-pbcost4 told to rebase D-0350 on
+  the new L. Challenge series owed: agent-series8 (D-0351, wave193-series8) on fataepyc-04, D-0335's settings.
 
 ## Reserved numbers
 
