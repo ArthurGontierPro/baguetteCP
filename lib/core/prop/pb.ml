@@ -1508,13 +1508,23 @@ let[@inline] slot_of x m = ((x * 0x1E3779B97F4A7C15) lsr 20) land (m - 1)
    probing, of [j + 1] for each variable [j] (0 is an empty slot), at most half full. *)
 let find_var w x =
   let m = Array.length w.wslot in
-  let rec go p =
-    let e = Array.unsafe_get w.wslot p in
-    if e = 0 then -1
-    else if Array.unsafe_get w.wvar (e - 1) = x then e - 1
-    else go ((p + 1) land (m - 1))
-  in
-  go (slot_of x m)
+  if m = 0 then (
+    (* no hash table (a counting row, D-0348): [wvar] is ascending *)
+    let lo = ref 0
+    and hi = ref (Array.length w.wvar) in
+    while !lo < !hi do
+      let mid = (!lo + !hi) lsr 1 in
+      if Array.unsafe_get w.wvar mid < x then lo := mid + 1 else hi := mid
+    done;
+    if !lo < Array.length w.wvar && Array.unsafe_get w.wvar !lo = x then !lo else -1)
+  else
+    let rec go p =
+      let e = Array.unsafe_get w.wslot p in
+      if e = 0 then -1
+      else if Array.unsafe_get w.wvar (e - 1) = x then e - 1
+      else go ((p + 1) land (m - 1))
+    in
+    go (slot_of x m)
 
 let check_windex t w =
   let n = t.n_terms and nv = Array.length w.wvar in
@@ -1545,7 +1555,7 @@ let check_windex t w =
       Array.iteri (fun j x -> if find_var w x <> j then found := false) w.wvar;
       !found)
 
-let windex_of t =
+let windex_of ?(slots = true) t =
   let n = t.n_terms in
   let key i = (2 * Var.to_int t.xv.(i)) + if positive_at t i then 0 else 1 in
   let ord = Array.init n Fun.id in
@@ -1578,19 +1588,24 @@ let windex_of t =
       wfirst.((2 * !j) + 1) <- p;
       wfirst.(2 * !j) <- p)
   done;
-  let m = ref 4 in
-  while !m < 2 * !nv do
-    m := 2 * !m
-  done;
-  let wslot = Array.make !m 0 in
-  Array.iteri
-    (fun j x ->
-      let p = ref (slot_of x !m) in
-      while wslot.(!p) <> 0 do
-        p := (!p + 1) land (!m - 1)
+  let wslot =
+    if not slots then [||]
+    else
+      let m = ref 4 in
+      while !m < 2 * !nv do
+        m := 2 * !m
       done;
-      wslot.(!p) <- j + 1)
-    wvar;
+      let wslot = Array.make !m 0 in
+      Array.iteri
+        (fun j x ->
+          let p = ref (slot_of x !m) in
+          while wslot.(!p) <> 0 do
+            p := (!p + 1) land (!m - 1)
+          done;
+          wslot.(!p) <- j + 1)
+        wvar;
+      wslot
+  in
   let wcum = Array.make (n + 1) 0 in
   for p = 0 to n - 1 do
     wcum.(p + 1) <- wcum.(p) + t.coef.(ord.(p))
@@ -2232,10 +2247,17 @@ let sorted_vars nvars ~nk ~start =
    ([wvpos]) where a change rebuilt the sorted array ([sorted_vars]) and listed every kept
    cell again (8 % of qr72's instructions after change 7). The set's members and the
    choices are the same; only [set_slots], under [watch], reads the order. *)
-let wv_len s = if s.wdelta then s.wvn else Array.length s.wvars
+let wv_len s =
+  if s.wcase = 4 then Array.length s.wix.wvar
+  else if s.wdelta then s.wvn
+  else Array.length s.wvars
 
 let wv_mem s j =
-  if s.wdelta then s.wvpos.(j) >= 0 else Array.exists (fun v -> v = j) s.wvars
+  s.wcase = 4
+  || if s.wdelta then s.wvpos.(j) >= 0 else Array.exists (fun v -> v = j) s.wvars
+
+(* The [i]th cell of the set: a counting row's set is every cell, in order (D-0348). *)
+let wv_get s i = if s.wcase = 4 then i else s.wvars.(i)
 
 let wv_add s j =
   if s.wvpos.(j) < 0 then (
@@ -2455,7 +2477,7 @@ let watch_slots s =
   let w = s.wix in
   let sl = ref [] in
   for i = 0 to wv_len s - 1 do
-    let j = s.wvars.(i) in
+    let j = wv_get s i in
     let x = Var.of_int w.wvar.(j) in
     if s.kn.(j) <> max_int then sl := (Propagator.watch_lo x, j) :: !sl;
     if s.kp.(j) <> min_int then sl := (Propagator.watch_hi x, j) :: !sl
@@ -3117,13 +3139,13 @@ let count_resync s store =
       else if p2 > p1 then never_n
       else max_int
     in
-    let had = Array.unsafe_get s.kp j <> min_int || Array.unsafe_get s.kn j <> max_int in
     Array.unsafe_set s.kp j kp;
-    Array.unsafe_set s.kn j kn;
-    if not had then (
-      touch s j;
-      wv_add s j)
+    Array.unsafe_set s.kn j kn
   done;
+  (* Every cell has a term, so after a count every cell has a key ([never_p] / [never_n]
+     where nothing is counted), and no undo restores [min_int] or [max_int]: the set is
+     every cell from the first count on, which the engine takes at once (D-0348). *)
+  if s.wcase <> 4 then touch_all s;
   let cs = !sum - t.degree in
   incr count_resyncs;
   if s.wcase = 4 && cs > s.cslack then incr count_low;
@@ -3294,16 +3316,16 @@ let still_holds s store =
 (* After a run: the choice kept while it holds, else made again. *)
 let rewatch s store =
   if s.wcase = 0 then (
-    let w = windex_of s.wrow in
+    let w = windex_of ~slots:(not (!count_on && s.wdelta)) s.wrow in
     s.wix <- w;
     let nv = Array.length w.wvar in
     s.kp <- Array.make nv min_int;
     s.kn <- Array.make nv max_int;
-    if s.wdelta then (
+    let counting = w.wplain && !count_on && s.wdelta in
+    if s.wdelta && not counting then (
       s.wvars <- Array.make nv 0;
       s.wvpos <- Array.make nv (-1);
       s.wvn <- 0);
-    let counting = w.wplain && !count_on && s.wdelta in
     (* the group watch's own arrays, which a counting row never reads (D-0348) *)
     if not counting then (
       s.cp <- Array.make nv min_int;
