@@ -50897,3 +50897,80 @@ all 264 VERIFIED (210 bounds, 48 with no conclusion at the node limit, 4 satisfi
 none timed out. The largest proofs: whirlpool d12 at b6 about 25 GB, ptv pax_period_20_5a about 17 GB, black-hole 16
 about 13 GB. One run of section 2 was stopped by hand: `Pk` on whirlpool d12 with proof at b6, its proof at 25 GB after
 33 minutes (an arm with no role left; its price is missing from `Pk`'s b6 with proof, 39 instances).
+
+## D-0355  [AUTONOME] M19-config-T24 continued: the single PB analysis's price on reason rows with a bits term (the list path), profiled at two budgets, then carried onto the integer loop
+
+**Status**: IN PROGRESS (agent-pbbits, `wave197-pbbits`, 2026-12-12).
+
+agent-pbbits, 2026-12-12, branch `wave197-pbbits` (from main `2bf8c15b`). The question left by D-0353 section 9 item 1
+and D-0350 section 3. Under `Q` (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50) the price of a conflict stays above `L`'s (the default) and grows along a run on
+kidney-exchange, while `L`'s falls. Profile first, write the numbers here, then build what the profile names.
+
+### 1. Where measured
+
+Binaries, release builds of this branch: `k0` md5 `f2ad6391` (main `2bf8c15b` as it stands), `k0d` md5 `84f30b38`
+(`k0` plus the `diag: pb-reasons` counters of section 2, counted under BAGUETTE_DIAG=1 only, so the same search; the
+counters are part of this branch). fataepyc-06, without proof, `--stats --max-heap-mb 8192`, `BAGUETTE_NODE_LIMIT` at
+the budgets of D-0353 (b1, b3, b6 = 1, 3, 6 times the node count of `/scratch/arthur/pbcost5/sample.lst`), each run in
+its own `MemoryMax=32G` scope. Instructions by `perf stat -e instructions:u`. Call graphs by `perf record -e
+instructions:u --call-graph dwarf,16384` one at a time (400 Hz at b6, 4 000 Hz at b1, scripts in
+`/scratch/arthur/pbbits/`, folded by `/scratch/arthur/pbbits/tools/fold.py`). Flat profiles of the ten sample instances
+with the largest `Q`/`L` at b6 (D-0353's `m1N` numbers) by bench/tuning/cdcl/pbcount_prof.sh, read by
+pbcost2_cat.py. Outputs in `/scratch/arthur/pbbits/{diag0,diag3,cg0,prof0}`. GC words from `OCAMLRUNPARAM=v=0x400`.
+The instructions of these runs reproduce D-0353's (kidney 3_20_0.40_3 under `Q` at b6 30.6 M a conflict, D-0353 30.5).
+
+### 2. The profile: where `Q`'s analysis price goes, and why it grows
+
+**kidney-exchange 3_20_0.40_3 under `Q`** (call graphs, share of the run's instructions, M a conflict).
+
+| | b1 (1 346 nodes, 290 conflicts) | b6 (8 076 nodes, 3 901 conflicts) |
+|---|---|---|
+| the run | 12.1 M | 30.6 M |
+| the PB analysis (`Pb_analysis.analyse`) | 31 %, 3.8 M | 50 %, 15.3 M |
+| of which the reasons' preparation (`prepare`) | 21 %, 2.6 M | 42 %, 12.9 M |
+| of which the LIST path (rows with a bits term) | 20 %, 2.5 M | 41 %, 12.6 M |
+| propagation (`Engine.propagate`) | 24 %, 2.9 M | 12 %, 3.7 M |
+| GC reached from the solver's stacks | 16 % | 16 % (plus most of the 32 % the unwinder does not attribute: marking, sweeping) |
+| minor / promoted words a conflict | 289 k / 20 k | 797 k / 50 k (`L` 213 k / 6 k) |
+
+At b6 the list path is `reduce_or_lift` 29 % (`Reduce.reduce_by` 14 %, its postcondition's `Reduce.slack` 8 %, the
+ladder lift 6 %), `Ladder.instantiate` 6 % (its `Learned.combine` 5 %), `Learned.make` 5 %. `Lit.var_compare` is 17 %
+of the run inclusive and `caml_string_compare` 9 %: every term of the reduction's partition is compared with the pivot by
+name ([Lit.equal]), every sort of [Learned.make] compares names, and every term's falsified test looks its name up in
+the store's table ([Store.var_named], `caml_hash`). The integer loop's own preparation of the other reasons
+(`reduce_int`, `Irow.of_raw`, `normalise`) is 1.1 % of the run.
+
+**What the list path is fed** (`k0d`, `diag: pb-reasons`, reasons prepared a conflict):
+
+| instance, budget | list-path reasons a conflict | their terms (mean) | of which bits terms | reduced (not given up) | integer-loop reasons a conflict, terms |
+|---|---|---|---|---|---|
+| kidney 3_20_0.40_3 b1 | 0.70 | 1 702 | 11 | 12 % | 10.3, 13 |
+| kidney 3_20_0.40_3 b3 | 1.57 | 1 686 | 11 | 11 % | 14.8, 14 |
+| kidney 3_20_0.40_3 b6 | 3.03 | 1 782 | 11 | 6 % | 19.8, 15 |
+| kidney 3_20_0.30_4 b1 | 1.29 | 1 365 | 11 | 29 % | 16.5, 11 |
+| kidney 3_20_0.30_4 b6 | 4.00 | 1 821 | 11 | 4 % | 23.1, 12 |
+| lot-sizing pigment15d b1 | 7.7 | 419 | 12 | 90 % | 26.0, 7 |
+| lot-sizing pigment15d b6 | 8.4 | 563 | 15 | 77 % | 23.4, 8 |
+
+So on kidney the list path is a few LONG rows (1 700 to 1 800 terms, one bits block of 11 bits: a linear row over the
+0/1 arc variables and one wide integer), each costing about 4 M instructions to prepare (12.6 M a conflict over 3.03
+reasons at b6, about 2 300 instructions a term), and 94 % of them are given up (the reduction's postcondition fails, the
+ladder lift does not save it, and the entry's clause replaces the row), so most of that work is thrown away.
+
+**Why it grows along the run.** Not the price of one attempt (about 4 M at every budget, the rows as long) but how often
+the analysis meets that row: 0.70, 1.57, 3.03 attempts a conflict at b1, b3, b6 on kidney 3_20_0.40_3 (1.29 to 4.00 on
+3_20_0.30_4), while the integer-loop steps a conflict double (10.3 to 19.8). The list lists then feed the GC: promoted
+words a conflict 20 k to 50 k, major collections 15 to 108 (`L` 35). On lot-sizing the list attempts a conflict are flat
+(7.7 and 8.4) and so is the price (30.7 and 33.1 M a conflict). Learned rows entering reasons do not explain it: the
+integer-loop reasons stay short (11 to 15 terms), and under `Q` a learned row has 50 terms at most.
+
+**The ten sample instances with the largest `Q`/`L` at b6** (flat profiles, M instructions a conflict, `Q` against
+`L`): kidney 3_20_0.30_4 37.7 / 7.0 and 3_20_0.40_3 30.5 / 8.2, lot-sizing 33.1 / 15.5, where the analysis, `Learned.`,
+`Reduce.`/`Ladder.`, names (`Lit.`, string compare, hashing) and the GC make the gap (kidney 0.30_4: analysis +5.0,
+names +8.2, GC +7.1, `Learned.` +2.9, `Reduce.` +2.2); black-hole 16 842.7 / 374.5, whose gap is the integer loop's
+`Irow.normalise` sorting runs by name (`Learned.cmp`, `List.rev_merge`) with `Learned.` 104.6, the GC 252.7 against
+44.3 and hashing 121 against 72; and six instances with smaller gaps spread over many places (neighbours 9.2 / 5.3,
+on-call 6.2 / 3.6, stochastic-vrp 6.2 / 4.1, accap 10.5 / 7.1, project-planning 15.0 / 10.3, tc-graph-color 6.0 /
+4.2, each with the analysis 0.3 to 1.0 M a conflict and names and GC about as much again). So the list path for bits
+rows is the largest single item and is where the growth is, on three of the ten. It is not most of the sample's gap.

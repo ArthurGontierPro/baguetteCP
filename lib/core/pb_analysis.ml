@@ -1391,6 +1391,31 @@ let derived_offered = ref 0
 let derived_used = ref 0
 let derived_conflicts = ref 0
 
+(* D-0355: the reasons [analyse_int] prepares, by path, under BAGUETTE_DIAG: on the list
+   path (a row with a bits term, [Ladder.instantiate] then [reduce_or_lift]) how many, their
+   terms as the propagator gave them, their bits terms, how many needed the ladder lift;
+   on segments how many and their terms. Read by nothing; one `diag: pb-reasons` line at
+   exit. *)
+let rs_list = ref 0
+let rs_list_terms = ref 0
+let rs_list_bits = ref 0
+let rs_list_lifted = ref 0
+let rs_list_ok = ref 0
+let rs_int = ref 0
+let rs_int_terms = ref 0
+let rs_bits_int = ref 0
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        if !rs_list + !rs_int > 0 then
+          Printf.eprintf
+            "diag: pb-reasons list=%d list_terms=%d list_bits=%d list_ok=%d list_lifted=%d \
+             int=%d int_terms=%d bits_int=%d\n%!"
+            !rs_list !rs_list_terms !rs_list_bits !rs_list_ok !rs_list_lifted !rs_int
+            !rs_int_terms
+            !rs_bits_int)
+
 let () =
   if diag_on then
     at_exit (fun () ->
@@ -3352,6 +3377,15 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
     let q = if clause then at + 1 else at in
     let base = base_of r in
     let list_path () =
+      if diag_on then (
+        incr rs_list;
+        rs_list_terms := !rs_list_terms + List.length r.Propagator.r_terms;
+        rs_list_bits :=
+          !rs_list_bits
+          + List.length
+              (List.filter
+                 (fun (_, (l : Lit.t)) -> Lit.is_bit l.Lit.v)
+                 r.Propagator.r_terms));
       let falsified_at_prop = falsified_before store ~at:q in
       let r0 = Learned.of_pb_row r in
       let rr, base, bridge_rows =
@@ -3373,6 +3407,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       let o, wrap, lift =
         reduce_or_lift ~stop ~ladder_id ~break_ladder ~reduction rr pivot falsified
       in
+      if diag_on then (
+        incr rs_list_ok;
+        if Option.is_some lift then incr rs_list_lifted);
       let derive () = o.Reduce.derive (wrap base) in
       let prem =
         if not premises_wanted then fun () -> []
@@ -3388,6 +3425,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
         timed ph_reason_row (fun () ->
             I.of_raw ~var_of r.Propagator.r_terms r.Propagator.r_degree)
       in
+      if diag_on then (
+        incr rs_int;
+        rs_int_terms := !rs_int_terms + List.length r.Propagator.r_terms);
       (* A reduction that holds, with the derivation of the row it reduced from [base]
          ([wrap]) and that row's premises beyond the reason's own ([extra]). *)
       let finish (rr : I.t) wrap extra (reduced, pieces, watoms, d) =
