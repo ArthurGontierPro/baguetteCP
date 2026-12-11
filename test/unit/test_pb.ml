@@ -1348,7 +1348,7 @@ let test_count_random () =
                 let c = w.Pb.wcum in
                 let tp = c.(Pb.first_above row w p0 p1 (Domain.hi dd)) - c.(p0)
                 and tn = c.(p2) - c.(Pb.first_above row w p1 p2 (Domain.lo dd)) in
-                if s.Pb.cnp.(j) <> tp || s.Pb.cnn.(j) <> tn then ok := false)
+                if Pb.count_pos s j <> tp || Pb.count_neg s j <> tn then ok := false)
               w.Pb.wvar;
             if !ok || s.Pb.cstale then incr exact)
         in
