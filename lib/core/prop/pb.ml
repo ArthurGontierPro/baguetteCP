@@ -2790,7 +2790,10 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
     if (not s.wdelta) && (!dropped || !na > !nk) then
       set_vars s (sorted_vars !na ~nk:!nk ~start);
     if Debug.enabled then (
-      check_watch s store;
+      (* an ask of THE HYBRID that names one failure may keep a requirement an older entry
+         of its walk falsified, which that entry's ask drops before the walk ends ("THE
+         HYBRID"): the postcondition over the store is not this ask's *)
+      if named_all then check_watch s store;
       check_amounts s);
     true)
   else false
