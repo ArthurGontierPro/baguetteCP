@@ -1398,7 +1398,8 @@ Ce qui reste.
   les contraintes apprises ont 79 termes et passent donc sous le seuil. Elle n'est pas le défaut et reste derrière un
   réglage (`BAGUETTE_PB_PROPAGATE_MAX`). Ce qui reste à faire, c'est rendre moins cher le comptage dans les
   contraintes apprises (un compteur tenu par le moteur, ou un seuil sur le nombre de comptages plutôt que sur la
-  longueur), puis le prix des contraintes sur les bits.
+  longueur), puis le prix des contraintes sur les bits. Un nouvel agent mesure maintenant ce comptage tard dans les
+  runs, là où le prix se paie, avant de construire ce que la mesure désigne (record D-0353).
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
