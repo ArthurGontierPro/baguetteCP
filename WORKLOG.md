@@ -1109,7 +1109,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-10 21 h 30)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-11 00 h 15)
 
 Ce qui est fait.
 
@@ -1251,11 +1251,20 @@ Ce qui reste.
   les codes, la campagne lancée avant les six derniers changements perd encore 17 réponses nettes sans preuve, et 9
   avec preuve au lieu de 20. Elle ne passe donc pas la règle écrite avant les runs, et elle perd toujours les deux
   instances qr72. Les défauts ne changent pas.
-- En cours depuis le 2026-12-10 à 20 h 45 (record D-0346). Reprendre les deux structures de RoundingSat qui manquent
-  encore. La première propage une contrainte apprise qui doit surveiller presque tous ses termes en comptant la marge
-  perdue, au lieu de la relire à chaque terme faussé. La seconde garde la contrainte en cours d'analyse dans un tableau
-  indexé par variable, pour qu'une étape sur une clause coûte ce que coûte une résolution. Puis mesurer de nouveau
-  l'analyse PB seule comme défaut.
+- Les deux structures de RoundingSat qui manquaient (record D-0346, fusionné le 2026-12-11 vers minuit). Une contrainte
+  apprise se propage maintenant en tenant à jour sa marge, c'est-à-dire ce que les termes encore possibles dépassent de
+  son seuil. Elle ne relit donc plus ses termes à chaque réveil, et ses réveils tombent de 469 à 27 par nœud sur qr72.
+  L'analyse garde sa contrainte de travail dans un tableau indexé par variable, et ce second changement donne
+  exactement la même recherche. Un conflit de l'analyse PB seule coûte maintenant 1,34 fois celui de la boucle par
+  clauses avec preuve (1,62 avant) et 1,62 fois sans preuve (2,17 avant). Sur les instances dont les contraintes
+  apprises disent plus qu'une clause, le rapport tombe de 3,24 à 1,97. Sur les 400 instances et les codes, elle perd
+  encore 16 réponses nettes sans preuve et 7 avec, et toujours les deux instances qr72, que la clause résout en 83 à
+  91 s. Elle ne passe donc pas la règle. Avec preuve, sa perte de 7 réponses reste dans le bruit dû au chemin de la
+  recherche.
+- En cours depuis le 2026-12-11 à minuit (record D-0348). La mémoire des contraintes apprises. Sur hrc, une contrainte
+  de 420 termes occupe environ 23 000 mots, et le ramasse-miettes coûte autant que tout le conflit de la clause. Puis
+  le coût de la mise à jour des marges sur qr72 et celui de l'analyse quand les raisons sont des clauses, et enfin une
+  campagne avec trois graines de chaque côté, pour savoir si la perte avec preuve est du bruit.
 - Le coût de propagation des contraintes PB apprises dans la recherche par défaut (record D-0342, fusionné le
   2026-12-10). Elles prennent 10 % à 49 % du temps en vérifications qui ne déduisent rien sur les instances où elles
   tournent le plus. La surveillance par groupe, et une version intégrée au moteur qui fait exactement la même recherche,

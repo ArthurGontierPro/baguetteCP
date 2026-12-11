@@ -228,6 +228,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   byte-identical); three seeds give net -7 / -4 / 0 without proof and -7 / -2 / 0 with; floor nb 7, m 0.121 / 0.126;
   re-read, rec and keep_all fail in both modes, defaults stay. Merged 7fd26b84, gate 208 after 207. agent-pbcost3 is
   told by its brief to add the seed arms to its campaign since D-0345 is on main.
+- 2026-12-11 00:10 agent-pbcost3 done (D-0346): counting propagation (BAGUETTE_PB_WAKE=count, a search change) and a
+  dense working row (byte-identical); P's conflict 1.34x L with proof (1.62), 1.62x without (2.17); campaign net -16 /
+  -7, qr72 bags lost, not the default; with proof within D-0345's floor. Merged 13ba8215, gate 209 running. Launched
+  agent-pbcost4 (D-0348, wave190-pbcost4): the learned rows' memory and GC, the counting asks, clausal analysis, then
+  a campaign with seed arms on both sides (D-0347's rule on means if final). agent-recseed's campaign ends ~01:00.
 
 ## Reserved numbers
 
