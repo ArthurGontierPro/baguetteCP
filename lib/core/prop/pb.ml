@@ -2575,7 +2575,7 @@ let set_vars s vars = if s.wdelta then s.wvars <- vars else set_slots s vars
 
 (* THE CHOICE (the section above), (a): [true] when it reached the condition. When it did
    not, the requirements are half made and [choose_b] must follow before any ask. *)
-let choose_a ?(fails = -1) s store =
+let choose_a ?(fails = -1) ?(named_all = true) s store =
   let t = s.wrow and w = s.wix in
   let nv = Array.length w.wvar and c = w.wcum and kv = t.kv and wt = w.wterm in
   let degree = t.degree in
@@ -2634,17 +2634,18 @@ let choose_a ?(fails = -1) s store =
               touch s j);
             if s.kp.(j) = min_int && s.kn.(j) = max_int then wv_remove s j)
         done;
-        Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
-            let ok = ref true in
-            for i = 0 to s.wvn - 1 do
-              let j = s.wvars.(i) in
-              let d = Store.get store (Var.of_int w.wvar.(j)) in
-              if
-                (s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j))
-                || (s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j))
-              then ok := false
-            done;
-            !ok));
+        if named_all then
+          Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
+              let ok = ref true in
+              for i = 0 to s.wvn - 1 do
+                let j = s.wvars.(i) in
+                let d = Store.get store (Var.of_int w.wvar.(j)) in
+                if
+                  (s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j))
+                  || (s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j))
+                then ok := false
+              done;
+              !ok));
       if !lost_max then (
         mx := 0;
         for i = 0 to s.wvn - 1 do
@@ -2689,13 +2690,14 @@ let choose_a ?(fails = -1) s store =
             s.kn.(j) <- max_int;
             touch s j)
         done;
-        Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
-            Array.for_all
-              (fun j ->
-                let d = Store.get store (Var.of_int w.wvar.(j)) in
-                (s.kp.(j) = min_int || d.Domain.hi >= s.kp.(j))
-                && (s.kn.(j) = max_int || d.Domain.lo < s.kn.(j)))
-              old);
+        if named_all then
+          Debug.check "D-0344: every requirement no failure named still holds" (fun () ->
+              Array.for_all
+                (fun j ->
+                  let d = Store.get store (Var.of_int w.wvar.(j)) in
+                  (s.kp.(j) = min_int || d.Domain.hi >= s.kp.(j))
+                  && (s.kn.(j) = max_int || d.Domain.lo < s.kn.(j)))
+                old);
         for i = 0 to Array.length old - 1 do
           let j = Array.unsafe_get old i in
           if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
@@ -3060,11 +3062,17 @@ let choose_whole s =
      about half the counted groups or fewer exists ([far]: the counted mass at least twice
      the degree plus the largest count), turns it to the group watch's (a), chosen over the
      current domains ([to_watch]); its counting records are dropped ([cgen]);
-   - a watched row's ask (a requirement failed): (a) is chosen again, every kept
-     requirement reread ([hybrid_fail]: inside a walk a requirement falsified by an older
-     entry is not named yet, so the named failures are not used), and the ask declines;
-     when (a) cannot be reached the row counts again from the store ([count_resync]) and
-     answers as a counting row. A run of a watched row that fails (a) counts after its pass
+   - a watched row's ask (a requirement failed): (a) is chosen again with that failure
+     named ([hybrid_fail]), the other kept requirements taken as they were, and the ask
+     declines when (a) holds; when (a) cannot be reached the row counts again from the
+     store ([count_resync]) and answers as a counting row. Inside a walk a requirement
+     falsified by an OLDER entry is not named yet, so a decline in the middle of a walk may
+     have counted it; but the walk visits that entry before it ends, its key fails, and
+     that ask drops it and chooses again (or counts): the row's last ask of the walk has
+     every requirement that failed in the walk named, so the state the walk ends on is
+     sound, and the engine runs the row if any ask said yes. (The debug check of [choose_a]
+     that every unnamed requirement holds is therefore not made here; BAGUETTE_DEBUG's
+     [check_declined] runs every declined row after the walk instead.) A run of a watched row that fails (a) counts after its pass
      instead of choosing (b).
    The ask changes the row's keys while the engine walks a slot: the engine brings the
    row's slots to them at the end of the walk or seed ([Propagator.keys_moved],
@@ -3760,16 +3768,19 @@ let count_fail s store j (d : Domain.t) since =
   if cdiag && yes then incr w_yes;
   yes
 
-(* THE HYBRID, a watched row's ask: its watch chosen again over the current domains, every
-   kept requirement reread ([choose_a] without named failures: inside a walk a requirement
-   falsified by an older entry is not named yet); declined when (a) holds, else the row
-   counts again from the store and answers as a counting row. *)
-let hybrid_fail s store =
+(* THE HYBRID, a watched row's ask on cell [c]: (a) chosen again with [c]'s failure named,
+   the other requirements as they were (the section above says why the walk ends sound);
+   declined when (a) holds, else the row counts again from the store and answers as a
+   counting row. *)
+let hybrid_fail s store c =
   incr hyb_asks;
   if cdiag then incr w_wasks;
   s.wnf <- 0;
+  report_fail s c;
+  let fails = s.wnf in
+  s.wnf <- 0;
   Propagator.keys_moved := true;
-  if choose_a s store then false
+  if choose_a ~fails ~named_all:false s store then false
   else (
     incr hyb_to_count;
     count_resync s store;
@@ -3996,7 +4007,7 @@ let watch_keys s =
         (fun store c d since ->
           if s.wcase = 4 then count_fail s store c d since
           else if s.wcase = 1 && !hybrid_on && Array.length s.cc > 0 then
-            hybrid_fail s store
+            hybrid_fail s store c
           else (
             if cdiag then incr w_wasks;
             report_fail s c;
