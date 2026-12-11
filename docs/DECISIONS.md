@@ -50250,3 +50250,114 @@ fataepyc-04.
 3. **The module maps** in CLAUDE.md and `docs/ARCHITECTURE.md` §1 still say "`off` by default (D-0241)" for
    `BAGUETTE_MINIMISE`; neither file is in this record's claim, so the change is filed under `## Cross-session
    requests`.
+
+## D-0350  [AUTONOME] M19-config-T24 continued: the single PB analysis's clause case run as the clause loop (`BAGUETTE_PB_CLAUSE=walk|walkrow`), and where the price of a conflict of `P` goes on a held-out sample; no campaign by the orchestrator's condition
+
+agent-pbcost4, 2026-12-11, branch `wave192-pbcost5` (from main `c498830d`, main `ae99548b` merged in: D-0349's
+`BAGUETTE_MINIMISE=rec` default). The orchestrator's three items from D-0348 section 7: the clause case of the single PB
+analysis as the clause loop's walk (sudoku p20 and pentominoes 07 at the loop's price), the counting asks answered by the
+engine (qr72), the gap on costas 16 and hrc beyond the GC; each change measured on D-0344's seven and on a held-out
+sample; a campaign only if the sample's price of a conflict falls by 10 % or more.
+
+### 1. Where measured
+
+Release builds of this branch: `d1` md5 `dd137623` (main `ae99548b`: `L` with `rec`, `P` as on D-0348's head), `d4`
+`5d44d113` (change F, `52b912e4` with its last two edits). Arms: `L` = no switch (the default, `rec` since D-0349), `P` =
+`BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause` (D-0348's campaign form), `W` and `R` = `P` with
+`BAGUETTE_PB_CLAUSE=walk` and `walkrow`. Instructions a conflict by `perf stat` at fixed node budgets
+(`BAGUETTE_NODE_LIMIT`), without proof, and with proof at a fifth of the budget; stdout, the `--stats` counters and the
+proof's md5 compared. D-0344's seven at its budgets on fataepyc-06; THE SAMPLE, 40 of the 400 held-out instances, on
+fataepyc-07: from campaign `pbcost4`'s runs without proof, the 274 held-out instances where `L` and `P` both ran 2 000
+conflicts or more and 20 s or more, in md5 order of the id, every sixth (35 families); each instance's budget the nodes
+`P` reached in 15 s at its campaign rate (`/scratch/arthur/pbcost5/sample.py`, `sample.lst`). Its statistic: the
+geometric mean over the instances with 50 conflicts or more in both arms of the ratio of instructions a conflict.
+Outputs in `/scratch/arthur/pbcost5/` (v1 to v4p the seven, from07/s1 to s4p the sample, prof4s and cg3 the profiles).
+
+**The baseline** (`d1`, main with `rec`): `P`/`L` on the sample 1.267 without proof (38 instances) and 0.996 with proof
+(32); on the seven (millions of instructions a conflict, `L` / `P`): pentominoes 07 75.72 / 84.41, sudoku p20 34.80 /
+43.00, H_qr72_bag_def 2.49 / 8.07, mapping mesh2x2 75.06 / 64.15, costas 16 7.22 / 27.86, solbat 15.65 / 26.16, hrc
+14.93 / 28.83 (geometric mean 1.736); with proof 1.049. Against D-0348's `c7`, `rec` moves `L`'s price a conflict
+little on the seven (sudoku 34.56 -> 34.80, pentominoes 79.99 -> 75.72; sudoku's clauses 247 literals before `rec`, 65
+after) and moves `P` too: `P` minimises the clauses of its fallback path (a conflict the PB analysis gives no row for),
+so its trajectory moved (hrc 1 703 -> 679 conflicts at 8 000 nodes).
+
+**What `P` does with `BAGUETTE_MINIMISE` today**: nothing on its learned rows. A row comes out of the PB analysis and is
+never minimised (`rowclause` hands a row that is a clause to clause.ml as it is); `Analysis.minimise_cut` acts on the
+1UIP walk's cut only, which `P` makes only on its fallback path (no row, a declined instance, no jump level).
+
+### 2. Change F: the clause case run as the clause loop (`52b912e4`; a switch, not `P`'s form)
+
+Under `BAGUETTE_PB_CLAUSE=walk` the CDCL loop first walks a conflict as the clause loop does (`Learn.at_conflict`: 1UIP,
+its minimisation, `rec` by default). When the conflict's propagator and every entry the walk resolves give the PB
+analysis no row richer than a clause (no row, a clause row, or a per-query row the instance answers with a clause), the
+analysis could only resolve clauses, and the conflict is learned as the loop learns it: its clause, its `rup`, its
+asserting level, without the PB analysis. The walk stops at the first entry whose row is richer
+(`Analysis.analyse`'s new optional `on_resolve` hook; a static row's answer is kept per instance, and a per-query
+instance that once answered a richer row is not asked again), and the conflict goes to the PB analysis as before; a row
+it gives that is a clause gives way to the 1UIP clause (`walk`, so every clause `P` learns is minimised as `L`'s) or is
+carried by clause.ml (`walkrow`). The default, `L` and `rowclause` are byte-identical: the differential lane 393 of
+393, the sample 40 of 40 for `L` and for `P`, `dune runtest --force` exit 0; the free model lane under `walk` with
+BAGUETTE_DEBUG=1 318 of 318 PASS, every proof verified.
+
+**Where everything is a clause, `P` is `L`.** sudoku p20: every conflict walked (4 477 of 4 477), 34.81 M a conflict
+against `L`'s 34.80, the same conflicts; pentominoes 07: 2 589 of 2 589, 75.74 against 75.72; on the sample
+rotating-workforce e-90-s-2 (2 906 of 2 906) 31.05 against 31.11 and openshop tai20-6 66.81 against 66.81. With proof
+the same instances cost `L`'s price, which on pentominoes is MORE than `P`'s (151.2 against `P`'s 145.3: one `pol` a row
+is cheaper to write than the loop's lines there).
+
+**Where conflicts mix, it costs more.** On the sample `W`/`P` is 1.067 without proof and 1.075 with; `R`/`P` 1.081 and
+1.041 (`W`/`L` 1.353 against `P`/`L` 1.267). The walk itself is cheap (the early stop and the answers kept changed
+nothing measurable: `d3` and `d4` gave the same numbers), so the loss is the clause loop's own price on the conflicts it
+takes: on instances where `L` costs more a conflict than `P` (java-routing trip_8_3 58.7 against 32.8, trip_6_2 31.4
+against 26.7, routing-flexible 0007 96.4 against 70.6) every conflict moved to the loop moves towards `L`'s price, and
+the trajectory moves with it (whirlpool d12 1.91 times `P`'s price under `walk`, 0.95 under `walkrow`). On the seven,
+`W` against `P`: mesh2x2 0.69, sudoku 0.81, pentominoes 0.90, qr72 0.99, costas 1.04, solbat 1.10, hrc 1.15.
+So the user's sentence holds where the conflicts are clauses, and the clause loop is not cheaper than the PB analysis
+everywhere: its walk and minimisation cost more than the PB analysis on some families. `P`'s form stays `rowclause`.
+
+### 3. Where `P`'s extra price goes on the sample, and on costas and hrc (profiles of `d4`, `P` and `L`)
+
+Flat profiles of the ten sample instances with the largest `P`/`L` (kidney-exchange 3_20 5.1, lot-sizing pigment15d
+2.9, on-call-rostering 4s-23d 2.9, ptv 2.8, tc-graph-color k9_39 2.2, neighbours 1.9, accap 1.8, stochastic-vrp 1.7,
+freepizza 1.6, stable-goods 1.5; `prof4s/cat.txt`) and call graphs of kidney, lot-sizing, costas 16 and hrc (`cg3`):
+
+- **The PB analysis** is 42 % of `P`'s instructions on kidney, 32 % on lot-sizing, 20 % on costas, 18 % on hrc. On
+  kidney and lot-sizing it is the LIST path for rows with a bits term (`--bits-above 0`, D-0201): `Ladder.instantiate`,
+  then `reduce_or_lift` over `Learned.t` lists (20 % and 13 % of the run), `Reduce.reduce_by` and the postcondition's
+  slack, every literal compared by name (`Lit.var_compare` 7 % and 4 % of the run's samples); that path allocates
+  586 000 words a conflict on kidney (`L` 123 000). On costas and hrc it is the integer loop: the reason's preparation
+  (`reduce_int` 3 to 4 %, `Irow.normalise` 2 to 2.5 %, `of_raw` 1 %) and the combination (2 to 3 %).
+- **The counting asks** (`Engine.kcollect` with `Pb.count_fail` under it, and `count_hook`): 14 % and 2.5 % on costas,
+  3.4 % and 0.7 % on hrc, 45 % of qr72 (D-0348 section 7), and on the sample 45 % of on-call-rostering 4s-23d's extra and
+  17 % of tc-graph-color's; on the other eight under 10 %. On qr72 every cell is one term: 24.2 M asks at 5 000 nodes,
+  15.2 M on negative sides and 9.0 M on positive sides, not one step of the cut search, so each ask is the straight path
+  (the engine's key, a closure call, the count, the log, a bucket) and its undo, about 200 instructions in all.
+- **Propagation**: on costas `Alldiff.propagate` 11.8 % and the learned rows' runs (their quiet checks
+  `grouped_quiet`, 2.3 %); on hrc the model's propagators (`Reif` 12 %, `Linear` 11 %), as under `L`. On ptv the model
+  costs three times `L`'s a conflict (1 455 against 450 M): fewer conflicts, as much propagation between them.
+
+### 4. Items 2 and 3: not changed in this record, and why
+
+The counting asks answered by the engine itself is a redesign of D-0346's counter: the engine would hold each counting
+row's slack, cuts and counts and one undo log for every row, instead of a closure per ask, a log per row and buckets of
+rows. Its lifetime problem decides the design and was not solved here: a log shared by every row names rows by an index,
+and a row the retention evicts must leave that table or every evicted row's state stays reachable. Its gain is bounded by
+section 3: about 45 % of qr72's instructions and under 10 % on eight of the ten sample instances profiled, so it would
+not move the sample's price by 10 % alone. The largest share on the sample is the PB analysis's list path for bits rows,
+which the integer loop does not take; carrying a bits row onto the integer loop after its instantiation is the change
+that would move kidney and lot-sizing.
+
+### 5. Decision
+
+No campaign: the sample's price of a conflict did not fall (the orchestrator's condition is a 10 % fall from `P`'s
+1.267; the only change is a switch, and under it the price rose to 1.353). No default changes; `BAGUETTE_PB_CLAUSE=walk`
+and `walkrow` are switches under `BAGUETTE_PB_ONLY`.
+
+### 6. What is left
+
+1. The bits rows on the integer loop (section 3: kidney, lot-sizing).
+2. The counting asks in the engine, with the evicted rows' lifetime solved (section 4).
+3. The clause case where the loop is cheaper only: a conflict-level choice between the walk and the PB analysis by the
+   price each has shown on the instance, rather than by the shape of the reasons.
+4. A next pure-speed change is measured on this sample beside the seven (`sample.lst`; the seven gave 1.736 where the
+   sample gives 1.267).
