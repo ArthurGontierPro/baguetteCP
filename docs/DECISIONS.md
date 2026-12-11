@@ -50443,6 +50443,12 @@ byte-identical (diff lane 393 of 393), the free model lane under `Q` with BAGUET
 --force` exit 0. The orchestrator's condition for a campaign (the loss class that explains most of the net loss on the
 lost instances removed) is met: on those instances the net loss is gone in both modes.
 
+**At fixed budgets** (binary `e1`, the same code; D-0350's sample and D-0344's seven): `Q`/`L` a conflict 1.094 on the
+sample without proof (`P` 1.267: `Q`/`P` 0.864, the 10 % of the orchestrator's other condition) and 0.996 with proof (as
+`P`); on the seven `Q`/`L` 1.192 without proof (`P` 1.736; costas 16 9.71 against `P`'s 27.86 M a conflict, qr72 4.97
+against 8.07, hrc 20.25 against 28.83, mesh2x2 48.45 against 64.15, solbat 19.18 against 26.16, pentominoes 73.33 against
+84.41, sudoku 42.62 against 43.01) and 1.120 with proof (`P` 1.049).
+
 ### 5. The campaign and its rule, written before the runs
 
 **Campaign `pbcost6`.** Binary `e2`, the release build of `b1738676` (md5 `717cf1df`). The 423 instances of D-0348's
