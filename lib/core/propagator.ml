@@ -176,19 +176,31 @@ let rests : watch = -1
    alone ([Engine.sync_keyed]). [wc_cell] is the cell of each slot of [inst_watch_set]'s
    array, read by the tests only since D-0344.
 
-   [wc_fail c] (D-0344) tells the instance that its key failed on cell [c] (an ask answered
-   yes), and [wc_full ()] that it will run without its failures all named (a run the
-   engine makes without an ask: the newborn rule, a seed of every slot), so that a run
-   reads only the named cells when every failure since its last run was named. *)
+   [wc_fail store c d since] (D-0344) tells the instance that its key failed on cell [c] (an
+   ask answered yes), [d] being the domain of the cell's variable and [since] the trail
+   length at the start of the walk asking, and [wc_full ()] that it will run
+   without its failures all named (a run the engine makes without an ask: the newborn rule, a
+   seed of every slot), so that a run reads only the named cells when every failure since its
+   last run was named. [wc_fail]'s answer is whether the instance wants the run after all
+   (D-0346): a group watch always does, so its asks are the advisor's; a learned row that
+   COUNTS (lib/core/prop/pb.ml, "COUNTING PROPAGATION") lowers its counter by the mass the
+   failure falsified and wants the run only when the counter says a run may prune. A
+   [false] is a decline in every sense of I-P7: the engine counts it as [advised] and checks
+   it under BAGUETTE_DEBUG as it checks an advisor's. *)
 type watch_cells = {
   wc_cell : int array;
   wc_hi : int array;
   wc_lo : int array;
   wc_var : int array;
   wc_take : (int -> unit) -> unit;
-  wc_fail : int -> unit;
+  wc_fail : Store.t -> int -> Domain.t -> int -> bool;
   wc_full : unit -> unit;
 }
+
+(* Called by [Engine.propagate] at the start of every call, before its seed asks anything
+   (D-0346): lib/core/prop/pb.ml's counting rows undo there what the backtracks since the last
+   call popped ("COUNTING PROPAGATION", "THE UNDO"). A no-op unless BAGUETTE_PB_WAKE=count. *)
+let before_propagate : (Store.t -> unit) ref = ref (fun _ -> ())
 
 (* The engine holds a heterogeneous collection of propagators, so it needs them erased to
    a common type. Packing at registration time keeps [propagate] a plain closure call on

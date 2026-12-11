@@ -2107,6 +2107,12 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    the level's first mover), the others count in the slack; mirrored for a negative one.
    It gives the criterion's two numbers (as [scan] in [analyse_core]) and the pivot entry.
 
+   THE WORKING ROW IS DENSE (D-0346): [Drow], the row indexed by variable, each variable's
+   pieces changed in place by the step's move and combination and its part of the scan
+   cached, so a step costs the variables it touches and the scan a pass over cached
+   numbers; the same row as on segments ("THE DENSE WORKING ROW" below), segments taken
+   up again when the dense row cannot keep a literal or a [Checked] operation overflows.
+
    TERMINATION. After a step no rung of the row is falsified by [e] on that side but a
    decision's own bound, which is not resolvable, and the rows a resolution adds are
    falsified before [e]. So the pivot entries' positions strictly decrease (one step per
@@ -2364,6 +2370,611 @@ end
 (* A candidate pivot entry: its position, and the variable and polarity of the row's rungs
    it falsified. *)
 type icand = { i_at : int; i_name : string; i_x : int; i_pos : bool }
+
+(* ---------------------------------------------------------------------------
+   THE DENSE WORKING ROW (D-0346), BAGUETTE_PB_DENSE (on unless [off]).
+
+   [analyse_int]'s working row was an immutable [Learned.Irow.t]: every step copied it
+   (the move's cut, the combination's merge, as blocks since D-0344) and the scan walked
+   every segment of it at every step, reading each variable's bounds and movers. On sudoku
+   p20 the analysis cost about 10 M instructions a conflict against the clause walk's 4.5 M
+   (D-0344 section 7 item 2), for rows that are clauses, where a resolution step should cost
+   what the reason costs. This is RoundingSat's ConstrExp for a row over order literals: the
+   row INDEXED BY VARIABLE, each variable's rungs a short array of maximal PIECES of signed
+   coefficients ([a, b) thresholds (a, b], [s > 0] the positive literal at [s], [s < 0] the
+   negative one at [-s]), so a step touches only the variables of the reason and of the
+   move; each variable's part of the scan (its non-falsified mass, its mass falsified at the
+   conflict level, its largest coefficient, its ladder group mass, its candidate pivot) is
+   CACHED and recomputed only for the variables a step touched, the row's totals kept by
+   difference; the stop then reads the totals and one pass over the variables' cached
+   numbers for the largest and the latest candidate. The records, their piece arrays and
+   the scratch are kept from one analysis to the next ([vtab], stamped by [gen]), so a step
+   allocates nothing but the pieces of its derivation.
+
+   THE SAME ROW. Every operation is [Learned.Irow]'s on one variable: the move is [Irow.cut]
+   on the moved variable's pieces then the sweep of [Irow.combine] with the one piece at
+   [onto]; the combination is that sweep, variable by variable of the reason, the netting
+   of the two polarities piece by piece and the degree's [dropped] as there; a variable
+   absent from the reason is untouched, as the merge copies it. Pieces stay maximal (the
+   push merges adjacent equal ones), so the row read back ([to_irow]: the variables sorted
+   by name, as [Irow]'s I1 orders them, each one's pieces as segments) is [Irow]'s normal
+   form, and the row stated is the one the segment loop stated: the same rows, the same
+   proof, the same search. Each [Checked] product and sum is the one [Irow] makes (the same
+   pieces, the same addends, sums of non-negative masses overflowing exactly when their
+   totals do); on any [Checked.Overflow] the dense row is read back and the step is made
+   again on segments, which raises [Irow]'s own overflow with [Irow]'s message, or not. An
+   operation computes everything into scratch before it changes the row, so an overflow
+   leaves the row as it was. A row with a literal that is not an order literal over a
+   variable of the store (an atom, a name without an index) is worked on segments from that
+   point on. BAGUETTE_DEBUG compares every dense operation and every scan with the segment
+   one on the row read back; BAGUETTE_PB_DENSE=off works on segments throughout. *)
+let dense_setting =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_DENSE" with
+    | Some ("off" | "0") -> false
+    | _ -> true)
+
+module Drow = struct
+  module I = Learned.Irow
+
+  exception Bail
+
+  type v = {
+    mutable vname : string;
+    vx : int;
+    mutable pa : int array;
+    mutable pb : int array;
+    mutable ps : int array;
+    mutable pn : int;
+    mutable vlen : int;  (** its expanded terms *)
+    mutable vfree : int;  (** coefficient times rungs not falsified now *)
+    mutable vsum : int;
+        (** [vfree] plus coefficient times rungs falsified at the level *)
+    mutable vlarge : int;  (** the largest coefficient of a piece counted in [vsum] *)
+    mutable vg : int;
+        (** the larger of its two ladder groups' masses unassigned before *)
+    mutable vcand : int;  (** its candidate pivot's position, [-1] for none *)
+    mutable vcpos : bool;  (** that candidate's polarity *)
+    mutable vdirty : bool;  (** the five above need computing again *)
+    mutable vstamp : int;  (** the analysis it belongs to *)
+  }
+
+  let gen = ref 0
+  let vtab : v option array ref = ref [||]
+  let vs : v array ref = ref [||]
+  let n = ref 0
+  let degree = ref 0
+  let len = ref 0
+  let nseg = ref 0
+  let free = ref 0
+  let sum = ref 0
+
+  (* the scratch the operations compute into before they change the row *)
+  let sa = ref (Array.make 64 0)
+  let sb = ref (Array.make 64 0)
+  let ss = ref (Array.make 64 0)
+  let sn = ref 0
+  let ta = ref (Array.make 64 0)
+  let tb = ref (Array.make 64 0)
+  let tt = ref (Array.make 64 0)
+  let tn = ref 0
+  let qa = ref (Array.make 64 0)
+  let qb = ref (Array.make 64 0)
+  let qs = ref (Array.make 64 0)
+  let qn = ref 0
+
+  (* [add]'s staging: each touched variable's new pieces, one after the other *)
+  let ga = ref (Array.make 64 0)
+  let gb = ref (Array.make 64 0)
+  let gs = ref (Array.make 64 0)
+  let gx = ref (Array.make 16 0)
+  let goff = ref (Array.make 16 0)
+  let gcnt = ref (Array.make 16 0)
+  let gname = ref (Array.make 16 "")
+
+  let start () =
+    incr gen;
+    n := 0;
+    degree := 0;
+    len := 0;
+    nseg := 0;
+    free := 0;
+    sum := 0
+
+  let grow3 (a : int array ref) (b : int array ref) (c : int array ref) k =
+    if k >= Array.length !a then (
+      let m = Int.max (k + 1) (2 * Array.length !a) in
+      let g r =
+        let x = Array.make m 0 in
+        Array.blit !r 0 x 0 (Array.length !r);
+        r := x
+      in
+      g a;
+      g b;
+      g c)
+
+  (* [Irow.push] on the scratch [sa sb ss]: a piece appended, merged into the last one when
+     they meet with one signed coefficient. *)
+  let spush a b s =
+    if a < b && s <> 0 then
+      let k = !sn in
+      if k > 0 && Array.unsafe_get !sb (k - 1) = a && Array.unsafe_get !ss (k - 1) = s
+      then Array.unsafe_set !sb (k - 1) b
+      else (
+        grow3 sa sb ss k;
+        Array.unsafe_set !sa k a;
+        Array.unsafe_set !sb k b;
+        Array.unsafe_set !ss k s;
+        sn := k + 1)
+
+  (* The variable [x] of the row, made with no piece when it is not in it yet. *)
+  let get x name =
+    if x >= Array.length !vtab then (
+      let m = Int.max (x + 1) (2 * Array.length !vtab) in
+      let t = Array.make m None in
+      Array.blit !vtab 0 t 0 (Array.length !vtab);
+      vtab := t);
+    let v =
+      match Array.unsafe_get !vtab x with
+      | Some v -> v
+      | None ->
+          let v =
+            {
+              vname = name;
+              vx = x;
+              pa = Array.make 4 0;
+              pb = Array.make 4 0;
+              ps = Array.make 4 0;
+              pn = 0;
+              vlen = 0;
+              vfree = 0;
+              vsum = 0;
+              vlarge = 0;
+              vg = 0;
+              vcand = -1;
+              vcpos = true;
+              vdirty = true;
+              vstamp = -1;
+            }
+          in
+          !vtab.(x) <- Some v;
+          v
+    in
+    if v.vstamp <> !gen then (
+      v.vstamp <- !gen;
+      v.vname <- name;
+      v.pn <- 0;
+      v.vlen <- 0;
+      v.vfree <- 0;
+      v.vsum <- 0;
+      v.vlarge <- 0;
+      v.vg <- 0;
+      v.vcand <- -1;
+      v.vdirty <- true;
+      if !n >= Array.length !vs then (
+        let a = Array.make (Int.max 16 (2 * !n)) v in
+        Array.blit !vs 0 a 0 !n;
+        vs := a);
+      !vs.(!n) <- v;
+      incr n);
+    v
+
+  let find x =
+    if x >= 0 && x < Array.length !vtab then
+      match Array.unsafe_get !vtab x with
+      | Some v when v.vstamp = !gen && v.pn > 0 -> Some v
+      | _ -> None
+    else None
+
+  (* The variable's pieces replaced by [k] pieces of [a b s] from [off]; the row's length
+     and its totals follow. *)
+  let commit_from v (a : int array) (b : int array) (s : int array) off k =
+    if k > Array.length v.pa then (
+      let m = Int.max k (2 * Array.length v.pa) in
+      v.pa <- Array.make m 0;
+      v.pb <- Array.make m 0;
+      v.ps <- Array.make m 0);
+    Array.blit a off v.pa 0 k;
+    Array.blit b off v.pb 0 k;
+    Array.blit s off v.ps 0 k;
+    let l = ref 0 in
+    for i = 0 to k - 1 do
+      l := !l + (Array.unsafe_get v.pb i - Array.unsafe_get v.pa i)
+    done;
+    len := !len - v.vlen + !l;
+    nseg := !nseg - v.pn + k;
+    v.vlen <- !l;
+    v.pn <- k;
+    free := !free - v.vfree;
+    sum := !sum - v.vsum;
+    v.vfree <- 0;
+    v.vsum <- 0;
+    v.vlarge <- 0;
+    v.vg <- 0;
+    v.vcand <- -1;
+    v.vdirty <- true
+
+  let commit v = commit_from v !sa !sb !ss 0 !sn
+
+  (* [Irow.sweep] of the variable's pieces [p] (multiplier 1) with the signed pieces
+     [ta tb tt] (one variable, sorted, disjoint), each elementary piece netted as
+     [Irow.combine] nets it, into the scratch; returns what the netting takes out of the
+     degree, [Checked] as there. *)
+  let sweep_into (pa : int array) (pb : int array) (ps : int array) pn =
+    sn := 0;
+    let dropped = ref 0 in
+    let f lo hi sx sy =
+      let pm = Checked.add (Int.max sx 0) (Int.max sy 0)
+      and nm = Checked.add (Int.max (-sx) 0) (Int.max (-sy) 0) in
+      let m = Int.min pm nm in
+      if m > 0 then dropped := Checked.add !dropped (Checked.mul m (hi - lo));
+      spush lo hi (pm - nm)
+    in
+    let ya = !ta and yb = !tb and yt = !tt and yn = !tn in
+    (* the two lists, each with its current piece's start (a piece is cut as the sweep
+       passes into it) *)
+    let i = ref 0 and j = ref 0 in
+    let xa = ref (if pn > 0 then pa.(0) else 0)
+    and ja = ref (if yn > 0 then ya.(0) else 0) in
+    while !i < pn || !j < yn do
+      if !j >= yn then (
+        f !xa pb.(!i) ps.(!i) 0;
+        incr i;
+        if !i < pn then xa := pa.(!i))
+      else if !i >= pn then (
+        f !ja yb.(!j) 0 yt.(!j);
+        incr j;
+        if !j < yn then ja := ya.(!j))
+      else
+        let xb = pb.(!i) and ybj = yb.(!j) in
+        if xb <= !ja then (
+          f !xa xb ps.(!i) 0;
+          incr i;
+          if !i < pn then xa := pa.(!i))
+        else if ybj <= !xa then (
+          f !ja ybj 0 yt.(!j);
+          incr j;
+          if !j < yn then ja := ya.(!j))
+        else if !xa < !ja then (
+          f !xa !ja ps.(!i) 0;
+          xa := !ja)
+        else if !ja < !xa then (
+          f !ja !xa 0 yt.(!j);
+          ja := !xa)
+        else
+          let e = Int.min xb ybj in
+          f !xa e ps.(!i) yt.(!j);
+          if xb > e then xa := e
+          else (
+            incr i;
+            if !i < pn then xa := pa.(!i));
+          if ybj > e then ja := e
+          else (
+            incr j;
+            if !j < yn then ja := ya.(!j))
+    done;
+    !dropped
+
+  let tpush a b s =
+    let k = !tn in
+    grow3 ta tb tt k;
+    Array.unsafe_set !ta k a;
+    Array.unsafe_set !tb k b;
+    Array.unsafe_set !tt k s;
+    tn := k + 1
+
+  (* The row from a segment row ([Bail] when it has a literal the dense row does not
+     keep). *)
+  let of_irow (w : I.t) =
+    if w.I.atoms <> [] || Array.exists (fun (s : I.seg) -> s.I.x < 0) w.I.segs then
+      raise Bail;
+    start ();
+    let segs = w.I.segs in
+    let m = Array.length segs in
+    let i = ref 0 in
+    while !i < m do
+      let j = I.run_end w ~from:!i in
+      let s0 = segs.(!i) in
+      sn := 0;
+      for k = !i to j - 1 do
+        let s = segs.(k) in
+        spush s.I.a s.I.b (if s.I.pos then s.I.c else -s.I.c)
+      done;
+      commit (get s0.I.x s0.I.name);
+      i := j
+    done;
+    degree := w.I.degree
+
+  (* The row read back as segments: [Irow]'s normal form. *)
+  let to_irow () : I.t =
+    let live = ref [] in
+    for k = !n - 1 downto 0 do
+      let v = !vs.(k) in
+      if v.pn > 0 then live := v :: !live
+    done;
+    let sorted =
+      List.stable_sort (fun (u : v) (w : v) -> I.name_compare u.vname w.vname) !live
+    in
+    let total = List.fold_left (fun t (v : v) -> t + v.pn) 0 sorted in
+    let out = Array.make total I.dummy in
+    let p = ref 0 in
+    List.iter
+      (fun (v : v) ->
+        for k = 0 to v.pn - 1 do
+          let s = v.ps.(k) in
+          out.(!p) <-
+            {
+              I.name = v.vname;
+              x = v.vx;
+              pos = s > 0;
+              a = v.pa.(k);
+              b = v.pb.(k);
+              c = (if s > 0 then s else -s);
+            };
+          incr p
+        done)
+      sorted;
+    { I.segs = out; atoms = []; degree = !degree }
+
+  let length () = !len
+
+  (* [Irow.coeff] *)
+  let coeff ~x ~pos k =
+    match find x with
+    | None -> 0
+    | Some v ->
+        let r = ref 0 in
+        for i = 0 to v.pn - 1 do
+          let s = v.ps.(i) in
+          if s > 0 = pos && v.pa.(i) < k && k <= v.pb.(i) then
+            r := if s > 0 then s else -s
+        done;
+        !r
+
+  (* [Irow.combine row 1 q cb]. [Bail] before any change when [q] has a literal the dense
+     row does not keep; every [Checked] operation before any change too. *)
+  let add (q : I.t) cb =
+    if q.I.atoms <> [] || Array.exists (fun (s : I.seg) -> s.I.x < 0) q.I.segs then
+      raise Bail;
+    let segs = q.I.segs in
+    let m = Array.length segs in
+    (* phase 1: every touched variable's new pieces, staged one after the other *)
+    let dropped = ref 0 and gtot = ref 0 and nv = ref 0 in
+    let i = ref 0 in
+    while !i < m do
+      let j = I.run_end q ~from:!i in
+      let s0 = segs.(!i) in
+      tn := 0;
+      for k = !i to j - 1 do
+        let s = segs.(k) in
+        let c = Checked.mul cb s.I.c in
+        tpush s.I.a s.I.b (if s.I.pos then c else -c)
+      done;
+      let d =
+        match find s0.I.x with
+        | Some v -> sweep_into v.pa v.pb v.ps v.pn
+        | None -> sweep_into [||] [||] [||] 0
+      in
+      dropped := Checked.add !dropped d;
+      let k = !sn and off = !gtot in
+      grow3 ga gb gs (off + k);
+      Array.blit !sa 0 !ga off k;
+      Array.blit !sb 0 !gb off k;
+      Array.blit !ss 0 !gs off k;
+      gtot := off + k;
+      let e = !nv in
+      grow3 gx goff gcnt e;
+      if e >= Array.length !gname then (
+        let t = Array.make (2 * (e + 1)) "" in
+        Array.blit !gname 0 t 0 (Array.length !gname);
+        gname := t);
+      !gx.(e) <- s0.I.x;
+      !goff.(e) <- off;
+      !gcnt.(e) <- k;
+      !gname.(e) <- s0.I.name;
+      nv := e + 1;
+      i := j
+    done;
+    let deg =
+      Checked.add
+        (Checked.sub
+           (Checked.add (Checked.mul 1 !degree) (Checked.mul cb q.I.degree))
+           !dropped)
+        0
+    in
+    (* phase 2 *)
+    for e = 0 to !nv - 1 do
+      commit_from (get !gx.(e) !gname.(e)) !ga !gb !gs !goff.(e) !gcnt.(e)
+    done;
+    degree := deg
+
+  (* [Irow.move]: the pieces moved and their mass, the row changed only when the mass is
+     not 0, every [Checked] operation before any change. *)
+  let qpush a b s =
+    if a < b && s <> 0 then
+      let k = !qn in
+      if k > 0 && Array.unsafe_get !qb (k - 1) = a && Array.unsafe_get !qs (k - 1) = s
+      then Array.unsafe_set !qb (k - 1) b
+      else (
+        grow3 qa qb qs k;
+        Array.unsafe_set !qa k a;
+        Array.unsafe_set !qb k b;
+        Array.unsafe_set !qs k s;
+        qn := k + 1)
+
+  let move ~x ~name:_ ~pos ~lo ~hi ~onto =
+    match find x with
+    | None -> ([], 0)
+    | Some v ->
+        (* [Irow.cut]: the rest into [qa qb qs], pushed as [Irow.push] pushes it *)
+        qn := 0;
+        let cut = ref [] and mass = ref 0 in
+        for k = 0 to v.pn - 1 do
+          let a = v.pa.(k) and b = v.pb.(k) and s = v.ps.(k) in
+          if s > 0 <> pos || b <= lo || hi <= a then qpush a b s
+          else
+            let a' = Int.max a lo and b' = Int.min b hi in
+            let c = if s > 0 then s else -s in
+            qpush a a' s;
+            cut := (a', b', c) :: !cut;
+            mass := Checked.add !mass (Checked.mul c (b' - a'));
+            qpush b' b s
+        done;
+        if !mass = 0 then ([], 0)
+        else (
+          tn := 0;
+          tpush (onto - 1) onto (if pos then !mass else - !mass);
+          let dropped = sweep_into !qa !qb !qs !qn in
+          let deg =
+            Checked.add
+              (Checked.sub
+                 (Checked.add (Checked.mul 1 !degree) (Checked.mul 1 0))
+                 dropped)
+              0
+          in
+          commit v;
+          degree := deg;
+          (List.rev !cut, !mass))
+
+  (* One variable's part of [analyse_int]'s scan, the segment scan's loop body on its
+     pieces in threshold order ([refresh] is that body; [scan] below sums and compares). *)
+  let refresh store ~q_cl ~ladder_on v =
+    let x = v.vx in
+    Vread.fill store ~q:q_cl x;
+    let lo = Array.unsafe_get !Vread.lo x and hi = Array.unsafe_get !Vread.hi x in
+    let up_movers = Array.unsafe_get !Vread.up x
+    and lo_movers = Array.unsafe_get !Vread.dn x in
+    let lb = if not ladder_on then 0 else Array.unsafe_get !Vread.lb x
+    and hb = if not ladder_on then 0 else Array.unsafe_get !Vread.hb x in
+    let free = ref 0
+    and sum = ref 0
+    and large = ref 0
+    and gpos = ref 0
+    and gneg = ref 0 in
+    let cand = ref (-1) and cpos = ref true in
+    let count u w = if w > u then w - u else 0 in
+    for k = 0 to v.pn - 1 do
+      Baguette_proof.Deadline.poll 1;
+      let sg = Array.unsafe_get v.ps k in
+      let pos = sg > 0 and c = if sg > 0 then sg else -sg in
+      let a = Array.unsafe_get v.pa k and b = Array.unsafe_get v.pb k in
+      let nf, ncl, cnd =
+        if pos then
+          let nf = count a (Int.min b hi) in
+          match up_movers with
+          | [] -> (nf, 0, -1)
+          | mv ->
+              let h_before = Array.unsafe_get !Vread.hb x in
+              let ncl = count (Int.max a hi) (Int.min b h_before) in
+              let cnd =
+                if ncl = 0 then -1
+                else
+                  let rec first = function
+                    | [] -> -1
+                    | (p, (e : Store.entry)) :: rest ->
+                        let nh = Domain.hi e.Store.now and oh = Domain.hi e.Store.old in
+                        let u = Int.max a nh and w = Int.min b oh in
+                        if
+                          u < w
+                          && ((not (Reason.is_empty e.Store.reason))
+                             || Int.max u (nh + 1) < w)
+                        then p
+                        else first rest
+                  in
+                  first mv
+              in
+              (nf, ncl, cnd)
+        else
+          let nf = count (Int.max a lo) b in
+          match lo_movers with
+          | [] -> (nf, 0, -1)
+          | mv ->
+              let l_before = Array.unsafe_get !Vread.lb x in
+              let ncl = count (Int.max a l_before) (Int.min b lo) in
+              let cnd =
+                if ncl = 0 then -1
+                else
+                  let rec first = function
+                    | [] -> -1
+                    | (p, (e : Store.entry)) :: rest ->
+                        let nl = Domain.lo e.Store.now and ol = Domain.lo e.Store.old in
+                        let u = Int.max a ol and w = Int.min b nl in
+                        if
+                          u < w
+                          && ((not (Reason.is_empty e.Store.reason))
+                             || u < Int.min w (nl - 1))
+                        then p
+                        else first rest
+                  in
+                  first mv
+              in
+              (nf, ncl, cnd)
+      in
+      if nf > 0 then (
+        let m = Checked.mul c nf in
+        free := Checked.add !free m;
+        sum := Checked.add !sum m;
+        if c > !large then large := c);
+      if ncl > 0 then (
+        sum := Checked.add !sum (Checked.mul c ncl);
+        if c > !large then large := c);
+      (if ladder_on then
+         let u = count (Int.max a lb) (Int.min b hb) in
+         if u > 0 then
+           if pos then gpos := Checked.add !gpos (Checked.mul c u)
+           else gneg := Checked.add !gneg (Checked.mul c u));
+      if cnd > !cand then (
+        cand := cnd;
+        cpos := pos)
+    done;
+    v.vfree <- !free;
+    v.vsum <- !sum;
+    v.vlarge <- !large;
+    v.vg <- Int.max !gpos !gneg;
+    v.vcand <- !cand;
+    v.vcpos <- !cpos;
+    v.vdirty <- false
+
+  (* [analyse_int]'s scan of the segment row, from the cached parts: the variables a step
+     touched computed again, the totals by difference, the largest and the latest
+     candidate by one pass over the variables' cached numbers. Same answers, same
+     [Give_up Not_conflicting]. *)
+  let scan store ~q_cl ~steps =
+    let ladder_on = !ladder_stop_setting in
+    let large = ref 0 and g = ref 0 and best = ref (-1) and bv = ref 0 in
+    for k = 0 to !n - 1 do
+      let v = Array.unsafe_get !vs k in
+      if v.pn > 0 then (
+        if v.vdirty then (
+          refresh store ~q_cl ~ladder_on v;
+          free := Checked.add !free v.vfree;
+          sum := Checked.add !sum v.vsum);
+        if v.vlarge > !large then large := v.vlarge;
+        if v.vg > !g then g := v.vg;
+        if v.vcand > !best then (
+          best := v.vcand;
+          bv := k))
+    done;
+    if not (Checked.sub !free !degree < 0) then raise (Give_up Not_conflicting);
+    let b =
+      if !best < 0 then None
+      else
+        let v = !vs.(!bv) in
+        Some { i_at = !best; i_name = v.vname; i_x = v.vx; i_pos = v.vcpos }
+    in
+    ( b,
+      (if steps >= 1 then !sum else 0),
+      (if steps >= 1 then !large else 0),
+      if steps >= 1 && ladder_on then !g else 0 )
+
+  let nsegs () = !nseg
+end
+
+(* The working row of [analyse_int]: the dense row ([Drow], its state module-wide, one
+   analysis at a time) or segments. *)
+type wrow = Wd | Wi of Learned.Irow.t
+
+let wirow = function Wd -> Drow.to_irow () | Wi r -> r
 
 (* The reduction of a reason over segments ([Reduce.round_to_one] or [Reduce.division],
    [keep] saying which), under the bounds just before [q]. The rungs of a segment split
@@ -2945,10 +3556,76 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
       pd.Counters.pd_terms <- pd.Counters.pd_terms + m);
     (!best, !sum, !largest, !glargest)
   in
+  (* The working row's operations (D-0346): the dense row's, or [Irow]'s on segments, the
+     dense row read back and the operation made on segments when it cannot ("THE DENSE
+     WORKING ROW"). Under BAGUETTE_DEBUG each dense one is compared with the segment one. *)
+  let wlen = function Wd -> Drow.length () | Wi r -> I.length r in
+  let same_best (a : icand option) (b : icand option) =
+    match (a, b) with
+    | None, None -> true
+    | Some a, Some b ->
+        a.i_at = b.i_at && a.i_x = b.i_x && a.i_pos = b.i_pos
+        && String.equal a.i_name b.i_name
+    | _ -> false
+  in
+  let wscan w ~steps =
+    match w with
+    | Wi r -> (w, scan r ~steps)
+    | Wd -> (
+        match Drow.scan store ~q_cl ~steps with
+        | (best, sum, largest, glargest) as res ->
+            if diag_on then (
+              let m = Drow.nsegs () in
+              work := !work + m;
+              pd.Counters.pd_terms <- pd.Counters.pd_terms + m);
+            Debug.check "D-0346: the dense scan is the segment scan" (fun () ->
+                let b', s', l', g' = scan (Drow.to_irow ()) ~steps in
+                same_best best b' && sum = s' && largest = l' && glargest = g');
+            (Wd, res)
+        | exception Checked.Overflow _ ->
+            let r = Drow.to_irow () in
+            (Wi r, scan r ~steps))
+  in
+  let wmove w ~name ~x ~pos ~lo ~hi ~onto =
+    match w with
+    | Wi r ->
+        let r', pieces, mass = I.move r ~name ~x ~pos ~lo ~hi ~onto in
+        (Wi r', pieces, mass)
+    | Wd -> (
+        let before = if Debug.enabled then Some (Drow.to_irow ()) else None in
+        match Drow.move ~x ~name ~pos ~lo ~hi ~onto with
+        | pieces, mass ->
+            Debug.check "D-0346: the dense move is Irow.move" (fun () ->
+                let r', p', m' = I.move (Option.get before) ~name ~x ~pos ~lo ~hi ~onto in
+                Learned.equal (I.expand (Drow.to_irow ())) (I.expand r')
+                && pieces = p' && mass = m');
+            (Wd, pieces, mass)
+        | exception Checked.Overflow _ ->
+            let r', pieces, mass = I.move (Drow.to_irow ()) ~name ~x ~pos ~lo ~hi ~onto in
+            (Wi r', pieces, mass))
+  in
+  let wcoeff w ~name ~x ~pos k =
+    match w with Wd -> Drow.coeff ~x ~pos k | Wi r -> I.coeff r ~name ~x ~pos k
+  in
+  let wcombine w (reduced : I.t) a =
+    match w with
+    | Wi r -> Wi (I.combine r 1 reduced a)
+    | Wd -> (
+        let before = if Debug.enabled then Some (Drow.to_irow ()) else None in
+        match Drow.add reduced a with
+        | () ->
+            Debug.check "D-0346: the dense combination is Irow.combine" (fun () ->
+                Learned.equal
+                  (I.expand (Drow.to_irow ()))
+                  (I.expand (I.combine (Option.get before) 1 reduced a)));
+            Wd
+        | exception (Drow.Bail | Checked.Overflow _) ->
+            Wi (I.combine (Drow.to_irow ()) 1 reduced a))
+  in
   (* ----------------------------------------------------------------- a step *)
   (* What a step adds to the derivation, kept as closures until the row is stated: the
      summands after [term 1 (the row so far)], and the premises. *)
-  let step (w : I.t) (cd : icand) =
+  let step (w : wrow) (cd : icand) =
     let e = Store.trail_entry store cd.i_at in
     let name = cd.i_name and x = cd.i_x and pos = cd.i_pos in
     let onto, lo, hi =
@@ -2960,8 +3637,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         (l, Domain.lo e.Store.old, l - 1)
     in
     (* 1. the move *)
+    let wb = if Debug.enabled then wirow w else I.empty in
     let w1, pieces, _mass =
-      timed ph_combine (fun () -> I.move w ~name ~x ~pos ~lo ~hi ~onto)
+      timed ph_combine (fun () -> wmove w ~name ~x ~pos ~lo ~hi ~onto)
     in
     let move_summands, move_premises =
       match pieces with
@@ -2970,8 +3648,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
           match ladder_chain ~ladder_id ~name ~pos ~onto pieces with
           | Some rows ->
               Debug.check "D-0337: the move equals the sum of its ladder rows" (fun () ->
-                  Learned.equal (I.expand w1)
-                    (Learned.add_multiples (I.expand w)
+                  Learned.equal
+                    (I.expand (wirow w1))
+                    (Learned.add_multiples (I.expand wb)
                        (List.map
                           (fun (v, m, _) -> (m, Ladder.ladder_row ~name v))
                           (rows ()))));
@@ -3007,7 +3686,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     in
     (* 2. the resolution of [onto] *)
     let lit_onto = { Lit.v = Lit.Ge (name, onto); positive = pos } in
-    let a = I.coeff w1 ~name ~x ~pos onto in
+    let a = wcoeff w1 ~name ~x ~pos onto in
     if Reason.is_empty e.Store.reason || a = 0 then
       (w1, lit_onto, move_summands, move_premises)
     else
@@ -3040,10 +3719,10 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         | None -> as_clause (No_row (name_of e.Store.prop))
       in
       let w2 =
-        try timed ph_combine (fun () -> I.combine w1 1 reduced a)
+        try timed ph_combine (fun () -> wcombine w1 reduced a)
         with Checked.Overflow m -> raise (Give_up (Overflow m))
       in
-      if budget > 0 then spend (I.length w2);
+      if budget > 0 then spend (wlen w2);
       ( w2,
         lit_onto,
         (fun () -> move_summands () @ [ Explanation.term a (derive ()) ]),
@@ -3091,16 +3770,28 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     in
     if diag_on then
       pd.Counters.pd_conflict_terms <- pd.Counters.pd_conflict_terms + I.length w0;
+    let w0 =
+      if !dense_setting then
+        try
+          Drow.of_irow w0;
+          Wd
+        with Drow.Bail -> Wi w0
+      else Wi w0
+    in
     (* [steps_rev]: what each step adds to the derivation, newest first. *)
     let rec loop w steps pivots steps_rev =
       (if max_terms > 0 then
-         let n = I.length w in
+         let n = wlen w in
          if n > max_terms then raise (Give_up (Too_long n)));
-      let best, sum, largest, glargest = timed ph_criterion (fun () -> scan w ~steps) in
+      let w, (best, sum, largest, glargest) =
+        timed ph_criterion (fun () -> wscan w ~steps)
+      in
       let stops =
         steps >= 1
         &&
-        let s = Checked.sub sum w.I.degree in
+        let s =
+          Checked.sub sum (match w with Wd -> !Drow.degree | Wi r -> r.I.degree)
+        in
         s < 0 || largest > s
         || glargest > s
            &&
@@ -3109,7 +3800,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
       in
       if stops then (
         timed ph_finish @@ fun () ->
-        let row = I.expand w in
+        let row = I.expand (wirow w) in
         let steps_in_order = List.rev steps_rev in
         let derivation =
           Explanation.deferred (fun () ->

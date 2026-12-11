@@ -49332,3 +49332,249 @@ of trajectory on answers and incumbents. Its time is the one quantity where it l
    instances, 300 s, with and without proof, 80 runs at once on fataepyc-04. The seed perturbs the activity order's
    ties and the LNS neighbourhoods only. A different neutral perturbation (the engine's queue order, the value
    choice) could give a different floor, and this one is the floor of these two.
+
+## D-0346  [AUTONOME] M19-config-T24 continued: counting propagation for the learned PB rows (every learned row that is not a clause; RoundingSat's hybrid with watched rows is not done), and a dense working row for the single PB analysis (RoundingSat's two structures), measured at fixed budgets, then the single PB analysis measured again as the free search's default. The rule is written before the runs
+
+agent-pbcost3, 2026-12-10, branch `wave188-pbcost3` (from main `5208bd11`). Context: D-0344 (the single PB analysis,
+`BAGUETTE_PB_ONLY`, call it `P`, fails the held-out rule on the price of a conflict: on main 3.9 times the loop's
+instructions a conflict on H_qr72_bag_def and 6.1 times on hrc exp1-1-5145) and its section 7 items 1 and 2. The
+user's direction (docs/PLAN-AUTONOME.md): every explanation in PB, one PB analysis, the clause its degree-1 case, "il
+fallait juste adapter les algos optimisés de clauses au PB". D-0345 (agent-seed, a seeded tie-break and a noise floor)
+is not on main at this writing (`git log origin/main | grep D-0345` empty), so section 5's rule is D-0344's as it is.
+
+### 1. Where measured
+
+Without proof unless said, `BAGUETTE_NODE_LIMIT` at D-0344 section 2's budgets (pentominoes 07 3 000 nodes, sudoku p20
+6 000, H_qr72_bag_def 5 000, mapping mesh2x2_mpeg 10 000, costas-array 16 1 000, solbat sb_13_13_5_3 10 000, hrc
+exp1-1-5145 8 000), the free search and the CDCL loop (today's defaults), fataepyc-06 (load 2 to 12, other agents'
+gates). Arms: `L` = no switch (the loop learning 1UIP clauses, the default), `P` = `BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_CLAUSE=rowclause` with `BAGUETTE_PB_WAKE=keyed` (D-0344's campaign form) or `=count` (this record).
+Instructions by `perf stat -e instructions:u` (bench/tuning/cdcl/pbcost2_ab.sh, its reader checks stdout, the `--stats`
+counters but the timing ones, and with proof the proof's md5), categories by `perf record` sampled on instructions
+(pbcost2_prof.sh with `-m 8`: a larger buffer, or the default one, fails on this node for 14 runs at once, "Permission
+error mapping pages"). Binaries, all release builds of this branch: `b0` md5 `08ec5a0d` (main `5208bd11`, the same
+binary as D-0344's `main-16`), `b5` `a12980f9` (commit `1a41f0bb`, change 1), `b6` `5f8060d6` (change 2 on top),
+`b7` `7b954693` (commit `c046d5e7`, the head: `b6` with comments and a debug-only check, the campaign's binary).
+Outputs in `/scratch/arthur/pbcost3/` (ab1 to ab6p, prof0, prof4, prof7).
+
+### 2. The profile on main (`b0`, millions of instructions a conflict, D-0344's categories)
+
+| instance | arm | total | learned rows' choice | their passes | PB analysis | model | store | GC | names | other |
+|---|---|---|---|---|---|---|---|---|---|---|
+| sudoku p20 | L | 38.7 | 0.0 | 0.2 | 0.1 | 8.4 | 12.0 | 7.7 | 2.0 | 3.9 |
+| | P | 63.2 | 0.0 | 0.6 | 8.0 | 8.6 | 12.5 | 18.5 | 4.6 | 6.6 |
+| H_qr72_bag_def | L | 2.5 | 0.0 | 0.5 | 0.0 | 0.1 | 0.3 | 0.2 | 0.2 | 0.3 |
+| | P | 9.7 | 2.6 | 1.3 | 1.0 | 0.0 | 0.5 | 0.5 | 0.5 | 0.8 |
+| costas-array 16 | L | 6.8 | 0.0 | 0.5 | 0.2 | 1.6 | 1.6 | 0.6 | 0.4 | 0.8 |
+| | P | 71.6 | 21.6 | 7.9 | 4.7 | 2.0 | 10.5 | 13.0 | 2.4 | 4.3 |
+| solbat 13_13_5_3 | L | 14.4 | 0.0 | 1.6 | 0.0 | 3.4 | 1.2 | 2.2 | 0.7 | 2.0 |
+| | P | 46.3 | 7.5 | 4.1 | 5.7 | 3.7 | 3.1 | 11.1 | 1.8 | 4.5 |
+| hrc exp1-1-5145 | L | 13.4 | 0.0 | 0.5 | 0.0 | 5.9 | 1.4 | 1.3 | 0.5 | 1.1 |
+| | P | 81.9 | 19.7 | 9.8 | 7.4 | 5.9 | 3.8 | 20.3 | 3.3 | 5.6 |
+
+(Pentominoes and mesh2x2: `P` within 6 % of `L`, as in D-0344.) Where the rows say more than a clause the learned rows'
+propagation is the largest cost (the group watch's choice 7.5 to 21.6 M a conflict, 469 runs of learned rows a node on
+qr72 for 4.19 that prune), then the GC; on sudoku it is the analysis and its allocations. So change 1 (counting) first:
+the campaign's losses are on the rich-row families (D-0344 section 6: 3.24 times `L`'s instructions a conflict there).
+
+### 3. What was changed (each measured against the binary before it, the same budgets)
+
+1. **Counting propagation for the learned rows** (lib/core/prop/pb.ml "COUNTING PROPAGATION", `BAGUETTE_PB_WAKE=count`;
+   lib/core/engine.ml, lib/core/propagator.ml; commits `1a41f0bb`, `c8dad10c`). A learned row keeps RoundingSat's
+   counter: per cell (a variable of the row) the coefficients of its positive rungs and of its negative rungs that are
+   non-false, counted from a domain by the CUT of each run (the strongest non-false threshold); the slack is their sum
+   minus the degree; the row is run only when the slack falls below the largest counted group mass, which bounds every
+   open term's ladder-effective coefficient, so a decline is sound (the header's argument, I-P7). A bound move is read as
+   the run of rungs it falsifies: the cut steps down from where it was, the slack falls by the difference of the
+   prefix sums. The counter is kept by the asks the engine already makes: the cells' keys are the cuts, so a key fails
+   exactly when a counted rung is falsified, and the engine's `wc_fail` now answers whether the run is still wanted
+   (a group watch always says yes, so `keyed` and the default are byte-identical). The counts are UNDONE with the
+   trail, eagerly, at the start of every `Engine.propagate` (`Propagator.before_propagate`): each replaced count is
+   logged with the trail length at the start of the walk that asked (all of whose entries sit at or above it), the
+   rows that logged at a tag sit in that tag's bucket, a bucket is popped when its witness entry is no longer on the
+   trail (a backtrack pops a suffix), and the records at or above the first popped bucket are undone newest first.
+   Without the undo the first version found the counter low on 90 % of its runs on qr72 (counts stay below the truth
+   after a pop, so it ran rows an exact counter declines: 175 runs a node against keyed's 469, still 97 % idle). A
+   second version took the undo point from `Store.take_low_water` alone; that reader's mark is the trail length at
+   its last read, so a call that only grew the trail looked like a pop to its start, and records still on the trail
+   were undone: counts above the truth, declines that are not sound. BAGUETTE_DEBUG's check of the counts at the
+   start of a run caught it on qr72 (the counted rung's variable fixed with no count); it is the version measured as
+   `b2` and dropped; test/unit/test_pb.ml's random test (below) fails on it, I-P7 included. A run the engine makes
+   without asking (the newborn rule's re-seed) marks a counting row stale: its next ask or run counts every cell again.
+   Rows whose sums may overflow keep the whole watch.
+   The checks: test/unit/test_pb.ml `test_count_random` (2 500 random rows over ladders, random levels, pops and
+   pushes, another propagator's pushes inside a call, the engine's asks as keys and `wc_fail`): no decline where a run
+   would change something, every count at most the truth, every count exact (or the row stale) when the pops are of
+   whole levels; `dune runtest --root . --force` exit 0; the diff lane 393 of 393 equal (the default byte-identical);
+   the free model lane under `P` with `count` and BAGUETTE_DEBUG=1: 315 of 318 at `1a41f0bb`, the three failures the
+   debug check itself (a stale row's counts above the truth, which the row counts again before it uses them: fixed in
+   `c8dad10c`); the four rich instances of section 1 at small budgets with BAGUETTE_DEBUG=1, proofs verified by veripb.
+   It is a search change: fewer runs, so the engine runs instances in another order (other trees, other proofs; the
+   same deductions at every fixpoint).
+2. **A dense working row for the single PB analysis** (lib/core/pb_analysis.ml "THE DENSE WORKING ROW", `Drow`,
+   `BAGUETTE_PB_DENSE`, on by default under BAGUETTE_PB_ONLY's integer loop; commit `c046d5e7`). RoundingSat's
+   ConstrExp for a row over order literals: the row indexed by variable, each variable's rungs a short array of
+   maximal pieces of signed coefficients, the records kept from one analysis to the next. The step's move and
+   combination change in place only the variables they touch, with `Irow`'s sweep and netting piece by piece (the same
+   `Checked` operations, computed into scratch before the row changes); each variable's part of the scan (its
+   non-falsified mass, its mass falsified at the conflict level, its largest coefficient, its ladder group mass, its
+   candidate pivot) is cached and recomputed only for the variables a step touched, the totals kept by difference, the
+   largest and the latest candidate one pass over cached numbers. The row read back is `Irow`'s normal form, so the
+   learned rows are the same; on an overflow, or a literal the dense row does not keep (an atom, a name without an
+   index), the row is read back and the analysis goes on over segments. The pivot is the candidate with the latest
+   trail position, as before: a pure walk back along the trail would not be the same analysis, since a reduced reason
+   keeps non-falsified rungs a later entry falsified, which the scan then resolves first. Pure speed: stdout, counters
+   and, with proof at a fifth of the budgets, the proof's md5 equal to change 1's on all seven. BAGUETTE_DEBUG
+   compares every dense move, combination and scan with the segment one.
+
+| instance | `L` (`b0`) | `P` keyed (`b0`, main) | `P` count (`b5`, change 1) | `P` count + dense (`b6`, changes 1 and 2) |
+|---|---|---|---|---|
+| pentominoes 07 | 80.0 | 84.5 | 84.6 | 84.4 |
+| sudoku p20 | 38.7 | 63.2 | 63.2 | 51.3 |
+| H_qr72_bag_def | 2.47 | 9.66 | 8.28 | 7.75 |
+| mapping mesh2x2 | 88.5 | 87.3 | 83.4 | 83.3 |
+| costas-array 16 | 6.81 | 71.6 | 36.9 | 32.3 |
+| solbat 13_13_5_3 | 14.4 | 46.3 | 31.7 | 24.4 |
+| hrc exp1-1-5145 | 13.4 | 81.9 | 47.9 | 38.7 |
+
+(Millions of instructions a conflict. Change 1 is another search than keyed's, so the conflicts differ: qr72 3 250
+against 3 272, hrc 1 703 against 1 460, costas 882 against 901; solbat finds a solution at 479 conflicts under `count`
+within the budget, its numbers are over those. Change 2 against change 1: 0.766 to 0.999 of the instructions, the same
+bytes. Learned rows' runs a node, `keyed` then `count`: qr72 469 then 27, hrc 88 then 13, costas 656 then 215.) So the
+price of a conflict of `P` against `L`'s falls from 3.9 to 3.1 times on qr72, 6.1 to 2.9 on hrc, 10.5 to 4.7 on costas
+16, 3.2 to 1.7 on solbat, 1.63 to 1.33 on sudoku.
+
+What is left at the head (`b7`, the same categories): on hrc 38.7 M a conflict, the counting rows' asks and undo 7.8
+and the GC 10.7 (`L` 1.3); on costas 32.2, the counting 6.3, the passes' quiet checks 2.9, the GC 8.0; on qr72 7.7, the
+counting 3.6 (4 380 asks of learned rows a node, each about 300 instructions: the cut, the log, the bucket); on sudoku
+51.3, the GC 11.6 (`L` 7.7) and the analysis 4.3. Not done: RoundingSat's hybrid (watched rows where the watch is
+small, counting where it is most of the row), which would cut the asks of rows with small watches.
+
+### 4. The default search
+
+Changes 1 and 2 act only under `BAGUETTE_PB_WAKE=count` and in the single PB analysis's integer loop. The default
+(`L`, and `P` under `keyed`) is byte-identical: `L` and `P keyed` on all seven at section 1's budgets, stdout and
+counters equal between `b0`, `b3`, `b5` and `b6`; the diff lane 393 of 393 equal at `1a41f0bb`.
+
+### 5. The campaign and its rule, written before the runs (D-0338's rule, as D-0344 section 5 states it)
+
+Binary `b7` (md5 `7b954693`, the release of `c046d5e7`). Arms: `L` = no switch (today's default: the free search, the
+CDCL loop learning 1UIP clauses), `Lb` = `L` again (the noise), `P` = `BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause` (the dense working row on by default): the single PB analysis with changes 1 and 2. The
+wake is `count`, chosen before the runs by section 3's fixed-budget measurements (0.46 to 1.00 of `keyed`'s
+instructions a conflict, never more) and by its checks. No seed arms (D-0345 not on main).
+
+Instances: the 400 held-out instances of bench/tuning/heldout.lst, the 22 codes instances and costas 14 (the guards):
+423 instances, 2 538 runs, D-0341's `all.ids` and fzn files (md5-checked), split between fataepyc-07 and fataepyc-06
+as D-0344's campaign split them (the same two job lists, the binary and the `P` arm replaced), every arm of an
+instance on one node, at most 40 runs at once on each, cores 0 to 95, D-0323's scheduler waiting on 07 while another
+experiment uses 4 cores or more. 300 s, both modes (complete answers without proof; with proof, answers whose proof
+veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s), bench/tuning/cdcl's job.sh (`--stats --max-heap-mb 8192`, each run
+in its own `MemoryMax=32G` scope).
+
+**The rule.** In each mode, with net(X) = complete answers of X that `L` lacks minus those `L` has and X lacks (with
+proof: verified answers), `P` becomes the free search's default iff
+
+- (i) no proof is REJECTED in any arm (a rejection is a bug, reported, and decides nothing until fixed);
+- (ii) in EACH mode, net(`P`) >= -|net(`Lb`)|;
+- (iii) no codes instance loses its answer: none of the 22 is complete under `L` (verified, with proof) and not under
+  `P`, in either mode.
+
+Reported beside it, deciding nothing: the time ratio `P`/`L` where both complete, the best-objective share on the
+optimisation instances neither completes, the conflicts and instructions a conflict of `P` against `L`, the proofs
+veripb does not finish within the hour per arm, D-0344's numbers for the same instances, and, apart, the seven
+puzzles D-0343 found lost first by any change of trajectory (costas-array 16, pentominoes 07, pentominoes-int 07,
+both seat-moving, both mapping).
+
+If `P` passes: the default change in its own commit (`BAGUETTE_PB_ONLY` on under the free search's CDCL loop, with
+`rowclause` and the `count` wake, `BAGUETTE_PB_ONLY=off` the switch back), the diff lane re-recorded in a separate
+commit; the orchestrator gates and merges. Revert: the default commit alone. If `P` fails, nothing changes and
+section 6 says by how much and where.
+
+### 6. Results and decision (campaign `pbcost3`, binary `b7` md5 `7b954693`, 2 538 of 2 538 runs)
+
+fataepyc-07 and fataepyc-06, 2026-12-10 21:39 UTC to 2026-12-11 00:00 UTC, 40 runs at once on each, every arm of an
+instance on one node, the proof checks inside that window. No proof REJECTED in any arm (no ALARM on either node).
+Tables: `/cluster/arthur/baguette-results/pbcost3/` (`analysis.txt`: analyse.py with `BASE=L FLOOR=Lb CANDS=P`, the
+codes as its controls, over the 423; `analysis-heldout400.txt`: the same over the 400 held-out alone; `extra.txt`:
+pbcost_extra.py; `family.txt`: pbcost2_family.py; `fixed/`: section 3's fixed-budget runs). D-0344's `P` (`keyed`,
+binary `fc6d7870`) beside it.
+
+| mode | arm | complete (verified) | gained / lost vs `L` | time ratio vs `L` where both complete | unfinished better / worse / equal (share) | D-0344's `P` |
+|---|---|---|---|---|---|---|
+| without proof | `L` | 147 | | | | |
+| without proof | `Lb` | 147 | +0 / -0 | 0.995 [0.986, 1.003] n=147 | 11 / 8 / 192 (0.507) | |
+| without proof | `P` | 131 | +8 / -24 | 1.630 [1.343, 1.960] n=123 | 59 / 68 / 81 (0.478) | 130, +5 / -22 |
+| with proof | `L` | 127 (126) | | | | |
+| with proof | `Lb` | 127 (126) | +1 / -1 | 0.997 [0.990, 1.005] n=125 | 9 / 13 / 200 (0.491) | |
+| with proof | `P` | 120 (119) | +6 / -13 | 1.199 [1.021, 1.393] n=113 | 68 / 70 / 85 (0.496) | 118 (117), +5 / -14 |
+
+**The rule, point by point.** (i) no proof rejected. (ii) FAILS in both modes: net(`P`) = -16 without proof and -7
+with it, against a floor of 0 (`Lb`'s net is 0 in both modes; with proof it gains X2_q48f2_orbit_e2, verified at
+300 s, and loses p1f-pjs 10). (iii) FAILS: H_qr72_bag_def and H_qr72_bag_u1 are complete under `L` in both modes (83 s
+and 91 s without proof, verified in 130 s and 129 s) and not under `P` within 300 s. **By the rule written before the
+runs, the single PB analysis does not become the free search's default.** Nothing changes in the default;
+`BAGUETTE_PB_ONLY` stays a switch, off, and `BAGUETTE_PB_WAKE=count` and `BAGUETTE_PB_DENSE` are switches under it.
+
+**Against D-0345's trajectory floor** (information only, deciding nothing here; the orchestrator asked for this
+reading). D-0345 measured the noise of a change of trajectory on the 400 held-out instances with three seeded runs of
+the default beside `Lb`, on fataepyc-04 at 80 runs at once under main `7fd26b84`'s default: nb 7 answers, an incumbent
+share margin m 0.121 without proof and 0.126 with. This campaign ran on fataepyc-06 and -07 at 40 runs at once each,
+so the floor is from another node and load, and its default search is byte-identical to this campaign's `L` (the diff
+lane equal to the same reference at `c046d5e7`). On the 400 held-out alone (the codes and costas 14 set aside), `P`'s
+net is -16 (+6 / -22) without proof with a share of 0.478, and -7 (+4 / -11) with proof with a share of 0.496. So
+without proof `P` lies outside the floor (it loses 16 answers net, beyond the 7 a seed alone loses, with its share
+within 0.5 +- 0.121); WITH PROOF `P` LIES WITHIN THE FLOOR (a net of -7 = -nb, a share 0.004 from 0.5, inside 0.126).
+D-0345's proposed rule would not make `P` beat `L` in either mode (it asks a share of 0.621 / 0.626 or a net above
++7). Split on D-0345's fragile set F (the instances whose completion some seed changes): without proof, net -13 on F
+and -3 off F; with proof, -4 on F and -3 off F. Off F `P` loses, without proof, depot-placement ts225_6, ghoulomb
+4-9-10, both stochastic-vrp det, hrc exp1-1-5145, kidney-exchange 3_20, harmony twinkle and monitor-placement rf6461,
+and gains league model50-4-4, l2p 2, on-call-rostering 4s-23d, celar graph05 and hoist PU_2_8_1; with proof it loses
+depot-placement ts225_6, amaze 2012-03-19, l2p 13, both stochastic-vrp det, perfect_square 57 and monitor-placement
+rf6461, and gains league, l2p 2, on-call-rostering and hoist. A seeded follow-up campaign would tell whether the proof-mode loss is a
+trajectory draw.
+
+What moved, against D-0344 (deciding nothing):
+
+- **The price of a conflict.** Instructions a conflict of `P` against `L` (geometric means over the instances with 50
+  conflicts or more in both): 1.62 without proof over 410 instances and 1.34 with proof over 405 (D-0344: 2.17 and
+  1.62). By the share of `P`'s rows that say more than a clause, without proof: nearly all clauses (under 0.1, 95
+  instances) 1.10 times, `L` 24 answers and `P` 23; mostly clauses (0.1 to 0.5, 111) 1.56 times, `L` 25 and `P` 18;
+  mostly richer (210) 1.97 times, `L` 61 and `P` 57 (D-0344: 1.17, 1.67 and 3.24 times; the richer ones lost 8, now
+  4). The highest ratios remain rich-row families (largescheduling 21, mario 20, prize-collecting 18, tdtsp 8,
+  costas-array 6.3, concert-hall 6.0, depot-placement 6.0, community-detection 6.0, hrc 4.5).
+- **Conflicts.** Where both complete `P` needs 0.85 (without proof) and 0.81 (with) of `L`'s conflicts, fewer on 68
+  and 66 instances, fewer than half on 21 and 21; 31.4 % and 35.4 % of its rows say more than a clause.
+- **The codes**: `P` answers X2_q48_fix_orbit_e1 (134 s, verified in 213 s) and X2_q48w4_orbit_e1 (87 s, verified in
+  127 s), which `L` and `Lb` do not answer in 300 s; H_o7k2_bag_def in 3 s against 25 s; it loses both qr72 bags
+  (300 s, `L` 83 to 91 s), and needs 4.5 to 6 times `L`'s time on the qr48 bags.
+- **The seven puzzles D-0343 found lost first by any change of trajectory**, apart: `P` loses costas-array 16 and
+  mapping mesh2x2 in both modes and mapping mesh3x3 with proof; it completes pentominoes 07 and pentominoes-int 07
+  (159 s and 147 s against 78 s and 80 s) and both seat-moving (13 s and 146 s against 9 s and 19 s). Of the 24
+  losses without proof, 2 are on that list; of the 13 with proof, 3.
+
+So the two changes take the price of a conflict down by a quarter without proof and by a sixth with it, and the loss
+with proof is now within the noise of a change of trajectory; what keeps the single PB analysis from the default is
+the price of a conflict on the rows that say more than a clause (1.97 times the loop's), the qr72 codes first.
+
+### 7. What is left, measured (for the next session)
+
+1. **The GC of the learned rows.** On hrc at 8 000 nodes `P`'s heap ends at 75 M words against `L`'s 8.3 M, and it
+   promotes 117 000 words a conflict against `L`'s 8 600 (`OCAMLRUNPARAM=v=0x400`; the minor heap's size changes
+   nothing: long-lived data). A learned row of about 420 terms there (all one-term cells) holds about 23 000 words that
+   `Obj.reachable_words` sees: its `Learned.t` 7 700 (a list of records over `Lit.t` records), its `Pb.t` 6 900 (of
+   which the literal array 4 700), the watch state 8 300 (twelve arrays per cell, four of them used only by the group
+   watch, and the index), and about as much again elsewhere (its instance, its retention entry, the reasons of its
+   prunings). The GC is 10.7 M instructions a conflict on hrc, 8.0 on costas, 11.6 on sudoku (`L` 1.3, 0.6 and 7.7).
+   A row without its literal records (names and thresholds from the index), and without the group watch's arrays when
+   it counts, is the next change.
+2. **The counting asks.** On qr72 4 380 asks of learned rows a node at about 300 instructions each (the cut, the log,
+   the bucket) and their undo: 3.6 M of 7.7 M a conflict. RoundingSat's hybrid (watched rows where the watch is
+   small) cuts the asks of rows with small watches; on qr72 and hrc the group watch covered 71 % and 77 % of the row,
+   so it would not help there. A layout with a cell's six numbers together (one cache line) is the other lever, for
+   time rather than instructions.
+3. **The analysis on clausal rows.** After the dense row, sudoku p20 is at 51.3 M a conflict against `L`'s 38.7: the
+   GC (11.6 against 7.7), the analysis's own 4.3 (the reason rows built as lists and normalised, `Linear.pb_row`'s
+   order expansion of a linear row at every query, the final row's expansion and its levels).
+4. **A seeded campaign** of `P` on this head, D-0345's rule with its seed arms, would say whether the proof-mode loss
+   (net -7, within the floor) is a draw.
