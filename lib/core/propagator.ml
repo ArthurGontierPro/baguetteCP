@@ -202,6 +202,13 @@ type watch_cells = {
    call popped ("COUNTING PROPAGATION", "THE UNDO"). A no-op unless BAGUETTE_PB_WAKE=count. *)
 let before_propagate : (Store.t -> unit) ref = ref (fun _ -> ())
 
+(* Set by an instance whose [wc_fail] moved its keys during the ask (D-0353: under
+   BAGUETTE_PB_HYBRID a watched learned row replaces a failed watch, or turns to counting,
+   inside the ask). The engine reads and clears it after each [wc_fail] and brings that
+   instance's slots to its keys at the end of the walk or the seed, before anything runs
+   ("THE KEYED WATCH SET", lib/core/engine.ml). Never set otherwise. *)
+let keys_moved : bool ref = ref false
+
 (* The engine holds a heterogeneous collection of propagators, so it needs them erased to
    a common type. Packing at registration time keeps [propagate] a plain closure call on
    the hot path instead of a first-class-module application. *)
