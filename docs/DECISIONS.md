@@ -50361,3 +50361,61 @@ and `walkrow` are switches under `BAGUETTE_PB_ONLY`.
    price each has shown on the instance, rather than by the shape of the reasons.
 4. A next pure-speed change is measured on this sample beside the seven (`sample.lst`; the seven gave 1.736 where the
    sample gives 1.267).
+
+## D-0352  [AUTONOME] M19-config-T24 continued: where the single PB analysis loses answers against the clause loop, price a conflict or number of conflicts, instance by instance; then the lever that names
+
+agent-pbcost4, 2026-12-11, branch `wave194-pbcost6` (from main `d884b34d`: D-0349's `rec` default and D-0350's switches).
+The orchestrator's question after D-0350: on the held-out sample `P`'s price a conflict is the clause loop's on average
+with proof (0.996) and 1.267 times it without, yet `P` loses answers. Is the difference the price of a conflict or the
+number of conflicts?
+
+### 1. The decomposition of campaign `pbcost4` (bench/tuning/cdcl/pbcost6_decomp.py)
+
+For every draw pair (`P`/`L`, `PS1`/`S1`, `PS2`/`S2`, `PS3`/`S3`), mode and instance whose completion differs (with proof:
+a VERIFIED answer), the loser is the arm without the answer. Class `search`: the loser ran to its limit and made at least
+as many conflicts as the winner needed; `price`: it made fewer (at the winner's price a conflict it would have reached
+them); `check` and `stop` (an unverified proof, a refusal) did not occur. pbcost4's `L` had minimisation `off`.
+
+| mode | `P` loses | `P` gains | net | price: losses / gains / net | search: losses / gains / net |
+|---|---|---|---|---|---|
+| without proof (4 draws) | 107 | 42 | -65 | 77 / 1 / -76 | 30 / 41 / +11 |
+| with proof (4 draws) | 69 | 35 | -34 | 42 / 2 / -40 | 27 / 33 / +6 |
+
+**The price of a conflict explains all of the net loss; on the number of conflicts `P` gains** (it needs fewer conflicts
+where it wins: league, l2p 2, on-call-rostering, cargo, grid-colouring). On the price losses the loser's time a
+conflict is 3.64 times the winner's (median; quartiles 2.60 and 8.23) without proof, 2.03 (1.31, 7.48) with. They are
+28 instances without proof and 17 with; those lost in every draw: project-planning 16_7 and 16_8 (2.4 times), ghoulomb
+4-9-10 (8), fillomino 7x7_0 (2.1), both stochastic-vrp det (2.8), java-auto-gen pizza_8_3 (5), hrc exp1 and exp2 (5 to
+8.6), kidney-exchange 3_20 (4), harmony ode and twinkle (3.5), both qr72 bags (14 to 17); with proof both stochastic-vrp,
+perfect_square 57 (1.2), the qr72 bags (10), X2_q48f2_orbit_e2 (1.2).
+
+### 2. The mechanism: `P`'s price a conflict grows along the run, `L`'s does not
+
+Those ratios are two to eight times what fixed budgets measure (hrc: 2.0 at D-0344's budget). The price grows with the
+number of learned rows alive. hrc exp1-1-5145, without proof, binary `e0` (release of `d884b34d`, md5 `35b03d7f`):
+
+| `P` at | conflicts | M instructions a conflict | counting asks a conflict | rows learned / evicted |
+|---|---|---|---|---|
+| 8 000 nodes | 679 | 28.8 | 2 767 | 700 / 0 |
+| 24 000 | 1 777 | 42.9 | 12 981 | 1 844 / 0 |
+| 48 000 | 4 957 | 67.9 | 33 538 | 5 172 / 2 408 |
+
+`L` at 48 000 nodes: 13 289 conflicts at 16.3 M a conflict. A counting row is asked at every falsification of any of its
+counted terms, so a bound move asks every live row that names its variable: with thousands of rows of hundreds of terms
+over a few hundred variables, the asks a conflict grow with the rows alive, where a clause is asked on its two watches.
+The flat profile at 48 000 nodes: the rows' counting and runs (`pbpass`) 25.0 M a conflict and the engine's asks 5.2
+(`Pb.count_cell` 16 %, `row_undo` 6 %, `Engine.kcollect` 4.7 %, `count_max` 2.1 %, the rows' quiet checks and passes 7 %),
+the GC 9.3 (`L` 1.4), the analysis 4.2: of the 51.6 M a conflict `P` pays beyond `L`, the rows' propagation is 30.
+
+### 3. The lever, and what is measured before it is built
+
+The rows whose size makes this growth are the long ones. Two switches exist already: `BAGUETTE_PB_PROPAGATE_MAX=N` (a
+learned row of more than N terms gets no instance; under BAGUETTE_PB_ONLY the conflict then learns its 1UIP clause, the
+clause loop's, as for a declined instance) and `BAGUETTE_PB_MAX_TERMS=N` (the analysis gives up when its working row
+passes N terms, and the conflict falls back to the clause). A first probe, 300 s without proof on four instances `P` loses
+in every draw: under `PROPAGATE_MAX` 100 and 200, hrc exp1-1-5145 and ghoulomb 4-9-10 are answered (`P` alone loses
+them in all four draws); qr72 (rows of 79 terms) and costas 16 are not. The plan: choose the form and N on the lost and
+gained instances under today's `L` (section 4's rerun), then measure the chosen form at fixed budgets on the seven and
+the sample, and on the 68 lost and gained instances with three draws a side. A campaign follows only by the
+orchestrator's condition (the sample's price 10 % lower, or the price class of the lost instances removed), its rule
+written here before its runs.
