@@ -49802,9 +49802,12 @@ by the `L` against `L` check), the 400 held-out instances, 300 s, with and witho
 
 ## D-0349  [AUTONOME] M19-config-T6 continued: a rule for a candidate whose gain is speed, and a confirmatory campaign of learned-clause minimisation (`BAGUETTE_MINIMISE=rec`) on FRESH seeds, three draws a side, with and without proof. The rule is written before the runs
 
-**Status**: sections 1 to 3 written and committed before any run of the campaign `recseed2` (agent-recseed, branch
-`wave191-recseed2`, 2026-12-11). The launch waits for agent-pbcost4's campaign (D-0348) to free the nodes. Sections 4
-and 5 follow the runs.
+**Status**: DECIDED (agent-recseed, branch `wave191-recseed2`, 2026-12-11): **`rec` passes the rule in both modes
+and becomes the default** (its own commit, then the differential lane re-recorded in its own commit). Three fresh draws
+a side: time 0.898 without proof and 0.907 with, one-sided 95 % bounds **0.998 and 0.999**, net +2.67 and -1.00 (floor
+-4.49 and -4.04), share 0.541 and 0.535, no rejection, no new stop. The with-proof bound passes by a thousandth, and
+13 of 40 other bootstrap seeds put it at or above 1 (section 5 says so beside the verdict). Sections 1 to 3 were
+committed (`64ce2092`, amended before any run in `3f68173f`) before any run of `recseed2`, sections 4 to 6 after it.
 
 ### 1. Context and the orchestrator's decision
 
@@ -49926,3 +49929,86 @@ retention `tiered`, minimisation `off`, every conflict analysed by the PB analys
 to 6 on both sides, the 400 held-out instances (used by many campaigns since D-0315, so held out from tuning but no
 longer fresh as instances: this campaign confirms over trajectories, not over new instances), 300 s, with and without
 proof, 80 runs at once on fataepyc-04.
+
+### 4. Results (campaign `recseed2`, 4 800 of 4 800 runs, binary md5 `fbfe1246`)
+
+Run on fataepyc-04 from 06:31 to 10:57 UTC on 2026-12-11, at most 80 jobs of mine at once, launched after agent-pbcost4's
+last runs there had ended (node idle, load 1.0). Before the launch the differential lane ran on fataepyc-04 against the
+current reference: 393 of 393 runs equal, so the default search of `e0769635` is the reference's. With proof every
+complete answer went to veripb: **none rejected**, checks over 3 600 s 1 to 2 per arm (is_BnMUR3YMRk in every arm as
+before), no proof left on disk. Tables from `recseed2_rule.py` (`/cluster/arthur/baguette-results/recseed2/rule.txt`,
+runs in `out/` there).
+
+Each draw against `LS4` (deciding nothing):
+
+| arm | without proof: complete, +/- vs `LS4`, net, share, time [95 %] | with proof: verified, +/- vs `LS4`, net, share, time [95 %] |
+|---|---|---|
+| `LS4` | 122 | 106 |
+| `LS5` | 123, +5 / -4, +1, 0.553, 0.959 [0.848, 1.080] | 101, +2 / -7, -5, 0.564, 0.961 [0.858, 1.057] |
+| `LS6` | 126, +8 / -4, +4, 0.486, 1.085 [0.940, 1.236] | 100, +3 / -9, -6, 0.513, 1.022 [0.883, 1.164] |
+| `MS4` | 131, +16 / -7, +9, 0.540, 0.900 [0.769, 1.051] | 101, +2 / -7, -5, 0.519, 0.876 [0.751, 1.010] |
+| `MS5` | 122, +9 / -9, 0, 0.556, 0.897 [0.767, 1.058] | 101, +6 / -11, -5, 0.571, 0.885 [0.762, 1.017] |
+| `MS6` | 126, +12 / -8, +4, 0.521, 0.879 [0.741, 1.042] | 102, +5 / -9, -4, 0.526, 0.890 [0.745, 1.058] |
+
+Each draw against its own seed: without proof nets +9, -1, 0, shares 0.540, 0.521, 0.566, times 0.900, 0.952, 0.852;
+with proof nets -5, 0, +2, shares 0.519, 0.533, 0.527, times 0.876, 0.919, 0.910. Stops 4 in every arm and mode.
+
+**The means** (section 3's statistics, 9 cross pairs):
+
+| mode | completions X side (MS4, MS5, MS6) | L side (LS4, LS5, LS6) | net_bar | share_bar | time_bar | one-sided bound (95th pct) | stops_bar | rejected |
+|---|---|---|---|---|---|---|---|---|
+| without proof | 131, 122, 126 (126.33) | 122, 123, 126 (123.67) | +2.67 | 0.541 | 0.898 | 0.998 | 0 | 0 |
+| with proof | 101, 101, 102 (101.33) | 106, 101, 100 (102.33) | -1.00 | 0.535 | 0.907 | 0.999 | 0 | 0 |
+
+The two-sided 95 % intervals are [0.796, 1.018] and [0.809, 1.018]; the 9 cross shares lie in 0.490 to 0.592 and 0.496
+to 0.601. With proof the checker's time over the cross pairs both verify is 0.899 of the L side's (`rec`'s shorter
+clauses cost the checker less, not more). The instances that move most (completions out of three, X / L): without
+proof project-planning 16_7 and 16_8, depot-placement ulysses22_5, community-detection Strike.s2.k8, kidney-exchange
+3_20_0.40_3 and network_50_cstr 3 / 0, seat-moving sm-20-20-00 and sudoku fixed p20 0 / 3 (37 instances, sum +8); with
+proof seat-moving sm-20-20-00 and perfect_square 57 0 / 3, solbat sb_13_13_5_3, l2p2 and community-detection 2 or 3 to
+0 or 1 for `rec` (31 instances, sum -3). sudoku p20 and perfect_square 57 lost again as in D-0347, seat-moving
+sm-20-20-00 among D-0345's fragile puzzles.
+
+### 5. Verdict and decision
+
+The rule as committed in `3f68173f`, in each mode:
+
+| | (a) one-sided bound < 1 | (b) net_bar >= -nb3 | (c) share_bar >= 0.5 | (d) no rejection, stops_bar <= 0 | (e) codes | verdict |
+|---|---|---|---|---|---|---|
+| without proof | 0.998, yes | +2.67 >= -4.49, yes | 0.541, yes | 0, 0, yes | none in the set, vacuous | **passes** |
+| with proof | 0.999, yes | -1.00 >= -4.04, yes | 0.535, yes | 0, 0, yes | vacuous | **passes** |
+
+**Decision: `rec` becomes the default** (`default_minimisation = Min_rec` in `lib/core/learn.ml`, its own commit), and
+the differential lane is re-recorded in its own commit. `BAGUETTE_MINIMISE=off` gives the previous default, and
+reverting is those two commits.
+
+**How close it is, stated beside the verdict and deciding nothing.** Condition (a) passes by 0.002 without proof and
+0.001 with. The bound is a bootstrap percentile, so it carries Monte Carlo noise of its own. Recomputed with 40 other
+bootstrap seeds of 2 000 resamples, it lies in 0.988 to 1.001 without proof (1 of 40 at or above 1, median 0.994) and
+0.994 to 1.005 with proof (13 of 40 at or above 1, median 0.999). With 20 000 resamples under the committed seed it is
+0.994 and 0.999. So without proof the pass is robust to the bootstrap, and with proof it is a pass at the boundary,
+that the committed computation gives and a larger bootstrap confirms by a thousandth. The rule was fixed before the
+runs, including its script and its bootstrap seed, and it is applied as written. What supports the verdict beyond
+this campaign, though it is not part of it: the direction and size agree with D-0347's independent draws (0.873 and
+0.882 there, 0.898 and 0.907 here), the checker is faster too (0.899), and every one of the 2 400 proofs of `rec` in
+the two campaigns verified. What weakens it: the fresh effect is smaller than D-0347's (10 % instead of 12 %), as a
+confirmation of an effect picked for its size tends to be.
+
+### 6. Contexts and what is left
+
+The numbers hold for the free search's CDCL loop of main `e0769635` (lns3 with the walk, Luby restarts, phase saving,
+retention `tiered`, minimisation `off` before this record, every conflict analysed by the PB analysis), release
+binary `fbfe1246`, seeds 4 to 6 on both sides (no unseeded arm: section 2 says what that costs), the 400 held-out
+instances, 300 s, with and without proof (veripb 3.0.2 `d5644ca4`, 3 600 s), 80 runs at once on an otherwise idle
+fataepyc-04.
+
+1. **The conclusions taken under `off` that may depend on it** (CLAUDE.md, "A number holds in the context it was
+   measured in"): retention (`tiered`, D-0226 and D-0343, measured with unminimised clauses whose LBD and width differ),
+   the single PB analysis's comparisons with the clause loop (D-0344, D-0346, whose `L` learned unminimised clauses),
+   and D-0345's trajectory floor (measured on the `off` default). None is overturned by this record, and each is a
+   hypothesis until measured again under `rec`.
+2. **The Challenge series** after a change of the default search (CLAUDE.md, "Run a Challenge series"), for the
+   orchestrator.
+3. **The module maps** in CLAUDE.md and `docs/ARCHITECTURE.md` §1 still say "`off` by default (D-0241)" for
+   `BAGUETTE_MINIMISE`; neither file is in this record's claim, so the change is filed under `## Cross-session
+   requests`.
