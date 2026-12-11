@@ -50524,3 +50524,109 @@ rows are 79 terms, under the cap, and counted (section 3).
    the counting, as D-0350 section 3 found them.
 3. The cap of 50 was chosen on 26 held-out instances, seed 1, without proof; a cap measured on instances outside the
    held-out set, and with proof, before any later campaign rests on it.
+
+## D-0351  M17-bench-series: the Challenge series after D-0349 (learned-clause minimisation `rec` the default), both arms, flambda `c90f3672` of main `ae99548b`, fataepyc-04, 2026-12-11 11:57 to 21:36. Verified with proof 432 + 113 = 545 (D-0335: 536), without proof 513 + 129 = 642 (D-0335: 610). Free category: summed score 15 032 with proof and 16 694 without (14 807 and 16 429), ranks 2 to 11 and 2 to 9. No proof rejected, four checker memory deaths
+
+**Status**: **MEASUREMENT**. Runs by
+agent-series8 (branch `wave193-series8`). Nothing under `lib/` or `bin/` changes. Everything is in
+`/cluster/arthur/baguette-results/series8/`: the scripts, copied from series7 (D-0335) with only the paths, the
+commit, the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`, `02_launch.sh`,
+`driver.sh`, `watch.sh`, `sync.sh`, `pool_slot.py`, `read.sh`, `read.py`, `gainloss.py`, `incumbents.py`,
+`families.py`, `gcs_overlap.py`, `readme/regen.sh`), `01_setup.log`, `00_defaultcheck.log`, `campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/`
+(rows and logs, no proof), `tables/`, `readme/`, `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Commit | `ae99548b` (main; its solver sources are those of `38aae663`, the gate 212 commit, which `ae99548b` follows with two lines of WORKLOG and PLAN-AUTONOME) |
+| Binary | flambda `c90f3672` (switch baguette-flambda, -O3, D-0302); the plain release build `dd137623` writes the same bytes of answer, `.opb` and `.pbp` on 10 test models, and the checker accepts `chain_sat`'s (`01_setup.log`) |
+| Defaults checked before the runs | the binary's default against the explicit settings of every default since D-0335 (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on BAGUETTE_CUMULATIVE=ef BAGUETTE_CUMULATIVE_DETECT=auto BAGUETTE_HEAP_READ=live BAGUETTE_MINIMISE=rec`) with proof on 50 test models: the same bytes on 50 of 50; `BAGUETTE_MINIMISE=off` (D-0335's minimisation) writes other bytes on 21 of them, `BAGUETTE_CUMULATIVE_DETECT=scan` and `BAGUETTE_HEAP_READ=cycle` on none (`01_setup.log`). On five Challenge instances (handball, two rcpsp, mrcpsp, ATSP) without proof at 20 000 nodes, the default's stdout equals the explicit settings' on 5 of 5 and differs from `off`'s on 5 of 5 (`00_defaultcheck.log`) |
+| Arms | A (default, proof), C (default, `--no-proof`); no fixed-search arm, so the README's fixed table stays on D-0266 |
+| Settings | D-0335's: 1 200 s, 16 GiB address space and `MemoryMax=32G` a solve, `--max-heap-mb 8192`, check limit 3 600 s at `MemoryMax=64G` (series7's setting for the checker, kept), VeriPB 3.0.2; 32 drivers (one per arm and edition) on ONE pool of 92 slots, `CHECK_STOPPED=0`, 28 big-proof slots, each edition longest first by D-0335's times |
+| Instances | D-0306's 1 575 flattened files by hard link (mznlib and `tools/baguette.msc` unchanged since `c3cba2be`), 25 flatten failures |
+
+What the series measures. The merges between D-0335's commit `997ad258` and `38aae663` (`git log --merges`), by
+what they do to the default search:
+
+| merge | record | the default |
+|---|---|---|
+| `ab89ca68` | D-0349 | **changes its bytes**: learned-clause minimisation `rec` the default (`4e0d2800`); gate 212 found 41 proof artefacts different, as intended |
+| `69a246d1` | D-0334 | **changes its bytes near the heap budget only**: `BAGUETTE_HEAP_READ=live` the default (`63a30a71`), a full collection before a budget stop; byte-identical on the 50 test models above, so it moves only runs that reach 8 GiB |
+| `003ab2fc`, `985a4a53` | D-0340 | byte-identical, faster: cumulative's energy rules detect their windows by a Theta-tree from 40 tasks (`BAGUETTE_CUMULATIVE_DETECT=auto`, `f52b30e7`), naming the scan's windows exactly |
+| `54b29532` | D-0348 | byte-identical, faster: changes A to E of the single PB analysis are behind its switch, and B1 also speeds the default |
+| `cd6e0188`, `db88aac3`, `7fd26b84` | D-0347, D-0343, D-0345 | byte-identical (records and scripts; `BAGUETTE_SEED` unset is byte-identical) |
+| `13ba8215`, `6f5be9f5`, `3bcbe21a`, `1a3327bc`, `b21e65b3`, `26b11ece`, `49340803`, `d555607e` | D-0346, D-0344, D-0341, D-0342, D-0338, D-0337, D-0336, D-0339 | byte-identical by their diff lanes (switches, off) |
+| `40337c9d` | D-0323, D-0324 | records, rules and campaign tools only |
+
+So against D-0335 the answers move by D-0349's minimisation (everywhere a conflict is analysed) and D-0334's heap
+reading (at the budget only), and the time by those two and the speed-ups of D-0340 and D-0348. The series does not
+separate them.
+
+### 2. Results
+
+| Outcome | A, proof | C, `--no-proof` |
+|---|---|---|
+| OPT + UNSAT verified | 432 (416 + 16) | 513 (unverified) |
+| SAT verified | 113 | 129 (unverified) |
+| complete, check at its time limit | 27 | - |
+| incumbent, proof verified | 1 | - |
+| incumbent, not verified (5 check time limit, 4 checker memory deaths) | 776 | 753 |
+| timeout, no solution | 207 | 165 |
+| refused (18 and 14 heap budget, 1 declaration) | 19 | 15 |
+| rejected proofs | 0 | - |
+
+The four checker memory deaths are `2014_road-cons_road_16` and `2017_road-cons_road_{18,25,26}`: runs that stopped
+between 800 and 1 174 s with a solution and no optimality claim, proofs of 22.7 to 27.6 GB, VeriPB killed at 64 GB
+after 1 850 to 3 295 s (section 3 says why these runs are long). Proof bytes written by A 15.4 TB, of which the 545
+verified proofs 693.0 GB. C against A on the 545 complete in both: wall 0.46, peak RSS 0.81, nodes/s 1.86 (medians,
+`tables/arms.txt`).
+
+Free category: summed 15 032 (A) and 16 694 (C), ranks 2 to 11 and 2 to 9; calibrated (`tables/calibration.txt`, era
+column) the same ranges. Fixed category (the HISTORY columns): 7 341, ranks 2 to 6 (A) and 8 124, ranks 1 to 5 (C).
+
+### 3. Against D-0335
+
+| | D-0335 | D-0351 | gained | lost |
+|---|---|---|---|---|
+| A verified complete | 536 | 545 | 29 (24 by status, 5 by verification) | 20 |
+| C complete | 610 | 642 | 51 | 19 |
+
+A's wall time on the 516 complete in both: ratio 0.96 (median), sums 64 363 s to 58 390 s; peak RSS 0.93, nodes/s
+1.00. C's on the 591 complete in both: 0.99, sums 61 801 s to 60 940 s; peak RSS 0.91, nodes/s 0.98
+(`tables/arms_vs_d0335{A,C}.txt`, `tables/gainloss_{A,C}_vs_d0335.txt`, `tables/families.txt`).
+
+The gains are spread: `depot-placement` (4 with proof, 4 without), `test-scheduling` (2), `cargo`, `community-detection`,
+`steiner-tree`, `tc-graph-color`, `diameterc-mst`, `network_50_cstr` in both arms, and without proof
+`prize-collecting` (2). The notable losses:
+
+- `road-cons`, four instances with proof (above). Without proof they still complete but 5 to 17 times slower (road_16
+  20 s to 335 s, road_26 123 s to 1 055 s). On `road_16` without proof and alone on the node, this binary takes 174 s
+  and the same binary with `BAGUETTE_MINIMISE=off` 14 s (`/scratch/arthur/series-s8-20261211/roadcheck` on
+  fataepyc-04), so the loss is the minimisation's, not noise of the node.
+- Quick answers lost in both arms: `2018_seat-moving_sm-20-20-00` (31 s with proof before), `2013_l2p_l2p16` (40 s),
+  `2015_mapping_mesh2x2_mpeg` (256 s), `2022_roster-sickness_large-2` (192 s); with proof also `costas-array_16` of
+  2011 and 2015 (83 and 86 s). These were not rerun one by one; D-0345's trajectory floor (7 answers a side on the
+  held-out set) says a single draw moves answers of this kind either way.
+- Without proof, five `elitserien` instances lost and three gained, the family D-0320's guide had given back; `black-hole` three gained and two lost.
+
+### 4. The best objectives of the unfinished optimisations
+
+On the optimisation instances neither series completes, this series' best objective is better on 285, worse on 178
+and equal on 291 without proof (share 0.571), and better on 305, worse on 179 and equal on 320 with proof (share
+0.578) (`tables/incumbents_{A,C}_vs_d0335.txt`). D-0335 had the opposite sign (184 better, 266 worse without proof)
+against D-0331; two runs of the same search give about as many better as worse (67 and 66, D-0331's note).
+
+### 5. What follows
+
+- No default changes. The README's free table and the series section now carry this series (`readme/regen.sh`,
+  notes `readme/readme_notes.md`); the fixed table stays on D-0266.
+- The series confirms D-0349's measurement on the whole Challenge (+9 verified, +32 without proof, summed score
+  +225 and +265, incumbents better 0.57 to 0.58), and it shows a cost D-0349's held-out set did not: `road-cons`
+  is up to 12 times slower under `rec`. That family is the next thing to look at for the minimisation (what `rec`
+  removes there, and what the learned clauses then fail to propagate).
+- The series does not separate D-0349 from D-0334, D-0340 and D-0348 except on `road_16`; the others are byte-identical
+  or act only at the heap budget, so the answers that moved are D-0349's and the noise of one draw.
+
+**Revert.** Nothing to revert: a measurement. The README's previous section is D-0335's
+(`/cluster/arthur/baguette-results/series7/readme/regen.sh`).
