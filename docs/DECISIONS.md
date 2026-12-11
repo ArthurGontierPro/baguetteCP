@@ -50472,3 +50472,14 @@ side; `Q` becomes the free search's default iff it beats `L` in both modes and l
 change in its own commit (`BAGUETTE_PB_ONLY` on with `rowclause`, the `count` wake and the cap 50 under the free search),
 the differential lane re-recorded in its own commit after it. Otherwise nothing changes. The analysis is
 bench/tuning/cdcl/pbcost4_rule.py with the arms renamed (`P`, `PS1`.. read as `Q`, `QS1`..).
+
+**Amendment by the orchestrator, 2026-12-11, written while pbcost6 runs and before any of its results was read.** N = 50
+was chosen on instances of the held-out set itself (the 26 price-loss instances among the 68 that differed in pbcost4,
+seed 1, without proof), and the verdict counts those same instances, so part of `Q`'s net on the 400 is selection. A
+condition (f) is added: on the held-out instances OUTSIDE the 68 used to choose the form and N, `Q`'s net_bar is not
+below minus nb_M (the same floor as the 400's, not rescaled), in each mode where `Q` is to beat `L`. `Q` becomes the
+default only if (f) holds too. The 68 hold 63 held-out instances (the other 5 are codes instances), so the set is 337
+instances, bench/tuning/cdcl/pbcost6_heldout_outside68.ids; (f) is read by pbcost4_rule.py run on that list, its net_bar
+compared with the 400's nb_M. Section 6 reports the 400 and the 337 side by side, and if `Q` becomes a default the module
+header where BAGUETTE_PB_PROPAGATE_MAX's 50 lives says that 50 was chosen on a probe of 26 held-out instances without
+proof.
