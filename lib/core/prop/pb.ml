@@ -567,17 +567,42 @@ let atom_at t i =
 (* The row as [term]s, for tests and for whoever wants to read it: built on each call. *)
 let terms t = List.init t.n_terms (fun i -> { coeff = t.coef.(i); a = atom_at t i })
 
+(* The filler of [finish]'s literal array: a constant the compiler places outside the heap
+   (pb_analysis.ml's [filler], D-0191), overwritten before the array is read. *)
+let lit_filler : Lit.t = { Lit.v = Lit.Ge ("", 0); positive = true }
+
 (* From parallel lists, in term order: the coefficients, the atoms, and the literal each
-   atom renders to. *)
+   atom renders to.
+
+   NO ARRAY HERE IS MADE FROM A YOUNG BLOCK (D-0348). [Array.of_list], [Array.map] and
+   [Array.init] create their array with its first element as the initial value, and an
+   array of more than 256 words made from a young block runs a whole minor collection
+   first (D-0191: the runtime will not create that many major-to-minor pointers at once).
+   The atoms and the literals of a learned row are young (the analysis has just built
+   them), so before D-0348 every learned row of more than 256 terms forced a minor
+   collection here, which promoted everything the search had live in a minor heap of 4 M
+   words: on hrc exp1-1-5145 at 8 000 nodes without proof, 1 273 of the run's 1 367 minor
+   collections and 177 M of its 180 M promoted words. The per-term arrays are therefore
+   made from constants and filled in one walk over the lists. *)
 let finish (coefs : int list) (atoms : atom list) (lits : Lit.t list) degree =
-  let coef = Array.of_list coefs in
-  let n = Array.length coef in
-  let av = Array.of_list atoms in
-  let xv = Array.map (fun a -> a.x) av
-  and kv = Array.map (fun a -> a.k) av
-  and dlo = Array.map (fun a -> a.decl_lo) av
-  and dhi = Array.map (fun a -> a.decl_hi) av in
-  let pv = Bytes.init n (fun i -> if av.(i).positive then '\001' else '\000') in
+  let n = List.length atoms in
+  let coef = Array.make n 0
+  and xv = Array.make n (Var.of_int 0)
+  and kv = Array.make n 0
+  and dlo = Array.make n 0
+  and dhi = Array.make n 0
+  and pv = Bytes.make n '\000'
+  and la = Array.make n lit_filler in
+  List.iteri (fun i c -> Array.unsafe_set coef i c) coefs;
+  List.iteri
+    (fun i a ->
+      Array.unsafe_set xv i a.x;
+      Array.unsafe_set kv i a.k;
+      Array.unsafe_set dlo i a.decl_lo;
+      Array.unsafe_set dhi i a.decl_hi;
+      if a.positive then Bytes.unsafe_set pv i '\001')
+    atoms;
+  List.iteri (fun i l -> Array.unsafe_set la i l) lits;
   {
     degree;
     n_terms = n;
@@ -587,7 +612,7 @@ let finish (coefs : int list) (atoms : atom list) (lits : Lit.t list) degree =
     pv;
     dlo = share dlo;
     dhi = share dhi;
-    lits = Array.of_list lits;
+    lits = la;
     expl_all =
       (if Explanation.built_is_identity () then unbuilt else Explanation.clause lits);
     scan = { f1 = -1; f2 = -1 };
@@ -629,6 +654,48 @@ let atom_of store ~(decl : string -> (int * int) option) (l : Lit.t) : atom opti
    thing a learned instance must not be. (Dropping a literal from a CLAUSE is also
    strengthening -- same argument, which is why [Clause.of_lits] declined wholesale
    too.) *)
+(* ONE RECORD PER LITERAL (D-0348). The literals of the rows [of_terms] makes (the learned
+   rows) are kept in a table of this store, per variable, by threshold and polarity: the
+   first row that names `x >= k` (or `x <= k - 1`) keeps the record it was handed, and every
+   later row names that record instead of its own. A literal is an immutable value compared
+   by structure (as [interned] above, rule 2), so which of two equal records a row holds is
+   unobservable; a learned row's literals were six words each (the record and its [Ge]),
+   about two fifths of a row's words on hrc exp1-1-5145, and every row learned over a
+   variable repeats them. Only variables of declared width up to [lit_table_max] get a
+   table (two cells a threshold, made when a row first names the variable); a literal
+   outside the ladder, or of a wider variable, is kept as handed. *)
+type lit_table = { mutable lt_owner : string array; mutable lt : Lit.t array array }
+
+let lit_table = { lt_owner = [||]; lt = [||] }
+let lit_table_max = 256
+
+let shared_lit store (a : atom) (l : Lit.t) =
+  let w = a.decl_hi - a.decl_lo in
+  if a.k <= a.decl_lo || a.k > a.decl_hi || w > lit_table_max then l
+  else
+    let names = Store.names store in
+    if lit_table.lt_owner != names then (
+      lit_table.lt_owner <- names;
+      lit_table.lt <- Array.make (Array.length names) [||]);
+    let x = Var.to_int a.x in
+    let cells =
+      let c = Array.unsafe_get lit_table.lt x in
+      if Array.length c = 2 * w then c
+      else
+        let c = Array.make (2 * w) lit_filler in
+        lit_table.lt.(x) <- c;
+        c
+    in
+    let i = (2 * (a.k - a.decl_lo - 1)) + if a.positive then 0 else 1 in
+    let e = Array.unsafe_get cells i in
+    if e != lit_filler then (
+      Debug.check "D-0348: a shared literal is the literal it replaces" (fun () ->
+          Lit.equal e l);
+      e)
+    else (
+      cells.(i) <- l;
+      l)
+
 let of_terms store ~decl ~degree (raw : (int * Lit.t) list) : t option =
   let rec go cs atoms lits = function
     | [] -> Some (finish (List.rev cs) (List.rev atoms) (List.rev lits) degree)
@@ -637,11 +704,11 @@ let of_terms store ~decl ~degree (raw : (int * Lit.t) list) : t option =
         else
           match atom_of store ~decl l with
           | None -> None
-          (* The literal handed over is the one kept, shared with the caller's row (the
-             flat learned-row layout of D-0226). [pb_lit a] is equal to it ([atom_of]
-             reads [k] and the polarity off it and nothing else), so the explanations
-             built from either are the same. *)
-          | Some a -> go (c :: cs) (a :: atoms) (l :: lits) rest)
+          (* The literal kept is the store's record of it ([shared_lit]), equal to the one
+             handed over. [pb_lit a] is equal to it ([atom_of] reads [k] and the polarity
+             off it and nothing else), so the explanations built from either are the
+             same. *)
+          | Some a -> go (c :: cs) (a :: atoms) (shared_lit store a l :: lits) rest)
   in
   go [] [] [] raw
 
@@ -1483,13 +1550,23 @@ let[@inline] slot_of x m = ((x * 0x1E3779B97F4A7C15) lsr 20) land (m - 1)
    probing, of [j + 1] for each variable [j] (0 is an empty slot), at most half full. *)
 let find_var w x =
   let m = Array.length w.wslot in
-  let rec go p =
-    let e = Array.unsafe_get w.wslot p in
-    if e = 0 then -1
-    else if Array.unsafe_get w.wvar (e - 1) = x then e - 1
-    else go ((p + 1) land (m - 1))
-  in
-  go (slot_of x m)
+  if m = 0 then (
+    (* no hash table (a counting row, D-0348): [wvar] is ascending *)
+    let lo = ref 0
+    and hi = ref (Array.length w.wvar) in
+    while !lo < !hi do
+      let mid = (!lo + !hi) lsr 1 in
+      if Array.unsafe_get w.wvar mid < x then lo := mid + 1 else hi := mid
+    done;
+    if !lo < Array.length w.wvar && Array.unsafe_get w.wvar !lo = x then !lo else -1)
+  else
+    let rec go p =
+      let e = Array.unsafe_get w.wslot p in
+      if e = 0 then -1
+      else if Array.unsafe_get w.wvar (e - 1) = x then e - 1
+      else go ((p + 1) land (m - 1))
+    in
+    go (slot_of x m)
 
 let check_windex t w =
   let n = t.n_terms and nv = Array.length w.wvar in
@@ -1520,7 +1597,7 @@ let check_windex t w =
       Array.iteri (fun j x -> if find_var w x <> j then found := false) w.wvar;
       !found)
 
-let windex_of t =
+let windex_of ?(slots = true) t =
   let n = t.n_terms in
   let key i = (2 * Var.to_int t.xv.(i)) + if positive_at t i then 0 else 1 in
   let ord = Array.init n Fun.id in
@@ -1553,19 +1630,24 @@ let windex_of t =
       wfirst.((2 * !j) + 1) <- p;
       wfirst.(2 * !j) <- p)
   done;
-  let m = ref 4 in
-  while !m < 2 * !nv do
-    m := 2 * !m
-  done;
-  let wslot = Array.make !m 0 in
-  Array.iteri
-    (fun j x ->
-      let p = ref (slot_of x !m) in
-      while wslot.(!p) <> 0 do
-        p := (!p + 1) land (!m - 1)
+  let wslot =
+    if not slots then [||]
+    else
+      let m = ref 4 in
+      while !m < 2 * !nv do
+        m := 2 * !m
       done;
-      wslot.(!p) <- j + 1)
-    wvar;
+      let wslot = Array.make !m 0 in
+      Array.iteri
+        (fun j x ->
+          let p = ref (slot_of x !m) in
+          while wslot.(!p) <> 0 do
+            p := (!p + 1) land (!m - 1)
+          done;
+          wslot.(!p) <- j + 1)
+        wvar;
+      wslot
+  in
   let wcum = Array.make (n + 1) 0 in
   for p = 0 to n - 1 do
     wcum.(p + 1) <- wcum.(p) + t.coef.(ord.(p))
@@ -2009,22 +2091,19 @@ type wstate = {
   mutable wdelta : bool;
       (** packed with its keys ([watch_keys]): the engine follows its set by delta, so
           [wslots] is not kept and the choices touch cells *)
-  mutable cnp : int array;
-      (** COUNTING (D-0346, [wcase = 4]): per cell, the coefficients of its positive terms
-          non-false when the cell was last counted *)
-  mutable cnn : int array;  (** the same for its negative terms *)
-  mutable cqp : int array;
-      (** per cell, the CUT of its positive run: its counted terms are [wterm.(p0 .. q - 1)] *)
-  mutable cqn : int array;  (** and of its negative run: [wterm.(r .. p2 - 1)] *)
-  mutable cslack : int;  (** the sum of [cnp] and [cnn] minus the degree *)
-  mutable cmx : int;  (** at least every [cnp.(j)] and [cnn.(j)] *)
-  mutable lg_t : int array;
-      (** COUNTING's undo log, oldest first: each record's TAG, the trail length at the start
-          of the walk (or run) whose count it replaced; tags do not decrease *)
-  mutable lg_c : int array;
-      (** the record's cell [j] and side: [2 j] positive, [2 j + 1] negative *)
-  mutable lg_m : int array;  (** the count it replaced *)
-  mutable lg_k : int array;  (** the cut it replaced *)
+  mutable cc : int array;
+      (** COUNTING (D-0346, [wcase = 4]), A CELL'S NUMBERS TOGETHER (D-0348): for cell [j],
+          [cc.(4 j)] the CUT of its positive run (its counted terms are [wterm.(p0 .. q - 1)]),
+          [cc.(4 j + 1)] their coefficients (the positive terms non-false when the cell was
+          last counted), [cc.(4 j + 2)] the cut of its negative run (counted terms
+          [wterm.(r .. p2 - 1)]) and [cc.(4 j + 3)] theirs *)
+  mutable cslack : int;  (** the sum of the counts minus the degree *)
+  mutable cmx : int;  (** at least every count *)
+  mutable lg : int array;
+      (** COUNTING's undo log, oldest first, FOUR INTS A RECORD (D-0348): its TAG (the trail
+          length at the start of the walk, or run, whose count it replaced; tags do not
+          decrease), the cell [j] and side ([2 j] positive, [2 j + 1] negative), the count
+          it replaced, and the cut it replaced *)
   mutable lg_n : int;  (** the records *)
   mutable cbase : int;  (** the trail length at the last [count_resync] *)
   mutable cstale : bool;
@@ -2132,16 +2211,10 @@ let watch_of row =
     wvn = 0;
     wvpos = [||];
     wdelta = false;
-    cnp = [||];
-    cnn = [||];
-    cqp = [||];
-    cqn = [||];
+    cc = [||];
     cslack = 0;
     cmx = 0;
-    lg_t = [||];
-    lg_c = [||];
-    lg_m = [||];
-    lg_k = [||];
+    lg = [||];
     lg_n = 0;
     cbase = 0;
     cstale = false;
@@ -2216,10 +2289,17 @@ let sorted_vars nvars ~nk ~start =
    ([wvpos]) where a change rebuilt the sorted array ([sorted_vars]) and listed every kept
    cell again (8 % of qr72's instructions after change 7). The set's members and the
    choices are the same; only [set_slots], under [watch], reads the order. *)
-let wv_len s = if s.wdelta then s.wvn else Array.length s.wvars
+let wv_len s =
+  if s.wcase = 4 then Array.length s.wix.wvar
+  else if s.wdelta then s.wvn
+  else Array.length s.wvars
 
 let wv_mem s j =
-  if s.wdelta then s.wvpos.(j) >= 0 else Array.exists (fun v -> v = j) s.wvars
+  s.wcase = 4
+  || if s.wdelta then s.wvpos.(j) >= 0 else Array.exists (fun v -> v = j) s.wvars
+
+(* The [i]th cell of the set: a counting row's set is every cell, in order (D-0348). *)
+let wv_get s i = if s.wcase = 4 then i else s.wvars.(i)
 
 let wv_add s j =
   if s.wvpos.(j) < 0 then (
@@ -2439,7 +2519,7 @@ let watch_slots s =
   let w = s.wix in
   let sl = ref [] in
   for i = 0 to wv_len s - 1 do
-    let j = s.wvars.(i) in
+    let j = wv_get s i in
     let x = Var.of_int w.wvar.(j) in
     if s.kn.(j) <> max_int then sl := (Propagator.watch_lo x, j) :: !sl;
     if s.kp.(j) <> min_int then sl := (Propagator.watch_hi x, j) :: !sl
@@ -2810,10 +2890,11 @@ let choose_whole s =
    terms are falsified, look at the row only when the slack falls below its largest
    coefficient. Here the counter is kept by the asks the engine already makes.
 
-   THE COUNTER. Per cell [j] (a variable of the index [wix]) the row keeps [cnp.(j)], the
+   THE COUNTER. Per cell [j] (a variable of the index [wix]) the row keeps the
    coefficients of its positive terms that were non-false when the cell was last COUNTED,
-   and [cnn.(j)] the same for its negative terms; [cslack] is their sum over the cells minus
-   the degree, and [cmx] at least each of them. A cell is counted from a domain by two
+   and the same for its negative terms (with each run's cut, the four numbers of the cell
+   side by side in [cc], D-0348); [cslack] is their sum over the cells minus the degree,
+   and [cmx] at least each of them. A cell is counted from a domain by two
    binary searches in its runs of [wterm] and differences of [wcum]: its positive terms
    `x >= k` are non-false iff [k <= hi], a prefix of the run; its negative ones
    `x <= k - 1` iff [k > lo], a suffix. So a BOUND MOVE IS READ AS THE RUN OF RUNGS IT
@@ -2862,7 +2943,7 @@ let choose_whole s =
    a count left low after a backjump runs the row where an exact counter would decline: the
    first version, without undo, found the counter low on 90 % of its runs on
    H_qr72_bag_def and 82 % on hrc (D-0346 section 3). So a count that replaces another is
-   LOGGED ([lg_t] .. [lg_k]): the replaced count and key, TAGGED with the trail length at
+   LOGGED ([lg], four ints a record, D-0348): the replaced count and key, TAGGED with the trail length at
    the start of the walk that asked (the run, for the row's own prunings, [count_own]).
    Every entry of that walk is at or above its tag, and a backtrack pops a suffix of the
    trail; so when the trail falls to [L <= tag] every entry the new count read is gone and
@@ -2958,35 +3039,43 @@ let ub_put s store b =
 let level1 store = if Store.level store > 0 then Store.trail_mark_at store 0 else max_int
 let u_level1 = ref max_int
 
-(* Undo every record of [s] tagged at or above [l], newest first; a stale base marks it. *)
+(* Undo every record of [s] tagged at or above [l], newest first; a stale base marks it.
+   The row's fields are read once and the slack and its bound kept in locals (D-0348). *)
 let row_undo s l =
   if s.cgen = !ugen then (
-    while s.lg_n > 0 && Array.unsafe_get s.lg_t (s.lg_n - 1) >= l do
-      let k = s.lg_n - 1 in
-      let cs = Array.unsafe_get s.lg_c k
-      and m = Array.unsafe_get s.lg_m k
-      and q = Array.unsafe_get s.lg_k k in
-      let j = cs lsr 1 and w = s.wix and kv = s.wrow.kv in
+    let lg = s.lg and cc = s.cc and kp = s.kp and kn = s.kn and w = s.wix in
+    let kv = s.wrow.kv and wf = w.wfirst and wt = w.wterm in
+    let n0 = s.lg_n in
+    let n = ref n0 and slack = ref s.cslack and mx = ref s.cmx in
+    while !n > 0 && Array.unsafe_get lg (4 * (!n - 1)) >= l do
+      let r = 4 * (!n - 1) in
+      let cs = Array.unsafe_get lg (r + 1)
+      and m = Array.unsafe_get lg (r + 2)
+      and q = Array.unsafe_get lg (r + 3) in
+      let j = cs lsr 1 in
       if cs land 1 = 0 then (
-        s.cslack <- s.cslack + m - Array.unsafe_get s.cnp j;
-        Array.unsafe_set s.cnp j m;
-        Array.unsafe_set s.cqp j q;
-        Array.unsafe_set s.kp j
-          (if q > Array.unsafe_get w.wfirst (2 * j) then
-             Array.unsafe_get kv (Array.unsafe_get w.wterm (q - 1))
+        slack := !slack + m - Array.unsafe_get cc ((4 * j) + 1);
+        Array.unsafe_set cc (4 * j) q;
+        Array.unsafe_set cc ((4 * j) + 1) m;
+        Array.unsafe_set kp j
+          (if q > Array.unsafe_get wf (2 * j) then
+             Array.unsafe_get kv (Array.unsafe_get wt (q - 1))
            else never_p))
       else (
-        s.cslack <- s.cslack + m - Array.unsafe_get s.cnn j;
-        Array.unsafe_set s.cnn j m;
-        Array.unsafe_set s.cqn j q;
-        Array.unsafe_set s.kn j
-          (if q < Array.unsafe_get w.wfirst ((2 * j) + 2) then
-             Array.unsafe_get kv (Array.unsafe_get w.wterm q)
+        slack := !slack + m - Array.unsafe_get cc ((4 * j) + 3);
+        Array.unsafe_set cc ((4 * j) + 2) q;
+        Array.unsafe_set cc ((4 * j) + 3) m;
+        Array.unsafe_set kn j
+          (if q < Array.unsafe_get wf ((2 * j) + 2) then
+             Array.unsafe_get kv (Array.unsafe_get wt q)
            else never_n));
-      if m > s.cmx then s.cmx <- m;
-      incr count_undone;
-      s.lg_n <- k
+      if m > !mx then mx := m;
+      decr n
     done;
+    count_undone := !count_undone + (n0 - !n);
+    s.lg_n <- !n;
+    s.cslack <- !slack;
+    s.cmx <- !mx;
     if l < s.cbase then s.cstale <- true)
 
 (* Whether bucket [b]'s position was popped since the bucket was filled: the trail no
@@ -3041,27 +3130,24 @@ let count_hook store =
 
 let () = if wake_mode = Wake_count then Propagator.before_propagate := count_hook
 
-(* Log that cell [j]'s side ([side] 0 positive, 1 negative) had count [m] and cut [k],
-   replaced in the walk tagged [tag]. *)
-let log_count s store ~tag j side m k =
+(* Log that cell [j]'s side ([cs = 2 j + side], [side] 0 positive, 1 negative) had count
+   [m] and cut [k], replaced in the walk tagged [tag]; the row goes into the tag's bucket
+   the first time it logs there. *)
+let[@inline] log_count s store ~tag cs m k =
   if tag >= !u_level1 then (
     let n = s.lg_n in
-    if n >= Array.length s.lg_t then (
-      let g a =
-        let b = Array.make (Int.max 8 (2 * n)) 0 in
-        Array.blit a 0 b 0 n;
-        b
-      in
-      s.lg_t <- g s.lg_t;
-      s.lg_c <- g s.lg_c;
-      s.lg_m <- g s.lg_m;
-      s.lg_k <- g s.lg_k);
-    Array.unsafe_set s.lg_t n tag;
-    Array.unsafe_set s.lg_c n ((2 * j) + side);
-    Array.unsafe_set s.lg_m n m;
-    Array.unsafe_set s.lg_k n k;
+    let r = 4 * n in
+    if r + 4 > Array.length s.lg then (
+      let b = Array.make (Int.max 32 (2 * r)) 0 in
+      Array.blit s.lg 0 b 0 r;
+      s.lg <- b);
+    let lg = s.lg in
+    Array.unsafe_set lg r tag;
+    Array.unsafe_set lg (r + 1) cs;
+    Array.unsafe_set lg (r + 2) m;
+    Array.unsafe_set lg (r + 3) k;
     s.lg_n <- n + 1;
-    ub_put s store tag)
+    if s.creg <> tag then ub_put s store tag)
 
 (* Every cell counted from the store, the keys with them ([never_p], [never_n] where a side
    has terms and nothing counted), [cslack] and [cmx] exact for those counts; the log
@@ -3079,10 +3165,10 @@ let count_resync s store =
     let r = if p2 > p1 then first_above t w p1 p2 d.Domain.lo else p2 in
     let np = Array.unsafe_get c q - Array.unsafe_get c p0
     and nn = Array.unsafe_get c p2 - Array.unsafe_get c r in
-    Array.unsafe_set s.cnp j np;
-    Array.unsafe_set s.cnn j nn;
-    Array.unsafe_set s.cqp j q;
-    Array.unsafe_set s.cqn j r;
+    Array.unsafe_set s.cc (4 * j) q;
+    Array.unsafe_set s.cc ((4 * j) + 1) np;
+    Array.unsafe_set s.cc ((4 * j) + 2) r;
+    Array.unsafe_set s.cc ((4 * j) + 3) nn;
     sum := !sum + np + nn;
     if np > !mx then mx := np;
     if nn > !mx then mx := nn;
@@ -3095,13 +3181,13 @@ let count_resync s store =
       else if p2 > p1 then never_n
       else max_int
     in
-    let had = Array.unsafe_get s.kp j <> min_int || Array.unsafe_get s.kn j <> max_int in
     Array.unsafe_set s.kp j kp;
-    Array.unsafe_set s.kn j kn;
-    if not had then (
-      touch s j;
-      wv_add s j)
+    Array.unsafe_set s.kn j kn
   done;
+  (* Every cell has a term, so after a count every cell has a key ([never_p] / [never_n]
+     where nothing is counted), and no undo restores [min_int] or [max_int]: the set is
+     every cell from the first count on, which the engine takes at once (D-0348). *)
+  if s.wcase <> 4 then touch_all s;
   let cs = !sum - t.degree in
   incr count_resyncs;
   if s.wcase = 4 && cs > s.cslack then incr count_low;
@@ -3118,24 +3204,30 @@ let count_resync s store =
 
 (* [cmx] brought down to the largest count. *)
 let count_max s =
-  let mx = ref 0 in
-  for j = 0 to Array.length s.cnp - 1 do
-    let a = Array.unsafe_get s.cnp j and b = Array.unsafe_get s.cnn j in
+  let mx = ref 0 and cc = s.cc in
+  for j = 0 to (Array.length cc / 4) - 1 do
+    let a = Array.unsafe_get cc ((4 * j) + 1) and b = Array.unsafe_get cc ((4 * j) + 3) in
     if a > !mx then mx := a;
     if b > !mx then mx := b
   done;
   s.cmx <- !mx
 
+(* The counts of cell [j], for the tests. *)
+let count_pos s j = s.cc.((4 * j) + 1)
+let count_neg s j = s.cc.((4 * j) + 3)
+
 (* Count again the side(s) of cell [j] whose key fails over [d], logging what they replace
    under [tag]. A count only falls here: a key fails only below the counted cut, so the new
    cut is below the old one, found by stepping down from it (a bound move falsifies one or
-   a few rungs as a rule), by a binary search after eight steps. *)
+   a few rungs as a rule), by a binary search after eight steps. The row's fields are read
+   once (D-0348). *)
 let count_cell s store ~tag j (d : Domain.t) =
-  let t = s.wrow and w = s.wix in
-  let c = w.wcum and kv = t.kv and wt = w.wterm in
+  let t = s.wrow and w = s.wix and cc = s.cc in
+  let c = w.wcum and kv = t.kv and wt = w.wterm and wf = w.wfirst in
   let hi = d.Domain.hi in
-  if hi < Array.unsafe_get s.kp j then (
-    let p0 = Array.unsafe_get w.wfirst (2 * j) and q0 = Array.unsafe_get s.cqp j in
+  let kp = s.kp in
+  if hi < Array.unsafe_get kp j then (
+    let p0 = Array.unsafe_get wf (2 * j) and q0 = Array.unsafe_get cc (4 * j) in
     (* [q0 - 1] is the term of the failed key: false *)
     let q = ref (q0 - 1) and n = ref 0 in
     while !n < 8 && !q > p0 && Array.unsafe_get kv (Array.unsafe_get wt (!q - 1)) > hi do
@@ -3145,17 +3237,19 @@ let count_cell s store ~tag j (d : Domain.t) =
     if !n = 8 && !q > p0 && Array.unsafe_get kv (Array.unsafe_get wt (!q - 1)) > hi then
       q := first_above t w p0 !q hi;
     let q = !q in
-    let old = Array.unsafe_get s.cnp j in
-    log_count s store ~tag j 0 old q0;
+    let old = Array.unsafe_get cc ((4 * j) + 1) in
+    log_count s store ~tag (2 * j) old q0;
     let delta = Array.unsafe_get c q0 - Array.unsafe_get c q in
     s.cslack <- s.cslack - delta;
-    Array.unsafe_set s.cnp j (old - delta);
-    Array.unsafe_set s.cqp j q;
-    Array.unsafe_set s.kp j
+    Array.unsafe_set cc ((4 * j) + 1) (old - delta);
+    Array.unsafe_set cc (4 * j) q;
+    Array.unsafe_set kp j
       (if q > p0 then Array.unsafe_get kv (Array.unsafe_get wt (q - 1)) else never_p));
   let lo = d.Domain.lo in
-  if lo >= Array.unsafe_get s.kn j then (
-    let p2 = Array.unsafe_get w.wfirst ((2 * j) + 2) and r0 = Array.unsafe_get s.cqn j in
+  let kn = s.kn in
+  if lo >= Array.unsafe_get kn j then (
+    let p2 = Array.unsafe_get wf ((2 * j) + 2)
+    and r0 = Array.unsafe_get cc ((4 * j) + 2) in
     (* [r0] is the term of the failed key: false *)
     let r = ref (r0 + 1) and n = ref 0 in
     while !n < 8 && !r < p2 && Array.unsafe_get kv (Array.unsafe_get wt !r) <= lo do
@@ -3165,13 +3259,13 @@ let count_cell s store ~tag j (d : Domain.t) =
     if !n = 8 && !r < p2 && Array.unsafe_get kv (Array.unsafe_get wt !r) <= lo then
       r := first_above t w !r p2 lo;
     let r = !r in
-    let old = Array.unsafe_get s.cnn j in
-    log_count s store ~tag j 1 old r0;
+    let old = Array.unsafe_get cc ((4 * j) + 3) in
+    log_count s store ~tag ((2 * j) + 1) old r0;
     let delta = Array.unsafe_get c r - Array.unsafe_get c r0 in
     s.cslack <- s.cslack - delta;
-    Array.unsafe_set s.cnn j (old - delta);
-    Array.unsafe_set s.cqn j r;
-    Array.unsafe_set s.kn j
+    Array.unsafe_set cc ((4 * j) + 3) (old - delta);
+    Array.unsafe_set cc ((4 * j) + 2) r;
+    Array.unsafe_set kn j
       (if r < p2 then Array.unsafe_get kv (Array.unsafe_get wt r) else never_n))
 
 (* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d], in
@@ -3225,15 +3319,16 @@ let count_ok s store =
       ok := false;
     if kn <> max_int && kn <> never_n && (r = p2 || t.kv.(w.wterm.(r)) <> kn) then
       ok := false;
-    if s.cnp.(j) <> c.(q) - c.(p0) || s.cnn.(j) <> c.(p2) - c.(r) then ok := false;
-    if s.cqp.(j) <> q || s.cqn.(j) <> r then ok := false;
-    if s.cnp.(j) > s.cmx || s.cnn.(j) > s.cmx then ok := false;
+    let cnp = s.cc.((4 * j) + 1) and cnn = s.cc.((4 * j) + 3) in
+    if cnp <> c.(q) - c.(p0) || cnn <> c.(p2) - c.(r) then ok := false;
+    if s.cc.(4 * j) <> q || s.cc.((4 * j) + 2) <> r then ok := false;
+    if cnp > s.cmx || cnn > s.cmx then ok := false;
     if (kp <> min_int || kn <> max_int) <> wv_mem s j then ok := false;
     let d = Store.get store (Var.of_int w.wvar.(j)) in
     let tp = c.(first_above t w p0 p1 d.Domain.hi) - c.(p0)
     and tn = c.(p2) - c.(first_above t w p1 p2 d.Domain.lo) in
-    if (not s.cstale) && (s.cnp.(j) > tp || s.cnn.(j) > tn) then ok := false;
-    sum := !sum + s.cnp.(j) + s.cnn.(j)
+    if (not s.cstale) && (cnp > tp || cnn > tn) then ok := false;
+    sum := !sum + cnp + cnn
   done;
   !ok && s.cslack = !sum - t.degree
 
@@ -3263,25 +3358,25 @@ let still_holds s store =
 (* After a run: the choice kept while it holds, else made again. *)
 let rewatch s store =
   if s.wcase = 0 then (
-    let w = windex_of s.wrow in
+    let w = windex_of ~slots:(not (!count_on && s.wdelta)) s.wrow in
     s.wix <- w;
     let nv = Array.length w.wvar in
     s.kp <- Array.make nv min_int;
     s.kn <- Array.make nv max_int;
-    s.cp <- Array.make nv min_int;
-    s.cn <- Array.make nv max_int;
-    s.ap <- Array.make nv 0;
-    s.an <- Array.make nv 0;
-    if s.wdelta then (
+    let counting = w.wplain && !count_on && s.wdelta in
+    if s.wdelta && not counting then (
       s.wvars <- Array.make nv 0;
       s.wvpos <- Array.make nv (-1);
       s.wvn <- 0);
+    (* the group watch's own arrays, which a counting row never reads (D-0348) *)
+    if not counting then (
+      s.cp <- Array.make nv min_int;
+      s.cn <- Array.make nv max_int;
+      s.ap <- Array.make nv 0;
+      s.an <- Array.make nv 0);
     if not w.wplain then choose_whole s
-    else if !count_on && s.wdelta then (
-      s.cnp <- Array.make nv 0;
-      s.cnn <- Array.make nv 0;
-      s.cqp <- Array.make nv 0;
-      s.cqn <- Array.make nv 0;
+    else if counting then (
+      s.cc <- Array.make (4 * nv) 0;
       count_resync s store)
     else choose s store)
   else if s.wcase <> 3 && not (still_holds s store) then choose s store

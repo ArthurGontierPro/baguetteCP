@@ -3237,7 +3237,28 @@ let ladder_chain ~ladder_id ~name ~pos ~onto pieces =
                 else Option.map (fun cid -> (v, m, cid)) (ladder_id name v))
               vs)
 
-let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
+(* WHAT AN ANALYSIS KEEPS (D-0348). Each step of [analyse_int] hands back two closures, the
+   summands the derivation adds for it and its premises, and the loop keeps them until the
+   row is stated ([steps_rev]). A closure keeps alive what it captures: before D-0348 the
+   premises closure held the reason's [pb_row] (its term list, one pair per rung) and the
+   summands of a move without ladder rows held every entry clause as a row, so every reason
+   row of the conflict stayed live until the end of the analysis. An analysis of fifty steps
+   over rows of four hundred terms kept some 10^5 words live, and the minor collections that
+   fall inside an analysis promoted them: on hrc exp1-1-5145, at 8 000 nodes without proof,
+   197 M of the run's 199 M promoted words were promoted inside the analysis and its record
+   (`L`, the loop with clauses, promotes 16 M in all). So now:
+   - the premises closures exist only when the premises are wanted ([premises_wanted]:
+     BAGUETTE_DEBUG, or a test), and capture nothing otherwise;
+   - a move's summands capture the (coefficient, id) pairs of its entry clauses, not the rows;
+   - without a proof ([proof] false: the writer is null, so [introduce] states nothing and the
+     [Deferred] derivation is never forced, lib/core/justify.ml [emit]) the summands are not
+     kept either, unless BAGUETTE_DEBUG reads the derivation (the I-S4 check of
+     lib/core/search.ml).
+   The derivation, when it is forced, is the same expression built from the same summands:
+   the same proof bytes, and without a proof the same search, since nothing reads it. *)
+let no_summands () = []
+
+let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = true)
     ?(entry_clause = fun ~at:_ ~pivot:_ -> None) ?(conflict_clause = fun () -> None) store
     (c : Store.conflict)
     ~(row_of : ?query:Propagator.row_query -> int -> Propagator.pb_row option)
@@ -3252,6 +3273,10 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
     else fun ~divisor a -> a mod divisor = 0
   in
   let premises_wanted = !report_derived_premises || Debug.enabled in
+  (* What a step keeps for the derivation (D-0348): its summands only when the row will be
+     stated ([proof], or BAGUETTE_DEBUG, whose checks read the derivation), its premises
+     only when they are wanted. See "WHAT AN ANALYSIS KEEPS" above [analyse_int]. *)
+  let summands_wanted = proof || Debug.enabled in
   Vread.start ();
   let var_named = var_named_last store in
   let var_of name = match var_named name with Some v -> Var.to_int v | None -> -1 in
@@ -3333,9 +3358,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         reduce_or_lift ~stop ~ladder_id ~break_ladder ~reduction rr pivot falsified
       in
       let derive () = o.Reduce.derive (wrap base) in
-      let prem () =
-        premises_of r r0 @ bridge_rows
-        @ match lift with None -> [] | Some lt -> lt.Ladder.rows
+      let prem =
+        if not premises_wanted then fun () -> []
+        else fun () ->
+          premises_of r r0 @ bridge_rows
+          @ match lift with None -> [] | Some lt -> lt.Ladder.rows
       in
       (I.of_learned ~var_of o.Reduce.reduced, derive, prem)
     in
@@ -3373,7 +3400,10 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         let derive () =
           Reduce.derivation ~weakened:(weakened_axioms pieces watoms) ~divisor:d (wrap ())
         in
-        let prem () = premises_of r (Learned.of_pb_row r) @ extra () in
+        let prem =
+          if not premises_wanted then fun () -> []
+          else fun () -> premises_of r (Learned.of_pb_row r) @ extra ()
+        in
         (reduced, derive, prem)
       in
       match timed ph_reduce (fun () -> reduce_int store ~keep ri ~pivot ~q) with
@@ -3673,12 +3703,17 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
                         | None -> raise (Give_up (No_row (name_of e.Store.prop)))))
                   pieces
               in
+              let ids =
+                List.map
+                  (fun (c, (r : Propagator.pb_row)) -> (c, r.Propagator.r_cid))
+                  clauses
+              in
               ( (fun () ->
                   List.map
-                    (fun (c, (r : Propagator.pb_row)) ->
-                      Explanation.term c (Explanation.model_row r.Propagator.r_cid))
-                    clauses),
-                fun () ->
+                    (fun (c, cid) -> Explanation.term c (Explanation.model_row cid))
+                    ids),
+                if not premises_wanted then fun () -> []
+                else fun () ->
                   List.map
                     (fun (_, (r : Propagator.pb_row)) ->
                       (r.Propagator.r_cid, Learned.of_pb_row r))
@@ -3878,6 +3913,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
             else
               let w', lit, summands, prem = step w cd in
               nsteps := steps + 1;
+              let summands = if summands_wanted then summands else no_summands in
               loop w' (steps + 1) (lit :: pivots) ((summands, prem) :: steps_rev)
     in
     loop w0 0 [] []
@@ -4207,8 +4243,8 @@ let record_vs_clause store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
     Printf.eprintf "\n%!")
 
 (* [analyse_core] with the diagnosis's counts around it. *)
-let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of ~name_of
-    ~ladder_id ~break_ladder ~reduction ~criterion : result =
+let analyse ?stop ?bits ?proof ?entry_clause ?conflict_clause ?pb_only store c ~row_of
+    ~name_of ~ladder_id ~break_ladder ~reduction ~criterion : result =
   let t0 = if diag_on then Sys.time () else 0. in
   let run () =
     (* D-0337: the integer loop, under BAGUETTE_PB_ONLY unless BAGUETTE_PB_TERMS=lits, for
@@ -4218,8 +4254,8 @@ let analyse ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of 
       && (reduction == Reduce.round_to_one || reduction == Reduce.division)
       && Store.level store >= 1
     then
-      analyse_int ?stop ?bits ?entry_clause ?conflict_clause store c ~row_of ~name_of
-        ~ladder_id ~break_ladder ~reduction
+      analyse_int ?stop ?bits ?proof ?entry_clause ?conflict_clause store c ~row_of
+        ~name_of ~ladder_id ~break_ladder ~reduction
     else
       analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
         ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
