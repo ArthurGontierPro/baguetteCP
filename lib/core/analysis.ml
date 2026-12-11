@@ -828,8 +828,9 @@ type fold_count = { mutable hole_folds : int; mutable hole_fold_facts : int }
 
 let last_folds = { hole_folds = 0; hole_fold_facts = 0 }
 
-let analyse ?(scope = At_conflict_level) ?holes store (c : Store.conflict)
-    ~(scope_of : int -> int array option) ~(criterion : criterion) : (t, error) result =
+let analyse ?(scope = At_conflict_level) ?holes ?(on_resolve = fun (_ : int) -> ()) store
+    (c : Store.conflict) ~(scope_of : int -> int array option) ~(criterion : criterion) :
+    (t, error) result =
   let hole_rule = match holes with Some h -> h | None -> default_holes () in
   last_folds.hole_folds <- 0;
   last_folds.hole_fold_facts <- 0;
@@ -979,6 +980,10 @@ let analyse ?(scope = At_conflict_level) ?holes store (c : Store.conflict)
           Baguette_proof.Deadline.poll 256;
           incr resolutions;
           let at = n.support in
+          (* [on_resolve] (D-0350): the trail position of every entry the walk resolves,
+             for lib/core/search.ml's clause check under BAGUETTE_PB_ONLY; a no-op
+             otherwise. It reads nothing and decides nothing here. *)
+          on_resolve at;
           let e = Store.trail_entry store at in
           add_antecedent e.Store.prop;
           Frontier.remove frontier n;

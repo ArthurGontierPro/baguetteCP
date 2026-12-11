@@ -1741,6 +1741,12 @@ let row_of t store ?query id =
     r)
   else None
 
+(* Whether instance [id] answers its PB row per query ([Propagator.inst_row_at]: a row that
+   depends on the pruning, all_different's, gcc's, cumulative's), for the clause check of
+   the single PB analysis (D-0350); [false] for an id this engine does not know. *)
+let row_per_query t id =
+  id >= 0 && id < t.count && Option.is_some t.instances.(id).Propagator.inst_row_at
+
 (* The builtin name instance [id] was packed under, for a diagnostic that has to say
    WHICH propagator family declined to expose a row. "<unknown>" rather than a raise: a
    fallback reason nobody can read is a counter with no diagnosis behind it, but it is

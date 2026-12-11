@@ -789,6 +789,14 @@ type stats = {
          or no level below the conflict), so the conflict also learned its clause. *)
   mutable lo_pb_nojump_lits : int; (* ...of which the row holds a value or bit literal. *)
   mutable lo_pb_declined : int; (* ...rows whose runtime instance was declined, idem. *)
+  mutable lo_pb_walked : int;
+      (* BAGUETTE_PB_CLAUSE=walk (D-0350): conflicts learned as the clause loop learns them
+         because their 1UIP walk resolved only clauses ("THE CLAUSE CASE" in [cdcl]). *)
+  mutable lo_pb_walk_rich : int;
+      (* ...walks made and not taken: an entry resolved had a row richer than a clause. *)
+  mutable clausal : Bytes.t;
+      (* ...per instance id, whether its static PB row is no more than a clause ('\001'),
+         richer ('\002'), or not yet read ('\000'). *)
   mutable ts_saved : int;
       (* BAGUETTE_TRAIL_SAVE (D-0336): trail entries put in a saved segment at a backjump,
          decisions included, and of the implied ones those whose shape is not replayed
@@ -910,6 +918,9 @@ let stats_create () =
     lo_pb_nojump = 0;
     lo_pb_declined = 0;
     lo_pb_nojump_lits = 0;
+    lo_pb_walked = 0;
+    lo_pb_walk_rich = 0;
+    clausal = Bytes.empty;
     ts_saved = 0;
     ts_shape = 0;
     ts_kept = 0;
@@ -1083,7 +1094,11 @@ let report_learning s =
       s.lo_pb_conflict_clauses s.lo_pb_ladder_reasons s.lo_pb_sole s.lo_pb_nojump
       s.lo_pb_nojump_lits s.lo_pb_declined s.ts_saved s.ts_shape s.ts_kept s.ts_facts
       s.ts_pushed s.ts_entries s.ts_held s.ts_dead s.ts_conflicts s.ts_unreached
-      s.ts_conf_runs s.ts_conf_new s.ts_reused
+      s.ts_conf_runs s.ts_conf_new s.ts_reused;
+  (* D-0350, under BAGUETTE_PB_CLAUSE=walk or walkrow only (both are 0 otherwise, and
+     nothing printed) *)
+  if report_learning_enabled && s.lo_pb_walked + s.lo_pb_walk_rich > 0 then
+    Printf.eprintf "pb-walk: walked=%d rich=%d\n%!" s.lo_pb_walked s.lo_pb_walk_rich
 
 (* The node count M1-T36's identity predicts (above [type stats]), widened term by term
    and never relaxed to an inequality, which would stop catching the off-by-one it
@@ -2924,6 +2939,62 @@ let bridges (ctx : Justify.ctx) trace stats store (decisions : Lit.t list) : Lit
    reading of the object rather than a degenerate case to special-case away. Suppressing
    it would be deciding, on this side, that the proof-side derivation is not to be
    believed. [Search.n_pb_nondegenerate] is how many rows are not this. *)
+(* THE CLAUSE CASE's test (D-0350): does instance [id] give the single PB analysis no row
+   richer than a clause for the entry at trail position [at] (-1: the conflict)? No row
+   (the analysis then takes the entry's facts as a clause) or a row with no coefficient
+   below its degree. A row answered per query (all_different's, gcc's, cumulative's
+   derived rows) is asked with the analysis's own query, the pivot the entry's bound,
+   until it once answers a row richer than a clause: from then on the instance is taken
+   as richer without asking (its derived rows are built again by the analysis that
+   follows, and asking each time built them twice). A static row is read once per
+   instance. Both memories are [stats.clausal]. *)
+let instance_clausal engine store stats id ~at ~pivot =
+  if id = Store.no_prop || id < 0 then true
+  else (
+    if id >= Bytes.length stats.clausal then (
+      let b = Bytes.make (Int.max (id + 1) (2 * Bytes.length stats.clausal)) '\000' in
+      Bytes.blit stats.clausal 0 b 0 (Bytes.length stats.clausal);
+      stats.clausal <- b);
+    let clause_row (r : Propagator.pb_row) =
+      not (Pb_analysis.more_than_a_clause (Learned.of_pb_row r))
+    in
+    if Engine.row_per_query engine id then
+      Bytes.get stats.clausal id <> '\002'
+      &&
+      match
+        Engine.row_of engine store
+          ~query:{ Propagator.q_at = at; q_pivot = pivot; q_pb_only = true }
+          id
+      with
+      | None -> true
+      | Some r ->
+          clause_row r
+          ||
+          (Bytes.set stats.clausal id '\002';
+           false)
+    else
+      match Bytes.get stats.clausal id with
+      | '\001' -> true
+      | '\002' -> false
+      | _ ->
+          let v =
+            match Engine.row_of engine store id with
+            | None -> true
+            | Some r -> clause_row r
+          in
+          Bytes.set stats.clausal id (if v then '\001' else '\002');
+          v)
+
+exception Rich_entry
+
+(* The bound entry [e] established, as the literal the PB analysis pivots on when it
+   resolves the entry: the new upper bound if it moved, else the new lower bound. *)
+let entry_claim store (e : Store.entry) =
+  let name = Store.name store e.Store.var in
+  if Domain.hi e.Store.now < Domain.hi e.Store.old then
+    Lit.le name (Domain.hi e.Store.now)
+  else Lit.ge name (Domain.lo e.Store.now)
+
 let register_learned_pb engine store ctx stats ~bump ~cid ~(row : Learned.t) =
   let decl = Learned.decl_of_encoding ctx.Justify.encoding in
   let id = Engine.next_id engine in
@@ -3206,9 +3277,11 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
       when sole
            && (match Pb_analysis.clause_form with
               | Pb_analysis.Form_uip | Pb_analysis.Form_uiprow | Pb_analysis.Form_stronger
-                ->
+              | Pb_analysis.Form_walk ->
                   true
-              | Pb_analysis.Form_row | Pb_analysis.Form_rowclause -> false)
+              | Pb_analysis.Form_row | Pb_analysis.Form_rowclause
+              | Pb_analysis.Form_walkrow ->
+                  false)
            && (not (Pb_analysis.more_than_a_clause t.Pb_analysis.row))
            && (Pb_analysis.clause_form <> Pb_analysis.Form_stronger
               || uip_clause_wins engine store ctx stats cfg c t.Pb_analysis.row) ->
@@ -3274,7 +3347,8 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
           match register_clause with
           | Some reg
             when sole
-                 && Pb_analysis.clause_form = Pb_analysis.Form_rowclause
+                 && (Pb_analysis.clause_form = Pb_analysis.Form_rowclause
+                    || Pb_analysis.clause_form = Pb_analysis.Form_walkrow)
                  && not (Pb_analysis.more_than_a_clause t.Pb_analysis.row) ->
               (* D-0341, BAGUETTE_PB_CLAUSE=rowclause: the row is a clause, so its
                  instance is the learned clause's (two watched literals over the clause
@@ -3913,14 +3987,19 @@ let state_conflict ctx trace (c : Store.conflict) =
    loop (D-0219) passes [false] (it backjumps on the clause, see [Learn.at_conflict]) and
    [dfs] [true], which is the walk it always made. With [~closure:false] the M2-L15
    comparison is not made, having nothing to compare. *)
-let rec learn_at_conflict ?(closure = true) ?(pb = true) engine store ctx trace stats cfg
-    (c : Store.conflict) : (Learn.t * int list) option =
+let rec learn_at_conflict ?(closure = true) ?(pb = true) ?precomputed engine store ctx
+    trace stats cfg (c : Store.conflict) : (Learn.t * int list) option =
   if not cfg.learn then None
   else
     match
-      Learn.at_conflict ~policy:cfg.policy ~closure store c
-        ~scope_of:(Engine.scope engine)
-        ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+      (* [precomputed] (D-0350): the walk the CDCL loop already made at this conflict, with
+         the same policy, [~closure:false] and no line written since that it reads. *)
+      match precomputed with
+      | Some l -> Some l
+      | None ->
+          Learn.at_conflict ~policy:cfg.policy ~closure store c
+            ~scope_of:(Engine.scope engine)
+            ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
     with
     | exception Baguette_proof.Deadline.Stop ->
         (* The walk polls the clock per fact (D-0278) and has written nothing: the
@@ -5498,13 +5577,55 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        stats.stopped_in_trace <- true;
        raise Limit_hit);
     stats.last_pb <- None;
+    (* THE CLAUSE CASE (D-0350, BAGUETTE_PB_CLAUSE=walk). The 1UIP walk first, as the clause
+       loop makes it (its minimisation included); when the conflict's propagator and every
+       entry the walk resolved give the PB analysis no row richer than a clause, the
+       analysis would resolve clauses only, and the conflict is learned as the loop learns
+       it, without the analysis ([clause_case]). Otherwise the walk is kept for the clause
+       a clause row gives way to. A conflict whose own row is richer is not walked. *)
+    let walk, clause_case =
+      if
+        cfg.pb_only && cfg.learn && cfg.pb
+        && (Pb_analysis.clause_form = Pb_analysis.Form_walk
+           || Pb_analysis.clause_form = Pb_analysis.Form_walkrow)
+        && instance_clausal engine store stats c.Store.c_prop ~at:(-1) ~pivot:None
+      then (
+        (* The walk stops at the first entry whose row is richer than a clause
+           ([Rich_entry], raised by the hook before the entry is resolved): what it had
+           done is dropped and the conflict goes to the PB analysis. *)
+        let check at =
+          let e = Store.trail_entry store at in
+          if
+            not
+              (instance_clausal engine store stats e.Store.prop ~at
+                 ~pivot:(Some (entry_claim store e)))
+          then raise Rich_entry
+        in
+        match
+          Learn.at_conflict ~policy:cfg.policy ~closure:false ~on_resolve:check store c
+            ~scope_of:(Engine.scope engine)
+            ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+        with
+        | exception Baguette_proof.Deadline.Stop ->
+            stats.stopped_in_analysis <- true;
+            raise Limit_hit
+        | exception Rich_entry ->
+            stats.lo_pb_walk_rich <- stats.lo_pb_walk_rich + 1;
+            (None, false)
+        | None -> (None, false)
+        | Some l ->
+            stats.lo_pb_walked <- stats.lo_pb_walked + 1;
+            (Some l, true))
+      else (None, false)
+    in
     (* BAGUETTE_PB_ONLY (D-0328, the user's direction of 2026-12-04): one conflict
        analysis, the PB one, whose row is the only constraint learned, and the search
        goes back to the highest level where that row propagates ([pb_row_jump]). The
        clause walk below runs only when the analysis gives no row, when the row's
        instance is declined, or when its jump level cannot be computed (counted). *)
     let sole =
-      if cfg.pb_only && cfg.learn && cfg.pb then
+      if clause_case then None
+      else if cfg.pb_only && cfg.learn && cfg.pb then
         (* D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE): the clause path's 1UIP clause of
            the same conflict, computed before the analysis writes anything, learned
            nowhere. *)
@@ -5609,8 +5730,8 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
     | None ->
         stats.last_pb <- None;
         let learned =
-          learn_at_conflict ~closure:false ~pb:(not cfg.pb_only) engine store ctx trace
-            stats cfg c
+          learn_at_conflict ~closure:false ~pb:(not cfg.pb_only) ?precomputed:walk engine
+            store ctx trace stats cfg c
         in
         let levelled =
           match learned with

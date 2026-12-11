@@ -2194,12 +2194,28 @@ let ladder_stops = ref 0
                 the same row and the same proof id): which propagator carries it, the row
                 unchanged ([uiprow]'s converse).
    Each is one learned constraint, and the jump is taken from it. *)
-type clause_form = Form_row | Form_uip | Form_uiprow | Form_stronger | Form_rowclause
+type clause_form =
+  | Form_row
+  | Form_uip
+  | Form_uiprow
+  | Form_stronger
+  | Form_rowclause
+  | Form_walk
+  | Form_walkrow
 
+(* [Form_walk] (D-0350, BAGUETTE_PB_CLAUSE=walk): THE CLAUSE CASE IS THE CLAUSE LOOP'S. A
+   conflict whose 1UIP walk resolves only entries whose propagators give the analysis no row
+   richer than a clause is learned as the loop learns it (lib/core/search.ml [cdcl], "THE
+   CLAUSE CASE"), without this analysis; on the others this analysis runs, and a row it
+   gives that says no more than a clause gives way to the 1UIP clause, as [Form_uip].
+   [Form_walkrow] (BAGUETTE_PB_CLAUSE=walkrow): the same clause case, and on the other
+   conflicts a row that is a clause is carried as [Form_rowclause] carries it. *)
 let clause_form =
   match Sys.getenv_opt "BAGUETTE_PB_CLAUSE" with
   | None | Some ("" | "row") -> Form_row
   | Some "uip" -> Form_uip
+  | Some "walk" -> Form_walk
+  | Some "walkrow" -> Form_walkrow
   | Some "uiprow" -> Form_uiprow
   | Some "stronger" -> Form_stronger
   | Some "rowclause" -> Form_rowclause
