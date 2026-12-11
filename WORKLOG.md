@@ -1378,6 +1378,9 @@ c6b37e5c.
 Gate 208 (fresh clone `baguette-gate-20261210g`, main `7fd26b84`, D-0345 BAGUETTE_SEED, unset byte-identical):
 `make check` green, the 318 test models' artefacts byte-identical to gate 207's binary, both diff lanes equal (393 of
 393, debug 377 of 377), scaling ok. Binary md5 51afc344.
+Gate 209 (fresh clone `baguette-gate-20261211a`, main `13ba8215`, D-0346 counting propagation and a dense working row,
+behind BAGUETTE_PB_ONLY and BAGUETTE_PB_WAKE=count): `make check` green, the 318 test models' artefacts byte-identical
+to gate 208's binary, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Binary md5 4ddb45f7.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
