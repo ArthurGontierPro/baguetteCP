@@ -2110,6 +2110,9 @@ type wstate = {
       (** a backtrack went below [cbase]: counts low, resync at next use *)
   mutable cgen : int;  (** the undo generation of the records ([ugen]) *)
   mutable creg : int;  (** the last undo bucket the row was put in *)
+  mutable wdg : int;
+      (** BAGUETTE_PB_COUNT_DIAG (D-0353): the row's record in the diagnosis, [-1] for none.
+          Read and written by the diagnosis only. *)
 }
 
 let watch_wanted =
@@ -2220,6 +2223,7 @@ let watch_of row =
     cstale = false;
     cgen = -1;
     creg = -1;
+    wdg = -1;
   }
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
@@ -3268,11 +3272,256 @@ let count_cell s store ~tag j (d : Domain.t) =
     Array.unsafe_set kn j
       (if r < p2 then Array.unsafe_get kv (Array.unsafe_get wt r) else never_n))
 
+(* ------------------------------------------------------------------------------------
+   THE COUNTING DIAGNOSIS (D-0353), BAGUETTE_PB_COUNT_DIAG=1. It decides nothing: it reads
+   the rows' counts and the store and prints, every BAGUETTE_PB_COUNT_DIAG_EVERY conflicts
+   (1 000 by default, the clock [cdiag_clock] that lib/core/search.ml sets), where the
+   learned rows' asks go and how far the rows alive sit from propagation.
+
+   THE MINIMAL WATCH of a row over amounts A (one per non-empty group, a group the
+   (variable, polarity) run of its rungs, its amount the non-false part's coefficients):
+   the group watch's condition (the section "WATCHED PROPAGATION") with the largest groups
+   first, the fewest groups [k] with  sum of the k largest  -  the largest  >=  degree
+   (Devriendt, CP 2020: watched coefficients at least the degree plus the largest one).
+   When no [k] exists the row is NEAR: no watch over non-false terms, the group watch's
+   (b). Measured at a sample of the asks (one in [cdiag_sample]) from the counts before
+   the ask, and for every row alive at a dump from the store. An ask HITS the watch when
+   its group is among the [k] (ties counted in) or the row is near: a watch would have been
+   asked too. *)
+let cdiag = Sys.getenv_opt "BAGUETTE_PB_COUNT_DIAG" = Some "1"
+
+let cdiag_every =
+  match Option.bind (Sys.getenv_opt "BAGUETTE_PB_COUNT_DIAG_EVERY") int_of_string_opt with
+  | Some n when n > 0 -> n
+  | _ -> 1000
+
+let cdiag_sample =
+  match
+    Option.bind (Sys.getenv_opt "BAGUETTE_PB_COUNT_DIAG_SAMPLE") int_of_string_opt
+  with
+  | Some n when n > 0 -> n
+  | _ -> 64
+
+let cdiag_lbd = ref 0
+let cdiag_clock = ref 0
+
+type drow = { d_s : wstate; d_id : int; d_lbd : int; d_birth : int; mutable d_asks : int }
+
+let cd_rows : drow array ref = ref [||]
+let cd_n = ref 0
+
+(* Buckets: size (terms) <= 10, 30, 100, 300, more; LBD <= 2, 6, 15, 40, more; age
+   (conflicts since the row was learned) < 1 000, 5 000, 20 000, 50 000, more. *)
+let bk_size n =
+  if n <= 10 then 0
+  else if n <= 30 then 1
+  else if n <= 100 then 2
+  else if n <= 300 then 3
+  else 4
+
+let bk_lbd l =
+  if l <= 2 then 0
+  else if l <= 6 then 1
+  else if l <= 15 then 2
+  else if l <= 40 then 3
+  else 4
+
+let bk_age a =
+  if a < 1000 then 0
+  else if a < 5000 then 1
+  else if a < 20000 then 2
+  else if a < 50000 then 3
+  else 4
+
+(* The window's ask-weighted numbers, [dim * 5 + bucket], dim 0 size, 1 LBD, 2 age:
+   asks, sampled asks, the sampled asks' summed watch share of the non-false groups and of
+   the row's groups (in thousandths), near, hits. *)
+let w_asks = Array.make 15 0
+let w_samp = Array.make 15 0
+let w_sh = Array.make 15 0
+let w_shr = Array.make 15 0
+let w_near = Array.make 15 0
+let w_hit = Array.make 15 0
+let w_yes = ref 0
+let w_runs = ref 0
+let w_idle = ref 0
+let w_wasks = ref 0
+let w_wruns = ref 0
+let w_widle = ref 0
+let w_all = ref 0
+let cd_buf = ref (Array.make 64 0)
+
+let cdiag_register s ~id =
+  if cdiag then (
+    if !cd_n >= Array.length !cd_rows then (
+      let a =
+        Array.make
+          (Int.max 64 (2 * !cd_n))
+          { d_s = s; d_id = -1; d_lbd = 0; d_birth = 0; d_asks = 0 }
+      in
+      Array.blit !cd_rows 0 a 0 !cd_n;
+      cd_rows := a);
+    !cd_rows.(!cd_n) <-
+      { d_s = s; d_id = id; d_lbd = !cdiag_lbd; d_birth = !cdiag_clock; d_asks = 0 };
+    s.wdg <- !cd_n;
+    incr cd_n)
+
+(* The minimal watch over the first [m] amounts of [cd_buf]: (k, non-empty groups), k = -1
+   when near. *)
+let min_watch m degree =
+  let a = Array.sub !cd_buf 0 m in
+  Array.sort (fun x y -> Int.compare y x) a;
+  let g = ref 0 in
+  Array.iter (fun x -> if x > 0 then incr g) a;
+  let k = ref (-1) and sum = ref 0 and i = ref 1 in
+  while !k < 0 && !i < m && a.(!i) > 0 do
+    sum := !sum + a.(!i);
+    if !sum >= degree then k := !i + 1;
+    incr i
+  done;
+  if degree <= 0 then k := 1;
+  let kth = if !k > 0 then a.(!k - 1) else 0 in
+  (!k, !g, kth)
+
+let cd_put m x =
+  if m >= Array.length !cd_buf then (
+    let b = Array.make ((2 * m) + 2) 0 in
+    Array.blit !cd_buf 0 b 0 m;
+    cd_buf := b);
+  !cd_buf.(m) <- x
+
+(* At an ask of a counting row on cell [j], BEFORE the cell is counted again. *)
+let cdiag_ask s store j (d : Domain.t) =
+  if s.wdg >= 0 then (
+    let r = !cd_rows.(s.wdg) in
+    r.d_asks <- r.d_asks + 1;
+    let t = s.wrow in
+    let b0 = bk_size t.n_terms
+    and b1 = 5 + bk_lbd r.d_lbd
+    and b2 = 10 + bk_age (!cdiag_clock - r.d_birth) in
+    List.iter (fun b -> w_asks.(b) <- w_asks.(b) + 1) [ b0; b1; b2 ];
+    incr w_all;
+    if !w_all mod cdiag_sample = 0 && not (s.cstale || s.cgen <> !ugen) then (
+      let cc = s.cc and w = s.wix in
+      let nv = Array.length w.wvar in
+      let gr = ref 0 in
+      for c = 0 to nv - 1 do
+        cd_put (2 * c) cc.((4 * c) + 1);
+        cd_put ((2 * c) + 1) cc.((4 * c) + 3);
+        if w.wfirst.((2 * c) + 1) > w.wfirst.(2 * c) then incr gr;
+        if w.wfirst.((2 * c) + 2) > w.wfirst.((2 * c) + 1) then incr gr
+      done;
+      let k, g, kth = min_watch (2 * nv) t.degree in
+      (* the asked group: the side(s) whose key fails over [d] *)
+      let ap = if d.Domain.hi < s.kp.(j) then cc.((4 * j) + 1) else 0
+      and an = if d.Domain.lo >= s.kn.(j) then cc.((4 * j) + 3) else 0 in
+      let hit = k < 0 || (ap > 0 && ap >= kth) || (an > 0 && an >= kth) in
+      List.iter
+        (fun b ->
+          w_samp.(b) <- w_samp.(b) + 1;
+          if k < 0 then w_near.(b) <- w_near.(b) + 1
+          else (
+            w_sh.(b) <- w_sh.(b) + (1000 * k / Int.max 1 g);
+            w_shr.(b) <- w_shr.(b) + (1000 * k / Int.max 1 !gr));
+          if hit then w_hit.(b) <- w_hit.(b) + 1)
+        [ b0; b1; b2 ];
+      ignore store))
+
+(* A dump: the window's asks and runs, then every row alive ([live] the engine's answer by
+   instance id) measured from the store; the dead rows leave the registry. *)
+let cdiag_dump store ~live =
+  let clk = !cdiag_clock in
+  Printf.eprintf
+    "cdiag-win clock=%d asks=%d yes=%d runs=%d idle=%d wasks=%d wruns=%d widle=%d\n" clk
+    !w_all !w_yes !w_runs !w_idle !w_wasks !w_wruns !w_widle;
+  let dims = [| "size"; "lbd"; "age" |] in
+  for b = 0 to 14 do
+    if w_asks.(b) > 0 then
+      Printf.eprintf
+        "cdiag-wbk clock=%d dim=%s b=%d asks=%d samp=%d near=%d hit=%d sh=%d shr=%d\n" clk
+        dims.(b / 5)
+        (b mod 5) w_asks.(b) w_samp.(b) w_near.(b) w_hit.(b)
+        (if w_samp.(b) > w_near.(b) then w_sh.(b) / (w_samp.(b) - w_near.(b)) else 0)
+        (if w_samp.(b) > w_near.(b) then w_shr.(b) / (w_samp.(b) - w_near.(b)) else 0)
+  done;
+  List.iter (fun a -> Array.fill a 0 15 0) [ w_asks; w_samp; w_sh; w_shr; w_near; w_hit ];
+  List.iter (fun r -> r := 0) [ w_all; w_yes; w_runs; w_idle; w_wasks; w_wruns; w_widle ];
+  (* rows alive *)
+  let rows = Array.make 15 0
+  and terms = Array.make 15 0
+  and nft = Array.make 15 0
+  and sh = Array.make 15 0
+  and near = Array.make 15 0
+  and asks = Array.make 15 0
+  and built = Array.make 15 0 in
+  let alive = ref 0 and tt = ref 0 and tnf = ref 0 and unbuilt = ref 0 and keep = ref 0 in
+  for i = 0 to !cd_n - 1 do
+    let r = !cd_rows.(i) in
+    if live r.d_id then (
+      !cd_rows.(!keep) <- r;
+      r.d_s.wdg <- !keep;
+      incr keep;
+      incr alive;
+      let s = r.d_s in
+      let t = s.wrow in
+      tt := !tt + t.n_terms;
+      let bs = [ bk_size t.n_terms; 5 + bk_lbd r.d_lbd; 10 + bk_age (clk - r.d_birth) ] in
+      List.iter
+        (fun b ->
+          rows.(b) <- rows.(b) + 1;
+          terms.(b) <- terms.(b) + t.n_terms;
+          asks.(b) <- asks.(b) + r.d_asks)
+        bs;
+      r.d_asks <- 0;
+      if s.wcase = 0 || Array.length s.wix.wvar = 0 then incr unbuilt
+      else
+        let w = s.wix and c = s.wix.wcum in
+        let nv = Array.length w.wvar in
+        let nf = ref 0 in
+        for j = 0 to nv - 1 do
+          let d = Store.get store (Var.of_int w.wvar.(j)) in
+          let p0 = w.wfirst.(2 * j)
+          and p1 = w.wfirst.((2 * j) + 1)
+          and p2 = w.wfirst.((2 * j) + 2) in
+          let q = first_above t w p0 p1 d.Domain.hi
+          and rr = first_above t w p1 p2 d.Domain.lo in
+          cd_put (2 * j) (c.(q) - c.(p0));
+          cd_put ((2 * j) + 1) (c.(p2) - c.(rr));
+          nf := !nf + (q - p0) + (p2 - rr)
+        done;
+        let k, g, _ = min_watch (2 * nv) t.degree in
+        tnf := !tnf + !nf;
+        List.iter
+          (fun b ->
+            built.(b) <- built.(b) + 1;
+            nft.(b) <- nft.(b) + !nf;
+            if k < 0 then near.(b) <- near.(b) + 1
+            else sh.(b) <- sh.(b) + (1000 * k / Int.max 1 g))
+          bs)
+    else r.d_s.wdg <- -1
+  done;
+  cd_n := !keep;
+  Printf.eprintf "cdiag-alive clock=%d rows=%d terms=%d nonfalse=%d unbuilt=%d level=%d\n"
+    clk !alive !tt !tnf !unbuilt (Store.level store);
+  for b = 0 to 14 do
+    if rows.(b) > 0 then
+      Printf.eprintf
+        "cdiag-abk clock=%d dim=%s b=%d rows=%d terms=%d nonfalse=%d built=%d near=%d \
+         sh=%d asks=%d\n"
+        clk
+        dims.(b / 5)
+        (b mod 5) rows.(b) terms.(b) nft.(b) built.(b) near.(b)
+        (if built.(b) > near.(b) then sh.(b) / (built.(b) - near.(b)) else 0)
+        asks.(b)
+  done;
+  flush stderr
+
 (* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d], in
    the walk that started at [since]; count it again and want the run iff the counter may
    allow a pruning (the section above). *)
 let count_fail s store j (d : Domain.t) since =
   incr count_asks;
+  if cdiag then cdiag_ask s store j d;
   if s.cstale || s.cgen <> !ugen then count_resync s store
   else count_cell s store ~tag:since j d;
   let yes =
@@ -3282,6 +3531,7 @@ let count_fail s store j (d : Domain.t) since =
      s.cslack < s.cmx)
   in
   if yes then incr count_yes;
+  if cdiag && yes then incr w_yes;
   yes
 
 (* After a run of a counting row: its own prunings, which the engine does not ask it about
@@ -3394,7 +3644,7 @@ module Learned_pb_watch = struct
   let consistency = consistency
   let vars s = vars s.wrow
 
-  let propagate s store =
+  let propagate0 s store =
     (* the failures named since the last run, consumed by this run (D-0344) *)
     let fails = if s.wnf > 0 then s.wnf else -1 in
     s.wnf <- 0;
@@ -3416,10 +3666,15 @@ module Learned_pb_watch = struct
       r)
     else if s.wcase = 4 then (
       incr count_runs;
+      if cdiag then incr w_runs;
       Debug.check "D-0346: a counting row's counts at the start of a run" (fun () ->
           count_ok s store);
       let t0 = Store.trail_length store in
       let r = propagate s.wrow store in
+      (if cdiag then
+         match r with
+         | Propagator.Fixpoint when Store.trail_length store = t0 -> incr w_idle
+         | Propagator.Fixpoint | Propagator.Conflict _ -> ());
       count_own s store t0;
       Debug.check "D-0346: a counting row's counts are its keys' and the truth" (fun () ->
           count_ok s store);
@@ -3428,6 +3683,18 @@ module Learned_pb_watch = struct
       let r = propagate s.wrow store in
       rewatch s store;
       r
+
+  let propagate s store =
+    if cdiag && s.wcase <> 4 then (
+      (* BAGUETTE_PB_COUNT_DIAG (D-0353): a run of a watched row, idle or not *)
+      incr w_wruns;
+      let t0 = Store.trail_length store in
+      let r = propagate0 s store in
+      (match r with
+      | Propagator.Fixpoint when Store.trail_length store = t0 -> incr w_widle
+      | Propagator.Fixpoint | Propagator.Conflict _ -> ());
+      r)
+    else propagate0 s store
 end
 
 (* The advisor of a row packed as [Learned_pb_watch]: a change of [v] is wanted iff a
@@ -3464,6 +3731,7 @@ let watch_keys s =
         (fun store c d since ->
           if s.wcase = 4 then count_fail s store c d since
           else (
+            if cdiag then incr w_wasks;
             report_fail s c;
             true));
       wc_full = (fun () -> if s.wcase = 4 then s.cstale <- true else report_full s);
