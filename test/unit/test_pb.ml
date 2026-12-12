@@ -1610,8 +1610,8 @@ let test_count_two_levels () =
    unless it is stale. One row's records interleave with the others' in the log; its counts
    from the store (a stale row) and, under the hybrid, its turns to a watch start new epochs
    while the others' records stay; a pop undoes each row's own, through the marks of the tags
-   (a position pushed after the last call and popped before this one lies above the low
-   water). With per-row logs nothing of this interleaving could be wrong; with one log, the
+   (every position the previous call pushed lies at or above the low water, popped or not).
+   With per-row logs nothing of this interleaving could be wrong; with one log, the
    epoch and the marks are what keep it right. *)
 let test_count_shared ?(hybrid = false) () =
   print_endline
@@ -1793,7 +1793,7 @@ let test_count_shared ?(hybrid = false) () =
             fix := List.filter (fun (l, _) -> l <= len) !fix;
             conflict := false;
             (* sometimes a second backtrack before the next call, over entries pushed after
-               the last one: the low water does not see it, the marks do *)
+               the last one: the marks, not the low water, say which tags were popped *)
             if Random.State.int rng 3 = 0 && Store.level store > 0 && open_ok () then (
               Store.new_level store;
               push_some ();

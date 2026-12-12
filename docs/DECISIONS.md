@@ -52767,8 +52767,9 @@ the undo and the stale keys read [cc] alone; [count_layout] writes the copy once
 and [count_ok] checks it under BAGUETTE_DEBUG. The row record's counter fields sit beside the keys (its first lines).
 **(b) ONE UNDO LOG** for every row: a record is the row and five ints (tag, the row's epoch, cell and side, the count
 and cut replaced); one MARK per tag holds the trail entry at that position, so the hook pops the marks whose position
-was popped (the low water alone does not say it: a position pushed after the last call and popped before this one lies
-above it, the first version of this change undid those records and test_pb's random draws failed at once) and undoes
+was popped (the low water alone does not say it: it is the trail's smallest length since the previous hook, so every
+position the previous call pushed lies at or above it, popped or not; the first version of this change undid every
+record at or above it, left counts above the truth, and test_pb's random draws failed at once) and undoes
 the records from the lowest gone tag up. The epoch drops an older epoch's records as the per-row clearing did; a BASE
 record at [cbase - 1] carries the stale rule; the slots are cleared when the log empties. **The lifetime** (D-0350
 section 4): no table of rows, a record holds its row by the pointer until a backtrack pops it and the log next empties.

@@ -3183,9 +3183,11 @@ let never_n = max_int - 1
    that trail position when the tag was first logged ([gm_tag], [gm_wit]): a tag's records
    read a popped entry iff its position was popped since, i.e. the trail no longer reaches
    it or holds another entry there (each entry is a record of its own). The low water alone
-   does not say it: it is the trail's minimum since the last call, and positions pushed after
-   that call and popped before this one lie above it. A new store starts a new generation
-   [ugen] and an empty log: a row of an older one is stale.
+   does not say it: it is the trail's smallest length since the previous call's hook, so every
+   position the previous call pushed lies at or above it, popped or not; undoing every record
+   at or above it (the first version of D-0360) undid the records of positions still on the
+   trail and left their counts above the truth. A new store starts a new generation [ugen] and
+   an empty log: a row of an older one is stale.
 
    Before D-0360 each row kept a log of its own and the hook found the rows to undo through
    BUCKETS by tag (the rows that logged at each tag), with a witness entry per bucket. One
