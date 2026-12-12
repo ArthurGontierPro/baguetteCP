@@ -53754,3 +53754,7 @@ on subsets, never in a campaign. The two counting switches were measured at fixe
 - The analysis: pbcamp2_rule.py reproduces D-0356 section 5 on pbcamp's outputs (section 3 above).
 - The orchestrator's gate of this main (`/scratch/arthur/gate226.status`) must read `DONE`, `check rc=0`,
   `artefact_diffs=0`, 393 of 393 and 377 of 377 before the first run. Section 5 records what it read.
+- Read at 11:04 UTC: `check rc=0`, `models=318 artefact_diffs=0`, `diff_lane: ok -- 393 of 393 runs equal the reference`,
+  `debug diff ... 377 of 377`, `scaling rc=0`, `DONE` (gate 226, main `b90dd4ed`). The campaign was launched after it:
+  the schedulers' first launches at 11:05:01 on 07, 11:05:44 on 04 and 11:06:07 on 06. Before the launch 07 and 04 were
+  at load 0.2 and below, 06 at 5.5 with two `veripb` processes of another session (NODECAP counts them).
