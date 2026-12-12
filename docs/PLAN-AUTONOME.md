@@ -282,6 +282,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   backjump to the first of branch_assign's two levels; now tagged with the last trail position its count read. Touched
   P (from 257 nodes on lot-sizing) and P + open + hybrid, not Q or C (C's bytes equal at b1 with proof on the sample;
   2 kidney instances differ by a few propagator runs at b3/b6 without proof, same conflicts). Campaign pbcamp at half.
+- 2026-12-12 04:40 D-0354 merged (aa7dedac, follow-up 491b665c, gate 219 running): road-cons's loss under rec is the
+  activity bump (the minimised clause credits 31-69 % fewer variables), not the price; BAGUETTE_BUMP=cut repairs it but
+  its seeded campaign on the 400 gives worse incumbents (share 0.453 / 0.478): a switch. A bump set in between (MiniSat's
+  every variable the analysis meets) waits for pbcamp's verdict, since under C the PB rows give the bumps.
 
 ## Reserved numbers
 

@@ -1210,7 +1210,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 03 h 50)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 04 h 40)
 
 Ce qui est fait.
 
@@ -1496,6 +1496,17 @@ Ce qui reste.
   fois plus lente avec la minimisation (road_16 sans preuve en 174 s, contre 14 s sans minimisation). Avec preuve,
   quatre de ses réponses sont perdues, parce que leurs preuves de 23 à 28 Go font dépasser au vérificateur ses 64 Go de
   mémoire. Un agent en cherche la cause (record D-0354).
+- Pourquoi road-cons ralentit avec la minimisation des clauses (record D-0354, fusionné le 2026-12-12 vers 4 h 35). Un
+  conflit ne coûte pas plus cher, il coûte même moins (0,085 s contre 0,14 s), et la minimisation n'écrit aucune ligne
+  de preuve. C'est la recherche qui part ailleurs. L'heuristique d'activité crédite les variables de la clause apprise
+  après minimisation, et la minimisation en retire de 31 % à 69 %. Après le premier restart, la recherche sans
+  minimisation tombe sur l'optimum sans aucun conflit, et celle avec minimisation le manque. Créditer la clause d'avant
+  la minimisation répare road-cons (road_16 passe de 196 s à 16 s, et les quatre preuves perdues se vérifient en 154 à
+  759 s). Mais sur les 400 instances mises de côté, avec quatre exécutions de chaque côté et une règle écrite avant les
+  runs, ce réglage donne de moins bonnes solutions sur les optimisations non finies (meilleures dans 45 % des cas sans
+  preuve et 48 % avec). Il reste donc derrière un réglage (`BAGUETTE_BUMP=cut`), et road-cons reste lent par défaut. Je
+  reprendrai cette question après le verdict de la campagne de l'analyse PB, parce que si elle devient le défaut, ce
+  sont ses contraintes apprises qui créditent les variables, et la question se pose autrement.
 - Des raisons plus riches que des clauses pour alldiff, gcc et element (inventaire :
   `/cluster/arthur/baguette-results/cdcl-pb/explanation-inventory.md`).
 
