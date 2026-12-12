@@ -52898,7 +52898,8 @@ above):
 
 1. **The price of a counting ask was memory, not arithmetic.** On qr72 every cell is a Boolean, a count step is one
    rung, and the 750 instructions an ask was charged were the first loads of a row's records and arrays; with the
-   numbers in one array and one log, the counting's share of the cycles on qr72 def goes from about 35 % to 27 %.
+   numbers in one array and one log, the counting's functions on qr72 def go from 36 % of the cycles to 32 % of a run
+   that is itself 9 % shorter.
 2. **What is left of an ask, by the cycles profile of `e3`**: [count_cell] 12 % (the cell's line and its positions'
    line, two misses for a Boolean cell, the positions sitting after every cell), [count_open_bound] 4.4 % (a pass over
    every cell and its variable's domain each time the open bound must be taken again), the closure and the row record's
@@ -52907,8 +52908,8 @@ above):
    by Engine.remove through a hook (D-0350 section 4's design, option (c) above), which removes the closure and the
    record from every declined ask; (ii) a cell's positions inside its own line when the cell has at most two terms (every
    Boolean), at the price of two layouts.
-3. **`C''100` is not a candidate on the qr72 bags while rows of 100 terms are counted**: 2.5 times `C''`'s cycles a
-   conflict there. The counting cost D-0361 measured on the step-1 set (price 1.22) is the same cost; this record's
+3. **`C''100` is not a candidate on the qr72 bags while rows of 100 terms are counted**: it makes about 2.6 times
+   fewer conflicts than `C''` in 300 s there. The counting cost D-0361 measured on the step-1 set (price 1.22) is the same cost; this record's
    change takes about a tenth of it off (11 % more conflicts in 300 s), not enough.
 4. amaze's excess is the hybrid's churn (50 turns a conflict each way, 1 306 watched asks a conflict); a hysteresis on
    the turns would change the search and needs a switch and its own measurement.
