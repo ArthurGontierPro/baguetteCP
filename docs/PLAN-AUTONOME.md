@@ -342,6 +342,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   (the tag table's hash on ids is already as good as open addressing, the name cache saves instructions and no cycles,
   retention's wrapper is pinned by test_retention); kept: a fresh id added with `add`, L with proof 0.978 on qr72 and
   0.988 on the sample, C' unchanged. Not in D-0367's binary, which needs no change for it. pbcamp3 takes -06 after gate 230.
+- 2026-12-12 20:17 D-0367 merged (857bb093): pbcamp3 6 768 of 6 768 (binary b8691741, 968 VERIFIED, none rejected),
+  C' beats L in both modes (net_bar +5.00 / +5.25, share 0.538 / 0.515, time_bar 0.989 / 0.970), (f) in both, no codes
+  instance lost (qr72 def 3 of 4 against 4 of 4): C' is the free search's default (7866f67f, its own commit; diff lane
+  re-recorded bab09df0; module maps 8b47069c). Gate 231 running. agent-series9 (D-0370) launched: the owed Challenge
+  series on fataepyc-04, its runs wait for gate 231. Owed next, under C': minimisation, retention, the bump (road-cons),
+  the PB gate, lns3, restarts, the cap 50, the richer rows on a larger cap, element's push log (D-0367 section 6).
 
 ## Reserved numbers
 

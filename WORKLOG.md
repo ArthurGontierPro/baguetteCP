@@ -1300,7 +1300,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 16 h 27)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 20 h 17)
 
 Ce qui est fait.
 
@@ -1695,6 +1695,24 @@ Ce qui reste.
   temps. L'enveloppe des contraintes apprises est fixée par un test que je n'affaiblis pas. Un petit changement reste,
   qui fait gagner 2 % à l'analyse par clauses avec preuve, sans rien changer aux octets ni à l'analyse PB. L'agent a
   aussi trouvé un test qui échoue en mode debug sur main, et je l'ai noté pour plus tard.
+- L'analyse PB devient le défaut (record D-0367, fusionné le 2026-12-12 vers 20 h 15). La campagne complète a refait
+  les 6 768 exécutions sur le binaire accéléré, avec la règle écrite avant les runs, mot pour mot celle de la campagne
+  précédente. 968 preuves ont été vérifiées et aucune n'a été rejetée. L'analyse PB limitée à 50 termes complète en
+  moyenne 5 instances de plus que l'analyse par clauses sans preuve et 5,25 de plus avec. Elle fait mieux sur 54 % et
+  52 % des optimisations que ni l'une ni l'autre ne finit, et elle va un peu plus vite là où les deux finissent (0,99 et
+  0,97 fois le temps). Elle passe la condition sur les 337 instances hors de l'ensemble de réglage. Elle ne perd cette
+  fois aucune instance de codes, puisque qr72 def avec preuve se résout dans trois exécutions sur quatre contre quatre,
+  un écart d'une exécution que la règle tolère. Elle gagne toujours q48 fix et q48w4, de zéro à quatre exécutions sur
+  quatre. La règle dit donc qu'elle devient le défaut de la recherche libre, et c'est fait dans son propre commit.
+  Chacun des sept réglages de l'analyse PB qu'on ne fixe pas prend sa nouvelle valeur. La recherche fixe et `--no-cdcl`
+  ne changent pas, et une valeur donnée dans l'environnement l'emporte. Pour retrouver l'analyse par clauses, il faut
+  maintenant fixer les sept réglages à leur ancienne valeur (la liste est dans la note de passation de D-0367). Les
+  résultats de référence des tests de non-régression ont été réenregistrés, et seules les deux configurations en
+  recherche libre ont changé. La vérification sur un clone neuf tourne. La série Challenge que ce changement appelle est
+  lancée sur fataepyc-04 (record D-0370), et elle démarrera ses runs quand cette vérification sera verte. Plusieurs
+  réglages de l'apprentissage ont été choisis sous l'analyse par clauses et sont à remesurer sous l'analyse PB, par
+  exemple la minimisation des clauses, la politique de rétention, le crédit d'activité (la question de road-cons), le
+  guide d'optimisation, les restarts et la limite de 50 termes.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -1733,6 +1751,9 @@ au-delà de 8 Go (M21-memory-T6).
 
 Les décisions prises seul, la plus lourde d'abord.
 
+- D-0367 : l'analyse PB limitée à 50 termes devient le défaut de la recherche libre, parce qu'elle passe la règle
+  écrite avant la campagne, avec et sans preuve, sans perdre d'instance de codes. Annulation : `git revert 8b47069c
+  bab09df0 7866f67f`.
 - D-0330 : la nouvelle recherche devient le défaut, parce que la règle écrite avant la mesure le disait (aucune preuve
   rejetée, aucune perte due à un défaut), malgré le recul des objectifs, qui est noté avec ses deux suspects.
   Annulation : `git revert 67cd1d6a 5649d80a`.
