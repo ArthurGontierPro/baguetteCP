@@ -54644,3 +54644,110 @@ equal (198 s) and 377 of 377 under `--debug` (1 158 s).
    project-planning 16_8, evm-super-compilation, perfect_square 195), not the price.
 4. D-0369 (merged during the campaign, byte-identical) speeds `L` with proof by about 2 % and `C'` by nothing, so on
    today's main the with-proof comparison leans that much less towards `C'` than this campaign measured (section 1).
+
+## D-0371  [AUTONOME] M19-config-T24 continued: the learning settings chosen under the clause loop (minimisation `rec`, retention `tiered`, the activity bump set, the PB gate, BAGUETTE_PB_PROPAGATE_MAX=50, BAGUETTE_PB_MAX_TERMS=50) measured again under `C'`, the free search's default since D-0367: which of them act, a pilot that chooses at most two candidates, then their seeded campaign against `C'` under D-0356 section 3's rule, written before the runs
+
+**Status**: IN PROGRESS (agent-relearn, `wave213-relearn` from main `d8479f03`, 2026-12-12).
+
+`C'` is the default of the free search with the CDCL loop since D-0367 (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on
+BAGUETTE_PB_MAX_TERMS=50, given by `Search.free_search_pb_defaults` when the environment leaves them unset). In this
+record `C'` is the plain default, run with no setting, and is called `K` in the files.
+
+### 1. Why
+
+D-0367 section 6 item 2 lists the learning settings that were chosen while the clause loop was the learner. By CLAUDE.md
+("A number holds in the context it was measured in") each is a hypothesis under `C'` until measured there.
+
+| setting | default | where it was measured |
+|---|---|---|
+| BAGUETTE_MINIMISE | `rec` | D-0349, `L` (the clause loop), fresh seeds, three draws a side, both modes: 10 % faster where both finish |
+| BAGUETTE_RETENTION | `tiered` | D-0226, the clause loop of its day (no CDCL default, no PB rows as learned constraints), the tuning set |
+| BAGUETTE_BUMP | `learned` | D-0354, `L`, four seeded draws a side: `cut` fixes road-cons and loses incumbents on the 400 |
+| BAGUETTE_PB_GATE | off (`always`) | D-0315, the old default (PB rows beside clauses), held-out set: passes without proof, misses with |
+| BAGUETTE_PB_PROPAGATE_MAX | 50 | D-0352 section 4, 26 held-out instances, seed 1, without proof, under `P` (no MAX_TERMS) |
+| BAGUETTE_PB_MAX_TERMS | 50 | D-0358 on subsets, then pbcamp2 and pbcamp3 as part of `C'`; D-0368 found it gives up two analyses in three on rich-row instances |
+
+### 2. Which settings act under `C'` (the code, then the counters)
+
+**The code** (lib/core/search.ml [cdcl], the conflict branch under BAGUETTE_PB_ONLY). A conflict first goes to the PB
+analysis. Its row is the conflict's only learned constraint ([pb_analyse_and_record ~sole:true], then the row's jump)
+unless the analysis falls back (no row, no pivot, an overflow, BAGUETTE_PB_MAX_TERMS's give-up `too_long`, or the gate's
+skip `Gated`), or the row is over BAGUETTE_PB_PROPAGATE_MAX (`pb-capped`), or its instance is declined, or it has no
+jump. In all those cases the conflict goes to the clause path ([learn_at_conflict]): the 1UIP walk, the minimisation
+`rec`, the clause's `rup`, its learned-clause instance, the bump set of BAGUETTE_BUMP. So under `C'` every one of the
+six settings has a path where it can act, and how much depends on how many conflicts take the clause path.
+
+- **BAGUETTE_PB_PROPAGATE_MAX is inert while BAGUETTE_PB_MAX_TERMS is at most its value.** The analysis checks the
+  working row against BAGUETTE_PB_MAX_TERMS at the top of every step, the last included (pb_analysis.ml, both loops),
+  so a row it learns has at most 50 working terms. That the row's literals after the integer terms' expansion stay
+  within 50 too is measured, not proved, and the cap at 50 then never refuses a row. Measured: no `pb-capped` line and a longest learned row (`row_max`) of at most 50 on the 173
+  tuning instances of the prefilter below and on three held-out instances (road-cons road_11, prize-collecting
+  30-5-6-7, elitserien handball3, 60 s each with BAGUETTE_DIAG=1). It is not campaigned alone. A larger
+  BAGUETTE_PB_MAX_TERMS needs it raised with it, or the rows the analysis now completes would be refused after the
+  work, so the cap arms below move both.
+- **The clause path is still the main learner.** Over pbcamp3's `K` runs without proof (D-0367's outputs, 407 instances
+  with at least 100 conflicts), the median instance learned 75 % of its learned constraints as 1UIP clauses
+  (cdcl-stats `learned` against `pb_sole`), and only 23 instances under 10 %. On the 141 prefilter instances with at
+  least 500 conflicts the median is 72 %, and BAGUETTE_PB_MAX_TERMS gives up the median instance's analyses at 71 %
+  (`diag: pb ... too_long`), over half of them on 97 instances. On prize-collecting 30-5-6-7, 18 245 of 20 047
+  analyses give up and cost 3.9 s of the 60 s (`cpu_fallback`).
+- **So the minimisation, the bump set and the retention act on most instances.** The minimisation shortened clauses on
+  138 of those 141 instances (prize-collecting: 18 211 of 18 245 clauses, 1.2 M literals removed), the retention
+  evicted on 119.
+- **The PB gate acts**: with BAGUETTE_PB_GATE=auto an analysis it skips is a `Gated` fallback, so the conflict learns
+  its 1UIP clause without paying the analysis. Under `C'` that turns part of the PB path back into the clause loop and
+  saves the analyses `too_long` throws away.
+- **BAGUETTE_PB_CLAUSE=loop** (D-0361) is how the minimisation and the clause loop's bump set reach the conflicts whose
+  row is learned. Under `rowclause` a row that says no more than a clause is learned as it comes out of the analysis,
+  unminimised (D-0361: 65 % of such rows are strictly weaker than the minimised 1UIP clause), and a learned row bumps
+  its own literals. It is the seventh arm of the pilot, because D-0367 section 6 item 2 names the minimisation of the
+  row's clause case.
+
+The prefilter: `C'` alone with BAGUETTE_DIAG=1, without proof, 60 s, on the 173 instances of the tuning set
+(bench/tuning/set.lst, flattened in /scratch/arthur/lnstune/fzn, none of them among the campaign's 423), binary `main`
+md5 `68fe320e` (the release build of `d8479f03`), fataepyc-07, 2026-12-12 20:23 to 20:28 UTC. Table
+`/cluster/arthur/baguette-results/relearn/pre/pre.tsv` (bench/tuning/cdcl/relearn_pre.py).
+
+### 3. The pilot, which decides nothing but the candidates
+
+**The instances [AUTONOME].** The 130 tuning instances where the prefilter's run had at least 500 conflicts and did
+not complete within 10 s (where learning acts and an answer is not immediate), plus three road-cons instances for the
+bump set: road_17 (tuning set, 331 conflicts in 60 s) and the guards road_16 and road_26 (bench/gap/guard.lst; road_16
+is where D-0354 found `cut` 12 times faster). 133 instances, none in the campaign's 423. The orchestrator's brief asked
+for road-cons and D-0368's rich-row instances in the pilot. Those rich-row instances (elitserien handball3, seat-moving
+sm-20-20-00 and the others D-0368 section 6 names) and road_11 and road_9 are held-out instances, and a candidate chosen
+on them would be judged by a verdict that counts them, the selection D-0352 had to answer with condition (f). The
+tuning set holds the same kinds: 97 of the prefilter's instances give up over half of their analyses under the cap, and
+road-cons is there through road_17 and the two guards. So the pilot takes no held-out instance, and the rule of section
+4 stays word for word.
+
+**The arms**, one draw (BAGUETTE_SEED unset), both modes, 300 s, the campaigns' job (relearn_job.sh, which is D-0343's
+nogoods_job.sh keeping the `pb-capped` and `pb-rows` lines too), binary md5 `68fe320e`:
+
+| arm | setting (on top of `C'`) |
+|---|---|
+| `K` | none (`C'`) |
+| `M0` | BAGUETTE_MINIMISE=off |
+| `BC` | BAGUETTE_BUMP=cut |
+| `RK` | BAGUETTE_RETENTION=keep_all (the default before D-0226) |
+| `G` | BAGUETTE_PB_GATE=auto |
+| `T1` | BAGUETTE_PB_MAX_TERMS=100 BAGUETTE_PB_PROPAGATE_MAX=100 |
+| `T2` | BAGUETTE_PB_MAX_TERMS=200 BAGUETTE_PB_PROPAGATE_MAX=200 |
+| `LP` | BAGUETTE_PB_CLAUSE=loop |
+
+2 128 runs. In md5 order of the id the instances are dealt to fataepyc-07 and fataepyc-06 in turn (every run of an
+instance on one node). 07's list starts at once. 06's starts when the orchestrator's gate 231 is done
+(`/scratch/arthur/gate231.status` reads DONE); if it is not done by 21:45 UTC, 06's list goes to 07 under a second
+scheduler, the node's NODECAP of 92 bounding both. At most 80 runs of this pilot at once on a node, each in its own
+`MemoryMax=32G` scope.
+
+**The choice of the candidates, written before the pilot ran.** For each arm X and mode, against `K` over the 133
+instances, with seed_rule.py's `compare` (the readings of D-0339 to D-0367): net (completions gained less lost,
+VERIFIED with proof), share (D-0339's, on the optimisations neither completes) and time (the geometric mean of the
+time ratios where both complete). X is eligible iff in both modes it is not worse on both answer counts (not net < 0
+together with share < 0.5), in at least one mode it is better on one of them (net > 0 or share > 0.55), and its time
+is at most 1.10 in both modes. The candidates are the at most two eligible arms with the largest net summed over the
+two modes, ties broken by the larger mean share, then by the smaller mean time. If no arm is eligible, no campaign
+runs and the defaults stand, recorded as measured. If `T1` and `T2` are both chosen, both go (they are two values of one
+pair of switches, each judged alone against `K`).
