@@ -51291,3 +51291,320 @@ Where the fix does move the counting it moves it a little: `P` on lot-sizing at 
 against `rel1`, the same stdout, nodes, decisions and conflicts (641), 395 041 runs against 394 766, clause prunings 455
 against 453, another proof (md5 `6a345cde` against `1ff77ef8`), cpu 8.01 against 7.82 s; `P` + open + hybrid the same
 conflicts (660), learned-row prunings 932 against 927, another proof. The four proofs VERIFIED.
+
+## D-0354  [AUTONOME] M19-config-T6 continued: why `road-cons` is up to 12 times slower under learned-clause minimisation `rec` (D-0351). The search, not the minimisation's price: the minimised clause bumps fewer variables in the activity heuristic, and the first activity run after the first restart no longer lands on the optimum. A switch `BAGUETTE_BUMP=learned|cut` (the cut's literals before the rules), inert by default
+
+**Status**: DECIDED (agent-roadcons, branch `wave196-roadcons`, 2026-12-12): **the default stays
+`BAGUETTE_BUMP=learned`; `cut` is a switch.** On road-cons `cut` gives back `off`'s time on six of seven instances
+(road_16 196 s to 16 s without proof; with proof the four lost answers verify, 2.7 to 11.5 GB). On the 400 held-out
+instances, four fresh seeded draws a side, it FAILS the rule in both modes: time 0.976 and 0.990 (bounds 1.100 and
+1.115 against 1.05), net +3.50 and +2.00 (floor 3.50), incumbent share 0.453 and 0.478, below 0.5 in every one of the 32
+cross pairs. Sections 1 and 2 were written before any change to `lib/`, sections 3 and 4 before any run of the
+campaign `bumpseed`, section 5 before any of its results, section 6 after.
+
+### 1. Context
+
+D-0349 made `BAGUETTE_MINIMISE=rec` the default (root-level literals and literals the kept ones re-derive are removed
+from each learned clause, `lib/core/analysis.ml` [minimise_cut]). The Challenge series after it (D-0351) found one
+family where it costs a lot: `road-cons`, without proof 5 to 17 times slower than D-0335 (road_16 20 s to 335 s,
+road_26 123 s to 1 055 s), with proof four answers lost (road_16 of 2014, road_18, road_25, road_26 of 2017), their
+23 to 28 GB proofs past the checker's 64 GB. The task: where the time and the proof go, then fix what the numbers name.
+
+### 2. Where the time and the proof go (measured before any change)
+
+**Where.** Binary flambda `c9657231` (`c96572318a505d7455e6b046586b1ae6`, release profile on the `baguette-flambda`
+switch, commit `2e3d7f38`), fataepyc-04 (192 cores, idle: load below 2), each run in its own `MemoryMax=32G` scope,
+`ulimit -v 16 GiB`, D-0335's command line (`--stats --max-heap-mb 8192`, `--no-proof` unless said), 1 200 s, the
+free search's defaults (the CDCL loop, Luby restarts every 100, the activity order on odd runs, the incumbent's
+phase), only `BAGUETTE_MINIMISE` varied. The instance is `2014_road-cons_road_16` (the series' flattened file, md5
+`3a099003`). Scripts and outputs: `/cluster/arthur/baguette-results/roadcons-d0354/` and
+`/scratch/arthur/roadcons-d0354/{m1,m2,p1}` on fataepyc-04.
+
+| setting | wall | nodes | conflicts | restarts | solutions | minimisation CPU | learned literals (raw cut) | removed root / rec |
+|---|---|---|---|---|---|---|---|---|
+| off | 14.4 s | 689 | 102 | 1 | 7 | 0.001 s | 318 295 (318 295) | 0 / 0 |
+| root | 149 s | 17 688 | 2 033 | 12 | 97 | 0.19 s | 1 922 781 (2 852 418) | 929 637 / 0 |
+| local | 101 s | 12 906 | 1 208 | 6 | 73 | 2.8 s | 780 304 (1 597 027) | 551 185 / 265 538 |
+| rec (the default) | 173 s | 16 757 | 2 033 | 10 | 86 | 17.8 s | 901 296 (2 956 215) | 919 469 / 1 135 450 |
+
+(`BAGUETTE_DIAG=1 BAGUETTE_MINIMISE_STATS=2`; the same binary without them, `rec` 174.6 s and `off` 14.2 s, same
+stdout.) Off's clauses are enormous, 3 150 literals on average, 94 of 101 over 64, LBD above 16 for 75.
+
+- **The price of a conflict does not rise.** Wall per conflict: `off` 0.14 s, `root` 0.073 s, `local` 0.084 s, `rec`
+  0.085 s. The minimisation's own CPU under `rec` is 17.8 s of 173 s (8.8 ms a conflict, 10 %), and `root`, whose
+  minimisation costs 0.19 s in all, loses as much as `rec`. So the recursion's cost (memo, abstract-level filter) is
+  not the cause, and neither is any proof line: the minimisation writes none (a removed literal is re-derived by the
+  checker's unit propagation inside the learned clause's `rup`, [minimise_cut]'s header).
+- **The search diverges.** The other settings take 12 to 20 times the conflicts to the same proved optimum (8 346).
+- **The proof follows the nodes.** `2014_road-cons_road_11` with proof (same binary, `/scratch/arthur/roadcons-d0354/p1`):
+  `off` 11.0 s, 469 nodes, 102 conflicts, a 0.41 GB `.pbp`; `rec` 113.6 s, 5 471 nodes, 1 842 conflicts, 3.95 GB.
+  0.87 MB a node under `off` and 0.72 MB under `rec`: the proof is larger because the search is longer, by 9.6 times,
+  and its lines are the trace's (8.2 M `pol` against 0.81 M), not the minimisation's.
+
+**What diverges, and why.** A trace of the learned clauses, the solutions and the restarts (a throwaway instrumented
+build of the same commit, `8c8792ab`, never committed) shows `off`, `root` and `rec` IDENTICAL up to the first
+restart: the same six solutions at the same conflicts (0, 3, 19, 22, 24, 38). The minimisation moved the asserting
+level in 4 (`root`) and 7 (`rec`) conflicts of about 2 000, the first at conflict 1 950 and 1 903. At conflict 100 the Luby restart switches the free search to its
+activity order. Under `off` that first activity descent lands on the optimum 8 346 at once, with no conflict, and two
+conflicts later the optimum is proved. Under `root` and `rec` it does not, and the search finds 97 and 86 solutions
+(against 7) before it reaches 8 346. The activity order is the scores, and the scores are bumped by
+[Activity.bump_lits] on the LEARNED clause's literals, after minimisation. `root` and `rec` remove 31 % and 69 % of
+them, and the variables they remove are no longer credited to the conflict.
+
+Two switches of the instrumented build separate the consumers of the minimised clause:
+
+| setting | wall | nodes | conflicts | solutions |
+|---|---|---|---|---|
+| `root` | 149.9 s | 17 688 | 2 033 | 97 |
+| `root`, LBD from the raw cut (retention, restarts) | 149.3 s | 17 688 | 2 033 | 97 |
+| `root`, bumps on the raw cut | 14.0 s | 690 | 138 | 7 |
+| `rec` | 174.7 s | 16 757 | 2 033 | 86 |
+| `rec`, bumps on the raw cut | 15.4 s | 693 | 141 | 7 |
+| `rec`, both | 14.7 s | 693 | 141 | 7 |
+| `off` | 14.7 s | 689 | 102 | 7 |
+
+The bumps are the whole of the loss on road_16: learning the minimised clauses and bumping the variables of the cut
+before the rules gives back `off`'s trajectory (the same seven solutions) and its time. The LBD is not involved (Luby
+restarts do not read it, and the 2 000 clauses never reach the retention's limits).
+
+**Is it principled.** Every CDCL solver whose minimisation D-0241 took credits the conflict independently of the
+minimisation. MiniSat and Glucose bump each variable as the 1UIP walk meets it, before `litRedundant` runs; CaDiCaL
+bumps every literal the analysis saw. The minimisation is meant to shorten the clause, and the heuristic is not
+meant to move with it. What `cut` bumps is the clause `off` learns from the same conflict, so it restores `off`'s
+heuristic exactly while keeping `rec`'s clauses. It is not MiniSat's set either: the root-level literals are bumped
+(a level-0 bound of an open integer variable, which the SAT solvers do not have), and the conflict-side nodes the
+1UIP walk resolves away are not (they never were here, under any setting).
+
+### 3. The fix behind a switch, and what it gives on road-cons
+
+`BAGUETTE_BUMP=learned|cut` (`lib/core/learn.ml` [bump_set], `91d6bcbe`): the literals a learned clause hands
+[Activity.bump_lits], read through the new accessor [Learn.bump_lits]. `learned`, the default, is the clause as
+learned, what every clause bumped before this record. `cut` is the 1UIP cut's clause before the minimisation's rules,
+built as `off` builds it (the dominance merge and [to_intervals] over [Analysis.lits_levelled] of the raw cut), when the
+rules removed something, and the learned clause otherwise. The learned clause, its proof line, its LBD, the retention
+and the backjump do not change under either setting. The one consumer is in `lib/core/search.ml`'s learning path,
+which agent-pbcount holds: one line (`dbb503ac`, `Learn.lits l` to `Learn.bump_lits l` in the bump), declared under
+`## Cross-session requests`, as agent-holes2 did for D-0325.
+
+**Byte-identity of the default.** The differential lane (`scripts/diff_lane.sh --tier all -j 16`, fataepyc-06, dev
+build of `dbb503ac`, md5 `b89ce839`): 393 of 393 runs equal the reference of D-0349 (stdout, counters, proof hashes).
+`test/unit/test_learn.ml` [test_d0354_bump_set] (`24ad51ae`): on a hand-driven conflict where the root rule drops y's
+literal, `learned` bumps the clause as learned, `cut` bumps the clause `off` learns from the same conflict, y included,
+and learns the same clause. The unit suites at the branch's head (`dune runtest --root . --force`, fataepyc-06,
+2026-12-12): 7 438 ok, no failure, exit 0, peak RSS 174 MB.
+
+**road-cons, the ten instances of the Challenge**, flambda `c603f79c` (`c603f79ca32f5b0b6e04747356b8730f`, commit
+`dbb503ac`), fataepyc-04, D-0335's command line without proof, 1 200 s, the 30 runs at once on the otherwise idle
+node (`/scratch/arthur/roadcons-d0354/s1`); wall seconds and conflicts, every complete run reaching the same optimum:
+
+| instance | `off` | `rec` (the default) | `rec` and `BAGUETTE_BUMP=cut` |
+|---|---|---|---|
+| 2014 road_9 | 7.6 s, 1 524 | 7.9 s, 1 757 | 8.4 s, 1 796 |
+| 2014 road_11 | 2.3 s, 102 | 17.3 s, 1 842 | 2.2 s, 110 |
+| 2014 road_14 | 6.9 s, 102 | 44.0 s, 1 054 | 6.3 s, 108 |
+| 2014 road_16 | 15.3 s, 102 | 196.0 s, 2 033 | 16.0 s, 141 |
+| 2017 road_18 | 27.7 s, 102 | 309.6 s, 1 456 | 29.3 s, 131 |
+| 2017 road_25 | 48.0 s, 102 | 222.7 s, 752 | 53.8 s, 315 |
+| 2017 road_26 | 99.1 s, 102 | 905.2 s, 1 087 | 99.3 s, 295 |
+| 2017 road_33 | 291.7 s, 138 | 504.0 s, 709 | 489.7 s, 789 |
+
+(road_20 and road_17, which no setting completed in the series, in section 5.) On six of the seven instances `rec`
+loses, `cut` gives back `off`'s time within 12 %. road_33 is the exception: `cut` does not help there, and its
+loss (1.7 times `off`) is the minimised clauses' own, or another consumer's, not the bumps'. road_9 never reached the
+first restart's luck under any setting and is the same under all three.
+
+**With proof**, the four instances the series lost, same binary, D-0335's command line with `--proof`, veripb 3.0.2
+under `MemoryMax=64G` (`/scratch/arthur/roadcons-d0354/p2`):
+
+| instance | `off`: wall, `.pbp` | `cut`: wall, `.pbp`, check | the series under `rec` (D-0351) |
+|---|---|---|---|
+| 2014 road_16 | 82.6 s, 2.69 GB | 82.2 s, 2.68 GB, VERIFIED in 154 s (8.4 GB) | 1 174 s, 26.9 GB, checker killed at 64 GB |
+| 2017 road_18 | 148.9 s, 4.56 GB | 143.8 s, 4.57 GB, VERIFIED in 242 s (12.9 GB) | 945 s, 27.6 GB, killed |
+| 2017 road_25 | 236.5 s, 6.72 GB | 228.3 s, 6.73 GB, VERIFIED in 525 s (24.3 GB) | 800 s, 22.7 GB, killed |
+| 2017 road_26 | 442.7 s, 11.49 GB | 465.5 s, 11.48 GB, VERIFIED in 759 s (32.2 GB) | 1 172 s, 24.2 GB, killed |
+
+### 4. The rule for making `cut` the default, written before the runs
+
+**Why a campaign.** `cut` changes the default's bytes wherever the minimisation removes a literal and an activity run
+follows, that is on most instances of the free search, so by the brief it is decided by a seeded campaign on the 400
+held-out instances under a rule written first.
+
+**[AUTONOME] Which question the rule asks: non-inferiority of the time, not a gain.** The brief named D-0349's speed
+rule, whose condition (a) asks for a time gain (the one-sided 95 % bound of time_bar below 1). That is the right test
+for a candidate whose claim is speed, which `rec` was. `cut` is not claimed to be faster where the minimisation
+does no harm: its claim is that it removes a pathology (up to 12 times on road-cons) without a loss elsewhere, and that
+it is the practice of the solvers the minimisation was taken from (section 2). Under the speed rule a neutral `cut`
+fails by construction, and the default would keep a measured 12-fold loss on a Challenge family for want of a gain
+nobody predicted. So (a) is a NON-INFERIORITY test at the same confidence: the one-sided 95 % bound may not exceed
+1.05. The margin is half of `rec`'s measured gain over `off` (D-0349: 0.898 and 0.907), so a pass means that `cut`
+keeps, with 95 % confidence, at least half of the speed D-0349 adopted `rec` for. (b) to (e) are D-0349's,
+unchanged. D-0349's condition (a) is computed and printed beside, deciding nothing, so the orchestrator can read the
+campaign under the brief's rule too. This choice was made before any run of the campaign and before the result of
+the pilot below was read. How to revert it: the rule is this paragraph; the default it may change is one line.
+
+**Campaign `bumpseed`**, `/scratch/arthur/cdcl/bumpseed04/camp` on fataepyc-04, D-0349's tools and settings: the 400
+instances of `bench/tuning/heldout.lst` (the flattened files of `/scratch/arthur/cdcl/fzn/heldout` on fataepyc-06,
+checked by md5 on arrival), 300 s (`--time-limit 300`), both modes (`--no-proof`; `--proof` with veripb 3.0.2 on every
+complete answer, 3 600 s, `MemoryMax=64G`, proofs deleted once checked, a rejected one kept and stopping the
+campaign), `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope, at most 80 jobs of mine at once
+on cores 0-95, launches paused while arthur's `main` and `veripb` processes on the node reach 92. The job, the
+scheduler and the starter are D-0349's (`bench/tuning/cdcl/seed_job.sh`, `nogoods_job.sh`, `seed_start.sh`,
+`bench/tuning/pb/dflt2_sched.sh`), launched by `bench/tuning/minimise/bumpseed_launch04.sh` (D-0349's launcher with
+this directory). One binary for every arm: flambda `c603f79c` of `dbb503ac` (the code of this branch's head; later
+commits change tests, docs and scripts only).
+
+**Arms**, 8 arms of 800 runs, 6 400 runs, four draws a side on seeds no campaign used (D-0345 1 to 3, D-0347 1 to
+3, D-0349 4 to 6):
+- the L side `LS7`, `LS8`, `LS9`, `LS10`: `BAGUETTE_SEED=7` to `10`, the default otherwise (`rec`, `learned`);
+- the X side `CS7` to `CS10`: `BAGUETTE_BUMP=cut` and the same seeds.
+
+**The statistics** are D-0347 section 3's over the 4 x 4 = 16 cross pairs, in one mode, over the 400 instances:
+net_bar (mean completions, VERIFIED with proof, X side minus L side), share_bar (the mean of D-0339's share over the
+16 pairs), time_bar (the geometric mean of time(x) / time(l) over every cross pair and instance both complete, wall
+max(t, 0.05)), with the bootstrap that resamples instances with all their ratios (seed 347, 2 000 resamples), and
+stops_bar (exit 5 or 137, X minus L).
+
+**The floor nb4.** The larger of nb_T / 2 = 3.5 (D-0345's single-draw floor of 7 scaled to four against four, as
+D-0347 did) and the largest |net| of the three two-against-two splits of THIS campaign's four L draws, scaled by
+1/sqrt(2). The L draws are the current default, so the floor is measured where the question is (D-0349 section 6 item
+1: D-0345's was measured under `off`). It is computed from the L side alone, so it does not depend on the candidate.
+
+**The rule.** In a mode, `cut` PASSES iff
+- (a) the 95th percentile of time_bar's bootstrap is at most 1.05;
+- (b) net_bar >= -nb4;
+- (c) share_bar >= 0.5;
+- (d) no proof of the X side is rejected, and stops_bar <= 0;
+- (e) no codes instance is lost in a majority of draws (the held-out set has none: vacuous, and said so).
+
+`cut` becomes the default iff it passes in both modes: `default_bump_set` in `lib/core/learn.ml` goes from
+`Bump_learned` to `Bump_cut` in its own commit, and the differential lane is re-recorded in a second commit
+(`scripts/diff_lane.sh --tier all -j 16 --update`). Otherwise the default stays `learned`, `cut` stays a switch, and
+the record says what that leaves on road-cons.
+
+**Reported beside, deciding nothing**: D-0349's speed condition (the bound below 1), each draw against its own seed,
+the checker's time ratio where both verify, the times of the set's two road-cons instances (road_9, road_11) per draw,
+and the instances whose completions differ. The script is `bench/tuning/minimise/bumpseed_rule.py`; it was dry-run
+before the launch on D-0349's runs relabelled (its `rec` draws as the X side, its `off` draws as the L side, the first
+draw of each side used twice), to check that it reads the runs and states every condition. That output decides
+nothing (it is another candidate) and is not kept.
+
+**The pilot (planning only).** Before this section was written a pilot was launched on the tuning set
+(`bench/tuning/set.lst`, the 175 of its instances flattened in `/scratch/arthur/cdcl/fzn/all`, none held out), the
+default against `cut`, one unseeded draw each, without proof, 300 s, binary `c603f79c`, to see whether `cut` is
+grossly worse somewhere before 6 400 runs are spent. Its result is reported in section 5 and decides nothing.
+
+### 5. Results before the campaign (planning and context, deciding nothing)
+
+**road_20 and road_17**, which no setting completes (1 200 s, same runs as section 3's table): best objectives
+(minimised) road_20 `off` 29 292, `rec` 16 060, `cut` 22 377; road_17 `off` 13 799, `rec` 13 560, `cut` 13 684. One
+draw each: on these two `rec`'s incumbents are the best and `cut` lies between.
+
+**road_33, the one instance `cut` does not repair.** Traced like road_16 (the instrumented build, fataepyc-06,
+`/cluster/arthur/baguette-results/roadcons-d0354/runs/06-r33`): `off` 264 s and 138 conflicts, `cut` 424 s and 789,
+`cut` with the LBD of the raw cut too 427 s and 789. All three find the same 14 solutions at the same conflicts up
+to the first restart (conflict 100), so the bumps are the same there; `off`'s activity run then finds two more and
+proves at conflict 138, and `cut`'s needs a second restart. With the scores equal at the restart, what differs is
+the clauses themselves: the minimised ones propagate where `off`'s do not, and that sends the descent elsewhere. That
+part of the loss is the trajectory's, not a cost of the rule.
+
+**The minimisation's own price, by perf** (flambda `c603f79c`, road_16 under `rec`, `BAGUETTE_NODE_LIMIT=8000`, 1 628
+conflicts, `perf record -F 499 --call-graph dwarf` on fataepyc-06): `Analysis.minimise_cut` and what it calls are 5.2 %
+of the samples (the dwarf stacks reach `main` in only 26 % of them, so this is a lower bound; by its own clock, section
+2, 10 %), spread over `locate` (4.5 % inclusive), the hash tables and the recursion, no hot spot. The run's time is
+the propagators (`Linear.propagate` 10.8 % and `prune_term` 8.2 % self) and the GC. Nothing there to fix for road-cons.
+
+**The pilot on the tuning set** (`/cluster/arthur/baguette-results/roadcons-d0354/runs/04/tune/p1`, one unseeded
+draw a side, no proof, 300 s, 44 at once on fataepyc-04): complete 54 (default) and 53 (`cut`), 2 gained and 3 lost;
+`cut`'s time 1.092 of the default's over the 51 both complete (single draws: D-0349 measured single-draw ratios of
+0.96 to 1.09 between two seeds of one setting). Read after section 4 was committed.
+
+**A calibration the rule did not check before it was committed.** The bootstrap's one-sided bound lies about 0.10
+above the point estimate over four draws against four on this set (the dry run of section 4 on D-0349's draws: 0.895
+and 0.995 without proof, 0.900 and 0.995 with). So (a)'s margin of 1.05 passes only a point estimate near 0.95 or
+below: as written, the rule asks `cut` to be about 5 % FASTER than the default, not merely no slower, and a neutral
+`cut` fails it. That was not intended (section 4 says non-inferiority), and it was found after the pilot was read
+(1.092). Changing the margin now would be changing it after seeing data that point to a slower `cut`, so the rule
+stays as committed, and the record states that its (a) is stricter than its words. The campaign's point estimates
+and answers are reported whatever (a) says.
+
+### 6. Results of the campaign `bumpseed`, and the verdict
+
+6 400 of 6 400 runs, fataepyc-04, 2026-12-11 22:11 to 2026-12-12 04:40 UTC, at most 80 jobs of mine at once (the first
+twenty minutes alongside the pilot's last runs, held by the scheduler's other-CPU check until they ended), flambda
+`c603f79c` in every arm. With proof every complete answer went to veripb: **none rejected**, one check over 3 600 s per
+arm, no proof left on disk. Output of `bumpseed_rule.py`: `/cluster/arthur/baguette-results/bumpseed/rule.txt`, the
+runs in `out/` there.
+
+Each draw against its own seed (deciding nothing):
+
+| draw | without proof: complete, +/-, net, share, time [95 %] | with proof: verified, +/-, net, share, time [95 %] |
+|---|---|---|
+| CS7 vs LS7 | 130, +7 / -3, +4, 0.416, 0.904 [0.774, 1.074] | 106, +7 / -5, +2, 0.486, 0.937 [0.790, 1.117] |
+| CS8 vs LS8 | 132, +12 / -6, +6, 0.444, 1.019 [0.848, 1.218] | 108, +10 / -3, +7, 0.462, 1.069 [0.888, 1.295] |
+| CS9 vs LS9 | 125, +6 / -7, -1, 0.474, 0.979 [0.849, 1.143] | 105, +7 / -7, 0, 0.498, 1.014 [0.871, 1.189] |
+| CS10 vs LS10 | 130, +9 / -4, +5, 0.481, 0.995 [0.832, 1.188] | 102, +7 / -8, -1, 0.475, 0.949 [0.806, 1.130] |
+
+**The means** (16 cross pairs):
+
+| mode | X side (CS7 to CS10) | L side (LS7 to LS10) | net_bar | nb4 | share_bar | time_bar [95 %] | one-sided bound | stops_bar | rejected |
+|---|---|---|---|---|---|---|---|---|---|
+| without proof | 130, 132, 125, 130 (129.25) | 126, 126, 126, 125 (125.75) | +3.50 | 3.50 | 0.453 | 0.976 [0.856, 1.124] | 1.100 | 0 | 0 |
+| with proof | 106, 108, 105, 102 (105.25) | 104, 101, 105, 103 (103.25) | +2.00 | 3.50 | 0.478 | 0.990 [0.867, 1.152] | 1.115 | 0 | 0 |
+
+The floor is nb_T / 2 in both modes: the L draws' two-against-two splits are small (nets +0.50, +0.50, -0.50 without
+proof, -1.50, +2.50, +0.50 with, at most 1.77 scaled). The 16 cross shares lie in 0.416 to 0.491 without proof and
+0.451 to 0.498 with: not one at or above 0.5. With proof the checker's time over the cross pairs both verify is 0.946 of
+the L side's. The held-out set's two road-cons instances, per draw: road_11 without proof 2.5 to 2.6 s against 20.1 to
+26.1 s, with proof 12.9 to 13.7 s against 130 to 163 s; road_9 alike under both (8 to 11 s, 55 to 71 s). The
+instances whose completions move most (out of four, X / L): without proof cyclic-rcpsp medium_3, seat-moving
+sm-20-20-00 and evm-super-compilation block_6_0 3 or 4 / 0 or 1, depot-placement ulysses22_5 1 / 4 (33 instances, sum
++14); with proof nonogram dom_10 and perfect_square 57 4 / 0, perfect_square 195 0 / 4, depot-placement ulysses22_5 0
+/ 3 (27 instances, sum +8).
+
+**The rule** (section 4, as committed in `6ae9db95`):
+
+| | (a) bound <= 1.05 | (b) net_bar >= -3.50 | (c) share_bar >= 0.5 | (d) no rejection, stops_bar <= 0 | (e) codes | verdict |
+|---|---|---|---|---|---|---|
+| without proof | 1.100, no | +3.50, yes | 0.453, no | yes | vacuous | **fails** |
+| with proof | 1.115, no | +2.00, yes | 0.478, no | yes | vacuous | **fails** |
+
+D-0349's speed condition, beside: no in both modes. **Decision: the default stays `learned`**, `cut` stays a switch,
+and nothing is re-recorded. The verdict does not rest on section 5's calibration of (a): (c) fails on its own, in both
+modes, and would under any margin of (a).
+
+**What the campaign says beyond the verdict.** The two bump sets trade one thing for another. Bumping the cut before
+the minimisation gives a little more completions (+3.50 and +2.00, inside the floor, so not established) at the same
+time (0.976 and 0.990), and repairs road-cons. Bumping the minimised clause gives better incumbents on the
+optimisations neither side finishes, and that is established: 32 cross pairs of 32 below 0.5, means 0.453 and 0.478.
+A focused activity order (the variables the shortened clause keeps) helps improve an incumbent, and on road-cons the
+same focus is what misses the first activity run's optimum. So the minimised clause's bumps are not an accident to
+undo, and section 2's argument from MiniSat's practice ("the heuristic is not meant to move with the minimisation")
+does not survive the measurement here: in this solver the move helps more than it costs, road-cons aside.
+
+### 7. Contexts and what is left
+
+The numbers hold for the free search's CDCL loop of `2e3d7f38` (lns3 with the walk, Luby restarts every 100, the
+activity order on odd runs, phase saving and the incumbent's phase, retention `tiered`, minimisation `rec`, the PB
+analysis on every conflict), flambda `c9657231` and `c603f79c` (the same code but the switch), road-cons at 1 200 s with
+and without proof, the campaign on the 400 held-out instances at 300 s with seeds 7 to 10 on both sides (no unseeded
+arm: D-0349 section 2 says what that costs), 80 runs at once on fataepyc-04.
+
+1. **road-cons stays slow under the default** (D-0351's loss: up to 12 times without proof, four answers with proof
+   whose proofs kill the checker). The remedy per instance is `BAGUETTE_BUMP=cut` or `BAGUETTE_MINIMISE=off`. The
+   mechanism is one instance of luck being lost (off's first activity run lands on the optimum, section 2), and the
+   other nine road-cons instances share it, so it is one family's structure, not a general cost.
+2. **A bump set between the two** is the next candidate if someone wants road-cons back without the share loss: the
+   minimised clause at the full increment and the variables only the cut names at a fraction, or MiniSat's set (every
+   variable the 1UIP walk meets above level 0, which neither setting bumps today). Both change `Activity` or the
+   walk (`lib/core/analysis.ml` outside the minimisation), so they are not this record's.
+3. **The rule's (a) was miscalibrated** (section 5): over four draws a side on this set the one-sided bound lies about
+   0.10 above the point estimate, so a margin of 1.05 asks for a point near 0.95. A non-inferiority rule for a later
+   candidate should take its margin from that width, measured before the runs, or test the point estimate against the
+   L draws' own spread as (b) does for answers (here 1.008 to 1.055 without proof).
+4. **The maps** (CLAUDE.md and `docs/ARCHITECTURE.md` section 1, `learn.ml`'s entry) and `lib/core/activity.ml`'s
+   header ("every variable named by the learned 1UIP clause, after minimisation") do not name `BAGUETTE_BUMP`; none
+   is in this record's claim, so the change is filed under `## Cross-session requests`.
+
+**Revert.** Nothing to revert in the default. The switch is `91d6bcbe` (learn.ml) and `dbb503ac` (one line of
+search.ml), inert unset (the differential lane 393 of 393); reverting both removes `BAGUETTE_BUMP`.
+

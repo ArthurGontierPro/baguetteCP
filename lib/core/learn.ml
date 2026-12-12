@@ -160,6 +160,10 @@
    (7 % of them) and literals the kept ones re-derive through the implication graph,
    MiniSat's recursive minimisation (17 % more). BAGUETTE_MINIMISE selects them (default
    rec since D-0349); the soundness argument is the header of [Analysis.minimise_cut]'s section.
+   Which literals the conflict then BUMPS in the activity heuristic, the learned clause's or
+   the cut's before the rules, is BAGUETTE_BUMP ([bump_set] below, D-0354): the rules
+   shorten road_16's learned clauses by 70 %, and the variables they drop are no
+   longer credited to the conflict unless [cut] is set.
 
    ---------------------------------------------------------------------------
    I-S4, discharged -- and what it turns out to be about
@@ -382,6 +386,40 @@ let minimisation =
              "baguette: BAGUETTE_MINIMISE=%S is not a setting. Use off, root, local, rec \
               or rec-nofilter."
              v);
+        exit 2)
+
+(* WHICH literals a learned clause credits to the activity heuristic ([Activity.bump_lits],
+   called by [Search] on [bump_lits] below), read once from BAGUETTE_BUMP (D-0354):
+   [learned] the literals of the clause as learned, after the minimisation's rules, which
+   is what every learned clause bumped before D-0354; [cut] the literals of the 1UIP cut
+   BEFORE those rules (the clause [off] learns from the same conflict), so that the
+   minimisation shortens the clause without changing which variables the conflict is
+   credited to, as MiniSat and Glucose do (they bump during the 1UIP walk, before the
+   clause is minimised). The two settings learn the same clauses; only the scores, and so
+   the order of the activity runs, differ. Anything else FAILS, as BAGUETTE_MINIMISE does.
+
+   Why [learned] stays the default (D-0354 section 6). On road-cons [cut] is the whole of
+   the loss D-0351 found: on 2014 road_16 without proof [rec] takes 2 033 conflicts and
+   196 s, [rec] with [cut] 141 conflicts and 16 s, [off] 102 and 15 s. But on the 400
+   held-out instances, four seeded draws a side, [cut]'s incumbents on the unfinished
+   optimisations are worse in every one of the 32 cross pairs (share 0.453 without proof,
+   0.478 with) at the same time (0.976, 0.990): the minimised clause's narrower bumps
+   help improve an incumbent, and road-cons is where the same focus costs. *)
+type bump_set = Bump_learned | Bump_cut
+
+let default_bump_set = Bump_learned
+let bump_set_name = function Bump_learned -> "learned" | Bump_cut -> "cut"
+
+let bump_set =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_BUMP" with
+    | None | Some "" -> default_bump_set
+    | Some "learned" -> Bump_learned
+    | Some "cut" -> Bump_cut
+    | Some v ->
+        prerr_endline
+          (Printf.sprintf
+             "baguette: BAGUETTE_BUMP=%S is not a setting. Use learned or cut." v);
         exit 2)
 
 (* The measurement BAGUETTE_MINIMISE_STATS=1 prints at exit, on stderr: for every learned
@@ -789,6 +827,10 @@ type t = {
          clause's own. Computed here because this is where both the levels and the
          survivors are in hand; what is done with it is [Retention]'s business, not this
          module's. *)
+  l_bump : Lit.t list;
+      (* The literals [Search] hands [Activity.bump_lits] for this conflict: [l_lits] under
+         BAGUETTE_BUMP=learned, the cut's clause before the minimisation's rules under
+         [cut] (D-0354; [l_lits] itself when the rules removed nothing). *)
   l_min_supports : int list;
       (* Trail positions of the entries the minimisation's removals rest on
          (M19-config-T6, D-0241). Their lines are what the checker replays to re-derive a
@@ -802,6 +844,7 @@ let levels t = t.l_levels
 let converts t = t.l_converts
 let lbd t = t.l_lbd
 let levelled t = t.l_levelled
+let bump_lits t = t.l_bump
 
 (* Under BAGUETTE_MINIMISE_STATS, the counts [min_stats] accumulates for one learned
    clause: its width as the 1UIP walk left it, and at level 1 what each rule would remove
@@ -959,6 +1002,14 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m ?on_reso
                   l_converts = Learned.to_linear_row cl ~decl <> None;
                   l_levelled = levelled;
                   l_lbd = List.length (List.sort_uniq Int.compare (List.map snd levelled));
+                  l_bump =
+                    (match !bump_set with
+                    | Bump_cut when mr.Analysis.mr_root + mr.Analysis.mr_recursive > 0 ->
+                        (* The clause [off] learns from this conflict, built as above. *)
+                        List.map fst
+                          (to_intervals
+                             (minimise_with policy (Analysis.lits_levelled raw)))
+                    | Bump_cut | Bump_learned -> ls);
                   l_min_supports = mr.Analysis.mr_supports;
                 }))
 

@@ -638,6 +638,62 @@ let test_minimisation_rules () =
   scene "ne_conflict_sat" ne_conflict_src ~root_shrinks:true ~rec_shrinks:false;
   scene "backjump_unsat" backjump_src ~root_shrinks:false ~rec_shrinks:true
 
+(* D-0354: which literals a learned clause credits to the activity heuristic. The
+   ne_conflict_sat scene driven by hand: x >= 2 and y <= 2 hold at the root, x = 2 is
+   decided at level 1, and int_ne fails. The ROOT rule drops the two root facts, so the
+   clause as learned names x alone. Under BAGUETTE_BUMP=learned [Learn.bump_lits] is that
+   clause; under [cut] it is the clause BAGUETTE_MINIMISE=off learns from the same conflict,
+   y's literal included, while the clause itself does not change. *)
+let test_d0354_bump_set () =
+  let c = Compile.compile (F.Builder.of_string ~file:"test" ne_conflict_src) in
+  let store = c.Compile.store and engine = c.Compile.engine in
+  let path = Filename.temp_file "baguette_d0354" ".pbp" in
+  let oc = open_out path in
+  Encoding.start_proof c.Compile.encoding (Writer.create oc);
+  check "D-0354: the root is a fixpoint" (Engine.propagate engine store = Engine.Fixpoint);
+  let x = Option.get (Store.var_named store "x") in
+  Store.new_level store;
+  ignore
+    (Store.set_hi store x 2
+       (Reason.because ~concludes:None Reason.none
+          (Explanation.decision (Lit.negate (Lit.ge "x" 3))))
+      : Store.outcome);
+  (match Engine.propagate engine store with
+  | Engine.Fixpoint -> check "D-0354: deciding x = 2 reaches a conflict" false
+  | Engine.Conflict cf ->
+      let learn m b =
+        let saved = !Learn.bump_set in
+        Learn.bump_set := b;
+        Fun.protect
+          ~finally:(fun () -> Learn.bump_set := saved)
+          (fun () ->
+            Option.get
+              (Learn.at_conflict ~minimisation:m store cf ~scope_of:(Engine.scope engine)
+                 ~decl:(Learned.decl_of_encoding c.Compile.encoding)))
+      in
+      let off = learn Learn.Min_off Learn.Bump_learned in
+      let lrn = learn Learn.Min_root Learn.Bump_learned in
+      let cut = learn Learn.Min_root Learn.Bump_cut in
+      check "D-0354: the root rule shortens this clause"
+        (List.length (Learn.lits lrn) < List.length (Learn.lits off));
+      check "D-0354: under learned, the bump is the clause as learned"
+        (Learn.bump_lits lrn = Learn.lits lrn);
+      check "D-0354: under cut, the clause learned does not change"
+        (Learn.lits cut = Learn.lits lrn);
+      check "D-0354: under cut, the bump is off's clause from the same conflict"
+        (Learn.bump_lits cut = Learn.lits off);
+      check "D-0354: and it credits y, which the root rule dropped"
+        (List.exists
+           (fun (l : Lit.t) -> match l.Lit.v with Lit.Ge (n, _) -> n = "y" | _ -> false)
+           (Learn.bump_lits cut)
+        && not
+             (List.exists
+                (fun (l : Lit.t) ->
+                  match l.Lit.v with Lit.Ge (n, _) -> n = "y" | _ -> false)
+                (Learn.lits cut))));
+  close_out oc;
+  try Sys.remove path with _ -> ()
+
 (* ============================================================ (b) I-S4 ordering *)
 
 (* The learned clause is a [rup], so what its derivation needs is that everything it rests
@@ -2690,6 +2746,7 @@ let () =
   test_minimise_break_in_a_proof ();
   test_minimisation_rules ();
   test_minimisation_break ();
+  test_d0354_bump_set ();
   test_i_s4_ordering ();
   test_i_s4_crossings_are_real ();
   test_node_count_decreases ();
