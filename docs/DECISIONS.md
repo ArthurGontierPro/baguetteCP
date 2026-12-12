@@ -52351,8 +52351,8 @@ amaze 2012-03-19 4.40 (the counting asks, D-0358), mondoku 2.04, l2p13 2.02, per
 
 **The 40-instance sample at `b1`** (D-0353's harness and statistic, the instructions a conflict over `L`'s, 39
 instances with 50 conflicts or more on both sides): without proof `C'` 0.909 (D-0358: 0.909), `C''` 0.907; with
-proof `C'` 0.929 (D-0358: 0.929), `C''` 0.928; every proof judged VERIFIED by veripb 3.0.2 `d5644ca4` (117 of 120; the
-three of whirlpool d12, 4.4 GB each, were still in the checker at this writing), none rejected.
+proof `C'` 0.929 (D-0358: 0.929), `C''` 0.928; every proof VERIFIED by veripb 3.0.2 `d5644ca4` (120 of 120, whirlpool d12's
+three of 4.4 GB each included), none rejected.
 
 **The qr72 bags** (300 s, seconds to the answer, `-` none; with proof every answer VERIFIED):
 
