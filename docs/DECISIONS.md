@@ -53909,3 +53909,24 @@ same time, the launch order alternating; load 2 to 11; /scratch/arthur/qrspeed/p
 cycles a conflict, 0.918 (0.905 to 0.934)**, instructions 6.824 -> 6.325 (0.927); **without proof 2.86 -> 2.70, 0.942
 (0.931 to 0.954)**, instructions 4.941 -> 4.808 (0.973). Proof md5 and stdout identical in every round. The aim was
 10 % with proof; this is 8.2 %. What is left is in section 6.
+
+### 3. The qr72 bags, 300 s, four seeds, both modes (fataepyc-06, 14:39 to 14:46, load 23 to 65)
+
+bench/tuning/cdcl/pbqr_runner.sh, /scratch/arthur/qrspeed/bags, read by qr72_bags.py; seeds unset, 1, 2, 3; the with-
+and the without-proof waves launched two minutes apart (the 92-run rule), each with its three arms side by side; `L`
+and `C'` on `fin` (md5 `b8691741`), `C'` on main's `s0` (`444c5f0d`); time to the answer in s; every answer with proof
+VERIFIED (24 of 24, none rejected).
+
+| bag | mode | `L` (`fin`) | `C'` (`s0`, main) | `C'` (`fin`) |
+|---|---|---|---|---|
+| def | with proof | 116, 135, 163, 155 (4 of 4) | 210, 240, 269, 197 (4 of 4) | **192, 223, 246, 176 (4 of 4)** |
+| def | without proof | 97, 101, 124, 118 (4 of 4) | 141, 186, 184, 134 (4 of 4) | 139, 173, 169, 122 (4 of 4) |
+| u1 | with proof | 121, 132, 127, 138 (4 of 4) | 193, 199, 221, 193 (4 of 4) | 182, 199, 187, 153 (4 of 4) |
+| u1 | without proof | 98, 102, 102, 117 (4 of 4) | 153, 147, 149, 142 (4 of 4) | 146, 137, 146, 132 (4 of 4) |
+
+The node was lighter than during pbcamp2 (load 78 there), so main's binary answers qr72 def with proof in 4 of 4 here
+too; only the columns side by side compare. `C'` on `fin` against main, seed by seed: def with proof 0.894 to 0.928 of
+the time (seed 2, the hardest: 269 -> 246 s), def without proof 0.910 to 0.986, u1 0.79 to 1.00 with proof and 0.93 to
+0.98 without; conflicts a second 1.06 to 1.12 times main's on the four cells (the same conflicts per seed: the search is
+the same). `L` on `fin` is faster with proof as well (the deferred claims are `L`'s too: def 116 to 163 s, D-0363's
+140 to 174 s at another load).
