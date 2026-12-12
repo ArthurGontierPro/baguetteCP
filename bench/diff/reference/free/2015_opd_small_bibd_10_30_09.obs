@@ -15,7 +15,7 @@ out objective = 5;
 out X_INTRODUCED_0_ = array1d(1..300, [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]);
 out ----------
 out objective = 4;
-out X_INTRODUCED_0_ = array1d(1..300, [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0]);
+out X_INTRODUCED_0_ = array1d(1..300, [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1]);
 out ----------
 search ladder/cls 0 cls
 search opb/lines 15935 lines
@@ -26,51 +26,51 @@ search bitsrows/lines 2 lines
 search choices/groups 0 groups
 search limit.nodes 4001
 search limit.decisions 4000
-search limit.conflicts 711
-search limit.learned 711
-search limit.pb-learned 93
-search limit.db 804
-search limit.maxdepth 151
+search limit.conflicts 943
+search limit.learned 773
+search limit.pb-learned 172
+search limit.db 945
+search limit.maxdepth 125
 search limit.incumbent 4
-work limit.props 1208000
-work limit.eff 223282
-work limit.contra 705
+work limit.props 1334860
+work limit.eff 259453
+work limit.contra 937
 search limit.at node
 search limit.signal none
 search nodes/nodes 4001 nodes
 search decisions/decs 4000 decs
-search conflicts/nodes 711 nodes
-search maxdepth/levels 151 levels
+search conflicts/nodes 943 nodes
+search maxdepth/levels 125 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
-search learned/cls 711 cls
-work later/asks 228263 asks
+search learned/cls 773 cls
+work later/asks 277849 asks
 work cites/memos 0 memos
-search convertible/cls 705 cls
-search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 804 added, 0 evicted, 804 swept, 0 live, 3 duplicate, 798 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:9,2:8,3:71,4:21,5:23,6:28,7:29,8:23,9:23,10:33,11:40,12:76,13:59,14:46,15:61,16:161
-search width 1:9,2:2,3:13,4:8,5:7,6:9,7:16,8:13,9:5,10:19,11:5,13:3,15:3,16:599
-search globals/units 9 units
-search glob-prune/prunes 9 prunes
+search convertible/cls 767 cls
+search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 945 added, 0 evicted, 945 swept, 0 live, 0 duplicate, 939 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
+search lbd 1:6,4:2,5:6,6:6,7:10,8:13,9:24,10:23,11:29,12:46,13:56,14:62,15:57,16:433
+search width 1:6,4:1,5:2,6:2,7:3,8:2,9:1,11:1,12:1,13:2,14:1,15:1,16:750
+search globals/units 6 units
+search glob-prune/prunes 6 prunes
 search glob-confl/confl 6 confl
-search cls-inst/inst 702 inst
+search cls-inst/inst 797 inst
 search cls-decl/cls 0 cls
-search cls-prune/prunes 1583 prunes
-search pb-inst/inst 93 inst
+search cls-prune/prunes 1192 prunes
+search pb-inst/inst 142 inst
 search pb-inst-no/rows 0 rows
-search pb-prune/prunes 1043 prunes
-search pb-confl/confl 159 confl
+search pb-prune/prunes 1519 prunes
+search pb-confl/confl 48 confl
 search minimised/lits 0 lits
-search i-s4-cross/lines 20268 lines
-search pb-tried/confl 711 confl
-search pb-learned/rows 93 rows
-search pb-fallback/confl 618 confl
-search pb-why first fallback reason: no PB row for instance <unknown>
-work pb-whys/recd 64 recd 49 x
-search pb-steps/pivots 173 pivots
-search pb-convert/rows 7 rows
-search pb-stronger/rows 0 rows
-search pb-nondeg/rows 93 rows
+search i-s4-cross/lines 30402 lines
+search pb-tried/confl 943 confl
+search pb-learned/rows 172 rows
+search pb-fallback/confl 771 confl
+search pb-why first fallback reason: no falsified conflict-level literal left to resolve on
+work pb-whys/recd 64 recd 21 x
+search pb-steps/pivots 1324 pivots
+search pb-convert/rows 129 rows
+search pb-stronger/rows 129 rows
+search pb-nondeg/rows 172 rows
 search pb-lifted/rows 0 rows
 search pb-rungs/rungs 0 rungs
 search lvl-cmp/confl 0 confl
@@ -80,44 +80,44 @@ search lvl-wide/confl 0 confl
 search lvl-incomp/confl 0 confl
 search lvl-empty/confl 0 confl
 search lvl-assert/confl 0 confl
-search restarts/runs 5 runs
+search restarts/runs 6 runs
 search unexplored/nodes 0 nodes
 search kept/levels 0 levels
-search activity/bumps 20347 bumps
-search phases/vals 232919 vals
-search phase-used/decs 2933 decs
-search opt-phase/decs 2933 decs
-search opt-lns/nbhds 14 nbhds
-search opt-walk/walks 20 walks
-work int_times/inst 9450 inst 166.3 runs/node 30.73 eff/node
-work bool_clause/inst 1490 inst 36.8 runs/node 4.93 eff/node
-work int_lin_le_reif/inst 1044 inst 36.2 runs/node 12.91 eff/node
-work array_bool_and/inst 1452 inst 29.6 runs/node 6.09 eff/node
-work int_lin_le/inst 103 inst 14.9 runs/node 0.65 eff/node
-work learned_pb/inst 93 inst 11.1 runs/node 0.10 eff/node
-work learned_clause/inst 702 inst 7.0 runs/node 0.40 eff/node
-work props/runs 1208000 runs
-work eff/runs 223282 runs
-work contra/runs 705 runs
+search activity/bumps 35062 bumps
+search phases/vals 270812 vals
+search phase-used/decs 2753 decs
+search opt-phase/decs 2750 decs
+search opt-lns/nbhds 22 nbhds
+search opt-walk/walks 21 walks
+work int_times/inst 9450 inst 189.8 runs/node 36.24 eff/node
+work bool_clause/inst 1490 inst 42.8 runs/node 6.01 eff/node
+work int_lin_le_reif/inst 1044 inst 40.6 runs/node 14.13 eff/node
+work array_bool_and/inst 1452 inst 34.5 runs/node 7.11 eff/node
+work int_lin_le/inst 103 inst 15.9 runs/node 0.78 eff/node
+work learned_clause/inst 797 inst 9.3 runs/node 0.30 eff/node
+work learned_pb/inst 142 inst 0.6 runs/node 0.28 eff/node
+work props/runs 1334860 runs
+work eff/runs 259453 runs
+work contra/runs 937 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 1330229 wakes
+work wakes/wakes 1489454 wakes
 work masked/wakes 0 wakes
-work vetoed/wakes 65829 wakes
-work advised/wakes 0 wakes
-work seeded/runs 210105 runs
-work skipped/slots 65676414 slots
-search rup/lines 229905 lines
-search pol/lines 6625 lines
-search pol-tokens/tokens 409778 tokens
-search pol-widest/tokens 64 tokens
+work vetoed/wakes 74806 wakes
+work advised/wakes 41715 wakes
+work seeded/runs 202211 runs
+work skipped/slots 69025579 slots
+search rup/lines 269317 lines
+search pol/lines 10810 lines
+search pol-tokens/tokens 684760 tokens
+search pol-widest/tokens 209 tokens
 search atoms/atoms 8 atoms
 search atomlinks/lines 12 lines
-search bridges/lines 1194 lines
-search boundlines/pairs 1290 pairs
-search bitsprune/lines 6389 lines
+search bridges/lines 1289 lines
+search boundlines/pairs 1324 pairs
+search bitsprune/lines 10620 lines
 search bitsladder/lines 0 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.001 atoms
 opb ba2f35372413b36e9df63faa4d7ecb6953ee1bf768fec95d3d8b3f2b8617405c
-pbp 27b191a7335d3f5b76dfb2417774dd6dbafccece0a0daef2e949ec6601486e5c
+pbp d99971f75740d926c4a70871f0140044bce5616463f4570ef60e4d0e602326f4
