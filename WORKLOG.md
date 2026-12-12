@@ -1191,7 +1191,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 00 h 45)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 02 h 50)
 
 Ce qui est fait.
 
@@ -1442,6 +1442,24 @@ Ce qui reste.
   (15 % de mieux) n'est pas remplie. Ce qui reste coûteux dans la variante limitée, c'est l'analyse elle-même sur les
   contraintes qui contiennent des variables en bits (kidney, lot-sizing), et ce prix grandit aussi au cours d'un run.
   Un nouvel agent s'en occupe (record D-0355).
+- L'analyse PB sur les contraintes qui contiennent des variables en bits (record D-0355, fusionnée le 2026-12-12 vers
+  2 h 40). Sur kidney, ce passage coûtait 41 % du run, pour des raisons de 1 800 termes préparées puis abandonnées
+  dans 94 % des cas. Le prix grandissait parce que l'analyse rencontrait ces raisons de plus en plus souvent au cours
+  du run. L'agent a fait deux changements qui donnent exactement les mêmes déductions et les mêmes preuves (660 paires
+  sur 660, 1 320 preuves vérifiées). Le premier écrit ces contraintes directement sous la forme que prend déjà
+  l'analyse des contraintes entières, et le second garde une fois pour toutes la forme des raisons qui ne changent
+  pas. Au plus grand budget, un conflit de la variante limitée à 50 termes coûte maintenant 1,06 fois un conflit de
+  l'analyse par clauses sans preuve (1,19 avant) et 1,01 fois avec (1,06 avant). Avec les deux accélérations du
+  comptage, c'est 1,05 et 1,00. Sur kidney, le prix tombe de 30,5 à 10,1 millions d'instructions par conflit (8,2 pour
+  l'analyse par clauses), et lot-sizing passe sous l'analyse par clauses. La condition que j'avais fixée pour lancer
+  une campagne (au plus 1,05 sans preuve et 1,00 avec) est manquée de 0,001 avec preuve. J'ai décidé de lancer quand
+  même la campagne (record D-0356), parce que cette condition servait à ne pas dépenser une campagne pour rien, et que
+  0,001 est bien moins que ce que fait bouger une seule instance. C'est la règle écrite avant les runs qui décide. J'y
+  ai ajouté une clause de parité. Si l'analyse PB fait jeu égal avec l'analyse par clauses dans les deux modes, sans
+  perdre d'instance de codes, elle devient le défaut, parce que c'est la représentation que tu as demandée et que les
+  raisons plus riches de l'étape suivante ne rapportent que sous elle. Un autre agent corrige un défaut que le mode de
+  debug a trouvé sur lot-sizing, où une contrainte PB comptée refuse un réveil qui lui aurait fait déduire quelque
+  chose (record D-0357). Ce défaut retarde une déduction mais ne rend aucune preuve fausse.
 - La série Challenge après le passage de la minimisation récursive au défaut (record D-0351, fusionnée le 2026-12-11
   vers 21 h 45). Avec preuve, 545 réponses vérifiées contre 536 dans la série précédente (record D-0335), et sans
   preuve 642 réponses complètes contre 610. La somme des scores de la catégorie libre passe de 14 807 à 15 032 avec

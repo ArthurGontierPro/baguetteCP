@@ -272,6 +272,12 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   take half of P's late growth (1.404 at b6) but leave Q at 1.167, under the 15 % condition: no campaign. What keeps Q
   above L is the analysis on rows with bits terms, which grows along a run (kidney 12.2 to 30.5 M). agent-pbbits
   launched on D-0355 (that list path, or bits rows on the integer loop). agent-roadcons (D-0354) still running.
+- 2026-12-12 02:50 D-0355 merged (ee636c99, gate 217 running): bits rows on segments and static reason rows cached,
+  byte-identical; Q/L at b6 1.063 without proof, 1.008 with; C = Q + open + hybrid 1.048 / 1.001, the launch condition
+  missed by 0.001 with proof. Orchestrator's [AUTONOME] decision (in D-0356): launch the campaign anyway (the condition
+  was a cost gate), D-0352's rule with C for Q plus (f), and a PARITY clause (net >= -nb_M, share >= 0.45, time <= 1.05
+  with upper bound <= 1.15, (d), (e), (f), no codes lost, in both modes) written before the runs, by the user's
+  direction. agent-pbcamp (D-0356) runs it; agent-ip7 (D-0357) fixes the counting row's I-P7 decline under P.
 
 ## Reserved numbers
 
