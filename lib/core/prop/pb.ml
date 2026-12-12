@@ -1997,7 +1997,8 @@ let since_wanted =
    requirement's bound only, and its amount, the sum and the largest are stored ([ap], [an],
    [wsum], [wmx]), where each kept requirement cost a binary search: a kept requirement's
    threshold does not move, so its amount is the search's, and the choice, hence the search,
-   is the same (on a run that repeats a threshold too, since D-0373: [pos_end]). Reading only the groups the advisor answered yes since the choice was tried
+   is the same (on a run that repeats a threshold too, since D-0373: [pos_end]). Reading
+   only the groups the advisor answered yes since the choice was tried
    and is NOT sound here: the engine runs a learned row born after the fixpoint its call
    seeds from without asking it ([Engine.seed_dirty]: a row learned before a backjump is
    re-seeded after the backjump), so a requirement can fail with no ask; BAGUETTE_DEBUG's
