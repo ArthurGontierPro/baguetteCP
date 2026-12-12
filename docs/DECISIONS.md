@@ -52058,8 +52058,8 @@ BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause), `Q` (`P` + the cap 50) and
 
 - without proof: stdout, `--stats` without the times and the exit status identical in 204 of 204 pairs;
 - with proof: the same in 204 of 204 pairs, and the proof's md5 identical in 204 of 204. Every proof judged was
-  VERIFIED by veripb 3.0.2 `d5644ca4` (400 of the 408), none rejected; the eight of `is` BnMUR3YMRk were still in the
-  checker at this writing (the campaign's checks of that instance timed out at 3 600 s in all eight arms, D-0356).
+  VERIFIED by veripb 3.0.2 `d5644ca4` (400 of the 408), none rejected; the eight of `is` BnMUR3YMRk timed out in the checker
+  at 3 600 s, as the campaign's checks of that instance did in all eight arms (D-0356); their md5 are equal pair by pair.
 
 **The gate** (bench/tuning/cdcl/pbcount_checks.sh on `f67b7e6d`, /scratch/arthur/pbqr/checks): `dune runtest --root .
 --force` exit 0; the differential lane 393 of 393 runs equal the reference; the free model lane under `C` with
@@ -52106,10 +52106,10 @@ of the arm's instructions a conflict over `L`'s; 39 or 40 instances a budget):
 |---|---|---|---|---|
 | without proof | `C` / `L` | 1.018 | 1.063 | 1.039 |
 | without proof | `C'` / `L` | 0.909 | 0.943 | 0.952 |
-| with proof | `C` / `L` | 0.975 | 1.037 | (running) |
-| with proof | `C'` / `L` | 0.929 | 0.972 | (running) |
+| with proof | `C` / `L` | 0.975 | 1.027 | (running) |
+| with proof | `C'` / `L` | 0.929 | 0.968 | (running) |
 
-With proof every proof judged so far was VERIFIED by veripb 3.0.2 (b1 all 132, b3 122 of 132, the other ten, black-hole 16, ptv pax_period_20_5a, mrcpsp j30_29_3 and hrc under `C`, still in the checker at this writing), none rejected; b6 with proof was still running at release (/scratch/arthur/pbqr/smp/P, its pidfile P.jobs.pid). `C` without proof reproduces D-0355's 1.048 at b6 within a percent (1.039, another binary of the same search). The
+With proof every proof judged so far was VERIFIED by veripb 3.0.2 (b1 and b3 all 132 each), none rejected; b6 with proof was still running at release (/scratch/arthur/pbqr/smp/P, its pidfile P.jobs.pid). `C` without proof reproduces D-0355's 1.048 at b6 within a percent (1.039, another binary of the same search). The
 named instances at b6 without proof, M instructions a conflict, `L` / `C` / `C'`: qr72 def 3.3 / 6.5 / 5.3, u1 3.3 /
 6.4 / 5.0, hrc exp1-1-5145 16.2 / 20.4 / 18.3, costas 16 11.0 / 9.3 / 6.4, kidney 3_20_0.40_3 8.2 / 8.9 / 6.0,
 lot-sizing pigment15d 15.5 / 13.5 / 9.0, on-call-rostering 4s-23d 3.6 / 6.0 / 10.0 (`C` stopped at 10 877 conflicts,
