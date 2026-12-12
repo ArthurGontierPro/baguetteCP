@@ -50974,3 +50974,47 @@ names +8.2, GC +7.1, `Learned.` +2.9, `Reduce.` +2.2); black-hole 16 842.7 / 374
 on-call 6.2 / 3.6, stochastic-vrp 6.2 / 4.1, accap 10.5 / 7.1, project-planning 15.0 / 10.3, tc-graph-color 6.0 /
 4.2, each with the analysis 0.3 to 1.0 M a conflict and names and GC about as much again). So the list path for bits
 rows is the largest single item and is where the growth is, on three of the ten. It is not most of the sample's gap.
+
+### 3. What was built: the bits arm on segments (byte-identical, so unconditional)
+
+`lib/core/pb_analysis.ml`, commit `87e4795e`: [instantiate_int] does [Ladder.instantiate]'s rewrite on the propagator's
+own terms into a [Learned.Irow], and [analyse_int]'s [prepare] then reduces it like any other reason ([reduce_int],
+the ladder lift over segments, the entry's clause when both fail). The conflict row with a bits term takes the same
+function at the trail's end. The module comment "THE BITS ARM ON SEGMENTS" states the rule and why it is the same row
+and the same proof, in short:
+
+- the block [a X'] of a bits variable is replaced by one atom ([a K] on [x >= u+1] for a positive block at its upper
+  bound [u] in force, [a k] on the negated atom for a negative one at its lower bound, nothing at a declared bound) and
+  the degree moves by [a deg(B) - a (2^n - 1)], which is the row [Learned.combine] gives after the bridge cancels the
+  bits; the bound in force is [Ladder.frozen_hi]'s binary search answered from the bound chains ([bounds_at], the same
+  frozen assignment); [Irow]'s normal form is unique, so the expansion is [Ladder.instantiate]'s row;
+- the added lines are named and MINTED ([Encoding.ensure_atom]) in [Ladder.instantiate]'s order, the blocks in name
+  order, at the same point of the analysis, and the derivation is [Ladder.derive_instantiated]'s `pol`;
+- a row that is not clean blocks (a bit missing or repeated, two polarities, a coefficient off [a 2^i], an [Eq]
+  literal, an unknown variable, a pivot outside its range, a product or degree beyond 2^50) is answered [None] before
+  anything is minted and keeps the list path, which does with it what it always did; under BAGUETTE_PB_LIFT=on (a lift
+  the list path does not have) bits rows keep the list path too.
+
+BAGUETTE_DEBUG checks every instantiation against [Ladder.instantiate] (row and added lines) and every reduction
+against [Reduce]'s on the expansion (the check the integer loop already had). The list path is now taken by no reason on
+kidney (both) and lot-sizing at b1 and b6 (`diag: pb-reasons list=0`, all 11 803 bits reasons of kidney 3_20_0.40_3 at
+b6 on segments).
+
+**Byte identity** (`k0` md5 `f2ad6391` against `k1` md5 `9c817614`, the unformatted build of the same code; the
+committed build is `3a26feb4`, section 4 compares it again): D-0350's 40-instance sample plus hrc exp1-1-5145, both
+qr72 bags and costas 16 at b1 WITH proof, under `L`, `P` and `Q`: stdout, the `--stats` lines (cpu and wall times
+removed) and the proof's md5 identical for 44 of 44 instances in each arm (132 pairs, `/scratch/arthur/pbbits/id1`,
+`tools/idcmp.py`). `dune runtest --root . --force` (dev build `a666d150`): rc 0, 7 441 checks ok, none failed, peak
+RSS 174 MB. BAGUETTE_DEBUG=1 with proof on kidney 3_20_0.40_3 and 3_20_0.30_4 at 400 nodes and lot-sizing at 300
+under `P` and `Q`: no invariant violated, except lot-sizing under `P`, which stops on `I-P7: propagator #1161
+learned_pb declined the wake ... but a run pruned 1 entry` (Engine.Not_at_fixpoint), and `k0` (main) stops on the same
+line at the same node with the same proof md5: a defect of the counting rows under BAGUETTE_DEBUG that this change
+did not bring (written under `## Cross-session requests`).
+
+**The price on the three instances that named it** (`k1`, without proof, the same conflicts as `k0`, M instructions a
+conflict, `diag4`): kidney 3_20_0.40_3 under `Q` 7.9 at b1 and 11.1 at b6 (before 12.1 and 30.6; `L` 21.4 and 8.3);
+kidney 3_20_0.30_4 7.4 and 12.1 (before 13.3 and 37.8; `L` 5.0 and 7.0); lot-sizing 17.3 and 15.5 (before 30.7 and
+33.1; `L` 17.3 and 15.6). Promoted words a conflict on kidney 3_20_0.40_3 at b6 50 k to 11 k, major collections 108 to
+35. What is left on kidney under `Q` at b6 (call graph, 42.9 G instructions instead of 119.4 G): propagation 33 %, the
+1UIP clause the row is compared with (`Learn.at_conflict`, BAGUETTE_PB_CLAUSE=rowclause) 16 %, the analysis 28 % (the
+bits arm 7 %, the row's rebuild by `Linear.pb_row` at every ask 4.5 %, the entry clauses 4 %), the GC about 10 %.
