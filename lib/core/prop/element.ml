@@ -290,7 +290,52 @@
    paid only when a reason or a derivation is asked for (the trace, conflict analysis,
    or BAGUETTE_DEBUG's agreement check at the push). Without learning or proof nothing
    asks, and building them eagerly was 28 % of a javarouting node (D-0207, the per-node
-   cost breakdown). *)
+   cost breakdown).
+
+   ---------------------------------------------------------------------------
+   The push log of the result's row: ONE log per store, of the LIVE pushes (D-0372)
+   ---------------------------------------------------------------------------
+
+   Under BAGUETTE_ELEMENT_ROW=on (off by default, and then nothing below is allocated,
+   registered or read) [pb_row] answers "which push wrote trail entry [i]" from a record
+   taken at the push (its side, its bound, the result's other bound and the index's window
+   then; see [epush]). D-0359 kept that record in an array PER INSTANCE indexed by trail
+   position, so the memory was the number of instances that push times the trail's length,
+   and it exhausted the 8 GB heap budget on stable-goods s-d19 (12 654 element constraints)
+   and yumi-dynamic p_7 (D-0368 section 7).
+
+   THE LAYOUT. Every instance of one store shares ONE stack [slog], held in a flat int
+   array of [stride] = 7 words per record, [| pos; owner; lower; bound; far; l; u |]:
+   [pos] the trail position of the entry the push wrote, [owner] the pushing instance's
+   [e_id], [lower] 1 for a push of the lower bound, then the four ints of [epush]. No
+   record is a heap block of its own, and a push allocates nothing once the array has
+   grown to the high-water mark of live pushes.
+
+   THE INVARIANT. After [sync] (run by every push and every question, before anything
+   else), the stack holds exactly one record for each trail entry now on the trail that an
+   instance of this store wrote with a push of its result's bound, in increasing [pos], and
+   nothing else. [sync] keeps it with the store's LOW-WATER MARK (store.ml
+   [take_low_water], the reader the stack registers on its first push): every position
+   below the mark has stayed on the trail unchanged since the previous [sync], every
+   position at or above it may have been popped, so the records at or above it are popped.
+   A push then lands at [trail_length - 1], above every record kept, which is why the
+   positions stay increasing and a question is a binary search. No hook in the store is
+   needed: the mark is exact (store.ml's comment at [take_low_water]) and costs the store
+   one comparison per backtrack per registered reader, a reader that exists only once a
+   push was logged with the switch on. So the memory is 7 words per live push, the array
+   never shrinking below its high-water mark, whatever the number of instances.
+
+   WHY THE ROWS ARE THE SAME BYTES as D-0359's array. The analysis asks [pb_row] of
+   instance [t] only about an entry [t] wrote (its [prop], pb_analysis.ml and search.ml's
+   [instance_clausal]), and every entry [t] writes that moves a bound of the result's base
+   variable is a logged push ([View.set_lo], [View.set_hi] on [Changed]; the interior
+   removal leaves both bounds, the per-value removal is the result-as-index case that logs
+   nothing and asks nothing). For a logged push both layouts hold the record of that very
+   push. For any other entry D-0359's slot held at most a STALE record of an earlier
+   branch, which [pb_row]'s check against the trail entry refused (the entry is not a
+   bound move of the result), and the stack holds none: both answer "not a logged push".
+   [failed], the push that met the other bound, is one option per instance and stays
+   there. *)
 
 module Lit = Baguette_proof.Lit
 module Encoding = Baguette_proof.Encoding
@@ -305,6 +350,18 @@ type rows = {
   r_ge : (int, int) Hashtbl.t;
   r_le : (int, int) Hashtbl.t;
   r_out : (int, int) Hashtbl.t;
+}
+
+(* D-0372: the stack of the LIVE result pushes of every instance of one store, under
+   BAGUETTE_ELEMENT_ROW=on. Layout and invariant: the header's last section. [s_store] is
+   compared physically (one store in a solve; a unit test makes several, one after the
+   other), [s_reader] is the low-water reader [sync] takes, [s_rec] holds [s_n] records of
+   [stride] ints each. *)
+type slog = {
+  s_store : Store.t;
+  s_reader : int;
+  mutable s_rec : int array;
+  mutable s_n : int;
 }
 
 type t = {
@@ -325,16 +382,21 @@ type t = {
   elog : elog; (* D-0359: the result pushes, for [pb_row] *)
 }
 
-(* D-0359, THE LOG OF THE RESULT PUSHES for [pb_row], kept only under
-   BAGUETTE_ELEMENT_ROW=on: [at.(i)] is the push of the result's bound that wrote trail
-   entry [i] (its side, the bound it asked for, the index's window of positions [e_l, e_u]
-   when it was made), and [failed] the push that met the result's other bound, with the
-   trail's length then. [e_far] is the result's OTHER bound before the push (its upper
-   bound for a lower push), where the row's thresholds stop. A slot is overwritten by the
-   next push landing at the same position, and [pb_row] checks the entry against the record
-   before using it. *)
+(* D-0359, THE RECORD OF A RESULT PUSH for [pb_row], kept only under
+   BAGUETTE_ELEMENT_ROW=on: the push's side, the bound it asked for, the index's window of
+   positions [e_l, e_u] when it was made, and [e_far], the result's OTHER bound before the
+   push (its upper bound for a lower push), where the row's thresholds stop. The pushes
+   that wrote a trail entry live in the store's shared [slog] (D-0372, the header's last
+   section), tagged with [e_id]; [e_home] is that log, found at this instance's first
+   logged push. [failed] is the push that met the result's other bound, with the trail's
+   length then. [pb_row] checks a record against the trail entry before using it. *)
 and epush = { e_lower : bool; e_bound : int; e_far : int; e_l : int; e_u : int }
-and elog = { mutable at : epush option array; mutable failed : (int * epush) option }
+
+and elog = {
+  e_id : int;
+  mutable e_home : slog option;
+  mutable failed : (int * epush) option;
+}
 
 let name = "array_int_element"
 let consistency = Propagator.Domain
@@ -380,6 +442,14 @@ let post_rows enc ~(index_name : string) ~(imap : Lit.affine) ~(result : Encodin
 
 (* ------------------------------------------------------------------ construction *)
 
+(* An instance's tag in the shared push log (D-0372): distinct for every instance made in
+   this process, which is all [pb_row]'s owner check needs. *)
+let next_id = ref 0
+
+let fresh_id () =
+  incr next_id;
+  !next_id
+
 (* Reads both views' domains, so it must be called before anything has narrowed them --
    the requirement [Linear.make] and [Alldiff.make] state, and for the same reason: a
    derivation speaks in the DECLARED ladder's currency (D-0010, a bound fact is a chain
@@ -415,7 +485,7 @@ let make store enc ~rows ~(pos : View.t) ~(res : View.t) ~(values : int array) =
     rname = Option.map (Store.name store) (View.base_var res);
     rdlo = Domain.lo rd;
     rdhi = Domain.hi rd;
-    elog = { at = [||]; failed = None };
+    elog = { e_id = fresh_id (); e_home = None; failed = None };
   }
 
 (* The declared positions, which is what [post_rows] must be given so that every row a
@@ -1184,16 +1254,103 @@ let row_on =
    index). *)
 let window t store = (View.lo store t.pos, View.hi store t.pos)
 
+(* THE SHARED STACK (D-0372; layout and invariant in the header's last section). [current]
+   is the stack of the store the last instance to look one up pushed in; an instance keeps
+   its own in [e_home], so instances of two stores used in turn (a unit test) each keep
+   theirs. *)
+let stride = 7
+let current : slog option ref = ref None
+
+let home t store =
+  match t.elog.e_home with
+  | Some s when s.s_store == store -> s
+  | _ ->
+      let s =
+        match !current with
+        | Some s when s.s_store == store -> s
+        | _ ->
+            let s =
+              {
+                s_store = store;
+                s_reader = Store.register_low_water store;
+                s_rec = Array.make (64 * stride) 0;
+                s_n = 0;
+              }
+            in
+            current := Some s;
+            s
+      in
+      t.elog.e_home <- Some s;
+      s
+
+(* Pop every record at or above the low-water mark: those entries may have left the trail
+   since the previous [sync], every entry below the mark has not. *)
+let sync s =
+  let lw = Store.take_low_water s.s_store s.s_reader in
+  while s.s_n > 0 && s.s_rec.((s.s_n - 1) * stride) >= lw do
+    s.s_n <- s.s_n - 1
+  done
+
 let log_push t store ~lower ~bound ~far (l, u) =
   if !row_on && not (shares_index t) then (
     let pos = Store.trail_length store - 1 in
-    let n = Array.length t.elog.at in
-    if pos >= n then (
-      let grown = Array.make (Int.max 64 (2 * (pos + 1))) None in
-      Array.blit t.elog.at 0 grown 0 n;
-      t.elog.at <- grown);
-    t.elog.at.(pos) <-
-      Some { e_lower = lower; e_bound = bound; e_far = far; e_l = l; e_u = u })
+    let s = home t store in
+    sync s;
+    (* the entry is the trail's newest and every record kept is below the mark *)
+    assert (s.s_n = 0 || s.s_rec.((s.s_n - 1) * stride) < pos);
+    if (s.s_n + 1) * stride > Array.length s.s_rec then (
+      let grown = Array.make (2 * Array.length s.s_rec) 0 in
+      Array.blit s.s_rec 0 grown 0 (s.s_n * stride);
+      s.s_rec <- grown);
+    let b = s.s_n * stride and r = s.s_rec in
+    r.(b) <- pos;
+    r.(b + 1) <- t.elog.e_id;
+    r.(b + 2) <- (if lower then 1 else 0);
+    r.(b + 3) <- bound;
+    r.(b + 4) <- far;
+    r.(b + 5) <- l;
+    r.(b + 6) <- u;
+    s.s_n <- s.s_n + 1)
+
+(* The push instance [t] logged for trail entry [at], if that entry is on the trail and
+   was one ([None] otherwise, and for an instance that never logged in [store]): a binary
+   search over the live records, after [sync]. *)
+let logged_push t store at =
+  match t.elog.e_home with
+  | Some s when s.s_store == store ->
+      sync s;
+      let r = s.s_rec in
+      let rec find lo hi =
+        if lo >= hi then None
+        else
+          let mid = (lo + hi) / 2 in
+          let p = r.(mid * stride) in
+          if p < at then find (mid + 1) hi
+          else if p > at then find lo mid
+          else
+            let b = mid * stride in
+            if r.(b + 1) <> t.elog.e_id then None
+            else
+              Some
+                {
+                  e_lower = r.(b + 2) = 1;
+                  e_bound = r.(b + 3);
+                  e_far = r.(b + 4);
+                  e_l = r.(b + 5);
+                  e_u = r.(b + 6);
+                }
+      in
+      find 0 s.s_n
+  | _ -> None
+
+(* The number of records the store's stack holds after [sync], for the unit test that pins
+   the invariant (0 when no instance logged in [store]). *)
+let live_pushes store =
+  match !current with
+  | Some s when s.s_store == store ->
+      sync s;
+      s.s_n
+  | _ -> 0
 
 let log_fail t store ~lower ~bound ~far (l, u) =
   if !row_on && not (shares_index t) then
@@ -1750,8 +1907,9 @@ let propagate t store =
    logged one; a pivot past the logged bound (a settle over a hole of c); a conflict other
    than a push meeting the result's other bound; the result as the index; a constant
    result. NOTHING READ HERE COMES FROM A LIVE DOMAIN (I-X6): the window is the push's own
-   record, the values are constants, and the store is asked for the trail's length and the
-   entry, to refuse a question about a pruning this instance did not record. *)
+   record, the values are constants, and the store is asked for the trail's length, the
+   entry and the low-water mark of the shared log ([sync], D-0372), to refuse a question
+   about a pruning this instance did not record. *)
 let rows_asked = ref 0
 let rows_handed = ref 0
 let rows_declined = ref 0
@@ -1858,9 +2016,8 @@ let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
           logged := true;
           Some (e, e.e_bound)
       | _ -> None
-    else if q.Propagator.q_at >= Array.length t.elog.at then None
     else
-      match t.elog.at.(q.Propagator.q_at) with
+      match logged_push t store q.Propagator.q_at with
       | None -> None
       | Some e -> (
           let en = Store.trail_entry store q.Propagator.q_at in

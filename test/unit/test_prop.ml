@@ -8937,6 +8937,137 @@ let test_d0359_element_rows () =
        conflict that has a row) is rare; it is counted, not required *)
     (!pushes > 100 && !walked > 10 && !above_clause > 10)
 
+(* D-0372: element's push log ([Element.pb_row]'s record of each result push) is ONE stack
+   per store of the LIVE pushes, where D-0359 kept an array per instance indexed by trail
+   position (instances times trail length, D-0368 section 7). On 300 seeded scenes of two
+   array_int_element sharing their result [r], random decisions, propagations and
+   backtracks of one to three levels, and after every step:
+
+     - the stack holds exactly as many records as there are trail entries now on the trail
+       in which an element instance moved a bound of [r] (the memory is the live pushes);
+     - asked through the analysis's own path ([Engine.row_of], BAGUETTE_PB_ONLY's query),
+       the instance that wrote such an entry finds its record (it is not counted
+       [rows_unlogged]), and the OTHER instance does not. D-0359's array failed the second
+       half: a slot kept the record of a push undone by a backtrack, and with both
+       instances moving [r] the other instance's stale slot at the same position passed
+       [pb_row]'s check against the entry. The analysis never asks an instance about an
+       entry it did not write, so that stale answer never reached a row; here it is what
+       pins the live-push invariant across backtracks. *)
+let test_d0372_element_log () =
+  let module Element = Baguette_core.Element in
+  let default = !Element.row_on in
+  let rng = Random.State.make [| 3720 |] in
+  let count_bad = ref 0 and own_bad = ref 0 and other_bad = ref 0 in
+  let checks = ref 0 and asked = ref 0 and live_max = ref 0 and backtracks = ref 0 in
+  for _case = 1 to 300 do
+    Element.row_on := true;
+    let n = 3 + Random.State.int rng 4 in
+    let arr () =
+      String.concat "," (List.init n (fun _ -> string_of_int (Random.State.int rng 7)))
+    in
+    let src =
+      Printf.sprintf "var 1..%d: i;\nvar 1..%d: j;\nvar 0..6: r;\nvar 0..6: y;\n" n n
+      ^ Printf.sprintf "constraint array_int_element(i,[%s],r);\n" (arr ())
+      ^ Printf.sprintf "constraint array_int_element(j,[%s],r);\n" (arr ())
+      ^ "constraint int_lin_le([1,-1],[r,y],0);\nsolve satisfy;\n"
+    in
+    match compile_src src with
+    | exception _ -> ()
+    | c ->
+        let store = c.Compile.store and engine = c.Compile.engine in
+        let ours id = Engine.name_of engine id = Element.name in
+        let elems = List.filter ours (List.init (Engine.n_instances engine) Fun.id) in
+        let r = Option.get (Store.var_named store "r") in
+        let moves (en : Store.entry) =
+          Domain.lo en.Store.now > Domain.lo en.Store.old
+          || Domain.hi en.Store.now < Domain.hi en.Store.old
+        in
+        let unlogged id q =
+          let before = !Element.rows_unlogged in
+          ignore (Engine.row_of engine store ~query:q id : Propagator.pb_row option);
+          !Element.rows_unlogged > before
+        in
+        let check_now () =
+          incr checks;
+          let live = ref 0 in
+          for at = 0 to Store.trail_length store - 1 do
+            let en = Store.trail_entry store at in
+            if ours en.Store.prop && Var.equal en.Store.var r && moves en then (
+              incr live;
+              let pivot =
+                if Domain.lo en.Store.now > Domain.lo en.Store.old then
+                  Lit.ge "r" (Domain.lo en.Store.now)
+                else Lit.le "r" (Domain.hi en.Store.now)
+              in
+              let q = { Propagator.q_at = at; q_pivot = Some pivot; q_pb_only = true } in
+              List.iter
+                (fun id ->
+                  incr asked;
+                  let u = unlogged id q in
+                  if id = en.Store.prop && u then incr own_bad;
+                  if id <> en.Store.prop && not u then incr other_bad)
+                elems)
+          done;
+          let held = Element.live_pushes store in
+          live_max := Int.max !live_max held;
+          if held <> !live then incr count_bad
+        in
+        let decide () =
+          let names = [| "i"; "j"; "r"; "y" |] in
+          let name = names.(Random.State.int rng 4) in
+          let x = Option.get (Store.var_named store name) in
+          let d = Store.get store x in
+          if Domain.lo d < Domain.hi d then (
+            Store.new_level store;
+            let mid = Domain.lo d + Random.State.int rng (Domain.hi d - Domain.lo d) in
+            ignore
+              (if Random.State.bool rng then
+                 Store.set_hi store x mid
+                   (Reason.because ~concludes:None Reason.none
+                      (Explanation.decision (Lit.le name mid)))
+               else
+                 Store.set_lo store x (mid + 1)
+                   (Reason.because ~concludes:None Reason.none
+                      (Explanation.decision (Lit.ge name (mid + 1))))
+                : Store.outcome);
+            true)
+          else false
+        in
+        let back () =
+          let k = 1 + Random.State.int rng 3 in
+          for _ = 1 to Int.min k (Store.level store) do
+            Store.backtrack store
+          done;
+          incr backtracks;
+          check_now ()
+        in
+        if Engine.propagate engine store = Engine.Fixpoint then (
+          check_now ();
+          for _step = 1 to 12 do
+            if Store.level store > 0 && Random.State.int rng 3 = 0 then back ()
+            else if decide () || decide () || decide () then (
+              let outcome = Engine.propagate engine store in
+              check_now ();
+              match outcome with Engine.Conflict _ -> back () | Engine.Fixpoint -> ())
+            else if Store.level store > 0 then back ()
+          done)
+  done;
+  Element.row_on := default;
+  check
+    "D-0372: element's push log holds one record per live result push, after every \
+     propagation and every backtrack"
+    (!count_bad = 0);
+  check "D-0372: every live result push is found by the instance that logged it"
+    (!own_bad = 0);
+  check "D-0372: no instance finds a push it did not log, nor one a backtrack undid"
+    (!other_bad = 0);
+  check
+    (Printf.sprintf
+       "D-0372: not vacuous (%d checks, %d questions, %d backtracks, at most %d live \
+        pushes)"
+       !checks !asked !backtracks !live_max)
+    (!checks > 1000 && !asked > 1000 && !backtracks > 500 && !live_max >= 4)
+
 (* End to end with search, proof and checker. [order] is an input-order phase over the
    variables as listed; the value choice is the scene's. Returns what [run_veripb]
    needs and the outcome, which the caller checks. *)
@@ -12669,6 +12800,7 @@ let () =
   (* D-0332: the Hall and capacity rows for the PB-only analysis. *)
   test_d0332_hall_rows ();
   test_d0359_element_rows ();
+  test_d0372_element_log ();
   test_d0362_lazy_rungs ();
   test_cumulative_search ();
   test_cumulative_energy ();
