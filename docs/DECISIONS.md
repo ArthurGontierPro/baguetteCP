@@ -52038,3 +52038,23 @@ time_bar in either mode and the instances of the families with the largest price
 is pbcost4_rule.py's statistic, the 16 cross pairs of `C'` (four seeds) against `L` (four seeds), without proof, 300 s,
 binary `b1`, fataepyc-06. `C` on `b1` is run beside it for the before. This set was chosen for carrying `C`'s excess, so
 it is harder for `C'` than the held-out 400 are.
+
+### 4. (a) is byte-identical, and the default is unchanged
+
+**At fixed budgets** (fataepyc-06, 2026-12-12 05:54 to 06:20, `b0` md5 `c6754400` against `b1` md5 `e2651f9c`, the
+release builds of `d2c36b04` and `f67b7e6d` in this worktree; bench/tuning/cdcl/pbcount_runner.sh and
+pbcount_runner_v.sh, read by pbqr_ident.py). D-0350's 40-instance sample at b1 (its node counts), hrc exp1-1-5145 and
+both qr72 bags at 8 000 nodes, costas 16 at 1 200, and seven instances of section 2's long-reason class (`is` x 2 at
+400, depot ts225_6 at 2 000, mario easy_4 at 3 000, bnn cellda at 500, road-cons road_11 at 1 000, ulysses22_5 at
+3 000; kidney 3_20_0.30_4 is in the sample too), 51 instances, under `L`, `P` (BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause), `Q` (`P` + the cap 50) and `C`.
+
+- without proof: stdout, `--stats` without the times and the exit status identical in 204 of 204 pairs;
+- with proof: the same in 204 of 204 pairs, and the proof's md5 identical in 204 of 204. Every proof judged was
+  VERIFIED by veripb 3.0.2 `d5644ca4` (400 of the 408), none rejected; the eight of `is` BnMUR3YMRk were still in the
+  checker at this writing (the campaign's checks of that instance timed out at 3 600 s in all eight arms, D-0356).
+
+**The gate** (bench/tuning/cdcl/pbcount_checks.sh on `f67b7e6d`, /scratch/arthur/pbqr/checks): `dune runtest --root .
+--force` exit 0; the differential lane 393 of 393 runs equal the reference; the free model lane under `C` with
+BAGUETTE_DEBUG=1, 318 passed, 0 failed (under BAGUETTE_DEBUG the shortcut is off by design, every row fetched and the
+kept form checked against it, so this lane checks the kept forms, and the fixed-budget runs above check the shortcut).
