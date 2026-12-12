@@ -53597,8 +53597,13 @@ deleted unchecked.
 
 ## D-0365  [AUTONOME] M19-config-T24 continued: the seeded campaign `pbcamp2` of `C'` (`C` + BAGUETTE_PB_MAX_TERMS=50) against the default `L` on main after D-0363, D-0356 section 3's rule word for word with `C'` for `C` (condition (f) and the parity clause included), written before the runs
 
-**Status**: IN PROGRESS (agent-pbcamp2, `wave207-pbcamp2` from main `1d5ed49c`, 2026-12-12). Sections 1 to 4 are written
-and pushed before the first run.
+**Status**: DONE (agent-pbcamp2, `wave207-pbcamp2` from main `1d5ed49c`, 2026-12-12). Sections 1 to 4 were written and
+pushed (`de991e28`) before the first run. Campaign `pbcamp2`, 6 768 of 6 768 runs on binary `444c5f0d`, no proof
+rejected: **`C'` beats `L` in both modes** by (a') (net_bar +6.25 without proof and +5.00 with, against a floor of 3.50,
+share 0.543 and 0.515, time where both finish 0.988 [0.882, 1.099] and 0.970 [0.876, 1.071]), (f) holds in both (+2.50 and
+-0.25 on the 337), and the parity items hold too, **but it loses one codes instance**, H_qr72_bag_def with proof (2 of 4
+against 4 of 4, two seeds stopped at 300 s about 2 % short of the conflicts they need). **By the rule and by the parity
+clause, `C'` does not become the default; nothing changes** (section 5).
 
 `L` is the default (the free search's CDCL loop with minimisation `rec`, its PB rows beside the clause). `C'` =
 BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50
@@ -53758,3 +53763,94 @@ on subsets, never in a campaign. The two counting switches were measured at fixe
   `debug diff ... 377 of 377`, `scaling rc=0`, `DONE` (gate 226, main `b90dd4ed`). The campaign was launched after it:
   the schedulers' first launches at 11:05:01 on 07, 11:05:44 on 04 and 11:06:07 on 06. Before the launch 07 and 04 were
   at load 0.2 and below, 06 at 5.5 with two `veripb` processes of another session (NODECAP counts them).
+
+### 5. Results and decision (campaign `pbcamp2`, binary `main` md5 `444c5f0d`, 6 768 of 6 768 runs)
+
+fataepyc-07, -04 and -06, 2026-12-12 11:05 to 13:18, 11:05 to 13:13 and 11:06 to 13:11 UTC (each node's last job
+end). The 1-minute load at a run's start had a median of 78 on each node (at most 80.0); on 06 other sessions' runs
+were beside this campaign's, and NODECAP 92 bounded them together, this campaign's binary counted since it is named
+`main`. No proof REJECTED in any arm (no ALARM), no proof left on /scratch. With proof, 973 proofs were judged by the
+checker: 963 VERIFIED, 10 timed out at 3 600 s (is BnMUR3YMRk in all eight arms, road-cons road_11 under `S2`, l2p l2p2
+under `KS3`), so those 10 count as incomplete. Four instances end on the heap budget's refusal (exit 5) in all 16 runs
+each, both sides alike (arithmetic-target 4108 and 6872, ihtc-2024-marte i14, warehouse wlp22). Tables in
+`/cluster/arthur/baguette-results/pbcamp2/camp/` (`rule.txt` the decision with pbcost4_rule.py's full report on the 400 and
+the seed table, `decomp.txt` the decomposition of `C'` against `L` per draw, `analysis-single.txt` the single-draw
+reading, `jobs/` the job lists, `out/` every run's files).
+
+| mode | set | L side per draw (mean) | C' side per draw (mean) | net_bar | share_bar | time_bar [95 %] | floor nb_M / m_M |
+|---|---|---|---|---|---|---|---|
+| without proof | the 400 | 129, 127, 127, 127 (127.50) | 133, 137, 132, 133 (133.75) | +6.25 | 0.543 | 0.988 [0.882, 1.099] | 3.50 / 0.085 |
+| without proof | the 337 | 88, 90, 88, 88 (88.50) | 91, 91, 90, 92 (91.00) | +2.50 | 0.542 | 0.985 [0.867, 1.113] | |
+| with proof | the 400 | 99, 103, 102, 105 (102.25) | 107, 110, 108, 104 (107.25) | +5.00 | 0.515 | 0.970 [0.876, 1.071] | 3.50 / 0.088 |
+| with proof | the 337 | 82, 84, 84, 85 (83.75) | 83, 84, 84, 83 (83.50) | -0.25 | 0.516 | 0.954 [0.861, 1.048] | |
+
+stops_bar is +0.00 in both modes, sf_M 0.25, and nothing of the C' side was rejected. The floor's net is nb_T / 2 in
+both modes (the L side's 2-against-2 splits scale below it).
+
+**The rule, point by point.**
+
+- Without proof, (a) fails (share 0.543 below 0.586), (a') HOLDS (net +6.25 above 3.50, share 0.543 at least 0.414),
+  (c) holds (the interval [0.882, 1.099] contains 1), (d) and (e) hold. **`C'` beats `L`.** (f) holds (+2.50 on the
+  337).
+- With proof, (a) fails (share 0.515 below 0.588), (a') HOLDS (net +5.00 above 3.50, share 0.515 at least 0.412), (c),
+  (d) and (e) hold. **`C'` beats `L`.** (f) holds (-0.25 on the 337, above -3.50).
+- The codes. **`C'` loses H_qr72_bag_def with proof**, 2 of 4 against 4 of 4 (`L` 156, 182, 180 and 215 s, median
+  181 s; `C'` 266 and 190 s under `K` and `KS3`, and `KS1` and `KS2` at the limit with 88 762 and 99 931 conflicts where
+  the same seeds without proof answered at 90 805 conflicts and had not answered at 101 364). Without proof it is 3 of 4
+  against 4 of 4 (median 207 s against 117 s), a difference of one draw, listed. H_qr72_bag_u1 is 4 of 4 on both sides
+  in both modes (median 173 s against 105 s without proof, 227 s against 150 s with). `C'` gains X2_q48_fix_orbit_e1
+  (4 of 4 against 0 of 4 without proof, 3 of 4 against 0 of 4 with) and X2_q48w4_orbit_e1 (4 of 4 against 0 of 4 in both
+  modes), as `C` did in pbcamp. The other codes instances and costas 14 are complete in the same number of draws on
+  both sides.
+- **By the rule, `C'` does not become the default.** It beats `L` in both modes and (f) holds in both, but it loses one
+  codes instance (qr72 def with proof).
+- **The parity clause fails for the same reason.** Both modes satisfy it (each mode beats `L` with (f), which D-0356
+  section 3's reading counts as satisfying the clause, and (p1) to (p5) hold in both as well: time_bar 0.988 with upper
+  bound 1.099 and 0.970 with upper bound 1.071). The clause also asks that no codes instance be lost.
+
+**`C'` does not become the free search's default. Nothing changes**: no default line, no re-record of the differential
+lane, no module map, and no Challenge series is owed. The seven switches stay switches, off. The 50 of
+BAGUETTE_PB_PROPAGATE_MAX is recorded here again as chosen on a probe of 26 held-out instances, seed 1, without proof.
+
+**Reported beside, deciding nothing.**
+
+- Per draw, `C'` against `L` without proof: +4, +10, +5, +6 in completions, time 1.010, 1.005, 0.970, 0.994; with proof
+  +8, +7, +6, -1, time 0.995, 1.030, 0.943, 0.925 (rule.txt's paired tables).
+- The decomposition over the 423, summed over the four paired draws (pbcost6_decomp.py): without proof 53 gains and 21
+  losses, net +32, by price +11 (0 losses, 11 gains), by search +21 (21 losses, 42 gains); with proof 48 gains and 23
+  losses, net +25, by price +11 (0 losses), by search +13, by check +1. Every loss of `C'` is classed search (more
+  conflicts), none price, where pbcamp's `C` had 20 price losses without proof.
+- The instances whose completions differ by 3 or 4 draws. Without proof costas-array 16, fast-food ff59,
+  team-assignment data2_4_15, hoist PU_2_8_1 (+4 each), depot-placement st70_5, mapping mesh3x3_mp3_2 (+3 each),
+  fillomino 7x7_0 and evm-super-compilation block_6_0 (-3 each). With proof costas-array 16, on-call-rostering 4s-23d,
+  rcpsp-wet j30_43_10 (+4 each), l2p l2p2 (+3), perfect_square 195 (-4), evm-super-compilation block_6_0 (-3).
+- **The draws the seed does not move** (D-0364 section 5's test on the 423: all four complete with equal nodes,
+  decisions, conflicts and propagator runs, with proof also the same proof size). Without proof 19 instances on the L
+  side and 20 on the C' side, with proof 17 and 18. Of the held-out, 13 on each side without proof and 11 on each side
+  with. Common to all four lists: bacp-22, ship-schedule 4Ships and 5ShipsMixed, filters ewf_1_1 and ewf_1_2, nmseq 83
+  and 99, train instance.1, `is` 9aGFgDaHX7. Beside them on the L side costas-array 15 and perfect_square 195 (both
+  modes), perfect_square 57 and `is` BnMUR3YMRk (without proof), and on the C' side costas-array 16 and zephyrus-2016
+  14_6_10_3 (both modes), perfect_square 195 and `is` BnMUR3YMRk (without proof). The rest are costas 14, H_o7k2_bag_u1
+  and four (L side) or five (C' side) X2 `_e2` codes instances. The rule was not changed for them: they weigh as four
+  draws in time_bar but are one.
+
+**The contexts.** The numbers hold for the free search's CDCL loop of main `b90dd4ed` (minimisation `rec`, retention
+`tiered`, lns3 with the walk), release binary `444c5f0d`, the 423 instances, 300 s, both modes, fataepyc-06 (with other
+sessions' runs beside), -07 and -04 (alone), every instance's 16 runs on one node, the load near 78 throughout. The
+qr72 def with proof result was measured on fataepyc-06 at that load. D-0363 section 4 measured 4 of 4 at load 45 to
+85 on the same binary, and it named the margin as thin (seeds 1 and 2 answering at 266 and 277 s). Against pbcamp's `C`
+(D-0356 section 5, binary `cc88d20f`) the comparison crosses two binaries and an arm, and is context, never evidence.
+
+### 6. What is left
+
+1. **qr72 def with proof is the only item that refused the default.** On the 400 `C'` beats `L` in both modes with
+   margin on the net (+6.25 and +5.00 against a floor of 3.50) and the time where both finish is at or below 1. The
+   bag needs about 2 % more conflicts a second for seed 1 (88 762 at 300 s, 90 805 needed) and more for seed 2 (not
+   answered at 101 364 without proof either). D-0363 section 6 lists the levers left on its counting asks (the keyed
+   walk's key and table lines, the open bound's pass, the learned rows' runs). A byte-identical speed-up of `C'` on qr72
+   def changes no other run's search. The rule asks for the full campaign, and whether a speed-up measured on the bag
+   alone may stand in for one is the orchestrator's decision, to be written before any run.
+2. **The search losses.** `C'` loses only on search in the decomposition (21 and 23 paired losses), on fillomino,
+   evm-super-compilation, perfect_square 195 with proof and qr72 def. These are where a richer row steers worse, which
+   the price levers do not reach.
+3. The cap of 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 7 item 3).
