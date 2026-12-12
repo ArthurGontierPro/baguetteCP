@@ -3257,6 +3257,59 @@ let uip_clause_wins engine store ctx stats cfg (c : Store.conflict) (row : Learn
       | Pb_analysis.Vs_equal | Pb_analysis.Vs_row_stronger | Pb_analysis.Vs_unread ->
           false)
 
+(* D-0361: what a conflict whose PB row is learned (BAGUETTE_PB_ONLY's [sole] path) hands
+   the activity heuristic and the LBD's two readers (the restarts, the retention), as
+   measurement switches that change the search and are OFF by default, and one diagnostic.
+
+   - BAGUETTE_PB_BUMP=row|uip|union: the variables bumped. [row] (the default, D-0329) the
+     row's literals; [uip] the 1UIP clause the clause path learns from the SAME conflict
+     ([Learn.bump_lits], the loop with clauses' bump set: the minimised clause under
+     BAGUETTE_BUMP=learned), computed by a walk that writes nothing and learns nothing, as
+     BAGUETTE_PB_VS_CLAUSE's; [union] both.
+   - BAGUETTE_PB_LBD_FROM=row|uip: the LBD the conflict hands [Restart] and [Retention.add]:
+     the row's ([Pb_analysis.clause_lbd], else its levels) or that 1UIP clause's.
+   - BAGUETTE_LEARN_TRACE=1: one `lt` line on stderr per conflict of the CDCL loop (its
+     number, level, the newest decision, the path that learned, the jump, the target, the
+     LBD, the learned constraint and the bump set, sorted), to find the first conflict where
+     two settings part company (D-0354 did it with a throwaway build). Changes nothing. *)
+type pb_bump = Bump_row | Bump_uip | Bump_union
+
+let search_switch name v ~use =
+  prerr_endline (Printf.sprintf "baguette: %s=%S is not a setting. Use %s." name v use);
+  exit 2
+
+let pb_bump =
+  match Sys.getenv_opt "BAGUETTE_PB_BUMP" with
+  | None | Some ("" | "row") -> Bump_row
+  | Some "uip" -> Bump_uip
+  | Some "union" -> Bump_union
+  | Some v -> search_switch "BAGUETTE_PB_BUMP" v ~use:"row, uip or union"
+
+let pb_lbd_uip =
+  match Sys.getenv_opt "BAGUETTE_PB_LBD_FROM" with
+  | None | Some ("" | "row") -> false
+  | Some "uip" -> true
+  | Some v -> search_switch "BAGUETTE_PB_LBD_FROM" v ~use:"row or uip"
+
+let learn_trace =
+  match Sys.getenv_opt "BAGUETTE_LEARN_TRACE" with
+  | None | Some ("" | "0" | "off") -> false
+  | Some ("1" | "on") -> true
+  | Some v -> search_switch "BAGUETTE_LEARN_TRACE" v ~use:"on or off"
+
+let lt_lits (ls : Lit.t list) =
+  String.concat " " (List.sort_uniq String.compare (List.map Lit.to_string ls))
+
+let lt_row (row : Learned.t) =
+  Printf.sprintf "%s >= %d"
+    (String.concat " "
+       (List.sort_uniq String.compare
+          (List.map
+             (fun (tm : Learned.term) ->
+               Printf.sprintf "%d %s" tm.Learned.coeff (Lit.to_string tm.Learned.lit))
+             (Learned.terms row))))
+    (Learned.degree row)
+
 (* D-0355: the instances whose PB row the analysis may keep on segments
    (lib/core/pb_analysis.ml, "THE REASON ROWS KEPT ON SEGMENTS"): a row that does not
    depend on the query, of an instance the retention does not evict (not a learned row). *)
@@ -3274,7 +3327,7 @@ let pb_row_static engine id =
    propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
    trace line of its propagation at the jump level rests on it, as a learned clause's
    does). Answers the analysis, the row's id and whether its instance is on the engine. *)
-let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
+let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx stats cfg
     (c : Store.conflict) ~clause_converts ~lbd ~decl :
     (Pb_analysis.t * Writer.cid * bool) option =
   if not (cfg.learn && cfg.pb) then None
@@ -3376,9 +3429,12 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
         let lbd =
           if not sole then lbd
           else
-            match Pb_analysis.clause_lbd store t.Pb_analysis.row with
-            | Some b -> b
-            | None -> List.length t.Pb_analysis.levels
+            match sole_lbd with
+            | Some b -> b (* D-0361, BAGUETTE_PB_LBD_FROM=uip *)
+            | None -> (
+                match Pb_analysis.clause_lbd store t.Pb_analysis.row with
+                | Some b -> b
+                | None -> List.length t.Pb_analysis.levels)
         in
         ignore
           (Retention.add stats.db ~cid ~row:t.Pb_analysis.row ~lbd
@@ -5627,6 +5683,10 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        stats.stopped_in_trace <- true;
        raise Limit_hit);
     stats.last_pb <- None;
+    (* D-0361, BAGUETTE_LEARN_TRACE: the counters that say which path learned. *)
+    let lt0 =
+      (stats.n_pb_fallback, stats.lo_pb_capped, stats.lo_pb_nojump, !Pb_analysis.uip_taken)
+    in
     (* THE CLAUSE CASE (D-0350, BAGUETTE_PB_CLAUSE=walk). The 1UIP walk first, as the clause
        loop makes it (its minimisation included); when the conflict's propagator and every
        entry the walk resolved give the PB analysis no row richer than a clause, the
@@ -5679,19 +5739,25 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
         (* D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE): the clause path's 1UIP clause of
            the same conflict, computed before the analysis writes anything, learned
            nowhere. *)
-        let vs =
-          if Pb_analysis.vs_clause_setting < 0 then None
+        (* D-0361: the same walk feeds BAGUETTE_PB_BUMP=uip|union and BAGUETTE_PB_LBD_FROM=uip. *)
+        let uip =
+          if Pb_analysis.vs_clause_setting < 0 && pb_bump = Bump_row && not pb_lbd_uip
+          then None
           else
             match
               Learn.at_conflict ~policy:cfg.policy ~closure:false store c
                 ~scope_of:(Engine.scope engine)
                 ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
             with
-            | Some l -> Some (Learn.levelled l)
+            | Some l -> Some l
             | None -> None
             | exception Baguette_proof.Deadline.Stop ->
                 stats.stopped_in_analysis <- true;
                 raise Limit_hit
+        in
+        let vs =
+          if Pb_analysis.vs_clause_setting < 0 then None
+          else Option.map Learn.levelled uip
         in
         let vs_record t row_jump =
           match vs with
@@ -5708,16 +5774,17 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             ~lits;
           made () > n0
         in
+        let sole_lbd = if pb_lbd_uip then Option.map Learn.lbd uip else None in
         match
-          pb_analyse_and_record ~register_clause ~sole:true engine store ctx stats cfg c
-            ~clause_converts:false ~lbd:0
+          pb_analyse_and_record ~register_clause ?sole_lbd ~sole:true engine store ctx
+            stats cfg c ~clause_converts:false ~lbd:0
             ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
         with
         | Some (t, _, true) -> (
             let j = pb_row_jump store ~entry ~top:d t.Pb_analysis.row in
             vs_record t j;
             match j with
-            | Some l -> Some (t, l)
+            | Some l -> Some (t, l, uip)
             | None ->
                 stats.lo_pb_nojump <- stats.lo_pb_nojump + 1;
                 if
@@ -5736,24 +5803,37 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
       else None
     in
     match sole with
-    | Some (t, jump) ->
+    | Some (t, jump, uip) ->
         stats.lo_pb_sole <- stats.lo_pb_sole + 1;
         stats.last_pb <- None;
         (* The row's own LBD and its literals' activity, as the clause path does for the
-           clause (D-0329). *)
+           clause (D-0329); the 1UIP clause's under D-0361's switches. *)
+        let row_lits =
+          List.map
+            (fun (tm : Learned.term) -> tm.Learned.lit)
+            (Learned.terms t.Pb_analysis.row)
+        in
+        let row_lbd =
+          match Pb_analysis.clause_lbd store t.Pb_analysis.row with
+          | Some b -> b
+          | None -> List.length t.Pb_analysis.levels
+        in
+        let lbd =
+          match uip with
+          | Some l when pb_lbd_uip -> Learn.lbd l
+          | Some _ | None -> row_lbd
+        in
+        let bumped =
+          match (pb_bump, uip) with
+          | Bump_row, _ | _, None -> row_lits
+          | Bump_uip, Some l -> Learn.bump_lits l
+          | Bump_union, Some l -> row_lits @ Learn.bump_lits l
+        in
         (match stats.strat with
         | Some st -> (
-            st.st_lbd <-
-              Some
-                (match Pb_analysis.clause_lbd store t.Pb_analysis.row with
-                | Some b -> b
-                | None -> List.length t.Pb_analysis.levels);
+            st.st_lbd <- Some lbd;
             match st.st_activity with
-            | Some a ->
-                Activity.bump_lits a store
-                  (List.map
-                     (fun (tm : Learned.term) -> tm.Learned.lit)
-                     (Learned.terms t.Pb_analysis.row))
+            | Some a -> Activity.bump_lits a store bumped
             | None -> ())
         | None -> ());
         stats.lo_pending <- Some ([], d);
@@ -5765,6 +5845,11 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
               Stdlib.min jump r
           | None -> jump
         in
+        if learn_trace then
+          Printf.eprintf "lt %d d=%d dec=%s row j=%d t=%d lbd=%d [%s] bump [%s]\n"
+            stats.conflicts d
+            (match !decisions with l :: _ -> Lit.to_string l | [] -> "-")
+            jump target lbd (lt_row t.Pb_analysis.row) (lt_lits bumped);
         if target < d - 1 then
           stats.lo_undone <-
             stats.lo_undone
@@ -5848,6 +5933,30 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
               Stdlib.min back t
           | None -> back
         in
+        (if learn_trace then
+           let fb0, cap0, nj0, uip0 = lt0 in
+           let kind =
+             if stats.n_pb_fallback > fb0 then "gaveup"
+             else if stats.lo_pb_capped > cap0 then "capped"
+             else if stats.lo_pb_nojump > nj0 then "nojump"
+             else if !Pb_analysis.uip_taken > uip0 then "uip"
+             else if clause_case then "walk"
+             else "clause"
+           in
+           match learned with
+           | Some (l, _) ->
+               Printf.eprintf "lt %d d=%d dec=%s %s j=%d t=%d lbd=%d [%s]%s bump [%s]\n"
+                 stats.conflicts d
+                 (match !decisions with l :: _ -> Lit.to_string l | [] -> "-")
+                 kind jump target (Learn.lbd l)
+                 (lt_lits (Learn.lits l))
+                 (match pb_b with
+                 | Some pl -> Printf.sprintf " pbjump=%d" pl
+                 | None -> "")
+                 (lt_lits (Learn.bump_lits l))
+           | None ->
+               Printf.eprintf "lt %d d=%d %s-fallback j=%d t=%d\n" stats.conflicts d kind
+                 jump target);
         (* The entries of the levels [target + 1 .. d - 1], which the chronological step
            would have kept (D-0328's re-descent measure). *)
         if target < d - 1 then
