@@ -51154,3 +51154,146 @@ The proofs' md5, stdout and `--stats`: `k1` against `k2` identical for 660 of 66
 instances, the three budgets), and `k0` against `k1` under `P` and `Q` for 264 of 264 (`k0`'s `P` and `Q` with proof at
 b6 give 1.255 and 1.065, D-0353's 1.249 and 1.063). With section 6, the final code writes, under `L`, `P`
 and `Q` and the two counting switches, at every budget, the same proofs as main.
+
+## D-0356  [AUTONOME] M19-config-T24 continued: the seeded campaign `pbcamp` of `C` (the single PB analysis with the cap 50, the counting rows' open test and RoundingSat's hybrid) against the default `L` on main after D-0355, D-0352's rule with condition (f) and a parity clause, written before the runs
+
+**Status**: RUNNING (agent-pbcamp, `wave198-pbcamp`, 2026-12-12). Sections 1 to 4 are written and pushed before the
+first run of the campaign.
+
+agent-pbcamp, 2026-12-12, branch `wave198-pbcamp` from main `9402d61a` (the claim commit on `ee636c99`, D-0355 merged,
+no source change between the two).
+
+### 1. The orchestrator's decision to run the campaign [AUTONOME]
+
+Recorded as the orchestrator (baguette-92) took it, before anything else in this record.
+
+D-0355 section 7 measured the price of a conflict of `C` against the default clause loop `L` on the 40-instance sample at
+6 times its budgets, with `C` = `Q` + `BAGUETTE_PB_COUNT_OPEN=on` + `BAGUETTE_PB_HYBRID=on` and `Q` =
+`BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50`. It is 1.048 without
+proof and 1.001 with (`Q` alone 1.063 and 1.008). The launch condition written before those runs asked for at most 1.05
+without proof and 1.00 with, so it missed by 0.001 with proof, and D-0355 section 7 says so.
+
+The launch condition was a cost gate on spending a campaign (6 768 runs, two nodes for half a day), never the decision
+rule. A margin of 0.001 is below what one instance moves, since whirlpool d12 alone moves the with-proof mean by 1.6 %
+(D-0355 section 7). The decision is taken by the rule of section 3, written before the runs, so launching cannot make a
+default by itself. D-0352 found that the single PB analysis gains on the number of conflicts and loses only on their
+price, and the price is what D-0353 and D-0355 lowered since.
+
+Options considered.
+
+| option | consequence |
+|---|---|
+| (i) no campaign, keep tuning the price | D-0355 section 8 lists levers of a few percent each (what `Q` writes with proof, per-query rows sorted by name, the row's rebuild at every ask). Each delays the measurement that decides by a wave, and the gap to the gate is 0.001 |
+| (ii) the campaign now | half a day of two nodes. The rule below decides, and a default changes only if it passes |
+
+Choice (ii). Revert: nothing to revert unless the rule passes, and then the default commit alone (section 3).
+
+### 2. The campaign `pbcamp`
+
+- **Binary** `r1`, the release build (`dune build --root . --profile release --build-dir _build_release bin/main.exe`)
+  of `9402d61a`, md5 `cc88d20f` (`cc88d20ffc96a14982fa08abf696591d`). It is byte for byte D-0355's `k2` (same md5), and
+  `git diff ee636c99 9402d61a -- lib bin mznlib dune dune-project` is empty. Both sides run on it, fresh in this campaign.
+- **Instances**, the 423 of D-0348's campaign (`/scratch/arthur/cdcl/pbclause/camp`: the 400 held-out of
+  bench/tuning/heldout.lst, the 22 codes instances, costas 14), md5-checked on arrival on each node.
+- **Nodes.** In md5 order of the id, dealt one to fataepyc-07 and one to fataepyc-06 in turn (212 and 211 instances,
+  3 392 and 3 376 runs), every run of an instance on one node so that the time ratios compare runs of one machine. At
+  most 80 jobs of this campaign at once on 06 (room for agent-ip7's runs and the orchestrator's gates) and 88 on 07,
+  NODECAP 92 (arthur's `main` and `veripb` processes on the node, every session's, so the node holds at most 92 runs),
+  cores 0 to 95. On 07 the scheduler waits while another experiment uses 4 cores or more (OTHERCPU 400); on 06 that check
+  is off, because other sessions of this project use the node by design, and NODECAP bounds them together. fataepyc-04
+  carries agent-roadcons's measurements (load 78 at launch) and is not used.
+- **Machinery**, pbcost6's (D-0352 section 5): bench/tuning/cdcl/pbcamp_campjobs.sh (mkjobs.py's order: each instance's
+  runs adjacent, the arm order rotated by one per instance, the mode order alternating), pbcost4_launch.sh unchanged
+  (D-0347's seed_start.sh, seed_job.sh, nogoods_job.sh, D-0323's scheduler), directories `/scratch/arthur/cdcl/pbcamp/camp`
+  on 06 and `/scratch/arthur/cdcl/pbcamp_07/camp` on 07. 300 s, both modes (with proof, answers whose proof veripb 3.0.2
+  `d5644ca4` VERIFIES within 3 600 s, the proof deleted once judged, a rejected one kept and the campaign stopped by
+  ALARM), `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope (the checker in its own 64G one).
+- **Arms**, eight, both modes. The L side `L` (no switch, the free search's CDCL loop with `rec`), `S1`, `S2`, `S3`
+  (`BAGUETTE_SEED=1, 2, 3`). The C side `C`, `CS1`, `CS2`, `CS3` (C's six settings plus the seeds).
+- **Results** to `/cluster/arthur/baguette-results/pbcamp/camp/` by bench/tuning/cdcl/pbcamp_analyse.sh.
+
+### 3. The rule, written before the runs
+
+**The rule** is D-0352 section 5's, word for word with `C` for `Q`. D-0347's rule on means over the 400 held-out
+instances (net_bar, share_bar over the 16 cross pairs, time_bar with its bootstrap interval, stops_bar), the floor from
+this campaign's four L-side draws (nb_M = max(nb_T / 2, the 2-against-2 splits' scaled |net|), m_M = max((m_T - 0.05)
+/ 2, the splits' scaled |share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), D-0345's nb_T 7, m_T 0.121 without proof and
+0.126 with, sf_T 0). `C` beats `L` in a mode iff (a) or (a'), (c), (d) and (e) hold, with D-0347's items
+
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of the C side is rejected (a rejection is a bug, reported, and decides nothing until fixed).
+
+A codes instance is LOST iff the L side completes it (VERIFIED with proof) in at least two more of its four draws than
+the C side does; a difference of one draw is listed and decides nothing.
+
+**Condition (f)**, D-0352 section 5's amendment carried over. The cap 50 was chosen on instances of the held-out set
+itself (the 26 price-loss instances among the 68 that differed in pbcost4, seed 1, without proof), and the verdict
+counts those same instances, so part of `C`'s net on the 400 could be selection. (f) holds in a mode iff `C`'s net_bar on
+the 337 held-out instances outside the 68 (bench/tuning/cdcl/pbcost6_heldout_outside68.ids) is not below minus the
+400's nb_M (the same floor, not rescaled).
+
+**By the rule**, `C` becomes the free search's default iff it beats `L` in both modes, (f) holds in both, and it loses
+no codes instance.
+
+**The parity clause [AUTONOME]**, the orchestrator's decision, written here before the runs. If `C` does not become the
+default by the rule, it becomes the default all the same iff no codes instance is lost and, in EACH mode,
+
+- (p1) net_bar >= -nb_M, which is (a)'s net half unchanged;
+- (p2) share_bar >= 0.45, in place of (a)'s share half (0.5 + m_M, about 0.585). 0.45 sits inside the band
+  0.5 - m_M to 0.5 + m_M that the floor calls noise, on the losing side by 0.05, D-0339's fixed margin;
+- (p3) time_bar <= 1.05 and the upper bound of its 95 % bootstrap interval <= 1.15. This is stricter than (c), which
+  only asks that the interval not lie entirely above 1 (its lower bound at most 1). At parity in answers, the price
+  where both finish must be measured as small, and an interval reaching 1.16 or more is not that;
+- (p4) (d) and (e), unchanged;
+- (p5) (f).
+
+A mode where `C` beats `L` by the rule with (f) counts as satisfying the parity clause in that mode. The orchestrator's
+wording ("if C does not beat L but in EACH mode") does not name the mixed case, and beating is the stronger outcome,
+since (a) asks for a share of at least 0.585 or a net above the floor, with (c), (d) and (e). A candidate that beats in
+one mode and is at parity in the other is not worse than one at parity in both. This precision is agent-pbcamp's,
+written before the runs.
+
+The reason for the clause. The user's direction of 2026-12-04 is one PB conflict analysis whose clause is the degree-1
+case ("les clauses étaient incluses dans le PB, il fallait juste adapter les algos optimisés de clauses au PB"), and the
+mission's next step (reasons richer than clauses for all_different, global_cardinality and element,
+docs/PLAN-AUTONOME.md step F) pays only under the PB analysis. At measured parity the representation the user asked for
+wins. The clause asks for parity in BOTH modes and keeps (d), (e), (f) and the codes, so a measured loss in either mode,
+a new kill, a rejected proof, a selection effect or a lost code keeps `L`.
+
+**If `C` becomes the default** (by either route): the default change in its own commit, the default lines of the six
+switches (`BAGUETTE_PB_ONLY`, `BAGUETTE_PB_WAKE`, `BAGUETTE_PB_CLAUSE`, `BAGUETTE_PB_PROPAGATE_MAX`,
+`BAGUETTE_PB_COUNT_OPEN`, `BAGUETTE_PB_HYBRID`) in search.ml, pb.ml and pb_analysis.ml, under the free search only
+(`--no-cdcl` and `--fixed-search` unchanged); the differential lane re-recorded in a second commit (`scripts/diff_lane.sh
+--tier all -j 16 --update`, then a clean run of 393 of 393 and the debug pass); the module maps' default lines in
+CLAUDE.md and docs/ARCHITECTURE.md section 1 (search.ml, pb_analysis.ml, prop/pb.ml) in a third; the module header where
+BAGUETTE_PB_PROPAGATE_MAX's 50 lives saying that 50 was chosen on a probe of 26 held-out instances without proof. A
+Challenge series is then owed. Revert: the default commit and the re-record. Otherwise nothing changes.
+
+**The analysis** is bench/tuning/cdcl/pbcamp_rule.py, which imports pbcost4_rule.py's statistics and floor (never a
+copy), prints its full report on the 400 and then the 337, (f), the parity items and the verdict. Run before the
+campaign on pbcost6's outputs with the `Q` arms renamed `C`, it reproduces D-0352 section 6's table to the last digit
+(net_bar -4.00 / 0.00, share_bar 0.480 / 0.489, time_bar 1.363 [1.182, 1.590] / 1.118 [0.989, 1.254], the 337's -1.25
+and -1.25, the floor 3.50 / 0.085 and 3.50 / 0.088) and gives "no parity" in both modes there, by (p1) and (p3) without
+proof and (p3) with proof.
+
+**Reported beside, deciding nothing**: every arm against `L`, the paired draws, the instances whose completions differ
+by family, the decomposition of `C` against `L` per draw (pbcost6_decomp.py: price, search, check), costas 14, the qr72
+bags, and the 337's share and time.
+
+**The contexts.** The free search's CDCL loop of main `ee636c99` (lns3 with the walk, Luby restarts, phase saving,
+retention `tiered`, minimisation `rec`), release binary `cc88d20f`, the 423 instances, 300 s, with and without proof,
+fataepyc-06 and -07. The cap 50 was chosen on 26 held-out instances, seed 1, without proof (D-0352 section 4), and the
+two counting switches were measured at fixed budgets on the 40-instance sample (D-0353, D-0355), never in a campaign.
+The seed perturbs the activity order's ties and the LNS neighbourhoods only (D-0345).
+
+### 4. Checks before the launch
+
+- The binary: `r1` md5 `cc88d20f` equals D-0355's `k2` (`/scratch/arthur/pbbits07/bin/k2` on fataepyc-07, the same
+  md5), and the solver sources of `9402d61a` equal `ee636c99`'s.
+- `L` and `C` at a fixed budget against `k2`'s runs of D-0355 (`/scratch/arthur/pbbits07/m2N/b1`, `m2P/b1`): five
+  sample instances at b1 without proof (lot-sizing pigment15d, surface-based-tsp st70, java-routing trip_8_3, kidney
+  3_20_0.30_4, black-hole 16) and four with proof (the same less black-hole), bench/tuning/cdcl/pbcount_runner.sh on
+  fataepyc-06, `/scratch/arthur/cdcl/pbcamp/check`. stdout identical in 18 of 18 runs, `--stats` identical but for the
+  times in 18 of 18, proof md5 identical in 8 of 8.
