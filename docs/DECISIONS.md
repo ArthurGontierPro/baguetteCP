@@ -51245,3 +51245,40 @@ expression per call site, and an argument gone); the header's argument grows by 
   the row's conflict involves (a conflict of the first level survived a pop of the second, which the engine's backjump
   never leaves). On the old tag rule (emulated, the walk's start passed again) all three draws fail the I-P7 check, the
   count bound and the exactness check; on the new one they pass.
+
+### 6. Evidence
+
+Binaries: dev builds of main `9402d61a` (md5 `2301a29e`) and of the fix `33890dea` (`ef2c9902`); release builds of the
+same two commits, `rel0` (`cc88d20f`) and `rel1` (`52b47745`). Every proof below verified by veripb 3.0.2 (`d5644ca4`).
+
+- `dune runtest -j 4 --root . --force` (dev `ef2c9902`, `ulimit -v 4000000`): rc 0, 7 450 checks ok, none failed (D-0355's
+  7 441 plus the nine new ones), peak RSS 172 MB.
+- The differential lane from the worktree (`scripts/diff_lane.sh --tier all -j 4`, dev `ef2c9902`): 393 of 393 runs equal
+  the reference, rc 0. The default does not count, so it cannot move.
+- The free model lane with BAGUETTE_DEBUG=1 (scripts/free_model_tests.sh on copies of the worktree, `BAGUETTE=` dev
+  `ef2c9902`): under `P` 318 passed, 0 failed, 0 skipped; under `C` (`P` + BAGUETTE_PB_PROPAGATE_MAX=50 +
+  BAGUETTE_PB_COUNT_OPEN=on + BAGUETTE_PB_HYBRID=on, agent-pbcamp's arm) the same; every proof verified.
+- lot-sizing pigment15d with BAGUETTE_DEBUG=1. At 300 nodes with proof: with the fix `P` passes, proof VERIFIED (peak RSS
+  1.19 GB); main stops on the I-P7 line from 257 nodes on (256 passes); `Q`, `C` and `P` + open + hybrid pass on both
+  binaries, proofs verified. At 1 000 nodes without proof: main stops under `P` + open + hybrid too (`I-P7: propagator
+  #1478 learned_pb declined the wake for a change of X_INTRODUCED_0_`), `Q` and `C` pass; with the fix `P`, `Q`, `C` and
+  `P` + open + hybrid all pass.
+- D-0350's 40-instance sample (`/scratch/arthur/pbcost5/sample.lst`) with BAGUETTE_DEBUG=1 at a tenth of its b1 budget
+  (at least 30 nodes), no proof, main's dev binary under `P`, `Q`, `C` and `P` + open + hybrid: no I-P7 failure in 160
+  runs (twelve stopped by the 900 s timeout, openshop tai20-6, routing GCM_0006 and compression lipsum_10 in all four
+  modes; whirlpool d12 died of an allocation failure in all four, the debug checks' memory, on main as with the fix).
+
+So the defect touched `P` and `P` + open + hybrid, the arms where learned rows longer than 50 terms count; it was not
+seen under `Q` and `C`, whose cap gives such rows no instance, on lot-sizing at 1 000 nodes nor on the sample.
+
+### 7. Whether the fix changes `C`'s bytes, and `P`'s
+
+`C` on the sample at b1 WITH proof, D-0353's harness (pbcount_jobs.sh; the runner kept each proof for veripb), `rel0`
+against `rel1`: stdout, the `--stats` lines (cpu and wall removed) and the proof's md5 identical on 40 of 40 instances;
+the 40 proofs (one per instance, the two sides' files being the same) all VERIFIED, the longest check 442 s. agent-pbcamp's
+campaign runs on the binary without the fix, and at b1 on the sample that binary writes what the fix writes.
+
+Where the fix does move the counting it moves it a little: `P` on lot-sizing at b1 (891 nodes) with proof, `rel0`
+against `rel1`, the same stdout, nodes, decisions and conflicts (641), 395 041 runs against 394 766, clause prunings 455
+against 453, another proof (md5 `6a345cde` against `1ff77ef8`), cpu 8.01 against 7.82 s; `P` + open + hybrid the same
+conflicts (660), learned-row prunings 932 against 927, another proof. The four proofs VERIFIED.
