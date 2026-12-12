@@ -1253,6 +1253,62 @@ let test_group_watch_random () =
     (!declined > 300 && !unasked > 300 && !case_a > 300 && !case_b > 300 && !pops > 300
    && !grouped > 300 && !whole > 10)
 
+(* D-0373: the last group of (a)'s round is cut at the shortest weak end that reaches the
+   condition, and the cut's threshold is the requirement's key. When the run repeats that
+   threshold (a literal twice: the random draws above make such rows, [Learned.make] merges
+   them away in the solver) every term at the threshold is watched by the key, so the cut
+   takes them all and the stored amount ([ap], [an], D-0338) is the threshold's. Before
+   D-0373 the cut could stop inside the repeat and store the part, which BAGUETTE_DEBUG's
+   check of the stored amounts refused on the random draws. Here the amounts are recomputed
+   from the row's literals, so the test fails without the fix in the plain suite too. *)
+let test_d0373_cut_on_threshold () =
+  print_endline "\n-- D-0373: (a)'s cut takes a repeated threshold whole";
+  let boxes = [ ("x", (0, 7)); ("u", (0, 1)) ] in
+  let decl = decl_of boxes in
+  (* the amount a key watches: every term of its polarity on its variable that it keeps
+     non-false, from the literals themselves *)
+  let amount raw nm positive key =
+    List.fold_left
+      (fun acc (c, (l : Lit.t)) ->
+        match l.Lit.v with
+        | Lit.Ge (n, k) when n = nm && l.Lit.positive = positive ->
+            if (positive && k <= key) || ((not positive) && k >= key) then acc + c
+            else acc
+        | _ -> acc)
+      0 raw
+  in
+  let scene label raw ~cell ~positive ~want =
+    let store = store_of boxes in
+    match Pb.of_terms store ~decl ~degree:1 raw with
+    | None -> check (label ^ ": the row is built") false
+    | Some row ->
+        let s = Pb.watch_of row in
+        let r = Pb.Learned_pb_watch.propagate s store in
+        check
+          (label ^ ": the first run reaches (a)")
+          (r = Propagator.Fixpoint && s.Pb.wcase = 1 && Pb.watch_ok s store);
+        let ok = ref true in
+        Array.iteri
+          (fun j x ->
+            let nm = Store.name store (Var.of_int x) in
+            if s.Pb.kp.(j) <> min_int && s.Pb.ap.(j) <> amount raw nm true s.Pb.kp.(j)
+            then ok := false;
+            if s.Pb.kn.(j) <> max_int && s.Pb.an.(j) <> amount raw nm false s.Pb.kn.(j)
+            then ok := false)
+          s.Pb.wix.Pb.wvar;
+        check (label ^ ": every stored amount is its threshold's") !ok;
+        let stored = if positive then s.Pb.ap.(cell) else s.Pb.an.(cell) in
+        check_eq (label ^ ": the repeated threshold is taken whole") stored want
+  in
+  (* x's group first, whole (3, the largest so far); then u's, cut: the condition needs 1
+     of u's 2, both at threshold 1 *)
+  scene "positive"
+    [ (3, Lit.ge "x" 1); (1, Lit.ge "u" 1); (1, Lit.ge "u" 1) ]
+    ~cell:1 ~positive:true ~want:2;
+  scene "negative"
+    [ (3, Lit.ge "x" 1); (1, Lit.le "u" 0); (1, Lit.le "u" 0) ]
+    ~cell:1 ~positive:false ~want:2
+
 (* ---------------------------------------------------------------------------
    D-0346: BAGUETTE_PB_WAKE=count's COUNTING rows ([Pb.count_fail], [Pb.count_own],
    [Pb.count_hook]), on the random rows, levels, pops and backjump pushes of the group watch
@@ -2006,6 +2062,7 @@ let () =
   test_since_wake ();
   test_wake_index_random ();
   test_group_watch_random ();
+  test_d0373_cut_on_threshold ();
   test_count_random ();
   test_count_random ~open_:true ();
   test_count_random ~open_:true ~hybrid:true ();
