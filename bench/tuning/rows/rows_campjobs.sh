@@ -4,13 +4,14 @@
 # The instances of the families named (default alldiff gcc cumulative) in md5 order of the id, dealt one to NODE_A and
 # one to NODE_B in turn (every run of an instance on one node, so that its time ratios compare runs of one machine);
 # rows_jobs.py's arms (the C side, and each family's four arms on the instances that hold it), both modes. The job
-# lists name the instances under /scratch/arthur/cdcl/richrows/camp/fzn on each node (pbcost4_launch.sh's $C/fzn).
+# lists name the instances under /scratch/arthur/cdcl/richrows/$CAMP/fzn on each node (pbcost4_launch.sh's $C/fzn),
+# CAMP defaulting to camp (the campaign `rows`; the element campaign of step 3 is ecamp).
 set -euo pipefail
 IDS=$1; O=$2; A=$3; B=$4; shift 4
 FAMS=("$@"); [ ${#FAMS[@]} -eq 0 ] && FAMS=(alldiff gcc cumulative)
 T=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$O"
-python3 "$T/rows_jobs.py" /scratch/arthur/cdcl/richrows/camp/fzn "$IDS" "${FAMS[@]}" > "$O/all.jobs"
+python3 "$T/rows_jobs.py" /scratch/arthur/cdcl/richrows/${CAMP:-camp}/fzn "$IDS" "${FAMS[@]}" > "$O/all.jobs"
 python3 - "$O" "$A" "$B" <<'PY'
 import hashlib, sys
 o, a, b = sys.argv[1:4]
