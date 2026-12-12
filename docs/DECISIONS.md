@@ -51147,7 +51147,8 @@ Every proof of `k2`'s with-proof runs (`L`, `P`, `Q`, `P`+`h`, `Q`+`h` at b1, b3
 bags and costas: 660 runs) is VERIFIED by veripb 3.0.2 `d5644ca4`: 660 of 660, none rejected, none timed out (the
 longest, whirlpool d12's `L` at b6 and black-hole 16's `Q` and `Q`+`h` at b6, 25 and 12.6 GB). `k1`'s 660 the same
 way on fataepyc-06: 660 of 660 VERIFIED, none rejected, none timed out. The proofs are deleted after their md5 (`/scratch/arthur/pbbits07/m2P`,
-`/scratch/arthur/pbbits/m1P` keep the checker's output, the md5 and the counters).
+`/scratch/arthur/pbbits/m1P` keep the checker's output, the md5 and the counters). Every output of this record but the
+perf data is copied to `/cluster/arthur/baguette-results/pbbits/` (`06/`, `07/`, and `tools/` with the scripts).
 
 The proofs' md5, stdout and `--stats`: `k1` against `k2` identical for 660 of 660 pairs (the five arms, the 44
 instances, the three budgets), and `k0` against `k1` under `P` and `Q` for 264 of 264 (`k0`'s `P` and `Q` with proof at
