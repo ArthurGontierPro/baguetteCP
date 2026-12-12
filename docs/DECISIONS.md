@@ -51925,3 +51925,106 @@ construction; of the families above it holds kidney-exchange and compression onl
 finish equally, and 77 % of the ratios without proof have L under 60 s. In the bin where L takes over 60 s the price is
 1.033, the sample's figure. So the price is not uniform: it is 1.18 to 1.26 on the short and middle runs of a dozen
 families, and those weigh as much as the long ones.
+
+### 2. Profiles and a survey: two classes of price, and the analyses `C` throws away
+
+**Where measured.** fataepyc-06, 2026-12-12 05:35 to 05:53, `r1` (`cc88d20f`, the campaign's binary) for the call
+graphs and `b0` (md5 `c6754400`, the release build of `d2c36b04` in this worktree, the same sources) for the rest,
+without proof, 300 s, `perf record -e instructions:u --call-graph dwarf` one run at a time, folded by
+/scratch/arthur/pbbits/tools/fold.py. The survey: the 29 instances carrying the most of section 1 in either mode, 20
+more of the families whose price part is largest, and both qr72 bags, `L` and `C` to the answer under BAGUETTE_DIAG=1
+(bench/tuning/cdcl/pbqr_runner.sh, read by pbqr_survey.py; outputs in /scratch/arthur/pbqr/survey).
+
+**`is` BnMUR3YMRk under `C`** (52 conflicts, 9.95 s, 72 G instructions; `L` 1.1 s, 6.8 G). 80 % of the run is the GC,
+and the analysis is 9.1 s of it (BAGUETTE_DIAG's clock: reason rows 6.15 s, the learned row's expansion 2.06 s). The
+objective's linear row is over 34 variables of 0..16 384 in the order encoding: [Linear.pb_row] spells it as one term
+per rung, about 557 000, and the engine builds that list at EVERY ask (41 M reason terms read over 51 analyses). The
+form the analysis makes of it is kept (D-0355), but the list is still built to be compared with it. The analysis then
+learns rows of up to 532 503 terms, which `C` does not state (over 50 terms): 336 M words promoted against 11 M for `L`.
+
+**The survey, two classes** (M instructions a conflict of `C` over `L`'s; reason terms read and counting asks a
+conflict under `C`):
+
+| class | instance | C / L price | reason terms a conflict | counting asks a conflict |
+|---|---|---|---|---|
+| long reason rows | `is` BnMUR3YMRk / 9aGFgDaHX7 | 10.8 / 7.7 | 792 891 / 158 004 | 8 / 0 |
+| | depot-placement ts225_6 / ulysses22_5 | 1.79 / 1.34 | 173 810 / 34 135 | 1 / 10 |
+| | mario easy_4 / medium_1 | 1.85 / 1.78 | 84 329 / 136 846 | 3 / 2 |
+| | bnn-planner cellda / navigation | 2.08 / 1.79 | 24 400 / 14 774 | 77 / 47 |
+| | road-cons road_11 / road_9 | 1.90 / 1.74 | 10 291 / 9 247 | 0 / 150 |
+| | kidney-exchange 3_20_0.30_4 | 1.47 | 10 486 | 377 |
+| counting | qr72 bag u1 | 2.13 | 267 | 2 094 (138 runs) |
+| | amaze 2012-03-19 / 2012-04-27 | 2.51 / 2.18 | 200 / 180 | 1 553 / 416 |
+| | speck easy_3 | 2.31 | 219 | 928 |
+| | steiner t3_k4_N8 | 1.93 | 272 | 1 384 |
+| | league model15-4-3 | 1.48 | 224 | 268 |
+| | fillomino 6x6_5 | 1.44 | 204 | 403 |
+
+**qr72 bag def under `C`** (90 s, 45 069 conflicts; `L` to its answer, 81 948 conflicts): 6.94 M instructions a
+conflict against 3.57. Propagation 4.34 M against 2.49, of which the keyed walk's counting asks 1.42 M
+([Engine.kcollect], [Pb.count_fail] 0.95 M) and the undo 0.34 M; the PB analysis 1.21 M; the 1UIP clause 0.46 M
+([Learn.at_conflict], computed after most analyses because their row is capped, section 1); the learned constraints'
+runs 0.66 M against 0.49.
+
+**The analyses thrown away.** Section 1's counters say that on most of these instances the row is over the cap of 50
+and discarded. BAGUETTE_PB_MAX_TERMS (D-0226, off by default) already gives an analysis up as soon as its WORKING row
+passes N terms, and a given-up analysis under BAGUETTE_PB_ONLY learns the 1UIP clause, exactly as a capped row does.
+Under `C` (`b0`, 21 instances, without proof, to the answer; time in s and M instructions a conflict):
+
+| instance | `C` | `C` + 50 | `C` + 100 | `C` + 200 | `L` (survey) |
+|---|---|---|---|---|---|
+| `is` BnMUR3YMRk | 11.8 s, 1 394 | 5.4, 785 | 5.5, 806 | 8.1, 1 207 | 1.0, 130 |
+| depot-placement ts225_6 | 32.4, 144 | 9.7, 51 | 9.8, 51 | 9.9, 52 | 17.7, 80 |
+| mario medium_1 | 29.3, 106 | 15.0, 55 | 17.1, 61 | 21.0, 75 | 19.6, 60 |
+| bnn-planner cellda | 20.5, 307 | 12.9, 184 | 13.2, 184 | 13.2, 184 | 10.8, 148 |
+| road-cons road_11 | 17.1, 71 | 11.1, 53 | 11.3, 54 | 12.6, 57 | 22.6, 38 |
+| kidney-exchange 3_20_0.30_4 | 130.1, 12.5 | 102.8, 9.3 | 115.8, 9.7 | 119.0, 9.7 | 93.3, 8.5 |
+| community-detection | 59.1, 97 | 32.2, 52 | 30.8, 52 | 31.1, 52 | 31.8, 59 |
+| qr72 bag def | 230.1, 8.0 | 168.0, 6.3 | 242.3, 7.7 | 235.6, 8.0 | 84.8, 3.6 |
+| qr72 bag u1 | 170.3, 7.5 | 161.1, 6.0 | 180.8, 7.3 | 170.5, 7.5 | 89.1, 3.5 |
+| costas-array 15 | 15.3, 8.3 | 10.1, 5.5 | 11.1, 6.0 | 12.8, 6.5 | 0.5, 6.6 |
+| amaze 2012-03-19 | 76.0, 8.1 | 89.1, 8.3 | 61.2, 8.1 | 76.5, 8.1 | 15.6, 3.3 |
+
+At 100 and 200 the conflicts are those of `C` on 17 and 19 of the 21 (the long working rows almost never end at 50
+terms or fewer). Only 50 reaches the qr72 bags, whose capped rows are 51 to 100 terms. amaze, mondoku, steiner and
+speck do not move: their price is the counting.
+
+**amaze 2012-03-19 under `C` + 100** (`b0`, to the answer, 17 412 conflicts): 8.1 M instructions a conflict against
+`L`'s 3.25; the keyed walk 54 % of the run (4.4 M a conflict), [Engine.kcollect] 37 % ([Pb.hybrid_fail] 13 %,
+[Pb.count_fail] 10 %). **qr72 bag def under `C` + 50** (60 000 nodes, 43 979 conflicts): 5.52 M a conflict, the PB
+analysis down to 0.18 M, the counting asks 1.37 M and the undo 0.32 M left.
+
+**What the numbers name.** (a) The row built again at every ask, a pure waste, removable without changing anything
+(section 3). (b) The analyses whose row the cap would refuse, given up when the working row passes the cap: the
+existing switch at 50, the cap of BAGUETTE_PB_PROPAGATE_MAX itself. (c) The counting asks, which (a) and (b) do not
+touch: qr72's remaining excess and all of amaze's.
+
+### 3. What was built, and the candidate [AUTONOME]
+
+**(a) The kept row is not fetched** (`f67b7e6d`, lib/core/pb_analysis.ml, unconditional). A reason or conflict row of
+an instance whose form is kept (Search.pb_row_static's instances, rows of 32 terms or more, D-0355) is no longer asked
+of the engine: [analyse_int] holds a row as [frow], its terms behind a lazy value, and the kept entry gives the form,
+the proof id and the length, which is all the analysis reads of such a row unless it needs the premises (BAGUETTE_DEBUG
+or a test) or a form made again, when the lazy value asks the engine. The kept entry now also says whether its row had
+a derivation of its own ([k_nobase]); only those without one are skipped. Under BAGUETTE_DEBUG every row is fetched as
+before and the kept form checked against it. The budget (BAGUETTE_PB_BUDGET) counts a skipped row's length as before.
+What changes: the engine's deadline poll weighted by the row's length is no longer made for a skipped row (only when a
+--time-limit stop is read moves). Why it is sound: [Propagator.inst_row]'s contract, a static row is the .opb row its
+proof id names, and an instance id is never given to another instance (D-0355's argument for the kept form, which now
+also covers the terms). `is` BnMUR3YMRk under `C`: 9.95 s -> 3.11 s; under `C` + 50: 5.09 s -> 0.93 s (`L` 1.15 s);
+stdout identical. Its identity at fixed budgets is section 4.
+
+**(b) The candidate** `C'` = `C` + BAGUETTE_PB_MAX_TERMS=50, on the binary with (a). Nothing to build: the switch exists
+(D-0226). Options considered:
+
+| option | consequence |
+|---|---|
+| 50 | the analyses whose working row passes the propagation cap stop there and learn the 1UIP clause; reaches the qr72 bags (rows of 51 to 100 terms); changes the search a little more (mario easy_4, speck, steiner, league in section 2) |
+| 100 or 200 | the search of `C` on almost every instance, most of the gain on the long reason rows, nothing on the qr72 bags |
+| a new rule tying the give-up to BAGUETTE_PB_PROPAGATE_MAX | the same as 50 under `C`, but a code change and a new switch for one value |
+
+Choice: 50, because the qr72 bags decide (D-0356 section 6 item 1) and only 50 reaches them, and because 50 is not a new
+constant: it is BAGUETTE_PB_PROPAGATE_MAX's own value (chosen on 26 held-out instances, seed 1, without proof, D-0352
+section 4), so `C'` refuses during the analysis what `C` refuses after it. Revert: drop the switch from the arm; (a) is
+byte-identical and stays. The counting asks (c) are left unless the measurement of section 5 says the qr72 bags still
+fall short.
