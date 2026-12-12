@@ -53170,3 +53170,89 @@ above):
    change takes about a tenth of it off (11 % more conflicts in 300 s), not enough.
 4. amaze's excess is the hybrid's churn (50 turns a conflict each way, 1 306 watched asks a conflict); a hysteresis on
    the turns would change the search and needs a switch and its own measurement.
+
+## D-0363  [AUTONOME] M19-config-T24 continued: where qr72 def's time goes under `C'` with proof (search, proof writing, checker), then the lever the numbers name
+
+**Status**: IN PROGRESS (agent-qr72, `wave205-qr72`, 2026-12-12).
+
+agent-qr72, 2026-12-12, branch `wave205-qr72` from main `7e3ed407` (the claim commit; the solver sources are main's
+after D-0360 and D-0362). `C'` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50; `Ck` the same
+with BAGUETTE_PB_WAKE=keyed and neither the open test nor the hybrid (the group watch); `Cnh` `C'` without the hybrid;
+`L` the default.
+
+### 1. Where the time goes, with proof (binary `q0` md5 `d13b3303`, the release build of `7e3ed407`)
+
+**Where measured.** fataepyc-06, 2026-12-12 08:43 to 09:10, load 20 to 35 (agent-pbwhere's and the gate's runs beside),
+H_qr72_bag_def at BAGUETTE_NODE_LIMIT=60000 (D-0360 section 1's budget: 43 979 conflicts under `C'`, `Cnh`; 43 789
+under `L`; 45 114 under `Ck`), seeds unset, with and without proof. Counters: bench/tuning/cdcl/qr72_cnt.sh (perf stat
+instructions and cycles, the eight runs at once, each proof's lines by kind and the checker on it),
+/scratch/arthur/qr72/cnt0. Profiles: bench/tuning/cdcl/qr72_prof.sh, `perf record -e cycles:u -F 299 --call-graph
+dwarf`, one at a time, split by qr72_split.py into parts (each sample to the first part with a frame in its stack, in
+the order proof, gc, analysis, counting, learned runs, propagation, other), /scratch/arthur/qr72/prof0. Every proof was
+VERIFIED by veripb 3.0.2 (NO CONCLUSION at the budget).
+
+**Counters a conflict** (M instructions, M cycles; perf stat, the eight runs at the same time):
+
+| arm | instr N | instr P | proof's instr (P - N) | cycles N | cycles P | wall N / P (s) |
+|---|---|---|---|---|---|---|
+| `L` | 3.484 | 5.368 | 1.885 | 1.98 | 2.91 | 38.6 / 57.2 |
+| `C'` | 5.552 | 7.453 | 1.901 | 3.46 | 5.01 | 69.0 / 99.8 |
+| `Cnh` | 5.648 | 7.546 | 1.898 | 3.62 | 4.85 | 72.0 / 96.5 |
+| `Ck` | 12.723 | 14.623 | 1.900 | 6.23 | 7.39 | 125.3 / 149.6 |
+
+`Cnh` gives `C'`'s proof byte for byte (md5 `c214bf8e`) and stdout: on this instance the hybrid moves no run that
+prunes, it only turns 21 % of the asks into none (2 362 asks a conflict without it, 1 870 with). The group watch (`Ck`)
+costs 2.3 times the counting's instructions here: the counting is the right wake on qr72, and its cost is the target.
+
+**The proof** (lines and bytes a conflict, by kind; the checker's time on the whole proof):
+
+| arm | rup | pol | ia | del | `%` level marks | bytes | literals a rup | checker |
+|---|---|---|---|---|---|---|---|---|
+| `L` | 182.0 | 0 | 0 | 1.97 | 5.9 | 20 050 | 3.4 | 41.4 s (0.94 ms a conflict) |
+| `C'` | 172.7 | 0.16 | 0.16 | 2.15 | 5.9 | 21 219 | 3.8 | 49.9 s (1.13 ms a conflict) |
+| `Ck` | 165.0 | 0.14 | 0.14 | 2.12 | 5.9 | 20 952 | 4.0 | 49.0 s |
+
+The same number of lines a conflict and 6 % more bytes: the trace lines of the trail's entries dominate both (a learned
+PB row's `pol` and `ia` are 0.3 lines a conflict, 340 bytes); the proof's instructions are the same 1.9 M a conflict in
+every arm. The checker takes 20 % more on `C'`'s proof, but it runs after the solver: it is not in the 300 s.
+
+**The profile, M cycles a conflict, with proof** (`C'` the mean of two profiles, 204.7 and 211.1 G cycles; `L` 126.6 G):
+
+| part | `L` | `C'` | `C'` - `L` |
+|---|---|---|---|
+| proof writing (Trace's lines at a conflict 12 %, the claim index's hashing, the deletions) | 0.76 | 0.77 | 0.01 |
+| conflict analysis (1UIP, minimisation, the PB analysis) | 0.33 | 0.35 | 0.02 |
+| counting asks and their undo | 0 | 1.38 | 1.38 |
+| runs of learned instances (clauses and PB rows) | 0.40 | 0.59 | 0.19 |
+| the rest of propagation (walk, seed, model rows) | 1.10 | 1.21 | 0.11 |
+| GC and the rest | 0.31 | 0.40 | 0.09 |
+| total | 2.89 | 4.71 | 1.81 |
+
+Without proof the counting is the same 1.22 M cycles a conflict (35.8 % of `C'`'s 3.42 M; `L` 1.90 M). So with proof,
+on qr72 def, **the proof costs `C'` what it costs `L`** (the same lines, instructions and cycles of its own; the search
+around it is 10 to 15 % slower with it, the cache it takes, in both arms), the analysis costs the same, and **the
+counting asks are three quarters of the excess** (1.38 of 1.81 M cycles a conflict). Inside the counting, without
+proof, in % of `C'`'s cycles: [count_cell] 10.7 (the loads of the cell's line of [cc], of its positions for the
+difference of cumulated coefficients, of the keys), the engine's keyed walk 5.2, [count_open_bound] 4.6 (+ 0.9 in
+[cfirst_above]), the undo [gl_undo] 3.3, the closure ([Pb.fun] and caml_apply3) 4.4, [count_fail] 1.7.
+
+### 2. The lever [AUTONOME]
+
+**Decision.** The lever is the counting ask, and in two byte-identical steps, each measured before the next:
+
+(a) Inside pb.ml: a step that falsifies every counted term of a cell side (a Boolean cell's step always: one term) takes
+its difference from the count it replaces, which is that whole prefix's coefficients by the invariant [count_ok]
+checks (a count is the cumulated coefficients from the side's first position to its cut), instead of reading the
+positions; and an undo record carries the key it replaces, so the undo puts it back without reading the positions
+either. The same counts, keys, records and answers.
+
+(b) The engine answering an ask itself (D-0360 section 6 (i)) where (a) applies and the answer is a decline: the row's
+test numbers in a dense table, the coefficient of a one-term side beside the engine's entry, no closure call and no
+row record on that path; the same state written, so the same answers.
+
+Options considered: the proof (rejected by the numbers above: it costs `C'` what it costs `L`); the hybrid's hysteresis
+(no effect here, `Cnh` is `C'`'s proof byte for byte); a counting scheme that keeps no per-cell count for Boolean cells
+(RoundingSat's: the largest saving, but its answers differ inside a walk, where a count may sit above the truth for a
+moment, so it would change the search and need a switch; kept for after (a) and (b)). Revert: the commits of this
+record on `wave205-qr72`.
