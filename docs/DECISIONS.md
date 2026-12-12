@@ -53312,16 +53312,17 @@ the unit-record and undo-key checks of this record included. Left for whoever ho
 
 **Evidence** (fataepyc-06, 2026-12-12 09:10 to 10:00, load 20 to 85):
 
-- `dune runtest --root . --force` on `12b07b77`: exit 0, 7 518 `ok`, peak RSS 174 MB (`/usr/bin/time -v`).
+- `dune runtest --root . --force`: exit 0, 7 518 `ok`, peak RSS 174 MB (`/usr/bin/time -v`), on `12b07b77` and again on
+  `038229d2`.
 - The diff lane from the worktree, `--tier all -j 16`, default cap: 393 of 393 equal the reference, and under `--debug`
-  377 of 377, on the dev build of `12b07b77` (md5 `7a52f5eb`); the final dev build (`038229d2`, md5 `6b46af0a`): see
-  section 4.
-- The free model lane (scripts/free_model_tests.sh) under `C'` with BAGUETTE_DEBUG=1 on `12b07b77`: 318 passed, 0 failed
-  (the test models are small: few of them count, so the counting runs below are the evidence that reaches the table).
+  377 of 377, on the dev build of `12b07b77` (md5 `7a52f5eb`) and again on the dev build of `038229d2` (md5 `6b46af0a`).
+- The free model lane (scripts/free_model_tests.sh) under `C'` with BAGUETTE_DEBUG=1: 318 passed, 0 failed, on
+  `12b07b77` and on `038229d2` (the test models are small: few of them count, so the debug runs on the sample, section
+  5, are the evidence that reaches the table).
 - Byte identity on D-0360's 52-instance set at its budgets, arms `L`, `P`, `C'`, `C''`, both modes
   (pbcount_runner_v.sh, pbqr_ident.py, /scratch/arthur/qr72/id2): `q0` against `q2` (the unit cells, md5 `84d6d2e7`)
-  204 of 204 pairs without proof and 204 of 204 with (stdout, stats without times, exit, proof md5), 390 proofs
-  VERIFIED, 0 rejected, the rest still in the checker at the time of writing.
+  204 of 204 pairs without proof and 204 of 204 with (stdout, stats without times, exit, proof md5), 398 proofs
+  VERIFIED, 0 rejected; `q0` against `q5` (the final code): section 6 item 4.
 
 **qr72 def at 60 000 nodes under `C'`, `q0` against `q5` (the release build of `038229d2`, md5 `444c5f0d`), three runs
 of each without proof and one with, all at the same time** (load about 70, /scratch/arthur/qr72/tri05): proof md5
