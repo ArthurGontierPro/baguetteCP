@@ -3291,6 +3291,23 @@ let pb_lbd_uip =
   | Some "uip" -> true
   | Some v -> search_switch "BAGUETTE_PB_LBD_FROM" v ~use:"row or uip"
 
+(* - BAGUETTE_PB_BESIDE=on (D-0361 section 3): under BAGUETTE_PB_ONLY, every conflict learns
+     the clause loop's 1UIP clause, and the PB analysis (its reasons taken as BAGUETTE_PB_ONLY
+     takes them, a clause where a propagator has no row) runs beside it as the default loop's
+     M2-L6 analysis does; its row is stated and propagated only when it says more than a
+     clause. The default loop's shape with BAGUETTE_PB_ONLY's reasons, a measurement arm. *)
+let pb_beside =
+  match Sys.getenv_opt "BAGUETTE_PB_BESIDE" with
+  | None | Some ("" | "0" | "off") -> false
+  | Some ("1" | "on") -> true
+  | Some v -> search_switch "BAGUETTE_PB_BESIDE" v ~use:"on or off"
+
+let beside_clause_rows = ref 0
+
+let () =
+  if pb_beside && report_learning_enabled then
+    at_exit (fun () -> Printf.eprintf "pb-beside: clause_rows=%d\n%!" !beside_clause_rows)
+
 let learn_trace =
   match Sys.getenv_opt "BAGUETTE_LEARN_TRACE" with
   | None | Some ("" | "0" | "off") -> false
@@ -3366,7 +3383,7 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
       when sole
            && (match Pb_analysis.clause_form with
               | Pb_analysis.Form_uip | Pb_analysis.Form_uiprow | Pb_analysis.Form_stronger
-              | Pb_analysis.Form_walk ->
+              | Pb_analysis.Form_walk | Pb_analysis.Form_loop ->
                   true
               | Pb_analysis.Form_row | Pb_analysis.Form_rowclause
               | Pb_analysis.Form_walkrow ->
@@ -3388,6 +3405,13 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
            clause loop's, as for a row that is a clause under [Form_uip]. A long row's
            counting is what makes [P]'s price grow along a run (D-0352 section 2). *)
         stats.lo_pb_capped <- stats.lo_pb_capped + 1;
+        None
+    | Pb_analysis.Learned_row t
+      when (not sole) && pb_beside && cfg.pb_only
+           && not (Pb_analysis.more_than_a_clause t.Pb_analysis.row) ->
+        (* D-0361, BAGUETTE_PB_BESIDE: the conflict's 1UIP clause is learned already; a row
+           that says no more than a clause is not stated beside it. *)
+        incr beside_clause_rows;
         None
     | Pb_analysis.Learned_row t ->
         Debug.check
@@ -4100,7 +4124,22 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) ?precomputed engine sto
       (* [precomputed] (D-0350): the walk the CDCL loop already made at this conflict, with
          the same policy, [~closure:false] and no line written since that it reads. *)
       match precomputed with
-      | Some l -> Some l
+      | Some l ->
+          (* D-0361: under BAGUETTE_PB_CLAUSE=loop the walk was made BEFORE the PB analysis,
+             which writes only reason clauses (pb_entry_clause) and reads the trail; the
+             walk reads the trail's reasons, which neither changes. Checked by walking
+             again. *)
+          Debug.check
+            "D-0361: the 1UIP clause walked before the PB analysis is the clause walked \
+             after it" (fun () ->
+              match
+                Learn.at_conflict ~policy:cfg.policy ~closure store c
+                  ~scope_of:(Engine.scope engine)
+                  ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+              with
+              | Some l' -> Learn.lits l' = Learn.lits l && Learn.lbd l' = Learn.lbd l
+              | None -> false);
+          Some l
       | None ->
           Learn.at_conflict ~policy:cfg.policy ~closure store c
             ~scope_of:(Engine.scope engine)
@@ -5693,8 +5732,42 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        analysis would resolve clauses only, and the conflict is learned as the loop learns
        it, without the analysis ([clause_case]). Otherwise the walk is kept for the clause
        a clause row gives way to. A conflict whose own row is richer is not walked. *)
+    let loop_form = Pb_analysis.clause_form = Pb_analysis.Form_loop in
     let walk, clause_case =
-      if
+      if cfg.pb_only && cfg.learn && cfg.pb && loop_form && not pb_beside then (
+        (* D-0361, BAGUETTE_PB_CLAUSE=loop: the whole walk on every conflict; a richer
+           entry (or a richer conflict) is noted, not a stop. The walk writes nothing, so
+           the analysis that may follow sees the page it would have seen without it. *)
+        let rich =
+          ref
+            (not
+               (instance_clausal engine store stats c.Store.c_prop ~at:(-1) ~pivot:None))
+        in
+        let check at =
+          if not !rich then
+            let e = Store.trail_entry store at in
+            if
+              not
+                (instance_clausal engine store stats e.Store.prop ~at
+                   ~pivot:(Some (entry_claim store e)))
+            then rich := true
+        in
+        match
+          Learn.at_conflict ~policy:cfg.policy ~closure:false ~on_resolve:check store c
+            ~scope_of:(Engine.scope engine)
+            ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
+        with
+        | exception Baguette_proof.Deadline.Stop ->
+            stats.stopped_in_analysis <- true;
+            raise Limit_hit
+        | None -> (None, false)
+        | Some l when !rich ->
+            stats.lo_pb_walk_rich <- stats.lo_pb_walk_rich + 1;
+            (Some l, false)
+        | Some l ->
+            stats.lo_pb_walked <- stats.lo_pb_walked + 1;
+            (Some l, true))
+      else if
         cfg.pb_only && cfg.learn && cfg.pb
         && (Pb_analysis.clause_form = Pb_analysis.Form_walk
            || Pb_analysis.clause_form = Pb_analysis.Form_walkrow)
@@ -5735,13 +5808,15 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        instance is declined, or when its jump level cannot be computed (counted). *)
     let sole =
       if clause_case then None
-      else if cfg.pb_only && cfg.learn && cfg.pb then
+      else if cfg.pb_only && cfg.learn && cfg.pb && not pb_beside then
         (* D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE): the clause path's 1UIP clause of
            the same conflict, computed before the analysis writes anything, learned
            nowhere. *)
         (* D-0361: the same walk feeds BAGUETTE_PB_BUMP=uip|union and BAGUETTE_PB_LBD_FROM=uip. *)
         let uip =
-          if Pb_analysis.vs_clause_setting < 0 && pb_bump = Bump_row && not pb_lbd_uip
+          if loop_form then walk
+          else if
+            Pb_analysis.vs_clause_setting < 0 && pb_bump = Bump_row && not pb_lbd_uip
           then None
           else
             match
@@ -5824,7 +5899,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
           | Some _ | None -> row_lbd
         in
         let bumped =
-          match (pb_bump, uip) with
+          match ((if loop_form then Bump_uip else pb_bump), uip) with
           | Bump_row, _ | _, None -> row_lits
           | Bump_uip, Some l -> Learn.bump_lits l
           | Bump_union, Some l -> row_lits @ Learn.bump_lits l
@@ -5865,8 +5940,9 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
     | None ->
         stats.last_pb <- None;
         let learned =
-          learn_at_conflict ~closure:false ~pb:(not cfg.pb_only) ?precomputed:walk engine
-            store ctx trace stats cfg c
+          learn_at_conflict ~closure:false
+            ~pb:((not cfg.pb_only) || pb_beside)
+            ?precomputed:walk engine store ctx trace stats cfg c
         in
         let levelled =
           match learned with
