@@ -1258,7 +1258,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 08 h 41)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 09 h 59)
 
 Ce qui est fait.
 
@@ -1594,6 +1594,15 @@ Ce qui reste.
   temps avec preuve, entre la recherche, l'écriture de la preuve et le vérificateur (record D-0363). Un autre mesure,
   sans rien changer au solveur, où en sont les dernières variantes de l'analyse PB sur les instances que les deux
   analyses finissaient dans la campagne (record D-0364). Ces deux mesures décideront de la prochaine campagne.
+- Où en est l'analyse PB après toutes ces corrections (record D-0364, fusionné le 2026-12-12 vers 9 h 59). Sur les
+  instances que les deux analyses finissaient dans la campagne (130 sans preuve, 105 avec), avec quatre exécutions de
+  chaque côté, l'analyse PB limitée à 50 termes met maintenant 0,99 fois le temps de l'analyse par clauses sans preuve
+  et 0,97 fois avec. Dans la campagne, c'était 1,23 et 1,05. Les deux analyses font jeu égal, et l'intervalle de
+  confiance contient 1 dans les deux modes. Il reste quelques instances très courtes, amaze (le prix) et une poignée
+  d'instances où l'analyse PB fait plus de conflits (costas 15, solbat, perfect_square 195). Une nouvelle campagne sur
+  les 400 instances passerait donc probablement les conditions de temps. Elle se jouerait sur qr72 def avec preuve (deux
+  exécutions sur quatre, ce que la règle compte comme une instance de codes perdue) et sur les réponses hors de cet
+  ensemble. J'attends le rapport de l'agent sur qr72 def avant de la lancer.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

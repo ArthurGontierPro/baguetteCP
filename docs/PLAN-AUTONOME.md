@@ -311,6 +311,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   behind its switch. D-0360 merged (815d27a4): counting rows in one array and one shared undo log, byte-identical, 9-15 %
   fewer cycles on qr72; qr72 def with proof still 2 of 4. Gate 224 covers both, after gate 223. agent-qr72 (D-0363) on qr72
   def with proof; agent-pbwhere (D-0364) measures C' and C'' on pbcamp's both-finish instances; then the next campaign.
+- 2026-12-12 09:59 D-0364 merged (608911f4, gate 225 running): on pbcamp's both-finish instances (130 / 105) C'/L time
+  0.994 [0.883, 1.103] / 0.965 [0.875, 1.072], C'' 0.982 / 0.965 (pbcamp's C 1.226 / 1.052): parity. A campaign on the
+  400 would likely pass time and be decided by qr72 def with proof (2 of 4) and the net. Next: the campaign of C' (with
+  agent-qr72's lever if it reaches 3 of 4) once agent-qr72 reports; rows (alldiff tight, element) on top afterwards.
 
 ## Reserved numbers
 
