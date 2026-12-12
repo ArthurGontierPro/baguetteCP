@@ -54644,3 +54644,46 @@ equal (198 s) and 377 of 377 under `--debug` (1 158 s).
    project-planning 16_8, evm-super-compilation, perfect_square 195), not the price.
 4. D-0369 (merged during the campaign, byte-identical) speeds `L` with proof by about 2 % and `C'` by nothing, so on
    today's main the with-proof comparison leans that much less towards `C'` than this campaign measured (section 1).
+
+## D-0370  M17-bench-series: the Challenge series after D-0367 (`C'`, one PB conflict analysis, the free search's default), both arms, flambda `6d11c34b` of main `857bb093`, fataepyc-04, 2026-12-12
+
+**Status**: **MEASUREMENT**, runs not started (they wait for the orchestrator's gate 231). Runs by agent-series9
+(branch `wave212-series9`). Nothing under `lib/` or `bin/` changes. Everything is in
+`/cluster/arthur/baguette-results/series9/`: the scripts, copied from series8 (D-0351) with only the paths, the commit,
+the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`, `02_launch.sh`,
+`driver.sh`, `watch.sh`, `sync.sh`, `pool_slot.py`, `read.sh`, `read.py`, `gainloss.py`, `incumbents.py`,
+`families.py`, `gcs_overlap.py`, `readme/regen.sh`), `01_setup.log`, `00_defaultcheck.log`, `campaign.log`,
+`watch.log`, `run/{A,C}/<YEAR>/` (rows and logs, no proof), `tables/`, `readme/`, `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Commit | `857bb093` (main, the merge of D-0367 that gate 231 gates; `6f7a16de`, on which this branch starts, adds only this series' claim) |
+| Binary | flambda `6d11c34b` (switch baguette-flambda, -O3, D-0302); the plain release build `68fe320e` writes the same bytes of answer, `.opb` and `.pbp` on 10 test models, and the checker accepts `chain_sat`'s (`01_setup.log`) |
+| Defaults checked before the runs | the binary's default against the explicit settings of every default since D-0351 plus D-0367's seven (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on BAGUETTE_CUMULATIVE=ef BAGUETTE_CUMULATIVE_DETECT=auto BAGUETTE_HEAP_READ=live BAGUETTE_MINIMISE=rec BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50`) with proof on 50 test models: the same bytes on 50 of 50; the seven at their former values (`BAGUETTE_PB_ONLY=off BAGUETTE_PB_WAKE=all BAGUETTE_PB_CLAUSE=row BAGUETTE_PB_PROPAGATE_MAX=0 BAGUETTE_PB_COUNT_OPEN=off BAGUETTE_PB_HYBRID=off BAGUETTE_PB_MAX_TERMS=0`, D-0351's default `L`) write other bytes on 32 of them (`01_setup.log`). On five Challenge instances (handball, two rcpsp, mrcpsp, ATSP) without proof at 20 000 nodes, the default's stdout equals the explicit settings' on 5 of 5 and differs from `L`'s on 5 of 5 (`00_defaultcheck.log`) |
+| Arms | A (default, proof), C (default, `--no-proof`); no fixed-search arm, so the README's fixed table stays on D-0266 (`--fixed-search` and `--no-cdcl` keep `L` anyway, D-0367 section 6) |
+| Settings | D-0351's: 1 200 s, 16 GiB address space and `MemoryMax=32G` a solve, `--max-heap-mb 8192`, check limit 3 600 s at `MemoryMax=64G`, VeriPB 3.0.2; 32 drivers (one per arm and edition) on ONE pool of 92 slots, `CHECK_STOPPED=0`, 28 big-proof slots, each edition longest first by D-0351's times |
+| Instances | D-0306's 1 575 flattened files by hard link (through series8's directory; mznlib and `tools/baguette.msc` unchanged since `c3cba2be`), 25 flatten failures |
+
+What the series measures. The 22 merges between D-0351's commit `ae99548b` and `857bb093` (`git log --merges
+ae99548b..857bb093`), by what they do to the default search. Every gate from 213 to 230 found the 318 test models'
+artefacts byte-identical to the gate before and both differential lanes equal (393 of 393, 377 of 377).
+
+| merge | record | the default |
+|---|---|---|
+| `857bb093` | D-0367 | **changes its bytes**: `C'`, the single PB conflict analysis, is the free search's default (`7866f67f`, `Search.free_search_pb_defaults`); the differential lane re-recorded on its free configurations (46 references, 44 under `--debug`) |
+| `ee636c99`, `e29d594e` + `a0e40cc6`, `815d27a4` + `932c5048`, `b90dd4ed`, `03dbb03f` | D-0355, D-0358, D-0360, D-0363, D-0366 | byte-identical, faster on `C'`'s path, which is now the default's: bits rows on segments, a kept row not fetched again, the counting asks cheaper, the engine answering a unit cell's ask, D-0366's four changes (qr72 def 0.918 of the cycles a conflict with proof). D-0366's deferred claim index speeds `L` too |
+| `80ec0337` | D-0362 | byte-identical, faster: cumulative's energy rungs computed lazily (perfect_square 57 at 30 000 nodes, the default search then, 38.3 to 18.7 s); element's row behind a switch, off |
+| `b13667fc` | D-0369 | byte-identical, faster with proof under `L` (about 2 %), `C'` unchanged |
+| `4d2a8483` | D-0357 | byte-identical on the lanes: the counting row's undo record tagged with the last trail position its count read, which closes an I-P7 hole of the counting rows `C'` now runs |
+| `709192df`, `40ab62aa`, `93379c63`, `d89648cd`, `aa7dedac` | D-0352, D-0353, D-0350, D-0361, D-0354 | switches, off when merged: `BAGUETTE_PB_PROPAGATE_MAX`, `BAGUETTE_PB_COUNT_OPEN` and `BAGUETTE_PB_HYBRID` (three of D-0367's seven), `BAGUETTE_PB_CLAUSE=walk|walkrow|loop` and diagnostic switches, `BAGUETTE_BUMP=cut` |
+| `af49a9da`, `50275b5e` | D-0359, D-0368 | richer reason rows measured under `C` and `C'`, none kept; per-family counters under `BAGUETTE_DIAG` |
+| `9137c00a`, `608911f4`, `2ede85a8`, `ab469d14` | D-0356, D-0364, D-0365, D-0351 | campaigns, this series' predecessor and their records only |
+
+So against D-0351 the answers move by D-0367 (`C'` everywhere a conflict is analysed, under the free search), and the
+time by `C'` and by the speed-ups above, most of which are on `C'`'s path. The series does not separate them. Context
+(CLAUDE.md, "A number holds in the context it was measured in"): D-0367 decided `C'` on the 400 held-out Challenge
+instances at 300 s, four seeds a side on one binary; this series is one run of each arm on all 1 600 at 1 200 s, against
+D-0351's one run of `L` on another binary and another day, so an instance that moves by one draw is not evidence
+either way (D-0345's floor: about 7 answers a side on the held-out set).
