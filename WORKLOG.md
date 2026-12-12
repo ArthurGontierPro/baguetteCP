@@ -1662,6 +1662,10 @@ Gate 219 (fresh clone `baguette-gate-20261212d`, main `491b665c`, D-0354: `BAGUE
 module maps and activity.ml's header): `make check` green (210 s, peak RSS 174 MB), the binary changed (md5 ef2c9902 to
 860b0e93), the 318 test models' artefacts byte-identical to gate 218's, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
 
+Gate 220 (fresh clone `baguette-gate-20261212e`, main `9137c00a`, after the merge of `wave198-pbcamp`, D-0356: scripts and the record only):
+`make check` green (176 s, peak RSS 174 MB), the binary identical to gate 219's (md5 860b0e93), the 318 test models' artefacts byte-identical,
+both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
+
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
 Done and merged: `--full-proof` (`7a6674cc`, merge `60bcc470`), the command-line form of `BAGUETTE_SAT_PROOF=full`. Not done: `BAGUETTE_PB_GATE=auto` as the default, which stays `always` (D-0323 section 2: a comparison on the guards of `bench/gap` found guards that lose their answer; it was made on the old backjump and is not used). Two campaigns were stopped at 15:35 UTC on the orchestrator's instruction, by their own pidfiles: the gate's parameters as ten factors (fataepyc-06) and the held-out verdict of `BAGUETTE_REIF_REASON=rung` (fataepyc-07). Both measure what is learned, on a search whose backjump is about to change (agent-cdcl, D-0328). By the user's decision nothing of them is kept: outputs, job lists and binaries deleted. To restart, from zero, on the new default's release binary: `bench/tuning/pb/fac_prep.sh` and `bench/reif/rr_prep.sh` make the job lists again (the instance lists and file links are in place on both nodes, `fac_links07.sh` and `rr_links07.sh` in `/cluster/arthur/baguette-results/defaults/tools/` for fataepyc-07); rewrite the sentence of `bench/reif/README.md` that names the binary and commit it before the run; launch each with `bench/tuning/pb/launch.sh` into a new campaign directory. `stop_campaign.sh` there stops one by its pidfiles.
