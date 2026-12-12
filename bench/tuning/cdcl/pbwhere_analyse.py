@@ -10,8 +10,8 @@ scope here: the set holds the instances pbcamp's L and C both completed somewher
 time_bar (the geometric mean of t_x / t_l over the 16 cross pairs and every instance both complete, times floored at
 0.05 s) with its bootstrap interval resampling instances, stops_bar and the rejected proofs. Beside, on the same set:
 pbcamp's C against pbcamp's L (the same numbers as D-0356 section 5 by construction), and the binaries' drift, this
-measurement's L side against pbcamp's L side (cross() with pbcamp's L side as the X side) and C' / C'' against pbcamp's
-C side. Then, per arm side and mode, the instances whose four draws follow ONE trajectory: all four complete with equal
+measurement's L side against pbcamp's L side (cross() with pbcamp's L side as the X side, then per node, since
+pbcamp's fataepyc-06 half ran here on fataepyc-04) and C' / C'' against pbcamp's C side. Then, per arm side and mode, the instances whose four draws follow ONE trajectory: all four complete with equal
 nodes, decisions, conflicts and propagator runs (with proof, also the same proof size); and, among the others, those whose
 four objective sequences agree on their common prefix with three solutions or more (suggestive only). Finally the ten
 instances carrying the most of each X side's log time_bar, each labelled search or price by the larger of its two
@@ -74,6 +74,10 @@ def main(argv):
         f = l.rstrip("\n").split("\t")
         if len(f) >= 2: fam[f[0]] = f[1]
     sets = {m: ids_of(os.path.join(setdir, "set-%s.ids" % m)) for m in "NP"}
+    node = {}
+    for nd in ("07", "04"):
+        for l in open(os.path.join(setdir, "pbwhere-%s.jobs" % nd)):
+            node[l.split()[0].rsplit(".", 1)[0]] = nd
     every = sorted(set(sets["N"]) | set(sets["P"]))
     sense = {i: an.sense_of(os.path.join(fzn, i + ".baguette.fzn")) for i in every}
     data, old = {}, {}
@@ -96,7 +100,27 @@ def main(argv):
         for name, xs in SIDES.items():
             print("  %-4s / L : %s" % (name, fmt(pr.cross(I, data, xs, LS, m))))
         print("  pbcamp C / pbcamp L (binary cc88d20f): %s" % fmt(pr.cross(I, old, OX, OL, m)))
-        print("  drift of the binary, this L side / pbcamp's L side: %s" % fmt(pr.cross(I, both, LS, OL, m)))
+        print("  drift, this L side / pbcamp's L side (the binary and the machine's state together): %s" % fmt(
+            pr.cross(I, both, LS, OL, m)))
+        tot = eq = 0; li = []; lt = []
+        for i in I:
+            for a in LS:
+                p, q = old[(i, "o" + a, m)], data[(i, a, m)]
+                if not (ac.complete(p) and ac.complete(q) and p["t"] and q["t"]): continue
+                tot += 1; eq += p["c"].get("conflicts") == q["c"].get("conflicts")
+                ip = ptd.instr(os.path.join(pbout, "%s.%s%s" % (i, a, m))); iq = instr[(i, a, m)]
+                if ip and iq:
+                    li.append(math.log(iq / ip)); lt.append(math.log(max(q["t"], 0.05) / max(p["t"], 0.05)))
+        if li:
+            print("      the same draw of L in both: %d of %d complete pairs make the same number of conflicts; "
+                  "instructions new / old %.3f, time %.3f, so seconds an instruction %.3f" % (
+                      eq, tot, math.exp(sum(li) / len(li)), math.exp(sum(lt) / len(lt)),
+                      math.exp((sum(lt) - sum(li)) / len(li))))
+        for nd, was in (("07", "07"), ("04", "06")):
+            J = [i for i in I if node.get(i) == nd]
+            if J:
+                print("      on the %d instances run on fataepyc-%s (pbcamp: fataepyc-%s): %s" % (
+                    len(J), nd, was, fmt(pr.cross(J, both, LS, OL, m))))
         for name, xs in SIDES.items():
             print("  drift, %s side / pbcamp's C side: %s" % (name, fmt(pr.cross(I, both, xs, OX, m))))
         # instances whose completions differ

@@ -53170,3 +53170,184 @@ above):
    change takes about a tenth of it off (11 % more conflicts in 300 s), not enough.
 4. amaze's excess is the hybrid's churn (50 turns a conflict each way, 1 306 watched asks a conflict); a hysteresis on
    the turns would change the search and needs a switch and its own measurement.
+
+## D-0364  [AUTONOME] M19-config-T24 continued: where `C'` and `C''` stand against `L` on main after D-0358 to D-0362, measured on the instances campaign pbcamp's time where both finish was computed on (four seeded draws a side, both modes, no solver change)
+
+**Status**: DONE (agent-pbwhere, `wave206-pbwhere` from main `7e3ed407`, 2026-12-12). A measurement, nothing decided, no
+default changed. On the 130 held-out instances (105 with proof) where pbcamp's `L` and `C` both finished at least once,
+the time where both finish is now `C'`/`L` 0.994 [0.883, 1.103] without proof and 0.965 [0.875, 1.072] with, `C''`/`L`
+0.982 [0.909, 1.065] and 0.965 [0.900, 1.042], against pbcamp's `C`/`L` 1.226 [1.102, 1.373] and 1.052 [0.948, 1.169]
+on the same instances. The price a conflict went from 1.172 to 0.975 without proof. Both arms lose on the runs `L`
+finishes in under a second (by search, that is more conflicts) and gain on those over a minute (conflicts and price).
+
+`L` is the default (the free search's CDCL loop with `rec`, its PB rows beside the clause), `C` = BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on
+BAGUETTE_PB_HYBRID=on (D-0356), `C'` = `C` + BAGUETTE_PB_MAX_TERMS=50 (D-0358), `C''` = `C'` with BAGUETTE_PB_CLAUSE=loop
+in place of rowclause (D-0361). In the files `C'` is `K` and `C''` is `KL`.
+
+### 1. Why
+
+Since campaign pbcamp (D-0356, binary `cc88d20f`) four changes were merged, each measured on a sample or a subset:
+D-0358 (the kept reason row, byte-identical, and `C'`), D-0360 (the counting rows cheaper, byte-identical), D-0361
+(`C''`) and D-0362 (cumulative's rungs lazy, byte-identical). The orchestrator needs, before deciding the next campaign,
+where `C'` and `C''` stand on the held-out instances' time where both finish, the statistic on which `C` failed
+condition (c) without proof and the parity clause's (p3) in both modes.
+
+### 2. Where measured
+
+- **Binary** `main` (named so that the schedulers' NODECAP counts it, D-0356 section 5), the release build (`dune build
+  --root . --profile release --build-dir _build_release bin/main.exe`) of `7e3ed407` (main `815d27a4` plus the claim
+  commit), md5 `d13b3303` (`d13b33033cb78016023e7f5912c80ebb`). All twelve arms ran on it, in this measurement.
+- **Instances.** bench/tuning/cdcl/pbwhere_set.py reads pbcamp's outputs (`/cluster/arthur/baguette-results/pbcamp/camp/out`)
+  and keeps, per mode, the held-out instances that at least one draw of `C`'s side and at least one draw of `L`'s side
+  complete (with proof: VERIFIED), which is the set pbcost4_rule.py's time_bar was computed on. 130 without proof, 105 with
+  (the 105 are among the 130). It reproduces pbcamp's 1.226 [1.102, 1.373] (1 858 ratios) and 1.052 [0.948, 1.169]
+  (1 532 ratios) on them. The lists are bench/tuning/cdcl/pbwhere_sets/set-N.ids and set-P.ids. An instance runs only
+  in the modes whose set holds it.
+- **Arms**, twelve: the `L` side `L`, `S1`, `S2`, `S3` (BAGUETTE_SEED unset, 1, 2, 3), `C'` as `K`, `KS1`..`KS3`, `C''` as
+  `KL`, `KLS1`..`KLS3`. 2 820 runs (1 560 without proof, 1 260 with).
+- **Nodes.** Each instance on the node pbcamp ran it on, its 12 runs of a mode adjacent with the arm order rotated by one
+  per instance and the mode order alternating (mkjobs.py's order, bench/tuning/cdcl/pbwhere_jobs.py): pbcamp's
+  fataepyc-07 instances on fataepyc-07 (68 instances, 1 428 runs), pbcamp's fataepyc-06 instances on fataepyc-04 (62,
+  1 392), the same hardware (AMD EPYC 7643, 192 threads) and idle of other experiments at launch (07: one long-lived
+  session process at a quarter of a core; 04: nothing). There is one departure from mkjobs.py, which favours no arm. The
+  instances go in decreasing order of pbcamp's time for them (solver plus checker), so that the hour-long checks do not
+  make the tail.
+  pbcost4_launch.sh unchanged (seed_start.sh, seed_job.sh, nogoods_job.sh, dflt2_sched.sh), MAXP 88, NODECAP 92 (at most
+  87 `main` and `veripb` processes seen), cores 0 to 95, OTHERCPU 400 (at most 230 seen on 07, 113 on 04). Directories
+  `/scratch/arthur/cdcl/pbwhere_07/camp` and `/scratch/arthur/cdcl/pbwhere_04/camp`.
+- 300 s, `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope (peak RSS 6.8 GB), with proof the
+  answers whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s (64G scope), each proof deleted once judged (the
+  largest 19.8 GB, depot-placement ulysses22_5 under `KS3`). fataepyc-07 2026-12-12 08:44 to 09:28 UTC, fataepyc-04 08:45 to
+  09:50.
+- **Results** `/cluster/arthur/baguette-results/pbwhere/` (bench/tuning/cdcl/pbwhere_analyse.sh): `where.txt`
+  (pbwhere_analyse.py), `decomp-K.txt` and `decomp-KL.txt` (pbqr_timedecomp.py, whose "node 06" reads fataepyc-04 here),
+  `out/` every run's files, `out07/` and `out04/` per node.
+
+1 199 proofs judged: 1 198 VERIFIED, one checker timeout at 3 600 s (l2p l2p2 under `KS3`, counted incomplete), none
+REJECTED. No run was stopped (stops_bar 0 everywhere).
+
+### 3. The time where both finish and the net, on the set
+
+The statistics are pbcost4_rule.py's cross(), imported. time_bar is the geometric mean of t_x / t_l over the 16 cross
+pairs and every instance both complete (times floored at 0.05 s), and its interval is a bootstrap over instances. net_bar
+is the mean completions of the X side less the `L` side's. share_bar is out of scope here, because the set holds instances that
+`L` and `C` both finished somewhere, so few are left unfinished by both.
+
+| mode | X | time_bar [95 %] (ratios, instances) | net_bar | completions X side / `L` side |
+|---|---|---|---|---|
+| without proof (130) | `C'` | 0.994 [0.883, 1.103] (1 891, 129) | +1.50 | 123, 125, 124, 122 / 124, 121, 120, 123 |
+| without proof | `C''` | 0.982 [0.909, 1.065] (1 880, 129) | +0.50 | 124, 120, 123, 123 / the same |
+| without proof | pbcamp `C` / pbcamp `L` (`cc88d20f`) | 1.226 [1.102, 1.373] (1 858, 130) | +0.25 | 124, 122, 119, 123 / 122, 120, 122, 123 |
+| with proof (105) | `C'` | 0.965 [0.875, 1.072] (1 559, 105) | +1.75 | 103, 101, 103, 98 / 97, 99, 100, 102 |
+| with proof | `C''` | 0.965 [0.900, 1.042] (1 544, 103) | -0.75 | 96, 99, 100, 100 / the same |
+| with proof | pbcamp `C` / pbcamp `L` | 1.052 [0.948, 1.169] (1 532, 105) | +1.25 | 100, 99, 102, 100 / 96, 99, 99, 102 |
+
+**The two campaigns' raw times do not compare.** The same draw of `L` makes the same number of conflicts in both
+binaries in 485 of 485 complete pairs without proof and 396 of 396 with (the changes since are byte-identical for `L`),
+with 0.983 and 0.999 of the instructions, yet takes 0.920 and 0.902 of the time, and 0.916 and 0.899 on the instances
+both campaigns ran on fataepyc-07. So a run's seconds an instruction moved by 7 to 10 % between the two campaigns on the
+same machine, with the mix of neighbours (pbcamp ran half its jobs under `C`, which held more memory). Only the ratios
+inside one campaign are evidence. Beside, `C'` takes 0.750 / 0.829 of the time of pbcamp's `C` and `C''` 0.736 / 0.826,
+machine drift included.
+
+Where the completions differ (X side / `L` side out of 4). Without proof `C'` on 16 instances, sum +6: mapping
+mesh3x3_mp3_2 4/1 and mesh2x2_mpeg 3/1, rcpsp-wet j30_43_10 4/2, rotating-workforce 1242 4/2 against evm-super-compilation
+block_6_0 1/4, project-planning 16_7 2/4, cargo challenge10 1/3, fillomino 7x7_0 0/2. `C''` on 17, sum +2: the two
+mapping 4/1, rcpsp-wet 4/2 against evm block_6_0 1/4, cargo 1/3, rotating-workforce 1242 0/2. With proof `C'` on 9, sum
++7: nonogram non_awful_3 4/2, l2p2 3/1, mapping mesh2x2_mpeg 3/1 against cyclic-rcpsp hard_2 2/4. `C''` on 6, sum -3,
+rotating-workforce 1242 0/2 the largest.
+
+### 4. The decomposition (pbqr_timedecomp.py, D-0358)
+
+log t_x/t_l = log conflicts (search) + log instructions a conflict (price) + log seconds an instruction (machine).
+
+| mode | X | time_bar | conflicts | price | machine | pbcamp `C` on the same set (D-0358 section 1) |
+|---|---|---|---|---|---|---|
+| without proof | `C'` | 0.994 | 0.995 | 0.975 | 1.025 | 1.226 = 1.016 x 1.172 x 1.030 |
+| without proof | `C''` | 0.982 | 0.990 | 0.974 | 1.019 | |
+| with proof | `C'` | 0.965 | 0.960 | 0.994 | 1.011 | 1.052 = 0.978 x 1.063 x 1.012 |
+| with proof | `C''` | 0.965 | 0.956 | 0.998 | 1.011 | |
+
+By `L`'s run time (time, then conflicts and price), without proof: under 1 s `C'` 1.298 (1.230, 1.053) and `C''` 1.146
+(1.071, 1.059); 1 to 10 s 1.039 and 1.056; 10 to 60 s 1.015 and 0.969; 60 to 300 s 0.728 (0.838, 0.875) and 0.814 (0.926,
+0.886). With proof under 1 s 1.204 and 1.062, 1 to 10 s 1.100 and 1.083, 10 to 60 s 1.052 and 0.995, 60 to 300 s 0.758
+and 0.832. pbcamp's `C` was 1.654, 1.300, 1.178, 0.962 in the same bins without proof. The price is gone except on the
+short runs, and what is left there is search.
+
+**By family** (contribution to log time_bar, then time, conflicts, price). Without proof, `C'`: amaze +0.023 (3.90, 1.45,
+2.16, price), perfect_square +0.020 (10.7, 7.31, 1.11, the single instance 195, which follows one trajectory, section 5), costas-array +0.012
+(4.03, 4.46, 0.88), pentominoes +0.010, cyclic-rcpsp +0.008, `is` +0.007 (1.55, 1.00, 1.45, price), bacp +0.007. Pulling
+down, soccer-computational -0.018, wwtpp-real -0.016, sdn-chain -0.015, zephyrus-2016 -0.013, rcpsp-wet -0.011, rubik
+-0.010, ghoulomb -0.010, depot-placement -0.010. `C''`: amaze +0.015 (2.44, 1.04, 1.99, price), costas-array +0.014 (4.97,
+5.65, 0.86), perfect_square +0.007, atsp +0.007, l2p +0.005, `is` +0.005. Down, depot-placement -0.013, rcpsp-wet -0.013,
+ghoulomb -0.010, wwtpp-real -0.009, fast-food -0.009. With proof the same heads: `C'` amaze +0.021, costas +0.015,
+pentominoes +0.010, bacp +0.010, and `C''` costas +0.018, amaze +0.011, mspsp +0.005, bacp +0.005. The two `is` instances,
+pbcamp's largest single item (price 10.7 and 7.6), now cost the family a price of 1.45 under `C'` and 1.32 under
+`C''` (D-0358 section 3 (a)).
+
+**The ten instances carrying the most** (contribution, time, conflicts, price; the label is the larger term):
+
+| `C'` without proof | | `C''` without proof | |
+|---|---|---|---|
+| perfect_square 195 +0.020, 10.7 (7.31, 1.11) | search | costas-array 15 +0.014, 4.97 (5.65, 0.86) | search |
+| amaze 2012-03-19 +0.015, 5.85 (1.70, 2.59) | price | amaze 2012-03-19 +0.013, 4.34 (1.41, 2.36) | price |
+| costas-array 15 +0.012, 4.03 (4.46, 0.88) | search | solbat sb_13_13_5_3 +0.010, 4.86 (3.47, 1.17) | search |
+| solbat sb_13_13_5_3 +0.009, 4.14 (3.18, 1.09) | search | perfect_square 195 +0.007, 2.26 (2.06, 0.96) | search |
+| amaze 2012-04-27 +0.008, 2.59 (1.25, 1.81) | price | atsp instance11_0p25 +0.007, 2.20 (1.87, 1.01) | search |
+| cyclic-rcpsp hard_2 +0.008, 2.56 (3.09, 0.77) | search | is BnMUR3YMRk +0.005, 1.74 (1.00, 1.75) | price |
+| l2p l2p13 +0.008, 3.47 (2.27, 1.44) | search | l2p l2p13 +0.004, 2.00 (1.61, 1.22) | search |
+| is 9aGFgDaHX7 +0.008, 2.42 (1.00, 2.26) | price | mondoku 12-12-8 +0.004, 1.74 (1.34, 1.09) | search |
+| bacp-22 +0.008, 2.42 (3.49, 0.78) | search | compression bin_10 +0.003, 1.48 (1.04, 1.24) | price |
+| rect-euler british_isles +0.006, 2.11 (1.47, 1.21) | search | mspsp hard_03 +0.003, 1.46 (1.50, 0.95) | search |
+
+Without these ten, time_bar is 0.890 (`C'`) and 0.910 (`C''`). With proof the ten are, for `C'`, costas 15, amaze
+2012-03-19 (search 1.70, price 1.61), bacp-22, solbat, rect-euler, amaze 2012-04-27 (price), maximum-dag 25_06,
+pentominoes 05, rcpsp 12, compression bin_10, all search but the second amaze (without them 0.873); for `C''` costas 15,
+amaze 2012-03-19 (price), solbat, mspsp hard_03, bacp-22, rectangle-packing rpp22_false, compression bin_10 (machine),
+oocsp_racks 050_e5, soccer-computational 26_16_20_4, sdn-chain d10n780-1 (price), the rest search (without them 0.903).
+Of the twenty slots without proof, 14 are search and 6 price (amaze three times, `is` twice, compression once).
+
+### 5. The draws the seed does not move
+
+An instance follows one trajectory under the four draws of an arm when all four complete with equal nodes, decisions,
+conflicts and propagator runs (with proof, also the same proof size).
+
+| mode | `L` | `C'` | `C''` |
+|---|---|---|---|
+| without proof | 12 | 12 | 10 |
+| with proof | 10 | 10 | 8 |
+
+The eight common to every arm and mode are small (ship-schedule 4Ships and 5ShipsMixed, filters ewf_1_1 and ewf_1_2,
+nmseq 83 and 99, train instance.1, `is` 9aGFgDaHX7). Beside them: perfect_square 195 (without proof, all three arms,
+as D-0362 found of perfect_square 57 and rcpsp 12), `is` BnMUR3YMRk (without proof, all three), bacp-22 (`L` and
+`C'`), costas-array 15 (`L`), zephyrus-2016 14_6_10_3 (`C'`). Among the runs not all complete, only mondoku 12-12-8 under
+`C''` without proof has four objective sequences equal on a common prefix of three or more. These instances weigh as
+four draws in time_bar but are one. perfect_square 195 (`C'` 10.7 times `L`, both sides one trajectory) is the largest
+such item.
+
+### 6. What a campaign of `C'` or `C''` on the 400 would likely face
+
+The time where both finish of a campaign lives on nearly these instances (pbcamp's 130 and 105, give or take the few that
+one side newly finishes), so on this evidence both arms would now pass condition (c) and the parity clause's (p3) in
+both modes (time_bar at most 1.05 and its upper bound at most 1.15, here `C'` 0.994 / 1.103 and 0.965 / 1.072, `C''` 0.982
+/ 1.065 and 0.965 / 1.042), where `C` failed it in both. The answers are at parity on the set (`C'` +1.50 and +1.75,
+`C''` +0.50 and -0.75, inside pbcamp's floor of 3.50 and 3.89), so (a') would not hold and (a)'s share of 0.585 is not
+measured here (pbcamp's `C` had 0.485 and 0.496), which leaves the parity clause as the likely route. Its other
+conditions are not measured here: the net outside the set (pbcamp's `C` drew +1.00 and +1.25 from the 270 and 295
+instances outside it, on-call-rostering 4s-23d +4 against perfect_square 57 and project-planning 16_8 -4 each), the
+share (p2), condition (f) on the 337, and above all the codes, where `C'` and `C''` complete qr72 bag def in 2 of 4
+draws (D-0358, D-0360) against `L`'s 4 of 4 in pbcamp, which is a LOSS by the rule and refuses the clause by itself. So a
+campaign now would likely be decided by qr72 def (agent-qr72's D-0363) and by the net outside the set, not by the time.
+Between the two arms the numbers do not separate them (net within the floor, intervals overlapping), but `C''` has
+the narrower interval and the smaller loss on the short runs (1.146 against 1.298 under 1 s).
+
+### 7. The contexts
+
+The numbers hold for the free search's CDCL loop of main `7e3ed407` (minimisation `rec`, retention `tiered`, lns3 with
+the walk, Luby restarts), release binary `d13b3303`, the 130 and 105 instances of section 2 (selected by pbcamp's own
+completions of `L` and `C`, so instances that `C` never finished, such as perfect_square 57 and project-planning 16_8
+without proof, are outside), 300 s, both modes, fataepyc-07 and fataepyc-04 idle of other experiments. pbcamp's
+figures beside are its own (binary `cc88d20f`, fataepyc-06 with other sessions' runs beside and fataepyc-07), and section
+3 shows that its raw times differ from this measurement's by 7 to 10 % a run for the same instructions, so only ratios
+inside one campaign compare.
