@@ -52793,8 +52793,8 @@ section 4's 51 instances and budgets, bench/tuning/cdcl/pbqr_ident.py, /scratch/
 `C'`: without proof 204 of 204 pairs identical (stdout, `--stats` without the times, exit status).
 
 **With proof** (`e0` against `e1`, the same 51 instances and arms): 204 of 204 pairs identical, the proof's md5 included;
-veripb 3.0.2 VERIFIED 388 of the 408 proofs, rejected none (the 20 others still in the checker at 1 800 s, the `is`
-instances among them, as in D-0358).
+veripb 3.0.2 VERIFIED 400 of the 408 proofs, rejected none (the 8 others timed out at 1 800 s, the `is` instances,
+as in D-0358).
 
 **The gate, on the branch merged with main** (`932c5048`, main `d89648cd` with D-0359 and D-0361; dev build in this
 worktree, /scratch/arthur/pbeng/checks2): `dune runtest --root . --force` exit 0, peak RSS 174 MB (`/usr/bin/time` on
@@ -52835,3 +52835,80 @@ VERIFIED):
 The node was lighter than during D-0358 section 5 (`C'` `e0` def without proof 4 of 4 here, 2 of 4 there), so only
 the columns side by side compare. `e3` answers sooner in 12 of the 14 runs both sides answer (median ratio of the times
 0.905), and def with proof stays at 2 of 4: under `C'` the campaign condition fails.
+
+### 5. On main after D-0361: `C''` and `C''` with the caps at 100 (the orchestrator's message of 08:10)
+
+D-0361 (agent-pbsearch, merged in main `d89648cd`) added BAGUETTE_PB_CLAUSE=loop. `C''` = `C'` with `loop` in place of
+`rowclause`; `C''100` = `C''` with BAGUETTE_PB_PROPAGATE_MAX=100 and BAGUETTE_PB_MAX_TERMS=100, the candidate D-0361
+section 6 names once the counting asks are cheaper. This branch merged main (`932c5048`); `m0` is the release build of
+main `d89648cd` (md5 `14729985`), `e4` that of `932c5048` (md5 `b5a5f843`).
+
+**Identity on the merged code** (D-0358's 51 instances at their budgets, /scratch/arthur/pbeng/id2): without proof
+204 of 204 pairs identical under `L`, `C'`, `C''` and `C''100`; with proof, `C''100`, 51 of 51 identical, the proof's
+md5 included, 98 of 102 proofs VERIFIED, none rejected (4 timed out at 1 800 s). The free model lane under `C''100`
+with BAGUETTE_DEBUG=1: 318 passed, 0 failed (/scratch/arthur/pbeng/checks3).
+
+**The qr72 bags** (300 s, seeds unset, 1, 2, 3, both binaries side by side, /scratch/arthur/pbeng/qr2; with proof every
+answer VERIFIED, none rejected):
+
+| bag | mode | `C''` (`m0`) | `C''` (`e4`) | `C''100` (`m0`) | `C''100` (`e4`) |
+|---|---|---|---|---|---|
+| def | without proof | -, 299, -, 290 (2 of 4) | 279, 264, 298, 254 (4 of 4) | 0 of 4 | 0 of 4 |
+| def | with proof | -, -, -, 298 (1 of 4) | -, 292, -, 258 (2 of 4) | 0 of 4 | 0 of 4 |
+| u1 | without proof | 207, 183, 208, 220 (4 of 4) | 190, 183, 180, 209 (4 of 4) | 0 of 4 | -, 272, -, - (1 of 4) |
+| u1 | with proof | 251, 230, 237, 245 (4 of 4) | 232, 235, 221, 231 (4 of 4) | 0 of 4 | -, 276, -, 286 (2 of 4) |
+
+Under `C''100` the rows of up to 100 terms make the qr72 bags far dearer: in 300 s it reaches 32 000 to 34 000
+conflicts on def where `C''` reaches 83 000 to 94 000, and `e4` 36 000 to 38 000 (11 % more than `m0`, the same search).
+
+**The sample** (D-0350's 40 instances at D-0353's three budgets, the geometric mean of the arm's instructions a conflict
+over `L`'s, `L` being D-0358's runs of `b1` = `e0`, unchanged by this record: `L` `e1` / `e0` 0.9998 on the identity
+instances; bench/tuning/cdcl/pbcount_runner_v.sh, /scratch/arthur/pbeng/smp and smp2, read by price.py beside them):
+
+| mode | arm (binary) | b1 | b3 | b6 |
+|---|---|---|---|---|
+| without proof | `C'` (`e0`, D-0358) | 0.909 | 0.943 | 0.952 |
+| without proof | `C'` (`e3`) | 0.905 | 0.938 | 0.946 |
+| without proof | `C''100` (`m0`) | 0.980 | 1.025 | 1.076 |
+| without proof | `C''100` (`e4`) | 0.980 | 1.025 | 1.076 |
+| with proof | `C'` (`e0`, D-0358) | 0.929 | 0.968 | 0.975 |
+| with proof | `C'` (`e3`) | 0.928 | 0.969 (38 of 40) | (running) |
+| with proof | `C''100` (`m0`, `e4`) | 0.955, 0.955 | (running) | (running) |
+
+The price a conflict does not rise anywhere (it is the same search; the instructions are the per-row logs' within
+0.1 % on the sample). The cycles of `e4` over `m0` under `C''100`, run side by side: 1.015, 0.980, 0.986 without proof
+and 0.996 with proof at b1, every one inside the instances' spread (0.83 to 1.25): on the sample the counting is not
+where the time goes, on the qr72 bags it is.
+
+**amaze 2012-03-19**, to its answer (20 186 conflicts, BOUNDS 447 VERIFIED, section 4's runs): `C'` 8.277 M
+instructions a conflict on both binaries, 10.33 against 9.69 M cycles (0.938). Its excess is the hybrid's turns between
+watching and counting (section 1), which the layout makes cheaper but does not remove.
+
+### 6. Verdict and what is left
+
+**The campaign condition fails for every candidate.** It asks for both qr72 bags in at least 3 of 4 seeds in both
+modes: def with proof is answered in 2 of 4 seeds under `C'` (`e3`) and under `C''` (`e4`), 0 of 4 under `C''100`. **No
+campaign ran, and no default changed.** The change itself is unconditional: it is byte-identical (sections 3 and 5), its
+instructions are those of the per-row logs within 1 %, and it takes 6 % to 15 % of the cycles of a conflict off where the
+counting asks dominate (qr72, amaze); with it `C''` answers qr72 def without proof in 4 of 4 seeds against 2 of 4 for
+main's binary, and with proof in 2 of 4 against 1 of 4.
+
+What this record establishes, in its contexts (fataepyc-06 at load 55 to 75, `C'`, `C''`, `C''100`, the budgets
+above):
+
+1. **The price of a counting ask was memory, not arithmetic.** On qr72 every cell is a Boolean, a count step is one
+   rung, and the 750 instructions an ask was charged were the first loads of a row's records and arrays; with the
+   numbers in one array and one log, the counting's share of the cycles on qr72 def goes from about 35 % to 27 %.
+2. **What is left of an ask, by the cycles profile of `e3`**: [count_cell] 12 % (the cell's line and its positions'
+   line, two misses for a Boolean cell, the positions sitting after every cell), [count_open_bound] 4.4 % (a pass over
+   every cell and its variable's domain each time the open bound must be taken again), the closure and the row record's
+   first line 5.4 %, the engine's walk 5.5 %. The next levers: (i) the engine answering the decline itself from a dense
+   table by instance id (the slack and the largest count), with an int log by id and the evicted rows' entries cleared
+   by Engine.remove through a hook (D-0350 section 4's design, option (c) above), which removes the closure and the
+   record from every declined ask; (ii) a cell's positions inside its own line when the cell has at most two terms (every
+   Boolean), at the price of two layouts.
+3. **`C''100` is not a candidate on the qr72 bags while rows of 100 terms are counted**: 2.5 times `C''`'s cycles a
+   conflict there. The counting cost D-0361 measured on the step-1 set (price 1.22) is the same cost; this record's
+   change takes about a tenth of it off (11 % more conflicts in 300 s), not enough.
+4. amaze's excess is the hybrid's churn (50 turns a conflict each way, 1 306 watched asks a conflict); a hysteresis on
+   the turns would change the search and needs a switch and its own measurement.
