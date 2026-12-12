@@ -6772,15 +6772,26 @@ let hall_free_scene rnd =
         (lo, lo + Random.State.int rnd 4))
   in
   let names = List.init n (Printf.sprintf "v%d") in
-  let e = Encoding.create () in
-  List.iter2 (fun n (lo, hi) -> Encoding.declare_int e n ~lo ~hi) names boxes;
-  List.iter (Encoding.request_direct e) names;
-  let rows = Encoding.add_all_different e names in
-  let store = mk_store (List.map2 (fun n (lo, hi) -> (n, lo, hi)) names boxes) in
   let scope =
     List.init n var
     @ if Random.State.int rnd 4 = 0 then [ var (Random.State.int rnd n) ] else []
   in
+  let e = Encoding.create () in
+  List.iter2 (fun n (lo, hi) -> Encoding.declare_int e n ~lo ~hi) names boxes;
+  List.iter (Encoding.request_direct e) names;
+  (* D-0374: the rows of the scope [Alldiff.make] is given, the repeat included, as its
+     contract says ([rows] is what [Encoding.add_all_different] returned for it): the
+     repeat's pair (v, v) has its rows, which a conflict's derivation cites. The rows of
+     the distinct names left them out, and under BAGUETTE_DEBUG the agreement check,
+     which forces the derivation at the conflict, raised "no model row for v1 <> 5 \/ v1
+     <> 5" on every scene whose repeat met a Hall conflict (377 of the 726 repeats). The
+     solver never repeats a variable in an alldiff scope (lib/flatzinc/compile.ml
+     [post_all_different] passes the distinct ones and posts the repeat as [post_ne]). *)
+  let rows =
+    Encoding.add_all_different e
+      (List.map (fun x -> List.nth names (Baguette_core.Var.to_int x)) scope)
+  in
+  let store = mk_store (List.map2 (fun n (lo, hi) -> (n, lo, hi)) names boxes) in
   let p = Alldiff.make store e ~rows scope in
   sink_proof e;
   Store.new_level store;
@@ -8419,6 +8430,11 @@ let test_d0332_hall_rows () =
     match compile_src src with
     | exception _ -> ()
     | c ->
+        (* D-0374: a proof started, as the CLI always does ([sink_proof], M6-T8): under
+           BAGUETTE_DEBUG the agreement check forces each alldiff derivation at its push,
+           and those cite direct-encoding ids [Encoding.start_proof] mints; without it the
+           debug run stopped on "Alldiff: d_fwd has no constraint id". *)
+        sink_proof c.Compile.encoding;
         let store = c.Compile.store and engine = c.Compile.engine in
         let names =
           List.map (fun (x, _, _) -> x) decls @ if var_count then [ "c" ] else []
@@ -8788,6 +8804,9 @@ let test_d0359_element_rows () =
     match compile_src src with
     | exception _ -> ()
     | c ->
+        (* D-0374: a proof started, as in [test_d0332_hall_rows] (the same reason: element's
+           derivations cite ids [Encoding.start_proof] mints, and BAGUETTE_DEBUG forces them) *)
+        sink_proof c.Compile.encoding;
         let store = c.Compile.store and engine = c.Compile.engine in
         let va = Array.of_list values in
         let box = cartesian [ (1, n); (rlo, rhi) ] in
@@ -8974,6 +8993,8 @@ let test_d0372_element_log () =
     match compile_src src with
     | exception _ -> ()
     | c ->
+        (* D-0374: a proof started, as in [test_d0332_hall_rows] (the same reason) *)
+        sink_proof c.Compile.encoding;
         let store = c.Compile.store and engine = c.Compile.engine in
         let ours id = Engine.name_of engine id = Element.name in
         let elems = List.filter ours (List.init (Engine.n_instances engine) Fun.id) in
