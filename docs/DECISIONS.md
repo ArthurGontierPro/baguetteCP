@@ -51096,7 +51096,7 @@ With proof, every proof checked by veripb 3.0.2 (`d5644ca4`, timeout 3 600 s, pb
 | arm | b1 | b3 | b6 |
 |---|---|---|---|
 | `Q` before (D-0353, `h0`) | 0.996 | 1.061 | 1.063 |
-| `Q` after the bits arm (`k1`) | 0.968 | 1.021 | (running) |
+| `Q` after the bits arm (`k1`) | 0.968 | 1.021 | 1.015 |
 | `Q` after both (`k2`) | 0.963 | 1.015 | **1.008** |
 | `Q` + `h` (`k2`) | 0.978 | 1.030 | **1.001** (1.00118) |
 | `P` after both (`k2`) | 1.061 | 1.191 | 1.202 |
@@ -51140,3 +51140,16 @@ differential lane needs no re-record and no Challenge series is owed.
    largest `Q`/`L` after these changes (2.23 at b3), its excess the learned rows' runs (`pbpass`).
 6. The I-P7 failure under `P` with BAGUETTE_DEBUG on lot-sizing (section 3), present on main, is a request to the holder
    of the counting rows.
+
+### 9. The checker, and the byte identity with proof at every budget
+
+Every proof of `k2`'s with-proof runs (`L`, `P`, `Q`, `P`+`h`, `Q`+`h` at b1, b3, b6, the sample plus hrc, the qr72
+bags and costas: 660 runs) is VERIFIED by veripb 3.0.2 `d5644ca4`: 660 of 660, none rejected, none timed out (the
+longest, whirlpool d12's `L` at b6 and black-hole 16's `Q` and `Q`+`h` at b6, 25 and 12.6 GB). `k1`'s 660 the same
+way on fataepyc-06: 660 of 660 VERIFIED, none rejected, none timed out. The proofs are deleted after their md5 (`/scratch/arthur/pbbits07/m2P`,
+`/scratch/arthur/pbbits/m1P` keep the checker's output, the md5 and the counters).
+
+The proofs' md5, stdout and `--stats`: `k1` against `k2` identical for 660 of 660 pairs (the five arms, the 44
+instances, the three budgets), and `k0` against `k1` under `P` and `Q` for 264 of 264 (`k0`'s `P` and `Q` with proof at
+b6 give 1.255 and 1.065, D-0353's 1.249 and 1.063). With section 6, the final code writes, under `L`, `P`
+and `Q` and the two counting switches, at every budget, the same proofs as main.
