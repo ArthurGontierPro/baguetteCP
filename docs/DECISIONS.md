@@ -51157,7 +51157,7 @@ and `Q` and the two counting switches, at every budget, the same proofs as main.
 
 ## D-0357  [AUTONOME] M19-config-T24 continued: the counting rows' I-P7 decline under BAGUETTE_DEBUG (a walk that spans two levels, then a backjump between them), the undo made exact by tagging a count with the last trail position it read
 
-**Status**: IN PROGRESS (agent-ip7, `wave199-ip7`, 2026-12-12).
+**Status**: DONE (agent-ip7, `wave199-ip7`, 2026-12-12). The counting rows' undo record is tagged with the last trail position its count read (`33890dea`), which closes the I-P7 hole of a seed that spans `Search.branch_assign`'s two levels; lot-sizing's command passes, runtest 7 450 ok, diff lane 393/393, free lane under `P` and `C` with BAGUETTE_DEBUG 318/318; `C`'s bytes identical on the sample at b1 with proof (40/40), at b3 and b6 without proof two kidney instances differ by a few runs, same search. No default changed.
 
 agent-ip7, 2026-12-12, branch `wave199-ip7` (from main `9402d61a`, the code of `ee636c99`). agent-pbbits's
 cross-session request of 2026-12-12 (WORKLOG): under `P` (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
@@ -51267,6 +51267,8 @@ same two commits, `rel0` (`cc88d20f`) and `rel1` (`52b47745`). Every proof below
   (at least 30 nodes), no proof, main's dev binary under `P`, `Q`, `C` and `P` + open + hybrid: no I-P7 failure in 160
   runs (twelve stopped by the 900 s timeout, openshop tai20-6, routing GCM_0006 and compression lipsum_10 in all four
   modes; whirlpool d12 died of an allocation failure in all four, the debug checks' memory, on main as with the fix).
+  The fix's dev binary under `P` and `C` on the same 80 runs: no I-P7 failure and no other invariant raised, the same
+  six timeouts and the same two allocation failures.
 
 So the defect touched `P` and `P` + open + hybrid, the arms where learned rows longer than 50 terms count; it was not
 seen under `Q` and `C`, whose cap gives such rows no instance, on lot-sizing at 1 000 nodes nor on the sample.
@@ -51277,6 +51279,13 @@ seen under `Q` and `C`, whose cap gives such rows no instance, on lot-sizing at 
 against `rel1`: stdout, the `--stats` lines (cpu and wall removed) and the proof's md5 identical on 40 of 40 instances;
 the 40 proofs (one per instance, the two sides' files being the same) all VERIFIED, the longest check 442 s. agent-pbcamp's
 campaign runs on the binary without the fix, and at b1 on the sample that binary writes what the fix writes.
+WITHOUT proof at b3 and b6 (the same harness, 160 runs, all exit 0): 38 of 40 identical at each budget; the two others
+are kidney-exchange 3_20_0.40_3 and 3_20_0.30_4, the same stdout, nodes, decisions and conflicts, and only work counters
+apart: one declined wake more at b3 (1 189 282 against 1 189 281, 1 571 542 against 1 571 541), at b6 three and six
+propagator runs fewer and four and nine declined wakes more; instructions within 0.04 % (30 498 against 30 487 M,
+48 288 against 48 269 M), the cpu seconds differing by the load of the node only (7.51 against 8.74 s, 13.13 against
+14.02 s, with fewer instructions). So agent-pbcamp's campaign is not measuring the hole: where the fix moves `C` at all
+it moves its work by a few runs and nothing of its search.
 
 Where the fix does move the counting it moves it a little: `P` on lot-sizing at b1 (891 nodes) with proof, `rel0`
 against `rel1`, the same stdout, nodes, decisions and conflicts (641), 395 041 runs against 394 766, clause prunings 455
