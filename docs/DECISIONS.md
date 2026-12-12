@@ -54297,6 +54297,15 @@ alone does not stand in for it, because the rule is a statement about the 423 in
 
 Choice (ii). Revert: nothing to revert unless the rule passes, and then the default commit alone (section 3).
 
+**D-0369, merged after the launch (written at 16:30 UTC, after 07's and 04's first runs, before 06's).** The orchestrator
+merged agent-proofspeed's D-0369 (`b13667fc`) while this campaign ran. It is byte-identical (the same search and the same
+proof), and its one kept change, a fresh id put in the writer's tag table with `add` rather than `replace`, measured on
+qr72 def with proof `L` at 0.978 of main's cycles a conflict and `C'` at 1.00, and on the 40-instance sample at b1 with
+proof `L` 0.988 and `C'` 0.999. This campaign's binary stays `b8691741` (D-0366's solver sources), without D-0369, and
+both sides run on it, so the comparison is on one binary as the rule asks. In the context of today's main, `L` with
+proof would be about 1 to 2 % faster than here and `C'` the same, so with proof this campaign leans that much towards
+`C'` against main's `L`. Without proof D-0369 moves neither side.
+
 ### 2. The campaign `pbcamp3`
 
 - **Binary** `main` (named so that the schedulers' NODECAP counts it, D-0356 section 5), the release build (`dune build
@@ -54322,6 +54331,11 @@ Choice (ii). Revert: nothing to revert unless the rule passes, and then the defa
   (bench/tuning/cdcl/pbcamp3_launch2.sh, its PID in `sched2.pid`). dflt2_sched.sh counts the live jobs of every job list
   of its directory as its own, so the node stays at 80 jobs of this campaign, and the moved list fills the slots as the
   first one drains. Every instance still has its 16 runs on one node. Section 5 says which happened.
+- **Amended at 16:30 UTC at the orchestrator's message** (after 07's and 04's first runs, before 06's). The orchestrator's
+  gate 230 (D-0369 merged) starts on 06 when gate 229 ends and runs about 40 minutes, so 06's list waits for BOTH
+  `/scratch/arthur/gate229.status` and `/scratch/arthur/gate230.status` to read `DONE`, besides the process check
+  above (agent-proofspeed's last checker runs, on is BnMUR3YMRk, were still alive at 16:27 until their 3 600 s
+  timeout). The fallback's deadline is unchanged, 90 minutes after the first launch (07's at 16:23:07, so 17:53:07).
 - **Machinery**, pbcamp2's (D-0365 section 2): bench/tuning/cdcl/pbcamp3_campjobs.sh (mkjobs.py's order: each
   instance's runs adjacent, the arm order rotated by one per instance, the mode order alternating), pbcost4_launch.sh
   unchanged (seed_start.sh, seed_job.sh, nogoods_job.sh, D-0323's scheduler dflt2_sched.sh), directories
