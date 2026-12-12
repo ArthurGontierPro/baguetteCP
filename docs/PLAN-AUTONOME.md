@@ -278,6 +278,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   was a cost gate), D-0352's rule with C for Q plus (f), and a PARITY clause (net >= -nb_M, share >= 0.45, time <= 1.05
   with upper bound <= 1.15, (d), (e), (f), no codes lost, in both modes) written before the runs, by the user's
   direction. agent-pbcamp (D-0356) runs it; agent-ip7 (D-0357) fixes the counting row's I-P7 decline under P.
+- 2026-12-12 03:50 D-0357 merged (4d2a8483, gate 218 running): a counting record tagged with the walk's start survived a
+  backjump to the first of branch_assign's two levels; now tagged with the last trail position its count read. Touched
+  P (from 257 nodes on lot-sizing) and P + open + hybrid, not Q or C (C's bytes equal at b1 with proof on the sample;
+  2 kidney instances differ by a few propagator runs at b3/b6 without proof, same conflicts). Campaign pbcamp at half.
 
 ## Reserved numbers
 

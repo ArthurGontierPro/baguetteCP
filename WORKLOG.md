@@ -1198,7 +1198,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 02 h 10)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 03 h 50)
 
 Ce qui est fait.
 
@@ -1467,6 +1467,14 @@ Ce qui reste.
   raisons plus riches de l'étape suivante ne rapportent que sous elle. Un autre agent corrige un défaut que le mode de
   debug a trouvé sur lot-sizing, où une contrainte PB comptée refuse un réveil qui lui aurait fait déduire quelque
   chose (record D-0357). Ce défaut retarde une déduction mais ne rend aucune preuve fausse.
+- Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
+  de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
+  premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
+  aurait fait déduire quelque chose. Chaque compte est maintenant daté par la dernière position de la pile qu'il a lue,
+  et il est défait dès que cette position disparaît. Un test reproduit le cas et échoue avant la correction. Le défaut
+  touchait l'analyse PB seule sans limite de longueur, et pas la variante limitée à 50 termes que mesure la campagne,
+  dont les sorties et les preuves sont identiques avec ou sans la correction sur les 40 instances de l'échantillon. Le
+  défaut ne rendait aucune preuve fausse, et le réglage par défaut est inchangé.
 - La série Challenge après le passage de la minimisation récursive au défaut (record D-0351, fusionnée le 2026-12-11
   vers 21 h 45). Avec preuve, 545 réponses vérifiées contre 536 dans la série précédente (record D-0335), et sans
   preuve 642 réponses complètes contre 610. La somme des scores de la catégorie libre passe de 14 807 à 15 032 avec
