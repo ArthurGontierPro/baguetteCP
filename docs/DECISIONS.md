@@ -52106,10 +52106,10 @@ of the arm's instructions a conflict over `L`'s; 39 or 40 instances a budget):
 |---|---|---|---|---|
 | without proof | `C` / `L` | 1.018 | 1.063 | 1.039 |
 | without proof | `C'` / `L` | 0.909 | 0.943 | 0.952 |
-| with proof | `C` / `L` | 0.975 | (running) | (running) |
-| with proof | `C'` / `L` | 0.929 | (running) | (running) |
+| with proof | `C` / `L` | 0.975 | 1.037 | (running) |
+| with proof | `C'` / `L` | 0.929 | 0.972 | (running) |
 
-`C` without proof reproduces D-0355's 1.048 at b6 within a percent (1.039, another binary of the same search). The
+With proof every proof judged so far was VERIFIED by veripb 3.0.2 (b1 all 132, b3 122 of 132, the other ten, black-hole 16, ptv pax_period_20_5a, mrcpsp j30_29_3 and hrc under `C`, still in the checker at this writing), none rejected; b6 with proof was still running at release (/scratch/arthur/pbqr/smp/P, its pidfile P.jobs.pid). `C` without proof reproduces D-0355's 1.048 at b6 within a percent (1.039, another binary of the same search). The
 named instances at b6 without proof, M instructions a conflict, `L` / `C` / `C'`: qr72 def 3.3 / 6.5 / 5.3, u1 3.3 /
 6.4 / 5.0, hrc exp1-1-5145 16.2 / 20.4 / 18.3, costas 16 11.0 / 9.3 / 6.4, kidney 3_20_0.40_3 8.2 / 8.9 / 6.0,
 lot-sizing pigment15d 15.5 / 13.5 / 9.0, on-call-rostering 4s-23d 3.6 / 6.0 / 10.0 (`C` stopped at 10 877 conflicts,
