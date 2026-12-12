@@ -52205,3 +52205,35 @@ closure, the row record, its [t] and [windex] records, [kv], [wterm], [wfirst], 
 tail, the bucket) among about 5 000 learned rows. On amaze the price is the hybrid's: 1 306 watched asks a conflict,
 each choosing (a) again, and 50 turns a conflict each way between watching and counting, each turn to counting a full
 count from the store.
+
+**Where the time goes, on cycles** (`perf record -e cycles:u -F 999`, flat, one at a time, same binary and budgets,
+/scratch/arthur/pbeng/cyc1). qr72 def: [count_cell] 14.6 % of the cycles, [row_undo] 7.9 %, [Engine.kcollect]'s own
+loop 6.1 %, [count_open_bound] 3.7 %, the closure ([Pb.fun], caml_apply3) 3.0 %: 35 % of the run. Annotated, the
+cycles of [count_cell] sit on four loads: the [windex] and [t] records' fields (14 % of it), [wfirst] at the cell (6 %
+and 22 %), [cc] (9 %) and [wcum] (20 %), each the first touch of a line of a row not touched since its last ask; those
+of [row_undo] on its reads of [lg], [cc] and the keys. amaze: [kcollect] 9.7 %, [choose_a] 8.3 % (the watched asks),
+[count_cell] 6.3 %, the closure's first read of the row record 5.7 %, [first_above] 5.6 % (the binary searches of the
+turns to counting and of the open bound, over [kv] through [wterm]), [row_undo] 4.9 %, the engine's slot moves of the
+turns ([sync_keyed], [kd_push], [kd_remove]) 6.4 %. So on both the price of an ask is mostly MEMORY: an ask reads one
+rung's worth of numbers spread over seven arrays and three records of a row among thousands.
+
+### 2. What is built, and why it is unconditional [AUTONOME]
+
+**The decision.** A counting row's numbers are put where one ask reads them together, and the undo becomes one log for
+every row; the counter's rule, its answers and its tags do not change, so the change is byte-identical and is made
+unconditional (no switch), as the task allows for an identical change. Options considered:
+
+| option | what it changes | answers | cost in clarity |
+|---|---|---|---|
+| (a) one int array per counting row, a cell's cut, count and run bounds in one line, the run's thresholds and cumulated coefficients side by side | the layout only | the same | the counting section reads one array instead of [cc], [wfirst], [wcum], [kv] through [wterm]; one more array per counting row (the [windex] stays for the watch) |
+| (b) one undo log for every row (the row and five ints a record), replacing the per-row logs and the buckets by tag | the undo's bookkeeping | the same (each row's records still undone newest first, the stale rule unchanged) | simpler: no buckets, no witnesses; a record holds its row until it is popped |
+| (c) the engine answers the ask from the row's arrays itself, a table by instance id | the interface | the same | the engine learns the counter's layout; the evicted rows' lifetime needs a hook in retention (D-0350 section 4) |
+| (d) a hysteresis on the hybrid's turns (amaze) | the policy | other answers | a switch, off by default |
+
+(a) and (b) are taken first: they attack the loads the annotation names, on both instances, and need no new contract.
+(b) solves D-0350's lifetime problem by not having a table: a record names its row by the pointer, and a record is
+popped by the first backtrack below its tag (every tag is above level 0, so a restart pops them all), so an evicted
+row's state is reachable from the log only while the branch that counted it is still on the trail, and a popped slot is
+cleared. (c) would save the closure (3 % of qr72's cycles) for a contract change; it waits for (a) and (b)'s numbers.
+(d) changes the search and is measured, if at all, behind a switch after them. Reverting: the commits of (a) and (b) on
+`wave202-pbengine`.
