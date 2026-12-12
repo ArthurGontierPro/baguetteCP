@@ -17,12 +17,12 @@ search choices/groups 0 groups
 search limit.nodes 1501
 search limit.decisions 1500
 search limit.conflicts 23
-search limit.learned 23
-search limit.pb-learned 0
+search limit.learned 20
+search limit.pb-learned 3
 search limit.db 23
 search limit.maxdepth 595
 search limit.incumbent 16
-work limit.props 68901
+work limit.props 68902
 work limit.eff 19666
 work limit.contra 21
 search limit.at node
@@ -33,13 +33,13 @@ search conflicts/nodes 23 nodes
 search maxdepth/levels 595 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
-search learned/cls 23 cls
-work later/asks 35575 asks
+search learned/cls 20 cls
+work later/asks 35641 asks
 work cites/memos 0 memos
-search convertible/cls 19 cls
+search convertible/cls 16 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 23 added, 0 evicted, 23 swept, 0 live, 0 duplicate, 21 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd 1:2,4:1,5:2,16:18
-search width 1:2,5:1,7:2,16:18
+search lbd 1:2,16:18
+search width 1:2,16:18
 search globals/units 2 units
 search glob-prune/prunes 2 prunes
 search glob-confl/confl 2 confl
@@ -53,14 +53,14 @@ search pb-confl/confl 0 confl
 search minimised/lits 0 lits
 search i-s4-cross/lines 0 lines
 search pb-tried/confl 23 confl
-search pb-learned/rows 0 rows
-search pb-fallback/confl 23 confl
-search pb-why first fallback reason: no PB row for instance <unknown>
-work pb-whys/recd 23 recd 18 x
-search pb-steps/pivots 0 pivots
-search pb-convert/rows 0 rows
-search pb-stronger/rows 0 rows
-search pb-nondeg/rows 0 rows
+search pb-learned/rows 3 rows
+search pb-fallback/confl 20 confl
+search pb-why first fallback reason: no falsified conflict-level literal left to resolve on
+work pb-whys/recd 20 recd 18 x
+search pb-steps/pivots 27 pivots
+search pb-convert/rows 3 rows
+search pb-stronger/rows 3 rows
+search pb-nondeg/rows 3 rows
 search pb-lifted/rows 0 rows
 search pb-rungs/rungs 0 rungs
 search lvl-cmp/confl 0 confl
@@ -85,15 +85,15 @@ work array_bool_and/inst 1274 inst 8.7 runs/node 1.12 eff/node
 work bool2int/inst 1456 inst 7.8 runs/node 3.44 eff/node
 work int_ne_reif/inst 362 inst 3.3 runs/node 0.84 eff/node
 work learned_clause/inst 21 inst 0.0 runs/node 0.02 eff/node
-work props/runs 68901 runs
+work props/runs 68902 runs
 work eff/runs 19666 runs
 work contra/runs 21 runs
 work passes/snaps 0 snaps
 work deductions/chgs 0 chgs
-work wakes/wakes 69795 wakes
+work wakes/wakes 69796 wakes
 work masked/wakes 0 wakes
 work vetoed/wakes 9463 wakes
 work advised/wakes 0 wakes
-work seeded/runs 27440 runs
-work skipped/slots 7848648 slots
+work seeded/runs 27441 runs
+work skipped/slots 7848647 slots
 search no-proof/bool 1 bool

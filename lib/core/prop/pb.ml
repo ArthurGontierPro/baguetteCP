@@ -1208,12 +1208,13 @@ let grouped_quiet store t w =
    falsified runs before reaching the sum, and [grouped_quiet] answers it in a logarithm
    per group (tpp_7_3_20_1: 41 s with the grouped check alone, 71 s with this one first). *)
 let quick_enabled =
-  match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
-  | None | Some ("" | "all" | "watch" | "keyed") -> true
-  | _ -> false
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
+    | None | Some ("" | "all" | "watch" | "keyed") -> true
+    | _ -> false)
 
 let quick_quiet store t w =
-  quick_enabled && w.plain && w.cbound < max_int && w.groups = None
+  !quick_enabled && w.plain && w.cbound < max_int && w.groups = None
   && t.degree <= max_int - w.cbound
   &&
   let target = t.degree + w.cbound and n = t.n_terms in
@@ -1485,22 +1486,26 @@ type wake =
   | Wake_keyed
   | Wake_count
 
+(* A reference, with the values read from it ([quick_enabled], [since_wanted],
+   [watch_wanted], [count_on], [keys_on], the engine's count hook), so that bin/main.ml can
+   set the free search's default after its flags are read ([set_wake], D-0367). *)
 let wake_mode =
-  match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
-  | None | Some ("" | "all") -> Wake_all
-  | Some "false" -> Wake_false
-  | Some "new" -> Wake_new
-  | Some "slack" -> Wake_slack
-  | Some "watch" -> Wake_watch
-  | Some "keyed" -> Wake_keyed
-  | Some "count" -> Wake_count
-  | Some s ->
-      prerr_endline
-        (Printf.sprintf
-           "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false, new, slack, \
-            watch, keyed or count."
-           s);
-      exit 2
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_WAKE" with
+    | None | Some ("" | "all") -> Wake_all
+    | Some "false" -> Wake_false
+    | Some "new" -> Wake_new
+    | Some "slack" -> Wake_slack
+    | Some "watch" -> Wake_watch
+    | Some "keyed" -> Wake_keyed
+    | Some "count" -> Wake_count
+    | Some s ->
+        prerr_endline
+          (Printf.sprintf
+             "baguette: BAGUETTE_PB_WAKE=%S is not a setting. Use all, false, new, \
+              slack, watch, keyed or count."
+             s);
+        exit 2)
 
 let wake_diag =
   match Sys.getenv_opt "BAGUETTE_PB_WAKE_DIAG" with
@@ -1512,7 +1517,7 @@ let () =
     at_exit (fun () ->
         Printf.eprintf
           "diag: learned_pb_wakes mode=%s asks=%d with_false=%d with_new=%d\n%!"
-          (match wake_mode with
+          (match !wake_mode with
           | Wake_all -> "all"
           | Wake_false -> "false"
           | Wake_new -> "new"
@@ -1797,7 +1802,7 @@ module Learned_pb_since = struct
   let vars s = vars s.row
 
   let propagate s store =
-    match wake_mode with
+    match !wake_mode with
     | Wake_slack -> (
         match propagate s.row store with
         | Propagator.Fixpoint as r ->
@@ -1912,13 +1917,13 @@ let since_advisor s : Propagator.advisor =
       if f then Counters.c.pb_asks_false <- Counters.c.pb_asks_false + 1;
       let n = f && since_new store s v in
       if n then Counters.c.pb_asks_new <- Counters.c.pb_asks_new + 1;
-      match wake_mode with
+      match !wake_mode with
       | Wake_all | Wake_watch | Wake_keyed | Wake_count -> true
       | Wake_false -> f
       | Wake_new -> n
       | Wake_slack -> since_slack store s v)
     else
-      match wake_mode with
+      match !wake_mode with
       | Wake_all | Wake_watch | Wake_keyed | Wake_count -> true
       | Wake_false -> false_now store s v
       | Wake_new -> since_new store s v
@@ -1929,8 +1934,9 @@ let since_advisor s : Propagator.advisor =
 (* Whether [Learned.pb_instance] packs [Learned_pb_since] with [since_advisor] (the switch
    or the diagnosis) or [Learned_pb] with the engine's default. *)
 let since_wanted =
-  wake_diag
-  || (wake_mode <> Wake_all && wake_mode <> Wake_watch && wake_mode <> Wake_keyed)
+  ref
+    (wake_diag
+    || (!wake_mode <> Wake_all && !wake_mode <> Wake_watch && !wake_mode <> Wake_keyed))
 
 (* ------------------------------------------------------------------------------------
    WATCHED PROPAGATION of a learned row, by GROUP (D-0328, D-0333), BAGUETTE_PB_WAKE=watch.
@@ -2142,12 +2148,12 @@ type wstate = {
 }
 
 let watch_wanted =
-  wake_mode = Wake_watch || wake_mode = Wake_keyed || wake_mode = Wake_count
+  ref (!wake_mode = Wake_watch || !wake_mode = Wake_keyed || !wake_mode = Wake_count)
 
 (* BAGUETTE_PB_WAKE=count (D-0346): the rows count, "COUNTING PROPAGATION" below. A
    reference only so that test/unit/test_pb.ml can count under any setting (it then calls
    [count_hook] itself, as the engine would); the solver reads it, never writes it. *)
-let count_on = ref (wake_mode = Wake_count)
+let count_on = ref (!wake_mode = Wake_count)
 
 (* BAGUETTE_PB_HYBRID=on (D-0353): under BAGUETTE_PB_WAKE=count, a counting row far from
    propagation is WATCHED, its watch replaced inside the ask ("THE HYBRID" below); a
@@ -2181,7 +2187,7 @@ let count_open =
    engine's loop without the advisor's call (lib/core/engine.ml, "THE KEYED WATCH SET"). The
    same answers as [watch_advisor]'s, hence the same wakes, the same order and the same
    search as [watch]. *)
-let keys_on = ref (wake_mode = Wake_keyed || wake_mode = Wake_count)
+let keys_on = ref (!wake_mode = Wake_keyed || !wake_mode = Wake_count)
 
 (* [keys_on] is a reference only so that test/unit/test_pb.ml can build the keys under any
    setting; the solver reads it, never writes it. *)
@@ -2192,13 +2198,14 @@ let keys_wanted () = !keys_on
    BAGUETTE_PB_TERMS=int, and under BAGUETTE_PB_ONLY=on unless BAGUETTE_PB_TERMS=lits (D-0337's
    addendum). *)
 let batch_false =
-  match Sys.getenv_opt "BAGUETTE_PB_TERMS" with
-  | Some "int" -> true
-  | Some _ -> false
-  | None -> (
-      match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
-      | Some ("1" | "on") -> true
-      | _ -> false)
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_TERMS" with
+    | Some "int" -> true
+    | Some _ -> false
+    | None -> (
+        match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
+        | Some ("1" | "on") -> true
+        | _ -> false))
 
 (* The heap of (b)'s false terms, one candidate per group keyed by the trail position that
    falsified it, largest first: module scratch like [scratch], written before it is read
@@ -2957,7 +2964,7 @@ let choose_b s store =
         ENTRY at a time: the entry at [key] moved the bound over a run of thresholds, all
         falsified at [key], so the order stays latest first (ties at one position). *)
      let entry_bound upper =
-       if batch_false && key <> Store.no_support then
+       if !batch_false && key <> Store.no_support then
          let e = Store.trail_entry store key in
          Some (if upper then Domain.hi e.Store.old else Domain.lo e.Store.old)
        else None
@@ -3266,16 +3273,17 @@ let hyb_to_count = ref 0
 let hyb_run_to_count = ref 0
 
 let () =
-  if wake_diag && wake_mode = Wake_count then
+  if wake_diag then
     at_exit (fun () ->
-        Printf.eprintf
-          "diag: learned_pb_count asks=%d yes=%d runs=%d resyncs=%d low=%d undone=%d \
-           gen=%d open_declined=%d hybrid: to_watch=%d failed=%d watched_asks=%d \
-           to_count=%d run_to_count=%d unit_declined=%d\n\
-           %!"
-          !count_asks !count_yes !count_runs !count_resyncs !count_low !count_undone !ugen
-          !count_open_declined !hyb_to_watch !hyb_to_watch_failed !hyb_asks !hyb_to_count
-          !hyb_run_to_count !count_unit_declined)
+        if !wake_mode = Wake_count then
+          Printf.eprintf
+            "diag: learned_pb_count asks=%d yes=%d runs=%d resyncs=%d low=%d undone=%d \
+             gen=%d open_declined=%d hybrid: to_watch=%d failed=%d watched_asks=%d \
+             to_count=%d run_to_count=%d unit_declined=%d\n\
+             %!"
+            !count_asks !count_yes !count_runs !count_resyncs !count_low !count_undone
+            !ugen !count_open_declined !hyb_to_watch !hyb_to_watch_failed !hyb_asks
+            !hyb_to_count !hyb_run_to_count !count_unit_declined)
 
 (* A key that never fails, kept where a side has terms and none is counted non-false, so
    that the side's slot stays watched (the undo may restore a key there). [key_fails] tests
@@ -3557,7 +3565,7 @@ let count_hook store =
       u_level1 := level1 store;
       incr ugen
 
-let () = if wake_mode = Wake_count then Propagator.before_propagate := count_hook
+let () = if !wake_mode = Wake_count then Propagator.before_propagate := count_hook
 
 (* Log that cell [j]'s side ([cs = 2 j + side], [side] 0 positive, 1 negative) had count
    [m] and cut [k], replaced by a count whose last trail position read is [tag]. *)
@@ -4574,3 +4582,25 @@ let watch_keys s =
       wc_slot = s.cslot;
       wc_remove = (fun () -> slot_free s);
     }
+
+(* D-0367: THE FREE SEARCH'S DEFAULTS of this module's switches of `C'` (BAGUETTE_PB_WAKE=count,
+   BAGUETTE_PB_HYBRID=on, BAGUETTE_PB_COUNT_OPEN=on, and the integer terms' batches that
+   BAGUETTE_PB_ONLY=on implies), called once by [Search.free_search_pb_defaults] before anything
+   is compiled, so before any learned row exists. A switch given in the environment, even to
+   its former default, wins. [set_wake] sets every value read from the wake mode, as the
+   start-up reads above set them from the environment. *)
+let set_wake m =
+  wake_mode := m;
+  (quick_enabled := match m with Wake_all | Wake_watch | Wake_keyed -> true | _ -> false);
+  since_wanted := wake_diag || (m <> Wake_all && m <> Wake_watch && m <> Wake_keyed);
+  watch_wanted := m = Wake_watch || m = Wake_keyed || m = Wake_count;
+  count_on := m = Wake_count;
+  keys_on := m = Wake_keyed || m = Wake_count;
+  if m = Wake_count then Propagator.before_propagate := count_hook
+
+let free_search_default () =
+  let unset n = match Sys.getenv_opt n with None | Some "" -> true | Some _ -> false in
+  if unset "BAGUETTE_PB_WAKE" then set_wake Wake_count;
+  if unset "BAGUETTE_PB_HYBRID" then hybrid_on := true;
+  if unset "BAGUETTE_PB_COUNT_OPEN" then count_open := true;
+  if unset "BAGUETTE_PB_TERMS" && unset "BAGUETTE_PB_ONLY" then batch_false := true

@@ -897,15 +897,23 @@ let to_linear_row t ~decl =
    PB analysis as before, and only its wakes go (lib/core/search.ml counts it as
    declined). It is the second half of the size guard on learned PB rows (M21-memory-T3,
    D-0226); [Pb_analysis.max_terms] is the first, which does not derive the row at all.
-   It CHANGES the search, so it is a switch. *)
+   It CHANGES the search, so it is a switch. Under the free search with the CDCL loop an
+   unset BAGUETTE_PB_PROPAGATE_MAX is 50 ([free_search_default], D-0367): that 50 was chosen
+   on a probe of 26 held-out instances, seed 1, without proof (D-0352 section 4), never on a
+   wider set. A reference so that bin/main.ml can set that default after its flags are read. *)
+let propagate_max_env =
+  Option.bind (Sys.getenv_opt "BAGUETTE_PB_PROPAGATE_MAX") int_of_string_opt
+
 let propagate_max_terms =
-  match Option.bind (Sys.getenv_opt "BAGUETTE_PB_PROPAGATE_MAX") int_of_string_opt with
-  | Some n when n > 0 -> n
-  | _ -> 0
+  ref (match propagate_max_env with Some n when n > 0 -> n | _ -> 0)
+
+(* D-0367: the free search's default, called once by [Search.free_search_pb_defaults]
+   before anything is compiled; an explicit setting wins. *)
+let free_search_default () = if propagate_max_env = None then propagate_max_terms := 50
 
 let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance option =
   let degree = t.degree in
-  if propagate_max_terms > 0 && List.length t.terms > propagate_max_terms then None
+  if !propagate_max_terms > 0 && List.length t.terms > !propagate_max_terms then None
   else
     Option.map
       (fun p ->
@@ -928,7 +936,7 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
            (variable, polarity) run of its rungs is one requirement on one slot, a row
            without groups the case of one-term groups (lib/core/prop/pb.ml, "WATCHED
            PROPAGATION"). *)
-        if Pb.watch_wanted then (
+        if !Pb.watch_wanted then (
           let s = Pb.watch_of p in
           (* BAGUETTE_PB_COUNT_DIAG (D-0353): the row in the diagnosis, which decides nothing *)
           Pb.cdiag_register s ~id;
@@ -938,7 +946,7 @@ let pb_instance ~id ~row_id ?(bump = 0) store ~decl t : Propagator.instance opti
           Propagator.pack ~id ~row ~advise:(Pb.watch_advisor s) ?watch_keys
             (module Pb.Learned_pb_watch : Propagator.S with type t = Pb.wstate)
             s)
-        else if Pb.since_wanted then
+        else if !Pb.since_wanted then
           let s = Pb.since_of p in
           Propagator.pack ~id ~row ~advise:(Pb.since_advisor s)
             (module Pb.Learned_pb_since : Propagator.S with type t = Pb.since)

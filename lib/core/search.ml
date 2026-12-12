@@ -4,7 +4,10 @@
    the search proof-logged). docs/SPEC.md 3.4 governs it. The DEFAULT since D-0261 is the
    free search: the annotation's order alternating with the activity order, Luby restarts
    and phase saving (bin/main.ml fills them in); `--fixed-search` gives the annotation
-   alone, else first-fail with min-value branching, depth first, no restarts.
+   alone, else first-fail with min-value branching, depth first, no restarts. Under the
+   free search the CDCL loop runs (D-0330), and since D-0367 its conflicts go to the single
+   PB analysis, `C'` ([free_search_pb_defaults]: one PB row per conflict, a clause its
+   degree-1 case); `--no-cdcl` and `--fixed-search` keep the clause loop with PB rows beside.
 
    What is in this file, in order:
      - the node outcomes ([node], [nogood]) and the counters ([stats]) that tests, --stats
@@ -18,9 +21,9 @@
      - the pieces a conflict uses: nogoods, the root conflict, the settle bridge
        ([bridges]), PB conflict analysis, learned constraints that propagate (a unit as a
        permanent bound, a wider clause as an engine instance), branch and bound;
-     - [dfs], the default search, and [cdcl], the CDCL loop (opt-in, --cdcl or
-       BAGUETTE_CDCL=1, D-0219), which can backtrack chronologically on a long jump
-       (--chrono, D-0224);
+     - [dfs], the search that goes back one level, and [cdcl], the CDCL loop (D-0219; the
+       free search's default since D-0330, under --fixed-search --cdcl or BAGUETTE_CDCL=1),
+       which can backtrack chronologically on a long jump (--chrono, D-0224);
      - [search_core], which runs the root probe (lib/core/probe.ml, BAGUETTE_PROBE=root,
        off by default, D-0250) and then [dfs] or [cdcl]; [solve] and [optimise], which
        delete every proof id the search still holds and write the conclusion.
@@ -2389,6 +2392,25 @@ let default_config =
       };
   }
 
+(* D-0367: THE FREE SEARCH'S PB DEFAULTS. Under the free search with the CDCL loop (bin/main.ml:
+   neither --fixed-search nor --no-cdcl), every switch of `C'` the environment leaves unset takes
+   C''s value: BAGUETTE_PB_ONLY=on (here), BAGUETTE_PB_WAKE=count, BAGUETTE_PB_HYBRID=on and
+   BAGUETTE_PB_COUNT_OPEN=on (lib/core/prop/pb.ml), BAGUETTE_PB_CLAUSE=rowclause and
+   BAGUETTE_PB_MAX_TERMS=50 (lib/core/pb_analysis.ml), BAGUETTE_PB_PROPAGATE_MAX=50
+   (lib/core/learned.ml). Campaign pbcamp3 decided it by D-0356 section 3's rule. A switch given
+   in the environment wins, so the former default, the clause loop with its PB rows beside, is
+   BAGUETTE_PB_ONLY=off BAGUETTE_PB_WAKE=all BAGUETTE_PB_CLAUSE=row BAGUETTE_PB_PROPAGATE_MAX=0
+   BAGUETTE_PB_COUNT_OPEN=off BAGUETTE_PB_HYBRID=off BAGUETTE_PB_MAX_TERMS=0. The three modules'
+   values are references set here once, before the search, because they are read at start-up
+   and the flags that say which search runs are read after. *)
+let free_search_pb_defaults cfg =
+  Learned.free_search_default ();
+  Pb_analysis.free_search_default ();
+  Pb.free_search_default ();
+  match Sys.getenv_opt "BAGUETTE_PB_ONLY" with
+  | None | Some "" -> { cfg with pb_only = true }
+  | Some _ -> cfg
+
 let no_learning = { default_config with learn = false; pb = false }
 
 (* Retention off: every learned constraint is held until the search ends, which is what
@@ -3381,7 +3403,7 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
         None
     | Pb_analysis.Learned_row t
       when sole
-           && (match Pb_analysis.clause_form with
+           && (match !Pb_analysis.clause_form with
               | Pb_analysis.Form_uip | Pb_analysis.Form_uiprow | Pb_analysis.Form_stronger
               | Pb_analysis.Form_walk | Pb_analysis.Form_loop ->
                   true
@@ -3389,7 +3411,7 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
               | Pb_analysis.Form_walkrow ->
                   false)
            && (not (Pb_analysis.more_than_a_clause t.Pb_analysis.row))
-           && (Pb_analysis.clause_form <> Pb_analysis.Form_stronger
+           && (!Pb_analysis.clause_form <> Pb_analysis.Form_stronger
               || uip_clause_wins engine store ctx stats cfg c t.Pb_analysis.row) ->
         (* D-0341 (BAGUETTE_PB_CLAUSE): the 1UIP clause is learned instead, by the
            caller's clause path; nothing of this row is recorded. *)
@@ -3397,8 +3419,8 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
         None
     | Pb_analysis.Learned_row t
       when sole
-           && Learned.propagate_max_terms > 0
-           && List.length (Learned.terms t.Pb_analysis.row) > Learned.propagate_max_terms
+           && !Learned.propagate_max_terms > 0
+           && List.length (Learned.terms t.Pb_analysis.row) > !Learned.propagate_max_terms
       ->
         (* D-0352: under BAGUETTE_PB_ONLY a row longer than BAGUETTE_PB_PROPAGATE_MAX, which
            would get no instance, is not stated: the conflict learns its 1UIP clause, the
@@ -3476,8 +3498,8 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
           match register_clause with
           | Some reg
             when sole
-                 && (Pb_analysis.clause_form = Pb_analysis.Form_rowclause
-                    || Pb_analysis.clause_form = Pb_analysis.Form_walkrow)
+                 && (!Pb_analysis.clause_form = Pb_analysis.Form_rowclause
+                    || !Pb_analysis.clause_form = Pb_analysis.Form_walkrow)
                  && not (Pb_analysis.more_than_a_clause t.Pb_analysis.row) ->
               (* D-0341, BAGUETTE_PB_CLAUSE=rowclause: the row is a clause, so its
                  instance is the learned clause's (two watched literals over the clause
@@ -4200,7 +4222,7 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) ?precomputed engine sto
            knob says -- an asserting backjump with no consumer re-takes the decision and
            re-derives the conflict ([Learn]'s header, the loop argument). *)
         if cfg.propagate_learned || cfg.cdcl then
-          if cfg.pb_only && Pb_analysis.clause_form = Pb_analysis.Form_uiprow then
+          if cfg.pb_only && !Pb_analysis.clause_form = Pb_analysis.Form_uiprow then
             (* D-0341's measurement arm BAGUETTE_PB_CLAUSE=uiprow: the same clause, its
                instance a PB row. *)
             ignore
@@ -5732,7 +5754,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
        analysis would resolve clauses only, and the conflict is learned as the loop learns
        it, without the analysis ([clause_case]). Otherwise the walk is kept for the clause
        a clause row gives way to. A conflict whose own row is richer is not walked. *)
-    let loop_form = Pb_analysis.clause_form = Pb_analysis.Form_loop in
+    let loop_form = !Pb_analysis.clause_form = Pb_analysis.Form_loop in
     let walk, clause_case =
       if cfg.pb_only && cfg.learn && cfg.pb && loop_form && not pb_beside then (
         (* D-0361, BAGUETTE_PB_CLAUSE=loop: the whole walk on every conflict; a richer
@@ -5769,8 +5791,8 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
             (Some l, true))
       else if
         cfg.pb_only && cfg.learn && cfg.pb
-        && (Pb_analysis.clause_form = Pb_analysis.Form_walk
-           || Pb_analysis.clause_form = Pb_analysis.Form_walkrow)
+        && (!Pb_analysis.clause_form = Pb_analysis.Form_walk
+           || !Pb_analysis.clause_form = Pb_analysis.Form_walkrow)
         && instance_clausal engine store stats c.Store.c_prop ~at:(-1) ~pivot:None
       then (
         (* The walk stops at the first entry whose row is richer than a clause

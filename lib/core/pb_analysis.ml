@@ -958,11 +958,12 @@ let fallback_to_string = function
    the cycles. D-0197 section 6 (the record of the stack overflow on 32-million-term rows)
    asked for a row length cap. This CHANGES the search, so it is a switch, and D-0226 has
    the measurement and the option table. Read once, at start-up, like every BAGUETTE_*
-   switch of lib/core. *)
-let max_terms =
-  match Option.bind (Sys.getenv_opt "BAGUETTE_PB_MAX_TERMS") int_of_string_opt with
-  | Some n when n > 0 -> n
-  | _ -> 0
+   switch of lib/core. Under the free search with the CDCL loop an unset
+   BAGUETTE_PB_MAX_TERMS is 50 ([free_search_default], D-0367; the cap of D-0358, measured on
+   subsets in D-0358 and D-0364 and in the campaigns pbcamp2 and pbcamp3). A reference so that
+   bin/main.ml can set that default after its flags are read. *)
+let max_terms_env = Option.bind (Sys.getenv_opt "BAGUETTE_PB_MAX_TERMS") int_of_string_opt
+let max_terms = ref (match max_terms_env with Some n when n > 0 -> n | _ -> 0)
 
 (* THE SWITCHES OF D-0315, read once at start-up. The header's section "Where the
    analysis is not worth its cost" says what each does and what was measured.
@@ -2025,9 +2026,9 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
         Some at_of0
     in
     let rec loop row reader expl steps pivots antecedents rows lifts =
-      (if max_terms > 0 then
+      (if !max_terms > 0 then
          let n = List.length (Learned.terms row) in
-         if n > max_terms then raise (Give_up (Too_long n)));
+         if n > !max_terms then raise (Give_up (Too_long n)));
       (* The criterion's answer and the pivot. The fast read gives both in one pass; the
          generic one asks the criterion, and finds the pivot only if it goes on. The
          reader of the row is built when something needs every literal's level: the
@@ -2290,18 +2291,32 @@ type clause_form =
    over BAGUETTE_PB_PROPAGATE_MAX, an analysis given up (BAGUETTE_PB_MAX_TERMS) or a row
    without a jump learn that clause without a second walk; and a conflict whose row says
    more than a clause bumps that clause's variables in the activity heuristic, the set the
-   loop with clauses bumps for the same conflict (lib/core/search.ml [cdcl]). *)
+   loop with clauses bumps for the same conflict (lib/core/search.ml [cdcl]).
+   Under the free search with the CDCL loop an unset BAGUETTE_PB_CLAUSE is [rowclause]
+   ([free_search_default], D-0367). A reference so that bin/main.ml can set that default
+   after its flags are read. *)
+let clause_form_env = Sys.getenv_opt "BAGUETTE_PB_CLAUSE"
+
 let clause_form =
-  match Sys.getenv_opt "BAGUETTE_PB_CLAUSE" with
-  | None | Some ("" | "row") -> Form_row
-  | Some "uip" -> Form_uip
-  | Some "walk" -> Form_walk
-  | Some "walkrow" -> Form_walkrow
-  | Some "loop" -> Form_loop
-  | Some "uiprow" -> Form_uiprow
-  | Some "stronger" -> Form_stronger
-  | Some "rowclause" -> Form_rowclause
-  | Some v -> bad_switch "BAGUETTE_PB_CLAUSE" v
+  ref
+    (match clause_form_env with
+    | None | Some ("" | "row") -> Form_row
+    | Some "uip" -> Form_uip
+    | Some "walk" -> Form_walk
+    | Some "walkrow" -> Form_walkrow
+    | Some "loop" -> Form_loop
+    | Some "uiprow" -> Form_uiprow
+    | Some "stronger" -> Form_stronger
+    | Some "rowclause" -> Form_rowclause
+    | Some v -> bad_switch "BAGUETTE_PB_CLAUSE" v)
+
+(* D-0367: the free search's defaults of this module's two switches of `C'`, called once by
+   [Search.free_search_pb_defaults] before anything is compiled; an explicit setting wins. *)
+let free_search_default () =
+  if max_terms_env = None then max_terms := 50;
+  match clause_form_env with
+  | None | Some "" -> clause_form := Form_rowclause
+  | Some _ -> ()
 
 let uip_taken = ref 0
 let rows_as_clauses = ref 0
@@ -4324,9 +4339,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
     in
     (* [steps_rev]: what each step adds to the derivation, newest first. *)
     let rec loop w steps pivots steps_rev =
-      (if max_terms > 0 then
+      (if !max_terms > 0 then
          let n = wlen w in
-         if n > max_terms then raise (Give_up (Too_long n)));
+         if n > !max_terms then raise (Give_up (Too_long n)));
       let w, (best, sum, largest, glargest) =
         timed ph_criterion (fun () -> wscan w ~steps)
       in
