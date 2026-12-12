@@ -1226,7 +1226,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 05 h 30)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 06 h 43)
 
 Ce qui est fait.
 
@@ -1507,6 +1507,19 @@ Ce qui reste.
   le temps perdu là où les deux finissent, puis s'attaque aux deux instances qr72 (record D-0358). L'autre reprend
   l'étape suivante du plan, les raisons plus riches que des clauses (alldiff, gcc, cumulative, puis element), mesurées
   cette fois sous l'analyse PB actuelle et non plus sous celle du 5 décembre (record D-0359).
+- D'où vient le temps perdu par l'analyse PB là où les deux finissent (record D-0358, fusionné le 2026-12-12 vers
+  6 h 41). Il vient pour les trois quarts du prix d'un conflit, et surtout sur les runs courts (moins de 60 s
+  pour l'analyse par clauses). Sur 84 % à 91 % des conflits de qr72 et depot-placement, l'analyse PB faisait tout son
+  travail pour une contrainte que la limite de 50 termes refusait ensuite, puis apprenait la clause. Elle s'arrête
+  maintenant dès que sa contrainte dépasse 50 termes (un réglage qui existait déjà, `BAGUETTE_PB_MAX_TERMS=50`), et
+  elle ne reconstruit plus une raison qu'elle garde déjà (même résultat, même preuve, et la famille `is` trois fois plus
+  rapide). Avec ces deux changements, un conflit de l'analyse PB coûte moins cher qu'un conflit de l'analyse par
+  clauses sur l'échantillon de 40 instances, de 0,91 à 0,95 fois sans preuve et de 0,93 à 0,97 fois avec. Sur les 47
+  instances où elle perdait du temps, l'écart passe de 1,83 à 1,34. Sur qr72 u1, elle répond maintenant dans les quatre
+  exécutions et dans les deux modes, et sur qr72 def dans deux sur quatre sans preuve et une sur quatre avec. Ce n'est
+  pas encore assez pour une nouvelle campagne. Deux agents travaillent sur ce qui reste. Le premier rend moins cher le
+  comptage des contraintes apprises, qui pèse sur qr72 def (record D-0360). Le second cherche pourquoi l'analyse PB a
+  besoin de deux à quatre fois plus de conflits sur quelques instances comme costas 15, solbat et l2p (record D-0361).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

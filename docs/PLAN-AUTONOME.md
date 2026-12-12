@@ -292,6 +292,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   first time. Step F resumed under C: agent-richrows (D-0359) re-measures D-0332's alldiff and gcc rows and cumulative's
   under C, then element's row if rows pay. agent-pbqr (D-0358) decomposes pbcamp's time where both finish, then the qr72
   bags' counting.
+- 2026-12-12 06:43 D-0358 merged (e29d594e, gate 221 running): pbcamp's time where both finish is 78 % price, on short
+  runs and the is family; the analysis keeps rows it holds (byte-identical); C' = C + BAGUETTE_PB_MAX_TERMS=50, sample
+  price 0.91-0.95 of L's without proof, step-1 set 1.83 to 1.34, qr72 u1 4/4, def 2/4 and 1/4. agent-richrows told to
+  use C' if its runs had not started. agent-pbengine (D-0360) on the counting asks (qr72 def, amaze), agent-pbsearch
+  (D-0361) on the extra conflicts (costas 15, solbat, bacp, l2p, perfect_square; the bump set is a suspect after D-0354).
 
 ## Reserved numbers
 
