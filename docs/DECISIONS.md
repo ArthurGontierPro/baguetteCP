@@ -54255,3 +54255,77 @@ Nothing in the solver's defaults or switch values changes (BAGUETTE_ALLDIFF_ROW 
    so the rows' next measurement belongs to a candidate with a larger cap (D-0361 section 6 names caps of 100 or 200 once
    the counting asks are cheaper), measured with and without the rows together.
 4. global_cardinality's row was not measured again (D-0359 section 7 item 3 stands).
+
+## D-0369  [AUTONOME] M20-pernode-T5 continued: byte-identical speed-ups with proof outside D-0366's claim (its section 6 item 2): the writer's tag table, the name interning, retention's wrapper closures
+
+**Status**: DONE (agent-proofspeed, `wave210-proofspeed`, 2026-12-12). Of the three targets none paid as designed:
+the writer's tag table replaced by open addressing was slower in three forms, a name cache in front of the interning
+took instructions but no cycles, and dropping retention's advisor wrapper breaks a tested contract. One smaller change
+in the tag table pays and is kept: a fresh id goes in with `add`, not `replace`. On qr72 def with proof, paired against
+main: `L` 0.978 of the cycles a conflict, `C'` 1.00; on the 40-instance sample at b1 with proof `L` 0.988, `C'` 0.999.
+Byte-identical, every check green (section 3). Defaults unchanged.
+
+agent-proofspeed, 2026-12-12, branch `wave210-proofspeed` from main `c317c39d` (D-0366 merged). Main's binary `p0`, md5
+`b8691741` (D-0366's `fin`); this record's `pfin`, md5 `ce7bf668`, the release build of `b07f7c1c`. All measurements on
+fataepyc-06, 15:13 to 16:30, load 1 to 60 (gate 228 and agent-rows2's runs beside), by bench/tuning/speed/
+proofspeed_step.sh: proofspeed_pairs.sh (D-0366's paired method, each proof's md5 kept) under `L` and `C'` on qr72 def
+at 60 000 nodes, three or four rounds, the two runs of a round at the same time.
+
+### 1. The three targets, one at a time
+
+| change | where | `L` with proof, cycles (instructions) | `C'` with proof, cycles (instructions) | kept |
+|---|---|---|---|---|
+| the tag table by open addressing, identity hash, tombstones | writer.ml | 1.052 (1.045) | 1.028 (1.025) | no |
+| the same, backward-shift deletion | writer.ml | 1.107 (1.197) | 1.076 (1.117) | no |
+| the same, Fibonacci hash | writer.ml | 1.013 (0.990) | 1.010 (0.993) | no |
+| a 256-entry name cache in front of `Justify.intern` | justify.ml | 1.002 (0.987) | 1.011 (0.988) | no |
+| `retention.gate` hands the engine the inner advisor | retention.ml | 1.050 (without proof 0.978) | 1.021 (without proof 0.990) | no |
+| a fresh id into the tag table with `add`, not `replace` | writer.ml | **0.978** (0.994) | 1.00 (0.996) | **yes** |
+
+Every variant gave the same proof md5 and stdout as main under both arms. Why each was dropped:
+
+1. **The tag table.** The `Itbl` it would replace is a chained table whose hash of an id is the id itself, so
+   consecutive ids land in consecutive buckets and a lookup touches lines the last lookups touched. Open addressing with
+   that hash and linear probing piles the consecutive live ids into one probe run (with tombstones, frequent rebuilds;
+   with backward shift, long shifts at each deletion), and a mixing hash breaks the runs but scatters every access. None
+   beats the chains on cycles. What the profile charged to the table was mostly [Hashtbl.replace]'s walk of the bucket
+   for an id that cannot be in it (the next id), which the kept change removes.
+2. **The name cache** answers from a direct-mapped array (a name and its id, the physical name compared first), and takes
+   1.2 % to 1.3 % of the instructions off, but the cycles do not move: the interning's cost was the first touch of the
+   name's line, which the cache's own line replaces.
+3. **The advisor wrapper.** A gated learned constraint is switched off only when `reduce` also removes it from the
+   engine, so in a search no engine ever asks a switched-off advisor and the wrapper's test answers nothing; but the
+   module's contract (its header: "once [reduce] turns it off, ... [advise] is [false]") holds for an instance no engine
+   holds as well, and test_retention.ml pins it ("(d) gate: a detached instance declines every wake"), which failed. A
+   test is not weakened to pass, so the change is dropped; its measurement was within noise anyway.
+
+### 2. What is kept (`b07f7c1c`)
+
+`Writer.fresh_lazy` puts the new id into `tags` (and, under the audit, into `live`) with `Itbl.add`: the id is
+`next_id`, which only grows, so it is in neither table, and `add` puts it at the head of its bucket exactly where
+`replace` puts an absent key, without first walking the bucket for it. Under BAGUETTE_DEBUG the absence is checked.
+The answers of every later lookup are those of before, so the proof is the same.
+
+### 3. The evidence (`pfin` against `p0`)
+
+- qr72 def at 60 000 nodes, paired (/scratch/arthur/proofspeed/st4, st4N): with proof `L` 0.978 (0.976 to 0.980, four
+  rounds; 2.63 -> 2.57 M cycles a conflict), `C'` 1.00 (0.993 to 1.001 in three rounds, one 1.113; 3.49 -> 3.50);
+  without proof the changed code does not run (the null writer returns before the tables), see section 4.
+- The 40-instance sample at b1 with proof, ABBA pairs, `L` and `C'` (/scratch/arthur/proofspeed/smpP,
+  proofspeed_sample.py): `L` 0.988 of the cycles (instructions 0.996), `C'` 0.999 (0.996), 39 instances, all with the
+  same conflicts and one proof md5 a pair, 320 proofs VERIFIED.
+- D-0360's 52-instance set, `L`, `P`, `C'`, `C''`, both modes, the kidney instance under two names (/scratch/arthur/
+  proofspeed/idP, main's side D-0366's `fin` runs): 208 of 208 without proof, 204 of 208 with proof plus the four
+  2025_is_BnMUR3YMRk proofs equal by md5 (their checks reach the 3 600 s timeout on main too); 408 VERIFIED, 0 rejected.
+- The diff lane on `pfin`'s dev build (md5 `47fce395`): 393 of 393, and 377 of 377 under `--debug`.
+- `(ulimit -v 4000000; dune runtest --root . --force)`: exit 0, 7 518 `ok`, 0 FAIL, peak RSS 174 MB.
+- BAGUETTE_DEBUG=1 on real searches (D-0366's 164 runs, `C'` and `C''`, both modes, /scratch/arthur/proofspeed/dbgP):
+  164 ended normally, no check failed (the fresh-id check among them), 82 of 82 proofs VERIFIED.
+- Pre-existing, not of this record: test_retention.exe under BAGUETTE_DEBUG=1 fails three D-0226 checks on main as
+  here; the plain suite passes.
+
+### 4. Without proof
+
+The kept change runs only with a proof (the null writer returns before the tables). Paired on qr72 def without proof
+(/scratch/arthur/proofspeed/st4N, three rounds): the same instructions to the unit (`L` 3.356, `C'` 4.808 M a
+conflict), cycles 1.013 and 1.005, the noise of identical code.
