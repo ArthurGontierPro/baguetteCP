@@ -325,6 +325,9 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   (orchestrator): byte-identical speed-ups of C' a conflict on qr72 (D-0366, agent-qrspeed, resumed agent-qr72), then a
   NEW full seeded campaign on that binary (D-0367, the same rule word for word); a re-measurement of qr72 alone does not
   stand in for it, because a faster binary moves every instance near the limit. Rows (alldiff tight, element) after.
+- 2026-12-12 13:40 agent-rows2 (D-0368) launched beside it on fataepyc-04 and -07: the rows measured on C' instead of C
+  (all_different tight, cumulative's row off, element's row ported behind its switch), D-0359's rule with C' for C, so
+  that D-0367's candidate set (C' alone, or C' and C' plus rows) is chosen from numbers taken on C'.
 
 ## Reserved numbers
 
