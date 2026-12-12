@@ -53351,3 +53351,246 @@ without proof, are outside), 300 s, both modes, fataepyc-07 and fataepyc-04 idle
 figures beside are its own (binary `cc88d20f`, fataepyc-06 with other sessions' runs beside and fataepyc-07), and section
 3 shows that its raw times differ from this measurement's by 7 to 10 % a run for the same instructions, so only ratios
 inside one campaign compare.
+
+## D-0363  [AUTONOME] M19-config-T24 continued: where qr72 def's time goes under `C'` with proof (search, proof writing, checker), then the lever the numbers name
+
+**Status**: DONE (agent-qr72, `wave205-qr72`, 2026-12-12). With proof, qr72 def's time under `C'` was not the proof:
+the proof costs `C'` what it costs `L` (the same lines, instructions and cycles of its own a conflict, 0.77 M cycles),
+and the counting asks were three quarters of `C'`'s excess over `L` (section 1). Built, byte-identical and
+unconditional (section 3): a counting row's cell of one term keeps its cut and count in its key, and the engine declines
+such a cell's ask from a dense table by slot, without the row's closure or record, exactly when the row would.
+qr72 def at a fixed budget: cycles a conflict 0.823 of main's without proof, 0.886 with. qr72 def with proof under `C'`
+answers in 4 of 4 seeds in 300 s, main's binary 2 of 4 at the same time (section 4); the 40-instance sample's price is
+unchanged (section 5). No campaign launched, no default changed: the orchestrator decides with agent-pbwhere's D-0364.
+
+agent-qr72, 2026-12-12, branch `wave205-qr72` from main `7e3ed407` (the claim commit; the solver sources are main's
+after D-0360 and D-0362). `C'` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50; `Ck` the same
+with BAGUETTE_PB_WAKE=keyed and neither the open test nor the hybrid (the group watch); `Cnh` `C'` without the hybrid;
+`L` the default.
+
+### 1. Where the time goes, with proof (binary `q0` md5 `d13b3303`, the release build of `7e3ed407`)
+
+**Where measured.** fataepyc-06, 2026-12-12 08:43 to 09:10, load 20 to 35 (agent-pbwhere's and the gate's runs beside),
+H_qr72_bag_def at BAGUETTE_NODE_LIMIT=60000 (D-0360 section 1's budget: 43 979 conflicts under `C'`, `Cnh`; 43 789
+under `L`; 45 114 under `Ck`), seeds unset, with and without proof. Counters: bench/tuning/cdcl/qr72_cnt.sh (perf stat
+instructions and cycles, the eight runs at once, each proof's lines by kind and the checker on it),
+/scratch/arthur/qr72/cnt0. Profiles: bench/tuning/cdcl/qr72_prof.sh, `perf record -e cycles:u -F 299 --call-graph
+dwarf`, one at a time, split by qr72_split.py into parts (each sample to the first part with a frame in its stack, in
+the order proof, gc, analysis, counting, learned runs, propagation, other), /scratch/arthur/qr72/prof0. Every proof was
+VERIFIED by veripb 3.0.2 (NO CONCLUSION at the budget).
+
+**Counters a conflict** (M instructions, M cycles; perf stat, the eight runs at the same time):
+
+| arm | instr N | instr P | proof's instr (P - N) | cycles N | cycles P | wall N / P (s) |
+|---|---|---|---|---|---|---|
+| `L` | 3.484 | 5.368 | 1.885 | 1.98 | 2.91 | 38.6 / 57.2 |
+| `C'` | 5.552 | 7.453 | 1.901 | 3.46 | 5.01 | 69.0 / 99.8 |
+| `Cnh` | 5.648 | 7.546 | 1.898 | 3.62 | 4.85 | 72.0 / 96.5 |
+| `Ck` | 12.723 | 14.623 | 1.900 | 6.23 | 7.39 | 125.3 / 149.6 |
+
+`Cnh` gives `C'`'s proof byte for byte (md5 `c214bf8e`) and stdout: on this instance the hybrid moves no run that
+prunes, it only turns 21 % of the asks into none (2 362 asks a conflict without it, 1 870 with). The group watch (`Ck`)
+costs 2.3 times the counting's instructions here: the counting is the right wake on qr72, and its cost is the target.
+
+**The proof** (lines and bytes a conflict, by kind; the checker's time on the whole proof):
+
+| arm | rup | pol | ia | del | `%` level marks | bytes | literals a rup | checker |
+|---|---|---|---|---|---|---|---|---|
+| `L` | 182.0 | 0 | 0 | 1.97 | 5.9 | 20 050 | 3.4 | 41.4 s (0.94 ms a conflict) |
+| `C'` | 172.7 | 0.16 | 0.16 | 2.15 | 5.9 | 21 219 | 3.8 | 49.9 s (1.13 ms a conflict) |
+| `Ck` | 165.0 | 0.14 | 0.14 | 2.12 | 5.9 | 20 952 | 4.0 | 49.0 s |
+
+The same number of lines a conflict and 6 % more bytes: the trace lines of the trail's entries dominate both (a learned
+PB row's `pol` and `ia` are 0.3 lines a conflict, 340 bytes); the proof's instructions are the same 1.9 M a conflict in
+every arm. The checker takes 20 % more on `C'`'s proof, but it runs after the solver: it is not in the 300 s.
+
+**The profile, M cycles a conflict, with proof** (`C'` the mean of two profiles, 204.7 and 211.1 G cycles; `L` 126.6 G):
+
+| part | `L` | `C'` | `C'` - `L` |
+|---|---|---|---|
+| proof writing (Trace's lines at a conflict 12 %, the claim index's hashing, the deletions) | 0.76 | 0.77 | 0.01 |
+| conflict analysis (1UIP, minimisation, the PB analysis) | 0.33 | 0.35 | 0.02 |
+| counting asks and their undo | 0 | 1.38 | 1.38 |
+| runs of learned instances (clauses and PB rows) | 0.40 | 0.59 | 0.19 |
+| the rest of propagation (walk, seed, model rows) | 1.10 | 1.21 | 0.11 |
+| GC and the rest | 0.31 | 0.40 | 0.09 |
+| total | 2.89 | 4.71 | 1.81 |
+
+Without proof the counting is the same 1.22 M cycles a conflict (35.8 % of `C'`'s 3.42 M; `L` 1.90 M). So with proof,
+on qr72 def, **the proof costs `C'` what it costs `L`** (the same lines, instructions and cycles of its own; the search
+around it is 10 to 15 % slower with it, the cache it takes, in both arms), the analysis costs the same, and **the
+counting asks are three quarters of the excess** (1.38 of 1.81 M cycles a conflict). Inside the counting, without
+proof, in % of `C'`'s cycles: [count_cell] 10.7 (the loads of the cell's line of [cc], of its positions for the
+difference of cumulated coefficients, of the keys), the engine's keyed walk 5.2, [count_open_bound] 4.6 (+ 0.9 in
+[cfirst_above]), the undo [gl_undo] 3.3, the closure ([Pb.fun] and caml_apply3) 4.4, [count_fail] 1.7.
+
+### 2. The lever [AUTONOME]
+
+**Decision.** The lever is the counting ask, and in two byte-identical steps, each measured before the next:
+
+(a) Inside pb.ml: a step that falsifies every counted term of a cell side (a Boolean cell's step always: one term) takes
+its difference from the count it replaces, which is that whole prefix's coefficients by the invariant [count_ok]
+checks (a count is the cumulated coefficients from the side's first position to its cut), instead of reading the
+positions; and an undo record carries the key it replaces, so the undo puts it back without reading the positions
+either. The same counts, keys, records and answers.
+
+(b) The engine answering an ask itself (D-0360 section 6 (i)) where (a) applies and the answer is a decline: the row's
+test numbers in a dense table, the coefficient of a one-term side beside the engine's entry, no closure call and no
+row record on that path; the same state written, so the same answers.
+
+Options considered: the proof (rejected by the numbers above: it costs `C'` what it costs `L`); the hybrid's hysteresis
+(no effect here, `Cnh` is `C'`'s proof byte for byte); a counting scheme that keeps no per-cell count for Boolean cells
+(RoundingSat's: the largest saving, but its answers differ inside a walk, where a count may sit above the truth for a
+moment, so it would change the search and need a switch; kept for after (a) and (b)). Revert: the commits of this
+record on `wave205-qr72`.
+
+### 3. What was built (`4f4fff3b`, `12b07b77`, `038229d2`), and why it is unconditional [AUTONOME]
+
+**The unit cells** (`4f4fff3b`). A counting row's cell with exactly one term (every cell of a row over Boolean
+variables, so every cell on the qr72 bags) has a cut of two values and a count of two values, the coefficient or 0, and
+its key already says which (the term's threshold while counted, `never_p` / `never_n` after). Such a cell keeps its cut
+and count in its key, not in `cc` (`Pb.cu`, the coefficient by cell; `count_pos` / `count_neg` read the key): a step
+writes the key, the slack and an undo record and reads nothing of `cc`; `count_max` and `count_open_bound` read three
+dense arrays (`cu`, the keys, the index's variables) instead of a 64-byte line per cell. Beside it, a step that empties
+a run of several terms takes the count it replaces (the run's whole coefficients, by the invariant `count_ok` checks),
+without the positions, and an undo record carries the key it replaces (six ints a record).
+
+**The counting table and the unit ask** (`12b07b77`, `038229d2`; D-0360 section 6 (i), the engine answering the decline
+itself). Every counting row's slack, `cmx`, epoch, ELIG (its undo generation while it counts and is not stale, `-1`
+otherwise) and degree are in one dense table by SLOT (`Pb.ctab`), a slot taken at the row's first count and given back
+when the engine removes the row (`Propagator.watch_cells`' new `wc_remove`). The engine keeps a unit cell's coefficient
+beside its slot entry (`Engine.kd_coef`, from `wc_unit`) and, on an ask of that entry, first calls
+`Propagator.unit_decline` with the row's slot and the key array of the entry's side: it declines from the table exactly
+when `count_fail` would have counted the cell and declined without turning the row to a watch (the row counts, is not
+stale and is of this generation; the key fails; the lowered slack is at least `cmx`, where `count_test` answers no in
+both its forms; the hybrid does not find the row far), writing what `count_fail` writes (a UNIT record of ints alone,
+the slot for the row, the slack, the key, the ask counted); otherwise it writes nothing and the engine asks `wc_fail`
+as before. An epoch is a number no other epoch of any row has had (`Pb.cepoch`), so a record of a removed row is never
+applied to the next row of its slot; the table holds no row, so D-0360's LIFETIME stands (`test_count_lifetime`
+passes), and a unit record's undo reaches the slot's key arrays through `Pb.ckeys`, not through a pointer in the record
+(a store a record, a write barrier each: `038229d2` took 1.8 % of the instructions off `12b07b77`).
+
+**Why unconditional.** Every answer, count, key and record is the one D-0360's layout gives (the differential test
+below, and the identity), so the search and the proof are the same; I-P7 holds for the table's declines by the argument
+of pb.ml's "COUNTING PROPAGATION" (each is a decline `count_fail` would have made). The rule is stated in pb.ml's header
+("THE UNIT CELLS AND THE UNIT ASK", "THE COUNTING TABLE", "THE UNIT ASK"), engine.ml's "THE KEYED WATCH SET" and
+propagator.ml's `unit_decline`; INVARIANTS I-P7 has the note. One counter differs: BAGUETTE_PB_WAKE_DIAG's `undone`
+(82 181 957 against 82 164 476 on qr72 def): the undo no longer writes into removed rows, whose records it skips.
+
+**Tests** (test/unit/test_pb.ml). The random counting draws now ask as the engine does (`engine_ask`: the unit ask,
+then `wc_fail`), and the table declines 1 500 to 1 840 asks a draw. `test_unit_ask` replays the draws of the plain, open
+and hybrid tests with and without the unit ask and requires the same trace of answers, slacks, `cmx` and keys at every
+ask and run: dropping the `cmx` comparison from `unit_decline` fails it (and I-P7 in six checks), dropping the hybrid's
+test fails its hybrid draw only (a sound decline, but not `wc_fail`'s), and forgetting ELIG at a stale mark fails the
+hybrid draw. `test_unit_slot_reuse`: row A's ask at depth is declined from the table, the engine removes A, row B takes
+its slot, the backtrack pops A's record: B's numbers must not move; an undo that skips the epoch test fails it.
+
+**Pre-existing, not of this record.** `test_pb.exe` under BAGUETTE_DEBUG=1 stops at D-0338's check "(a)'s stored
+amounts are its requirements'" in `test_group_watch_random` and in the hybrid counting draw, on main's `7e3ed407` as on
+this branch (checked on the unmodified sources). With those two draws skipped the rest passes under BAGUETTE_DEBUG=1,
+the unit-record and undo-key checks of this record included. Left for whoever holds the group watch (cross-session note).
+
+**Evidence** (fataepyc-06, 2026-12-12 09:10 to 10:00, load 20 to 85):
+
+- `dune runtest --root . --force`: exit 0, 7 518 `ok`, peak RSS 174 MB (`/usr/bin/time -v`), on `12b07b77` and again on
+  `038229d2`.
+- The diff lane from the worktree, `--tier all -j 16`, default cap: 393 of 393 equal the reference, and under `--debug`
+  377 of 377, on the dev build of `12b07b77` (md5 `7a52f5eb`) and again on the dev build of `038229d2` (md5 `6b46af0a`).
+- The free model lane (scripts/free_model_tests.sh) under `C'` with BAGUETTE_DEBUG=1: 318 passed, 0 failed, on
+  `12b07b77` and on `038229d2` (the test models are small: few of them count, so the debug runs on the sample, section
+  5, are the evidence that reaches the table).
+- Byte identity on D-0360's 52-instance set at its budgets, arms `L`, `P`, `C'`, `C''`, both modes
+  (pbcount_runner_v.sh, pbqr_ident.py, /scratch/arthur/qr72/id2): `q0` against `q2` (the unit cells, md5 `84d6d2e7`)
+  204 of 204 pairs without proof and 204 of 204 with (stdout, stats without times, exit, proof md5), 398 proofs
+  VERIFIED, 0 rejected; `q0` against `q5` (the final code): section 6 item 4.
+
+**qr72 def at 60 000 nodes under `C'`, `q0` against `q5` (the release build of `038229d2`, md5 `444c5f0d`), three runs
+of each without proof and one with, all at the same time** (load about 70, /scratch/arthur/qr72/tri05): proof md5
+`c214bf8e` on both, stdout and stats the same; M instructions a conflict 5.554 -> 4.988 (0.898) without proof and
+7.453 -> 6.890 (0.924) with; M cycles a conflict 4.20 (4.09 to 4.27) -> 3.46 (3.32 to 3.55), 0.823, without proof, and
+5.28 -> 4.68 (0.886) with; the checker 52.5 s on both proofs. Of the 82.2 M counting asks, 72.2 M (88 %) are declined
+by the table; the other 10 M (the yes answers, the stale rows, the hybrid's watched rows) go to `wc_fail`. Step by
+step, each pair at the same time: the unit cells `q0` -> `q2` cycles 0.914 (N) / 0.917 (P); the unit ask `q2` -> `q3`
+0.896 / 0.882; the int-only records `q4` -> `q5` instructions 0.982.
+
+### 4. The qr72 bags, 300 s, four seeds, both modes (fataepyc-06, 2026-12-12 09:50 to 10:00, load 45 to 85)
+
+bench/tuning/cdcl/pbqr_runner.sh, /scratch/arthur/qr72/bags, read by qr72_bags.py; seeds unset, 1, 2, 3
+(BAGUETTE_SEED); with proof the four arms side by side from 09:50, without proof from 09:56 (the two waves overlap by
+five minutes; the 92-run rule did not allow both at once); `L` and `C''` on `q5`, `C'` on main's `q0` and on `q5`; time
+to the answer in s, `-` none in 300 s; every answer with proof VERIFIED by veripb 3.0.2 (29 of 29, none rejected).
+
+| bag | mode | `L` (`q5`) | `C'` (`q0`, main) | `C'` (`q5`) | `C''` (`q5`) |
+|---|---|---|---|---|---|
+| def | with proof | 140, 155, 174, 161 (4 of 4) | 248, -, -, 256 (2 of 4) | **205, 266, 277, 219 (4 of 4)** | 266, 264, -, 256 (3 of 4) |
+| def | without proof | 104, 110, 119, 123 (4 of 4) | 197, 259, 254, 170 (4 of 4) | 171, 202, 201, 144 (4 of 4) | 208, 194, 261, 185 (4 of 4) |
+| u1 | with proof | 138, 140, 143, 162 (4 of 4) | 249, 263, 270, 217 (4 of 4) | 215, 199, 242, 190 (4 of 4) | 187, 197, 187, 205 (4 of 4) |
+| u1 | without proof | 92, 104, 102, 115 (4 of 4) | 187, 196, 205, 168 (4 of 4) | 148, 160, 171, 154 (4 of 4) | 148, 166, 147, 148 (4 of 4) |
+
+**qr72 def with proof reaches 4 of 4 under `C'` with this record's binary**, where main's binary at the same time
+answers 2 of 4 (as in D-0360 section 4). The margin is thin: seeds 1 and 2 needed 90 805 and 101 972 conflicts and
+answered at 266 and 277 s; main's binary had made 88 450 and 94 627 conflicts at 300 s. `C'` on `q5` answers sooner than
+on `q0` in every pair where both answer (time ratio 0.76 to 0.92, median 0.84), its conflicts a second 1.17 to 1.22
+times `q0`'s on the four bag-mode cells; it stays at 0.63 to 0.65 of `L`'s rate. `C''` (D-0361) is 3 of 4 on def with
+proof. The checker took 99 to 139 s on `C'`'s def proofs and 84 to 96 s on `L`'s, after the solver, outside the 300 s.
+These are one draw a seed at load 45 to 85: the campaign condition (both bags in at least 3 of 4 seeds in both modes)
+holds for `C'` here, by one seed on def with proof; the orchestrator decides a campaign with agent-pbwhere's measurement.
+
+### 5. The 40-instance sample at b1 and b3, both modes (fataepyc-06, 2026-12-12 10:00 to 10:25, load 45 to 80)
+
+D-0350's sample (`/scratch/arthur/pbcost5/sample.lst`) at D-0353's budgets times 1 and 3, `L` on `q5`, `C'` on `q0` (main)
+and on `q5`, bench/tuning/cdcl/pbcount_jobs.sh and pbcount_runner_v.sh, 40 runs at a time, read by qr72_price.py
+(/scratch/arthur/qr72/smp): the geometric mean over the instances with 50 conflicts or more of the instructions a
+conflict over `L`'s.
+
+| budget | mode | `C'` / `L`, main | `C'` / `L`, `q5` | `q5` / main, instructions | `q5` / main, cycles |
+|---|---|---|---|---|---|
+| b1 | without proof | 0.904 | 0.905 | 1.001 | 1.031 (concurrent) / 1.006 (paired) |
+| b3 | without proof | 0.937 | 0.937 | 1.000 | 1.016 |
+| b1 | with proof | 0.928 | 0.928 | 1.000 | 0.997 |
+| b3 | with proof | 0.966 | 0.966 | 1.000 | 1.009 |
+
+Every pair of `q0` and `q5` made the same number of conflicts (the same search, 39 or 40 pairs a cell). The sample's price
+does not move: its instances have few unit cells, or few counting asks, and D-0360's numbers stand (0.905 / 0.938 /
+0.928 / 0.969 there). The cycles of runs made 40 at a time are noisy, so the b1 cell was measured again in pairs
+(/scratch/arthur/qr72/smpc2: each instance `q0`, `q5`, `q5`, `q0`, 16 at a time): `q5` / `q0` cycles 1.006, 1.006 on
+the first pair and 1.005 on the second, instructions 1.001. So about half a percent of cycles on instances without unit
+cells, the table's line read beside the row's on a general cell's ask, against 18 % taken off qr72 def. Outside the
+sample (same runs): qr72 def at b3 without proof 3.15 -> 2.83 M cycles a conflict, u1 2.77 -> 2.41, costas 16 and hrc
+the same within noise. Proofs: 132 of 132 VERIFIED at b1, 123 VERIFIED at b3 and 9 still in the checker at the time of
+writing (black-hole 16, ptv pax period 20 5a), none rejected.
+
+**BAGUETTE_DEBUG on real searches** (/scratch/arthur/qr72/dbg): the sample and the four instances beside it at a tenth
+of b1, `C'` and `C''` on `q5`, both modes, BAGUETTE_DEBUG=1 (every declined row run by the engine, `check_declined`; the
+undo's key checks; the keyed index checks): 166 runs ended normally, every proof VERIFIED (85 of 85 at the time of
+writing); whirlpool d12's four runs stop on the heap budget after 14 nodes (exit 5), and so does main's binary under the
+same switches (`q0`, /scratch/arthur/qr72/dbgw, the same counters): debug mode's cost on that instance, not this record.
+Routing GCM 0006 under `C''` ended normally in both modes; its `C'` runs and openshop tai20-6's four were stopped by
+this session after 55 minutes under debug (their pidfiles' group), no check having failed, their partial proofs
+deleted unchecked.
+
+### 6. Verdict, and what is left
+
+1. **With proof, qr72 def's time under `C'` is the search's, and in the search the counting asks'.** The proof writes the
+   same lines a conflict as `L`'s (173 `rup` against 182, 0.3 `pol` and `ia`, 21 KB against 20 KB), costs the same
+   1.9 M instructions and 0.77 M cycles a conflict, and the checker takes 20 % longer on it after the solver, outside the
+   limit. So the lever was not the learned rows' proof.
+2. **The counting ask of a Boolean cell no longer touches its row.** 88 % of qr72 def's asks are declined from the table
+   and the key array; cycles a conflict 0.823 of main's without proof and 0.886 with, byte-identical, and def with proof
+   at 4 of 4 seeds in 300 s where main's binary makes 2 of 4. The margin is one seed (266 and 277 s for seeds 1 and 2).
+3. **What is left on qr72 under `C'`** (the profile of `q4`, section 3's binary before the int-only records, without
+   proof, at load 70): the engine's keyed walk 8.8 % of the cycles (the key and the table line of each row asked), the
+   open bound 4.7 % (a pass over the cells when the slack falls below the bound kept), the undo 2.3 %, the learned rows'
+   runs 18 % (`falsified_at`, `status_at`, `quiet`): a run is the pass over the row, which `L`'s clauses pay too.
+   `C'` stays at 0.63 of `L`'s conflicts a second on the bags. A next lever would be the hybrid's churn on amaze (D-0360
+   section 6 item 4) or the open bound kept across the pops that do not reach it; neither is measured here.
+4. Pre-existing, found on the way and not of this record: `test_pb.exe` under BAGUETTE_DEBUG=1 stops at D-0338's check
+   in the group watch's random draws (main too); D-0360's identity list holds `2023_kidney-exchange_3_20_0.30_4` twice
+   (budgets 1 228 and 3 000) under one output name, so its two runs write one proof file at once: this record's
+   first identity pass showed a truncated proof there (the same bytes from `q0` and `q2`, a parse error in the checker,
+   not a judgement), and the instance run again under two names is 8 of 8 identical with 16 proofs VERIFIED
+   (/scratch/arthur/qr72/idk). Identity on the 52-instance set, `q0` against `q5`: 204 of 204 without proof, 203 of 204
+   with proof plus that instance's 8 of 8 (the four 2025_is_BnMUR3YMRk proofs compared by md5 while their checks still
+   ran, equal; the checker reaches its 3 600 s timeout on them, without a verdict, on main's binary as on this one),
+   399 VERIFIED, 0 rejected.

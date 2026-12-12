@@ -479,11 +479,18 @@ type t = {
           ask answered yes (its answer is whether the instance still wants the run, D-0346:
           a counting row may decline) and on each run made without an ask; [fail_yes] and
           [ignore] before its first run and for every other instance. *)
+  mutable kc_slot : int array;
+  mutable kc_remove : (unit -> unit) array;
+      (** id -> a counting row's slot in lib/core/prop/pb.ml's table ([-1]: none) and what
+          [remove] calls ([Propagator.watch_cells]' [wc_slot], [wc_remove], D-0363) *)
   mutable keyed : Bytes.t;
       (** id -> packed with [inst_watch_keys]: its slots sit in [kd_ids], not [dyn_ids],
           and [ks_pos] gives its positions there. Grown by [add] like [removed]. *)
   mutable kd_ids : int array array;
   mutable kd_cell : int array array;
+  mutable kd_coef : int array array;
+      (** at the same position as [kd_cell]: the coefficient of the cell when it is a counting
+          row's UNIT CELL on this slot's side, else 0 ("THE UNIT ASK", D-0363) *)
   mutable kd_len : int array;
       (** WATCH SLOT -> the KEYED instances that currently watch it (D-0342, "THE KEYED
           WATCH SET"): [kd_ids.(s).(0 .. kd_len.(s) - 1)], in no particular order, and at
@@ -793,6 +800,7 @@ let ensure_var t x =
     in
     t.kd_ids <- grow t.kd_ids;
     t.kd_cell <- grow t.kd_cell;
+    t.kd_coef <- grow t.kd_coef;
     let kl = Array.make (3 * m) 0 in
     Array.blit t.kd_len 0 kl 0 (min (Array.length t.kd_len) (3 * n));
     t.kd_len <- kl)
@@ -868,13 +876,24 @@ let dyn_remove t x i =
    goes is the closure call, the index lookup and the domain read per ask. I-P7 is the
    advisor's, unchanged: a declined ask is one the advisor declines.
 
+   THE UNIT ASK (D-0363). A failed key is then the instance's to answer ([wc_fail], which a
+   counting row answers with its counter, D-0346). For the entry of a counting row's UNIT
+   CELL (one term, [kd_coef] its coefficient, kept beside the entry when it is pushed) the
+   engine first offers the ask to [Propagator.unit_decline] with the row's slot ([kc_slot])
+   and the key array of the entry's side ([keyed_fail]): it declines from lib/core/prop/pb.ml's
+   dense table exactly the asks [wc_fail] would decline without turning the row to a watch,
+   writing the same counts, keys and undo record, and leaves every other ask to [wc_fail].
+   So every answer is [wc_fail]'s, and what goes is the closure call and the row's record on
+   most asks of a row over Booleans (qr72: 10 to 12 % of the cycles under the counting rows,
+   D-0363 section 3). [remove] gives the row's slot back ([kc_remove]).
+
    Under BAGUETTE_DEBUG every keyed answer of the walk and the seed is compared with the
    advisor's ([check_key]), every declined one is recorded for [check_declined] like an
    advisor's, the slots of the directions an entry does not ask are recorded as
    [record_unasked] records [dyn_ids]', and after each run [sync_keyed] checks the
    positions and, for every variable of the scope, that the cells answer as the advisor. *)
 
-let kd_push t x id cell =
+let kd_push t x id cell coef =
   ensure_var t (x / 3);
   let len = t.kd_len.(x) in
   let a = t.kd_ids.(x) in
@@ -886,9 +905,11 @@ let kd_push t x id cell =
       c
     in
     t.kd_ids.(x) <- grow a 0;
-    t.kd_cell.(x) <- grow t.kd_cell.(x) 0);
+    t.kd_cell.(x) <- grow t.kd_cell.(x) 0;
+    t.kd_coef.(x) <- grow t.kd_coef.(x) 0);
   t.kd_ids.(x).(len) <- id;
   t.kd_cell.(x).(len) <- cell;
+  t.kd_coef.(x).(len) <- coef;
   t.kd_len.(x) <- len + 1;
   len
 
@@ -901,6 +922,7 @@ let kd_remove t x i =
   a.(i) <- moved;
   let c = t.kd_cell.(x).(len - 1) in
   t.kd_cell.(x).(i) <- c;
+  t.kd_coef.(x).(i) <- t.kd_coef.(x).(len - 1);
   t.kd_len.(x) <- len - 1;
   if i < len - 1 then t.kc_pos.(moved).((2 * c) + if x mod 3 = 2 then 1 else 0) <- i
 
@@ -1148,6 +1170,14 @@ let check_key t store id v yes =
    seed marks a heap), so the wakes, hence the search and the proof, are the same.
    BAGUETTE_DEBUG checks, for every cell, the entries against the arrays, and for every
    variable of the scope, the keyed answer against the advisor. *)
+(* The coefficient a slot entry of cell [c] keeps ("THE UNIT ASK", D-0363): the unit cell's,
+   on the side ([1] the upper slot, [-1] the lower) whose sign it has, else 0. *)
+let unit_coef unit c side =
+  if Array.length unit = 0 then 0
+  else
+    let u = unit.(c) in
+    if (side > 0 && u > 0) || (side < 0 && u < 0) then u else 0
+
 let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watch array)
     (wk : unit -> Propagator.watch_cells) =
   let id = inst.Propagator.id in
@@ -1164,17 +1194,21 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
   t.ks_lo.(id) <- lo;
   t.kc_fail.(id) <- wc.Propagator.wc_fail;
   t.kc_full.(id) <- wc.Propagator.wc_full;
+  t.kc_slot.(id) <- wc.Propagator.wc_slot;
+  t.kc_remove.(id) <- wc.Propagator.wc_remove;
   let pos = t.kc_pos.(id) in
+  let unit = wc.Propagator.wc_unit in
   wc.Propagator.wc_take (fun c ->
       let x = Array.unsafe_get var c in
       let ph = (2 * c) + 1 and pl = 2 * c in
       if Array.unsafe_get hi c <> min_int then (
-        if pos.(ph) < 0 then pos.(ph) <- kd_push t ((3 * x) + 2) id c)
+        if pos.(ph) < 0 then pos.(ph) <- kd_push t ((3 * x) + 2) id c (unit_coef unit c 1))
       else if pos.(ph) >= 0 then (
         kd_remove t ((3 * x) + 2) pos.(ph);
         pos.(ph) <- -1);
       if Array.unsafe_get lo c <> max_int then (
-        if pos.(pl) < 0 then pos.(pl) <- kd_push t ((3 * x) + 1) id c)
+        if pos.(pl) < 0 then
+          pos.(pl) <- kd_push t ((3 * x) + 1) id c (unit_coef unit c (-1)))
       else if pos.(pl) >= 0 then (
         kd_remove t ((3 * x) + 1) pos.(pl);
         pos.(pl) <- -1));
@@ -1187,7 +1221,11 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
             want <> (p >= 0)
             || p >= 0
                && not
-                    (p < t.kd_len.(sl) && t.kd_ids.(sl).(p) = id && t.kd_cell.(sl).(p) = c)
+                    (p < t.kd_len.(sl)
+                    && t.kd_ids.(sl).(p) = id
+                    && t.kd_cell.(sl).(p) = c
+                    && t.kd_coef.(sl).(p)
+                       = unit_coef unit c (if sl mod 3 = 2 then 1 else -1))
           then
             raise
               (Bad_watch
@@ -1403,9 +1441,12 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       kc_var = Array.make (Array.length triggers) [||];
       kc_fail = Array.make (Array.length triggers) fail_yes;
       kc_full = Array.make (Array.length triggers) ignore;
+      kc_slot = Array.make (Array.length triggers) (-1);
+      kc_remove = Array.make (Array.length triggers) ignore;
       keyed = Flags.make (Array.length triggers);
       kd_ids = [||];
       kd_cell = [||];
+      kd_coef = [||];
       kd_len = [||];
       births = [];
       newborns = List.rev_map (fun (i : Propagator.instance) -> i.Propagator.id) instances;
@@ -1603,7 +1644,10 @@ let remove t id =
      t.kc_pos.(id) <- [||];
      t.kc_var.(id) <- [||];
      t.kc_fail.(id) <- fail_yes;
-     t.kc_full.(id) <- ignore)
+     t.kc_full.(id) <- ignore;
+     t.kc_remove.(id) ();
+     t.kc_slot.(id) <- -1;
+     t.kc_remove.(id) <- ignore)
    else Array.iteri (fun k s -> dyn_remove t s kp.(k)) ks;
    t.ks_slots.(id) <- [||];
    t.ks_pos.(id) <- [||];
@@ -1698,6 +1742,8 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.kc_var <- room t.kc_var id [||];
   t.kc_fail <- room t.kc_fail id fail_yes;
   t.kc_full <- room t.kc_full id ignore;
+  t.kc_slot <- room t.kc_slot id (-1);
+  t.kc_remove <- room t.kc_remove id ignore;
   t.keyed <- Flags.room t.keyed id;
   Flags.set t.keyed id (Option.is_some inst.Propagator.inst_watch_keys);
   t.dirty <- room t.dirty id false;
@@ -1990,6 +2036,22 @@ let[@inline] count_declined t id v =
   t.ctr.c_advised <- t.ctr.c_advised + 1;
   if Debug.enabled then t.declined <- (id, v) :: t.declined
 
+(* A keyed ask whose key failed, answered by the instance: whether it wants the run. An entry
+   of a counting row's unit cell (coefficient [coef] <> 0) is first offered to
+   [Propagator.unit_decline], which declines it from the row's dense numbers when its
+   [wc_fail] would (lib/core/prop/pb.ml, "THE UNIT ASK", D-0363), and otherwise does nothing;
+   every other ask, and a unit ask it does not decline, is [wc_fail]'s. *)
+let[@inline] keyed_fail t store id c coef (d : Domain.t) =
+  if
+    coef <> 0
+    && !Propagator.unit_decline store
+         (Array.unsafe_get t.kc_slot id)
+         c coef
+         (Array.unsafe_get (if coef > 0 then t.ks_hi else t.ks_lo) id)
+         d
+  then false
+  else (Array.unsafe_get t.kc_fail id) store c d
+
 (* [wants] for a KEYED instance (D-0342, "THE KEYED WATCH SET"): the same veto, mask and
    counters, the advisor's answer read off the entry's cell [c] over [v]'s domain [d]. *)
 let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c =
@@ -2078,12 +2140,13 @@ let watchers_of_new_entries ?self t store ~since =
         Array.blit !wake_scratch 0 b 0 !dn;
         wake_scratch := b);
       let dl = !wake_scratch in
-      let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) in
+      let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
       for j = 0 to nk - 1 do
         let id = Array.unsafe_get ids j in
         if keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
         then (
-          if (Array.unsafe_get t.kc_fail id) store (Array.unsafe_get cells j) d then (
+          if keyed_fail t store id (Array.unsafe_get cells j) (Array.unsafe_get coefs j) d
+          then (
             dl.(!dn) <- id;
             incr dn)
           else count_declined t id v;
@@ -2493,7 +2556,7 @@ let seed_dirty t store ~since ~epoch =
     let nk = t.kd_len.(sl) in
     if nk > 0 then
       let d = Store.get store v in
-      let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) in
+      let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
       for j = 0 to nk - 1 do
         let id = ids.(j) in
         if id >= 0 && id < n && wakes_id t id ~bound then (
@@ -2503,7 +2566,7 @@ let seed_dirty t store ~since ~epoch =
           else
             let yes = key_fails t d id cells.(j) in
             if Debug.enabled then check_key t store id v yes;
-            if yes && t.kc_fail.(id) store cells.(j) d then mark_dirty t id
+            if yes && keyed_fail t store id cells.(j) coefs.(j) d then mark_dirty t id
             else count_declined t id v;
             if !Propagator.keys_moved then key_moved t id)
       done

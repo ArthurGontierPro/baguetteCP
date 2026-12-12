@@ -95,6 +95,15 @@ Assertions guarded by `BAGUETTE_DEBUG=1` should check as many of these as is aff
   undone newest first, within its epoch, so the keys are those of the per-row logs.
   `test_count_shared` drives three rows over one store and fails without the marks.
 
+  **Since D-0363 the engine declines a unit cell's ask itself** (`Propagator.unit_decline`, a
+  counting row's cell of one term, its cut and count read off its key): from the counting table
+  by slot and the key array, exactly when the row's own ask would have declined without turning
+  the row to a watch, writing the same count, key and record, so each such decline is one the
+  argument above already covers. `test_pb.ml`'s `test_unit_ask` replays the random draws with
+  and without it and fails on any difference of answers, numbers or keys (a dropped `cmx` test
+  or a dropped hybrid test is caught), and `test_unit_slot_reuse` fails if a record of a removed
+  row reaches the next row of its slot.
+
 ## Proof
 
 - **I-X1** Every emitted rule is accepted by VeriPB. Non-negotiable; it is the product.
