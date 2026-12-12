@@ -3257,6 +3257,16 @@ let uip_clause_wins engine store ctx stats cfg (c : Store.conflict) (row : Learn
       | Pb_analysis.Vs_equal | Pb_analysis.Vs_row_stronger | Pb_analysis.Vs_unread ->
           false)
 
+(* D-0355: the instances whose PB row the analysis may keep on segments
+   (lib/core/pb_analysis.ml, "THE REASON ROWS KEPT ON SEGMENTS"): a row that does not
+   depend on the query, of an instance the retention does not evict (not a learned row). *)
+let pb_row_static engine id =
+  (not (Engine.row_per_query engine id))
+  &&
+  match Engine.name_of engine id with
+  | "learned_pb" | "learned_clause" | "learned_value_clause" -> false
+  | _ -> true
+
 (* PB conflict analysis and the learned row's registration. [~sole] is BAGUETTE_PB_ONLY's
    path (D-0328): the row is the conflict's only learned constraint, so its LBD is its own
    (the decision levels of its falsified literals, [t.levels]), it gets its runtime
@@ -3274,6 +3284,7 @@ let rec pb_analyse_and_record ?register_clause ~sole engine store ctx stats cfg
       (* A row with a bits term is instantiated through its atoms' bridges (D-0153). *)
       Pb_analysis.analyse ~stop:(inner_stop cfg) ~bits:(Pb_analysis.bits_of_ctx ctx)
         ~proof:(not (Writer.is_null ctx.Justify.writer))
+        ~row_static:(pb_row_static engine)
         ?entry_clause:
           (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause store ctx stats)
            else None)
