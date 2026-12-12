@@ -52833,5 +52833,5 @@ VERIFIED):
 | u1 | with proof | 137, 133, 152, 152 (4 of 4) | 257, 284, 267, 229 (4 of 4) | 239, 231, 277, 221 (4 of 4) |
 
 The node was lighter than during D-0358 section 5 (`C'` `e0` def without proof 4 of 4 here, 2 of 4 there), so only
-the columns side by side compare. `e3` answers sooner in 13 of the 16 runs, by 9 % on the median of those answered by
-both, and def with proof stays at 2 of 4: under `C'` the campaign condition fails.
+the columns side by side compare. `e3` answers sooner in 12 of the 14 runs both sides answer (median ratio of the times
+0.905), and def with proof stays at 2 of 4: under `C'` the campaign condition fails.
