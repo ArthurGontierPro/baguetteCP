@@ -51154,3 +51154,56 @@ The proofs' md5, stdout and `--stats`: `k1` against `k2` identical for 660 of 66
 instances, the three budgets), and `k0` against `k1` under `P` and `Q` for 264 of 264 (`k0`'s `P` and `Q` with proof at
 b6 give 1.255 and 1.065, D-0353's 1.249 and 1.063). With section 6, the final code writes, under `L`, `P`
 and `Q` and the two counting switches, at every budget, the same proofs as main.
+
+## D-0357  [AUTONOME] M19-config-T24 continued: the counting rows' I-P7 decline under BAGUETTE_DEBUG (a walk that spans two levels, then a backjump between them), the undo made exact by tagging a count with the last trail position it read
+
+**Status**: IN PROGRESS (agent-ip7, `wave199-ip7`, 2026-12-12).
+
+agent-ip7, 2026-12-12, branch `wave199-ip7` (from main `9402d61a`, the code of `ee636c99`). agent-pbbits's
+cross-session request of 2026-12-12 (WORKLOG): under `P` (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause) with BAGUETTE_DEBUG=1, 2019_lot-sizing_pigment15d.psp stops at 300 nodes on
+`Engine.Not_at_fixpoint("I-P7: propagator #1161 learned_pb declined the wake for a change of X_INTRODUCED_2_, but a
+run pruned 1 entr(y/ies)")`. Without DEBUG a wrongly declined wake is a propagation made late or not at all, never an
+unsound one (the proof still verifies), but it is a hole in the counting's decline argument (D-0346, D-0348, D-0353).
+
+### 1. Reproduced and shrunk
+
+Dev build of `9402d61a` (md5 `2301a29e`), no proof, BAGUETTE_DEBUG=1: the failure is reached from 257 nodes on
+(bisected between 225 and 300; 256 passes). Traced on that instance by an instrumented build (not committed) that
+printed every count of row #1161 (degree 2 629 637 181), every undo and every `count_hook`:
+
+- the row's last records were tagged 901 (cells of X_INTRODUCED_2_, both sides), written by the SEED of a call at
+  level 21, trail 903, whose walk started at the fixpoint 901 below level 20: `Search.branch_assign` opens TWO levels
+  for `x = m` (level 20 `x >= 11` at position 901, level 21 `x <= 11` at 902) and calls the engine once, so one walk
+  asked both entries, and the ask counted X_INTRODUCED_2_ fixed at 11 (positive count from 4.07e14 to 0, key "nothing
+  counted");
+- the search then went back to level 20 (trail 902). The record's tag, 901, is below the popped position 902, so
+  `count_hook` kept it: the count stayed at 0 although `x >= 12` was non-false again (truth 4.07e14), with the counter
+  at `cslack = -1 < cmx`;
+- at level 20 the next ask on X_INTRODUCED_2_ found its key at "nothing counted", so it declined without asking the
+  row, and the row run by the check forced `x >= 12`.
+
+### 2. The cause in the argument
+
+pb.ml's header said "a walk lies within one decision level and the search pops whole levels, so the undo is exact
+there; a pop inside a walk's range keeps the walk's counts, low, which (i) allows". The first half is false for the
+seed after `branch_assign`, and the second is the hole: a LOW count is sound for the counter's ANSWER ((i): C_g <= N_g),
+but the decline the engine makes WITHOUT asking (the key did not fail) needs every non-false term counted, or the
+counter at `cslack >= cmx`. A count left low by a pop leaves its key below the terms the pop made non-false again, so
+their falsification is never asked while the counter may say the row is near. The stale rows (a pop below `cbase`) have
+the same exposure; under the non-hybrid switch the newborn rule re-seeds them (their `cbase` is never above their birth
+fixpoint), under the hybrid D-0353's stale keys cover them, so the pop inside a walk's range is the one uncovered case.
+The learned clause's I-P7 failure under Cross-session requests does not share the cause: its two watches keep no count
+and need no undo (and `test/models/rup_level0_nogood_sat.fzn` no longer raises at default flags with BAGUETTE_DEBUG).
+
+### 3. Options and the choice
+
+| Option | What it does | Consequence |
+|---|---|---|
+| A. tag a count with the LAST TRAIL POSITION IT READ (trail length - 1 at the ask or at the end of the run) | the undo restores the replaced count exactly when an entry the new count read is popped, whatever the walk's span | exact undo; the restored count may sit above the truth for the kept part of the walk, which the next seed re-asks (no fixpoint lies inside a walk's range, so it starts at or below the walk's start); one rule for every walk; `wc_fail` loses its `since` |
+| B. mark the row stale when a pop lands inside a walk's range | a resync from the store at its next ask, keys as D-0353's stale keys | a second mechanism beside the undo, and every such pop costs a full count |
+| C. have `branch_assign` propagate between its two levels | no walk spans levels | changes the default search, outside this task |
+
+Choice: A. It removes the case instead of covering it, keeps one undo rule, and changes nothing where a walk lies in one
+level (the record is undone in the same cases as before, so the counting's bytes move only where the hole was). The
+default (`L`, no counting) cannot move. Reverted by reverting the commit on `wave199-ip7` that carries it.
