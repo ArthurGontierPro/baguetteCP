@@ -1059,6 +1059,27 @@ let v5z = Var.of_int 2
 let model5 a =
   a.(0) - (3 * a.(1)) <= 0 && a.(0) - a.(2) <= 0 && a.(0) + a.(1) + a.(2) <= 6
 
+(* D-0374: what a second ask of the memo materialises. The memoised walk itself reads no
+   deferred reason, so without BAGUETTE_DEBUG none. Under it, [Analysis.dependency_levels]
+   checks its answer against the walk over facts (its Debug.check "M7-T27 (a3)": [analyse]
+   with [decision_closure] and the holes folded), and that walk materialises every deferred
+   reason it reads, the same ones at every call: the count is then exactly that walk's,
+   measured here by running it (after the ask, so that the ask is the second one). *)
+let materialised_by_a_second_ask store all c =
+  let before = Counters.c.materialisations in
+  let levels = Analysis.dependency_levels store c ~scope_of:(vars_of_table all) in
+  let asked = Counters.c.materialisations - before in
+  let walk =
+    if not Baguette_core.Debug.enabled then 0
+    else
+      let before = Counters.c.materialisations in
+      ignore
+        (Analysis.analyse ~scope:Analysis.Everywhere ~holes:Analysis.Fold store c
+           ~scope_of:(vars_of_table all) ~criterion:Analysis.decision_closure);
+      Counters.c.materialisations - before
+  in
+  (levels, asked = walk)
+
 let build_scene5 () =
   let store = Store.create ~names:names5 ~domains:(Array.make 3 (Domain.make 0 4)) in
   let rw = linear_step ~id:0 store [ (1, v5x); (-3, v5w) ] 0 in
@@ -1125,10 +1146,9 @@ let test_memo_matches_the_walk_on_a_bound_split () =
         && Analysis.cite_level ct = 1
         && Analysis.cite_root ct && Analysis.cite_is_lower ct
     | _ -> false);
-  let before = Counters.c.materialisations in
+  let levels, none = materialised_by_a_second_ask store all c in
   check "(f) scene 5: asked again, the same answer and NO reason materialised"
-    (Analysis.dependency_levels store c ~scope_of:(vars_of_table all) = Ok [ 2 ]
-    && Counters.c.materialisations = before)
+    (levels = Ok [ 2 ] && none)
 
 (* Scene 6: scene 5, then backjump to level 1 and conflict again through e1. The rows run
    in the other order at the new level 2, so the conflict is Rz's cross conflict on
@@ -1165,10 +1185,8 @@ let test_memo_survives_a_backjump () =
       check "(f) scene 6: the memoised answer after the backjump is [2]" (memo = Ok [ 2 ]);
       check "(f) scene 6: w >= 1's memo was reused, not rebuilt"
         (match (e1.Store.cites, cites1) with Some a, Some b -> a == b | _ -> false);
-      let before = Counters.c.materialisations in
-      check "(f) scene 6: asked again, nothing is materialised"
-        (Analysis.dependency_levels store c' ~scope_of:(vars_of_table all) = Ok [ 2 ]
-        && Counters.c.materialisations = before));
+      let levels, none = materialised_by_a_second_ask store all c' in
+      check "(f) scene 6: asked again, nothing is materialised" (levels = Ok [ 2 ] && none));
   ()
 
 (* ===================================================================== *)
