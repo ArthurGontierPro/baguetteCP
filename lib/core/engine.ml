@@ -1148,6 +1148,17 @@ let[@inline] key_fails t (d : Domain.t) id c =
   d.Domain.hi < Array.unsafe_get (Array.unsafe_get t.ks_hi id) c
   || d.Domain.lo >= Array.unsafe_get (Array.unsafe_get t.ks_lo id) c
 
+(* [key_fails] for a slot entry that keeps a unit cell's coefficient [coef] (D-0366): a unit
+   cell has a term on one side only, and the other side's key is the empty one ([max_int] for
+   [lo] when the term is positive, [min_int] for [hi] when it is negative: [count_resync],
+   [mark_stale], [to_watch] and the choices write no other there), which no domain fails. So
+   only the term's side is read: one key line an ask instead of two for a negative term. The
+   answer is [key_fails]'s, which BAGUETTE_DEBUG checks against the advisor ([check_key]). *)
+let[@inline] key_fails_k t (d : Domain.t) id c coef =
+  if coef > 0 then d.Domain.hi < Array.unsafe_get (Array.unsafe_get t.ks_hi id) c
+  else if coef < 0 then d.Domain.lo >= Array.unsafe_get (Array.unsafe_get t.ks_lo id) c
+  else key_fails t d id c
+
 (* Under BAGUETTE_DEBUG: the keyed answer is the advisor's (the contract of
    [Propagator.inst_watch_keys]). *)
 let check_key t store id v yes =
@@ -2054,14 +2065,14 @@ let[@inline] keyed_fail t store id c coef (d : Domain.t) =
 
 (* [wants] for a KEYED instance (D-0342, "THE KEYED WATCH SET"): the same veto, mask and
    counters, the advisor's answer read off the entry's cell [c] over [v]'s domain [d]. *)
-let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c =
+let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c coef =
   if vetoed && id = self_id then (
     t.ctr.c_vetoed <- t.ctr.c_vetoed + 1;
     false)
   else if wakes_id t id ~bound then (
     incr wakes;
     t.ctr.c_wakes <- t.ctr.c_wakes + 1;
-    let yes = key_fails t d id c in
+    let yes = key_fails_k t d id c coef in
     if Debug.enabled then check_key t store id v yes;
     yes
     ||
@@ -2143,7 +2154,9 @@ let watchers_of_new_entries ?self t store ~since =
       let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
       for j = 0 to nk - 1 do
         let id = Array.unsafe_get ids j in
-        if keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
+        if
+          keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
+            (Array.unsafe_get coefs j)
         then (
           if keyed_fail t store id (Array.unsafe_get cells j) (Array.unsafe_get coefs j) d
           then (
@@ -2564,7 +2577,7 @@ let seed_dirty t store ~since ~epoch =
             t.kc_full.(id) ();
             mark_dirty t id)
           else
-            let yes = key_fails t d id cells.(j) in
+            let yes = key_fails_k t d id cells.(j) coefs.(j) in
             if Debug.enabled then check_key t store id v yes;
             if yes && keyed_fail t store id cells.(j) coefs.(j) d then mark_dirty t id
             else count_declined t id v;

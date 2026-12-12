@@ -2078,6 +2078,11 @@ type wstate = {
       (** COUNTING, THE UNIT CELLS (D-0363): per cell, the coefficient of its one term when it
           has exactly one ([+a] a positive term, [-a] a negative one), else 0. A unit cell's
           cut and count are not kept in [cc]: they are its key's (see "THE UNIT CELLS") *)
+  mutable cord : int array;
+      (** COUNTING (D-0366): the cells as pairs [cell, cap], [cap] the largest count the cell
+          can have (the larger side's coefficients), in decreasing [cap]: the order
+          [count_open_bound] visits them in, so that it stops at the first cell whose [cap]
+          the bound so far reaches *)
   mutable cslot : int;
       (** COUNTING (D-0363): the row's slot in the dense table [ctab] ("THE UNIT ASK"),
           which holds its slack (the sum of the counts minus the degree), [cmx] (at least
@@ -2265,6 +2270,7 @@ let watch_of row =
     cc = [||];
     ctb = 0;
     cu = [||];
+    cord = [||];
     cslot = -1;
     cbase = 0;
     cstale = false;
@@ -3603,6 +3609,30 @@ let unit_layout w =
       else if p1 = p0 && p2 = p1 + 1 then w.wcum.(p1) - w.wcum.(p2)
       else 0)
 
+(* [cord] for a counting row over the index [w] (D-0366): every cell with its CAP, the largest
+   count either of its sides can reach (the coefficients of that side's run), sorted by
+   decreasing cap (by cell on a tie, so that the order is a function of the row). *)
+let cap_order w =
+  let nv = Array.length w.wvar in
+  let c = w.wcum in
+  let cap j =
+    let p0 = w.wfirst.(2 * j)
+    and p1 = w.wfirst.((2 * j) + 1)
+    and p2 = w.wfirst.((2 * j) + 2) in
+    Int.max (c.(p1) - c.(p0)) (c.(p2) - c.(p1))
+  in
+  let cells = Array.init nv (fun j -> (cap j, j)) in
+  Array.sort
+    (fun (a, i) (b, j) -> if a <> b then Int.compare b a else Int.compare i j)
+    cells;
+  let o = Array.make (2 * nv) 0 in
+  Array.iteri
+    (fun k (a, j) ->
+      o.(2 * k) <- j;
+      o.((2 * k) + 1) <- a)
+    cells;
+  o
+
 (* [first_above] over [cc]'s positions: the first position of [a, b) whose threshold
    exceeds [c], [b] if none (the positions of a run are sorted by threshold). *)
 let cfirst_above cc tb a b c =
@@ -4025,8 +4055,17 @@ let cdiag_dump store ~live =
 (* THE OPEN TEST (the section above): the open bound taken again, every side's counted
    coefficients minus those of its counted terms true over the current domain, a side
    whose count does not exceed the bound so far passed without reading its domain; [cmx]
-   brought down to the largest count in the same pass. *)
-let count_open_bound s store =
+   brought down to the largest count in the same pass.
+
+   The cells are visited in decreasing CAP ([cord], D-0366), and the pass stops at the first
+   cell whose cap does not exceed the bound so far: every cell after it has a count, hence
+   an open part, at most its cap, so at most the bound, which is at most the largest count
+   met (an open part never exceeds its count). Both results are maxima, which do not depend
+   on the order, so [cob] and [cmx] are those of the whole pass, and so is every answer; the
+   domains read are fewer, and nothing else is written. *)
+(* The open bound and the largest count by the whole pass in index order, as before D-0366:
+   the debug check of [count_open_bound]'s early stop. *)
+let open_bound_full s store =
   let cc = s.cc and tb = s.ctb and cu = s.cu in
   let nv = tb / 8 in
   let b = ref 0 and mx = ref 0 in
@@ -4069,6 +4108,56 @@ let count_open_bound s store =
           in
           if o > !b then b := o)
   done;
+  (!mx, !b)
+
+let count_open_bound s store =
+  let cc = s.cc and tb = s.ctb and cu = s.cu and ord = s.cord in
+  let nv = tb / 8 in
+  let b = ref 0 and mx = ref 0 and k = ref 0 in
+  while !k < nv && Array.unsafe_get ord ((2 * !k) + 1) > !b do
+    let jj = Array.unsafe_get ord (2 * !k) in
+    incr k;
+    let u = Array.unsafe_get cu jj in
+    if u <> 0 then (
+      (* a unit cell (THE UNIT CELLS, D-0363): its key, its variable from the index; the
+         counted term is true iff [k <= lo] (positive) or [k > hi] (negative) *)
+      let k = Array.unsafe_get (if u > 0 then s.kp else s.kn) jj in
+      let n = ucount (if u > 0 then u else -u) k in
+      if n > !mx then mx := n;
+      if n > !b then
+        let d = Store.get store (Var.of_int (Array.unsafe_get s.wix.wvar jj)) in
+        if not (if u > 0 then k <= d.Domain.lo else k > d.Domain.hi) then b := n)
+    else
+      let l = 8 * jj in
+      let np = Array.unsafe_get cc (l + 1) and nn = Array.unsafe_get cc (l + 3) in
+      if np > !mx then mx := np;
+      if nn > !mx then mx := nn;
+      if np > !b || nn > !b then (
+        let d = Store.get store (Var.of_int (Array.unsafe_get cc (l + 7))) in
+        (if np > !b then
+           (* the counted positive terms [p0, q); true iff k <= lo *)
+           let p0 = Array.unsafe_get cc (l + 4) and q = Array.unsafe_get cc l in
+           let tq = cfirst_above cc tb p0 q d.Domain.lo in
+           let o =
+             np
+             - (Array.unsafe_get cc (tb + (2 * tq) + 1)
+               - Array.unsafe_get cc (tb + (2 * p0) + 1))
+           in
+           if o > !b then b := o);
+        if nn > !b then
+          (* the counted negative terms [r, p2); true iff k > hi *)
+          let r = Array.unsafe_get cc (l + 2) and p2 = Array.unsafe_get cc (l + 6) in
+          let tr = cfirst_above cc tb r p2 d.Domain.hi in
+          let o =
+            nn
+            - (Array.unsafe_get cc (tb + (2 * p2) + 1)
+              - Array.unsafe_get cc (tb + (2 * tr) + 1))
+          in
+          if o > !b then b := o)
+  done;
+  if Debug.enabled then
+    Debug.check "D-0366: the open bound's early stop is the whole pass's" (fun () ->
+        open_bound_full s store = (!mx, !b));
   set_cmx s !mx;
   s.cob <- !b;
   let len = Store.trail_length store in
@@ -4359,6 +4448,7 @@ let rewatch s store =
     else if counting then (
       s.cc <- count_layout s.wrow w;
       s.cu <- unit_layout w;
+      s.cord <- cap_order w;
       s.ctb <- 8 * nv;
       slot_alloc s;
       count_resync s store)
