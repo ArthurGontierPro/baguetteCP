@@ -2056,41 +2056,12 @@ type wstate = {
           for none *)
   mutable kn : int array;
       (** the negative requirement's weakest threshold, [max_int] for none *)
-  mutable cp : int array;
-      (** (b) only: the threshold of the strongest non-false positive term at the choice
-          ([min_int]: none); its cut is unchanged while [hi >= cp] *)
-  mutable cn : int array;
-      (** (b) only: the same for the negative run, unchanged while [lo < cn] *)
-  mutable wvars : int array;  (** the variables of [wix] with a requirement, ascending *)
-  mutable wslots : Propagator.watch array;  (** their slots, sorted and distinct *)
-  mutable wcell : int array;
-      (** BAGUETTE_PB_WAKE=keyed only (D-0342): parallel to [wslots], each slot's variable
-          as its index in [wix] (the cell of [kp] and [kn] the advisor reads for it); built
-          and replaced with [wslots] ([set_slots]), [[||]] under [watch]. *)
+  (* D-0360: [wcase] and the counter's fields follow the keys, so that an ask of a counting
+     row reads two lines of this record (the header, [wrow], [wix], [kp], [kn], [wcase],
+     [cc], [ctb], then the slack, its bound, the epoch, the base and the open bound) instead
+     of four spread over it. *)
   mutable wcase : int;
       (** 0 no choice yet (every ask yes), 1 (a), 2 (b), 3 every group whole (overflow) *)
-  mutable wnext : int;  (** where the next round of (a) starts, a variable of [wix] *)
-  mutable whist : Store.history option;  (** (b): the trail at the choice *)
-  mutable ap : int array;
-      (** (a) only: the amount of the positive requirement of each variable, 0 for none *)
-  mutable an : int array;  (** (a) only: the same for the negative one *)
-  mutable wsum : int;  (** (a) only: the sum of [ap] and [an] over [wvars] *)
-  mutable wmx : int;  (** (a) only: their largest *)
-  mutable wtouch : int array;
-      (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose requirement a choice may have
-          changed since the engine last took them ([take_touched]), [wnt] of them *)
-  mutable wnt : int;  (** their number, [-1] for every cell *)
-  mutable wfail : int array;
-      (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose key the engine found failed since
-          the row's last run ([Propagator.watch_cells]'s [wc_fail]), [wnf] of them *)
-  mutable wnf : int;  (** their number, [-1] when the failures are not all named *)
-  mutable wvn : int;
-      (** [wdelta] (D-0344): the requirement set is [wvars.(0 .. wvn - 1)], in no order,
-          [wvars] of capacity the row's cells *)
-  mutable wvpos : int array;  (** [wdelta]: each cell's index in [wvars], [-1] for none *)
-  mutable wdelta : bool;
-      (** packed with its keys ([watch_keys]): the engine follows its set by delta, so
-          [wslots] is not kept and the choices touch cells *)
   mutable cc : int array;
       (** COUNTING (D-0346, [wcase = 4]): EVERYTHING AN ASK READS, IN ONE ARRAY (D-0360,
           "THE LAYOUT"). For cell [j], the line [cc.(8 j .. 8 j + 7)]: [cc.(8 j)] the CUT of
@@ -2120,6 +2091,39 @@ type wstate = {
       (** the trail length when [cob] was taken, [-1] for none: [cob] holds while the trail
           still holds that prefix ([cob_wit] its last entry) *)
   mutable cob_wit : Store.entry;
+  mutable cp : int array;
+      (** (b) only: the threshold of the strongest non-false positive term at the choice
+          ([min_int]: none); its cut is unchanged while [hi >= cp] *)
+  mutable cn : int array;
+      (** (b) only: the same for the negative run, unchanged while [lo < cn] *)
+  mutable wvars : int array;  (** the variables of [wix] with a requirement, ascending *)
+  mutable wslots : Propagator.watch array;  (** their slots, sorted and distinct *)
+  mutable wcell : int array;
+      (** BAGUETTE_PB_WAKE=keyed only (D-0342): parallel to [wslots], each slot's variable
+          as its index in [wix] (the cell of [kp] and [kn] the advisor reads for it); built
+          and replaced with [wslots] ([set_slots]), [[||]] under [watch]. *)
+  mutable wnext : int;  (** where the next round of (a) starts, a variable of [wix] *)
+  mutable whist : Store.history option;  (** (b): the trail at the choice *)
+  mutable ap : int array;
+      (** (a) only: the amount of the positive requirement of each variable, 0 for none *)
+  mutable an : int array;  (** (a) only: the same for the negative one *)
+  mutable wsum : int;  (** (a) only: the sum of [ap] and [an] over [wvars] *)
+  mutable wmx : int;  (** (a) only: their largest *)
+  mutable wtouch : int array;
+      (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose requirement a choice may have
+          changed since the engine last took them ([take_touched]), [wnt] of them *)
+  mutable wnt : int;  (** their number, [-1] for every cell *)
+  mutable wfail : int array;
+      (** BAGUETTE_PB_WAKE=keyed (D-0344): the cells whose key the engine found failed since
+          the row's last run ([Propagator.watch_cells]'s [wc_fail]), [wnf] of them *)
+  mutable wnf : int;  (** their number, [-1] when the failures are not all named *)
+  mutable wvn : int;
+      (** [wdelta] (D-0344): the requirement set is [wvars.(0 .. wvn - 1)], in no order,
+          [wvars] of capacity the row's cells *)
+  mutable wvpos : int array;  (** [wdelta]: each cell's index in [wvars], [-1] for none *)
+  mutable wdelta : bool;
+      (** packed with its keys ([watch_keys]): the engine follows its set by delta, so
+          [wslots] is not kept and the choices touch cells *)
   mutable wdg : int;
       (** BAGUETTE_PB_COUNT_DIAG (D-0353): the row's record in the diagnosis, [-1] for none.
           Read and written by the diagnosis only. *)
@@ -3198,16 +3202,21 @@ let never_n = max_int - 1
    THE LIFETIME of an evicted row (D-0350 section 4: a table of rows by index would keep
    every evicted row's state reachable). There is no table: a record holds its row by the
    pointer, every record is tagged above level 0 (a tag below the first position of level 1
-   is not logged), so the first backtrack below its tag pops it, a restart pops them all, and
-   a popped slot is cleared. An evicted row's state is reachable from the log only while the
-   branch that counted it is on the trail, and undoing its records then writes into a row no
-   one reads. *)
+   is not logged), so the first backtrack below its tag pops it and a restart pops them all.
+   The popped slots are cleared when the log is EMPTY (a restart, or any backtrack to level
+   0), all of them at once up to the high water [gl_hw], not one by one as they are popped:
+   a clearing per record cost a write barrier per record. So an evicted row's state is
+   reachable from the log while a record of it is on the log, or its popped slot is below
+   the high water and not overwritten yet, until the next time the log is empty; undoing its
+   records meanwhile writes into a row no one reads. The buckets of the per-row logs kept a
+   row the same way until their tag was popped. *)
 let u_owner : Store.t option ref = ref None
 let u_reader = ref 0
 let ub_dummy = lazy (watch_of (of_atoms []))
 let gl_row : wstate array ref = ref [||]
 let gl : int array ref = ref [||]
 let gl_n = ref 0
+let gl_hw = ref 0
 let gm_tag : int array ref = ref [||]
 let gm_wit : Store.entry array ref = ref [||]
 let gm_n = ref 0
@@ -3250,7 +3259,8 @@ let gl_push s store tag cs m k =
   Array.unsafe_set g (r + 2) cs;
   Array.unsafe_set g (r + 3) m;
   Array.unsafe_set g (r + 4) k;
-  gl_n := n + 1
+  gl_n := n + 1;
+  if n >= !gl_hw then gl_hw := n + 1
 
 (* A backtrack went below [s]'s last count from the store: its counts may be low, so it
    counts again at its next use; under THE HYBRID (D-0353) every side with terms asks at
@@ -3271,14 +3281,13 @@ let mark_stale s =
    its row is of this store's generation and in the epoch it was logged in (an older
    epoch's records were dropped by a count from the store or a turn to a watch); a cell's
    count and cut come back, its key with them, the slack takes the difference and [cmx] the
-   count. Each popped slot is cleared (THE LIFETIME). *)
+   count. The slots are cleared when the log is empty (THE LIFETIME). *)
 let gl_undo l =
-  let g = !gl and rows = !gl_row and dummy = Lazy.force ub_dummy in
+  let g = !gl and rows = !gl_row in
   let n = ref !gl_n in
   while !n > 0 && Array.unsafe_get g (5 * (!n - 1)) >= l do
     let i = !n - 1 in
     let s = Array.unsafe_get rows i in
-    Array.unsafe_set rows i dummy;
     let r = 5 * i in
     if s.cgen = !ugen && s.cep = Array.unsafe_get g (r + 1) then (
       let cs = Array.unsafe_get g (r + 2) in
@@ -3307,7 +3316,10 @@ let gl_undo l =
         incr count_undone);
     n := i
   done;
-  gl_n := !n
+  gl_n := !n;
+  if !n = 0 then (
+    Array.fill rows 0 !gl_hw (Lazy.force ub_dummy);
+    gl_hw := 0)
 
 (* Whether the position of mark [i] was popped since the mark was made. *)
 let gm_gone store i =
@@ -3340,8 +3352,9 @@ let count_hook store =
   | _ ->
       u_owner := Some store;
       u_reader := Store.register_low_water store;
-      Array.fill !gl_row 0 !gl_n (Lazy.force ub_dummy);
+      Array.fill !gl_row 0 !gl_hw (Lazy.force ub_dummy);
       gl_n := 0;
+      gl_hw := 0;
       Array.fill !gm_wit 0 !gm_n Store.dummy_entry;
       gm_n := 0;
       u_level1 := level1 store;
