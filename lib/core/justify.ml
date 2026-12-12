@@ -396,6 +396,12 @@ type ctx = {
          that states it. Read by [defining_line] and [defining_lit], written by every
          clause this module puts on the page, wiped by [wipe_level]. Lookup only, never
          iterated for emission. *)
+  mutable pending : (int array * Writer.cid) list array;
+      (* THE DEFERRED CLAIMS (D-0366): the trace lines' claims not yet in [stated], by the
+         level they were stated at, newest first; each one its literals packed in their
+         order (validated, not sorted). [flush_claims] puts them in before anything reads
+         [stated]; [wipe_level] drops those of the levels it retires. *)
+  mutable pending_hi : int; (* the highest level with a deferred claim, [-1] for none *)
   mutable stated_by_level : int array list array;
       (* The keys each level stated, indexed by level, so that [wipe_level] visits only
          the wiped levels' keys (M6-T17 measured the whole-table fold on every backtrack
@@ -455,6 +461,8 @@ let create ~writer ~encoding =
     writer;
     encoding;
     stated = Claims.create 64;
+    pending = Array.make 16 [];
+    pending_hi = -1;
     stated_by_level = Array.make 16 [];
     stated_hi = -1;
     names = Names.create 64;
@@ -490,6 +498,11 @@ let wipe_level ctx level =
       ctx.wiped_at.(l) <- ctx.epoch
     done;
     ctx.line_hi <- level - 1);
+  (* the deferred claims of the retired levels go with them (THE DEFERRED CLAIMS) *)
+  for l = level to ctx.pending_hi do
+    ctx.pending.(l) <- []
+  done;
+  if ctx.pending_hi >= level then ctx.pending_hi <- level - 1;
   for l = level to ctx.stated_hi do
     let keys = ctx.stated_by_level.(l) in
     ctx.stated_by_level.(l) <- [];
@@ -647,8 +660,7 @@ let clause_key ctx (lits : Lit.t list) : int array option =
    (Within one [Trace.emit] the trail is walked oldest first, so levels arrive
    non-decreasing and this is almost always the first writer anyway; the comparison is
    here so that "almost always" is not what the index rests on.) *)
-let state_key ctx key (cid : Writer.cid) =
-  let level = Writer.current_level ctx.writer in
+let state_key_at ctx key (cid : Writer.cid) level =
   match Claims.find_opt ctx.stated key with
   | Some s when s.s_level <= level -> ()
   | _ ->
@@ -661,6 +673,53 @@ let state_key ctx key (cid : Writer.cid) =
           ctx.stated_by_level <- a);
         ctx.stated_by_level.(level) <- key :: ctx.stated_by_level.(level);
         if level > ctx.stated_hi then ctx.stated_hi <- level)
+
+(* THE DEFERRED CLAIMS (D-0366). A trace line states its clause in the claim index, and
+   on the qr72 bags (and wherever no derivation cites a clause by its literals) nothing ever
+   reads the index: 1.06 M claims for no lookup on H_qr72_bag_def at 10 000 nodes, and the
+   table's lookups, inserts and wipes some 8 % of the cycles with the proof. So a trace line
+   validates its literals as before (the same checks, in the same order, an atom minted
+   where one must be) and DEFERS the rest: its packed literals, its id and its level go to
+   [pending]. Before anything reads [stated] ([defining_key], and [state_key] for every
+   other claim), [flush_claims] states the deferred claims level by level upwards, each
+   level's in the order they came, with the level each was stated at. That gives the table
+   the eager inserts gave it: for one clause stated several times the eager index ends on
+   the line of the lowest level, the first of that level (a lower level replaces, an equal
+   or higher one is kept out), and so does a replay by increasing level; and a [wipe_level]
+   in between drops the deferred claims of the levels it retires, as it removed their
+   eager entries (an eager entry it would have kept is of a level below the wipe, so it is
+   still deferred and is put in at the flush; one it removed because the deferred claim had
+   replaced an entry of a higher level leaves that entry to the same wipe, its level being
+   retired too). Only the order of the keys inside [stated_by_level], which nothing reads in
+   order, may differ. So every lookup answers as before, and the proof is the same. *)
+let flush_claims ctx =
+  if ctx.pending_hi >= 0 then (
+    for l = 0 to ctx.pending_hi do
+      let p = ctx.pending.(l) in
+      if p <> [] then (
+        ctx.pending.(l) <- [];
+        List.iter
+          (fun (w, cid) ->
+            sort_pairs w;
+            if not (has_repeat w) then state_key_at ctx w cid l)
+          (List.rev p))
+    done;
+    ctx.pending_hi <- -1)
+
+let state_key ctx key (cid : Writer.cid) =
+  flush_claims ctx;
+  state_key_at ctx key cid (Writer.current_level ctx.writer)
+
+(* A trace line's claim deferred: [w] its literals packed, validated, in their order. *)
+let defer_claim ctx w (cid : Writer.cid) =
+  let level = Writer.current_level ctx.writer in
+  if level >= Array.length ctx.pending then (
+    let n = Array.length ctx.pending in
+    let a = Array.make (Stdlib.max (level + 1) (2 * n)) [] in
+    Array.blit ctx.pending 0 a 0 n;
+    ctx.pending <- a);
+  ctx.pending.(level) <- (w, cid) :: ctx.pending.(level);
+  if level > ctx.pending_hi then ctx.pending_hi <- level
 
 let state_clause ctx (lits : Lit.t list) (cid : Writer.cid) =
   match clause_key ctx lits with None -> () | Some key -> state_key ctx key cid
@@ -675,6 +734,7 @@ let state_clause ctx (lits : Lit.t list) (cid : Writer.cid) =
    is [wipe_level], which does both. Making it a fallback would also make *emission*
    depend on whether the audit is on, and the .pbp must not. *)
 let defining_key ctx key : Writer.cid option =
+  flush_claims ctx;
   match Claims.find_opt ctx.stated key with
   | Some s when s.s_level <= Writer.current_level ctx.writer ->
       if Writer.auditing ctx.writer && not (Writer.is_live ctx.writer s.s_cid) then
@@ -761,6 +821,20 @@ let validate_lits ctx lits = List.iter (fun l -> ignore (validate_lit ctx l : in
 (* [validate_lits] and [clause_key] in one pass: every literal checked and its atom minted
    in the order given, as [validate_lits] does, then the key. *)
 let validated_key ctx lits = key_of_words (validate_lit ctx) lits
+
+(* [validated_key] without the sort and the repeat test: the packed literals in their order,
+   each validated as [validated_key] does ([None] for the empty clause). *)
+let validated_words ctx (lits : Lit.t list) : int array option =
+  match lits with
+  | [] -> None
+  | _ ->
+      let a = Array.make (2 * List.length lits) 0 in
+      List.iteri
+        (fun i (l : Lit.t) ->
+          a.(2 * i) <- validate_lit ctx l;
+          a.((2 * i) + 1) <- Lit.value l.Lit.v)
+        lits;
+      Some a
 
 (* The id of a line a thunk or a node remembers, if this [ctx] wrote it and it is still
    on the page (see [ctx]'s [wiped_at]): exactly when the memo cell it replaces would
@@ -919,9 +993,10 @@ let emit_rup_clause_lazy ctx ~origin lits =
      no line is written, no claim-index entry made, no literal validated. *)
   if Writer.is_null ctx.writer then Writer.fresh_lazy ctx.writer ~origin
   else
-    let key = validated_key ctx lits in
+    (* validated now, stated later (THE DEFERRED CLAIMS, D-0366) *)
+    let w = validated_words ctx lits in
     let cid = Writer.rup_clause_lazy ctx.writer ~origin lits in
-    (match key with None -> () | Some k -> state_key ctx k cid);
+    (match w with None -> () | Some w -> defer_claim ctx w cid);
     cid
 
 let emit_rup_clause ctx ~origin lits =

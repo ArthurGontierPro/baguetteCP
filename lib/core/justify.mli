@@ -26,6 +26,10 @@ type ctx = private {
   writer : Baguette_proof.Writer.t;
   encoding : Baguette_proof.Encoding.t;
   stated : stated Claims.t;
+  mutable pending : (int array * Baguette_proof.Writer.cid) list array;
+      (** the deferred claims of the trace lines, by level (D-0366, justify.ml's "THE
+          DEFERRED CLAIMS") *)
+  mutable pending_hi : int;
   mutable stated_by_level : int array list array;
   mutable stated_hi : int;
   names : int Baguette_proof.Name_tbl.t;
