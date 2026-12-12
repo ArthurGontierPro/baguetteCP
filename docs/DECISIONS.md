@@ -52143,3 +52143,170 @@ What this record establishes, in the contexts above:
    without proof, but that is a hypothesis, not a measurement.
 5. The cap 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 4); `C'` now
    uses it twice, in the analysis and in the propagation.
+
+## D-0361  [AUTONOME] M19-config-T24 continued: why the single PB analysis needs more conflicts than the clause loop on part of the step-1 instances (D-0358 section 6 item 3), the earliest divergence traced, each candidate isolated behind a switch, then the lever the numbers name
+
+**Status**: IN PROGRESS (agent-pbsearch, branch `wave203-pbsearch` from main `0108b5aa`, 2026-12-12). Sections 1 to 4
+were written before any measurement of the lever (section 5).
+
+`L` is the default (the clause loop, its PB rows beside the clause, D-0328's M2-L6), `P` = BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause, `Q` = `P` + BAGUETTE_PB_PROPAGATE_MAX=50, `C` = `Q` +
+BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on, `C'` (written `K` in the files) = `C` + BAGUETTE_PB_MAX_TERMS=50, as in
+D-0358.
+
+### 1. Where measured
+
+fataepyc-06, 2026-12-12 06:44 to 07:21, without proof, 300 s, seeds unset, 1, 2, 3 (BAGUETTE_SEED), each run in its
+own `MemoryMax=32G` scope, D-0358's runner (bench/tuning/cdcl/pbqr_runner.sh, `--stats --max-heap-mb 8192`, `perf
+stat` instructions), at most 30 runs of this session at once beside the other agents' (load 22 to 77 over the
+period). Release builds of this branch: `s0` = `0108b5aa`, md5 `e2651f9c` (byte-identical to D-0358's `b1`); `s1`
+md5 `74ec3778` = the source of `670da39d` before ocamlformat reflowed four of its lines (the committed tree builds
+`329fcbc3`, the same code), the switches of section 3 and the trace; `s2` md5 `52784c15` = `s1` + BAGUETTE_PB_BESIDE
+(the source of `2c82e364` without `loop`); `s3` md5 `7580749d` = `2c82e364`. Every switch is off by default and
+`s1` reproduces `s0`'s conflicts exactly (bacp-22: `L` 221, `C'` 772, as D-0358's `b1`). Outputs and scripts in
+`/scratch/arthur/pbsearch/` (m1 to m4 the isolation runs, tr the traces, arms.sh the arms, tab.py and ctab.py the
+tables). The instances: the five D-0358 named (costas 15, solbat sb_13_13_5_3, bacp-22 and -24, l2p13, perfect_square
+195) and the eight other step-1 instances whose `C'` conflicts were 1.3 times `L`'s or more at `b1` (D-0358's m4/s1
+runs), 13 in all. They were chosen for `C'`'s excess, so any change regresses towards the mean on them; section 5
+measures the lever on the whole step-1 set and the held-out sample.
+
+### 2. The earliest divergence (BAGUETTE_LEARN_TRACE, seed unset)
+
+One line per conflict (level, newest decision, the path that learned, the jump, the target, the LBD, the learned
+constraint and the bump set), `L` against `C'`; a divergence is the first conflict whose level or decision differs
+(tr/, ltcmp.py and cmpnorm.py).
+
+- **bacp-22** (`L` 221 conflicts, `C'` 772): identical to conflict 100. `C'` learns PB rows at conflicts 66 and 74
+  where `L` learns clauses of 17 and 12 literals, same jump, same LBD, and the conflicts between are the same.
+  Conflict 100 is the first Luby restart, after which the free search takes the activity order; conflict 101
+  differs (`L` level 16, `C'` level 15). The two rows bumped 30 and 37 variables, the clauses 14 and 12, every one of
+  the clauses' among them. With BAGUETTE_PB_BUMP=uip (the 1UIP clause's bump set at those two conflicts) the runs agree to
+  conflict 125, where `L` learns a PB row BESIDE its clause (its M2-L6 analysis completed) and `C'` gave its analysis
+  up at 51 working terms: 440 conflicts. D-0354's road-cons mechanism (the first activity run after the first restart),
+  then `L`'s rows beside.
+- **costas 15** (327 against 7 247 at seed unset): conflicts 13, 18, 23 and 25 learn the same clause on both sides,
+  but `L` also learns a PB row beside it (every reason had a row) while `C'` gives up at 50 working terms; at
+  conflict 27 the two 1UIP clauses differ on the same decision (the trail's reasons differ by those rows), and the
+  levels part at conflict 63, before the first restart. `L`'s 53 rows beside its clauses (36 of them richer, 2 721
+  bounds moved) are what `C'` does not have.
+- **perfect_square 195, rcpsp_12, rectangle-packing rpp22, oocsp_racks_030**: the levels part at conflicts 91, 87, 82
+  and 106, before or at the first restart, so not by the bumps. Before it `C'` had learned 46, 74, 44 and 88 rows.
+  Read as clauses (one literal per variable and side, the weakest rung) the rows that are clauses equal `L`'s
+  minimised clause in 12 of 33, 1 of 72, 0 of 1 and 24 of 88; the others carry literals `rec` removes (rcpsp
+  conflict 2: `x30>=35`, `x31>=36` beside `L`'s clause). The rest are rows richer than a clause (13, 2, 43, 0).
+  `L` learns no row on perfect_square, rcpsp, rect-packing or oocsp (its M2-L6 analysis meets cumulative, bool2int
+  or alldiff reasons without rows and falls back), so there the clause loop is clauses only.
+
+So the first divergence is the learned constraint where `C'` learns rows from the start, the bump set where its first
+rows do not change the propagation, and `L`'s rows beside its clauses where `L` has them. The jump never decided one:
+in every trace the row's jump equalled the clause's up to the divergence.
+
+### 3. The candidates, isolated (switches of `s1` to `s3`, all off by default)
+
+- BAGUETTE_PB_BUMP=row|uip|union (`670da39d`): under BAGUETTE_PB_ONLY a conflict whose row is learned bumps the row's
+  literals (`row`, D-0329), the 1UIP clause of the same conflict ([Learn.bump_lits], `L`'s bump set; the clause
+  computed by a walk that writes and learns nothing, as BAGUETTE_PB_VS_CLAUSE's), or both.
+- BAGUETTE_PB_LBD_FROM=row|uip: the LBD handed to the restarts and to the retention from the row or from that clause.
+- BAGUETTE_PB_BESIDE=on (`2c82e364`): under BAGUETTE_PB_ONLY every conflict learns the 1UIP clause and the PB analysis
+  (its reasons taken as BAGUETTE_PB_ONLY takes them) runs beside it as `L`'s does, its row stated only when richer
+  than a clause: `L`'s shape with the single analysis's reasons.
+- BAGUETTE_PB_CLAUSE=loop (`2c82e364`): D-0350's `walk` with the walk made whole on every conflict (a richer entry
+  is noted, not a stop), so the loop's 1UIP clause is at hand whatever the analysis does: a clause row, a row over
+  the cap, an analysis given up or a row without a jump learn it without a second walk, and a conflict whose row is
+  richer bumps its variables. Its search is `KWB`'s below by construction, checked: bacp-22, rcpsp_12, oocsp_030 and
+  bacp-24 at seeds unset and 1 give `KWB`'s and `KUB`'s conflicts exactly. BAGUETTE_DEBUG checks that the clause
+  walked before the PB analysis is the clause walked after it.
+- BAGUETTE_LEARN_TRACE=1, the diagnostic of section 2, changes nothing.
+
+Arms, all on `C'` unless said: `KB` BAGUETTE_PB_BUMP=uip, `KN` union, `KL` BAGUETTE_PB_LBD_FROM=uip, `KU`
+BAGUETTE_PB_CLAUSE=uip (a row that is a clause gives way to the minimised 1UIP clause, D-0341), `KUB` both, `KW`
+and `KR` BAGUETTE_PB_CLAUSE=walk and walkrow (D-0350), `KWB` `walk` + bump uip, `KX` BAGUETTE_PB_MAX_TERMS=1 (every
+analysis given up at once: the 1UIP clause on every conflict and no row at all), `H` = `P` + open + hybrid (no cap),
+`H200` `H` with both caps at 200, `H1WB` and `H2WB` `KWB` with both caps at 100 and 200, `BE` = `H` +
+BAGUETTE_PB_BESIDE (no cap), `BE50` with both caps at 50.
+
+**Over the 13 instances** (the 16 cross pairs of four draws a side where both complete; conflicts and instructions a
+conflict, pbqr_s1.py's split; time where both finish):
+
+| arm | time | conflicts | price | | arm | time | conflicts | price |
+|---|---|---|---|---|---|---|---|---|
+| `P` | 3.198 | 1.628 | 1.650 | | `KUB` | 1.687 | 1.621 | 1.035 |
+| `Q` | 2.526 | 2.152 | 1.101 | | `KW` | 1.736 | 1.793 | 0.953 |
+| `C` | 2.518 | 2.135 | 1.117 | | `KR` | 1.851 | 1.810 | 1.002 |
+| `C'` | 2.045 | 1.965 | 0.980 | | `KWB` | 1.672 | 1.621 | 1.029 |
+| `KB` | 1.917 | 1.717 | 1.061 | | `H` | 2.249 | 1.441 | 1.482 |
+| `KN` | 2.099 | 1.866 | 1.076 | | `H200` | 1.920 | 1.376 | 1.344 |
+| `KL` | 2.162 | 1.893 | 1.076 | | `H1WB` | 1.671 | 1.309 | 1.229 |
+| `KU` | 1.819 | 1.793 | 0.956 | | `H2WB` | 1.605 | 1.193 | 1.277 |
+| `KX` | 1.350 | 1.431 | 0.926 | | `BE` | 1.942 | 1.231 | 1.435 |
+| | | | | | `BE50` | 1.750 | 1.656 | 1.006 |
+
+(`C'`, `KB`, `KN`, `KL`, `KU`, `KW` over 12 instances, perfect_square never completing.) Conflicts by instance, the
+geometric mean of the four draws (a run that did not finish counts its conflicts at the stop):
+
+| instance | `L` | `P` | `Q` | `C'` | `KB` | `KU` | `KX` | `KWB` | `H200` | `H2WB` | `BE` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| perfect_square_195 | 12 286 | 7 191 | 32 457 | 43 716 | 46 936 | 36 477 | 12 286 | 25 327 | 3 648 | 40 960 | 7 754 |
+| l2p13 | 21 327 | 34 412 | 23 153 | 27 999 | 10 076 | 20 159 | 21 494 | 19 854 | 36 559 | 19 855 | 14 564 |
+| solbat sb_13_13_5_3 | 4 003 | 6 339 | 6 850 | 5 889 | 11 775 | 8 501 | 11 711 | 6 416 | 11 420 | 6 532 | 7 300 |
+| rect-euler british_isles | 12 545 | 21 680 | 25 121 | 18 474 | 17 267 | 16 827 | 16 489 | 15 000 | 21 691 | 14 962 | 16 474 |
+| pentominoes_05 | 1 484 | 5 611 | 2 579 | 2 521 | 1 599 | 1 484 | 1 484 | 1 484 | 5 889 | 1 484 | 1 484 |
+| maximum-dag_25_06 | 8 905 | 2 718 | 15 267 | 15 314 | 15 393 | 10 086 | 9 622 | 10 086 | 3 104 | 3 291 | 2 716 |
+| oocsp_racks_030 | 345 | 315 | 1 015 | 790 | 636 | 507 | 345 | 475 | 541 | 361 | 446 |
+| mspsp_hard_03 | 542 | 829 | 850 | 818 | 850 | 817 | 778 | 815 | 814 | 807 | 838 |
+| costas-array_15 | 327 | 3 798 | 1 457 | 1 457 | 1 847 | 1 847 | 1 847 | 1 847 | 1 221 | 535 | 1 203 |
+| rect-packing rpp22 | 122 | 423 | 220 | 230 | 223 | 262 | 122 | 223 | 210 | 209 | 211 |
+| rcpsp_12 | 673 | 4 207 | 914 | 914 | 665 | 946 | 673 | 677 | 1 951 | 710 | 666 |
+| bacp-22 | 221 | 110 | 585 | 772 | 440 | 772 | 523 | 440 | 110 | 112 | 185 |
+| bacp-24 | 298 | 215 | 479 | 271 | 289 | 271 | 388 | 289 | 262 | 216 | 663 |
+
+**The jump and the LBD are not it.** BAGUETTE_PB_VS_CLAUSE=1 under `C'` at seed unset (the 1UIP clause beside every
+learned row, a diagnostic that changes no decision): of 50 953 rows over the 13 instances, the row's jump equals the
+clause's asserting level for 49 838 (97.8 %), lower for 307, higher for 414, none for 394; the LBD is the same for
+47 824 (93.9 %). `KL` (the clause's LBD) moves the conflicts from 1.965 to 1.893, within what one instance's path
+moves (the restarts are Luby's, which do not read the LBD; only the retention does).
+
+**What decides, by the arms.**
+
+1. **The cap on the rows is the largest term.** `P` -> `Q` (BAGUETTE_PB_PROPAGATE_MAX=50 alone) takes the conflicts
+   from 1.628 to 2.152: perfect_square 7 191 -> 32 457, maximum-dag 2 718 -> 15 267, bacp-22 110 -> 585, oocsp 315 ->
+   1 015. A row over 50 terms gives way to the 1UIP clause (D-0352), and on these instances the long rows are the
+   strong ones (perfect_square's area rows, coefficients the squares' areas). `H200` (both caps at 200) gives 1.376.
+   The cap was set for price (D-0352 section 4, 26 held-out instances, seed 1); `H`'s price is 1.48 times `L`'s and
+   `H200`'s 1.34.
+2. **A row that is a clause is weaker than the 1UIP clause in 65 % of cases.** Of the 50 953 rows above, 41 334 say
+   no more than a clause and 26 884 of those are strictly weaker than the 1UIP clause over the level-0 bounds
+   (l2p13 3 300 of 4 320, maximum-dag 1 198 of 2 146, costas 75 of 77, rcpsp 476 of 784, perfect_square 10 689 of
+   19 414): the clause loop minimises its clause (`rec`, D-0349), the PB analysis's clause is not minimised (D-0350
+   section 1). `KU` (those rows give way to the minimised clause) 1.965 -> 1.793.
+3. **The bump set.** `KB` (the 1UIP clause's variables bumped where a row is learned) 1.965 -> 1.717 (l2p13 27 999 ->
+   10 076); with `KU`, `KUB` and `KWB` 1.621. The union (`KN`, 1.866) is worse than the clause's set alone.
+4. **The rows instead of the clause.** `KX` (no row, the clause on every conflict) 1.431, better than every capped arm:
+   the rows the capped analysis learns lose search against the clauses they replace. `L`'s rows BESIDE its clauses
+   win it back (`KX` against `L`: costas 1 847 against 327, solbat 11 711 against 4 003, bacp-22 523 against 221).
+   `BE` (`L`'s shape with the single analysis's reasons, no cap) 1.231 at a price of 1.435; `BE50` 1.656.
+5. They compose only partly, and one instance's path swings by a factor of ten: perfect_square under `H200` 3 648,
+   under `H2WB` 40 960 (the clause rows and the bumps of `loop` on top of the cap 200).
+
+### 4. The lever [AUTONOME]
+
+The numbers name three levers: the cap (a price trade, D-0352), the clause case not minimised, and the bump set. The
+cap is the price of counting long rows, which agent-pbengine's D-0360 (the counting asks) works on; raising it here
+would measure a price this record cannot lower. `BE` departs from the user's direction (one PB analysis whose clause
+is the degree-1 case: `BE` learns two constraints a conflict at the price of both analyses). The other two are what
+the user's direction asks of the single analysis: its degree-1 case is the clause loop's clause (minimised as `L`'s),
+and a conflict credits the activity heuristic with the variables the clause loop credits, whatever constraint it
+learns. BAGUETTE_PB_CLAUSE=loop does both at the price of one walk a conflict, the walk `C'` already makes on every
+conflict whose analysis it gives up or whose row the cap refuses (91 % of depot-placement's, 84 % of qr72's, D-0358
+section 1).
+
+| option | consequence |
+|---|---|
+| `C'` + loop (`C''`) | `KWB`'s search (1.621 on the 13, against 1.965) at one walk a conflict; the caps unchanged |
+| `C''` with both caps at 100 or 200 | 1.309 / 1.193 on the 13, the price of long rows' counting (1.23 / 1.28 on the 13; D-0358 found the qr72 bags lost at 100 and 200) |
+| BAGUETTE_PB_BESIDE | 1.231 uncapped at 1.435 the price, 1.656 capped; two learned constraints a conflict, against the user's direction |
+| BAGUETTE_PB_BUMP=uip alone | 1.717, a second walk on every conflict whose row is learned |
+
+Choice: `C''` = `C'` with BAGUETTE_PB_CLAUSE=loop in place of `rowclause`, measured on the whole step-1 set, the
+sample and the qr72 bags (section 5); the caps at 100 and 200 measured beside it on the step-1 set as information,
+since they belong with D-0360's price. Revert: `C''`'s switch is off by default, nothing to revert in the default.
