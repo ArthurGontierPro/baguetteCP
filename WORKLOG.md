@@ -1252,7 +1252,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 08 h 04)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 08 h 41)
 
 Ce qui est fait.
 
@@ -1570,6 +1570,24 @@ Ce qui reste.
   1,33 à 1,18, ce qui reste au-dessus du seuil de 1,15 fixé pour une campagne. Avec la limite relevée à 100 termes,
   l'analyse PB fait moins de conflits que l'analyse par clauses (0,99), mais chaque conflit coûte alors 1,22 fois plus.
   C'est précisément le coût du comptage, et l'agent qui le réduit mesurera aussi cette variante.
+- La contrainte de cumulative et perfect_square 57 (record D-0362, fusionné le 2026-12-12 vers 8 h 38). La perte
+  de perfect_square 57 n'était pas systématique. Sur cette instance, les graines ne changent pas la trajectoire, si
+  bien que les quatre « exécutions » n'en faisaient qu'une, et en perturbant autrement les restarts, la contrainte
+  gagne autant de fois qu'elle perd. Son vrai coût était le temps. Le calcul des marches d'échelle de cumulative se
+  faisait d'avance pour chaque fenêtre essayée, et il se fait maintenant seulement quand une preuve ou une contrainte
+  apprise en a besoin, avec le même résultat et les mêmes preuves. Cela accélère aussi la recherche par défaut sur
+  cumulative (perfect_square 57 à budget fixe passe de 38,3 s à 18,7 s). La contrainte d'element est rangée derrière
+  un réglage, éteint.
+- Le comptage des contraintes apprises rendu moins cher (record D-0360, fusionné le 2026-12-12 vers 8 h 39). Le
+  coût d'une question de comptage était la mémoire, environ douze lignes de cache par pas. Les nombres d'une contrainte
+  comptée tiennent maintenant dans un seul tableau, avec un seul journal d'annulation pour toutes les contraintes, et
+  le problème de durée de vie des contraintes effacées disparaît. Les sorties et les preuves sont identiques (204 paires
+  sur 204, 400 preuves vérifiées). Le temps par conflit baisse de 9 % sur qr72 def et de 15 % sur qr72 u1. Avec preuve,
+  qr72 def ne répond toujours que dans deux exécutions sur quatre, contre quatre pour l'analyse par clauses, en 220 à
+  260 s contre 135 à 166 s. C'est la seule instance qui bloque une nouvelle campagne. Un agent mesure où passe son
+  temps avec preuve, entre la recherche, l'écriture de la preuve et le vérificateur (record D-0363). Un autre mesure,
+  sans rien changer au solveur, où en sont les dernières variantes de l'analyse PB sur les instances que les deux
+  analyses finissaient dans la campagne (record D-0364). Ces deux mesures décideront de la prochaine campagne.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

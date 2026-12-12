@@ -306,6 +306,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   than the minimised 1UIP clause (65 %) and the PB row's bump set; BAGUETTE_PB_CLAUSE=loop: C'' step-1 conflicts 1.060,
   time 1.183 (condition 1.15): no campaign. Caps 100 under loop: conflicts 0.993, price 1.22. agent-pbengine told the
   candidate is C'' + caps 100 + its counter. Note: the default L learns a PB row beside its clause on some conflicts.
+- 2026-12-12 08:41 D-0362 merged (80ec0337): perfect_square 57's loss is one trajectory (the seed does not move it),
+  the row's cost was Cumulative_energy.resolve's eager rungs, now lazy (byte-identical, speeds L too); element's row
+  behind its switch. D-0360 merged (815d27a4): counting rows in one array and one shared undo log, byte-identical, 9-15 %
+  fewer cycles on qr72; qr72 def with proof still 2 of 4. Gate 224 covers both, after gate 223. agent-qr72 (D-0363) on qr72
+  def with proof; agent-pbwhere (D-0364) measures C' and C'' on pbcamp's both-finish instances; then the next campaign.
 
 ## Reserved numbers
 
