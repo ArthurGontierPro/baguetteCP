@@ -26,7 +26,10 @@
 
    - BUMP ([bump_lits]): every variable named by the learned 1UIP clause, after
      minimisation, gets the current increment -- Chaff's VSIDS (Moskewicz et al., DAC
-     2001). A conflict that learned nothing bumps the variables of its own reason facts
+     2001). BAGUETTE_BUMP=cut hands it the clause as cut, before minimisation
+     ([Learn.bump_lits], D-0354: on road-cons the minimised clause credits too few
+     variables, but on the held-out set the cut clause gives worse incumbents, so the
+     default stays the minimised clause). A conflict that learned nothing bumps the variables of its own reason facts
      instead ([bump_facts]), dom/wdeg's signal in its simplest form (Boussemart et al.,
      ECAI 2004), so a run with learning off still moves the scores.
    - DECAY ([decay]): after every conflict the increment grows by 1/[decay_factor]

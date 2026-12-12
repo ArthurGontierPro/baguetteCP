@@ -256,7 +256,9 @@ lib/core/       Baguette_core
                             licenses (M2-L3). Removing root-level and re-derivable
                             literals from the learned clause is BAGUETTE_MINIMISE
                             (off, root, local, rec), `rec` by default since D-0349
-                            (`off` before, D-0241)
+                            (`off` before, D-0241). BAGUETTE_BUMP=cut bumps the
+                            clause as cut, before minimisation (default `learned`,
+                            the minimised clause; D-0354)
   analysis.ml               the implication graph and the cut, AS DATA. The criterion
                             is a swappable record carrying its own postcondition
                             (M2-L2)
