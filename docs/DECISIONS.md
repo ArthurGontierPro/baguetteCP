@@ -54647,7 +54647,8 @@ equal (198 s) and 377 of 377 under `--debug` (1 158 s).
 
 ## D-0370  M17-bench-series: the Challenge series after D-0367 (`C'`, one PB conflict analysis, the free search's default), both arms, flambda `6d11c34b` of main `857bb093`, fataepyc-04, 2026-12-12
 
-**Status**: **MEASUREMENT**, runs not started (they wait for the orchestrator's gate 231). Runs by agent-series9
+**Status**: **MEASUREMENT**, running since 2026-12-12 20:43 UTC on fataepyc-04, launched once the orchestrator's gate 231
+on `857bb093` was green (`make check` rc 0, 318 fixed-search artefacts identical, diff lanes 393 of 393 and 377 of 377). Runs by agent-series9
 (branch `wave212-series9`). Nothing under `lib/` or `bin/` changes. Everything is in
 `/cluster/arthur/baguette-results/series9/`: the scripts, copied from series8 (D-0351) with only the paths, the commit,
 the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`, `02_launch.sh`,
@@ -54677,7 +54678,7 @@ artefacts byte-identical to the gate before and both differential lanes equal (3
 | `80ec0337` | D-0362 | byte-identical, faster: cumulative's energy rungs computed lazily (perfect_square 57 at 30 000 nodes, the default search then, 38.3 to 18.7 s); element's row behind a switch, off |
 | `b13667fc` | D-0369 | byte-identical, faster with proof under `L` (about 2 %), `C'` unchanged |
 | `4d2a8483` | D-0357 | byte-identical on the lanes: the counting row's undo record tagged with the last trail position its count read, which closes an I-P7 hole of the counting rows `C'` now runs |
-| `709192df`, `40ab62aa`, `93379c63`, `d89648cd`, `aa7dedac` | D-0352, D-0353, D-0350, D-0361, D-0354 | switches, off when merged: `BAGUETTE_PB_PROPAGATE_MAX`, `BAGUETTE_PB_COUNT_OPEN` and `BAGUETTE_PB_HYBRID` (three of D-0367's seven), `BAGUETTE_PB_CLAUSE=walk|walkrow|loop` and diagnostic switches, `BAGUETTE_BUMP=cut` |
+| `709192df`, `40ab62aa`, `93379c63`, `d89648cd`, `aa7dedac` | D-0352, D-0353, D-0350, D-0361, D-0354 | switches, off when merged: `BAGUETTE_PB_PROPAGATE_MAX`, `BAGUETTE_PB_COUNT_OPEN` and `BAGUETTE_PB_HYBRID` (three of D-0367's seven), `BAGUETTE_PB_CLAUSE=walk`, `walkrow` and `loop` and diagnostic switches, `BAGUETTE_BUMP=cut` |
 | `af49a9da`, `50275b5e` | D-0359, D-0368 | richer reason rows measured under `C` and `C'`, none kept; per-family counters under `BAGUETTE_DIAG` |
 | `9137c00a`, `608911f4`, `2ede85a8`, `ab469d14` | D-0356, D-0364, D-0365, D-0351 | campaigns, this series' predecessor and their records only |
 
