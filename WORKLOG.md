@@ -1315,7 +1315,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 22 h 28)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 23 h 55)
 
 Ce qui est fait.
 
@@ -1737,6 +1737,15 @@ Ce qui reste.
   l'ancien journal arrêtait sur la limite mémoire tournent maintenant les 300 s. Par exemple, stable-goods passe de
   9,6 Go à 1,9 Go et table-layout de 10,9 Go à 0,7 Go. Ces explications pourront donc être remesurées avec une limite
   de longueur plus haute que 50 termes. La vérification de cette fusion sur un clone neuf est verte (22 h 53).
+- Deux suites de tests qui échouaient seulement en mode de vérification renforcée (record D-0373, fusionné le
+  2026-12-12 vers 23 h 26, vérification verte à 23 h 53). La première touchait le comptage des contraintes PB, qui fait
+  partie du nouveau défaut. C'était un vrai défaut du code, sans danger. Quand une contrainte contenait deux fois le
+  même littéral, la surveillance pouvait se réveiller plus souvent que nécessaire, jamais à tort. Le solveur fusionne
+  toujours les littéraux répétés, donc seuls les tirages aléatoires du test en produisaient. C'est corrigé, avec un test
+  qui échoue sans la correction. La seconde venait de la vérification elle-même. Elle comptait une relance que le mode
+  renforcé ajoute, et elle est maintenant exacte dans les deux modes. Les preuves et les recherches du solveur ne
+  changent pas. Trois autres suites échouent encore dans ce mode, dont une sur la contrainte alldiff, et le même agent
+  s'en occupe (record D-0374).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -1957,6 +1966,10 @@ Gate 232 (fresh clone `baguette-gate-20261212q`, main `385bef4f`, the merge of `
 holds only the live pushes, its switch off by default): `make check` green (185 s, peak RSS 172 MB), the binary changed (md5
 15b6deee to 2fbe0eae), the 318 test models' artefacts byte-identical to gate 231's, both diff lanes equal (393 of 393, debug
 377 of 377), scaling ok.
+Gate 233 (fresh clone `baguette-gate-20261212r`, main `3345869a`, the merge of `wave215-dbgfix`, D-0373: pb.ml's watch cut
+past repeated literals and test_retention's debug checks, defaults unchanged): `make check` green (186 s, peak RSS 174 MB),
+the binary changed (md5 2fbe0eae to 3da6dd29), the 318 test models' artefacts byte-identical to gate 232's, both diff lanes
+equal (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 

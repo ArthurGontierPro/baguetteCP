@@ -353,6 +353,9 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-12 20:50 agent-elemlog (D-0372) launched; 22:26 merged (385bef4f, gate 232 running): element's push log one
   flat stack per store holding only the live pushes, switch off byte-identical, switch on the same bytes on 140/140 in
   both modes; stable-goods s-d19 9.64 to 1.89 GB, table-layout p1000_m20 10.85 to 0.71 GB, both now run 300 s.
+- 2026-12-12 22:53 gate 232 green. agent-dbgfix (D-0373) launched; 23:26 merged (3345869a), gate 233 green 23:53: test_pb's
+  D-0338 check caught a sound over-eager watch cut on repeated literals (random draws only), fixed; test_retention's checks
+  counted the I-P2 debug re-run. agent-dbgfix continued (D-0374) on test_analysis, test_engine, test_prop under debug.
 
 ## Reserved numbers
 
