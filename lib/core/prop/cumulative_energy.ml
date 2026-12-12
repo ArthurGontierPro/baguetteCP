@@ -232,12 +232,15 @@ let window_of t snaps ~wl ~wu =
 type side = { thr : int; onto : int option; root : bool; fact : bool }
 
 (* What [resolve] did with one task: the rungs it cites as (u, m), m times
-   `s_ge_u - s_ge_(u+1) >= 0`; its literal axioms; the two guards as (coefficient,
+   `s_ge_u - s_ge_(u+1) >= 0`, ascending in u and LAZY (D-0362: only a derivation or a
+   handed row's premises read them, and summing the chains of a wide window was a quarter
+   of perfect_square 57's cycles when every [base] and every handed row built them); its
+   literal axioms; the two guards as (coefficient,
    value), the low one on `~s_ge_value` and the high one on `s_ge_value`; and the
    degree its unpaired positives cost. *)
 type plan = {
   p_s : snap;
-  rungs : (int * int) list;
+  rungs : (int * int) list Lazy.t;
   axioms : (int * Lit.t) list;
   g_lo : int * int;
   g_hi : int * int;
@@ -268,12 +271,10 @@ let resolve s left ~low:lo ~high:hi =
           (fun acc (w, c) -> if acc = None && c > 0 && w > thr then Some w else acc)
           None left
   in
-  let rungs = Hashtbl.create 16 in
-  let chain a b m =
-    for u = a to b - 1 do
-      Hashtbl.replace rungs u (m + Option.value ~default:0 (Hashtbl.find_opt rungs u))
-    done
-  in
+  (* Each chain is recorded as (a, b, m), m times the rungs a .. b - 1; [rungs] sums them
+     per rung when a derivation asks. *)
+  let chains = ref [] in
+  let chain a b m = if a < b then chains := (a, b, m) :: !chains in
   let g_lo = ref 0 and g_hi = ref 0 and cost = ref 0 in
   let axioms = ref [] and open_neg = ref [] in
   List.iter
@@ -313,7 +314,18 @@ let resolve s left ~low:lo ~high:hi =
   List.iter (fun (u, mu) -> axioms := (!mu, Lit.ge name u) :: !axioms) !open_neg;
   {
     p_s = s;
-    rungs = List.sort compare (Hashtbl.fold (fun u m acc -> (u, m) :: acc) rungs []);
+    rungs =
+      (let chains = !chains in
+       lazy
+         (let rungs = Hashtbl.create 16 in
+          List.iter
+            (fun (a, b, m) ->
+              for u = a to b - 1 do
+                Hashtbl.replace rungs u
+                  (m + Option.value ~default:0 (Hashtbl.find_opt rungs u))
+              done)
+            chains;
+          List.sort compare (Hashtbl.fold (fun u m acc -> (u, m) :: acc) rungs [])));
     axioms = List.rev !axioms;
     g_lo = (!g_lo, Option.value ~default:0 target_lo);
     g_hi = (!g_hi, Option.value ~default:0 target_hi);
@@ -354,7 +366,7 @@ let cite c id = Explanation.term c (Explanation.model_row id)
 
 let summands t p =
   let x = p.p_s.s_name in
-  List.map (fun (u, m) -> cite m (rung_id t x u)) p.rungs
+  List.map (fun (u, m) -> cite m (rung_id t x u)) (Lazy.force p.rungs)
   @ (match p.axioms with [] -> [] | ax -> [ Explanation.weaken ax ])
   @ (match p.lo_side with
     | Some { root = true; _ } ->
@@ -484,7 +496,9 @@ let pb_row t snaps w ~kept ~target pivot : Propagator.pb_row option =
                        w.wrows
                     @ List.concat_map
                         (fun p ->
-                          List.map (fun (u, _) -> rung_row t p.p_s.s_name u) p.rungs)
+                          List.map
+                            (fun (u, _) -> rung_row t p.p_s.s_name u)
+                            (Lazy.force p.rungs))
                         plans
                     @ List.map (fun (_, x, u) -> rung_row t x u) walk_rungs);
               };

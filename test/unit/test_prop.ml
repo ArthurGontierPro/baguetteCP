@@ -8658,6 +8658,111 @@ let test_d0332_hall_rows () =
 
    Whether [r_base] derives the row is the checker's question, asked by the model suites
    under BAGUETTE_PB_ONLY=on with the switch. The counts keep it from passing on nothing. *)
+(* D-0362: the energy rules' rungs are LAZY now ([Cumulative_energy.resolve] records each
+   chain and sums them per rung only when a derivation or a handed row's premises ask).
+   What the rungs are for, checked over random leftovers and sides: with them, the task's
+   axioms and its guards, the leftover CLOSES, i.e. for every value v of the start
+
+     sum_left c [v >= w] + sum_rungs m ([v >= u] - [v >= u + 1]) + sum_axioms m [lit(v)]
+       = - g_lo [v >= lo guard] + g_hi [v >= hi guard] + cost
+
+   which is the per-task arithmetic the derivation's `pol` relies on (the header's
+   "[resolve] turns what is left of ONE task into a constant and at most two GUARD
+   literals"). A rung lost or doubled by the lazy sum breaks it at some v. *)
+let test_d0362_lazy_rungs () =
+  let rng = Random.State.make [| 362 |] in
+  let closes = ref true
+  and ordered = ref true
+  and rungs_seen = ref 0
+  and guarded = ref 0 in
+  let ind b = if b then 1 else 0 in
+  let holds (l : Lit.t) v =
+    match l.Lit.v with Lit.Ge (_, k) -> v >= k = l.Lit.positive | _ -> false
+  in
+  for _ = 1 to 3000 do
+    let dlo = Random.State.int rng 3 in
+    let dhi = dlo + 2 + Random.State.int rng 10 in
+    let task = { Cumulative.x = Var.of_int 0; name = "s"; dlo; dhi; dur = 1; res = 1 } in
+    let s =
+      {
+        Cumulative.s_task = task;
+        s_name = "s";
+        s_dlo = dlo;
+        s_dhi = dhi;
+        s_lo = dlo;
+        s_hi = dhi;
+        s_lo_root = false;
+        s_hi_root = false;
+      }
+    in
+    let left =
+      List.filter_map
+        (fun w ->
+          if Random.State.int rng 3 = 0 then None
+          else
+            Some
+              (w, (1 + Random.State.int rng 5) * if Random.State.bool rng then 1 else -1))
+        (List.init (dhi - dlo + 1) (fun i -> dlo + 1 + i))
+    in
+    (* a side: none, a lifted threshold, or a root bound walked to itself *)
+    let side ~low =
+      match Random.State.int rng 3 with
+      | 0 -> None
+      | k ->
+          let thr = dlo + Random.State.int rng (dhi - dlo + 1) in
+          Some
+            {
+              Baguette_core.Cumulative_energy.thr;
+              onto = (if k = 2 then Some (if low then thr else thr + 1) else None);
+              root = k = 2;
+              fact = true;
+            }
+    in
+    let low = side ~low:true and high = side ~low:false in
+    let p = Baguette_core.Cumulative_energy.resolve s left ~low ~high in
+    let rungs = Lazy.force p.Baguette_core.Cumulative_energy.rungs in
+    rungs_seen := !rungs_seen + List.length rungs;
+    if
+      fst p.Baguette_core.Cumulative_energy.g_lo > 0
+      || fst p.Baguette_core.Cumulative_energy.g_hi > 0
+    then incr guarded;
+    let rec asc = function
+      | (u1, m1) :: ((u2, _) :: _ as rest) -> m1 > 0 && u1 < u2 && asc rest
+      | [ (_, m) ] -> m > 0
+      | [] -> true
+    in
+    if not (asc rungs) then ordered := false;
+    let glo, tlo = p.Baguette_core.Cumulative_energy.g_lo
+    and ghi, thi = p.Baguette_core.Cumulative_energy.g_hi in
+    for v = dlo - 1 to dhi + 2 do
+      let lhs =
+        List.fold_left (fun a (w, c) -> a + (c * ind (v >= w))) 0 left
+        + List.fold_left
+            (fun a (u, m) -> a + (m * (ind (v >= u) - ind (v >= u + 1))))
+            0 rungs
+        + List.fold_left
+            (fun a (m, l) -> a + (m * ind (holds l v)))
+            0 p.Baguette_core.Cumulative_energy.axioms
+      in
+      let rhs =
+        (-glo * ind (v >= tlo))
+        + (ghi * ind (v >= thi))
+        + p.Baguette_core.Cumulative_energy.cost
+      in
+      if lhs <> rhs then closes := false
+    done
+  done;
+  check "D-0362: with its lazy rungs, axioms and guards every task's leftover closes"
+    !closes;
+  check
+    "D-0362: the lazy rungs are ascending, one per rung, each cited a positive number of \
+     times"
+    !ordered;
+  check
+    (Printf.sprintf "D-0362: not vacuous (%d rungs over 3000 scenes, %d with a guard)"
+       !rungs_seen !guarded)
+    (!rungs_seen > 3000 && !guarded > 1000)
+
 let test_d0359_element_rows () =
   let module Learned = Baguette_core.Learned in
   let module Element = Baguette_core.Element in
@@ -12564,6 +12669,7 @@ let () =
   (* D-0332: the Hall and capacity rows for the PB-only analysis. *)
   test_d0332_hall_rows ();
   test_d0359_element_rows ();
+  test_d0362_lazy_rungs ();
   test_cumulative_search ();
   test_cumulative_energy ();
   test_cumulative_detect_tree ();
