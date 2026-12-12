@@ -54052,3 +54052,9 @@ The answers of every later lookup are those of before, so the proof is the same.
   164 ended normally, no check failed (the fresh-id check among them), 82 of 82 proofs VERIFIED.
 - Pre-existing, not of this record: test_retention.exe under BAGUETTE_DEBUG=1 fails three D-0226 checks on main as
   here; the plain suite passes.
+
+### 4. Without proof
+
+The kept change runs only with a proof (the null writer returns before the tables). Paired on qr72 def without proof
+(/scratch/arthur/proofspeed/st4N, three rounds): the same instructions to the unit (`L` 3.356, `C'` 4.808 M a
+conflict), cycles 1.013 and 1.005, the noise of identical code.
