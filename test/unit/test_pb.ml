@@ -39,6 +39,7 @@ module Var = Baguette_core.Var
 module Pb = Baguette_core.Pb
 module Clause = Baguette_core.Clause
 module Propagator = Baguette_core.Propagator
+module Engine = Baguette_core.Engine
 module Search = Baguette_core.Search
 module Justify = Baguette_core.Justify
 module Learned = Baguette_core.Learned
@@ -1264,7 +1265,29 @@ let test_group_watch_random () =
    holds ([Pb.count_ok]: every count at most the truth). *)
 (* With [open_] (D-0353, BAGUETTE_PB_COUNT_OPEN): the same draw under the open test, on a
    seed of its own; the same checks, and the runs that prune nothing counted for both. *)
-let test_count_random ?(open_ = false) ?(hybrid = false) () =
+(* D-0363: an ask as the engine makes it (lib/core/engine.ml [keyed_fail]): the entry of a
+   unit cell on the side asked ([side] 1 for an upper move, -1 for a lower one) is first
+   offered to [Propagator.unit_decline], then, when it does not decline, to [wc_fail]. *)
+let engine_ask store (wc : Propagator.watch_cells) c side d =
+  let coef = Engine.unit_coef wc.Propagator.wc_unit c side in
+  if
+    coef <> 0
+    && !Propagator.unit_decline store wc.Propagator.wc_slot c coef
+         (if coef > 0 then wc.Propagator.wc_hi else wc.Propagator.wc_lo)
+         d
+  then false
+  else wc.Propagator.wc_fail store c d
+
+(* D-0363: what a counting row's numbers are, for the trace of [test_unit_ask]. *)
+let row_state (s : Pb.wstate) =
+  Printf.sprintf "%d %s %s %s" s.Pb.wcase
+    (if s.Pb.cslot >= 0 then Printf.sprintf "%d/%d" (Pb.cslack s) (Pb.cmx s) else "-")
+    (String.concat "," (Array.to_list (Array.map string_of_int s.Pb.kp)))
+    (String.concat "," (Array.to_list (Array.map string_of_int s.Pb.kn)))
+
+let test_count_random ?(open_ = false) ?(hybrid = false) ?trace () =
+  let unit0 = !Pb.count_unit_declined in
+  let tr f = match trace with Some b -> Buffer.add_string b (f ()) | None -> () in
   print_endline
     (if hybrid then "\n-- D-0353: the counting rows on random rows, under the hybrid"
      else if open_ then
@@ -1316,13 +1339,14 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
               let v = Var.of_int i in
               let d = Store.get store v in
               let c = Pb.find_var s.Pb.wix i in
-              let ask moved fails =
+              let ask side moved fails =
                 if (not moved) || c < 0 then false
                 else (
                   incr asks;
                   if fails then (
                     let wc = Pb.watch_keys s () in
-                    let y = wc.Propagator.wc_fail store c d in
+                    let y = engine_ask store wc c side d in
+                    tr (fun () -> Printf.sprintf "a%d %b %s\n" c y (row_state s));
                     if not y then incr declined;
                     y)
                   else (
@@ -1330,10 +1354,12 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
                     false))
               in
               let y1 =
-                ask (Domain.hi d < Domain.hi d0) (c >= 0 && Domain.hi d < s.Pb.kp.(c))
+                ask 1 (Domain.hi d < Domain.hi d0) (c >= 0 && Domain.hi d < s.Pb.kp.(c))
               in
               let y2 =
-                ask (Domain.lo d > Domain.lo d0) (c >= 0 && Domain.lo d >= s.Pb.kn.(c))
+                ask (-1)
+                  (Domain.lo d > Domain.lo d0)
+                  (c >= 0 && Domain.lo d >= s.Pb.kn.(c))
               in
               yes || y1 || y2)
             false
@@ -1386,6 +1412,9 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
             incr runs;
             let b = bounds () and t0 = Store.trail_length store in
             let r = Pb.Learned_pb_watch.propagate s store in
+            tr (fun () ->
+                Printf.sprintf "r %b %d %s\n" (r = Propagator.Fixpoint)
+                  (Store.trail_length store) (row_state s));
             (match r with
             | Propagator.Fixpoint when Store.trail_length store = t0 -> incr idle_runs
             | Propagator.Fixpoint | Propagator.Conflict _ -> ());
@@ -1499,7 +1528,95 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
     (!declined > 300 && !runs > 300 && !pops > 300);
   check "D-0357: the draw opens two levels for one call" (!two_levels > 300);
   check "D-0346: the undo keeps the counts exact when the pops are of whole levels"
-    (!exact = !counted)
+    (!exact = !counted);
+  Printf.printf "     %d asks declined from the table (D-0363)\n"
+    (!Pb.count_unit_declined - unit0);
+  if !Propagator.unit_decline != Pb.no_unit_decline then
+    check "D-0363: the draw reaches unit asks the table declines"
+      (!Pb.count_unit_declined - unit0 > 300)
+
+(* ---------------------------------------------------------------------------
+   D-0363: a slot given back and taken again. Row A over three Booleans counts, an ask at
+   depth is declined from the table (a unit record of A's slot on the log), the engine
+   removes A ([wc_remove]: the slot is free), row B takes the same slot, and the backtrack
+   then pops A's record: it must not be applied to B's numbers (A's epoch is not B's). *)
+let test_unit_slot_reuse () =
+  print_endline "\n-- D-0363: a counting slot given back and taken again";
+  let boxes = [ ("u", (0, 1)); ("v", (0, 1)); ("w", (0, 1)) ] in
+  let decl = decl_of boxes in
+  let keys_before = !Pb.keys_on and count_before = !Pb.count_on in
+  let open_before = !Pb.count_open and hybrid_before = !Pb.hybrid_on in
+  Pb.keys_on := true;
+  Pb.count_on := true;
+  Pb.count_open := false;
+  Pb.hybrid_on := false;
+  let store = store_of boxes in
+  let u = Var.of_int 0 in
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  Pb.count_hook store;
+  let row_of () =
+    match
+      Pb.of_terms store ~decl ~degree:1
+        [ (1, Lit.ge "u" 1); (1, Lit.ge "v" 1); (1, Lit.ge "w" 1) ]
+    with
+    | Some row -> Pb.watch_of row
+    | None -> failwith "D-0363: the row was refused"
+  in
+  let a = row_of () in
+  ignore (Pb.watch_keys a ());
+  ignore (Pb.Learned_pb_watch.propagate a store);
+  let slot = a.Pb.cslot in
+  Store.new_level store;
+  ignore (Store.set_hi store u 0 (decide (Lit.le "u" 0)));
+  Pb.count_hook store;
+  let n0 = !Pb.gl_n in
+  let declined =
+    not
+      (engine_ask store (Pb.watch_keys a ()) (Pb.find_var a.Pb.wix 0) 1
+         (Store.get store u))
+  in
+  check "D-0363: A's ask at depth is declined from the table, a record logged"
+    (declined && !Pb.gl_n > n0 && a.Pb.wcase = 4);
+  (Pb.watch_keys a ()).Propagator.wc_remove ();
+  let b = row_of () in
+  ignore (Pb.watch_keys b ());
+  ignore (Pb.Learned_pb_watch.propagate b store);
+  check "D-0363: B takes the slot A gave back" (b.Pb.cslot = slot);
+  let before = (Pb.cslack b, Pb.cmx b) in
+  Store.backtrack store;
+  Pb.count_hook store;
+  check "D-0363: the pop of A's record leaves B's numbers alone"
+    ((Pb.cslack b, Pb.cmx b) = before && b.Pb.cstale);
+  Pb.keys_on := keys_before;
+  Pb.count_on := count_before;
+  Pb.count_open := open_before;
+  Pb.hybrid_on := hybrid_before
+
+(* ---------------------------------------------------------------------------
+   D-0363: THE UNIT ASK gives [wc_fail]'s answers. The same draws as [test_count_random]
+   (the open test, then the hybrid: the two forms of the counting test and the turn to a
+   watch), once with the engine's [Propagator.unit_decline] and once without it (every ask to
+   [wc_fail]); at every ask the answer and the row's numbers and keys, at every run its result
+   and the trail, must be the same. A decline the table took where [wc_fail] would have said
+   yes, turned the row to a watch or counted otherwise, shows here as a different trace; one
+   that is unsound shows in [test_count_random]'s I-P7 check as well. *)
+let test_unit_ask () =
+  print_endline "\n-- D-0363: the unit ask answers as the row's own ask";
+  List.iter
+    (fun (open_, hybrid) ->
+      let with_ = Buffer.create 65536 and without = Buffer.create 65536 in
+      test_count_random ~open_ ~hybrid ~trace:with_ ();
+      let saved = !Propagator.unit_decline in
+      Propagator.unit_decline := Pb.no_unit_decline;
+      test_count_random ~open_ ~hybrid ~trace:without ();
+      Propagator.unit_decline := saved;
+      check
+        (Printf.sprintf "D-0363: the same answers, numbers and keys with and without it%s"
+           (if hybrid then " (hybrid)" else if open_ then " (open test)" else ""))
+        (Buffer.length with_ > 0 && Buffer.contents with_ = Buffer.contents without))
+    [ (false, false); (true, false); (true, true) ]
 
 (* ---------------------------------------------------------------------------
    D-0357: a counting row across a WALK THAT SPANS TWO LEVELS. [Search.branch_assign] opens
@@ -1664,17 +1781,17 @@ let test_count_shared ?(hybrid = false) () =
           (fun yes (i, (d0 : Domain.t)) ->
             let d = Store.get store (Var.of_int i) in
             let c = Pb.find_var s.Pb.wix i in
-            let ask moved fails =
+            let ask side moved fails =
               moved && c >= 0 && fails
               &&
               (incr asks;
-               (Pb.watch_keys s ()).Propagator.wc_fail store c d)
+               engine_ask store (Pb.watch_keys s ()) c side d)
             in
             let y1 =
-              ask (Domain.hi d < Domain.hi d0) (c >= 0 && Domain.hi d < s.Pb.kp.(c))
+              ask 1 (Domain.hi d < Domain.hi d0) (c >= 0 && Domain.hi d < s.Pb.kp.(c))
             in
             let y2 =
-              ask (Domain.lo d > Domain.lo d0) (c >= 0 && Domain.lo d >= s.Pb.kn.(c))
+              ask (-1) (Domain.lo d > Domain.lo d0) (c >= 0 && Domain.lo d >= s.Pb.kn.(c))
             in
             yes || y1 || y2)
           false
@@ -1713,10 +1830,10 @@ let test_count_shared ?(hybrid = false) () =
         | [] -> true
         | s :: rest -> (
             incr runs;
-            let cep = s.Pb.cep in
+            let cep = Pb.cep s in
             let b = bounds () in
             let r = Pb.Learned_pb_watch.propagate s store in
-            if s.Pb.cep <> cep then incr epochs;
+            if Pb.cep s <> cep then incr epochs;
             match r with
             | Propagator.Conflict _ -> false
             | Propagator.Fixpoint ->
@@ -1731,11 +1848,11 @@ let test_count_shared ?(hybrid = false) () =
       in
       let call before =
         Pb.count_hook store;
-        let ceps = List.map (fun (_, s) -> s.Pb.cep) ss in
+        let ceps = List.map (fun (_, s) -> Pb.cep s) ss in
         let woken =
           List.filter_map (fun (_, s) -> if ask_row s before then Some s else None) ss
         in
-        List.iter2 (fun c (_, s) -> if s.Pb.cep <> c then incr epochs) ceps ss;
+        List.iter2 (fun c (_, s) -> if Pb.cep s <> c then incr epochs) ceps ss;
         check_inv ();
         drain woken
         &&
@@ -1896,6 +2013,8 @@ let () =
   test_count_shared ();
   test_count_shared ~hybrid:true ();
   test_count_lifetime ();
+  test_unit_ask ();
+  test_unit_slot_reuse ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();

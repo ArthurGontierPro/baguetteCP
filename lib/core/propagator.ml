@@ -196,7 +196,24 @@ type watch_cells = {
   wc_take : (int -> unit) -> unit;
   wc_fail : Store.t -> int -> Domain.t -> bool;
   wc_full : unit -> unit;
+  wc_unit : int array;
+  wc_slot : int;
+  wc_remove : unit -> unit;
 }
+
+(* THE UNIT ASK (D-0363). [wc_unit] is, per cell, the coefficient of a counting row's UNIT
+   CELL (one term: [+a] positive, on its upper slot; [-a] negative, on its lower one) and 0
+   for every other cell, or [[||]]; [wc_slot] the row's slot in lib/core/prop/pb.ml's dense
+   table of counting numbers ([-1]: none); [wc_remove] is called by [Engine.remove] (the
+   row frees its slot). The engine keeps a unit cell's coefficient beside its slot entry and,
+   on an ask of that entry, first calls [!unit_decline store slot c a keys d] with [keys]
+   the key array of the entry's side ([wc_hi] for [a > 0], [wc_lo] for [a < 0]): [true]
+   means the row counted the cell and declines, exactly as its [wc_fail] would have (its
+   state written the same way), without the row's closure or record; [false] means nothing
+   was done, and the engine asks [wc_fail] as before. lib/core/prop/pb.ml ("THE UNIT ASK")
+   says why every such decline is the one [wc_fail] would give (I-P7). *)
+let unit_decline : (Store.t -> int -> int -> int -> int array -> Domain.t -> bool) ref =
+  ref (fun _ _ _ _ _ _ -> false)
 
 (* Called by [Engine.propagate] at the start of every call, before its seed asks anything
    (D-0346): lib/core/prop/pb.ml's counting rows undo there what the backtracks since the last
