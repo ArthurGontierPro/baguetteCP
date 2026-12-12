@@ -52913,3 +52913,260 @@ cumrow_jobs.py (section 2), cumrow_grid.py (sections 4 and 7, `--round 2`, `--ro
 cumrow_grid_table.py (the tables), cumrow_trace.awk (section 3, over the diagnostic build's lines). The diagnostic
 build's patch (search.ml, pb_analysis.ml, cumulative.ml's `tt` and `energy`) is not in the branch:
 `/cluster/arthur/baguette-results/cumrow/diag.patch`.
+
+## D-0360  [AUTONOME] M19-config-T24 continued: the counting asks of `C'` profiled on the qr72 bags and amaze, per conflict and per part, then the cheaper counter the profile names
+
+**Status**: DONE (agent-pbengine, `wave202-pbengine`, 2026-12-12). The counting asks of `C'` were MEMORY: on qr72 an
+ask touched some twelve cache lines of a row among 5 000 for a one-rung step (section 1). A counting row's numbers are
+now in one array and every row's undo records in one log with a mark per tag (section 3): byte-identical (204 of 204
+pairs in both modes, proof md5 included, on `e0`/`e1` and on the merged code), unconditional, the same instructions
+within 1 %, 6 % to 15 % fewer cycles a conflict on qr72 and amaze (section 4). The qr72 def bag with proof stays at 2 of
+4 seeds under `C'` and `C''`, 0 of 4 under `C''` with caps 100: the campaign condition fails, no campaign, no default
+changed (sections 5 and 6).
+
+agent-pbengine, 2026-12-12, branch `wave202-pbengine` from main `0108b5aa` (the claim commit; the solver sources are
+those of D-0358's `b1`). `C'` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50, `C` the same
+without the last, `L` the default.
+
+### 1. Where the counting asks' instructions go (binary `e0` md5 `e2651f9c`, the same bytes as D-0358's `b1`)
+
+**Where measured.** fataepyc-06, 2026-12-12 06:44 to 07:30, release build of `0108b5aa` in this worktree, `C'`, fixed
+node budgets (BAGUETTE_NODE_LIMIT: qr72 def and u1 60 000, amaze 2012-03-19 40 000, which it ends before: 20 186
+conflicts to its answer), seeds unset, with and without proof; the node carried 30 to 60 processes of other agents.
+Counters: BAGUETTE_PB_WAKE_DIAG=1 BAGUETTE_DIAG=1 under `perf stat -e instructions:u,cycles:u`
+(/scratch/arthur/pbeng/cnt0). Profiles: `perf record -e instructions:u -F 299 --call-graph dwarf`, one at a time,
+folded by /scratch/arthur/pbbits/tools/fold.py (/scratch/arthur/pbeng/prof0). The three proofs were VERIFIED by veripb
+3.0.2 (qr72: NO CONCLUSION at the budget; amaze: BOUNDS 447 <= obj <= 447). qr72 def reproduces D-0358's 43 979
+conflicts at 60 000 nodes exactly.
+
+**Counters a conflict** (without proof; with proof the same search, the same counters):
+
+| instance | M instr / conflict (N, P) | IPC (N) | counting asks | of which change a count | yes | runs | undo records | watched asks | to watch / to count |
+|---|---|---|---|---|---|---|---|---|---|
+| qr72 def | 5.55, 7.43 | 1.30 | 1 870 | 1 868 | 104 | 90.5 | 1 869 | 54 | 0.2 / 0.2 |
+| qr72 u1 | 5.28, 7.16 | 1.48 | 1 606 | 1 604 | 107 | 92.3 | 1 604 | 43 | 0.2 / 0.2 |
+| amaze 2012-03-19 | 8.31, 14.62 | 0.93 | 1 625 | 1 454 | 37 | 32.2 | 1 538 | 1 306 | 50.6 / 50.0 |
+
+A counting ask is a failed key handed to [Pb.count_fail]; every one changes a count except those of a stale row, which
+counts every cell again instead ([count_resync]: qr72 2.1 a conflict, amaze 171). Every count change is logged and,
+since all but a few are popped by the next backjump or restart, undone ([row_undo]). Every qr72 variable is Boolean
+(`--stats` "widest 1"), so a cell there is one literal a side and a count step is one rung.
+
+**The profile, M instructions a conflict** (without proof; the shares of the dwarf profile times the run's instructions
+over its conflicts):
+
+| part | qr72 def | qr72 u1 | amaze |
+|---|---|---|---|
+| the keyed walk, inclusive ([Engine.kcollect]) | 1.41 | 1.28 | 3.33 |
+| -- the walk's own loop (keys read, declines) | 0.24 | 0.22 | 0.69 |
+| -- the closure call ([Pb.fun], caml_apply3) | 0.17 | 0.15 | 0.59 |
+| -- [Pb.count_fail] | 0.95 | 0.87 | 0.89 |
+| ---- [count_cell] (the step, the log record, the bucket) | 0.63 | 0.54 | 0.44 |
+| ---- [count_test] (of which [count_open_bound]) | 0.29 (0.26) | 0.29 (0.27) | 0.13 (0.15) |
+| -- [Pb.hybrid_fail] (a watched row's ask: (a) chosen again) | 0.05 | 0.04 | 1.15 |
+| the undo ([Pb.count_hook], of which [row_undo]) | 0.35 (0.30) | 0.30 (0.25) | 0.43 (0.35) |
+| the hybrid's flips ([count_resync] at a turn to counting, [to_watch]) | 0.00 | 0.00 | 0.39 |
+| all the counting above | 1.76 (32 %) | 1.58 (30 %) | 4.15 (50 %) |
+
+With proof the absolute numbers are the same within 3 % (the same search; qr72 def 1.41 + 0.34, amaze 3.32 + 0.44).
+
+**Two prices, two instances.** On the qr72 bags an ask costs about 750 instructions with the walk and the undo 190
+a record, for a step of one rung: [count_cell] alone is charged 340 an ask, about three times the instructions its
+path executes (one side of it is some 90 instructions with [log_count] inlined, plus [ub_put]'s call). The samples sit
+on the instructions after the loads of the row's fields ([wrow], [wix], [cc], [lg]): the profile is sampled on
+instructions with skid, so a function whose loads miss the cache is charged its neighbours' instructions, and the
+shares above are a TIME picture as much as an instruction count. The row touches some twelve cache lines an ask (the
+closure, the row record, its [t] and [windex] records, [kv], [wterm], [wfirst], [wcum], [cc], [kp], [kn], the log's
+tail, the bucket) among about 5 000 learned rows. On amaze the price is the hybrid's: 1 306 watched asks a conflict,
+each choosing (a) again, and 50 turns a conflict each way between watching and counting, each turn to counting a full
+count from the store.
+
+**Where the time goes, on cycles** (`perf record -e cycles:u -F 999`, flat, one at a time, same binary and budgets,
+/scratch/arthur/pbeng/cyc1). qr72 def: [count_cell] 14.6 % of the cycles, [row_undo] 7.9 %, [Engine.kcollect]'s own
+loop 6.1 %, [count_open_bound] 3.7 %, the closure ([Pb.fun], caml_apply3) 3.0 %: 35 % of the run. Annotated, the
+cycles of [count_cell] sit on four loads: the [windex] and [t] records' fields (14 % of it), [wfirst] at the cell (6 %
+and 22 %), [cc] (9 %) and [wcum] (20 %), each the first touch of a line of a row not touched since its last ask; those
+of [row_undo] on its reads of [lg], [cc] and the keys. amaze: [kcollect] 9.7 %, [choose_a] 8.3 % (the watched asks),
+[count_cell] 6.3 %, the closure's first read of the row record 5.7 %, [first_above] 5.6 % (the binary searches of the
+turns to counting and of the open bound, over [kv] through [wterm]), [row_undo] 4.9 %, the engine's slot moves of the
+turns ([sync_keyed], [kd_push], [kd_remove]) 6.4 %. So on both the price of an ask is mostly MEMORY: an ask reads one
+rung's worth of numbers spread over seven arrays and three records of a row among thousands.
+
+### 2. What is built, and why it is unconditional [AUTONOME]
+
+**The decision.** A counting row's numbers are put where one ask reads them together, and the undo becomes one log for
+every row; the counter's rule, its answers and its tags do not change, so the change is byte-identical and is made
+unconditional (no switch), as the task allows for an identical change. Options considered:
+
+| option | what it changes | answers | cost in clarity |
+|---|---|---|---|
+| (a) one int array per counting row, a cell's cut, count and run bounds in one line, the run's thresholds and cumulated coefficients side by side | the layout only | the same | the counting section reads one array instead of [cc], [wfirst], [wcum], [kv] through [wterm]; one more array per counting row (the [windex] stays for the watch) |
+| (b) one undo log for every row (the row and five ints a record), replacing the per-row logs and the buckets by tag | the undo's bookkeeping | the same (each row's records still undone newest first, the stale rule unchanged) | simpler: no buckets, no witnesses; a record holds its row until it is popped |
+| (c) the engine answers the ask from the row's arrays itself, a table by instance id | the interface | the same | the engine learns the counter's layout; the evicted rows' lifetime needs a hook in retention (D-0350 section 4) |
+| (d) a hysteresis on the hybrid's turns (amaze) | the policy | other answers | a switch, off by default |
+
+(a) and (b) are taken first: they attack the loads the annotation names, on both instances, and need no new contract.
+(b) solves D-0350's lifetime problem by not having a table: a record names its row by the pointer, and a record is
+popped by the first backtrack below its tag (every tag is above level 0, so a restart pops them all), so an evicted
+row's state is reachable from the log only while the branch that counted it is still on the trail, and a popped slot is
+cleared. (c) would save the closure (3 % of qr72's cycles) for a contract change; it waits for (a) and (b)'s numbers.
+(d) changes the search and is measured, if at all, behind a switch after them. Reverting: the commits of (a) and (b) on
+`wave202-pbengine`.
+
+### 3. What was built (`de8c3ced`, `465e0ed4`), and the identity
+
+**(a) THE LAYOUT.** A counting row's [cc] holds everything the counter reads: per cell one line of eight ints (the two
+cuts and counts the counter writes, then the run bounds and the variable), and after the cells each position of
+[wterm]'s order as its threshold beside its cumulated coefficient. [count_cell], [count_resync], [count_open_bound],
+the undo and the stale keys read [cc] alone; [count_layout] writes the copy once from the index the group watch keeps,
+and [count_ok] checks it under BAGUETTE_DEBUG. The row record's counter fields sit beside the keys (its first lines).
+**(b) ONE UNDO LOG** for every row: a record is the row and five ints (tag, the row's epoch, cell and side, the count
+and cut replaced); one MARK per tag holds the trail entry at that position, so the hook pops the marks whose position
+was popped (the low water alone does not say it: it is the trail's smallest length since the previous hook, so every
+position the previous call pushed lies at or above it, popped or not; the first version of this change undid every
+record at or above it, left counts above the truth, and test_pb's random draws failed at once) and undoes
+the records from the lowest gone tag up. The epoch drops an older epoch's records as the per-row clearing did; a BASE
+record at [cbase - 1] carries the stale rule; the slots are cleared when the log empties. **The lifetime** (D-0350
+section 4): no table of rows, a record holds its row by the pointer until a backtrack pops it and the log next empties.
+
+**The rule and why every decline stays sound (I-P7).** Unchanged: the counts, the keys, the records and their tags are
+those of D-0346, D-0348 and D-0357, only stored elsewhere; each row's records are undone newest first from the same
+first popped tag, and a row goes stale under the same condition, so every ask is answered as before and the header's
+argument (i) to (iv) applies word for word. pb.ml's "THE LAYOUT", "THE UNDO STATE" and "THE LIFETIME" say so.
+
+**Tests** (test/unit/test_pb.ml). [test_count_shared]: three random rows over one store driven as the engine drives
+them (the hook, the seed from the last fixpoint the trail holds, the queue, a walk after every run, sometimes a second
+backtrack over entries pushed after the last call), checking at every fixpoint that every row is idle on a bare run
+(I-P7), and after every walk the counter's invariant and exactness; with and without the hybrid. Run against the
+per-row logs of `0108b5aa` (in a scratch worktree) it gives the same counters to the unit (49 495 asks, 11 631 runs,
+140 136 exact checks; hybrid 44 862, 11 577, 126 274). Removing the mark test fails it and D-0346's random tests; the
+epoch is masked there by the stale rule (an older epoch's records are popped only with the newer base record), so it
+is kept for identity by construction. [test_count_lifetime]: a row reachable through the log while its record is on
+it, collected once the backtrack popped it (Weak, Gc.full_major).
+
+**Identity at fixed budgets** (`e0` md5 `e2651f9c` against `e1` md5 `54436f8a`, the release build of `de8c3ced`; D-0358
+section 4's 51 instances and budgets, bench/tuning/cdcl/pbqr_ident.py, /scratch/arthur/pbeng/id), arms `L`, `P`, `C`,
+`C'`: without proof 204 of 204 pairs identical (stdout, `--stats` without the times, exit status).
+
+**With proof** (`e0` against `e1`, the same 51 instances and arms): 204 of 204 pairs identical, the proof's md5 included;
+veripb 3.0.2 VERIFIED 400 of the 408 proofs, rejected none (the 8 others timed out at 1 800 s, the `is` instances,
+as in D-0358).
+
+**The gate, on the branch merged with main** (`932c5048`, main `d89648cd` with D-0359 and D-0361; dev build in this
+worktree, /scratch/arthur/pbeng/checks2): `dune runtest --root . --force` exit 0, peak RSS 174 MB (`/usr/bin/time` on
+the dune call, under `ulimit -v 4000000`); the differential lane 393 of 393 runs equal the reference (the default is
+byte-identical); the free model lane under `C'` with BAGUETTE_DEBUG=1, 318 passed, 0 failed (every decline of every
+counting row run by the engine, [check_declined], and [count_ok] at every run, the layout's copy included).
+
+### 4. The price and the time (fataepyc-06, 2026-12-12 07:55 to 08:25, load 55 to 75)
+
+**A conflict, the same search** (`e0` against `e3` md5 `32ed5393`, the release build of `465e0ed4`: (a), (b), the
+record's order and the clearing when the log is empty; `C'`, section 1's budgets, three runs of each side at the same
+time, /scratch/arthur/pbeng/tri3; M instructions and M cycles a conflict, the cycles the mean of the three):
+
+| instance | instructions `e0` | `e3` | cycles `e0` | `e3` | cycles `e3` / `e0` |
+|---|---|---|---|---|---|
+| qr72 def | 5.502 | 5.505 | 4.90 (4.71 to 5.14) | 4.48 (4.30 to 4.58) | 0.914 |
+| qr72 u1 | 5.227 | 5.281 | 4.53 (4.36 to 4.75) | 3.83 (3.65 to 3.95) | 0.845 |
+| amaze 2012-03-19 | 8.277 | 8.277 | 10.33 (9.73 to 10.81) | 9.69 (9.25 to 10.43) | 0.938 |
+
+The instructions are those of the per-row logs within 1 % (the first version, `e1`, cleared every popped slot with a
+write barrier and cost 1.5 % to 2.4 % more instructions; `e3` clears when the log empties); the cycles fall 6 % to 15 %,
+the loads the annotation named. A cycles profile of `e3` on qr72 def (/scratch/arthur/pbeng/cyc3): [count_cell] 12.0 %
+(14.6 % before), the undo 3.5 % (7.9 %), [count_open_bound] 4.4 %, [Engine.kcollect] 5.5 %, the closure and
+[count_fail] 5.4 %. On the 51 instances of the identity at their budgets, `e1` over `e0` in instructions: `L` 0.9998,
+`P` 0.983, `C` 0.9966, `C'` 0.9967 (geometric means).
+
+**The qr72 bags, `C'`** (300 s, seeds unset, 1, 2, 3, `L` and `C'` on `e0` and `C'` on `e3` side by side,
+bench/tuning/cdcl/pbqr_runner.sh, /scratch/arthur/pbeng/qr; time to the answer in s, `-` none; with proof every answer
+VERIFIED):
+
+| bag | mode | `L` (`e0`) | `C'` (`e0`) | `C'` (`e3`) |
+|---|---|---|---|---|
+| def | without proof | 94, 108, 125, 121 (4 of 4) | 228, 299, 284, 195 (4 of 4) | 200, 276, 237, 159 (4 of 4) |
+| def | with proof | 135, 159, 166, 166 (4 of 4) | 289, -, -, 244 (2 of 4) | 261, -, -, 221 (2 of 4) |
+| u1 | without proof | 95, 104, 101, 110 (4 of 4) | 193, 240, 222, 208 (4 of 4) | 234, 198, 205, 158 (4 of 4) |
+| u1 | with proof | 137, 133, 152, 152 (4 of 4) | 257, 284, 267, 229 (4 of 4) | 239, 231, 277, 221 (4 of 4) |
+
+The node was lighter than during D-0358 section 5 (`C'` `e0` def without proof 4 of 4 here, 2 of 4 there), so only
+the columns side by side compare. `e3` answers sooner in 12 of the 14 runs both sides answer (median ratio of the times
+0.905), and def with proof stays at 2 of 4: under `C'` the campaign condition fails.
+
+### 5. On main after D-0361: `C''` and `C''` with the caps at 100 (the orchestrator's message of 08:10)
+
+D-0361 (agent-pbsearch, merged in main `d89648cd`) added BAGUETTE_PB_CLAUSE=loop. `C''` = `C'` with `loop` in place of
+`rowclause`; `C''100` = `C''` with BAGUETTE_PB_PROPAGATE_MAX=100 and BAGUETTE_PB_MAX_TERMS=100, the candidate D-0361
+section 6 names once the counting asks are cheaper. This branch merged main (`932c5048`); `m0` is the release build of
+main `d89648cd` (md5 `14729985`), `e4` that of `932c5048` (md5 `b5a5f843`).
+
+**Identity on the merged code** (D-0358's 51 instances at their budgets, /scratch/arthur/pbeng/id2): without proof
+204 of 204 pairs identical under `L`, `C'`, `C''` and `C''100`; with proof, `C''100`, 51 of 51 identical, the proof's
+md5 included, 98 of 102 proofs VERIFIED, none rejected (4 timed out at 1 800 s). The free model lane under `C''100`
+with BAGUETTE_DEBUG=1: 318 passed, 0 failed (/scratch/arthur/pbeng/checks3).
+
+**The qr72 bags** (300 s, seeds unset, 1, 2, 3, both binaries side by side, /scratch/arthur/pbeng/qr2; with proof every
+answer VERIFIED, none rejected):
+
+| bag | mode | `C''` (`m0`) | `C''` (`e4`) | `C''100` (`m0`) | `C''100` (`e4`) |
+|---|---|---|---|---|---|
+| def | without proof | -, 299, -, 290 (2 of 4) | 279, 264, 298, 254 (4 of 4) | 0 of 4 | 0 of 4 |
+| def | with proof | -, -, -, 298 (1 of 4) | -, 292, -, 258 (2 of 4) | 0 of 4 | 0 of 4 |
+| u1 | without proof | 207, 183, 208, 220 (4 of 4) | 190, 183, 180, 209 (4 of 4) | 0 of 4 | -, 272, -, - (1 of 4) |
+| u1 | with proof | 251, 230, 237, 245 (4 of 4) | 232, 235, 221, 231 (4 of 4) | 0 of 4 | -, 276, -, 286 (2 of 4) |
+
+Under `C''100` the rows of up to 100 terms make the qr72 bags far dearer: in 300 s it reaches 32 000 to 34 000
+conflicts on def where `C''` reaches 83 000 to 94 000, and `e4` 36 000 to 38 000 (11 % more than `m0`, the same search).
+
+**The sample** (D-0350's 40 instances at D-0353's three budgets, the geometric mean of the arm's instructions a conflict
+over `L`'s, `L` being D-0358's runs of `b1` = `e0`, unchanged by this record: `L` `e1` / `e0` 0.9998 on the identity
+instances; bench/tuning/cdcl/pbcount_runner_v.sh, /scratch/arthur/pbeng/smp and smp2, read by price.py beside them):
+
+| mode | arm (binary) | b1 | b3 | b6 |
+|---|---|---|---|---|
+| without proof | `C'` (`e0`, D-0358) | 0.909 | 0.943 | 0.952 |
+| without proof | `C'` (`e3`) | 0.905 | 0.938 | 0.946 |
+| without proof | `C''100` (`m0`) | 0.980 | 1.025 | 1.076 |
+| without proof | `C''100` (`e4`) | 0.980 | 1.025 | 1.076 |
+| with proof | `C'` (`e0`, D-0358) | 0.929 | 0.968 | 0.975 |
+| with proof | `C'` (`e3`) | 0.928 | 0.969 (38 of 40) | (running) |
+| with proof | `C''100` (`m0`, `e4`) | 0.955, 0.955 | (running) | (running) |
+
+The price a conflict does not rise anywhere (it is the same search; the instructions are the per-row logs' within
+0.1 % on the sample). The cycles of `e4` over `m0` under `C''100`, run side by side: 1.015, 0.980, 0.986 without proof
+and 0.996 with proof at b1, every one inside the instances' spread (0.83 to 1.25): on the sample the counting is not
+where the time goes, on the qr72 bags it is.
+
+**amaze 2012-03-19**, to its answer (20 186 conflicts, BOUNDS 447 VERIFIED, section 4's runs): `C'` 8.277 M
+instructions a conflict on both binaries, 10.33 against 9.69 M cycles (0.938). Its excess is the hybrid's turns between
+watching and counting (section 1), which the layout makes cheaper but does not remove.
+
+### 6. Verdict and what is left
+
+**The campaign condition fails for every candidate.** It asks for both qr72 bags in at least 3 of 4 seeds in both
+modes: def with proof is answered in 2 of 4 seeds under `C'` (`e3`) and under `C''` (`e4`), 0 of 4 under `C''100`. **No
+campaign ran, and no default changed.** The change itself is unconditional: it is byte-identical (sections 3 and 5), its
+instructions are those of the per-row logs within 1 %, and it takes 6 % to 15 % of the cycles of a conflict off where the
+counting asks dominate (qr72, amaze); with it `C''` answers qr72 def without proof in 4 of 4 seeds against 2 of 4 for
+main's binary, and with proof in 2 of 4 against 1 of 4.
+
+What this record establishes, in its contexts (fataepyc-06 at load 55 to 75, `C'`, `C''`, `C''100`, the budgets
+above):
+
+1. **The price of a counting ask was memory, not arithmetic.** On qr72 every cell is a Boolean, a count step is one
+   rung, and the 750 instructions an ask was charged were the first loads of a row's records and arrays; with the
+   numbers in one array and one log, the counting's functions on qr72 def go from 36 % of the cycles to 32 % of a run
+   that is itself 9 % shorter.
+2. **What is left of an ask, by the cycles profile of `e3`**: [count_cell] 12 % (the cell's line and its positions'
+   line, two misses for a Boolean cell, the positions sitting after every cell), [count_open_bound] 4.4 % (a pass over
+   every cell and its variable's domain each time the open bound must be taken again), the closure and the row record's
+   first line 5.4 %, the engine's walk 5.5 %. The next levers: (i) the engine answering the decline itself from a dense
+   table by instance id (the slack and the largest count), with an int log by id and the evicted rows' entries cleared
+   by Engine.remove through a hook (D-0350 section 4's design, option (c) above), which removes the closure and the
+   record from every declined ask; (ii) a cell's positions inside its own line when the cell has at most two terms (every
+   Boolean), at the price of two layouts.
+3. **`C''100` is not a candidate on the qr72 bags while rows of 100 terms are counted**: it makes about 2.6 times
+   fewer conflicts than `C''` in 300 s there. The counting cost D-0361 measured on the step-1 set (price 1.22) is the same cost; this record's
+   change takes about a tenth of it off (11 % more conflicts in 300 s), not enough.
+4. amaze's excess is the hybrid's churn (50 turns a conflict each way, 1 306 watched asks a conflict); a hysteresis on
+   the turns would change the search and needs a switch and its own measurement.

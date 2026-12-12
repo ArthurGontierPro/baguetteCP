@@ -86,6 +86,15 @@ Assertions guarded by `BAGUETTE_DEBUG=1` should check as many of these as is aff
   `test_pb.ml`'s `test_count_two_levels` and the two-level draw of `test_count_random` fail
   without it.
 
+  **Since D-0360 every counting row's records are in ONE log**, and the undo starts at the lowest
+  tag whose trail position was popped since it was logged, which its MARK tells (the entry at that
+  position when the tag was first logged): the low water alone does not, since every position the
+  previous call pushed lies at or above it, popped or not, and undoing the records of positions
+  still on the trail left counts above the truth (the first version did; `test_count_random` failed
+  at once). Each row's records are
+  undone newest first, within its epoch, so the keys are those of the per-row logs.
+  `test_count_shared` drives three rows over one store and fails without the marks.
+
 ## Proof
 
 - **I-X1** Every emitted rule is accepted by VeriPB. Non-negotiable; it is the product.
