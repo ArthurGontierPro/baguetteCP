@@ -54644,3 +54644,154 @@ equal (198 s) and 377 of 377 under `--debug` (1 158 s).
    project-planning 16_8, evm-super-compilation, perfect_square 195), not the price.
 4. D-0369 (merged during the campaign, byte-identical) speeds `L` with proof by about 2 % and `C'` by nothing, so on
    today's main the with-proof comparison leans that much less towards `C'` than this campaign measured (section 1).
+
+## D-0372  [AUTONOME] M19-config-T24 continued: element's push log as one stack per store of the live pushes (D-0368 section 7 item 1), byte-identical, so that element's row stops costing instances times trail length
+
+**Status**: DONE, not merged (agent-elemlog, branch `wave214-elemlog` from main `29d5ee22`, 2026-12-12). The push log
+of element's row is now one flat stack per store that holds the live pushes only, popped through the store's low-water
+mark. It costs 7 words a live push whatever the number of instances, needs no change to store.ml, and is
+byte-identical. With the switch off the diff lane is 393 of 393 (377 of 377 under debug) and runtest is green. With it
+on, the old and new release binaries agree on all 140 of D-0359's element instances in both modes (stdout, counters,
+element-rows counters, proof md5), 135 without proof and 133 with at 5 000 nodes and the others at 40 to 500 nodes
+because a 900 s timeout or the old log's heap stop came first. At 300 s the three instances whose heap budget the old
+log exhausted in every `E` run of D-0368 now run their 300 s within it (stable-goods s-d19 9.6 -> 1.9 GB, yumi-dynamic
+p_7 9.6 -> 8.8 GB, which is `C'`'s level without the row, table-layout p1000_m20_r200_c20 10.9 -> 0.7 GB). Four
+with-proof runs with rows handed are VERIFIED. The switch's default (`off`) is not changed.
+
+### 1. Context
+
+Element's row (BAGUETTE_ELEMENT_ROW=on, `off` by default; D-0359 section 6's patch applied by D-0362 as `3af4a6ac`)
+answers the single PB analysis's question "which push of the result's bound wrote trail entry i" from a record taken at
+the push: its side, its bound, the result's other bound before it and the index's window of positions then. D-0359 kept
+the records in an array PER INSTANCE indexed by trail position (`elog.at`), grown to twice the position, never shrunk,
+each slot keeping its last record. So the memory was the number of instances that push times the trail's length, plus
+a record for every distinct position each instance ever pushed at. D-0368 section 7 found it exhausting the 8 GB heap
+budget in all eight `E` runs of stable-goods s-d19 (12 654 element constraints) and yumi-dynamic p_7, and asked for a log
+whose memory follows the pushes still on the trail (its item 1). The decision taken here is the layout; the switch's
+default is not touched.
+
+### 2. The layout chosen, and the alternatives
+
+| layout | memory | what it needs | kept |
+|---|---|---|---|
+| D-0359: an array per instance by trail position | instances x trail length, plus stale records | nothing | no (the cause) |
+| one table shared by the instances, by trail position, with the owner | the trail's high-water length, one slot a position, stale records until overwritten | nothing | no |
+| a list per instance of its live pushes, popped on backtrack | the live pushes | a backtrack hook in store.ml, or a lazy pop that leaves an instance's undone pushes until it pushes again (instances x undone pushes again in the worst case) | no |
+| **one stack per store of the live pushes, popped through the store's low-water mark** | **7 words per live push, the array at its high-water mark** | **nothing new: [Store.register_low_water] / [take_low_water] exist (M6-T18, the engine's incremental seed, and trace.ml)** | **yes** |
+
+The stack is a flat int array, seven ints a record `[| pos; owner; lower; bound; far; l; u |]`, shared by every instance
+of one store and found by physical equality on the store (an instance caches it in `e_home`, so the instances of two
+stores used in turn in a unit test keep theirs). THE INVARIANT: after `sync` (run by every logged push and every
+question before anything else), the stack holds exactly one record for each entry now on the trail that an element
+instance of this store wrote with a push of its result's bound, in increasing position, and nothing else. `sync` pops the
+records at or above the low-water mark: store.ml states the mark is exact (every position below it stayed on the trail
+unchanged since the previous take). A push lands at `trail_length - 1`, above every record kept, so the positions stay
+increasing (an assertion says so) and a question is a binary search. The store's trail hook is not needed, so store.ml
+is untouched; the reader the stack registers costs the store one comparison per backtrack, and exists only once a push
+was logged with the switch on. With the switch off nothing is allocated, registered or read: `log_push` and `pb_row`
+return at the same test of `row_on` as before. The header of element.ml states the layout and the invariant (its last
+section), as the user's rule of 2026-11-30 asks for a less readable layout.
+
+What it costs in clarity: an owner tag per instance, a process-wide counter for it, a shared mutable stack behind a
+global `current`, and a flat array read by offsets instead of an `epush option array`. What it gains: memory that does
+not grow with the number of instances, no record allocated per push once the array has grown, and no stale record.
+
+### 3. Why the rows are the same bytes
+
+The analysis asks `pb_row` of an instance only about an entry that instance wrote (`row_of ~query e.Store.prop`, in
+pb_analysis.ml and search.ml's `instance_clausal`). Every entry an element instance writes that moves a bound of the
+result's base variable is a logged push (`View.set_lo` / `View.set_hi` on `Changed`; the interior removal leaves both
+bounds; the per-value removal is the result-as-index case, which logs nothing and asks nothing). For a logged push both
+layouts hold the record of that very push. For any other entry D-0359's slot held at most a stale record of an earlier
+branch, which `pb_row`'s check against the trail entry refuses (the entry is not a bound move of the result), and the
+stack holds none, so both answer "not a logged push" and count it `not_a_logged_push`. `failed` (the push that met the
+other bound) stays one option per instance. The difference is visible only to a question the analysis never asks: an
+instance asked about an entry another instance wrote, where D-0359's stale slot could pass the check when both move the
+same result. `test_d0372_element_log` asks exactly that and fails on D-0359's layout (section 4).
+
+### 4. Checks
+
+All on fataepyc-06, 2026-12-12 20:50 to 23:10, load 75 to 92 (other sessions' runs beside, at most 16 of this record's
+at once, each in its own `MemoryMax=32G` scope). Binaries: `old`, the release build of main `29d5ee22`, md5 `68fe320e`;
+`new`, the release build of `4b2a9e13` (this record's code), md5 `1a58aff5`; the lanes ran the dev build of `4b2a9e13`,
+md5 `2fbe0eae` (unchanged from the first run of the lanes to the last).
+
+- **Unit test** `test_d0372_element_log` (test_prop.ml): 300 seeded scenes of two array_int_element sharing their result
+  (domains of at most 7 values), random decisions, propagations and backtracks of one to three levels; after every step
+  the stack holds one record per live result push, the instance that wrote each such entry finds its record and the
+  other instance does not. 3 241 checks, 13 628 questions, 1 138 backtracks. Run against D-0359's layout (element.ml of
+  `29d5ee22` with a stub `live_pushes`), its third check FAILS (a stale slot of the other instance passes `pb_row`'s
+  check), its first fails because the stub has no count, and the second passes, as section 3 says it must.
+- **runtest** `(ulimit -v 4000000; timeout 3600 dune runtest --root . --force -j 8)`: 7 522 `ok`, no FAIL, peak RSS
+  174 MB, 48 s.
+- **Diff lane, switch off** (`scripts/diff_lane.sh --tier all -j 8`, then `--debug`): 393 of 393 runs equal the
+  reference (96 bool, 297 int), and 377 of 377 under BAGUETTE_DEBUG=1 (the lane's own skips).
+- **Switch on, old against new**, BAGUETTE_ELEMENT_ROW=on BAGUETTE_DIAG=1 BAGUETTE_NODE_LIMIT=5000, `--stats
+  --max-heap-mb 8192`, the defaults otherwise (`C'`, the free search's default since D-0367), timeout 900 s, the two
+  binaries of a pair at the same time, on D-0359's 140 element instances (`/cluster/arthur/baguette-results/rows2/ids/
+  element.ids`), both modes. Compared: bench/diff/observe.py's observation (exit code, stdout, the `--stats` and `limit:`
+  counters minus clocks, and with proof the sha256 of the .opb and .pbp), the `diag: element-rows asked handed declined
+  not_a_logged_push` line, and the md5 of both proof files.
+
+  | mode | pairs | equal | killed by the 900 s timeout on both sides | the old binary stopped by the heap budget |
+  |---|---|---|---|---|
+  | without proof | 140 | 135 | 4 (liner-sf tp7_4, connect 0018, vrp-submission toy_D, yumi-dynamic p_4) | 1 (yumi-dynamic p_7, at 56 nodes; the new binary then runs into the timeout) |
+  | with proof | 140 | 133 | 6 (the same four and the two crosswords) | 1 (yumi-dynamic p_7, at 49 nodes) |
+
+  Rows were handed (`handed` > 0) in 99 and 98 of the equal pairs. The seven pairs not compared ran again at a lower
+  budget, yumi-dynamic p_7 at 40 nodes (below the old binary's stop), yumi-dynamic p_4 at 100, the others at 500, and
+  liner-sf tp7_4 and connect 0018 with proof at 100 (killed at 500 too). All 14 pairs are equal (rows handed in 4 and 3
+  of them), so the 140 instances are equal in both modes at the budgets stated. **No pair that finished differs in any
+  byte compared.**
+- **Peak RSS at 5 000 nodes**, over the 135 and 133 pairs that finished on both sides: lower with the new log in 122 and
+  119, the sums 104.5 -> 76.4 GB without proof and 124.0 -> 97.4 GB with. The largest drops: table-layout
+  p1000_m20_r200_c20 5.77 -> 0.42 GB with proof, stable-goods s-d19 8.97 -> 0.95 and 9.22 -> 1.29 GB, code-generator
+  mips_rasta 9.64 -> 6.18 GB. Higher by more than 5 % in two runs with proof, ihtc-2024-marte i14 (9.50 -> 10.00 GB) and
+  warehouse wlp22 (9.49 -> 10.05 GB), both at the encoding's own size (wlp22 stops at the heap budget inside the
+  encoding on both binaries, below).
+- **300 s, D-0368's settings** (`--stats --max-heap-mb 8192 --time-limit 300`, BAGUETTE_ELEMENT_ROW=on), on the two
+  instances D-0368 section 7 names and the four next by element constraints, old and new at the same time. Peak RSS
+  (`/usr/bin/time`, GB = 10^9 bytes), wall time, conflicts:
+
+  | instance (element constraints) | mode | old | new |
+  |---|---|---|---|
+  | stable-goods s-d19 (12 654) | without proof | heap budget at 202 s, 9.64 GB, 3 450 | 300 s, 1.89 GB, 9 289 |
+  | | with proof | heap budget at 195 s, 9.27 GB, 1 171 | 300 s, 1.82 GB, 3 957 |
+  | yumi-dynamic p_7 (385) | without proof | heap budget at 111 s, 9.65 GB, 3 | 300 s, 8.80 GB, 19 |
+  | | with proof | heap budget at 120 s, 9.53 GB, 3 | 300 s, 8.66 GB, 14 |
+  | table-layout p1000_m20_r200_c20 (8 000) | without proof | heap budget at 127 s, 10.85 GB, 117 | 300 s, 0.71 GB, 399 |
+  | | with proof | heap budget at 219 s, 11.09 GB, 117 | 300 s, 1.75 GB, 249 |
+  | stable-goods s-d8 (3 201) | without proof | 300 s, 3.32 GB, 20 717 | 300 s, 0.63 GB, 22 294 |
+  | | with proof | 300 s, 3.05 GB, 10 404 | 300 s, 0.69 GB, 11 129 |
+  | valve-network horizon20 (2 088) | without proof | 300 s, 3.58 GB, 20 861 | 300 s, 1.22 GB, 17 991 |
+  | | with proof | 300 s, 3.68 GB, 9 904 | 300 s, 1.33 GB, 10 205 |
+  | warehouse wlp22 (5 261) | both | heap budget inside the encoding (objective of width 638 147), 9.5 to 10.1 GB | the same |
+
+  The new peaks are `C'`'s own without the row, as D-0368 measured them: stable-goods s-d19 1.6 to 2.3 GB, yumi-dynamic
+  p_7 8.7 to 8.8 GB, table-layout 0.69 to 0.70 GB without proof and 1.75 to 1.80 GB with (rows2's `C` files).
+  **table-layout p1000_m20_r200_c20 is a third instance the old log stopped**: in D-0368's campaign its eight `E` runs
+  all end on `signal=heap-budget` (exit 0, because the run holds an incumbent), which section 7 there did not list. A
+  grep of rows2's `E` and `C` stderr files for `signal=heap-budget` finds exactly these three instances, eight `E` runs
+  each, and no `C` run. All three now run their 300 s within the budget in both modes.
+- **veripb 3.0.2** (`d5644ca4`) on the complete answers of the new binary with the switch on, 300 s, with proof:
+  depot-placement ts225_6 (39 rows handed), l2p13 (198), mario easy_4 (1 393), java-auto-gen binpack_11 (1 654), all
+  `s VERIFIED` (172 to 605 s of checking). Six more ran without a complete answer at 300 s and were not checked.
+
+### 5. Verdict and how to revert
+
+**Kept, on branch `wave214-elemlog`, for the orchestrator to merge and gate.** The log now costs memory with the pushes
+on the trail, not with the instances: yumi-dynamic p_7 shows why the old cost was instances times trail length rather
+than a matter of many instances alone (385 element constraints, but a trail long enough that their arrays reached
+gigabytes). Nothing in the solver's default changes (BAGUETTE_ELEMENT_ROW stays `off`), and with the switch on the
+rows, the search and the proofs are the same bytes. So D-0368's net for the row under `C'` (+1.00 and +0.25, under
+the floors) stands, since its heap stops cost no answer there, and the stops that failed its condition (d) are gone (the
+two it named and table-layout, found here).
+D-0368 section 7 item 1 says a new measurement of the row is worth it only on a candidate where the rows matter more
+than under the cap of 50 (its item 3); this record does not run one.
+
+Left for others: all_different's `tight` row keeps its push log the same way as D-0359 did (alldiff.ml `log_push`, an
+array per instance by trail position, D-0368 section 7); its instances have been few enough so far, and the same
+stack would fit it (alldiff.ml is not this record's file).
+
+**How to revert**: `git revert 4b2a9e13` (the layout and its unit test, one commit); the record's own commits touch
+only docs/DECISIONS.md, docs/ROADMAP.md and WORKLOG.md.
