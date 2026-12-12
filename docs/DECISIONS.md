@@ -50729,7 +50729,8 @@ which agent-pbcount holds: one line (`dbb503ac`, `Learn.lits l` to `Learn.bump_l
 build of `dbb503ac`, md5 `b89ce839`): 393 of 393 runs equal the reference of D-0349 (stdout, counters, proof hashes).
 `test/unit/test_learn.ml` [test_d0354_bump_set] (`24ad51ae`): on a hand-driven conflict where the root rule drops y's
 literal, `learned` bumps the clause as learned, `cut` bumps the clause `off` learns from the same conflict, y included,
-and learns the same clause.
+and learns the same clause. The unit suites at the branch's head (`dune runtest --root . --force`, fataepyc-06,
+2026-12-12): 7 438 ok, no failure, exit 0, peak RSS 174 MB.
 
 **road-cons, the ten instances of the Challenge**, flambda `c603f79c` (`c603f79ca32f5b0b6e04747356b8730f`, commit
 `dbb503ac`), fataepyc-04, D-0335's command line without proof, 1 200 s, the 30 runs at once on the otherwise idle
