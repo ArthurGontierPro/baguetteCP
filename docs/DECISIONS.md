@@ -53857,7 +53857,13 @@ qr72 def with proof result was measured on fataepyc-06 at that load. D-0363 sect
 
 ## D-0366  [AUTONOME] M19-config-T24 continued: byte-identical speed-ups of `C'` a conflict on qr72 def (D-0363 section 6 item 3), for the campaign D-0367 the orchestrator runs on the binary this record leaves
 
-**Status**: IN PROGRESS (agent-qrspeed, `wave208-qrspeed`, 2026-12-12).
+**Status**: DONE (agent-qrspeed, `wave208-qrspeed`, 2026-12-12). Four byte-identical changes, unconditional: the
+open bound by decreasing cap, a unit entry's key array and slot beside it in the engine, the trace lines' claims deferred
+until something reads the claim index (on qr72 nothing does), two per-term reads inlined. On qr72 def under `C'`,
+paired against main's binary: 0.918 of the cycles a conflict with proof and 0.942 without (the aim was 0.90 with proof).
+The bags 4 of 4 for both binaries at this load, `C'` 0.89 to 0.93 of main's time on def with proof seed by seed; the
+40-instance sample not slower (0.97 to 0.99 of main's cycles). Identity, lanes and every proof checked (section 4).
+Defaults unchanged; the binary for the orchestrator's campaign D-0367 is `fin`, md5 `b8691741`, from `9345fa8a`.
 
 agent-qrspeed, 2026-12-12, branch `wave208-qrspeed` from main `2ede85a8` (after campaign pbcamp2, D-0365, whose only
 refusal was qr72 def with proof, 2 of 4 against `L`'s 4 of 4). `C'` and `L` as in D-0363. Main's binary is `s0`, md5
@@ -53930,3 +53936,51 @@ the time (seed 2, the hardest: 269 -> 246 s), def without proof 0.910 to 0.986, 
 0.98 without; conflicts a second 1.06 to 1.12 times main's on the four cells (the same conflicts per seed: the search is
 the same). `L` on `fin` is faster with proof as well (the deferred claims are `L`'s too: def 116 to 163 s, D-0363's
 140 to 174 s at another load).
+
+### 4. The identity (fataepyc-06, 14:30 to 15:10)
+
+- D-0360's 52-instance set at its budgets, arms `L`, `P`, `C'`, `C''`, both modes (pbcount_runner_v.sh,
+  pbqr_ident.py, /scratch/arthur/qrspeed/idF; main's side is D-0363's `q5` runs, the same binary as `s0`; the duplicated
+  2023_kidney-exchange instance under two names, one per budget): `s0` against `fin` 208 of 208 pairs without proof
+  (stdout, stats without times, exit) and 204 of 208 with proof (and proof md5), the other four the 2025_is_BnMUR3YMRk
+  proofs, whose checks reach the checker's 3 600 s timeout on main's binary too, compared by md5 while they ran: equal.
+  Checker: 408 VERIFIED, 0 rejected.
+- The diff lane from the worktree on `fin`'s dev build (md5 `ae012884`): 393 of 393, and 377 of 377 under `--debug`.
+- `dune runtest --root . --force`: exit 0, 7 518 `ok`, 0 FAIL, peak RSS 174 MB.
+- The free model lane under `C'` with BAGUETTE_DEBUG=1: 318 passed, 0 failed.
+- BAGUETTE_DEBUG=1 on real searches: the sample and the four instances beside it at a tenth of b1, `C'` and `C''`, both
+  modes (/scratch/arthur/qrspeed/dbgF; whirlpool d12, routing GCM 0006 and openshop tai20-6 left out, D-0363 section 5
+  having found the first out of heap under debug on main's binary too and the other two past an hour): 164 of 164 runs
+  ended normally, every debug check silent (the open bound's whole-pass check and the engine's key and slot checks among
+  them), 82 of 82 proofs VERIFIED.
+
+### 5. The 40-instance sample at b1 and b3, both modes (14:46 to 15:08, load 13 to 60)
+
+`L` and `C'` on `fin`, `C'` on `s0`, D-0363 section 5's harness (/scratch/arthur/qrspeed/smp, qr72_price.py); the
+instances with 50 conflicts or more, geometric means; every pair of `s0` and `fin` made the same conflicts.
+
+| budget | mode | `C'` / `L`, both on `fin` | `C'` `fin` / main, instructions | cycles | `L` `fin` / main, instructions |
+|---|---|---|---|---|---|
+| b1 | without proof | 0.909 | 0.996 | 0.990 | 0.991 |
+| b3 | without proof | 0.942 | 0.992 | 0.987 | 0.987 |
+| b1 | with proof | 0.929 | 0.994 | 0.974 | 0.993 |
+| b3 | with proof | 0.967 | 0.992 | 0.973 | 0.991 |
+
+(`L` on main from D-0363's runs of the same binary at the same budgets.) No instance group is slower: the changes take
+0.4 % to 0.8 % of the instructions off on the sample, where few cells are units and the claim index is read, and the
+cycles of `C'` fall 1 % to 3 %. `C'`'s price over `L` is the same as before within 0.01 (D-0363: 0.905 / 0.937 / 0.928 /
+0.966): both arms got the inlined reads. Proofs: 132 of 132 VERIFIED at b1, 123 at b3 with 9 still in the checker at the
+time of writing (black-hole 16, ptv pax period 20 5a, as in D-0363), none rejected.
+
+### 6. What is left
+
+1. **10 % with proof was not reached**: 8.2 % (paired, low load). The next costs on qr72 def with proof, by `fin`'s flat
+   profile (/scratch/arthur/qrspeed/ann5): the learned rows' and clauses' walks (`next_free` 5.4 %, `snapshot` 3.5 %,
+   `quiet` 1.8 %), the keyed walk 5.0 % (the key line of each row asked, one a step, no longer the instance's arrays), the
+   open bound 4.1 %, the engine's run dispatch (`run_one`, `caml_apply2`, `Store.run_as`) 7.4 %, the undo 2.4 %.
+2. **Outside this claim, with proof**: the writer's tag of every line (`Writer.fresh_lazy` puts each id in a hash
+   table, read back at each backjump) is about 2.6 % of `C'`'s cycles and as much of `L`'s; the name interning of
+   `Justify.validate_lit` 1.6 %; the learned instances' wrapper closures of lib/core/retention.ml 2.8 %. Each is
+   byte-identical in reach and worth a record of its own.
+3. **The deferred claims help `L` as much as `C'`** (6.8 % of `L`'s instructions with proof on qr72 def), so they move
+   `L`'s default with proof too, at no change to any byte.
