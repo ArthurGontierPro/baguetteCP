@@ -52058,8 +52058,8 @@ BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause), `Q` (`P` + the cap 50) and
 
 - without proof: stdout, `--stats` without the times and the exit status identical in 204 of 204 pairs;
 - with proof: the same in 204 of 204 pairs, and the proof's md5 identical in 204 of 204. Every proof judged was
-  VERIFIED by veripb 3.0.2 `d5644ca4` (400 of the 408), none rejected; the eight of `is` BnMUR3YMRk were still in the
-  checker at this writing (the campaign's checks of that instance timed out at 3 600 s in all eight arms, D-0356).
+  VERIFIED by veripb 3.0.2 `d5644ca4` (400 of the 408), none rejected; the eight of `is` BnMUR3YMRk timed out in the checker
+  at 3 600 s, as the campaign's checks of that instance did in all eight arms (D-0356); their md5 are equal pair by pair.
 
 **The gate** (bench/tuning/cdcl/pbcount_checks.sh on `f67b7e6d`, /scratch/arthur/pbqr/checks): `dune runtest --root .
 --force` exit 0; the differential lane 393 of 393 runs equal the reference; the free model lane under `C` with
