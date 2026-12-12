@@ -1233,7 +1233,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 06 h 43)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 07 h 52)
 
 Ce qui est fait.
 
@@ -1527,6 +1527,18 @@ Ce qui reste.
   pas encore assez pour une nouvelle campagne. Deux agents travaillent sur ce qui reste. Le premier rend moins cher le
   comptage des contraintes apprises, qui pèse sur qr72 def (record D-0360). Le second cherche pourquoi l'analyse PB a
   besoin de deux à quatre fois plus de conflits sur quelques instances comme costas 15, solbat et l2p (record D-0361).
+- Les raisons plus riches que des clauses, mesurées sous l'analyse PB actuelle (record D-0359, fusionné le 2026-12-12
+  vers 7 h 51). Les raisons de chaque famille entrent bien dans l'analyse PB. alldiff en donne sur 86 des 96
+  instances qui en ont, gcc sur 25 de 31, cumulative sur 27 de 42 et element sur 124 de 140, soit environ une
+  élimination sur dix. Avec quatre exécutions de chaque côté et une règle écrite avant les runs, la contrainte de Hall
+  d'alldiff gagne 2,5 réponses sans preuve (au-dessus du bruit) et une avec (juste au niveau du bruit). Elle résout
+  costas 16 dans les quatre exécutions, contre aucune sans elle. La contrainte de capacité de gcc perd une réponse,
+  toujours sur la même instance. La contrainte de cumulative, que l'analyse PB reçoit déjà, lui coûte perfect_square 57,
+  l'une des deux instances que la campagne perdait à chaque exécution. Aucune famille ne passe donc la règle dans les
+  deux modes, et rien ne change par défaut. L'agent a aussi écrit et vérifié la contrainte d'element, gardée de côté
+  tant qu'elle n'est pas mesurée. Un nouvel agent cherche pourquoi la contrainte de cumulative coûte perfect_square 57
+  (record D-0362). Je mesurerai les contraintes d'alldiff et d'element ensemble sur la prochaine variante de l'analyse
+  PB, quand les deux agents sur le comptage et sur les conflits en trop auront fini.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
