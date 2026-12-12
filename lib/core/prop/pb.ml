@@ -2287,6 +2287,11 @@ let watch_of row =
    LIFETIME says. *)
 let cw = 8
 let ctab : int array ref = ref [||]
+
+(* By slot, the row's two key arrays ([2 k] [kp], [2 k + 1] [kn]): what a unit record's undo
+   writes back, reached without the row (and without a pointer in the record, whose store
+   would be a write barrier per record). *)
+let ckeys : int array array ref = ref [||]
 let cnext = ref 0
 let cfree : int list ref = ref []
 let cepoch = ref 0
@@ -2324,9 +2329,14 @@ let slot_alloc s =
         if cw * (k + 1) > Array.length !ctab then (
           let a = Array.make (Int.max (64 * cw) (2 * cw * (k + 1))) 0 in
           Array.blit !ctab 0 a 0 (Array.length !ctab);
-          ctab := a);
+          ctab := a;
+          let ks = Array.make (2 * (Array.length a / cw)) [||] in
+          Array.blit !ckeys 0 ks 0 (Array.length !ckeys);
+          ckeys := ks);
         k
   in
+  !ckeys.(2 * k) <- s.kp;
+  !ckeys.((2 * k) + 1) <- s.kn;
   let b = k * cw in
   Array.fill !ctab b cw 0;
   Array.unsafe_set !ctab (b + 3) (-1);
@@ -2339,6 +2349,8 @@ let slot_free s =
   if s.cslot >= 0 then (
     Array.unsafe_set !ctab ((s.cslot * cw) + 3) (-1);
     Array.unsafe_set !ctab ((s.cslot * cw) + 2) (-1);
+    !ckeys.(2 * s.cslot) <- [||];
+    !ckeys.((2 * s.cslot) + 1) <- [||];
     cfree := s.cslot :: !cfree)
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
@@ -3272,8 +3284,8 @@ let never_n = max_int - 1
    the cell and side ([2 j] positive, [2 j + 1] negative, or [-1] for a BASE record), the
    count it replaced, the cut it replaced and the key that went with it (D-0363). A UNIT
    record (D-0363, a unit cell's step: [gl_push_unit]) has [-2 - (2 j + side)] for the cell
-   and side, the row's SLOT for the cut, and the row's key array in [gl_keys.(i)]; its
-   [gl_row.(i)] is not written, and its undo reads the table and the key array only. [count_resync] logs a BASE record at
+   and side and the row's SLOT for the cut; its [gl_row.(i)] is not written, and its undo
+   reads the table and the slot's key array ([ckeys]) only. [count_resync] logs a BASE record at
    [cbase - 1]: popping it says that a backtrack went below the row's last count from the
    store, which marks the row stale. Beside the log, one MARK per distinct tag, the entry at
    that trail position when the tag was first logged ([gm_tag], [gm_wit]): a tag's records
@@ -3312,7 +3324,6 @@ let u_owner : Store.t option ref = ref None
 let u_reader = ref 0
 let ub_dummy = lazy (watch_of (of_atoms []))
 let gl_row : wstate array ref = ref [||]
-let gl_keys : int array array ref = ref [||]
 let gl : int array ref = ref [||]
 let gl_n = ref 0
 let gl_hw = ref 0
@@ -3352,13 +3363,10 @@ let gl_room n =
   if n >= Array.length !gl_row then (
     let cap = Int.max 256 (2 * n) in
     let r = Array.make cap (Lazy.force ub_dummy) and g = Array.make (gl_w * cap) 0 in
-    let ks = Array.make cap [||] in
     Array.blit !gl_row 0 r 0 n;
     Array.blit !gl 0 g 0 (gl_w * n);
-    Array.blit !gl_keys 0 ks 0 n;
     gl_row := r;
-    gl := g;
-    gl_keys := ks)
+    gl := g)
 
 let gl_push s store tag cs m k key =
   gl_mark store tag;
@@ -3376,14 +3384,13 @@ let gl_push s store tag cs m k key =
   if n >= !gl_hw then gl_hw := n + 1
 
 (* A UNIT record (THE UNIT ASK, D-0363): side [cs] ([2 j] or [2 j + 1]) of a unit cell of the
-   row at [slot] had count [m] (its coefficient) and key [key], in the row's key array
-   [keys]; written [-2 - cs] in the cell's field, the slot in the cut's, and the key array
-   beside, the row itself nowhere: its undo reads the table and the key array only. *)
-let gl_push_unit store tag slot cs m key keys =
+   row at [slot] had count [m] (its coefficient) and key [key]; written [-2 - cs] in the
+   cell's field and the slot in the cut's, the row nowhere: its undo reads the table and the
+   slot's key array ([ckeys]) only, and the record is ints alone. *)
+let gl_push_unit store tag slot cs m key =
   gl_mark store tag;
   let n = !gl_n in
   gl_room n;
-  Array.unsafe_set !gl_keys n keys;
   let g = !gl and r = gl_w * n in
   Array.unsafe_set g r tag;
   Array.unsafe_set g (r + 1) (Array.unsafe_get !ctab ((slot * cw) + 2));
@@ -3454,13 +3461,15 @@ let gl_undo l =
     (if cs <= -2 then (
        (* a UNIT record (THE UNIT ASK): the table and the key array, not the row; applied
           while the slot's epoch is the record's, which no other row's epoch can be *)
-       let b = Array.unsafe_get g (r + 4) * cw
+       let slot = Array.unsafe_get g (r + 4)
        and tab = !ctab in
+       let b = slot * cw in
        if Array.unsafe_get tab (b + 2) = Array.unsafe_get g (r + 1) then (
-         let j = (-2 - cs) lsr 1
+         let cs = -2 - cs in
+         let j = cs lsr 1
          and m = Array.unsafe_get g (r + 3)
          and key = Array.unsafe_get g (r + 5)
-         and keys = Array.unsafe_get !gl_keys i in
+         and keys = Array.unsafe_get !ckeys ((2 * slot) + (cs land 1)) in
          if Debug.enabled then
            Debug.check "D-0363: a unit record's key is a counted term's" (fun () ->
                m > 0 && key <> never_p && key <> never_n && key <> min_int
@@ -3501,7 +3510,6 @@ let gl_undo l =
   gl_n := !n;
   if !n = 0 then (
     Array.fill rows 0 !gl_hw (Lazy.force ub_dummy);
-    Array.fill !gl_keys 0 !gl_hw [||];
     gl_hw := 0)
 
 (* Whether the position of mark [i] was popped since the mark was made. *)
@@ -3536,7 +3544,6 @@ let count_hook store =
       u_owner := Some store;
       u_reader := Store.register_low_water store;
       Array.fill !gl_row 0 !gl_hw (Lazy.force ub_dummy);
-      Array.fill !gl_keys 0 !gl_hw [||];
       gl_n := 0;
       gl_hw := 0;
       Array.fill !gm_wit 0 !gm_n Store.dummy_entry;
@@ -3759,14 +3766,14 @@ let count_cell s store ~tag j (d : Domain.t) =
     let kp = s.kp in
     let k = Array.unsafe_get kp j in
     if d.Domain.hi < k then (
-      if tag >= !u_level1 then gl_push_unit store tag s.cslot (2 * j) u k kp;
+      if tag >= !u_level1 then gl_push_unit store tag s.cslot (2 * j) u k;
       set_cslack s (cslack s - u);
       Array.unsafe_set kp j never_p))
   else if u < 0 then (
     let kn = s.kn in
     let k = Array.unsafe_get kn j in
     if d.Domain.lo >= k then (
-      if tag >= !u_level1 then gl_push_unit store tag s.cslot ((2 * j) + 1) (-u) k kn;
+      if tag >= !u_level1 then gl_push_unit store tag s.cslot ((2 * j) + 1) (-u) k;
       set_cslack s (cslack s + u);
       Array.unsafe_set kn j never_n))
   else count_cell_runs s store ~tag j d
@@ -4184,7 +4191,7 @@ let unit_decline store slot j a keys (d : Domain.t) =
    incr count_unit_declined;
    let tag = Store.trail_length store - 1 in
    if tag >= !u_level1 then
-     gl_push_unit store tag slot (if a > 0 then 2 * j else (2 * j) + 1) ua k keys;
+     gl_push_unit store tag slot (if a > 0 then 2 * j else (2 * j) + 1) ua k;
    Array.unsafe_set tab b sl;
    Array.unsafe_set keys j (if a > 0 then never_p else never_n);
    true)
