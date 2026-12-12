@@ -52143,3 +52143,65 @@ What this record establishes, in the contexts above:
    without proof, but that is a hypothesis, not a measurement.
 5. The cap 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 4); `C'` now
    uses it twice, in the analysis and in the propagation.
+
+## D-0360  [AUTONOME] M19-config-T24 continued: the counting asks of `C'` profiled on the qr72 bags and amaze, per conflict and per part, then the cheaper counter the profile names
+
+**Status**: IN PROGRESS (agent-pbengine, `wave202-pbengine`, 2026-12-12).
+
+agent-pbengine, 2026-12-12, branch `wave202-pbengine` from main `0108b5aa` (the claim commit; the solver sources are
+those of D-0358's `b1`). `C'` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50, `C` the same
+without the last, `L` the default.
+
+### 1. Where the counting asks' instructions go (binary `e0` md5 `e2651f9c`, the same bytes as D-0358's `b1`)
+
+**Where measured.** fataepyc-06, 2026-12-12 06:44 to 07:30, release build of `0108b5aa` in this worktree, `C'`, fixed
+node budgets (BAGUETTE_NODE_LIMIT: qr72 def and u1 60 000, amaze 2012-03-19 40 000, which it ends before: 20 186
+conflicts to its answer), seeds unset, with and without proof; the node carried 30 to 60 processes of other agents.
+Counters: BAGUETTE_PB_WAKE_DIAG=1 BAGUETTE_DIAG=1 under `perf stat -e instructions:u,cycles:u`
+(/scratch/arthur/pbeng/cnt0). Profiles: `perf record -e instructions:u -F 299 --call-graph dwarf`, one at a time,
+folded by /scratch/arthur/pbbits/tools/fold.py (/scratch/arthur/pbeng/prof0). The three proofs were VERIFIED by veripb
+3.0.2 (qr72: NO CONCLUSION at the budget; amaze: BOUNDS 447 <= obj <= 447). qr72 def reproduces D-0358's 43 979
+conflicts at 60 000 nodes exactly.
+
+**Counters a conflict** (without proof; with proof the same search, the same counters):
+
+| instance | M instr / conflict (N, P) | IPC (N) | counting asks | of which change a count | yes | runs | undo records | watched asks | to watch / to count |
+|---|---|---|---|---|---|---|---|---|---|
+| qr72 def | 5.55, 7.43 | 1.30 | 1 870 | 1 868 | 104 | 90.5 | 1 869 | 54 | 0.2 / 0.2 |
+| qr72 u1 | 5.28, 7.16 | 1.48 | 1 606 | 1 604 | 107 | 92.3 | 1 604 | 43 | 0.2 / 0.2 |
+| amaze 2012-03-19 | 8.31, 14.62 | 0.93 | 1 625 | 1 454 | 37 | 32.2 | 1 538 | 1 306 | 50.6 / 50.0 |
+
+A counting ask is a failed key handed to [Pb.count_fail]; every one changes a count except those of a stale row, which
+counts every cell again instead ([count_resync]: qr72 2.1 a conflict, amaze 171). Every count change is logged and,
+since all but a few are popped by the next backjump or restart, undone ([row_undo]). Every qr72 variable is Boolean
+(`--stats` "widest 1"), so a cell there is one literal a side and a count step is one rung.
+
+**The profile, M instructions a conflict** (without proof; the shares of the dwarf profile times the run's instructions
+over its conflicts):
+
+| part | qr72 def | qr72 u1 | amaze |
+|---|---|---|---|
+| the keyed walk, inclusive ([Engine.kcollect]) | 1.41 | 1.28 | 3.33 |
+| -- the walk's own loop (keys read, declines) | 0.24 | 0.22 | 0.69 |
+| -- the closure call ([Pb.fun], caml_apply3) | 0.17 | 0.15 | 0.59 |
+| -- [Pb.count_fail] | 0.95 | 0.87 | 0.89 |
+| ---- [count_cell] (the step, the log record, the bucket) | 0.63 | 0.54 | 0.44 |
+| ---- [count_test] (of which [count_open_bound]) | 0.29 (0.26) | 0.29 (0.27) | 0.13 (0.15) |
+| -- [Pb.hybrid_fail] (a watched row's ask: (a) chosen again) | 0.05 | 0.04 | 1.15 |
+| the undo ([Pb.count_hook], of which [row_undo]) | 0.35 (0.30) | 0.30 (0.25) | 0.43 (0.35) |
+| the hybrid's flips ([count_resync] at a turn to counting, [to_watch]) | 0.00 | 0.00 | 0.39 |
+| all the counting above | 1.76 (32 %) | 1.58 (30 %) | 4.15 (50 %) |
+
+With proof the absolute numbers are the same within 3 % (the same search; qr72 def 1.41 + 0.34, amaze 3.32 + 0.44).
+
+**Two prices, two instances.** On the qr72 bags an ask costs about 750 instructions with the walk and the undo 190
+a record, for a step of one rung: [count_cell] alone is charged 340 an ask, about three times the instructions its
+path executes (one side of it is some 90 instructions with [log_count] inlined, plus [ub_put]'s call). The samples sit
+on the instructions after the loads of the row's fields ([wrow], [wix], [cc], [lg]): the profile is sampled on
+instructions with skid, so a function whose loads miss the cache is charged its neighbours' instructions, and the
+shares above are a TIME picture as much as an instruction count. The row touches some twelve cache lines an ask (the
+closure, the row record, its [t] and [windex] records, [kv], [wterm], [wfirst], [wcum], [cc], [kp], [kn], the log's
+tail, the bucket) among about 5 000 learned rows. On amaze the price is the hybrid's: 1 306 watched asks a conflict,
+each choosing (a) again, and 50 turns a conflict each way between watching and counting, each turn to counting a full
+count from the store.
