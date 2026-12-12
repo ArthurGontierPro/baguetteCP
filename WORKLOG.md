@@ -1218,7 +1218,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 05 h 50)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 05 h 30)
 
 Ce qui est fait.
 
@@ -1487,7 +1487,7 @@ Ce qui reste.
   raisons plus riches de l'étape suivante ne rapportent que sous elle. Un autre agent corrige un défaut que le mode de
   debug a trouvé sur lot-sizing, où une contrainte PB comptée refuse un réveil qui lui aurait fait déduire quelque
   chose (record D-0357). Ce défaut retarde une déduction mais ne rend aucune preuve fausse.
-- La campagne de l'analyse PB après toutes ces accélérations (record D-0356, fusionnée le 2026-12-12 vers 5 h 40). La
+- La campagne de l'analyse PB après toutes ces accélérations (record D-0356, fusionnée le 2026-12-12 vers 5 h 30). La
   variante mesurée est l'analyse PB seule limitée à 50 termes, avec les deux accélérations du comptage. Sur les 400
   instances mises de côté, avec quatre exécutions de chaque côté, elle complète en moyenne 1,25 réponse de plus que
   l'analyse par clauses sans preuve et 2,5 de plus avec preuve, ce qui reste dans le bruit. Aucune preuve n'est

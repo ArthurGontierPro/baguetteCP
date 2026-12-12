@@ -286,7 +286,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   activity bump (the minimised clause credits 31-69 % fewer variables), not the price; BAGUETTE_BUMP=cut repairs it but
   its seeded campaign on the 400 gives worse incumbents (share 0.453 / 0.478): a switch. A bump set in between (MiniSat's
   every variable the analysis meets) waits for pbcamp's verdict, since under C the PB rows give the bumps.
-- 2026-12-12 05:50 D-0356 merged (9137c00a, gate 220 running): campaign pbcamp, C vs L, net +1.25 / +2.50, share
+- 2026-12-12 05:30 D-0356 merged (9137c00a, gate 220 running): campaign pbcamp, C vs L, net +1.25 / +2.50, share
   0.485 / 0.496, time where both finish 1.226 [1.102, 1.373] / 1.052 [0.948, 1.169], both qr72 bags lost in both modes,
   X2_q48 orbit e1 instances gained: not the default (rule and parity both fail on time). C is level on answers for the
   first time. Step F resumed under C: agent-richrows (D-0359) re-measures D-0332's alldiff and gcc rows and cumulative's
