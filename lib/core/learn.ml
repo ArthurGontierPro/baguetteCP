@@ -394,13 +394,17 @@ let minimisation =
    is what every learned clause bumped before D-0354; [cut] the literals of the 1UIP cut
    BEFORE those rules (the clause [off] learns from the same conflict), so that the
    minimisation shortens the clause without changing which variables the conflict is
-   credited to. That is the practice of the CDCL solvers whose minimisation D-0241 took
-   (MiniSat and Glucose bump during the 1UIP walk, before the clause is minimised; CaDiCaL
-   bumps every literal the analysis saw), and on road-cons it is the whole of the loss
-   D-0351 found: on 2014 road_16 without proof, [rec] takes 2 033 conflicts and 173 s,
-   [rec] with [cut] 102 conflicts and 15 s, [off] 102 and 14 s (D-0354 section 2). The
-   two settings learn the same clauses; only the scores, and so the order of the activity
-   runs, differ. Anything else FAILS, as BAGUETTE_MINIMISE does. *)
+   credited to, as MiniSat and Glucose do (they bump during the 1UIP walk, before the
+   clause is minimised). The two settings learn the same clauses; only the scores, and so
+   the order of the activity runs, differ. Anything else FAILS, as BAGUETTE_MINIMISE does.
+
+   Why [learned] stays the default (D-0354 section 6). On road-cons [cut] is the whole of
+   the loss D-0351 found: on 2014 road_16 without proof [rec] takes 2 033 conflicts and
+   196 s, [rec] with [cut] 141 conflicts and 16 s, [off] 102 and 15 s. But on the 400
+   held-out instances, four seeded draws a side, [cut]'s incumbents on the unfinished
+   optimisations are worse in every one of the 32 cross pairs (share 0.453 without proof,
+   0.478 with) at the same time (0.976, 0.990): the minimised clause's narrower bumps
+   help improve an incumbent, and road-cons is where the same focus costs. *)
 type bump_set = Bump_learned | Bump_cut
 
 let default_bump_set = Bump_learned
