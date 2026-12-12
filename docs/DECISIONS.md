@@ -51018,3 +51018,55 @@ kidney 3_20_0.30_4 7.4 and 12.1 (before 13.3 and 37.8; `L` 5.0 and 7.0); lot-siz
 35. What is left on kidney under `Q` at b6 (call graph, 42.9 G instructions instead of 119.4 G): propagation 33 %, the
 1UIP clause the row is compared with (`Learn.at_conflict`, BAGUETTE_PB_CLAUSE=rowclause) 16 %, the analysis 28 % (the
 bits arm 7 %, the row's rebuild by `Linear.pb_row` at every ask 4.5 %, the entry clauses 4 %), the GC about 10 %.
+
+### 4. A second change: the reason rows kept on segments (byte-identical, so unconditional)
+
+After section 3 the analysis on kidney spent its time on what does not depend on the position: `Linear.pb_row`
+rebuilding the 1 800-term row at every ask (4.5 %), the bits arm's pass over it with a name lookup per variable (7 %),
+and [Irow.of_raw]. Commit `44ed792d`: the bits arm is cut in two, [split_bits] (the row's other terms on segments and
+its blocks, a function of the row alone) and [instantiate_split] (the atoms at the position, the minting, one merge);
+[analyse_int] keeps a reason row's form on segments by instance ([memory.kept]) when the caller says the instance's row
+does not depend on the query and is not a learned row (`Search.pb_row_static`: `Engine.row_per_query` false, and not
+`learned_pb`, `learned_clause`, `learned_value_clause`, whose instances the retention evicts). Why it is sound is
+lib/core/propagator.ml's contract for [inst_row] (the .opb row [r_cid] names, never live domains) and an instance id
+never given twice (lib/core/engine.ml [add], [remove]); each use checks the row handed over against the kept one's
+[r_cid] and length, and BAGUETTE_DEBUG makes the form again and compares. Rows under 32 terms are not kept, and the
+table holds 2^19 segments at most (emptied past it). The module comment "THE REASON ROWS KEPT ON SEGMENTS" says so.
+What it does not do: skip the row's rebuild by the propagator (the row is still asked for; skipping it would move the
+budget's and the deadline's accounting), nor help black-hole 16, whose long rows are the table propagator's, asked per
+query.
+
+Measured (`k2` md5 `cc88d20f` against `k1` md5 `3a26feb4`, `Q`, b6, without proof, the same stdout and counters,
+`/scratch/arthur/pbbits/cmp12`): kidney 3_20_0.40_3 42.9 G to 39.5 G instructions (-8.0 %), 3_20_0.30_4 58.9 to 53.0
+(-10.0 %), lot-sizing 53.6 to 50.5 (-5.8 %), black-hole 16 at 600 nodes 341.6 to 341.3 (-0.1 %). With proof at b1
+against `k0`: the same stdout, counters and proof md5 under `P` and `Q` on kidney (both), lot-sizing and black-hole
+(`id2`, 8 of 8). BAGUETTE_DEBUG=1 with proof under `Q` (kidney 300 nodes, lot-sizing 200, black-hole 60): no
+invariant violated.
+
+### 5. The price a conflict at three budgets, before and after (sample geometric mean over `L`, D-0350's statistic)
+
+Without proof, fataepyc-07 (80 runs at once, the node otherwise idle), D-0353's harness (bench/tuning/cdcl/pbcount_jobs.sh,
+pbcount_runner.sh, pbcount_table.py) with `L`, `P`, `Q` and the two counting switches of D-0353 (`h` = BAGUETTE_PB_COUNT_OPEN=on
+BAGUETTE_PB_HYBRID=on). Before: `k0` (main), after the bits arm: `k1` (`3a26feb4`), after both changes: `k2`
+(`cc88d20f`); `L` read on the same binary as the arm (it is byte-identical under the three, section 6).
+Outputs `/scratch/arthur/pbbits07/m1N` (`k0`, `k1`) and `m2N` (`k2`) on fataepyc-07.
+
+| arm | b1 | b3 | b6 |
+|---|---|---|---|
+| `Q` before (`k0`) | 1.095 | 1.177 | 1.190 |
+| `Q` after the bits arm (`k1`) | 1.027 | 1.082 | 1.083 |
+| `Q` after both (`k2`) | **1.011** | **1.064** | **1.063** |
+| `Q` + `h` (`k2`) | 1.026 | 1.072 | **1.048** |
+| `P` before (`k0`) | 1.272 | 1.470 | 1.544 |
+| `P` after both (`k2`) | 1.184 | 1.369 | 1.430 |
+| `P` + `h` (`k2`) | 1.142 | 1.258 | 1.289 |
+
+`k0`'s `Q` and `P` reproduce D-0353's (1.094 / 1.175 / 1.187 and 1.267 / 1.463 / 1.533 on `h0`) within 0.01. The late
+growth of `Q` (b1 to b6) is 1.095 to 1.190 before and 1.011 to 1.063 after. The named instances, M instructions a
+conflict, `Q` before -> after (`k0` -> `k2`) at b1 / b3 / b6, `L` in brackets: kidney 3_20_0.40_3 12.2 -> 7.6, 17.8 -> 7.8,
+30.5 -> 10.1 (21.3, 10.1, 8.2); kidney 3_20_0.30_4 13.3 -> 7.0, 26.9 -> 9.2, 37.7 -> 10.8 (5.0, 6.1, 7.0); lot-sizing
+30.4 -> 16.4, 33.6 -> 15.5, 33.1 -> 14.5 (17.2, 16.6, 15.5), now below `L`; hrc 20.3 -> 19.5, 21.0 -> 20.2, 22.1 -> 21.3;
+costas 16 9.6 -> 9.2, 9.6 -> 9.3, 9.9 -> 9.6; tc-graph-color 5.3 -> 5.1, 6.0 -> 5.6, 6.0 -> 5.6; the qr72 bags, on-call and
+black-hole within 1 % (their excess is elsewhere: the counting asks on qr72 and on-call, D-0353; on black-hole the
+table's rows, asked per query, sorted by name in [Irow.normalise] at every ask, and the 1UIP clause's minimisation,
+36 % of its run under `Q` and under `L` alike).
