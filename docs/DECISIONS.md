@@ -52641,7 +52641,8 @@ makes it FAIL while every D-0322 energy test stays green):
 
 - `dune runtest --root . --force -j 16` under `ulimit -v 4000000`: exit 0, 7 463 `ok`, no FAIL, peak RSS 173 572 KB.
 - `scripts/diff_lane.sh --tier all -j 16` (dev build md5 `2dae4830`): 393 of 393 runs equal to the reference, proof
-  hashes included, so the change is byte-identical there. The `--debug` pass was running when this section was written; its verdict follows in the release commit.
+  hashes included, so the change is byte-identical there. `scripts/diff_lane.sh --debug --tier all -j 16` (BAGUETTE_DEBUG=1): 377 of 377
+  runs equal to the reference (two instances skipped by bench/diff/debug-skip.tsv, as always).
 - The free model lane under `C'` with BAGUETTE_DEBUG=1 (`scripts/free_model_tests.sh`, row `auto`): 318 passed, 0
   failed, every proof verified.
 - Section 6's seven before/after pairs: stdout and counters identical, the two proofs compared byte-identical, the

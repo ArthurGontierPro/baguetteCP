@@ -89,7 +89,11 @@
    between its leftover literals: a line of O(tasks x width) terms (measured in
    D-0322). The detection is O(n^2) windows per pass, each O(1) by prefix sums of the
    supply; the derivation's arithmetic, O(tasks x width), runs only for a window the
-   detection selected. The rules run after the time-table's fixpoint and the time-table
+   detection selected. Within that arithmetic the rungs a task cites are summed only when
+   a derivation or a handed row's premises are forced (D-0362): X, the guards and the cost
+   need the chains' ends alone, so without proof the rung sums are almost never paid
+   (they were a quarter of perfect_square 57's cycles when every window built them). The
+   rules run after the time-table's fixpoint and the time-table
    runs again after a push of theirs, so the two interleave to a common fixpoint, each
    pruning sound on its own snapshot (I-P6).
 
