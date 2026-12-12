@@ -53854,3 +53854,58 @@ qr72 def with proof result was measured on fataepyc-06 at that load. D-0363 sect
    evm-super-compilation, perfect_square 195 with proof and qr72 def. These are where a richer row steers worse, which
    the price levers do not reach.
 3. The cap of 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 7 item 3).
+
+## D-0366  [AUTONOME] M19-config-T24 continued: byte-identical speed-ups of `C'` a conflict on qr72 def (D-0363 section 6 item 3), for the campaign D-0367 the orchestrator runs on the binary this record leaves
+
+**Status**: IN PROGRESS (agent-qrspeed, `wave208-qrspeed`, 2026-12-12).
+
+agent-qrspeed, 2026-12-12, branch `wave208-qrspeed` from main `2ede85a8` (after campaign pbcamp2, D-0365, whose only
+refusal was qr72 def with proof, 2 of 4 against `L`'s 4 of 4). `C'` and `L` as in D-0363. Main's binary is `s0`, md5
+`444c5f0d`, the campaign's binary and D-0363's `q5`.
+
+### 1. Where main's binary spends a conflict on qr72 def (fataepyc-06, 13:40 to 14:25, load 1 to 35)
+
+dwarf cycles profiles one at a time at 60 000 nodes (bench/tuning/cdcl/qr72_prof.sh, /scratch/arthur/qrspeed/prof0),
+on an idle node: `C'` with proof 171.7 G cycles (3.90 M a conflict), without 126.3 G (2.87 M), `L` with proof 127.3 G
+(2.91 M). `C'` with proof by part: the proof's writing 19.4 %, the counting asks and undo 21.2 %, the learned
+instances' runs 13.5 %, the rest of propagation 28.2 %, the analysis 8.7 %, GC and the rest 9.1 %; the counting is
+36 of the 44 G `C'` costs beyond `L`. Without proof, the largest self costs: the engine's keyed walk 9.3 %, the open
+bound 5.4 %, `falsified_at` 6.6 % (clauses' and rows' runs), the undo 2.9 %, `status_at` 2.3 %, `unit_decline` 2.1 %.
+Annotated (a flat profile, /scratch/arthur/qrspeed/ann0), the keyed walk's cycles sit on two loads an ask: the
+instance's key array through its id (`ks_hi.(id)`, 9.5 % of the walk) and the key itself (57 %), plus the second key of
+a negative unit cell (8.3 %), whose first key is always the empty one. With proof, the trace lines fill the claim index
+(the clause of each line, packed, sorted, hashed and put in a table, removed at the backjump): on H_qr72_bag_def at
+10 000 nodes 1.06 M claims written and **none read**, under `C'` as under `L` (a scratch build counting
+`Justify.state_key` and `defining_key`); the table's lookups and inserts are some 8 % of `C'`'s cycles with proof.
+
+### 2. What is built, and why each is unconditional [AUTONOME]
+
+Every change gives the same answers, the same search and the same proof bytes (section 4), so each is unconditional;
+none needs a switch. One file outside the claim, lib/core/justify.ml (with its .mli), was added to it in its own commit
+(`825e5303`): the profile names its claim index and no session holds it. In the order built, each measured before the next:
+
+1. `4e0f8af1`. The open bound visits the cells by decreasing CAP (the largest count a cell can reach, `Pb.cord`) and
+   stops at the first cell whose cap does not exceed the bound so far: every later count, hence every later open part,
+   is at most that cap, so the two maxima (`cob`, `cmx`) are the whole pass's; a debug check compares them with the whole
+   pass (`open_bound_full`). And a unit entry's key test reads its term's side only (`Engine.key_fails_k`): the other
+   side's key of a unit cell is the empty one, which no domain fails. Instructions a conflict 4.988 -> 4.948; the cycles
+   of the cap order alone are within noise (paired against the same binary without it, 1.023, 4 rounds).
+2. `66dc0df2`. THE DEFERRED CLAIMS (justify.ml): a trace line validates its literals at once, as before (the same
+   checks in the same order, an atom minted where one must be), and its claim goes to a list by level; before anything
+   reads the index (a lookup, or any other claim) the deferred claims are stated level by level upwards, each level's in
+   the order they came; a backjump drops those of the levels it retires. The index then holds what the eager inserts
+   gave it (for one clause the lowest level's first line; a wipe's effect is the same), so every lookup answers as
+   before; justify.ml's header has the argument. With proof, instructions a conflict 6.849 -> 6.479 under `C'` and
+   5.369 -> 5.005 under `L`; peak RSS 312 -> 288 MB.
+3. `0d44c66a`. A unit slot entry keeps its row's key array and table slot beside it (`Engine.kd_keys`, `kd_slot`),
+   so the walk reads them in order instead of through the instance id; kept equal to the instance's on every sync
+   (BAGUETTE_DEBUG checks it). The walk's self share 9.3 % -> 5.0 %.
+4. `9345fa8a`. `status_at` and `falsified_at` inlined into the learned rows' walks (`quiet`, `next_free`,
+   `snapshot`).
+
+**The result on qr72 def at 60 000 nodes under `C'`, main against this record's binary `fin` (md5 `b8691741`, the
+release build of `9345fa8a`), paired** (bench/tuning/cdcl/qrspeed_pairs.sh: four rounds, the two runs of a round at the
+same time, the launch order alternating; load 2 to 11; /scratch/arthur/qrspeed/prFP, prFN): **with proof 3.86 -> 3.54 M
+cycles a conflict, 0.918 (0.905 to 0.934)**, instructions 6.824 -> 6.325 (0.927); **without proof 2.86 -> 2.70, 0.942
+(0.931 to 0.954)**, instructions 4.941 -> 4.808 (0.973). Proof md5 and stdout identical in every round. The aim was
+10 % with proof; this is 8.2 %. What is left is in section 6.
