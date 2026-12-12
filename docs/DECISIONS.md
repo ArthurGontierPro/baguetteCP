@@ -53985,3 +53985,50 @@ run under `C'` in a campaign, which is what this one measures.
 - Element's switch off, on this branch's dev build: `dune runtest --root . --force` under `ulimit -v 4000000` and the
   differential lane (`scripts/diff_lane.sh --tier all -j 16`) against its reference; with it on, every proof of the `E`
   arms checked by the campaign's veripb, and BAGUETTE_DEBUG=1 on a handful of element instances. Results in section 5.
+
+### 5. Checks of the branch (element's switch off and on)
+
+The branch changes no solver source (`git diff 26a19cd2 -- lib bin mznlib test` is empty), so these checks are of main's
+element.ml as D-0362 committed it, on this branch's builds.
+
+- **Off is byte-identical.** On the dev build (md5 `6b46af0a`, the same binary gate 227 built from main):
+  `dune runtest --root . --force -j 16` under `ulimit -v 4000000`, exit 0, 7 518 `ok`, no FAIL, peak RSS 173 684 KB;
+  `scripts/diff_lane.sh --tier all -j 16`, 393 of 393 runs equal to the reference (fataepyc-06, 2026-12-12 13:47 to
+  14:15).
+- **On is sound on the instances checked so far.** `C'` + BAGUETTE_ELEMENT_ROW=on + BAGUETTE_DEBUG=1, 3 000 nodes with
+  proof (BAGUETTE_NODE_LIMIT=3000), dev build, on D-0359 section 6's five instances (depot-placement st70_5,
+  kidney-exchange 3_20_0.30_4, tsptw n20w160.001, open-stacks problem_10_20_1, lot-sizing pigment20c) and two
+  prize-collecting instances (30-5-6-7, 32-4-8-2): the debug checks passed in all seven (solver exit 0), 27 to 2 139
+  element rows handed a run, and veripb 3.0.2 VERIFIED all seven proofs. Every proof of the campaign's `E` arms is
+  checked as well (section 7). Files: `/cluster/arthur/baguette-results/rows2/checks/`.
+
+### 6. The cap's interaction with the rows (rows2_inventory.sh, 490 runs, fataepyc-06, 2026-12-12 13:49 to 14:30)
+
+One run per instance and arm, seed unset, 60 s without proof, BAGUETTE_DIAG=1, release binary `444c5f0d`, 16 at once
+on fataepyc-06 (load 8 to 30, other sessions' runs beside). R is the side with the family's row and N the side without,
+on the family's instances (rows2_cap_table.py, `/cluster/arthur/baguette-results/rows2/cap.txt`, every run's diag lines
+in `inventory/`).
+
+| family (instances) | side | analyses | given up by the cap (`too_long`) | rate | rows handed by the family | derived rows offered / used |
+|---|---|---|---|---|---|---|
+| all_different (96) | R = `C'` + tight | 1 080 279 | 752 710 | 0.697 | 429 346 | 296 653 / 296 006 |
+| all_different (96) | N = `C'` | 1 052 589 | 707 031 | 0.672 | 0 | 569 / 569 |
+| cumulative (42) | R = `C'` (row `auto`) | 351 388 | 173 831 | 0.495 | 1 549 299 | 1 415 079 / 1 414 081 |
+| cumulative (42) | N = `C'` + row off | 342 656 | 168 276 | 0.491 | 0 | 0 / 0 |
+| element (140) | R = `C'` + element row | 1 621 051 | 1 078 767 | 0.666 | 566 069 | 573 224 / 573 224 |
+| element (140) | N = `C'` | 1 580 998 | 1 063 998 | 0.673 | 0 | 6 309 / 6 309 |
+
+(N's derived rows are cumulative's, on the instances that hold cumulative as well.)
+
+**What it says.** No counter attributes a give-up to the row that caused it, and none was added, so the give-ups a row
+causes are read as the difference of the two rates, between two trajectories. That difference is small. Under `C'`
+the cap already gives up two analyses in three on the all_different and element instances and one in two on
+cumulative's WITHOUT any family row, because the conflict's own row is over 50 terms (prize-collecting 30-5-6-7, for
+instance, starts from rows of about 800 terms on average and gives up 88 % of its analyses with or without element's
+row). On top of that, all_different's `tight` row adds 2.5 points (about 27 000 more give-ups for 429 346 rows handed),
+cumulative's row 0.4 point, and element's row none (0.7 point fewer). Seven all_different instances rise by more than 5
+points (elitserien handball3 +12.9, seat-moving sm-20-20-00 +12.3, multi-agent-graph-coverage n10_p1500 +11.8,
+atp-stage2 instance9 +10.3, p1f 15 +7.4, two open_stacks +6.9 and +5.6), two element instances (portal random_10_0_100
++8.8, fox-geese-corn 20_20_22_00 +5.5), no cumulative instance. So D-0359's fear holds in direction and is small in
+size. The cap does not swallow the rows wholesale, because it swallows most analyses before a row is read, and where a
+row is read its reduction is used almost always (296 006 of 296 653, 573 224 of 573 224 and 1 414 081 of 1 415 079).
