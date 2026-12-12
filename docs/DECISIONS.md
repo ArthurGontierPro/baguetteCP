@@ -54072,7 +54072,7 @@ single seeded draws of `C'` differ from `C'` by up to 5 answers (19, 18, 17, 14)
   modes) and team-assignment data2_4_15 without proof (2 against 4), mario medium_1 and p1f-pjs 10 by one draw with
   proof. costas 16 is where D-0359 found the row's gain under `C` (4 of 4 against 0 of 4), and under `C'` it goes the
   other way: `C'` completes it in every draw on ONE trajectory (26 s without proof, 116 s with), the row in 81 to 85 s
-  or not at all. So both campaigns' costas 16 swings are one trajectory of the side that wins it, counted four times.
+  without proof and 292 to 296 s with, or not at all. So both campaigns' costas 16 swings are one trajectory of the side that wins it, counted four times.
   costas 14 is complete in 4 of 4 draws on both sides in both modes. With proof the time where both finish is 1.114 and
   its interval lies entirely above 1, which (c) refuses on its own.
 - **cumulative's row** changes one instance-draw: cyclic-rcpsp medium_3 without proof (3 against 2), cargo challenge10
@@ -54085,8 +54085,8 @@ single seeded draws of `C'` differ from `C'` by up to 5 answers (19, 18, 17, 14)
   instance11_0p25 by one draw each without proof, the two stochastic-vrp vrp-s3-v2-c7 by one draw with proof, and loses
   mario easy_4 by one draw with proof (a check that ran out of time in one `E` draw). Its net is under the floor in both
   modes, and it fails (d) because **two instances exhaust the heap budget in all eight runs with the row and in none
-  without**. stable-goods s-d19 stops at the 8 GB budget after 185 to 200 s (1 171 to 3 700 conflicts; `C'` runs its 300
-  s at 1.6 to 2.3 GB RSS), and yumi-dynamic p_7 after 3 conflicts in 126 to 131 s (`C'` already runs at 8.7 to 8.8 GB
+  without**. stable-goods s-d19 stops at the 8 GB budget after 139 to 288 s (the unseeded draws: 3 700 conflicts without proof,
+  1 171 with; `C'` runs its 300 s at 1.6 to 2.3 GB RSS), and yumi-dynamic p_7 after 3 conflicts in 126 to 131 s (`C'` already runs at 8.7 to 8.8 GB
   RSS there). Neither completes on either side, so the stops cost no answer, but (d) counts them. **The cause is the push
   log of element's row**, `elog.at` in element.ml (lines 1190 to 1196): one array PER ELEMENT INSTANCE, indexed by the
   trail position of the push and grown to twice that position, so its memory is the number of instances that push times
