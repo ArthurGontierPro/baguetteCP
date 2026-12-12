@@ -54255,3 +54255,168 @@ Nothing in the solver's defaults or switch values changes (BAGUETTE_ALLDIFF_ROW 
    so the rows' next measurement belongs to a candidate with a larger cap (D-0361 section 6 names caps of 100 or 200 once
    the counting asks are cheaper), measured with and without the rows together.
 4. global_cardinality's row was not measured again (D-0359 section 7 item 3 stands).
+
+## D-0367  [AUTONOME] M19-config-T24 continued: the seeded campaign `pbcamp3` of `C'` against the default `L` on main after D-0366 (byte-identical speed-ups of `C'` on qr72 def) and D-0368 (no richer row passes under `C'`), D-0356 section 3's rule word for word with `C'` for `C` (condition (f), the codes-lost rule and the parity clause included), written before the runs
+
+**Status**: IN PROGRESS (agent-pbcamp3, `wave211-pbcamp3` from main `bf66d166`, 2026-12-12). Sections 1 to 4 are written
+and pushed before the first run.
+
+`L` is the default (the free search's CDCL loop with minimisation `rec`, its PB rows beside the clause). `C'` =
+BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50
+BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50 (D-0358), the same seven settings as D-0365's. In
+the files `C'` is `K`.
+
+### 1. Why this campaign, and the orchestrator's decision to run it [AUTONOME]
+
+Campaign pbcamp2 (D-0365, binary `444c5f0d`, main `b90dd4ed`) found that `C'` beats `L` in both modes by (a') (net_bar
++6.25 without proof and +5.00 with, against a floor of 3.50, time where both finish 0.988 [0.882, 1.099] and 0.970
+[0.876, 1.071]), with (f) and the parity items holding in both. It refused the default only by the codes-lost rule.
+H_qr72_bag_def with proof was 2 of 4 against `L`'s 4 of 4, two seeds stopped at 300 s about 2 % of conflicts short, at
+load 78 on fataepyc-06.
+
+Since then main gained two records.
+
+- D-0366 (agent-qrspeed, merged `03dbb03f`, gate 228 green) made four byte-identical changes. On qr72 def at 60 000
+  nodes, paired against main's binary `444c5f0d` at load 2 to 11, `C'` takes 0.918 of the cycles a conflict with proof
+  and 0.942 without. Its identity is 208 of 208 runs, the differential lane 393 of 393 and its debug pass 377 of 377.
+  `L` gains too (the trace lines' claims deferred), about 6.8 % of its instructions with proof on qr72. At 300 s and load
+  23 to 65 on fataepyc-06, qr72 def with proof answered under `C'` in 192, 223, 246 and 176 s on D-0366's binary `fin`
+  (md5 `b8691741`), against 210, 240, 269 and 197 s on `444c5f0d`.
+- D-0368 (agent-rows2, merged `50275b5e`) found that no reason row richer than a clause (all_different's `tight` row,
+  cumulative's row, element's row) pays under `C'`, so the candidate stays `C'` alone.
+
+The orchestrator (baguette-92) decided, and recorded in docs/PLAN-AUTONOME.md, that a faster binary moves every instance
+near the limit, on both sides, so it gets a full campaign under the same rule word for word. A re-measurement of qr72
+alone does not stand in for it, because the rule is a statement about the 423 instances on one binary, and D-0366 sped
+`L` up as well.
+
+| option | consequence |
+|---|---|
+| (i) qr72 def alone on the new binary | four runs a side, but the rest of the campaign would compare `C'` on `fin` with `L` on `444c5f0d`, two binaries, which the rule does not allow |
+| (ii) the full campaign on `fin` | half a day of three nodes. The rule of section 3 decides on one binary, both sides fresh |
+
+Choice (ii). Revert: nothing to revert unless the rule passes, and then the default commit alone (section 3).
+
+### 2. The campaign `pbcamp3`
+
+- **Binary** `main` (named so that the schedulers' NODECAP counts it, D-0356 section 5), the release build (`dune build
+  --root . -j 16 --profile release --build-dir _build_release bin/main.exe`) of `bf66d166` (main after the claim commit
+  `1815f370`), md5 `b8691741` (`b8691741f0f1eeb78442962cd7a09678`). It is byte for byte D-0366's `fin` (the same md5),
+  and `git diff 03dbb03f bf66d166 -- lib bin mznlib dune dune-project` is empty. Both sides run on it, fresh in this
+  campaign.
+- **Instances**, the 423 of D-0348's campaign (`/scratch/arthur/cdcl/pbclause/camp`: the 400 held-out of
+  bench/tuning/heldout.lst, the 22 codes instances, costas 14), md5-checked on arrival on each node.
+- **Nodes.** In md5 order of the id, dealt to fataepyc-07, fataepyc-06 and fataepyc-04 in turn (141 instances and 2 256
+  runs each), every run of an instance on one node so that every pair shares its node and its period. At most 80 jobs of
+  this campaign at once on each node (MAXP 80), NODECAP 92 (arthur's `main` and `veripb` processes on the node, every
+  session's), cores 0 to 95, each run in its own `MemoryMax=32G` scope (the checker in its own 64G one). On 07 and 04 the
+  scheduler waits while another experiment uses 4 cores or more (OTHERCPU 400). On 06 that check is off, and NODECAP
+  bounds the sessions together.
+- **When each node starts.** 07 and 04 at once. fataepyc-06 carries the orchestrator's gate 229 and agent-proofspeed's
+  paired cycle measurements, which must not run beside a campaign at load 78. So 06's list starts only when
+  `/scratch/arthur/gate229.status` reads `DONE` and no process whose command line names `/scratch/arthur/qrspeed`,
+  `/scratch/arthur/proofspeed` or `/scratch/arthur/wt-proofspeed` runs there (checked with `ps`, read only, never
+  signalled). **The fallback**, the orchestrator's: if 06 is not free within 90 minutes of the first launch, its 141
+  instances, in md5 order, are dealt to 04 and 07 in turn (71 and 70, job lists pbcamp3-06on04.jobs and
+  pbcamp3-06on07.jobs made with the others) and started there by a second scheduler in the same campaign directory
+  (bench/tuning/cdcl/pbcamp3_launch2.sh, its PID in `sched2.pid`). dflt2_sched.sh counts the live jobs of every job list
+  of its directory as its own, so the node stays at 80 jobs of this campaign, and the moved list fills the slots as the
+  first one drains. Every instance still has its 16 runs on one node. Section 5 says which happened.
+- **Machinery**, pbcamp2's (D-0365 section 2): bench/tuning/cdcl/pbcamp3_campjobs.sh (mkjobs.py's order: each
+  instance's runs adjacent, the arm order rotated by one per instance, the mode order alternating), pbcost4_launch.sh
+  unchanged (seed_start.sh, seed_job.sh, nogoods_job.sh, D-0323's scheduler dflt2_sched.sh), directories
+  `/scratch/arthur/cdcl/pbcamp3/camp` on 06, `/scratch/arthur/cdcl/pbcamp3_07/camp` on 07 and
+  `/scratch/arthur/cdcl/pbcamp3_04/camp` on 04. 300 s, both modes (with proof, answers whose proof veripb 3.0.2
+  `d5644ca4` VERIFIES within 3 600 s, the proof deleted once judged, a rejected one kept and the node's scheduler
+  stopped by ALARM), `--stats --max-heap-mb 8192`.
+- **Arms**, eight, both modes, 6 768 runs. The L side `L` (no switch), `S1`, `S2`, `S3` (`BAGUETTE_SEED=1, 2, 3`). The
+  C' side `K`, `KS1`, `KS2`, `KS3` (C''s seven settings plus the seeds).
+- **Results** to `/cluster/arthur/baguette-results/pbcamp3/camp/` by bench/tuning/cdcl/pbcamp3_analyse.sh.
+
+### 3. The rule, written before the runs
+
+**The rule** is D-0356 section 3's, word for word with `C'` for `C`. D-0347's rule on means over the 400 held-out
+instances (net_bar, share_bar over the 16 cross pairs, time_bar with its bootstrap interval, stops_bar), the floor from
+this campaign's four L-side draws (nb_M = max(nb_T / 2, the 2-against-2 splits' scaled |net|), m_M = max((m_T - 0.05)
+/ 2, the splits' scaled |share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), D-0345's nb_T 7, m_T 0.121 without proof and
+0.126 with, sf_T 0). `C'` beats `L` in a mode iff (a) or (a'), (c), (d) and (e) hold, with D-0347's items
+
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of the C' side is rejected (a rejection is a bug, reported, and decides nothing until fixed).
+
+A codes instance is LOST iff the L side completes it (VERIFIED with proof) in at least two more of its four draws than
+the C' side does; a difference of one draw is listed and decides nothing.
+
+**Condition (f)**, D-0352 section 5's amendment carried over. The cap 50 was chosen on instances of the held-out set
+itself (the 26 price-loss instances among the 68 that differed in pbcost4, seed 1, without proof), and the verdict
+counts those same instances, so part of `C'`'s net on the 400 could be selection. (f) holds in a mode iff `C'`'s net_bar
+on the 337 held-out instances outside the 68 (bench/tuning/cdcl/pbcost6_heldout_outside68.ids) is not below minus the
+400's nb_M (the same floor, not rescaled).
+
+**By the rule**, `C'` becomes the free search's default iff it beats `L` in both modes, (f) holds in both, and it loses
+no codes instance.
+
+**The parity clause [AUTONOME]**, the orchestrator's decision of D-0356 section 3, carried over word for word with `C'`
+for `C`. If `C'` does not become the default by the rule, it becomes the default all the same iff no codes instance is
+lost and, in EACH mode,
+
+- (p1) net_bar >= -nb_M, which is (a)'s net half unchanged;
+- (p2) share_bar >= 0.45, in place of (a)'s share half (0.5 + m_M, about 0.585). 0.45 sits inside the band
+  0.5 - m_M to 0.5 + m_M that the floor calls noise, on the losing side by 0.05, D-0339's fixed margin;
+- (p3) time_bar <= 1.05 and the upper bound of its 95 % bootstrap interval <= 1.15. This is stricter than (c), which
+  only asks that the interval not lie entirely above 1 (its lower bound at most 1). At parity in answers, the price
+  where both finish must be measured as small, and an interval reaching 1.16 or more is not that;
+- (p4) (d) and (e), unchanged;
+- (p5) (f).
+
+A mode where `C'` beats `L` by the rule with (f) counts as satisfying the parity clause in that mode (D-0356 section 3's
+reading). The orchestrator's wording does not name the mixed case, and beating is the stronger outcome, since (a) asks
+for a share of at least 0.585 or a net above the floor, with (c), (d) and (e). A candidate that beats in one mode and is
+at parity in the other is not worse than one at parity in both.
+
+The reason for the clause, as D-0356 sections 1 and 3 give it. The user's direction of 2026-12-04 is one PB conflict
+analysis whose clause is the degree-1 case, and the mission's next step (reasons richer than clauses for all_different,
+global_cardinality and element, docs/PLAN-AUTONOME.md step F) pays only under the PB analysis. At measured parity the
+representation the user asked for wins. The clause asks for parity in BOTH modes and keeps (d), (e), (f) and the codes,
+so a measured loss in either mode, a new kill, a rejected proof, a selection effect or a lost code keeps `L`.
+
+**If `C'` becomes the default** (by either route): the default change in its own commit, the default lines of the seven
+switches (`BAGUETTE_PB_ONLY`, `BAGUETTE_PB_WAKE`, `BAGUETTE_PB_CLAUSE`, `BAGUETTE_PB_PROPAGATE_MAX`,
+`BAGUETTE_PB_COUNT_OPEN`, `BAGUETTE_PB_HYBRID`, `BAGUETTE_PB_MAX_TERMS`) under the free search only (`--no-cdcl` and
+`--fixed-search` unchanged); the differential lane re-recorded in a second commit (`scripts/diff_lane.sh --tier all -j 16
+--update`, then a clean run of 393 of 393 and the debug pass of 377 of 377); the module maps' default lines in CLAUDE.md
+and docs/ARCHITECTURE.md section 1 (search.ml, pb_analysis.ml, prop/pb.ml) in a third; the module header where the cap
+50 lives saying that 50 was chosen on a probe of 26 held-out instances without proof (D-0352 section 4); `dune runtest
+--root . --force` green with its peak RSS and the free model lane green on the default commit. A Challenge series is
+then owed. Revert: the default commit and the re-record. Otherwise nothing changes.
+
+
+**The analysis** is bench/tuning/cdcl/pbcamp3_rule.py, which runs pbcamp2_rule.py (imported, never copied), that is
+pbcamp_rule.py's decision with `K`, `KS1`, `KS2`, `KS3` as the X side over pbcost4_rule.py's statistics and floor, so
+the arithmetic is D-0356's and D-0365's to the line. Run before the campaign on pbcamp2's outputs, its decision section
+is identical to D-0365's `rule.txt` line for line (net_bar +6.25 / +5.00, time_bar 0.988 [0.882, 1.099] / 0.970 [0.876,
+1.071], the codes lost H_qr72_bag_def with proof, the verdict NO).
+
+**Reported beside, deciding nothing**: every arm against `L`, the paired draws, the instances whose completions differ
+by family, the decomposition of `C'` against `L` per draw (pbcost6_decomp.py: price, search, check), costas 14, the qr72
+bags and the q48 instances, the 337's share and time, and, per side and mode, the instances whose four draws follow one
+trajectory (D-0364 section 5's test: all four complete with equal nodes, decisions, conflicts and propagator runs, with
+proof also the same proof size). The rule is not changed for the instances the seed does not move.
+
+**The contexts.** The free search's CDCL loop of main `bf66d166` (lns3 with the walk, Luby restarts, phase saving,
+retention `tiered`, minimisation `rec`), release binary `b8691741`, the 423 instances, 300 s, with and without proof,
+fataepyc-07, -04 and (unless the fallback) -06. The cap 50 of BAGUETTE_PB_PROPAGATE_MAX was chosen on 26 held-out
+instances, seed 1, without proof (D-0352 section 4). BAGUETTE_PB_MAX_TERMS=50 was measured in D-0358 and D-0364 on
+subsets and in pbcamp2. The seed perturbs the activity order's ties and the LNS neighbourhoods only (D-0345). D-0366's
+speed-ups were measured on qr72 def and on the 40-instance sample, never on the 423.
+
+### 4. Checks before the launch
+
+- The binary: md5 `b8691741` equals D-0366's `fin`, whose identity with `444c5f0d` D-0366 section 4 measured (208 of
+  208 runs, the diff lane 393 of 393 and 377 of 377 under `--debug`). The solver sources of `bf66d166` equal
+  `03dbb03f`'s.
+- The analysis: pbcamp3_rule.py reproduces D-0365's decision on pbcamp2's outputs (section 3 above).
+- Gate 228 of main `03dbb03f` was green (the orchestrator's brief). Gate 229 runs on 06 at the launch, and 06's list
+  waits for it (section 2).
