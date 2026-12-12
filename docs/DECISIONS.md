@@ -51836,3 +51836,310 @@ with `Q` above crosses two binaries and is context, never evidence.
    what keeps it from the default is the price and the qr72 bags. A next campaign needs the qr72 bags kept and the
    time without proof under 1.05.
 4. The cap of 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 7 item 3).
+
+## D-0358  [AUTONOME] M19-config-T24 continued: `C`'s remaining price after campaign pbcamp (D-0356), the time where both finish decomposed from the campaign's outputs instance by instance, the qr72 bags profiled, then the lever the numbers name
+
+**Status**: DONE (agent-pbqr, `wave200-pbqr`, 2026-12-12). Section 1 decomposes campaign pbcamp's time where both finish
+from its outputs: without proof 1.226 = conflicts 1.016 x price 1.172 x machine 1.030, the price a dozen families' short
+and middle runs, a quarter of it the two `is` instances (a reason row of 557 000 terms built at every ask), and most
+of it analyses whose row the cap of 50 throws away. One byte-identical change (section 3 (a), the kept reason row is not
+fetched again; 204 of 204 pairs identical at fixed budgets in both modes, proof md5 equal, the gate green) and a
+candidate `C'` = `C` + BAGUETTE_PB_MAX_TERMS=50 (an existing switch): sample price 0.909 / 0.943 / 0.952 of `L`'s
+without proof, the step-1 instances' time 1.833 -> 1.336, qr72 u1 4 of 4 in both modes but def 2 of 4 and 1 of 4. The
+campaign condition fails, no campaign, no default changed (sections 5 and 6).
+
+agent-pbqr, 2026-12-12, branch `wave200-pbqr` from main `d2c36b04` (the claim commit after the merge of D-0356; no
+solver source change since D-0356's `9402d61a`). `C` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on, `L` the default.
+
+### 1. Where the time where both finish comes from (campaign pbcamp's outputs only, no new run)
+
+**Where measured.** Every number of this section is read from `/cluster/arthur/baguette-results/pbcamp/camp/out/`
+(D-0356's campaign: release binary `r1` md5 `cc88d20f`, fataepyc-06 and -07, 300 s, the free search's CDCL loop of
+main `ee636c99`), the 400 held-out instances, by bench/tuning/cdcl/pbqr_timedecomp.py. time_bar is pbcost4_rule.py's
+statistic (the geometric mean of t_x / t_l over the 16 cross pairs and every instance both complete, times floored at
+0.05 s). Each ratio's log splits exactly into three terms, with c the run's conflicts and I its user-space
+instructions (the campaign's `perf stat` file):
+
+    log t_x/t_l = log c_x/c_l  +  log (I_x/c_x)/(I_l/c_l)  +  log (t_x/I_x)/(t_l/I_l)
+                  conflicts       price (instructions a       seconds an instruction (the machine's
+                  (the search)    conflict, start-up in)      load, the cache, the clock's 10 ms grain)
+
+| mode | ratios (instances) | time_bar | = conflicts | x price | x seconds an instruction |
+|---|---|---|---|---|---|
+| without proof | 1 858 (130) | 1.226 | 1.016 | 1.172 | 1.030 |
+| with proof | 1 532 (105) | 1.052 | 0.978 | 1.063 | 1.012 |
+
+Without proof the price is 78 % of log time_bar, the conflicts 8 % and the seconds an instruction 15 % (C's runs hold
+more memory, `is` BnMUR3YMRk 457 MB against 117 MB, so this term is mostly price too). With proof `C` needs fewer
+conflicts and the price is what is left. Node 06 (other sessions' runs beside) 1.281 without proof, price 1.225;
+node 07 (alone) 1.177, price 1.124.
+
+**By the L run's time** (without proof; share of log time_bar, then time = conflicts x price x machine):
+
+| L's time | ratios | share | time | conflicts | price | machine |
+|---|---|---|---|---|---|---|
+| under 1 s | 308 | 41 % | 1.654 | 1.296 | 1.261 | 1.012 |
+| 1 to 10 s | 525 | 36 % | 1.300 | 1.000 | 1.223 | 1.063 |
+| 10 to 60 s | 622 | 27 % | 1.178 | 0.950 | 1.183 | 1.048 |
+| 60 to 300 s | 403 | -4 % | 0.962 | 0.954 | 1.033 | 0.976 |
+
+With proof the same bins give 1.326 (conflicts 1.328, price 1.006), 1.177 (1.098, 1.045), 1.131 (0.949, 1.157) and
+0.857 (0.847, 1.021).
+
+**Start-up is not it.** The two searches are the same until the first conflict, so the time of the first solution
+when it comes early bounds what start-up costs (parse, compile, encoding, the analysis's set-up). C over L, geometric
+mean (median) over the paired draws, for L's first solution under 0.2 s, 0.2 to 1 s and 1 to 5 s: 1.043 (1.034), 1.051
+(1.018), 1.039 (1.003) without proof and 1.001 (1.000), 1.028 (1.012), 1.029 (1.003) with proof. A few percent at most,
+against a price of 1.26 in the short runs. The forms Search.pb_row_static keeps are made at their first use, inside a
+conflict, so they are in the price, and section 2 finds what costs there is not them.
+
+**The families.** The price term's log (0.159 without proof) by family, the largest first: `is` 0.038 (24 %, two
+instances), amaze 0.015, bnn-planner 0.011, road-cons 0.010, mario 0.009, speck-optimisation 0.007,
+minimal-decision-sets 0.007, depot-placement 0.006, maximum-dag 0.006, league 0.005, community-detection-2021 0.005,
+steiner-systems 0.005. With proof (0.061): bnn-planner 0.012, amaze 0.009, speck 0.006, mario 0.005, steiner 0.004,
+minimal-decision-sets 0.004, depot-placement 0.004, `is` 0.002. Without `is` time_bar is 1.183 without proof (price
+1.131), without `is` and amaze 1.158; with proof 1.051 and 1.029.
+
+**The instances** (contribution to log time_bar 0.204 without proof; t_l and t_x the medians):
+
+| instance | contribution | time | conflicts | price | machine | t_l / t_x (s) | conflicts L / C |
+|---|---|---|---|---|---|---|---|
+| is BnMUR3YMRk | 0.021 | 11.46 | 1.00 | 10.70 | 1.07 | 1.1 / 12.9 | 52 / 52 |
+| is 9aGFgDaHX7 | 0.018 | 8.08 | 1.00 | 7.63 | 1.06 | 0.12 / 0.98 | 14 / 14 |
+| amaze 2012-03-19 | 0.017 | 7.02 | 1.74 | 2.75 | 1.46 | 15.5 / 115.1 | 11 741 / 19 907 |
+| costas-array 15 | 0.016 | 6.35 | 4.46 | 1.34 | 1.06 | 0.5 / 8.2 | 327 / 3 770 |
+| rect-euler british_isles | 0.013 | 4.48 | 2.00 | 1.53 | 1.46 | 28.1 / 129.4 | 11 719 / 24 804 |
+| perfect_square 195 | 0.011 | 3.58 | 2.83 | 1.22 | 1.04 | 70.7 / 251.8 | 12 286 / 34 785 |
+| solbat sb_13_13_5_3 | 0.010 | 4.50 | 2.97 | 1.30 | 1.17 | 8.0 / 49.5 | 1 635 / 6 729 |
+| depot-placement ts225_6 | 0.008 | 2.61 | 1.11 | 1.83 | 1.28 | 13.4 / 33.3 | 1 293 / 1 354 |
+
+time_bar without the 5, 10 and 20 instances carrying the most: 1.133, 1.084, 1.011 without proof; 0.986, 0.949, 0.882
+with proof. The two `is` instances make the same 52 and 14 conflicts on both sides and cost 10.7 and 7.6 times L's
+instructions: pure price, and the largest single item.
+
+**The capped analyses.** Under `C` a learned row longer than BAGUETTE_PB_PROPAGATE_MAX (50 terms) is not stated: the
+conflict learns its 1UIP clause, the clause loop's (D-0352). The campaign's own counters say how often (the stderr
+tail's `pb-rows: learned= ... as_clause=` less the counters' `pb_instances`, without proof): community-detection 94 %
+of the conflicts, depot-placement ts225_6 91 %, ulysses22_5 89 %, minimal-decision-sets breast-cancer 85 %, the qr72
+bags 82 % (def) and 84 % (u1), mario 67 to 82 %, road-cons road_11 62 %, bnn-planner 45 to 58 %, kidney-exchange
+3_20_0.30_4 51 %, steiner t3_k4_N8 51 %, league 33 %, speck easy_3 31 %, `is` BnMUR3YMRk 17 %, amaze 15 %. On those
+conflicts `C` pays the whole PB analysis, discards its row, then pays the clause analysis and learns what `L` learns.
+
+**Why the campaign's price is not D-0355's 1.048.** Other instances and another weighting. D-0355's sample is 40
+optimisation instances measured at fixed node budgets 1, 3 and 6 times what `P` reaches in 15 s, long runs by
+construction; of the families above it holds kidney-exchange and compression only. time_bar weighs every instance both
+finish equally, and 78 % of the ratios without proof have L under 60 s. In the bin where L takes over 60 s the price is
+1.033, the sample's figure. So the price is not uniform: it is 1.18 to 1.26 on the short and middle runs of a dozen
+families, and those weigh as much as the long ones.
+
+### 2. Profiles and a survey: two classes of price, and the analyses `C` throws away
+
+**Where measured.** fataepyc-06, 2026-12-12 05:35 to 05:53, `r1` (`cc88d20f`, the campaign's binary) for the call
+graphs and `b0` (md5 `c6754400`, the release build of `d2c36b04` in this worktree, the same sources) for the rest,
+without proof, 300 s, `perf record -e instructions:u --call-graph dwarf` one run at a time, folded by
+/scratch/arthur/pbbits/tools/fold.py. The survey: the 29 instances carrying the most of section 1 in either mode, 20
+more of the families whose price part is largest, and both qr72 bags, `L` and `C` to the answer under BAGUETTE_DIAG=1
+(bench/tuning/cdcl/pbqr_runner.sh, read by pbqr_survey.py; outputs in /scratch/arthur/pbqr/survey).
+
+**`is` BnMUR3YMRk under `C`** (52 conflicts, 9.95 s, 72 G instructions; `L` 1.1 s, 6.8 G). 80 % of the run is the GC,
+and the analysis is 9.1 s of it (BAGUETTE_DIAG's clock: reason rows 6.15 s, the learned row's expansion 2.06 s). The
+objective's linear row is over 34 variables of 0..16 384 in the order encoding: [Linear.pb_row] spells it as one term
+per rung, about 557 000, and the engine builds that list at EVERY ask (41 M reason terms read over 51 analyses). The
+form the analysis makes of it is kept (D-0355), but the list is still built to be compared with it. The analysis then
+learns rows of up to 532 503 terms, which `C` does not state (over 50 terms): 336 M words promoted against 11 M for `L`.
+
+**The survey, two classes** (M instructions a conflict of `C` over `L`'s; reason terms read and counting asks a
+conflict under `C`):
+
+| class | instance | C / L price | reason terms a conflict | counting asks a conflict |
+|---|---|---|---|---|
+| long reason rows | `is` BnMUR3YMRk / 9aGFgDaHX7 | 10.8 / 7.7 | 792 891 / 158 004 | 8 / 0 |
+| | depot-placement ts225_6 / ulysses22_5 | 1.79 / 1.34 | 173 810 / 34 135 | 1 / 10 |
+| | mario easy_4 / medium_1 | 1.85 / 1.78 | 84 329 / 136 846 | 3 / 2 |
+| | bnn-planner cellda / navigation | 2.08 / 1.79 | 24 400 / 14 774 | 77 / 47 |
+| | road-cons road_11 / road_9 | 1.90 / 1.74 | 10 291 / 9 247 | 0 / 150 |
+| | kidney-exchange 3_20_0.30_4 | 1.47 | 10 486 | 377 |
+| counting | qr72 bag u1 | 2.13 | 267 | 2 094 (138 runs) |
+| | amaze 2012-03-19 / 2012-04-27 | 2.51 / 2.18 | 200 / 180 | 1 553 / 416 |
+| | speck easy_3 | 2.31 | 219 | 928 |
+| | steiner t3_k4_N8 | 1.93 | 272 | 1 384 |
+| | league model15-4-3 | 1.48 | 224 | 268 |
+| | fillomino 6x6_5 | 1.44 | 204 | 403 |
+
+**qr72 bag def under `C`** (90 s, 45 069 conflicts; `L` to its answer, 81 948 conflicts): 6.94 M instructions a
+conflict against 3.57. Propagation 4.34 M against 2.49, of which the keyed walk's counting asks 1.42 M
+([Engine.kcollect], [Pb.count_fail] 0.95 M) and the undo 0.34 M; the PB analysis 1.21 M; the 1UIP clause 0.46 M
+([Learn.at_conflict], computed after most analyses because their row is capped, section 1); the learned constraints'
+runs 0.66 M against 0.49.
+
+**The analyses thrown away.** Section 1's counters say that on most of these instances the row is over the cap of 50
+and discarded. BAGUETTE_PB_MAX_TERMS (D-0226, off by default) already gives an analysis up as soon as its WORKING row
+passes N terms, and a given-up analysis under BAGUETTE_PB_ONLY learns the 1UIP clause, exactly as a capped row does.
+Under `C` (`b0`, 21 instances, without proof, to the answer; time in s and M instructions a conflict):
+
+| instance | `C` | `C` + 50 | `C` + 100 | `C` + 200 | `L` (survey) |
+|---|---|---|---|---|---|
+| `is` BnMUR3YMRk | 11.8 s, 1 394 | 5.4, 785 | 5.5, 806 | 8.1, 1 207 | 1.0, 130 |
+| depot-placement ts225_6 | 32.4, 144 | 9.7, 51 | 9.8, 51 | 9.9, 52 | 17.7, 80 |
+| mario medium_1 | 29.3, 106 | 15.0, 55 | 17.1, 61 | 21.0, 75 | 19.6, 60 |
+| bnn-planner cellda | 20.5, 307 | 12.9, 184 | 13.2, 184 | 13.2, 184 | 10.8, 148 |
+| road-cons road_11 | 17.1, 71 | 11.1, 53 | 11.3, 54 | 12.6, 57 | 22.6, 38 |
+| kidney-exchange 3_20_0.30_4 | 130.1, 12.5 | 102.8, 9.3 | 115.8, 9.7 | 119.0, 9.7 | 93.3, 8.5 |
+| community-detection | 59.1, 97 | 32.2, 52 | 30.8, 52 | 31.1, 52 | 31.8, 59 |
+| qr72 bag def | 230.1, 8.0 | 168.0, 6.3 | 242.3, 7.7 | 235.6, 8.0 | 84.8, 3.6 |
+| qr72 bag u1 | 170.3, 7.5 | 161.1, 6.0 | 180.8, 7.3 | 170.5, 7.5 | 89.1, 3.5 |
+| costas-array 15 | 15.3, 8.3 | 10.1, 5.5 | 11.1, 6.0 | 12.8, 6.5 | 0.5, 6.6 |
+| amaze 2012-03-19 | 76.0, 8.1 | 89.1, 8.3 | 61.2, 8.1 | 76.5, 8.1 | 15.6, 3.3 |
+
+At 100 and 200 the conflicts are those of `C` on 17 and 19 of the 21 (the long working rows almost never end at 50
+terms or fewer). Only 50 reaches the qr72 bags, whose capped rows are 51 to 100 terms. amaze, mondoku, steiner and
+speck do not move: their price is the counting.
+
+**amaze 2012-03-19 under `C` + 100** (`b0`, to the answer, 17 412 conflicts): 8.1 M instructions a conflict against
+`L`'s 3.25; the keyed walk 54 % of the run (4.4 M a conflict), [Engine.kcollect] 37 % ([Pb.hybrid_fail] 13 %,
+[Pb.count_fail] 10 %). **qr72 bag def under `C` + 50** (60 000 nodes, 43 979 conflicts): 5.52 M a conflict, the PB
+analysis down to 0.18 M, the counting asks 1.37 M and the undo 0.32 M left.
+
+**What the numbers name.** (a) The row built again at every ask, a pure waste, removable without changing anything
+(section 3). (b) The analyses whose row the cap would refuse, given up when the working row passes the cap: the
+existing switch at 50, the cap of BAGUETTE_PB_PROPAGATE_MAX itself. (c) The counting asks, which (a) and (b) do not
+touch: qr72's remaining excess and all of amaze's.
+
+### 3. What was built, and the candidate [AUTONOME]
+
+**(a) The kept row is not fetched** (`f67b7e6d`, lib/core/pb_analysis.ml, unconditional). A reason or conflict row of
+an instance whose form is kept (Search.pb_row_static's instances, rows of 32 terms or more, D-0355) is no longer asked
+of the engine: [analyse_int] holds a row as [frow], its terms behind a lazy value, and the kept entry gives the form,
+the proof id and the length, which is all the analysis reads of such a row unless it needs the premises (BAGUETTE_DEBUG
+or a test) or a form made again, when the lazy value asks the engine. The kept entry now also says whether its row had
+a derivation of its own ([k_nobase]); only those without one are skipped. Under BAGUETTE_DEBUG every row is fetched as
+before and the kept form checked against it. The budget (BAGUETTE_PB_BUDGET) counts a skipped row's length as before.
+What changes: the engine's deadline poll weighted by the row's length is no longer made for a skipped row (only when a
+--time-limit stop is read moves). Why it is sound: [Propagator.inst_row]'s contract, a static row is the .opb row its
+proof id names, and an instance id is never given to another instance (D-0355's argument for the kept form, which now
+also covers the terms). `is` BnMUR3YMRk under `C`: 9.95 s -> 3.11 s; under `C` + 50: 5.09 s -> 0.93 s (`L` 1.15 s);
+stdout identical. Its identity at fixed budgets is section 4.
+
+**(b) The candidate** `C'` = `C` + BAGUETTE_PB_MAX_TERMS=50, on the binary with (a). Nothing to build: the switch exists
+(D-0226). Options considered:
+
+| option | consequence |
+|---|---|
+| 50 | the analyses whose working row passes the propagation cap stop there and learn the 1UIP clause; reaches the qr72 bags (rows of 51 to 100 terms); changes the search a little more (mario easy_4, speck, steiner, league in section 2) |
+| 100 or 200 | the search of `C` on almost every instance, most of the gain on the long reason rows, nothing on the qr72 bags |
+| a new rule tying the give-up to BAGUETTE_PB_PROPAGATE_MAX | the same as 50 under `C`, but a code change and a new switch for one value |
+
+Choice: 50, because the qr72 bags decide (D-0356 section 6 item 1) and only 50 reaches them, and because 50 is not a new
+constant: it is BAGUETTE_PB_PROPAGATE_MAX's own value (chosen on 26 held-out instances, seed 1, without proof, D-0352
+section 4), so `C'` refuses during the analysis what `C` refuses after it. Revert: drop the switch from the arm; (a) is
+byte-identical and stays. The counting asks (c) are left unless the measurement of section 5 says the qr72 bags still
+fall short.
+
+**The campaign condition, made precise before the runs.** The orchestrator's condition: a new seeded campaign only if
+`C'` answers both qr72 bags in at least 3 of 4 seeds in both modes AND the step-1 instances' time where both finish is
+at most 1.10 without proof. Here "answers" is a complete answer within 300 s (with proof, VERIFIED by veripb 3.0.2
+`d5644ca4`), seeds unset, 1, 2, 3. The step-1 instances are the 47 of the survey (section 2) less the qr72 bags
+(/scratch/arthur/pbqr/step1set.ids, committed as bench/tuning/cdcl/pbqr_step1.ids): the 29 that carry the most of
+time_bar in either mode and the instances of the families with the largest price part. Their time where both finish
+is pbcost4_rule.py's statistic, the 16 cross pairs of `C'` (four seeds) against `L` (four seeds), without proof, 300 s,
+binary `b1`, fataepyc-06. `C` on `b1` is run beside it for the before. This set was chosen for carrying `C`'s excess, so
+it is harder for `C'` than the held-out 400 are.
+
+### 4. (a) is byte-identical, and the default is unchanged
+
+**At fixed budgets** (fataepyc-06, 2026-12-12 05:54 to 06:20, `b0` md5 `c6754400` against `b1` md5 `e2651f9c`, the
+release builds of `d2c36b04` and `f67b7e6d` in this worktree; bench/tuning/cdcl/pbcount_runner.sh and
+pbcount_runner_v.sh, read by pbqr_ident.py). D-0350's 40-instance sample at b1 (its node counts), hrc exp1-1-5145 and
+both qr72 bags at 8 000 nodes, costas 16 at 1 200, and seven instances of section 2's long-reason class (`is` x 2 at
+400, depot ts225_6 at 2 000, mario easy_4 at 3 000, bnn cellda at 500, road-cons road_11 at 1 000, ulysses22_5 at
+3 000; kidney 3_20_0.30_4 is in the sample too), 51 instances, under `L`, `P` (BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause), `Q` (`P` + the cap 50) and `C`.
+
+- without proof: stdout, `--stats` without the times and the exit status identical in 204 of 204 pairs;
+- with proof: the same in 204 of 204 pairs, and the proof's md5 identical in 204 of 204. Every proof judged was
+  VERIFIED by veripb 3.0.2 `d5644ca4` (400 of the 408), none rejected; the eight of `is` BnMUR3YMRk were still in the
+  checker at this writing (the campaign's checks of that instance timed out at 3 600 s in all eight arms, D-0356).
+
+**The gate** (bench/tuning/cdcl/pbcount_checks.sh on `f67b7e6d`, /scratch/arthur/pbqr/checks): `dune runtest --root .
+--force` exit 0; the differential lane 393 of 393 runs equal the reference; the free model lane under `C` with
+BAGUETTE_DEBUG=1, 318 passed, 0 failed (under BAGUETTE_DEBUG the shortcut is off by design, every row fetched and the
+kept form checked against it, so this lane checks the kept forms, and the fixed-budget runs above check the shortcut).
+
+### 5. The measurements of `C'` (binary `b1` md5 `e2651f9c`, fataepyc-06, 2026-12-12 05:56 to 06:35)
+
+All with `C'` written `K` in the files (`C` + BAGUETTE_PB_MAX_TERMS=50), `C` and `L` on the same binary, 300 s, seeds
+unset, 1, 2, 3, bench/tuning/cdcl/pbqr_runner.sh, outputs in /scratch/arthur/pbqr/m4/ and smp/. The node carried 45 to
+91 processes of this session (the identity runs, the gate, the sample) during the qr72 runs, a campaign's load.
+
+**The qr72 bags** (time to the answer, s; `-` no answer in 300 s; with proof every answer VERIFIED):
+
+| bag | mode | `L` | `C` | `C'` |
+|---|---|---|---|---|
+| def | without proof | 106, 114, 142, 131 (4 of 4) | -, -, -, - (0 of 4) | 276, -, -, 209 (2 of 4) |
+| def | with proof | 148, 183, 188, 177 (4 of 4) | 0 of 4 | -, -, -, 280 (1 of 4) |
+| u1 | without proof | 100, 103, 105, 125 (4 of 4) | 266, 287, -, - (2 of 4) | 250, 269, 266, 208 (4 of 4) |
+| u1 | with proof | 146, 164, 156, 161 (4 of 4) | 0 of 4 | 268, 296, 295, 240 (4 of 4) |
+
+`C'` keeps u1 in both modes and gains def back partly. Its def runs without an answer had reached 84 526 and 89 501
+conflicts without proof (`L`'s answers: 81 948 to 94 985), so what def lacks is still price: `C'` 6.0 to 6.3 M
+instructions a conflict without proof against `L`'s 3.6 (section 2), and at b6 of the sample harness 5.3 against 3.3
+(below).
+
+**The 47 step-1 instances, without proof** (pbqr_s1.py, the statistic of the condition):
+
+| arm against `L` | time where both finish [95 %] | ratios (instances) | conflicts | price | complete per draw (`L`: 40, 42, 42, 42) |
+|---|---|---|---|---|---|
+| `C` | 1.833 [1.551, 2.193] | 664 (42) | 1.216 | 1.393 | 42, 42, 43, 43 |
+| `C'` | 1.336 [1.129, 1.586] | 648 (41) | 1.139 | 1.100 | 42, 41, 42, 42 |
+
+`C'` removes about half of the excess's log (0.606 to 0.290) and most of the price (1.393 to 1.100). What is left on
+this set is the search as much as the price: amaze 2012-03-19 (6.1 times `L`'s time), solbat sb_13_13_5_3 (4.6),
+costas-array 15 (4.2), l2p13 (3.5), amaze 2012-04-27 (2.9), bacp-22 (2.5), `is` 9aGFgDaHX7 (2.5, 0.12 s against
+about 0.3), rect-euler (2.1). Section 1 already showed costas, solbat, bacp, l2p and perfect_square as conflicts
+(the C side needs 1.9 to 4.5 times `L`'s conflicts), which no price lever recovers, and amaze as the counting.
+
+**D-0350's 40-instance sample at three budgets** (D-0353's harness and statistic, the geometric mean over the sample
+of the arm's instructions a conflict over `L`'s; 39 or 40 instances a budget):
+
+| mode | arm | b1 | b3 | b6 |
+|---|---|---|---|---|
+| without proof | `C` / `L` | 1.018 | 1.063 | 1.039 |
+| without proof | `C'` / `L` | 0.909 | 0.943 | 0.952 |
+| with proof | `C` / `L` | 0.975 | 1.037 | (running) |
+| with proof | `C'` / `L` | 0.929 | 0.972 | (running) |
+
+With proof every proof judged so far was VERIFIED by veripb 3.0.2 (b1 all 132, b3 122 of 132, the other ten, black-hole 16, ptv pax_period_20_5a, mrcpsp j30_29_3 and hrc under `C`, still in the checker at this writing), none rejected; b6 with proof was still running at release (/scratch/arthur/pbqr/smp/P, its pidfile P.jobs.pid). `C` without proof reproduces D-0355's 1.048 at b6 within a percent (1.039, another binary of the same search). The
+named instances at b6 without proof, M instructions a conflict, `L` / `C` / `C'`: qr72 def 3.3 / 6.5 / 5.3, u1 3.3 /
+6.4 / 5.0, hrc exp1-1-5145 16.2 / 20.4 / 18.3, costas 16 11.0 / 9.3 / 6.4, kidney 3_20_0.40_3 8.2 / 8.9 / 6.0,
+lot-sizing pigment15d 15.5 / 13.5 / 9.0, on-call-rostering 4s-23d 3.6 / 6.0 / 10.0 (`C` stopped at 10 877 conflicts,
+`C'` reached 19 807, the search differs), tc-graph-color 4.2 / 5.5 / 4.3.
+
+### 6. Verdict and what is left
+
+**The campaign condition fails on both counts**: `C'` answers qr72 bag def in 2 of 4 seeds without proof and 1 of 4
+with (3 of 4 asked in both modes), and the step-1 instances' time where both finish is 1.336, above 1.10. **No campaign
+ran, and no default changed.** (a) stays, unconditional and byte-identical; BAGUETTE_PB_MAX_TERMS stays off by
+default, a switch since D-0226.
+
+What this record establishes, in the contexts above:
+
+1. **Most of `C`'s price where both finish was work thrown away.** On the conflicts whose row the cap refuses (91 % of
+   depot-placement's, 84 % of the qr72 bags', half of kidney's and bnn-planner's), `C` paid the whole PB analysis
+   before learning the 1UIP clause anyway, and the long reason rows of `is` were built again at every ask. Giving the
+   analysis up when its working row passes the cap, with (a), brings the sample's price below `L`'s in every budget
+   without proof (0.909 to 0.952) and the step-1 set's from 1.393 to 1.100.
+2. **What is left on the qr72 bags is the counting asks** (qr72 def under `C'`: 1.37 M instructions a conflict in
+   the keyed walk and [Pb.count_fail], 0.32 M in the undo, of 5.5 M; u1 under `C`: 162 M asks, 2 094 a conflict,
+   every one logged and undone, about 650 to 800 instructions an ask with the walk). That is the lever for def, and
+   amaze's whole excess (the keyed walk 54 % of its run). RoundingSat's counter costs a few instructions a
+   falsified literal; here an ask is a count over a cell's runs, an undo record and, on a yes, passes over the cells
+   ([count_test], [count_open_bound]). Not built here.
+3. **What is left on the step-1 set is half search.** costas 15, solbat, bacp, l2p and perfect_square need 1.9 to 4.5
+   times `L`'s conflicts under the PB analysis, short runs mostly; a price lever does not reach them.
+4. **`C'` is the better PB arm for later measurements** (D-0359's richer reasons are measured under `C`): the same
+   analysis with the work it would throw away not done. A seeded campaign of `C'` on the held-out 400 is what would
+   say where its time where both finish lands; by section 1 the price term `C'` cuts was 78 % of `C`'s log excess
+   without proof, but that is a hypothesis, not a measurement.
+5. The cap 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 4); `C'` now
+   uses it twice, in the analysis and in the propagation.
