@@ -53385,7 +53385,9 @@ of b1, `C'` and `C''` on `q5`, both modes, BAGUETTE_DEBUG=1 (every declined row 
 undo's key checks; the keyed index checks): 166 runs ended normally, every proof VERIFIED (85 of 85 at the time of
 writing); whirlpool d12's four runs stop on the heap budget after 14 nodes (exit 5), and so does main's binary under the
 same switches (`q0`, /scratch/arthur/qr72/dbgw, the same counters): debug mode's cost on that instance, not this record.
-Two more (routing GCM 0006, openshop tai20-6) were still running under debug at the time of writing.
+Routing GCM 0006 under `C''` ended normally in both modes; its `C'` runs and openshop tai20-6's four were stopped by
+this session after 55 minutes under debug (their pidfiles' group), no check having failed, their partial proofs
+deleted unchecked.
 
 ### 6. Verdict, and what is left
 
@@ -53409,4 +53411,5 @@ Two more (routing GCM 0006, openshop tai20-6) were still running under debug at 
    not a judgement), and the instance run again under two names is 8 of 8 identical with 16 proofs VERIFIED
    (/scratch/arthur/qr72/idk). Identity on the 52-instance set, `q0` against `q5`: 204 of 204 without proof, 203 of 204
    with proof plus that instance's 8 of 8 (the four 2025_is_BnMUR3YMRk proofs compared by md5 while their checks still
-   ran, equal), 399 VERIFIED, 0 rejected.
+   ran, equal; the checker reaches its 3 600 s timeout on them, without a verdict, on main's binary as on this one),
+   399 VERIFIED, 0 rejected.
