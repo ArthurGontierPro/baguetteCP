@@ -53256,3 +53256,71 @@ Options considered: the proof (rejected by the numbers above: it costs `C'` what
 (RoundingSat's: the largest saving, but its answers differ inside a walk, where a count may sit above the truth for a
 moment, so it would change the search and need a switch; kept for after (a) and (b)). Revert: the commits of this
 record on `wave205-qr72`.
+
+### 3. What was built (`4f4fff3b`, `12b07b77`, `038229d2`), and why it is unconditional [AUTONOME]
+
+**The unit cells** (`4f4fff3b`). A counting row's cell with exactly one term (every cell of a row over Boolean
+variables, so every cell on the qr72 bags) has a cut of two values and a count of two values, the coefficient or 0, and
+its key already says which (the term's threshold while counted, `never_p` / `never_n` after). Such a cell keeps its cut
+and count in its key, not in `cc` (`Pb.cu`, the coefficient by cell; `count_pos` / `count_neg` read the key): a step
+writes the key, the slack and an undo record and reads nothing of `cc`; `count_max` and `count_open_bound` read three
+dense arrays (`cu`, the keys, the index's variables) instead of a 64-byte line per cell. Beside it, a step that empties
+a run of several terms takes the count it replaces (the run's whole coefficients, by the invariant `count_ok` checks),
+without the positions, and an undo record carries the key it replaces (six ints a record).
+
+**The counting table and the unit ask** (`12b07b77`, `038229d2`; D-0360 section 6 (i), the engine answering the decline
+itself). Every counting row's slack, `cmx`, epoch, ELIG (its undo generation while it counts and is not stale, `-1`
+otherwise) and degree are in one dense table by SLOT (`Pb.ctab`), a slot taken at the row's first count and given back
+when the engine removes the row (`Propagator.watch_cells`' new `wc_remove`). The engine keeps a unit cell's coefficient
+beside its slot entry (`Engine.kd_coef`, from `wc_unit`) and, on an ask of that entry, first calls
+`Propagator.unit_decline` with the row's slot and the key array of the entry's side: it declines from the table exactly
+when `count_fail` would have counted the cell and declined without turning the row to a watch (the row counts, is not
+stale and is of this generation; the key fails; the lowered slack is at least `cmx`, where `count_test` answers no in
+both its forms; the hybrid does not find the row far), writing what `count_fail` writes (a UNIT record of ints alone,
+the slot for the row, the slack, the key, the ask counted); otherwise it writes nothing and the engine asks `wc_fail`
+as before. An epoch is a number no other epoch of any row has had (`Pb.cepoch`), so a record of a removed row is never
+applied to the next row of its slot; the table holds no row, so D-0360's LIFETIME stands (`test_count_lifetime`
+passes), and a unit record's undo reaches the slot's key arrays through `Pb.ckeys`, not through a pointer in the record
+(a store a record, a write barrier each: `038229d2` took 1.8 % of the instructions off `12b07b77`).
+
+**Why unconditional.** Every answer, count, key and record is the one D-0360's layout gives (the differential test
+below, and the identity), so the search and the proof are the same; I-P7 holds for the table's declines by the argument
+of pb.ml's "COUNTING PROPAGATION" (each is a decline `count_fail` would have made). The rule is stated in pb.ml's header
+("THE UNIT CELLS AND THE UNIT ASK", "THE COUNTING TABLE", "THE UNIT ASK"), engine.ml's "THE KEYED WATCH SET" and
+propagator.ml's `unit_decline`; INVARIANTS I-P7 has the note. One counter differs: BAGUETTE_PB_WAKE_DIAG's `undone`
+(82 181 957 against 82 164 476 on qr72 def): the undo no longer writes into removed rows, whose records it skips.
+
+**Tests** (test/unit/test_pb.ml). The random counting draws now ask as the engine does (`engine_ask`: the unit ask,
+then `wc_fail`), and the table declines 1 500 to 1 840 asks a draw. `test_unit_ask` replays the draws of the plain, open
+and hybrid tests with and without the unit ask and requires the same trace of answers, slacks, `cmx` and keys at every
+ask and run: dropping the `cmx` comparison from `unit_decline` fails it (and I-P7 in six checks), dropping the hybrid's
+test fails its hybrid draw only (a sound decline, but not `wc_fail`'s), and forgetting ELIG at a stale mark fails the
+hybrid draw. `test_unit_slot_reuse`: row A's ask at depth is declined from the table, the engine removes A, row B takes
+its slot, the backtrack pops A's record: B's numbers must not move; an undo that skips the epoch test fails it.
+
+**Pre-existing, not of this record.** `test_pb.exe` under BAGUETTE_DEBUG=1 stops at D-0338's check "(a)'s stored
+amounts are its requirements'" in `test_group_watch_random` and in the hybrid counting draw, on main's `7e3ed407` as on
+this branch (checked on the unmodified sources). With those two draws skipped the rest passes under BAGUETTE_DEBUG=1,
+the unit-record and undo-key checks of this record included. Left for whoever holds the group watch (cross-session note).
+
+**Evidence** (fataepyc-06, 2026-12-12 09:10 to 10:00, load 20 to 85):
+
+- `dune runtest --root . --force` on `12b07b77`: exit 0, 7 518 `ok`, peak RSS 174 MB (`/usr/bin/time -v`).
+- The diff lane from the worktree, `--tier all -j 16`, default cap: 393 of 393 equal the reference, and under `--debug`
+  377 of 377, on the dev build of `12b07b77` (md5 `7a52f5eb`); the final dev build (`038229d2`, md5 `6b46af0a`): see
+  section 4.
+- The free model lane (scripts/free_model_tests.sh) under `C'` with BAGUETTE_DEBUG=1 on `12b07b77`: 318 passed, 0 failed
+  (the test models are small: few of them count, so the counting runs below are the evidence that reaches the table).
+- Byte identity on D-0360's 52-instance set at its budgets, arms `L`, `P`, `C'`, `C''`, both modes
+  (pbcount_runner_v.sh, pbqr_ident.py, /scratch/arthur/qr72/id2): `q0` against `q2` (the unit cells, md5 `84d6d2e7`)
+  204 of 204 pairs without proof and 204 of 204 with (stdout, stats without times, exit, proof md5), 390 proofs
+  VERIFIED, 0 rejected, the rest still in the checker at the time of writing.
+
+**qr72 def at 60 000 nodes under `C'`, `q0` against `q5` (the release build of `038229d2`, md5 `444c5f0d`), three runs
+of each without proof and one with, all at the same time** (load about 70, /scratch/arthur/qr72/tri05): proof md5
+`c214bf8e` on both, stdout and stats the same; M instructions a conflict 5.554 -> 4.988 (0.898) without proof and
+7.453 -> 6.890 (0.924) with; M cycles a conflict 4.20 (4.09 to 4.27) -> 3.46 (3.32 to 3.55), 0.823, without proof, and
+5.28 -> 4.68 (0.886) with; the checker 52.5 s on both proofs. Of the 82.2 M counting asks, 72.2 M (88 %) are declined
+by the table; the other 10 M (the yes answers, the stale rows, the hybrid's watched rows) go to `wc_fail`. Step by
+step, each pair at the same time: the unit cells `q0` -> `q2` cycles 0.914 (N) / 0.917 (P); the unit ask `q2` -> `q3`
+0.896 / 0.882; the int-only records `q4` -> `q5` instructions 0.982.
