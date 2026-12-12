@@ -1301,7 +1301,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 20 h 17)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 20 h 45)
 
 Ce qui est fait.
 
@@ -1709,8 +1709,9 @@ Ce qui reste.
   ne changent pas, et une valeur donnée dans l'environnement l'emporte. Pour retrouver l'analyse par clauses, il faut
   maintenant fixer les sept réglages à leur ancienne valeur (la liste est dans la note de passation de D-0367). Les
   résultats de référence des tests de non-régression ont été réenregistrés, et seules les deux configurations en
-  recherche libre ont changé. La vérification sur un clone neuf tourne. La série Challenge que ce changement appelle est
-  lancée sur fataepyc-04 (record D-0370), et elle démarrera ses runs quand cette vérification sera verte. Plusieurs
+  recherche libre ont changé. La vérification sur un clone neuf est verte (20 h 42), avec des preuves identiques en
+  recherche fixe sur les 318 modèles de test. La série Challenge que ce changement appelle est lancée sur fataepyc-04
+  (record D-0370). Un autre agent remesure sous l'analyse PB les réglages de l'apprentissage (record D-0371). Plusieurs
   réglages de l'apprentissage ont été choisis sous l'analyse par clauses et sont à remesurer sous l'analyse PB, par
   exemple la minimisation des clauses, la politique de rétention, le crédit d'activité (la question de road-cons), le
   guide d'optimisation, les restarts et la limite de 50 termes.

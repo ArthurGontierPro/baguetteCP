@@ -348,6 +348,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   re-recorded bab09df0; module maps 8b47069c). Gate 231 running. agent-series9 (D-0370) launched: the owed Challenge
   series on fataepyc-04, its runs wait for gate 231. Owed next, under C': minimisation, retention, the bump (road-cons),
   the PB gate, lns3, restarts, the cap 50, the richer rows on a larger cap, element's push log (D-0367 section 6).
+- 2026-12-12 20:45 gate 231 green (857bb093, binary 15b6deee, fixed-search artefacts identical, diff lanes equal the
+  re-recorded references). agent-relearn (D-0371) launched: the learning settings measured again under C', on -07 and -06.
 
 ## Reserved numbers
 
