@@ -54885,3 +54885,91 @@ unchanged.
 
 The last commit of the branch (`52c778ef`) rewraps one comment line of pb.ml and was made after these runs; it changes
 no code.
+
+## D-0374  [AUTONOME] M20-pernode-T4 continued: the three suites still failing under BAGUETTE_DEBUG=1 after D-0373, test_analysis (2 checks), test_engine (4, D-0246 and D-0287) and test_prop (alldiff and element scenes): five harness defects, no code defect
+
+**Status**: DONE, not merged (agent-dbgfix, branch `wave216-dbgfix2` from main `3f49880f`, 2026-12-12). No file of
+`lib/` changed. Each failure was the test, three ways: a scene outside a propagator's contract, a proof not started, or
+a count that includes BAGUETTE_DEBUG's own re-runs. Each check now states what holds in both modes, unchanged in the plain
+suite. runtest `--force`: 7 528 ok and 0 FAIL in the plain suite, 7 520 ok and 0 FAIL under BAGUETTE_DEBUG=1; the differential lane 393 of 393 equal and 377 of 377 under `--debug`.
+
+### 1. test_prop: the alldiff crash (looked at hardest, because alldiff runs in the default)
+
+**Reproducer.** `test_alldiff_hall_free_random` (seed 242). `hall_free_scene` repeats one variable in the scope of a
+quarter of its scenes ("in a quarter of the scenes, a variable repeated in the scope", D-0242), but posted
+`Encoding.add_all_different` over the DISTINCT names. When the repeat meets a Hall conflict, alldiff's derivation cites
+the at-most-one of the pair (v1, v1), whose row was never posted. In the plain suite nothing forces that derivation,
+because the scene catches `Alldiff.Found`. Under BAGUETTE_DEBUG, `Store.conflict`'s agreement check (D-0026) forces it,
+and `Alldiff.row` raised "no model row for v1 <> 5 \/ v1 <> 5". Counted with the exception caught (a measurement, not
+committed): 377 crashes, all on scenes whose scope repeats a variable (377 of the 726 such scenes), none on the 2 274
+others.
+
+**Code or check.** Alldiff's code is right. `Alldiff.make`'s contract is that `rows` is what
+`Encoding.add_all_different` returned for the scope it is given, and the scene gave it the rows of another list. The
+solver cannot build that scene. `Compile.post_all_different` hands Alldiff the distinct variables (`sort_uniq`) and
+posts a repeat as `post_ne` (its header says why: Alldiff's Hall test is by name). `inverse`'s implied all_different
+(D-0151) is posted only when the array's variables are pairwise distinct. The .scp reader builds the same `Model.t` and
+goes through the same `compile`. And the differential lane under `--debug` forces every alldiff derivation of its 377
+runs through the same agreement check and passes. So the default's alldiff never asks for a row that was not posted.
+
+**Correction.** The scene posts the rows of the scope it hands `Alldiff.make`, repeat included. The repeat's pair then
+has its rows, as `add_all_different` posts one per pair of the list. The scope is now drawn before the encoding is
+built, which consumes the random state in the same order. So the 3 000 scenes are the same, with the same answers (1 384
+Hall-free, 1 616 not, 0 disagreeing, in both modes), and D-0242's coverage of repeated scopes is kept. Rejected: drawing
+no repeat (it loses that coverage), and refusing a repeated scope in `Alldiff.make` (the `canon`/`twins` support for
+repeats would become dead code, a change to a default propagator for a test's sake).
+
+**The two later crashes of the same binary**, which the first one had hidden: `test_d0332_hall_rows` ("Alldiff: d_fwd
+has no constraint id"), and `test_d0359_element_rows` and `test_d0372_element_log` ("Element: at-least-one has no
+constraint id"). The three compile a model and propagate without starting a proof. So the direct-encoding and element
+ids that `Encoding.start_proof` mints do not exist, and the agreement check that forces a derivation meets the guard
+that is meant to raise there. This is the harness case M6-T8 (D-0091) met and solved with `sink_proof` ("a harness the
+debug gate could not run, not a propagator defect"). The CLI always starts a proof. The three now call `sink_proof` after
+`compile_src`, and their plain output is identical (D-0332 4 lines, D-0359 4 lines, D-0372 4 lines, the same numbers).
+
+### 2. test_engine: D-0246 and D-0287's run logs (the check)
+
+The recorder propagators (`Rec_dom`, `Rec_bounds`, `Kick`) log every call. Under BAGUETTE_DEBUG the engine calls them
+again to check what it relies on. `Engine.check_claim` runs an instance again at once after a pruning its idempotence
+claim kept from re-waking it. `check_skip` runs each clean slot a call passes, in slot order. And `check_fixpoint`
+(I-P2) runs every instance in id order when the call returns at a fixpoint. Measured on `prio_scene`:
+
+| log | plain | BAGUETTE_DEBUG |
+|---|---|---|
+| classes, first call | `[2;3;2;1;0]` | `[2;3;3;2;1;0;0;1;2;3]` |
+| two, first call | `[1;2;3;1;2;0]` | `[1;2;3;3;1;2;0;0;1;2;3]` |
+| the quiet second call, either | `[]` | `[0;1;2;3;0;1;2;3]` |
+
+That is the engine's runs with Kick's claim re-check right after its pruning run, `check_skip` over the four clean slots
+of the quiet call, and `check_fixpoint` at each return. The engine's own count (`c_runs`) has none of them: the existing
+`c_runs = 5` and `c_runs = 6` checks passed in debug. `with_reruns` (test_engine.ml) builds the expected log from the
+engine's runs and that protocol, the identity without BAGUETTE_DEBUG. So the four checks are exact in both modes. The
+two "quiet second call runs nothing" checks also require `c_runs` unchanged, in both modes, a check the engine's count
+states rather than the recorders. The same handling already existed for the incremental seed's checks ("seed: ...
+seeds" under debug).
+
+### 3. test_analysis: the memo's second ask (the check)
+
+`(f) scene 5` and `scene 6` require a second `Analysis.dependency_levels` on the same conflict to materialise no
+deferred reason (the counter `materialisations` unmoved), which is what M7-T27 (a3)'s memo buys. Under BAGUETTE_DEBUG
+`dependency_levels` checks its answer against the walk over facts (`analyse` with `decision_closure`, its `Debug.check`
+"M7-T27 (a3)"), and that walk materialises the deferred reasons it reads: 2 on each scene (measured). The checks now
+require the ask to materialise exactly what that walk materialises, measured by running the walk after the ask
+(`materialised_by_a_second_ask`). Without BAGUETTE_DEBUG the walk is not run and the count must be 0, as before. Under it,
+2 = 2, so the memoised path adds nothing beyond the cross-check, which is the memo's claim. The walk materialises the same
+reasons at every call (a `Later` is recomputed, never kept), so the comparison is exact.
+
+### 4. Measurements
+
+Binary `3da6dd29` (md5 of `_build/default/bin/main.exe` at `defd771f`, dune's dev profile; `lib/` and `bin/` are main
+`3f49880f`'s), fataepyc-06, `-j 8`.
+
+| run | result |
+|---|---|
+| `dune runtest --root . --force` | 7 528 ok, 0 FAIL, 38 s, peak RSS 170 MB |
+| the same under BAGUETTE_DEBUG=1 | 7 520 ok, 0 FAIL, every binary to its end, 110 s, peak RSS 227 MB (before: test_analysis 2 FAIL, test_engine 4 FAIL, test_prop stopped at its first crash). The plain and debug counts differ by the checks that exist in one mode only, as before |
+| test_prop alone | plain 1 206 ok; debug 1 207 ok (one debug-only check) |
+| `scripts/diff_lane.sh --tier all` | 393 of 393 runs equal the reference (200 s) |
+| `scripts/diff_lane.sh --debug --tier all` | 377 of 377 runs equal the reference (1 157 s) |
+
+No file of `lib/` or `bin/` changed, so the default's search and proofs cannot have moved. The lanes confirm it.
