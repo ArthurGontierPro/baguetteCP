@@ -51836,3 +51836,123 @@ with `Q` above crosses two binaries and is context, never evidence.
    what keeps it from the default is the price and the qr72 bags. A next campaign needs the qr72 bags kept and the
    time without proof under 1.05.
 4. The cap of 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 7 item 3).
+
+## D-0359  [AUTONOME] D-0328 step F again: the reasons richer than clauses (all_different's and gcc's rows of D-0332 under `tight`, cumulative's row of D-0321) measured under `C` (D-0356) family by family, four seeded draws a side, on the held-out instances that hold the family; element's row only if a family's row pays. The rule is written before the runs
+
+**Status**: sections 1 to 4 written before the campaign `rows` (agent-richrows, 2026-12-12, branch
+`wave201-richrows`). The results and the decision follow in section 5.
+
+### 1. Why again
+
+D-0332 measured alldiff's and gcc's rows under the EARLY single PB analysis `P` (binary `main-8f126339`, 2026-12-05,
+single draws, no seed): `tight` was out by one guard (costas 14), with gains on costas 16, seat-moving,
+rotating-workforce and mondoku. Every price of that analysis has moved since: integer terms (D-0337), the clause rows
+(D-0341), the counting rows (D-0346, D-0348, D-0357), the cap 50 (D-0352), the open test and the hybrid (D-0353), the
+bits rows on segments (D-0355). The verdict was taken in a context that no longer exists, so it is a hypothesis
+(CLAUDE.md, "A number holds in the context it was measured in"). Today's candidate is `C` (D-0356), level with or
+ahead of the default `L` on answers in campaign pbcamp but slower where both finish without proof; agent-pbqr works on
+that price (D-0358). Rows richer than clauses are the other way `C` can pass, by search: on a clausal reason the PB
+analysis is resolution, and only a reason that hands an inequality gives it something a clause cannot say.
+
+Cumulative's row reaches `C`'s analysis already (BAGUETTE_CUMULATIVE_ROW=auto, D-0321 section 6, measured under the
+early `P` too), so the question for it is the converse: what does the row give under `C`?
+
+### 2. Step 1, the inventory (2026-12-12, binary `7ea76257`, fataepyc-04)
+
+**Which instances hold which family.** Over the 400 held-out instances and costas 14 (pbcamp's instances,
+`/scratch/arthur/cdcl/pbclause/camp/fzn`), by the builtin their flattened file calls: `all_different_int` 96 (95
+held-out and costas 14), `baguette_global_cardinality` 31, `baguette_cumulative` 42 (time-table, the energy rules,
+disjunctive and diffn's relaxation all arrive through it), `array_int_element` 140. alldiff and gcc share 6
+instances, alldiff and cumulative 4; the first three families together hold 159. **None of the 22 codes instances
+calls any of the four**, so a row switch cannot reach them: a family's `pb_row` is asked only for a reason of one of
+its instances. Checked at a fixed budget (BAGUETTE_NODE_LIMIT=4000) on H_qr48_bag_def and X2_q48_fix_orbit_e1, `C`
+against `C` with the three switches of section 3: stdout and `--stats` identical but the times, proof md5 identical
+(section 4's checks). The codes are therefore not run in the campaign, and none can be lost.
+
+**How often each family's reasons enter `C`'s analysis.** A counter in each family's `pb_row` (commit `d5e581aa`)
+counts every question the analysis asks it, whatever the setting: one reason of the family read by the analysis, an
+eliminated entry or the conflict itself, as its row or as the clause of its facts. Element got a `pb_row` that
+answers `None` and counts (it had none, so `Engine.row_of` answered `None` for it through `inst_row`'s default: the
+same answer). One run per instance under `C`, BAGUETTE_DIAG=1, 60 s without proof (bench/tuning/rows/inventory.sh,
+table by inventory_table.py, `/cluster/arthur/baguette-results/richrows/inventory.txt`):
+
+| family | instances | with a question | questions | share of the analysis's eliminations, median / pooled |
+|---|---|---|---|---|
+| all_different | 96 | 86 | 3 913 488 | 0.080 / 0.129 |
+| global_cardinality | 31 | 25 | 647 405 | 0.047 / 0.094 |
+| cumulative | 42 | 27 | 1 465 256 | 0.082 / 0.239 |
+| element | 140 | 124 | 5 396 810 | 0.058 / 0.123 |
+
+(the share over the instances with a question: the family's questions over the `diag: pb ... steps=` of those runs).
+Cumulative's row is handed for 1 464 806 of its 1 465 256 questions under `C`, and the analysis used 1 390 386 of the
+1 390 725 derived rows it was offered (`diag: pb-derived`, cumulative's only, since the other two switches are off).
+So every family's reasons are a real part of the analysis: about one elimination in ten, a quarter for cumulative.
+
+### 3. The campaign `rows`
+
+- **Arms**, each with `C`'s six settings (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+  BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on) and BAGUETTE_SEED unset, 1, 2, 3 (four
+  draws a side): the C side `C CS1 CS2 CS3` on the 159 instances of the three families; `A AS1 AS2 AS3`
+  (+ BAGUETTE_ALLDIFF_ROW=tight) on alldiff's 96; `G GS1 GS2 GS3` (+ BAGUETTE_GCC_ROW=tight) on gcc's 31; `K KS1 KS2
+  KS3` (+ BAGUETTE_CUMULATIVE_ROW=off) on cumulative's 42. Both modes. 2 624 runs. `tight` is D-0332 section 4b's
+  better form, the one this task names.
+- **Binary** the release build (`dune build --root . --profile release --build-dir _build_release bin/main.exe`) of
+  `d5e581aa`, md5 `7ea76257`, named `main` so that the schedulers' NODECAP counts it (D-0356 section 5's blind spot).
+  The solver's sources are the same at the commit that holds this section (`git diff d5e581aa -- lib bin mznlib` is
+  empty). It is not pbcamp's binary (`cc88d20f`): main moved since (D-0357's undo, the counters of section 2), so the C
+  side is run again here and pbcamp's C runs are not reused.
+- **Nodes** fataepyc-04 and fataepyc-07, the 159 instances in md5 order of the id dealt one to each in turn (every run of
+  an instance on one node), at most 80 jobs of this campaign at once on each, NODECAP 92 (arthur's `main` and `veripb`
+  processes on the node, every session's), cores 0 to 95, OTHERCPU 400 on 07 (the scheduler waits while another
+  experiment uses four cores or more there) and 0 on 04.
+- **Machinery** D-0356's: bench/tuning/rows/rows_campjobs.sh (rows_jobs.py's job list, mkjobs.py's order: each instance's
+  runs adjacent, the arm order rotated by one per instance, the mode order alternating), bench/tuning/cdcl/
+  pbcost4_launch.sh unchanged (seed_start.sh, seed_job.sh, nogoods_job.sh, dflt2_sched.sh), directory
+  `/scratch/arthur/cdcl/richrows/camp` on each node. 300 s, `--stats --max-heap-mb 8192`, each run in its own
+  `MemoryMax=32G` scope; with proof, every complete answer's proof checked by veripb 3.0.2 `d5644ca4` within 3 600 s
+  (64G scope) and deleted once judged, a rejected one kept and the scheduler stopped by ALARM.
+- **Results** to `/cluster/arthur/baguette-results/richrows/` by bench/tuning/rows/rows_rule.py.
+
+### 4. The rule, written before the runs
+
+Per family, the ROW side R and the side without the row N: alldiff R = `A` side, N = C side; gcc R = `G` side, N = C
+side; cumulative R = C side (its row is on under `C`), N = `K` side. The statistics are D-0347's on means, computed by
+bench/tuning/cdcl/pbcost4_rule.py's `cross` (imported, never copied) over the family's held-out instances I (costas 14
+read beside): net_bar (mean completions of R minus mean of N, VERIFIED with proof), share_bar (better incumbents over the
+16 cross pairs), time_bar where both finish with its 95 % bootstrap interval over instances, stops_bar.
+
+**The floor [AUTONOME], from the C side's four draws on I.** D-0356's floor takes D-0345's trajectory floor of the 400
+held-out instances (nb_T 7, m_T 0.121 / 0.126) and the 2-against-2 splits of the four base draws. On a family's 31 to
+95 instances the 400's nb_T counts instances that cannot move here, and would make the floor three to ten times too
+lax. So D-0345's definition is applied to the family's own instances, from this campaign's four C draws (C is the
+configuration whose trajectory noise is in question in all three comparisons): nb_T = max(max_k |net(CSk vs C)|, 1),
+m_T = max_k |share(CSk vs C) - 0.5| + 0.05, sf_T = max_k |stops(CSk) - stops(C)|, k = 1, 2, 3, single draws; then
+D-0347's formula on means: nb_M = max(nb_T / 2, the splits' scaled |net|), m_M = max((m_T - 0.05) / 2, the splits'
+scaled |share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), the splits being {C, CSk} against the other two, scaled by
+1/sqrt(2). The other options: the 400's floor unchanged (too lax on a subset, as above), or the splits alone (three
+correlated splits are a small sample, which is why D-0347 kept nb_T beside them). Revert: the 400's numbers in
+rows_rule.py's `floor`.
+
+R PASSES in a mode iff
+
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of either side is rejected (a rejection is a bug, reported, and decides nothing until fixed).
+
+**The family's row PAYS iff R passes in both modes.** No codes instance can be lost (section 2). For cumulative the
+converse is read with the same items (N against R): if N passes in both modes, the row COSTS under `C`.
+
+**What follows.** A family whose row pays is a candidate for `C`'s set (its switch at `tight` for alldiff and gcc, or
+cumulative's left at `auto`); one whose row costs is a candidate to leave out of it. This task changes no default:
+the default is `L`, and a row acts under `C` only. If at least one family's row pays, element's row is built (step 3 of
+the task: the inequality its pruning rests on, behind BAGUETTE_ELEMENT_ROW, off) and measured the same way on its 140
+instances; if none pays, it is not built and section 5 says so.
+
+**Reported beside, deciding nothing**: costas 14 (alldiff), every arm against `C` as a single draw, the instances whose
+completions differ between the sides with their class, and the inventory of section 2.
+
+**The contexts.** The free search's CDCL loop of main `d2c36b04` (minimisation `rec`, retention `tiered`, lns3 with the
+walk) under `C`, release binary `7ea76257`, the held-out instances of each family, 300 s, both modes, fataepyc-04 and
+-07. The rows' derivations were checked by D-0332 section 3 and 4b (the 102 alldiff and gcc models verified under
+`tight`); the C side has never run `tight` in a campaign, which is what this one measures.
