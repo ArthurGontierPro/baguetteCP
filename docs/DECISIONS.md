@@ -51839,7 +51839,14 @@ with `Q` above crosses two binaries and is context, never evidence.
 
 ## D-0358  [AUTONOME] M19-config-T24 continued: `C`'s remaining price after campaign pbcamp (D-0356), the time where both finish decomposed from the campaign's outputs instance by instance, the qr72 bags profiled, then the lever the numbers name
 
-**Status**: IN PROGRESS (agent-pbqr, `wave200-pbqr`, 2026-12-12).
+**Status**: DONE (agent-pbqr, `wave200-pbqr`, 2026-12-12). Section 1 decomposes campaign pbcamp's time where both finish
+from its outputs: without proof 1.226 = conflicts 1.016 x price 1.172 x machine 1.030, the price a dozen families' short
+and middle runs, a quarter of it the two `is` instances (a reason row of 557 000 terms built at every ask), and most
+of it analyses whose row the cap of 50 throws away. One byte-identical change (section 3 (a), the kept reason row is not
+fetched again; 204 of 204 pairs identical at fixed budgets in both modes, proof md5 equal, the gate green) and a
+candidate `C'` = `C` + BAGUETTE_PB_MAX_TERMS=50 (an existing switch): sample price 0.909 / 0.943 / 0.952 of `L`'s
+without proof, the step-1 instances' time 1.833 -> 1.336, qr72 u1 4 of 4 in both modes but def 2 of 4 and 1 of 4. The
+campaign condition fails, no campaign, no default changed (sections 5 and 6).
 
 agent-pbqr, 2026-12-12, branch `wave200-pbqr` from main `d2c36b04` (the claim commit after the merge of D-0356; no
 solver source change since D-0356's `9402d61a`). `C` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
@@ -51922,7 +51929,7 @@ conflicts `C` pays the whole PB analysis, discards its row, then pays the clause
 **Why the campaign's price is not D-0355's 1.048.** Other instances and another weighting. D-0355's sample is 40
 optimisation instances measured at fixed node budgets 1, 3 and 6 times what `P` reaches in 15 s, long runs by
 construction; of the families above it holds kidney-exchange and compression only. time_bar weighs every instance both
-finish equally, and 77 % of the ratios without proof have L under 60 s. In the bin where L takes over 60 s the price is
+finish equally, and 78 % of the ratios without proof have L under 60 s. In the bin where L takes over 60 s the price is
 1.033, the sample's figure. So the price is not uniform: it is 1.18 to 1.26 on the short and middle runs of a dozen
 families, and those weigh as much as the long ones.
 
@@ -52058,3 +52065,81 @@ BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause), `Q` (`P` + the cap 50) and
 --force` exit 0; the differential lane 393 of 393 runs equal the reference; the free model lane under `C` with
 BAGUETTE_DEBUG=1, 318 passed, 0 failed (under BAGUETTE_DEBUG the shortcut is off by design, every row fetched and the
 kept form checked against it, so this lane checks the kept forms, and the fixed-budget runs above check the shortcut).
+
+### 5. The measurements of `C'` (binary `b1` md5 `e2651f9c`, fataepyc-06, 2026-12-12 05:56 to 06:35)
+
+All with `C'` written `K` in the files (`C` + BAGUETTE_PB_MAX_TERMS=50), `C` and `L` on the same binary, 300 s, seeds
+unset, 1, 2, 3, bench/tuning/cdcl/pbqr_runner.sh, outputs in /scratch/arthur/pbqr/m4/ and smp/. The node carried 45 to
+91 processes of this session (the identity runs, the gate, the sample) during the qr72 runs, a campaign's load.
+
+**The qr72 bags** (time to the answer, s; `-` no answer in 300 s; with proof every answer VERIFIED):
+
+| bag | mode | `L` | `C` | `C'` |
+|---|---|---|---|---|
+| def | without proof | 106, 114, 142, 131 (4 of 4) | -, -, -, - (0 of 4) | 276, -, -, 209 (2 of 4) |
+| def | with proof | 148, 183, 188, 177 (4 of 4) | 0 of 4 | -, -, -, 280 (1 of 4) |
+| u1 | without proof | 100, 103, 105, 125 (4 of 4) | 266, 287, -, - (2 of 4) | 250, 269, 266, 208 (4 of 4) |
+| u1 | with proof | 146, 164, 156, 161 (4 of 4) | 0 of 4 | 268, 296, 295, 240 (4 of 4) |
+
+`C'` keeps u1 in both modes and gains def back partly. Its def runs without an answer had reached 84 526 and 89 501
+conflicts without proof (`L`'s answers: 81 948 to 94 985), so what def lacks is still price: `C'` 6.0 to 6.3 M
+instructions a conflict without proof against `L`'s 3.6 (section 2), and at b6 of the sample harness 5.3 against 3.3
+(below).
+
+**The 47 step-1 instances, without proof** (pbqr_s1.py, the statistic of the condition):
+
+| arm against `L` | time where both finish [95 %] | ratios (instances) | conflicts | price | complete per draw (`L`: 40, 42, 42, 42) |
+|---|---|---|---|---|---|
+| `C` | 1.833 [1.551, 2.193] | 664 (42) | 1.216 | 1.393 | 42, 42, 43, 43 |
+| `C'` | 1.336 [1.129, 1.586] | 648 (41) | 1.139 | 1.100 | 42, 41, 42, 42 |
+
+`C'` removes about half of the excess's log (0.606 to 0.290) and most of the price (1.393 to 1.100). What is left on
+this set is the search as much as the price: amaze 2012-03-19 (6.1 times `L`'s time), solbat sb_13_13_5_3 (4.6),
+costas-array 15 (4.2), l2p13 (3.5), amaze 2012-04-27 (2.9), bacp-22 (2.5), `is` 9aGFgDaHX7 (2.5, 0.12 s against
+about 0.3), rect-euler (2.1). Section 1 already showed costas, solbat, bacp, l2p and perfect_square as conflicts
+(the C side needs 1.9 to 4.5 times `L`'s conflicts), which no price lever recovers, and amaze as the counting.
+
+**D-0350's 40-instance sample at three budgets** (D-0353's harness and statistic, the geometric mean over the sample
+of the arm's instructions a conflict over `L`'s; 39 or 40 instances a budget):
+
+| mode | arm | b1 | b3 | b6 |
+|---|---|---|---|---|
+| without proof | `C` / `L` | 1.018 | 1.063 | 1.039 |
+| without proof | `C'` / `L` | 0.909 | 0.943 | 0.952 |
+| with proof | `C` / `L` | 0.975 | (running) | (running) |
+| with proof | `C'` / `L` | 0.929 | (running) | (running) |
+
+`C` without proof reproduces D-0355's 1.048 at b6 within a percent (1.039, another binary of the same search). The
+named instances at b6 without proof, M instructions a conflict, `L` / `C` / `C'`: qr72 def 3.3 / 6.5 / 5.3, u1 3.3 /
+6.4 / 5.0, hrc exp1-1-5145 16.2 / 20.4 / 18.3, costas 16 11.0 / 9.3 / 6.4, kidney 3_20_0.40_3 8.2 / 8.9 / 6.0,
+lot-sizing pigment15d 15.5 / 13.5 / 9.0, on-call-rostering 4s-23d 3.6 / 6.0 / 10.0 (`C` stopped at 10 877 conflicts,
+`C'` reached 19 807, the search differs), tc-graph-color 4.2 / 5.5 / 4.3.
+
+### 6. Verdict and what is left
+
+**The campaign condition fails on both counts**: `C'` answers qr72 bag def in 2 of 4 seeds without proof and 1 of 4
+with (3 of 4 asked in both modes), and the step-1 instances' time where both finish is 1.336, above 1.10. **No campaign
+ran, and no default changed.** (a) stays, unconditional and byte-identical; BAGUETTE_PB_MAX_TERMS stays off by
+default, a switch since D-0226.
+
+What this record establishes, in the contexts above:
+
+1. **Most of `C`'s price where both finish was work thrown away.** On the conflicts whose row the cap refuses (91 % of
+   depot-placement's, 84 % of the qr72 bags', half of kidney's and bnn-planner's), `C` paid the whole PB analysis
+   before learning the 1UIP clause anyway, and the long reason rows of `is` were built again at every ask. Giving the
+   analysis up when its working row passes the cap, with (a), brings the sample's price below `L`'s in every budget
+   without proof (0.909 to 0.952) and the step-1 set's from 1.393 to 1.100.
+2. **What is left on the qr72 bags is the counting asks** (qr72 def under `C'`: 1.37 M instructions a conflict in
+   the keyed walk and [Pb.count_fail], 0.32 M in the undo, of 5.5 M; u1 under `C`: 162 M asks, 2 094 a conflict,
+   every one logged and undone, about 650 to 800 instructions an ask with the walk). That is the lever for def, and
+   amaze's whole excess (the keyed walk 54 % of its run). RoundingSat's counter costs a few instructions a
+   falsified literal; here an ask is a count over a cell's runs, an undo record and, on a yes, passes over the cells
+   ([count_test], [count_open_bound]). Not built here.
+3. **What is left on the step-1 set is half search.** costas 15, solbat, bacp, l2p and perfect_square need 1.9 to 4.5
+   times `L`'s conflicts under the PB analysis, short runs mostly; a price lever does not reach them.
+4. **`C'` is the better PB arm for later measurements** (D-0359's richer reasons are measured under `C`): the same
+   analysis with the work it would throw away not done. A seeded campaign of `C'` on the held-out 400 is what would
+   say where its time where both finish lands; by section 1 the price term `C'` cuts was 78 % of `C`'s log excess
+   without proof, but that is a hypothesis, not a measurement.
+5. The cap 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 4); `C'` now
+   uses it twice, in the analysis and in the propagation.
