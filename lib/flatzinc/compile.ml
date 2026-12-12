@@ -2214,7 +2214,9 @@ let post_array_int_element ctx pos (idx : Model.operand) (values : int array)
       let p = Element.make store encoding ~rows ~pos:index ~res:result ~values in
       [
         (fun id ->
-          Propagator.pack ~id (module Element : Propagator.S with type t = Element.t) p);
+          Propagator.pack ~id ~row_at:(Element.pb_row p)
+            (module Element : Propagator.S with type t = Element.t)
+            p);
       ]
 
 (* ------------------------------------------------------------- Booleans (M2) *)
