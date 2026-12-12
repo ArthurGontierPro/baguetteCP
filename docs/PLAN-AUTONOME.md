@@ -328,6 +328,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-12 13:40 agent-rows2 (D-0368) launched beside it on fataepyc-04 and -07: the rows measured on C' instead of C
   (all_different tight, cumulative's row off, element's row ported behind its switch), D-0359's rule with C' for C, so
   that D-0367's candidate set (C' alone, or C' and C' plus rows) is chosen from numbers taken on C'.
+- 2026-12-12 15:11 D-0366 merged (03dbb03f, gate 228 running): byte-identical, C' 0.918 of main's cycles a conflict on
+  qr72 def with proof and 0.942 without (L gains too, the trace lines' claim index filled only when read); campaign
+  binary `fin` b8691741. agent-proofspeed (D-0369, resumed agent-qrspeed) launched on fataepyc-06 for the proof path's
+  byte-identical costs (writer's tag table, validate_lit's interning, retention's closures). D-0367 waits for gate 228
+  and for agent-rows2's verdict (its campaign holds fataepyc-04 and -07), then runs on the three nodes.
 
 ## Reserved numbers
 

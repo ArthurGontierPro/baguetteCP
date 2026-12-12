@@ -1280,7 +1280,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 13 h 39)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 15 h 12)
 
 Ce qui est fait.
 
@@ -1651,6 +1651,14 @@ Ce qui reste.
   à la recherche (record D-0366). Ensuite je relancerai une campagne complète avec la même règle mot pour mot (record
   D-0367). Remesurer qr72 seule ne suffirait pas, parce qu'un binaire plus rapide déplace toutes les instances proches
   de la limite de temps.
+- Les conflits de qr72 moins chers (record D-0366, fusionné le 2026-12-12 vers 15 h 11). Quatre changements rendent
+  chaque conflit de l'analyse PB limitée à 50 termes environ 8 % moins cher avec preuve et 6 % sans, sur qr72 def. Les
+  sorties et les preuves restent identiques octet pour octet. Le plus utile vaut aussi pour l'analyse par clauses.
+  L'index des lignes de trace était rempli plus d'un million de fois en 10 000 nœuds et jamais relu, et il n'est
+  maintenant rempli que lorsque quelqu'un le lit. Le même agent s'occupe maintenant de trois autres coûts de l'écriture
+  de la preuve, qui font ensemble environ 7 % du temps avec preuve et qui ne changent rien aux octets (record D-0369).
+  La campagne complète suivra dès que la vérification de la fusion sera verte et que l'agent sur les explications
+  riches aura rendu son verdict, parce que sa campagne occupe deux des trois nœuds.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
