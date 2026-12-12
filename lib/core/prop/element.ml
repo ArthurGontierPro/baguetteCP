@@ -322,7 +322,19 @@ type t = {
   rname : string option; (* [None] for a constant result *)
   rdlo : int;
   rdhi : int;
+  elog : elog; (* D-0359: the result pushes, for [pb_row] *)
 }
+
+(* D-0359, THE LOG OF THE RESULT PUSHES for [pb_row], kept only under
+   BAGUETTE_ELEMENT_ROW=on: [at.(i)] is the push of the result's bound that wrote trail
+   entry [i] (its side, the bound it asked for, the index's window of positions [e_l, e_u]
+   when it was made), and [failed] the push that met the result's other bound, with the
+   trail's length then. [e_far] is the result's OTHER bound before the push (its upper
+   bound for a lower push), where the row's thresholds stop. A slot is overwritten by the
+   next push landing at the same position, and [pb_row] checks the entry against the record
+   before using it. *)
+and epush = { e_lower : bool; e_bound : int; e_far : int; e_l : int; e_u : int }
+and elog = { mutable at : epush option array; mutable failed : (int * epush) option }
 
 let name = "array_int_element"
 let consistency = Propagator.Domain
@@ -403,6 +415,7 @@ let make store enc ~rows ~(pos : View.t) ~(res : View.t) ~(values : int array) =
     rname = Option.map (Store.name store) (View.base_var res);
     rdlo = Domain.lo rd;
     rdhi = Domain.hi rd;
+    elog = { at = [||]; failed = None };
   }
 
 (* The declared positions, which is what [post_rows] must be given so that every row a
@@ -1150,6 +1163,45 @@ let live_positions t store = List.filter (fun p -> View.mem store t.pos p) t.dec
 let shares_index t =
   match View.base_var t.res with Some rv -> Var.equal rv t.ibase | None -> false
 
+(* ------------------------------------------- the result pushes' log (D-0359) *)
+
+(* BAGUETTE_ELEMENT_ROW=on|off (D-0359). [on] hands BAGUETTE_PB_ONLY's analysis
+   ([q_pb_only]) the row a result push rests on ([pb_row] at the foot of this module) and
+   keeps the log it reads; [off], the DEFAULT, hands none and keeps no log, so the
+   propagator does exactly what it did before. No other analysis is ever handed the row. *)
+let row_on =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_ELEMENT_ROW" with
+    | None | Some "off" -> false
+    | Some "on" -> true
+    | Some v ->
+        Printf.eprintf
+          "baguette: BAGUETTE_ELEMENT_ROW=%S is not a setting. Use on or off.\n%!" v;
+        exit 2)
+
+(* The index's window of positions now, for a result push about to be made. Read before
+   the push, which moves the result only (the caller logs nothing when the result IS the
+   index). *)
+let window t store = (View.lo store t.pos, View.hi store t.pos)
+
+let log_push t store ~lower ~bound ~far (l, u) =
+  if !row_on && not (shares_index t) then (
+    let pos = Store.trail_length store - 1 in
+    let n = Array.length t.elog.at in
+    if pos >= n then (
+      let grown = Array.make (Int.max 64 (2 * (pos + 1))) None in
+      Array.blit t.elog.at 0 grown 0 n;
+      t.elog.at <- grown);
+    t.elog.at.(pos) <-
+      Some { e_lower = lower; e_bound = bound; e_far = far; e_l = l; e_u = u })
+
+let log_fail t store ~lower ~bound ~far (l, u) =
+  if !row_on && not (shares_index t) then
+    t.elog.failed <-
+      Some
+        ( Store.trail_length store,
+          { e_lower = lower; e_bound = bound; e_far = far; e_l = l; e_u = u } )
+
 (* WHAT AN EMPTY-INDEX CONFLICT READ, per dead position, arm by arm (D-0101, M7-T25).
 
    This is [pos_gone]'s case split replayed to say which FACTS each arm's line rests on,
@@ -1509,10 +1561,13 @@ let filter_result t store =
      let concludes =
        Option.map (fun rn -> Reason.at_least ~name:rn ~decl:t.rdlo a) t.rname
      in
+     let win = window t store in
      match View.set_lo store t.res a (justified fr ~concludes expl) with
      | Store.Conflict _ ->
+         log_fail t store ~lower:true ~bound:a ~far:h win;
          raise (Found (conflict_of store (lo_push_conflict t store ~expl ~a ~h)))
      | Store.Changed ->
+         log_push t store ~lower:true ~bound:a ~far:h win;
          Propagator.count_deduction ();
          moved := true
      | Store.Unchanged -> ());
@@ -1523,10 +1578,13 @@ let filter_result t store =
      let concludes =
        Option.map (fun rn -> Reason.at_most ~name:rn ~decl:t.rdhi b) t.rname
      in
+     let win = window t store in
      match View.set_hi store t.res b (justified fr ~concludes expl) with
      | Store.Conflict _ ->
+         log_fail t store ~lower:false ~bound:b ~far:l win;
          raise (Found (conflict_of store (hi_push_conflict t store ~expl ~b ~l)))
      | Store.Changed ->
+         log_push t store ~lower:false ~bound:b ~far:l win;
          Propagator.count_deduction ();
          moved := true
      | Store.Unchanged -> ());
@@ -1639,6 +1697,7 @@ let pass t store =
 let rec to_fixpoint t store = if pass t store then to_fixpoint t store
 
 let propagate t store =
+  t.elog.failed <- None;
   try
     to_fixpoint t store;
     Propagator.Fixpoint
@@ -1646,22 +1705,345 @@ let propagate t store =
 
 (* ------------------------------------------------- the row for PB conflict analysis *)
 
-(* D-0359, MEASUREMENT ONLY so far: every question PB conflict analysis asks this family
-   ([Propagator.row_query]), that is how often a reason of element enters it. Element hands
-   no row: its reason enters as the clause of its facts (the trace line of the entry), as
-   it did before the question was wired. One `diag: element-rows` line at exit under
-   BAGUETTE_DIAG=1; nothing in the solver reads it. Answering [None] to a query is what
-   [Engine.row_of] answered for this family before ([inst_row] is the default "no row"). *)
+(* D-0359: THE ROW A RESULT PUSH RESTS ON, for BAGUETTE_PB_ONLY's analysis, under
+   BAGUETTE_ELEMENT_ROW=on (off by default: no row, the entry's clause as before).
+
+   A push [c >= a] says: the index lies in its window of positions [l, u] (its bounds at
+   the push), and every live position there carries a value >= a. The clause of its facts
+   says only that. The row says how c's lower bound grows as the index moves right. With
+   [m(p) = min { as[q] : q in [p, u] }], the SUFFIX MINIMUM over the window (a position
+   outside the array, or whose value is above c's declared range, counts as +infinity:
+   its row is a unit over the index), the relation
+
+     idx in [l, u]  ->  c >= m(idx)
+
+   holds for every assignment, and as a row over order literals it is, for the thresholds
+   k = s0 .. T (s0 the pivot's threshold, at most a; T = min(rdhi, m(u))),
+
+     sum_k c_ge_k  +  sum_j n_j ~idx_ge_(p_j)  +  (T - s0 + 1) idx_ge_(u+1)  >=  T - s0 + 1
+
+   where p_1 = l < p_2 < ... are the positions where m rises (t_j = m(p_j), t_1 = m(l) = a)
+   and n_j counts the thresholds whose guard is p_j: [s0, a] for j = 1, (t_(j-1), t_j]
+   capped at T after. It is the sum over k of the clauses K_k = [c_ge_k \/ ~idx_ge_(p(k))
+   \/ idx_ge_(u+1)], p(k) the first position whose suffix minimum reaches k; K_a is the
+   push's own clause over the index's bounds, the others are what the window says beyond
+   it. Under the bounds just before the entry it forces c >= a once the analysis reads c's
+   run as one term (its ladder lift, lib/core/ladder.ml, as for a [Linear] row: the row
+   holds every rung of c from s0). A push [c <= b] is the mirror image, with the suffix
+   MAXIMUM M and the literals ~c_ge_(v+1) for v = T' .. s0' (T' = max(rdlo, M(u))).
+
+   THE DERIVATION, from .opb rows only (the positions' r_ge, r_le, r_out and c's ladder
+   rungs), so I-S4's discharge in pb_analysis.ml holds: the clause at the top threshold of
+   the LAST group, C_G = [c_ge_(t_G) \/ ~idx_ge_(p_G) \/ idx_ge_(u+1)], is the sum of the
+   rows of positions p_G .. u (their index literals telescope to the two guards, the
+   order encoding's [ne_clause] at each position), each row's c literal walked down to
+   t_G by its rungs, divided by the number of c literals; C_j is the same over positions
+   p_j .. p_(j+1) - 1 plus C_(j+1), whose literal is walked down too. Then the row is
+   sum_j n_j C_j plus, per group, the rungs that spread n_j copies of its top literal over
+   its n_j thresholds (multipliers n_j - 1, ..., 1). Deferred: built only for a row that
+   is learned, and only with a proof.
+
+   WHEN THERE IS NO ROW (the question declined, the entry's clause read instead): a push
+   whose window holds a DEAD position with a value below a (resp. above b), since the row
+   would then derive less than the push (a hole of the index is not an order literal, so
+   it cannot guard the row); an entry this instance did not log or whose bound is not the
+   logged one; a pivot past the logged bound (a settle over a hole of c); a conflict other
+   than a push meeting the result's other bound; the result as the index; a constant
+   result. NOTHING READ HERE COMES FROM A LIVE DOMAIN (I-X6): the window is the push's own
+   record, the values are constants, and the store is asked for the trail's length and the
+   entry, to refuse a question about a pruning this instance did not record. *)
 let rows_asked = ref 0
+let rows_handed = ref 0
+let rows_declined = ref 0
+let rows_unlogged = ref 0
 
 let () =
   match Sys.getenv_opt "BAGUETTE_DIAG" with
   | Some ("1" | "on") ->
       at_exit (fun () ->
           if !rows_asked > 0 then
-            Printf.eprintf "diag: element-rows asked=%d\n%!" !rows_asked)
+            Printf.eprintf
+              "diag: element-rows asked=%d handed=%d declined=%d not_a_logged_push=%d\n%!"
+              !rows_asked !rows_handed !rows_declined !rows_unlogged)
   | _ -> ()
 
-let pb_row (_ : t) (_ : Store.t) (_ : Propagator.row_query) : Propagator.pb_row option =
+(* A position's value as the row reads it, [None] for an impossible position (outside
+   the array, or a value outside c's declared range on the side asked: its row is then
+   the unit [idx <> p] over the order encoding). *)
+let side_val t ~lower q =
+  let n = Array.length t.values in
+  if q < 0 || q >= n then None
+  else
+    let w = t.values.(q) in
+    if lower && w > t.rdhi then None
+    else if (not lower) && w < t.rdlo then None
+    else Some w
+
+(* The .opb row of position [q] on a side: [r_out] outside the array, else [r_ge] (lower)
+   or [r_le] (upper), and its terms as the .opb holds them, for the premises. A row the
+   derivation cites always exists: every value in a window lies strictly inside c's
+   declared range on the side asked (see [groups]). *)
+let side_row t ~lower q =
+  let n = Array.length t.values in
+  let x = Option.get t.rname in
+  let guard = Encoding.ne_clause t.enc t.iname (base_of t q) in
+  if q < 0 || q >= n then (row_out t q, guard)
+  else
+    let w = t.values.(q) in
+    if lower then (row_ge t q, if w > t.rdhi then guard else guard @ [ Lit.ge x w ])
+    else
+      (row_le t q, if w < t.rdlo then guard else guard @ [ Lit.negate (Lit.ge x (w + 1)) ])
+
+let rung_row t u : Propagator.pb_row =
+  let x = Option.get t.rname in
+  {
+    Propagator.r_terms = [ (1, Lit.ge x u); (1, Lit.negate (Lit.ge x (u + 1))) ];
+    r_degree = 1;
+    r_cid = res_rung t u;
+    r_base = None;
+  }
+
+(* The groups of the window [l, u] for a side: [(p_j, s_j, n_j)] in position order, s_j the
+   group's TOP threshold (lower: the largest k of its range; upper: the smallest v), n_j the
+   number of its thresholds, the first group's range reaching the pivot's threshold [s0].
+   [None] when the window's first suffix extremum does not reach [s0] (a dead position
+   carries a value past the push). Lower thresholds run s0 .. T; upper values T' .. s0'. *)
+let groups t ~lower ~l ~u ~s0 ~far =
+  let len = u - l + 1 in
+  let inf = if lower then max_int else min_int in
+  let v q = match side_val t ~lower q with Some w -> w | None -> inf in
+  let better a b = if lower then Int.min a b else Int.max a b in
+  let m = Array.make len inf in
+  for i = len - 1 downto 0 do
+    m.(i) <- (if i = len - 1 then v (l + i) else better (v (l + i)) m.(i + 1))
+  done;
+  let t1 = m.(0) in
+  (* the thresholds stop at c's declared range, at the window's last suffix extremum, and
+     at c's other bound before the push (a threshold past it is a literal the push found
+     false already, and the row stays short: c's domain then, not its declared range), but
+     never before the pivot's *)
+  let last =
+    if lower then Int.max s0 (Int.min far (Int.min t.rdhi m.(len - 1)))
+    else Int.min s0 (Int.max far (Int.max t.rdlo m.(len - 1)))
+  in
+  if
+    t1 = inf
+    || (lower && (t1 < s0 || t1 > last))
+    || ((not lower) && (t1 > s0 || t1 < last))
+  then None
+  else
+    (* group 1: [s0, t1] (lower) or [t1, s0] (upper); then each rise of m *)
+    let gs = ref [ (l, t1, abs (t1 - s0) + 1) ] in
+    let prev = ref t1 in
+    let i = ref 1 in
+    while !i < len && if lower then !prev < last else !prev > last do
+      if (lower && m.(!i) > !prev) || ((not lower) && m.(!i) < !prev) then (
+        let top = if lower then Int.min m.(!i) last else Int.max m.(!i) last in
+        gs := (l + !i, top, abs (top - !prev)) :: !gs;
+        prev := m.(!i));
+      incr i
+    done;
+    Some (List.rev !gs, last)
+
+let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
   incr rows_asked;
-  None
+  (* set when the question is about a push this instance logged, whatever follows *)
+  let logged = ref false in
+  let record =
+    if (not !row_on) || (not q.Propagator.q_pb_only) || t.rname = None || shares_index t
+    then None
+    else if q.Propagator.q_at < 0 then
+      match t.elog.failed with
+      | Some (len, e) when len = Store.trail_length store ->
+          logged := true;
+          Some (e, e.e_bound)
+      | _ -> None
+    else if q.Propagator.q_at >= Array.length t.elog.at then None
+    else
+      match t.elog.at.(q.Propagator.q_at) with
+      | None -> None
+      | Some e -> (
+          let en = Store.trail_entry store q.Propagator.q_at in
+          let rv = View.base_var t.res in
+          let ok =
+            Some en.Store.var = rv
+            &&
+            if e.e_lower then
+              Domain.lo en.Store.old < e.e_bound && Domain.lo en.Store.now >= e.e_bound
+            else Domain.hi en.Store.old > e.e_bound && Domain.hi en.Store.now <= e.e_bound
+          in
+          let x = Option.get t.rname in
+          if ok then logged := true;
+          match q.Propagator.q_pivot with
+          | _ when not ok -> None
+          | Some { Lit.v = Lit.Ge (nm, k); positive } when String.equal nm x ->
+              if e.e_lower && positive && Domain.lo en.Store.old < k && k <= e.e_bound
+              then Some (e, k)
+              else if
+                (not e.e_lower) && (not positive)
+                && e.e_bound <= k - 1
+                && k - 1 < Domain.hi en.Store.old
+              then Some (e, k - 1)
+              else None
+          | _ -> None)
+  in
+  let decline () =
+    if !row_on && q.Propagator.q_pb_only then incr rows_declined;
+    None
+  in
+  (* the index's positions must map to its base values increasingly (compile.ml's
+     [View.shift (-1)]); any other map gets no row *)
+  let increasing = base_of t 1 > base_of t 0 in
+  match record with
+  | None when not !logged ->
+      if !row_on && q.Propagator.q_pb_only then incr rows_unlogged;
+      None
+  | None -> decline ()
+  | Some _ when not increasing -> decline ()
+  | Some (e, s0) -> (
+      let lower = e.e_lower and l = e.e_l and u = e.e_u in
+      match groups t ~lower ~l ~u ~s0 ~far:e.e_far with
+      | None -> decline ()
+      | Some (gs, last) ->
+          incr rows_handed;
+          let x = Option.get t.rname in
+          let bl = base_of t l and bu = base_of t u in
+          let clit k = if lower then Lit.ge x k else Lit.negate (Lit.ge x (k + 1)) in
+          let width = abs (last - s0) + 1 in
+          let thresholds = if lower then range s0 last else range last s0 in
+          let guard_terms =
+            List.filter_map
+              (fun (p, _, n) ->
+                let bp = base_of t p in
+                if p = l && bl <= t.idlo then None
+                else Some (n, Lit.negate (Lit.ge t.iname bp)))
+              gs
+            @ if bu >= t.idhi then [] else [ (width, Lit.ge t.iname (bu + 1)) ]
+          in
+          let terms = List.map (fun k -> (1, clit k)) thresholds @ guard_terms in
+          (* the rungs that walk a c literal from threshold [w] to [s] *)
+          (* The rungs that walk c literals at thresholds [ws] onto [s], ONE citation per
+             rung: rung u carries the number of literals that must pass it (lower: those
+             above u, for u = s .. max - 1; upper: those below u, for u = min + 1 .. s). The
+             telescoping is the same as one chain per literal; the derivation is the size of
+             the range, not of the window times the range (tdtsp's 714-position element). *)
+          let walk ws ~s =
+            (* lower: rung u (s <= u < max) carries #{w > u}; upper: rung u (min < u <= s)
+               carries #{w < u}. Mirrored onto distances d = |w - s| > 0, rung at distance
+               i (1 .. dmax) carries #{d >= i}, counted down from the farthest. *)
+            let ds =
+              List.filter_map
+                (fun w ->
+                  let d = if lower then w - s else s - w in
+                  if d > 0 then Some d else None)
+                ws
+            in
+            match ds with
+            | [] -> []
+            | _ ->
+                let dmax = List.fold_left Int.max 0 ds in
+                let at = Array.make (dmax + 1) 0 in
+                List.iter (fun d -> at.(d) <- at.(d) + 1) ds;
+                let acc = ref [] and k = ref 0 in
+                for i = dmax downto 1 do
+                  k := !k + at.(i);
+                  let u = if lower then s + i - 1 else s - i + 1 in
+                  acc :=
+                    Explanation.term !k (Explanation.model_row (res_rung t u)) :: !acc
+                done;
+                !acc
+          in
+          let arr = Array.of_list gs in
+          let ng = Array.length arr in
+          let expl =
+            Explanation.deferred (fun () ->
+                (* C_j from the last group back *)
+                let cl = Array.make ng None in
+                for j = ng - 1 downto 0 do
+                  let p, s, _ = arr.(j) in
+                  let stop =
+                    if j = ng - 1 then u else (fun (p', _, _) -> p' - 1) arr.(j + 1)
+                  in
+                  let pos = range p stop in
+                  let rows =
+                    List.map
+                      (fun q ->
+                        Explanation.term 1
+                          (Explanation.model_row (fst (side_row t ~lower q))))
+                      pos
+                  in
+                  let ws =
+                    List.filter_map (side_val t ~lower) pos
+                    @
+                    if j = ng - 1 then []
+                    else
+                      let _, s', _ = arr.(j + 1) in
+                      [ s' ]
+                  in
+                  let next =
+                    (if j = ng - 1 then []
+                     else [ Explanation.term 1 (Option.get cl.(j + 1)) ])
+                    @ walk ws ~s
+                  in
+                  let cnt =
+                    List.length (List.filter (fun q -> side_val t ~lower q <> None) pos)
+                    + if j = ng - 1 then 0 else 1
+                  in
+                  cl.(j) <-
+                    Some
+                      (if cnt = 0 then
+                         Explanation.combine
+                           (rows @ [ Explanation.weaken [ (1, clit s) ] ])
+                           1
+                       else Explanation.combine (rows @ next) cnt)
+                done;
+                (* the row: n_j C_j, spread over the group's thresholds by its rungs *)
+                Explanation.combine
+                  (List.concat
+                     (List.mapi
+                        (fun j (_, s, n) ->
+                          Explanation.term n (Option.get cl.(j))
+                          :: List.init (n - 1) (fun i ->
+                                 let i = i + 1 in
+                                 if lower then
+                                   Explanation.term i
+                                     (Explanation.model_row (res_rung t (s - n + i)))
+                                 else
+                                   Explanation.term (n - i)
+                                     (Explanation.model_row (res_rung t (s + i)))))
+                        gs))
+                  1)
+          in
+          let key =
+            -1 - (Hashtbl.hash (Var.to_int t.ibase, lower, s0, l, u) land 0xFFFFFF)
+          in
+          let premises =
+            lazy
+              (let pos_rows =
+                 List.map
+                   (fun q ->
+                     let id, lits = side_row t ~lower q in
+                     {
+                       Propagator.r_terms = List.map (fun l -> (1, l)) lits;
+                       r_degree = 1;
+                       r_cid = id;
+                       r_base = None;
+                     })
+                   (range l u)
+               in
+               (* every rung the derivation may cite: the walks and the spreads all lie
+                  between the pivot's threshold and the window's farthest value *)
+               let vals = List.filter_map (side_val t ~lower) (range l u) in
+               let rungs =
+                 if lower then range s0 (List.fold_left Int.max last vals - 1)
+                 else range (List.fold_left Int.min last vals + 1) s0
+               in
+               pos_rows @ List.map (rung_row t) rungs)
+          in
+          Some
+            {
+              Propagator.r_terms = terms;
+              r_degree = width;
+              r_cid = key;
+              r_base = Some { Propagator.b_expl = expl; b_premises = premises };
+            })
