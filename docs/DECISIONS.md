@@ -54795,3 +54795,93 @@ stack would fit it (alldiff.ml is not this record's file).
 
 **How to revert**: `git revert 4b2a9e13` (the layout and its unit test, one commit); the record's own commits touch
 only docs/DECISIONS.md, docs/ROADMAP.md and WORKLOG.md.
+
+## D-0373  [AUTONOME] M20-pernode-T4 continued: the two suites that failed under BAGUETTE_DEBUG=1 on main, test_pb (D-0338's check of (a)'s stored amounts, on the counting that `C'` runs by default) and test_retention (three of D-0226's checks): one cut corrected in the code, one count corrected in the test
+
+**Status**: DONE, not merged (agent-dbgfix, branch `wave215-dbgfix` from main `c62afead`, 2026-12-12). Both failures
+are explained, neither could change a search or a proof of the solver, and both suites pass in both modes. test_pb: the
+group watch's (a) round could cut a run inside a repeated threshold, a case only rows naming a literal twice reach,
+which the random draws make and `Learned.make` never does; the cut now moves past the repeat (code, `de89ea3d`), so the
+stored amounts are exactly the binary search's on every row and D-0338's check is unchanged. test_retention: the test's
+fake instance counted BAGUETTE_DEBUG's I-P2 re-run as a run of its own; the three checks now expect that run under
+debug (test, `cbd2259a`), unchanged in the plain suite. Nothing in retention.ml. No default changed. runtest `--force` 7 528 ok and 0 FAIL in the plain suite; the differential lane 393 of 393 equal and 377 of 377 under `--debug`. Three other suites still fail under BAGUETTE_DEBUG, on main as here (section 3), and are left to a cross-session request.
+
+### 1. test_pb: (a)'s cut inside a repeated threshold (the code, corrected)
+
+**Reproducer.** `test_group_watch_random` (seed `0x0333`), its second row: u in 0..1 has three negative terms
+`u <= 0`, 6 in all. The round took x's group whole, then needed at most 4 of u's run and cut it after its second term:
+key `kn = 1`, stored `an = 4`. The key `kn = 1` keeps all three terms non-false (they are one threshold), and
+`check_amounts`' binary search on that threshold gives 6. `test_d0373_cut_on_threshold` is the same case reduced to
+three terms, one row for each polarity.
+
+**Why.** `pos_end` and `neg_start` (D-0333) are the only place in the group watch that cuts a run by POSITION. Every
+other reader works by THRESHOLD: the advisor, the keys of D-0342, `choose_b` (which takes a falsifying entry's run of
+thresholds at once), the count of D-0346, `watch_ok` and `check_amounts`. A requirement is its key, and a key keeps every
+term at its threshold non-false, so the amount it watches is the whole threshold's. A cut inside a repeat stored a part.
+
+**What it could cost.** Nothing wrong. Let a_i be the stored amounts and a'_i >= a_i the watched ones. Raising one
+amount by d raises the sum by d and the largest by at most d, so sum' - max' >= sum - max. A condition met on the
+stored amounts is therefore met on the watched ones. I-P7 held, so no decline was wrong and no propagation was missed.
+The watch was only more eager than it had to be (the condition harder to reach, one group more required). What was
+false is D-0338's sentence "the choice, hence the search, is the same" on such rows. Before D-0338 a kept requirement's
+amount was recomputed by the binary search (the whole threshold). Since D-0338 it was the cut's part.
+
+**Reach.** A run is one variable and one polarity sorted by threshold, and a literal is `Ge (name, k)` with a polarity
+(lib/proof/lit.ml). So two terms of a run share a threshold only if the row names one literal twice. Every learned row
+the solver propagates is built by `Learned.pb_instance` through `Pb.of_terms` from a `Learned.t`, and `Learned.make`
+merges equal literals (its header: the checker and `Opb.normalise` want each literal once). The store also gives each
+variable one name. So the solver never builds such a row, which is why the differential lane under `--debug` (377 runs,
+`C'` included) never fired the check. The random draws pick each literal independently, so repeats are frequent there.
+With the check made non-fatal (a measurement only, not committed) it failed 1 782 times in `test_group_watch_random`,
+551 times in each of the three hybrid counting draws and 731 times in the hybrid draw of `test_count_shared`. With the
+change below it fails 0 times.
+
+**Options.**
+
+| option | the solver's rows | rows naming a literal twice | the check |
+|---|---|---|---|
+| (A) code: a cut inside a repeated threshold moves to the repeat's far side | unchanged (one comparison that fails) | amount = the key's | unchanged, exact on every row |
+| (B) check: the stored amount is the amount of SOME cut inside the key's threshold | unchanged | the part stays | a set instead of a value on those rows |
+| (C) test: the draws merge repeated literals as `Learned.make` does | unchanged | no longer drawn | unchanged, but the module's reading of repeats (which the draws' other checks exercise and pass) is no longer tested |
+
+**Chosen: (A).** The key is the requirement, so the amount stored with it should be the amount it watches. D-0338's
+check then stays at full strength on every row `Pb.of_terms` accepts, the solver's rows get the same cut (a byte-identical
+change), and D-0338's sentence becomes true on every row. The comment above `pos_end` states the rule and why it holds.
+Cost: one comparison of two thresholds per cut, at the end of a round. Revert: `de89ea3d`.
+
+**Test.** `test_d0373_cut_on_threshold` (test/unit/test_pb.ml): x's group whole (3), then u's two terms at threshold 1
+with 1 needed, once positive and once negative. It recomputes every stored amount from the row's literals. Without the
+fix it fails four checks in the PLAIN suite ("got 1, want 2"), and under BAGUETTE_DEBUG `test_group_watch_random` stops
+at D-0338's check before reaching it.
+
+### 2. test_retention: a debug re-run counted as a run (the check, corrected)
+
+`test_d0226_eviction_leaves_the_engine` counts its fake instance's runs in `calls`. Under BAGUETTE_DEBUG,
+`Engine.propagate` ends every call that reaches a fixpoint with `Engine.check_fixpoint` (I-P2), which runs every
+instance once more. The fake cannot tell that run from the seed's, so the scene's one `propagate` leaves `calls = 2`
+(measured at each of the three checks; 1 in the plain suite), and the checks wrote 1. The claim under test holds in debug
+as well. After the eviction, a new level, a push, a backtrack and two more calls, each ending in `check_fixpoint`,
+`calls` is still 2. So neither a wake, the seed nor the I-P2 re-run reaches the removed instance. The three checks now
+expect `d0226_first_runs`, 2 under BAGUETTE_DEBUG and 1 otherwise, as test_justify.ml already does with
+`if Debug.enabled then 2 else 1` for a forced thunk. The checks are exact in both modes and unchanged in the plain suite.
+In debug they now also say that the I-P2 re-run never reaches a removed instance, which no check said before. The
+defect was not in retention.ml. Revert: `cbd2259a`.
+
+### 3. Measurements
+
+Binary `f5691376` (md5 of `_build/default/bin/main.exe` at `cbd2259a`, dune's dev profile), fataepyc-06, `-j 8`.
+
+| run | result |
+|---|---|
+| `dune runtest --root . --force` | 7 528 ok, 0 FAIL, 37 s, peak RSS 170 MB |
+| the same under BAGUETTE_DEBUG=1 | test_pb 160 ok and test_retention 178 ok, 0 FAIL each (before: test_pb stopped at D-0338's check, test_retention failed 3). Three other suites still fail, on main `c62afead` as here (measured on both): test_analysis 2 checks, test_engine 4 checks (D-0246 and D-0287, whose run log records the debug re-runs: `[2;3;3;2;1;0;0;1;2;3]` against `[2;3;2;1;0]`), test_prop stops on `Invalid_argument "Alldiff: no model row for v1 <> 5 \/ v1 <> 5"` after `test_alldiff_quiet_random`. 7 106 ok, 110 s, peak RSS 227 MB. Outside this record's files; a cross-session request in WORKLOG.md |
+| test_engine's D-0342 random searches under debug | on main they FAIL (two checks: 1 827 propagate calls, 38 conflicts) because D-0338's check raised in one arm; with `de89ea3d` alone applied to main they pass (7 220 calls, 111 conflicts), so they were this record's defect too |
+| `scripts/diff_lane.sh --tier all` | 393 of 393 runs equal the reference (199 s) |
+| `scripts/diff_lane.sh --debug --tier all` | 377 of 377 runs equal the reference (1 160 s) |
+
+The plain diff lane equal on every run is what section 1's argument predicts: on the solver's rows no run repeats a
+threshold, so `pos_end` and `neg_start` return the cut they returned before, and the default's search and proofs are
+unchanged.
+
+The last commit of the branch (`52c778ef`) rewraps one comment line of pb.ml and was made after these runs; it changes
+no code.
