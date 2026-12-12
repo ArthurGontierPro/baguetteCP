@@ -315,6 +315,9 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   0.994 [0.883, 1.103] / 0.965 [0.875, 1.072], C'' 0.982 / 0.965 (pbcamp's C 1.226 / 1.052): parity. A campaign on the
   400 would likely pass time and be decided by qr72 def with proof (2 of 4) and the net. Next: the campaign of C' (with
   agent-qr72's lever if it reaches 3 of 4) once agent-qr72 reports; rows (alldiff tight, element) on top afterwards.
+- 2026-12-12 10:39 D-0363 merged (b90dd4ed, gate 226 running): the engine answers a counting unit cell's ask from a
+  dense table (byte-identical); qr72 def with proof 4 of 4 under C' (205-277 s). agent-pbcamp2 (D-0365) launched: the
+  seeded campaign of C' against L on three nodes, D-0356's rule with the parity clause, runs only after gate 226 is green.
 
 ## Reserved numbers
 

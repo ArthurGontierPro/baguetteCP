@@ -1266,7 +1266,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 09 h 59)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 10 h 39)
 
 Ce qui est fait.
 
@@ -1611,6 +1611,17 @@ Ce qui reste.
   les 400 instances passerait donc probablement les conditions de temps. Elle se jouerait sur qr72 def avec preuve (deux
   exécutions sur quatre, ce que la règle compte comme une instance de codes perdue) et sur les réponses hors de cet
   ensemble. J'attends le rapport de l'agent sur qr72 def avant de la lancer.
+- qr72 def avec preuve (record D-0363, fusionné le 2026-12-12 vers 10 h 37). L'écriture de la preuve coûtait à
+  l'analyse PB ce qu'elle coûte à l'analyse par clauses (mêmes lignes, mêmes octets par conflit). L'excès venait des
+  questions de comptage. Sur qr72, toutes les variables sont booléennes, si bien que chaque case d'une contrainte
+  comptée n'a qu'un terme. Le moteur répond maintenant lui-même à ces questions depuis une table dense, sans toucher la
+  contrainte, quand elle aurait refusé le réveil. C'est le cas de 88 % des questions sur qr72. Les sorties et les preuves
+  sont identiques. qr72 def avec preuve répond maintenant dans les quatre exécutions (de 205 à 277 s, avec peu de marge
+  sous la limite de 300 s), contre deux avant. J'ai donc lancé la nouvelle campagne de l'analyse PB limitée à 50 termes
+  contre l'analyse par clauses, sur les 400 instances mises de côté et les 23 autres, avec quatre exécutions de chaque
+  côté, avec et sans preuve, sur trois nœuds (record D-0365). La règle est celle de la campagne précédente, clause de
+  parité comprise, et elle est écrite avant les runs. Si l'analyse PB la passe, elle devient le réglage par défaut dans
+  son propre commit, et une série Challenge suivra.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
