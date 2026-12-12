@@ -2785,6 +2785,28 @@ let test_d0246_cost_classes () =
     && Engine.cost_class_of e 2 = 0);
   ignore store
 
+(* D-0374: the recorders log every run, and under BAGUETTE_DEBUG the engine runs instances
+   again to check what it relies on, runs a recorder cannot tell from its own:
+   [Engine.check_claim] runs an instance again at once after a pruning its idempotence claim
+   kept from re-waking it, [check_skip] runs each clean slot a call passes, in slot order,
+   and [check_fixpoint] (I-P2) runs every instance in id order when the call returns at a
+   fixpoint. [with_reruns] is the log of the engine's runs [runs] as the recorders see it:
+   [runs] itself without BAGUETTE_DEBUG, and under it those runs where the engine makes them
+   ([claims]: the instances whose first run prunes under the claim and no later one does;
+   [skipped]: the clean slots passed before any run; [n]: the instances). Measured on the
+   scene below: [2; 3; 3; 2; 1; 0; 0; 1; 2; 3] under classes, [0; 1; 2; 3; 0; 1; 2; 3] for
+   the quiet second call. The engine's own count of runs ([c_runs]) has none of them. *)
+let with_reruns ?(claims = []) ?(skipped = 0) ~n runs =
+  if not Baguette_core.Debug.enabled then runs
+  else
+    let rec ins seen = function
+      | [] -> []
+      | i :: rest when List.mem i claims && not (List.mem i seen) ->
+          i :: i :: ins (i :: seen) rest
+      | i :: rest -> i :: ins seen rest
+    in
+    List.init skipped Fun.id @ ins [] runs @ List.init n Fun.id
+
 (* Instance 0 is Global, 1 is Row, 2 and 3 are Cheap; 3 lowers [a] on its first run, which
    wakes 0, 1 and 2. Off: the seed in id order, then the FIFO. Classes: cheapest first. *)
 let prio_scene ?(two = false) priority =
@@ -2819,7 +2841,7 @@ let test_d0246_classes_order () =
   check "D-0246: off runs the seed in id order first"
     (match log_off with 0 :: 1 :: 2 :: 3 :: _ -> true | _ -> false);
   check "D-0246: classes runs cheapest first, a woken Cheap before a seeded Row"
-    (log_on = [ 2; 3; 2; 1; 0 ]);
+    (log_on = with_reruns ~claims:[ 3 ] ~n:4 [ 2; 3; 2; 1; 0 ]);
   check "D-0246: both reach a fixpoint with the same domain"
     (r_off = Engine.Fixpoint && r_on = Engine.Fixpoint && hi_off = 3 && hi_on = 3);
   check "D-0246: classes counts each seeded run once (four slots seeded)"
@@ -2827,9 +2849,11 @@ let test_d0246_classes_order () =
   (* A second call with nothing changed runs nothing: the queues and the seed marks were
      left empty by the first. *)
   prio_log := [];
+  let runs = (Engine.counters e).Engine.c_runs in
   ignore (Engine.propagate e store);
   check "D-0246: classes leaves no mark behind (a quiet second call runs nothing)"
-    (!prio_log = [])
+    (List.rev !prio_log = with_reruns ~skipped:4 ~n:4 []
+    && (Engine.counters e).Engine.c_runs = runs)
 
 (* D-0287, BAGUETTE_PRIORITY=two on the same scene: the seed in id order as under off but
    the Global instance 0 deferred; the FIFO of the others as under off (1, 2, 3, then the
@@ -2838,15 +2862,17 @@ let test_d0287_two_order () =
   let r_two, log_two, hi_two, e, store = prio_scene ~two:true true in
   check
     "D-0287: two runs every non-deferred instance in the FIFO's order, the global last"
-    (log_two = [ 1; 2; 3; 1; 2; 0 ]);
+    (log_two = with_reruns ~claims:[ 3 ] ~n:4 [ 1; 2; 3; 1; 2; 0 ]);
   check "D-0287: two reaches the fixpoint with the same domain"
     (r_two = Engine.Fixpoint && hi_two = 3);
   check "D-0287: two counts each seeded run once (four slots seeded)"
     ((Engine.counters e).Engine.c_seeded = 4 && (Engine.counters e).Engine.c_runs = 6);
   prio_log := [];
+  let runs = (Engine.counters e).Engine.c_runs in
   ignore (Engine.propagate e store);
   check "D-0287: two leaves no mark behind (a quiet second call runs nothing)"
-    (!prio_log = []);
+    (List.rev !prio_log = with_reruns ~skipped:4 ~n:4 []
+    && (Engine.counters e).Engine.c_runs = runs);
   let _, log_off, _, _, _ = prio_scene false in
   check "D-0287: with the deferred instance removed from both logs, two's order is off's"
     (List.filter (fun i -> i <> 0) log_two = List.filter (fun i -> i <> 0) log_off)
