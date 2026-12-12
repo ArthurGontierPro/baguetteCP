@@ -1729,7 +1729,7 @@ Ce qui reste.
   identiques sur les 140 instances qui ont des contraintes element, avec et sans preuve. Les trois instances que
   l'ancien journal arrêtait sur la limite mémoire tournent maintenant les 300 s. Par exemple, stable-goods passe de
   9,6 Go à 1,9 Go et table-layout de 10,9 Go à 0,7 Go. Ces explications pourront donc être remesurées avec une limite
-  de longueur plus haute que 50 termes. La vérification de cette fusion sur un clone neuf tourne.
+  de longueur plus haute que 50 termes. La vérification de cette fusion sur un clone neuf est verte (22 h 53).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -1946,6 +1946,10 @@ Gate 231 (fresh clone `baguette-gate-20261212p`, main `857bb093`, the merge of `
 search's default by D-0356's rule, the diff lane re-recorded): `make check` green (185 s, peak RSS 172 MB), the binary changed
 (md5 47fce395 to 15b6deee), the 318 test models' artefacts (fixed search) byte-identical to gate 230's, both diff lanes equal
 the references re-recorded on the branch (393 of 393, debug 377 of 377), scaling ok.
+Gate 232 (fresh clone `baguette-gate-20261212q`, main `385bef4f`, the merge of `wave214-elemlog`, D-0372: element's push log
+holds only the live pushes, its switch off by default): `make check` green (185 s, peak RSS 172 MB), the binary changed (md5
+15b6deee to 2fbe0eae), the 318 test models' artefacts byte-identical to gate 231's, both diff lanes equal (393 of 393, debug
+377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
