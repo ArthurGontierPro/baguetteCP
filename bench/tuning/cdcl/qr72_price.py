@@ -20,7 +20,7 @@ for mode in ("N", "P"):
     for k in (1, 3, 6):
         d = os.path.join(D, mode, "b%d" % k)
         if not os.path.isdir(d): continue
-        alli = sorted(set(os.path.basename(p).rsplit(".", 1)[0] for p in glob.glob(os.path.join(d, "*.exit"))))
+        alli = sorted(set(os.path.basename(p)[:-5].rsplit(".", 1)[0] for p in glob.glob(os.path.join(d, "*.exit"))))
         insts = [i for i in alli if i in SAMPLE]
         for i in alli:
             if i in SAMPLE: continue
