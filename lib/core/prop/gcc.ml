@@ -876,6 +876,8 @@ let row_setting =
         Printf.eprintf "baguette: BAGUETTE_GCC_ROW=%S is not a setting.\n%!" v;
         exit 2)
 
+(* As all_different's: [rows_asked] (D-0359) is every question, whatever the setting. *)
+let rows_asked = ref 0
 let rows_pushes = ref 0
 let rows_conflicts = ref 0
 let rows_declined = ref 0
@@ -884,8 +886,9 @@ let () =
   match Sys.getenv_opt "BAGUETTE_DIAG" with
   | Some ("1" | "on") ->
       at_exit (fun () ->
-          if !rows_pushes + !rows_conflicts + !rows_declined > 0 then
-            Printf.eprintf "diag: gcc-rows pushes=%d conflicts=%d declined=%d\n%!"
+          if !rows_asked + !rows_pushes + !rows_conflicts + !rows_declined > 0 then
+            Printf.eprintf
+              "diag: gcc-rows asked=%d pushes=%d conflicts=%d declined=%d\n%!" !rows_asked
               !rows_pushes !rows_conflicts !rows_declined)
   | _ -> ()
 
@@ -958,6 +961,7 @@ let rung_row t name u : Propagator.pb_row =
   }
 
 let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
+  incr rows_asked;
   let setting =
     match !row_setting with
     | Row_auto -> if q.Propagator.q_pb_only then Scope else Row_off

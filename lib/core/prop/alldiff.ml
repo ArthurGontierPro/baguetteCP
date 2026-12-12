@@ -1785,7 +1785,10 @@ let row_setting =
 
 (* How many rows [pb_row] handed over (pushes, conflicts) and how many questions it
    declined (no record, or a pivot the row does not reach). Read by the tests and printed
-   under BAGUETTE_DIAG=1; nothing in the solver reads them. *)
+   under BAGUETTE_DIAG=1; nothing in the solver reads them. [rows_asked] (D-0359) is every
+   question, whatever the setting: how often a reason of this family enters a PB conflict
+   analysis, as its row or as the clause of its facts. *)
+let rows_asked = ref 0
 let rows_pushes = ref 0
 let rows_conflicts = ref 0
 let rows_declined = ref 0
@@ -1794,9 +1797,10 @@ let () =
   match Sys.getenv_opt "BAGUETTE_DIAG" with
   | Some ("1" | "on") ->
       at_exit (fun () ->
-          if !rows_pushes + !rows_conflicts + !rows_declined > 0 then
-            Printf.eprintf "diag: alldiff-rows pushes=%d conflicts=%d declined=%d\n%!"
-              !rows_pushes !rows_conflicts !rows_declined)
+          if !rows_asked + !rows_pushes + !rows_conflicts + !rows_declined > 0 then
+            Printf.eprintf
+              "diag: alldiff-rows asked=%d pushes=%d conflicts=%d declined=%d\n%!"
+              !rows_asked !rows_pushes !rows_conflicts !rows_declined)
   | _ -> ()
 
 let log_push t pos record =
@@ -1870,6 +1874,7 @@ let ladder_rung_row s u : Propagator.pb_row =
 let hall_key t ~a ~b = -1 - (Hashtbl.hash (Var.to_int t.terms.(0).x, a, b) land 0xFFFFFF)
 
 let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
+  incr rows_asked;
   let setting =
     match !row_setting with
     | Row_auto -> if q.Propagator.q_pb_only then Scope else Row_off

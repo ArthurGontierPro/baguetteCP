@@ -1643,3 +1643,25 @@ let propagate t store =
     to_fixpoint t store;
     Propagator.Fixpoint
   with Found c -> Propagator.Conflict c
+
+(* ------------------------------------------------- the row for PB conflict analysis *)
+
+(* D-0359, MEASUREMENT ONLY so far: every question PB conflict analysis asks this family
+   ([Propagator.row_query]), that is how often a reason of element enters it. Element hands
+   no row: its reason enters as the clause of its facts (the trace line of the entry), as
+   it did before the question was wired. One `diag: element-rows` line at exit under
+   BAGUETTE_DIAG=1; nothing in the solver reads it. Answering [None] to a query is what
+   [Engine.row_of] answered for this family before ([inst_row] is the default "no row"). *)
+let rows_asked = ref 0
+
+let () =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with
+  | Some ("1" | "on") ->
+      at_exit (fun () ->
+          if !rows_asked > 0 then
+            Printf.eprintf "diag: element-rows asked=%d\n%!" !rows_asked)
+  | _ -> ()
+
+let pb_row (_ : t) (_ : Store.t) (_ : Propagator.row_query) : Propagator.pb_row option =
+  incr rows_asked;
+  None
