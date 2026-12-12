@@ -1273,7 +1273,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 10 h 39)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 13 h 39)
 
 Ce qui est fait.
 
@@ -1629,6 +1629,21 @@ Ce qui reste.
   côté, avec et sans preuve, sur trois nœuds (record D-0365). La règle est celle de la campagne précédente, clause de
   parité comprise, et elle est écrite avant les runs. Si l'analyse PB la passe, elle devient le réglage par défaut dans
   son propre commit, et une série Challenge suivra.
+- Le verdict de cette campagne (record D-0365, fusionné le 2026-12-12 vers 13 h 36). Les 6 768 exécutions sont
+  finies, 963 preuves ont été vérifiées et aucune n'a été rejetée. L'analyse PB limitée à 50 termes fait mieux que
+  l'analyse par clauses avec et sans preuve. Elle complète plus d'instances (6,25 de plus en moyenne sans preuve, 5 de
+  plus avec), elle fait mieux sur 54 % et 52 % des optimisations que ni l'une ni l'autre ne finit, et elle va un peu plus
+  vite là où les deux finissent (0,99 et 0,97 fois le temps). Elle passe aussi la condition sur les 337 instances hors
+  de l'ensemble de réglage et toutes les conditions de la clause de parité. Elle perd pourtant qr72 def avec preuve,
+  qu'elle ne résout que dans deux exécutions sur quatre alors que l'analyse par clauses le résout dans les quatre. Il
+  lui manquait environ 2 % de vitesse à 300 s, sur un nœud chargé à 78. La règle refuse le changement de défaut dès
+  qu'une instance de codes est perdue, donc rien n'a changé. Elle gagne en revanche deux instances de codes (q48 fix et
+  q48w4, de zéro à quatre exécutions sur quatre). Partout ailleurs, ses pertes viennent de la recherche et non du coût
+  par conflit. qr72 est l'exception, puisque chaque conflit y coûte environ 1,6 fois celui de l'analyse par clauses.
+  J'ai donc confié à l'agent qui avait travaillé sur qr72 le soin de rendre ces conflits moins chers, sans rien changer
+  à la recherche (record D-0366). Ensuite je relancerai une campagne complète avec la même règle mot pour mot (record
+  D-0367). Remesurer qr72 seule ne suffirait pas, parce qu'un binaire plus rapide déplace toutes les instances proches
+  de la limite de temps.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

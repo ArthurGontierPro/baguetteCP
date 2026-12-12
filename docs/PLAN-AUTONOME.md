@@ -318,6 +318,13 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-12 10:39 D-0363 merged (b90dd4ed, gate 226 running): the engine answers a counting unit cell's ask from a
   dense table (byte-identical); qr72 def with proof 4 of 4 under C' (205-277 s). agent-pbcamp2 (D-0365) launched: the
   seeded campaign of C' against L on three nodes, D-0356's rule with the parity clause, runs only after gate 226 is green.
+- 2026-12-12 13:36 D-0365 merged (2ede85a8, gate 227 running): 6 768 of 6 768 runs, 963 proofs VERIFIED, none rejected.
+  C' beats L in both modes (net +6.25 / +5.00, share 0.543 / 0.515, time 0.988 / 0.970), (f) and (p1)-(p5) hold, but
+  qr72 def with proof is 2 of 4 against 4 of 4 (about 2 % short at 300 s, load 78): the codes-lost rule refuses the
+  default, nothing changed. Every C' loss is search; qr72 is where C' pays 1/0.63 of L's time a conflict. Decision
+  (orchestrator): byte-identical speed-ups of C' a conflict on qr72 (D-0366, agent-qrspeed, resumed agent-qr72), then a
+  NEW full seeded campaign on that binary (D-0367, the same rule word for word); a re-measurement of qr72 alone does not
+  stand in for it, because a faster binary moves every instance near the limit. Rows (alldiff tight, element) after.
 
 ## Reserved numbers
 
