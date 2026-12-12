@@ -1598,6 +1598,293 @@ let test_count_two_levels () =
   Pb.count_open := open_before;
   Pb.hybrid_on := hybrid_before
 
+(* ---------------------------------------------------------------------------
+   D-0360: THE ONE UNDO LOG, shared by the counting rows of one store. Three random rows over
+   one store, driven as the engine drives them: [Pb.count_hook] at the start of every call,
+   then the SEED (every row asked about the bounds that moved since the last fixpoint the
+   trail still holds), then the queue: a row that wants a run runs, and after each run a WALK
+   asks every row about the run's pushes (its own row too: a learned row claims no
+   idempotence, so the engine does not veto its own wakes). At the fixpoint every row must be idle on a bare run (I-P7: a row runs only on a yes,
+   so a bare run that prunes is a wrong decline), and after every walk each row's counter
+   invariant holds ([Pb.count_ok]) and, every pop being of whole levels, its counts are exact
+   unless it is stale. One row's records interleave with the others' in the log; its counts
+   from the store (a stale row) and, under the hybrid, its turns to a watch start new epochs
+   while the others' records stay; a pop undoes each row's own, through the marks of the tags
+   (a position pushed after the last call and popped before this one lies above the low
+   water). With per-row logs nothing of this interleaving could be wrong; with one log, the
+   epoch and the marks are what keep it right. *)
+let test_count_shared ?(hybrid = false) () =
+  print_endline
+    (if hybrid then "\n-- D-0360: counting rows sharing one undo log, under the hybrid"
+     else "\n-- D-0360: counting rows sharing one undo log");
+  let boxes = [ ("x", (0, 7)); ("y", (0, 7)); ("z", (0, 3)); ("u", (0, 1)) ] in
+  let decl = decl_of boxes in
+  let rng = Random.State.make [| (if hybrid then 0x3601 else 0x3600) |] in
+  let sound = ref true and inv = ref true in
+  let asks = ref 0
+  and runs = ref 0
+  and pops = ref 0
+  and exact = ref 0
+  and counted = ref 0 in
+  let scenes = ref 0 and epochs = ref 0 in
+  let keys_before = !Pb.keys_on and count_before = !Pb.count_on in
+  let open_before = !Pb.count_open and hybrid_before = !Pb.hybrid_on in
+  Pb.keys_on := true;
+  Pb.count_on := true;
+  Pb.count_open := true;
+  Pb.hybrid_on := hybrid;
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  let draw_row store =
+    let n = 2 + Random.State.int rng 10 in
+    let raw =
+      List.init n (fun _ ->
+          let nm, (lo, hi) = List.nth boxes (Random.State.int rng 4) in
+          let k = lo + 1 + Random.State.int rng (hi - lo) in
+          let l = if Random.State.bool rng then Lit.ge nm k else Lit.le nm (k - 1) in
+          (1 + Random.State.int rng 4, l))
+    in
+    let total = List.fold_left (fun s (c, _) -> s + c) 0 raw in
+    let degree = 1 + Random.State.int rng (Int.max 1 (total / 2)) in
+    Pb.of_terms store ~decl ~degree raw
+  in
+  for _ = 1 to 1500 do
+    let store = store_of boxes in
+    Pb.count_hook store;
+    let rows = List.filter_map (fun _ -> draw_row store) [ 1; 2; 3 ] in
+    if List.length rows >= 2 then (
+      incr scenes;
+      let ss = List.map (fun row -> (row, Pb.watch_of row)) rows in
+      List.iter (fun (_, s) -> ignore (Pb.watch_keys s ())) ss;
+      let bounds () = List.init 4 (fun i -> Store.get store (Var.of_int i)) in
+      (* row [s] asked about the bounds that moved since [before] *)
+      let ask_row s before =
+        List.fold_left
+          (fun yes (i, (d0 : Domain.t)) ->
+            let d = Store.get store (Var.of_int i) in
+            let c = Pb.find_var s.Pb.wix i in
+            let ask moved fails =
+              moved && c >= 0 && fails
+              &&
+              (incr asks;
+               (Pb.watch_keys s ()).Propagator.wc_fail store c d)
+            in
+            let y1 =
+              ask (Domain.hi d < Domain.hi d0) (c >= 0 && Domain.hi d < s.Pb.kp.(c))
+            in
+            let y2 =
+              ask (Domain.lo d > Domain.lo d0) (c >= 0 && Domain.lo d >= s.Pb.kn.(c))
+            in
+            yes || y1 || y2)
+          false
+          (List.mapi (fun i d -> (i, d)) before)
+      in
+      let check_inv () =
+        List.iter
+          (fun (row, s) ->
+            if s.Pb.wcase = 4 then (
+              if not (Pb.count_ok s store) then inv := false;
+              incr counted;
+              let w = s.Pb.wix in
+              let ok = ref true in
+              Array.iteri
+                (fun j x ->
+                  let dd = Store.get store (Var.of_int x) in
+                  let p0 = w.Pb.wfirst.(2 * j)
+                  and p1 = w.Pb.wfirst.((2 * j) + 1)
+                  and p2 = w.Pb.wfirst.((2 * j) + 2) in
+                  let c = w.Pb.wcum in
+                  let tp = c.(Pb.first_above row w p0 p1 (Domain.hi dd)) - c.(p0)
+                  and tn = c.(p2) - c.(Pb.first_above row w p1 p2 (Domain.lo dd)) in
+                  if Pb.count_pos s j <> tp || Pb.count_neg s j <> tn then ok := false)
+                w.Pb.wvar;
+              if !ok || s.Pb.cstale then incr exact))
+          ss
+      in
+      let idle row =
+        let before = Store.trail_length store in
+        match Pb.propagate row store with
+        | Propagator.Fixpoint -> Store.trail_length store = before
+        | Propagator.Conflict _ -> false
+      in
+      (* the queue, as the engine drains it: a run, then the walk of its pushes *)
+      let rec drain = function
+        | [] -> true
+        | s :: rest -> (
+            incr runs;
+            let cep = s.Pb.cep in
+            let b = bounds () in
+            let r = Pb.Learned_pb_watch.propagate s store in
+            if s.Pb.cep <> cep then incr epochs;
+            match r with
+            | Propagator.Conflict _ -> false
+            | Propagator.Fixpoint ->
+                let woken =
+                  List.filter_map
+                    (fun (_, s') ->
+                      if ask_row s' b && not (List.memq s' rest) then Some s' else None)
+                    ss
+                in
+                check_inv ();
+                drain (rest @ woken))
+      in
+      let call before =
+        Pb.count_hook store;
+        let ceps = List.map (fun (_, s) -> s.Pb.cep) ss in
+        let woken =
+          List.filter_map (fun (_, s) -> if ask_row s before then Some s else None) ss
+        in
+        List.iter2 (fun c (_, s) -> if s.Pb.cep <> c then incr epochs) ceps ss;
+        check_inv ();
+        drain woken
+        &&
+        (List.iter (fun (row, _) -> if not (idle row) then sound := false) ss;
+         true)
+      in
+      (* the rows' first runs, at level 0, through the queue (a row not run yet has no
+         cell, so no walk asks it), then the scene *)
+      let alive = drain (List.map snd ss) in
+      let fix = ref [ (Store.trail_length store, bounds ()) ] in
+      let top_call () =
+        let _, b = List.hd !fix in
+        let r = call b in
+        if r then fix := (Store.trail_length store, bounds ()) :: !fix;
+        r
+      in
+      let push_one () =
+        let i = Random.State.int rng 4 in
+        let v = Var.of_int i in
+        let d = Store.get store v in
+        let lo = Domain.lo d and hi = Domain.hi d in
+        if lo < hi then
+          let nm = fst (List.nth boxes i) in
+          let c = lo + Random.State.int rng (hi - lo) in
+          if Random.State.bool rng then
+            ignore (Store.set_hi store v c (decide (Lit.le nm c)))
+          else ignore (Store.set_lo store v (c + 1) (decide (Lit.ge nm (c + 1))))
+      in
+      let open_ok () = List.exists (fun d -> Domain.lo d < Domain.hi d) (bounds ()) in
+      (* a level holds its decision before the call, as the search's do (D-0357): called
+         only while a variable is open *)
+      let push_some () =
+        let t = Store.trail_length store in
+        while Store.trail_length store = t do
+          push_one ()
+        done
+      in
+      let conflict = ref false and alive = ref (alive && top_call ()) and step = ref 0 in
+      while !alive && !step < 30 do
+        incr step;
+        if !conflict || (Store.level store > 0 && Random.State.int rng 3 = 0) then
+          if Store.level store = 0 then alive := false
+          else (
+            incr pops;
+            let k = 1 + Random.State.int rng (Store.level store) in
+            for _ = 1 to k do
+              Store.backtrack store
+            done;
+            (* a conflict's levels all go: the search's backjump goes below every one *)
+            if !conflict then
+              while Store.level store > 0 do
+                Store.backtrack store
+              done;
+            let len = Store.trail_length store in
+            fix := List.filter (fun (l, _) -> l <= len) !fix;
+            conflict := false;
+            (* sometimes a second backtrack before the next call, over entries pushed after
+               the last one: the low water does not see it, the marks do *)
+            if Random.State.int rng 3 = 0 && Store.level store > 0 && open_ok () then (
+              Store.new_level store;
+              push_some ();
+              Store.backtrack store);
+            if Random.State.bool rng && open_ok () then (
+              Store.new_level store;
+              push_some ();
+              conflict := not (top_call ())))
+        else if not (open_ok ()) then
+          if Store.level store = 0 then alive := false else conflict := true
+        else (
+          Store.new_level store;
+          push_some ();
+          if Random.State.int rng 3 = 0 && open_ok () then (
+            Store.new_level store;
+            push_some ());
+          conflict := not (top_call ()))
+      done)
+  done;
+  Pb.keys_on := keys_before;
+  Pb.count_on := count_before;
+  Pb.count_open := open_before;
+  Pb.hybrid_on := hybrid_before;
+  Printf.printf
+    "     %d scenes, %d asks, %d runs, %d pops, %d new epochs, %d of %d checks exact\n"
+    !scenes !asks !runs !pops !epochs !exact !counted;
+  check "D-0360: at every fixpoint every row sharing the log is idle (I-P7)" !sound;
+  check "D-0360: every row's counts are at most the truth, the keys its cuts" !inv;
+  check "D-0360: the shared undo keeps every row's counts exact (pops of whole levels)"
+    (!exact = !counted);
+  check "D-0360: the draw reaches scenes, runs, pops and new epochs"
+    (!scenes > 500 && !runs > 300 && !pops > 300 && ((not hybrid) || !epochs > 50))
+
+(* ---------------------------------------------------------------------------
+   D-0360: THE LIFETIME of a row in the one undo log. A record holds its row by the pointer
+   (no table of rows by index, D-0350 section 4), so the row stays reachable while a record of
+   it is on the log, and no longer once the backtrack below the record's tag has popped it:
+   the slot is cleared. The scene: `[x >= 1] + [y >= 1] + [x >= 2] >= 2` over x, y in 0..3,
+   counted at level 0; level 1 `x <= 1` falsifies `x >= 2`, an ask logs a record at depth;
+   then the only reference left to the row is the log's. *)
+let test_count_lifetime () =
+  print_endline "\n-- D-0360: a popped record keeps no row reachable";
+  let boxes = [ ("x", (0, 3)); ("y", (0, 3)) ] in
+  let decl = decl_of boxes in
+  let keys_before = !Pb.keys_on and count_before = !Pb.count_on in
+  let open_before = !Pb.count_open and hybrid_before = !Pb.hybrid_on in
+  Pb.keys_on := true;
+  Pb.count_on := true;
+  Pb.count_open := false;
+  Pb.hybrid_on := false;
+  let store = store_of boxes in
+  let x = Var.of_int 0 in
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  Pb.count_hook store;
+  let w = Weak.create 1 in
+  let logged =
+    (fun () ->
+      match
+        Pb.of_terms store ~decl ~degree:2
+          [ (1, Lit.ge "x" 1); (1, Lit.ge "y" 1); (1, Lit.ge "x" 2) ]
+      with
+      | None -> false
+      | Some row ->
+          let s = Pb.watch_of row in
+          ignore (Pb.watch_keys s ());
+          ignore (Pb.Learned_pb_watch.propagate s store);
+          Store.new_level store;
+          ignore (Store.set_hi store x 1 (decide (Lit.le "x" 1)));
+          Pb.count_hook store;
+          let n0 = !Pb.gl_n in
+          let c = Pb.find_var s.Pb.wix 0 in
+          ignore ((Pb.watch_keys s ()).Propagator.wc_fail store c (Store.get store x));
+          Weak.set w 0 (Some s);
+          s.Pb.wcase = 4 && !Pb.gl_n > n0)
+      ()
+  in
+  check "D-0360: the ask at depth logs a record" logged;
+  Gc.full_major ();
+  check "D-0360: while its record is on the log, the row is reachable" (Weak.check w 0);
+  Store.backtrack store;
+  Pb.count_hook store;
+  Gc.full_major ();
+  check "D-0360: once the backtrack popped its record, nothing holds the row"
+    (not (Weak.check w 0));
+  Pb.keys_on := keys_before;
+  Pb.count_on := count_before;
+  Pb.count_open := open_before;
+  Pb.hybrid_on := hybrid_before
+
 let () =
   test_since_wake ();
   test_wake_index_random ();
@@ -1606,6 +1893,9 @@ let () =
   test_count_random ~open_:true ();
   test_count_random ~open_:true ~hybrid:true ();
   test_count_two_levels ();
+  test_count_shared ();
+  test_count_shared ~hybrid:true ();
+  test_count_lifetime ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();

@@ -2092,24 +2092,27 @@ type wstate = {
       (** packed with its keys ([watch_keys]): the engine follows its set by delta, so
           [wslots] is not kept and the choices touch cells *)
   mutable cc : int array;
-      (** COUNTING (D-0346, [wcase = 4]), A CELL'S NUMBERS TOGETHER (D-0348): for cell [j],
-          [cc.(4 j)] the CUT of its positive run (its counted terms are [wterm.(p0 .. q - 1)]),
-          [cc.(4 j + 1)] their coefficients (the positive terms non-false when the cell was
-          last counted), [cc.(4 j + 2)] the cut of its negative run (counted terms
-          [wterm.(r .. p2 - 1)]) and [cc.(4 j + 3)] theirs *)
+      (** COUNTING (D-0346, [wcase = 4]): EVERYTHING AN ASK READS, IN ONE ARRAY (D-0360,
+          "THE LAYOUT"). For cell [j], the line [cc.(8 j .. 8 j + 7)]: [cc.(8 j)] the CUT of
+          its positive run (its counted terms are the positions [p0 .. q - 1]),
+          [cc.(8 j + 1)] their coefficients (the positive terms non-false when the cell was
+          last counted), [cc.(8 j + 2)] the cut of its negative run (counted positions
+          [r .. p2 - 1]), [cc.(8 j + 3)] theirs, then the run bounds [p0], [p1], [p2]
+          ([wfirst.(2 j .. 2 j + 2)]) and the cell's variable. From [ctb] on, position [p]
+          of [wterm]'s order as two ints: [cc.(ctb + 2 p)] its threshold
+          ([kv.(wterm.(p))]) and [cc.(ctb + 2 p + 1)] [wcum.(p)] *)
+  mutable ctb : int;  (** where [cc]'s positions start: 8 times the cells *)
   mutable cslack : int;  (** the sum of the counts minus the degree *)
   mutable cmx : int;  (** at least every count *)
-  mutable lg : int array;
-      (** COUNTING's undo log, oldest first, FOUR INTS A RECORD (D-0348): its TAG (the last
-          trail position the count that replaced it read, D-0357; tags do not decrease),
-          the cell [j] and side ([2 j] positive, [2 j + 1] negative), the count it
-          replaced, and the cut it replaced *)
-  mutable lg_n : int;  (** the records *)
+  mutable cep : int;
+      (** the row's counting EPOCH (D-0360): a record of the one undo log is undone only
+          while the row's epoch is the record's; a count from the store ([count_resync])
+          and a turn to a watch ([to_watch]) start a new one, which drops the older
+          records as the per-row log's clearing did *)
   mutable cbase : int;  (** the trail length at the last [count_resync] *)
   mutable cstale : bool;
       (** a backtrack went below [cbase]: counts low, resync at next use *)
   mutable cgen : int;  (** the undo generation of the records ([ugen]) *)
-  mutable creg : int;  (** the last undo bucket the row was put in *)
   mutable cob : int;
       (** BAGUETTE_PB_COUNT_OPEN (D-0353): the OPEN BOUND, at least every side's counted
           coefficients that are not true, while [cob_len] says it holds *)
@@ -2249,14 +2252,13 @@ let watch_of row =
     wvpos = [||];
     wdelta = false;
     cc = [||];
+    ctb = 0;
     cslack = 0;
     cmx = 0;
-    lg = [||];
-    lg_n = 0;
+    cep = 0;
     cbase = 0;
     cstale = false;
     cgen = -1;
-    creg = -1;
     cob = 0;
     cob_len = -1;
     cob_wit = Store.dummy_entry;
@@ -2939,7 +2941,8 @@ let choose_whole s =
    THE COUNTER. Per cell [j] (a variable of the index [wix]) the row keeps the
    coefficients of its positive terms that were non-false when the cell was last COUNTED,
    and the same for its negative terms (with each run's cut, the four numbers of the cell
-   side by side in [cc], D-0348); [cslack] is their sum over the cells minus the degree,
+   side by side in [cc], D-0348, in one line with the cell's run bounds since D-0360, "THE
+   LAYOUT" below); [cslack] is their sum over the cells minus the degree,
    and [cmx] at least each of them. A cell is counted from a domain by two
    binary searches in its runs of [wterm] and differences of [wcum]: its positive terms
    `x >= k` are non-false iff [k <= hi], a prefix of the run; its negative ones
@@ -2999,7 +3002,8 @@ let choose_whole s =
    a count left low after a backjump runs the row where an exact counter would decline: the
    first version, without undo, found the counter low on 90 % of its runs on
    H_qr72_bag_def and 82 % on hrc (D-0346 section 3). So a count that replaces another is
-   LOGGED ([lg], four ints a record, D-0348): the replaced count and key, TAGGED with the LAST
+   LOGGED (in one log for every row since D-0360, [gl], five ints and the row a record): the
+   replaced count and key, TAGGED with the LAST
    TRAIL POSITION THE NEW COUNT READ, the trail length minus one at the ask (at the end of
    the run for the row's own prunings, [count_own]) (D-0357). A backtrack pops a suffix of
    the trail, so a record is undone exactly when an entry its count read is popped: when
@@ -3019,13 +3023,14 @@ let choose_whole s =
    lot-sizing pigment15d under BAGUETTE_DEBUG). The undo is EAGER: [count_hook] runs at the start of every
    [Engine.propagate] ([Propagator.before_propagate]), before the seed asks anything, reads
    how far the trail fell ([Store.take_low_water] on a reader of its own) and undoes the
-   records tagged at or above it, newest first, through BUCKETS by tag (the rows that
-   logged at each tag). It must be eager: a key restored after the engine has compared a
+   records tagged at or above it, newest first, popping the one log (D-0360; per-row logs
+   and buckets by tag before). It must be eager: a key restored after the engine has compared a
    new entry with the narrower key would miss that entry's falsification. The keys never
    unwatch a slot ([never_p], [never_n]: a key that cannot fail where nothing of the side
    is counted), so a restored key is asked from the next entry on. The search pops whole
    levels, and with the tag above the undo is exact whatever a walk spans. The counts of
-   [count_resync] are not logged: a backtrack below [cbase] marks the row stale
+   [count_resync] are not logged (a BASE record says where they were taken): a backtrack
+   below [cbase] marks the row stale
    ([cstale]), and its next ask or run counts it again from the store first; so does a run
    the engine makes without asking ([wc_full]: the newborn rule re-seeds a row born after
    the fixpoint a backjump went back to without asking it, so entries of its cells may be
@@ -3033,6 +3038,21 @@ let choose_whole s =
    whose tag is below the first position of level 1 is not kept: what its count read is
    never popped. BAGUETTE_PB_WAKE_DIAG=1 prints the
    runs and how many [count_resync]s found the counter low.
+
+   THE LAYOUT (D-0360). An ask reads one cell of one row among thousands, and D-0360 section
+   1 measured where its time went on the qr72 bags: the first touch of a line of a row not
+   asked since its last ask, in [count_cell] and in the undo, over the records [wix] and
+   [wrow], the arrays [wfirst], [wcum], [kv] through [wterm], [cc] and the row's log. So
+   everything the counter reads is in [cc]: per cell one line of eight ints (the two cuts
+   and counts the counter writes, then the run bounds [p0 p1 p2] and the variable, read
+   only), and after the cells each position of [wterm]'s order as its threshold beside its
+   cumulated coefficient, so a step over a run reads the thresholds and the difference of
+   two cumulated sums in the same lines. A copy, written once ([count_layout]) from the
+   index the group watch keeps; [count_ok] checks it under BAGUETTE_DEBUG. The undo is one
+   log for every row, its tail always in the cache, instead of a log per row and buckets by
+   tag ("THE UNDO STATE" below). Nothing the counter answers depends on where its numbers
+   are: the same counts, keys, records and tags, hence the same asks answered the same
+   way, the same search, the same proof (D-0360 section 3).
 
    SAME DEDUCTIONS, OTHER ORDER. A run happens only when the counter allows a pruning, so
    fewer runs than the group watch, and the engine runs instances in another order: other
@@ -3110,7 +3130,7 @@ let choose_whole s =
    undo restores, and a pop below that point leaves uncounted terms non-false whose later
    falsification no cut would ask, while the counts may say the row is near. The newborn
    rule covers this for a row's first count, but not here; so under the hybrid a stale row
-   (a pop below [cbase], [row_undo]) has every key set to fail at every move of its side
+   (a pop below [cbase], [mark_stale]) has every key set to fail at every move of its side
    ([max_int] / [min_int]) until its next ask counts it again from the store. The random
    test of test/unit/test_pb.ml found that hole (a decline the bare row then pruned) before
    the stale keys, and passes with them on six seeds. Another order and other trees: a
@@ -3148,43 +3168,49 @@ let () =
 let never_p = min_int + 1
 let never_n = max_int - 1
 
-(* THE UNDO STATE: one store at a time (a search has one); its own low-water reader, and
-   the BUCKETS by tag, [ub_rows.(b)] the rows that logged at tag [b] or whose [cbase] is
-   [b + 1]. A new store starts a new generation [ugen]: a row of an older one is stale. *)
+(* THE UNDO STATE (D-0360): one store at a time (a search has one), its own low-water reader,
+   and ONE LOG FOR EVERY ROW, oldest first: [gl_row.(i)] the row of record [i] and
+   [gl.(5 i .. 5 i + 4)] its TAG (the last trail position the count that replaced it read,
+   D-0357; tags do not decrease along the log), the row's epoch ([cep]) when it was logged,
+   the cell and side ([2 j] positive, [2 j + 1] negative, or [-1] for a BASE record), the
+   count it replaced and the cut it replaced. [count_resync] logs a BASE record at
+   [cbase - 1]: popping it says that a backtrack went below the row's last count from the
+   store, which marks the row stale. Beside the log, one MARK per distinct tag, the entry at
+   that trail position when the tag was first logged ([gm_tag], [gm_wit]): a tag's records
+   read a popped entry iff its position was popped since, i.e. the trail no longer reaches
+   it or holds another entry there (each entry is a record of its own). The low water alone
+   does not say it: it is the trail's minimum since the last call, and positions pushed after
+   that call and popped before this one lie above it. A new store starts a new generation
+   [ugen] and an empty log: a row of an older one is stale.
+
+   Before D-0360 each row kept a log of its own and the hook found the rows to undo through
+   BUCKETS by tag (the rows that logged at each tag), with a witness entry per bucket. One
+   log and its marks replace both, with the same records undone in the same order for each
+   row (newest first; the rows are independent of one another), and the same stale rule, so
+   the counts, the keys and every answer are those of the per-row logs. The epoch is what
+   keeps an older epoch's records out, as the per-row log's clearing did; the base record
+   above them would mark the row stale anyway when they are popped, but with the epoch the
+   counts of a stale row are the same as before D-0360 by construction, not by that
+   argument. test/unit/test_pb.ml's [test_count_shared] drives three rows over one store
+   and gives the same counters on the per-row logs and on this one; [test_count_lifetime]
+   checks THE LIFETIME.
+
+   THE LIFETIME of an evicted row (D-0350 section 4: a table of rows by index would keep
+   every evicted row's state reachable). There is no table: a record holds its row by the
+   pointer, every record is tagged above level 0 (a tag below the first position of level 1
+   is not logged), so the first backtrack below its tag pops it, a restart pops them all, and
+   a popped slot is cleared. An evicted row's state is reachable from the log only while the
+   branch that counted it is on the trail, and undoing its records then writes into a row no
+   one reads. *)
 let u_owner : Store.t option ref = ref None
 let u_reader = ref 0
-let ub_rows : wstate array array ref = ref [||]
-let ub_len : int array ref = ref [||]
-let ub_wit : Store.entry array ref = ref [||]
-let ub_hi = ref (-1)
 let ub_dummy = lazy (watch_of (of_atoms []))
-
-let ub_put s store b =
-  if s.creg <> b then (
-    s.creg <- b;
-    if b >= Array.length !ub_len then (
-      let m = Int.max 64 (2 * (b + 1)) in
-      let r = Array.make m [||] and l = Array.make m 0 in
-      let w = Array.make m (Store.trail_entry store b) in
-      Array.blit !ub_rows 0 r 0 (Array.length !ub_rows);
-      Array.blit !ub_len 0 l 0 (Array.length !ub_len);
-      Array.blit !ub_wit 0 w 0 (Array.length !ub_wit);
-      ub_rows := r;
-      ub_len := l;
-      ub_wit := w);
-    let n = !ub_len.(b) and a = !ub_rows.(b) in
-    if n = 0 then !ub_wit.(b) <- Store.trail_entry store b;
-    let a =
-      if n < Array.length a then a
-      else
-        let a' = Array.make (Int.max 4 (2 * n)) (Lazy.force ub_dummy) in
-        Array.blit a 0 a' 0 n;
-        !ub_rows.(b) <- a';
-        a'
-    in
-    a.(n) <- s;
-    !ub_len.(b) <- n + 1;
-    if b > !ub_hi then ub_hi := b)
+let gl_row : wstate array ref = ref [||]
+let gl : int array ref = ref [||]
+let gl_n = ref 0
+let gm_tag : int array ref = ref [||]
+let gm_wit : Store.entry array ref = ref [||]
+let gm_n = ref 0
 
 (* The first trail position of level 1 ([max_int] at level 0): a tag below it is never
    popped, so it is not logged. Read by [count_hook] once a call ([u_level1]): the level does
@@ -3192,156 +3218,207 @@ let ub_put s store b =
 let level1 store = if Store.level store > 0 then Store.trail_mark_at store 0 else max_int
 let u_level1 = ref max_int
 
-(* Undo every record of [s] tagged at or above [l], newest first; a stale base marks it.
-   The row's fields are read once and the slack and its bound kept in locals (D-0348). *)
-let row_undo s l =
-  if s.cgen = !ugen then (
-    let lg = s.lg and cc = s.cc and kp = s.kp and kn = s.kn and w = s.wix in
-    let kv = s.wrow.kv and wf = w.wfirst and wt = w.wterm in
-    let n0 = s.lg_n in
-    let n = ref n0 and slack = ref s.cslack and mx = ref s.cmx in
-    while !n > 0 && Array.unsafe_get lg (4 * (!n - 1)) >= l do
-      let r = 4 * (!n - 1) in
-      let cs = Array.unsafe_get lg (r + 1)
-      and m = Array.unsafe_get lg (r + 2)
-      and q = Array.unsafe_get lg (r + 3) in
-      let j = cs lsr 1 in
-      if cs land 1 = 0 then (
-        slack := !slack + m - Array.unsafe_get cc ((4 * j) + 1);
-        Array.unsafe_set cc (4 * j) q;
-        Array.unsafe_set cc ((4 * j) + 1) m;
-        Array.unsafe_set kp j
-          (if q > Array.unsafe_get wf (2 * j) then
-             Array.unsafe_get kv (Array.unsafe_get wt (q - 1))
-           else never_p))
-      else (
-        slack := !slack + m - Array.unsafe_get cc ((4 * j) + 3);
-        Array.unsafe_set cc ((4 * j) + 2) q;
-        Array.unsafe_set cc ((4 * j) + 3) m;
-        Array.unsafe_set kn j
-          (if q < Array.unsafe_get wf ((2 * j) + 2) then
-             Array.unsafe_get kv (Array.unsafe_get wt q)
-           else never_n));
-      if m > !mx then mx := m;
-      decr n
-    done;
-    count_undone := !count_undone + (n0 - !n);
-    s.lg_n <- !n;
-    s.cslack <- !slack;
-    s.cmx <- !mx;
-    if l < s.cbase then (
-      s.cstale <- true;
-      (* THE HYBRID's stale keys (D-0353, "THE HYBRID"): every side with terms asks at
-         every move until the row counts again *)
-      if !hybrid_on then
-        let wf = w.wfirst in
-        for j = 0 to Array.length w.wvar - 1 do
-          if Array.unsafe_get wf ((2 * j) + 1) > Array.unsafe_get wf (2 * j) then
-            Array.unsafe_set kp j max_int;
-          if Array.unsafe_get wf ((2 * j) + 2) > Array.unsafe_get wf ((2 * j) + 1) then
-            Array.unsafe_set kn j min_int
-        done))
+(* Push a record of row [s]: [tag], the row's epoch, [cs], [m] and [k]; and the tag's mark
+   if it is a new tag (the tags of the log do not decrease: a record is logged inside an
+   [Engine.propagate] call, after the hook undid every record that read a popped entry, at
+   the trail length minus one, at least that of every record left). *)
+let gl_push s store tag cs m k =
+  let g = !gm_n in
+  if g = 0 || Array.unsafe_get !gm_tag (g - 1) <> tag then (
+    if g >= Array.length !gm_tag then (
+      let cap = Int.max 64 (2 * g) in
+      let t = Array.make cap 0 and w = Array.make cap Store.dummy_entry in
+      Array.blit !gm_tag 0 t 0 g;
+      Array.blit !gm_wit 0 w 0 g;
+      gm_tag := t;
+      gm_wit := w);
+    Array.unsafe_set !gm_tag g tag;
+    Array.unsafe_set !gm_wit g (Store.trail_entry store tag);
+    gm_n := g + 1);
+  let n = !gl_n in
+  if n >= Array.length !gl_row then (
+    let cap = Int.max 256 (2 * n) in
+    let r = Array.make cap (Lazy.force ub_dummy) and g = Array.make (5 * cap) 0 in
+    Array.blit !gl_row 0 r 0 n;
+    Array.blit !gl 0 g 0 (5 * n);
+    gl_row := r;
+    gl := g);
+  Array.unsafe_set !gl_row n s;
+  let g = !gl and r = 5 * n in
+  Array.unsafe_set g r tag;
+  Array.unsafe_set g (r + 1) s.cep;
+  Array.unsafe_set g (r + 2) cs;
+  Array.unsafe_set g (r + 3) m;
+  Array.unsafe_set g (r + 4) k;
+  gl_n := n + 1
 
-(* Whether bucket [b]'s position was popped since the bucket was filled: the trail no
-   longer reaches it, or holds another entry there (each entry is a record of its own). *)
-let ub_gone store b =
-  b >= Store.trail_length store || Store.trail_entry store b != !ub_wit.(b)
+(* A backtrack went below [s]'s last count from the store: its counts may be low, so it
+   counts again at its next use; under THE HYBRID (D-0353) every side with terms asks at
+   every move until then. *)
+let mark_stale s =
+  s.cstale <- true;
+  if !hybrid_on then
+    let cc = s.cc and kp = s.kp and kn = s.kn in
+    for j = 0 to (s.ctb / 8) - 1 do
+      let b = 8 * j in
+      if Array.unsafe_get cc (b + 5) > Array.unsafe_get cc (b + 4) then
+        Array.unsafe_set kp j max_int;
+      if Array.unsafe_get cc (b + 6) > Array.unsafe_get cc (b + 5) then
+        Array.unsafe_set kn j min_int
+    done
+
+(* Undo every record tagged at or above [l], newest first. A record is applied only while
+   its row is of this store's generation and in the epoch it was logged in (an older
+   epoch's records were dropped by a count from the store or a turn to a watch); a cell's
+   count and cut come back, its key with them, the slack takes the difference and [cmx] the
+   count. Each popped slot is cleared (THE LIFETIME). *)
+let gl_undo l =
+  let g = !gl and rows = !gl_row and dummy = Lazy.force ub_dummy in
+  let n = ref !gl_n in
+  while !n > 0 && Array.unsafe_get g (5 * (!n - 1)) >= l do
+    let i = !n - 1 in
+    let s = Array.unsafe_get rows i in
+    Array.unsafe_set rows i dummy;
+    let r = 5 * i in
+    if s.cgen = !ugen && s.cep = Array.unsafe_get g (r + 1) then (
+      let cs = Array.unsafe_get g (r + 2) in
+      if cs < 0 then mark_stale s
+      else
+        let m = Array.unsafe_get g (r + 3) and q = Array.unsafe_get g (r + 4) in
+        let cc = s.cc and tb = s.ctb in
+        let j = cs lsr 1 in
+        let b = 8 * j in
+        if cs land 1 = 0 then (
+          s.cslack <- s.cslack + m - Array.unsafe_get cc (b + 1);
+          Array.unsafe_set cc b q;
+          Array.unsafe_set cc (b + 1) m;
+          Array.unsafe_set s.kp j
+            (if q > Array.unsafe_get cc (b + 4) then
+               Array.unsafe_get cc (tb + (2 * (q - 1)))
+             else never_p))
+        else (
+          s.cslack <- s.cslack + m - Array.unsafe_get cc (b + 3);
+          Array.unsafe_set cc (b + 2) q;
+          Array.unsafe_set cc (b + 3) m;
+          Array.unsafe_set s.kn j
+            (if q < Array.unsafe_get cc (b + 6) then Array.unsafe_get cc (tb + (2 * q))
+             else never_n));
+        if m > s.cmx then s.cmx <- m;
+        incr count_undone);
+    n := i
+  done;
+  gl_n := !n
+
+(* Whether the position of mark [i] was popped since the mark was made. *)
+let gm_gone store i =
+  let b = Array.unsafe_get !gm_tag i in
+  b >= Store.trail_length store || Store.trail_entry store b != Array.unsafe_get !gm_wit i
 
 (* [Propagator.before_propagate] under BAGUETTE_PB_WAKE=count: undo what the backtracks
    since the last call popped (the header's "THE UNDO"). [Store.take_low_water] bounds the
    search from below: no position under it left the trail since the last call. Above it, a
-   bucket is popped iff its witness entry is gone, and a popped one has every filled one
-   above it popped too (a backtrack pops a suffix), so the first gone bucket [b] is where
-   the undo starts: a record tagged at or above [b] read a popped entry, one tagged below
-   it none (its bucket is still on the trail). *)
+   tag's records read a popped entry iff its mark is gone, and a gone mark has every mark
+   above it gone too (a backtrack pops a suffix, and every record was logged before the
+   pops this hook sees), so the marks are popped from the top while gone and the lowest
+   gone tag [b0] is where the undo starts: a record tagged at or above [b0] read a popped
+   entry, one tagged below it none. *)
 let count_hook store =
   match !u_owner with
   | Some o when o == store ->
       u_level1 := level1 store;
       let l = Int.max 0 (Store.take_low_water store !u_reader) in
-      let hi = !ub_hi in
-      if hi >= l then (
-        let b0 = ref (-1) and b = ref l in
-        while !b0 < 0 && !b <= hi do
-          if !ub_len.(!b) > 0 && ub_gone store !b then b0 := !b;
-          incr b
-        done;
-        let b0 = !b0 in
-        if b0 >= 0 then (
-          let d = Lazy.force ub_dummy in
-          for b = hi downto b0 do
-            let n = !ub_len.(b) in
-            if n > 0 then (
-              let a = !ub_rows.(b) in
-              for i = 0 to n - 1 do
-                let r = a.(i) in
-                a.(i) <- d;
-                r.creg <- -1;
-                row_undo r b0
-              done;
-              !ub_len.(b) <- 0)
-          done;
-          ub_hi := b0 - 1))
+      let b0 = ref (-1) in
+      while
+        !gm_n > 0 && Array.unsafe_get !gm_tag (!gm_n - 1) >= l && gm_gone store (!gm_n - 1)
+      do
+        let i = !gm_n - 1 in
+        b0 := Array.unsafe_get !gm_tag i;
+        Array.unsafe_set !gm_wit i Store.dummy_entry;
+        gm_n := i
+      done;
+      if !b0 >= 0 then gl_undo !b0
   | _ ->
       u_owner := Some store;
       u_reader := Store.register_low_water store;
-      ub_rows := [||];
-      ub_len := [||];
-      ub_wit := [||];
-      ub_hi := -1;
+      Array.fill !gl_row 0 !gl_n (Lazy.force ub_dummy);
+      gl_n := 0;
+      Array.fill !gm_wit 0 !gm_n Store.dummy_entry;
+      gm_n := 0;
       u_level1 := level1 store;
       incr ugen
 
 let () = if wake_mode = Wake_count then Propagator.before_propagate := count_hook
 
 (* Log that cell [j]'s side ([cs = 2 j + side], [side] 0 positive, 1 negative) had count
-   [m] and cut [k], replaced by a count whose last trail position read is [tag]; the row
-   goes into the tag's bucket the first time it logs there. *)
+   [m] and cut [k], replaced by a count whose last trail position read is [tag]. *)
 let[@inline] log_count s store ~tag cs m k =
-  if tag >= !u_level1 then (
-    let n = s.lg_n in
-    let r = 4 * n in
-    if r + 4 > Array.length s.lg then (
-      let b = Array.make (Int.max 32 (2 * r)) 0 in
-      Array.blit s.lg 0 b 0 r;
-      s.lg <- b);
-    let lg = s.lg in
-    Array.unsafe_set lg r tag;
-    Array.unsafe_set lg (r + 1) cs;
-    Array.unsafe_set lg (r + 2) m;
-    Array.unsafe_set lg (r + 3) k;
-    s.lg_n <- n + 1;
-    if s.creg <> tag then ub_put s store tag)
+  if tag >= !u_level1 then gl_push s store tag cs m k
+
+(* THE LAYOUT (D-0360): [cc] for a counting row over the index [w], the line of each cell
+   (its cuts and counts, written by the counts, then its run bounds and its variable) and,
+   from [8 * cells] on, the threshold and the cumulated coefficient of each position of
+   [wterm]'s order. Made from constants (D-0348). *)
+let count_layout t w =
+  let nv = Array.length w.wvar and nt = Array.length w.wterm in
+  let tb = 8 * nv in
+  let cc = Array.make (tb + (2 * (nt + 1))) 0 in
+  for j = 0 to nv - 1 do
+    let b = 8 * j in
+    cc.(b + 4) <- w.wfirst.(2 * j);
+    cc.(b + 5) <- w.wfirst.((2 * j) + 1);
+    cc.(b + 6) <- w.wfirst.((2 * j) + 2);
+    cc.(b + 7) <- w.wvar.(j)
+  done;
+  for p = 0 to nt do
+    if p < nt then cc.(tb + (2 * p)) <- t.kv.(w.wterm.(p));
+    cc.(tb + (2 * p) + 1) <- w.wcum.(p)
+  done;
+  cc
+
+(* [first_above] over [cc]'s positions: the first position of [a, b) whose threshold
+   exceeds [c], [b] if none (the positions of a run are sorted by threshold). *)
+let cfirst_above cc tb a b c =
+  let lo = ref a and hi = ref b in
+  while !lo < !hi do
+    let mid = (!lo + !hi) lsr 1 in
+    if Array.unsafe_get cc (tb + (2 * mid)) > c then hi := mid else lo := mid + 1
+  done;
+  !lo
 
 (* Every cell counted from the store, the keys with them ([never_p], [never_n] where a side
-   has terms and nothing counted), [cslack] and [cmx] exact for those counts; the log
-   cleared and the base set here. The first choice, and a stale row's next use. *)
+   has terms and nothing counted), [cslack] and [cmx] exact for those counts; a new epoch
+   (the older records dropped), the base set here and its BASE record logged. The first
+   choice, and a stale row's next use. *)
 let count_resync s store =
-  let t = s.wrow and w = s.wix in
-  let nv = Array.length w.wvar and c = w.wcum in
+  let t = s.wrow and cc = s.cc and tb = s.ctb in
+  let nv = tb / 8 in
   let sum = ref 0 and mx = ref 0 in
   for j = 0 to nv - 1 do
-    let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar j)) in
-    let p0 = Array.unsafe_get w.wfirst (2 * j)
-    and p1 = Array.unsafe_get w.wfirst ((2 * j) + 1)
-    and p2 = Array.unsafe_get w.wfirst ((2 * j) + 2) in
-    let q = if p1 > p0 then first_above t w p0 p1 d.Domain.hi else p0 in
-    let r = if p2 > p1 then first_above t w p1 p2 d.Domain.lo else p2 in
-    let np = Array.unsafe_get c q - Array.unsafe_get c p0
-    and nn = Array.unsafe_get c p2 - Array.unsafe_get c r in
-    Array.unsafe_set s.cc (4 * j) q;
-    Array.unsafe_set s.cc ((4 * j) + 1) np;
-    Array.unsafe_set s.cc ((4 * j) + 2) r;
-    Array.unsafe_set s.cc ((4 * j) + 3) nn;
+    let b = 8 * j in
+    let d = Store.get store (Var.of_int (Array.unsafe_get cc (b + 7))) in
+    let p0 = Array.unsafe_get cc (b + 4)
+    and p1 = Array.unsafe_get cc (b + 5)
+    and p2 = Array.unsafe_get cc (b + 6) in
+    let q = if p1 > p0 then cfirst_above cc tb p0 p1 d.Domain.hi else p0 in
+    let r = if p2 > p1 then cfirst_above cc tb p1 p2 d.Domain.lo else p2 in
+    let np =
+      Array.unsafe_get cc (tb + (2 * q) + 1) - Array.unsafe_get cc (tb + (2 * p0) + 1)
+    and nn =
+      Array.unsafe_get cc (tb + (2 * p2) + 1) - Array.unsafe_get cc (tb + (2 * r) + 1)
+    in
+    Array.unsafe_set cc b q;
+    Array.unsafe_set cc (b + 1) np;
+    Array.unsafe_set cc (b + 2) r;
+    Array.unsafe_set cc (b + 3) nn;
     sum := !sum + np + nn;
     if np > !mx then mx := np;
     if nn > !mx then mx := nn;
     let kp =
-      if q > p0 then Array.unsafe_get t.kv (Array.unsafe_get w.wterm (q - 1))
+      if q > p0 then Array.unsafe_get cc (tb + (2 * (q - 1)))
       else if p1 > p0 then never_p
       else min_int
     and kn =
-      if r < p2 then Array.unsafe_get t.kv (Array.unsafe_get w.wterm r)
+      if r < p2 then Array.unsafe_get cc (tb + (2 * r))
       else if p2 > p1 then never_n
       else max_int
     in
@@ -3358,80 +3435,81 @@ let count_resync s store =
   s.cslack <- cs;
   s.cmx <- !mx;
   s.cob_len <- -1;
-  s.lg_n <- 0;
+  s.cep <- s.cep + 1;
   s.cstale <- false;
   s.cgen <- !ugen;
-  s.creg <- -1;
   let b = Store.trail_length store in
   s.cbase <- b;
-  if b - 1 >= level1 store then ub_put s store (b - 1);
+  if b - 1 >= level1 store then gl_push s store (b - 1) (-1) 0 0;
   s.wcase <- 4
 
 (* [cmx] brought down to the largest count. *)
 let count_max s =
   let mx = ref 0 and cc = s.cc in
-  for j = 0 to (Array.length cc / 4) - 1 do
-    let a = Array.unsafe_get cc ((4 * j) + 1) and b = Array.unsafe_get cc ((4 * j) + 3) in
+  for j = 0 to (s.ctb / 8) - 1 do
+    let a = Array.unsafe_get cc ((8 * j) + 1) and b = Array.unsafe_get cc ((8 * j) + 3) in
     if a > !mx then mx := a;
     if b > !mx then mx := b
   done;
   s.cmx <- !mx
 
 (* The counts of cell [j], for the tests. *)
-let count_pos s j = s.cc.((4 * j) + 1)
-let count_neg s j = s.cc.((4 * j) + 3)
+let count_pos s j = s.cc.((8 * j) + 1)
+let count_neg s j = s.cc.((8 * j) + 3)
 
 (* Count again the side(s) of cell [j] whose key fails over [d], logging what they replace
-   under [tag], the last trail position [d] reflects. A count only falls here: a key fails only below the counted cut, so the new
-   cut is below the old one, found by stepping down from it (a bound move falsifies one or
-   a few rungs as a rule), by a binary search after eight steps. The row's fields are read
-   once (D-0348). *)
+   under [tag], the last trail position [d] reflects. A count only falls here: a key fails
+   only below the counted cut, so the new cut is below the old one, found by stepping down
+   from it (a bound move falsifies one or a few rungs as a rule), by a binary search after
+   eight steps. Everything read is the cell's line of [cc] and its positions (THE LAYOUT,
+   D-0360). *)
 let count_cell s store ~tag j (d : Domain.t) =
-  let t = s.wrow and w = s.wix and cc = s.cc in
-  let c = w.wcum and kv = t.kv and wt = w.wterm and wf = w.wfirst in
+  let cc = s.cc and tb = s.ctb and b = 8 * j in
   let hi = d.Domain.hi in
   let kp = s.kp in
   if hi < Array.unsafe_get kp j then (
-    let p0 = Array.unsafe_get wf (2 * j) and q0 = Array.unsafe_get cc (4 * j) in
+    let p0 = Array.unsafe_get cc (b + 4) and q0 = Array.unsafe_get cc b in
     (* [q0 - 1] is the term of the failed key: false *)
     let q = ref (q0 - 1) and n = ref 0 in
-    while !n < 8 && !q > p0 && Array.unsafe_get kv (Array.unsafe_get wt (!q - 1)) > hi do
+    while !n < 8 && !q > p0 && Array.unsafe_get cc (tb + (2 * (!q - 1))) > hi do
       decr q;
       incr n
     done;
-    if !n = 8 && !q > p0 && Array.unsafe_get kv (Array.unsafe_get wt (!q - 1)) > hi then
-      q := first_above t w p0 !q hi;
+    if !n = 8 && !q > p0 && Array.unsafe_get cc (tb + (2 * (!q - 1))) > hi then
+      q := cfirst_above cc tb p0 !q hi;
     let q = !q in
-    let old = Array.unsafe_get cc ((4 * j) + 1) in
+    let old = Array.unsafe_get cc (b + 1) in
     log_count s store ~tag (2 * j) old q0;
-    let delta = Array.unsafe_get c q0 - Array.unsafe_get c q in
+    let delta =
+      Array.unsafe_get cc (tb + (2 * q0) + 1) - Array.unsafe_get cc (tb + (2 * q) + 1)
+    in
     s.cslack <- s.cslack - delta;
-    Array.unsafe_set cc ((4 * j) + 1) (old - delta);
-    Array.unsafe_set cc (4 * j) q;
+    Array.unsafe_set cc (b + 1) (old - delta);
+    Array.unsafe_set cc b q;
     Array.unsafe_set kp j
-      (if q > p0 then Array.unsafe_get kv (Array.unsafe_get wt (q - 1)) else never_p));
+      (if q > p0 then Array.unsafe_get cc (tb + (2 * (q - 1))) else never_p));
   let lo = d.Domain.lo in
   let kn = s.kn in
   if lo >= Array.unsafe_get kn j then (
-    let p2 = Array.unsafe_get wf ((2 * j) + 2)
-    and r0 = Array.unsafe_get cc ((4 * j) + 2) in
+    let p2 = Array.unsafe_get cc (b + 6) and r0 = Array.unsafe_get cc (b + 2) in
     (* [r0] is the term of the failed key: false *)
     let r = ref (r0 + 1) and n = ref 0 in
-    while !n < 8 && !r < p2 && Array.unsafe_get kv (Array.unsafe_get wt !r) <= lo do
+    while !n < 8 && !r < p2 && Array.unsafe_get cc (tb + (2 * !r)) <= lo do
       incr r;
       incr n
     done;
-    if !n = 8 && !r < p2 && Array.unsafe_get kv (Array.unsafe_get wt !r) <= lo then
-      r := first_above t w !r p2 lo;
+    if !n = 8 && !r < p2 && Array.unsafe_get cc (tb + (2 * !r)) <= lo then
+      r := cfirst_above cc tb !r p2 lo;
     let r = !r in
-    let old = Array.unsafe_get cc ((4 * j) + 3) in
+    let old = Array.unsafe_get cc (b + 3) in
     log_count s store ~tag ((2 * j) + 1) old r0;
-    let delta = Array.unsafe_get c r - Array.unsafe_get c r0 in
+    let delta =
+      Array.unsafe_get cc (tb + (2 * r) + 1) - Array.unsafe_get cc (tb + (2 * r0) + 1)
+    in
     s.cslack <- s.cslack - delta;
-    Array.unsafe_set cc ((4 * j) + 3) (old - delta);
-    Array.unsafe_set cc ((4 * j) + 2) r;
-    Array.unsafe_set kn j
-      (if r < p2 then Array.unsafe_get kv (Array.unsafe_get wt r) else never_n))
+    Array.unsafe_set cc (b + 3) (old - delta);
+    Array.unsafe_set cc (b + 2) r;
+    Array.unsafe_set kn j (if r < p2 then Array.unsafe_get cc (tb + (2 * r)) else never_n))
 
 (* ------------------------------------------------------------------------------------
    THE COUNTING DIAGNOSIS (D-0353), BAGUETTE_PB_COUNT_DIAG=1. It decides nothing: it reads
@@ -3567,15 +3645,15 @@ let cdiag_ask s store j (d : Domain.t) =
       let nv = Array.length w.wvar in
       let gr = ref 0 in
       for c = 0 to nv - 1 do
-        cd_put (2 * c) cc.((4 * c) + 1);
-        cd_put ((2 * c) + 1) cc.((4 * c) + 3);
+        cd_put (2 * c) cc.((8 * c) + 1);
+        cd_put ((2 * c) + 1) cc.((8 * c) + 3);
         if w.wfirst.((2 * c) + 1) > w.wfirst.(2 * c) then incr gr;
         if w.wfirst.((2 * c) + 2) > w.wfirst.((2 * c) + 1) then incr gr
       done;
       let k, g, kth = min_watch (2 * nv) t.degree in
       (* the asked group: the side(s) whose key fails over [d] *)
-      let ap = if d.Domain.hi < s.kp.(j) then cc.((4 * j) + 1) else 0
-      and an = if d.Domain.lo >= s.kn.(j) then cc.((4 * j) + 3) else 0 in
+      let ap = if d.Domain.hi < s.kp.(j) then cc.((8 * j) + 1) else 0
+      and an = if d.Domain.lo >= s.kn.(j) then cc.((8 * j) + 3) else 0 in
       let hit = k < 0 || (ap > 0 && ap >= kth) || (an > 0 && an >= kth) in
       List.iter
         (fun b ->
@@ -3682,29 +3760,35 @@ let cdiag_dump store ~live =
    whose count does not exceed the bound so far passed without reading its domain; [cmx]
    brought down to the largest count in the same pass. *)
 let count_open_bound s store =
-  let t = s.wrow and w = s.wix and cc = s.cc in
-  let c = w.wcum and wf = w.wfirst in
-  let nv = Array.length w.wvar in
+  let cc = s.cc and tb = s.ctb in
+  let nv = tb / 8 in
   let b = ref 0 and mx = ref 0 in
   for jj = 0 to nv - 1 do
-    let np = Array.unsafe_get cc ((4 * jj) + 1)
-    and nn = Array.unsafe_get cc ((4 * jj) + 3) in
+    let l = 8 * jj in
+    let np = Array.unsafe_get cc (l + 1) and nn = Array.unsafe_get cc (l + 3) in
     if np > !mx then mx := np;
     if nn > !mx then mx := nn;
     if np > !b || nn > !b then (
-      let d = Store.get store (Var.of_int (Array.unsafe_get w.wvar jj)) in
+      let d = Store.get store (Var.of_int (Array.unsafe_get cc (l + 7))) in
       (if np > !b then
          (* the counted positive terms [p0, q); true iff k <= lo *)
-         let p0 = Array.unsafe_get wf (2 * jj) and q = Array.unsafe_get cc (4 * jj) in
-         let tq = first_above t w p0 q d.Domain.lo in
-         let o = np - (Array.unsafe_get c tq - Array.unsafe_get c p0) in
+         let p0 = Array.unsafe_get cc (l + 4) and q = Array.unsafe_get cc l in
+         let tq = cfirst_above cc tb p0 q d.Domain.lo in
+         let o =
+           np
+           - (Array.unsafe_get cc (tb + (2 * tq) + 1)
+             - Array.unsafe_get cc (tb + (2 * p0) + 1))
+         in
          if o > !b then b := o);
       if nn > !b then
         (* the counted negative terms [r, p2); true iff k > hi *)
-        let r = Array.unsafe_get cc ((4 * jj) + 2)
-        and p2 = Array.unsafe_get wf ((2 * jj) + 2) in
-        let tr = first_above t w r p2 d.Domain.hi in
-        let o = nn - (Array.unsafe_get c p2 - Array.unsafe_get c tr) in
+        let r = Array.unsafe_get cc (l + 2) and p2 = Array.unsafe_get cc (l + 6) in
+        let tr = cfirst_above cc tb r p2 d.Domain.hi in
+        let o =
+          nn
+          - (Array.unsafe_get cc (tb + (2 * p2) + 1)
+            - Array.unsafe_get cc (tb + (2 * tr) + 1))
+        in
         if o > !b then b := o)
   done;
   s.cmx <- !mx;
@@ -3756,7 +3840,7 @@ let to_watch s store =
   s.wmx <- 0;
   s.wnf <- 0;
   s.cgen <- -1;
-  s.lg_n <- 0;
+  s.cep <- s.cep + 1;
   s.cob_len <- -1;
   s.wcase <- 2;
   touch_all s;
@@ -3848,12 +3932,12 @@ let count_ok s store =
        its cuts are read off its counts *)
     let skeys = s.cstale && !hybrid_on in
     let q =
-      if skeys then s.cc.(4 * j)
+      if skeys then s.cc.(8 * j)
       else if kp = min_int || kp = never_p then p0
       else first_above t w p0 p1 kp
     in
     let r =
-      if skeys then s.cc.((4 * j) + 2)
+      if skeys then s.cc.((8 * j) + 2)
       else if kn = max_int || kn = never_n then p2
       else first_above t w p1 p2 (kn - 1)
     in
@@ -3865,9 +3949,25 @@ let count_ok s store =
     if
       (not skeys) && kn <> max_int && kn <> never_n && (r = p2 || t.kv.(w.wterm.(r)) <> kn)
     then ok := false;
-    let cnp = s.cc.((4 * j) + 1) and cnn = s.cc.((4 * j) + 3) in
+    let cnp = s.cc.((8 * j) + 1) and cnn = s.cc.((8 * j) + 3) in
     if cnp <> c.(q) - c.(p0) || cnn <> c.(p2) - c.(r) then ok := false;
-    if s.cc.(4 * j) <> q || s.cc.((4 * j) + 2) <> r then ok := false;
+    if s.cc.(8 * j) <> q || s.cc.((8 * j) + 2) <> r then ok := false;
+    (* THE LAYOUT's copy of the index (D-0360): the run bounds, the variable, and each
+       position's threshold and cumulated coefficient *)
+    if
+      s.ctb <> 8 * Array.length w.wvar
+      || s.cc.((8 * j) + 4) <> p0
+      || s.cc.((8 * j) + 5) <> p1
+      || s.cc.((8 * j) + 6) <> p2
+      || s.cc.((8 * j) + 7) <> w.wvar.(j)
+    then ok := false;
+    for p = p0 to p2 - 1 do
+      if
+        s.cc.(s.ctb + (2 * p)) <> t.kv.(w.wterm.(p))
+        || s.cc.(s.ctb + (2 * p) + 1) <> c.(p)
+      then ok := false
+    done;
+    if s.cc.(s.ctb + (2 * p2) + 1) <> c.(p2) then ok := false;
     if cnp > s.cmx || cnn > s.cmx then ok := false;
     if (kp <> min_int || kn <> max_int) <> wv_mem s j then ok := false;
     let d = Store.get store (Var.of_int w.wvar.(j)) in
@@ -3925,7 +4025,8 @@ let rewatch s store =
       s.an <- Array.make nv 0);
     if not w.wplain then choose_whole s
     else if counting then (
-      s.cc <- Array.make (4 * nv) 0;
+      s.cc <- count_layout s.wrow w;
+      s.ctb <- 8 * nv;
       count_resync s store)
     else choose s store)
   else if s.wcase <> 3 && not (still_holds s store) then choose s store
