@@ -12,7 +12,8 @@ rsync -a --exclude '*.lock' fataepyc-07:/scratch/arthur/cdcl/pbwhere_07/camp/out
 rsync -a --exclude '*.lock' fataepyc-04:/scratch/arthur/cdcl/pbwhere_04/camp/out/ $D/out04/
 rsync -a $D/out07/ $D/out/
 rsync -a $D/out04/ $D/out/
-cp $SETDIR/set-N.ids $SETDIR/set-P.ids $SETDIR/pbwhere-07.jobs $SETDIR/pbwhere-04.jobs $D/
+# SETDIR may be the results directory itself, which holds these four files
+[ "$(cd $SETDIR && pwd)" = "$D" ] || cp $SETDIR/set-N.ids $SETDIR/set-P.ids $SETDIR/pbwhere-07.jobs $SETDIR/pbwhere-04.jobs $D/
 ls $D/out/*.done | wc -l
 python3 $T/pbwhere_analyse.py $SETDIR $D/out $FZN $P/families.tsv $P/out > $D/where.txt
 XARMS="K KS1 KS2 KS3" python3 $T/pbqr_timedecomp.py $SETDIR/set-N.ids $P/families.tsv $D/out $FZN $D/out04 --list 12 \
