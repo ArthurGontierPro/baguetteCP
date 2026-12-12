@@ -51839,8 +51839,12 @@ with `Q` above crosses two binaries and is context, never evidence.
 
 ## D-0359  [AUTONOME] D-0328 step F again: the reasons richer than clauses (all_different's and gcc's rows of D-0332 under `tight`, cumulative's row of D-0321) measured under `C` (D-0356) family by family, four seeded draws a side, on the held-out instances that hold the family; element's row only if a family's row pays. The rule is written before the runs
 
-**Status**: sections 1 to 4 written before the campaign `rows` (agent-richrows, 2026-12-12, branch
-`wave201-richrows`). The results and the decision follow in section 5.
+**Status**: DONE, not merged (agent-richrows, 2026-12-12, branch `wave201-richrows`). Sections 1 to 4 were written
+before the campaign `rows`; section 5 gives its results: by the rule NO family's row pays under `C` (all_different's
+`tight` row passes without proof, net +2.50, and sits exactly at the floor with proof, +1.00 against 1.00;
+global_cardinality's loses; cumulative's row COSTS, perfect_square 57 in every draw). So element's row is not part of
+the branch (section 6: written and checked while the runs went, kept as a patch). Nothing in the solver's behaviour
+changed.
 
 ### 1. Why again
 
@@ -51956,3 +51960,139 @@ completions differ between the sides with their class, and the inventory of sect
 walk) under `C`, release binary `7ea76257`, the held-out instances of each family, 300 s, both modes, fataepyc-04 and
 -07. The rows' derivations were checked by D-0332 section 3 and 4b (the 102 alldiff and gcc models verified under
 `tight`); the C side has never run `tight` in a campaign, which is what this one measures.
+
+### 5. Results and decision (campaign `rows`, binary `7ea76257`, 2 624 of 2 624 runs)
+
+fataepyc-04 and -07, 2026-12-12 05:49 to 07:50 UTC, at most 80 runs of this campaign at once on each node. No proof
+REJECTED on either side of any family (no ALARM). The checks that ran out of their 3 600 s count as incomplete on both
+sides: is BnMUR3YMRk in all eight arms, as in pbcamp, and one `A` draw of mario medium_1. Tables by
+bench/tuning/rows/rows_rule.py in `/cluster/arthur/baguette-results/richrows/camp/` (`rule.txt`, `out/` every run's
+files without its proof).
+
+| family (instances) | mode | row side, per draw | side without, per draw | net_bar | floor nb_M | share_bar | time_bar [95 %] | verdict in the mode |
+|---|---|---|---|---|---|---|---|---|
+| all_different (95) | without proof | 28 29 28 26 | 25 25 25 26 | **+2.50** | 0.50 | 0.487 | 1.075 [0.964, 1.198] | passes by (a') |
+| all_different (95) | with proof | 18 20 16 18 | 18 17 17 16 | **+1.00** | 1.00 | 0.506 | 1.090 [0.989, 1.215] | does not pass: (a') needs net > 1.00 |
+| global_cardinality (31) | without proof | 4 4 4 6 | 6 5 5 6 | -1.00 | 0.71 | 0.429 | 1.076 [0.900, 1.514] | does not pass |
+| global_cardinality (31) | with proof | 3 2 2 3 | 3 3 3 5 | -1.00 | 1.00 | 0.447 | 1.182 [0.945, 3.317] | does not pass |
+| cumulative (42) | without proof | 18 18 18 18 | 19 19 19 19 | -1.00 | 0.50 | 0.530 | 1.013 [0.847, 1.207] | does not pass; the converse passes |
+| cumulative (42) | with proof | 16 16 16 16 | 17 18 16 16 | -0.75 | 0.50 | 0.509 | 1.015 [0.993, 1.038] | does not pass; the converse passes |
+
+(For cumulative the row side is `C` itself, its row on, and the side without is `C` + BAGUETTE_CUMULATIVE_ROW=off.)
+stops_bar is 0 everywhere. The floors come from the C side's own draws on each family's instances (section 4): with
+proof on all_different the single seeded draws of `C` differ from `C` by -1, -1 and -2 answers, so nb_T is 2 and the
+floor 1.00; without proof by 0, 0 and +1, floor 0.50.
+
+**By the rule written in section 4, no family's row pays.**
+
+- **all_different's `tight` row passes without proof and misses with proof by the strict inequality of (a')**: net
+  +1.00 against a floor of 1.00. It gains costas 16 in every draw of both modes (4 of 4 against 0 of 4), seat-moving
+  sm-20-20-00 (4 against 2), tpp 7_5_20_1 and team-assignment data2_4_15 without proof, l2p13 and seat-moving
+  sm-20-20-02 with proof; it loses p1f-pjs 10 with proof (2 against 4) and one draw each of depot-placement,
+  cyclic-rcpsp hard_2 and mario medium_1 (the last a check that ran out of time). costas 14, the guard that put
+  D-0332's `tight` out, is complete in 4 of 4 draws on both sides in both modes. The time where both finish is 1.075
+  and 1.090, neither interval entirely above 1. Against D-0332 (under the early `P`, single draws): the verdict moved
+  from "out by one guard" to "at the floor", and the gains it found then (costas 16, seat-moving) are reproduced in
+  every seeded draw.
+- **global_cardinality's `tight` row loses**: net -1.00 in both modes, carried by rotating-workforce Example1242 (1
+  of 4 against 4 of 4 in both modes). D-0332's "gcc alone looks favourable" (31 instances, single draws, early `P`)
+  does not hold under `C`.
+- **Cumulative's row COSTS under `C`**: the side without it completes one instance more in both modes, and the
+  converse of the rule passes in both modes (net +1.00 and +0.75 against floors of 0.50). The whole difference without
+  proof is perfect_square 57, complete in 0 of 4 draws with the row and 4 of 4 without it, in both modes (with proof
+  cyclic-rcpsp hard_2 goes the other way, 4 against 2, and cargo challenge10 one draw). perfect_square 57 is one of
+  the two instances pbcamp found `C` losing to `L` in all four draws (D-0356 section 5), so that loss is the
+  cumulative row's: `C` with BAGUETTE_CUMULATIVE_ROW=off recovers it.
+
+**What follows.** No row becomes a candidate for `C`'s set by the rule. Two findings for whoever composes the next
+candidate (the orchestrator, agent-pbengine D-0360, agent-pbsearch D-0361): cumulative's row is a measured cost under
+`C` (one instance, deterministic across seeds, perfect_square 57), so BAGUETTE_CUMULATIVE_ROW=off belongs in a next
+candidate's set or the row's price on that instance is to be explained first; and all_different's `tight` row is at
+the floor with proof and ahead without, on gains that repeat in every draw (costas 16, seat-moving), which makes it the
+row to measure again on the next candidate rather than a row to drop. Nothing changed in the solver: no default, no
+switch value (BAGUETTE_ALLDIFF_ROW and BAGUETTE_GCC_ROW stay `off`, BAGUETTE_CUMULATIVE_ROW `auto`).
+
+**C'.** The orchestrator's message of 2026-12-12 (agent-pbqr's `C'` = `C` + BAGUETTE_PB_MAX_TERMS=50, cheaper per
+conflict on its sample) arrived while these runs were going, so the rows were measured under `C` as section 4
+says. `C'` was not added: D-0358 was merged meanwhile (the analysis no longer fetches again a reason row it keeps,
+which moves the time of every run under `C` and `C'`), and agent-pbengine and agent-pbsearch (D-0360, D-0361) were
+launched on the same analysis, so a `C'` campaign on this branch's binary would measure a context about to be stale
+while competing with them for the nodes. One interaction to measure there: BAGUETTE_PB_MAX_TERMS=50 makes the analysis
+give up once its working row passes 50 terms, and a Hall row or an element row over a wide window starts above that,
+so `C'` may cost the rows more than `C` does.
+
+### 6. Step 3, element's row: not part of the branch, kept as a patch
+
+By section 4, element's row is built only if a family's row pays, and none does. It was nonetheless written and checked
+while the campaign ran (the campaign took two hours of the nodes and the code nothing of them), so the work is kept
+for the next candidate, OUTSIDE the branch: `/cluster/arthur/baguette-results/richrows/element-row.patch` (element.ml
+and test_prop.ml, applies to `wave201-richrows`). It is not measured, and nothing here rests on it.
+
+**What it is** (`Element.pb_row` behind BAGUETTE_ELEMENT_ROW=on|off, `off` the default, handed to BAGUETTE_PB_ONLY's
+analysis only). D-0332 section 7 said element's prunings rest on clauses, so that no inequality stronger than a
+clause exists to hand over. That holds for the clause each pruning cites, not for the relation a result push rests
+on. A push `c >= a` reads the index's window of positions `[l, u]` (its bounds at the push) and the values there.
+With `m(p)` the minimum of the array over `[p, u]` (a position outside the array, or whose value is above c's
+declared range, counts as infinite), `idx in [l, u] -> c >= m(idx)` holds for every assignment, and as a row over
+order literals it is
+
+    sum_{k = s0..T} c_ge_k + sum_j n_j ~idx_ge_(p_j) + (T - s0 + 1) idx_ge_(u+1)  >=  T - s0 + 1
+
+with `s0` the pivot's threshold (at most `a`), `T` the smallest of c's declared upper bound, `m(u)` and c's upper
+bound before the push, `p_1 = l < p_2 < ...` the positions where `m` rises and `n_j` the number of thresholds each
+guards. It is the sum over the thresholds `k` of the clauses "c >= k, or idx < p(k), or idx > u", `p(k)` the first
+position whose suffix minimum reaches `k`; the first is the push's own clause over the index's bounds, the others say
+how c's lower bound grows as the index moves right. A concrete case: array `[5, 2, 7, 9]`, index in `1..4`, the result
+pushed to 2. The clause says "c >= 2 or the index leaves 1..4"; the row says in one inequality that c >= 7 once the
+index is 3 or more and c >= 9 once it is 4: `c_ge_2 + ... + c_ge_9 + 5 ~idx_ge_3 + 2 ~idx_ge_4 >= 8`. A push `c <= b`
+is the mirror image with the suffix maximum. Index prunings, holes of the result, and a window whose dead positions
+carry a value past the push get no row (the entry's clause is read), because a hole of the index is not an order
+literal and cannot guard the row.
+
+**Its derivation**, from `.opb` rows only (each position's `r_ge`, `r_le` or `r_out`, and c's ladder rungs), written
+only for a row that is learned and only with a proof: the clause at the top threshold of the last group is the sum
+of the rows of its positions (their index literals telescope to the two guards), c's literals walked down by the
+rungs, divided by the number of literals on c; each earlier group's clause is the same over its own positions plus
+the next group's clause; the row is `sum_j n_j C_j` plus the rungs that spread each group's top literal over its
+thresholds. Each rung of a walk is cited once, with the number of literals that pass it as its multiplier: a first
+version walked each position's literal by its own chain, a derivation the size of the window times the range.
+
+**Checks of the patch** (dev builds on `d5e581aa` plus the patch, all with `C`'s settings and the switch on).
+
+- `test_d0359_element_rows` in test_prop.ml: 600 seeded scenes. Every row the engine hands holds at every point of
+  the declared box that satisfies the element, forces its entry's literal under the bounds before the entry (every
+  point inside them where the literal is false falsifies the row, over the integers, which is what the analysis's
+  ladder lift reads), and none is handed with the switch off or to another analysis. 1 218 pushes, 421 asked one rung
+  inside, 674 rows above a clause, no result push meeting the other bound (the index rule runs first and removes the
+  positions whose value is outside the result's domain). `dune runtest --root . --force -j 16` with the patch: 7 460
+  `ok`, no FAIL, peak RSS 174 MB.
+- The free model lane with BAGUETTE_DEBUG=1: 318 of 318, every proof VERIFIED. The differential lane on the patched
+  build (`3c150e94`): 393 of 393 equal to main's reference; under `--debug`, 377 of 377 on the build before the
+  weighted walks (`c2fe90a4`). The switch is off by default and logs nothing then.
+- Five held-out instances with many element reasons (depot-placement st70_5, kidney-exchange 3_20_0.30_4, tsptw
+  n20w160.001, open-stacks problem_10_20_1, lot-sizing pigment20c) at 3 000 nodes with proof: 2 247 to 5 000 rows
+  handed a run, the derivation forced 2 to 1 819 times (a probe in a first build), every proof VERIFIED. The rows are
+  load-bearing: with the guard `idx_ge_(u+1)` left out of the handed row on purpose, veripb refuses the proofs of
+  kidney-exchange and open-stacks ("Checking error at ...", "Expected constraint is not syntactically implied by the
+  constraint at the hint", the learned row's `ia`). Raising the row's degree by one is NOT refused there, because the
+  reduction's division absorbs one unit of degree; that mutation tests nothing on these instances.
+- tdtsp inst_10_53_00 (an element over 714 positions, a result in 0..1876) was dropped from the proof check: its proof
+  under `C` WITHOUT the switch passes 36 GB within 3 000 nodes (stopped at that size and deleted). Under
+  BAGUETTE_DEBUG=1 it dies at an 8 GB address-space cap with the switch off as well, so that is the debug checks' cost.
+
+### 7. What is left
+
+1. The next candidate's rows: all_different `tight` again (at the floor with proof here, its gains repeating in every
+   draw), and cumulative's row off or explained on perfect_square 57, measured on `C'` after D-0360 and D-0361, with
+   BAGUETTE_PB_MAX_TERMS=50's give-up counted on the row-carrying analyses.
+2. Element's row (section 6's patch) on the same candidate, on its 140 held-out instances, by section 4's rule.
+3. global_cardinality's `tight` row is behind on 31 instances in both modes; rotating-workforce Example1242 carries
+   it. Not worth a campaign before that instance's loss is understood.
+4. The inventory counters (section 2) stay in the branch: `diag: alldiff-rows`, `gcc-rows` and the new
+   `cumulative-rows` and `element-rows` lines count every question PB conflict analysis asks a family.
+
+### 8. Checks of the branch
+
+The branch changes the solver by the counters of section 2 and element's `pb_row` answering `None` (commit
+`d5e581aa`): `dune runtest --root . --force -j 16` under `ulimit -v 4000000`, exit 0, 7 456 `ok` and no FAIL, peak RSS
+174 MB; the differential lane on that build (`f791c469`), 393 of 393 runs equal to main's reference.
