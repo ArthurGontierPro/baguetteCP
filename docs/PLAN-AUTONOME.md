@@ -302,6 +302,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   costs perfect_square 57; no row pays in both modes; element's row a checked patch. agent-pbengine resumed after a hung
   Bash call (40 min, foreground sleep after rm -f on a glob). agent-cumrow (D-0362) explains perfect_square 57 and
   commits element's row behind its switch. Next candidate = C' + D-0360 + D-0361 levers, then rows measured on it.
+- 2026-12-12 08:04 D-0361 merged (d89648cd, gate 223 after 222): C' loses conflicts to the cap 50, clause rows weaker
+  than the minimised 1UIP clause (65 %) and the PB row's bump set; BAGUETTE_PB_CLAUSE=loop: C'' step-1 conflicts 1.060,
+  time 1.183 (condition 1.15): no campaign. Caps 100 under loop: conflicts 0.993, price 1.22. agent-pbengine told the
+  candidate is C'' + caps 100 + its counter. Note: the default L learns a PB row beside its clause on some conflicts.
 
 ## Reserved numbers
 

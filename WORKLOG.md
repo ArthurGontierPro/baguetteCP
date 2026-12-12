@@ -1238,7 +1238,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 07 h 52)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 08 h 04)
 
 Ce qui est fait.
 
@@ -1544,6 +1544,18 @@ Ce qui reste.
   tant qu'elle n'est pas mesurée. Un nouvel agent cherche pourquoi la contrainte de cumulative coûte perfect_square 57
   (record D-0362). Je mesurerai les contraintes d'alldiff et d'element ensemble sur la prochaine variante de l'analyse
   PB, quand les deux agents sur le comptage et sur les conflits en trop auront fini.
+- Pourquoi l'analyse PB a besoin de plus de conflits sur quelques instances (record D-0361, fusionné le 2026-12-12
+  vers 8 h 03). L'agent a suivi conflit par conflit le moment où l'analyse PB et l'analyse par clauses se
+  séparent. La première cause est la limite de 50 termes. Les deux suivantes sont les contraintes de degré 1 que
+  l'analyse PB apprend à la place de la clause, dont 65 % sont plus faibles que la clause minimisée, et le choix des
+  variables créditées par l'heuristique d'activité, qui est le mécanisme trouvé sur road-cons. Le saut et la mesure de
+  qualité des clauses n'y sont pour rien. Un nouveau réglage (`BAGUETTE_PB_CLAUSE=loop`) fait d'abord le parcours de
+  l'analyse par clauses. Sa clause minimisée remplace toute contrainte qui n'est qu'une clause ou que la limite refuse,
+  et c'est elle qui crédite les variables quand l'analyse PB apprend une contrainte plus riche. Sur les 42 instances où
+  l'analyse PB perdait du temps, les conflits passent de 1,14 à 1,06 fois ceux de l'analyse par clauses, et le temps de
+  1,33 à 1,18, ce qui reste au-dessus du seuil de 1,15 fixé pour une campagne. Avec la limite relevée à 100 termes,
+  l'analyse PB fait moins de conflits que l'analyse par clauses (0,99), mais chaque conflit coûte alors 1,22 fois plus.
+  C'est précisément le coût du comptage, et l'agent qui le réduit mesurera aussi cette variante.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
