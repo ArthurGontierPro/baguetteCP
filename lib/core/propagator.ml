@@ -176,9 +176,10 @@ let rests : watch = -1
    alone ([Engine.sync_keyed]). [wc_cell] is the cell of each slot of [inst_watch_set]'s
    array, read by the tests only since D-0344.
 
-   [wc_fail store c d since] (D-0344) tells the instance that its key failed on cell [c] (an
-   ask answered yes), [d] being the domain of the cell's variable and [since] the trail
-   length at the start of the walk asking, and [wc_full ()] that it will run
+   [wc_fail store c d] (D-0344) tells the instance that its key failed on cell [c] (an
+   ask answered yes), [d] being the current domain of the cell's variable (the walk's start
+   it also took until D-0357: a counting row tags what it counts with the last trail
+   position instead, since a seed's walk may span two levels), and [wc_full ()] that it will run
    without its failures all named (a run the engine makes without an ask: the newborn rule, a
    seed of every slot), so that a run reads only the named cells when every failure since its
    last run was named. [wc_fail]'s answer is whether the instance wants the run after all
@@ -193,7 +194,7 @@ type watch_cells = {
   wc_lo : int array;
   wc_var : int array;
   wc_take : (int -> unit) -> unit;
-  wc_fail : Store.t -> int -> Domain.t -> int -> bool;
+  wc_fail : Store.t -> int -> Domain.t -> bool;
   wc_full : unit -> unit;
 }
 
