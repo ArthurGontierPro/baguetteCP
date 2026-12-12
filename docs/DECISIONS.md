@@ -52403,3 +52403,252 @@ version walked each position's literal by its own chain, a derivation the size o
 The branch changes the solver by the counters of section 2 and element's `pb_row` answering `None` (commit
 `d5e581aa`): `dune runtest --root . --force -j 16` under `ulimit -v 4000000`, exit 0, 7 456 `ok` and no FAIL, peak RSS
 174 MB; the differential lane on that build (`f791c469`), 393 of 393 runs equal to main's reference.
+
+## D-0362  [AUTONOME] D-0328 step F: why cumulative's row costs `C` perfect_square 57 (D-0359 section 5), what it changes there, and the fix: the energy rules' rungs summed lazily. Element's row (D-0359 section 6) committed behind BAGUETTE_ELEMENT_ROW, off
+
+**Status**: DONE, not merged (agent-cumrow, 2026-12-12, branch `wave204-cumrow`). Element's row is in the branch behind
+its switch, off. The loss on perfect_square 57 is ONE search trajectory, not a property of the row: the seeds do not
+perturb that instance, so D-0359's four draws were one; under twelve restart-unit perturbations the row on and off
+solve as often. What the row did cost systematically was time a conflict, and most of that was not the row's form but
+the energy rules summing their ladder rungs eagerly, in every handed row and every window they tried. Section 6 is the
+decision to make that sum lazy (byte-identical, perfect_square 57 twice as fast at 30 000 nodes, with or without the
+row, and the default search too). No default changes; BAGUETTE_CUMULATIVE_ROW stays `auto`. Results:
+`/cluster/arthur/baguette-results/cumrow/` (every run's line `rN.runs.txt`, the grids `rN.grid.txt`, the trace
+summaries `traces.txt`, the diagnostic build's patch `diag.patch`).
+
+`C` below is D-0356's six settings (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on), `C'` is `C` + BAGUETTE_PB_MAX_TERMS=50
+(D-0358). "on" is BAGUETTE_CUMULATIVE_ROW unset (`auto`: the row reaches BAGUETTE_PB_ONLY's analysis), "off" is
+BAGUETTE_CUMULATIVE_ROW=off. Every run is free search, 300 s, `--stats --max-heap-mb 8192`, its own `MemoryMax=32G`
+scope; with proof every complete answer's proof checked by veripb 3.0.2 `d5644ca4`.
+
+### 1. Element's row (task 1)
+
+D-0359 section 6's patch (`/cluster/arthur/baguette-results/richrows/element-row.patch`) applied unchanged on main
+`d7387e62`: commit `3af4a6ac` (element.ml, test_prop.ml). BAGUETTE_ELEMENT_ROW=on|off, `off` by default, logs nothing
+and hands nothing then. Checks on that commit's build: `test_d0359_element_rows` 600 scenes (1 218 pushes, 674 rows
+above a clause, 421 walked); `dune runtest --root . --force -j 16` under `ulimit -v 4000000`, exit 0, 7 460 `ok`, no
+FAIL, peak RSS 173 580 KB; `scripts/diff_lane.sh --tier all -j 16`, 393 of 393 runs equal to the reference. Not measured
+(the orchestrator measures the rows together on the next candidate).
+
+### 2. Where D-0359's loss was measured, and what "4 of 4" was
+
+D-0359 section 5 (binary `7ea76257`, campaign `rows`): perfect_square 57 complete in 0 of 4 draws with the row and 4 of
+4 without it, both modes. Run again here on the release build of `3af4a6ac` (md5 `cc2f8f4c`, fataepyc-04, 2026-12-12
+07:56, bench/tuning/rows/cumrow_job.sh, results `/scratch/arthur/cdcl/cumrow/r1/out/` on that node):
+
+| arm | mode | draws complete | conflicts (per draw) | ms a conflict |
+|---|---|---|---|---|
+| C on | without proof | 0 of 4 | 118 280 to 120 607 in 300 s | 2.49 to 2.54 |
+| C off | without proof | 4 of 4, 44 to 46 s | 32 725 in every draw | 1.35 to 1.42 |
+| C on | with proof | 0 of 4 | 36 734 to 37 394 in 300 s | 8.03 to 8.17 |
+| C off | with proof | 4 of 4, 214 to 218 s | 32 725 | 6.53 to 6.67 |
+| C' on | without proof | 4 of 4, 197 to 220 s | 90 860, then 93 763 under seeds 1, 2, 3 | 2.10 to 2.42 |
+| C' off | without proof | 4 of 4, 60 to 65 s | 44 273 in every draw | 1.37 to 1.46 |
+| C' on | with proof | 0 of 4 | 35 423 to 35 904 in 300 s | 8.36 to 8.47 |
+| C' off | with proof | 3 of 4, 287 to 289 s (seed 2 at 300.1 s, 42 900) | 44 273 | 6.47 to 6.53 |
+
+**The seed does not move this instance.** With the row off, `C` makes exactly 32 725 conflicts under the seed unset and
+under 1, 2 and 3, and `C'` 44 273. BAGUETTE_SEED only reorders candidates of equal activity AND equal domain size
+(activity.ml, D-0345), and perfect_square 57 has no such tie on that trajectory; with the row on, `C'` moves once (90 860
+unset, 93 763 for every seed). So D-0359's "4 of 4 against 0 of 4" is one trajectory of each side counted four times,
+and on a satisfiable instance whose time to a solution is heavy-tailed one trajectory says little. The trajectory was
+therefore perturbed another way: `--restarts luby:U`, U from 60 to 170 (100 is the default), which moves when the search
+restarts and nothing in propagation, learning or the proof (sections 4 and 7).
+
+### 3. What the row changes on the trajectory: the earliest divergence
+
+A DIAGNOSTIC build (never committed: a local patch of search.ml and pb_analysis.ml printing one line per CDCL conflict,
+BAGUETTE_CUMROW_TRACE=1, with BAGUETTE_PB_VS_CLAUSE=1's comparison of each stated row with the conflict's 1UIP clause;
+md5 `c8a40a14`, fataepyc-06), `C`, without proof, 300 s, row on and off (bench/tuning/rows/cumrow_trace.awk sums it):
+
+- Conflicts 1 to 31 learn the same literals on both sides. The row's side states the clause rows with the capacity
+  rows' coefficients left in (degree 12, 9, 25, ... over coefficients equal to the degree): the same clause, scaled.
+- **Conflict 32 is the first whose learned constraint differs**: the row's side states a 37-term row richer than a clause
+  (degree 8) that IMPLIES the 1UIP clause (23 literals), where the side without states a clause row equivalent to that
+  clause. Same jump level (12).
+- Conflict 225 is the first whose jump differs (17 with the row, 16 without), after five richer rows stated by the
+  row's side (31, 32, 83, 204, 224), the first two and the last stronger than the clause. Both sides learn the 1UIP clause
+  there (the analysis's row is 69 terms, over the cap), but the clauses differ because the trails do.
+
+So the divergence is not a weaker learned constraint: the first rows the cumulative reasons give are STRONGER than the
+clause, and they send the search elsewhere. Over the whole 300 s (103 122 conflicts with the row, 32 725 to the solution
+without it):
+
+| | with the row | without |
+|---|---|---|
+| conflicts whose analysis was handed a cumulative row | 101 269 (98 %) | 0 (asked 429 664 times, answered with the clause) |
+| rows richer than a clause stated | 12 827, of which 12 550 at those conflicts, mean 32.1 terms | 0 (175 derived, all over the cap) |
+| ... those 12 550 against the 1UIP clause: incomparable / row stronger / clause stronger / equal | 10 064 / 1 665 / 691 / 124 | |
+| clause rows stated, mean terms | 39 829, 32.4 terms | 18 219, 32.8 terms |
+| ... weaker than the 1UIP clause (clause stronger or incomparable) | 26 109 (66 %) | 12 036 (66 %) |
+| conflicts learning the 1UIP clause because the row passed BAGUETTE_PB_PROPAGATE_MAX=50 | 47 655 (46 %), those rows 77 terms on average | 13 584 (42 %), 72 terms |
+| 1UIP clauses, mean literals | 13.8 | 13.0 |
+| levels a jump skipped, per conflict | 0.19 | 0.23 |
+| stated rows: row's jump lower / same / higher than the clause's | 425 / 51 663 / 547 | 2 / 18 018 / 199 |
+| activity bumps per conflict | 12.6 | 12.3 |
+
+Under `C'` (row on, 90 860 conflicts to the solution) the analysis gives up as too long on 45 534 conflicts (50 %);
+9 016 richer rows are stated, 6 859 incomparable with the clause, 1 704 stronger. Without the row, 21 051 give-ups over
+44 273 conflicts.
+
+What each named cause comes to on this instance:
+
+- **a weaker learned constraint than the clause path**: no for the divergence (the first rows are stronger); over the run
+  80 % of the richer rows are incomparable with the clause, and the clause rows are weaker than the 1UIP clause in two
+  cases of three on BOTH sides (an analysis property, not the row's: section 8);
+- **a longer row the cap then refuses**: yes as a price, 46 % of the conflicts pay an analysis whose row passes 50 terms
+  and then learn the clause, against 42 % without the row; as a search effect, no (the clause learned is the 1UIP clause);
+- **a worse jump**: no, 0.19 against 0.23 levels per conflict and the stated rows' jump equal to the clause's in 98 %;
+- **the activity bumps**: the same number per conflict (12.6, 12.3); which variables are bumped differs, since a stated
+  row bumps its own terms. Left to agent-pbsearch (D-0361), which studies the bumps.
+
+And what makes the trajectory long is not visible in any single conflict: section 4 shows it is the trajectory itself.
+
+### 4. The row under restart perturbations, before the fix
+
+Six restart units (80 to 130), `C` and `C'`, without proof, on the build of section 3 with two more diagnostic variants
+(`rich`: a richer row whose analysis read a cumulative row is not stated and the 1UIP clause is learned instead;
+`stronger`: any such row gives way to the 1UIP clause unless it implies it). md5 `b538eb8e`, fataepyc-04, bench/tuning/
+rows/cumrow_grid.py and cumrow_grid_table.py, `/scratch/arthur/cdcl/cumrow/r2/out/`. Complete runs out of six, mean
+wall time (300 s for a run without answer):
+
+| instance | C on | C off | C rich | C stronger | C' on | C' off | C' rich | C' stronger |
+|---|---|---|---|---|---|---|---|---|
+| perfect_square 57 | 5, 90.5 s | 6, 36.0 s | 6, 60.9 s | 6, 78.4 s | 6, 96.9 s | 6, 56.8 s | 6, 29.9 s | 6, 55.2 s |
+| perfect_square 195 | 5, 119.6 s | 4, 202.3 s | 6, 195.2 s | 4, 155.4 s | 4, 147.6 s | 5, 124.7 s | 2, 246.5 s | 5, 137.8 s |
+| rcpsp 12 (conflicts to the optimum) | 6, 2 205 | 6, 1 280 | 6, 1 212 | 6, 2 790 | 6, 1 390 | 6, 1 217 | 6, 1 224 | 6, 2 790 |
+
+The one run of `C` with the row on that fails on perfect_square 57 is the default unit, 100: the trajectory of section 2.
+At the other five units the row on solves in 16 to 93 s. On perfect_square 195 it is the side WITHOUT the row that fails
+twice. Within one arm the time to a solution ranges from 5 s to 300 s. No variant is ahead on both perfect squares:
+`rich` and `stronger` (the remedies on the analysis side) are not either, so no change of what the analysis states is
+supported by these runs. rcpsp 12 (complete in every run, the optimum proved) needs more conflicts with the row under
+`C` (2 205 against 1 280 on average); with `rich` it is back at 1 212, and at the default unit exactly at the
+row-off trajectory (570 conflicts): the only search-relevant effect of the row there is its richer rows, 181 of 976
+stated rows (95 incomparable with the clause, 60 stronger). Two more variants of the diagnostic build's cumulative.ml
+(`tt`: only the time-table's pushes and overloads hand their row; `energy`: only the energy rules', md5 `12da5500`,
+`/scratch/arthur/cdcl/cumrow/r3/out/`) are within the same noise (perfect_square 57 `C`: tt 6 of 6, 74.5 s; energy 6 of
+6, 50.0 s).
+
+What IS systematic is the time a conflict: on perfect_square 57 2.45 ms with the row against 1.6 ms without (these
+grids), 2.50 against 1.38 at the default unit (section 2).
+
+### 5. Where that time went: the energy rules' rung sums
+
+The BAGUETTE_DIAG phases of the analysis (diagnostic build, perfect_square 57, `C`, 300 s): fetching rows
+(`conflict_row` + `reason_row`, which time only the family's `pb_row`) took 23.9 + 26.6 s with the row, 0.08 + 1.73 s
+without; 13.1 cumulative rows handed per conflict, 21 microseconds each for a reason row and 249 for a conflict's row
+(an energy overload's). `perf record` of the release build, `C` on, 60 s: 14.2 % `compare_val`, 10.8 % `caml_hash`,
+4.8 % `caml_compare`, 13 % `Hashtbl` find/replace; with the row off still 10.0 %, 7.9 %, 3.3 %, 9 %. Their source is
+`Cumulative_energy.resolve`: every task's leftover is turned into rung citations by summing each ladder chain rung by
+rung into a polymorphic `Hashtbl`, then sorting the pairs with polymorphic `compare`, O(duration x width) per task.
+`resolve` runs for every task of every handed energy row (each ask of the analysis: `pb_row` is a closure, rebuilt per
+ask) and twice per task for every window the energy rules try (`base`), and the rungs are read only by a derivation
+(`summands`) and a handed row's premises, both forced only when a proof line or a learned row needs them. Without proof
+they are almost never needed.
+
+### 6. [AUTONOME] decision: the rungs lazy (2026-12-12, before the code commit)
+
+- **Context.** The row's systematic price on perfect_square 57 is time a conflict, and section 5 locates most of it in a
+  computation whose result is discarded unless a derivation is written. The task allows a fix in the row's form behind
+  the switch's values; this is not the form, it is the construction, and it is shared with the propagation.
+- **Options.** (a) Nothing: the row keeps costing 1.1 ms a conflict on perfect_square 57. (b) A lazy copy of `resolve`
+  for `pb_row` only: the row gets cheap, the propagation keeps the eager sum, two versions of one rule. (c) `resolve`
+  records each chain as (a, b, m) and the plan's `rungs` becomes a `Lazy.t` that sums them when forced: one rule, every
+  caller cheap, same rungs in the same order (the sum is commutative and the result sorted). (d) Memoise `pb_row` per
+  trail entry: helps repeated asks only, not the windows.
+- **Choice: (c).** It is byte-identical (same rows, same derivations, same proof), keeps one shared rule (the user's
+  "keep clarity": a lazy field whose invariant is stated where the record is), and removes the cost wherever it is
+  paid. Its reach beyond "the row only" is the energy rules' own `base`, which is the same function. Cost in clarity:
+  one `Lazy.force` at each of the two readers.
+- **Revert.** The commit `D-0328 step F (D-0362): the energy rules' rungs summed lazily` on `wave204-cumrow` alone.
+
+Before and after, same inputs, both binaries at once on fataepyc-06 (`/scratch/arthur/cumrow/ab1/`; `cc2f8f4c` the
+build of `3af4a6ac`, `a9f7c4bc` the same plus the lazy rungs), stdout and every `--stats` counter identical:
+
+| case | nodes | before | after |
+|---|---|---|---|
+| perfect_square 57, `C` on, no proof | 30 000 | 59.74 s | 27.73 s |
+| perfect_square 57, `C` off, no proof | 30 000 | 32.73 s | 20.58 s |
+| perfect_square 57, default, no proof | 30 000 | 38.25 s | 18.66 s |
+| rcpsp 14, default, no proof | 10 000 | 15.83 s | 14.18 s |
+| rcpsp 14, `C` on, no proof | 10 000 | 20.53 s | 19.41 s |
+| perfect_square 57, `C` on, proof | 5 000 | 29.57 s | 28.76 s, `.opb` and `.pbp` md5 identical |
+| cyclic-rcpsp hard_2, `C` on, proof | complete | 47.37 s | 43.89 s, `.opb` and `.pbp` md5 identical, VERIFIED 8013 |
+
+With proof the gain is small: every inference's derivation is written, which forces its rungs. Without proof the row's
+extra time a conflict on perfect_square 57 goes from 1.0 ms (2.35 against 1.35) to 0.24 ms (1.09 against 0.85), and the
+default search on that instance is twice as fast.
+
+### 7. After the fix: twelve restart units, both modes
+
+Units 60 to 170, `C` and `C'`, on and off, perfect_square 57 in both modes, perfect_square 195 and rcpsp 12 without
+proof; release build of the lazy rungs (md5 `a9f7c4bc`), fataepyc-04, `/scratch/arthur/cdcl/cumrow/r4/out/`. Complete
+runs out of twelve, mean wall time:
+
+| instance, mode | C on | C off | C' on | C' off |
+|---|---|---|---|---|
+| perfect_square 57, without proof | 12, 51.9 s | 12, 52.8 s | 12, 33.9 s | 12, 32.9 s |
+| perfect_square 57, with proof | 9, 189.5 s | 8, 191.6 s | 9, 154.0 s | 10, 162.7 s |
+| perfect_square 195, without proof | 12, 48.9 s | 12, 64.0 s | 12, 56.8 s | 12, 47.2 s |
+| rcpsp 12, conflicts to the optimum (all complete) | 2 062 | 2 013 | 1 807 | 2 393 |
+
+The 36 complete runs with proof are all VERIFIED; no proof was rejected. Over the two perfect squares without proof the
+row on completes 48 of 48 runs and the row off 48 of 48; with proof (perfect_square 57) 18 of 24 each. The default unit
+is still `C`'s longest trajectory with the row (181 544 conflicts), which now ends at 279 s without proof and still not
+within 300 s with it. Time a conflict on perfect_square 57 without proof (mean wall over mean conflicts): `C` 1.31 ms
+with the row against 1.23 without, `C'` 1.20 against 1.07; before the fix (section 4) 2.45 against 1.6.
+
+### 8. The other cumulative instances, and what belongs to other holders
+
+Checked on D-0359 section 2's held-out list (bench/tuning/rows/, `ids/cumulative.ids` in the richrows results):
+perfect_square 195 (the same model, 121 688 questions in the inventory), rcpsp 12 (complete in a second, the optimum
+proved), rcpsp 14 (no run proves its optimum in 300 s). perfect_square 195: in D-0359's campaign the side without
+the row was faster (87 s against 249 s at the default unit, `C`, without proof, one trajectory each); over twelve units
+after the fix the row on is ahead under `C` (12 of 12 both, 48.9 s against 64.0 s) and behind under `C'` (56.8 against
+47.2). rcpsp 12: at the default unit the row costs conflicts (1 471 against 570, in every draw since the seed does not
+move it either); over twelve units the means are 2 062 against 2 013 (`C`) and 1 807 against 2 393 (`C'`). rcpsp 14: no
+run proves the optimum; after 300 s the best objective is 131 or 132 with the row and 131 to 134 without (section 4's
+grid, six units). The pattern is perfect_square 57's: a difference at the default unit that does not survive the
+perturbation.
+
+Two findings for the analysis's holder, written as a cross-session request to agent-pbsearch (D-0361):
+
+1. Under `C`, the clause rows the single analysis states (BAGUETTE_PB_CLAUSE=rowclause) are weaker than the conflict's
+   1UIP clause in two cases of three, with or without cumulative's row (perfect_square 57 without the row: 11 110 of
+   18 219 clause-stronger, 926 incomparable), and 2.5 times longer (32.8 terms against 13.0 literals): they keep literals
+   false at level 0 and literals of one variable that the 1UIP clause, minimised, does not. The dumps (BAGUETTE_PB_VS_
+   CLAUSE=dump:N) show both, for example `4 ~X_30_ge_24` beside the clause's `~X_30_ge_21` and `X_29_ge_38` false at
+   level 0. That is the analysis, not a reason's form, and perfect_square is on D-0361's list.
+2. The seed does not perturb perfect_square 57 (section 2): a campaign that counts its draws as four measures one. The
+   restart unit does.
+
+And for the next candidate (the orchestrator): keep BAGUETTE_CUMULATIVE_ROW=`auto` (the row on under
+`C'`), on a build with the lazy rungs. After the fix the row neither loses nor wins an answer on these instances over
+twelve restart units (48 of 48 against 48 of 48 without proof, 18 of 24 against 18 of 24 with), its time a conflict on
+perfect_square 57 is within 6 to 12 % of the side without, and it is the richer explanation step F is for. D-0359's
+converse (the row off completes one instance more) rested on perfect_square 57's single trajectory and is not supported
+by these runs; "BAGUETTE_CUMULATIVE_ROW=off belongs in a next candidate's set" (D-0359 section 5) is withdrawn. When the
+next campaign seeds its draws, it should check per instance that the seeds move the trajectory (a complete run's
+conflict count differs between seeds); where they do not, the draws are one.
+
+### 9. Checks of the branch
+
+On the branch with the lazy rungs and `test_d0362_lazy_rungs` (3 000 random leftovers and sides: with the lazy rungs,
+the axioms and the guards every task's leftover closes at every value; a mutation that drops the last rung of each chain
+makes it FAIL while every D-0322 energy test stays green):
+
+- `dune runtest --root . --force -j 16` under `ulimit -v 4000000`: exit 0, 7 463 `ok`, no FAIL, peak RSS 173 572 KB.
+- `scripts/diff_lane.sh --tier all -j 16` (dev build md5 `2dae4830`): 393 of 393 runs equal to the reference, proof
+  hashes included, so the change is byte-identical there. The `--debug` pass was running when this section was written; its verdict follows in the release commit.
+- The free model lane under `C'` with BAGUETTE_DEBUG=1 (`scripts/free_model_tests.sh`, row `auto`): 318 passed, 0
+  failed, every proof verified.
+- Section 6's seven before/after pairs: stdout and counters identical, the two proofs compared byte-identical, the
+  cyclic-rcpsp hard_2 proof VERIFIED; section 7's 36 complete proofs VERIFIED.
+
+The scripts are bench/tuning/rows/cumrow_job.sh, cumrow_launch.sh (detached runs, one PID file per run),
+cumrow_jobs.py (section 2), cumrow_grid.py (sections 4 and 7, `--round 2`, `--round 3`), cumrow_table.py and
+cumrow_grid_table.py (the tables), cumrow_trace.awk (section 3, over the diagnostic build's lines). The diagnostic
+build's patch (search.ml, pb_analysis.ml, cumulative.ml's `tt` and `energy`) is not in the branch:
+`/cluster/arthur/baguette-results/cumrow/diag.patch`.
