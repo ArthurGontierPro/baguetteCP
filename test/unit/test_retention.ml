@@ -1106,6 +1106,11 @@ let d0226_instance ~id ~calls (w : int array Weak.t) : Baguette_core.Propagator.
     inst_attach = P.attach_never;
   }
 
+(* The runs the scene's one [propagate] makes of the instance: the seed's, and under
+   BAGUETTE_DEBUG the I-P2 re-run of every instance at the fixpoint ([Engine.check_fixpoint],
+   D-0373), which the instance cannot tell from a run. A removed instance gets neither. *)
+let d0226_first_runs = if Baguette_core.Debug.enabled then 2 else 1
+
 let test_d0226_eviction_leaves_the_engine () =
   let module Engine = Baguette_core.Engine in
   let scene policy prefix =
@@ -1129,7 +1134,7 @@ let test_d0226_eviction_leaves_the_engine () =
   let store, engine, pg, db, _, id, calls, w =
     scene Retention.keep_all "baguette_d0226k"
   in
-  check "D-0226 keep_all: the instance ran" (!calls = 1);
+  check "D-0226 keep_all: the instance ran" (!calls = d0226_first_runs);
   ignore (Retention.reduce db pg.pg_ctx);
   ignore (Engine.propagate engine store);
   Gc.full_major ();
@@ -1140,7 +1145,8 @@ let test_d0226_eviction_leaves_the_engine () =
   let store, engine, pg, db, cid, id, calls, w =
     scene (Retention.fifo ~cap:0) "baguette_d0226f"
   in
-  check "D-0226 fifo:0: the instance ran once before the reduction" (!calls = 1);
+  check "D-0226 fifo:0: the instance ran once before the reduction"
+    (!calls = d0226_first_runs);
   check "D-0226 fifo:0: the reduction evicts it" (Retention.reduce db pg.pg_ctx = [ cid ]);
   check "D-0226 fifo:0: ...and the engine no longer holds it" (Engine.removed engine id);
   Store.new_level store;
@@ -1152,7 +1158,7 @@ let test_d0226_eviction_leaves_the_engine () =
   Store.backtrack store;
   ignore (Engine.propagate engine store);
   check "D-0226 fifo:0: a removed instance is never run again, woken or seeded"
-    (!calls = 1);
+    (!calls = d0226_first_runs);
   Gc.full_major ();
   check "D-0226 fifo:0: the propagator's payload is reclaimed by the GC"
     (not (Weak.check w 0));

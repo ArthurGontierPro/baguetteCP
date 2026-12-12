@@ -1997,7 +1997,8 @@ let since_wanted =
    requirement's bound only, and its amount, the sum and the largest are stored ([ap], [an],
    [wsum], [wmx]), where each kept requirement cost a binary search: a kept requirement's
    threshold does not move, so its amount is the search's, and the choice, hence the search,
-   is the same. Reading only the groups the advisor answered yes since the choice was tried
+   is the same (on a run that repeats a threshold too, since D-0373: [pos_end]). Reading
+   only the groups the advisor answered yes since the choice was tried
    and is NOT sound here: the engine runs a learned row born after the fixpoint its call
    seeds from without asking it ([Engine.seed_dirty]: a row learned before a backjump is
    re-seeded after the backjump), so a requirement can fail with no ask; BAGUETTE_DEBUG's
@@ -2368,22 +2369,38 @@ let slot_free s =
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
    [need] (which the run's non-false part [a, q) or [q, b) reaches): positive, the end [e]
-   of [a, e); negative, the start [e] of [e, b). *)
-let pos_end (c : int array) a q need =
+   of [a, e); negative, the start [e] of [e, b).
+   The end falls between two thresholds (D-0373). The requirement it makes is keyed by the
+   threshold at the cut ([kp] the last one kept, [kn] the first), and that key keeps every
+   term AT its threshold non-false, so a cut inside a run of one repeated threshold moves
+   to the run's far side, and the amount stored with the key ([ap], [an], D-0338) is the
+   amount the key watches, the one [check_amounts] recomputes by a binary search on the
+   threshold. Only a row naming a literal twice repeats a threshold: [Learned.make] merges
+   repeats, so on the solver's rows the test below is one comparison that fails and the
+   cut is the binary search's. The random rows of test/unit/test_pb.ml repeat literals;
+   before D-0373 the cut stopped inside the repeat and stored a part, a lower bound of the
+   amount watched (sound, the condition only harder to reach), which the check refused. *)
+let pos_end t w a q need =
+  let c = w.wcum in
   let lo = ref (a + 1) and hi = ref q in
   while !lo < !hi do
     let m = (!lo + !hi) lsr 1 in
     if c.(m) - c.(a) >= need then hi := m else lo := m + 1
   done;
-  !lo
+  let e = !lo in
+  let k = t.kv.(w.wterm.(e - 1)) in
+  if e < q && t.kv.(w.wterm.(e)) = k then first_above t w e q k else e
 
-let neg_start (c : int array) q b need =
+let neg_start t w q b need =
+  let c = w.wcum in
   let lo = ref q and hi = ref (b - 1) in
   while !lo < !hi do
     let m = (!lo + !hi + 1) lsr 1 in
     if c.(b) - c.(m) >= need then lo := m else hi := m - 1
   done;
-  !lo
+  let e = !lo in
+  let k = t.kv.(w.wterm.(e)) in
+  if e > q && t.kv.(w.wterm.(e - 1)) = k then first_above t w q e (k - 1) else e
 
 (* The variables a choice gave a requirement, collected by [choose] in [wbuf] (module
    scratch, written before it is read by every choice), and their slots: a variable's
@@ -2851,7 +2868,7 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
          if a > 0 then
            let need = degree - (!sum - !mx) in
            if need <= a && need <= !mx then (
-             let e = pos_end c p0 q need in
+             let e = pos_end t w p0 q need in
              s.kp.(jj) <- kv.(wt.(e - 1));
              s.ap.(jj) <- c.(e) - c.(p0);
              take s.ap.(jj))
@@ -2865,7 +2882,7 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
          if a > 0 then
            let need = degree - (!sum - !mx) in
            if need <= a && need <= !mx then (
-             let e = neg_start c q p2 need in
+             let e = neg_start t w q p2 need in
              s.kn.(jj) <- kv.(wt.(e));
              s.an.(jj) <- c.(p2) - c.(e);
              take s.an.(jj))
