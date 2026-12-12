@@ -50900,7 +50900,7 @@ about 13 GB. One run of section 2 was stopped by hand: `Pk` on whirlpool d12 wit
 
 ## D-0355  [AUTONOME] M19-config-T24 continued: the single PB analysis's price on reason rows with a bits term (the list path), profiled at two budgets, then carried onto the integer loop
 
-**Status**: DONE (agent-pbbits, `wave197-pbbits`, 2026-12-12). Two byte-identical changes on the single PB analysis's path (sections 3 and 4): `Q`'s price a conflict on the sample 1.095 / 1.177 / 1.190 -> 1.011 / 1.064 / 1.063 of `L`'s without proof at b1 / b3 / b6, and its growth along a run mostly gone (kidney 30.5 -> 10.1 M a conflict at b6). The campaign condition fails with proof (best arm 1.018, not at most 1.00), so no campaign and no default changed (section 7).
+**Status**: DONE (agent-pbbits, `wave197-pbbits`, 2026-12-12). Two byte-identical changes on the single PB analysis's path (sections 3 and 4): `Q`'s price a conflict on the sample 1.095 / 1.177 / 1.190 -> 1.011 / 1.064 / 1.063 of `L`'s without proof at b1 / b3 / b6, and its growth along a run mostly gone (kidney 30.5 -> 10.1 M a conflict at b6). The campaign condition fails with proof (best arm `Q` + `h` 1.048 without proof and 1.001 with, not at most 1.00), so no campaign and no default changed (section 7).
 
 agent-pbbits, 2026-12-12, branch `wave197-pbbits` (from main `2bf8c15b`). The question left by D-0353 section 9 item 1
 and D-0350 section 3. Under `Q` (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
@@ -51097,25 +51097,29 @@ With proof, every proof checked by veripb 3.0.2 (`d5644ca4`, timeout 3 600 s, pb
 |---|---|---|---|
 | `Q` before (D-0353, `h0`) | 0.996 | 1.061 | 1.063 |
 | `Q` after the bits arm (`k1`) | 0.968 | 1.021 | (running) |
-| `Q` after both (`k2`) | 0.963 | 1.025 | **1.025** |
-| `Q` + `h` (`k2`) | 0.978 | 1.044 | **1.018** |
-| `P` after both (`k2`) | 1.061 | 1.178 | 1.211 |
-| `P` + `h` (`k2`) | 1.049 | 1.117 | 1.142 |
+| `Q` after both (`k2`) | 0.963 | 1.015 | **1.008** |
+| `Q` + `h` (`k2`) | 0.978 | 1.030 | **1.001** (1.00118) |
+| `P` after both (`k2`) | 1.061 | 1.191 | 1.202 |
+| `P` + `h` (`k2`) | 1.049 | 1.132 | 1.135 |
 
-Instances in each mean: 38 to 40 at b1 and b3, 39 at b6 (whirlpool d12's `L` with proof, a 25 GB proof, was still
-running when this was written; its ratio cannot move the b6 means below 1.00: that would need it at 0.50, and it is 0.90
-without proof). `k1`'s `Q` at b6 with proof was still running too. The named instances with proof at b6, `Q` before
-(`h0`, D-0353) -> after (`k2`), `L` in brackets: kidney 3_20_0.40_3 51.6 -> 30.8 (27.7), lot-sizing 47.7 -> 28.6
+Instances in each mean: 38 or 39 at b1, 39 or 40 at b3, 40 at b6. One instance weighs on the with-proof means: whirlpool
+d12 at b6 costs `L` 1 269 M instructions a conflict with proof (its proof is about 25 GB) and `Q` 663, a ratio of 0.52
+that alone lowers the 40-instance mean by 1.6 % (without proof 197 and 162, 0.82). Before it finished, the b6 means
+over the other 39 were 1.025 and 1.018. The named instances with proof at b6, `Q` before
+(`h0`, D-0353) -> after (`k2`), `L` in brackets, M instructions a conflict: kidney 3_20_0.40_3 51.6 -> 30.8 (27.7), lot-sizing 47.7 -> 28.6
 (30.2), hrc 94.2 -> 93.5 (86.3), costas 16 32.6 -> 32.3 (34.8), the qr72 bags 8.6 -> 8.7 and 8.8 -> 8.9 (5.2, 5.1),
 on-call 8.1 -> 8.3 (5.5), tc-graph-color 19.8 -> 19.5 (16.4). The checker: every proof of these runs that finished is
-VERIFIED (566 for `k2` and 428 for `k1` at this writing: bounds, no conclusion at the node limit, satisfiable,
-unsatisfiable), none rejected.
+VERIFIED (bounds, no conclusion at the node limit, satisfiable, unsatisfiable), none rejected; the counts are in
+section 9.
 
 **The condition** (the orchestrator's, written in the task before any of these runs): a seeded campaign follows only if
 the best arm's price a conflict on the sample at b6 is at most 1.05 times `L`'s without proof AND at most 1.00 with
-proof, or falls by at least 15 % against `Q`'s 1.187 / 1.063. The best arm is `Q` + `h` on `k2`: 1.048 without proof
-(the first clause holds, by 0.002) and 1.018 with proof (the second fails); 15 % below 1.187 and 1.063 would be 1.009
-and 0.904, and it is 11.7 % and 4.2 % below. **The condition fails, so no campaign runs and no rule is written. No default changes**: both changes are
+proof, or falls by at least 15 % against `Q`'s 1.187 / 1.063. The best arm is `Q` + `h` on `k2` in both modes: 1.04774
+without proof (the first clause holds, by 0.002) and 1.00118 with proof (the second fails, by 0.001); 15 % below 1.187
+and 1.063 would be 1.009 and 0.904, and it is 11.7 % and 5.8 % below. **The condition fails, so no campaign runs and no
+rule is written.** Both margins are smaller than what one instance moves (whirlpool above), so the verdict is not
+robust in either direction, and the condition is the one that was written; the orchestrator can relax it, not this
+record. **No default changes**: both changes are
 byte-identical and live only on the single PB analysis's path (BAGUETTE_PB_ONLY), which is not the default; the
 differential lane needs no re-record and no Challenge series is owed.
 
