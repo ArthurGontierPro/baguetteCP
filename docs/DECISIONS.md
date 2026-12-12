@@ -53984,3 +53984,274 @@ time of writing (black-hole 16, ptv pax period 20 5a, as in D-0363), none reject
    byte-identical in reach and worth a record of its own.
 3. **The deferred claims help `L` as much as `C'`** (6.8 % of `L`'s instructions with proof on qr72 def), so they move
    `L`'s default with proof too, at no change to any byte.
+
+## D-0368  [AUTONOME] D-0328 step F under `C'`: the reasons richer than clauses (all_different's `tight` row, cumulative's row off against `auto`, element's row) measured on `C'` instead of `C`, family by family, four seeded draws a side, both modes, on the held-out instances that hold each family. D-0359 section 4's rule with `C'` for `C`, written before the runs
+
+**Status**: DONE, not merged (agent-rows2, branch `wave209-rows2` from main `26a19cd2`, 2026-12-12). Sections 1 to 4
+were written and pushed (`70c7be42`) before the first run of the campaign `rows2`. Campaign `rows2`, 3 920 of 3 920 runs
+on binary `444c5f0d`, 455 proofs VERIFIED, none rejected. **By the rule no family's row pays under `C'`**: all_different's
+`tight` row is +0.50 in both modes against floors of 0.71 and 2.50, and with proof its time where both finish lies
+entirely above 1; cumulative's row neither pays nor costs (the loss D-0359 found on perfect_square 57 is gone);
+element's row is +1.00 and +0.25 against floors of 1.50 and fails (d), because it exhausts the 8 GB heap budget on two
+instances in every draw (section 7). The cap of 50 gives up two analyses in three before any row matters, and the rows
+add little to that (section 6). Nothing changed in the solver's behaviour, and the recommendation for D-0367 is `C'`
+alone (section 8).
+
+`C'` is BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50
+BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50 (D-0358, D-0365), that is D-0356's `C` with the
+cap of 50 terms on the analysis's row. **In this campaign's files the arms `C CS1 CS2 CS3` are the `C'` side**, because
+the scripts import D-0359's (rows_jobs.py, rows_rule.py) with their letters and only the side's settings replaced.
+
+### 1. Why, and what the answer is for
+
+D-0365 found `C'` ahead of the default `L` on the 400 held-out instances in both modes, and refused only by qr72 def
+with proof. The orchestrator's next seeded campaign (D-0367, `C'` against `L`) may carry a second candidate, `C'` plus
+the rows richer than clauses, and this record says which rows, if any. D-0359 measured the same rows under `C`. There
+all_different's `tight` row passed without proof and sat exactly at the floor with proof, cumulative's row cost one
+instance (perfect_square 57) and global_cardinality's lost in both modes. Those verdicts were taken under `C`, so they
+are hypotheses for `C'` (CLAUDE.md, "A number holds in the context it was measured in"). Two things differ. D-0362 made
+cumulative's energy rules sum their rungs lazily and found that perfect_square 57's loss was one search trajectory
+that the seeds do not move. And `C'`'s cap of 50 terms makes the analysis give up once its working row passes 50
+terms, while a Hall row or an element row over a wide window starts above that (D-0359 section 5's last paragraph), so
+`C'` may cost the rows more than `C` did.
+
+gcc's row is not measured again (it lost under `C` in both modes, D-0359 section 5, and the orchestrator's brief
+leaves it out).
+
+### 2. Element's row, and the campaign `rows2`
+
+**Element's row is already on main.** D-0362 section 1 applied D-0359 section 6's patch unchanged as commit `3af4a6ac`
+(BAGUETTE_ELEMENT_ROW=on|off, `off` by default, handing nothing and logging nothing then). The patch's element.ml part
+applies in reverse on `26a19cd2` (`git apply --check -R --include=lib/core/prop/element.ml`), so element.ml holds it
+byte for byte, and test_prop.ml holds `test_d0359_element_rows` (its later lines are D-0362's own tests, which is why
+the whole patch no longer reverses). There is nothing to port. The identity of the switch off and the soundness with it
+on are checked again here on this branch's build (section 4's checks, reported in section 5).
+
+- **Binary** `main`, the release build (`dune build --root . -j 16 --profile release --build-dir _build_release
+  bin/main.exe`) of `26a19cd2`, md5 `444c5f0d` (`444c5f0d8a16a272951bbad930134c4e`). It is byte for byte D-0365's binary,
+  because `git diff b90dd4ed 26a19cd2 -- lib bin mznlib dune dune-project` is empty. Every arm runs on it, fresh in this
+  campaign: pbcamp2's `C'` runs (its `K` side) are not reused, because they ran on three nodes under another load and
+  in another order, and the rule compares runs of one campaign. They are read beside as a check of the `C'` side.
+- **Arms**, each with `C'`'s seven settings and BAGUETTE_SEED unset, 1, 2, 3 (four draws a side). The `C'` side `C CS1
+  CS2 CS3` on the 212 instances that hold at least one of the three families; `A AS1 AS2 AS3` (+ BAGUETTE_ALLDIFF_ROW=tight)
+  on all_different's 96 (95 held-out and costas 14); `K KS1 KS2 KS3` (+ BAGUETTE_CUMULATIVE_ROW=off) on cumulative's 42;
+  `E ES1 ES2 ES3` (+ BAGUETTE_ELEMENT_ROW=on) on element's 140. Both modes. 3 920 runs. The instance lists are D-0359's
+  inventory (`/cluster/arthur/baguette-results/richrows/ids/`), copied to `/cluster/arthur/baguette-results/rows2/ids/`.
+  None of the 22 codes instances calls any of the three families (D-0359 section 2), so no codes instance is run and
+  none can be lost.
+- **Nodes** fataepyc-04 and fataepyc-07, the 212 instances in md5 order of the id dealt one to each in turn (every run
+  of an instance on one node), at most 80 jobs of this campaign at once on each (MAXP 80), NODECAP 92 (arthur's `main`
+  and `veripb` processes on the node, every session's, so agent-qrspeed's runs there count against it), cores 0 to 95,
+  OTHERCPU 400 on 07 (the scheduler waits while another experiment uses four cores or more there) and 0 on 04.
+- **Machinery** D-0359's: bench/tuning/rows/rows2_campjobs.sh (rows2_jobs.py, which runs rows_jobs.py with `C'` in place
+  of `C`: each instance's runs adjacent, the arm order rotated by one per instance, the mode order alternating),
+  bench/tuning/cdcl/pbcost4_launch.sh unchanged (seed_start.sh, seed_job.sh, nogoods_job.sh, dflt2_sched.sh), directory
+  `/scratch/arthur/cdcl/rows2/camp` on each node, the instances rsynced from `/scratch/arthur/cdcl/pbclause/camp` and
+  md5-checked on arrival. 300 s, `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope; with proof,
+  every complete answer's proof checked by veripb 3.0.2 `d5644ca4` within 3 600 s (64G scope) and deleted once judged, a
+  rejected one kept and the scheduler stopped by ALARM.
+- **Results** to `/cluster/arthur/baguette-results/rows2/camp/` by bench/tuning/rows/rows2_analyse.sh.
+- **The cap's interaction, measured beside** (bench/tuning/rows/rows2_inventory.sh, rows2_cap_table.py). No counter
+  says that an analysis was given up BECAUSE of a family's row, and none is added (the brief says to add none). What
+  exists under BAGUETTE_DIAG=1 is the family's rows handed (`diag: alldiff-rows ... pushes= conflicts=`, `diag:
+  cumulative-rows ... handed=`, `diag: element-rows ... handed=`), the derived rows offered and used (`diag:
+  pb-derived`), and the analyses given up by the cap (`diag: pb ... fallbacks=too_long:N`). So one run per instance and
+  arm, seed unset, 60 s without proof, `C'` + the family's switch against `C'`, on the family's instances, and the rate
+  of `too_long` per analysis on each side. The row's give-ups are read as the difference. That is a difference between
+  two trajectories, not an attribution, and section 5 says so. Run on fataepyc-06, 16 at once, each in its own scope.
+
+### 3. The rule, written before the runs
+
+D-0359 section 4's rule word for word with `C'` for `C`. Two adaptations of the family list, which change no item. gcc
+is gone, and element is a family measured in this campaign (D-0359 section 4 built and measured it only if a family's
+row paid). Element's sides are those rows_rule.py already defines for it (R = `E` side, N = the `C'` side).
+
+Per family, the ROW side R and the side without the row N: alldiff R = `A` side, N = `C'` side; cumulative R = `C'`
+side (its row is on under `C'`), N = `K` side; element R = `E` side, N = `C'` side. The statistics are D-0347's on
+means, computed by bench/tuning/cdcl/pbcost4_rule.py's `cross` (imported, never copied) over the family's held-out
+instances I (costas 14 read beside): net_bar (mean completions of R minus mean of N, VERIFIED with proof), share_bar
+(better incumbents over the 16 cross pairs), time_bar where both finish with its 95 % bootstrap interval over
+instances, stops_bar.
+
+**The floor [AUTONOME], from the `C'` side's four draws on I.** D-0345's definition applied to the family's own
+instances, from this campaign's four `C'` draws (`C'` is the configuration whose trajectory noise is in question in all
+three comparisons): nb_T = max(max_k |net(C'Sk vs C')|, 1), m_T = max_k |share(C'Sk vs C') - 0.5| + 0.05, sf_T = max_k
+|stops(C'Sk) - stops(C')|, k = 1, 2, 3, single draws; then D-0347's formula on means: nb_M = max(nb_T / 2, the splits'
+scaled |net|), m_M = max((m_T - 0.05) / 2, the splits' scaled |share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), the
+splits being {C', C'Sk} against the other two, scaled by 1/sqrt(2). The other options were the 400's floor unchanged
+(too lax on a subset) or the splits alone (three correlated splits are a small sample), as in D-0359.
+
+R PASSES in a mode iff
+
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of either side is rejected (a rejection is a bug, reported, and decides nothing until fixed).
+
+**The family's row PAYS iff R passes in both modes.** No codes instance can be lost (section 2). For cumulative the
+converse is read with the same items (N against R): if N passes in both modes, the row COSTS under `C'`.
+
+**What follows.** A family whose row pays is a candidate for a `C'` + rows candidate (its switch at `tight` for
+alldiff, `on` for element, or cumulative's left at `auto`); one whose row costs is a candidate to leave out of it.
+Nothing becomes a default in this record: the default is `L`, a row acts under BAGUETTE_PB_ONLY only, and the
+orchestrator composes D-0367's candidates from these verdicts.
+
+**Reported beside, deciding nothing**: costas 14 (alldiff), every arm against `C'` as a single draw, the instances
+whose completions differ between the sides with their class, the instances whose four draws follow one trajectory
+(D-0362 and D-0365 found that BAGUETTE_SEED does not move perfect_square 57 and a few others; they weigh as four draws
+and are one, and the rule is not changed for them), this campaign's `C'` side against pbcamp2's `K` side on the same
+binary and instances, and the cap's interaction of section 2.
+
+**The contexts.** The free search's CDCL loop of main `26a19cd2` (its solver sources are `b90dd4ed`'s: lns3 with the
+walk, Luby restarts, phase saving, retention `tiered`, minimisation `rec`, cumulative's rungs lazy since D-0362) under
+`C'`, release binary `444c5f0d`, the held-out instances of each family, 300 s, both modes, fataepyc-04 and -07. The cap
+50 of BAGUETTE_PB_PROPAGATE_MAX was chosen on 26 held-out instances, seed 1, without proof (D-0352 section 4), and
+BAGUETTE_PB_MAX_TERMS=50 was measured in one campaign (D-0365). The rows' derivations were checked by D-0332 sections 3
+and 4b (alldiff `tight`) and D-0359 section 6 (element's row, its tests and five instances at 3 000 nodes); neither has
+run under `C'` in a campaign, which is what this one measures.
+
+### 4. Checks before the launch, and of the branch
+
+- The rule script: bench/tuning/rows/rows2_rule.py runs rows_rule.py's main unchanged. Run on D-0359's outputs
+  (`/cluster/arthur/baguette-results/richrows/camp/out`) for alldiff and cumulative, it reproduces D-0359 section 5's
+  table to the last digit (net_bar +2.50 / +1.00 and -1.00 / -0.75, floors 0.50 / 1.00 and 0.50 / 0.50, share 0.487 /
+  0.506 and 0.530 / 0.509, time 1.075 [0.964, 1.198] / 1.090 [0.989, 1.215] and 1.013 [0.847, 1.207] / 1.015 [0.993,
+  1.038]) and its verdicts.
+- The job list: 3 920 lines, 424 per `C'`-side arm (212 instances, two modes), 192 per `A` arm, 84 per `K` arm, 280 per
+  `E` arm.
+- Element's switch off, on this branch's dev build: `dune runtest --root . --force` under `ulimit -v 4000000` and the
+  differential lane (`scripts/diff_lane.sh --tier all -j 16`) against its reference; with it on, every proof of the `E`
+  arms checked by the campaign's veripb, and BAGUETTE_DEBUG=1 on a handful of element instances. Results in section 5.
+
+### 5. Checks of the branch (element's switch off and on)
+
+The branch changes no solver source (`git diff 26a19cd2 -- lib bin mznlib test` is empty), so these checks are of main's
+element.ml as D-0362 committed it, on this branch's builds.
+
+- **Off is byte-identical.** On the dev build (md5 `6b46af0a`, the same binary gate 227 built from main):
+  `dune runtest --root . --force -j 16` under `ulimit -v 4000000`, exit 0, 7 518 `ok`, no FAIL, peak RSS 173 684 KB;
+  `scripts/diff_lane.sh --tier all -j 16`, 393 of 393 runs equal to the reference (fataepyc-06, 2026-12-12 13:47 to
+  13:50).
+- **On is sound on the instances checked so far.** `C'` + BAGUETTE_ELEMENT_ROW=on + BAGUETTE_DEBUG=1, 3 000 nodes with
+  proof (BAGUETTE_NODE_LIMIT=3000), dev build, on D-0359 section 6's five instances (depot-placement st70_5,
+  kidney-exchange 3_20_0.30_4, tsptw n20w160.001, open-stacks problem_10_20_1, lot-sizing pigment20c) and two
+  prize-collecting instances (30-5-6-7, 32-4-8-2): the debug checks passed in all seven (solver exit 0), 27 to 2 139
+  element rows handed a run, and veripb 3.0.2 VERIFIED all seven proofs. Every proof of the campaign's `E` arms is
+  checked as well (section 7). Files: `/cluster/arthur/baguette-results/rows2/checks/`.
+
+### 6. The cap's interaction with the rows (rows2_inventory.sh, 490 runs, fataepyc-06, 2026-12-12 13:47 to 14:13)
+
+One run per instance and arm, seed unset, 60 s without proof, BAGUETTE_DIAG=1, release binary `444c5f0d`, 16 at once
+on fataepyc-06 (load 8 to 30, other sessions' runs beside). R is the side with the family's row and N the side without,
+on the family's instances (rows2_cap_table.py, `/cluster/arthur/baguette-results/rows2/cap.txt`, every run's diag lines
+in `inventory/`).
+
+| family (instances) | side | analyses | given up by the cap (`too_long`) | rate | rows handed by the family | derived rows offered / used |
+|---|---|---|---|---|---|---|
+| all_different (96) | R = `C'` + tight | 1 080 279 | 752 710 | 0.697 | 429 346 | 296 653 / 296 006 |
+| all_different (96) | N = `C'` | 1 052 589 | 707 031 | 0.672 | 0 | 569 / 569 |
+| cumulative (42) | R = `C'` (row `auto`) | 351 388 | 173 831 | 0.495 | 1 549 299 | 1 415 079 / 1 414 081 |
+| cumulative (42) | N = `C'` + row off | 342 656 | 168 276 | 0.491 | 0 | 0 / 0 |
+| element (140) | R = `C'` + element row | 1 621 051 | 1 078 767 | 0.666 | 566 069 | 573 224 / 573 224 |
+| element (140) | N = `C'` | 1 580 998 | 1 063 998 | 0.673 | 0 | 6 309 / 6 309 |
+
+(N's derived rows are cumulative's, on the instances that hold cumulative as well.)
+
+**What it says.** No counter attributes a give-up to the row that caused it, and none was added, so the give-ups a row
+causes are read as the difference of the two rates, between two trajectories. That difference is small. Under `C'`
+the cap already gives up two analyses in three on the all_different and element instances and one in two on
+cumulative's WITHOUT any family row, because the conflict's own row is over 50 terms (prize-collecting 30-5-6-7, for
+instance, starts from rows of about 800 terms on average and gives up 88 % of its analyses with or without element's
+row). On top of that, all_different's `tight` row adds 2.5 points (about 27 000 more give-ups for 429 346 rows handed),
+cumulative's row 0.4 point, and element's row none (0.7 point fewer). Seven all_different instances rise by more than 5
+points (elitserien handball3 +12.9, seat-moving sm-20-20-00 +12.3, multi-agent-graph-coverage n10_p1500 +11.8,
+atp-stage2 instance9 +10.3, p1f 15 +7.4, two open_stacks +6.9 and +5.6), two element instances (portal random_10_0_100
++8.8, fox-geese-corn 20_20_22_00 +5.5), no cumulative instance. So D-0359's fear holds in direction and is small in
+size. The cap does not swallow the rows wholesale, because it swallows most analyses before a row is read, and where a
+row is read its reduction is used almost always (296 006 of 296 653, 573 224 of 573 224 and 1 414 081 of 1 415 079).
+
+### 7. Results (campaign `rows2`, binary `444c5f0d`, 3 920 of 3 920 runs)
+
+fataepyc-04 and -07, 2026-12-12 13:46 to 16:06 UTC, at most 80 runs of this campaign at once on each node (load 75 to
+80 from these runs). No other baguette run was on either node (the schedulers' NODECAP count never exceeded this
+campaign's own), and on 07 the other processes used at most 3.4 cores (the user's 22-day-old `claude` session and
+transients), under OTHERCPU's 4. No proof REJECTED on either side of any family (no ALARM): 455 VERIFIED, 117 of them
+from element's `E` arms. The checks that ran out of their 3 600 s count as incomplete on both sides: `is` BnMUR3YMRk in
+all twelve arms with proof, as in pbcamp and pbcamp2, l2p2 in one `C'` and one `E` draw, mario easy_4 in one `E` draw,
+mario medium_1 in one `A` draw. Tables by bench/tuning/rows/rows2_rule.py in `/cluster/arthur/baguette-results/rows2/camp/`
+(`rule.txt`, `out/` every run's files without its proof, `crosscheck.txt`, `traj.txt`).
+
+| family (instances) | mode | row side, per draw | side without, per draw | net_bar | floor nb_M | share_bar | time_bar [95 %] | verdict in the mode |
+|---|---|---|---|---|---|---|---|---|
+| all_different (95) | without proof | 27 28 29 26 | 27 28 27 26 | +0.50 | 0.71 | 0.475 | 1.051 [0.939, 1.178] | does not pass: (a') needs net > 0.71 |
+| all_different (95) | with proof | 19 19 16 16 | 19 18 17 14 | +0.50 | 2.50 | 0.517 | 1.114 [1.022, 1.260] | does not pass: net under the floor, and (c) fails |
+| cumulative (42) | without proof | 19 19 19 19 | 19 19 18 19 | +0.25 | 0.50 | 0.450 | 1.131 [0.974, 1.367] | does not pass; the converse does not pass |
+| cumulative (42) | with proof | 16 17 15 15 | 16 16 16 15 | +0.00 | 1.06 | 0.487 | 0.960 [0.912, 0.997] | does not pass; the converse does not pass |
+| element (140) | without proof | 45 45 43 44 | 42 45 43 43 | +1.00 | 1.50 | 0.471 | 1.006 [0.976, 1.041] | does not pass: net under the floor, and (d) fails (stops +2.00) |
+| element (140) | with proof | 29 30 29 29 | 30 29 30 27 | +0.25 | 1.50 | 0.470 | 0.985 [0.954, 1.013] | does not pass: net under the floor, and (d) fails (stops +2.00) |
+
+(For cumulative the row side is `C'` itself, its row on, and the side without is `C'` + BAGUETTE_CUMULATIVE_ROW=off.)
+The floors come from the `C'` side's own draws on each family's instances (section 3). With proof on all_different the
+single seeded draws of `C'` differ from `C'` by up to 5 answers (19, 18, 17, 14), so nb_T is 5 and the floor 2.50.
+
+**By the rule written in section 3, no family's row pays, and cumulative's row does not cost.**
+
+- **all_different's `tight` row** gains seat-moving sm-20-20-00 (4 of 4 against 2 of 4 in both modes), sm-20-20-02 (1
+  against 0 in both), kidney-exchange 3_20_0.40_3 and elitserien handball20 without proof, ghoulomb 4-9-10, cyclic-rcpsp
+  hard_2 and depot-placement ulysses22_5 by one draw with proof. It loses costas 16 (2 of 4 against 4 of 4 in both
+  modes) and team-assignment data2_4_15 without proof (2 against 4), mario medium_1 and p1f-pjs 10 by one draw with
+  proof. costas 16 is where D-0359 found the row's gain under `C` (4 of 4 against 0 of 4), and under `C'` it goes the
+  other way: `C'` completes it in every draw on ONE trajectory (26 s without proof, 116 s with), the row in 81 to 85 s
+  without proof and 292 to 296 s with, or not at all. So both campaigns' costas 16 swings are one trajectory of the side that wins it, counted four times.
+  costas 14 is complete in 4 of 4 draws on both sides in both modes. With proof the time where both finish is 1.114 and
+  its interval lies entirely above 1, which (c) refuses on its own.
+- **cumulative's row** changes one instance-draw: cyclic-rcpsp medium_3 without proof (3 against 2), cargo challenge10
+  and cyclic-rcpsp hard_2 with proof in opposite directions. perfect_square 57, the whole of D-0359's cost, is complete
+  in 4 of 4 draws on both sides without proof and in none with proof, though the row still takes 115 to 124 s there
+  against 44 to 46 s without it. D-0362's lazy rungs and `C'`'s cap are both between the two measurements, and this
+  campaign does not separate them. With proof the row is faster where both finish (0.960, its interval below 1), without
+  proof slower (1.131, interval across 1).
+- **element's row** gains l2p13, project-planning ProjectPlannertest_16_8, kidney-exchange 3_20_0.40_3 and atsp
+  instance11_0p25 by one draw each without proof, the two stochastic-vrp vrp-s3-v2-c7 by one draw with proof, and loses
+  mario easy_4 by one draw with proof (a check that ran out of time in one `E` draw). Its net is under the floor in both
+  modes, and it fails (d) because **two instances exhaust the heap budget in all eight runs with the row and in none
+  without**. stable-goods s-d19 stops at the 8 GB budget after 139 to 288 s (the unseeded draws: 3 700 conflicts without proof,
+  1 171 with; `C'` runs its 300 s at 1.6 to 2.3 GB RSS), and yumi-dynamic p_7 after 3 conflicts in 126 to 131 s (`C'` already runs at 8.7 to 8.8 GB
+  RSS there). Neither completes on either side, so the stops cost no answer, but (d) counts them. **The cause is the push
+  log of element's row**, `elog.at` in element.ml (lines 1190 to 1196): one array PER ELEMENT INSTANCE, indexed by the
+  trail position of the push and grown to twice that position, so its memory is the number of instances that push times
+  the trail's length. stable-goods s-d19 has 12 654 element constraints. This is a cost of the representation, not of
+  soundness: every `E` proof that completed was VERIFIED. all_different's `tight` row keeps its log the same way
+  (alldiff.ml `log_push`), and its instances are few enough that no run stopped.
+
+**Beside, deciding nothing.**
+
+- This campaign's `C'` side against pbcamp2's (`K` side, the same binary `444c5f0d`, three nodes and another load):
+  with proof the completions per draw are equal in every family (alldiff 19 18 17 14, cumulative 16 17 15 15, element
+  30 29 30 27 on both); without proof alldiff 27.00 against 27.75 (depot-placement st70_5 1 of 4 against 3 of 4),
+  cumulative equal, element 43.25 on both (project-planning 16_8 3 against 1, depot-placement st70_5 1 against 3).
+- One trajectory in four draws (all four complete with equal counters, `traj.txt`): `is` 9aGFgDaHX7 and BnMUR3YMRk,
+  costas 16 on the `C'` side; filters ewf_1_1 and ewf_1_2, perfect_square 195, and perfect_square 57 with the row off;
+  ship-schedule 4Ships and 5ShipsMixed. They weigh as four draws in the rule and are one.
+- Every arm against `C'` as a single draw: `rule.txt`.
+
+### 8. Verdict and what is left
+
+**For D-0367: `C'` alone.** No row passed its rule under `C'`, so a second candidate `C'` + rows has no measured
+support. Keeping cumulative's row at `auto` is what `C'` already does, and this campaign shows it costs nothing there.
+Nothing in the solver's defaults or switch values changes (BAGUETTE_ALLDIFF_ROW stays `off`, BAGUETTE_ELEMENT_ROW
+`off`, BAGUETTE_CUMULATIVE_ROW `auto`).
+
+1. **Element's push log**, then element's row again. The log should cost memory in proportion to the pushes still on
+   the trail, not instances times trail length: for instance one table shared by the element instances keyed by trail
+   position, or a per-instance list of the live pushes popped on backtrack. The fix is byte-identical with the switch
+   off and changes no row. Its net (+1.00 without proof, from gains on four instances by one draw) is under the floor
+   either way, so a re-measure is worth it only on a candidate where the rows matter more than under the cap (item 3).
+2. **all_different's `tight` row** is no longer at the floor under `C'` (+0.50 in both modes, time 1.114 above 1 with
+   proof), and its signature gain under `C` (costas 16) was one trajectory. Its stable gain is seat-moving. Not worth a
+   campaign on `C'` as it stands.
+3. **The cap of 50 gives up most analyses before any row is read** (section 6: 0.67, 0.49 and 0.67 of the analyses
+   on the three families' instances with the rows off). A row richer than a clause pays only in an analysis that runs,
+   so the rows' next measurement belongs to a candidate with a larger cap (D-0361 section 6 names caps of 100 or 200 once
+   the counting asks are cheaper), measured with and without the rows together.
+4. global_cardinality's row was not measured again (D-0359 section 7 item 3 stands).
