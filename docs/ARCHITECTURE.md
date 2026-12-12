@@ -87,7 +87,10 @@ lib/core/       Baguette_core
                             analyses once fewer than three in four of those that read a row
                             give a row saying more than a clause, never all (one in 65),
                             with a budget of 2 000 terms an analysis (off by default,
-                            M19-config-T21, D-0315)
+                            M19-config-T21, D-0315). Under the free search's CDCL loop it
+                            is the single analysis (BAGUETTE_PB_ONLY), gives up on a row of
+                            more than 50 terms (BAGUETTE_PB_MAX_TERMS) and keeps a row that
+                            is a clause as one (BAGUETTE_PB_CLAUSE=rowclause), D-0367
   ladder.ml                 the order-encoding ladder chain AS A ROW, so a PB reason
                             can propagate: lifts a Linear reason onto the ladder rungs
                             that actually carry its strength (M2-L11, D-0028/D-0010)
@@ -113,9 +116,13 @@ lib/core/       Baguette_core
                             The CDCL loop `Search.cdcl` beside `dfs` (D-0219) is the FREE
                             search's default since D-0330: after a conflict the search
                             jumps back to the learned clause's asserting level; `--no-cdcl`
-                            (BAGUETTE_CDCL=0) and `--fixed-search` keep `dfs`. Behind
-                            switches, off: BAGUETTE_PB_ONLY (one PB analysis over every
-                            reason, its row the only learned constraint, D-0328),
+                            (BAGUETTE_CDCL=0) and `--fixed-search` keep `dfs`. On that
+                            loop every conflict goes to ONE PB analysis over every reason,
+                            its row the only learned constraint and a clause its degree-1
+                            case (`C'`, D-0328 to D-0358), the DEFAULT since D-0367:
+                            [free_search_pb_defaults] sets the seven BAGUETTE_PB_* switches
+                            the environment leaves unset; `--no-cdcl` and `--fixed-search`
+                            keep the clause loop with PB rows beside. Behind switches, off:
                             BAGUETTE_JUMP_REUSE (keep the levels the order would redo,
                             D-0329), `--chrono T` (D-0224)
   restart.ml                WHEN to restart: Luby, geometric, Glucose's LBD average
@@ -157,7 +164,12 @@ lib/core/       Baguette_core
     pb.ml                   the LEARNED PB ROW AS A PROPAGATOR: counter/slack over
                             Lit.t, reading LIVE domains and the order ladder. The
                             solving-side object of D-0054; D-0055 spends D-0044's
-                            "no new propagator family" bet knowingly (M2-L13)
+                            "no new propagator family" bet knowingly (M2-L13). Under the
+                            free search's CDCL loop the rows COUNT (BAGUETTE_PB_WAKE=count,
+                            with the open test and RoundingSat's hybrid, D-0346, D-0353),
+                            and a row over 50 terms is kept but not propagated
+                            (BAGUETTE_PB_PROPAGATE_MAX in learned.ml, the 50 chosen on 26
+                            held-out instances without proof, D-0352), D-0367
     arith.ml                int_times / int_div / int_abs. The CASE SPLIT LIVES IN THE
                             MODEL: guarded linear rows over M3-reified Booleans, so every
                             pruning is Linear's and no Explanation constructor was needed
