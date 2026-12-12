@@ -52237,3 +52237,37 @@ row's state is reachable from the log only while the branch that counted it is s
 cleared. (c) would save the closure (3 % of qr72's cycles) for a contract change; it waits for (a) and (b)'s numbers.
 (d) changes the search and is measured, if at all, behind a switch after them. Reverting: the commits of (a) and (b) on
 `wave202-pbengine`.
+
+### 3. What was built (`de8c3ced`, `465e0ed4`), and the identity
+
+**(a) THE LAYOUT.** A counting row's [cc] holds everything the counter reads: per cell one line of eight ints (the two
+cuts and counts the counter writes, then the run bounds and the variable), and after the cells each position of
+[wterm]'s order as its threshold beside its cumulated coefficient. [count_cell], [count_resync], [count_open_bound],
+the undo and the stale keys read [cc] alone; [count_layout] writes the copy once from the index the group watch keeps,
+and [count_ok] checks it under BAGUETTE_DEBUG. The row record's counter fields sit beside the keys (its first lines).
+**(b) ONE UNDO LOG** for every row: a record is the row and five ints (tag, the row's epoch, cell and side, the count
+and cut replaced); one MARK per tag holds the trail entry at that position, so the hook pops the marks whose position
+was popped (the low water alone does not say it: a position pushed after the last call and popped before this one lies
+above it, the first version of this change undid those records and test_pb's random draws failed at once) and undoes
+the records from the lowest gone tag up. The epoch drops an older epoch's records as the per-row clearing did; a BASE
+record at [cbase - 1] carries the stale rule; the slots are cleared when the log empties. **The lifetime** (D-0350
+section 4): no table of rows, a record holds its row by the pointer until a backtrack pops it and the log next empties.
+
+**The rule and why every decline stays sound (I-P7).** Unchanged: the counts, the keys, the records and their tags are
+those of D-0346, D-0348 and D-0357, only stored elsewhere; each row's records are undone newest first from the same
+first popped tag, and a row goes stale under the same condition, so every ask is answered as before and the header's
+argument (i) to (iv) applies word for word. pb.ml's "THE LAYOUT", "THE UNDO STATE" and "THE LIFETIME" say so.
+
+**Tests** (test/unit/test_pb.ml). [test_count_shared]: three random rows over one store driven as the engine drives
+them (the hook, the seed from the last fixpoint the trail holds, the queue, a walk after every run, sometimes a second
+backtrack over entries pushed after the last call), checking at every fixpoint that every row is idle on a bare run
+(I-P7), and after every walk the counter's invariant and exactness; with and without the hybrid. Run against the
+per-row logs of `0108b5aa` (in a scratch worktree) it gives the same counters to the unit (49 495 asks, 11 631 runs,
+140 136 exact checks; hybrid 44 862, 11 577, 126 274). Removing the mark test fails it and D-0346's random tests; the
+epoch is masked there by the stale rule (an older epoch's records are popped only with the newer base record), so it
+is kept for identity by construction. [test_count_lifetime]: a row reachable through the log while its record is on
+it, collected once the backtrack popped it (Weak, Gc.full_major).
+
+**Identity at fixed budgets** (`e0` md5 `e2651f9c` against `e1` md5 `54436f8a`, the release build of `de8c3ced`; D-0358
+section 4's 51 instances and budgets, bench/tuning/cdcl/pbqr_ident.py, /scratch/arthur/pbeng/id), arms `L`, `P`, `C`,
+`C'`: without proof 204 of 204 pairs identical (stdout, `--stats` without the times, exit status).
