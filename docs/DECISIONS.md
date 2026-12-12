@@ -53330,7 +53330,7 @@ step, each pair at the same time: the unit cells `q0` -> `q2` cycles 0.914 (N) /
 bench/tuning/cdcl/pbqr_runner.sh, /scratch/arthur/qr72/bags, read by qr72_bags.py; seeds unset, 1, 2, 3
 (BAGUETTE_SEED); with proof the four arms side by side from 09:50, without proof from 09:56 (the two waves overlap by
 five minutes; the 92-run rule did not allow both at once); `L` and `C''` on `q5`, `C'` on main's `q0` and on `q5`; time
-to the answer in s, `-` none in 300 s; every answer with proof VERIFIED by veripb 3.0.2 (24 of 24, none rejected).
+to the answer in s, `-` none in 300 s; every answer with proof VERIFIED by veripb 3.0.2 (29 of 29, none rejected).
 
 | bag | mode | `L` (`q5`) | `C'` (`q0`, main) | `C'` (`q5`) | `C''` (`q5`) |
 |---|---|---|---|---|---|
