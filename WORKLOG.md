@@ -1287,7 +1287,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 15 h 12)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 16 h 19)
 
 Ce qui est fait.
 
@@ -1666,6 +1666,16 @@ Ce qui reste.
   de la preuve, qui font ensemble environ 7 % du temps avec preuve et qui ne changent rien aux octets (record D-0369).
   La campagne complète suivra dès que la vérification de la fusion sera verte et que l'agent sur les explications
   riches aura rendu son verdict, parce que sa campagne occupe deux des trois nœuds.
+- Les explications plus riches que des clauses, mesurées sur l'analyse PB limitée à 50 termes (record D-0368,
+  fusionné le 2026-12-12 vers 16 h 18). Aucune ne passe la règle. La contrainte all_different gagne une demi-instance
+  en moyenne, sous le seuil de bruit, et elle va plus lentement avec preuve. La contrainte cumulative ne gagne ni ne
+  perd, et perfect_square 57, que l'analyse PB perdait, est maintenant résolu des deux côtés. La contrainte element
+  reste sous le seuil, et sa liste de poussées occupe une mémoire qui grandit avec le nombre de contraintes element
+  fois la longueur de la pile, ce qui épuise le budget sur deux instances à 12 000 contraintes. Il faudra la réécrire
+  avant de la remesurer. Surtout, la limite de 50 termes abandonne deux analyses sur trois sur ces instances avant
+  même de lire une explication riche, donc ces explications se mesureront mieux sur une analyse avec une limite plus
+  haute. La campagne complète porte donc sur l'analyse PB seule, sur le binaire accéléré, avec la même règle (record
+  D-0367). Elle tourne sur deux nœuds, et elle prendra le troisième quand il sera libre.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

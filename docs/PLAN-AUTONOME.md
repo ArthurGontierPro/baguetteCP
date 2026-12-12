@@ -333,6 +333,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   binary `fin` b8691741. agent-proofspeed (D-0369, resumed agent-qrspeed) launched on fataepyc-06 for the proof path's
   byte-identical costs (writer's tag table, validate_lit's interning, retention's closures). D-0367 waits for gate 228
   and for agent-rows2's verdict (its campaign holds fataepyc-04 and -07), then runs on the three nodes.
+- 2026-12-12 16:19 gate 228 green (D-0366). D-0368 merged (50275b5e, gate 229 running): no richer row passes under C'
+  (all_different tight under its floors and slower with proof, cumulative's row neither way, element's row under its
+  floors with two heap stops a draw from its push log; the cap 50 gives up two analyses in three on those instances
+  before any row is read). agent-pbcamp3 (D-0367, agent-pbcamp2 resumed) launched: C' alone against L on main after
+  D-0366, the same rule word for word, fataepyc-04 and -07 at once and -06 once gate 229 and agent-proofspeed free it.
 
 ## Reserved numbers
 
