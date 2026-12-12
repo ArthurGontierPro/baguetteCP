@@ -54263,7 +54263,9 @@ pushed (`6f8e5e08`, amended before 06's first run in `81b00f49`) before the firs
 runs on binary `b8691741`, no proof rejected: **`C'` beats `L` in both modes** by (a') (net_bar +5.00 without proof and
 +5.25 with, against floors of 3.50 and 3.54, share 0.538 and 0.515, time where both finish 0.989 [0.884, 1.095] and 0.970
 [0.875, 1.074]), (f) holds in both (+2.25 and -0.25 on the 337), and **no codes instance is lost** (qr72 def 3 of 4 against
-4 of 4 in both modes, a difference of one draw). **By the rule, `C'` becomes the free search's default** (section 5).
+4 of 4 in both modes, a difference of one draw). **By the rule, `C'` becomes the free search's default** (section 5):
+commits `7866f67f` (the default), `bab09df0` (the differential lane re-recorded) and `8b47069c` (the module maps), the
+unit suites, the free model lane and the lane's two passes green on them (section 6). A Challenge series is owed.
 
 `L` is the default (the free search's CDCL loop with minimisation `rec`, its PB rows beside the clause). `C'` =
 BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50
@@ -54516,3 +54518,55 @@ flags are read. Neither file is held by another session (the T23 umbrella row is
 `tiered`, lns3 with the walk), release binary `b8691741` (D-0366's solver sources, without D-0369, section 1), the 423
 instances, 300 s, both modes, fataepyc-07, -04 and -06 (each with this campaign alone at the time, 06 after its gates),
 every instance's 16 runs on one node, the load near 78 throughout.
+
+### 6. The default change, its checks, and what is left
+
+**The three commits** on `wave211-pbcamp3`, in section 3's order.
+
+- `7866f67f`, the default. Under the free search with the CDCL loop (bin/main.ml: neither `--fixed-search` nor
+  `--no-cdcl`), `Search.free_search_pb_defaults` gives each of the seven switches the environment leaves unset its `C'`
+  value: BAGUETTE_PB_ONLY=on (the config), BAGUETTE_PB_WAKE=count, BAGUETTE_PB_HYBRID=on and BAGUETTE_PB_COUNT_OPEN=on
+  (lib/core/prop/pb.ml, with the integer terms' batches that BAGUETTE_PB_ONLY=on implies), BAGUETTE_PB_CLAUSE=rowclause
+  and BAGUETTE_PB_MAX_TERMS=50 (lib/core/pb_analysis.ml), BAGUETTE_PB_PROPAGATE_MAX=50 (lib/core/learned.ml). The
+  modules read these at start-up, before the flags that say which search runs, so their values became references set
+  once before the search (pb.ml's `set_wake` sets every value derived from the wake mode, the engine's count hook
+  included). A switch given in the environment wins, so the former default is BAGUETTE_PB_ONLY=off BAGUETTE_PB_WAKE=all
+  BAGUETTE_PB_CLAUSE=row BAGUETTE_PB_PROPAGATE_MAX=0 BAGUETTE_PB_COUNT_OPEN=off BAGUETTE_PB_HYBRID=off
+  BAGUETTE_PB_MAX_TERMS=0 (search.ml's comment says so, and `--help`). The 50 of BAGUETTE_PB_PROPAGATE_MAX is recorded in
+  learned.ml as chosen on a probe of 26 held-out instances, seed 1, without proof (D-0352 section 4).
+- `bab09df0`, the differential lane re-recorded (`scripts/diff_lane.sh --tier all -j 8 --update` and the same with
+  `--debug`, from the worktree on the default commit's dev build, md5 `a165af2c`): 393 references recorded and 377 under
+  `--debug`, every proof accepted by veripb. Only the `free` and `free-noproof` configurations changed (46 files, 44 under
+  `--debug`); every fixed-search configuration was recorded identical.
+- `8b47069c`, the module maps of CLAUDE.md and docs/ARCHITECTURE.md section 1 (search.ml, pb_analysis.ml, prop/pb.ml),
+  the same text in both. search.ml's own header says it too (in the default commit).
+
+**Identity before the default took effect** (fataepyc-06, 16:35 to 16:45 UTC, the change built on the side before the
+verdict and cherry-picked unchanged but for search.ml's header and `--help`). The differential lane in a scratch worktree
+with two added configurations: `freeK` and `freeK-noproof` recorded with the old dev binary (`ae012884`, D-0366's) under
+C''s seven settings, then run with the new binary under no setting, 46 of 46 equal; `free` and `free-noproof` run with
+the new binary under the seven former values against the old references, equal; every fixed-search configuration equal.
+439 of 439 runs. `--no-cdcl` with no setting, old against new, on rcpsp 12, opd bibd_08_28_14 and parity-learning
+48_24_6.2 at their lane budgets with proof: stdout, exit, proof and counters identical, 3 of 3.
+
+**The checks on the default commit.** `dune runtest --root . -j 16 --force` under `ulimit -v 4000000`: exit 0, peak
+RSS 173 620 kB, 38.8 s. The free model lane (`scripts/free_model_tests.sh`): 318 passed, 0 failed, 0 skipped, peak RSS
+15 204 kB. The differential lane against the new references, without `--update`, on the same dev build: 393 of 393 runs
+equal (198 s) and 377 of 377 under `--debug` (1 158 s).
+
+**What is left.**
+
+1. **A Challenge series is owed** (CLAUDE.md, a merge that changes the default search), after the orchestrator's gate.
+2. **Conclusions drawn under the old default are stale** (CLAUDE.md, "A number holds in the context it was measured
+   in"). The learning settings were measured with the clause loop as the learner, and are hypotheses under `C'` until
+   measured again: minimisation `rec` (D-0349, it acts on the 1UIP clause, which `C'` keeps only as a row's clause
+   case), retention `tiered` (D-0226, on clauses and rows of the clause loop), the activity bump set (D-0354), the PB
+   gate (D-0315), lns3 with the walk (D-0320) and the restart policy (D-0330's loop), and the cap 50 of
+   BAGUETTE_PB_PROPAGATE_MAX (26 instances, seed 1, without proof). D-0368's "no richer row pays under `C'`" was measured
+   under `C'` and stands.
+3. **qr72 def with proof** is 3 of 4 under `C'` against 4 of 4 at load 78, the one codes instance within one draw of
+   the codes-lost rule, and `C'` is slower than `L` on both qr72 bags where both answer (about 1.3 to 1.5 times). Every
+   loss in the decomposition is search, so the next lever is what a richer row steers worse (fillomino,
+   project-planning 16_8, evm-super-compilation, perfect_square 195), not the price.
+4. D-0369 (merged during the campaign, byte-identical) speeds `L` with proof by about 2 % and `C'` by nothing, so on
+   today's main the with-proof comparison leans that much less towards `C'` than this campaign measured (section 1).
