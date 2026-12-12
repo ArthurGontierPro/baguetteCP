@@ -52146,8 +52146,16 @@ What this record establishes, in the contexts above:
 
 ## D-0361  [AUTONOME] M19-config-T24 continued: why the single PB analysis needs more conflicts than the clause loop on part of the step-1 instances (D-0358 section 6 item 3), the earliest divergence traced, each candidate isolated behind a switch, then the lever the numbers name
 
-**Status**: IN PROGRESS (agent-pbsearch, branch `wave203-pbsearch` from main `0108b5aa`, 2026-12-12). Sections 1 to 4
-were written before any measurement of the lever (section 5).
+**Status**: DONE (agent-pbsearch, branch `wave203-pbsearch` from main `0108b5aa`, 2026-12-12). The extra conflicts are
+the learned constraint and the bump set, not the jump (the row's equals the clause's in 97.8 % of conflicts) nor the
+LBD: 65 % of the rows that are clauses are strictly weaker than the clause loop's minimised 1UIP clause, a richer
+row bumps variables the clause does not, the cap of 50 replaces the strong long rows by clauses, and the default
+loop learns rows BESIDE its clauses where the single analysis learns one or the other. The lever, a switch:
+BAGUETTE_PB_CLAUSE=loop (the loop's whole walk first, its clause where the row is a clause, capped or given up, its
+bump set where a richer row is learned). On the 42 step-1 instances `C'` 1.325 / 1.139 -> `C''` 1.183 / 1.060 (time
+where both finish / conflicts, without proof), the sample's price unchanged (0.907 / 0.928), qr72 def not recovered.
+The campaign condition fails on time (at most 1.15), no campaign, no default changed. Sections 1 to 4 were written
+before any measurement of the lever (section 5).
 
 `L` is the default (the clause loop, its PB rows beside the clause, D-0328's M2-L6), `P` = BAGUETTE_PB_ONLY=on
 BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause, `Q` = `P` + BAGUETTE_PB_PROPAGATE_MAX=50, `C` = `Q` +
@@ -52310,3 +52318,88 @@ section 1).
 Choice: `C''` = `C'` with BAGUETTE_PB_CLAUSE=loop in place of `rowclause`, measured on the whole step-1 set, the
 sample and the qr72 bags (section 5); the caps at 100 and 200 measured beside it on the step-1 set as information,
 since they belong with D-0360's price. Revert: `C''`'s switch is off by default, nothing to revert in the default.
+
+### 5. `C''` measured (binary `s3`, md5 `7580749d`, the release build of `2c82e364`; fataepyc-06, 2026-12-12 07:21 to 08:05)
+
+`C''` is written `KLP` in the files; `H1LP` and `H2LP` are `C''` with both caps at 100 and 200. Outputs in
+`/scratch/arthur/pbsearch/` (m5, smp, qr) and `/cluster/arthur/baguette-results/pbsearch/`; scripts
+bench/tuning/cdcl/pbsearch_*.
+
+**The gate** (`2c82e364`, dev build md5 `200f2ab2`, /scratch/arthur/pbsearch/checks): the differential lane 393 of 393
+runs equal the reference (the default byte-identical); the free model lane under `C''` with BAGUETTE_DEBUG=1, 318
+passed, 0 failed, every proof verified (BAGUETTE_DEBUG also walks each conflict's clause again after the PB analysis
+and compares it with the one walked before); `dune runtest --root . --force` exit 0, 7 456 ok and no failure, peak RSS
+174 MB.
+
+**The step-1 set, without proof** (42 of D-0358's 47: the five where `L` completed no draw at `b1`, steiner t4_k4_N10,
+mario medium_5, harmony minuet, speck medium_6 and depot st70_5, add no pair and were not run; four draws a side,
+300 s, pbqr_s1.py's statistic, `L` and the arms run together at most 40 at once, load 26 to 69):
+
+| arm against `L` | time where both finish [95 %] | conflicts | price | complete per draw (`L`: 40, 42, 42, 42) |
+|---|---|---|---|---|
+| `C'` | 1.325 [1.118, 1.576] | 1.139 | 1.100 | 41, 41, 41, 41 |
+| `C''` | 1.183 [1.018, 1.402] | 1.060 | 1.064 | 41, 41, 42, 42 |
+| `H1LP` (caps 100) | 1.301 [1.126, 1.536] | 0.993 | 1.221 | 42, 42, 42, 41 |
+| `H2LP` (caps 200) | 1.371 [1.196, 1.599] | 0.965 | 1.300 | 42, 42, 42, 42 |
+| `H200` (`rowclause`, caps 200) | 1.536 [1.237, 1.929] | 1.044 | 1.331 | 42, 40, 42, 42 |
+
+`C'` reproduces D-0358's figures (1.336, conflicts 1.139). `C''` takes the conflicts to 1.060 and the price down too
+(1.100 -> 1.064: a conflict the walk finds clausal no longer pays the PB analysis). What carries `C''`'s time:
+costas 15 (5.13, its conflicts those of `KX`, 1 847 against `L`'s 327: `L`'s rows beside its clauses), solbat 5.22,
+amaze 2012-03-19 4.40 (the counting asks, D-0358), mondoku 2.04, l2p13 2.02, perfect_square 1.98, `is` BnMUR3YMRk
+1.71 (price), mspsp 1.52. The higher caps lower the conflicts below `L`'s and raise the price by more.
+
+**The 40-instance sample at `b1`** (D-0353's harness and statistic, the instructions a conflict over `L`'s, 39
+instances with 50 conflicts or more on both sides): without proof `C'` 0.909 (D-0358: 0.909), `C''` 0.907; with
+proof `C'` 0.929 (D-0358: 0.929), `C''` 0.928; every proof judged VERIFIED by veripb 3.0.2 `d5644ca4` (117 of 120; the
+three of whirlpool d12, 4.4 GB each, were still in the checker at this writing), none rejected.
+
+**The qr72 bags** (300 s, seconds to the answer, `-` none; with proof every answer VERIFIED):
+
+| bag | mode | `L` | `C'` | `C''` |
+|---|---|---|---|---|
+| def | without proof | 97, 97, 125, 121 (4 of 4) | 236, -, 273, 186 (3 of 4) | 260, 286, -, 235 (3 of 4) |
+| def | with proof | 137, 149, 176, 169 (4 of 4) | -, -, -, 262 (1 of 4) | 0 of 4 |
+| u1 | without proof | 101, 101, 96, 110 (4 of 4) | 213, 216, 257, 197 (4 of 4) | 193, 198, 185, 214 (4 of 4) |
+| u1 | with proof | 155, 157, 152, 177 (4 of 4) | 217, 214, 239, 204 (4 of 4) | 195, 194, 208, 208 (4 of 4) |
+
+`C''` changes nothing on def, whose excess is the counting asks' price (D-0358 section 6 item 2, agent-pbengine's
+D-0360).
+
+### 6. Verdict
+
+**No campaign.** The step-1 set's conflicts ratio falls to 1.060 (at most 1.10 asked) but its time where both finish
+is 1.183 (at most 1.15 asked) without proof, so the campaign condition fails on time; no default changed.
+BAGUETTE_PB_CLAUSE=loop, BAGUETTE_PB_BESIDE, BAGUETTE_PB_BUMP, BAGUETTE_PB_LBD_FROM and BAGUETTE_LEARN_TRACE stay
+switches, off.
+
+What this record establishes, in the contexts of sections 1 and 5 (fataepyc-06 under other agents' load, without
+proof unless said, the free search's defaults of main `0108b5aa`, the step-1 instances, which were chosen for `C'`'s
+excess):
+
+1. **The extra conflicts are the learned constraint and the bump set, not the jump or the LBD.** The traces put the
+   first divergence on the rows learned in place of the clauses (before the first restart), on the activity bumps of
+   the first rows (just after it, bacp-22) and on `L`'s rows beside its clauses (costas). The row's jump equals the
+   clause's in 97.8 % of conflicts and its LBD in 93.9 %.
+2. **The single analysis's clause case is weaker than the clause loop's.** 65 % of the rows that are clauses are
+   strictly weaker than the minimised 1UIP clause; the loop minimises (`rec`), the analysis does not. Learning the
+   loop's clause in their place and bumping the loop's clause's variables where a richer row is learned
+   (BAGUETTE_PB_CLAUSE=loop, one walk a conflict) takes the step-1 conflicts from 1.139 to 1.060 and the time from
+   1.325 to 1.183, at the sample's price of `C'`. `C''` is the better PB arm for later measurements.
+3. **The cap of 50 trades search for price.** Over the 13 instances `P` -> `Q` takes the conflicts from 1.628 to
+   2.152; on the step-1 set the caps at 100 and 200 under `loop` bring the conflicts below `L`'s (0.993, 0.965) at a
+   price of 1.22 and 1.30. Whether the long rows can stay depends on the counting asks' price (D-0360).
+4. **`L`'s rows beside its clauses are a search advantage the single analysis gives up.** With no row at all (`KX`)
+   costas, solbat and bacp need 1.3 to 5.6 times `L`'s conflicts; learning the row beside the clause
+   (BAGUETTE_PB_BESIDE, uncapped) recovers most of it on the 13 (1.231) at 1.44 times the price. Under the user's
+   direction (one analysis, one learned constraint) this is the remaining search gap, and the cap is the remaining
+   lever inside the direction.
+5. A step-1 instance's path swings by a factor of ten under small changes (perfect_square 3 648 to 40 960 conflicts
+   between `H200` and `H2WB`), so a lever tuned on these 13 or 42 would be tuned on noise; `loop` was chosen from the
+   principle (the degree-1 case is the loop's clause, the bump set the loop's), not by a search over arms.
+
+**What a next session can take.** (a) `C''` with the caps at 100 once D-0360's counting asks are cheaper (its
+conflicts are below `L`'s on the step-1 set, its excess the price). (b) The seeded campaign of `C''` on the held-out
+400 if the orchestrator wants the answer the step-1 set cannot give; the rule would be D-0356 section 3's with `C''`
+for `C` and condition (f) widened to the step-1 instances. (c) The rows beside the clause under the single analysis's
+reasons, if the user's direction allows two learned constraints a conflict.
