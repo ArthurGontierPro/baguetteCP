@@ -52791,3 +52791,47 @@ it, collected once the backtrack popped it (Weak, Gc.full_major).
 **Identity at fixed budgets** (`e0` md5 `e2651f9c` against `e1` md5 `54436f8a`, the release build of `de8c3ced`; D-0358
 section 4's 51 instances and budgets, bench/tuning/cdcl/pbqr_ident.py, /scratch/arthur/pbeng/id), arms `L`, `P`, `C`,
 `C'`: without proof 204 of 204 pairs identical (stdout, `--stats` without the times, exit status).
+
+**With proof** (`e0` against `e1`, the same 51 instances and arms): 204 of 204 pairs identical, the proof's md5 included;
+veripb 3.0.2 VERIFIED 388 of the 408 proofs, rejected none (the 20 others still in the checker at 1 800 s, the `is`
+instances among them, as in D-0358).
+
+**The gate, on the branch merged with main** (`932c5048`, main `d89648cd` with D-0359 and D-0361; dev build in this
+worktree, /scratch/arthur/pbeng/checks2): `dune runtest --root . --force` exit 0, peak RSS 174 MB (`/usr/bin/time` on
+the dune call, under `ulimit -v 4000000`); the differential lane 393 of 393 runs equal the reference (the default is
+byte-identical); the free model lane under `C'` with BAGUETTE_DEBUG=1, 318 passed, 0 failed (every decline of every
+counting row run by the engine, [check_declined], and [count_ok] at every run, the layout's copy included).
+
+### 4. The price and the time (fataepyc-06, 2026-12-12 07:55 to 08:25, load 55 to 75)
+
+**A conflict, the same search** (`e0` against `e3` md5 `32ed5393`, the release build of `465e0ed4`: (a), (b), the
+record's order and the clearing when the log is empty; `C'`, section 1's budgets, three runs of each side at the same
+time, /scratch/arthur/pbeng/tri3; M instructions and M cycles a conflict, the cycles the mean of the three):
+
+| instance | instructions `e0` | `e3` | cycles `e0` | `e3` | cycles `e3` / `e0` |
+|---|---|---|---|---|---|
+| qr72 def | 5.502 | 5.505 | 4.90 (4.71 to 5.14) | 4.48 (4.30 to 4.58) | 0.914 |
+| qr72 u1 | 5.227 | 5.281 | 4.53 (4.36 to 4.75) | 3.83 (3.65 to 3.95) | 0.845 |
+| amaze 2012-03-19 | 8.277 | 8.277 | 10.33 (9.73 to 10.81) | 9.69 (9.25 to 10.43) | 0.938 |
+
+The instructions are those of the per-row logs within 1 % (the first version, `e1`, cleared every popped slot with a
+write barrier and cost 1.5 % to 2.4 % more instructions; `e3` clears when the log empties); the cycles fall 6 % to 15 %,
+the loads the annotation named. A cycles profile of `e3` on qr72 def (/scratch/arthur/pbeng/cyc3): [count_cell] 12.0 %
+(14.6 % before), the undo 3.5 % (7.9 %), [count_open_bound] 4.4 %, [Engine.kcollect] 5.5 %, the closure and
+[count_fail] 5.4 %. On the 51 instances of the identity at their budgets, `e1` over `e0` in instructions: `L` 0.9998,
+`P` 0.983, `C` 0.9966, `C'` 0.9967 (geometric means).
+
+**The qr72 bags, `C'`** (300 s, seeds unset, 1, 2, 3, `L` and `C'` on `e0` and `C'` on `e3` side by side,
+bench/tuning/cdcl/pbqr_runner.sh, /scratch/arthur/pbeng/qr; time to the answer in s, `-` none; with proof every answer
+VERIFIED):
+
+| bag | mode | `L` (`e0`) | `C'` (`e0`) | `C'` (`e3`) |
+|---|---|---|---|---|
+| def | without proof | 94, 108, 125, 121 (4 of 4) | 228, 299, 284, 195 (4 of 4) | 200, 276, 237, 159 (4 of 4) |
+| def | with proof | 135, 159, 166, 166 (4 of 4) | 289, -, -, 244 (2 of 4) | 261, -, -, 221 (2 of 4) |
+| u1 | without proof | 95, 104, 101, 110 (4 of 4) | 193, 240, 222, 208 (4 of 4) | 234, 198, 205, 158 (4 of 4) |
+| u1 | with proof | 137, 133, 152, 152 (4 of 4) | 257, 284, 267, 229 (4 of 4) | 239, 231, 277, 221 (4 of 4) |
+
+The node was lighter than during D-0358 section 5 (`C'` `e0` def without proof 4 of 4 here, 2 of 4 there), so only
+the columns side by side compare. `e3` answers sooner in 13 of the 16 runs, by 9 % on the median of those answered by
+both, and def with proof stays at 2 of 4: under `C'` the campaign condition fails.
