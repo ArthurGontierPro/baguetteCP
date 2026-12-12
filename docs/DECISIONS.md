@@ -52028,3 +52028,13 @@ constant: it is BAGUETTE_PB_PROPAGATE_MAX's own value (chosen on 26 held-out ins
 section 4), so `C'` refuses during the analysis what `C` refuses after it. Revert: drop the switch from the arm; (a) is
 byte-identical and stays. The counting asks (c) are left unless the measurement of section 5 says the qr72 bags still
 fall short.
+
+**The campaign condition, made precise before the runs.** The orchestrator's condition: a new seeded campaign only if
+`C'` answers both qr72 bags in at least 3 of 4 seeds in both modes AND the step-1 instances' time where both finish is
+at most 1.10 without proof. Here "answers" is a complete answer within 300 s (with proof, VERIFIED by veripb 3.0.2
+`d5644ca4`), seeds unset, 1, 2, 3. The step-1 instances are the 47 of the survey (section 2) less the qr72 bags
+(/scratch/arthur/pbqr/step1set.ids, committed as bench/tuning/cdcl/pbqr_step1.ids): the 29 that carry the most of
+time_bar in either mode and the instances of the families with the largest price part. Their time where both finish
+is pbcost4_rule.py's statistic, the 16 cross pairs of `C'` (four seeds) against `L` (four seeds), without proof, 300 s,
+binary `b1`, fataepyc-06. `C` on `b1` is run beside it for the before. This set was chosen for carrying `C`'s excess, so
+it is harder for `C'` than the held-out 400 are.
