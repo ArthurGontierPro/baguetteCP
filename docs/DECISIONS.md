@@ -51207,3 +51207,41 @@ and need no undo (and `test/models/rup_level0_nogood_sat.fzn` no longer raises a
 Choice: A. It removes the case instead of covering it, keeps one undo rule, and changes nothing where a walk lies in one
 level (the record is undone in the same cases as before, so the counting's bytes move only where the hole was). The
 default (`L`, no counting) cannot move. Reverted by reverting the commit on `wave199-ip7` that carries it.
+
+### 4. The fix and why it is sound
+
+`Pb.count_fail` and `Pb.count_own` tag the record of a replaced count with `Store.trail_length - 1` at the ask (at the
+end of the run for the row's own prunings) instead of the walk's start; `Propagator.watch_cells.wc_fail` loses its
+`since` argument, which nothing else read (engine.ml's two call sites and placeholder follow). The rule, now in pb.ml's
+header ("WHY A DECLINE IS SOUND (I-P7)" (iv) and "THE UNDO"):
+
+- a record is undone exactly when an entry its count read is popped (the last position read is gone), so after
+  `count_hook` no count reads a popped entry, whatever a walk spans;
+- the count put back is the one in force before the first count that read a popped entry; it read only the kept part of
+  the trail, but it may be ABOVE the truth for an entry kept below the pop that a later, undone ask had counted. Such an
+  entry lies in the range of a walk that also read the popped part, which can only be a seed's (a run's walk lies within
+  one level and the search pops whole levels), and no fixpoint lies inside a seed's range (every fixpoint recorded after
+  the seed's call started is at or above its trail length), so the next call's seed starts at or below that walk's start
+  and asks the entry again: its key fails on the count above the truth, and the ask counts the cell from the store. A
+  count above the truth only makes a key fail sooner, and (iii)'s argument (answers taken top-down, the final counts what
+  matters) covers the moment between the undo and that ask;
+- so no key sits below the truth when an entry is compared with it, which is what a decline without an ask needs ((iv)).
+
+Where a walk lies within one level, the old and the new tag are undone in the same cases (a pop to a level boundary is at
+or below the walk's start exactly when it is at or below its last position), so the counting changes only where the hole
+was: a backjump that lands between the two levels of `branch_assign`. What it costs in clarity: none in the code (one
+expression per call site, and an argument gone); the header's argument grows by (iv), which it lacked.
+
+### 5. The regression tests (test/unit/test_pb.ml)
+
+- `test_count_two_levels`: the scene of section 1 in two variables, `[x >= 2] \/ [y >= 1]` over 0..3: level 1 `x >= 1`,
+  level 2 `x <= 1`, one call (the row forces `y >= 1`), the pop of level 2 alone with the engine's re-walk from the
+  fixpoint below level 1, then `x <= 1` at a new level. Before the fix two checks fail (x's count stays 0 with its key at
+  "nothing counted", and the last push is declined while the bare row forces `y >= 1`); after it, all six pass.
+- `test_count_random` (the plain, open and hybrid draws) now draws two levels for one call in a third of its steps, and
+  asks each call's moves from the last FIXPOINT the trail still holds (the engine's seed), not from the call's start. Two
+  harness rules the engine already keeps had to be stated for the draw to stay faithful: every level holds a push before
+  its call (the search pushes a decision on every level it opens), and after a conflict the pop goes below every level
+  the row's conflict involves (a conflict of the first level survived a pop of the second, which the engine's backjump
+  never leaves). On the old tag rule (emulated, the walk's start passed again) all three draws fail the I-P7 check, the
+  count bound and the exactness check; on the new one they pass.
