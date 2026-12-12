@@ -53324,3 +53324,26 @@ of each without proof and one with, all at the same time** (load about 70, /scra
 by the table; the other 10 M (the yes answers, the stale rows, the hybrid's watched rows) go to `wc_fail`. Step by
 step, each pair at the same time: the unit cells `q0` -> `q2` cycles 0.914 (N) / 0.917 (P); the unit ask `q2` -> `q3`
 0.896 / 0.882; the int-only records `q4` -> `q5` instructions 0.982.
+
+### 4. The qr72 bags, 300 s, four seeds, both modes (fataepyc-06, 2026-12-12 09:50 to 10:00, load 45 to 85)
+
+bench/tuning/cdcl/pbqr_runner.sh, /scratch/arthur/qr72/bags, read by qr72_bags.py; seeds unset, 1, 2, 3
+(BAGUETTE_SEED); with proof the four arms side by side from 09:50, without proof from 09:56 (the two waves overlap by
+five minutes; the 92-run rule did not allow both at once); `L` and `C''` on `q5`, `C'` on main's `q0` and on `q5`; time
+to the answer in s, `-` none in 300 s; every answer with proof VERIFIED by veripb 3.0.2 (24 of 24, none rejected).
+
+| bag | mode | `L` (`q5`) | `C'` (`q0`, main) | `C'` (`q5`) | `C''` (`q5`) |
+|---|---|---|---|---|---|
+| def | with proof | 140, 155, 174, 161 (4 of 4) | 248, -, -, 256 (2 of 4) | **205, 266, 277, 219 (4 of 4)** | 266, 264, -, 256 (3 of 4) |
+| def | without proof | 104, 110, 119, 123 (4 of 4) | 197, 259, 254, 170 (4 of 4) | 171, 202, 201, 144 (4 of 4) | 208, 194, 261, 185 (4 of 4) |
+| u1 | with proof | 138, 140, 143, 162 (4 of 4) | 249, 263, 270, 217 (4 of 4) | 215, 199, 242, 190 (4 of 4) | 187, 197, 187, 205 (4 of 4) |
+| u1 | without proof | 92, 104, 102, 115 (4 of 4) | 187, 196, 205, 168 (4 of 4) | 148, 160, 171, 154 (4 of 4) | 148, 166, 147, 148 (4 of 4) |
+
+**qr72 def with proof reaches 4 of 4 under `C'` with this record's binary**, where main's binary at the same time
+answers 2 of 4 (as in D-0360 section 4). The margin is thin: seeds 1 and 2 needed 90 805 and 101 972 conflicts and
+answered at 266 and 277 s; main's binary had made 88 450 and 94 627 conflicts at 300 s. `C'` on `q5` answers sooner than
+on `q0` in every pair where both answer (time ratio 0.76 to 0.92, median 0.84), its conflicts a second 1.17 to 1.22
+times `q0`'s on the four bag-mode cells; it stays at 0.63 to 0.65 of `L`'s rate. `C''` (D-0361) is 3 of 4 on def with
+proof. The checker took 99 to 139 s on `C'`'s def proofs and 84 to 96 s on `L`'s, after the solver, outside the 300 s.
+These are one draw a seed at load 45 to 85: the campaign condition (both bags in at least 3 of 4 seeds in both modes)
+holds for `C'` here, by one seed on def with proof; the orchestrator decides a campaign with agent-pbwhere's measurement.
