@@ -52666,7 +52666,13 @@ reasons, if the user's direction allows two learned constraints a conflict.
 
 ## D-0360  [AUTONOME] M19-config-T24 continued: the counting asks of `C'` profiled on the qr72 bags and amaze, per conflict and per part, then the cheaper counter the profile names
 
-**Status**: IN PROGRESS (agent-pbengine, `wave202-pbengine`, 2026-12-12).
+**Status**: DONE (agent-pbengine, `wave202-pbengine`, 2026-12-12). The counting asks of `C'` were MEMORY: on qr72 an
+ask touched some twelve cache lines of a row among 5 000 for a one-rung step (section 1). A counting row's numbers are
+now in one array and every row's undo records in one log with a mark per tag (section 3): byte-identical (204 of 204
+pairs in both modes, proof md5 included, on `e0`/`e1` and on the merged code), unconditional, the same instructions
+within 1 %, 6 % to 15 % fewer cycles a conflict on qr72 and amaze (section 4). The qr72 def bag with proof stays at 2 of
+4 seeds under `C'` and `C''`, 0 of 4 under `C''` with caps 100: the campaign condition fails, no campaign, no default
+changed (sections 5 and 6).
 
 agent-pbengine, 2026-12-12, branch `wave202-pbengine` from main `0108b5aa` (the claim commit; the solver sources are
 those of D-0358's `b1`). `C'` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
