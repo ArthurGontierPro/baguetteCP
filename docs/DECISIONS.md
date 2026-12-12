@@ -50897,3 +50897,260 @@ all 264 VERIFIED (210 bounds, 48 with no conclusion at the node limit, 4 satisfi
 none timed out. The largest proofs: whirlpool d12 at b6 about 25 GB, ptv pax_period_20_5a about 17 GB, black-hole 16
 about 13 GB. One run of section 2 was stopped by hand: `Pk` on whirlpool d12 with proof at b6, its proof at 25 GB after
 33 minutes (an arm with no role left; its price is missing from `Pk`'s b6 with proof, 39 instances).
+
+## D-0355  [AUTONOME] M19-config-T24 continued: the single PB analysis's price on reason rows with a bits term (the list path), profiled at two budgets, then carried onto the integer loop
+
+**Status**: DONE (agent-pbbits, `wave197-pbbits`, 2026-12-12). Two byte-identical changes on the single PB analysis's path (sections 3 and 4): `Q`'s price a conflict on the sample 1.095 / 1.177 / 1.190 -> 1.011 / 1.064 / 1.063 of `L`'s without proof at b1 / b3 / b6, and its growth along a run mostly gone (kidney 30.5 -> 10.1 M a conflict at b6). The campaign condition fails with proof (best arm `Q` + `h` 1.048 without proof and 1.001 with, not at most 1.00), so no campaign and no default changed (section 7).
+
+agent-pbbits, 2026-12-12, branch `wave197-pbbits` (from main `2bf8c15b`). The question left by D-0353 section 9 item 1
+and D-0350 section 3. Under `Q` (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause
+BAGUETTE_PB_PROPAGATE_MAX=50) the price of a conflict stays above `L`'s (the default) and grows along a run on
+kidney-exchange, while `L`'s falls. Profile first, write the numbers here, then build what the profile names.
+
+### 1. Where measured
+
+Binaries, release builds of this branch: `k0` md5 `f2ad6391` (main `2bf8c15b` as it stands), `k0d` md5 `84f30b38`
+(`k0` plus the `diag: pb-reasons` counters of section 2, counted under BAGUETTE_DIAG=1 only, so the same search; the
+counters are part of this branch). fataepyc-06, without proof, `--stats --max-heap-mb 8192`, `BAGUETTE_NODE_LIMIT` at
+the budgets of D-0353 (b1, b3, b6 = 1, 3, 6 times the node count of `/scratch/arthur/pbcost5/sample.lst`), each run in
+its own `MemoryMax=32G` scope. Instructions by `perf stat -e instructions:u`. Call graphs by `perf record -e
+instructions:u --call-graph dwarf,16384` one at a time (400 Hz at b6, 4 000 Hz at b1, scripts in
+`/scratch/arthur/pbbits/`, folded by `/scratch/arthur/pbbits/tools/fold.py`). Flat profiles of the ten sample instances
+with the largest `Q`/`L` at b6 (D-0353's `m1N` numbers) by bench/tuning/cdcl/pbcount_prof.sh, read by
+pbcost2_cat.py. Outputs in `/scratch/arthur/pbbits/{diag0,diag3,cg0,prof0}`. GC words from `OCAMLRUNPARAM=v=0x400`.
+The instructions of these runs reproduce D-0353's (kidney 3_20_0.40_3 under `Q` at b6 30.6 M a conflict, D-0353 30.5).
+
+### 2. The profile: where `Q`'s analysis price goes, and why it grows
+
+**kidney-exchange 3_20_0.40_3 under `Q`** (call graphs, share of the run's instructions, M a conflict).
+
+| | b1 (1 346 nodes, 290 conflicts) | b6 (8 076 nodes, 3 901 conflicts) |
+|---|---|---|
+| the run | 12.1 M | 30.6 M |
+| the PB analysis (`Pb_analysis.analyse`) | 31 %, 3.8 M | 50 %, 15.3 M |
+| of which the reasons' preparation (`prepare`) | 21 %, 2.6 M | 42 %, 12.9 M |
+| of which the LIST path (rows with a bits term) | 20 %, 2.5 M | 41 %, 12.6 M |
+| propagation (`Engine.propagate`) | 24 %, 2.9 M | 12 %, 3.7 M |
+| GC reached from the solver's stacks | 16 % | 16 % (plus most of the 32 % the unwinder does not attribute: marking, sweeping) |
+| minor / promoted words a conflict | 289 k / 20 k | 797 k / 50 k (`L` 213 k / 6 k) |
+
+At b6 the list path is `reduce_or_lift` 29 % (`Reduce.reduce_by` 14 %, its postcondition's `Reduce.slack` 8 %, the
+ladder lift 6 %), `Ladder.instantiate` 6 % (its `Learned.combine` 5 %), `Learned.make` 5 %. `Lit.var_compare` is 17 %
+of the run inclusive and `caml_string_compare` 9 %: every term of the reduction's partition is compared with the pivot by
+name ([Lit.equal]), every sort of [Learned.make] compares names, and every term's falsified test looks its name up in
+the store's table ([Store.var_named], `caml_hash`). The integer loop's own preparation of the other reasons
+(`reduce_int`, `Irow.of_raw`, `normalise`) is 1.1 % of the run.
+
+**What the list path is fed** (`k0d`, `diag: pb-reasons`, reasons prepared a conflict):
+
+| instance, budget | list-path reasons a conflict | their terms (mean) | of which bits terms | reduced (not given up) | integer-loop reasons a conflict, terms |
+|---|---|---|---|---|---|
+| kidney 3_20_0.40_3 b1 | 0.70 | 1 702 | 11 | 12 % | 10.3, 13 |
+| kidney 3_20_0.40_3 b3 | 1.57 | 1 686 | 11 | 11 % | 14.8, 14 |
+| kidney 3_20_0.40_3 b6 | 3.03 | 1 782 | 11 | 6 % | 19.8, 15 |
+| kidney 3_20_0.30_4 b1 | 1.29 | 1 365 | 11 | 29 % | 16.5, 11 |
+| kidney 3_20_0.30_4 b6 | 4.00 | 1 821 | 11 | 4 % | 23.1, 12 |
+| lot-sizing pigment15d b1 | 7.7 | 419 | 12 | 90 % | 26.0, 7 |
+| lot-sizing pigment15d b6 | 8.4 | 563 | 15 | 77 % | 23.4, 8 |
+
+So on kidney the list path is a few LONG rows (1 700 to 1 800 terms, one bits block of 11 bits: a linear row over the
+0/1 arc variables and one wide integer), each costing about 4 M instructions to prepare (12.6 M a conflict over 3.03
+reasons at b6, about 2 300 instructions a term), and 94 % of them are given up (the reduction's postcondition fails, the
+ladder lift does not save it, and the entry's clause replaces the row), so most of that work is thrown away.
+
+**Why it grows along the run.** Not the price of one attempt (about 4 M at every budget, the rows as long) but how often
+the analysis meets that row: 0.70, 1.57, 3.03 attempts a conflict at b1, b3, b6 on kidney 3_20_0.40_3 (1.29 to 4.00 on
+3_20_0.30_4), while the integer-loop steps a conflict double (10.3 to 19.8). The list lists then feed the GC: promoted
+words a conflict 20 k to 50 k, major collections 15 to 108 (`L` 35). On lot-sizing the list attempts a conflict are flat
+(7.7 and 8.4) and so is the price (30.7 and 33.1 M a conflict). Learned rows entering reasons do not explain it: the
+integer-loop reasons stay short (11 to 15 terms), and under `Q` a learned row has 50 terms at most.
+
+**The ten sample instances with the largest `Q`/`L` at b6** (flat profiles, M instructions a conflict, `Q` against
+`L`): kidney 3_20_0.30_4 37.7 / 7.0 and 3_20_0.40_3 30.5 / 8.2, lot-sizing 33.1 / 15.5, where the analysis, `Learned.`,
+`Reduce.`/`Ladder.`, names (`Lit.`, string compare, hashing) and the GC make the gap (kidney 0.30_4: analysis +5.0,
+names +8.2, GC +7.1, `Learned.` +2.9, `Reduce.` +2.2); black-hole 16 842.7 / 374.5, whose gap is the integer loop's
+`Irow.normalise` sorting runs by name (`Learned.cmp`, `List.rev_merge`) with `Learned.` 104.6, the GC 252.7 against
+44.3 and hashing 121 against 72; and six instances with smaller gaps spread over many places (neighbours 9.2 / 5.3,
+on-call 6.2 / 3.6, stochastic-vrp 6.2 / 4.1, accap 10.5 / 7.1, project-planning 15.0 / 10.3, tc-graph-color 6.0 /
+4.2, each with the analysis 0.3 to 1.0 M a conflict and names and GC about as much again). So the list path for bits
+rows is the largest single item and is where the growth is, on three of the ten. It is not most of the sample's gap.
+
+### 3. What was built: the bits arm on segments (byte-identical, so unconditional)
+
+`lib/core/pb_analysis.ml`, commit `87e4795e`: [instantiate_int] does [Ladder.instantiate]'s rewrite on the propagator's
+own terms into a [Learned.Irow], and [analyse_int]'s [prepare] then reduces it like any other reason ([reduce_int],
+the ladder lift over segments, the entry's clause when both fail). The conflict row with a bits term takes the same
+function at the trail's end. The module comment "THE BITS ARM ON SEGMENTS" states the rule and why it is the same row
+and the same proof, in short:
+
+- the block [a X'] of a bits variable is replaced by one atom ([a K] on [x >= u+1] for a positive block at its upper
+  bound [u] in force, [a k] on the negated atom for a negative one at its lower bound, nothing at a declared bound) and
+  the degree moves by [a deg(B) - a (2^n - 1)], which is the row [Learned.combine] gives after the bridge cancels the
+  bits; the bound in force is [Ladder.frozen_hi]'s binary search answered from the bound chains ([bounds_at], the same
+  frozen assignment); [Irow]'s normal form is unique, so the expansion is [Ladder.instantiate]'s row;
+- the added lines are named and MINTED ([Encoding.ensure_atom]) in [Ladder.instantiate]'s order, the blocks in name
+  order, at the same point of the analysis, and the derivation is [Ladder.derive_instantiated]'s `pol`;
+- a row that is not clean blocks (a bit missing or repeated, two polarities, a coefficient off [a 2^i], an [Eq]
+  literal, an unknown variable, a pivot outside its range, a product or degree beyond 2^50) is answered [None] before
+  anything is minted and keeps the list path, which does with it what it always did; under BAGUETTE_PB_LIFT=on (a lift
+  the list path does not have) bits rows keep the list path too.
+
+BAGUETTE_DEBUG checks every instantiation against [Ladder.instantiate] (row and added lines) and every reduction
+against [Reduce]'s on the expansion (the check the integer loop already had). The list path is now taken by no reason on
+kidney (both) and lot-sizing at b1 and b6 (`diag: pb-reasons list=0`, all 11 803 bits reasons of kidney 3_20_0.40_3 at
+b6 on segments).
+
+**Byte identity** (`k0` md5 `f2ad6391` against `k1` md5 `9c817614`, the unformatted build of the same code; the
+committed build is `3a26feb4`, section 4 compares it again): D-0350's 40-instance sample plus hrc exp1-1-5145, both
+qr72 bags and costas 16 at b1 WITH proof, under `L`, `P` and `Q`: stdout, the `--stats` lines (cpu and wall times
+removed) and the proof's md5 identical for 44 of 44 instances in each arm (132 pairs, `/scratch/arthur/pbbits/id1`,
+`tools/idcmp.py`). `dune runtest --root . --force` (dev build `a666d150`): rc 0, 7 441 checks ok, none failed, peak
+RSS 174 MB. BAGUETTE_DEBUG=1 with proof on kidney 3_20_0.40_3 and 3_20_0.30_4 at 400 nodes and lot-sizing at 300
+under `P` and `Q`: no invariant violated, except lot-sizing under `P`, which stops on `I-P7: propagator #1161
+learned_pb declined the wake ... but a run pruned 1 entry` (Engine.Not_at_fixpoint), and `k0` (main) stops on the same
+line at the same node with the same proof md5: a defect of the counting rows under BAGUETTE_DEBUG that this change
+did not bring (written under `## Cross-session requests`).
+
+**The price on the three instances that named it** (`k1`, without proof, the same conflicts as `k0`, M instructions a
+conflict, `diag4`): kidney 3_20_0.40_3 under `Q` 7.9 at b1 and 11.1 at b6 (before 12.1 and 30.6; `L` 21.4 and 8.3);
+kidney 3_20_0.30_4 7.4 and 12.1 (before 13.3 and 37.8; `L` 5.0 and 7.0); lot-sizing 17.3 and 15.5 (before 30.7 and
+33.1; `L` 17.3 and 15.6). Promoted words a conflict on kidney 3_20_0.40_3 at b6 50 k to 11 k, major collections 108 to
+35. What is left on kidney under `Q` at b6 (call graph, 42.9 G instructions instead of 119.4 G): propagation 33 %, the
+1UIP clause the row is compared with (`Learn.at_conflict`, BAGUETTE_PB_CLAUSE=rowclause) 16 %, the analysis 28 % (the
+bits arm 7 %, the row's rebuild by `Linear.pb_row` at every ask 4.5 %, the entry clauses 4 %), the GC about 10 %.
+
+### 4. A second change: the reason rows kept on segments (byte-identical, so unconditional)
+
+After section 3 the analysis on kidney spent its time on what does not depend on the position: `Linear.pb_row`
+rebuilding the 1 800-term row at every ask (4.5 %), the bits arm's pass over it with a name lookup per variable (7 %),
+and [Irow.of_raw]. Commit `44ed792d`: the bits arm is cut in two, [split_bits] (the row's other terms on segments and
+its blocks, a function of the row alone) and [instantiate_split] (the atoms at the position, the minting, one merge);
+[analyse_int] keeps a reason row's form on segments by instance ([memory.kept]) when the caller says the instance's row
+does not depend on the query and is not a learned row (`Search.pb_row_static`: `Engine.row_per_query` false, and not
+`learned_pb`, `learned_clause`, `learned_value_clause`, whose instances the retention evicts). Why it is sound is
+lib/core/propagator.ml's contract for [inst_row] (the .opb row [r_cid] names, never live domains) and an instance id
+never given twice (lib/core/engine.ml [add], [remove]); each use checks the row handed over against the kept one's
+[r_cid] and length, and BAGUETTE_DEBUG makes the form again and compares. Rows under 32 terms are not kept, and the
+table holds 2^19 segments at most (emptied past it). The module comment "THE REASON ROWS KEPT ON SEGMENTS" says so.
+What it does not do: skip the row's rebuild by the propagator (the row is still asked for; skipping it would move the
+budget's and the deadline's accounting), nor help black-hole 16, whose long rows are the table propagator's, asked per
+query.
+
+Measured (`k2` md5 `cc88d20f` against `k1` md5 `3a26feb4`, `Q`, b6, without proof, the same stdout and counters,
+`/scratch/arthur/pbbits/cmp12`): kidney 3_20_0.40_3 42.9 G to 39.5 G instructions (-8.0 %), 3_20_0.30_4 58.9 to 53.0
+(-10.0 %), lot-sizing 53.6 to 50.5 (-5.8 %), black-hole 16 at 600 nodes 341.6 to 341.3 (-0.1 %). With proof at b1
+against `k0`: the same stdout, counters and proof md5 under `P` and `Q` on kidney (both), lot-sizing and black-hole
+(`id2`, 8 of 8). BAGUETTE_DEBUG=1 with proof under `Q` (kidney 300 nodes, lot-sizing 200, black-hole 60): no
+invariant violated.
+
+### 5. The price a conflict at three budgets, before and after (sample geometric mean over `L`, D-0350's statistic)
+
+Without proof, fataepyc-07 (80 runs at once, the node otherwise idle), D-0353's harness (bench/tuning/cdcl/pbcount_jobs.sh,
+pbcount_runner.sh, pbcount_table.py) with `L`, `P`, `Q` and the two counting switches of D-0353 (`h` = BAGUETTE_PB_COUNT_OPEN=on
+BAGUETTE_PB_HYBRID=on). Before: `k0` (main), after the bits arm: `k1` (`3a26feb4`), after both changes: `k2`
+(`cc88d20f`); `L` read on the same binary as the arm (it is byte-identical under the three, section 6).
+Outputs `/scratch/arthur/pbbits07/m1N` (`k0`, `k1`) and `m2N` (`k2`) on fataepyc-07.
+
+| arm | b1 | b3 | b6 |
+|---|---|---|---|
+| `Q` before (`k0`) | 1.095 | 1.177 | 1.190 |
+| `Q` after the bits arm (`k1`) | 1.027 | 1.082 | 1.083 |
+| `Q` after both (`k2`) | **1.011** | **1.064** | **1.063** |
+| `Q` + `h` (`k2`) | 1.026 | 1.072 | **1.048** |
+| `P` before (`k0`) | 1.272 | 1.470 | 1.544 |
+| `P` after both (`k2`) | 1.184 | 1.369 | 1.430 |
+| `P` + `h` (`k2`) | 1.142 | 1.258 | 1.289 |
+
+`k0`'s `Q` and `P` reproduce D-0353's (1.094 / 1.175 / 1.187 and 1.267 / 1.463 / 1.533 on `h0`) within 0.01. The late
+growth of `Q` (b1 to b6) is 1.095 to 1.190 before and 1.011 to 1.063 after. The named instances, M instructions a
+conflict, `Q` before -> after (`k0` -> `k2`) at b1 / b3 / b6, `L` in brackets: kidney 3_20_0.40_3 12.2 -> 7.6, 17.8 -> 7.8,
+30.5 -> 10.1 (21.3, 10.1, 8.2); kidney 3_20_0.30_4 13.3 -> 7.0, 26.9 -> 9.2, 37.7 -> 10.8 (5.0, 6.1, 7.0); lot-sizing
+30.4 -> 16.4, 33.6 -> 15.5, 33.1 -> 14.5 (17.2, 16.6, 15.5), now below `L`; hrc 20.3 -> 19.5, 21.0 -> 20.2, 22.1 -> 21.3;
+costas 16 9.6 -> 9.2, 9.6 -> 9.3, 9.9 -> 9.6; tc-graph-color 5.3 -> 5.1, 6.0 -> 5.6, 6.0 -> 5.6; the qr72 bags, on-call and
+black-hole within 1 % (their excess is elsewhere: the counting asks on qr72 and on-call, D-0353; on black-hole the
+table's rows, asked per query, sorted by name in [Irow.normalise] at every ask, and the 1UIP clause's minimisation,
+36 % of its run under `Q` and under `L` alike).
+
+### 6. Byte identity of the final code, and the gates run from the worktree
+
+- Without proof, every budget (fataepyc-07, `m1N` and `m2N`): `k0` against `k1` under `P` and `Q`, stdout and `--stats`
+  identical for 131 of 131 and 132 of 132 runs; `k1` against `k2` under `L`, `P` and `Q`, 132, 130 and 132 of as many
+  (the two `P` runs missing at b6 were still running at this writing).
+- With proof: section 3's 132 pairs at b1 (`k0` against `k1`, `L`, `P`, `Q`); `k0` against `k1` again under `P` and `Q`
+  at b1 and b3 in the price runs (`m1P`: proof md5, stdout, `--stats` identical in every finished pair, 44 + 44 at b1, 31
+  + 34 at b3 at this writing); `k0` against `k2` on four instances at b1 under `P` and `Q` (section 4).
+- `dune runtest --root . --force` on the final code (dev `2301a29e`): rc 0, 7 441 checks ok, none failed, peak RSS 174
+  MB.
+- The differential lane from the worktree (`make diff ARGS="--tier all -j 16"`, the default, dev `2301a29e`): 393 of 393
+  runs equal the reference, rc 0 (the default does not run [analyse_int]).
+- The free model lane under `P` and under `Q`, each with BAGUETTE_DEBUG=1 (scripts/free_model_tests.sh on copies of the
+  worktree, `BAGUETTE=` the dev binary `2301a29e`): 318 passed, 0 failed, 0 skipped in both, every proof verified.
+
+### 7. With proof, and the condition for a campaign
+
+With proof, every proof checked by veripb 3.0.2 (`d5644ca4`, timeout 3 600 s, pbcount_runner_v.sh and its capped copy
+`/scratch/arthur/pbbits/runner_vcap.sh`), the proof's md5 kept and the proof deleted: `k1`'s runs on fataepyc-06 (`L`,
+`P`, `Q`, `P`+`h`, `Q`+`h`, `/scratch/arthur/pbbits/m1P`), `k2`'s on fataepyc-07 (`/scratch/arthur/pbbits07/m2P`),
+`k0`'s `P` and `Q` on fataepyc-06 without the checker (their proofs are byte for byte `k1`'s, section 6).
+
+| arm | b1 | b3 | b6 |
+|---|---|---|---|
+| `Q` before (D-0353, `h0`) | 0.996 | 1.061 | 1.063 |
+| `Q` after the bits arm (`k1`) | 0.968 | 1.021 | 1.015 |
+| `Q` after both (`k2`) | 0.963 | 1.015 | **1.008** |
+| `Q` + `h` (`k2`) | 0.978 | 1.030 | **1.001** (1.00118) |
+| `P` after both (`k2`) | 1.061 | 1.191 | 1.202 |
+| `P` + `h` (`k2`) | 1.049 | 1.132 | 1.135 |
+
+Instances in each mean: 38 or 39 at b1, 39 or 40 at b3, 40 at b6. One instance weighs on the with-proof means: whirlpool
+d12 at b6 costs `L` 1 269 M instructions a conflict with proof (its proof is about 25 GB) and `Q` 663, a ratio of 0.52
+that alone lowers the 40-instance mean by 1.6 % (without proof 197 and 162, 0.82). Before it finished, the b6 means
+over the other 39 were 1.025 and 1.018. The named instances with proof at b6, `Q` before
+(`h0`, D-0353) -> after (`k2`), `L` in brackets, M instructions a conflict: kidney 3_20_0.40_3 51.6 -> 30.8 (27.7), lot-sizing 47.7 -> 28.6
+(30.2), hrc 94.2 -> 93.5 (86.3), costas 16 32.6 -> 32.3 (34.8), the qr72 bags 8.6 -> 8.7 and 8.8 -> 8.9 (5.2, 5.1),
+on-call 8.1 -> 8.3 (5.5), tc-graph-color 19.8 -> 19.5 (16.4). The checker: every proof of these runs that finished is
+VERIFIED (bounds, no conclusion at the node limit, satisfiable, unsatisfiable), none rejected; the counts are in
+section 9.
+
+**The condition** (the orchestrator's, written in the task before any of these runs): a seeded campaign follows only if
+the best arm's price a conflict on the sample at b6 is at most 1.05 times `L`'s without proof AND at most 1.00 with
+proof, or falls by at least 15 % against `Q`'s 1.187 / 1.063. The best arm is `Q` + `h` on `k2` in both modes: 1.04774
+without proof (the first clause holds, by 0.002) and 1.00118 with proof (the second fails, by 0.001); 15 % below 1.187
+and 1.063 would be 1.009 and 0.904, and it is 11.7 % and 5.8 % below. **The condition fails, so no campaign runs and no
+rule is written.** Both margins are smaller than what one instance moves (whirlpool above), so the verdict is not
+robust in either direction, and the condition is the one that was written; the orchestrator can relax it, not this
+record. **No default changes**: both changes are
+byte-identical and live only on the single PB analysis's path (BAGUETTE_PB_ONLY), which is not the default; the
+differential lane needs no re-record and no Challenge series is owed.
+
+### 8. What is left
+
+1. **With proof the gap is the proof**, not the analysis: on kidney at b6 `L` 27.8 M a conflict and `Q` 30.8 with proof,
+   against 8.2 and 10.1 without. What `Q` writes per conflict beyond `L` (the learned row's `pol`, its `ia`, the atoms)
+   is the next measurement for the with-proof half of the condition.
+2. **Per-query rows sorted at every ask.** black-hole 16 (`Q`/`L` 2.25 at b6) asks the table propagator for rows of 2 000
+   selectors whose names do not arrive in name order, and [Irow.normalise] sorts them by name every time (12.6 % of
+   its run under `Q`). An order key that is an integer (each store variable's rank among the names, computed once) or
+   rows handed over in name order by the families that build them per query (table, all_different, gcc) would remove it.
+3. **The row's rebuild** by `Linear.pb_row` at every ask (4.5 % of kidney under `Q` after section 3) is still paid;
+   skipping it means keeping the budget's and the deadline's accounting without the row.
+4. **The 1UIP clause beside the row** (BAGUETTE_PB_CLAUSE=rowclause) is 16 % of kidney's run and 36 % of black-hole's
+   under `Q`, mostly its minimisation (`rec`); `L` pays the same walk.
+5. The counting asks on qr72 and on-call (D-0353 section 9 item 2) are untouched here; on-call 4s-23d is the sample's
+   largest `Q`/`L` after these changes (2.23 at b3), its excess the learned rows' runs (`pbpass`).
+6. The I-P7 failure under `P` with BAGUETTE_DEBUG on lot-sizing (section 3), present on main, is a request to the holder
+   of the counting rows.
+
+### 9. The checker, and the byte identity with proof at every budget
+
+Every proof of `k2`'s with-proof runs (`L`, `P`, `Q`, `P`+`h`, `Q`+`h` at b1, b3, b6, the sample plus hrc, the qr72
+bags and costas: 660 runs) is VERIFIED by veripb 3.0.2 `d5644ca4`: 660 of 660, none rejected, none timed out (the
+longest, whirlpool d12's `L` at b6 and black-hole 16's `Q` and `Q`+`h` at b6, 25 and 12.6 GB). `k1`'s 660 the same
+way on fataepyc-06: 660 of 660 VERIFIED, none rejected, none timed out. The proofs are deleted after their md5 (`/scratch/arthur/pbbits07/m2P`,
+`/scratch/arthur/pbbits/m1P` keep the checker's output, the md5 and the counters). Every output of this record but the
+perf data is copied to `/cluster/arthur/baguette-results/pbbits/` (`06/`, `07/`, and `tools/` with the scripts).
+
+The proofs' md5, stdout and `--stats`: `k1` against `k2` identical for 660 of 660 pairs (the five arms, the 44
+instances, the three budgets), and `k0` against `k1` under `P` and `Q` for 264 of 264 (`k0`'s `P` and `Q` with proof at
+b6 give 1.255 and 1.065, D-0353's 1.249 and 1.063). With section 6, the final code writes, under `L`, `P`
+and `Q` and the two counting switches, at every budget, the same proofs as main.
