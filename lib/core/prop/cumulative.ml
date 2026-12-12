@@ -656,7 +656,7 @@ let rung_row t x u : Propagator.pb_row =
     r_base = None;
   }
 
-let pb_row t store (q : Propagator.row_query) : Propagator.pb_row option =
+let pb_row_of t store (q : Propagator.row_query) : Propagator.pb_row option =
   let moved v = Var.equal (Store.trail_entry store q.Propagator.q_at).Store.var v in
   let record =
     if q.Propagator.q_at < 0 then
@@ -785,6 +785,29 @@ exception Found of Store.conflict
    differs from a restart per push is the ORDER: the scan continues with the next task
    rather than starting over, so a task before the pushed one is re-examined in the next
    pass, not now.  Same fixpoint, same reasons per push. *)
+
+(* D-0359, MEASUREMENT ONLY: every question PB conflict analysis asks this family (how often a
+   reason of cumulative enters it, as its row or as the clause of its facts), whatever the
+   setting, and how many rows were handed. One `diag: cumulative-rows` line at exit under
+   BAGUETTE_DIAG=1; nothing in the solver reads them. *)
+let rows_asked = ref 0
+let rows_handed = ref 0
+
+let () =
+  match Sys.getenv_opt "BAGUETTE_DIAG" with
+  | Some ("1" | "on") ->
+      at_exit (fun () ->
+          if !rows_asked > 0 then
+            Printf.eprintf "diag: cumulative-rows asked=%d handed=%d\n%!" !rows_asked
+              !rows_handed)
+  | _ -> ()
+
+let pb_row t store q =
+  incr rows_asked;
+  let r = pb_row_of t store q in
+  if Option.is_some r then incr rows_handed;
+  r
+
 let pass t store =
   Propagator.count_pass ();
   let moved = ref false in

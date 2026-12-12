@@ -2275,6 +2275,7 @@ type clause_form =
   | Form_rowclause
   | Form_walk
   | Form_walkrow
+  | Form_loop
 
 (* [Form_walk] (D-0350, BAGUETTE_PB_CLAUSE=walk): THE CLAUSE CASE IS THE CLAUSE LOOP'S. A
    conflict whose 1UIP walk resolves only entries whose propagators give the analysis no row
@@ -2282,13 +2283,21 @@ type clause_form =
    CLAUSE CASE"), without this analysis; on the others this analysis runs, and a row it
    gives that says no more than a clause gives way to the 1UIP clause, as [Form_uip].
    [Form_walkrow] (BAGUETTE_PB_CLAUSE=walkrow): the same clause case, and on the other
-   conflicts a row that is a clause is carried as [Form_rowclause] carries it. *)
+   conflicts a row that is a clause is carried as [Form_rowclause] carries it.
+   [Form_loop] (D-0361, BAGUETTE_PB_CLAUSE=loop): [Form_walk]'s clause case with the walk
+   made WHOLE on every conflict (it notes a richer entry instead of stopping at it), so the
+   loop's 1UIP clause is at hand whatever the analysis does: a row that is a clause, a row
+   over BAGUETTE_PB_PROPAGATE_MAX, an analysis given up (BAGUETTE_PB_MAX_TERMS) or a row
+   without a jump learn that clause without a second walk; and a conflict whose row says
+   more than a clause bumps that clause's variables in the activity heuristic, the set the
+   loop with clauses bumps for the same conflict (lib/core/search.ml [cdcl]). *)
 let clause_form =
   match Sys.getenv_opt "BAGUETTE_PB_CLAUSE" with
   | None | Some ("" | "row") -> Form_row
   | Some "uip" -> Form_uip
   | Some "walk" -> Form_walk
   | Some "walkrow" -> Form_walkrow
+  | Some "loop" -> Form_loop
   | Some "uiprow" -> Form_uiprow
   | Some "stronger" -> Form_stronger
   | Some "rowclause" -> Form_rowclause
