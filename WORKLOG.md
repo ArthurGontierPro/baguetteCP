@@ -1308,7 +1308,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 20 h 45)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 22 h 28)
 
 Ce qui est fait.
 
@@ -1722,6 +1722,14 @@ Ce qui reste.
   réglages de l'apprentissage ont été choisis sous l'analyse par clauses et sont à remesurer sous l'analyse PB, par
   exemple la minimisation des clauses, la politique de rétention, le crédit d'activité (la question de road-cons), le
   guide d'optimisation, les restarts et la limite de 50 termes.
+- La mémoire des explications riches de la contrainte element (record D-0372, fusionné le 2026-12-12 vers 22 h 26).
+  Le journal de ses poussées grandissait comme le nombre de contraintes element fois la longueur de la pile. Il ne garde
+  plus que les poussées encore sur la pile, dans une seule pile partagée par toutes les contraintes element. Avec le
+  réglage éteint, ce qui est le défaut, rien ne change. Avec le réglage allumé, les sorties et les preuves restent
+  identiques sur les 140 instances qui ont des contraintes element, avec et sans preuve. Les trois instances que
+  l'ancien journal arrêtait sur la limite mémoire tournent maintenant les 300 s. Par exemple, stable-goods passe de
+  9,6 Go à 1,9 Go et table-layout de 10,9 Go à 0,7 Go. Ces explications pourront donc être remesurées avec une limite
+  de longueur plus haute que 50 termes. La vérification de cette fusion sur un clone neuf tourne.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

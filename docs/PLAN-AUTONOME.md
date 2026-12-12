@@ -350,6 +350,9 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   the PB gate, lns3, restarts, the cap 50, the richer rows on a larger cap, element's push log (D-0367 section 6).
 - 2026-12-12 20:45 gate 231 green (857bb093, binary 15b6deee, fixed-search artefacts identical, diff lanes equal the
   re-recorded references). agent-relearn (D-0371) launched: the learning settings measured again under C', on -07 and -06.
+- 2026-12-12 20:50 agent-elemlog (D-0372) launched; 22:26 merged (385bef4f, gate 232 running): element's push log one
+  flat stack per store holding only the live pushes, switch off byte-identical, switch on the same bytes on 140/140 in
+  both modes; stable-goods s-d19 9.64 to 1.89 GB, table-layout p1000_m20 10.85 to 0.71 GB, both now run 300 s.
 
 ## Reserved numbers
 
