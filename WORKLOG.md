@@ -1926,6 +1926,10 @@ Gate 230 (fresh clone `baguette-gate-20261212o`, main `8d82b438` with the merge 
 the writer's tag table with `add`, byte-identical, defaults unchanged): `make check` green (171 s, peak RSS 172 MB), the binary
 changed (md5 ae012884 to 47fce395), the 318 test models' artefacts byte-identical to gate 229's, both diff lanes equal (393 of
 393, debug 377 of 377), scaling ok.
+Gate 231 (fresh clone `baguette-gate-20261212p`, main `857bb093`, the merge of `wave211-pbcamp3`, D-0367: `C'` the free
+search's default by D-0356's rule, the diff lane re-recorded): `make check` green (185 s, peak RSS 172 MB), the binary changed
+(md5 47fce395 to 15b6deee), the 318 test models' artefacts (fixed search) byte-identical to gate 230's, both diff lanes equal
+the references re-recorded on the branch (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
