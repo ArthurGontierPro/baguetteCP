@@ -158,6 +158,9 @@ type options = {
   cdcl : bool;
       (* --cdcl, or BAGUETTE_CDCL=1: the CDCL loop, in which the learned clause drives
          the search by backjumping to its asserting level (M19-config-T10/T11, D-0219) *)
+  free_pb : bool;
+      (* the free search with the CDCL loop (neither --fixed-search nor --no-cdcl): the seven
+         switches of `C'` left unset take C''s values (Search.free_search_pb_defaults, D-0367) *)
   chrono : int option;
   (* --chrono T, or BAGUETTE_CHRONO=T: under --cdcl, a backjump over more than T
      levels goes back one level instead (chronological backtracking,
@@ -630,7 +633,9 @@ let usage () =
   prerr_endline
     "                    which its slack is below its largest open coefficient";
   prerr_endline
-    "                    (D-0300). Default all. Counted under BAGUETTE_PB_WAKE_DIAG=1.";
+    "                    (D-0300). Default all, and count under the free search with";
+  prerr_endline
+    "                    the CDCL loop (D-0367). Counted under BAGUETTE_PB_WAKE_DIAG=1.";
   prerr_endline
     "  BAGUETTE_TARGET_PHASE=off|target|rephase|on  the free search's value choice: the";
   prerr_endline
@@ -707,7 +712,16 @@ let usage () =
   prerr_endline
     "  BAGUETTE_PB_MAX_TERMS=N, BAGUETTE_PB_PROPAGATE_MAX=N  a learned PB row of";
   prerr_endline "                    more than N terms is not derived, or derived but not";
-  prerr_endline "                    propagated (D-0226). Default 0: no cap.";
+  prerr_endline "                    propagated (D-0226). Default 0: no cap, and 50 under";
+  prerr_endline "                    the free search with the CDCL loop (D-0367).";
+  prerr_endline
+    "  BAGUETTE_PB_ONLY, BAGUETTE_PB_CLAUSE, BAGUETTE_PB_COUNT_OPEN and \
+     BAGUETTE_PB_HYBRID";
+  prerr_endline
+    "                    the single PB analysis and its row's forms (D-0328 to D-0358):";
+  prerr_endline "                    off (row) by default, on (rowclause) under the free";
+  prerr_endline
+    "                    search with the CDCL loop (D-0367). A value set wins.";
   prerr_endline "  BAGUETTE_DEBUG=1  the invariant checks of docs/INVARIANTS.md (slow).";
   prerr_endline
     "  BAGUETTE_CONSISTENCY=1  the brute-force consistency oracle (M2-T10), with";
@@ -1136,6 +1150,7 @@ let parse_args argv =
         search = c.c_search;
         reuse_trail = c.c_reuse_trail;
         cdcl = c.c_cdcl;
+        free_pb = (not c.c_fixed_search) && c.c_cdcl;
         chrono = c.c_chrono;
         intermediate = c.c_intermediate;
         n_solutions = c.c_n_solutions;
@@ -2597,6 +2612,11 @@ let solve opts (m : Model.t) =
                   | Some n ->
                       fun () -> stats.Search.nodes > n || by_signal () || by_time ());
               }
+            in
+            (* D-0367: the free search with the CDCL loop takes `C'` (the single PB analysis,
+               D-0328) for every one of its seven switches the environment leaves unset. *)
+            let config =
+              if opts.free_pb then Search.free_search_pb_defaults config else config
             in
             (* The same stop, asked INSIDE one step by [Deadline.poll] (D-0278): the
                clock and a stop signal, never the node limit, which counts nodes and so
