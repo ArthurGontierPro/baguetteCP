@@ -2100,10 +2100,10 @@ type wstate = {
   mutable cslack : int;  (** the sum of the counts minus the degree *)
   mutable cmx : int;  (** at least every count *)
   mutable lg : int array;
-      (** COUNTING's undo log, oldest first, FOUR INTS A RECORD (D-0348): its TAG (the trail
-          length at the start of the walk, or run, whose count it replaced; tags do not
-          decrease), the cell [j] and side ([2 j] positive, [2 j + 1] negative), the count
-          it replaced, and the cut it replaced *)
+      (** COUNTING's undo log, oldest first, FOUR INTS A RECORD (D-0348): its TAG (the last
+          trail position the count that replaced it read, D-0357; tags do not decrease),
+          the cell [j] and side ([2 j] positive, [2 j + 1] negative), the count it
+          replaced, and the cut it replaced *)
   mutable lg_n : int;  (** the records *)
   mutable cbase : int;  (** the trail length at the last [count_resync] *)
   mutable cstale : bool;
@@ -2980,37 +2980,58 @@ let choose_whole s =
    change to [cslack] or [cmx] is made by an ask that answers after it, and an ask only
    lowers [cslack], so if the counter ends the walk at [cslack < cmx] the last ask that
    lowered it said yes. A walk whose every answer is [false] therefore ends with (ii)'s
-   premise true on counts that satisfy (i). Under BAGUETTE_DEBUG every such decline is
-   recorded and the declining row run by the engine ([check_declined]), and every
-   resync checks the keys against the counts ([count_ok]).
+   premise true on counts that satisfy (i). (iv) The engine declines WITHOUT ASKING an
+   entry that fails no key of the row, so no key may sit BELOW THE TRUTH when an entry is
+   compared with it: every term non-false over the current domains is counted, and an
+   entry that falsifies one fails its key. A count above the truth only makes its key fail
+   sooner (an ask, which counts it again); a count below it is sound for an ask's answer
+   ((i)) but not for this decline: its key sits under terms that are non-false, whose
+   falsification no key fails, while the counter may say the row is near. The counts are
+   taken from the current domains, the undo puts back exact ones (the tag rule of "THE
+   UNDO", D-0357), and a stale row ("THE UNDO") is re-seeded by the newborn rule, its
+   [cbase] being never above the fixpoint it was born at, or under the hybrid asks at every
+   move until it counts again. Under BAGUETTE_DEBUG every decline is recorded and the
+   declining row run by the engine ([check_declined]), and every resync checks the keys
+   against the counts ([count_ok]).
 
    THE UNDO. RoundingSat adds a falsified literal's coefficient back when the literal is
    unassigned. (i) alone needs no undo (a pop only makes a count lower than the truth), but
    a count left low after a backjump runs the row where an exact counter would decline: the
    first version, without undo, found the counter low on 90 % of its runs on
    H_qr72_bag_def and 82 % on hrc (D-0346 section 3). So a count that replaces another is
-   LOGGED ([lg], four ints a record, D-0348): the replaced count and key, TAGGED with the trail length at
-   the start of the walk that asked (the run, for the row's own prunings, [count_own]).
-   Every entry of that walk is at or above its tag, and a backtrack pops a suffix of the
-   trail; so when the trail falls to [L <= tag] every entry the new count read is gone and
-   the replaced count, read on the trail below [tag], is again at most the truth, and when
-   [L > tag] the new count stands (it read entries that are still there and maybe more,
-   which only lowers it). The undo is EAGER: [count_hook] runs at the start of every
+   LOGGED ([lg], four ints a record, D-0348): the replaced count and key, TAGGED with the LAST
+   TRAIL POSITION THE NEW COUNT READ, the trail length minus one at the ask (at the end of
+   the run for the row's own prunings, [count_own]) (D-0357). A backtrack pops a suffix of
+   the trail, so a record is undone exactly when an entry its count read is popped: when
+   the trail falls to [L > tag] the new count read nothing that is gone and stands, exact;
+   when [L <= tag] the replaced count comes back, newest first, so each cell gets the count
+   in force before the first count that read a popped entry. That count read the trail
+   below [L] only; it may be ABOVE the truth for an entry kept below [L] that a later,
+   undone ask had counted, but such an entry lies in the range of a walk that also read the
+   popped part, which is a SEED's (a run's walk lies within one level, and the search pops
+   whole levels), and no fixpoint lies inside a seed's range, so the next call's seed starts
+   at or below that walk's start and asks the entry again: the key fails on the count above
+   the truth, and the ask counts the cell from the store. A seed spans levels after
+   [Search.branch_assign], which opens two levels (`x >= m`, `x <= m`) for one call. Before
+   D-0357 the tag was the walk's START: a backjump to the first of the two levels kept the
+   seed's records, the counts stayed low with their keys under the terms the pop had made
+   non-false again, and the next falsification of one was declined unasked ((iv); found on
+   lot-sizing pigment15d under BAGUETTE_DEBUG). The undo is EAGER: [count_hook] runs at the start of every
    [Engine.propagate] ([Propagator.before_propagate]), before the seed asks anything, reads
    how far the trail fell ([Store.take_low_water] on a reader of its own) and undoes the
    records tagged at or above it, newest first, through BUCKETS by tag (the rows that
    logged at each tag). It must be eager: a key restored after the engine has compared a
    new entry with the narrower key would miss that entry's falsification. The keys never
    unwatch a slot ([never_p], [never_n]: a key that cannot fail where nothing of the side
-   is counted), so a restored key is asked from the next entry on. A walk lies within one
-   decision level and the search pops whole levels, so the undo is exact there; a pop
-   inside a walk's range keeps the walk's counts, low, which (i) allows. The counts of
+   is counted), so a restored key is asked from the next entry on. The search pops whole
+   levels, and with the tag above the undo is exact whatever a walk spans. The counts of
    [count_resync] are not logged: a backtrack below [cbase] marks the row stale
    ([cstale]), and its next ask or run counts it again from the store first; so does a run
    the engine makes without asking ([wc_full]: the newborn rule re-seeds a row born after
    the fixpoint a backjump went back to without asking it, so entries of its cells may be
-   uncounted). Records at
-   level 0 are not kept, since level 0 is never popped. BAGUETTE_PB_WAKE_DIAG=1 prints the
+   uncounted). A record
+   whose tag is below the first position of level 1 is not kept: what its count read is
+   never popped. BAGUETTE_PB_WAKE_DIAG=1 prints the
    runs and how many [count_resync]s found the counter low.
 
    SAME DEDUCTIONS, OTHER ORDER. A run happens only when the counter allows a pruning, so
@@ -3231,8 +3252,8 @@ let ub_gone store b =
    search from below: no position under it left the trail since the last call. Above it, a
    bucket is popped iff its witness entry is gone, and a popped one has every filled one
    above it popped too (a backtrack pops a suffix), so the first gone bucket [b] is where
-   the undo starts: a record tagged at or above [b] read popped entries only, one tagged
-   below it none (its bucket is still on the trail). *)
+   the undo starts: a record tagged at or above [b] read a popped entry, one tagged below
+   it none (its bucket is still on the trail). *)
 let count_hook store =
   match !u_owner with
   | Some o when o == store ->
@@ -3274,8 +3295,8 @@ let count_hook store =
 let () = if wake_mode = Wake_count then Propagator.before_propagate := count_hook
 
 (* Log that cell [j]'s side ([cs = 2 j + side], [side] 0 positive, 1 negative) had count
-   [m] and cut [k], replaced in the walk tagged [tag]; the row goes into the tag's bucket
-   the first time it logs there. *)
+   [m] and cut [k], replaced by a count whose last trail position read is [tag]; the row
+   goes into the tag's bucket the first time it logs there. *)
 let[@inline] log_count s store ~tag cs m k =
   if tag >= !u_level1 then (
     let n = s.lg_n in
@@ -3361,7 +3382,7 @@ let count_pos s j = s.cc.((4 * j) + 1)
 let count_neg s j = s.cc.((4 * j) + 3)
 
 (* Count again the side(s) of cell [j] whose key fails over [d], logging what they replace
-   under [tag]. A count only falls here: a key fails only below the counted cut, so the new
+   under [tag], the last trail position [d] reflects. A count only falls here: a key fails only below the counted cut, so the new
    cut is below the old one, found by stepping down from it (a bound move falsifies one or
    a few rungs as a rule), by a binary search after eight steps. The row's fields are read
    once (D-0348). *)
@@ -3656,9 +3677,6 @@ let cdiag_dump store ~live =
   done;
   flush stderr
 
-(* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d], in
-   the walk that started at [since]; count it again and want the run iff the counter may
-   allow a pruning (the section above). *)
 (* THE OPEN TEST (the section above): the open bound taken again, every side's counted
    coefficients minus those of its counted terms true over the current domain, a side
    whose count does not exceed the bound so far passed without reading its domain; [cmx]
@@ -3756,11 +3774,15 @@ let to_watch s store =
    equal-groups case; with unequal groups (a) needs fewer). *)
 let[@inline] far s = 2 * (s.wrow.degree + s.cmx) <= s.cslack + s.wrow.degree
 
-let count_fail s store j (d : Domain.t) since =
+(* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d],
+   the current one; count it again, the record tagged with the last trail position (the
+   tag rule of "THE UNDO", D-0357), and want the run iff the counter may allow a pruning
+   (the section above). *)
+let count_fail s store j (d : Domain.t) =
   incr count_asks;
   if cdiag then cdiag_ask s store j d;
   if s.cstale || s.cgen <> !ugen then count_resync s store
-  else count_cell s store ~tag:since j d;
+  else count_cell s store ~tag:(Store.trail_length store - 1) j d;
   let yes = count_test s store in
   let yes =
     if (not yes) && !hybrid_on && far s then
@@ -3792,15 +3814,17 @@ let hybrid_fail s store c =
     if cdiag && yes then incr w_yes;
     yes)
 
-(* After a run of a counting row: its own prunings, which the engine does not ask it about
-   (the self-wake veto), counted under the run's tag [t0]. *)
+(* After a run of a counting row: its own prunings, the entries from [t0] on, which the
+   engine does not ask it about (the self-wake veto), counted under the last trail position
+   (D-0357). *)
 let count_own s store t0 =
   if s.cstale || s.cgen <> !ugen then count_resync s store
   else
-    for p = t0 to Store.trail_length store - 1 do
+    let len = Store.trail_length store in
+    for p = t0 to len - 1 do
       let e = Store.trail_entry store p in
       let j = find_var s.wix (Var.to_int e.Store.var) in
-      if j >= 0 then count_cell s store ~tag:t0 j (Store.get store e.Store.var)
+      if j >= 0 then count_cell s store ~tag:(len - 1) j (Store.get store e.Store.var)
     done
 
 (* The invariant of the counter, under BAGUETTE_DEBUG at the start and the end of each run
@@ -4007,8 +4031,8 @@ let watch_keys s =
       wc_var = s.wix.wvar;
       wc_take = take_touched s;
       wc_fail =
-        (fun store c d since ->
-          if s.wcase = 4 then count_fail s store c d since
+        (fun store c d ->
+          if s.wcase = 4 then count_fail s store c d
           else if s.wcase = 1 && !hybrid_on && Array.length s.cc > 0 then
             hybrid_fail s store c
           else (

@@ -1281,7 +1281,7 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
   let pops = ref 0 and exact = ref 0 and counted = ref 0 in
   let keys_before = !Pb.keys_on and count_before = !Pb.count_on in
   let open_before = !Pb.count_open and hybrid_before = !Pb.hybrid_on in
-  let watched = ref 0 in
+  let watched = ref 0 and two_levels = ref 0 in
   Pb.keys_on := true;
   Pb.count_on := true;
   Pb.count_open := open_;
@@ -1308,9 +1308,9 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
         let s = Pb.watch_of row in
         let wc = Pb.watch_keys s () in
         let bounds () = List.init 4 (fun i -> Store.get store (Var.of_int i)) in
-        (* The engine's asks for the bounds that moved between [before] and now, tagged
-           [since]: [true] when one wanted the run. *)
-        let ask_moved before since =
+        (* The engine's asks for the bounds that moved between [before] and now: [true]
+           when one wanted the run. *)
+        let ask_moved before =
           List.fold_left
             (fun yes (i, (d0 : Domain.t)) ->
               let v = Var.of_int i in
@@ -1322,7 +1322,7 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
                   incr asks;
                   if fails then (
                     let wc = Pb.watch_keys s () in
-                    let y = wc.Propagator.wc_fail store c d since in
+                    let y = wc.Propagator.wc_fail store c d in
                     if not y then incr declined;
                     y)
                   else (
@@ -1367,15 +1367,15 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
             if !ok || s.Pb.cstale then incr exact)
         in
         (* Another propagator's run inside the same call, after the hook: its pushes are
-           asked in a walk of their own, tagged with the trail length before them. *)
+           asked in a walk of their own. *)
         let other_run push_one =
-          let b = bounds () and t1 = Store.trail_length store in
+          let b = bounds () in
           push_one ();
-          ask_moved b t1
+          ask_moved b
         in
-        let rec call ?(push_one = fun () -> ()) before since =
+        let rec call ?(push_one = fun () -> ()) before =
           Pb.count_hook store;
-          let yes = ask_moved before since in
+          let yes = ask_moved before in
           let yes = if Random.State.bool rng then other_run push_one || yes else yes in
           check_inv ();
           if not yes then (
@@ -1391,7 +1391,7 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
             | Propagator.Fixpoint | Propagator.Conflict _ -> ());
             check_inv ();
             match r with
-            | Propagator.Fixpoint -> call ~push_one b t0
+            | Propagator.Fixpoint -> call ~push_one b
             | Propagator.Conflict _ -> false)
         in
         ignore wc;
@@ -1399,6 +1399,29 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
         let first = Pb.Learned_pb_watch.propagate s store in
         check_inv ();
         let alive = ref (first = Propagator.Fixpoint) and step = ref 0 in
+        (* D-0357: the engine's FIXPOINTS, [(trail length, bounds)] newest first. A call's
+           seed asks what moved since the last one the trail still holds, which is below
+           the level a backjump went back to when two levels were opened for one call. *)
+        let fix = ref [ (Store.trail_length store, bounds ()) ] in
+        let slack_now () =
+          let sum = ref 0 in
+          for i = 0 to row.Pb.n_terms - 1 do
+            let d = Store.get store row.Pb.xv.(i) and k = row.Pb.kv.(i) in
+            if if Pb.positive_at row i then Domain.hi d >= k else Domain.lo d < k then
+              sum := !sum + row.Pb.coef.(i)
+          done;
+          !sum - row.Pb.degree
+        in
+        let drop_fix () =
+          let len = Store.trail_length store in
+          fix := List.filter (fun (l, _) -> l <= len) !fix
+        in
+        let top_call push_one =
+          let _, b = List.hd !fix in
+          let r = call ~push_one b in
+          if r then fix := (Store.trail_length store, bounds ()) :: !fix;
+          r
+        in
         let push_one () =
           let i = Random.State.int rng 4 in
           let v = Var.of_int i in
@@ -1410,6 +1433,13 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
             if Random.State.bool rng then
               ignore (Store.set_hi store v c (decide (Lit.le nm c)))
             else ignore (Store.set_lo store v (c + 1) (decide (Lit.ge nm (c + 1))))
+        in
+        let open_ok () = List.exists (fun d -> Domain.lo d < Domain.hi d) (bounds ()) in
+        let push_some () =
+          let t = Store.trail_length store in
+          while Store.trail_length store = t do
+            push_one ()
+          done
         in
         let conflict = ref (not !alive) in
         alive := true;
@@ -1423,19 +1453,33 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
               for _ = 1 to k do
                 Store.backtrack store
               done;
+              (* D-0357: a conflict of the first of two levels survives a pop of the
+                 second; the search's backjump goes below every level it involves *)
+              while !conflict && Store.level store > 0 && slack_now () < 0 do
+                Store.backtrack store
+              done;
+              drop_fix ();
               conflict := false;
               if Random.State.bool rng then (
-                let b = bounds () and t0 = Store.trail_length store in
                 push_one ();
-                conflict := not (call ~push_one b t0)))
+                conflict := not (top_call push_one)))
+          else if not (open_ok ()) then
+            (* every variable fixed: the next step pops, or the scene ends at level 0 *)
+            if Store.level store = 0 then alive := false else conflict := true
           else (
+            (* D-0357: a level holds its decision before the call, as the search's do
+               (the asks of the call then read an entry of that level) *)
             Store.new_level store;
-            let b = bounds () and t0 = Store.trail_length store in
-            push_one ();
+            push_some ();
             for _ = 1 to Random.State.int rng 4 do
               push_one ()
             done;
-            conflict := not (call ~push_one b t0))
+            (* D-0357: two levels for one call, as [Search.branch_assign] opens them *)
+            if Random.State.int rng 3 = 0 && open_ok () then (
+              incr two_levels;
+              Store.new_level store;
+              push_some ());
+            conflict := not (top_call push_one))
         done
   done;
   check "D-0346: when every ask of a call declined, a run changes nothing (I-P7)" !sound;
@@ -1453,8 +1497,106 @@ let test_count_random ?(open_ = false) ?(hybrid = false) () =
     !asks !declined !calls_idle !runs !idle_runs !pops !exact !counted;
   check "D-0346: the draw reaches declines, runs and pops"
     (!declined > 300 && !runs > 300 && !pops > 300);
+  check "D-0357: the draw opens two levels for one call" (!two_levels > 300);
   check "D-0346: the undo keeps the counts exact when the pops are of whole levels"
     (!exact = !counted)
+
+(* ---------------------------------------------------------------------------
+   D-0357: a counting row across a WALK THAT SPANS TWO LEVELS. [Search.branch_assign] opens
+   two levels for `x = m` (`x >= m`, then `x <= m`) and propagates once, so the engine's seed
+   asks both entries in one walk, from the fixpoint below the first level; a backjump to the
+   first level then pops the second level alone. The scene, the clause
+   `[x >= 2] \/ [y >= 1]` over x, y in 0..3:
+     level 1  x >= 1;  level 2  x <= 1;  one call: the key of x fails, the count of x falls
+              to 0, the row runs and forces y >= 1;
+     pop level 2 only: x is 1..3 again, `x >= 2` non-false;
+     level 2' x <= 1: falsifies `x >= 2`, so the clause is unit.
+   Before D-0357 the record of the first walk was tagged with the walk's start, below level
+   2, so the pop kept it: the count of x stayed at 0 and its key at "nothing counted", the
+   last push was declined without an ask, and the bare row then forced y >= 1 (I-P7
+   broken). The engine's re-walk after the pop (the seed from the last fixpoint, below level
+   1) is reproduced here. *)
+let test_count_two_levels () =
+  print_endline "\n-- D-0357: a counting row across a walk that spans two levels";
+  let boxes = [ ("x", (0, 3)); ("y", (0, 3)) ] in
+  let decl = decl_of boxes in
+  let keys_before = !Pb.keys_on and count_before = !Pb.count_on in
+  let open_before = !Pb.count_open and hybrid_before = !Pb.hybrid_on in
+  Pb.keys_on := true;
+  Pb.count_on := true;
+  Pb.count_open := false;
+  Pb.hybrid_on := false;
+  let store = store_of boxes in
+  let x = Var.of_int 0 and y = Var.of_int 1 in
+  let decide lit =
+    Reason.because ~concludes:None Reason.none (Explanation.decision lit)
+  in
+  Pb.count_hook store;
+  (match Pb.of_terms store ~decl ~degree:1 [ (1, Lit.ge "x" 2); (1, Lit.ge "y" 1) ] with
+  | None -> check "D-0357: the scene's row is built" false
+  | Some row ->
+      let s = Pb.watch_of row in
+      ignore (Pb.watch_keys s ());
+      let wc () = Pb.watch_keys s () in
+      ignore (Pb.Learned_pb_watch.propagate s store);
+      let cx = Pb.find_var s.Pb.wix 0 in
+      (* The engine's asks of a walk over the bounds that moved since [before]: a hi move
+         asks the positive key, a lo move the negative one; [true] when one wanted the run. *)
+      let ask_moved before =
+        List.fold_left
+          (fun yes (i, (d0 : Domain.t)) ->
+            let v = Var.of_int i in
+            let d = Store.get store v in
+            let c = Pb.find_var s.Pb.wix i in
+            let a moved fails =
+              moved && c >= 0 && fails && (wc ()).Propagator.wc_fail store c d
+            in
+            let y1 = a (Domain.hi d < Domain.hi d0) (Domain.hi d < s.Pb.kp.(c)) in
+            let y2 = a (Domain.lo d > Domain.lo d0) (Domain.lo d >= s.Pb.kn.(c)) in
+            yes || y1 || y2)
+          false
+          (List.mapi (fun i d -> (i, d)) before)
+      in
+      let bounds () = [ Store.get store x; Store.get store y ] in
+      let fix0 = bounds () in
+      Store.new_level store;
+      ignore (Store.set_lo store x 1 (decide (Lit.ge "x" 1)));
+      Store.new_level store;
+      ignore (Store.set_hi store x 1 (decide (Lit.le "x" 1)));
+      Pb.count_hook store;
+      let yes = ask_moved fix0 in
+      check "D-0357: the walk over both levels asks the row (x >= 2 falsified)" yes;
+      let t0 = Store.trail_length store in
+      ignore (Pb.Learned_pb_watch.propagate s store);
+      check "D-0357: the row forces y >= 1 at level 2"
+        (Store.trail_length store > t0 && Domain.lo (Store.get store y) = 1);
+      check "D-0357: the counts are the truth after the run" (Pb.count_ok s store);
+      (* the backjump to level 1, then the engine's next call: its seed re-walks from the
+         fixpoint below level 1 *)
+      Store.backtrack store;
+      Pb.count_hook store;
+      ignore (ask_moved fix0);
+      check "D-0357: after the pop of level 2 alone, x's count is the truth again"
+        (Pb.count_pos s cx = 1 && s.Pb.kp.(cx) = 2);
+      check "D-0357: the counts are the truth after the pop" (Pb.count_ok s store);
+      let fix1 = bounds () in
+      Store.new_level store;
+      ignore (Store.set_hi store x 1 (decide (Lit.le "x" 1)));
+      Pb.count_hook store;
+      let yes = ask_moved fix1 in
+      let idle =
+        yes
+        ||
+        let before = Store.trail_length store in
+        match Pb.propagate row store with
+        | Propagator.Fixpoint -> Store.trail_length store = before
+        | Propagator.Conflict _ -> false
+      in
+      check "D-0357: x <= 1 again is asked, or the bare row changes nothing (I-P7)" idle);
+  Pb.keys_on := keys_before;
+  Pb.count_on := count_before;
+  Pb.count_open := open_before;
+  Pb.hybrid_on := hybrid_before
 
 let () =
   test_since_wake ();
@@ -1463,6 +1605,7 @@ let () =
   test_count_random ();
   test_count_random ~open_:true ();
   test_count_random ~open_:true ~hybrid:true ();
+  test_count_two_levels ();
   test_row_beats_clause ();
   test_order_literal_scene ();
   test_ladder_effective ();

@@ -469,7 +469,7 @@ type t = {
           ask of its entries in [kd_ids]; [||] for every other instance. *)
   mutable kc_pos : int array array;
   mutable kc_var : int array array;
-  mutable kc_fail : (Store.t -> int -> Domain.t -> int -> bool) array;
+  mutable kc_fail : (Store.t -> int -> Domain.t -> bool) array;
   mutable kc_full : (unit -> unit) array;
       (** id -> for a keyed instance (D-0344, its watch set by delta): [kc_pos.(id).(2 c)]
           and [.(2 c + 1)] where cell [c]'s lower and upper slot entries sit in [kd_ids]
@@ -1118,7 +1118,7 @@ let sync_watch_set t (inst : Propagator.instance) store
       nw)
 
 (* [kc_fail]'s placeholder: a run wanted, nothing recorded (D-0346). *)
-let fail_yes (_ : Store.t) (_ : int) (_ : Domain.t) (_ : int) = true
+let fail_yes (_ : Store.t) (_ : int) (_ : Domain.t) = true
 
 (* The keyed answer for instance [id] on a change of [v] over [v]'s domain [d], from the cell
    [c] of its entry: the advisor's question ([Propagator.inst_watch_keys]). *)
@@ -2083,7 +2083,7 @@ let watchers_of_new_entries ?self t store ~since =
         let id = Array.unsafe_get ids j in
         if keyed_wants t store ~vetoed ~self_id id bound v d (Array.unsafe_get cells j)
         then (
-          if (Array.unsafe_get t.kc_fail id) store (Array.unsafe_get cells j) d since then (
+          if (Array.unsafe_get t.kc_fail id) store (Array.unsafe_get cells j) d then (
             dl.(!dn) <- id;
             incr dn)
           else count_declined t id v;
@@ -2503,7 +2503,7 @@ let seed_dirty t store ~since ~epoch =
           else
             let yes = key_fails t d id cells.(j) in
             if Debug.enabled then check_key t store id v yes;
-            if yes && t.kc_fail.(id) store cells.(j) d since then mark_dirty t id
+            if yes && t.kc_fail.(id) store cells.(j) d then mark_dirty t id
             else count_declined t id v;
             if !Propagator.keys_moved then key_moved t id)
       done

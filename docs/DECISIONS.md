@@ -51154,3 +51154,140 @@ The proofs' md5, stdout and `--stats`: `k1` against `k2` identical for 660 of 66
 instances, the three budgets), and `k0` against `k1` under `P` and `Q` for 264 of 264 (`k0`'s `P` and `Q` with proof at
 b6 give 1.255 and 1.065, D-0353's 1.249 and 1.063). With section 6, the final code writes, under `L`, `P`
 and `Q` and the two counting switches, at every budget, the same proofs as main.
+
+## D-0357  [AUTONOME] M19-config-T24 continued: the counting rows' I-P7 decline under BAGUETTE_DEBUG (a walk that spans two levels, then a backjump between them), the undo made exact by tagging a count with the last trail position it read
+
+**Status**: DONE (agent-ip7, `wave199-ip7`, 2026-12-12). The counting rows' undo record is tagged with the last trail position its count read (`33890dea`), which closes the I-P7 hole of a seed that spans `Search.branch_assign`'s two levels; lot-sizing's command passes, runtest 7 450 ok, diff lane 393/393, free lane under `P` and `C` with BAGUETTE_DEBUG 318/318; `C`'s bytes identical on the sample at b1 with proof (40/40), at b3 and b6 without proof two kidney instances differ by a few runs, same search. No default changed.
+
+agent-ip7, 2026-12-12, branch `wave199-ip7` (from main `9402d61a`, the code of `ee636c99`). agent-pbbits's
+cross-session request of 2026-12-12 (WORKLOG): under `P` (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause) with BAGUETTE_DEBUG=1, 2019_lot-sizing_pigment15d.psp stops at 300 nodes on
+`Engine.Not_at_fixpoint("I-P7: propagator #1161 learned_pb declined the wake for a change of X_INTRODUCED_2_, but a
+run pruned 1 entr(y/ies)")`. Without DEBUG a wrongly declined wake is a propagation made late or not at all, never an
+unsound one (the proof still verifies), but it is a hole in the counting's decline argument (D-0346, D-0348, D-0353).
+
+### 1. Reproduced and shrunk
+
+Dev build of `9402d61a` (md5 `2301a29e`), no proof, BAGUETTE_DEBUG=1: the failure is reached from 257 nodes on
+(bisected between 225 and 300; 256 passes). Traced on that instance by an instrumented build (not committed) that
+printed every count of row #1161 (degree 2 629 637 181), every undo and every `count_hook`:
+
+- the row's last records were tagged 901 (cells of X_INTRODUCED_2_, both sides), written by the SEED of a call at
+  level 21, trail 903, whose walk started at the fixpoint 901 below level 20: `Search.branch_assign` opens TWO levels
+  for `x = m` (level 20 `x >= 11` at position 901, level 21 `x <= 11` at 902) and calls the engine once, so one walk
+  asked both entries, and the ask counted X_INTRODUCED_2_ fixed at 11 (positive count from 4.07e14 to 0, key "nothing
+  counted");
+- the search then went back to level 20 (trail 902). The record's tag, 901, is below the popped position 902, so
+  `count_hook` kept it: the count stayed at 0 although `x >= 12` was non-false again (truth 4.07e14), with the counter
+  at `cslack = -1 < cmx`;
+- at level 20 the next ask on X_INTRODUCED_2_ found its key at "nothing counted", so it declined without asking the
+  row, and the row run by the check forced `x >= 12`.
+
+### 2. The cause in the argument
+
+pb.ml's header said "a walk lies within one decision level and the search pops whole levels, so the undo is exact
+there; a pop inside a walk's range keeps the walk's counts, low, which (i) allows". The first half is false for the
+seed after `branch_assign`, and the second is the hole: a LOW count is sound for the counter's ANSWER ((i): C_g <= N_g),
+but the decline the engine makes WITHOUT asking (the key did not fail) needs every non-false term counted, or the
+counter at `cslack >= cmx`. A count left low by a pop leaves its key below the terms the pop made non-false again, so
+their falsification is never asked while the counter may say the row is near. The stale rows (a pop below `cbase`) have
+the same exposure; under the non-hybrid switch the newborn rule re-seeds them (their `cbase` is never above their birth
+fixpoint), under the hybrid D-0353's stale keys cover them, so the pop inside a walk's range is the one uncovered case.
+The learned clause's I-P7 failure under Cross-session requests does not share the cause: its two watches keep no count
+and need no undo (and `test/models/rup_level0_nogood_sat.fzn` no longer raises at default flags with BAGUETTE_DEBUG).
+
+### 3. Options and the choice
+
+| Option | What it does | Consequence |
+|---|---|---|
+| A. tag a count with the LAST TRAIL POSITION IT READ (trail length - 1 at the ask or at the end of the run) | the undo restores the replaced count exactly when an entry the new count read is popped, whatever the walk's span | exact undo; the restored count may sit above the truth for the kept part of the walk, which the next seed re-asks (no fixpoint lies inside a walk's range, so it starts at or below the walk's start); one rule for every walk; `wc_fail` loses its `since` |
+| B. mark the row stale when a pop lands inside a walk's range | a resync from the store at its next ask, keys as D-0353's stale keys | a second mechanism beside the undo, and every such pop costs a full count |
+| C. have `branch_assign` propagate between its two levels | no walk spans levels | changes the default search, outside this task |
+
+Choice: A. It removes the case instead of covering it, keeps one undo rule, and changes nothing where a walk lies in one
+level (the record is undone in the same cases as before, so the counting's bytes move only where the hole was). The
+default (`L`, no counting) cannot move. Reverted by reverting the commit on `wave199-ip7` that carries it.
+
+### 4. The fix and why it is sound
+
+`Pb.count_fail` and `Pb.count_own` tag the record of a replaced count with `Store.trail_length - 1` at the ask (at the
+end of the run for the row's own prunings) instead of the walk's start; `Propagator.watch_cells.wc_fail` loses its
+`since` argument, which nothing else read (engine.ml's two call sites and placeholder follow). The rule, now in pb.ml's
+header ("WHY A DECLINE IS SOUND (I-P7)" (iv) and "THE UNDO"):
+
+- a record is undone exactly when an entry its count read is popped (the last position read is gone), so after
+  `count_hook` no count reads a popped entry, whatever a walk spans;
+- the count put back is the one in force before the first count that read a popped entry; it read only the kept part of
+  the trail, but it may be ABOVE the truth for an entry kept below the pop that a later, undone ask had counted. Such an
+  entry lies in the range of a walk that also read the popped part, which can only be a seed's (a run's walk lies within
+  one level and the search pops whole levels), and no fixpoint lies inside a seed's range (every fixpoint recorded after
+  the seed's call started is at or above its trail length), so the next call's seed starts at or below that walk's start
+  and asks the entry again: its key fails on the count above the truth, and the ask counts the cell from the store. A
+  count above the truth only makes a key fail sooner, and (iii)'s argument (answers taken top-down, the final counts what
+  matters) covers the moment between the undo and that ask;
+- so no key sits below the truth when an entry is compared with it, which is what a decline without an ask needs ((iv)).
+
+Where a walk lies within one level, the old and the new tag are undone in the same cases (a pop to a level boundary is at
+or below the walk's start exactly when it is at or below its last position), so the counting changes only where the hole
+was: a backjump that lands between the two levels of `branch_assign`. What it costs in clarity: none in the code (one
+expression per call site, and an argument gone); the header's argument grows by (iv), which it lacked.
+
+### 5. The regression tests (test/unit/test_pb.ml)
+
+- `test_count_two_levels`: the scene of section 1 in two variables, `[x >= 2] \/ [y >= 1]` over 0..3: level 1 `x >= 1`,
+  level 2 `x <= 1`, one call (the row forces `y >= 1`), the pop of level 2 alone with the engine's re-walk from the
+  fixpoint below level 1, then `x <= 1` at a new level. Before the fix two checks fail (x's count stays 0 with its key at
+  "nothing counted", and the last push is declined while the bare row forces `y >= 1`); after it, all six pass.
+- `test_count_random` (the plain, open and hybrid draws) now draws two levels for one call in a third of its steps, and
+  asks each call's moves from the last FIXPOINT the trail still holds (the engine's seed), not from the call's start. Two
+  harness rules the engine already keeps had to be stated for the draw to stay faithful: every level holds a push before
+  its call (the search pushes a decision on every level it opens), and after a conflict the pop goes below every level
+  the row's conflict involves (a conflict of the first level survived a pop of the second, which the engine's backjump
+  never leaves). On the old tag rule (emulated, the walk's start passed again) all three draws fail the I-P7 check, the
+  count bound and the exactness check; on the new one they pass.
+
+### 6. Evidence
+
+Binaries: dev builds of main `9402d61a` (md5 `2301a29e`) and of the fix `33890dea` (`ef2c9902`); release builds of the
+same two commits, `rel0` (`cc88d20f`) and `rel1` (`52b47745`). Every proof below verified by veripb 3.0.2 (`d5644ca4`).
+
+- `dune runtest -j 4 --root . --force` (dev `ef2c9902`, `ulimit -v 4000000`): rc 0, 7 450 checks ok, none failed (D-0355's
+  7 441 plus the nine new ones), peak RSS 172 MB.
+- The differential lane from the worktree (`scripts/diff_lane.sh --tier all -j 4`, dev `ef2c9902`): 393 of 393 runs equal
+  the reference, rc 0. The default does not count, so it cannot move.
+- The free model lane with BAGUETTE_DEBUG=1 (scripts/free_model_tests.sh on copies of the worktree, `BAGUETTE=` dev
+  `ef2c9902`): under `P` 318 passed, 0 failed, 0 skipped; under `C` (`P` + BAGUETTE_PB_PROPAGATE_MAX=50 +
+  BAGUETTE_PB_COUNT_OPEN=on + BAGUETTE_PB_HYBRID=on, agent-pbcamp's arm) the same; every proof verified.
+- lot-sizing pigment15d with BAGUETTE_DEBUG=1. At 300 nodes with proof: with the fix `P` passes, proof VERIFIED (peak RSS
+  1.19 GB); main stops on the I-P7 line from 257 nodes on (256 passes); `Q`, `C` and `P` + open + hybrid pass on both
+  binaries, proofs verified. At 1 000 nodes without proof: main stops under `P` + open + hybrid too (`I-P7: propagator
+  #1478 learned_pb declined the wake for a change of X_INTRODUCED_0_`), `Q` and `C` pass; with the fix `P`, `Q`, `C` and
+  `P` + open + hybrid all pass.
+- D-0350's 40-instance sample (`/scratch/arthur/pbcost5/sample.lst`) with BAGUETTE_DEBUG=1 at a tenth of its b1 budget
+  (at least 30 nodes), no proof, main's dev binary under `P`, `Q`, `C` and `P` + open + hybrid: no I-P7 failure in 160
+  runs (twelve stopped by the 900 s timeout, openshop tai20-6, routing GCM_0006 and compression lipsum_10 in all four
+  modes; whirlpool d12 died of an allocation failure in all four, the debug checks' memory, on main as with the fix).
+  The fix's dev binary under `P` and `C` on the same 80 runs: no I-P7 failure and no other invariant raised, the same
+  six timeouts and the same two allocation failures.
+
+So the defect touched `P` and `P` + open + hybrid, the arms where learned rows longer than 50 terms count; it was not
+seen under `Q` and `C`, whose cap gives such rows no instance, on lot-sizing at 1 000 nodes nor on the sample.
+
+### 7. Whether the fix changes `C`'s bytes, and `P`'s
+
+`C` on the sample at b1 WITH proof, D-0353's harness (pbcount_jobs.sh; the runner kept each proof for veripb), `rel0`
+against `rel1`: stdout, the `--stats` lines (cpu and wall removed) and the proof's md5 identical on 40 of 40 instances;
+the 40 proofs (one per instance, the two sides' files being the same) all VERIFIED, the longest check 442 s. agent-pbcamp's
+campaign runs on the binary without the fix, and at b1 on the sample that binary writes what the fix writes.
+WITHOUT proof at b3 and b6 (the same harness, 160 runs, all exit 0): 38 of 40 identical at each budget; the two others
+are kidney-exchange 3_20_0.40_3 and 3_20_0.30_4, the same stdout, nodes, decisions and conflicts, and only work counters
+apart: one declined wake more at b3 (1 189 282 against 1 189 281, 1 571 542 against 1 571 541), at b6 three and six
+propagator runs fewer and four and nine declined wakes more; instructions within 0.04 % (30 498 against 30 487 M,
+48 288 against 48 269 M), the cpu seconds differing by the load of the node only (7.51 against 8.74 s, 13.13 against
+14.02 s, with fewer instructions). So agent-pbcamp's campaign is not measuring the hole: where the fix moves `C` at all
+it moves its work by a few runs and nothing of its search.
+
+Where the fix does move the counting it moves it a little: `P` on lot-sizing at b1 (891 nodes) with proof, `rel0`
+against `rel1`, the same stdout, nodes, decisions and conflicts (641), 395 041 runs against 394 766, clause prunings 455
+against 453, another proof (md5 `6a345cde` against `1ff77ef8`), cpu 8.01 against 7.82 s; `P` + open + hybrid the same
+conflicts (660), learned-row prunings 932 against 927, another proof. The four proofs VERIFIED.

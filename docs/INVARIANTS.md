@@ -76,6 +76,16 @@ Assertions guarded by `BAGUETTE_DEBUG=1` should check as many of these as is aff
   backtracking without an undo because a domain that widens cannot falsify a literal; a cached
   number (a slack) does not, which is why `pb.ml`'s survey stays.
 
+  **The counting rows (D-0346, BAGUETTE_PB_WAKE=count) hold it through their keys** (D-0357):
+  the engine declines without asking an entry that fails no key, so no key may sit below the
+  truth, every term non-false over the current domains counted. A count left low by a pop
+  (sound for an ask's answer, never for this decline) was the hole D-0357 closed: a seed's
+  walk spans two levels after `Search.branch_assign`, and a backjump between them kept the
+  walk's counts low because their undo was tagged with the walk's start. The undo is tagged
+  with the last trail position a count read since then (`pb.ml` "THE UNDO", (iv)), and
+  `test_pb.ml`'s `test_count_two_levels` and the two-level draw of `test_count_random` fail
+  without it.
+
 ## Proof
 
 - **I-X1** Every emitted rule is accepted by VeriPB. Non-negotiable; it is the product.
