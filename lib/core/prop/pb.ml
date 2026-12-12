@@ -805,7 +805,7 @@ let holds store a =
   if a.positive then d.Domain.lo >= a.k else d.Domain.hi < a.k
 
 (* The three above on term [i] of [t], reading its arrays (D-0226). Same tests. *)
-let status_at store t i =
+let[@inline] status_at store t i =
   let d = Store.get store (Array.unsafe_get t.xv i) and k = Array.unsafe_get t.kv i in
   if positive_at t i then
     if d.Domain.lo >= k then Sat_lit else if d.Domain.hi < k then Unsat_lit else Open
@@ -813,7 +813,7 @@ let status_at store t i =
   else if d.Domain.lo >= k then Unsat_lit
   else Open
 
-let falsified_at store t i =
+let[@inline] falsified_at store t i =
   let d = Store.get store (Array.unsafe_get t.xv i) in
   if positive_at t i then d.Domain.hi < Array.unsafe_get t.kv i
   else d.Domain.lo >= Array.unsafe_get t.kv i
