@@ -53994,7 +53994,7 @@ element.ml as D-0362 committed it, on this branch's builds.
 - **Off is byte-identical.** On the dev build (md5 `6b46af0a`, the same binary gate 227 built from main):
   `dune runtest --root . --force -j 16` under `ulimit -v 4000000`, exit 0, 7 518 `ok`, no FAIL, peak RSS 173 684 KB;
   `scripts/diff_lane.sh --tier all -j 16`, 393 of 393 runs equal to the reference (fataepyc-06, 2026-12-12 13:47 to
-  14:15).
+  13:50).
 - **On is sound on the instances checked so far.** `C'` + BAGUETTE_ELEMENT_ROW=on + BAGUETTE_DEBUG=1, 3 000 nodes with
   proof (BAGUETTE_NODE_LIMIT=3000), dev build, on D-0359 section 6's five instances (depot-placement st70_5,
   kidney-exchange 3_20_0.30_4, tsptw n20w160.001, open-stacks problem_10_20_1, lot-sizing pigment20c) and two
@@ -54002,7 +54002,7 @@ element.ml as D-0362 committed it, on this branch's builds.
   element rows handed a run, and veripb 3.0.2 VERIFIED all seven proofs. Every proof of the campaign's `E` arms is
   checked as well (section 7). Files: `/cluster/arthur/baguette-results/rows2/checks/`.
 
-### 6. The cap's interaction with the rows (rows2_inventory.sh, 490 runs, fataepyc-06, 2026-12-12 13:49 to 14:30)
+### 6. The cap's interaction with the rows (rows2_inventory.sh, 490 runs, fataepyc-06, 2026-12-12 13:47 to 14:13)
 
 One run per instance and arm, seed unset, 60 s without proof, BAGUETTE_DIAG=1, release binary `444c5f0d`, 16 at once
 on fataepyc-06 (load 8 to 30, other sessions' runs beside). R is the side with the family's row and N the side without,
