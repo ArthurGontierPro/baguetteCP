@@ -1218,7 +1218,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 04 h 40)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 05 h 50)
 
 Ce qui est fait.
 
@@ -1487,6 +1487,18 @@ Ce qui reste.
   raisons plus riches de l'étape suivante ne rapportent que sous elle. Un autre agent corrige un défaut que le mode de
   debug a trouvé sur lot-sizing, où une contrainte PB comptée refuse un réveil qui lui aurait fait déduire quelque
   chose (record D-0357). Ce défaut retarde une déduction mais ne rend aucune preuve fausse.
+- La campagne de l'analyse PB après toutes ces accélérations (record D-0356, fusionnée le 2026-12-12 vers 5 h 40). La
+  variante mesurée est l'analyse PB seule limitée à 50 termes, avec les deux accélérations du comptage. Sur les 400
+  instances mises de côté, avec quatre exécutions de chaque côté, elle complète en moyenne 1,25 réponse de plus que
+  l'analyse par clauses sans preuve et 2,5 de plus avec preuve, ce qui reste dans le bruit. Aucune preuve n'est
+  rejetée. Elle gagne deux instances de codes (X2_q48) dans les deux modes. Mais elle perd les deux instances qr72 dans
+  les deux modes, et là où les deux finissent sans preuve, elle met 1,23 fois plus de temps (l'intervalle de confiance
+  est entièrement au-dessus de 1). Avec preuve, c'est 1,05 fois, ce qui reste dans le bruit. Elle ne devient donc pas le
+  défaut, ni par la règle ni par la clause de parité, qui demandait au plus 1,05. Pour la première fois, l'analyse PB
+  fait aussi bien que l'analyse par clauses sur les réponses. Deux agents travaillent maintenant. L'un mesure d'où vient
+  le temps perdu là où les deux finissent, puis s'attaque aux deux instances qr72 (record D-0358). L'autre reprend
+  l'étape suivante du plan, les raisons plus riches que des clauses (alldiff, gcc, cumulative, puis element), mesurées
+  cette fois sous l'analyse PB actuelle et non plus sous celle du 5 décembre (record D-0359).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
