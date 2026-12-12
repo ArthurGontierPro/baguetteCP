@@ -1893,6 +1893,11 @@ Gate 229 (fresh clone `baguette-gate-20261212n`, main `50275b5e`, D-0368: campai
 unchanged): `make check` green (174 s, peak RSS 174 MB), the binary identical (md5 ae012884), the 318 test models' artefacts
 byte-identical to gate 228's, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
 
+Gate 230 (fresh clone `baguette-gate-20261212o`, main `8d82b438` with the merge `b13667fc`, D-0369: a fresh proof id goes into
+the writer's tag table with `add`, byte-identical, defaults unchanged): `make check` green (171 s, peak RSS 172 MB), the binary
+changed (md5 ae012884 to 47fce395), the 318 test models' artefacts byte-identical to gate 229's, both diff lanes equal (393 of
+393, debug 377 of 377), scaling ok.
+
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
 Done and merged: `--full-proof` (`7a6674cc`, merge `60bcc470`), the command-line form of `BAGUETTE_SAT_PROOF=full`. Not done: `BAGUETTE_PB_GATE=auto` as the default, which stays `always` (D-0323 section 2: a comparison on the guards of `bench/gap` found guards that lose their answer; it was made on the old backjump and is not used). Two campaigns were stopped at 15:35 UTC on the orchestrator's instruction, by their own pidfiles: the gate's parameters as ten factors (fataepyc-06) and the held-out verdict of `BAGUETTE_REIF_REASON=rung` (fataepyc-07). Both measure what is learned, on a search whose backjump is about to change (agent-cdcl, D-0328). By the user's decision nothing of them is kept: outputs, job lists and binaries deleted. To restart, from zero, on the new default's release binary: `bench/tuning/pb/fac_prep.sh` and `bench/reif/rr_prep.sh` make the job lists again (the instance lists and file links are in place on both nodes, `fac_links07.sh` and `rr_links07.sh` in `/cluster/arthur/baguette-results/defaults/tools/` for fataepyc-07); rewrite the sentence of `bench/reif/README.md` that names the binary and commit it before the run; launch each with `bench/tuning/pb/launch.sh` into a new campaign directory. `stop_campaign.sh` there stops one by its pidfiles.
