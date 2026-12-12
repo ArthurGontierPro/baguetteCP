@@ -1293,7 +1293,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 16 h 19)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-12 16 h 27)
 
 Ce qui est fait.
 
@@ -1682,6 +1682,12 @@ Ce qui reste.
   même de lire une explication riche, donc ces explications se mesureront mieux sur une analyse avec une limite plus
   haute. La campagne complète porte donc sur l'analyse PB seule, sur le binaire accéléré, avec la même règle (record
   D-0367). Elle tourne sur deux nœuds, et elle prendra le troisième quand il sera libre.
+- Les trois coûts de l'écriture de la preuve (record D-0369, fusionné le 2026-12-12 vers 16 h 26). Aucun n'a payé. La
+  table qui étiquette chaque ligne de preuve range déjà les numéros consécutifs dans des cases consécutives, et les
+  trois remplaçants essayés étaient plus lents. Le cache des noms de littéraux économise des instructions mais pas de
+  temps. L'enveloppe des contraintes apprises est fixée par un test que je n'affaiblis pas. Un petit changement reste,
+  qui fait gagner 2 % à l'analyse par clauses avec preuve, sans rien changer aux octets ni à l'analyse PB. L'agent a
+  aussi trouvé un test qui échoue en mode debug sur main, et je l'ai noté pour plus tard.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

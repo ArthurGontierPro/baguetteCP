@@ -338,6 +338,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   floors with two heap stops a draw from its push log; the cap 50 gives up two analyses in three on those instances
   before any row is read). agent-pbcamp3 (D-0367, agent-pbcamp2 resumed) launched: C' alone against L on main after
   D-0366, the same rule word for word, fataepyc-04 and -07 at once and -06 once gate 229 and agent-proofspeed free it.
+- 2026-12-12 16:27 D-0369 merged (b13667fc, gate 230 chained after gate 229): of the three proof-side targets none paid
+  (the tag table's hash on ids is already as good as open addressing, the name cache saves instructions and no cycles,
+  retention's wrapper is pinned by test_retention); kept: a fresh id added with `add`, L with proof 0.978 on qr72 and
+  0.988 on the sample, C' unchanged. Not in D-0367's binary, which needs no change for it. pbcamp3 takes -06 after gate 230.
 
 ## Reserved numbers
 
