@@ -1101,8 +1101,31 @@ type bsplit = {
    recognised, or a bits row left to the list path. *)
 type kept_form = K_plain of Learned.Irow.t | K_bits of bsplit | K_list
 
-(* A kept form, with what identifies the row it was made from. *)
-type kept = { k_cid : int; k_len : int; k_form : kept_form }
+(* A kept form, with what identifies the row it was made from; [k_nobase] when that row
+   brought no derivation of its own ([r_base] = [None]), so that its derivation is its
+   citation and nothing of the row itself is needed to state it (D-0358). *)
+type kept = { k_cid : int; k_len : int; k_form : kept_form; k_nobase : bool }
+
+(* D-0358: a row as [analyse_int] holds it, its terms behind a lazy value. A row fetched
+   from the engine is there already ([Lazy.from_val]). A row whose form is KEPT ("THE
+   REASON ROWS KEPT ON SEGMENTS") is not fetched at all: the analysis needs its form, its
+   proof id and its length, which the kept entry holds, and its terms only for the
+   premises (wanted under BAGUETTE_DEBUG or by a test) or a form made again, when the
+   lazy value asks the engine for the row, the same row by [inst_row]'s contract. *)
+type frow = {
+  f_row : Propagator.pb_row Lazy.t;
+  f_cid : int;
+  f_len : int;
+  f_base : bool;  (** [r_base] is [Some _] *)
+}
+
+let frow_of (r : Propagator.pb_row) =
+  {
+    f_row = Lazy.from_val r;
+    f_cid = r.Propagator.r_cid;
+    f_len = List.length r.Propagator.r_terms;
+    f_base = Option.is_some r.Propagator.r_base;
+  }
 
 type memory = {
   mutable owner : Store.t option;
@@ -3609,12 +3632,33 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
   let q_cl = Store.trail_mark_at store (conflict_level - 1) in
   Debug.check "D-0337: the conflict level starts at its trail mark" (fun () ->
       q_cl >= Store.trail_length store || Store.level_of_index store q_cl = conflict_level);
-  (* [row_of] under BAGUETTE_PB_BUDGET, as in [analyse_core]. *)
+  (* [row_of] under BAGUETTE_PB_BUDGET, as in [analyse_core]. D-0358: a row whose form is
+     kept is not fetched ([frow]); the budget counts its length all the same. Under
+     BAGUETTE_DEBUG every row is fetched, so that [form_of] checks the kept form against it. *)
   let mem = memory_of store in
   let spent = ref 0 in
   let spend n =
     spent := !spent + n;
     if budget > 0 && !spent > budget then raise (Give_up (Over_budget !spent))
+  in
+  let engine_row_of = row_of in
+  let kept_frow ~query id =
+    if Debug.enabled || not (row_static id) then None
+    else
+      match Hashtbl.find_opt mem.kept id with
+      | Some k when k.k_nobase ->
+          Some
+            {
+              f_row =
+                lazy
+                  (match engine_row_of ~query id with
+                  | Some r -> r
+                  | None -> invalid_arg "Pb_analysis: a kept row has no row (D-0358)");
+              f_cid = k.k_cid;
+              f_len = k.k_len;
+              f_base = false;
+            }
+      | _ -> None
   in
   let row_of ~query id =
     (if budget > 0 then
@@ -3622,24 +3666,33 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
        | Some n when n >= 0 && !spent + n > budget ->
            raise (Give_up (Over_budget (!spent + n)))
        | _ -> ());
-    match row_of ~query id with
-    | None ->
-        Hashtbl.replace mem.row_len id (-1);
-        None
-    | Some r as row ->
-        let n = List.length r.Propagator.r_terms in
-        Hashtbl.replace mem.row_len id n;
-        spend n;
-        row
+    match kept_frow ~query id with
+    | Some f ->
+        Hashtbl.replace mem.row_len id f.f_len;
+        spend f.f_len;
+        Some f
+    | None -> (
+        match engine_row_of ~query id with
+        | None ->
+            Hashtbl.replace mem.row_len id (-1);
+            None
+        | Some r ->
+            let f = frow_of r in
+            Hashtbl.replace mem.row_len id f.f_len;
+            spend f.f_len;
+            Some f)
   in
   let nsteps = ref 0 and work = ref 0 in
-  let base_of (r : Propagator.pb_row) =
-    match r.Propagator.r_base with
-    | Some b -> b.Propagator.b_expl
-    | None -> Explanation.model_row r.Propagator.r_cid
+  let base_of (f : frow) =
+    if not f.f_base then Explanation.model_row f.f_cid
+    else
+      match (Lazy.force f.f_row).Propagator.r_base with
+      | Some b -> b.Propagator.b_expl
+      | None -> Explanation.model_row f.f_cid
   in
   (* The premises a row brings, for [antecedent_rows], built only when wanted. *)
-  let premises_of (r : Propagator.pb_row) r0 =
+  let premises_of (f : frow) r0 =
+    let r = Lazy.force f.f_row in
     match r.Propagator.r_base with
     | None -> [ (r.Propagator.r_cid, r0) ]
     | Some b ->
@@ -3654,8 +3707,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
   in
   (* A row's form on segments, kept for instance [id] when [row_static id] ("THE REASON
      ROWS KEPT ON SEGMENTS", D-0355). *)
-  let form_of ?id (r : Propagator.pb_row) =
+  let form_of ?id (f : frow) =
     let compute () =
+      let r = Lazy.force f.f_row in
       if has_bit r then
         match timed ph_instantiate (fun () -> split_bits ~bits ~var_of r) with
         | None -> K_list
@@ -3667,26 +3721,26 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
     in
     match id with
     | Some id when row_static id -> (
-        let len = List.length r.Propagator.r_terms in
+        let len = f.f_len in
         match Hashtbl.find_opt mem.kept id with
-        | Some k when k.k_cid = r.Propagator.r_cid && k.k_len = len ->
+        | Some k when k.k_cid = f.f_cid && k.k_len = len ->
             Debug.check "D-0355: a kept form is its row's form" (fun () ->
                 same_form k.k_form (compute ()));
             k.k_form
         | old ->
-            let f = compute () in
+            let fm = compute () in
             if len >= kept_min then (
               (match old with
               | Some k -> mem.kept_segs <- mem.kept_segs - form_segs k.k_form
               | None -> ());
-              let n = form_segs f in
+              let n = form_segs fm in
               if mem.kept_segs + n > kept_cap then (
                 Hashtbl.reset mem.kept;
                 mem.kept_segs <- 0);
               Hashtbl.replace mem.kept id
-                { k_cid = r.Propagator.r_cid; k_len = len; k_form = f };
+                { k_cid = f.f_cid; k_len = len; k_form = fm; k_nobase = not f.f_base };
               mem.kept_segs <- mem.kept_segs + n);
-            f)
+            fm)
     | _ -> compute ()
   in
   (* A reason, prepared: reduced on [pivot] under the assignment just before [at] (just
@@ -3696,13 +3750,14 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
      instantiated on segments first ([instantiate_split], D-0355); the list rule on its
      expansion only for a bits row that function does not recognise, or under
      BAGUETTE_PB_LIFT=on. *)
-  let prepare ?(clause = false) ?id (r : Propagator.pb_row) ~at ~(pivot : Lit.t) =
+  let prepare ?(clause = false) ?id (f : frow) ~at ~(pivot : Lit.t) =
     let q = if clause then at + 1 else at in
-    let base = base_of r in
+    let base = base_of f in
     let list_path () =
+      let r = Lazy.force f.f_row in
       if diag_on then (
         incr rs_list;
-        rs_list_terms := !rs_list_terms + List.length r.Propagator.r_terms;
+        rs_list_terms := !rs_list_terms + f.f_len;
         rs_list_bits :=
           !rs_list_bits
           + List.length
@@ -3737,7 +3792,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       let prem =
         if not premises_wanted then fun () -> []
         else fun () ->
-          premises_of r r0 @ bridge_rows
+          premises_of f r0 @ bridge_rows
           @ match lift with None -> [] | Some lt -> lt.Ladder.rows
       in
       (I.of_learned ~var_of o.Reduce.reduced, derive, prem)
@@ -3777,7 +3832,8 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
         in
         let prem =
           if not premises_wanted then fun () -> []
-          else fun () -> premises_of r (Learned.of_pb_row r) @ extra0 () @ extra ()
+          else fun () ->
+            premises_of f (Learned.of_pb_row (Lazy.force f.f_row)) @ extra0 () @ extra ()
         in
         (reduced, derive, prem)
       in
@@ -3841,7 +3897,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
                         (rows ()))
                     res))
     in
-    match form_of ?id r with
+    match form_of ?id f with
     | K_list -> list_path ()
     | K_bits _ when !lift_setting -> list_path ()
     | K_bits sp -> (
@@ -3854,7 +3910,9 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
             Debug.check "D-0355: the bits arm on segments is Ladder.instantiate's"
               (fun () ->
                 match
-                  Ladder.instantiate ~bits ~row:(Learned.of_pb_row r) ~pivot:(Some pivot)
+                  Ladder.instantiate ~bits
+                    ~row:(Learned.of_pb_row (Lazy.force f.f_row))
+                    ~pivot:(Some pivot)
                     ~falsified:(falsified_before store ~at:q)
                 with
                 | Error _ -> false
@@ -3863,14 +3921,14 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
                     && List.map (fun (m, cid, _) -> (m, cid)) i.Ladder.added = bi.bi_added);
             if diag_on then (
               incr rs_bits_int;
-              rs_int_terms := !rs_int_terms + List.length r.Propagator.r_terms);
+              rs_int_terms := !rs_int_terms + f.f_len);
             on_segments bi.bi_row
               (fun () -> derive_binst bi.bi_added base)
               (if premises_wanted then bi.bi_rows else fun () -> []))
     | K_plain ri ->
         if diag_on then (
           incr rs_int;
-          rs_int_terms := !rs_int_terms + List.length r.Propagator.r_terms);
+          rs_int_terms := !rs_int_terms + f.f_len);
         on_segments ri (fun () -> base) (fun () -> [])
   in
   (* --------------------------------------------------------------- the scan *)
@@ -4135,7 +4193,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       let p = Lit.negate lit_onto in
       let as_clause f =
         match entry_clause ~at:cd.i_at ~pivot:p with
-        | Some r -> prepare ~clause:true r ~at:cd.i_at ~pivot:p
+        | Some r -> prepare ~clause:true (frow_of r) ~at:cd.i_at ~pivot:p
         | None -> raise (Give_up f)
       in
       let reduced, derive, prem =
@@ -4146,7 +4204,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
                 e.Store.prop)
         with
         | Some r -> (
-            let derived = Option.is_some r.Propagator.r_base in
+            let derived = r.f_base in
             if derived then incr derived_offered;
             try
               let prepared = prepare ~id:e.Store.prop r ~at:cd.i_at ~pivot:p in
@@ -4181,18 +4239,20 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
           with
           | None -> (
               match conflict_clause () with
-              | Some r -> (r, base_of r, None)
+              | Some r ->
+                  let f = frow_of r in
+                  (f, base_of f, None)
               | None ->
                   pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
                   raise (Give_up (No_row (name_of c.Store.c_prop))))
-          | Some r ->
-              if Option.is_some r.Propagator.r_base then incr derived_conflicts;
-              (r, base_of r, Some c.Store.c_prop))
+          | Some f ->
+              if f.f_base then incr derived_conflicts;
+              (f, base_of f, Some c.Store.c_prop))
     in
     (* A conflict row with a bits term is instantiated at the bounds in force (D-0153). *)
     let w0, expl0, prem0 =
       let list_path () =
-        let r0 = Learned.of_pb_row conflict_row in
+        let r0 = Learned.of_pb_row (Lazy.force conflict_row.f_row) in
         match
           timed ph_instantiate (fun () ->
               Ladder.instantiate ~bits ~row:r0 ~pivot:None
@@ -4208,7 +4268,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       in
       match form_of ?id:conflict_id conflict_row with
       | K_plain w ->
-          (w, expl0, fun () -> premises_of conflict_row (Learned.of_pb_row conflict_row))
+          ( w,
+            expl0,
+            fun () ->
+              premises_of conflict_row (Learned.of_pb_row (Lazy.force conflict_row.f_row))
+          )
       | K_list -> list_path ()
       | K_bits _ when !lift_setting -> list_path ()
       | K_bits sp -> (
@@ -4223,7 +4287,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
               Debug.check "D-0355: the conflict row's bits arm on segments" (fun () ->
                   match
                     Ladder.instantiate ~bits
-                      ~row:(Learned.of_pb_row conflict_row)
+                      ~row:(Learned.of_pb_row (Lazy.force conflict_row.f_row))
                       ~pivot:None
                       ~falsified:(falsified_before store ~at:q)
                   with
@@ -4235,7 +4299,8 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
               ( bi.bi_row,
                 derive_binst bi.bi_added expl0,
                 fun () ->
-                  premises_of conflict_row (Learned.of_pb_row conflict_row)
+                  premises_of conflict_row
+                    (Learned.of_pb_row (Lazy.force conflict_row.f_row))
                   @ bi.bi_rows () ))
     in
     if diag_on then
