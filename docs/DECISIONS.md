@@ -51836,3 +51836,92 @@ with `Q` above crosses two binaries and is context, never evidence.
    what keeps it from the default is the price and the qr72 bags. A next campaign needs the qr72 bags kept and the
    time without proof under 1.05.
 4. The cap of 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 7 item 3).
+
+## D-0358  [AUTONOME] M19-config-T24 continued: `C`'s remaining price after campaign pbcamp (D-0356), the time where both finish decomposed from the campaign's outputs instance by instance, the qr72 bags profiled, then the lever the numbers name
+
+**Status**: IN PROGRESS (agent-pbqr, `wave200-pbqr`, 2026-12-12).
+
+agent-pbqr, 2026-12-12, branch `wave200-pbqr` from main `d2c36b04` (the claim commit after the merge of D-0356; no
+solver source change since D-0356's `9402d61a`). `C` = BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on, `L` the default.
+
+### 1. Where the time where both finish comes from (campaign pbcamp's outputs only, no new run)
+
+**Where measured.** Every number of this section is read from `/cluster/arthur/baguette-results/pbcamp/camp/out/`
+(D-0356's campaign: release binary `r1` md5 `cc88d20f`, fataepyc-06 and -07, 300 s, the free search's CDCL loop of
+main `ee636c99`), the 400 held-out instances, by bench/tuning/cdcl/pbqr_timedecomp.py. time_bar is pbcost4_rule.py's
+statistic (the geometric mean of t_x / t_l over the 16 cross pairs and every instance both complete, times floored at
+0.05 s). Each ratio's log splits exactly into three terms, with c the run's conflicts and I its user-space
+instructions (the campaign's `perf stat` file):
+
+    log t_x/t_l = log c_x/c_l  +  log (I_x/c_x)/(I_l/c_l)  +  log (t_x/I_x)/(t_l/I_l)
+                  conflicts       price (instructions a       seconds an instruction (the machine's
+                  (the search)    conflict, start-up in)      load, the cache, the clock's 10 ms grain)
+
+| mode | ratios (instances) | time_bar | = conflicts | x price | x seconds an instruction |
+|---|---|---|---|---|---|
+| without proof | 1 858 (130) | 1.226 | 1.016 | 1.172 | 1.030 |
+| with proof | 1 532 (105) | 1.052 | 0.978 | 1.063 | 1.012 |
+
+Without proof the price is 78 % of log time_bar, the conflicts 8 % and the seconds an instruction 15 % (C's runs hold
+more memory, `is` BnMUR3YMRk 457 MB against 117 MB, so this term is mostly price too). With proof `C` needs fewer
+conflicts and the price is what is left. Node 06 (other sessions' runs beside) 1.281 without proof, price 1.225;
+node 07 (alone) 1.177, price 1.124.
+
+**By the L run's time** (without proof; share of log time_bar, then time = conflicts x price x machine):
+
+| L's time | ratios | share | time | conflicts | price | machine |
+|---|---|---|---|---|---|---|
+| under 1 s | 308 | 41 % | 1.654 | 1.296 | 1.261 | 1.012 |
+| 1 to 10 s | 525 | 36 % | 1.300 | 1.000 | 1.223 | 1.063 |
+| 10 to 60 s | 622 | 27 % | 1.178 | 0.950 | 1.183 | 1.048 |
+| 60 to 300 s | 403 | -4 % | 0.962 | 0.954 | 1.033 | 0.976 |
+
+With proof the same bins give 1.326 (conflicts 1.328, price 1.006), 1.177 (1.098, 1.045), 1.131 (0.949, 1.157) and
+0.857 (0.847, 1.021).
+
+**Start-up is not it.** The two searches are the same until the first conflict, so the time of the first solution
+when it comes early bounds what start-up costs (parse, compile, encoding, the analysis's set-up). C over L, geometric
+mean (median) over the paired draws, for L's first solution under 0.2 s, 0.2 to 1 s and 1 to 5 s: 1.043 (1.034), 1.051
+(1.018), 1.039 (1.003) without proof and 1.001 (1.000), 1.028 (1.012), 1.029 (1.003) with proof. A few percent at most,
+against a price of 1.26 in the short runs. The forms Search.pb_row_static keeps are made at their first use, inside a
+conflict, so they are in the price, and section 2 finds what costs there is not them.
+
+**The families.** The price term's log (0.159 without proof) by family, the largest first: `is` 0.038 (24 %, two
+instances), amaze 0.015, bnn-planner 0.011, road-cons 0.010, mario 0.009, speck-optimisation 0.007,
+minimal-decision-sets 0.007, depot-placement 0.006, maximum-dag 0.006, league 0.005, community-detection-2021 0.005,
+steiner-systems 0.005. With proof (0.061): bnn-planner 0.012, amaze 0.009, speck 0.006, mario 0.005, steiner 0.004,
+minimal-decision-sets 0.004, depot-placement 0.004, `is` 0.002. Without `is` time_bar is 1.183 without proof (price
+1.131), without `is` and amaze 1.158; with proof 1.051 and 1.029.
+
+**The instances** (contribution to log time_bar 0.204 without proof; t_l and t_x the medians):
+
+| instance | contribution | time | conflicts | price | machine | t_l / t_x (s) | conflicts L / C |
+|---|---|---|---|---|---|---|---|
+| is BnMUR3YMRk | 0.021 | 11.46 | 1.00 | 10.70 | 1.07 | 1.1 / 12.9 | 52 / 52 |
+| is 9aGFgDaHX7 | 0.018 | 8.08 | 1.00 | 7.63 | 1.06 | 0.12 / 0.98 | 14 / 14 |
+| amaze 2012-03-19 | 0.017 | 7.02 | 1.74 | 2.75 | 1.46 | 15.5 / 115.1 | 11 741 / 19 907 |
+| costas-array 15 | 0.016 | 6.35 | 4.46 | 1.34 | 1.06 | 0.5 / 8.2 | 327 / 3 770 |
+| rect-euler british_isles | 0.013 | 4.48 | 2.00 | 1.53 | 1.46 | 28.1 / 129.4 | 11 719 / 24 804 |
+| perfect_square 195 | 0.011 | 3.58 | 2.83 | 1.22 | 1.04 | 70.7 / 251.8 | 12 286 / 34 785 |
+| solbat sb_13_13_5_3 | 0.010 | 4.50 | 2.97 | 1.30 | 1.17 | 8.0 / 49.5 | 1 635 / 6 729 |
+| depot-placement ts225_6 | 0.008 | 2.61 | 1.11 | 1.83 | 1.28 | 13.4 / 33.3 | 1 293 / 1 354 |
+
+time_bar without the 5, 10 and 20 instances carrying the most: 1.133, 1.084, 1.011 without proof; 0.986, 0.949, 0.882
+with proof. The two `is` instances make the same 52 and 14 conflicts on both sides and cost 10.7 and 7.6 times L's
+instructions: pure price, and the largest single item.
+
+**The capped analyses.** Under `C` a learned row longer than BAGUETTE_PB_PROPAGATE_MAX (50 terms) is not stated: the
+conflict learns its 1UIP clause, the clause loop's (D-0352). The campaign's own counters say how often (the stderr
+tail's `pb-rows: learned= ... as_clause=` less the counters' `pb_instances`, without proof): community-detection 94 %
+of the conflicts, depot-placement ts225_6 91 %, ulysses22_5 89 %, minimal-decision-sets breast-cancer 85 %, the qr72
+bags 82 % (def) and 84 % (u1), mario 67 to 82 %, road-cons road_11 62 %, bnn-planner 45 to 58 %, kidney-exchange
+3_20_0.30_4 51 %, steiner t3_k4_N8 51 %, league 33 %, speck easy_3 31 %, `is` BnMUR3YMRk 17 %, amaze 15 %. On those
+conflicts `C` pays the whole PB analysis, discards its row, then pays the clause analysis and learns what `L` learns.
+
+**Why the campaign's price is not D-0355's 1.048.** Other instances and another weighting. D-0355's sample is 40
+optimisation instances measured at fixed node budgets 1, 3 and 6 times what `P` reaches in 15 s, long runs by
+construction; of the families above it holds kidney-exchange and compression only. time_bar weighs every instance both
+finish equally, and 77 % of the ratios without proof have L under 60 s. In the bin where L takes over 60 s the price is
+1.033, the sample's figure. So the price is not uniform: it is 1.18 to 1.26 on the short and middle runs of a dozen
+families, and those weigh as much as the long ones.
