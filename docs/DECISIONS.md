@@ -51379,7 +51379,7 @@ with `Q` above crosses two binaries and is context, never evidence.
    1UIP clause beside the row) are where it goes.
 3. **The search gains.** `C` gains on search in both modes (+19 and +7 over the paired draws), on on-call-rostering,
    l2p, pentominoes and still-life-wastage. It loses perfect_square and atsp on search, and kidney-exchange and most
-   of project-planning on price (decomp.txt's classes). Once the price is at parity, the single PB analysis is ahead
-   in answers. A next campaign needs the qr72 bags kept and the
+   of project-planning on price (decomp.txt's classes). Its answers are already level or ahead, within the floor, so
+   what keeps it from the default is the price and the qr72 bags. A next campaign needs the qr72 bags kept and the
    time without proof under 1.05.
 4. The cap of 50 is still measured only on 26 held-out instances, seed 1, without proof (D-0352 section 7 item 3).
