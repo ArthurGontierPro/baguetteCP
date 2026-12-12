@@ -784,13 +784,27 @@ let always_comment t fmt =
       t.oc
       ("%% " ^^ fmt ^^ "\n")
 
+(* BAGUETTE_DEBUG, read here ([proof] cannot see [Baguette_core.Debug]): [fresh_lazy] then
+   checks that a new id has no tag yet (D-0369). *)
+let fresh_check =
+  match Sys.getenv_opt "BAGUETTE_DEBUG" with
+  | Some ("1" | "true" | "yes" | "on") -> true
+  | _ -> false
+
 let fresh_lazy t ~origin =
   t.next_id <- t.next_id + 1;
   (* M9-no-proof-T2: the null writer counts and nothing else. No tag and no bucket, so
      [wipe_level] has nothing to walk; no audit entry, so [live_ids] stays empty. *)
   if not t.null then (
-    if t.audit then Itbl.replace t.live t.next_id origin;
-    Itbl.replace t.tags t.next_id t.level;
+    (* [add], not [replace] (D-0369): the id is new ([next_id] only grows), so it is in
+       neither table, and [add] puts it where [replace] would (at the head of its bucket)
+       without first walking the bucket for it: 1.9 % of the cycles with the proof on qr72
+       def went to that walk. Under BAGUETTE_DEBUG the absence is checked. *)
+    if fresh_check then
+      if Itbl.mem t.tags t.next_id || (t.audit && Itbl.mem t.live t.next_id) then
+        failwith "invariant violated: D-0369: a fresh id already has a tag";
+    if t.audit then Itbl.add t.live t.next_id origin;
+    Itbl.add t.tags t.next_id t.level;
     let lv = t.level in
     (* Not level 0: see [by_lvl]. *)
     if lv > 0 then (
