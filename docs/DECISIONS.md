@@ -56900,3 +56900,33 @@ build `f641ebd6`): scripts/check_fmt.sh clean, check_test_widths.py clean; `dune
 `ulimit -v 4000000` exit 0, 7 573 `ok`, peak RSS 175 108 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 565 `ok`, peak
 RSS 232 040 KB; scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the reference, `--debug` 377 of 377.
 
+
+## D-0382  [AUTONOME] Long learned PB rows propagated at a price that does not grow with their length (D-0377 section 7 item 1): where the cap of 100 terms spends its cycles, measured at fixed node budgets, then PARTIAL COUNTING (BAGUETTE_PB_PARTIAL, off by default), and the launch rule of a seeded campaign written before the candidate's numbers
+
+**Status**: IN PROGRESS (agent-longprop, branch `wave225-longprop` from main `fca714bc`, 2026-12-13). Section 4 (the
+launch rule) was committed before any number of partial counting on a real instance; sections 1 to 3 and 5 on follow.
+
+### 4. The launch rule, written before the candidate's numbers (2026-12-13 18:00 UTC)
+
+Written after the profile of section 2 and before any number of partial counting on a real instance (the first runs of
+`p1` were launched at 17:59 UTC; none had finished). The candidate is `T1P`: `T1` (BAGUETTE_PB_MAX_TERMS=100
+BAGUETTE_PB_PROPAGATE_MAX=100) with BAGUETTE_PB_PARTIAL=on, its margin BAGUETTE_PB_PARTIAL_MARGIN chosen among 0, 25, 50
+and 100 on the TAIL alone (the eight instances of section 2), by the smallest geometric mean of cycles a conflict
+without proof over the tail. The rule is then judged on instances that did not choose it. All arms on one binary.
+
+- **(L1) The price without proof, on the family.** On D-0377's phase-1 set (the 357 instance-modes of
+  `caprows/p1/budgets.tsv`, at the same node budgets), over the instance-modes where both runs make at least 1 000
+  conflicts: the geometric mean of `T1P`'s cycles a node over `K`'s at most 1.02 without proof, and at most 1.05 with
+  proof.
+- **(L2) The tail at least halved.** On the five tail instances where `T1` costs most a conflict (qr72 def,
+  peacable_queens pq_n7, generalized-peacable-queens n8_q3, seat-moving sm-10-12-00, concert-hall-cap .148), without
+  proof: the excess of `T1P`'s cycles a conflict over `K`'s at most half of `T1`'s excess, on their geometric mean and
+  on at least four of the five.
+- **(L3) No proof rejected.** The proofs `T1P` writes at the budget on the tail, and on the twenty instance-modes of the
+  family with the smallest proofs, checked by veripb: none rejected (a check past 3 600 s is not a rejection). The
+  free model lane under BAGUETTE_DEBUG=1 with partial counting passes (every proof verified, every declined ask run).
+- **(L4) The search not lost.** At the same budgets, `T1P`'s incumbent share against `K` on the optimisations neither
+  completes at least 0.48 in each mode (`T1`'s was 0.504 and 0.562 in D-0377 section 3).
+
+If (L1) to (L4) hold, the seeded campaign of `T1P` against `K` runs by D-0356 section 3's rule word for word (section 6
+below). If one fails, no campaign runs, and the record says which and by how much.
