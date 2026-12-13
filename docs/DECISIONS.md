@@ -55723,3 +55723,45 @@ runs equal (144 s). Its debug pass was not run again beyond the re-record's (377
    (outside this record's subject).
 6. The conclusions measured under `rowclause` are now in an older context, as D-0367 section 6 item 2 said of the clause
    loop: D-0368's richer rows (all_different `tight`, cumulative, element) were measured under `rowclause`.
+
+## D-0378  M17-bench-series: the Challenge series after D-0371 (BAGUETTE_PB_CLAUSE=loop, the clause loop's minimised 1UIP clause as the single PB analysis's clause case, the free search's default), both arms, flambda `c7086575` of main `c3cf940f`, fataepyc-04, 2026-12-13
+
+**Status**: **MEASUREMENT**, runs not started (they wait for the orchestrator's gate 238 and for agent-caprows' runs to
+leave fataepyc-04). Runs by agent-series9 (branch `wave220-series10`). Nothing under `lib/` or `bin/` changes.
+Everything is in `/cluster/arthur/baguette-results/series10/`: the scripts, copied from series9 (D-0370) with only the
+paths, the commit, the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`,
+`02_launch.sh`, `driver.sh`, `watch.sh`, `sync.sh`, `pool_slot.py`, `read.sh`, `read.py`, `gainloss.py`,
+`incumbents.py`, `families.py`, `gcs_overlap.py`, `readme/regen.sh`), `01_setup.log`, `00_defaultcheck.log`,
+`campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/` (rows and logs, no proof), `tables/`, `readme/`, `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Commit | `c3cf940f` (main, the merge of D-0371 that gate 238 gates; `b89825a0`, on which this branch starts, adds only this series' claim) |
+| Binary | flambda `c7086575` (switch baguette-flambda, -O3, D-0302); the plain release build `603d73e4` writes the same bytes of answer, `.opb` and `.pbp` on 10 test models, and the checker accepts `chain_sat`'s (`01_setup.log`) |
+| Defaults checked before the runs | the binary's default against the explicit settings of every default since D-0370 with D-0371's clause case (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on BAGUETTE_CUMULATIVE=ef BAGUETTE_CUMULATIVE_DETECT=auto BAGUETTE_HEAP_READ=live BAGUETTE_MINIMISE=rec BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=loop BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50`) with proof on 50 test models: the same bytes on 50 of 50; `BAGUETTE_PB_CLAUSE=rowclause` (D-0370's default) writes other bytes on 31 of them (`01_setup.log`). On five Challenge instances (handball, two rcpsp, mrcpsp, ATSP) without proof at 20 000 nodes, the default's stdout equals the explicit settings' on 5 of 5 and differs from `rowclause`'s on 3 of 5 (handball4, rcpsp_12, ATSP; the two others print the same solutions at that budget) (`00_defaultcheck.log`) |
+| Arms | A (default, proof), C (default, `--no-proof`); no fixed-search arm, so the README's fixed table stays on D-0266 (`--fixed-search` and `--no-cdcl` do not take D-0371's default, D-0371 section 7) |
+| Settings | D-0370's: 1 200 s, 16 GiB address space and `MemoryMax=32G` a solve, `--max-heap-mb 8192`, check limit 3 600 s at `MemoryMax=64G`, VeriPB 3.0.2; 32 drivers (one per arm and edition) on ONE pool of 92 slots, `CHECK_STOPPED=0`, 28 big-proof slots, each edition longest first by D-0370's times |
+| Instances | D-0306's 1 575 flattened files by hard link (through series9's directory; mznlib and `tools/baguette.msc` unchanged since `c3cba2be`), 25 flatten failures |
+
+What the series measures. The 7 merges between D-0370's commit `857bb093` and `c3cf940f` (`git log --merges
+857bb093..c3cf940f`), by what they do to the default search. Gates 232 to 237 found the 318 test models' artefacts
+byte-identical to the gate before and the differential lane equal (393 of 393).
+
+| merge | record | the default |
+|---|---|---|
+| `c3cf940f` | D-0371 | **changes its bytes**: BAGUETTE_PB_CLAUSE=loop is the free search's default (`f0b8bbfb`): the single PB analysis's clause case is the clause loop's minimised 1UIP clause, where D-0367 had `rowclause`; the differential lane re-recorded on its free configurations (46 references, 44 under `--debug`) |
+| `8d3f27f0`, `d53b9d9a` | D-0375, D-0376 | byte-identical, faster on `C'`: on a 29-instance held-out sample paired against main, cycles 0.955 without proof and 0.986 with (D-0375), then 0.939 and 0.967 (D-0376) |
+| `385bef4f` | D-0372 | byte-identical: element's push log holds only the live pushes, which acts only with element's row, off |
+| `3345869a` | D-0373 | byte-identical on the lanes: a watch-choice defect of pb.ml that only the tests' random draws build (Learned.make merges repeated literals), and exact debug counts in test_retention |
+| `7fe9d961` | D-0374 | tests only, no `lib/` or `bin/` change |
+| `cf850266` | D-0370 | this series' predecessor, records only |
+
+So against D-0370 the answers move by D-0371's clause case (every conflict whose analysis takes the clause path, which
+D-0371 section 2 puts at 72 to 75 % of the median instance's learned constraints), and the time by it and by D-0375's
+and D-0376's speed-ups. The series does not separate them. Context (CLAUDE.md, "A number holds in the context it was
+measured in"): D-0371 put `loop` at parity with `rowclause` on the 400 held-out instances at 300 s, four seeds a side on
+binary `68fe320e` (net -2.50 and -1.25 within the floor 3.50) and made it the default by the parity clause, not by a
+win. This series is one run of each arm on all 1 600 at 1 200 s, against D-0370's one run on another binary and another
+day, so a difference of a few answers is within one draw (D-0345's floor, about 7 answers a side on the held-out set).
