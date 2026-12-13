@@ -55499,3 +55499,14 @@ check_fmt.sh clean, check_test_widths.py clean; `dune runtest --root . --force -
 7 531 `ok`, peak RSS 173 672 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 523 `ok`, peak RSS 233 560 KB;
 scripts/diff_lane.sh `--tier all -j 8` 393 of 393 equal to the reference, `--debug` 377 of 377. The phase-1 runs are
 `/cluster/arthur/baguette-results/caprows/p1/` and `prof/`.
+
+**Stage A extended to three nodes at 07:31 UTC** (the orchestrator, once D-0371's runs had finished: at most 76 runs at
+once on fataepyc-06, 88 on fataepyc-07, the same base and binary). 04's scheduler (PID 1692982) was stopped by
+`$C/STOP` at 07:31:34 after launching 2 079 runs (86 instances whole, one in part). bench/tuning/cdcl/caprows_split.py
+dealt the 3 009 runs not launched: the partly launched instance's 9 runs stay on 04, and the 125 instances with no run
+launched go to 04, 07 and 06 in turn in md5 order, every run of an instance on one node and no run in two lists
+(1 017 runs on 04 under a second scheduler, list `caprows-fataepyc-04b.jobs`, PID 1804454; 1 008 on 07, MAXP 88,
+NODECAP 92, OTHERCPU 400; 984 on 06, MAXP 76, NODECAP 92, OTHERCPU 0; both through pbcost4_launch.sh, the instances
+md5-checked on arrival). At 07:32 06 was at load 3.5 and 07 at 0.01, with no other process of arthur's but the user's
+23-day-old session on 07. The lists and 04's launch log at the split are in
+`/cluster/arthur/baguette-results/caprows/camp/jobsA/`.
