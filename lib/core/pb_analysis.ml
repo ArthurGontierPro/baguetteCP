@@ -2233,7 +2233,14 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    [Justify.emit_stating]'s `ia` compares it with the row the integer arithmetic gave.
    [antecedents] and [antecedent_rows] are listed under BAGUETTE_DEBUG and for a test that
    sets [report_derived_premises], and left empty otherwise (nothing in a solve reads
-   them). *)
+   them).
+
+   AT THE CAP (D-0379). Under BAGUETTE_PB_MAX_TERMS the loop gives up when the working row
+   has more terms than the cap. BAGUETTE_PB_SHORT (off by default, [short_setting]) shortens
+   the row there instead, by weakening terms not falsified at the conflict and by carrying
+   the rungs one level falsified onto one ([shorten]), and gives up only if it is still
+   over; both keep the slack under every prefix that ends a level, so the row still
+   conflicts and asserts what it asserted. *)
 
 (* The integer loop is the representation of the single PB analysis since D-0337's
    addendum (criterion (v) measured again: verified 3 times out of 3 under both forms):

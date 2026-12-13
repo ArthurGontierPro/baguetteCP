@@ -21,6 +21,9 @@ ARMS = {
     "BP": ["BAGUETTE_PB_SHORT=both"],
     "WC": ["BAGUETTE_PB_SHORT=core"],
 }
+# D-0379 section 6: the same arms with D-0341's diagnostic of the learned row against the 1UIP clause.
+for _a in ("K", "WL", "WP", "BP"):
+    ARMS[_a + "V"] = ARMS[_a] + ["BAGUETTE_PB_VS_CLAUSE=1"]
 
 JOB = "/cluster/arthur/baguette-results/shortrow/tools/shortrow_job.sh"
 
