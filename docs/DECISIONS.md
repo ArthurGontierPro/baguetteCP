@@ -55726,7 +55726,7 @@ runs equal (144 s). Its debug pass was not run again beyond the re-record's (377
 
 ## D-0377  [AUTONOME] D-0328 step F under a larger cap: the richer rows (all_different's `tight` row, element's row, cumulative's row `auto` as now) with both caps of the single PB analysis raised to 100, the price a conflict at fixed node budgets first (does a larger cap lose answers by price or by search, and do the rows change that), then a seeded campaign on the default D-0371 leaves
 
-**Status**: IN PROGRESS (agent-caprows, branch `wave219-caprows` from main `8541c530`, 2026-12-13).
+**Status**: DONE, not merged (agent-caprows, branch `wave219-caprows` from main `8541c530`, main `c3cf940f` merged in, 2026-12-13). Phase 1 (section 3): at fixed node budgets a cap of 100 costs 5 to 9 % a conflict with a tail up to three times (qr72 def), all of it in the counting of the longer learned rows, with no change of the search per decision; the rows of all_different and element change nothing. Phase 2 (sections 4 to 6): the seeded campaign `caprows` stage A, 5 088 runs on `c3cf940f` (the default `C'` with BAGUETTE_PB_CLAUSE=loop), binary `603d73e4`, 641 proofs VERIFIED, none rejected: neither `T1R` nor `T1` pays on any family, the gate to stage B stays shut for both (at parity with proof, slower without), so no default changes (section 7).
 
 The default of the free search is `C'` since D-0367 (Search.free_search_pb_defaults: BAGUETTE_PB_ONLY=on
 BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on
@@ -56029,3 +56029,74 @@ measured it: raising the cap to 100 still halves them, and the rows still add no
 (scheduler PID 2809945, load 0.00, no other process of arthur's but the user's 23-day-old session) and fataepyc-06
 (PID 3578778, load 3.5), both through pbcost4_launch.sh, the instances and the binary md5-checked on arrival, directory
 `/scratch/arthur/cdcl/caprows/camp` on each.
+
+### 6. Stage A's results and verdict (campaign `caprows` on `c3cf940f`, binary `603d73e4`, 5 088 of 5 088 runs)
+
+fataepyc-07 and -06, 2026-12-13 08:43 to 11:23 UTC. No proof REJECTED (no ALARM): 641 VERIFIED; the 12 checks that did
+not finish within 3 600 s are all `is` BnMUR3YMRk, one in every arm with proof (as in every campaign since pbcamp), and
+count as incomplete on both sides. The four instances that stop at the heap budget before the search stop in every
+arm. Tables by caprows_rule.py and pbcost6_decomp.py in `/cluster/arthur/baguette-results/caprows/camp/`
+(`stageA-T1R.txt`, `stageA-T1.txt`, `decompA-*.txt`, `out/` every run's files without its proof).
+
+| candidate | family (held-out instances) | mode | candidate per draw | default per draw | net_bar | floor nb_M | share_bar | time_bar [95 %] | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| `T1R` | all_different (95) | without proof | 28 28 28 29 | 29 28 28 27 | +0.25 | 1.00 | 0.437 | 1.134 [0.956, 1.449] | does not pass |
+| `T1R` | all_different (95) | with proof | 19 19 18 20 | 16 20 17 19 | +1.00 | 2.12 | 0.426 | 1.008 [0.885, 1.155] | does not pass |
+| `T1R` | cumulative (42) | without proof | 20 20 18 19 | 20 19 19 19 | +0.00 | 0.50 | 0.515 | 1.115 [1.008, 1.258] | does not pass, (c) fails |
+| `T1R` | cumulative (42) | with proof | 18 17 17 17 | 18 17 17 17 | +0.00 | 0.50 | 0.521 | 1.062 [0.980, 1.181] | does not pass |
+| `T1R` | element (140) | without proof | 41 41 44 44 | 45 43 45 44 | -1.75 | 1.06 | 0.495 | 1.024 [0.977, 1.071] | does not pass |
+| `T1R` | element (140) | with proof | 29 31 29 31 | 28 29 30 29 | +1.00 | 1.00 | 0.483 | 0.995 [0.947, 1.041] | does not pass |
+| `T1R` | the union, the gate (211) | without proof | 71 70 70 73 | 73 71 71 71 | -0.50 | 1.00 | 0.487 | 1.090 [1.012, 1.207] | (c) fails, not at parity (p3) |
+| `T1R` | the union, the gate (211) | with proof | 52 53 51 55 | 50 53 51 52 | +1.25 | 1.50 | 0.474 | 1.016 [0.960, 1.076] | at parity |
+| `T1` | all_different (95) | without proof | 28 30 29 29 | 29 28 28 27 | +1.00 | 1.00 | 0.457 | 1.031 [0.921, 1.194] | does not pass |
+| `T1` | all_different (95) | with proof | 18 20 20 19 | 16 20 17 19 | +1.25 | 2.12 | 0.466 | 1.007 [0.864, 1.203] | does not pass |
+| `T1` | cumulative (42) | without proof | 19 20 19 19 | 20 19 19 19 | +0.00 | 0.50 | 0.503 | 1.112 [1.004, 1.257] | does not pass, (c) fails |
+| `T1` | cumulative (42) | with proof | 18 17 17 17 | 18 17 17 17 | +0.00 | 0.50 | 0.451 | 1.052 [0.969, 1.169] | does not pass |
+| `T1` | element (140) | without proof | 43 43 45 45 | 45 43 45 44 | -0.25 | 1.06 | 0.491 | 1.042 [1.001, 1.087] | does not pass, (c) fails |
+| `T1` | element (140) | with proof | 27 30 29 30 | 28 29 30 29 | +0.00 | 1.00 | 0.491 | 1.005 [0.957, 1.054] | does not pass |
+| `T1` | the union, the gate (211) | without proof | 71 73 73 73 | 73 71 71 71 | +1.00 | 1.00 | 0.487 | 1.060 [0.999, 1.135] | not at parity: (p3) time 1.060 > 1.05 |
+| `T1` | the union, the gate (211) | with proof | 51 54 53 54 | 50 53 51 52 | +1.50 | 1.50 | 0.484 | 1.020 [0.954, 1.101] | at parity |
+
+**By the rule of section 4, neither candidate pays on any family, and the gate stays shut for both**, so stage B does
+not run and no default changes. Both are at parity with proof on the union. Without proof `T1R` fails the time items
+((c) and (p3): 1.090, its interval entirely above 1) and `T1` misses (p3) by 0.010 (1.060 against 1.05), with a net of
++1.00 that equals the floor where (a') asks for more. That is section 3's price showing up where both finish: 6 to 9 %
+dearer a conflict, 6 to 9 % slower.
+
+**What moves, and why** (pbcost6_decomp.py, D-0352's classes, the four draw pairs):
+- `T1` against the default: without proof 12 gains and 8 losses, the search class +7 (11 gains: seat-moving
+  sm-20-20-00 in 4 of 4 draws, sm-20-20-02 in 3, kidney-exchange 3_20_0.40_3, cargo challenge10, atp-stage2 instance5)
+  and the price class -3 (4 losses, the loser's time a conflict 1.06 times the winner's, median); with proof 12 gains
+  and 6 losses, search +7, price -1. So the larger cap gains by search on a few instances in every draw (seat-moving's
+  two instances are solved in 11 to 38 s where the default runs out its 300 s with ten times the conflicts) and loses by
+  price on others, as section 3 predicted.
+- `T1R` against the default: without proof 11 gains and 13 losses (search +1, price -3), with proof 16 gains and 11
+  losses (search +7, price -2). Its losses that `T1` does not have: project-planning 16_8 (3 draws without proof),
+  costas 16 with proof (4 of 4, the instance D-0368 found to be one trajectory of the side that wins it) and
+  kidney-exchange. Its gains that `T1` does not have: l2p2 and l2p13, elitserien handball20, ghoulomb 4-9-10. The rows
+  of all_different and element do not add to the cap: their share of better incumbents on all_different's instances is
+  0.437 and 0.426 against `T1`'s 0.457 and 0.466.
+
+**The stale stage A on `a59cfaad`** (`rowclause`, 4 285 of its 5 088 runs, beside, deciding nothing) pointed the same
+way on the instances it finished: at 72 instances, completions summed over four draws 105 / 110 / 108 without proof and
+88 / 100 / 100 with proof for the default, `T1R` and `T1`.
+
+### 7. Verdict and what is left
+
+**Nothing changes in the solver's defaults.** The caps stay at 50, BAGUETTE_ALLDIFF_ROW `off`, BAGUETTE_ELEMENT_ROW
+`off`, cumulative's row `auto`. The rows richer than clauses still do not pay under the default, now with half the
+analyses running instead of a third: under both caps of 100 they are read twice as often and change neither the price
+(section 3) nor the answers (section 6).
+
+1. **The larger cap's search gain is real and its price eats it.** `T1` gains by search in every draw on a few
+   instances (seat-moving above all) and is at parity with proof. What stands between it and the default is the counting
+   of learned rows of 51 to 100 terms (section 3's profile: Engine.kcollect and pb.ml's counting, the asks growing with
+   the rows' length, under the default's hybrid of D-0353). A propagation of long learned rows whose cost a bound move
+   does not grow with their length would remove section 3's tail (qr72 def, concert-hall-cap, the peacable queens) and
+   is the next lever, to be measured at fixed budgets on that tail before any campaign of a larger cap again.
+2. **The rows are inert, under either cap.** Half the analyses still give up at 100 terms, because the conflict's own
+   working row runs past it (28 % past 200). A row that pays has to come with an analysis that keeps the working row
+   short: weakening the non-falsified literals of a long reason before the combination (RoundingSat's weakening, D-0328
+   section 4's integer terms) rather than giving up.
+3. The stale stage A's directories hold no proof any more (deleted at the orchestrator's word); its outputs stay in
+   `/cluster/arthur/baguette-results/caprows/stale-a59cfaad-rowclause/`.
