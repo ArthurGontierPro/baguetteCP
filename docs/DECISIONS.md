@@ -56468,6 +56468,10 @@ implies_dispatch.sh, implies_vs.py; outputs `/cluster/arthur/baguette-results/im
 3. The stop explains a tenth (0.18 to 0.24 of the rows stop before the cut, holding a conflict-level literal the walk
    resolved, and most of those still imply the cut before minimisation). Reductions never weakened away a literal the
    clause keeps, the holes never matter, and a weaker rung is under a tenth.
+4. By family (without proof; D-0368's ids, an instance in each family it holds): the rows imply the clause on 0.30 of
+   all_different's rows, 0.31 of cumulative's, 0.22 of element's and 0.29 of the rest, and of those that do not, the
+   minimisation is the cause of 0.95, 0.60, 0.90 and 0.83. Cumulative is where the stop counts (0.23 of its rows that
+   do not imply the clause stop before the cut).
 
 ### 3. The candidates (BAGUETTE_PB_IMPLIES, off by default)
 

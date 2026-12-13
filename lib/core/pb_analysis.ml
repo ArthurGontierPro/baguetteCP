@@ -2240,7 +2240,15 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    the row there instead, by weakening terms not falsified at the conflict and by carrying
    the rungs one level falsified onto one ([shorten]), and gives up only if it is still
    over; both keep the slack under every prefix that ends a level, so the row still
-   conflicts and asserts what it asserted. *)
+   conflicts and asserts what it asserted.
+
+   PAST THE STOP (D-0380). Under BAGUETTE_PB_IMPLIES=minimise or minclause (off by default,
+   lib/core/search.ml) the loop does not end at its stop: with the clause loop's 1UIP walk
+   made before the analysis (BAGUETTE_PB_CLAUSE=loop), it resolves away, with each term's
+   trail entry's reason taken as a clause, the terms on groups the minimised 1UIP clause
+   lacks and the cut before the minimisation had ([minimise_then_finish]), so that the row
+   implies the clause as the cut's minimisation does. Each step is the loop's step, so the
+   proof is the same kind of `pol`. *)
 
 (* The integer loop is the representation of the single PB analysis since D-0337's
    addendum (criterion (v) measured again: verified 3 times out of 3 under both forms):
