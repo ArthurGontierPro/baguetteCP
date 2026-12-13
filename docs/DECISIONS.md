@@ -55726,8 +55726,9 @@ runs equal (144 s). Its debug pass was not run again beyond the re-record's (377
 
 ## D-0378  M17-bench-series: the Challenge series after D-0371 (BAGUETTE_PB_CLAUSE=loop, the clause loop's minimised 1UIP clause as the single PB analysis's clause case, the free search's default), both arms, flambda `c7086575` of main `c3cf940f`, fataepyc-04, 2026-12-13
 
-**Status**: **MEASUREMENT**, runs not started (they wait for the orchestrator's gate 238 and for agent-caprows' runs to
-leave fataepyc-04). Runs by agent-series9 (branch `wave220-series10`). Nothing under `lib/` or `bin/` changes.
+**Status**: **MEASUREMENT**, running since 2026-12-13 08:44 UTC on fataepyc-04, launched once the orchestrator's gate 238
+on `c3cf940f` was done (`make check` rc 0, 318 fixed-search artefacts identical, diff lanes 393 of 393 and 377 of 377;
+its debug runtest line reads `rc=0 fails=2`) and agent-caprows' runs had left the node. Runs by agent-series9 (branch `wave220-series10`). Nothing under `lib/` or `bin/` changes.
 Everything is in `/cluster/arthur/baguette-results/series10/`: the scripts, copied from series9 (D-0370) with only the
 paths, the commit, the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`,
 `02_launch.sh`, `driver.sh`, `watch.sh`, `sync.sh`, `pool_slot.py`, `read.sh`, `read.py`, `gainloss.py`,
