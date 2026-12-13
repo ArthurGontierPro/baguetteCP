@@ -56681,8 +56681,12 @@ at equal decisions, so the incomparability of section 2 is not what keeps the ri
 
 ## D-0381  [AUTONOME] The seeded campaign `minimise`: BAGUETTE_PB_IMPLIES=minimise (D-0380, the clause loop's minimisation adapted to the single PB analysis's row) against the free search's default `C'`, under D-0356 section 3's rule word for word with `minimise` as the only candidate, the decision and the rule written before the runs
 
-**Status**: IN PROGRESS (agent-implies, branch `wave224-minimise` from main `ed2e6cf4`, 2026-12-13). Sections 1 to 4 are
-written and pushed before the first run.
+**Status**: DECIDED, not merged (agent-implies, branch `wave224-minimise` from main `ed2e6cf4`, 2026-12-13). Sections 1
+to 4 were pushed (`efc28cfa`, 14:10 UTC) before the first run. **`minimise` does NOT become the default.** It is at
+parity with `C'` in both modes on the 400 (net +0.00 and -0.25, share 0.499 and 0.504, time 1.026 [0.987, 1.069] and
+1.015 [0.971, 1.062], (f) holds), so the parity clause's five items hold in each mode, but it loses three codes
+instances (X2_q48f2_orbit_e1 and X2_q48f2_orbit_e2 without proof, X2_q48_fix_orbit_e2 with proof), and both routes ask
+for none lost. 991 of 999 proofs VERIFIED, none rejected, 8 over the 3 600 s (section 5).
 
 ### 1. The decision to run the campaign [AUTONOME]
 
@@ -56822,3 +56826,72 @@ neighbourhoods only (D-0345).
   BAGUETTE_PB_IMPLIES unset and `minimise`: stdout identical and the `--stats` nodes, decisions, conflicts, propagator
   runs and learned counts identical in 4 of 4 pairs (`/scratch/arthur/implies/idcheck`).
 - The rule's script on D-0371's outputs, as said in section 3.
+
+### 5. Results and decision (campaign `minimise`, binary md5 `2c06b858`)
+
+Sections 1 to 4 were pushed (`efc28cfa`) at 14:10 UTC, before the first run. The campaign started at 14:11:46 UTC on
+fataepyc-07 (scheduler PID 3661744) and 14:12:14 on fataepyc-06 (PID 5718), 2026-12-13. On 06 the first scheduler ran
+with MAXP 76 while gate 241 was announced; after the gate was reported green (main `9c1f7cca`), it was stopped at 14:59
+(by its PID, its running jobs left to finish) and a second one (PID 62921) took the same list with MAXP 92, its
+already-run lines skipped by the job's lock and `.done` (06 ran below its cap for about six minutes while it walked
+them). Every run of an instance was on one node. fataepyc-07 finished at 16:51 and fataepyc-06 at 17:06 UTC. 6 768 of
+6 768 runs. With proof, 999 proofs were judged: 991 VERIFIED, none rejected (no ALARM), and 8 timed out at 3 600 s, so
+those 8 count as incomplete (`is` BnMUR3YMRk in all eight arms, as in D-0371). No proof was left on /scratch, and no
+run wrote more than a few GB. Tables in `/cluster/arthur/baguette-results/minimise/camp/` (`rule-MI.txt`,
+`decomp-MI.txt`, `out/`).
+
+| mode | default side per draw (mean) | `MI` per draw (mean) | net_bar | share_bar | time_bar [95 %] | stops_bar | the 337's net |
+|---|---|---|---|---|---|---|---|
+| without proof | 137, 131, 133, 132 (133.25) | 133, 134, 133, 133 (133.25) | +0.00 | 0.499 | 1.026 [0.987, 1.069] | +0.00 | +0.00 |
+| with proof | 107, 109, 108, 107 (107.75) | 107, 109, 108, 106 (107.50) | -0.25 | 0.504 | 1.015 [0.971, 1.062] | +0.00 | -0.25 |
+
+The floor is nb_M 3.50 in both modes (nb_T / 2), m_M 0.085 without proof and 0.088 with, sf_M 0.25.
+
+**The codes.** Three codes instances are LOST (the default side completes them in at least two more of four draws):
+
+| instance | mode | `MI` completions, median time | default side | the pairs (decomp-MI.txt) |
+|---|---|---|---|---|
+| X2_q48f2_orbit_e1 | without proof | 1 of 4, 300 s | 4 of 4, 259 s | search: 2 578 to 2 709 conflicts for the default's answer, `MI` 2 791 to 2 901 at the 300 s stop |
+| X2_q48f2_orbit_e2 | without proof | 0 of 4 | 4 of 4, 146 s | search: the default answers in 3 292 conflicts in every draw, `MI` has 7 805 to 8 051 at the stop |
+| X2_q48_fix_orbit_e2 | with proof | 0 of 4 | 4 of 4, 146 s (every proof VERIFIED, UNSATISFIABLE) | search: 1 027 conflicts against 2 717 and more; without proof `MI` answers it in 140 to 149 s against 46 to 48 s |
+
+`MI` gains H_qr72_bag_def with proof (4 of 4 against 2 of 4, deciding nothing). Every other codes instance and costas
+14 is complete in the same number of draws on both sides, the qr72 bags 4 of 4 on both sides but that one.
+
+**The rule, point by point.**
+
+- Without proof: (a) fails (share 0.499 below 0.586), (a') fails (net +0.00), (c), (d), (e) hold. **Does not beat
+  `C'`.** With proof: (a) fails (0.504 below 0.588), (a') fails (net -0.25), (c), (d), (e) hold. **Does not beat
+  `C'`.** (f) holds in both (+0.00 and -0.25, at least -3.50).
+- The parity clause: (p1) net +0.00 and -0.25 at least -3.50, (p2) share 0.499 and 0.504 at least 0.45, (p3) time 1.026
+  (upper bound 1.069) and 1.015 (upper bound 1.062), (p4) (d) and (e), (p5) (f): PARITY in both modes. But three codes
+  instances are lost, and the clause, like the rule, asks for none.
+- **By the rule of section 3, `MI` does not become the free search's default, by either route.** minimise_rule.py
+  prints "C BECOMES THE DEFAULT: NO". Nothing changes: no default commit, no re-record, no module map.
+
+**Reported beside, deciding nothing.** The decomposition against the default per draw (pbcost6_decomp.py): without proof
+`MI` loses 22 and gains 15 answers over the four pairs (net -7, mean -1.75), 18 of the losses by search and 4 by price
+(the loser's time a conflict median 1.11); with proof 16 against 13 (net -3), 14 by search. The losses and gains are
+spread over the families; the codes losses are search. The rows the single analysis kept that say more than a clause
+are about as many on both sides (691 028 under `MI` against 704 091 without proof, 473 396 against 469 976 with,
+`pb-rows`). The instances whose four draws follow one trajectory: 16 under `MI` against 19 without proof, 13 against 16
+with.
+
+**What it says.** At 300 s on the 400 held-out instances, a learned row that implies the clause loop's 1UIP clause
+(0.88 of them under `MI`, 0.25 under the default, D-0380 section 6) neither wins nor loses answers: the means are equal
+within a quarter of an instance and the shares within 0.005 of a half, as D-0380 found at fixed budgets. The only
+measured difference is on the QR-code instances of the q48 family, where `MI` takes two to three times the default's
+conflicts on three of them. Why is not traced here (section 6 item 1); a row that implies the clause can still
+propagate less than the row the phase started from, which is the likeliest place to look.
+
+### 6. What is left
+
+1. The q48 codes losses (section 5) are the one place where `minimise` measurably changes the search. Tracing one of
+   them (X2_q48f2_orbit_e2 without proof, 3 292 conflicts for the default in every draw, a deterministic path) to the
+   first conflict where the two learn different constraints, with BAGUETTE_LEARN_TRACE (D-0361), would say whether the
+   phase weakens the row's propagation there (a row that implies the clause can still propagate less than the row it
+   replaced) and whether a guard (for example, keep the row as the analysis stopped when the phase lowers its slack
+   margin) would keep the gain on the rest at no loss there.
+2. BAGUETTE_PB_IMPLIES stays in the code, off, with its four settings (D-0380 section 9 item 3).
+3. Revert: nothing to revert; the default is unchanged.
+
