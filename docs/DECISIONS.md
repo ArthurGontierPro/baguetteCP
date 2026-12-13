@@ -54973,3 +54973,151 @@ Binary `3da6dd29` (md5 of `_build/default/bin/main.exe` at `defd771f`, dune's de
 | `scripts/diff_lane.sh --debug --tier all` | 377 of 377 runs equal the reference (1 157 s) |
 
 No file of `lib/` or `bin/` changed, so the default's search and proofs cannot have moved. The lanes confirm it.
+
+## D-0375  [AUTONOME] M20-pernode-T4 continued: byte-identical speed-ups of the default `C'`, profiled on a sample of held-out instances with and without proof rather than on qr72 def alone
+
+**Status**: DONE (agent-defspeed, `wave217-defspeed`, 2026-12-13). Five byte-identical changes kept, four in
+lib/core/engine.ml and one in lib/core/prop/pb.ml, all unconditional. On a sample of 29 instances (28 held-out instances of
+D-0367's campaign plus qr72 def) at fixed node budgets, paired against main's binary, the cycles fall to **0.955 without
+proof and 0.986 with proof** (geometric means, one round at the profile budgets, a second round of an earlier build that
+differs only by a change measured neutral gave 0.957 and 0.975), the instructions to 0.991 and 0.997. On qr72 def at
+60 000 nodes the cycles a conflict fall to 0.960 without proof and 0.959 with proof (three rounds). Stdout, the counters,
+the .opb and the proof are the same bytes on all 58 pairs, the diff lane passes (section 4). Five other changes were
+measured and dropped (section 3). Defaults unchanged.
+
+agent-defspeed, 2026-12-13, branch `wave217-defspeed` from main `0aba952d` (D-0374 merged, `C'` the free search's default
+since D-0367). Main's binary is `m0`, the release build (`make release`'s recipe) of `0aba952d`, md5 `4a443e98`. This
+record's binary is `fin2`, the release build of `31b715c0`, md5 `33b09b5c` (its dev build, for the lanes, `4b8b6d05`);
+`036193ac` after it adds comments to the engine's header only.
+Every measurement on fataepyc-06, 00:30 to 02:30, with at most 16 processes of this session at a time and no other heavy
+process on the node (the load was this session's own, 1 to 12).
+
+### 1. Where the default spends its time, on a sample
+
+The sample is 28 instances of D-0367's campaign that ran on fataepyc-06 (/scratch/arthur/cdcl/pbcamp3/camp/fzn), chosen
+across 28 families among those whose `C'` runs lasted the whole 300 s or finished late, most with 20 000 conflicts or
+more in 300 s, plus qr72 def. The list and the budgets are in /scratch/arthur/defspeed/budgets.txt. A run's budget is a
+fifth of the nodes the default reached in its 300 s campaign run, in each mode its own (BAGUETTE_NODE_LIMIT), so a run
+lasts 10 to 60 s and stands in the run's first fifth. Flat cycles profiles (perf record -e cycles:u -F 499, no call graph,
+/scratch/arthur/defspeed/prof0, read by tools/agg.py and tools/cat.py), the share of each symbol averaged over the 29.
+
+| | without proof, mean (median, instances at 1 % or more) | with proof, mean | qr72 def without / with |
+|---|---|---|---|
+| `Linear.propagate` + `prune_term` (not in this claim) | 5.3 (4.4, 25) + 2.6 | 2.3 + 1.1 | 0.5 / 0.2 |
+| `Pb.next_free` (the learned clauses' walk in `quiet`) | 3.5 (3.3, 24) | 1.5 | 6.8 / 4.8 |
+| `Engine.watchers_of_new_entries` (the wake walk) | 3.3 (2.9, 27) | 1.5 | 3.6 / 3.0 |
+| `Search.unfixed` (not in this claim) | 3.2 (0.9, 14) | 1.6 | 0.7 / 0.5 |
+| `Engine.run_one` | 2.8 (2.9, 28) | 1.3 | 3.7 / 2.8 |
+| `caml_apply2` (the advisors and `Propagator.pack`'s run closure) | 2.6 (2.6, 25) | 2.1 | 2.7 / 2.5 |
+| the engine's closures (the wake, the enqueue) and `Stdlib.Queue` | 1.8 + 0.8 | 0.7 + 0.3 | 2.9 + 1.0 / 2.4 + 0.9 |
+| `Clause.ask`, `Store.run_as`, retention's wrappers (not in this claim) | 1.6, 1.5, 2.1 | 0.6, 0.7, 0.9 | 1.3, 1.6, 2.2 / 1.1, 1.6, 2.1 |
+| the seed's heap, the woken ids' heap sort | 1.0, 1.2 | 0.4, 0.4 | 0.8, 2.5 / 0.4, 1.5 |
+| `Pb.quiet`, `Pb.snapshot` | 1.0, 0.8 | 0.5, 0.4 | 2.1, 3.8 / 1.7, 3.1 |
+| the counting rows (`kcollect`, `count_open_bound`, `gl_undo`, `unit_decline`, `count_cell`, `count_fail`, `count_resync`) | 1.4 | 0.7 | 12.5 / 9.2 |
+| `Stdlib.Hashtbl.find_opt` (with proof: Trace and Justify, not in this claim) | 0.9 | **5.3 (5.2, 29)** | 0.6 / 2.4 |
+| the OCaml runtime (GC, allocation, hashing) | 16.4 | 22.3 | 10.6 / 14.0 |
+
+By module, without proof: the engine 16.4 %, the runtime 16.4 %, Store 9.1 %, Linear 9.0 %, Pb 8.1 % (27.5 % on qr72
+def); with proof the runtime 22.3 %, Stdlib.Hashtbl 8.2 %, Store 6.7 %, the engine 6.4 %, Linear 4.7 %, Text 4.6 %, Pb
+3.5 %. **qr72 def is not the sample**: its counting rows are 12.5 % of its cycles and 1.4 % of the sample's, the costs
+D-0366 worked on. What the sample shares is the engine's run and wake path and the learned clauses' walk.
+
+Annotated (/scratch/arthur/defspeed/ann0, fast-food ff58 and celar CELAR6-SUB2), the engine's hottest loads were the
+instance RECORD read through `t.instances.(id)` for one field: 29 % of `run_one`'s samples sit on the load of the record
+before `run`, and about 20 % of the wake walk's static loop on the load of `inst_advise` before the advisor's call. The
+walk of `Pb.next_free` is two dependent loads per term (the store's domain array, then the domain record), 28 % and
+24 % of its samples, which this claim cannot change (section 5).
+
+### 2. What is kept, and why each is unconditional [AUTONOME]
+
+Each change gives the same answers, the same search and the same proof bytes (section 4), so none needs a switch. Each
+was measured against the binary before it, paired (tools/pairs.sh and compare.py: for each instance and mode the two
+runs started together, 16 at a time, at half the profile budgets), the geometric mean over the 29 of B / A.
+
+| change | commit | without proof, instructions / cycles | with proof, instructions / cycles |
+|---|---|---|---|
+| 1. the dense per-slot fields `run_fn`, `adv_fn` beside `instances` | `517c8734` | 1.0045 / **0.9721** | 1.0021 / **0.9881** |
+| 2. propagate's queues as a ring of ids (`Ring`), not `Stdlib.Queue` | `706a6ff3` | 0.9888 / **0.9892** (with the buffer of section 3) | 0.9962 / **0.9957** |
+| 3. `sort_desc_uniq` by insertion up to 16 cells | `058ac437` | 0.9996 / 0.9959 | 0.9998 / 0.9909 |
+| 4. the run's id from `ids_dense`, no `inst_id` array | `d66fcf34` | 1.0014 / 0.9971 | 1.0005 / 0.9913 |
+| 5. `Pb.next_free` as a loop over the row's arrays read once | `e3c08148` | 0.9979 / 0.9979 | 0.9992 / 0.9996 |
+
+The noise, from the same binary paired with itself on the same runs (/scratch/arthur/defspeed/pAA): instructions
+1.0000, cycles 1.0023 without proof and 1.0019 with, and up to 3 % on one pair.
+
+1. **The dense fields.** `run_one` and `advises` read the run closure and the advisor from two arrays kept physically
+   equal to the record's fields (`set_slot`, the one writer of `instances`, grown with it in `add`), so a run or an ask no
+   longer loads the record. The engine's header for the record states the invariant, and BAGUETTE_DEBUG checks it at every
+   run and every ask (`check_dense`). `check_attribution_of` takes the id and the record, and reads the record only for
+   its name on a raise; `check_attribution` keeps its signature (test_engine.ml calls it).
+2. **The ring.** `Stdlib.Queue` allocated a cell per push, that is per wake on the default loop. `Ring` holds the ids in a
+   power-of-two buffer that doubles when full, and the default FIFO is kept in the engine from call to call (`fifo`, with
+   a busy flag so that a nested call, which nothing makes today, takes a ring of its own). Pops come in push order, as
+   from `Queue`, so the runs are the same. test_engine.ml checks it against `Queue` across wraps and growths.
+3. **Insertion for short slices.** The woken self-watching ids of one entry are sorted by insertion when the slice holds
+   16 cells or fewer, by the heap sort above, the same cells in the same order. test_engine.ml checks the sort against
+   `List.sort_uniq` at every length to 400.
+4. **`ids_dense`.** Every instance's id is its slot unless `create` is handed ids out of their positions (a test can be),
+   `add` checks the new id and `remove`'s tombstone keeps it, so `run_one` takes the slot as the id when the flag holds and
+   reads the record otherwise. BAGUETTE_DEBUG checks the flag against the record.
+5. **`next_free`.** `n_terms`, `xv`, `kv` and `pv` read once a walk instead of once a term, the same test on the same terms.
+
+### 3. What was measured and dropped
+
+| change | without proof, instructions / cycles | with proof, instructions / cycles | why dropped |
+|---|---|---|---|
+| `dirty` and `in_queue` as byte flags (`Flags`), a byte an id in place of a word | 1.0053 / 1.0060 | 1.0018 / 1.0042 | slower: `Bytes.get`'s bound test reads the block's last byte, and the denser lines did not pay it back |
+| `wakes_id` against a cached length `trig_n` in place of `Bytes.length` | 1.0024 / 1.0128 | 1.0010 / 0.9966 | not faster (the BAGUETTE_DEBUG test it needed is a load per ask) |
+| the wake loop written out and the default enqueue called directly, `Ring.push` inlined | 0.9961 / 0.9955 | 0.9985 / 1.0046 | together with the next row, two rounds: |
+| `sort_desc_uniq` by introsort above 16 cells | 0.9953 / 1.0001 | 0.9985 / 1.0042 | instructions 0.9915 and 0.9970, cycles 0.9995 and 1.0047 without proof, 1.0024 and 1.0054 with: fewer instructions, no fewer cycles, more code |
+| the wake walk's result in a buffer read backwards, no list cell per woken id | 1.0011 for the list (instructions) / 0.9998 | 1.0004 / 0.9967 | neutral, as D-0243 found it (measured as the list against the buffer on the final code, /scratch/arthur/defspeed/pFL); the gain of row 2 of section 2 is the ring's |
+
+D-0243 had withdrawn the buffer at 0.3 to 1 % worse in instructions on four instances under the clause loop's defaults
+of the time; here, under `C'` and with the ring beside it, it is within the noise. So it stays withdrawn, for the same
+reason (no gain) on another measurement.
+
+### 4. The identity and the final measurement
+
+- The sample at the profile budgets, both modes, `m0` against `fin2` (/scratch/arthur/defspeed/pF2): 58 of 58 pairs with
+  the same stdout, the same stderr counters (the clock fields removed), the same exit code, and the same md5 of the .opb
+  and of the proof. Cycles 0.9549 without proof and 0.9856 with, instructions 0.9907 and 0.9969, from 0.911 (racp
+  j60) to 0.999 (opt-cryptanalysis r7) without proof. With proof two pairs read 1.054 and 1.078 (flowshop-workers 8s,
+  open-stacks 10_20), the same pairs read 0.942 and 0.980 in the earlier round below, so these are the run's noise.
+  The earlier round, on the build that kept the buffer (`fin`, md5 `723d6d1b`, /scratch/arthur/defspeed/pF1), gave
+  0.9572 and 0.9754, 58 of 58 identical as well.
+- qr72 def at 60 000 nodes, D-0366's paired harness (bench/tuning/cdcl/qrspeed_pairs.sh, three rounds,
+  /scratch/arthur/defspeed/qrN, qrP): without proof 2.716 -> 2.607 M cycles a conflict, **0.960** (0.955 to 0.968),
+  instructions 4.809 -> 4.754 M; with proof 3.515 -> 3.369, **0.959** (0.950 to 0.972), instructions 6.301 -> 6.243 M; the
+  same 43 979 conflicts in every run.
+- The diff lane on `fin2`'s dev build (md5 `4b8b6d05`), from the worktree: `--tier all` 393 of 393 runs equal the
+  reference (196 s), `--tier all --debug` 377 of 377 (1 266 s, the node then loaded to 80 by another campaign).
+- `(ulimit -v 4000000; dune runtest --root . --force -j 8)`: exit 0, 7 530 `ok` (main's 7 528 and the two checks of
+  test_engine.ml that this record adds), 0 FAIL, peak RSS 174 MB. With BAGUETTE_DEBUG=1: exit 0, 7 522 `ok`, 0 FAIL, peak
+  RSS 232 MB (the debug checks of the dense fields among them).
+- Five proofs of `fin2` checked by scripts/checker.sh's VeriPB 3.0.2 (fast-food ff58 and celar CELAR6-SUB2 at 1 500
+  nodes, racp j60 at 1 000, concert-hall 06 and qr72 def at 3 000, /scratch/arthur/defspeed/vp): 5 VERIFIED (four
+  `BOUNDS`, qr72 def stopped by the node limit `NO CONCLUSION`). Every proof of the 58 pairs has `m0`'s md5.
+
+### 5. What is left
+
+1. **The store's bound reads** (store.ml, outside this claim). After this record `Pb.next_free` is still 3.4 % of the
+   cycles without proof on the sample and 6.8 % on qr72 def, and its samples sit on the two dependent loads of a bound
+   (the store's domain array, then the record). A flat array of the bounds beside the records would make it one load for
+   every propagator. Cross-session request of 2026-12-13.
+2. **`Search.unfixed` at every node** once the annotation's phases are exhausted (search.ml, outside this claim): 3.2 % in
+   mean, 29 % of opd 10_350_100 and 8.7 % of grid-colouring 10_10. A heap of the unfixed variables by activity with the
+   same tie-break would give the same choice. Cross-session request.
+3. **The closures around a run** (propagator.ml, retention.ml, outside this claim): `pack`'s `fun store -> P.propagate p
+   store` goes through `caml_apply2` at every run, and a learned clause's run and ask each cross retention's wrapper and
+   the engine's sync wrapper as well (D-0369 measured dropping the advisor wrapper and could not keep it). Cross-session
+   request for propagator.ml.
+4. **With proof, `Encoding.find` by name** in the bits arm's derivation of each trace line (`Justify.emit_bits_combine`,
+   `order_summand`, `Encoding.bound_lines`): `Hashtbl.find_opt` is 5.3 % of the cycles with proof in mean, on all 29, and
+   5.5 % of tiny-cvrp medium 13's come from this path alone. Cross-session request.
+5. **In this claim, not tried**: the seed's binary heap (`heap_down`, 1 % in mean) by a two-level bitset popped in id
+   order, and the wake index's per-variable arrays (`wake_len`, `dyn_len`, `kd_len`) interleaved so that an entry reads one
+   line instead of three. Each is a few tenths of a percent at best by the profile, which one round of this harness does
+   not resolve (the cycles' geometric mean moves by 0.5 % between rounds), so each would need two rounds or more.
+6. **Context of these numbers**: the default `C'` on main `0aba952d`, release builds on the `baguette` switch (not
+   flambda), fataepyc-06 with this session's own load, runs in the first fifth of a 300 s run. Under flambda's inlining
+   some of the kept changes (the hoisted loads of change 5 in particular) may be worth less.
