@@ -1358,7 +1358,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 7 h 06)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 8 h 15)
 
 Ce qui est fait.
 
@@ -1816,6 +1816,18 @@ Ce qui reste.
   D-0367), l'ancien réglage la résout sur un tirage sur quatre avec comme sans preuve, et le nouveau sur deux sans preuve et
   aucun avec preuve. C'est donc une instance de chance plutôt qu'une perte systématique.
   Cette série a tourné sur le binaire d'avant les deux séries d'accélérations de cette nuit.
+- Les réglages de l'apprentissage choisis sous l'ancienne analyse par clauses, remesurés sous le nouveau défaut
+  (record D-0371, fusionné le 2026-12-13 à 8 h 13, vérification en cours). La minimisation des clauses et la politique
+  de rétention paient toujours. Les éteindre perd de 1 à 7 réponses dans un tirage pilote. Monter la limite de l'analyse
+  PB à 100 ou 200 termes perd aussi des réponses. Deux variantes ont été mesurées sur 4 tirages, avec et sans preuve,
+  sur les 400 instances mises de côté plus les instances de codes (10 152 runs, aucune preuve rejetée). Aucune ne bat
+  le défaut, et les deux font jeu égal. La première crédite l'heuristique d'activité avec la clause avant
+  minimisation. Elle reste éteinte, parce qu'elle donnait de moins bons objectifs sur road-cons. La seconde traite le
+  cas clause de l'analyse PB par l'algorithme de clauses optimisé (la clause 1UIP minimisée). Elle devient le défaut
+  par la clause de parité écrite avant les runs, parce qu'à égalité la direction que tu as demandée l'emporte. Sans
+  preuve, elle a 2,5 réponses de moins en moyenne par tirage, à l'intérieur du bruit entre tirages (3,5), et elle va
+  un peu plus vite là où les deux finissent (0,954). Avec preuve, elle a 1,25 réponse de moins, pour un temps de
+  0,992. Une série Challenge sur ce défaut est lancée sur fataepyc-04 dès que la vérification est verte (record D-0378).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -1854,6 +1866,9 @@ au-delà de 8 Go (M21-memory-T6).
 
 Les décisions prises seul, la plus lourde d'abord.
 
+- D-0371 : le cas clause de l'analyse PB est fait par l'algorithme de clauses optimisé (la clause 1UIP minimisée), par
+  la clause de parité, parce que la campagne le trouve à égalité avec le défaut d'avant. Annulation : `git revert
+  e2941c90 a53669b5 f0b8bbfb`, ou BAGUETTE_PB_CLAUSE=rowclause pour un run.
 - D-0367 : l'analyse PB limitée à 50 termes devient le défaut de la recherche libre, parce qu'elle passe la règle
   écrite avant la campagne, avec et sans preuve, sans perdre d'instance de codes. Annulation : `git revert 8b47069c
   bab09df0 7866f67f`.
