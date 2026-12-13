@@ -55238,6 +55238,492 @@ readers.
 4. **Context**: the default `C'` on main `3613d406`, release builds on the `baguette` switch, fataepyc-06 at load 80 to
    95, runs in the first fifth of a 300 s run, D-0375's sample and budgets.
 
+## D-0370  M17-bench-series: the Challenge series after D-0367 (`C'`, one PB conflict analysis, the free search's default), both arms, flambda `6d11c34b` of main `857bb093`, fataepyc-04, 2026-12-12 20:43 to 12-13 05:16. Verified with proof 434 + 121 = 555 (D-0351: 545), without proof 522 + 132 = 654 (D-0351: 642). Free category: summed score 15 309 with proof and 17 071 without (15 032 and 16 694), ranks 2 to 10 and 2 to 9. No proof rejected, one checker memory death
+
+**Status**: **MEASUREMENT**, done. The runs started on 2026-12-12 at 20:43 UTC on fataepyc-04, once the orchestrator's
+gate 231 on `857bb093` was green (`make check` rc 0, 318 fixed-search artefacts identical, diff lanes 393 of 393 and 377
+of 377), and the last edition closed on 2026-12-13 at 05:16 (8.5 h). Runs by agent-series9
+(branch `wave212-series9`). Nothing under `lib/` or `bin/` changes. Everything is in
+`/cluster/arthur/baguette-results/series9/`: the scripts, copied from series8 (D-0351) with only the paths, the commit,
+the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`, `02_launch.sh`,
+`driver.sh`, `watch.sh`, `sync.sh`, `pool_slot.py`, `read.sh`, `read.py`, `gainloss.py`, `incumbents.py`,
+`families.py`, `gcs_overlap.py`, `readme/regen.sh`), `01_setup.log`, `00_defaultcheck.log`, `campaign.log`,
+`watch.log`, `run/{A,C}/<YEAR>/` (rows and logs, no proof), `tables/`, `readme/`, `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Commit | `857bb093` (main, the merge of D-0367 that gate 231 gates; `6f7a16de`, on which this branch starts, adds only this series' claim) |
+| Binary | flambda `6d11c34b` (switch baguette-flambda, -O3, D-0302); the plain release build `68fe320e` writes the same bytes of answer, `.opb` and `.pbp` on 10 test models, and the checker accepts `chain_sat`'s (`01_setup.log`) |
+| Defaults checked before the runs | the binary's default against the explicit settings of every default since D-0351 plus D-0367's seven (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on BAGUETTE_CUMULATIVE=ef BAGUETTE_CUMULATIVE_DETECT=auto BAGUETTE_HEAP_READ=live BAGUETTE_MINIMISE=rec BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50`) with proof on 50 test models: the same bytes on 50 of 50; the seven at their former values (`BAGUETTE_PB_ONLY=off BAGUETTE_PB_WAKE=all BAGUETTE_PB_CLAUSE=row BAGUETTE_PB_PROPAGATE_MAX=0 BAGUETTE_PB_COUNT_OPEN=off BAGUETTE_PB_HYBRID=off BAGUETTE_PB_MAX_TERMS=0`, D-0351's default `L`) write other bytes on 32 of them (`01_setup.log`). On five Challenge instances (handball, two rcpsp, mrcpsp, ATSP) without proof at 20 000 nodes, the default's stdout equals the explicit settings' on 5 of 5 and differs from `L`'s on 5 of 5 (`00_defaultcheck.log`) |
+| Arms | A (default, proof), C (default, `--no-proof`); no fixed-search arm, so the README's fixed table stays on D-0266 (`--fixed-search` and `--no-cdcl` keep `L` anyway, D-0367 section 6) |
+| Settings | D-0351's: 1 200 s, 16 GiB address space and `MemoryMax=32G` a solve, `--max-heap-mb 8192`, check limit 3 600 s at `MemoryMax=64G`, VeriPB 3.0.2; 32 drivers (one per arm and edition) on ONE pool of 92 slots, `CHECK_STOPPED=0`, 28 big-proof slots, each edition longest first by D-0351's times |
+| Instances | D-0306's 1 575 flattened files by hard link (through series8's directory; mznlib and `tools/baguette.msc` unchanged since `c3cba2be`), 25 flatten failures |
+
+What the series measures. The 22 merges between D-0351's commit `ae99548b` and `857bb093` (`git log --merges
+ae99548b..857bb093`), by what they do to the default search. Every gate from 213 to 230 found the 318 test models'
+artefacts byte-identical to the gate before and both differential lanes equal (393 of 393, 377 of 377).
+
+| merge | record | the default |
+|---|---|---|
+| `857bb093` | D-0367 | **changes its bytes**: `C'`, the single PB conflict analysis, is the free search's default (`7866f67f`, `Search.free_search_pb_defaults`); the differential lane re-recorded on its free configurations (46 references, 44 under `--debug`) |
+| `ee636c99`, `e29d594e` + `a0e40cc6`, `815d27a4` + `932c5048`, `b90dd4ed`, `03dbb03f` | D-0355, D-0358, D-0360, D-0363, D-0366 | byte-identical, faster on `C'`'s path, which is now the default's: bits rows on segments, a kept row not fetched again, the counting asks cheaper, the engine answering a unit cell's ask, D-0366's four changes (qr72 def 0.918 of the cycles a conflict with proof). D-0366's deferred claim index speeds `L` too |
+| `80ec0337` | D-0362 | byte-identical, faster: cumulative's energy rungs computed lazily (perfect_square 57 at 30 000 nodes, the default search then, 38.3 to 18.7 s); element's row behind a switch, off |
+| `b13667fc` | D-0369 | byte-identical, faster with proof under `L` (about 2 %), `C'` unchanged |
+| `4d2a8483` | D-0357 | byte-identical on the lanes: the counting row's undo record tagged with the last trail position its count read, which closes an I-P7 hole of the counting rows `C'` now runs |
+| `709192df`, `40ab62aa`, `93379c63`, `d89648cd`, `aa7dedac` | D-0352, D-0353, D-0350, D-0361, D-0354 | switches, off when merged: `BAGUETTE_PB_PROPAGATE_MAX`, `BAGUETTE_PB_COUNT_OPEN` and `BAGUETTE_PB_HYBRID` (three of D-0367's seven), `BAGUETTE_PB_CLAUSE=walk`, `walkrow` and `loop` and diagnostic switches, `BAGUETTE_BUMP=cut` |
+| `af49a9da`, `50275b5e` | D-0359, D-0368 | richer reason rows measured under `C` and `C'`, none kept; per-family counters under `BAGUETTE_DIAG` |
+| `9137c00a`, `608911f4`, `2ede85a8`, `ab469d14` | D-0356, D-0364, D-0365, D-0351 | campaigns, this series' predecessor and their records only |
+
+So against D-0351 the answers move by D-0367 (`C'` everywhere a conflict is analysed, under the free search), and the
+time by `C'` and by the speed-ups above, most of which are on `C'`'s path. The series does not separate them. Context
+(CLAUDE.md, "A number holds in the context it was measured in"): D-0367 decided `C'` on the 400 held-out Challenge
+instances at 300 s, four seeds a side on one binary; this series is one run of each arm on all 1 600 at 1 200 s, against
+D-0351's one run of `L` on another binary and another day, so an instance that moves by one draw is not evidence
+either way (D-0345's floor: about 7 answers a side on the held-out set).
+
+### 2. Results
+
+| Outcome | A, proof | C, `--no-proof` |
+|---|---|---|
+| OPT + UNSAT verified | 434 (418 + 16) | 522 (unverified) |
+| SAT verified | 121 | 132 (unverified) |
+| complete, check at its time limit | 27 | - |
+| incumbent, proof verified | 1 | - |
+| incumbent, not verified (4 check time limit, 1 checker memory death) | 773 | 743 |
+| timeout, no solution | 200 | 164 |
+| refused (18 and 13 heap budget, 1 declaration) | 19 | 14 |
+| rejected proofs | 0 | - |
+
+The checker memory death is `2017_road-cons_road_25`: a run that stopped at 956 s with a solution and no optimality
+claim, a proof of 21.6 GB, VeriPB killed at 64 GB after 2 217 s. D-0351's other three (`2014_road-cons_road_16`,
+`2017_road-cons_road_{18,26}`) now reach the 1 200 s limit, where `CHECK_STOPPED=0` checks nothing. Proof bytes written
+by A 18.1 TB (D-0351 15.4 TB), of which the 555 verified proofs 701.3 GB. C against A on the 555 complete in both: wall
+0.45, peak RSS 0.87, nodes/s 2.04 (medians, `tables/arms.txt`; D-0351 0.46, 0.81 and 1.86).
+
+Free category: summed 15 309 (A) and 17 071 (C), ranks 2 to 10 and 2 to 9; calibrated (`tables/calibration.txt`, era
+column) 2 to 11 and 2 to 9. Fixed category (the HISTORY columns): 7 438, ranks 2 to 5 (A) and 8 281, ranks 1 to 4 (C).
+
+### 3. Against D-0351
+
+| | D-0351 | D-0370 | gained | lost |
+|---|---|---|---|---|
+| A verified complete | 545 | 555 | 30 (24 by status, 6 by verification) | 20 (17 by status, 3 by verification) |
+| C complete | 642 | 654 | 42 | 30 |
+
+A's wall time on the 525 complete in both: ratio 0.99 [0.82, 1.15] (median), sums 64 311 s to 58 479 s; peak RSS 1.03,
+nodes/s 1.04. C's on the 612 complete in both: 1.00 [0.80, 1.17], sums 75 138 s to 64 752 s; peak RSS 1.08, nodes/s
+1.03 (`tables/arms_vs_d0351{A,C}.txt`, `tables/gainloss_{A,C}_vs_d0351.txt`, `tables/families.txt`).
+
+The gains. With proof `soccer-computational` (4 of 2018 and 2020), `costas-array` (16 of 2011 and 2015, 17 of 2015),
+`l2p`, `solbat`, `opd` and `multi-knapsack` (2 each), and six answers whose check now ends within the hour because the
+solve is shorter (`fast-food` ff59 and ff61, `elitserien_handball6`, `mknap1-5`, `stable-goods_s-d7`, `sudoku_opt_p90`,
+solves 19 to 42 % shorter). Without proof `is` (7, of 2015, 2020 and 2025, the family whose price D-0358 decomposed),
+`elitserien` (4 gained, 1 lost), `costas-array` (4), `code-generator`, `prize-collecting`, `opd` and
+`soccer-computational` (2 each). Free points with proof: `soccer-computational` +47, `vrp` +39 (no complete answer, better
+incumbents), `opd` +26, `costas-array` +21, `l2p` +20; without proof `costas-array` +54, `vrp` +45, `soccer-computational`
++33, `is` +31.
+
+The losses.
+
+- `pentominoes` 07 in all three editions that hold it (2011, 2020, and 2013's `pentominoes-int`), in both arms: solved
+  in 281 to 315 s with proof before, a timeout now. Three copies of one instance lost in each arm is one systematic
+  loss, not three draws.
+- `diameterc-mst` (2 with proof, 3 without), `tpp` (2 with proof, 589 and 688 s before), `cargo` (2 with proof, 324 and
+  327 s), `roster-sickness` (1 with proof, 2 without), `black-hole` (2 without), `seat-moving` (2 without, 1 gained).
+- `2021_perfect_square_195` (230 s before) and `2023_evm-super-compilation_isolated_block_6_0` (367 s): D-0367 section
+  6 item 3 named both families as instances where `C'`'s rows steer the search worse.
+- With proof three answers lost by verification (`mario_easy_4`, `smelt_4`, `carpet-cutting` test.11): their solves are
+  longer (60 to 89 s, 170 to 212 s, 218 to 289 s) and the checks now reach the hour.
+- `road-cons` is not given back. Without proof `road_16` 335 s to 245 s and `road_26` 1 055 s to 433 s, but `road_18` and
+  `road_25` 340 s and 329 s to 427 s and 429 s, all far from D-0335's times before minimisation `rec` (20, 123, 34 and
+  68 s).
+
+These were not rerun one by one. One draw of one arm moves answers near the limit either way (D-0345's floor, about 7 a
+side on the held-out set), so only the repeated `pentominoes` loss reads as systematic.
+
+### 4. The best objectives of the unfinished optimisations
+
+On the optimisation instances neither series completes, this series' best objective is better on 258, worse on 159
+and equal on 318 without proof (share 0.567), and better on 268, worse on 174 and equal on 357 with proof (share
+0.559) (`tables/incumbents_{A,C}_vs_d0351.txt`). D-0351 against D-0335 had 0.571 and 0.578; two runs of the same
+search give about as many better as worse (67 and 66, D-0331's note).
+
+### 5. What follows
+
+- No default changes. The README's free table and the series section now carry this series (`readme/regen.sh`,
+  notes `readme/readme_notes.md`); the fixed table stays on D-0266.
+- The series confirms D-0367 on the whole Challenge at 1 200 s (+10 verified, +12 without proof, summed score +277 and
+  +377, incumbents better 0.56 to 0.57 of the time). D-0367 decided on the 400 held-out instances at 300 s, four seeds a
+  side; this is one draw of each arm on all 1 600, against D-0351's one draw on another binary.
+- The time where both complete is the same at the median (0.99 and 1.00) and its sums fall by 9 % with proof and 14 %
+  without, so the long runs carry the gain. The series does not separate `C'`'s search from the speed-ups of its path
+  (D-0355 to D-0366).
+- The next things to look at under `C'`: `pentominoes` 07 (lost in every copy, both arms), `diameterc-mst`, and the two
+  instances D-0367 named. D-0367 section 6 item 2 lists the settings measured under the clause loop that are now
+  hypotheses under `C'` (minimisation, retention, bump set, PB gate, lns3, restarts, the cap 50); this series does not
+  separate them.
+
+**Revert.** Nothing to revert: a measurement. The README's previous section is D-0351's
+(`/cluster/arthur/baguette-results/series8/readme/regen.sh`).
+
+## D-0371  [AUTONOME] M19-config-T24 continued: the learning settings chosen under the clause loop (minimisation `rec`, retention `tiered`, the activity bump set, the PB gate, BAGUETTE_PB_PROPAGATE_MAX=50, BAGUETTE_PB_MAX_TERMS=50) measured again under `C'`, the free search's default since D-0367: which of them act, a pilot that chooses at most two candidates, then their seeded campaign against `C'` under D-0356 section 3's rule, written before the runs
+
+**Status**: DONE (agent-relearn, `wave213-relearn` from main `d8479f03`, 2026-12-12 and 13). Of the six settings,
+BAGUETTE_PB_PROPAGATE_MAX is inert under `C'` (it never refuses a row while BAGUETTE_PB_MAX_TERMS is 50) and the others
+act, because the clause path still learns the median instance's 72 to 75 % of learned constraints (section 2). A pilot
+on 133 tuning instances chose two candidates (section 4): the bump set `cut` and BAGUETTE_PB_CLAUSE=loop. Campaign
+`relearn`, 10 152 of 10 152 runs, 1 489 proofs VERIFIED, none rejected (section 6): neither beats `C'` by the rule;
+both are at parity; `loop` becomes the free search's default by the parity clause, and `cut`, to which section 5 does
+not apply the clause, stays off.
+
+`C'` is the default of the free search with the CDCL loop since D-0367 (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
+BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on
+BAGUETTE_PB_MAX_TERMS=50, given by `Search.free_search_pb_defaults` when the environment leaves them unset). In this
+record `C'` is the plain default, run with no setting, and is called `K` in the files.
+
+### 1. Why
+
+D-0367 section 6 item 2 lists the learning settings that were chosen while the clause loop was the learner. By CLAUDE.md
+("A number holds in the context it was measured in") each is a hypothesis under `C'` until measured there.
+
+| setting | default | where it was measured |
+|---|---|---|
+| BAGUETTE_MINIMISE | `rec` | D-0349, `L` (the clause loop), fresh seeds, three draws a side, both modes: 10 % faster where both finish |
+| BAGUETTE_RETENTION | `tiered` | D-0226, the clause loop of its day (no CDCL default, no PB rows as learned constraints), the tuning set |
+| BAGUETTE_BUMP | `learned` | D-0354, `L`, four seeded draws a side: `cut` fixes road-cons and loses incumbents on the 400 |
+| BAGUETTE_PB_GATE | off (`always`) | D-0315, the old default (PB rows beside clauses), held-out set: passes without proof, misses with |
+| BAGUETTE_PB_PROPAGATE_MAX | 50 | D-0352 section 4, 26 held-out instances, seed 1, without proof, under `P` (no MAX_TERMS) |
+| BAGUETTE_PB_MAX_TERMS | 50 | D-0358 on subsets, then pbcamp2 and pbcamp3 as part of `C'`; D-0368 found it gives up two analyses in three on rich-row instances |
+
+### 2. Which settings act under `C'` (the code, then the counters)
+
+**The code** (lib/core/search.ml [cdcl], the conflict branch under BAGUETTE_PB_ONLY). A conflict first goes to the PB
+analysis. Its row is the conflict's only learned constraint ([pb_analyse_and_record ~sole:true], then the row's jump)
+unless the analysis falls back (no row, no pivot, an overflow, BAGUETTE_PB_MAX_TERMS's give-up `too_long`, or the gate's
+skip `Gated`), or the row is over BAGUETTE_PB_PROPAGATE_MAX (`pb-capped`), or its instance is declined, or it has no
+jump. In all those cases the conflict goes to the clause path ([learn_at_conflict]): the 1UIP walk, the minimisation
+`rec`, the clause's `rup`, its learned-clause instance, the bump set of BAGUETTE_BUMP. So under `C'` every one of the
+six settings has a path where it can act, and how much depends on how many conflicts take the clause path.
+
+- **BAGUETTE_PB_PROPAGATE_MAX is inert while BAGUETTE_PB_MAX_TERMS is at most its value.** The analysis checks the
+  working row against BAGUETTE_PB_MAX_TERMS at the top of every step, the last included (pb_analysis.ml, both loops),
+  so a row it learns has at most 50 working terms. That the row's literals after the integer terms' expansion stay
+  within 50 too is measured, not proved, and the cap at 50 then never refuses a row. Measured: no `pb-capped` line and a longest learned row (`row_max`) of at most 50 on the 173
+  tuning instances of the prefilter below and on three held-out instances (road-cons road_11, prize-collecting
+  30-5-6-7, elitserien handball3, 60 s each with BAGUETTE_DIAG=1). It is not campaigned alone. A larger
+  BAGUETTE_PB_MAX_TERMS needs it raised with it, or the rows the analysis now completes would be refused after the
+  work, so the cap arms below move both.
+- **The clause path is still the main learner.** Over pbcamp3's `K` runs without proof (D-0367's outputs, 407 instances
+  with at least 100 conflicts), the median instance learned 75 % of its learned constraints as 1UIP clauses
+  (cdcl-stats `learned` against `pb_sole`), and only 23 instances under 10 %. On the 141 prefilter instances with at
+  least 500 conflicts the median is 72 %, and BAGUETTE_PB_MAX_TERMS gives up the median instance's analyses at 71 %
+  (`diag: pb ... too_long`), over half of them on 97 instances. On prize-collecting 30-5-6-7, 18 245 of 20 047
+  analyses give up and cost 3.9 s of the 60 s (`cpu_fallback`).
+- **So the minimisation, the bump set and the retention act on most instances.** The minimisation shortened clauses on
+  138 of those 141 instances (prize-collecting: 18 211 of 18 245 clauses, 1.2 M literals removed), the retention
+  evicted on 119.
+- **The PB gate acts**: with BAGUETTE_PB_GATE=auto an analysis it skips is a `Gated` fallback, so the conflict learns
+  its 1UIP clause without paying the analysis. Under `C'` that turns part of the PB path back into the clause loop and
+  saves the analyses `too_long` throws away.
+- **BAGUETTE_PB_CLAUSE=loop** (D-0361) is how the minimisation and the clause loop's bump set reach the conflicts whose
+  row is learned. Under `rowclause` a row that says no more than a clause is learned as it comes out of the analysis,
+  unminimised (D-0361: 65 % of such rows are strictly weaker than the minimised 1UIP clause), and a learned row bumps
+  its own literals. It is the seventh arm of the pilot, because D-0367 section 6 item 2 names the minimisation of the
+  row's clause case.
+
+The prefilter: `C'` alone with BAGUETTE_DIAG=1, without proof, 60 s, on the 173 instances of the tuning set
+(bench/tuning/set.lst, flattened in /scratch/arthur/lnstune/fzn, none of them among the campaign's 423), binary `main`
+md5 `68fe320e` (the release build of `d8479f03`), fataepyc-07, 2026-12-12 20:23 to 20:28 UTC. Table
+`/cluster/arthur/baguette-results/relearn/pre/pre.tsv` (bench/tuning/cdcl/relearn_pre.py).
+
+### 3. The pilot, which decides nothing but the candidates
+
+**The instances [AUTONOME].** The 130 tuning instances where the prefilter's run had at least 500 conflicts and did
+not complete within 10 s (where learning acts and an answer is not immediate), plus three road-cons instances for the
+bump set: road_17 (tuning set, 331 conflicts in 60 s) and the guards road_16 and road_26 (bench/gap/guard.lst; road_16
+is where D-0354 found `cut` 12 times faster). 133 instances, none in the campaign's 423. The orchestrator's brief asked
+for road-cons and D-0368's rich-row instances in the pilot. Those rich-row instances (elitserien handball3, seat-moving
+sm-20-20-00 and the others D-0368 section 6 names) and road_11 and road_9 are held-out instances, and a candidate chosen
+on them would be judged by a verdict that counts them, the selection D-0352 had to answer with condition (f). The
+tuning set holds the same kinds: 97 of the prefilter's instances give up over half of their analyses under the cap, and
+road-cons is there through road_17 and the two guards. So the pilot takes no held-out instance, and the rule of section
+4 stays word for word.
+
+**The arms**, one draw (BAGUETTE_SEED unset), both modes, 300 s, the campaigns' job (relearn_job.sh, which is D-0343's
+nogoods_job.sh keeping the `pb-capped` and `pb-rows` lines too), binary md5 `68fe320e`:
+
+| arm | setting (on top of `C'`) |
+|---|---|
+| `K` | none (`C'`) |
+| `M0` | BAGUETTE_MINIMISE=off |
+| `BC` | BAGUETTE_BUMP=cut |
+| `RK` | BAGUETTE_RETENTION=keep_all (the default before D-0226) |
+| `G` | BAGUETTE_PB_GATE=auto |
+| `T1` | BAGUETTE_PB_MAX_TERMS=100 BAGUETTE_PB_PROPAGATE_MAX=100 |
+| `T2` | BAGUETTE_PB_MAX_TERMS=200 BAGUETTE_PB_PROPAGATE_MAX=200 |
+| `LP` | BAGUETTE_PB_CLAUSE=loop |
+
+2 128 runs. In md5 order of the id the instances are dealt to fataepyc-07 and fataepyc-06 in turn (every run of an
+instance on one node). 07's list starts at once. 06's starts when the orchestrator's gate 231 is done
+(`/scratch/arthur/gate231.status` reads DONE); if it is not done by 21:45 UTC, 06's list goes to 07 under a second
+scheduler, the node's NODECAP of 92 bounding both. At most 80 runs of this pilot at once on a node, each in its own
+`MemoryMax=32G` scope.
+
+What happened: 07's list started at 20:31 UTC; gate 231 read DONE at 20:42 and 06's list started at 20:43. At 20:47, at
+the orchestrator's message (agent-elemlog may run up to 16 measurement runs on 06), 06's scheduler was stopped by its
+PID and its 976 unlaunched runs given to a second scheduler with MAXP 76; the 80 runs already started finished under
+the first and counted against the second's 76.
+
+**The choice of the candidates, written before the pilot ran.** For each arm X and mode, against `K` over the 133
+instances, with seed_rule.py's `compare` (the readings of D-0339 to D-0367): net (completions gained less lost,
+VERIFIED with proof), share (D-0339's, on the optimisations neither completes) and time (the geometric mean of the
+time ratios where both complete). X is eligible iff in both modes it is not worse on both answer counts (not net < 0
+together with share < 0.5), in at least one mode it is better on one of them (net > 0 or share > 0.55), and its time
+is at most 1.10 in both modes. The candidates are the at most two eligible arms with the largest net summed over the
+two modes, ties broken by the larger mean share, then by the smaller mean time. If no arm is eligible, no campaign
+runs and the defaults stand, recorded as measured. If `T1` and `T2` are both chosen, both go (they are two values of one
+pair of switches, each judged alone against `K`).
+
+### 4. The pilot's results and the candidates (campaign `relearn` pilot, binary md5 `68fe320e`, 2 128 of 2 128 runs)
+
+fataepyc-07 from 20:31 to 22:03 UTC, fataepyc-06 from 20:43 to 22:02. No proof rejected, no proof left on /scratch. Two
+checks reached 3 600 s (depot-placement ulysses16_5 under `T2` and sdn-chain d30n600-7 under `LP`, both with proof) and
+count as incomplete. No run ended on the heap budget. Tables in `/cluster/arthur/baguette-results/relearn/pilot/`
+(`pilot.txt`, `out/`), by bench/tuning/cdcl/relearn_pilot.py.
+
+| arm | net without / with proof | share | time where both complete | eligible |
+|---|---|---|---|---|
+| `M0` minimisation off | -6 / -6 | 0.500 / 0.463 | 1.088 / 1.143 | no (worse on both counts with proof, time) |
+| `BC` bump `cut` | -1 / +2 | 0.500 / 0.477 | 0.822 / 0.954 | **yes** |
+| `RK` retention `keep_all` | -7 / -4 | 0.434 / 0.441 | 1.126 / 1.072 | no |
+| `G` gate `auto` | -1 / -1 | 0.492 / 0.515 | 0.930 / 0.929 | no (worse on both counts without proof) |
+| `T1` caps 100 | -3 / -1 | 0.540 / 0.471 | 0.885 / 0.817 | no (worse on both counts with proof) |
+| `T2` caps 200 | -5 / -4 | 0.517 / 0.530 | 0.893 / 0.976 | no (better in neither mode) |
+| `LP` clause `loop` | -1 / -2 | 0.547 / 0.566 | 0.987 / 1.000 | **yes** |
+
+`K` completed 31 of the 133 without proof and 17 with. **The candidates are `BC` and `LP`** (summed net +1 and -3; the
+two eligible arms). In the campaign `LP` is called `LO`, because there the default `L` with proof is the run `LP`. The pilot is one draw and decides nothing else, but it points the same way as the measurements under
+the clause loop for three settings: the minimisation `rec` and the retention `tiered` still pay under `C'` (turning
+either off loses 4 to 7 answers in both modes), and raising both caps to 100 or 200 still loses answers (D-0352 section
+4 and D-0358 found the same under `P` and `C`). The gate saves time (0.93 in both modes) without a gain in answers.
+road-cons: `BC` and `M0` gain road_26 without proof and road_16 with proof, where `K` stops at 300 s; road_17 is
+complete in no arm. One instance, stable-goods s-d7 without proof, is lost by all seven arms, so `K`'s draw was the
+lucky one there. BAGUETTE_PB_PROPAGATE_MAX refused no row in any of `K`'s 266 runs, nor in `T1`'s, which confirms
+section 2 at 300 s and with proof.
+
+### 5. The seeded campaign `relearn` and its rule, written before the runs
+
+**The candidates** (section 4 gives the pilot that chose them): `BC` = BAGUETTE_BUMP=cut (a learned clause credits the
+activity heuristic with the 1UIP cut's literals before the minimisation, D-0354) and `LO` = BAGUETTE_PB_CLAUSE=loop
+(the clause loop's whole walk on every conflict, its minimised clause in place of a clause row, a capped row or a
+given-up analysis, and its bump set where a richer row is learned, D-0361).
+
+- **Binary** `main`, md5 `68fe320e` (`68fe320e199d8c982c138c592540a66e`), the release build (`dune build --root . -j 16
+  --profile release --build-dir _build_release bin/main.exe`) of `d8479f03` (main after this record's claim commit).
+  Both sides run on it, fresh in this campaign.
+- **Instances**, the 423 of D-0348's campaign (`/scratch/arthur/cdcl/pbclause/camp`: the 400 held-out of
+  bench/tuning/heldout.lst, the 22 codes instances, costas 14), md5-checked on arrival on each node.
+- **Arms**, both modes, 300 s, `--stats --max-heap-mb 8192`. The default side `L`, `S1`, `S2`, `S3` (today's default
+  `C'`, no setting, BAGUETTE_SEED unset, 1, 2, 3). Each candidate X adds X, XS1, XS2, XS3 (its setting plus the seeds).
+  Twelve arms, 10 152 runs.
+- **Nodes.** fataepyc-04 carries agent-series9's Challenge series and takes nothing. In md5 order of the id the instances
+  are dealt to fataepyc-07 and fataepyc-06 in turn (212 and 211, every run of an instance on one node). At most 88 jobs
+  of this campaign at once on 07 and 76 on 06 (the orchestrator's limit, so that agent-defspeed can run 16 there), NODECAP 92 (arthur's `main` and `veripb` processes on the node, every
+  session's), cores 0 to 95, each run in its own `MemoryMax=32G` scope (the checker in its own 64G one). On 07 the
+  scheduler waits while another experiment uses 4 cores or more (OTHERCPU 400); on 06 that check is off and NODECAP
+  bounds the sessions together. With proof, an answer whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s is
+  complete; the proof is deleted once judged, a rejected one kept and the node's scheduler stopped by ALARM.
+- **Machinery**: bench/tuning/cdcl/relearn_campjobs.sh (mkjobs.py's order), relearn_launch.sh (pbcost4_launch.sh's
+  scheduler dflt2_sched.sh, seed_start.sh, the job relearn_job.sh), directories `/scratch/arthur/cdcl/relearn_07/camp`
+  on 07 and `/scratch/arthur/cdcl/relearn/camp` on 06; results to `/cluster/arthur/baguette-results/relearn/camp/` by
+  relearn_analyse.sh.
+
+**The rule**, for each candidate separately, is D-0356 section 3's word for word with the candidate for `C` and
+today's default `C'` for `L`. D-0347's rule on means over the 400 held-out instances (net_bar, share_bar over the 16
+cross pairs, time_bar with its bootstrap interval, stops_bar), the floor from this campaign's four default-side draws
+(nb_M = max(nb_T / 2, the 2-against-2 splits' scaled |net|), m_M = max((m_T - 0.05) / 2, the splits' scaled |share -
+0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), D-0345's nb_T 7, m_T 0.121 without proof and 0.126 with, sf_T 0). The
+candidate beats `C'` in a mode iff (a) or (a'), (c), (d) and (e) hold, with D-0347's items
+
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of the candidate's side is rejected (a rejection is a bug, reported, and decides nothing until fixed).
+
+A codes instance is LOST iff the default side completes it (VERIFIED with proof) in at least two more of its four draws
+than the candidate's side does; a difference of one draw is listed and decides nothing.
+
+**Condition (f)**, D-0352 section 5's amendment carried over: (f) holds in a mode iff the candidate's net_bar on the
+337 held-out instances outside the 68 (bench/tuning/cdcl/pbcost6_heldout_outside68.ids) is not below minus the 400's
+nb_M (the same floor, not rescaled). Here the cap 50 that (f) was written for is part of the default side, so (f) now
+guards against nothing of the candidate's choice. The pilot took no held-out instance (section 3), which is what keeps
+the candidate's choice out of the verdict, and (f) is kept because the brief asks for the rule word for word.
+
+**By the rule**, the candidate becomes the free search's default iff it beats `C'` in both modes, (f) holds in both,
+and it loses no codes instance.
+
+**The parity clause [AUTONOME]**, D-0356 section 3's word for word with the candidate for `C` and `C'` for `L`, for `LO`
+only. If `LO` does not become the default by the rule, it becomes the default all the same iff no codes instance is lost
+and, in EACH mode,
+
+- (p1) net_bar >= -nb_M, which is (a)'s net half unchanged;
+- (p2) share_bar >= 0.45, in place of (a)'s share half (0.5 + m_M, about 0.585);
+- (p3) time_bar <= 1.05 and the upper bound of its 95 % bootstrap interval <= 1.15;
+- (p4) (d) and (e), unchanged;
+- (p5) (f).
+
+A mode where `LO` beats `C'` by the rule with (f) counts as satisfying the parity clause in that mode (D-0356 section
+3's reading). The clause's reason in D-0356 is the user's direction of 2026-12-04, one PB conflict analysis whose clause
+is the degree-1 case: at measured parity the representation the user asked for wins. `LO` is that direction's clause
+case (D-0361 section 6 item 2: the degree-1 case is the loop's minimised clause, and a conflict credits the variables
+the loop credits), so the reason holds for it. For `BC` the reason does not hold. Which literals a clause credits is
+not a question of representation, and D-0354 measured what `cut` costs under the clause loop as incumbents (share 0.453
+without proof and 0.478 with, on the 400), a loss that (p2)'s 0.45 would let through. So `BC` becomes the default only
+by the rule. The orchestrator's brief asked for the parity clause; this restriction to `LO` is the deviation, decided
+and written here before the runs. relearn_rule.py prints the parity items for both candidates, so the reading under
+the brief's wording is on the page as well, and for `BC` its "by the parity clause" line decides nothing.
+
+**Two candidates that both pass [AUTONOME].** Their combination was not measured. The one with the larger net_bar summed
+over the two modes becomes the default (ties: the larger share_bar summed, then the smaller time_bar summed); the other
+is recorded as passing alone, to be measured again on top of the new default.
+
+**If a candidate becomes the default**: the default change in its own commit (the value in its module, set under the
+free search with the CDCL loop through `Search.free_search_pb_defaults` when the setting is not already free-search
+only, `--help`, the module header); before it, identity on the differential lane (the new binary with no setting
+equals the old one with the candidate's setting); the differential lane re-recorded in a second commit
+(`scripts/diff_lane.sh --tier all -j 8 --update` and the same with `--debug`, only the free configurations changing);
+the module maps' default lines in CLAUDE.md and docs/ARCHITECTURE.md section 1 in a third; `dune runtest --root .
+--force` under `ulimit -v 4000000` and `scripts/free_model_tests.sh` green on the default commit. A Challenge series is
+then owed. Revert: the default commit and the re-record. Otherwise nothing changes.
+
+**The analysis** is bench/tuning/cdcl/relearn_rule.py, one process per candidate, which runs pbcamp2_rule.py (imported,
+never copied) with the candidate's arms as the X side, so the arithmetic is D-0356's, D-0365's and D-0367's to the
+line. Run before the campaign on pbcamp3's outputs with `K` as the candidate, its decision section is identical to
+D-0367's `rule.txt` line for line (C' BECOMES THE DEFAULT: YES, by the rule).
+
+**Reported beside, deciding nothing**: the paired draws, the instances whose completions differ by family, the
+decomposition against the default per draw (pbcost6_decomp.py), costas 14, the qr72 bags, the 337's share and time, the
+instances whose four draws follow one trajectory, and the counters that say what the setting did (pb_sole against the
+clause path, `too_long`, the minimisation, the evictions).
+
+**The contexts.** The free search's CDCL loop of main `d8479f03` with `C'` as its default (lns3 with the walk, Luby
+restarts, phase saving, retention `tiered`, minimisation `rec`, bump `learned`), release binary `68fe320e`, the 423
+instances, 300 s, both modes, fataepyc-07 and -06. The candidates were chosen on one draw of 133 tuning and guard
+instances (section 4). The seed perturbs the activity order's ties and the LNS neighbourhoods only (D-0345).
+
+### 6. Results and decision (campaign `relearn`, binary md5 `68fe320e`)
+
+Sections 1 to 5 were pushed (`791daa08`) before the first run. The campaign started at 02:32:31 UTC on fataepyc-07
+(scheduler PID 2479027) and 02:32:55 on fataepyc-06 (PID 2817186), 2026-12-13. It was ready at 22:05 the evening
+before; two harness calls that never returned (22:05 to 01:32 and 01:32 to 02:31, the second an `rm` with a glob)
+held it back, and the job lists were written again into campjobs2/ with the same content.
+
+Every run of an instance was on one node. fataepyc-07 finished at 06:38 and fataepyc-06 at 07:21 UTC. The 1-minute load
+at a run's start had a median of 82 on 06 (at most 92) and stayed near 86 on 07. 10 152 of 10 152 runs. With proof,
+1 503 proofs were judged: 1 489 VERIFIED, none rejected (no ALARM), and 14 timed out at 3 600 s, so those 14 count as
+incomplete (`is` BnMUR3YMRk in all twelve arms, l2p l2p2 under `S3`, mario easy_4 under `BCS2`). The same four
+instances as in pbcamp3 end on the heap budget's refusal in every run, on both sides. No proof was left on /scratch.
+Tables in `/cluster/arthur/baguette-results/relearn/camp/` (`rule-BC.txt`, `rule-LO.txt`, `decomp-LO.txt`,
+`decomp-BC.txt`, `out/`).
+
+| candidate | mode | default side per draw (mean) | candidate per draw (mean) | net_bar | share_bar | time_bar [95 %] | the 337's net |
+|---|---|---|---|---|---|---|---|
+| `BC` | without proof | 132, 137, 132, 133 (133.50) | 129, 127, 133, 134 (130.75) | -2.75 | 0.456 | 0.988 [0.902, 1.076] | -0.75 |
+| `BC` | with proof | 109, 109, 108, 104 (107.50) | 111, 104, 106, 110 (107.75) | +0.25 | 0.478 | 1.033 [0.952, 1.112] | -0.25 |
+| `LO` | without proof | 132, 137, 132, 133 (133.50) | 133, 130, 131, 130 (131.00) | -2.50 | 0.487 | 0.954 [0.880, 1.027] | -1.25 |
+| `LO` | with proof | 109, 109, 108, 104 (107.50) | 106, 106, 107, 106 (106.25) | -1.25 | 0.479 | 0.992 [0.927, 1.066] | -0.25 |
+
+The floor is nb_M 3.50 in both modes (nb_T / 2), m_M 0.085 without proof and 0.088 with. stops_bar is +0.00 for both
+candidates in both modes, sf_M 0.25. No codes instance is lost by either candidate: every codes instance and costas 14
+is complete in the same number of draws on both sides, except X2_q48_fix_orbit_e1 with proof, which `LO` completes in 4
+of 4 against the default's 3 of 4 (a draw, deciding nothing). The qr72 bags are 4 of 4 on every side in both modes (def
+under `LO` median 241 s against 201 s without proof, 279 s against 243 s with).
+
+**The rule, point by point.**
+
+- `BC`, without proof: (a) fails (share 0.456 below 0.585), (a') fails (net -2.75), (c), (d), (e) hold. **Does not beat
+  `C'`.** With proof: (a) fails (0.478), (a') fails (+0.25), (c), (d), (e) hold. **Does not beat `C'`.** (f) holds in
+  both. The parity items (p1) to (p5) hold in both modes (net -2.75 and +0.25 at least -3.50, share 0.456 and 0.478 at
+  least 0.45, time 0.988 and 1.033 with upper bounds 1.076 and 1.112), so relearn_rule.py prints "YES, by the parity
+  clause". By section 5 the parity clause does not apply to `BC`, which becomes the default only by the rule. **`BC`
+  does not become the default.** Its share without proof, 0.456, is the loss in incumbents D-0354 measured under the
+  clause loop (0.453), which is the case section 5 wrote the restriction for.
+- `LO`, without proof: (a) fails (share 0.487), (a') fails (net -2.50), (c), (d), (e) hold. **Does not beat `C'`.**
+  With proof: (a) fails (0.479), (a') fails (net -1.25), (c), (d), (e) hold. **Does not beat `C'`.** (f) holds in both.
+  The parity clause: (p1) net -2.50 and -1.25 at least -3.50, (p2) share 0.487 and 0.479 at least 0.45, (p3) time 0.954
+  (upper bound 1.027) and 0.992 (upper bound 1.066), (p4) (d) and (e), (p5) (f), in both modes, and no codes instance
+  is lost. **By the parity clause, `LO` becomes the free search's default.**
+
+**Reported beside, deciding nothing.**
+
+- `LO` per draw against its paired default draw: without proof +1, -7, -1, -3 in completions, time 0.943, 0.929, 0.982,
+  0.976; with proof the means are 106.25 against 107.50.
+- The decomposition over the 423 (pbcost6_decomp.py, four paired draws): without proof `LO` loses 29 and gains 19, net
+  -10, of which price -4 (7 losses, 3 gains) and search -6 (22 losses, 16 gains); with proof 25 and 21, net -4, price -1
+  and search -3. As for `C'` against `L` in pbcamp3, nearly every difference is search.
+- The instances whose completions differ by 3 or 4 draws under `LO`: without proof rotating-workforce Example1242 (-4),
+  depot-placement st70_5 (-3); with proof perfect_square 57 (+4), l2p l2p2 (-3), rotating-workforce Example1242 (-3).
+- The draws the seed does not move: 20 instances on the default side and 19 on `LO`'s without proof, 18 and 16 with
+  proof (relearn_rule.py's last section), the same kind as in pbcamp3. The rule was not changed for them.
+
+**The decision [AUTONOME].** `LO`, BAGUETTE_PB_CLAUSE=loop, becomes the free search's default by the parity clause
+written before the runs; `BC` stays a switch, off. Under the user's direction the single analysis's clause case is the
+clause loop's minimised clause, and the measurement cannot tell `LO` and `rowclause` apart on answers (net -2.50 and
+-1.25 inside the floor of 3.50, share inside 0.45) while it is faster where both finish without proof (0.954, upper bound
+1.027) and level with proof (0.992). The work of section 5's last paragraph follows: the default in its own commit,
+identity checked before it, the differential lane re-recorded, the module maps. Revert: the default commit and the
+re-record commit.
+
+**The contexts.** The numbers hold for the free search's CDCL loop of main `d8479f03` with `C'` as its default (lns3
+with the walk, Luby restarts, phase saving, retention `tiered`, minimisation `rec`, bump `learned`), release binary
+`68fe320e`, the 423 instances, 300 s, both modes, fataepyc-07 and -06 at load 82 to 92, every instance's 24 runs on
+one node. The candidates were chosen on one draw of 133 tuning and guard instances (section 4), none in the 423.
+
+### 7. The default change, its checks, and what is left
+
+**The commits** on `wave213-relearn`, in section 5's order.
+
+- `f0b8bbfb`, the default. Under the free search with the CDCL loop, an unset BAGUETTE_PB_CLAUSE is `loop`
+  (lib/core/pb_analysis.ml [free_search_default], called by `Search.free_search_pb_defaults`), where D-0367 made it
+  `rowclause`. BAGUETTE_PB_CLAUSE=rowclause gives back D-0367's default. `--fixed-search` and `--no-cdcl` do not call
+  [free_search_default], so they are unchanged by construction. The module header, search.ml's header and its
+  defaults comment, and `--help` say so.
+- `a53669b5`, the differential lane re-recorded (`scripts/diff_lane.sh --tier all -j 8 --update` and the same with
+  `--debug`, with the default commit's dev build, md5 `671be3f4`): 393 references recorded, every proof accepted by
+  veripb, and 377 under `--debug`, every proof accepted. Only the `free` and `free-noproof` configurations changed (46 files plain, 44 under
+  `--debug`); every fixed-search configuration was recorded identical.
+- `e2941c90`, the module maps of CLAUDE.md and docs/ARCHITECTURE.md section 1 (pb_analysis.ml), the same text in both.
+
+**Identity before the default took effect** (fataepyc-06, 07:31 to 07:36 UTC, a scratch worktree with two added
+configurations). `freeLO` and `freeLO-noproof` recorded with the old dev binary (`15b6deee`, the build of `174cb2d7`,
+whose solver sources are `d8479f03`'s) under BAGUETTE_PB_CLAUSE=loop, 46 references, every proof accepted; then the lane
+with the new dev binary (`671be3f4`) with `freeLO` under no setting and `free` under BAGUETTE_PB_CLAUSE=rowclause against
+the old references: 439 of 439 runs equal (the 46 `freeLO` runs, the 46 `free` runs and every fixed-search
+configuration).
+
+**The checks on the default commit.** `dune runtest --root . -j 16 --force` under `ulimit -v 4000000`: exit 0, peak RSS
+173 720 kB, 46.2 s. The free model lane (`scripts/free_model_tests.sh`): 318 passed, 0 failed, 0 skipped, peak RSS
+15 232 kB. The differential lane against the new references, without `--update`, on the same dev build: 393 of 393
+runs equal (144 s). Its debug pass was not run again beyond the re-record's (377 recorded, every proof accepted).
+
+**What is left.**
+
+1. **A Challenge series is owed** (CLAUDE.md: a merge that changes the default search), after the orchestrator's gate.
+2. The pilot's other readings are one draw on tuning instances and decide nothing, but they say where to look: the
+   minimisation `rec` and the retention `tiered` still pay under `C'` (turning either off lost 4 to 7 answers in both
+   modes), raising both caps to 100 or 200 still loses answers, and the PB gate saves time without answers. None was
+   campaigned, so they remain hypotheses that the pilot did not contradict.
+3. BAGUETTE_PB_PROPAGATE_MAX is inert while BAGUETTE_PB_MAX_TERMS is 50 (section 2). A later raise of BAGUETTE_PB_MAX_TERMS
+   must raise it too, or the rows the analysis completes are refused after the work.
+4. `BC` (the bump set `cut`) is at parity under `C'`, with the share without proof (0.456) at the loss D-0354 measured
+   under the clause loop. It stays off.
+5. `--help` still says BAGUETTE_MINIMISE is "Default off", stale since D-0349 made `rec` the default. Not fixed here
+   (outside this record's subject).
+6. The conclusions measured under `rowclause` are now in an older context, as D-0367 section 6 item 2 said of the clause
+   loop: D-0368's richer rows (all_different `tight`, cumulative, element) were measured under `rowclause`.
+
 ## D-0377  [AUTONOME] D-0328 step F under a larger cap: the richer rows (all_different's `tight` row, element's row, cumulative's row `auto` as now) with both caps of the single PB analysis raised to 100, the price a conflict at fixed node budgets first (does a larger cap lose answers by price or by search, and do the rows change that), then a seeded campaign on the default D-0371 leaves
 
 **Status**: IN PROGRESS (agent-caprows, branch `wave219-caprows` from main `8541c530`, 2026-12-13).

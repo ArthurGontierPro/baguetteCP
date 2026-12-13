@@ -370,9 +370,17 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 02:54 D-0375 merged (`8d3f27f0`), gate 235 green at 03:28. agent-defspeed resumed on D-0376 (its four
   cross-session requests). agent-relearn's campaign (10 152 runs) launched at 02:32 on -06 (76) and -07 (88).
 - 2026-12-13 04:24 D-0376 merged (`d53b9d9a`), gate 236 green at 04:57. Series9 at 98 % at 04:40.
-- 2026-12-13 05:10 step F's next item: agent-caprows (D-0377), the rows under both caps at 100 (D-0368 section 8
+- 2026-12-13 04:59 step F's next item: agent-caprows (D-0377), the rows under both caps at 100 (D-0368 section 8
   item 3). Phase 1 the price at fixed budgets now (06 at 16 procs, 04 after the series); phase 2's seeded campaign waits
   for D-0371's default and the orchestrator's go with the base commit.
+- 2026-12-13 05:24 D-0370 merged (`cf850266`): 555 verified with proof (545), 654 complete without (642). Gate 237
+  (doc-only) waits for fataepyc-06's load to fall under 72 (gate237_when_room.sh, PID in gate237.pid).
+- 2026-12-13 05:52 caprows phase 1 (4 284 runs at fixed budgets): caps 100 cost 1.06 / 1.045 instructions a conflict
+  (cycles 1.09 / 1.06), a tail of instances where many long rows count (qr72 def 7.9x cycles); the rows change nothing at
+  cap 50 and little at 100 (half the analyses still give up). Stage A (5 088 runs, the 212 family instances) launched on
+  -04 on base a59cfaad before D-0371's verdict, by decision: rerun if D-0371 changes the default.
+- 2026-12-13 07:04 gate 237 green (D-0370, doc-only). pentominoes 07, lost in series9's three editions: one seed-0
+  trajectory; in pbcamp3's four draws L solves it 1/4 in each mode, C' 2/4 without proof and 0/4 with. Not chased.
 
 ## Reserved numbers
 

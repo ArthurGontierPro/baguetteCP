@@ -26,3 +26,4 @@
 2026-12-05T17:08Z md5=29c4286f52c30ccfb91607b2427313cb commit=19924d3c host=fataepyc-06 tier=all runs=110
 2026-12-11T11:24Z md5=2ab4e52a7715a1e70a23ff8cbfb48596 commit=4e0d2800 host=fataepyc-04 tier=all runs=377 (D-0349, as above)
 2026-12-12T19:50Z md5=a165af2cb9fa9c6031ebaf403b3c8cc5 commit=7866f67f host=fataepyc-06 tier=all runs=377 (D-0367: C' the free search's default; only free and free-noproof changed)
+2026-12-13T08:07Z md5=671be3f483362c4177534c0b8e0b1aa3 commit=f0b8bbfb host=fataepyc-06 tier=all runs=377
