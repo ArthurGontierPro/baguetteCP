@@ -1455,16 +1455,16 @@ let test_count_random ?(open_ = false) ?(hybrid = false) ?(partial = false) ?tra
                 let c = w.Pb.wcum in
                 let tp = c.(Pb.first_above row w p0 p1 (Domain.hi dd)) - c.(p0)
                 and tn = c.(p2) - c.(Pb.first_above row w p1 p2 (Domain.lo dd)) in
-                (* D-0382: a cell partial counting does not count counts 0, and while a
-                   cell is not counted the counts are at most the truth (an extension's
-                   count is not logged); exact once every cell is counted *)
+                (* D-0382: a cell partial counting does not count counts 0, and a partial
+                   row's counts are at most the truth (nothing is logged); an exact row's
+                   are exact *)
                 let unc = !Pb.partial_on && not (Pb.counted s j) in
                 let tp = if unc then 0 else tp and tn = if unc then 0 else tn in
-                if !Pb.partial_on && s.Pb.pout > 0 then (
+                if !Pb.partial_on && Pb.preg s = 1 then (
                   if Pb.count_pos s j > tp || Pb.count_neg s j > tn then ok := false)
                 else if Pb.count_pos s j <> tp || Pb.count_neg s j <> tn then ok := false)
               w.Pb.wvar;
-            if s.Pb.pout > 0 then incr parts;
+            if !Pb.partial_on && Pb.preg s = 1 then incr parts;
             if !ok || s.Pb.cstale then incr exact)
         in
         (* Another propagator's run inside the same call, after the hook: its pushes are
@@ -1594,8 +1594,8 @@ let test_count_random ?(open_ = false) ?(hybrid = false) ?(partial = false) ?tra
   Pb.hybrid_on := hybrid_before;
   Pb.partial_on := partial_before;
   if partial then (
-    Printf.printf "     %d checks found a part of the row counted\n" !parts;
-    check "D-0382: the partial draw reaches rows counted in part" (!parts > 300));
+    Printf.printf "     %d checks found the row partial\n" !parts;
+    check "D-0382: the partial draw reaches partial rows" (!parts > 300));
   if hybrid then (
     Printf.printf "     %d checks found the row watched\n" !watched;
     check "D-0353: the hybrid draw reaches watched rows" (!watched > 300));

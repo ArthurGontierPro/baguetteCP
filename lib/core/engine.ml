@@ -1039,6 +1039,24 @@ let kd_remove t x i =
   t.kd_len.(x) <- len - 1;
   if i < len - 1 then t.kc_pos.(moved).((2 * c) + if x mod 3 = 2 then 1 else 0) <- i
 
+(* BAGUETTE_PB_PARTIAL (D-0382, lib/core/prop/pb.ml "PARTIAL COUNTING"): after an ask of the
+   entry at [i] of keyed slot [sl] (instance [id], cell [c]), whether its key on the slot's
+   side is now the one no slot has ([min_int] for an upper slot, [max_int] for a lower one),
+   and if so the entry removed in place, its position forgotten. The instance's arrays then
+   say the cell has no slot on that side, which is what [sync_keyed] would make of it. *)
+let drop_entry t sl i id c coef keys =
+  let upper = sl mod 3 = 2 in
+  let k =
+    if coef <> 0 then Array.unsafe_get keys c
+    else if upper then Array.unsafe_get t.ks_hi.(id) c
+    else Array.unsafe_get t.ks_lo.(id) c
+  in
+  if (upper && k = min_int) || ((not upper) && k = max_int) then (
+    kd_remove t sl i;
+    t.kc_pos.(id).((2 * c) + if upper then 1 else 0) <- -1;
+    true)
+  else false
+
 (* RESTING: a satisfied learned clause taken out of the wake index (M11-complexity-T17,
    D-0173). OFF by default: [Clause.Learned_clause] rests only when made with
    [~rest_satisfied:true], which the search passes under BAGUETTE_REST_SATISFIED=on
@@ -2330,18 +2348,39 @@ let watchers_of_new_entries ?self t store ~since =
       let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
       let slots = t.kd_slot.(sl) and keyss = t.kd_keys.(sl) in
       if Propagator.len_diag then !Propagator.kvisit slots nk;
-      for j = 0 to nk - 1 do
-        let id = Array.unsafe_get ids j in
-        let c = Array.unsafe_get cells j
-        and coef = Array.unsafe_get coefs j
-        and keys = Array.unsafe_get keyss j in
-        if keyed_wants t store ~vetoed ~self_id id bound v d c coef keys then (
-          if keyed_fail t store id c coef (Array.unsafe_get slots j) keys d then (
-            dl.(!dn) <- id;
-            incr dn)
-          else count_declined t id v;
-          if !Propagator.keys_moved then key_moved t id)
-      done)
+      if not !Propagator.partial_drop then
+        for j = 0 to nk - 1 do
+          let id = Array.unsafe_get ids j in
+          let c = Array.unsafe_get cells j
+          and coef = Array.unsafe_get coefs j
+          and keys = Array.unsafe_get keyss j in
+          if keyed_wants t store ~vetoed ~self_id id bound v d c coef keys then (
+            if keyed_fail t store id c coef (Array.unsafe_get slots j) keys d then (
+              dl.(!dn) <- id;
+              incr dn)
+            else count_declined t id v;
+            if !Propagator.keys_moved then key_moved t id)
+        done
+      else
+        (* BAGUETTE_PB_PARTIAL (D-0382): the same walk, an entry whose key its ask set to the
+           one no slot has removed in place ([drop_entry]), the entry moved into its place
+           asked next *)
+        let j = ref 0 and nk = ref nk in
+        while !j < !nk do
+          let jj = !j in
+          let id = Array.unsafe_get ids jj in
+          let c = Array.unsafe_get cells jj
+          and coef = Array.unsafe_get coefs jj
+          and keys = Array.unsafe_get keyss jj in
+          if keyed_wants t store ~vetoed ~self_id id bound v d c coef keys then (
+            if keyed_fail t store id c coef (Array.unsafe_get slots jj) keys d then (
+              dl.(!dn) <- id;
+              incr dn)
+            else count_declined t id v;
+            if !Propagator.keys_moved then key_moved t id;
+            if drop_entry t sl jj id c coef keys then decr nk else incr j)
+          else incr j
+        done)
   in
   for i = Store.trail_length store - 1 downto since do
     let e : Store.entry = Store.trail_entry store i in
@@ -2752,19 +2791,29 @@ let seed_dirty t store ~since ~epoch =
       let d = Store.get store v in
       let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
       let slots = t.kd_slot.(sl) and keyss = t.kd_keys.(sl) in
-      for j = 0 to nk - 1 do
-        let id = ids.(j) in
+      let j = ref 0 and nk = ref nk in
+      while !j < !nk do
+        let jj = !j in
+        let id = ids.(jj) in
         if id >= 0 && id < n && wakes_id t id ~bound then (
           if t.born.(id) > epoch then (
             t.kc_full.(id) ();
-            mark_dirty t id)
+            mark_dirty t id;
+            incr j)
           else
-            let yes = key_fails_k t d id cells.(j) coefs.(j) keyss.(j) in
+            let yes = key_fails_k t d id cells.(jj) coefs.(jj) keyss.(jj) in
             if Debug.enabled then check_key t store id v yes;
-            if yes && keyed_fail t store id cells.(j) coefs.(j) slots.(j) keyss.(j) d then
-              mark_dirty t id
+            if yes && keyed_fail t store id cells.(jj) coefs.(jj) slots.(jj) keyss.(jj) d
+            then mark_dirty t id
             else count_declined t id v;
-            if !Propagator.keys_moved then key_moved t id)
+            if !Propagator.keys_moved then key_moved t id;
+            (* BAGUETTE_PB_PARTIAL (D-0382): an entry its ask gave up, removed in place *)
+            if
+              !Propagator.partial_drop && yes
+              && drop_entry t sl jj id cells.(jj) coefs.(jj) keyss.(jj)
+            then decr nk
+            else incr j)
+        else incr j
       done
   in
   for i = Store.trail_length store - 1 downto since do
