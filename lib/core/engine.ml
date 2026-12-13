@@ -397,16 +397,19 @@ type t = {
       (** By id, [0 .. count - 1]; the slots past [count] are [vacant]. *)
   mutable run_fn : (Store.t -> Propagator.result) array;
   mutable adv_fn : (Store.t -> Var.t -> bool) array;
-  mutable inst_id : int array;
-      (** THE DENSE FIELDS (D-0375): [run_fn.(i) == instances.(i).run], [adv_fn.(i) ==
-          instances.(i).inst_advise] and [inst_id.(i) = instances.(i).id], for every [i]
-          of [instances] (the vacant tail included), written together by [set_slot] and
-          grown together in [add]; nothing else writes [instances] or these. [run_one]
-          and [advises] read them instead of the instance record: the record is one more
-          dependent load, a cache miss on a learned database, for one field (the walk's
-          and the run's hottest loads by the profile of D-0375 section 1). The values are
-          the record's own, physically, so every run, answer and wake is the same.
-          BAGUETTE_DEBUG checks the equality at each run ([check_dense]). *)
+  ids_dense : bool;
+      (** THE DENSE FIELDS (D-0375): [run_fn.(i) == instances.(i).run] and [adv_fn.(i) ==
+          instances.(i).inst_advise] for every [i] of [instances] (the vacant tail
+          included), written together by [set_slot] and grown together in [add]; nothing
+          else writes [instances] or these. And [ids_dense]: every instance's id is its
+          slot ([instances.(i).id = i] for [i < count]), true unless [create] was handed
+          ids out of their positions (a test may be); [add] checks the new id is
+          [count], [remove]'s tombstone keeps the id, so it holds for the engine's life.
+          [run_one] and [advises] read these instead of the instance record: the record is
+          one more dependent load, a cache miss on a learned database, for one field (the
+          walk's and the run's hottest loads by the profile of D-0375 section 1). The
+          values are the record's own, physically, so every run, answer and wake is the
+          same. BAGUETTE_DEBUG checks the equality at each run and ask ([check_dense]). *)
   fifo : Ring.t;
   mutable fifo_busy : bool;
       (** [propagate]'s FIFO, kept from call to call so that its buffer is allocated once,
@@ -676,8 +679,7 @@ let room a id fill =
 let set_slot t i (inst : Propagator.instance) =
   t.instances.(i) <- inst;
   t.run_fn.(i) <- inst.Propagator.run;
-  t.adv_fn.(i) <- inst.Propagator.inst_advise;
-  t.inst_id.(i) <- inst.Propagator.id
+  t.adv_fn.(i) <- inst.Propagator.inst_advise
 
 exception Bad_dense of string
 
@@ -687,7 +689,7 @@ let check_dense t i =
   if
     t.run_fn.(i) != inst.Propagator.run
     || t.adv_fn.(i) != inst.Propagator.inst_advise
-    || t.inst_id.(i) <> inst.Propagator.id
+    || (t.ids_dense && i < t.count && inst.Propagator.id <> i)
   then
     raise
       (Bad_dense
@@ -1557,9 +1559,11 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       adv_fn =
         Array.of_list
           (List.map (fun (i : Propagator.instance) -> i.Propagator.inst_advise) instances);
-      inst_id =
-        Array.of_list
-          (List.map (fun (i : Propagator.instance) -> i.Propagator.id) instances);
+      ids_dense =
+        List.for_all2
+          (fun (i : Propagator.instance) k -> i.Propagator.id = k)
+          instances
+          (List.init (List.length instances) Fun.id);
       fifo = Ring.create ();
       fifo_busy = false;
       count = List.length instances;
@@ -1887,7 +1891,6 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.instances <- room t.instances id vacant;
   t.run_fn <- room t.run_fn id vacant.Propagator.run;
   t.adv_fn <- room t.adv_fn id vacant.Propagator.inst_advise;
-  t.inst_id <- room t.inst_id id vacant.Propagator.id;
   t.count <- id + 1;
   t.wv1 <- room t.wv1 id (-1);
   t.wv2 <- room t.wv2 id (-1);
@@ -2432,7 +2435,7 @@ exception Mis_attributed of string
    same two places ([create], [add]), so the answer is the table's. *)
 let check_attribution_of (t : t) id (inst : Propagator.instance) store ~since
     ~(conflict : Store.conflict option) =
-  (* [id] is [inst]'s id, handed over by [run_one] from [inst_id] (D-0375): the record
+  (* [id] is [inst]'s id, handed over by [run_one] from [ids_dense] (D-0375): the record
      [inst] is read for its name when a check raises, and only then. *)
   (* Membership in the instance's own sorted scope, through the [attr_ok] memo
      ([watches_memo]), which is the watcher table's answer by construction (both are
@@ -2962,7 +2965,8 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     let run_one id =
       (* The run and the id off the dense fields, not the record (D-0375): the record is
          read only by [check_attribution] when it raises. *)
-      let run = t.run_fn.(id) and iid = Array.unsafe_get t.inst_id id in
+      let run = t.run_fn.(id)
+      and iid = if t.ids_dense then id else t.instances.(id).Propagator.id in
       if Debug.enabled then check_dense t id;
       let before = Store.trail_length store in
       incr runs;
