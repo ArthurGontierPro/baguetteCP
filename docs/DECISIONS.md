@@ -56903,8 +56903,102 @@ RSS 232 040 KB; scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the 
 
 ## D-0382  [AUTONOME] Long learned PB rows propagated at a price that does not grow with their length (D-0377 section 7 item 1): where the cap of 100 terms spends its cycles, measured at fixed node budgets, then PARTIAL COUNTING (BAGUETTE_PB_PARTIAL, off by default), and the launch rule of a seeded campaign written before the candidate's numbers
 
-**Status**: IN PROGRESS (agent-longprop, branch `wave225-longprop` from main `fca714bc`, 2026-12-13). Section 4 (the
-launch rule) was committed before any number of partial counting on a real instance; sections 1 to 3 and 5 on follow.
+**Status**: DONE, not merged; no default changed, no campaign (agent-longprop, branch `wave225-longprop` from main
+`fca714bc`, 2026-12-13). Section 4 (the launch rule) was pushed (`ac91076b`, 18:00 UTC) before any number of partial
+counting on a real instance. Section 2: under the cap of 100 the extra cycles are the visits of the learned rows' slot
+entries (a cache miss on the row each), THE HYBRID's watched asks (about five times a counting ask) and, on the queens,
+its 20 to 25 turns a conflict between watched and counted. Section 3 builds PARTIAL COUNTING (BAGUETTE_PB_PARTIAL, off
+by default): RoundingSat's watched propagation written on the counter for far rows, D-0346's exact counting for near
+ones. Section 5: it takes 9 % of `T1`'s excess price a conflict off on the family and 9 to 25 % on the tail, far from
+the half the rule asks; (L1), (L2) and (L4) fail, so the cap of 100 is not measured again by a campaign. With the switch
+off the solver is main's byte for byte (both diff lanes equal to the reference).
+
+### 1. Why
+
+D-0377 section 7 item 1: under both caps of the single PB analysis at 100 terms (`T1`: BAGUETTE_PB_MAX_TERMS=100
+BAGUETTE_PB_PROPAGATE_MAX=100) the search gains on a few instances in every draw (seat-moving sm-20-20-00 and -02
+solved in 11 to 38 s where the default runs out its 300 s), at parity with proof, but without proof the price eats it:
+6 to 9 % a conflict on the family, a tail up to three times (qr72 def, concert-hall-cap, the peacable queens), its
+profile the counting of the longer learned rows (Engine.kcollect and pb.ml's counting). D-0379 section 6 saw the same
+cost on depot-placement st70_5 under BAGUETTE_PB_SHORT=both. The question here: can the long learned rows be propagated
+at a price a bound move that does not grow with their length, so that the cap of 100 keeps its gain without its price.
+Every number below was measured in this record, on the default `C'` of D-0367 (the arm `K`, no setting) and `T1`, at
+D-0377's fixed node budgets (a fifth of the default's 300 s run), on one binary per comparison.
+
+### 2. Where the cap of 100 spends its cycles (binary `d1` md5 `b87d8e8d`: main `fca714bc` plus BAGUETTE_PB_LEN_DIAG; fataepyc-06 idle, 2026-12-13 17:39 to 17:41 UTC)
+
+The eight instances of D-0377's tail and D-0379's depot-placement (qr72 def, peacable_queens pq_n7,
+generalized-peacable-queens n8_q3, concert-hall-cap .148, seat-moving sm-10-12-00, sm-20-20-00, sm-20-20-02,
+depot-placement st70_5), both modes, `K` and `T1`, three runs each: perf stat, BAGUETTE_DIAG with the new length
+diagnosis (BAGUETTE_PB_LEN_DIAG=1: the learned rows' asks by kind, their turns, runs and the engine's visits of their
+slot entries, by the row's length), and a flat cycles:u profile without proof. Tables in
+`/cluster/arthur/baguette-results/longprop/p0/` (`table.txt`, `len.txt`, `groups.txt`).
+
+| instance | `T1`/`K` instructions a conflict, without / with proof | cycles a conflict, without / with | peak RSS without |
+|---|---|---|---|
+| qr72 def | 2.52 / 2.14 | 2.75 / 2.47 | 3.19 |
+| pq_n7 | 2.18 / 1.70 | 2.43 / 1.91 | 2.01 |
+| n8_q3 | 1.69 / 1.27 | 1.70 / 1.20 | 1.50 |
+| sm-10-12-00 | 1.54 / 1.09 | 1.76 / 1.15 | 2.00 |
+| concert .148 | 1.39 / 1.30 | 1.38 / 1.31 | 1.47 |
+| sm-20-20-02, sm-20-20-00, st70_5 | 1.01 to 0.89 | 0.90 to 1.11 | 1.01 to 1.11 |
+
+(On an idle node; D-0377's 7.95 times the cycles a conflict on qr72 was taken on a loaded fataepyc-04. depot-placement
+st70_5 costs nothing under `T1`: it keeps 36 PB rows; D-0379's 2.9 times was BAGUETTE_PB_SHORT=both's 7 496 rows.)
+
+**By the row's length** (a conflict, `T1`, without proof). qr72 def: 11 631 PB rows learned, 6 855 of them of 76 to 100
+terms (87 on average, the degree a third of their coefficients); the engine visits 7 593 slot entries of learned rows a
+conflict against 1 127 under `K`, 4 086 of them for the rows of 76 to 100 terms: 3 051 unit asks declined from the table,
+290 counting asks, 835 watched asks of THE HYBRID. pq_n7: 4 257 rows (71 terms on average, the degree 6 % of the
+coefficients, far from propagation), 2 030 visits a conflict of which 1 126 watched asks, and 25 turns a conflict
+between watched and counted (to_watch 25.1, to_count 24.7), n8_q3 20 turns a conflict. A row turns about six times in
+its life on the queens, once on qr72.
+
+**Where the extra cycles go** (samples a conflict over `K`'s total, the groups of bench caprows_prof.py refined:
+`visit` the engine's walk of the keyed entries, `count` pb.ml's counting and its undo, `watch` THE HYBRID's choice and
+the engine's slot moves, `closure` the closures and caml_apply, `gc` the runtime):
+
+| instance | arm | total | visit | count | watch | closure | gc | rest |
+|---|---|---|---|---|---|---|---|---|
+| qr72 def | `K` / `T1` | 1 / 3.23 | 0.08 / 0.46 | 0.10 / 0.50 | 0.04 / 0.71 | 0.09 / 0.57 | 0.04 / 0.18 | 0.65 / 0.81 |
+| pq_n7 | `K` / `T1` | 1 / 2.52 | 0.03 / 0.13 | 0.04 / 0.21 | 0.05 / 0.70 | 0.08 / 0.41 | 0.06 / 0.17 | 0.74 / 0.90 |
+| n8_q3 | `K` / `T1` | 1 / 1.78 | 0.04 / 0.08 | 0.00 / 0.13 | 0.01 / 0.29 | 0.05 / 0.17 | 0.06 / 0.12 | 0.84 / 0.99 |
+
+What the numbers say. (a) **A visit is a cache miss on the row**: on qr72 `T1` Engine.kcollect is 13 % of the cycles
+at about 40 ns a visit, 54 % of its samples on the load of the row's key (`keys.(c)`, perf annotate); the unit ask then
+reads the row's line of the table, and the undo touches both again. (b) **A watched ask costs about five times a
+counting ask**: on qr72 the watched asks (1 005 a conflict) cost 0.62 of `K`'s conflict (Pb.choose_a, first_above, the
+engine's sync_keyed, kd_push, kd_remove, touch), the counting asks (5 700 a conflict) 0.56 beside the visits. (c) **The
+turns are the queens' price**: a turn of THE HYBRID re-chooses the watch over the row and moves two thirds of its slot
+entries one way, then counts every cell and moves them back. (d) The GC follows the rows (0.18 of `K`'s conflict on
+qr72, peak RSS 3.2 times). (e) The analysis of the longer rows adds 0.07 to 0.10.
+
+### 3. What is built: PARTIAL COUNTING (BAGUETTE_PB_PARTIAL=on, off by default; lib/core/prop/pb.ml)
+
+The header of pb.ml's section "PARTIAL COUNTING" states the rule and the soundness argument; in short:
+- A counting learned row is in one of two REGIMES, kept in the counting table beside its slack. EXACT is D-0346's row
+  (every cell counted, every count logged and undone, the counting test with the open test); a near row is exact.
+  PARTIAL is RoundingSat's watched propagation (Devriendt, CP 2020) written on the counter: the row counts a part of its
+  cells, the others count 0 and hold no slot entry, so a bound move on them costs nothing; nothing is logged and nothing
+  undone. The part keeps (J) `cslack >= every count` after every ask. A falsified cell (count 0) leaves the part and the
+  engine removes its slot entry in place (lib/core/engine.ml, `drop_entry`, in the walk and the seed); when (J) fails the
+  part is extended inside the ask, round the cells, to a target (the largest count plus the larger of it and
+  BAGUETTE_PB_PARTIAL_MARGIN hundredths of the degree); when even (J) is out of reach every cell is counted from the store
+  and the row is exact. An exact row turns partial at an ask that leaves its slack at FAR (the target plus its margin
+  again): a new epoch, nothing else.
+- The unit ask answers a partial row's falsified Boolean from the table (the cell leaves the part, declined iff (J)
+  holds after), so most asks need neither the row's closure nor an undo record.
+- Soundness (I-P7): an exact row is D-0346's, and it is exact only from a count of every cell from the store; a partial
+  row's counts are at most the truth (asks and counts read the current domain, a pop moves no count) and (J) then says
+  the pass has nothing to do, by D-0346's (i) and (ii). THE HYBRID is off under the switch.
+- Checks: test/unit/test_pb.ml's random counting test runs under the switch (seed 0x0382; 0 failures on eight seeds and
+  margins 0, 25, 100 while it was built); it caught two holes before the final form (a count under the truth coming back
+  above `cmx`, which (J) must see; a row made exact by an extension that had kept counts from before a pop). BAGUETTE_DEBUG
+  runs of pq_n7, n8_q3, concert .148 and sm-10-12-00 at 1 500 to 2 500 nodes with the switch, every declined ask run by
+  the engine: no failure.
+- Not kept: logged extensions (the first form: every descent extended and every backtrack undid it, 15 000 undo records a
+  conflict on pq_n7); a part that only grew (twice the visits of THE HYBRID); the row's static cap as `cmx` (more
+  extensions, `p6/`). Default off, and off the solver is main's (section 5's lanes).
 
 ### 4. The launch rule, written before the candidate's numbers (2026-12-13 18:00 UTC)
 
@@ -56930,3 +57024,86 @@ without proof over the tail. The rule is then judged on instances that did not c
 
 If (L1) to (L4) hold, the seeded campaign of `T1P` against `K` runs by D-0356 section 3's rule word for word (section 6
 below). If one fails, no campaign runs, and the record says which and by how much.
+
+### 5. The fixed-budget measurements (binary `c1` md5 `65c1edac`, the release build of `9206f298`; all arms on it)
+
+**The tail, and the margin chosen on it** (fataepyc-04 idle, 18:31 to 18:33 UTC, 160 runs, `c1tail/`). Cycles a
+conflict over `K`'s, without proof (instructions a conflict in brackets):
+
+| instance | `T1` | `T1P0` | `T1P25` | `T1P50` | `T1P100` |
+|---|---|---|---|---|---|
+| qr72 def | 3.56 (2.53) | 5.50 | 3.77 | 3.18 | 2.83 (2.61) |
+| pq_n7 | 2.61 (2.19) | 2.56 | 2.59 | 2.62 | 2.37 (2.16) |
+| n8_q3 | 1.75 (1.70) | 1.65 | 1.79 | 1.59 | 1.62 (1.65) |
+| sm-10-12-00 | 1.75 (1.55) | 1.79 | 1.76 | 1.82 | 1.79 (1.58) |
+| concert .148 | 1.43 (1.39) | 1.93 | 1.33 | 1.41 | 1.32 (1.44) |
+| sm-20-20-00, -02, st70_5 | 0.92 to 0.99 | 0.94 to 1.05 | 0.93 to 1.01 | 0.94 to 0.97 | 0.95 to 0.98 |
+| geomean over the eight | 1.558 (1.460) | 1.728 | 1.565 | 1.527 | **1.483** (1.474) |
+
+The rule's choice is the margin 100 (`T1P100` below). With proof the geomeans are 1.342 (`T1`) and 1.294
+(`T1P100`). By the length diagnosis, partial counting removes most of THE HYBRID's watched work (the `watch` group
+0.71 to 0.18 of `K`'s conflict on qr72, 0.76 to 0.17 on pq_n7, and the closures 0.57 to 0.21, 0.47 to 0.25) but visits
+more slot entries than the hybrid's minimal watch (qr72 9 200 a conflict against 7 593, pq_n7 4 019 against 2 030: the
+part keeps a margin, and the near rows are exact), so the counting grows (0.56 to 0.72, 0.23 to 0.54); the turns between
+regimes stay where the hybrid's were (pq_n7 24.8 a conflict against 25.1). The peak RSS falls a little (qr72 3.18 to
+2.67 times `K`'s).
+
+**The family** (D-0377's phase-1 set, 357 instance-modes at its budgets; fataepyc-04 and -07, 18:35 to 18:55 UTC, 1 428
+runs, `c1fam/`, table `c1fam-table.txt` by longprop_family.py; geometric means over the instance-modes where both runs
+make at least 1 000 conflicts). 142 runs were running when their job script was edited (a check step added): their
+measured command had finished, their counters and perf files are complete, and only the done marker was written
+afterwards; no run was repeated.
+
+| arm over `K` | mode | instance-modes | instructions a conflict | cycles a conflict | cycles a node | peak RSS | incumbent better / worse / equal (share) |
+|---|---|---|---|---|---|---|---|
+| `T1` | without proof | 133 | 1.081 | 1.113 | 1.112 | 1.110 | 11 / 25 / 93 (0.446) |
+| `T1P100` | without proof | 133 | 1.087 | 1.104 | 1.105 | 1.098 | 11 / 25 / 93 (0.446) |
+| `KP100` | without proof | 134 | 1.001 | 1.005 | 1.005 | 0.994 | 0 / 0 / 130 |
+| `T1` | with proof | 116 | 1.040 | 1.051 | 1.060 | 1.094 | 12 / 18 / 98 (0.477) |
+| `T1P100` | with proof | 116 | 1.042 | 1.045 | 1.055 | 1.085 | 12 / 18 / 98 (0.477) |
+| `KP100` | with proof | 116 | 1.000 | 1.002 | 1.002 | 0.997 | 0 / 0 / 133 |
+
+(`KP100` is the default with BAGUETTE_PB_PARTIAL=on, margin 100: under the cap of 50 the rows it would make partial are
+few and the price does not move. `T1P100` and `T1` make the same number of conflicts on 338 of the 357 instance-modes, and the
+same incumbent counts: at these budgets the order of runs partial counting changes rarely changes the search, so the
+comparison of the two is one of price; on the tail it changes on pq_n7, n8_q3 and concert .148, not on qr72 def nor
+sm-10-12-00.)
+
+**The proofs** ((L3); runs with proof at the with-proof budget, judged by veripb 3.0.2 to the conclusion the node limit
+leaves, `c1check/`): the eight tail instances, 8 of 8 VERIFIED (qr72 NO CONCLUSION, the others BOUNDS); the twenty
+family instance-modes with the smallest `T1P100` proofs: see the verdict line in section 6. The free model lane under
+BAGUETTE_DEBUG=1 with BAGUETTE_PB_PARTIAL=on, margin 100 and both caps at 100 (dev build `de13c81d` of `9206f298`):
+318 passed, 0 failed (every proof verified, every declined ask run by the engine).
+
+### 6. The launch rule applied: no campaign
+
+| item | measured | verdict |
+|---|---|---|
+| (L1) cycles a node over `K`, family, without / with proof | 1.105 / 1.055 (`T1` 1.112 / 1.060) | fails (needs 1.02 / 1.05) |
+| (L2) the tail's excess halved, without proof | 0 of 5 instances; geomean 1.914 against `T1`'s 2.096 (needs 1.548) | fails |
+| (L3) no proof rejected | none rejected (section 5) | holds |
+| (L4) incumbent share at least 0.48 | 0.446 / 0.477 (the same as `T1`'s) | fails |
+
+**Three items fail, so the seeded campaign does not run and no default changes.** Partial counting takes off 9 % of
+`T1`'s excess cycles a conflict on the family without proof (1.113 to 1.104) and 9 to 25 % on the tail (qr72 def 3.56 to
+2.83, pq_n7 2.61 to 2.37, n8_q3 1.75 to 1.62, concert 1.43 to 1.32; sm-10-12-00 1.75 to 1.79), far from the half the
+rule asks. (L4) fails for `T1` itself on this binary at these budgets (0.446 and 0.477; D-0377 section 3 measured 0.504
+and 0.562 on main `8541c530`, under another default and binary): that number does not judge partial counting, whose
+incumbents are `T1`'s.
+
+### 7. What is left
+
+1. **The price a bound move still grows with the length, and partial counting shows where it cannot be cut.** A far row
+   is cheap under partial counting (a falsified Boolean is one write to the table and an entry removed in place; no undo;
+   an extension adds a margin's worth of cells at once). What stays is the NEAR rows: on qr72 the rows of 76 to 100 terms
+   have a degree of a third of their coefficients, are exact most of the time, and every falsification of any of their
+   terms is a counting ask whose cost is a cache miss on the row (the key, the table line, then the undo). A cheaper
+   exact counter would keep each entry's key beside it in the engine (one miss less a visit), with the undo then writing
+   it through the entry's position: D-0342 refused copies for the group watch, where every choice rewrote them; for
+   counting a copy changes at every count. Not tried.
+2. **The part is larger than the hybrid's minimal watch** (twice the visits on pq_n7). A smaller margin costs more
+   extensions (margin 0 is the worst arm of the tail), so the lever would be a cheaper extension, not a smaller part.
+3. The rows' length itself: D-0379's BAGUETTE_PB_SHORT keeps the working row short at the cap, a search change; with
+   partial counting under it the far rows it adds would cost less, the near ones the same.
+4. BAGUETTE_PB_PARTIAL and BAGUETTE_PB_LEN_DIAG stay in the code, off: the diagnosis prints the asks, visits and turns
+   of the learned rows by length (`diag: pb-len`) for the next measurement.
