@@ -1463,7 +1463,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 23 h 07)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 23 h 36)
 
 Ce qui est fait.
 
@@ -2009,7 +2009,7 @@ Ce qui reste.
   termes (10 % sur qr72), parce que le défaut de cache se déplace vers l'annulation des comptes au lieu de disparaître.
   Elle n'est pas gardée. Pour l'instant, le coût des longues contraintes apprises ne se réduit pas sans réécrire l'état
   du compteur, donc je laisse cette piste.
-- L'écart entre les réponses avec et sans preuve (record D-0384, fusionné à 23 h 06, vérification en cours). Dans la
+- L'écart entre les réponses avec et sans preuve (record D-0384, fusionné à 23 h 06, vérification verte à 23 h 35). Dans la
   dernière série, 73 instances sont complètes sans preuve mais pas avec. 71 s'arrêtent à la limite de temps et 2 sont
   refusées faute de mémoire. Le temps en plus vient du calcul et jamais du disque, puisque l'écriture elle-même prend 2
   à 7 % du run. Le poste dominant change selon la famille. Ce sont tour à tour les explications que seule la preuve
@@ -2318,6 +2318,12 @@ Gate 244 (fresh clone `baguette-gate-20261213k`, main `802694e8`, the merge of `
 scripts only): `make check` green (188 s, peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 572 ok,
 its two FAIL lines are `ok` lines naming a break); the binary unchanged (md5 de13c81d, as gate 243), the 318 test models'
 artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 245 (fresh clone `baguette-gate-20261213l`, main `b08afb70`, the merge of `wave227-proofcost`, D-0384: twelve
+byte-identical speed-ups of the proof side): `make check` green (189 s, peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest
+--force` exit 0 (7 573 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 7211158b, the branch's dev
+build, gate 244's de13c81d), the 318 test models' artefacts byte-identical, both diff lanes equal to the reference (393
+of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
