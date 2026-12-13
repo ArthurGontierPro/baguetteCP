@@ -56103,7 +56103,7 @@ analyses running instead of a third: under both caps of 100 they are read twice 
 
 ## D-0379  [AUTONOME] D-0328 step F, the working row kept short (D-0377 section 7 item 2): what the single PB analysis's working row holds when it gives up on the 50-term cap, measured at fixed node budgets, then reductions that shorten it at the cap instead of giving up (BAGUETTE_PB_SHORT, off by default), priced at the same budgets, and the launch rule of a seeded campaign written before the candidates' numbers
 
-**Status**: DONE, not merged (agent-shortrow, branch `wave222-shortrow` from main `1e68c87d`, 2026-12-13). The give-ups measured (section 2): a quarter are the conflict row itself, the rest pass the cap at one step whose reason brings about 180 terms, and a give-up row is a third falsified. BAGUETTE_PB_SHORT (section 3, off by default, byte-identical) shortens the row at the cap; at fixed budgets it converts up to 0.21 of the analyses into rows and keeps up to 2.5 times the PB rows, at 4 to 15 % the price to the same search point, with no better search at equal decisions (section 6), so **no candidate passes the launch rule, no campaign runs and no default changes** (section 8). The proofs checked at the budget verify, none rejected (section 7). Under the default three PB rows in four replace a 1UIP clause they do not imply (section 6), the lever named in section 9.
+**Status**: DONE, not merged (agent-shortrow, branch `wave222-shortrow` from main `1e68c87d`, 2026-12-13). The give-ups measured (section 2): a quarter are the conflict row itself, the rest pass the cap at one step whose reason brings about 180 terms, and a give-up row is a third falsified. BAGUETTE_PB_SHORT (section 3, off by default, byte-identical) shortens the row at the cap; at fixed budgets it converts up to 0.21 of the analyses into rows and keeps up to 2.5 times the PB rows, at 4 to 15 % the price to the same search point, with no better search at equal decisions (section 6), so **no candidate passes the launch rule, no campaign runs and no default changes** (section 8). The proofs checked at the budget verify, 570 of 570, none rejected (section 7). Under the default three PB rows in four replace a 1UIP clause they do not imply (section 6), the lever named in section 9.
 
 ### 1. Why
 
@@ -56341,13 +56341,11 @@ lose whatever keeps them (not shown here: no arm learns the row only when it imp
 
 Every run with proof of `both`, `weaken` and `core` at the with-proof budget (190 instance-modes each, binary `m3`)
 was written to local /scratch and judged by veripb 3.0.2 `d5644ca4` to the conclusion the node limit leaves (BOUNDS for
-an optimisation, NONE otherwise), within 3 600 s, then deleted (`m5c`, 570 runs from 2026-12-13 12:11 UTC on
-fataepyc-06 and -07; shortrow_job.sh with CHECK=1; 345 GB of proofs in all, 6.2 GB at most for one). At 12:38 UTC 561
-were VERIFIED (537 BOUNDS, 24 NO CONCLUSION) and **none rejected**; the 9 left were still in the checker (ma-path-finding
-g16_p10_a30 and g24_p10_a05, yumi-dynamic p_4, yumi-static instance_4, code-generator mips_rasta, across the three
-arms). The runs exercise the shortening: of the verified ones, the instance-modes whose diag run at the same budget
-shortened the row are 156 of 185 for `both` (137 learned a row after a shortening), 155 of 184 for `weaken` (112) and
-151 of 179 for `core` (109, read from `m2`'s `WT`, the same rule).
+an optimisation, NONE otherwise), within 3 600 s, then deleted (`m5c`, 570 runs, 2026-12-13 12:11 to 12:46 UTC on
+fataepyc-06 and -07; shortrow_job.sh with CHECK=1; 345 GB of proofs in all, 6.2 GB at most for one): **570 of 570
+VERIFIED** (546 BOUNDS, 24 NO CONCLUSION), none rejected, none past the 3 600 s. The runs exercise the shortening: the
+instance-modes whose diag run at the same budget shortened the row are 160 of 190 for each arm, and 140 (`both`), 116
+(`weaken`) and 115 (`core`, read from `m2`'s `WT`, the same rule) learned a row after a shortening.
 
 **Checks of the branch** (commit `6ca4d5bf`, fataepyc-06, 2026-12-13): scripts/check_fmt.sh clean, check_test_widths.py
 clean; `dune runtest --root . --force -j 8` under `ulimit -v 4000000` exit 0, 7 555 `ok` (D-0377's 7 531 and this
