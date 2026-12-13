@@ -9,7 +9,9 @@ Per mode and group of instances (each family of D-0368's inventory, the pilot's 
   - the conflicts a node, over K's (the search: an arm that learns longer rows may conflict more or less a node);
   - from the diag run: the share of analyses given up `too_long`, the family rows handed (alldiff, element, cumulative),
     the derived rows offered and used by the analysis, the learned rows over 50 and over 100 terms (sums over the group);
-  - the peak RSS over K's (geometric mean), the runs that stopped (exit 5 or 137), and with proof the proof bytes over K's.
+  - the peak RSS over K's (geometric mean), the runs that stopped (exit 5 or 137), and with proof the proof bytes over K's;
+  - the search at equal decisions: the runs complete within the budget, and over the optimisations neither completes
+    the share where the arm's incumbent is better than K's at the same budget (a tie a half).
 """
 import math
 import os
@@ -34,6 +36,33 @@ def counts(e):
     return (int(n.group(1)) if n else None, int(c.group(1)) if c else None)
 
 
+SENSE = {}
+
+
+def sense(fzndir, iid):
+    if iid not in SENSE:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import analyse as an  # noqa: E402
+
+        SENSE[iid] = an.sense_of(os.path.join(fzndir, iid + ".baguette.fzn"))
+    return SENSE[iid]
+
+
+def answer(r, sn):
+    """(complete, objective or None) from the run's stdout"""
+    out = r["stdout"]
+    lines = [l.strip() for l in out.splitlines()]
+    comp = "==========" in lines or "=====UNSATISFIABLE=====" in lines or (sn[0] == "-" and "----------" in lines)
+    obj = None
+    if sn[1] != "-":
+        pat = re.compile(r"^" + re.escape(sn[1]) + r"\s*=\s*(-?\d+)\s*;")
+        for l in lines:
+            m = pat.match(l)
+            if m:
+                obj = int(m.group(1))
+    return comp and r["exit"] == 0, obj
+
+
 def stat_run(out, name):
     b = os.path.join(out, name)
     if not os.path.exists(b + ".done"):
@@ -48,6 +77,7 @@ def stat_run(out, name):
         f = l.split(",")
         if len(f) > 2 and f[0].isdigit():
             r["instr" if f[2].startswith("instr") else "cyc"] = int(f[0])
+    r["stdout"] = rd(b + ".out")
     s = rd(b + ".sizes").split()
     r["pbp"] = int(s[0]) if s and s[0].isdigit() else None
     return r
@@ -84,6 +114,7 @@ def gm(xs):
 
 def main():
     budgets, out, arms = sys.argv[1:4]
+    fzndir = "/scratch/arthur/caprows/fzn"
     per = "--per-instance" in sys.argv
     arms = arms.split(",")
     rows = [l.rstrip("\n").split("\t") for l in open(budgets) if l.strip()]
@@ -100,15 +131,16 @@ def main():
     for mode in "NP":
         print(f"\n## {'without' if mode == 'N' else 'with'} proof")
         print("| group (instances) | arm | instr/conflict | cycles/conflict | conflicts/node | too_long share | rows handed | "
-              "derived offered / used | learned > 50 / > 100 | peak RSS | stops | proof bytes |")
-        print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+              "derived offered / used | learned > 50 / > 100 | peak RSS | stops | proof bytes | complete in budget | "
+              "incumbent better / worse / equal (share) |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for g in ("all", "alldiff", "cumulative", "element", "pilot", "qr72"):
             ids = groups.get((mode, g), [])
             if not ids:
                 continue
             for a in arms:
                 ri, rc, rn, rm, rp = [], [], [], [], []
-                calls = tl = hand = off = used = o50 = o100 = stops = 0
+                calls = tl = hand = off = used = o50 = o100 = stops = comp = w = l = t = 0
                 for i in ids:
                     k, x = stat_run(out, f"{i}.K.{mode}.stat"), stat_run(out, f"{i}.{a}.{mode}.stat")
                     dx = diag_run(out, f"{i}.{a}.{mode}.diag")
@@ -116,6 +148,16 @@ def main():
                         continue
                     if x["exit"] in (5, 137):
                         stops += 1
+                    sn = sense(fzndir, i)
+                    (ck, ok), (cx, ox) = answer(k, sn), answer(x, sn)
+                    comp += cx
+                    if not ck and not cx and sn[0] in ("min", "max") and (ok is not None or ox is not None):
+                        if ok == ox:
+                            t += 1
+                        elif ok is None or (ox is not None and (ox < ok if sn[0] == "min" else ox > ok)):
+                            w += 1
+                        else:
+                            l += 1
                     if dx:
                         calls += dx["calls"]; tl += dx["too_long"]; hand += dx["handed"]; off += dx["offered"]
                         used += dx["used"]; o50 += dx["o50"]; o100 += dx["o100"]
@@ -143,7 +185,7 @@ def main():
                 share = tl / calls if calls else float("nan")
                 print(f"| {g} ({len(ids)}, {nn} with >= {MINC} conflicts) | {a} | {fi:.3f} | {fc:.3f} | {fn:.3f} | "
                       f"{share:.3f} | {hand} | {off} / {used} | {o50} / {o100} | {fm:.3f} | {stops} | "
-                      f"{fp:.3f} |")
+                      f"{fp:.3f} | {comp} | {w} / {l} / {t} ({(w + t / 2) / (w + l + t) if w + l + t else 0.5:.3f}) |")
     print(f"\ndiag runs (without proof) whose conflicts differ from their stat run: {mismatch['N']} against the stat runs "
           f"without proof, {mismatch['P']} against those with proof (counted per group, so a run may count more than once)")
 
