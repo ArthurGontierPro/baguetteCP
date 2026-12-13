@@ -1181,31 +1181,16 @@ let stats_consistent s ~exhausted =
    [dfs] reports a solution exactly when the array is empty, so a strategy decides the
    *shape* of the tree and never which leaves it has. *)
 let unfixed store =
-  (* Two passes over the domains -- count, then fill -- instead of consing a list and
-     copying it, so a node allocates the one array it returns and nothing else. Same
-     array, same ascending store-index order (M6-T13, D-0087: the search's per-node cost
-     stops scaling with the store).
-
-     "Unfixed" is [not (Domain.is_fixed d)], two loads, where it was [Domain.size d > 1],
-     which counts the hole bits of a domain with holes. The two agree on every stored
+  (* The store's unfixed set read in index order ([Store.unfixed_vars], D-0376): the
+     array the two passes over every domain built here before (M6-T13, D-0087), the same
+     variables in the same ascending store-index order. "Unfixed" is
+     [not (Domain.is_fixed d)], which agrees with [Domain.size d > 1] on every stored
      domain: I-D2 keeps both bounds members and I-D1 keeps lo <= hi, so the size is 1
-     exactly when lo = hi. (D-0152, row S4 of D-0140's inventory.) *)
-  let n = Store.n_vars store in
-  let k = ref 0 in
-  for i = 0 to n - 1 do
-    if not (Domain.is_fixed (Store.get store (Var.of_int i))) then incr k
-  done;
-  if !k = 0 then [||]
-  else
-    let out = Array.make !k (Var.of_int 0) in
-    let j = ref 0 in
-    for i = 0 to n - 1 do
-      let v = Var.of_int i in
-      if not (Domain.is_fixed (Store.get store v)) then (
-        out.(!j) <- v;
-        incr j)
-    done;
-    out
+     exactly when lo = hi (D-0152, row S4 of D-0140's inventory). The scan read every
+     domain record at every node, 30 % of a 25 000-variable opd run's cycles (D-0375
+     section 5); the set costs a bit test at each trail write that fixes or unfixes a
+     variable. *)
+  Store.unfixed_vars store
 
 (* One decision. [d_split] is read as: the low branch is [x <= d_split], the high branch
    is [x >= d_split + 1], and the single order literal [x_ge_(d_split+1)] is the one thing
