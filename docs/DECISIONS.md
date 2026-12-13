@@ -56024,3 +56024,8 @@ phase 1's budgets without proof, BAGUETTE_DIAG=1, this branch's build of `c3cf94
 up `too_long` is 0.716 under `K` (0.683 under `rowclause` on the same instances in phase 1), 0.403 under `T1` (0.356)
 and 0.430 under `T1R` (0.385). So `loop` changes the give-ups by a few points and leaves the cap's effect as phase 1
 measured it: raising the cap to 100 still halves them, and the rows still add none.
+
+**The rerun's launch**: at the orchestrator's go after gate 238 (green on `c3cf940f`), 08:43 UTC, fataepyc-07
+(scheduler PID 2809945, load 0.00, no other process of arthur's but the user's 23-day-old session) and fataepyc-06
+(PID 3578778, load 3.5), both through pbcost4_launch.sh, the instances and the binary md5-checked on arrival, directory
+`/scratch/arthur/cdcl/caprows/camp` on each.
