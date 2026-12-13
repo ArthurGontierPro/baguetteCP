@@ -57469,8 +57469,9 @@ aircraft-disassembly). The time is CPU in four places, in this order:
    snapshots of a row's terms with every settled hole's remover and its removal derivation (the `is` family, 62 %:
    `Store.reasons_under`, `Store.remover`, element's per-value memo, the cited lists hashed for the hash-consing),
    element's ladder derivations (tdtsp).
-2. **The runtime**, 12 to 36 % (median about 24 %): the proof's allocation is promoted and marked (minor and major
-   collections, `caml_shared_try_alloc`), spread over every site that builds a line, a list of facts or a tree.
+2. **The runtime**, 5 to 37 % and about a quarter on most families: the proof's allocation is promoted and marked
+   (minor and major collections, `caml_shared_try_alloc`), spread over every site that builds a line, a list of facts or
+   a tree.
 3. **Writing**, 5 to 55 %: Text and the `pol` walk (tdtsp 52 %, its `pol` lines of hundreds of thousands of
    operands), the atoms' `red` lines through `Printf` (road-cons 18 %, ATSP 10 %), the claim keys sorted and hashed.
 4. **Trace's own work**, 1 to 43 %: the deduplication of a settle's facts compared literals by `String.compare`
@@ -57497,9 +57498,11 @@ everything outside a proof frame, the run without proof included):
 | 2025_atsp_instance11_0p25 | 73.1 | 18.3 | 4.1 | 2.4 | 9.2 | 13.3 | 11.8 | 22.1 | 11.8 | 2.2 |
 | 2025_groupsplitter_u15g1pref2 | 33.7 | 37.4 | 2.9 | 1.6 | 0.3 | 35.9 | 9.1 | 10.2 | 17.1 | 2.8 |
 
-The PB conflict analysis's derivations and retention's deletions are under 1 % on every instance (the analysis's
-derivation is a `pol` written by `Learn`, 0 to 10 % with its writing; `Writer.wipe_level` and `Justify.wipe_level`
-together 1 to 5 %). The SAT-proof cut (D-0313) is one truncation at the end, nothing during the run.
+The PB conflict analysis and retention cost nothing extra with the proof beyond the lines they have written: their own
+code is under 0.3 % of the extra samples (`decomp.py`), the learned constraints' lines under `Learn` are 0 to 10 % of the
+proof run (prize-collecting 10 %), and the backtracks' deletions (`Writer.wipe_level`, `Justify.wipe_level`) 0.3 to 4 %.
+The SAT-proof cut (D-0313) is one truncation at the end; a satisfaction model still pays for every line before the cut
+(perfect_square 57, 102 and 195 and sudoku_fixed p89, SAT answers whose final proof is a few lines, have ratios of 8 to 12).
 
 **What the extra nodes cost, not only the first eighth.** A ratio at an eighth of the run understates the late one on
 some instances: groupsplitter u15g1pref2 is 1.9 at 124 nodes and 3.0 over D-0378's whole run (988 nodes in 1 200 s
