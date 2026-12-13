@@ -56316,7 +56316,7 @@ point grows with the PB rows kept: 1.06 and 1.04 for `weaken`, 1.15 and 1.10 for
 proof and 0.48 with; seat-moving sm-20-20-00 is the one instance solved within the budget by `weaken` and `both` (in
 1 325 conflicts, where the default makes 5 642 without an answer), as `T1` solved it in D-0377.
 
-**Why the rows are inert: they replace a 1UIP clause they do not imply.** D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE=1,
+**What the rows replace: a 1UIP clause they mostly do not imply.** D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE=1,
 which changes no decision: the 169 runs without proof of `K` on `m3` make the same conflicts with and without it)
 compares each learned PB row with the clause loop's 1UIP clause of the same conflict, over the bounds at level 0 (not
 the holes). 676 diag runs at the without-proof budget (`m4v`, 2026-12-13 12:07 to 12:11 UTC,
@@ -56333,7 +56333,8 @@ By family under `K` the row implies the clause on 0.296 of all_different's rows,
 element's, 0.285 of the rest. So under the default `C'` with BAGUETTE_PB_CLAUSE=loop, **three PB rows in four replace a
 1UIP clause they do not imply**, and on one in nine the clause is strictly stronger. A PB row learned in place of the
 clause gives up part of what the clause propagates; the shortenings learn more such rows and change that share little.
-This is not a defect of the shortening: it is where the richer rows lose, whatever keeps them.
+The default's rows do it as often, so it is not the shortening's doing, and it is a likely place where the richer rows
+lose whatever keeps them (not shown here: no arm learns the row only when it implies the clause).
 
 
 ### 7. The proofs checked at the budget ((L4), and the switch's soundness on real instances)
@@ -56368,9 +56369,9 @@ solver is main's byte for byte.
 **By the rule of section 5 no candidate goes to a seeded campaign, and no default changes.** The nearest is `weaken`:
 it misses (L1) without proof by 0.014, (L2) without proof by 0.013, and (L3) with proof (0.485). What that says: the
 row can be kept under the cap at a price of 4 to 15 % to the same search point, and the PB rows it keeps (twice the
-default's) do not buy a search that is better at equal decisions, because three in four of them replace a 1UIP clause
-they do not imply (section 6). A longer campaign would measure that price at 300 s, where D-0377's `T1`, cheaper than
-`both` and as good at equal decisions, lost without proof and was at parity with proof.
+default's) do not buy a search that is better at equal decisions; the likeliest reason is that three in four of them
+replace a 1UIP clause they do not imply (section 6). A campaign would measure that price at 300 s, where D-0377's `T1`,
+cheaper than `both` and as good at equal decisions, failed the time items without proof and was at parity with proof.
 
 ### 9. What is left
 
