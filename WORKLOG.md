@@ -1817,7 +1817,7 @@ Ce qui reste.
   aucun avec preuve. C'est donc une instance de chance plutôt qu'une perte systématique.
   Cette série a tourné sur le binaire d'avant les deux séries d'accélérations de cette nuit.
 - Les réglages de l'apprentissage choisis sous l'ancienne analyse par clauses, remesurés sous le nouveau défaut
-  (record D-0371, fusionné le 2026-12-13 à 8 h 13, vérification en cours). La minimisation des clauses et la politique
+  (record D-0371, fusionné le 2026-12-13 à 8 h 13, vérification verte à 8 h 42). La minimisation des clauses et la politique
   de rétention paient toujours. Les éteindre perd de 1 à 7 réponses dans un tirage pilote. Monter la limite de l'analyse
   PB à 100 ou 200 termes perd aussi des réponses. Deux variantes ont été mesurées sur 4 tirages, avec et sans preuve,
   sur les 400 instances mises de côté plus les instances de codes (10 152 runs, aucune preuve rejetée). Aucune ne bat
@@ -2078,6 +2078,13 @@ D-0370, doc-only, and the summaries after it): `make check` green (221 s, peak R
 --force` exit 0 (7 523 ok, its two FAIL lines are `ok` lines naming a break); the same binary as gate 236 (md5 ed7932bd), the
 318 test models' artefacts byte-identical, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok. Launched at
 06:32 once fataepyc-06 held only agent-relearn's 76 runs.
+
+Gate 238 (fresh clone `baguette-gate-20261213e`, main `c3cf940f`, the merge of `wave213-relearn`, D-0371:
+BAGUETTE_PB_CLAUSE=loop the free search's default by the parity clause, the diff lane re-recorded on the branch): `make
+check` green (207 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 523 ok, its two FAIL lines are `ok`
+lines naming a break); a new binary (md5 a583fcc1, gate 237's ed7932bd); the 318 test models' artefacts byte-identical (they
+run the fixed search, as at gate 231), both diff lanes equal to the re-recorded reference (393 of 393, debug 377 of 377,
+the references recorded on the branch before D-0372 to D-0376, all byte-identical, still hold), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
