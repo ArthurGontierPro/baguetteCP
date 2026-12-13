@@ -225,13 +225,37 @@ exception Equality_in_opb
    [direct_values_limit] is set. *)
 let max_direct_values = 100_000
 
+(* A direct-encoding table: the id of each value's line, at [v - base], [-1] while unset
+   (an id is positive). It replaced a polymorphic [Hashtbl] keyed by the value (D-0384):
+   [ensure_direct] fills every value of [lo, hi] at once, so the table is dense, and the
+   generic table's [compare] and [hash] were C calls at every lookup -- all_different's
+   derivations ask four of them per pair ([Alldiff.pair_amo]'s halves). It answers what the
+   table answered for every value; [direct_ids], the one reader of all its entries, sorts
+   them, so the order they are visited in reaches no line. *)
+module Dtbl = struct
+  type t = { base : int; ids : int array }
+
+  let create lo hi = { base = lo; ids = Array.make (Int.max 0 (hi - lo + 1)) (-1) }
+  let replace t v id = t.ids.(v - t.base) <- id
+
+  let find_opt t v =
+    let i = v - t.base in
+    if i >= 0 && i < Array.length t.ids then
+      let id = Array.unsafe_get t.ids i in
+      if id >= 0 then Some id else None
+    else None
+
+  let find t v = match find_opt t v with Some id -> id | None -> raise Not_found
+  let iter f t = Array.iteri (fun i id -> if id >= 0 then f (t.base + i) id) t.ids
+end
+
 type dvar = {
   (* v -> id of   ~x_eq_v \/ x_ge_v          (present iff v > lo) *)
-  d_lo : (int, cid) Hashtbl.t;
+  d_lo : Dtbl.t;
   (* v -> id of   ~x_eq_v \/ ~x_ge_(v+1)     (present iff v < hi) *)
-  d_hi : (int, cid) Hashtbl.t;
+  d_hi : Dtbl.t;
   (* v -> id of   x_eq_v \/ ~x_ge_v \/ x_ge_(v+1)   (always present) *)
-  d_fwd : (int, cid) Hashtbl.t;
+  d_fwd : Dtbl.t;
 }
 
 module IMap = Map.Make (Int)
@@ -2448,7 +2472,11 @@ let ensure_direct t w x =
       check_heap_at t ~what:x ~blo:v.lo ~bhi:v.hi;
       t.direct_values <- t.direct_values + size;
       let d =
-        { d_lo = Hashtbl.create 16; d_hi = Hashtbl.create 16; d_fwd = Hashtbl.create 16 }
+        {
+          d_lo = Dtbl.create v.lo v.hi;
+          d_hi = Dtbl.create v.lo v.hi;
+          d_fwd = Dtbl.create v.lo v.hi;
+        }
       in
       Writer.comment w "direct encoding of %s over [%d, %d]" x v.lo v.hi;
       let z value = Lit.Eq (x, value) in
@@ -2462,12 +2490,12 @@ let ensure_direct t w x =
         (if value > v.lo then
            let c = Opb.clause [ Lit.negate zl; Lit.ge x value ] in
            let id = Writer.red w ~origin ~witness:[ (z value, Writer.Zero) ] c in
-           Hashtbl.replace d.d_lo value id);
+           Dtbl.replace d.d_lo value id);
         (* ~x_eq_v \/ ~x_ge_(v+1), only when x >= v+1 is not the constant false *)
         (if value < v.hi then
            let c = Opb.clause [ Lit.negate zl; Lit.le x value ] in
            let id = Writer.red w ~origin ~witness:[ (z value, Writer.Zero) ] c in
-           Hashtbl.replace d.d_hi value id);
+           Dtbl.replace d.d_hi value id);
         (* x_eq_v \/ ~x_ge_v \/ x_ge_(v+1) *)
         let body =
           [ zl ]
@@ -2477,7 +2505,7 @@ let ensure_direct t w x =
         let id =
           Writer.red w ~origin ~witness:[ (z value, Writer.One) ] (Opb.clause body)
         in
-        Hashtbl.replace d.d_fwd value id
+        Dtbl.replace d.d_fwd value id
       done;
       v.direct <- Some d;
       d
@@ -2577,7 +2605,7 @@ let direct t x =
 let derive_at_least_one t w x =
   let v = find t x in
   let d = direct t x in
-  let ids = List.init (v.hi - v.lo + 1) (fun i -> Hashtbl.find d.d_fwd (v.lo + i)) in
+  let ids = List.init (v.hi - v.lo + 1) (fun i -> Dtbl.find d.d_fwd (v.lo + i)) in
   Writer.comment w "at-least-one for %s, derived from the channelling" x;
   let id =
     Writer.pol w
@@ -2600,7 +2628,7 @@ let derive_at_most_one t w x a b =
   let chain =
     List.init (max 0 (b - a - 1)) (fun i -> v.ladder_base + (a + 1 + i - v.lo - 1))
   in
-  let ids = Hashtbl.find d.d_hi a :: Hashtbl.find d.d_lo b :: chain in
+  let ids = Dtbl.find d.d_hi a :: Dtbl.find d.d_lo b :: chain in
   Writer.comment w "at-most-one for %s: %d and %d are exclusive" x a b;
   Writer.pol w
     ~origin:(Printf.sprintf "at-most-one %s %d %d" x a b)
@@ -2613,7 +2641,7 @@ let direct_ids t x =
   | None -> []
   | Some d ->
       let acc = ref [] in
-      let take h = Hashtbl.iter (fun _ id -> acc := id :: !acc) h in
+      let take h = Dtbl.iter (fun _ id -> acc := id :: !acc) h in
       take d.d_lo;
       take d.d_hi;
       take d.d_fwd;
@@ -2719,14 +2747,15 @@ let mint_bits_atom t w (iv : ivar) ~n v =
   let k = v - iv.lo in
   let big_k = (1 lsl n) - k in
   let atom = Lit.ge x v in
-  let origin = Printf.sprintf "atom %s>=%d" x v in
+  (* Rendered only if read (D-0384): the audit naming a leaked id, or the mutation hook. *)
+  let origin () = Printf.sprintf "atom %s>=%d" x v in
   let b1 =
-    Writer.red w ~origin
+    Writer.red_lazy w ~origin
       ~witness:[ (atom.Lit.v, Writer.Zero) ]
       (Opb.ge (bit_terms x n @ [ (k, Lit.negate atom) ]) k)
   in
   let b2 =
-    Writer.red w ~origin
+    Writer.red_lazy w ~origin
       ~witness:[ (atom.Lit.v, Writer.One) ]
       (Opb.ge (neg_bit_terms x n @ [ (big_k, atom) ]) big_k)
   in
@@ -2737,8 +2766,8 @@ let mint_bits_atom t w (iv : ivar) ~n v =
   let link ~upper:(vh, (b1h, _)) ~lower:(vl, (_, b2l)) =
     (* ~x_ge_vh \/ x_ge_vl, from B1 of the higher and B2 of the lower. *)
     ignore
-      (Writer.pol_concluding w
-         ~origin:(Printf.sprintf "link %s>=%d -> %s>=%d" x vh x vl)
+      (Writer.pol_concluding_lazy w
+         ~origin:(fun () -> Printf.sprintf "link %s>=%d -> %s>=%d" x vh x vl)
          ~claim:(Opb.clause [ Lit.negate (Lit.ge x vh); Lit.ge x vl ])
          Writer.Pol.(div (saturate (add (id b1h) (id b2l))) (vh - vl + 1))
         : cid);
@@ -2924,13 +2953,13 @@ let direct_requested t = List.filter (fun x -> Names.mem t.direct_wanted x) (var
    arithmetic needs nothing. [direct_fwd_id] is always present for an in-domain value,
    which is why it has no such case. *)
 let direct_lo_id t x value =
-  match (find t x).direct with None -> None | Some d -> Hashtbl.find_opt d.d_lo value
+  match (find t x).direct with None -> None | Some d -> Dtbl.find_opt d.d_lo value
 
 let direct_hi_id t x value =
-  match (find t x).direct with None -> None | Some d -> Hashtbl.find_opt d.d_hi value
+  match (find t x).direct with None -> None | Some d -> Dtbl.find_opt d.d_hi value
 
 let direct_fwd_id t x value =
-  match (find t x).direct with None -> None | Some d -> Hashtbl.find_opt d.d_fwd value
+  match (find t x).direct with None -> None | Some d -> Dtbl.find_opt d.d_fwd value
 
 (* The at-least-one line for [x], derived from the channelling by [start_proof].
    [None] when no direct encoding was requested for [x]. *)
