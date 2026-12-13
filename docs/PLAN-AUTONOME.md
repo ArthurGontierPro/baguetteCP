@@ -387,7 +387,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 08:42 gate 238 green. 08:44 series D-0378 started on -04 (binary c7086575); caprows' stage A rerun
   started on -06 and -07 (base c3cf940f, binary 603d73e4).
 - 2026-12-13 10:32 af3ddd4b on main: --help gave BAGUETTE_MINIMISE's default as off (stale since D-0349).
-  Help text only; gate 239 (after series D-0378's merge) covers it.
+  Help text only; gate 239 covers it.
+- 2026-12-13 11:30 D-0377 merged (8730ea7c): neither cap-100 candidate passes stage A, no default changes. Gate 239
+  launched 11:30 (covers af3ddd4b too). 11:31 agent-shortrow launched (D-0379, D-0377 section 7 item 2: the working
+  row kept short instead of giving up at 50 terms). Series D-0378 merges after it ends, then gate 240.
 
 ## Reserved numbers
 

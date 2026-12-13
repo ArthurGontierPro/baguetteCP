@@ -1365,7 +1365,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 8 h 15)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 11 h 33)
 
 Ce qui est fait.
 
@@ -1835,6 +1835,18 @@ Ce qui reste.
   preuve, elle a 2,5 réponses de moins en moyenne par tirage, à l'intérieur du bruit entre tirages (3,5), et elle va
   un peu plus vite là où les deux finissent (0,954). Avec preuve, elle a 1,25 réponse de moins, pour un temps de
   0,992. Une série Challenge sur ce défaut est lancée sur fataepyc-04 dès que la vérification est verte (record D-0378).
+- Les explications plus riches que des clauses, mesurées avec une limite de 100 termes au lieu de 50 pour l'analyse PB
+  (record D-0377, fusionné le 2026-12-13 à 11 h 30, vérification en cours). Aucun réglage par défaut ne change. Le prix
+  d'abord, mesuré à nombre de nœuds fixé. Monter la limite à 100 coûte environ 6 % d'instructions par conflit sans
+  preuve et 4,5 % avec, concentrés sur quelques instances (qr72 coûte 7,9 fois plus de cycles par conflit), à cause du
+  comptage des contraintes apprises de 51 à 100 termes. Ensuite quatre tirages à 300 s, avec et sans preuve, sur les
+  212 instances des familles concernées (5 088 runs, 641 preuves vérifiées, aucune rejetée). La limite de 100 gagne
+  vraiment par la recherche sur quelques instances (seat-moving est résolue en 11 à 38 s là où le défaut s'arrête à
+  300 s), mais sans preuve son prix mange ce gain. Avec preuve elle fait jeu égal. Les contraintes plus riches de
+  all_different et de element n'apportent rien sous l'une ou l'autre limite, parce que la moitié des analyses
+  abandonnent encore à 100 termes. La contrainte que l'analyse construit dépasse la limite, et 28 % dépassent 200
+  termes. Un agent cherche maintenant ce qui l'allonge et comment la garder courte en affaiblissant les littéraux qui
+  ne sont pas faux, comme le fait RoundingSat, au lieu d'abandonner (record D-0379).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
