@@ -415,6 +415,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   agent-proofcost launched (D-0384, the 2026-12-03 plan's item 5: the 73 answers series D-0378 completes without
   proof and not with).
 - 2026-12-13 20:30 gate 244 green (main 802694e8, binary de13c81d unchanged); github pushed.
+- 2026-12-13 23:06 D-0384 merged (b08afb70): the proof arm's extra time is CPU, never the disk; twelve byte-identical speed-ups of the proof side, with proof cycles 0.867 on 20 instances, without 0.994; the 73 at 1 200 s gain 6 vs 3 and 2 vs 2 verified. Section 7 item 1 (all_different's per-value rows on small scopes, 1.2 to 9 times faster at equal nodes, 16 of 16 verified) changes the .opb rows. Gate 245 running.
 
 ## Reserved numbers
 

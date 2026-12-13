@@ -1461,7 +1461,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 20 h 02)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 23 h 07)
 
 Ce qui est fait.
 
@@ -2007,10 +2007,19 @@ Ce qui reste.
   termes (10 % sur qr72), parce que le défaut de cache se déplace vers l'annulation des comptes au lieu de disparaître.
   Elle n'est pas gardée. Pour l'instant, le coût des longues contraintes apprises ne se réduit pas sans réécrire l'état
   du compteur, donc je laisse cette piste.
-- L'écart entre les réponses avec et sans preuve (record D-0384, en cours). Dans la dernière série, 73 instances sont
-  complètes sans preuve mais pas avec. 71 s'arrêtent à la limite de temps et 2 sont refusées faute de mémoire. Là où
-  les deux finissent, le run avec preuve prend 2,3 fois le temps du run sans preuve. Un agent mesure où passe ce temps
-  sur ces instances, puis accélère l'écriture de la preuve sans changer un octet de la preuve.
+- L'écart entre les réponses avec et sans preuve (record D-0384, fusionné à 23 h 06, vérification en cours). Dans la
+  dernière série, 73 instances sont complètes sans preuve mais pas avec. 71 s'arrêtent à la limite de temps et 2 sont
+  refusées faute de mémoire. Le temps en plus vient du calcul et jamais du disque, puisque l'écriture elle-même prend 2
+  à 7 % du run. Le poste dominant change selon la famille. Ce sont tour à tour les explications que seule la preuve
+  lit, le ramasse-miettes, l'écriture des longues lignes et la recherche des doublons dans la trace. Douze
+  accélérations qui ne changent pas un octet de la preuve ramènent le temps avec preuve à 0,87 de l'ancien sur 20
+  instances, aucune n'étant plus lente, et le temps sans preuve à 0,99. Sur les 73 instances relancées à 1 200 s, le
+  nouveau binaire obtient 6 réponses vérifiées contre 3 dans un premier tirage, et 2 contre 2 dans un second plus
+  chargé. Ces réponses gagnées finissaient juste au-delà de la limite, donc leur compte bouge avec la charge de la
+  machine. La vérification limitée à une heure devient le second obstacle. Une piste plus forte change la preuve. Elle
+  consiste à écrire les contraintes de all_different par valeur plutôt que par paire sur les petites instances. À
+  nœuds égaux, la résolution va 1,2 à 9 fois plus vite et la preuve est 1,2 à 9 fois plus petite. Les 16 preuves sont
+  vérifiées et la vérification est plus rapide sur 7 instances de 8.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
