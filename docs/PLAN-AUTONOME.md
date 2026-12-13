@@ -405,6 +405,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   Docs and scripts only; the gate after series D-0378's merge covers it.
 - 2026-12-13 17:27 agent-longprop launched (D-0382, D-0377 section 7 item 1: long learned rows propagated at a price
   that does not grow with their length, then the cap of 100 again), fataepyc-06 and -07.
+- 2026-12-13 17:52 series D-0378 done; 18:03 merged (c7eb5373): 566 verified with proof, 665 complete without (D-0370
+  555 / 654), free scores 15 522 / 17 295. Gate 242 launched 18:03 (covers D-0381 too). fataepyc-04 free.
 
 ## Reserved numbers
 

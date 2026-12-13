@@ -1418,7 +1418,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 17 h 26)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 18 h 04)
 
 Ce qui est fait.
 
@@ -1938,6 +1938,17 @@ Ce qui reste.
   c'est que les contraintes apprises plus riches ne font pas mieux chercher à nombre de décisions égal sous le
   défaut actuel, qu'elles impliquent la clause ou non. Le coût de propager les longues contraintes apprises reste
   ce qui sépare une limite de 100 termes du défaut.
+- La série Challenge sur le défaut actuel (record D-0378, fusionnée le 2026-12-13 à 18 h 03, vérification en
+  cours). Elle a tourné avec les accélérations de cette nuit, et le cas clause de l'analyse PB y est fait par
+  l'algorithme de clauses optimisé. Elle donne 566 réponses vérifiées avec preuve et 665 complètes sans preuve, contre
+  555 et 654 dans la série précédente. Le score libre total passe de 15 309 à 15 522 avec preuve, et de 17 071 à 17 295
+  sans. Aucune preuve n'est rejetée. Le vérificateur a manqué de mémoire une seule fois, sur road-cons road_25, dont la
+  preuve fait 21,9 Go. Là où les deux séries finissent, le temps médian vaut 0,95 fois celui de la série précédente
+  avec preuve et 0,92 sans. Sur les optimisations que ni l'une ni l'autre ne finit, le meilleur objectif est meilleur
+  sur 227 instances et moins bon sur 158 avec preuve (228 contre 149 sans). La plupart des pertes de la série
+  précédente reviennent, dont pentominoes 07 dans les trois éditions. La plupart des pertes de celle-ci sont des gains
+  de la précédente, c'est-à-dire des instances au bord de la limite de temps qui basculent d'un run à l'autre. Sans
+  preuve, costas-array 17 et 18 sont perdues dans deux éditions.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
