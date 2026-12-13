@@ -10,8 +10,8 @@ search choices/groups 0 groups
 search limit.nodes 1501
 search limit.decisions 1500
 search limit.conflicts 66
-search limit.learned 0
-search limit.pb-learned 66
+search limit.learned 66
+search limit.pb-learned 0
 search limit.db 66
 search limit.maxdepth 26
 search limit.incumbent none
@@ -26,13 +26,13 @@ search conflicts/nodes 66 nodes
 search maxdepth/levels 26 levels
 work exhausted/bool 0 bool 1 if
 search skipped/nodes 0 nodes
-search learned/cls 0 cls
-work later/asks 122758 asks
+search learned/cls 66 cls
+work later/asks 123816 asks
 work cites/memos 0 memos
 search convertible/cls 0 cls
 search retention tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000) tiered(core<=2,mid<=6,first=2000,inc=300,mid_every=10000): 66 added, 0 evicted, 66 swept, 0 live, 0 duplicate, 66 cited, 0 pinned, 0 reductions, 0 detached, 0 locked
-search lbd M2-L4:
-search width M2-L12:
+search lbd 3:65,4:1
+search width 5:65,7:1
 search globals/units 0 units
 search glob-prune/prunes 0 prunes
 search glob-confl/confl 0 confl
@@ -45,13 +45,13 @@ search pb-prune/prunes 0 prunes
 search pb-confl/confl 0 confl
 search minimised/lits 0 lits
 search i-s4-cross/lines 0 lines
-search pb-tried/confl 66 confl
-search pb-learned/rows 66 rows
+search pb-tried/confl 0 confl
+search pb-learned/rows 0 rows
 search pb-fallback/confl 0 confl
-search pb-steps/pivots 788 pivots
+search pb-steps/pivots 0 pivots
 search pb-convert/rows 0 rows
 search pb-stronger/rows 0 rows
-search pb-nondeg/rows 66 rows
+search pb-nondeg/rows 0 rows
 search pb-lifted/rows 0 rows
 search pb-rungs/rungs 0 rungs
 search lvl-cmp/confl 0 confl

@@ -719,9 +719,10 @@ let usage () =
      BAGUETTE_PB_HYBRID";
   prerr_endline
     "                    the single PB analysis and its row's forms (D-0328 to D-0358):";
-  prerr_endline "                    off (row) by default, on (rowclause) under the free";
+  prerr_endline "                    off (row) by default, on (loop) under the free";
   prerr_endline
-    "                    search with the CDCL loop (D-0367). A value set wins.";
+    "                    search with the CDCL loop (D-0367, loop since D-0371; rowclause";
+  prerr_endline "                    before). A value set wins.";
   prerr_endline "  BAGUETTE_DEBUG=1  the invariant checks of docs/INVARIANTS.md (slow).";
   prerr_endline
     "  BAGUETTE_CONSISTENCY=1  the brute-force consistency oracle (M2-T10), with";

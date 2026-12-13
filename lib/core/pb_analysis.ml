@@ -2292,9 +2292,14 @@ type clause_form =
    without a jump learn that clause without a second walk; and a conflict whose row says
    more than a clause bumps that clause's variables in the activity heuristic, the set the
    loop with clauses bumps for the same conflict (lib/core/search.ml [cdcl]).
-   Under the free search with the CDCL loop an unset BAGUETTE_PB_CLAUSE is [rowclause]
-   ([free_search_default], D-0367). A reference so that bin/main.ml can set that default
-   after its flags are read. *)
+   Under the free search with the CDCL loop an unset BAGUETTE_PB_CLAUSE is [loop]
+   ([free_search_default]): D-0367 made it [rowclause], and D-0371's campaign found [loop]
+   at parity with [rowclause] on the 400 held-out instances in both modes (net -2.50 / -1.25
+   within a floor of 3.50, time where both finish 0.954 / 0.992) and made it the default by
+   D-0356's parity clause, because the single analysis's clause case is then the clause
+   loop's minimised clause, the user's direction. BAGUETTE_PB_CLAUSE=rowclause gives back
+   D-0367's default. A reference so that bin/main.ml can set that default after its flags
+   are read. *)
 let clause_form_env = Sys.getenv_opt "BAGUETTE_PB_CLAUSE"
 
 let clause_form =
@@ -2311,12 +2316,11 @@ let clause_form =
     | Some v -> bad_switch "BAGUETTE_PB_CLAUSE" v)
 
 (* D-0367: the free search's defaults of this module's two switches of `C'`, called once by
-   [Search.free_search_pb_defaults] before anything is compiled; an explicit setting wins. *)
+   [Search.free_search_pb_defaults] before anything is compiled; an explicit setting wins.
+   BAGUETTE_PB_CLAUSE's is [loop] since D-0371 ([rowclause] before). *)
 let free_search_default () =
   if max_terms_env = None then max_terms := 50;
-  match clause_form_env with
-  | None | Some "" -> clause_form := Form_rowclause
-  | Some _ -> ()
+  match clause_form_env with None | Some "" -> clause_form := Form_loop | Some _ -> ()
 
 let uip_taken = ref 0
 let rows_as_clauses = ref 0
