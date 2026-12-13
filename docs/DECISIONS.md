@@ -55121,3 +55121,119 @@ reason (no gain) on another measurement.
 6. **Context of these numbers**: the default `C'` on main `0aba952d`, release builds on the `baguette` switch (not
    flambda), fataepyc-06 with this session's own load, runs in the first fifth of a 300 s run. Under flambda's inlining
    some of the kept changes (the hoisted loads of change 5 in particular) may be worth less.
+
+## D-0376  [AUTONOME] M20-pernode-T4 continued: D-0375's four cross-session requests (the search's scan of every variable at every node, the proof side's lookup by name, the store's bound read, the run closure), byte-identical, on D-0375's sample
+
+**Status**: DONE (agent-defspeed, `wave218-defspeed2`, 2026-12-13). Four changes kept, all unconditional and
+byte-identical: the store keeps the set of unfixed variables, the next variable is chosen off that set without the
+candidate array (the activity order and the default fallback), the selection walks the set's words inline, and
+`Encoding.find` has a direct-mapped memo. On D-0375's 29-instance sample at its budgets, paired against main's binary:
+**cycles 0.939 without proof and 0.967 with proof**, instructions 0.916 and 0.931 (one round at the profile budgets; every pair has fewer instructions, from 0.390 to 0.999). The search's own share falls most where it was largest: opd 10_350_100 0.588 of the cycles without proof and 0.693 with, products-and-shelves ps-25-01 0.737 and 0.882, grid-colouring 10_10 0.810 and 0.964, flowshop-workers 8s_ex3 0.420 and 0.879. Three other changes were
+measured and dropped, and the store's flat bounds were measured as an experiment and left (section 3). Defaults
+unchanged.
+
+agent-defspeed, 2026-12-13, branch `wave218-defspeed2` from main `3613d406` (D-0375 merged as `8d3f27f0`). Main's
+binary is `n0`, the release build of `3613d406`, md5 `cdba4ac3`; this record's `g1`, the release build of `32714131`,
+md5 `2e37299c`. Measured on fataepyc-06 from 03:27 (gate 235 done) with at most 16 processes of this session, beside
+agent-relearn's campaign (68 solver runs and up to 7 checkers): load 80 to 95 throughout. Under that load the same
+binary paired with itself gave cycles 0.979 without proof and 0.997 with proof on the sample's geometric mean
+(/scratch/arthur/defspeed/r0, instructions 1.0000), so a round's cycles move by up to 2 %; every decision below rests on
+the instructions and on two rounds of cycles where the change is small.
+
+### 1. The four costs, as D-0375 left them
+
+D-0375 section 5 and its cross-session requests: `Search.unfixed` built the array of every unfixed variable by reading
+every domain record at every node once no annotation phase was live (30 % of opd 10_350_100's cycles, 18 % of
+products-and-shelves ps-25-01's, 8.3 % of grid-colouring 10_10's, 3.2 % in mean), and the activity order then scanned it
+(10 %, 5.5 % and 1.9 % more, the array a major-heap block of 25 000 words a node on opd, whose GC marking was another
+11 %); `Encoding.find` hashed a name at every term of a bits derivation (`Hashtbl.find_opt` 5.3 % in mean with proof);
+`Pb.next_free` read a bound through two dependent loads; `Propagator.pack`'s run closure applied the module's
+`propagate` through `caml_apply2` at every run.
+
+### 2. What is kept [AUTONOME]
+
+Each measured against the binary before it, paired (D-0375's tools/pairs.sh and compare.py, half the profile budgets,
+both modes), the geometric mean over the 29 of B / A; every pair had the same stdout, counters, exit code and .opb and
+proof md5.
+
+| change | commit | without proof, instructions / cycles | with proof, instructions / cycles | opd 10_350_100 without proof, instructions / cycles |
+|---|---|---|---|---|
+| 1. the store's unfixed set, `Search.unfixed` read off it | `3dd34dc1` | 0.9997 / 1.0086 | 0.9993 / 1.0002 | 1.030 / 0.965 |
+| 2. the next variable off the set, no candidate array | `bc1a9690` | **0.9377 / 0.9622** | **0.9731 / 0.9758** | 0.680 / 0.740 |
+| 3. `Encoding.find` behind a direct-mapped memo | `5a7207b3` | 0.9962 / 0.9845 and 0.9528 | **0.9684 / 0.9804 and 0.9773** | |
+| 4. the selection walks the set's words inline | `32714131` | **0.9758 / 0.9376 and 0.9839** | 0.9853 / 0.9822 and 0.9992 | 0.733 / 0.750 |
+
+1. **The unfixed set** (store.ml, store.mli). A bit per variable, 32 a word, and a count, written where the domains are:
+   `create`, `apply` when a change fixes a variable (a domain only shrinks, so nothing else there moves the bit),
+   `undo_to` when an entry that fixed one is popped; `remove_interior` moves no bound, so it cannot (BAGUETTE_DEBUG checks
+   it). `next_unfixed`, `unfixed_vars`, `unfixed_words` and `unfixed_word` read it in index order, and BAGUETTE_DEBUG checks
+   the whole set against the domains at every `unfixed_vars`. Alone it is neutral: the array is still built (now from the
+   set), so change 1 pays through change 2.
+2. **The choice without the array** (search.ml, activity.ml). The activity order gets a staged form that asks
+   `Activity.select_unfixed`, `select_all`'s comparisons (and `select_seeded`'s under a seed) over the unfixed variables in
+   index order; `sequence`'s staged form, once no phase is live and the fallback is the default `spec_order`, answers
+   `spec_order_unfixed`, `first_fail`'s scan with its stop at a size of 2 over the same order; `alternate` asks each run's
+   side's staged form. Each returns the decision the full form returns on `unfixed store`, which is what `dfs` and the
+   CDCL loop's `next_choice` did with a `None`; with nothing unfixed each returns `None`, the solution. The
+   annotation-restricted and diagnosed activity selections and any other fallback keep the array path.
+3. **The memo** (encoding.ml). 4 096 cells chosen by the name's length and last eight bytes (Store's `memo_slot` of
+   D-0245), a hit when the cell's variable's name is physically the name asked, each cell the `Some` the table returned,
+   written on a miss only; the one-entry memo stays in front. The table never rebinds a name, so a hit answers what the
+   table would. D-0369's 256-cell cache in front of `Justify.intern` took instructions but no cycles; this one takes 3.2 %
+   of the instructions with proof and about 2 % of the cycles in both rounds.
+4. **The inline walk** (activity.ml, store.ml). `select_unfixed` reads each word's bits from the lowest instead of calling
+   `next_unfixed` per variable, the same comparisons in the same order.
+
+test_core.ml (`test_d0376_unfixed_set`) drives a store of 70 variables (three words) through 6 000 random steps (bound
+moves, fixings, single and bulk removals, levels, backtracks of one level and to a random depth) and compares after each
+the set, the count and `next_unfixed` from every index with a scan of the domains, and `spec_order_unfixed` and
+`select_unfixed` (unseeded and seeded, through random bumps and rescales) with the array forms.
+
+### 3. What was measured and dropped
+
+| change | without proof, instructions / cycles | with proof, instructions / cycles | why dropped |
+|---|---|---|---|
+| an ORDER HEAP for the activity order (a max-heap on the score holding every unfixed variable, out at the top when fixed, back when the store's set shows it unfixed, the top score's subtree walked for the size and index tie) | 0.9754 / 0.9851 | 0.9852 / 1.0191 | opd 0.493 / 0.664 of the instructions and cycles, but products-and-shelves 1.49 / 1.29: there the variables tied at the top score are most of the heap and the fixed ones churn in and out at every node |
+| a phase's live test and the heap's off the set's bit (`Store.is_unfixed`) | 1.0008 / 1.0029 | 1.0004 / 0.9874 | neutral |
+| `pack`'s run as the partial application `P.propagate p` (no `caml_apply2`) | 0.9968 / 1.0228 and 1.0175 | 0.9987 / 0.9975 and 0.9923 | fewer instructions, more cycles without proof in both rounds |
+| THE FLAT BOUNDS (experiment): the store keeps every bound in an int array beside the records, written with them | store side alone 1.0011 / 0.9868 | 1.0003 / 0.9949 | no reader in this claim |
+| the same with `Pb.status_at`, `falsified_at` and `next_free` reading it (pb.ml outside the claim, built for the measurement only) | 1.0128 / 0.9933 | 1.0050 / 0.9783 | 1.3 % more instructions (the doubled index and its bound test); the cycles within this load's noise |
+
+The flat bounds stay unmerged: the store side costs a write per bound move and per undo for no reader in this claim, and
+with pb.ml reading them the instructions rise while the cycles do not clearly fall at this load. The patch is
+/scratch/arthur/defspeed/flatbounds_store.patch for whoever measures it again on a quiet node with `Array.unsafe_get`
+readers.
+
+### 4. The identity and the final measurement
+
+- The sample at the profile budgets, both modes, `n0` against `g1` (/scratch/arthur/defspeed/gF1): 58 of 58 pairs with the
+  same stdout, the same stderr counters (the clock fields removed), the same exit code and the same md5 of the .opb and of
+  the proof. Instructions 0.9160 without proof and 0.9308 with, every pair below 1 (0.390 flowshop-workers 8s_ex3 to
+  0.9987 lot-sizing pigment15d); cycles 0.9393 and 0.9671, from 0.420 to 1.27 (stack-cuttingstock d14 without proof, at
+  0.990 of the instructions: this load's noise, which the same-binary round puts at 2 % on the mean and more on a pair).
+- The diff lane on `g1`'s dev build (md5 `ed7932bd`), from the worktree: `--tier all` 393 of 393 (246 s), `--tier all
+  --debug` 377 of 377 (649 s, 16 runs at a time).
+- `(ulimit -v 4000000; dune runtest --root . --force -j 8)`: exit 0, 7 531 `ok` (main's 7 530 and test_core's new check),
+  0 FAIL, peak RSS 175 MB. With BAGUETTE_DEBUG=1 (the unfixed set's check at every `unfixed_vars` among the checks): exit
+  0, 7 523 `ok`, 0 FAIL, peak RSS 232 MB. test_compile.ml's M6-T13 check of the staged form, every phase exhausted,
+  expected [None] (the old contract, under which [dfs] built the array for the full order); it now expects the staged
+  form's decision and checks it equal to the full order's, which is the property its label states (`f70fd5ed`).
+- scripts/check_fmt.sh clean, scripts/check_test_widths.py: no wide declared domain.
+- Five proofs of `g1` checked by scripts/checker.sh's VeriPB 3.0.2 (opd 10_350_100 at 2 000 nodes, products-and-shelves
+  ps-25-01 and grid-colouring 10_10 at 3 000, tiny-cvrp medium 13 and flowshop-workers 8s_ex3 at 1 500,
+  /scratch/arthur/defspeed/vp2): 5 VERIFIED (`BOUNDS`). Every proof of the 58 pairs has `n0`'s md5.
+
+### 5. What is left
+
+1. **The activity order's scan** is still every unfixed variable at every node of an activity run, and the size of every
+   tie: on opd that is what remains of the search's share. The heap of section 3 answers it where the top score is
+   unique and loses where ties at the top are wide; a heap that keeps the size tie out of the walk (the tie broken by a
+   second key kept current by the store) or a rule for when to use it is the next step, with products-and-shelves as the
+   case to keep.
+2. **A phase's live test** still visits every phase variable at every node once the phases are exhausted (0.8 % of opd,
+   2 % of products-and-shelves); the bit test did not pay, a per-phase count of unfixed variables kept by the trail
+   would.
+3. **The run closure** and **the flat bounds** were measured at a load where a round's cycles move by 2 %; both are
+   worth a quiet-node measurement before anything is concluded from them.
+4. **Context**: the default `C'` on main `3613d406`, release builds on the `baguette` switch, fataepyc-06 at load 80 to
+   95, runs in the first fifth of a 300 s run, D-0375's sample and budgets.

@@ -216,6 +216,19 @@ type t = {
      first lookup, [[||]] until then, for the reason [by_name] is lazy. M20-pernode-T4:
      D-0245, generalising D-0236's one-entry memo. *)
   mutable named_memo : int array;
+  ufx : int array;
+  mutable n_ufx : int;
+  (* THE UNFIXED SET (D-0376): bit [i land 31] of [ufx.(i lsr 5)] is set iff variable [i]'s
+     domain is not fixed ([not (Domain.is_fixed domains.(i))]), and [n_ufx] counts the set
+     bits. Written where [domains] is: [create], [apply] (a change that fixes a variable
+     clears its bit; a domain only shrinks, so nothing else in [apply] can move it) and
+     [undo_to] (an entry whose [now] is fixed and whose [old] is not sets it again);
+     [remove_interior] moves no bound, so a variable it touches is unfixed before and after
+     (BAGUETTE_DEBUG checks it). [next_unfixed] and [unfixed_vars] read it, so the search's
+     next-variable choice walks the unfixed variables, 32 a word and in index order, instead
+     of reading every domain record at every node (30 % of a 25 000-variable opd run's
+     cycles, D-0375 section 5). BAGUETTE_DEBUG checks the set against the domains at every
+     [unfixed_vars] ([check_unfixed]). *)
   reasons : Explanation.Arena.t;
   lo_sup : int array;
   hi_sup : int array;
@@ -365,12 +378,22 @@ let create ~names ~domains =
   let names = Array.copy names in
   let by_name = lazy (build_name_index names) in
   let nv = Stdlib.max 1 (Array.length domains) in
+  let ufx = Array.make ((Array.length domains + 31) lsr 5) 0 and n_ufx = ref 0 in
+  Array.iteri
+    (fun i d ->
+      if not (Domain.is_fixed d) then (
+        ufx.(i lsr 5) <- ufx.(i lsr 5) lor (1 lsl (i land 31));
+        incr n_ufx))
+    domains;
+  let n_ufx = !n_ufx in
   {
     domains = Array.copy domains;
     initial = Array.copy domains;
     names;
     by_name;
     named_memo = [||];
+    ufx;
+    n_ufx;
     reasons = Explanation.Arena.create ();
     lo_sup = Array.make nv no_support;
     hi_sup = Array.make nv no_support;
@@ -393,6 +416,86 @@ let create ~names ~domains =
 
 let n_vars t = Array.length t.domains
 let get t v = t.domains.(Var.to_int v)
+
+(* The unfixed set's writers and readers (the record's [ufx]). *)
+let ufx_clear t i =
+  let w = i lsr 5 in
+  t.ufx.(w) <- t.ufx.(w) land lnot (1 lsl (i land 31));
+  t.n_ufx <- t.n_ufx - 1
+
+let ufx_set t i =
+  let w = i lsr 5 in
+  t.ufx.(w) <- t.ufx.(w) lor (1 lsl (i land 31));
+  t.n_ufx <- t.n_ufx + 1
+
+let n_unfixed t = t.n_ufx
+
+(* The set's words, for a reader that walks it inline ([Activity.select_unfixed]): word [w]
+   holds variables [32w .. 32w + 31], bit [b] for variable [32w + b]. *)
+let unfixed_words t = Array.length t.ufx
+let unfixed_word t w = t.ufx.(w)
+
+(* The smallest unfixed variable at index [i] or above, or [-1]: the rest of [i]'s word,
+   then the next non-zero word, then its lowest set bit. *)
+let next_unfixed t i =
+  let nw = Array.length t.ufx in
+  if i < 0 then invalid_arg "Store.next_unfixed: a negative index";
+  let w = ref (i lsr 5) in
+  if !w >= nw then -1
+  else
+    let bits = ref (t.ufx.(!w) lsr (i land 31)) and base = ref i in
+    if !bits = 0 then (
+      incr w;
+      while !w < nw && t.ufx.(!w) = 0 do
+        incr w
+      done;
+      if !w < nw then (
+        bits := t.ufx.(!w);
+        base := !w lsl 5));
+    if !bits = 0 then -1
+    else (
+      while !bits land 1 = 0 do
+        bits := !bits lsr 1;
+        incr base
+      done;
+      !base)
+
+exception Bad_unfixed of string
+
+(* Under BAGUETTE_DEBUG: the set is the domains' (every bit and the count). *)
+let check_unfixed t =
+  let k = ref 0 in
+  Array.iteri
+    (fun i d ->
+      let bit = t.ufx.(i lsr 5) land (1 lsl (i land 31)) <> 0 in
+      if bit then incr k;
+      if bit = Domain.is_fixed d then
+        raise
+          (Bad_unfixed
+             (Printf.sprintf "D-0376: variable %s is %s but its unfixed bit says %b"
+                t.names.(i)
+                (if Domain.is_fixed d then "fixed" else "unfixed")
+                bit)))
+    t.domains;
+  if !k <> t.n_ufx then
+    raise
+      (Bad_unfixed (Printf.sprintf "D-0376: %d unfixed bits but a count of %d" !k t.n_ufx))
+
+(* Every unfixed variable, in index order: the array [Search.unfixed] built by reading
+   every domain, read off the unfixed set. *)
+let unfixed_vars t =
+  if Debug.enabled then check_unfixed t;
+  let k = t.n_ufx in
+  if k = 0 then [||]
+  else
+    let out = Array.make k 0 in
+    let i = ref (next_unfixed t 0) in
+    for j = 0 to k - 1 do
+      out.(j) <- !i;
+      i := next_unfixed t (!i + 1)
+    done;
+    out
+
 let name t v = t.names.(Var.to_int v)
 let level t = t.n_levels
 
@@ -1145,6 +1248,7 @@ let apply t v (r : Domain.result) (j : Reason.justified) =
       if Domain.hi d < Domain.hi old then (
         t.hi_sup.(i) <- at;
         push_hist t.hi_hist t.hi_hn i at);
+      if Domain.is_fixed d && not (Domain.is_fixed old) then ufx_clear t i;
       t.domains.(i) <- d;
       Changed
 
@@ -1246,7 +1350,9 @@ let remove_interior t v (vs : int array) (reason : Reason.t)
           (fun w ->
             check_agreement t
               { Reason.reason; justification = justify w; concludes = None })
-          removed);
+          removed;
+        Debug.check "D-0376: a bulk removal leaves the variable unfixed" (fun () ->
+            not (Domain.is_fixed d)));
       let why = Explanation.Arena.add t.reasons (justify first) in
       let at = t.trail_len in
       push_hist t.all_hist t.all_hn i at;
@@ -1284,6 +1390,7 @@ let undo_to t target =
     let e = t.trail.(t.trail_len - 1) in
     let i = Var.to_int e.var in
     Domain.undo ~old:e.old ~now:e.now;
+    if Domain.is_fixed e.now && not (Domain.is_fixed e.old) then ufx_set t i;
     t.domains.(i) <- e.old;
     t.lo_sup.(i) <- e.sup_lo;
     t.hi_sup.(i) <- e.sup_hi;
@@ -1841,6 +1948,7 @@ module For_tests = struct
   let remover_scan = remover_scan
   let created_domain_by_history = created_domain_by_history
   let created_domain = created_domain
+  let check_unfixed = check_unfixed
   let is_level_start_by_marks = is_level_start_by_marks
   let check_invariants = check_invariants
 end

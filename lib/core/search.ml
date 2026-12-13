@@ -1181,31 +1181,16 @@ let stats_consistent s ~exhausted =
    [dfs] reports a solution exactly when the array is empty, so a strategy decides the
    *shape* of the tree and never which leaves it has. *)
 let unfixed store =
-  (* Two passes over the domains -- count, then fill -- instead of consing a list and
-     copying it, so a node allocates the one array it returns and nothing else. Same
-     array, same ascending store-index order (M6-T13, D-0087: the search's per-node cost
-     stops scaling with the store).
-
-     "Unfixed" is [not (Domain.is_fixed d)], two loads, where it was [Domain.size d > 1],
-     which counts the hole bits of a domain with holes. The two agree on every stored
+  (* The store's unfixed set read in index order ([Store.unfixed_vars], D-0376): the
+     array the two passes over every domain built here before (M6-T13, D-0087), the same
+     variables in the same ascending store-index order. "Unfixed" is
+     [not (Domain.is_fixed d)], which agrees with [Domain.size d > 1] on every stored
      domain: I-D2 keeps both bounds members and I-D1 keeps lo <= hi, so the size is 1
-     exactly when lo = hi. (D-0152, row S4 of D-0140's inventory.) *)
-  let n = Store.n_vars store in
-  let k = ref 0 in
-  for i = 0 to n - 1 do
-    if not (Domain.is_fixed (Store.get store (Var.of_int i))) then incr k
-  done;
-  if !k = 0 then [||]
-  else
-    let out = Array.make !k (Var.of_int 0) in
-    let j = ref 0 in
-    for i = 0 to n - 1 do
-      let v = Var.of_int i in
-      if not (Domain.is_fixed (Store.get store v)) then (
-        out.(!j) <- v;
-        incr j)
-    done;
-    out
+     exactly when lo = hi (D-0152, row S4 of D-0140's inventory). The scan read every
+     domain record at every node, 30 % of a 25 000-variable opd run's cycles (D-0375
+     section 5); the set costs a bit test at each trail write that fixes or unfixes a
+     variable. *)
+  Store.unfixed_vars store
 
 (* One decision. [d_split] is read as: the low branch is [x <= d_split], the high branch
    is [x >= d_split + 1], and the single order literal [x_ge_(d_split+1)] is the one thing
@@ -1364,6 +1349,26 @@ let largest store cands =
    [sequence] below falls back to for the variables an annotation did not mention. *)
 let spec_order store cands =
   let v = first_fail store cands in
+  Split { d_var = v; d_split = Domain.lo (Store.get store v); d_high_first = false }
+
+(* [spec_order store (unfixed store)] without the array (D-0376): [first_fail]'s scan,
+   the same strict [<] and the same stop at a size of 2, over the unfixed variables read
+   off the store in index order ([Store.next_unfixed]), which is the order of that array.
+   The store has at least one unfixed variable (the caller's contract). *)
+let spec_order_unfixed store =
+  let first = Store.next_unfixed store 0 in
+  if first < 0 then invalid_arg "Search.spec_order_unfixed: no unfixed variable";
+  let best = ref first in
+  let bsize = ref (Domain.size (Store.get store first)) in
+  let i = ref (Store.next_unfixed store (first + 1)) in
+  while !i >= 0 && !bsize > 2 do
+    let size = Domain.size (Store.get store !i) in
+    if size < !bsize then (
+      best := !i;
+      bsize := size);
+    i := Store.next_unfixed store (!i + 1)
+  done;
+  let v = !best in
   Split { d_var = v; d_split = Domain.lo (Store.get store v); d_high_first = false }
 
 (* --------------------------------------------- annotated search: phases (M7-T2)
@@ -1602,7 +1607,17 @@ let sequence ?(fallback = spec_order) (phases : phase list) : order =
           | 0 -> go rest
           | k -> Some (ph.p_val store (ph.p_var store (Array.sub buf 0 k))))
     in
-    go phases
+    match go phases with
+    | Some c -> Some c
+    | None ->
+        (* No phase is live. Under the default fallback the choice is [full]'s on
+           [unfixed store], which is [spec_order]'s on that array, answered off the
+           store's unfixed set without the array or [full]'s table of it (D-0376); with
+           nothing unfixed, [None], the solution [dfs] reports. Another fallback takes
+           [dfs]'s path as before. *)
+        if fallback == spec_order && Store.n_unfixed store > 0 then
+          Some (spec_order_unfixed store)
+        else None
   in
   Ephemeron.K1.Bucket.add staged_orders full staged;
   Ephemeron.K1.Bucket.add sequence_phases full phases;
@@ -1744,8 +1759,9 @@ let median_values (o : order) : order =
    annotation's value choice for that variable when some phase of the annotation names it
    (the first such phase, as [sequence] would consult them), and SPEC 3.4's [indomain_min]
    otherwise. A saved phase, when [--phase-saving] is on, is applied on top by [phased],
-   as for every other order. The activity order has no staged form: it ranks every unfixed
-   variable, which is [unfixed store]. *)
+   as for every other order. It ranks every unfixed variable, which is [unfixed store], and
+   since D-0376 its staged form reads them off the store's unfixed set instead of the
+   array. *)
 let annotated_value (annotation : order) : val_select =
   match Ephemeron.K1.Bucket.find sequence_phases annotation with
   | None -> indomain_min
@@ -1765,21 +1781,32 @@ let annotated_value (annotation : order) : val_select =
         | None -> indomain_min store v)
 
 let activity_order (a : Activity.t) ~(value : val_select) : order =
- fun store cands -> value store (Activity.select a store cands)
+  let full store cands = value store (Activity.select a store cands) in
+  (* Its staged form (D-0376): [full] on [unfixed store], the variable read off the store's
+     unfixed set ([Activity.select_unfixed]) without the array; [None] when nothing is
+     unfixed, the solution [dfs] reports. *)
+  Ephemeron.K1.Bucket.add staged_orders full (fun store ->
+      if Store.n_unfixed store = 0 then None
+      else Some (value store (Activity.select_unfixed a store)));
+  full
 
 (* Chuffed's `-f` (D-0137 section 4): the annotation on even runs, the activity order on
    odd ones, the run index being the restart policy's. The staged form follows the same
-   parity: the annotation's own on an even run, and on an odd run [None], which sends
-   [dfs] to [unfixed store] and then to the full form, i.e. to the activity order. *)
+   parity: the annotation's own on an even run and the activity order's on an odd one
+   (D-0376; [None] before, which sent [dfs] to [unfixed store] and the full form). *)
 let alternate ~(run : unit -> int) ~(annotation : order) ~(activity : order) : order =
   let full store cands =
     if run () land 1 = 0 then annotation store cands else activity store cands
   in
-  (match staged_of annotation with
-  | Some st ->
+  (* Each run asks its own side's staged form, and a side without one sends [dfs] to the
+     full form, as [None] always did (the activity order has one since D-0376). *)
+  (match (staged_of annotation, staged_of activity) with
+  | None, None -> ()
+  | sa, sv ->
       Ephemeron.K1.Bucket.add staged_orders full (fun store ->
-          if run () land 1 = 0 then st store else None)
-  | None -> ());
+          match if run () land 1 = 0 then sa else sv with
+          | Some st -> st store
+          | None -> None));
   full
 
 (* A branching order driven by [r], for the fuzzer (test/unit/test_random.ml). Every

@@ -1565,7 +1565,11 @@ let test_search_annotations () =
         let ok =
           match (expect, st store) with
           | `Phase, Some ch -> Search.as_split ch = full
-          | `Fallback, None -> true
+          (* D-0376: once every phase is exhausted the staged form answers the default
+             fallback itself, off the store's unfixed set ([Search.spec_order_unfixed]),
+             where it returned [None] and [dfs] built [unfixed store] for the full order;
+             it must give the full order's decision, which is checked here *)
+          | `Fallback, Some ch -> Search.as_split ch = full
           | _ -> false
         in
         check

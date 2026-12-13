@@ -72,6 +72,22 @@ val dummy_entry : entry
 val create : names:Baguette_proof.Name_tbl.key array -> domains:Domain.t array -> t
 val n_vars : t -> int
 val get : t -> int -> Domain.t
+
+val n_unfixed : t -> int
+(** The UNFIXED SET (D-0376): the variables whose domain is not fixed, kept by the store
+    from the trail's own writes. [n_unfixed] counts them, [next_unfixed t i] is the
+    smallest at index [i] or above ([-1] when there is none), and [unfixed_vars] is all of
+    them in index order, the array a scan of every domain for [not (Domain.is_fixed d)]
+    gives. *)
+
+val next_unfixed : t -> int -> int
+
+val unfixed_words : t -> int
+(** The set's words: word [w] holds variables [32w] to [32w + 31], bit [b] set iff
+    variable [32w + b] is unfixed. For a reader that walks the set inline. *)
+
+val unfixed_word : t -> int -> int
+val unfixed_vars : t -> int array
 val name : t -> int -> string
 val level : t -> int
 val lo_support : t -> int -> int
@@ -173,6 +189,7 @@ module For_tests : sig
   val remover_scan : t -> before:int -> var:Var.t -> int -> entry option
   val created_domain_by_history : t -> int -> Domain.t
   val created_domain : t -> int -> Domain.t
+  val check_unfixed : t -> unit
   val is_level_start_by_marks : t -> int -> bool
   val check_invariants : t -> bool
 end

@@ -2177,6 +2177,116 @@ let test_d0268_bulk_removal () =
       Store.deriving_ahead s (fun () ->
           Store.remove_interior s x [| 6 |] (Reason.of_facts Reason.none) ~justify))
 
+(* D-0376: the store's unfixed set against a scan of every domain, after every step of a
+   random walk over 70 variables (three words of the set) of width 6 at most, some created
+   fixed: bound moves, fixings, interior removals, single and bulk, new levels, backtracks
+   of one level and to a random depth. [unfixed_vars], [n_unfixed] and [next_unfixed] from
+   every index are compared, and the debug check is run. With them, the two choices read
+   off the set ([Search.spec_order_unfixed], [Activity.select_unfixed] unseeded and
+   seeded, with random bumps, many ties and rescales) against the array forms on
+   [unfixed_vars]. *)
+let test_d0376_unfixed_set () =
+  let module Search = Baguette_core.Search in
+  let module Activity = Baguette_core.Activity in
+  let rng = Random.State.make [| 0x0376; 1 |] in
+  let n = 70 in
+  let names = Array.init n (Printf.sprintf "u%d") in
+  let domains =
+    Array.init n (fun i ->
+        if i mod 11 = 3 then Domain.make 2 2
+        else Domain.make 0 (1 + Random.State.int rng 5))
+  in
+  let st = Store.create ~names ~domains in
+  let r = Reason.because ~concludes:None Reason.none (Explanation.model_row 1) in
+  let bulk_why = Explanation.model_row 1 in
+  let act = Activity.create n in
+  (* a second activity under a seed, so that the tie-break by [rank] is compared too *)
+  let saved_seed = !Activity.seed in
+  Activity.seed := Some 376;
+  let act_seeded = Activity.create n in
+  Activity.seed := saved_seed;
+  let ok = ref true and steps = ref 0 and choices = ref 0 and where = ref "" in
+  let scan () =
+    List.filter (fun i -> not (Domain.is_fixed (Store.get st i))) (List.init n Fun.id)
+  in
+  let compare_all () =
+    let want = scan () in
+    let got = Array.to_list (Store.unfixed_vars st) in
+    if got <> want || Store.n_unfixed st <> List.length want then (
+      ok := false;
+      where := Printf.sprintf "step %d: the set" !steps);
+    for i = 0 to n + 3 do
+      let expect =
+        match List.find_opt (fun j -> j >= i) want with Some j -> j | None -> -1
+      in
+      if Store.next_unfixed st i <> expect then (
+        ok := false;
+        where := Printf.sprintf "step %d: next_unfixed %d" !steps i)
+    done;
+    Store.For_tests.check_unfixed st;
+    if want <> [] then (
+      incr choices;
+      let cands = Store.unfixed_vars st in
+      if Search.spec_order_unfixed st <> Search.spec_order st cands then (
+        ok := false;
+        where := Printf.sprintf "step %d: spec_order" !steps);
+      if Activity.select_unfixed act st <> Activity.select act st cands then (
+        ok := false;
+        where := Printf.sprintf "step %d: select" !steps);
+      if Activity.select_unfixed act_seeded st <> Activity.select act_seeded st cands then (
+        ok := false;
+        where := Printf.sprintf "step %d: select under a seed" !steps))
+  in
+  for _ = 1 to 6000 do
+    incr steps;
+    let v = Random.State.int rng n in
+    let d = Store.get st v in
+    let lo = Domain.lo d and hi = Domain.hi d in
+    (match Random.State.int rng 10 with
+    | 0 -> Store.new_level st
+    | 1 -> if Store.level st > 0 then Store.backtrack st
+    | 2 ->
+        if Store.level st > 0 then
+          Store.For_tests.backtrack_to st (Random.State.int rng (Store.level st))
+    | 3 ->
+        if lo < hi then
+          ignore (Store.fix st v (lo + Random.State.int rng (hi - lo + 1)) r)
+    | 4 ->
+        if lo < hi then
+          ignore (Store.set_lo st v (lo + 1 + Random.State.int rng (hi - lo)) r)
+    | 5 ->
+        if lo < hi then
+          ignore (Store.set_hi st v (hi - 1 - Random.State.int rng (hi - lo)) r)
+    | 6 ->
+        if hi - lo >= 2 then
+          ignore (Store.remove st v (lo + 1 + Random.State.int rng (hi - lo - 1)) r)
+    | 7 ->
+        if hi - lo >= 3 then
+          ignore
+            (Store.remove_interior st v
+               [| lo + 1; hi - 1 |]
+               (Reason.of_facts Reason.none)
+               ~justify:(fun _ -> bulk_why))
+    | 8 ->
+        let a = if Random.State.bool rng then act else act_seeded in
+        if Random.State.int rng 20 = 0 then
+          (* past [rescale_at] now and then: a rescale divides every score *)
+          for _ = 1 to 400 do
+            Activity.decay a
+          done;
+        Activity.bump_index a (Random.State.int rng n)
+    | _ -> ());
+    compare_all ()
+  done;
+  if not !ok then Printf.printf "     first offender: %s\n" !where;
+  check
+    (Printf.sprintf
+       "D-0376: the unfixed set, next_unfixed and the two choices off it agree with the \
+        scan (%d steps, %d choices)"
+       !steps !choices)
+    (!ok && !choices > 1000
+    && Activity.n_rescales act + Activity.n_rescales act_seeded > 0)
+
 let () =
   match Array.to_list Sys.argv with
   | _ :: "--agreeing-push" :: _ -> disagreeing_push ~agree:true ()
@@ -2209,6 +2319,7 @@ let () =
       test_bound_history_long ();
       test_low_water ();
       test_level_start_count ();
+      test_d0376_unfixed_set ();
       if !failures > 0 then (
         Printf.printf "\n%d failure(s)\n" !failures;
         exit 1)

@@ -328,6 +328,52 @@ let select t store (cands : Var.t array) =
         else if Array.exists inside cands then incr d_live);
       chosen
 
+(* [select t store (Store.unfixed_vars store)], without the array (D-0376): the unfixed
+   variables read off the store's unfixed set in index order (its words, each from its
+   lowest bit), which is the order of that array, through the same comparisons as
+   [select_all] and
+   [select_seeded] (the strict [>] on the score, then the strict [<] on the size, and under
+   a seed the [rank]), so the same variable wins. The annotation-restricted and diagnosed
+   forms of [select] build the array and call it. The array cost an allocation of every
+   unfixed variable at every node (a major-heap block past 256 of them) and the scan that
+   filled it. The store has at least one unfixed variable (the caller's contract). *)
+let select_unfixed t store =
+  match t.scope with
+  | Some _ when not (t.vars = All_vars && not diag_on) ->
+      select t store (Store.unfixed_vars store)
+  | _ ->
+      (* The set walked word by word, each word's bits from the lowest: the variables in
+         index order, without a call per variable. [best = -1] until the first. *)
+      let best = ref (-1) and bs = ref 0.0 and bsize = ref 0 in
+      for w = 0 to Store.unfixed_words store - 1 do
+        let bits = ref (Store.unfixed_word store w) and v = ref (w lsl 5) in
+        while !bits <> 0 do
+          (if !bits land 1 = 1 then
+             let v = !v in
+             let s = score t v in
+             if !best < 0 || s > !bs then (
+               best := v;
+               bs := s;
+               bsize := Domain.size (Store.get store v))
+             else if s = !bs then
+               let size = Domain.size (Store.get store v) in
+               if
+                 size < !bsize
+                 || size = !bsize
+                    &&
+                    match t.rank with
+                    | None -> false
+                    | Some rank -> rank.(Var.to_int v) < rank.(Var.to_int !best)
+               then (
+                 best := v;
+                 bsize := size));
+          bits := !bits lsr 1;
+          incr v
+        done
+      done;
+      if !best < 0 then invalid_arg "Activity.select_unfixed: no unfixed variable";
+      !best
+
 (* The highest score among [cands], for the trail-reuse rule (D-0137 section 1.1);
    [neg_infinity] when there is none. *)
 let best_score t (cands : Var.t array) =
