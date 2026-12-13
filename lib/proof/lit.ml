@@ -212,13 +212,25 @@ let var_compare a b =
       if c <> 0 then c else Int.compare i j
   | _ -> Int.compare (kind_rank a) (kind_rank b)
 
-let var_equal a b = var_compare a b = 0
+(* [var_compare a b = 0] and [compare a b = 0], decided on the integers first (D-0384).
+   The two orders are 0 exactly when the kinds are one, the values one (and the signs, for
+   [equal]) and the identifiers equal strings, so testing the integers first and the
+   identifiers with [==] then [String.equal] gives the same answer for every pair, without
+   [String.compare]'s C call on two copies of one name or on two names a differing value
+   already tells apart. Trace's deduplication of a settle's facts asks this of every fact
+   against every fact kept: [Lit.compare] and [String.compare] were 33 % of a proved
+   black-hole node and 11 % of a network_50 one (D-0384 section 1). *)
+let var_equal a b =
+  match (a, b) with
+  | Ge (x, i), Ge (y, j) | Eq (x, i), Eq (y, j) | Bit (x, i), Bit (y, j) ->
+      i = j && (x == y || String.equal x y)
+  | _ -> false
 
 let compare a b =
   let c = var_compare a.v b.v in
   if c <> 0 then c else Bool.compare a.positive b.positive
 
-let equal a b = compare a b = 0
+let equal a b = a == b || (Bool.equal a.positive b.positive && var_equal a.v b.v)
 
 (* The FlatZinc identifier a literal is about, before sanitisation. *)
 let owner = function Ge (x, _) | Eq (x, _) | Bit (x, _) -> x
