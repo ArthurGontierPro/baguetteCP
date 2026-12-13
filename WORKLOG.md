@@ -1897,7 +1897,7 @@ Ce qui reste.
   les explications plus riches n'ont jamais payé. Un agent cherche maintenant pourquoi, et mesure des contraintes
   apprises qui contiennent au moins la clause (record D-0380).
 - Pourquoi la contrainte PB apprise n'implique pas la clause 1UIP (record D-0380, fusionné le 2026-12-13 à 14 h 05,
-  vérification en cours). Dans 86 % des cas, c'est la minimisation de la clause. La contrainte PB implique bien la
+  vérification verte à 14 h 37). Dans 86 % des cas, c'est la minimisation de la clause. La contrainte PB implique bien la
   clause telle qu'elle sort de l'analyse, mais la boucle de clauses enlève ensuite de la clause les littéraux que
   d'autres raisons rendent inutiles, et la contrainte PB ne profite pas de cette étape. Quatre variantes ont été
   mesurées à nombre de nœuds fixé (aucune preuve rejetée sur 760). La plus simple apprend la clause à la place
@@ -2181,6 +2181,12 @@ BAGUETTE_PB_SHORT off by default, BAGUETTE_DIAG counters, 24 new test_pb checks)
 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 547 ok, its two FAIL lines are `ok` lines naming a break); a
 new binary (md5 b38f5187, gate 239's a9686826), the 318 test models' artefacts byte-identical, both diff lanes equal to
 the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 241 (fresh clone `baguette-gate-20261213h`, main `7a4452e8`, the merge of `wave223-implies`, D-0380:
+BAGUETTE_PB_IMPLIES off by default, the `pb-vs-cause:` diagnostic under BAGUETTE_PB_VS_CLAUSE, test_pb checks): `make
+check` green (187 s, peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 565 ok, its two FAIL lines are
+`ok` lines naming a break); a new binary (md5 f641ebd6, the branch's dev build, gate 240's b38f5187), the 318 test
+models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
