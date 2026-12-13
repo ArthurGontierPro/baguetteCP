@@ -55996,3 +55996,31 @@ NODECAP 92, OTHERCPU 400; 984 on 06, MAXP 76, NODECAP 92, OTHERCPU 0; both throu
 md5-checked on arrival). At 07:32 06 was at load 3.5 and 07 at 0.01, with no other process of arthur's but the user's
 23-day-old session on 07. The lists and 04's launch log at the split are in
 `/cluster/arthur/baguette-results/caprows/camp/jobsA/`.
+
+**Amendment of 2026-12-13, 08:30 UTC, before any new run: stage A rerun on main `c3cf940f` [AUTONOME, the
+orchestrator's decision].** D-0371 changed the free search's default: BAGUETTE_PB_CLAUSE=loop (the clause loop's whole
+walk on every conflict, its minimised clause in place of a clause row, a capped row or a given-up analysis) became the
+default by D-0356's parity clause, merged as `c3cf940f` (the default commit `f0b8bbfb`). Stage A on `a59cfaad` measured
+`rowclause`, so its conclusions are stale under the new default (CLAUDE.md, "A number holds in the context it was
+measured in"). It was stopped on all three nodes by its pidfiles at 08:15 to 08:20 UTC, 4 285 of its 5 088 runs
+complete, and is kept as a side comparison only (`/cluster/arthur/baguette-results/caprows/stale-a59cfaad-rowclause/`,
+with a README; it decides nothing). Stage A runs again:
+
+- on base main `c3cf940f`, where the default is `C'` with BAGUETTE_PB_CLAUSE=loop; binary `main`, its release build
+  (`dune build --root . -j 8 --profile release --build-dir _build_release bin/main.exe` in a detached worktree of
+  `c3cf940f`), md5 `603d73e4` (`603d73e46751ed1d8ee2bab105863d19`),
+  `/cluster/arthur/baguette-results/caprows/camp/bin/main`;
+- with the same candidates, `T1` and `T1R`, the same switches on top of the new default;
+- under the rule of section 4, unchanged (the family rule, the gate, and stage B with D-0356 section 3's rule, the
+  parity clause and the two-candidate clause);
+- on fataepyc-07 (at most 88 runs at once, OTHERCPU 400) and fataepyc-06 (at most 76, OTHERCPU 0, 16 slots kept for
+  the gates), NODECAP 92, the 212 instances dealt to 07 and 06 in turn in md5 order (106 each, 2 544 runs each, every
+  run of an instance on one node), from the orchestrator's go after gate 238; fataepyc-04 goes to the Challenge
+  series. Job lists in `/cluster/arthur/baguette-results/caprows/camp/jobsA2/`.
+
+**The give-ups under `loop`**, measured as asked (13 instances: 4 of each family among phase 1's and qr72 def, at
+phase 1's budgets without proof, BAGUETTE_DIAG=1, this branch's build of `c3cf940f` with the diag counter, md5
+`ab5d7327`, fataepyc-07, 08:22 UTC, `/cluster/arthur/baguette-results/caprows/loopdiag/`): the share of analyses given
+up `too_long` is 0.716 under `K` (0.683 under `rowclause` on the same instances in phase 1), 0.403 under `T1` (0.356)
+and 0.430 under `T1R` (0.385). So `loop` changes the give-ups by a few points and leaves the cap's effect as phase 1
+measured it: raising the cap to 100 still halves them, and the rows still add none.
