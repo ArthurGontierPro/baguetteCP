@@ -1053,10 +1053,20 @@ let forced t w ~slack i =
    walk of its own. The predicate is the one above, split at the second non-false literal:
    "a non-false literal after the first one, on another variable" is "the second one is
    on another variable, or a non-false literal after the second one is". *)
-let rec next_free store t i =
-  if i >= t.n_terms then i
-  else if falsified_at store t i then next_free store t (i + 1)
-  else i
+let next_free store t i =
+  (* [falsified_at] written out over the row's arrays read once (D-0375): the same test
+     on the same terms in the same order, without reloading [t]'s fields at each term. *)
+  let n = t.n_terms and xv = t.xv and kv = t.kv and pv = t.pv in
+  let j = ref i in
+  while
+    !j < n
+    &&
+    let d = Store.get store (Array.unsafe_get xv !j) and k = Array.unsafe_get kv !j in
+    if Bytes.unsafe_get pv !j <> '\000' then d.Domain.hi < k else d.Domain.lo >= k
+  do
+    incr j
+  done;
+  !j
 
 let rec free_off store t xi i =
   let j = next_free store t i in

@@ -3034,6 +3034,54 @@ let test_d0342_keyed_same_as_watch () =
        !conflicts !declined !removed)
     (!conflicts > 100 && !declined > 100 && !removed > 20)
 
+(* D-0375: [Engine.sort_desc_uniq] (insertion up to 16 cells, the heap sort above) gives,
+   as a prefix, the list [List.sort_uniq] in descending order gives, on random slices of every length up to 400 over narrow and wide ranges (many
+   duplicates, few), already sorted ones, reversed ones and constant ones; the cells past
+   the slice are untouched. *)
+let test_d0375_sort_desc_uniq () =
+  let rng = Random.State.make [| 0x0375; 1 |] in
+  let ok = ref true in
+  let one (l : int list) =
+    let len = List.length l in
+    let a = Array.of_list (l @ [ -7; -7 ]) in
+    let m = Engine.sort_desc_uniq a len in
+    let want = List.sort_uniq (fun x y -> Int.compare y x) l in
+    if Array.to_list (Array.sub a 0 m) <> want || a.(len) <> -7 || a.(len + 1) <> -7 then
+      ok := false
+  in
+  for len = 0 to 400 do
+    List.iter
+      (fun range ->
+        let l = List.init len (fun _ -> Random.State.int rng range) in
+        one l;
+        one (List.sort compare l);
+        one (List.sort (fun x y -> compare y x) l))
+      [ 1; 3; 50; 1_000_000 ];
+    one (List.init len (fun i -> i));
+    one (List.init len (fun i -> len - i))
+  done;
+  check "D-0375: sort_desc_uniq is List.sort_uniq descending, at every length to 400" !ok
+
+(* D-0375: [Engine.Ring] pops in push order, across wraps and growths, as [Queue] does. *)
+let test_d0375_ring () =
+  let rng = Random.State.make [| 0x0375; 2 |] in
+  let r = Engine.Ring.create () and q = Queue.create () in
+  let ok = ref true in
+  for _ = 1 to 20_000 do
+    if Random.State.int rng 3 > 0 || Queue.is_empty q then (
+      let x = Random.State.int rng 1000 in
+      Engine.Ring.push x r;
+      Queue.push x q)
+    else if Engine.Ring.pop r <> Queue.pop q then ok := false;
+    if Engine.Ring.is_empty r <> Queue.is_empty q then ok := false
+  done;
+  let rest = ref [] in
+  Engine.Ring.iter (fun x -> rest := x :: !rest) r;
+  if List.rev !rest <> List.of_seq (Queue.to_seq q) then ok := false;
+  Engine.Ring.clear r;
+  (match Engine.Ring.pop r with _ -> ok := false | exception Queue.Empty -> ());
+  check "D-0375: Ring pops in push order, wraps and grows, and refuses an empty pop" !ok
+
 let () =
   test_fixpoint_tightens_and_settles ();
   test_conflict_carries_explanation ();
@@ -3086,6 +3134,8 @@ let () =
   test_d0246_same_fixpoint_linear ();
   test_d0287_two_order ();
   test_d0342_keyed_same_as_watch ();
+  test_d0375_sort_desc_uniq ();
+  test_d0375_ring ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

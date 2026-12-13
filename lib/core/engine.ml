@@ -92,6 +92,15 @@
    the check refuses exactly what it refused. The wake order, the woken set and every
    counter are unchanged, and with them the search and the artefacts.
 
+   And a run and an ask read no instance record, and a wake allocates nothing, by three
+   more rules (M20-pernode-T4, D-0375), each giving the same answer by the argument at its
+   definition: (e) the run closure and the advisor are read from dense per-slot arrays
+   kept physically equal to the record's fields ([run_fn], [adv_fn], written only by
+   [set_slot]; BAGUETTE_DEBUG checks them, [check_dense]), and the instance's id is its slot
+   while [ids_dense] holds; (f) [propagate]'s queues are a ring of ids ([Ring]), popped in
+   push order as [Stdlib.Queue] was; (g) the woken ids of one entry are sorted by insertion
+   when there are 16 or fewer ([sort_desc_uniq]), into the same order the heap sort gives.
+
    THE COST-CLASS QUEUE, behind BAGUETTE_PRIORITY=classes and OFF by default ([off], the
    FIFO above, is the default and is untouched byte for byte). D-0246 added it as an
    option and kept the FIFO as the default, because on the tuning set it lost share
@@ -337,6 +346,51 @@ let () =
 
 (* ------------------------------------------------------------------- engine *)
 
+(* THE RUN QUEUE (D-0375): a FIFO of instance ids in a ring buffer, for [propagate]'s
+   queues. It replaced [Stdlib.Queue], which allocated a cell per push (a wake, on the
+   default loop) for a queue whose members are distinct ids below the instance count (the
+   [in_queue] marks), so the ring never holds more than that; it grows by doubling all the
+   same. The order of [pop]s is the order of [push]es, as [Stdlib.Queue]'s, so the runs,
+   the search and the proof are the same. The capacity is a power of two, so a position is
+   [land]ed into range. [pop] of an empty ring raises [Queue.Empty], as [Queue.pop]; every
+   caller tests [is_empty] first. The wake walk's LIST stays: a buffer in its place was
+   withdrawn by D-0243 and measured neutral again with this ring (D-0375 section 3). *)
+module Ring = struct
+  type t = { mutable buf : int array; mutable head : int; mutable len : int }
+
+  let create () = { buf = Array.make 16 0; head = 0; len = 0 }
+  let is_empty q = q.len = 0
+
+  let clear q =
+    q.head <- 0;
+    q.len <- 0
+
+  let push x q =
+    let cap = Array.length q.buf in
+    if q.len = cap then (
+      let b = Array.make (2 * cap) 0 in
+      for k = 0 to q.len - 1 do
+        b.(k) <- q.buf.((q.head + k) land (cap - 1))
+      done;
+      q.buf <- b;
+      q.head <- 0);
+    Array.unsafe_set q.buf ((q.head + q.len) land (Array.length q.buf - 1)) x;
+    q.len <- q.len + 1
+
+  let pop q =
+    if q.len = 0 then raise Queue.Empty;
+    let x = Array.unsafe_get q.buf q.head in
+    q.head <- (q.head + 1) land (Array.length q.buf - 1);
+    q.len <- q.len - 1;
+    x
+
+  let iter f q =
+    let m = Array.length q.buf - 1 in
+    for k = 0 to q.len - 1 do
+      f (Array.unsafe_get q.buf ((q.head + k) land m))
+    done
+end
+
 (* The engine's state. Where each group of fields came from, for the history: [born] to
    [incremental] with the incremental seed (M6-T18, D-0098); [poll_left] with the stop
    poll (M6-T21, D-0136); [scopes], [wake_static], [dyn_ids] to [wp2], [births],
@@ -350,6 +404,26 @@ let () =
 type t = {
   mutable instances : Propagator.instance array;
       (** By id, [0 .. count - 1]; the slots past [count] are [vacant]. *)
+  mutable run_fn : (Store.t -> Propagator.result) array;
+  mutable adv_fn : (Store.t -> Var.t -> bool) array;
+  ids_dense : bool;
+      (** THE DENSE FIELDS (D-0375): [run_fn.(i) == instances.(i).run] and [adv_fn.(i) ==
+          instances.(i).inst_advise] for every [i] of [instances] (the vacant tail
+          included), written together by [set_slot] and grown together in [add]; nothing
+          else writes [instances] or these. And [ids_dense]: every instance's id is its
+          slot ([instances.(i).id = i] for [i < count]), true unless [create] was handed
+          ids out of their positions (a test may be); [add] checks the new id is
+          [count], [remove]'s tombstone keeps the id, so it holds for the engine's life.
+          [run_one] and [advises] read these instead of the instance record: the record is
+          one more dependent load, a cache miss on a learned database, for one field (the
+          walk's and the run's hottest loads by the profile of D-0375 section 1). The
+          values are the record's own, physically, so every run, answer and wake is the
+          same. BAGUETTE_DEBUG checks the equality at each run and ask ([check_dense]). *)
+  fifo : Ring.t;
+  mutable fifo_busy : bool;
+      (** [propagate]'s FIFO, kept from call to call so that its buffer is allocated once,
+          and whether a call holds it (a nested call, which nothing makes today, would
+          take a ring of its own) (D-0375, [Ring]). *)
   mutable count : int;
       (** The number of instances. Every id-indexed array of this record is at least
           this long and grows by DOUBLING in [add]. Each grew by one before M6-T22, so a
@@ -608,6 +682,28 @@ let room a id fill =
     let b = Array.make (max (id + 1) (2 * n)) fill in
     Array.blit a 0 b 0 n;
     b
+
+(* Slot [i] of [instances] and its dense fields, together (D-0375, the record's
+   [run_fn]). *)
+let set_slot t i (inst : Propagator.instance) =
+  t.instances.(i) <- inst;
+  t.run_fn.(i) <- inst.Propagator.run;
+  t.adv_fn.(i) <- inst.Propagator.inst_advise
+
+exception Bad_dense of string
+
+(* Under BAGUETTE_DEBUG: slot [i]'s dense fields are its record's. *)
+let check_dense t i =
+  let inst = t.instances.(i) in
+  if
+    t.run_fn.(i) != inst.Propagator.run
+    || t.adv_fn.(i) != inst.Propagator.inst_advise
+    || (t.ids_dense && i < t.count && inst.Propagator.id <> i)
+  then
+    raise
+      (Bad_dense
+         (Printf.sprintf "D-0375: slot %d (%s): a dense field is not its record's" i
+            inst.Propagator.inst_name))
 
 (* A trigger as the byte [trig_bits] holds, and that table grown to [n] ids,
    filled with [wake_on_any]'s byte as [room] fills [triggers]. *)
@@ -1466,6 +1562,19 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
   let t =
     {
       instances = Array.of_list instances;
+      run_fn =
+        Array.of_list
+          (List.map (fun (i : Propagator.instance) -> i.Propagator.run) instances);
+      adv_fn =
+        Array.of_list
+          (List.map (fun (i : Propagator.instance) -> i.Propagator.inst_advise) instances);
+      ids_dense =
+        List.for_all2
+          (fun (i : Propagator.instance) k -> i.Propagator.id = k)
+          instances
+          (List.init (List.length instances) Fun.id);
+      fifo = Ring.create ();
+      fifo_busy = false;
       count = List.length instances;
       triggers;
       trig_bits =
@@ -1546,7 +1655,7 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       if inst.Propagator.id >= 0 then
         Flags.set t.keyed inst.Propagator.id
           (Option.is_some inst.Propagator.inst_watch_keys);
-      t.instances.(i) <- indexed t inst)
+      set_slot t i (indexed t inst))
     t.instances;
   Array.iteri
     (fun x a ->
@@ -1687,7 +1796,7 @@ let remove t id =
           already; an instance leaves once (D-0226)"
          id t.count);
   Flags.set t.removed id true;
-  t.instances.(id) <- tombstone t.instances.(id);
+  set_slot t id (tombstone t.instances.(id));
   let o1 = t.wv1.(id) and o2 = t.wv2.(id) in
   if o1 >= 0 then dyn_remove t o1 t.wp1.(id);
   if o2 >= 0 && o2 <> o1 then dyn_remove t o2 t.wp2.(id);
@@ -1789,6 +1898,8 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
          inst.Propagator.inst_name inst.Propagator.id expected);
   let id = inst.Propagator.id in
   t.instances <- room t.instances id vacant;
+  t.run_fn <- room t.run_fn id vacant.Propagator.run;
+  t.adv_fn <- room t.adv_fn id vacant.Propagator.inst_advise;
   t.count <- id + 1;
   t.wv1 <- room t.wv1 id (-1);
   t.wv2 <- room t.wv2 id (-1);
@@ -1813,7 +1924,7 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.releasing <- Flags.room t.releasing id;
   t.removed <- Flags.room t.removed id;
   index_static t inst;
-  t.instances.(id) <- indexed t inst;
+  set_slot t id (indexed t inst);
   let scope = scope_of inst in
   t.triggers <- room t.triggers id wake_on_any;
   t.triggers.(id) <- trigger inst;
@@ -1923,8 +2034,11 @@ let check_advise (inst : Propagator.instance) (store : Store.t) v =
 let[@inline] advises t store id v =
   if id < 0 || id >= t.count then true
   else
-    let ask = t.instances.(id).Propagator.inst_advise in
-    (* D-0243: the default advisor is answered without the call. It is
+    let ask = Array.unsafe_get t.adv_fn id in
+    if Debug.enabled then check_dense t id;
+    (* [adv_fn.(id)] is [t.instances.(id)]'s advisor ([id] is below [count], and every
+       id-indexed array is at least [count] long), read without the record (D-0375).
+       D-0243: the default advisor is answered without the call. It is
        [fun _ _ -> true], so skipping it changes no answer and no counter. *)
     if ask == Propagator.advise_always || ask store v then true
     else (
@@ -2054,18 +2168,37 @@ let rec sift_min (a : int array) i n =
       a.(c) <- x;
       sift_min a c n)
 
+(* Below [insertion_max] cells the sort is an insertion sort instead (D-0375): on the
+   short slices most entries give (one or two learned clauses watching the variable) the
+   heap's build and its [len - 1] sifts cost more than the few moves of an insertion, and
+   their branches are not predicted. Both sort the same cells into the same descending
+   order, so the result, as the header says, is [List.sort_uniq]'s whichever runs. *)
+let insertion_max = 16
+
 let sort_desc_uniq (a : int array) len =
   if len <= 1 then len
   else (
-    for i = (len / 2) - 1 downto 0 do
-      sift_min a i len
-    done;
-    for n = len - 1 downto 1 do
-      let x = a.(0) in
-      a.(0) <- a.(n);
-      a.(n) <- x;
-      sift_min a 0 n
-    done;
+    if len > Array.length a then invalid_arg "Engine.sort_desc_uniq: len past the array";
+    if len <= insertion_max then
+      for i = 1 to len - 1 do
+        let x = Array.unsafe_get a i in
+        let j = ref (i - 1) in
+        while !j >= 0 && Array.unsafe_get a !j < x do
+          Array.unsafe_set a (!j + 1) (Array.unsafe_get a !j);
+          decr j
+        done;
+        Array.unsafe_set a (!j + 1) x
+      done
+    else (
+      for i = (len / 2) - 1 downto 0 do
+        sift_min a i len
+      done;
+      for n = len - 1 downto 1 do
+        let x = a.(0) in
+        a.(0) <- a.(n);
+        a.(n) <- x;
+        sift_min a 0 n
+      done);
     let m = ref 1 in
     for i = 1 to len - 1 do
       if a.(i) <> a.(!m - 1) then (
@@ -2309,9 +2442,10 @@ exception Mis_attributed of string
    learned database it is every learned clause naming the variable, and D-0138 measured
    that walk at 15 % of a QR48 solve. [t.scopes] is built from the same [inst_vars] at the
    same two places ([create], [add]), so the answer is the table's. *)
-let check_attribution (t : t) (inst : Propagator.instance) store ~since
+let check_attribution_of (t : t) id (inst : Propagator.instance) store ~since
     ~(conflict : Store.conflict option) =
-  let id = inst.Propagator.id in
+  (* [id] is [inst]'s id, handed over by [run_one] from [ids_dense] (D-0375): the record
+     [inst] is read for its name when a check raises, and only then. *)
   (* Membership in the instance's own sorted scope, through the [attr_ok] memo
      ([watches_memo]), which is the watcher table's answer by construction (both are
      built from [inst_vars], at [create] and at [add]). It used to be [List.mem id] over
@@ -2360,6 +2494,9 @@ let check_attribution (t : t) (inst : Propagator.instance) store ~since
                  resolution STARTS, so this                  id is the first constraint \
                  of the learned clause."
                 id inst.Propagator.inst_name c.Store.c_prop))
+
+let check_attribution t (inst : Propagator.instance) store ~since ~conflict =
+  check_attribution_of t inst.Propagator.id inst store ~since ~conflict
 
 (* ------------------------------------------------- I-P2, checked by re-running *)
 
@@ -2750,7 +2887,13 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
       done;
       t.heap_len <- n);
     let in_queue = t.in_queue in
-    let queue = Queue.create () in
+    let queue =
+      if t.fifo_busy then Ring.create ()
+      else (
+        t.fifo_busy <- true;
+        Ring.clear t.fifo;
+        t.fifo)
+    in
     (* Under [classes], one FIFO per cost class, and [queue] stays empty; under [off], no
        class queue and [queue] is the FIFO. *)
     let cq = t.class_queue in
@@ -2761,37 +2904,37 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     let prio = t.priority && not two in
     let deferred id = two && cq.(Char.code (Bytes.unsafe_get t.cls id)) = 1 in
     let queues =
-      if two then [| Queue.create () |]
-      else if prio then Array.init Propagator.n_cost_classes (fun _ -> Queue.create ())
+      if two then [| Ring.create () |]
+      else if prio then Array.init Propagator.n_cost_classes (fun _ -> Ring.create ())
       else [||]
     in
     let enqueue =
       if prio then (fun id ->
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
-          Queue.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
+          Ring.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
       else if two then (fun id ->
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
-          Queue.push id (if deferred id then queues.(0) else queue)))
+          Ring.push id (if deferred id then queues.(0) else queue)))
       else fun id ->
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
-          Queue.push id queue)
+          Ring.push id queue)
     in
     (* Every queued id unmarked, and under [classes] its seed mark too (a seed id waits in
        its class queue with [dirty] set, see [loops]). *)
     let clear_queues () =
-      Queue.iter (fun id -> in_queue.(id) <- false) queue;
-      Queue.clear queue;
+      Ring.iter (fun id -> in_queue.(id) <- false) queue;
+      Ring.clear queue;
       Array.iter
         (fun q ->
-          Queue.iter
+          Ring.iter
             (fun id ->
               in_queue.(id) <- false;
               dirty.(id) <- false)
             q;
-          Queue.clear q)
+          Ring.clear q)
         queues
     in
     (* Seed slots below [cursor] have been passed; a wake for one at or above it is a
@@ -2829,7 +2972,11 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
                 clear_queues ()))
     in
     let run_one id =
-      let inst = t.instances.(id) in
+      (* The run and the id off the dense fields, not the record (D-0375): the record is
+         read only by [check_attribution] when it raises. *)
+      let run = t.run_fn.(id)
+      and iid = if t.ids_dense then id else t.instances.(id).Propagator.id in
+      if Debug.enabled then check_dense t id;
       let before = Store.trail_length store in
       incr runs;
       t.ctr.c_runs <- t.ctr.c_runs + 1;
@@ -2839,18 +2986,20 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
          [check_attribution] then reads it back on both arms -- a propagator may push
          prunings and *then* conflict, so the conflict arm has new entries to check too,
          which is why the check is not simply folded into [watchers_of_new_entries]. *)
-      match Store.run_as store inst.Propagator.id inst.Propagator.run store with
+      match Store.run_as store iid run store with
       | Propagator.Conflict c ->
-          check_attribution t inst store ~since:before ~conflict:(Some c);
+          check_attribution_of t iid t.instances.(id) store ~since:before
+            ~conflict:(Some c);
           t.ctr.c_contra <- t.ctr.c_contra + 1;
           bump_by_id t id ~eff:false;
           conflict := Some c
       | Propagator.Fixpoint ->
-          check_attribution t inst store ~since:before ~conflict:None;
+          check_attribution_of t iid t.instances.(id) store ~since:before ~conflict:None;
           let pruned = Store.trail_length store > before in
           if pruned then t.ctr.c_effectful <- t.ctr.c_effectful + 1;
           bump_by_id t id ~eff:pruned;
-          if pruned && Debug.enabled && vetoes_self t id then check_claim inst store;
+          if pruned && Debug.enabled && vetoes_self t id then
+            check_claim t.instances.(id) store;
           (* A run that pushed nothing has no entry to walk, so the walk is not called (it
              would return [] after its setup); nine runs in ten on codes-cp's QR48 are
              such runs (M11-complexity-T14). [t.declined] is [[]] here either way: every
@@ -2892,7 +3041,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
         if k >= ncls then -1
         else
           let q = Array.unsafe_get queues k in
-          if Queue.is_empty q then next (k + 1) else Queue.pop q
+          if Ring.is_empty q then next (k + 1) else Ring.pop q
       in
       let go = ref true in
       while !go && Option.is_none !conflict do
@@ -2930,14 +3079,14 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           cursor := n);
         let go = ref true in
         while !go && Option.is_none !conflict do
-          if not (Queue.is_empty queue) then (
-            let id = Queue.pop queue in
+          if not (Ring.is_empty queue) then (
+            let id = Ring.pop queue in
             in_queue.(id) <- false;
             run_one id)
-          else if two && not (Queue.is_empty queues.(0)) then (
+          else if two && not (Ring.is_empty queues.(0)) then (
             (* [two]: the deferred queue runs one instance only when the FIFO is empty,
                and what that run wakes goes back to the FIFO first. *)
-            let id = Queue.pop queues.(0) in
+            let id = Ring.pop queues.(0) in
             in_queue.(id) <- false;
             if dirty.(id) then (
               dirty.(id) <- false;
@@ -2955,11 +3104,15 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           dirty.(t.heap.(i)) <- false
         done;
         t.heap_len <- 0;
-        clear_queues ()
+        clear_queues ();
+        if queue == t.fifo then t.fifo_busy <- false
     | exception e ->
         Array.fill dirty 0 n false;
         t.heap_len <- 0;
         Array.fill in_queue 0 n false;
+        if queue == t.fifo then (
+          Ring.clear queue;
+          t.fifo_busy <- false);
         raise e);
     (* Reset the low-water mark HERE, at the end of the call, and not only at its start:
        the next call must see the pops since this call RETURNED. Read only at the start,
