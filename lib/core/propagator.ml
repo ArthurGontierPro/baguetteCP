@@ -220,6 +220,12 @@ let unit_decline : (Store.t -> int -> int -> int -> int array -> Domain.t -> boo
    call popped ("COUNTING PROPAGATION", "THE UNDO"). A no-op unless BAGUETTE_PB_WAKE=count. *)
 let before_propagate : (Store.t -> unit) ref = ref (fun _ -> ())
 
+(* BAGUETTE_PB_LEN_DIAG=1 (D-0382): the engine hands each keyed slot it walks to [kvisit]
+   (the entries' table slots, [wc_slot], and their number) once per walk of the slot, for
+   lib/core/prop/pb.ml's diagnosis of the learned rows by length. Counters only. *)
+let len_diag = Sys.getenv_opt "BAGUETTE_PB_LEN_DIAG" = Some "1"
+let kvisit : (int array -> int -> unit) ref = ref (fun _ _ -> ())
+
 (* Set by an instance whose [wc_fail] moved its keys during the ask (D-0353: under
    BAGUETTE_PB_HYBRID a watched learned row replaces a failed watch, or turns to counting,
    inside the ask). The engine reads and clears it after each [wc_fail] and brings that

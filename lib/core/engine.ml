@@ -2329,6 +2329,7 @@ let watchers_of_new_entries ?self t store ~since =
       let dl = !wake_scratch in
       let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
       let slots = t.kd_slot.(sl) and keyss = t.kd_keys.(sl) in
+      if Propagator.len_diag then !Propagator.kvisit slots nk;
       for j = 0 to nk - 1 do
         let id = Array.unsafe_get ids j in
         let c = Array.unsafe_get cells j
