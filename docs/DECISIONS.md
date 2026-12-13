@@ -56399,7 +56399,8 @@ as the clause is by the analysis going on past its stop (`minimise`), and `mincl
 was built for at 0.97 to 1.01 times the price to the same search point, and none searches better at equal decisions
 (incumbent shares 0.45 to 0.52); every candidate fails (L3), because the default completes one run within the budget
 that none completes (perfect_square 57, its solution at 21 262 of 21 321 nodes), and `clause` and `minclause` also fail
-its share (section 8). **No campaign, no default change.** Proofs at the budget: section 7.
+its share (section 8). **No campaign, no default change.** Proofs at the budget: 760 of 760 VERIFIED, none
+rejected (section 7).
 
 ### 1. Why
 
@@ -56524,7 +56525,7 @@ stop criterion is skipped for a minimised row (it may assert lower than at the s
 each setting, every proof VERIFIED by veripb 3.0.2 `d5644ca4` (318 of 318 for `clause`, `both`, `minimise` and
 `minclause`), exit 0 everywhere. The paths run on these models: `both` learned the pair 67 times on 15 models and the
 clause alone 18 times on 7; `minimise` minimised 106 rows on 17 models (370 steps), none given up
-(bench/tuning/cdcl/implies_models.sh, `/scratch/arthur/implies/models/*.tsv`).
+(bench/tuning/cdcl/implies_models.sh, `/cluster/arthur/baguette-results/implies/models/*.tsv`).
 
 ### 4. The price and the search at fixed node budgets (the method)
 
@@ -56615,16 +56616,40 @@ satisfaction search, which D-0341 section 2b saw swing by factors of two to ten 
 
 ### 7. The proofs checked at the budget ((L4), and the switch's soundness on real instances)
 
-PENDING.
+Every run with proof of `clause`, `both`, `minimise` and `minclause` at the with-proof budget (190 instance-modes each,
+binary `v2`) was written to local /scratch and judged by veripb 3.0.2 `d5644ca4` to the conclusion the node limit leaves
+(BOUNDS for an optimisation, NONE otherwise), within 3 600 s, then deleted (`c3`, 760 runs, 2026-12-13 13:20 to 13:59
+UTC on fataepyc-06 and -07; implies_job.sh with CHECK=1; 451 GB of proofs in all, 6.2 GB at most for one): **760 of 760
+VERIFIED** (728 BOUNDS, 32 NO CONCLUSION), none rejected, none past the 3 600 s (bench/tuning/cdcl/implies_check.py).
+
+Four of them were judged on a second run. `c3` started depot-placement ulysses16_5's four runs on fataepyc-07 while
+`c2`'s runs of the same four names were still running there; both wrote to the same proof path, and `c2`'s runs deleted
+it at their end, so `c3`'s found no proof to judge (the checker's "Failed to open file", not a judgement). They were run
+again with their own proof directory (`c3r`, implies_job2.sh, IMPLIES_PD) and VERIFIED; the four are the same run (2.35
+GB each, the analysis gives up on nearly every conflict of that instance, D-0379 section 6). `c2`'s proof sizes of those
+four runs are not to be trusted; nothing else of `c2` reads the proof file.
+
+The runs exercise the switches: the instance-modes whose diag run at the same budget replaced a row (`clause`), paired
+one (`both`) or minimised one (`minimise`, `minclause`) are 104, 102, 104 and 104 of 190. Before them, every model of
+test/models/ under each setting, with proof and BAGUETTE_DEBUG=1, was VERIFIED (section 3), and so were
+2011_cyclic-rcpsp_medium_3 under `minclause` and `both` at 1 500 nodes on the debug build (BAGUETTE_DEBUG=1, the phase
+minimising 26 rows, `both` pairing 9).
+
+**Checks of the branch** (commit `b847461e` and its successors, which change no source; fataepyc-06, 2026-12-13):
+scripts/check_fmt.sh clean, check_test_widths.py clean; `dune runtest --root . --force -j 8` under `ulimit -v 4000000`
+exit 0, 7 573 `ok` (D-0379's 7 555 and this record's 18 in test_pb), peak RSS 173 664 KB; the same with BAGUETTE_DEBUG=1
+exit 0, 7 565 `ok`, peak RSS 233 528 KB; scripts/diff_lane.sh `--tier all -j 8` 393 of 393 equal to the reference on
+the dev build `f641ebd6`, `--debug` 377 of 377 on `f641ebd6` (and before on `8a5e76d6`, the same source but a
+comment). With the switch off the solver is main's byte for byte.
 
 ### 8. The launch rule applied: no candidate goes to a campaign
 
 | candidate | (L1) does what it was built for (without / with proof) | (L2) cycles a node | (L3) incumbent share; complete against the default | (L4) | verdict |
 |---|---|---|---|---|---|
-| `clause` | 68 844 / 38 702 rows replaced | 0.969 / 0.990 | 0.477 / 0.463 (fail); 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) |
-| `both` | 62 857 / 36 586 rows replaced or paired | 1.008 / 1.012 | 0.515 / 0.507; 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) without proof |
-| `minimise` | 0.876 / 0.875 of the conflicts imply the clause | 0.999 / 1.010 | 0.500 / 0.511; 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) without proof |
-| `minclause` | 12 871 / 7 887 rows replaced after the phase | 0.992 / 1.003 | 0.454 / 0.467 (fail); 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) |
+| `clause` | 68 844 / 38 702 rows replaced | 0.969 / 0.990 | 0.477 / 0.463 (fail); 0 against 1 (fails) / 0 against 0 | 190 of 190 VERIFIED | fails (L3) |
+| `both` | 62 857 / 36 586 rows replaced or paired | 1.008 / 1.012 | 0.515 / 0.507; 0 against 1 (fails) / 0 against 0 | 190 of 190 VERIFIED | fails (L3) without proof |
+| `minimise` | 0.876 / 0.875 of the conflicts imply the clause | 0.999 / 1.010 | 0.500 / 0.511; 0 against 1 (fails) / 0 against 0 | 190 of 190 VERIFIED | fails (L3) without proof |
+| `minclause` | 12 871 / 7 887 rows replaced after the phase | 0.992 / 1.003 | 0.454 / 0.467 (fail); 0 against 1 (fails) / 0 against 0 | 190 of 190 VERIFIED | fails (L3) |
 
 **By the rule of section 5 no candidate goes to a seeded campaign, and no default changes.** Every candidate passes (L1)
 and (L2). Every one fails (L3) without proof by its second half: the default completes one run within the budget that
