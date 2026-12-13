@@ -57400,8 +57400,15 @@ reference (exit 0) and `--debug` 377 of 377 (exit 0); scripts/scaling_lane.sh -j
 
 ## D-0384  [AUTONOME] M20-pernode-T5 continued: where the proof arm spends its extra time on the 73 Challenge answers series D-0378 lost with the proof, profiled at equal node budgets, and twelve byte-identical speed-ups of the proof side
 
-**Status**: DONE (agent-proofcost, branch `wave227-proofcost` from main `72f80c0a`, 2026-12-13 20:02 to @END@ UTC).
-Defaults unchanged, every change byte-identical. @HEADLINE@
+**Status**: DONE (agent-proofcost, branch `wave227-proofcost` from main `72f80c0a`, 2026-12-13 20:02 to 23:10 UTC).
+Defaults unchanged, every change byte-identical. Profiled at equal node budgets, the proof arm's extra time on the 73 is
+CPU (the explanations only the proof reads, the runtime, the writing, Trace's fact deduplication), and the two heap
+refusals are memory per live line. Twelve byte-identical changes: with proof 0.867 of main's cycles on 20 instances
+(0.56 to 1.00, none slower), without 0.994 (instructions 0.992); a quadratic walk inside a trace removed
+(flowshop-workers 5stat_ex3, lost at 1 200 s, now complete in 213 s). On the 73 at 1 200 s, in two paired draws main
+completes 4 and 2 and the new binaries 8 and 3 (VERIFIED 3 and 2 against 6 and 2); a draw at half the load completes 15,
+of which 7 are checked within the hour. Proposed with numbers and not built: all_different's per-value rows on small
+scopes, 1.2 to 9 times faster at equal nodes with proofs that check faster on 7 of 8.
 
 agent-proofcost. Main's binary `p0` is the flambda build (switch baguette-flambda, `make release-flambda`'s recipe, as
 the series) of `72f80c0a`, md5 `56812df9`. The final binary `p10`, md5 `5d8a0513`, is the same build of `0fb5087d`, the
@@ -57549,7 +57556,9 @@ Row 12 is the one change that is not a constant factor. A trace materialises its
 `Linear` entry's snapshot asked every term's support as of its own position by walking back from the CURRENT support,
 O(moves since) per term: quadratic on a deep branch whose bounds move often. On 2021_flowshop-workers 5stat_ex3 one
 conflict's trace at node 14 139 ran past 1 000 s, three quarters of it in that walk (frame-pointer profile of a 150 s
-run); with row 12 the instance ends OPT in 213 s with its proof (257 989 nodes, 8.3 GB, 84 M lines), @FLOWVERDICT@.
+run); with row 12 the instance ends OPT in 213 s with its proof (257 989 nodes, the stdout of the run without proof, a
+proof of 8.3 GB and 84 M lines), but VeriPB 3.0.2 does not finish checking that proof within the hour (3 600 s on
+fataepyc-07 under 80 other runs): an answer complete with the proof, not yet a verified one.
 
 Steps measured on the way (paired runs of the two binaries at the same time, fataepyc-04, user time): `p1` (rows 1, 2,
 4, 8) against `p0`: black-hole_9 0.605, ATSP 0.865, road-cons_16 0.877, network_50 0.934, elitserien handball2 0.943
@@ -57616,7 +57625,51 @@ and the instruction ratios are the stable figure.
 
 ### 6. The 73 at 1 200 s, with the series' settings
 
-@RERUN@
+Three draws of the 73 with D-0378's settings and `rerun.sh`/`rerun1.sh` (each run under MemoryMax=32G and 16 GiB, 1 200
+s; a complete answer checked by VeriPB 3.0.2 at 3 600 s under MemoryMax=64G, verdict by compare.py), halves on
+fataepyc-04 and -07 (`lost73_h04.txt`, `lost73_h07.txt`). The two PAIRED draws run main's binary and the new one on one
+instance at the same time on one node: `rr`, `p0` against `p5` (rows 1 to 11; 20:57 and 21:07 UTC, 74 and 88 runs on the
+nodes), and `rf`, `p0` against the final `p10` (21:58 UTC, 74 and 72 runs, with some 15 checks of the other draws and the
+md5 of 100 GB proofs beside, so the most loaded). `rn` is `p9` (rows 1 to 12) alone, 37 and 36 runs a node (21:25 and
+21:27 UTC), so it ran with half the neighbours of the others.
+
+| draw | binary | complete | VERIFIED | check at its 3 600 s limit |
+|---|---|---|---|---|
+| rr | `p0` main | 4 | 3 | 1 |
+| rr | `p5` | 8 | 6 | 2 |
+| rf | `p0` main | 2 | 2 | 0 |
+| rf | `p10` final | 3 | 2 | 1 |
+| rn | `p9`, half the load | 15 | 7 | 8 |
+
+D-0378's proof arm completed none of these 73 by definition, under 92 runs a node and the I/O of the whole series; main's
+binary completes 2 to 4 of them here, which is the load. In each paired draw the new binary completes more (+4 and +1)
+and verifies at least as many (+3 and 0). The answers gained are the instances whose run without the change ends between
+1 000 and 1 200 s, so one draw moves them both ways, and with half the neighbours (`rn`) the new binary completes 15. The
+second wall is the checker: 8 of `rn`'s 15 complete answers are not checked within the hour (prize-collecting 30-5-6-2
+and -8, two groupsplitter, elitserien handball1, tower 070, ma-path-finding g24, flowshop-workers), as D-0378 counted 23
+such answers over the whole Challenge.
+
+| instance | rf:old | rf:new | rr:old | rr:new | rn:new9 |
+|---|---|---|---|---|---|
+| 2012_parity-learning_44_22_5.2 | OPT 1068 s, VERIFIED 609 s | OPT 1154 s, VERIFIED 604 s | OPT 1032 s, VERIFIED 648 s | OPT 1087 s, VERIFIED 662 s | OPT 924 s, VERIFIED 627 s |
+| 2012_still-life-wastage_12 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1096 s, VERIFIED 1206 s |
+| 2012_still-life-wastage_13 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1104 s, VERIFIED 1439 s |
+| 2014_stochastic-fjsp_fjsp-a1-s3_fjsp-t20-j4-m3-a1_det | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1122 s, VERIFIED 950 s | OPT 1119 s, VERIFIED 932 s |
+| 2016_prize-collecting_30-5-6-2 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1004 s, TIMEOUT-CHECK 3600 s |
+| 2016_prize-collecting_30-5-6-8 | TIMEOUT | TIMEOUT | OPT 1131 s, TIMEOUT-CHECK 3600 s | OPT 1126 s, TIMEOUT-CHECK 3600 s | OPT 886 s, TIMEOUT-CHECK 3600 s |
+| 2017_groupsplitter_u12g1pref0 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1155 s, TIMEOUT-CHECK 3600 s |
+| 2017_groupsplitter_u12g1pref1 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1092 s, TIMEOUT-CHECK 3600 s |
+| 2018_concert-hall-cap_concert-cap.mznc2018.02 | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1145 s, VERIFIED 1752 s | TIMEOUT |
+| 2018_elitserien_handball1 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1164 s, TIMEOUT-CHECK 3601 s |
+| 2020_cable_tree_wiring_A031 | TIMEOUT | TIMEOUT | OPT 1174 s, VERIFIED 1487 s | OPT 1114 s, VERIFIED 1595 s | OPT 917 s, VERIFIED 1564 s |
+| 2020_pillars-and-planks_p-d7 | TIMEOUT | TIMEOUT | OPT 1170 s, VERIFIED 572 s | OPT 1111 s, VERIFIED 616 s | OPT 904 s, VERIFIED 577 s |
+| 2020_tower_challenge_tower_070_070_15_070-06 | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1199 s, TIMEOUT-CHECK 3600 s | OPT 1017 s, TIMEOUT-CHECK 3600 s |
+| 2021_flowshop-workers_5stat_ex3 | TIMEOUT | OPT 364 s, TIMEOUT-CHECK 3600 s | TIMEOUT | TIMEOUT | OPT 220 s, TIMEOUT-CHECK 3601 s |
+| 2022_ma-path-finding_ins_g24_p20_a10 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1166 s, TIMEOUT-CHECK 3600 s |
+| 2025_mondoku_14-14-8 | OPT 1168 s, VERIFIED 1469 s | OPT 1140 s, VERIFIED 1492 s | TIMEOUT | OPT 1158 s, VERIFIED 1674 s | OPT 938 s, VERIFIED 1805 s |
+
+flowshop-workers 5stat_ex3, lost by a quadratic trace (row 12), completes in 220 s in `rn` and in 364 s in `rf`, both
+times with a proof the checker does not finish within the hour (8.3 GB, 84 M lines).
 
 ### 7. What is left, and what is not for this record
 
