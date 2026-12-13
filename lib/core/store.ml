@@ -430,6 +430,11 @@ let ufx_set t i =
 
 let n_unfixed t = t.n_ufx
 
+(* The set's words, for a reader that walks it inline ([Activity.select_unfixed]): word [w]
+   holds variables [32w .. 32w + 31], bit [b] for variable [32w + b]. *)
+let unfixed_words t = Array.length t.ufx
+let unfixed_word t w = t.ufx.(w)
+
 (* The smallest unfixed variable at index [i] or above, or [-1]: the rest of [i]'s word,
    then the next non-zero word, then its lowest set bit. *)
 let next_unfixed t i =

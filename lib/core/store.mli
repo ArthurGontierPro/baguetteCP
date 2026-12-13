@@ -81,6 +81,12 @@ val n_unfixed : t -> int
     gives. *)
 
 val next_unfixed : t -> int -> int
+
+val unfixed_words : t -> int
+(** The set's words: word [w] holds variables [32w] to [32w + 31], bit [b] set iff
+    variable [32w + b] is unfixed. For a reader that walks the set inline. *)
+
+val unfixed_word : t -> int -> int
 val unfixed_vars : t -> int array
 val name : t -> int -> string
 val level : t -> int
