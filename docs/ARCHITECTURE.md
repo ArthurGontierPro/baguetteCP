@@ -89,8 +89,10 @@ lib/core/       Baguette_core
                             with a budget of 2 000 terms an analysis (off by default,
                             M19-config-T21, D-0315). Under the free search's CDCL loop it
                             is the single analysis (BAGUETTE_PB_ONLY), gives up on a row of
-                            more than 50 terms (BAGUETTE_PB_MAX_TERMS) and keeps a row that
-                            is a clause as one (BAGUETTE_PB_CLAUSE=rowclause), D-0367
+                            more than 50 terms (BAGUETTE_PB_MAX_TERMS), D-0367, and in place
+                            of a row that is a clause learns the clause loop's minimised
+                            1UIP clause, bumping its variables (BAGUETTE_PB_CLAUSE=loop,
+                            D-0371; `rowclause` before)
   ladder.ml                 the order-encoding ladder chain AS A ROW, so a PB reason
                             can propagate: lifts a Linear reason onto the ladder rungs
                             that actually carry its strength (M2-L11, D-0028/D-0010)
