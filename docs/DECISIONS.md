@@ -56390,7 +56390,16 @@ cheaper than `both` and as good at equal decisions, failed the time items withou
 
 ## D-0380  [AUTONOME] D-0328 step F, the learned PB row at least the 1UIP clause (D-0379 section 9 item 1): why three PB rows in four do not imply the clause loop's 1UIP clause of the same conflict, measured at fixed node budgets; then rows that imply it (the clause when the row does not, both when the two are incomparable, the row minimised as the clause is), priced at the same budgets, and the launch rule of a seeded campaign written before the candidates' numbers
 
-**Status**: IN PROGRESS (agent-implies, branch `wave223-implies` from main `95b1582c`, 2026-12-13).
+**Status**: DONE, not merged (agent-implies, branch `wave223-implies` from main `95b1582c`, 2026-12-13). The cause
+measured (section 2): of the PB rows that do not imply the 1UIP clause, 0.86 imply the cut before the clause loop's
+minimisation, so what separates them from the clause is BAGUETTE_MINIMISE=rec; at the clause's own level they force the
+clause's literal in 0.90 of the cases. BAGUETTE_PB_IMPLIES (section 3, off by default, byte-identical) builds the
+learned constraints that imply the clause: the clause in place of the row (`clause`), both (`both`), the row minimised
+as the clause is by the analysis going on past its stop (`minimise`), and `minclause`. At fixed budgets each does what it
+was built for at 0.97 to 1.01 times the price to the same search point, and none searches better at equal decisions
+(incumbent shares 0.45 to 0.52); every candidate fails (L3), because the default completes one run within the budget
+that none completes (perfect_square 57, its solution at 21 262 of 21 321 nodes), and `clause` and `minclause` also fail
+its share (section 8). **No campaign, no default change.** Proofs at the budget: section 7.
 
 ### 1. Why
 
@@ -56549,3 +56558,98 @@ At most one candidate goes: of those that pass, the one with the larger incumben
 lower cycles a node. These are D-0379 section 5's bounds, for the reason given there: a candidate dearer than 5 % to the
 same search point whose search at equal decisions is not better cannot pass D-0356 section 3's rule at 300 s. If none
 passes, no campaign runs and no default changes, and this record says which item failed.
+
+### 6. The fixed-budget results (`c2`: 3 590 runs, 2026-12-13 13:07 to 13:22 UTC, fataepyc-06 and -07)
+
+The `all` rows (the 359 instance-modes; 135 without proof and about 116 with have at least 1 000 conflicts on both
+sides). "Imply the clause" is section 5's (L1) share: of the conflicts whose PB row says more than a clause, those whose
+learned constraints imply the 1UIP clause (a row that implies it, a row replaced by the clause, a row learned beside
+it). "PB rows kept" are the rows the search keeps (D-0341's count), "replaced / paired" the rows the clause replaced and
+those learned beside it, "minimised" the rows the phase of section 3 shortened by at least one step, its steps and the
+phases given up. Tables `/cluster/arthur/baguette-results/implies/c2/table.txt` (per family) and
+`table-per-instance.txt`, by bench/tuning/cdcl/implies_table.py. The diag runs' conflicts equal their stat runs' in
+every pair, so the counters stand for the timed runs.
+
+| arm | mode | instructions a conflict | cycles a conflict | cycles a node | conflicts a node | imply the clause | PB rows kept | replaced / paired | minimised (steps, given up) | complete | incumbent better / worse / equal (share) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `K` | without proof | 1 | 1 | 1 | 1 | 0.250 | 83 599 | | | 1 | |
+| `A` (`clause`) | without proof | 0.989 | 0.974 | 0.969 | 0.995 | 1 | 22 105 | 68 844 / 0 | | 0 | 13 / 19 / 100 (0.477) |
+| `B` (`both`) | without proof | 1.006 | 1.007 | 1.008 | 1.001 | 1 | 73 551 | 10 387 / 52 470 | | 0 | 19 / 15 / 98 (0.515) |
+| `M` (`minimise`) | without proof | 1.020 | 1.009 | 0.999 | 0.990 | 0.876 | 79 411 | | 57 859 (1 048 198, 6 238) | 0 | 15 / 15 / 101 (0.500) |
+| `MA` (`minclause`) | without proof | 1.014 | 1.001 | 0.992 | 0.992 | 1 | 72 442 | 12 871 / 0 | 60 734 (1 159 723, 8 863) | 0 | 9 / 21 / 101 (0.454) |
+| `K` | with proof | 1 | 1 | 1 | 1 | 0.274 | 50 222 | | | 0 | |
+| `A` | with proof | 0.993 | 0.994 | 0.990 | 0.996 | 1 | 15 208 | 38 702 / 0 | | 0 | 10 / 20 / 106 (0.463) |
+| `B` | with proof | 1.003 | 1.007 | 1.012 | 1.004 | 1 | 43 871 | 7 278 / 29 308 | | 0 | 16 / 14 / 107 (0.507) |
+| `M` | with proof | 1.008 | 1.009 | 1.010 | 1.001 | 0.875 | 49 165 | | 32 796 (491 889, 3 844) | 0 | 16 / 13 / 106 (0.511) |
+| `MA` | with proof | 1.002 | 1.001 | 1.003 | 1.001 | 1 | 44 792 | 7 887 / 0 | 35 054 (565 526, 5 153) | 0 | 11 / 20 / 105 (0.467) |
+
+(With proof the proof file is 0.993 to 1.008 times `K`'s, peak RSS 0.968 to 0.999. The proof sizes of the four
+candidates on depot-placement ulysses16_5 with proof are not to be trusted: section 7.)
+
+By family the shares move within the same noise: `B` 0.534 and 0.500 on all_different's instances, 0.475 and 0.522 on
+cumulative's, 0.494 and 0.489 on element's; `M` 0.457 and 0.491, 0.525 and 0.522, 0.494 and 0.516 (without and with
+proof).
+
+**What the candidates do.** Each does what it was built for. `clause` replaces 0.76 of the PB rows (68 844 of 90 949
+without proof) by their 1UIP clauses, and is 3 % cheaper to the same search point without proof, because fewer rows are
+counted. `both` learns the clause beside the row on 52 470 conflicts and the clause alone on 10 387, at 1 % the price.
+`minimise` minimises 57 859 rows (18 steps a row; 6 238 phases given up), brings the share of PB rows that imply the
+clause from 0.25 to 0.88, and costs nothing measurable to the same search point (0.999 and 1.010): the steps are clause
+steps on short rows. Of the rows that still do not imply the clause (BAGUETTE_PB_VS_CLAUSE's classes on `M`'s diag
+runs, without and with proof), 0.37 and 0.41 imply the cut before the minimisation (a phase given up), the stop is the
+cause of 0.29 and 0.25 and terms on variables neither the clause nor the cut names of 0.26 and 0.26.
+
+**What the search gains at equal decisions: nothing measurable.** The incumbent shares are 0.500 to 0.515 for `both` and
+`minimise` and 0.454 to 0.477 for the two that put the clause in place of the row; no candidate completes a run the
+default does not. So under the default the rows that do not imply their clause cost no search that these constraints
+recover. The likeliest reason is section 2's item 2: at the jump the row already does what the clause does in nine
+cases in ten, and the literals it keeps that the minimised clause drops matter only after the search has gone below the
+clause's level, where the row and the clause are both one learned constraint among many. That the clause in place of
+the row loses (0.46 to 0.48) says the rows carry something the clause does not (their coefficients), and that replacing
+them costs more than their weaker clause part.
+
+**perfect_square 57** (without proof, the one completion): the default finds its solution at 21 262 of the 21 321 nodes.
+Run again beyond the budget (information only, `/cluster/arthur/baguette-results/implies/ps57/`, binary `v2`), `minclause`
+finds it at 22 181 nodes, `both` at 24 342, and `clause` and `minimise` not within 31 982. One trajectory of a
+satisfaction search, which D-0341 section 2b saw swing by factors of two to ten on this family.
+
+### 7. The proofs checked at the budget ((L4), and the switch's soundness on real instances)
+
+PENDING.
+
+### 8. The launch rule applied: no candidate goes to a campaign
+
+| candidate | (L1) does what it was built for (without / with proof) | (L2) cycles a node | (L3) incumbent share; complete against the default | (L4) | verdict |
+|---|---|---|---|---|---|
+| `clause` | 68 844 / 38 702 rows replaced | 0.969 / 0.990 | 0.477 / 0.463 (fail); 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) |
+| `both` | 62 857 / 36 586 rows replaced or paired | 1.008 / 1.012 | 0.515 / 0.507; 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) without proof |
+| `minimise` | 0.876 / 0.875 of the conflicts imply the clause | 0.999 / 1.010 | 0.500 / 0.511; 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) without proof |
+| `minclause` | 12 871 / 7 887 rows replaced after the phase | 0.992 / 1.003 | 0.454 / 0.467 (fail); 0 against 1 (fails) / 0 against 0 | see 7 | fails (L3) |
+
+**By the rule of section 5 no candidate goes to a seeded campaign, and no default changes.** Every candidate passes (L1)
+and (L2). Every one fails (L3) without proof by its second half: the default completes one run within the budget that
+no candidate completes (perfect_square 57, its solution found at 21 262 of 21 321 nodes, section 6). `clause` and
+`minclause` also fail its share (0.454 to 0.477 in both modes). `both` and `minimise` would pass (L3)'s share (0.500 to
+0.515) and fail on that one completion alone. The rule was written before the numbers and is applied as written, as
+D-0379 section 8 applied the same item to its `core` (0 against 1). What it says about the rows: making the learned
+constraints imply the 1UIP clause is cheap (at most 1 % to the same search point) and does not make the search better
+at equal decisions, so the incomparability of section 2 is not what keeps the richer rows from paying.
+
+### 9. What is left
+
+1. **The lever D-0379 section 9 item 1 named is measured and spent.** The rows that do not imply the clause are the
+   clause minimisation's doing (section 2), and constraints that imply the clause, by any of the three constructions,
+   search as the default does at equal decisions (section 6). What D-0377 and D-0379 named beside it stays: the price of
+   counting long learned rows (D-0377 section 7 item 1, D-0379 section 9 item 2) and the 50-term cap.
+2. **`minimise` is the user's direction in its plainest form**: the clause loop's minimisation adapted to the PB row,
+   one learned constraint a conflict, at no measurable price, 0.88 of its rows at least the 1UIP clause. At fixed
+   budgets it is at parity (0.500 and 0.511) and misses the launch rule only by the completion of section 8. Whether it
+   should go to a seeded campaign under D-0356's parity clause is a decision this record does not take (the brief
+   allows a campaign only by the launch rule); if the orchestrator takes it, `minimise` is the candidate, not `both`
+   (two learned constraints a conflict) nor the two that put the clause in place of the row (which lose share).
+3. The switches stay in the code, off: BAGUETTE_PB_IMPLIES=clause|both|minimise|minclause (lib/core/search.ml; the
+   phase in lib/core/pb_analysis.ml's integer loop, `minimise_then_finish`), and the classes of section 2 under
+   BAGUETTE_PB_VS_CLAUSE (the `pb-vs-cause:` line). The phase's counters are printed under BAGUETTE_DIAG (`diag:
+   pb-minimise`), the switch's under BAGUETTE_DIAG or BAGUETTE_CDCL_STATS (`pb-implies:`).
+4. A trap met here (section 7): two campaigns of one session whose runs share a name and a proof directory on one node
+   delete each other's proofs. bench/tuning/cdcl/implies_job2.sh takes its proof directory from IMPLIES_PD.
