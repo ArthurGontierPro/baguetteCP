@@ -55723,3 +55723,380 @@ runs equal (144 s). Its debug pass was not run again beyond the re-record's (377
    (outside this record's subject).
 6. The conclusions measured under `rowclause` are now in an older context, as D-0367 section 6 item 2 said of the clause
    loop: D-0368's richer rows (all_different `tight`, cumulative, element) were measured under `rowclause`.
+
+## D-0377  [AUTONOME] D-0328 step F under a larger cap: the richer rows (all_different's `tight` row, element's row, cumulative's row `auto` as now) with both caps of the single PB analysis raised to 100, the price a conflict at fixed node budgets first (does a larger cap lose answers by price or by search, and do the rows change that), then a seeded campaign on the default D-0371 leaves
+
+**Status**: DONE, not merged (agent-caprows, branch `wave219-caprows` from main `8541c530`, main `c3cf940f` merged in, 2026-12-13). Phase 1 (section 3): at fixed node budgets a cap of 100 costs 5 to 9 % a conflict with a tail up to three times (qr72 def), all of it in the counting of the longer learned rows, with no change of the search per decision; the rows of all_different and element change nothing. Phase 2 (sections 4 to 6): the seeded campaign `caprows` stage A, 5 088 runs on `c3cf940f` (the default `C'` with BAGUETTE_PB_CLAUSE=loop), binary `603d73e4`, 641 proofs VERIFIED, none rejected: neither `T1R` nor `T1` pays on any family, the gate to stage B stays shut for both (at parity with proof, slower without), so no default changes (section 7).
+
+The default of the free search is `C'` since D-0367 (Search.free_search_pb_defaults: BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on
+BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50). In this record it is the arm `K`, run with no setting. The arms:
+
+| arm | settings on top of the default |
+|---|---|
+| `K` | none |
+| `T1` | BAGUETTE_PB_MAX_TERMS=100 BAGUETTE_PB_PROPAGATE_MAX=100 |
+| `T1R` | `T1` + BAGUETTE_ALLDIFF_ROW=tight BAGUETTE_ELEMENT_ROW=on |
+| `KR` | `K` + BAGUETTE_ALLDIFF_ROW=tight BAGUETTE_ELEMENT_ROW=on |
+| `T2`, `T2R` | as `T1`, `T1R` with both caps at 200 |
+
+Cumulative's row is `auto` in every arm (the default since D-0321). Both caps move together because
+BAGUETTE_PB_PROPAGATE_MAX is inert while BAGUETTE_PB_MAX_TERMS is at most its value (D-0371 section 2).
+
+### 1. Why
+
+The user's direction (2026-12-04) is one PB conflict analysis with the clause as its degree-1 case, and the reasons
+richer than clauses (all_different's Hall row, element's row, cumulative's capacity row) are the point of it. D-0368
+measured those rows under `C'` and none passed, and its section 6 found why they could not: the cap of 50 terms gives
+up 0.67, 0.49 and 0.67 of the analyses on the three families' instances BEFORE any row is read, because the
+conflict's own row is already over 50 terms. Its section 8 item 3 puts the rows' next measurement on a candidate with a
+larger cap, with and without the rows together. Every earlier measurement of a larger cap lost answers: D-0352 section
+4 (under `P`, 26 price-loss instances, seed 1, without proof: 50 answered 20, 100 and 200 answered 16), D-0358 and
+D-0361 section 6 (under `C`), and D-0371 section 4's one-draw pilot under `C'` (133 tuning instances: `T1` net -3
+without proof and -1 with, time where both complete 0.885 and 0.817; `T2` net -5 and -4). D-0361 named caps of 100 or
+200 "once the counting asks are cheaper", and D-0375 and D-0376 made the default about 10 % faster without proof and 5 %
+with since. Those numbers were taken under other defaults, other binaries or on other instances (CLAUDE.md, "A number
+holds in the context it was measured in"), so the question is asked again on today's binary, and first in a form that
+does not depend on the trajectory: is the loss the price of a conflict, or the number of conflicts?
+
+### 2. Phase 1: the price at fixed node budgets (the method)
+
+- **Binary** `m1`, the release build (`dune build --root . --profile release --build-dir _build_release
+  bin/main.exe`) of this branch, md5 `21699b25` (`21699b25e0c4329691c0024fbaabbe86`). Its solver differs from main
+  `8541c530`'s only by a counter under BAGUETTE_DIAG (pb_analysis.ml: the learned rows over 50 and over 100 terms, one
+  `diag: pb-long` line at exit), so without BAGUETTE_DIAG it runs main's search and writes main's bytes.
+- **Instances.** (i) The held-out instances that hold all_different, cumulative or element, D-0368's inventory
+  (`/cluster/arthur/baguette-results/rows2/ids/union.ids`, 212); (ii) the 11 tuning instances `T1` or `T2` lost in
+  D-0371's pilot; (iii) qr72 def. An instance is measured in a mode iff the default's own 300 s run of an earlier
+  campaign lasted at least 60 s there (campaign pbcamp3's `K` side, D-0367, seed unset, for (i) and (iii); the pilot's
+  `K` for (ii)), complete or not: below that a fivefold price changes no answer at 300 s. 168 instance-modes without
+  proof and 189 with (four held-out instances stop at the heap budget before the search and are out).
+- **Budget** (D-0375's choice): a fifth of the nodes of that 300 s run (BAGUETTE_NODE_LIMIT), the same for every arm.
+  So every arm makes the same number of decisions and its conflicts are its own.
+- **Two runs per arm, instance and mode.** A `stat` run: perf stat instructions:u and cycles:u, /usr/bin/time's peak
+  RSS, `--stats`, with proof the proof written to local /scratch, its size kept and the file deleted (price only, not
+  checked). A `diag` run: BAGUETTE_DIAG=1 without proof at the same budget, for the counters (analyses, `too_long`
+  give-ups, the rows the families hand, the derived rows offered and used, the learned rows over 50 and 100 terms).
+  At a node budget the search is the same with and without proof and with or without the diag (checked: the
+  conflicts of every diag run equal those of its stat run, section 3). The six arms of an instance, mode and kind
+  start together on one node, so a pair compares runs under one load.
+- **Machinery**: bench/tuning/cdcl/caprows_budgets.py, caprows_jobs.py, caprows_job.sh, caprows_dispatch.sh (one
+  process hands out the units on fataepyc-06 and, over ssh, fataepyc-04; a claim by `mkdir` on /cluster raced between
+  two workers, so it is not used), caprows_p1_table.py. Outputs in `/cluster/arthur/baguette-results/caprows/p1/`.
+- **The decomposition of D-0371's pilot**, beside (bench/tuning/cdcl/caprows_decomp.py): D-0352 section 1's classes
+  (`search` when the loser made at least as many conflicts as the winner needed, `price` when fewer) for each answer
+  `T1` and `T2` gain or lose against `K`, and the instructions a conflict over the whole 300 s trajectory.
+
+### 3. Phase 1's results (binary `m1` md5 `21699b25`, 4 284 runs, fataepyc-06 and -04, 2026-12-13 05:06 to 05:43 UTC)
+
+Six arms, two runs each per instance and mode, 168 instance-modes without proof and 189 with. The ratios are the arm's
+over `K`'s for the same instance, mode and budget, geometric means over the instance-modes where both runs made at
+least 1 000 conflicts (134 without proof, 120 with). "Incumbent" compares the best objective at the same budget on the
+optimisations neither run completes, the same number of decisions on both sides. The diag runs' conflicts equal their
+stat runs' in every pair (0 mismatches in both modes), so the counters stand for the timed runs and the search at a
+node budget is the same with and without proof. Table `/cluster/arthur/baguette-results/caprows/p1/table.txt` (by
+caprows_p1_table.py, per family and per instance with `--per-instance`).
+
+| arm | mode | instructions a conflict | cycles a conflict | conflicts a node | analyses given up `too_long` | learned rows over 50 terms | derived rows used | peak RSS | incumbent better / worse / equal (share) |
+|---|---|---|---|---|---|---|---|---|---|
+| `K` | without proof | 1 | 1 | 1 | 0.660 | 0 | 568 675 | 1 | |
+| `T1` | without proof | 1.060 | 1.088 | 1.015 | 0.450 | 221 686 | 694 400 | 1.095 | 30 / 29 / 72 (0.504) |
+| `T1R` | without proof | 1.069 | 1.097 | 1.006 | 0.448 | 236 068 | 1 505 246 | 1.120 | 29 / 31 / 70 (0.492) |
+| `KR` | without proof | 1.001 | 1.000 | 0.991 | 0.655 | 0 | 975 582 | 1.001 | 19 / 24 / 88 (0.481) |
+| `T2` | without proof | 1.154 | 1.188 | 0.988 | 0.279 | 386 098 | 612 516 | 1.231 | 31 / 33 / 65 (0.492) |
+| `T2R` | without proof | 1.150 | 1.200 | 0.992 | 0.278 | 394 331 | 1 785 929 | 1.258 | 43 / 27 / 60 (0.562) |
+| `K` | with proof | 1 | 1 | 1 | 0.602 | 0 | 265 223 | 1 | |
+| `T1` | with proof | 1.045 | 1.060 | 1.003 | 0.410 | 114 331 | 294 026 | 1.063 | 43 / 26 / 69 (0.562) |
+| `T1R` | with proof | 1.091 | 1.108 | 1.000 | 0.416 | 115 003 | 726 750 | 1.098 | 39 / 28 / 71 (0.540) |
+| `KR` | with proof | 1.011 | 1.011 | 1.005 | 0.608 | 0 | 496 569 | 1.012 | 21 / 23 / 95 (0.493) |
+| `T2` | with proof | 1.076 | 1.098 | 0.990 | 0.231 | 204 207 | 384 760 | 1.158 | 46 / 31 / 59 (0.555) |
+| `T2R` | with proof | 1.135 | 1.153 | 0.988 | 0.239 | 202 651 | 978 031 | 1.205 | 48 / 35 / 56 (0.547) |
+
+("Derived rows used" are the rows of all_different, element and cumulative that the analysis read and used, summed
+over the instance-modes; `K`'s are cumulative's alone. With proof the proof file is 1.033 times `K`'s under `T1`, 1.068
+under `T1R`, 1.093 under `T2R`. No run stopped.)
+
+By family the price of `T1R` a conflict is 1.040 / 1.119 (all_different, without / with proof), 0.981 / 1.031
+(cumulative) and 1.071 / 1.095 (element); `T1`'s 1.035 / 1.013, 0.980 / 1.020, 1.056 / 1.042. So with proof the
+`tight` row of all_different costs about 10 % a conflict on its own instances, the derivations it writes.
+
+**The price is a tail, not a level.** Under `T1` the instructions a conflict exceed 1.25 times `K`'s on 12 of 134
+instance-modes without proof and 13 of 120 with, 1.5 times on 3 and 3; under `T2R` on 31 and 28, and 14 and 13. The
+worst: qr72 def (`T1` 3.07 times the instructions and 7.95 times the cycles a conflict, peak RSS 3.84 times, without
+proof), concert-hall-cap .148 (`T2R` 2.88 and 4.28), peacable_queens pq_n7 (`T1` 2.04 and 2.79), generalized
+peacable queens n8_q3 (`T2R` 2.50 and 2.93), yumi-static p_5 (`T1R` 1.84 and 3.32). Where cycles grow more than
+instructions the learned rows' memory is the cost.
+
+**Where the cycles go** (flat cycles:u profiles at the same budgets without proof, `K`, `T1R`, `T2R`, on four of the
+worst instances, fataepyc-04; samples a conflict over `K`'s total, bench/tuning/cdcl/caprows_prof.py,
+`/cluster/arthur/baguette-results/caprows/prof/groups.txt`):
+
+| instance | arm | total | the learned rows' counting | the analysis | the OCaml runtime | the rest |
+|---|---|---|---|---|---|---|
+| concert-hall-cap .148 | `K` / `T1R` / `T2R` | 1 / 1.25 / 2.90 | 0.17 / 0.46 / 1.44 | 0.06 / 0.09 / 0.19 | 0.14 / 0.17 / 0.35 | 0.56 / 0.49 / 0.84 |
+| seat-moving sm-10-12-00 | same | 1 / 1.50 / 1.74 | 0.01 / 0.30 / 0.47 | 0.04 / 0.07 / 0.09 | 0.13 / 0.19 / 0.24 | 0.75 / 0.87 / 0.87 |
+| generalized-peacable-queens n8_q3 | same | 1 / 1.81 / 2.75 | 0.01 / 0.43 / 1.13 | 0.04 / 0.06 / 0.09 | 0.13 / 0.27 / 0.39 | 0.76 / 0.96 / 1.09 |
+| yumi-static p_5 | same | 1 / 1.33 / 1.14 | 0.00 / 0.01 / 0.02 | 0.02 / 0.03 / 0.03 | 0.20 / 0.25 / 0.25 | 0.72 / 0.99 / 0.79 |
+
+("The learned rows' counting" is pb.ml's counting (count_*, choose_a, gl_undo, unit_decline, ...) and the engine's keyed
+asks (kcollect, kd_push, kd_remove, sync_keyed); "the rest" holds the model's propagators and the engine's closures.)
+On qr72 def under `T1` the counting is about half of the cycles (Engine.kcollect 15.8 %, Pb.choose_a 7.2 %, gl_undo
+5.8 %, count_open_bound 5.2 %, sync_keyed 5.0 %, ...). **The longer rows cost in their propagation, not in their
+analysis**: a counting row is asked at every bound move of any of its variables (D-0352 section 2), so a database of
+rows of 51 to 200 terms multiplies the asks, and the GC follows. The analysis's own working row adds 0.01 to 0.13 of
+`K`'s cost a conflict. yumi's extra cost is the model's own propagation on another trajectory, not the rows.
+
+**The search at equal decisions does not move.** The conflicts a node stay within 1.5 % of `K`'s under `T1` and `T1R`,
+and the incumbents at the same budget split evenly without proof (0.504, 0.492) and lean to the larger cap with proof
+(0.562, 0.540, at the smaller with-proof budget of the same search). `KR` against `K` is at 0.481 and 0.493.
+
+**The rows change nothing under the cap 50, and little under 100.** `KR` costs nothing a conflict (1.001, 1.011) and
+reads 1.7 times the derived rows of `K`, its give-ups unchanged (0.655 against 0.660). Under the cap 100 the rows are
+read 2.2 times more than under `T1` (1 505 246 against 694 400 used without proof) but still half the analyses give up
+(`T1R` 0.448, `T1` 0.450): the working row passes 100 terms in 45 % of the analyses, and 200 terms in 28 % (`T2`).
+
+**The decomposition of D-0371's pilot** (one draw, 133 tuning instances, binary `68fe320e`, `/cluster/arthur/baguette-
+results/caprows/pilot_decomp.txt`). Without proof `T1`'s three losses are all in the price class, two of them by a
+hair: project-planning 16_6 (`K` completes at 283 s after 30 401 conflicts, `T1` reaches 29 248 in 300 s at 1.16 times
+the instructions a conflict) and stable-goods s-d7 (`K` at 296 s, which every arm of the pilot loses), and one by the
+counting's price, peacable_queens pq_n7 (`T1` at 1.54 times the instructions a conflict). With proof its two losses are
+in the search class (radiation i7-15 and vaccine v857: `T1` made more conflicts than `K` needed) and its gain too
+(seat-moving sm-10-13-00). Over the whole 300 s trajectory `T1`'s instructions a conflict are 1.098 times `K`'s without
+proof where both ran 300 s (101 instances) and 1.067 with (107), so the price does not grow much past the budget's
+fifth. `T2`: price 1.18 and 1.11 over the trajectory, losses in both classes.
+
+**Reading.** A larger cap loses answers by price on a tail of instances where many long rows count (qr72 def,
+concert-hall-cap, the peacable queens), and is otherwise at parity, 5 to 9 % dearer a conflict with no measured change
+of the search per decision. The rows of all_different and element do not change that picture under either cap, and
+with proof all_different's row adds 10 % a conflict on its own instances. Phase 2's candidates are `T1R` (the rows the
+user's direction asks for, under the cap where half the analyses run) and `T1` (the cap alone, to tell the rows from
+the cap). `T2` and `T2R` are out: 15 to 20 % dearer a conflict without proof, and `T2` lost 5 and 4 answers in the pilot.
+
+**No byte-identical fix was kept.** The price is the counting of D-0346 and D-0353, worked on since by D-0360, D-0363
+and D-0366 on qr72 def, and nothing in this profile names a local, clear saving: it is the number of asks, which grows
+with the rows' length. The analysis's working row (pb_analysis.ml), the other place the brief names, is 1 to 13 % of
+`K`'s cost a conflict on these instances. pb.ml and pb_analysis.ml are unchanged but for section 2's diag counter.
+
+### 4. Phase 2: the seeded campaign `caprows` and its rule, written before the runs
+
+**The base [AUTONOME].** D-0371's campaign (`relearn`) may change the default (the bump `cut` or BAGUETTE_PB_CLAUSE=loop),
+and a campaign on the old default would be stale. So the campaign runs on the commit the orchestrator names once
+`relearn` is decided, and `K` below is that commit's default, whatever it is. The binary is that commit's release build
+with this branch's scripts, named in section 5 with its md5 before the first run.
+
+**The candidates**: `T1R` (BAGUETTE_PB_MAX_TERMS=100 BAGUETTE_PB_PROPAGATE_MAX=100 BAGUETTE_ALLDIFF_ROW=tight
+BAGUETTE_ELEMENT_ROW=on) and `T1` (the two caps alone), section 3's choice. Each on top of the base's default, with its
+seeds: `T1R`, `T1RS1`, `T1RS2`, `T1RS3` and `T1`, `T1S1`, `T1S2`, `T1S3` (BAGUETTE_SEED unset, 1, 2, 3). The default side
+is `L`, `S1`, `S2`, `S3` (no setting, the seeds), named as in D-0371 so that pbcost4_rule.py reads it as the L side.
+
+**Two stages [AUTONOME].**
+- **Stage A**: the 212 instances that hold all_different, cumulative or element (D-0368's inventory, `union.ids`: 211
+  held-out instances and costas 14). Twelve arms, both modes, 300 s: 5 088 runs.
+- **Stage B**: the other 211 instances of the 423 (189 held-out and the 22 codes instances), the same twelve arms, only
+  if stage A's gate below opens for at least one candidate. 5 064 runs.
+
+The option of one campaign of 10 152 runs was refused because phase 1 and every earlier measurement of a larger cap
+point to a loss or to parity, and on a loss half the runs answer nothing. The cost of staging is that the 400's verdict
+mixes two launches, but every run of an instance is in one stage, so each instance's comparison is within one launch.
+
+**Stage A's rule, family by family**: D-0359 section 4's rule as D-0368 section 3 applied it, with the base's default
+for `C'`: for each candidate X and each family (all_different, cumulative, element), R = X's side and N = the default
+side, over the family's held-out instances (costas 14 beside), D-0347's statistics on means through
+pbcost4_rule.py's `cross`, the floor from the default side's four draws on the family's instances (rows_rule.py's
+`floor`, imported), and R PASSES in a mode iff (a) or (a'), (c), (d), (e) as D-0368 section 3 writes them. **X PAYS on
+the family iff R passes in both modes.** For cumulative no converse is read (its row is on on both sides).
+
+**Stage A's gate, for each candidate [AUTONOME].** On the union of the 211 held-out instances of stage A, with the
+floor computed the same way on that union, the candidate COULD BECOME THE DEFAULT iff in EACH mode it passes the rule's
+items (a) or (a'), (c), (d), (e), or the parity items (p1) to (p4) below. Stage B runs iff the gate opens for at least
+one candidate, and only that candidate's arms with the default's.
+
+**Stage B's rule (the default)**: D-0356 section 3's rule word for word with the candidate for `C` and the base's
+default for `L`, over the 400 held-out instances (stage A's 211 and stage B's 189), the codes instances and (f), as
+D-0371 section 5 applies it (relearn_rule.py, imported): the floor from the default side's four draws on the 400; X
+beats the default in a mode iff (a) or (a'), (c), (d), (e); a codes instance is LOST iff the default side completes it
+(VERIFIED with proof) in at least two more of its four draws than X's side; (f) holds in a mode iff X's net_bar on the
+337 held-out instances outside the 68 (bench/tuning/cdcl/pbcost6_heldout_outside68.ids) is not below minus the 400's
+nb_M. **By the rule**, X becomes the free search's default iff it beats the default in both modes, (f) holds in both,
+and it loses no codes instance.
+
+**The parity clause [AUTONOME]**, D-0356 section 3's word for word, for both candidates: if X does not become the
+default by the rule, it becomes the default all the same iff no codes instance is lost and, in EACH mode, (p1) net_bar
+>= -nb_M; (p2) share_bar >= 0.45; (p3) time_bar <= 1.05 and the upper bound of its 95 % bootstrap interval <= 1.15;
+(p4) (d) and (e); (p5) (f). A mode where X beats the default by the rule with (f) counts as satisfying the clause in
+that mode. The clause's reason, the user's direction of 2026-12-04 (one PB conflict analysis, the clause its degree-1
+case, the richer reasons the point), holds for both: a larger cap is more conflicts analysed in PB, and `T1R` adds the
+richer rows themselves. D-0371 refused the clause to the bump `cut` because which literals a clause credits is not a
+question of representation; the caps and the rows are.
+
+**Two candidates that both pass**: their combination is `T1R` itself (it holds `T1`). If both pass, `T1R` becomes the
+default when its net_bar summed over the modes is at least `T1`'s minus 1, since the rows are what the user asked for
+and one answer on the 400 is inside every floor measured here; otherwise `T1`.
+
+**If a candidate becomes the default**: the default change in its own commit (the two caps' 50 in
+`Search.free_search_pb_defaults` and learned.ml's `free_search_default`, and for `T1R` the two rows' switches set under
+the free search with the CDCL loop, `--help`, the module headers), before it the identity on the differential lane (the
+new binary with no setting equals the old one with the candidate's settings); the differential lane re-recorded in a
+second commit (`make diff ARGS="--tier all -j 16 --update"` and the debug reference); the module map's default lines in
+CLAUDE.md and docs/ARCHITECTURE.md section 1 in a third. A Challenge series is then owed. Revert: the default commit
+and the re-record. Otherwise nothing changes.
+
+**Reported beside, deciding nothing**: every arm against the default as a single draw, the instances whose completions
+differ by family with D-0352's class (pbcost6_decomp.py), the instances whose four draws follow one trajectory, qr72
+def and costas 14.
+
+**The contexts.** The free search's CDCL loop of the base commit (whatever D-0371 leaves: today lns3 with the walk,
+Luby restarts, phase saving, retention `tiered`, minimisation `rec`, the bump `learned`, BAGUETTE_PB_CLAUSE=rowclause)
+under `C'`'s seven settings; the 423 instances (`/scratch/arthur/cdcl/pbclause/camp`); 300 s; both modes; fataepyc-04,
+-06 and -07 as free, every run of an instance on one node. Section 3's prices were measured on main `8541c530`, at a
+fifth of the default's 300 s nodes, on the instances it names; the caps' 50 was chosen on 26 held-out instances, seed
+1, without proof (D-0352 section 4) and the 100 here on nothing but section 3 and the pilot of D-0371.
+
+**Amendment of 2026-12-13, 05:55 UTC, before any run [AUTONOME, the orchestrator's decision].** Stage A runs now, on
+main `a59cfaad` as the base, without waiting for D-0371's verdict (due 08:30 to 09:00 UTC). The orchestrator's reasons:
+D-0371's two candidates were marginal in its pilot (`BC` net -1 / +2, `LO` -1 / -2), so the default most likely stays
+`C'`, and fataepyc-04 would otherwise sit idle for three to four hours. If D-0371 changes the default, stage A's
+conclusions are stale under the new default (CLAUDE.md, "A number holds in the context it was measured in") and stage
+A runs again on the new base, said here. If it does not, stage A stands as measured. Stage B, if a gate opens, waits
+for D-0371's verdict in either case, on the base the orchestrator names then.
+
+### 5. Stage A's launch
+
+- **Base** main `a59cfaad`, whose solver sources equal `8541c530`'s and `d53b9d9a`'s (`git diff 8541c530 a59cfaad --
+  lib bin mznlib dune-project test` is empty; gate 236 passed `d53b9d9a`). **Binary** `main`, its release build
+  (`dune build --root . -j 8 --profile release --build-dir _build_release bin/main.exe` in a detached worktree of
+  `a59cfaad`), md5 `2e37299c` (`2e37299c81004f82da3e903077f9713a`), `/cluster/arthur/baguette-results/caprows/camp/bin/main`.
+  It is the binary of section 3's main without the diag counter (the same md5 as the first build of this branch before
+  that counter), so `K` here is section 3's `K`.
+- **Node** fataepyc-04 alone (the orchestrator: 06 and 07 stay with D-0371 and gate 237 until told), the 212 instances,
+  5 088 runs, at most 88 jobs of this campaign at once (MAXP 88), NODECAP 92 (arthur's `main` and `veripb` processes on
+  the node), OTHERCPU 400 (the scheduler waits while another experiment uses four cores or more), each run in its own
+  `MemoryMax=32G` scope, the checker in a 64G one. 04 at launch: load 0.00, no other process of arthur's, 12 TB free on
+  /scratch.
+- **Machinery** bench/tuning/cdcl/caprows_campjobs.sh (the job list, D-0371's arms and mkjobs.py's order),
+  pbcost4_launch.sh unchanged (seed_start.sh, seed_job.sh, nogoods_job.sh, D-0323's scheduler dflt2_sched.sh), directory
+  `/scratch/arthur/cdcl/caprows/camp` on 04, the instances rsynced from `/scratch/arthur/cdcl/pbclause/camp` (fataepyc-06)
+  and md5-checked on arrival. 300 s, `--stats --max-heap-mb 8192`; with proof, an answer whose proof veripb 3.0.2
+  `d5644ca4` VERIFIES within 3 600 s is complete, the proof deleted once judged, a rejected one kept and the scheduler
+  stopped by ALARM. Results to `/cluster/arthur/baguette-results/caprows/camp/` by caprows_analyse.sh.
+
+**Checks of the branch** (its only solver change is section 2's diag counter, on fataepyc-06, 2026-12-13): scripts/
+check_fmt.sh clean, check_test_widths.py clean; `dune runtest --root . --force -j 8` under `ulimit -v 4000000` exit 0,
+7 531 `ok`, peak RSS 173 672 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 523 `ok`, peak RSS 233 560 KB;
+scripts/diff_lane.sh `--tier all -j 8` 393 of 393 equal to the reference, `--debug` 377 of 377. The phase-1 runs are
+`/cluster/arthur/baguette-results/caprows/p1/` and `prof/`.
+
+**Stage A extended to three nodes at 07:31 UTC** (the orchestrator, once D-0371's runs had finished: at most 76 runs at
+once on fataepyc-06, 88 on fataepyc-07, the same base and binary). 04's scheduler (PID 1692982) was stopped by
+`$C/STOP` at 07:31:34 after launching 2 079 runs (86 instances whole, one in part). bench/tuning/cdcl/caprows_split.py
+dealt the 3 009 runs not launched: the partly launched instance's 9 runs stay on 04, and the 125 instances with no run
+launched go to 04, 07 and 06 in turn in md5 order, every run of an instance on one node and no run in two lists
+(1 017 runs on 04 under a second scheduler, list `caprows-fataepyc-04b.jobs`, PID 1804454; 1 008 on 07, MAXP 88,
+NODECAP 92, OTHERCPU 400; 984 on 06, MAXP 76, NODECAP 92, OTHERCPU 0; both through pbcost4_launch.sh, the instances
+md5-checked on arrival). At 07:32 06 was at load 3.5 and 07 at 0.01, with no other process of arthur's but the user's
+23-day-old session on 07. The lists and 04's launch log at the split are in
+`/cluster/arthur/baguette-results/caprows/camp/jobsA/`.
+
+**Amendment of 2026-12-13, 08:30 UTC, before any new run: stage A rerun on main `c3cf940f` [AUTONOME, the
+orchestrator's decision].** D-0371 changed the free search's default: BAGUETTE_PB_CLAUSE=loop (the clause loop's whole
+walk on every conflict, its minimised clause in place of a clause row, a capped row or a given-up analysis) became the
+default by D-0356's parity clause, merged as `c3cf940f` (the default commit `f0b8bbfb`). Stage A on `a59cfaad` measured
+`rowclause`, so its conclusions are stale under the new default (CLAUDE.md, "A number holds in the context it was
+measured in"). It was stopped on all three nodes by its pidfiles at 08:15 to 08:20 UTC, 4 285 of its 5 088 runs
+complete, and is kept as a side comparison only (`/cluster/arthur/baguette-results/caprows/stale-a59cfaad-rowclause/`,
+with a README; it decides nothing). Stage A runs again:
+
+- on base main `c3cf940f`, where the default is `C'` with BAGUETTE_PB_CLAUSE=loop; binary `main`, its release build
+  (`dune build --root . -j 8 --profile release --build-dir _build_release bin/main.exe` in a detached worktree of
+  `c3cf940f`), md5 `603d73e4` (`603d73e46751ed1d8ee2bab105863d19`),
+  `/cluster/arthur/baguette-results/caprows/camp/bin/main`;
+- with the same candidates, `T1` and `T1R`, the same switches on top of the new default;
+- under the rule of section 4, unchanged (the family rule, the gate, and stage B with D-0356 section 3's rule, the
+  parity clause and the two-candidate clause);
+- on fataepyc-07 (at most 88 runs at once, OTHERCPU 400) and fataepyc-06 (at most 76, OTHERCPU 0, 16 slots kept for
+  the gates), NODECAP 92, the 212 instances dealt to 07 and 06 in turn in md5 order (106 each, 2 544 runs each, every
+  run of an instance on one node), from the orchestrator's go after gate 238; fataepyc-04 goes to the Challenge
+  series. Job lists in `/cluster/arthur/baguette-results/caprows/camp/jobsA2/`.
+
+**The give-ups under `loop`**, measured as asked (13 instances: 4 of each family among phase 1's and qr72 def, at
+phase 1's budgets without proof, BAGUETTE_DIAG=1, this branch's build of `c3cf940f` with the diag counter, md5
+`ab5d7327`, fataepyc-07, 08:22 UTC, `/cluster/arthur/baguette-results/caprows/loopdiag/`): the share of analyses given
+up `too_long` is 0.716 under `K` (0.683 under `rowclause` on the same instances in phase 1), 0.403 under `T1` (0.356)
+and 0.430 under `T1R` (0.385). So `loop` changes the give-ups by a few points and leaves the cap's effect as phase 1
+measured it: raising the cap to 100 still halves them, and the rows still add none.
+
+**The rerun's launch**: at the orchestrator's go after gate 238 (green on `c3cf940f`), 08:43 UTC, fataepyc-07
+(scheduler PID 2809945, load 0.00, no other process of arthur's but the user's 23-day-old session) and fataepyc-06
+(PID 3578778, load 3.5), both through pbcost4_launch.sh, the instances and the binary md5-checked on arrival, directory
+`/scratch/arthur/cdcl/caprows/camp` on each.
+
+### 6. Stage A's results and verdict (campaign `caprows` on `c3cf940f`, binary `603d73e4`, 5 088 of 5 088 runs)
+
+fataepyc-07 and -06, 2026-12-13 08:43 to 11:23 UTC. No proof REJECTED (no ALARM): 641 VERIFIED; the 12 checks that did
+not finish within 3 600 s are all `is` BnMUR3YMRk, one in every arm with proof (as in every campaign since pbcamp), and
+count as incomplete on both sides. The four instances that stop at the heap budget before the search stop in every
+arm. Tables by caprows_rule.py and pbcost6_decomp.py in `/cluster/arthur/baguette-results/caprows/camp/`
+(`stageA-T1R.txt`, `stageA-T1.txt`, `decompA-*.txt`, `out/` every run's files without its proof).
+
+| candidate | family (held-out instances) | mode | candidate per draw | default per draw | net_bar | floor nb_M | share_bar | time_bar [95 %] | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| `T1R` | all_different (95) | without proof | 28 28 28 29 | 29 28 28 27 | +0.25 | 1.00 | 0.437 | 1.134 [0.956, 1.449] | does not pass |
+| `T1R` | all_different (95) | with proof | 19 19 18 20 | 16 20 17 19 | +1.00 | 2.12 | 0.426 | 1.008 [0.885, 1.155] | does not pass |
+| `T1R` | cumulative (42) | without proof | 20 20 18 19 | 20 19 19 19 | +0.00 | 0.50 | 0.515 | 1.115 [1.008, 1.258] | does not pass, (c) fails |
+| `T1R` | cumulative (42) | with proof | 18 17 17 17 | 18 17 17 17 | +0.00 | 0.50 | 0.521 | 1.062 [0.980, 1.181] | does not pass |
+| `T1R` | element (140) | without proof | 41 41 44 44 | 45 43 45 44 | -1.75 | 1.06 | 0.495 | 1.024 [0.977, 1.071] | does not pass |
+| `T1R` | element (140) | with proof | 29 31 29 31 | 28 29 30 29 | +1.00 | 1.00 | 0.483 | 0.995 [0.947, 1.041] | does not pass |
+| `T1R` | the union, the gate (211) | without proof | 71 70 70 73 | 73 71 71 71 | -0.50 | 1.00 | 0.487 | 1.090 [1.012, 1.207] | (c) fails, not at parity (p3) |
+| `T1R` | the union, the gate (211) | with proof | 52 53 51 55 | 50 53 51 52 | +1.25 | 1.50 | 0.474 | 1.016 [0.960, 1.076] | at parity |
+| `T1` | all_different (95) | without proof | 28 30 29 29 | 29 28 28 27 | +1.00 | 1.00 | 0.457 | 1.031 [0.921, 1.194] | does not pass |
+| `T1` | all_different (95) | with proof | 18 20 20 19 | 16 20 17 19 | +1.25 | 2.12 | 0.466 | 1.007 [0.864, 1.203] | does not pass |
+| `T1` | cumulative (42) | without proof | 19 20 19 19 | 20 19 19 19 | +0.00 | 0.50 | 0.503 | 1.112 [1.004, 1.257] | does not pass, (c) fails |
+| `T1` | cumulative (42) | with proof | 18 17 17 17 | 18 17 17 17 | +0.00 | 0.50 | 0.451 | 1.052 [0.969, 1.169] | does not pass |
+| `T1` | element (140) | without proof | 43 43 45 45 | 45 43 45 44 | -0.25 | 1.06 | 0.491 | 1.042 [1.001, 1.087] | does not pass, (c) fails |
+| `T1` | element (140) | with proof | 27 30 29 30 | 28 29 30 29 | +0.00 | 1.00 | 0.491 | 1.005 [0.957, 1.054] | does not pass |
+| `T1` | the union, the gate (211) | without proof | 71 73 73 73 | 73 71 71 71 | +1.00 | 1.00 | 0.487 | 1.060 [0.999, 1.135] | not at parity: (p3) time 1.060 > 1.05 |
+| `T1` | the union, the gate (211) | with proof | 51 54 53 54 | 50 53 51 52 | +1.50 | 1.50 | 0.484 | 1.020 [0.954, 1.101] | at parity |
+
+**By the rule of section 4, neither candidate pays on any family, and the gate stays shut for both**, so stage B does
+not run and no default changes. Both are at parity with proof on the union. Without proof `T1R` fails the time items
+((c) and (p3): 1.090, its interval entirely above 1) and `T1` misses (p3) by 0.010 (1.060 against 1.05), with a net of
++1.00 that equals the floor where (a') asks for more. That is section 3's price showing up where both finish: 6 to 9 %
+dearer a conflict, 6 to 9 % slower.
+
+**What moves, and why** (pbcost6_decomp.py, D-0352's classes, the four draw pairs):
+- `T1` against the default: without proof 12 gains and 8 losses, the search class +7 (11 gains: seat-moving
+  sm-20-20-00 in 4 of 4 draws, sm-20-20-02 in 3, kidney-exchange 3_20_0.40_3, cargo challenge10, atp-stage2 instance5)
+  and the price class -3 (4 losses, the loser's time a conflict 1.06 times the winner's, median); with proof 12 gains
+  and 6 losses, search +7, price -1. So the larger cap gains by search on a few instances in every draw (seat-moving's
+  two instances are solved in 11 to 38 s where the default runs out its 300 s with ten times the conflicts) and loses by
+  price on others, as section 3 predicted.
+- `T1R` against the default: without proof 11 gains and 13 losses (search +1, price -3), with proof 16 gains and 11
+  losses (search +7, price -2). Its losses that `T1` does not have: project-planning 16_8 (3 draws without proof),
+  costas 16 with proof (4 of 4, the instance D-0368 found to be one trajectory of the side that wins it) and
+  kidney-exchange. Its gains that `T1` does not have: l2p2 and l2p13, elitserien handball20, ghoulomb 4-9-10. The rows
+  of all_different and element do not add to the cap: their share of better incumbents on all_different's instances is
+  0.437 and 0.426 against `T1`'s 0.457 and 0.466.
+
+**The stale stage A on `a59cfaad`** (`rowclause`, 4 285 of its 5 088 runs, beside, deciding nothing) pointed the same
+way on the instances it finished: at 72 instances, completions summed over four draws 105 / 110 / 108 without proof and
+88 / 100 / 100 with proof for the default, `T1R` and `T1`.
+
+### 7. Verdict and what is left
+
+**Nothing changes in the solver's defaults.** The caps stay at 50, BAGUETTE_ALLDIFF_ROW `off`, BAGUETTE_ELEMENT_ROW
+`off`, cumulative's row `auto`. The rows richer than clauses still do not pay under the default, now with half the
+analyses running instead of a third: under both caps of 100 they are read twice as often and change neither the price
+(section 3) nor the answers (section 6).
+
+1. **The larger cap's search gain is real and its price eats it.** `T1` gains by search in every draw on a few
+   instances (seat-moving above all) and is at parity with proof. What stands between it and the default is the counting
+   of learned rows of 51 to 100 terms (section 3's profile: Engine.kcollect and pb.ml's counting, the asks growing with
+   the rows' length, under the default's hybrid of D-0353). A propagation of long learned rows whose cost a bound move
+   does not grow with their length would remove section 3's tail (qr72 def, concert-hall-cap, the peacable queens) and
+   is the next lever, to be measured at fixed budgets on that tail before any campaign of a larger cap again.
+2. **The rows are inert, under either cap.** Half the analyses still give up at 100 terms, because the conflict's own
+   working row runs past it (28 % past 200). A row that pays has to come with an analysis that keeps the working row
+   short: weakening the non-falsified literals of a long reason before the combination (RoundingSat's weakening, D-0328
+   section 4's integer terms) rather than giving up.
+3. The stale stage A's directories hold no proof any more (deleted at the orchestrator's word); its outputs stay in
+   `/cluster/arthur/baguette-results/caprows/stale-a59cfaad-rowclause/`.

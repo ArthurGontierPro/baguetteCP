@@ -1463,6 +1463,20 @@ let () =
             !rs_list !rs_list_terms !rs_list_bits !rs_list_ok !rs_list_lifted !rs_int
             !rs_int_terms !rs_bits_int)
 
+(* D-0377: the rows the analysis learned, by length, under BAGUETTE_DIAG: over 50 terms
+   (the default caps', BAGUETTE_PB_MAX_TERMS and BAGUETTE_PB_PROPAGATE_MAX) and over 100.
+   Counted where the diag already measures the row's length; one `diag: pb-long` line at
+   exit. Read by nothing. *)
+let long_over_50 = ref 0
+let long_over_100 = ref 0
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        if !long_over_50 > 0 then
+          Printf.eprintf "diag: pb-long over_50=%d over_100=%d\n%!" !long_over_50
+            !long_over_100)
+
 let () =
   if diag_on then
     at_exit (fun () ->
@@ -4856,6 +4870,8 @@ let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_on
         let n = List.length (Learned.terms t.row) in
         pd.pd_row_terms <- pd.pd_row_terms + n;
         if n > pd.pd_row_max then pd.pd_row_max <- n;
+        if n > 50 then incr long_over_50;
+        if n > 100 then incr long_over_100;
         if more_than_a_clause t.row then pd.pd_genuine <- pd.pd_genuine + 1));
   r
 
