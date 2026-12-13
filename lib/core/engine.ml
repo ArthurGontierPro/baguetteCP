@@ -337,6 +337,51 @@ let () =
 
 (* ------------------------------------------------------------------- engine *)
 
+(* THE RUN QUEUE (D-0375): a FIFO of instance ids in a ring buffer, for [propagate]'s
+   queues. It replaced [Stdlib.Queue], which allocated a cell per push (a wake, on the
+   default loop) for a queue whose members are distinct ids below the instance count (the
+   [in_queue] marks), so the ring never holds more than that; it grows by doubling all the
+   same. The order of [pop]s is the order of [push]es, as [Stdlib.Queue]'s, so the runs,
+   the search and the proof are the same. The capacity is a power of two, so a position is
+   [land]ed into range. [pop] of an empty ring raises [Queue.Empty], as [Queue.pop]; every
+   caller tests [is_empty] first. The wake walk's LIST stays: a buffer in its place was
+   withdrawn by D-0243 and measured neutral again with this ring (D-0375 section 3). *)
+module Ring = struct
+  type t = { mutable buf : int array; mutable head : int; mutable len : int }
+
+  let create () = { buf = Array.make 16 0; head = 0; len = 0 }
+  let is_empty q = q.len = 0
+
+  let clear q =
+    q.head <- 0;
+    q.len <- 0
+
+  let push x q =
+    let cap = Array.length q.buf in
+    if q.len = cap then (
+      let b = Array.make (2 * cap) 0 in
+      for k = 0 to q.len - 1 do
+        b.(k) <- q.buf.((q.head + k) land (cap - 1))
+      done;
+      q.buf <- b;
+      q.head <- 0);
+    Array.unsafe_set q.buf ((q.head + q.len) land (Array.length q.buf - 1)) x;
+    q.len <- q.len + 1
+
+  let pop q =
+    if q.len = 0 then raise Queue.Empty;
+    let x = Array.unsafe_get q.buf q.head in
+    q.head <- (q.head + 1) land (Array.length q.buf - 1);
+    q.len <- q.len - 1;
+    x
+
+  let iter f q =
+    let m = Array.length q.buf - 1 in
+    for k = 0 to q.len - 1 do
+      f (Array.unsafe_get q.buf ((q.head + k) land m))
+    done
+end
+
 (* The engine's state. Where each group of fields came from, for the history: [born] to
    [incremental] with the incremental seed (M6-T18, D-0098); [poll_left] with the stop
    poll (M6-T21, D-0136); [scopes], [wake_static], [dyn_ids] to [wp2], [births],
@@ -362,6 +407,11 @@ type t = {
           and the run's hottest loads by the profile of D-0375 section 1). The values are
           the record's own, physically, so every run, answer and wake is the same.
           BAGUETTE_DEBUG checks the equality at each run ([check_dense]). *)
+  fifo : Ring.t;
+  mutable fifo_busy : bool;
+      (** [propagate]'s FIFO, kept from call to call so that its buffer is allocated once,
+          and whether a call holds it (a nested call, which nothing makes today, would
+          take a ring of its own) (D-0375, [Ring]). *)
   mutable count : int;
       (** The number of instances. Every id-indexed array of this record is at least
           this long and grows by DOUBLING in [add]. Each grew by one before M6-T22, so a
@@ -1510,6 +1560,8 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       inst_id =
         Array.of_list
           (List.map (fun (i : Propagator.instance) -> i.Propagator.id) instances);
+      fifo = Ring.create ();
+      fifo_busy = false;
       count = List.length instances;
       triggers;
       trig_bits =
@@ -2804,7 +2856,13 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
       done;
       t.heap_len <- n);
     let in_queue = t.in_queue in
-    let queue = Queue.create () in
+    let queue =
+      if t.fifo_busy then Ring.create ()
+      else (
+        t.fifo_busy <- true;
+        Ring.clear t.fifo;
+        t.fifo)
+    in
     (* Under [classes], one FIFO per cost class, and [queue] stays empty; under [off], no
        class queue and [queue] is the FIFO. *)
     let cq = t.class_queue in
@@ -2815,37 +2873,37 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
     let prio = t.priority && not two in
     let deferred id = two && cq.(Char.code (Bytes.unsafe_get t.cls id)) = 1 in
     let queues =
-      if two then [| Queue.create () |]
-      else if prio then Array.init Propagator.n_cost_classes (fun _ -> Queue.create ())
+      if two then [| Ring.create () |]
+      else if prio then Array.init Propagator.n_cost_classes (fun _ -> Ring.create ())
       else [||]
     in
     let enqueue =
       if prio then (fun id ->
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
-          Queue.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
+          Ring.push id queues.(Char.code (Bytes.unsafe_get t.cls id))))
       else if two then (fun id ->
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
-          Queue.push id (if deferred id then queues.(0) else queue)))
+          Ring.push id (if deferred id then queues.(0) else queue)))
       else fun id ->
         if (not in_queue.(id)) && id >= 0 && id < n then (
           in_queue.(id) <- true;
-          Queue.push id queue)
+          Ring.push id queue)
     in
     (* Every queued id unmarked, and under [classes] its seed mark too (a seed id waits in
        its class queue with [dirty] set, see [loops]). *)
     let clear_queues () =
-      Queue.iter (fun id -> in_queue.(id) <- false) queue;
-      Queue.clear queue;
+      Ring.iter (fun id -> in_queue.(id) <- false) queue;
+      Ring.clear queue;
       Array.iter
         (fun q ->
-          Queue.iter
+          Ring.iter
             (fun id ->
               in_queue.(id) <- false;
               dirty.(id) <- false)
             q;
-          Queue.clear q)
+          Ring.clear q)
         queues
     in
     (* Seed slots below [cursor] have been passed; a wake for one at or above it is a
@@ -2951,7 +3009,7 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
         if k >= ncls then -1
         else
           let q = Array.unsafe_get queues k in
-          if Queue.is_empty q then next (k + 1) else Queue.pop q
+          if Ring.is_empty q then next (k + 1) else Ring.pop q
       in
       let go = ref true in
       while !go && Option.is_none !conflict do
@@ -2989,14 +3047,14 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           cursor := n);
         let go = ref true in
         while !go && Option.is_none !conflict do
-          if not (Queue.is_empty queue) then (
-            let id = Queue.pop queue in
+          if not (Ring.is_empty queue) then (
+            let id = Ring.pop queue in
             in_queue.(id) <- false;
             run_one id)
-          else if two && not (Queue.is_empty queues.(0)) then (
+          else if two && not (Ring.is_empty queues.(0)) then (
             (* [two]: the deferred queue runs one instance only when the FIFO is empty,
                and what that run wakes goes back to the FIFO first. *)
-            let id = Queue.pop queues.(0) in
+            let id = Ring.pop queues.(0) in
             in_queue.(id) <- false;
             if dirty.(id) then (
               dirty.(id) <- false;
@@ -3014,11 +3072,15 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
           dirty.(t.heap.(i)) <- false
         done;
         t.heap_len <- 0;
-        clear_queues ()
+        clear_queues ();
+        if queue == t.fifo then t.fifo_busy <- false
     | exception e ->
         Array.fill dirty 0 n false;
         t.heap_len <- 0;
         Array.fill in_queue 0 n false;
+        if queue == t.fifo then (
+          Ring.clear queue;
+          t.fifo_busy <- false);
         raise e);
     (* Reset the low-water mark HERE, at the end of the call, and not only at its start:
        the next call must see the pops since this call RETURNED. Read only at the start,
