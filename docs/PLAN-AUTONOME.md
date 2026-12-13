@@ -356,6 +356,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-12 22:53 gate 232 green. agent-dbgfix (D-0373) launched; 23:26 merged (3345869a), gate 233 green 23:53: test_pb's
   D-0338 check caught a sound over-eager watch cut on repeated literals (random draws only), fixed; test_retention's checks
   counted the I-P2 debug re-run. agent-dbgfix continued (D-0374) on test_analysis, test_engine, test_prop under debug.
+- 2026-12-13 00:27 D-0374 merged (7fe9d961), gate 234 green: five defects in the tests, none in the solver; the unit suite
+  is clean under BAGUETTE_DEBUG=1, and the gate scripts now run it.
 
 ## Reserved numbers
 
