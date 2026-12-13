@@ -18,3 +18,5 @@ for n in "$@"; do
   python3 $T/../cdcl/pbcost6_decomp.py $D/all.ids $D/families.tsv $D/out $SRC/fzn $n:L,${n}S1:S1,${n}S2:S2,${n}S3:S3 --list > $D/decomp-$n.txt
   grep -A3 'BECOMES THE DEFAULT' $D/rule-$n.txt
 done
+# beside, deciding nothing (added after the launch): the rows-changed and rows-same groups, check times and proof sizes
+python3 $T/amorows_beside.py $D/out $SRC/fzn $D/heldout.ids $D/codes.ids /cluster/arthur/baguette-results/amorows/ident/camp_sizes.txt > $D/beside.txt
