@@ -375,6 +375,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   for D-0371's default and the orchestrator's go with the base commit.
 - 2026-12-13 05:24 D-0370 merged (`cf850266`): 555 verified with proof (545), 654 complete without (642). Gate 237
   (doc-only) waits for fataepyc-06's load to fall under 72 (gate237_when_room.sh, PID in gate237.pid).
+- 2026-12-13 05:52 caprows phase 1 (4 284 runs at fixed budgets): caps 100 cost 1.06 / 1.045 instructions a conflict
+  (cycles 1.09 / 1.06), a tail of instances where many long rows count (qr72 def 7.9x cycles); the rows change nothing at
+  cap 50 and little at 100 (half the analyses still give up). Stage A (5 088 runs, the 212 family instances) launched on
+  -04 on base a59cfaad before D-0371's verdict, by decision: rerun if D-0371 changes the default.
 
 ## Reserved numbers
 
