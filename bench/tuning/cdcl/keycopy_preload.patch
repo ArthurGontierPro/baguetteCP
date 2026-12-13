@@ -1,0 +1,94 @@
+diff --git a/lib/core/engine.ml b/lib/core/engine.ml
+index a5a79867..1527e26a 100644
+--- a/lib/core/engine.ml
++++ b/lib/core/engine.ml
+@@ -1290,6 +1290,20 @@ let[@inline] key_fails_k t (d : Domain.t) id c coef keys =
+   else if coef < 0 then d.Domain.lo >= Array.unsafe_get keys c
+   else key_fails t d id c
+ 
++(* [key_fails_k] over keys already read ([k1] the key [key_fails_k] reads first, [k2] the lower
++   one of an entry without a unit coefficient; [key_pre1], [key_pre2]). *)
++let[@inline] key_fails_v (d : Domain.t) coef k1 k2 =
++  if coef > 0 then d.Domain.hi < k1
++  else if coef < 0 then d.Domain.lo >= k1
++  else d.Domain.hi < k1 || d.Domain.lo >= k2
++
++let[@inline] key_pre1 t id c coef keys =
++  if coef <> 0 then Array.unsafe_get keys c
++  else Array.unsafe_get (Array.unsafe_get t.ks_hi id) c
++
++let[@inline] key_pre2 t id c coef =
++  if coef <> 0 then 0 else Array.unsafe_get (Array.unsafe_get t.ks_lo id) c
++
+ (* Under BAGUETTE_DEBUG: the keyed answer is the advisor's (the contract of
+    [Propagator.inst_watch_keys]). *)
+ let check_key t store id v yes =
+@@ -2259,14 +2273,14 @@ let[@inline] keyed_fail t store id c coef slot keys (d : Domain.t) =
+ 
+ (* [wants] for a KEYED instance (D-0342, "THE KEYED WATCH SET"): the same veto, mask and
+    counters, the advisor's answer read off the entry's cell [c] over [v]'s domain [d]. *)
+-let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c coef keys =
++let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) coef k1 k2 =
+   if vetoed && id = self_id then (
+     t.ctr.c_vetoed <- t.ctr.c_vetoed + 1;
+     false)
+   else if wakes_id t id ~bound then (
+     incr wakes;
+     t.ctr.c_wakes <- t.ctr.c_wakes + 1;
+-    let yes = key_fails_k t d id c coef keys in
++    let yes = key_fails_v d coef k1 k2 in
+     if Debug.enabled then check_key t store id v yes;
+     yes
+     ||
+@@ -2348,19 +2362,36 @@ let watchers_of_new_entries ?self t store ~since =
+       let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
+       let slots = t.kd_slot.(sl) and keyss = t.kd_keys.(sl) in
+       if Propagator.len_diag then !Propagator.kvisit slots nk;
+-      if not !Propagator.partial_drop then
++      if not !Propagator.partial_drop then (
++        (* the keys of the next entry read one entry ahead *)
++        let p1 =
++          ref
++            (key_pre1 t (Array.unsafe_get ids 0) (Array.unsafe_get cells 0)
++               (Array.unsafe_get coefs 0) (Array.unsafe_get keyss 0))
++        and p2 =
++          ref
++            (key_pre2 t (Array.unsafe_get ids 0) (Array.unsafe_get cells 0)
++               (Array.unsafe_get coefs 0))
++        in
+         for j = 0 to nk - 1 do
+           let id = Array.unsafe_get ids j in
+           let c = Array.unsafe_get cells j
+           and coef = Array.unsafe_get coefs j
+           and keys = Array.unsafe_get keyss j in
+-          if keyed_wants t store ~vetoed ~self_id id bound v d c coef keys then (
++          let k1 = !p1 and k2 = !p2 in
++          if j + 1 < nk then (
++            let id' = Array.unsafe_get ids (j + 1)
++            and c' = Array.unsafe_get cells (j + 1)
++            and coef' = Array.unsafe_get coefs (j + 1) in
++            p1 := key_pre1 t id' c' coef' (Array.unsafe_get keyss (j + 1));
++            p2 := key_pre2 t id' c' coef');
++          if keyed_wants t store ~vetoed ~self_id id bound v d coef k1 k2 then (
+             if keyed_fail t store id c coef (Array.unsafe_get slots j) keys d then (
+               dl.(!dn) <- id;
+               incr dn)
+             else count_declined t id v;
+             if !Propagator.keys_moved then key_moved t id)
+-        done
++        done)
+       else
+         (* BAGUETTE_PB_PARTIAL (D-0382): the same walk, an entry whose key its ask set to the
+            one no slot has removed in place ([drop_entry]), the entry moved into its place
+@@ -2372,7 +2403,10 @@ let watchers_of_new_entries ?self t store ~since =
+           let c = Array.unsafe_get cells jj
+           and coef = Array.unsafe_get coefs jj
+           and keys = Array.unsafe_get keyss jj in
+-          if keyed_wants t store ~vetoed ~self_id id bound v d c coef keys then (
++          if
++            keyed_wants t store ~vetoed ~self_id id bound v d coef
++              (key_pre1 t id c coef keys) (key_pre2 t id c coef)
++          then (
+             if keyed_fail t store id c coef (Array.unsafe_get slots jj) keys d then (
+               dl.(!dn) <- id;
+               incr dn)
