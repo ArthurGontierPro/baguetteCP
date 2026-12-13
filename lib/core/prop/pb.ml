@@ -3839,9 +3839,8 @@ let cfirst_above cc tb a b c =
      part is EXTENDED inside the ask ([partial_extend]): cells not counted are counted from
      the store, round the cells from [pcur], until the slack reaches the TARGET, [cmx] plus
      the larger of [cmx] and BAGUETTE_PB_PARTIAL_MARGIN hundredths of the degree; a cell
-     whose terms are all false is left out. When the round cannot reach the target, or
-     reaches the last cell, every cell is counted from the store ([count_resync_all]) and
-     the row is exact. An exact row turns partial at an ask that leaves the slack at FAR or
+     whose terms are all false is left out. When even (J) cannot be reached, every cell is
+     counted from the store ([count_resync_all]) and the row is exact: the row is near. An exact row turns partial at an ask that leaves the slack at FAR or
      more ([pfar]: the target plus its margin again, set when the row becomes exact): a new
      epoch, which drops its records, and nothing else; its cells then leave the part as
      they are falsified.
@@ -3850,7 +3849,7 @@ let cfirst_above cc tb a b c =
    too; every other case is [wc_fail]'s. A count from the store ([count_resync]: the first
    choice, a stale row) counts the part again, extends it to the target, drops counted
    cells while what stays is at the target plus the margin, and is exact (with its BASE
-   record) only when it counted every cell.
+   record) when it counted every cell or (J) cannot be reached.
 
    WHY A DECLINE IS SOUND (I-P7). EXACT: D-0346's argument, (iv) included, since the row is
    exact only from a count of every cell from the store, and logs every count after it.
@@ -3942,7 +3941,7 @@ let count_resync_partial s store =
   done;
   s.pcur <- !j;
   (* short of the target with every cell that has a count: every cell counted, exact *)
-  let exact = !out = 0 || !sum - t.degree < partial_target s !mx in
+  let exact = !out = 0 || !sum - t.degree < !mx in
   if exact && !out > 0 then (
     for jj = 0 to nv - 1 do
       if not (counted s jj) then (
@@ -4611,10 +4610,10 @@ let[@inline] far s = 2 * (s.wrow.degree + cmx s) <= cslack s + s.wrow.degree
 
 (* PARTIAL COUNTING (D-0382): (J) failed on a partial row. Cells not counted are counted from
    the store, round the cells from [pcur], until the slack reaches the target; a cell whose
-   terms are all false adds nothing and is left out. When the round cannot reach the target
-   or counts the last cell, every cell is counted from the store ([count_resync_all]) and the
-   row is exact. Every cell whose state changes is touched (the engine brings its slots to
-   the keys after the walk or the run). *)
+   terms are all false adds nothing and is left out. When (J) is still out of reach, every
+   cell is counted from the store ([count_resync_all]) and the row is exact. Every cell whose
+   state changes is touched (the engine brings its slots to the keys after the walk or the
+   run). *)
 let partial_extend s store =
   let nv = s.ctb / 8 in
   let mx = ref (cmx s) and j = ref s.pcur and n = ref 0 and out = ref (ppout s) in
@@ -4636,7 +4635,8 @@ let partial_extend s store =
   set_cmx s !mx;
   set_ppout s !out;
   s.pcur <- !j;
-  if !out = 0 || cslack s < partial_target s !mx then (
+  if cslack s < !mx then (
+    if len_diag then ld_addn s.wrow.n_terms 10 1;
     count_resync_all s store;
     touch_all s)
 
@@ -4700,6 +4700,7 @@ let count_fail s store j (d : Domain.t) =
         (not yes) && !partial_on && cslack s >= Array.unsafe_get !ctab ((s.cslot * cw) + 7)
       then (
         (* EXACT to PARTIAL: (J) holds, the records go *)
+        if len_diag then ld_addn s.wrow.n_terms 9 1;
         new_epoch s;
         set_preg s 1);
       yes)
@@ -4760,6 +4761,7 @@ let unit_decline store slot j a keys (d : Domain.t) =
      (* PARTIAL COUNTING (D-0382): the cell leaves the part, nothing logged (the engine
         removes the entry in place); an exact row at FAR turns partial first, a new epoch *)
      if Array.unsafe_get tab (b + 5) = 0 then (
+       if len_diag then ld_addn !ld_slot_n.(slot) 9 1;
        incr cepoch;
        Array.unsafe_set tab (b + 2) !cepoch;
        Array.unsafe_set tab (b + 5) 1);
