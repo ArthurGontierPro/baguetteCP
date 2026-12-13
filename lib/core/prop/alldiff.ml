@@ -469,7 +469,7 @@ module Rows = struct
 
     let hash k =
       let h = k * 0x2545F4914F6CDD1D in
-      (h lxor (h lsr 29)) land max_int
+      h lxor (h lsr 29) land max_int
   end)
 
   type 'a tbl = {
@@ -487,7 +487,7 @@ module Rows = struct
   (* [names] the scope's names in term order: a name's id is the index of its first term. *)
   let create (names : string array) ~vlo ~vhi entries =
     let n = Array.length names in
-    let nid_of = Hashtbl.create (2 * n + 1) in
+    let nid_of = Hashtbl.create ((2 * n) + 1) in
     Array.iteri
       (fun i x -> if not (Hashtbl.mem nid_of x) then Hashtbl.add nid_of x i)
       names;
@@ -510,12 +510,12 @@ module Rows = struct
     let key a b v = (((a * t.n) + b) * t.span) + (v - t.vlo) in
     List.iter
       (fun ((x, z, v), h) ->
-        if packed then (
+        if packed then
           match (Hashtbl.find_opt nid_of x, Hashtbl.find_opt nid_of z) with
           | Some a, Some b when v >= vlo && v - vlo < span ->
               Itbl.replace t.ints (key a b v) h;
               Itbl.replace t.ints (key b a v) h
-          | _ -> () (* a row no lookup can name: not a pair of the scope's names *))
+          | _ -> () (* a row no lookup can name: not a pair of the scope's names *)
         else (
           Hashtbl.replace t.strs (x, z, v) h;
           Hashtbl.replace t.strs (z, x, v) h))

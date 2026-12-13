@@ -386,13 +386,15 @@ module Names = Hashtbl.Make (struct
   let hash (s : string) =
     let n = String.length s in
     let mix h w =
-      let h = (h lxor w) * 0x2545F4914F6CDD1D in
+      let h = h lxor w * 0x2545F4914F6CDD1D in
       h lxor (h lsr 32)
     in
     let h =
       if n >= 8 then
         let h = mix n (Int64.to_int (String.get_int64_le s (n - 8))) in
-        let h = if n >= 16 then mix h (Int64.to_int (String.get_int64_le s (n - 16))) else h in
+        let h =
+          if n >= 16 then mix h (Int64.to_int (String.get_int64_le s (n - 16))) else h
+        in
         if n >= 24 then mix h (Int64.to_int (String.get_int64_le s 0)) else h
       else
         let w = ref 0 in

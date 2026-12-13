@@ -1447,6 +1447,7 @@ let rup_clause_lazy t ~origin lits =
       put_line t;
       fresh_lazy t ~origin
   | _ -> rup_lazy t ~origin (Opb.clause lits)
+
 let rup_clause t ~origin lits = rup t ~origin (Opb.clause lits)
 
 (* ---------------- stating what a step CONCLUDES (M1-T51) ------------------
@@ -1522,7 +1523,7 @@ type witness_value = Zero | One | To of Lit.t
 let red_lazy t ~origin ~witness c =
   (match witness with [] -> invalid_arg "Writer.red: empty witness" | _ -> ());
   if t.null then fresh_lazy t ~origin
-  else (
+  else
     let c = corrupt_claim t ~origin c in
     if t.finished then invalid_arg "Writer: the proof has already ended";
     (* `red <constraint> : <witness> ;` -- the rule ends at the first `;`, so a witness
@@ -1553,7 +1554,7 @@ let red_lazy t ~origin ~witness c =
     if !emit_clock then emit_us := !emit_us + (emit_now () - t0);
     Text.shrink b ~keep:buf_keep;
     leave t;
-    fresh_lazy t ~origin)
+    fresh_lazy t ~origin
 
 let red t ~origin ~witness c = red_lazy t ~origin:(fun () -> origin) ~witness c
 

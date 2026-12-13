@@ -2582,7 +2582,20 @@ let test_d0384_sort_pairs_is_the_reference () =
   let bad = ref 0 and runs = ref 0 in
   let words = [| 0; 1; 7; 8; 1000; (1 lsl 30) - 1; 1 lsl 30; (1 lsl 40) + 3 |] in
   let values =
-    [| 0; 1; -1; 5; -7; 1000; (1 lsl 31) - 1; -(1 lsl 31); 1 lsl 31; -(1 lsl 31) - 1; max_int; min_int + 1 |]
+    [|
+      0;
+      1;
+      -1;
+      5;
+      -7;
+      1000;
+      (1 lsl 31) - 1;
+      -(1 lsl 31);
+      1 lsl 31;
+      -(1 lsl 31) - 1;
+      max_int;
+      min_int + 1;
+    |]
   in
   for n = 0 to 300 do
     for wide = 0 to 2 do
@@ -2608,7 +2621,8 @@ let test_d0384_sort_pairs_is_the_reference () =
     done
   done;
   check
-    (Printf.sprintf "D-0384: sort_pairs equals the reference sort on %d arrays (%d differ)" !runs !bad)
+    (Printf.sprintf
+       "D-0384: sort_pairs equals the reference sort on %d arrays (%d differ)" !runs !bad)
     (!bad = 0)
 
 let () =

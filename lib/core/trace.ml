@@ -676,9 +676,11 @@ module Lit_tbl = Hashtbl.Make (struct
         done;
         !h
     in
-    let z = (h lxor n) * 0x2545F4914F6CDD1D in
-    let z = z lxor (v * 0x1E3779B97F4A7C15) lxor (k lsl 1) lxor Bool.to_int l.Lit.positive in
-    (z lxor (z lsr 31)) land max_int
+    let z = h lxor n * 0x2545F4914F6CDD1D in
+    let z =
+      z lxor (v * 0x1E3779B97F4A7C15) lxor (k lsl 1) lxor Bool.to_int l.Lit.positive
+    in
+    z lxor (z lsr 31) land max_int
 end)
 
 type dedup = {
