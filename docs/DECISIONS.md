@@ -56895,3 +56895,8 @@ propagate less than the row the phase started from, which is the likeliest place
 2. BAGUETTE_PB_IMPLIES stays in the code, off, with its four settings (D-0380 section 9 item 3).
 3. Revert: nothing to revert; the default is unchanged.
 
+**Checks of the branch** (no solver source changed against `7a4452e8`; fataepyc-06, 2026-12-13 17:08 to 17:25 UTC, dev
+build `f641ebd6`): scripts/check_fmt.sh clean, check_test_widths.py clean; `dune runtest --root . --force -j 16` under
+`ulimit -v 4000000` exit 0, 7 573 `ok`, peak RSS 175 108 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 565 `ok`, peak
+RSS 232 040 KB; scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the reference, `--debug` 377 of 377.
+
