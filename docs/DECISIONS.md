@@ -56387,3 +56387,161 @@ cheaper than `both` and as good at equal decisions, failed the time items withou
 3. BAGUETTE_PB_SHORT stays in the code, off, for the next measurement of either item: `weaken` keeps the most richer
    rows a give-up, `both` converts the most give-ups. The give-up profile (`diag: pb-giveup`) and the shortening's
    counters (`diag: pb-short`) are printed under BAGUETTE_DIAG.
+
+## D-0380  [AUTONOME] D-0328 step F, the learned PB row at least the 1UIP clause (D-0379 section 9 item 1): why three PB rows in four do not imply the clause loop's 1UIP clause of the same conflict, measured at fixed node budgets; then rows that imply it (the clause when the row does not, both when the two are incomparable, the row minimised as the clause is), priced at the same budgets, and the launch rule of a seeded campaign written before the candidates' numbers
+
+**Status**: IN PROGRESS (agent-implies, branch `wave223-implies` from main `95b1582c`, 2026-12-13).
+
+### 1. Why
+
+The free search's default is `C'` with BAGUETTE_PB_CLAUSE=loop (D-0371). On every conflict the clause loop's 1UIP walk is
+made first (D-0361), then the single PB analysis runs. When its row says no more than a clause, or when the analysis
+gives up, the conflict learns the walk's minimised 1UIP clause. When the row says more than a clause, the row is learned
+IN PLACE of that clause. D-0379 section 6 measured, with D-0341's diagnostic BAGUETTE_PB_VS_CLAUSE=1 (no decision
+changed), that of those rows only 0.25 imply the clause, 0.12 are strictly weaker and 0.63 are incomparable. So a row
+richer than a clause mostly trades part of the clause's propagation for its own, and D-0379 named that as the likely
+reason the richer reasons never paid (D-0359, D-0368, D-0377, D-0379). The user's direction (2026-12-04) is one PB
+analysis whose clause is its degree-1 case, the clause algorithms adapted to PB. Its rows should be at least the clause.
+
+The question is asked in two steps, as in D-0379. First why the rows do not imply the clause (a diagnostic that changes
+no decision). Then candidates that make the learned constraints imply it, each behind a switch that is off by default,
+priced at fixed node budgets against the default before any campaign.
+
+### 2. Why the rows do not imply the clause (binary `v1`, md5 `f1f2cab4`, 359 runs, fataepyc-06 and -07, 2026-12-13 12:58 to 13:00 UTC)
+
+**The classes** (lib/core/pb_analysis.ml, `record_vs_cause`, printed under BAGUETTE_PB_VS_CLAUSE as one `pb-vs-cause:`
+line on stderr, read by nothing; the search is the default's, the counts of D-0341's line are D-0379's `KV-m3` to the
+row). Each learned row that does not imply its 1UIP clause (the clause strictly stronger, or the two incomparable) is
+read again in four ways.
+
+- The implication over the 1UIP CUT before the minimisation's rules (`raw`, the clause the walk found before
+  BAGUETTE_MINIMISE=rec removed what the trail's reasons imply), over the bounds at the clause's ASSERTING level b (the
+  row then does what the clause does under every trail that keeps level b), and over the level-0 DOMAINS with their
+  holes (vs_clause reads the bounds only).
+- At the jump, the row's jump against b, and when they are equal whether the row forces the clause's asserting literal
+  at b (pb.ml's group rule, its loss when that literal is false against its slack there).
+- The stop against the 1UIP cut, by the trail positions of the row's terms falsified at the conflict level against the
+  UIP's. Only on the UIP's group is "at the cut". A term on another group falsified after the UIP is "before the cut"
+  (the row asserts with a literal the walk resolved). No term on the UIP's group and all before it is "past the cut".
+- The clause's literals in the row (a group the row lacks, and whether a reduction of this analysis weakened that very
+  rung away; a group with a rung weaker than the clause's literal), and the row's terms on variables the clause lacks
+  (on a variable the cut had before the minimisation, or not).
+
+Then ONE cause per row in this order: the minimisation (the row implies the cut before it), the holes, the stop, a
+missing literal, a weaker threshold, extra terms, other.
+
+**Method.** D-0379 section 2's instance-modes and budgets (`budgets.tsv`, 169 without proof, 190 at the with-proof
+budget; a fifth of the default's own 300 s run's nodes), BAGUETTE_DIAG=1 BAGUETTE_PB_VS_CLAUSE=1, without proof (the
+search at a node budget is the same with and without proof). Scripts bench/tuning/cdcl/implies_jobs.py, implies_job.sh,
+implies_dispatch.sh, implies_vs.py; outputs `/cluster/arthur/baguette-results/implies/c1/`.
+
+| budget | PB rows | imply the clause | clause stronger | incomparable | of those that do not imply it: imply the cut before minimisation | imply the clause over the bounds at b | over the level-0 domains |
+|---|---|---|---|---|---|---|---|
+| without proof | 83 599 | 0.250 | 0.116 | 0.634 | 0.856 | 0.904 | 0.000 more |
+| with proof | 50 222 | 0.274 | 0.129 | 0.596 | 0.859 | 0.909 | 0.000 more |
+
+| budget | at the jump: lower / same and forces the clause's literal / same and does not / higher / none | stop: at the cut / before / past / none |
+|---|---|---|
+| without proof | 0.015 / 0.895 / 0.035 / 0.005 / 0.050 | 0.748 / 0.242 / 0.007 / 0.003 |
+| with proof | 0.017 / 0.899 / 0.028 / 0.005 / 0.052 | 0.811 / 0.179 / 0.004 / 0.005 |
+
+| budget | a clause literal's group missing (weakened by a reduction) | a weaker rung | a term on a variable the minimisation removed | a term on a variable neither names | a term not falsified |
+|---|---|---|---|---|---|
+| without proof | 0.165 (0.000) | 0.081 | 0.956 | 0.695 | 0.648 |
+| with proof | 0.151 (0.000) | 0.099 | 0.953 | 0.703 | 0.773 |
+
+| budget | ONE cause: the minimisation | the holes | the stop | a missing literal | a weaker threshold | extra terms | other |
+|---|---|---|---|---|---|---|---|
+| without proof | 0.856 | 0.000 | 0.097 | 0.003 | 0.006 | 0.037 | 0.000 |
+| with proof | 0.859 | 0.000 | 0.091 | 0.003 | 0.005 | 0.041 | 0.000 |
+
+**Reading.**
+1. **The cause is the clause loop's minimisation.** Of the rows that do not imply the minimised 1UIP clause, 0.86
+   imply the clause the walk found before BAGUETTE_MINIMISE=rec (D-0349) removed the literals the trail's reasons
+   imply. 0.95 of them hold a term on a variable the minimisation removed. The PB analysis has no minimisation (D-0350
+   section 1, D-0361 section 3 item 2 for the rows that are clauses). The clause it is compared with is shorter by
+   exactly what the reasons imply, so the row is weaker there, and stronger elsewhere (its coefficients), hence
+   "incomparable".
+2. **At the jump the row does what the clause does.** It forces the clause's asserting literal at the clause's own
+   level in 0.90 of the cases, and implies the clause over the bounds at that level in 0.90. What the row loses shows
+   only once the search has gone below b, where the literals the minimisation removed are no longer false.
+3. The stop explains a tenth (0.18 to 0.24 of the rows stop before the cut, holding a conflict-level literal the walk
+   resolved, and most of those still imply the cut before minimisation). Reductions never weakened away a literal the
+   clause keeps, the holes never matter, and a weaker rung is under a tenth.
+
+### 3. The candidates (BAGUETTE_PB_IMPLIES, off by default)
+
+Each is under BAGUETTE_PB_CLAUSE=loop, the default, where the walk is made before the analysis, so the clause is at hand
+at no extra price. A row that implies the clause is learned alone under every setting. The test is [Pb_analysis.vs_clause]
+over the level-0 bounds.
+
+| setting | what a conflict whose PB row says more than a clause learns |
+|---|---|
+| `off` (default) | the row, the default's bytes |
+| `clause` | the row when it implies the clause, else the 1UIP clause (D-0341's `stronger` for the rows richer than a clause); nothing of a rejected row is written |
+| `both` | the row when it implies the clause; the clause when the clause is strictly stronger; BOTH when they are incomparable |
+| `minimise` | the row MINIMISED as the clause is (below), whatever it then says |
+| `minclause` | `minimise`, then `clause` on the minimised row |
+
+**`both`.** Each learned constraint is its own derivation (the row's `pol`, the clause's `rup`), its own retention entry
+with its own LBD (the row's as for a row, the clause's), its own runtime instance (pb.ml, clause.ml) and its own
+deletion, by the retention or at the end (I-X2). Both are held until the next conflict's trace is on the page. The
+clause drives the jump (its asserting level, the row is not offered as a lower one), the restarts read the clause's LBD
+and the activity heuristic bumps the clause's literals, as the loop does for a clause (under `loop` a learned row bumps
+the clause's literals too, D-0361).
+
+**`minimise` (the fix by construction, lib/core/pb_analysis.ml `minimise_then_finish`).** Section 2 names the cause:
+the minimisation removes from the cut the literals the trail's reasons imply, and the row keeps them. So the analysis
+goes on past its stop. The latest-falsified term above level 0 on a group the minimised clause lacks, which the cut had
+(the minimisation removed it), or which a step of this phase brought, or which sits at the conflict level (the row
+stopped before the cut), is resolved away by the integer loop's own step (the move along the ladder, then the
+combination), with its trail entry's reason taken AS A CLAUSE, the facts the clause walk and its minimisation read
+(`entry_clause`, D-0328). It repeats until no such term is left. A term on a variable neither the clause nor the cut
+names (the row's own) is kept. Why it implies the clause: if the row implies the cut's clause and every removed literal
+is resolved with a reason whose other literals are the clause's, removed ones or false at level 0, then under any
+assignment that falsifies the clause, the minimised row's value is the row's value with every removed literal false,
+which falsifies the cut's clause, so the row is falsified (saturation keeps this). Each step is a step of the loop, so
+the derivation is the loop's and every line the same `pol`. The phase is given up, and the row at the stop learned as
+by the default, when a step meets a decision or a level-0 entry, gives up (no clause for the pivot, overflow, the
+budget), passes the 50-term cap, or after 200 steps. A row that says no more than a clause at the stop is not
+minimised (it gives way to the 1UIP clause under `loop`). Under BAGUETTE_DEBUG the check that the finished row meets the
+stop criterion is skipped for a minimised row (it may assert lower than at the stop; the search reads its jump).
+
+**Checked**: test/models/ (318 models, the free search, `--proof`, BAGUETTE_DEBUG=1, BAGUETTE_SAT_PROOF=full) under
+each setting, every proof VERIFIED by veripb 3.0.2 `d5644ca4` (318 of 318 for `clause`, `both`, `minimise` and
+`minclause`), exit 0 everywhere. The paths run on these models: `both` learned the pair 67 times on 15 models and the
+clause alone 18 times on 7; `minimise` minimised 106 rows on 17 models (370 steps), none given up
+(bench/tuning/cdcl/implies_models.sh, `/scratch/arthur/implies/models/*.tsv`).
+
+### 4. The price and the search at fixed node budgets (the method)
+
+D-0379 section 4's method on section 2's 359 instance-modes and budgets: for each arm a `stat` run (perf stat
+instructions:u and cycles:u, /usr/bin/time's peak RSS, `--stats`, with proof the proof written to local /scratch, its
+size kept and the file deleted) and a `diag` run (BAGUETTE_DIAG=1 BAGUETTE_PB_VS_CLAUSE=1, without proof, the same
+budget). The arms of one instance, mode and kind start together on one node. Ratios are the arm's over the default `K`'s
+in the same unit, geometric means over the instance-modes where both made at least 1 000 conflicts; "cycles a node" is
+the price to the same search point (a node budget fixes the decisions); the incumbent share compares the best objective
+at the same budget on the optimisations neither run completes (a tie a half). Binary `v2`, md5 `7d675628`
+(`7d675628eb1980d3fc99b1fd598b14fb`), the release build of commit `5a28d499`; arms `K` (default), `A` = `clause`,
+`B` = `both`, `M` = `minimise`, `MA` = `minclause`.
+
+### 5. The launch rule, written before the candidates' numbers (2026-12-13 13:07 UTC)
+
+A candidate is one setting of BAGUETTE_PB_IMPLIES. It goes to a seeded campaign iff, on the fixed-budget table's `all`
+rows (the 359 instance-modes), in EACH mode:
+
+- **(L1)** it does what it was built for: of the conflicts whose PB row says more than a clause, the share whose learned
+  constraints imply the 1UIP clause is at least 0.75 (the default's is 0.25 and 0.27; `clause`, `both` and `minclause`
+  reach 1 by construction, so for them (L1) is that the switch acts: at least 1 000 rows replaced or paired over the
+  instance-modes);
+- **(L2)** its price to the same search point is at most 1.05 times the default's (cycles a node, geometric mean over
+  the instance-modes where both runs made at least 1 000 conflicts);
+- **(L3)** its search at equal decisions does not lose: its incumbent share is at least 0.50, and it completes no fewer
+  runs within the budget than the default;
+- **(L4)** no proof of it is rejected among those checked at the budget (its runs with proof at the with-proof budget,
+  judged by veripb 3.0.2 `d5644ca4` to the last line the node limit leaves, within 3 600 s).
+
+At most one candidate goes: of those that pass, the one with the larger incumbent share summed over the modes, then the
+lower cycles a node. These are D-0379 section 5's bounds, for the reason given there: a candidate dearer than 5 % to the
+same search point whose search at equal decisions is not better cannot pass D-0356 section 3's rule at 300 s. If none
+passes, no campaign runs and no default changes, and this record says which item failed.
