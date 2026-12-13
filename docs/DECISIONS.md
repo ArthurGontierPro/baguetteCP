@@ -55237,3 +55237,66 @@ readers.
    worth a quiet-node measurement before anything is concluded from them.
 4. **Context**: the default `C'` on main `3613d406`, release builds on the `baguette` switch, fataepyc-06 at load 80 to
    95, runs in the first fifth of a 300 s run, D-0375's sample and budgets.
+
+## D-0377  [AUTONOME] D-0328 step F under a larger cap: the richer rows (all_different's `tight` row, element's row, cumulative's row `auto` as now) with both caps of the single PB analysis raised to 100, the price a conflict at fixed node budgets first (does a larger cap lose answers by price or by search, and do the rows change that), then a seeded campaign on the default D-0371 leaves
+
+**Status**: IN PROGRESS (agent-caprows, branch `wave219-caprows` from main `8541c530`, 2026-12-13).
+
+The default of the free search is `C'` since D-0367 (Search.free_search_pb_defaults: BAGUETTE_PB_ONLY=on
+BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on
+BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50). In this record it is the arm `K`, run with no setting. The arms:
+
+| arm | settings on top of the default |
+|---|---|
+| `K` | none |
+| `T1` | BAGUETTE_PB_MAX_TERMS=100 BAGUETTE_PB_PROPAGATE_MAX=100 |
+| `T1R` | `T1` + BAGUETTE_ALLDIFF_ROW=tight BAGUETTE_ELEMENT_ROW=on |
+| `KR` | `K` + BAGUETTE_ALLDIFF_ROW=tight BAGUETTE_ELEMENT_ROW=on |
+| `T2`, `T2R` | as `T1`, `T1R` with both caps at 200 |
+
+Cumulative's row is `auto` in every arm (the default since D-0321). Both caps move together because
+BAGUETTE_PB_PROPAGATE_MAX is inert while BAGUETTE_PB_MAX_TERMS is at most its value (D-0371 section 2).
+
+### 1. Why
+
+The user's direction (2026-12-04) is one PB conflict analysis with the clause as its degree-1 case, and the reasons
+richer than clauses (all_different's Hall row, element's row, cumulative's capacity row) are the point of it. D-0368
+measured those rows under `C'` and none passed, and its section 6 found why they could not: the cap of 50 terms gives
+up 0.67, 0.49 and 0.67 of the analyses on the three families' instances BEFORE any row is read, because the
+conflict's own row is already over 50 terms. Its section 8 item 3 puts the rows' next measurement on a candidate with a
+larger cap, with and without the rows together. Every earlier measurement of a larger cap lost answers: D-0352 section
+4 (under `P`, 26 price-loss instances, seed 1, without proof: 50 answered 20, 100 and 200 answered 16), D-0358 and
+D-0361 section 6 (under `C`), and D-0371 section 4's one-draw pilot under `C'` (133 tuning instances: `T1` net -3
+without proof and -1 with, time where both complete 0.885 and 0.817; `T2` net -5 and -4). D-0361 named caps of 100 or
+200 "once the counting asks are cheaper", and D-0375 and D-0376 made the default about 10 % faster without proof and 5 %
+with since. Those numbers were taken under other defaults, other binaries or on other instances (CLAUDE.md, "A number
+holds in the context it was measured in"), so the question is asked again on today's binary, and first in a form that
+does not depend on the trajectory: is the loss the price of a conflict, or the number of conflicts?
+
+### 2. Phase 1: the price at fixed node budgets (the method)
+
+- **Binary** `m1`, the release build (`dune build --root . --profile release --build-dir _build_release
+  bin/main.exe`) of this branch, md5 `21699b25` (`21699b25e0c4329691c0024fbaabbe86`). Its solver differs from main
+  `8541c530`'s only by a counter under BAGUETTE_DIAG (pb_analysis.ml: the learned rows over 50 and over 100 terms, one
+  `diag: pb-long` line at exit), so without BAGUETTE_DIAG it runs main's search and writes main's bytes.
+- **Instances.** (i) The held-out instances that hold all_different, cumulative or element, D-0368's inventory
+  (`/cluster/arthur/baguette-results/rows2/ids/union.ids`, 212); (ii) the 11 tuning instances `T1` or `T2` lost in
+  D-0371's pilot; (iii) qr72 def. An instance is measured in a mode iff the default's own 300 s run of an earlier
+  campaign lasted at least 60 s there (campaign pbcamp3's `K` side, D-0367, seed unset, for (i) and (iii); the pilot's
+  `K` for (ii)), complete or not: below that a fivefold price changes no answer at 300 s. 168 instance-modes without
+  proof and 189 with (four held-out instances stop at the heap budget before the search and are out).
+- **Budget** (D-0375's choice): a fifth of the nodes of that 300 s run (BAGUETTE_NODE_LIMIT), the same for every arm.
+  So every arm makes the same number of decisions and its conflicts are its own.
+- **Two runs per arm, instance and mode.** A `stat` run: perf stat instructions:u and cycles:u, /usr/bin/time's peak
+  RSS, `--stats`, with proof the proof written to local /scratch, its size kept and the file deleted (price only, not
+  checked). A `diag` run: BAGUETTE_DIAG=1 without proof at the same budget, for the counters (analyses, `too_long`
+  give-ups, the rows the families hand, the derived rows offered and used, the learned rows over 50 and 100 terms).
+  At a node budget the search is the same with and without proof and with or without the diag (checked: the
+  conflicts of every diag run equal those of its stat run, section 3). The six arms of an instance, mode and kind
+  start together on one node, so a pair compares runs under one load.
+- **Machinery**: bench/tuning/cdcl/caprows_budgets.py, caprows_jobs.py, caprows_job.sh, caprows_dispatch.sh (one
+  process hands out the units on fataepyc-06 and, over ssh, fataepyc-04; a claim by `mkdir` on /cluster raced between
+  two workers, so it is not used), caprows_p1_table.py. Outputs in `/cluster/arthur/baguette-results/caprows/p1/`.
+- **The decomposition of D-0371's pilot**, beside (bench/tuning/cdcl/caprows_decomp.py): D-0352 section 1's classes
+  (`search` when the loser made at least as many conflicts as the winner needed, `price` when fewer) for each answer
+  `T1` and `T2` gain or lose against `K`, and the instructions a conflict over the whole 300 s trajectory.
