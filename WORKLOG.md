@@ -1338,7 +1338,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 3 h 29)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 4 h 58)
 
 Ce qui est fait.
 
@@ -1778,7 +1778,11 @@ Ce qui reste.
   circulaire. Sur 29 instances mises de côté, une par famille, le temps baisse de 4,5 % sans preuve et de 1,4 % avec
   preuve. Les 58 paires de runs ont les mêmes sorties et les mêmes preuves au bit près. Le même agent s'attaque aux
   coûts suivants qu'il a mesurés (record D-0376). Le plus gros est la liste des variables libres, reconstruite à
-  chaque nœud, qui prend 29 % du temps sur une instance d'opd.
+  chaque nœud, qui prend 29 % du temps sur une instance d'opd. C'est fait (record D-0376, fusionné à 4 h 24,
+  vérification verte à 4 h 57). Le magasin tient l'ensemble des variables libres à jour au lieu de le reconstruire, et
+  la recherche du nom d'une variable dans la preuve passe par une petite mémoire. Avec les deux records, le temps baisse
+  d'environ 10 % sans preuve et de 5 % avec preuve, et l'instance d'opd prend 0,59 de son temps d'avant. Les réponses et
+  les preuves restent identiques au bit près.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -2014,6 +2018,12 @@ byte-identical speed-ups of the engine and `Pb.next_free`): `make check` green (
 dune runtest --force` exit 0 (7 522 ok, its two lines with the word FAIL are `ok` lines naming a break); a new binary (md5
 9d26a0b8, gate 234's 3da6dd29) whose 318 test models' artefacts are byte-identical to gate 234's, both diff lanes equal (393
 of 393, debug 377 of 377), scaling ok. agent-relearn's campaign held 76 slots of fataepyc-06 during the gate.
+
+Gate 236 (fresh clone `baguette-gate-20261213c`, main `d53b9d9a`, the merge of `wave218-defspeed2`, D-0376: four
+byte-identical speed-ups, the store's unfixed set and the next variable chosen off it, `Encoding.find`'s memo): `make check`
+green (208 s, peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 523 ok, its two FAIL lines are `ok` lines
+naming a break); a new binary (md5 ed7932bd, gate 235's 9d26a0b8) whose 318 test models' artefacts are byte-identical to
+gate 235's, both diff lanes equal (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
