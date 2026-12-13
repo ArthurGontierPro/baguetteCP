@@ -384,6 +384,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 08:13 D-0371 merged (`c3cf940f`): BAGUETTE_PB_CLAUSE=loop the default by the parity clause; gate 238
   launched. caprows' stage A (base a59cfaad) is stale: stopped, to rerun on c3cf940f after gate 238 on -06 (76) and -07
   (88). agent-series9 resumed on D-0378, the Challenge series on c3cf940f on -04 after gate 238.
+- 2026-12-13 08:42 gate 238 green. 08:44 series D-0378 started on -04 (binary c7086575); caprows' stage A rerun
+  started on -06 and -07 (base c3cf940f, binary 603d73e4).
 
 ## Reserved numbers
 
