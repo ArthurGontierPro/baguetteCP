@@ -391,6 +391,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 11:30 D-0377 merged (8730ea7c): neither cap-100 candidate passes stage A, no default changes. Gate 239
   launched 11:30 (covers af3ddd4b too). 11:31 agent-shortrow launched (D-0379, D-0377 section 7 item 2: the working
   row kept short instead of giving up at 50 terms). Series D-0378 merges after it ends, then gate 240.
+- 2026-12-13 11:59 gate 239 green (main 8730ea7c, byte-identical, binary a9686826); github pushed.
 
 ## Reserved numbers
 
