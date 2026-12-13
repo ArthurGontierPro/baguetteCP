@@ -616,7 +616,9 @@ let usage () =
   prerr_endline "                    full proof.";
   prerr_endline
     "  BAGUETTE_MINIMISE=off|root|local|rec|rec-nofilter  which minimisation rules";
-  prerr_endline "                    trim a learned clause (D-0241). Default off.";
+  prerr_endline
+    "                    trim a learned clause (D-0241). Default rec (D-0349; off";
+  prerr_endline "                    before).";
   prerr_endline
     "  BAGUETTE_PRIORITY=off|classes|two  classes runs cheap propagators first, in";
   prerr_endline
