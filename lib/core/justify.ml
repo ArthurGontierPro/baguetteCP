@@ -1096,14 +1096,25 @@ let emit_clause ?node ctx lits =
 (* [~origin] is a thunk (D-0145): [Trace] builds it from the line's literals,
    and only the writer's audit and the mutation knob ever render it. [emit_rup_clause]
    below is the same over a string, for [Search]'s bridges. *)
-let emit_rup_clause_lazy ctx ~origin lits =
+(* [~reuse:true] ([Trace]'s lines only) goes through the writer's trace-line pool under
+   BAGUETTE_TRACE_REUSE (D-0386): the key is a sorted copy of the packed literals (the
+   deferred claim sorts [w] itself later, in place), so the same clause in another order
+   is the same line. *)
+let emit_rup_clause_lazy ?(reuse = false) ctx ~origin lits =
   (* Under `--no-proof` the writer is null (M9-no-proof-T2): an id is still counted, but
      no line is written, no claim-index entry made, no literal validated. *)
   if Writer.is_null ctx.writer then Writer.fresh_lazy ctx.writer ~origin
   else
     (* validated now, stated later (THE DEFERRED CLAIMS, D-0366) *)
     let w = validated_words ctx lits in
-    let cid = Writer.rup_clause_lazy ctx.writer ~origin lits in
+    let cid =
+      match w with
+      | Some w when reuse && Writer.reuse_on ->
+          let key = Array.copy w in
+          sort_pairs key;
+          Writer.rup_clause_reusable ctx.writer ~origin ~key lits
+      | _ -> Writer.rup_clause_lazy ctx.writer ~origin lits
+    in
     (match w with None -> () | Some w -> defer_claim ctx w cid);
     cid
 

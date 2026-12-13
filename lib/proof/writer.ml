@@ -78,6 +78,26 @@ module Itbl = Hashtbl.Make (struct
   let hash x = x land max_int
 end)
 
+(* The keys of the trace-line pool (BAGUETTE_TRACE_REUSE, D-0386): a clause as its packed
+   literals, sorted ([Justify]'s words, two ints a literal), compared and hashed by value. *)
+module Ktbl = Hashtbl.Make (struct
+  type t = int array
+
+  let equal (a : int array) (b : int array) =
+    let n = Array.length a in
+    n = Array.length b
+    &&
+    let rec go i =
+      i >= n || (Array.unsafe_get a i = Array.unsafe_get b i && go (i + 1))
+    in
+    go 0
+
+  let hash (a : int array) =
+    let h = ref (Array.length a) in
+    Array.iter (fun x -> h := (!h * 31) + x) a;
+    !h land max_int
+end)
+
 (* ---------------------------------------------------------------------------
    Cutting-planes expressions, reverse Polish.
    --------------------------------------------------------------------------- *)
@@ -334,6 +354,68 @@ type stop_verdict =
   | Nothing_known
   | Floor_and_incumbent of { floor : int; incumbent : int option }
 
+(* THE TRACE-LINE POOL (BAGUETTE_TRACE_REUSE=N, D-0386; unset or 0 is off).
+
+   A trace line ([Trace], through [Justify.emit_rup_clause_lazy ~reuse:true] and
+   [rup_clause_reusable]) is a clause "the facts imply the claim" with no decision in it,
+   so it is valid on every branch (D-0018). It is tagged with its trail entry's level and
+   [wipe_level] deletes it at the backjump; the next conflict that walks the same pruning
+   writes the same clause again, and the checker checks it again by unit propagation over
+   its whole database. On the proofs whose check reaches the hour (D-0386 section 3) those
+   REPEATS carry 34 to 96 % of the `rup` time (sdn-chain 82 %, ma-path-finding 83 and 95 %,
+   carpet-cutting 96 %).
+
+   Under the switch, [wipe_level] does not delete a pooled line: it makes it DORMANT (its
+   tag becomes 0, so no later wipe reaches it, and it stays in the checker's database), and
+   a later request for the same clause REVIVES it: the id comes back, retagged to the
+   current level, with no line written and so nothing for the checker to check. A revived
+   line is deleted or made dormant again with that level, exactly as a fresh one would be,
+   so a caller sees the lifetime it always had. At most N lines are dormant; past N the
+   oldest eighth is deleted in one `del id` line. The dormant lines left at [conclusion]
+   are deleted before it. Sound because a dormant line is a constraint the checker already
+   accepted and has not deleted: citing it, or letting unit propagation use it, needs no
+   new check. Only a clause [Justify] keys exactly (its packed literals, sorted) is pooled,
+   and only a line written with no mutation hook, by a writer that is not null. *)
+type pool = {
+  rkey : cid Ktbl.t; (* key -> the pooled id that states it, live or dormant *)
+  rid : int array Itbl.t; (* pooled id -> its key *)
+  dormant : cid Queue.t;
+      (* dormant ids, oldest first; revived or deleted ones are stale *)
+  dset : unit Itbl.t; (* the ids dormant now *)
+  mutable n_dormant : int;
+  mutable n_pooled : int;
+  mutable n_revived : int;
+  mutable n_evicted : int;
+}
+
+let reuse_cap =
+  match Sys.getenv_opt "BAGUETTE_TRACE_REUSE" with
+  | None | Some ("" | "0" | "off") -> 0
+  | Some ("1" | "on") -> 1_000_000
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some n when n >= 0 -> n
+      | _ ->
+          invalid_arg
+            (Printf.sprintf
+               "BAGUETTE_TRACE_REUSE=%S: expected a number of dormant lines, 0 or off, 1 \
+                or on (1 000 000)"
+               v))
+
+let reuse_on = reuse_cap > 0
+
+let new_pool () =
+  {
+    rkey = Ktbl.create (if reuse_on then 4096 else 1);
+    rid = Itbl.create (if reuse_on then 4096 else 1);
+    dormant = Queue.create ();
+    dset = Itbl.create (if reuse_on then 4096 else 1);
+    n_dormant = 0;
+    n_pooled = 0;
+    n_revived = 0;
+    n_evicted = 0;
+  }
+
 type t = {
   oc : out_channel;
   mutable next_id : cid;
@@ -423,6 +505,9 @@ type t = {
          page, the tokens over every `pol` ([Pol.tokens]), the widest single `pol` and the
          [~origin] that wrote it -- so a Theta(w)-token `pol` is visible by name, not only
          as a slow check. Counted on what is written, after the mutation knob. *)
+  pool : pool;
+      (* The trace-line pool (BAGUETTE_TRACE_REUSE, D-0386); empty and untouched when the
+         switch is off. *)
   buf : Text.t;
       (* The line being written (M11-complexity-T5, D-0145). A rule
          is assembled here and handed to the channel in ONE call ([put_line]), instead
@@ -466,6 +551,7 @@ let create ?(comments = false) ?audit ?(null = false) oc =
     pol_tokens = 0;
     pol_tokens_max = 0;
     pol_widest = (fun () -> "");
+    pool = new_pool ();
     buf = Text.create 256;
   }
 
@@ -811,11 +897,36 @@ let fresh_check =
   | Some ("1" | "true" | "yes" | "on") -> true
   | _ -> false
 
+(* BAGUETTE_PROOF_ORIGINS=<file> (D-0386, a measurement aid, unset by default): every id
+   [fresh_lazy] hands out on a proved run is written to <file> as "<id>\t<origin>", the
+   origin cut at 96 bytes, so that a checker's time per proof line can be tied back to the
+   code that wrote the line (the line's [@c<id>] label names the id). It renders every
+   origin, which the writer otherwise leaves unrendered (D-0145), so it slows the solver;
+   it changes no byte of the proof and no search decision. *)
+let origins_oc =
+  match Sys.getenv_opt "BAGUETTE_PROOF_ORIGINS" with
+  | Some p when p <> "" ->
+      let oc = open_out p in
+      at_exit (fun () -> close_out_noerr oc);
+      Some oc
+  | _ -> None
+
+let write_origin oc id o =
+  let o = if String.length o > 96 then String.sub o 0 96 else o in
+  let o = String.map (function '\t' | '\n' | '\r' -> ' ' | c -> c) o in
+  output_string oc (string_of_int id);
+  output_char oc '\t';
+  output_string oc o;
+  output_char oc '\n'
+
 let fresh_lazy t ~origin =
   t.next_id <- t.next_id + 1;
   (* M9-no-proof-T2: the null writer counts and nothing else. No tag and no bucket, so
      [wipe_level] has nothing to walk; no audit entry, so [live_ids] stays empty. *)
   if not t.null then (
+    (match origins_oc with
+    | None -> ()
+    | Some oc -> write_origin oc t.next_id (origin ()));
     (* [add], not [replace] (D-0369): the id is new ([next_id] only grows), so it is in
        neither table, and [add] puts it where [replace] would (at the head of its bucket)
        without first walking the bucket for it: 1.9 % of the cycles with the proof on qr72
@@ -1144,6 +1255,44 @@ let del_run t (lo, hi) =
     del_range t lo hi;
     del_id t hi)
 
+(* The pool's side of a deletion: the id is no longer pooled, nor dormant. *)
+let pool_forget t id =
+  let p = t.pool in
+  match Itbl.find_opt p.rid id with
+  | None -> ()
+  | Some key ->
+      Itbl.remove p.rid id;
+      (match Ktbl.find_opt p.rkey key with
+      | Some id' when id' = id -> Ktbl.remove p.rkey key
+      | _ -> ());
+      if Itbl.mem p.dset id then (
+        Itbl.remove p.dset id;
+        p.n_dormant <- p.n_dormant - 1)
+
+(* A pooled id at its wipe: tag 0 (no wipe reaches it), in the checker's database still. *)
+let fall_asleep t id =
+  let p = t.pool in
+  Itbl.replace t.tags id 0;
+  Itbl.replace p.dset id ();
+  Queue.push id p.dormant;
+  p.n_dormant <- p.n_dormant + 1;
+  (* the queue keeps stale entries (revived or deleted ids); rebuild it when they dominate *)
+  if Queue.length p.dormant > (4 * p.n_dormant) + 65536 then (
+    let q = Queue.create () in
+    let seen = Itbl.create p.n_dormant in
+    Queue.iter
+      (fun i ->
+        if Itbl.mem p.dset i && not (Itbl.mem seen i) then (
+          Itbl.add seen i ();
+          Queue.push i q))
+      p.dormant;
+    Queue.clear p.dormant;
+    Queue.transfer q p.dormant)
+
+(* [evict], defined with [delete_many] below. *)
+let evict_ref : (t -> unit) ref = ref (fun _ -> ())
+let evict t = !evict_ref t
+
 let debug_xcheck =
   match Sys.getenv_opt "BAGUETTE_DEBUG" with
   | Some ("1" | "true" | "yes" | "on") -> true
@@ -1237,9 +1386,20 @@ let wipe_level t l =
     then
       failwith
         "invariant violated: Writer.wipe_level per-level doomed set = whole-table fold";
+  (* THE TRACE-LINE POOL (D-0386): a pooled id is not deleted but made dormant. *)
+  let doomed =
+    if not reuse_on then doomed
+    else
+      let doomed, sleepers =
+        List.partition (fun id -> not (Itbl.mem t.pool.rid id)) doomed
+      in
+      List.iter (fall_asleep t) sleepers;
+      doomed
+  in
   List.iter (Itbl.remove t.tags) doomed;
   List.iter (del_run t) (runs doomed);
-  if t.audit then List.iter (Itbl.remove t.live) doomed
+  if t.audit then List.iter (Itbl.remove t.live) doomed;
+  if reuse_on && t.pool.n_dormant > reuse_cap then evict t
 
 (* Move a live derived id to level [l] (D-0336, M19-config-T25: trail saving). The id's
    tag becomes [l], and for [l > 0] a run of that one id goes in front of level [l]'s
@@ -1449,6 +1609,41 @@ let rup_clause_lazy t ~origin lits =
   | _ -> rup_lazy t ~origin (Opb.clause lits)
 
 let rup_clause t ~origin lits = rup t ~origin (Opb.clause lits)
+let reuse_stats_registered = ref false
+
+(* [rup_clause_lazy] through the trace-line pool (D-0386, see [pool]): [key] is the clause
+   [lits] as [Justify] packs it, sorted. A dormant line stating it is revived (retagged to
+   the current level, nothing written); otherwise the line is written and pooled. A live
+   pooled line of the same clause is not shared (its level may be wiped before the
+   caller's), the new line takes the key. Off, or for a null or hooked writer, this IS
+   [rup_clause_lazy]. *)
+let rup_clause_reusable t ~origin ~key lits =
+  if (not reuse_on) || t.null || Option.is_some t.hook then rup_clause_lazy t ~origin lits
+  else
+    let p = t.pool in
+    if not !reuse_stats_registered then (
+      reuse_stats_registered := true;
+      if Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" then
+        at_exit (fun () ->
+            Printf.eprintf
+              "baguette: trace reuse (D-0386) cap=%d pooled=%d revived=%d dormant=%d \
+               evicted=%d\n"
+              reuse_cap p.n_pooled p.n_revived p.n_dormant p.n_evicted));
+    match Ktbl.find_opt p.rkey key with
+    | Some id when Itbl.mem p.dset id ->
+        Itbl.remove p.dset id;
+        p.n_dormant <- p.n_dormant - 1;
+        p.n_revived <- p.n_revived + 1;
+        (* tag 0 while dormant; now the current level's, as a fresh line would be *)
+        if t.level > 0 then retag t id t.level;
+        id
+    | prev ->
+        let id = rup_clause_lazy t ~origin lits in
+        (match prev with Some old -> Itbl.remove p.rid old | None -> ());
+        Ktbl.replace p.rkey key id;
+        Itbl.replace p.rid id key;
+        p.n_pooled <- p.n_pooled + 1;
+        id
 
 (* ---------------- stating what a step CONCLUDES (M1-T51) ------------------
 
@@ -1580,9 +1775,55 @@ let delete_many t ids =
       Text.string b " ;";
       put_line t;
       List.iter (Itbl.remove t.tags) ids;
+      if reuse_on then List.iter (pool_forget t) ids;
       List.iter (forget t) ids
 
 let delete t id = delete_many t [ id ]
+
+(* The oldest dormant lines deleted, down to seven eighths of the cap, 4 096 ids a line. *)
+let () =
+  evict_ref :=
+    fun t ->
+      let p = t.pool in
+      let target = reuse_cap - (reuse_cap / 8) in
+      let out = ref [] and n = ref 0 in
+      let flush () =
+        if !out <> [] then (
+          delete_many t (List.rev !out);
+          out := [];
+          n := 0)
+      in
+      while p.n_dormant > target && not (Queue.is_empty p.dormant) do
+        let id = Queue.pop p.dormant in
+        if Itbl.mem p.dset id then (
+          Itbl.remove p.dset id;
+          p.n_dormant <- p.n_dormant - 1;
+          p.n_evicted <- p.n_evicted + 1;
+          out := id :: !out;
+          incr n;
+          if !n >= 4096 then flush ())
+      done;
+      flush ()
+
+(* Every dormant line deleted (before the conclusion: I-X2, and the audit's empty live set). *)
+let flush_pool t =
+  if reuse_on && t.pool.n_dormant > 0 then (
+    let ids =
+      Itbl.fold (fun id () acc -> id :: acc) t.pool.dset [] |> List.sort Int.compare
+    in
+    let rec chunks = function
+      | [] -> ()
+      | l ->
+          let rec take k acc = function
+            | x :: r when k > 0 -> take (k - 1) (x :: acc) r
+            | r -> (List.rev acc, r)
+          in
+          let c, r = take 4096 [] l in
+          delete_many t c;
+          chunks r
+    in
+    chunks ids;
+    Queue.clear t.pool.dormant)
 
 (* A `pol` that states its own conclusion, and the form a propagator should reach for.
 
@@ -1843,6 +2084,8 @@ let conclusion ?(output = "NONE") ?(audit = true) t v =
      to audit; it only stops accepting rules, as a finished proof does. *)
   if t.null then t.finished <- true
   else (
+    (* the trace-line pool's dormant lines (D-0386) *)
+    flush_pool t;
     (* The three lines are one step to an interruption (M6-T24), which then finds
        [finished] set and has nothing left to write. *)
     enter t;

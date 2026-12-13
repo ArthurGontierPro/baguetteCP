@@ -64,7 +64,11 @@ val state_clause : ctx -> Baguette_proof.Lit.t list -> Baguette_proof.Writer.cid
 val ensure_lit : ctx -> Baguette_proof.Lit.t -> unit
 
 val emit_rup_clause_lazy :
-  ctx -> origin:(unit -> string) -> Baguette_proof.Lit.t list -> Baguette_proof.Writer.cid
+  ?reuse:bool ->
+  ctx ->
+  origin:(unit -> string) ->
+  Baguette_proof.Lit.t list ->
+  Baguette_proof.Writer.cid
 
 val emit : ctx -> Explanation.t -> Baguette_proof.Writer.cid
 
