@@ -56100,3 +56100,290 @@ analyses running instead of a third: under both caps of 100 they are read twice 
    section 4's integer terms) rather than giving up.
 3. The stale stage A's directories hold no proof any more (deleted at the orchestrator's word); its outputs stay in
    `/cluster/arthur/baguette-results/caprows/stale-a59cfaad-rowclause/`.
+
+## D-0379  [AUTONOME] D-0328 step F, the working row kept short (D-0377 section 7 item 2): what the single PB analysis's working row holds when it gives up on the 50-term cap, measured at fixed node budgets, then reductions that shorten it at the cap instead of giving up (BAGUETTE_PB_SHORT, off by default), priced at the same budgets, and the launch rule of a seeded campaign written before the candidates' numbers
+
+**Status**: DONE, not merged (agent-shortrow, branch `wave222-shortrow` from main `1e68c87d`, 2026-12-13). The give-ups measured (section 2): a quarter are the conflict row itself, the rest pass the cap at one step whose reason brings about 180 terms, and a give-up row is a third falsified. BAGUETTE_PB_SHORT (section 3, off by default, byte-identical) shortens the row at the cap; at fixed budgets it converts up to 0.21 of the analyses into rows and keeps up to 2.5 times the PB rows, at 4 to 15 % the price to the same search point, with no better search at equal decisions (section 6), so **no candidate passes the launch rule, no campaign runs and no default changes** (section 8). The proofs checked at the budget verify, 570 of 570, none rejected (section 7). Under the default three PB rows in four replace a 1UIP clause they do not imply (section 6), the lever named in section 9.
+
+### 1. Why
+
+The free search's default is `C'` (Search.free_search_pb_defaults, BAGUETTE_PB_CLAUSE=loop since D-0371): one PB
+conflict analysis, the integer loop of D-0337 over a dense working row, under a cap of 50 terms (BAGUETTE_PB_MAX_TERMS,
+D-0358, D-0367). When the working row has more terms than the cap the analysis gives up (`Give_up (Too_long n)`,
+pb_analysis.ml's integer loop) and the conflict is learned as the clause loop's minimised 1UIP clause. D-0368 and
+D-0377 found that this happens on about two analyses in three of the families' instances, so the rows richer than
+clauses (all_different's, element's, cumulative's) are rarely kept, and that a cap of 100 still gives up on half
+(D-0377 section 3). D-0377 section 7 item 2 asks for an analysis that keeps the working row short. The user's direction
+(2026-12-04) is one PB analysis with the clause its degree-1 case, the optimised clause algorithms adapted to PB.
+RoundingSat does not give up on a long row: its rows are over variables, not over the rungs of an order ladder, and it
+weakens a reason's non-falsified literals whose coefficient the pivot's does not divide before the division (the
+header of pb_analysis.ml, "What one analysis costs").
+
+The question is asked in two steps. First, what fills the row when it passes the cap (no solver change but counters).
+Then, from what dominates, reductions that shorten the row at the cap, each behind a switch, and their price and their
+search at fixed node budgets, before any campaign.
+
+### 2. The give-ups measured (binary `m0`, md5 `ab6a6c64`, 359 runs, fataepyc-06 and -07, 2026-12-13 11:42 to 11:44 UTC)
+
+**The counters** (pb_analysis.ml, `gu_profile`, printed under BAGUETTE_DIAG as two `diag: pb-giveup` lines, read by
+nothing; without BAGUETTE_DIAG the binary runs main's search and writes main's bytes). At each `too_long` give-up the
+working row's terms (its expansion, one per rung of an integer segment) are classed by their state at the conflict:
+falsified at the conflict level, below it above level 0, at level 0; true at level 0, true above level 0; open. Beside
+them the row's segments and variables, its coefficient spread, the distinct (variable, polarity, level) groups of its
+falsified rungs, and the lengths that four reductions would leave: weakening the terms true at level 0; that and the
+rungs falsified at level 0 carried onto one per group; the falsified rungs of one level carried onto one per group (the
+"level move", section 3); weakening every term not falsified; the last two together; a segment counted as one term (the
+expansion's share). For a give-up after a step, the step that made the row pass: the row before it, after its move,
+the reason's terms, the reason reduced (its terms falsified before the entry or not) and the row after the combination.
+
+**Method** (D-0377 section 2's): the default `K` with BAGUETTE_DIAG=1, without proof, at a fifth of the nodes of the
+default's own 300 s run, per instance and mode, D-0377 phase 1's budgets (`budgets.tsv`: the 212 instances that hold
+all_different, cumulative or element, the 11 tuning instances D-0371's pilot lost, qr72 def; an instance and mode is in
+iff the default's run lasted at least 60 s) and seat-moving sm-20-20-00 (stage A's `L` run: 172 449 nodes without proof,
+76 661 with). 169 instance-modes at the without-proof budget, 190 at the with-proof one (the search at a node budget is
+the same with and without proof, D-0377 section 3). Scripts bench/tuning/cdcl/shortrow_jobs.py, shortrow_job.sh,
+shortrow_dispatch.sh, shortrow_giveup.py; outputs `/cluster/arthur/baguette-results/shortrow/m1/` (`giveup.txt`,
+`giveup-per-instance.txt`).
+
+**Results.** Shares are of the give-ups' terms, summed over the instance-modes.
+
+| budget | analyses | given up `too_long` | at the conflict row | its mean terms (segments) | after a step | its mean terms (segments), steps |
+|---|---|---|---|---|---|---|
+| without proof | 855 108 | 0.715 | 0.249 of the give-ups | 1 445 (68) | 0.751 | 209 (57), 13.4 |
+| with proof | 462 568 | 0.673 | 0.246 | 1 240 (73) | 0.754 | 191 (57), 13.0 |
+
+| budget | give-up | falsified at the conflict level | below it | at level 0 | true at level 0 | true above | open |
+|---|---|---|---|---|---|---|---|
+| without proof | at the conflict row | 0.086 | 0.217 | 0.028 | 0.268 | 0.339 | 0.061 |
+| without proof | after a step | 0.092 | 0.273 | 0.055 | 0.477 | 0.102 | 0.001 |
+| with proof | at the conflict row | 0.117 | 0.222 | 0.007 | 0.245 | 0.329 | 0.080 |
+| with proof | after a step | 0.087 | 0.266 | 0.043 | 0.484 | 0.118 | 0.002 |
+
+The share of give-ups that each reduction alone would bring under the cap at that moment:
+
+| budget | give-up | weaken true at level 0 | and level-0 rungs onto one a group | the level move | weaken every non-falsified term | level move and weakening | a segment one term |
+|---|---|---|---|---|---|---|---|
+| without proof | at the conflict row | 0.011 | 0.029 | 0.068 | 0.270 | 0.667 | 0.459 |
+| without proof | after a step | 0.044 | 0.150 | 0.362 | 0.344 | 0.692 | 0.363 |
+| with proof | at the conflict row | 0.009 | 0.030 | 0.093 | 0.312 | 0.654 | 0.431 |
+| with proof | after a step | 0.057 | 0.158 | 0.314 | 0.417 | 0.713 | 0.338 |
+
+**The step that passes the cap** (after a step, without proof; with proof the same within a few terms): the row had 34
+terms before it, the move changes nothing, the reason has 519 terms, 181 after its reduction (64 falsified before the
+entry, 118 not), and the row after the combination 209. The reduced reason alone is over the cap in 0.304 of these
+give-ups.
+
+**By family** (without proof): all_different 0.773 given up (its rows after a step are 85 % falsified, 0.454 under the
+cap by the level move alone), cumulative 0.482 (90 % of its give-ups after a step, 0.709 under the cap by the level
+move alone), element 0.748 (rows after a step 53 % true at level 0, reasons of 657 terms). **The tail of D-0377** (per
+instance): qr72 def gives up 0.81 of its analyses, two in three at the conflict row, rows of 71 terms, 21 % falsified;
+the peacable queens 0.95 to 0.98, rows of 66 to 99 terms 80 to 97 % falsified (Booleans: no level move and no weakening
+can bring them under the cap); seat-moving sm-20-20-00 and -02 all of them, rows of 62 terms about half falsified;
+concert-hall-cap .148 0.69, rows of 62 terms.
+
+**Reading.**
+1. The expansion is the conflict row's problem, not the step's. A give-up at the conflict row (a quarter of them)
+   holds 1 240 to 1 445 terms over about 70 segments: a model row over order-encoded integer variables, one term per
+   value of each. After a step the rows are 190 to 210 terms over 57 segments.
+2. After a step the row passes the cap because ONE reason brings about 180 terms, two thirds of them not falsified when
+   it propagated, and half the row's terms are TRUE AT LEVEL 0: the rungs below an integer variable's root bound,
+   which a reason of coefficient 1 at the pivot carries in whole (round_to_one keeps a non-falsified term whose
+   coefficient the divisor divides, and every coefficient is divisible by 1). The row's falsified terms alone (a third)
+   are under the cap in 0.34 to 0.42 of these give-ups, and once the falsified rungs of one level are carried onto one
+   rung a group, in 0.69 to 0.71.
+3. A third of the give-ups stay over the cap whatever is done to the terms that are not falsified and to the levels:
+   their falsified literals alone are more than 50 groups. The clause loop's 1UIP clause has that width too on these
+   conflicts.
+
+### 3. The reductions built (BAGUETTE_PB_SHORT, off by default)
+
+From section 2: the terms not falsified at the conflict and the falsified rungs of one level are what can go. Partial
+weakening before the division (Koops et al. section 3, the header's MIR note) does not shorten a row and level-0
+literals alone would bring 3 to 16 % of the rows under the cap, so neither is a candidate of its own. Weakening a long
+REASON's non-falsified literals before the combination was not built apart: it would drop, beside the literals the row
+weakening drops, the reason's literals falsified at the conflict but not yet at its propagation, and the cancellations
+of the reason's literals against the row's; weakening the row after the combination, at the conflict's assignment,
+removes only what is not falsified there, with the same slack argument. A weakening "to a clause" of the part over the
+cap is `core` below: weakening every non-falsified term leaves, in most rows, a clause (section 6). When the working
+row passes the cap, the integer loop now SHORTENS it, and gives up only if it is still over the cap (the comment of
+`short_setting` in pb_analysis.ml):
+
+| setting | what is done to the row over the cap |
+|---|---|
+| `off` (default) | nothing: the analysis gives up, the default's bytes |
+| `core` | every term not falsified at the conflict weakened away |
+| `weaken` | the terms not falsified weakened only until the row is at the cap, in the order: the level the term became true at (level 0 first, open terms last), then the coefficient, the last piece in part |
+| `level` | the falsified rungs of one (variable, polarity) group that one level falsified carried onto the weakest of them by the ladder rows (a variable with no ladder rows, the bits encoding, left as it is) |
+| `corelevel` | `level`, then `core` |
+| `both` | `level`, then `weaken` |
+
+**Why these are sound and keep the conflict.** Weakening is literal axioms, the step Reduce already writes. A term not
+falsified at the conflict is falsified under no prefix of the trail, so weakening it takes its coefficient out of the
+sum of the non-falsified coefficients and out of the degree together: the slack under every prefix is unchanged, the
+row still conflicts, and one level below the conflict it has the slack it had with its conflict-level rungs unchanged,
+so it asserts what it asserted. What it loses is the chance to propagate the weakened literals. The level move is the
+step's MOVE (Irow.move, ladder_chain) applied to the rungs one LEVEL falsified instead of one entry: rungs falsified at
+one level have the same state under every prefix that ends a level, so the slack at every level is unchanged too; what
+it loses is the strength of the stronger rungs in pb.ml's group rule. The derivation is one more summand list on the
+step's kind (literal axioms and ladder rows added to the row so far), so the row's `pol` and `ia` are those of the
+integer arithmetic. Under BAGUETTE_DEBUG each move is checked against its ladder rows and each shortening against the
+row's slack before it.
+
+**Only at the cap.** An analysis whose row never passes the cap is the default's byte for byte, so the arms change the
+search only through the conflicts the default gives up on.
+
+**Checked**: test/models/ (318 models with `--proof`, BAGUETTE_DEBUG=1, BAGUETTE_DIAG=1) under each setting with the
+cap at 3 and at 8, so that the shortening runs on these small models: no invariant violated, every proof VERIFIED by
+veripb (318 of 318 each, 28 UNSAT and 13 optimisation proofs among the models that shortened under `both` at cap 3);
+at cap 8, `weaken` 942 shortenings, 84 rows learned after one, 65 of them more than a clause; `core` 922, 93 and 37.
+
+### 4. The price and the search at fixed node budgets (the method)
+
+D-0377 section 2's method on section 2's 359 instance-modes and budgets: for each arm a `stat` run (perf stat
+instructions:u and cycles:u, /usr/bin/time's peak RSS, `--stats`, with proof the proof written to local /scratch, its
+size kept and the file deleted) and a `diag` run (BAGUETTE_DIAG=1, without proof, the same budget). The arms of one
+instance, mode and kind start together on one node. Ratios are the arm's over the default `K`'s run in the same unit,
+geometric means over the instance-modes where both made at least 1 000 conflicts; "cycles a node" is the price to the
+same search point (a node budget fixes the decisions); the incumbent share compares the best objective at the same
+budget on the optimisations neither run completes (a tie a half). Table by bench/tuning/cdcl/shortrow_table.py.
+
+- **`m2`**, md5 `243ba74e` (`243ba74ee7f61d0503338249b1f704f9`): the release build of this branch's first solver
+  commit `c4527e97` before ocamlformat (the same code; the formatted source builds `57d2c1f6`, which differs in its
+  debug locations). On it BAGUETTE_PB_SHORT=weaken and =both were what `core` and `corelevel` are on `m3` (every
+  non-falsified term weakened), so its arms are `K`, `WT` = `core`, `WL` = `level`, `WB` = `corelevel`.
+- **`m3`**, md5 `c8c0eda5` (`c8c0eda55b5c628731e04510add7cfbc`): commit `c31780b7`'s release build, with `weaken` and
+  `both` weakening only what the cap asks; arms `K`, `WP` = `weaken`, `BP` = `both`.
+
+### 5. The launch rule, written before `m3`'s numbers (2026-12-13 11:55 UTC)
+
+Written when `m2`'s runs were 60 % done and their partial table had been read (section 6 gives the whole of it), and
+before any run of `m3`. A candidate is one setting of BAGUETTE_PB_SHORT. It goes to a seeded campaign iff, on the
+fixed-budget table's `all` rows (the 359 instance-modes), in EACH mode:
+
+- **(L1)** it does what it was built for: its share of analyses given up `too_long` is at least 0.10 below the
+  default's, and its learned rows that say more than a clause (the diag's `genuine`, the PB rows the search keeps) are
+  at least 1.15 times the default's;
+- **(L2)** its price to the same search point is at most 1.05 times the default's (cycles a node, geometric mean over
+  the instance-modes where both runs made at least 1 000 conflicts);
+- **(L3)** its search at equal decisions does not lose: its incumbent share is at least 0.50, and it completes no fewer
+  runs within the budget than the default;
+- **(L4)** no proof of it is rejected among those checked at the budget (section 7: its runs with proof at the
+  with-proof budget, judged by veripb 3.0.2 `d5644ca4` to the last line the node limit leaves, within 3 600 s).
+
+At most one candidate goes: of those that pass, the one with the larger incumbent share summed over the modes, then the
+lower cycles a node. **Why these bounds.** D-0377's `T1` had incumbent shares of 0.504 and 0.562 at equal decisions and
+cost 1.06 and 1.045 times the default a conflict; its campaign was at parity with proof and slower without, and failed
+D-0356 section 3's rule. A candidate dearer than 5 % to the same search point whose search at equal decisions is not
+better cannot pass that rule. If none passes, no campaign runs and no default changes, and this record says which item
+failed and what that says about the rows.
+
+### 6. The fixed-budget results (`m2`: 2 872 runs, 2026-12-13 11:48 to 12:00 UTC; `m3`: 2 154 runs, 11:58 to 12:08 UTC; fataepyc-06 and -07)
+
+The `all` rows (the 359 instance-modes; 135 without proof and about 115 with have at least 1 000 conflicts on both sides).
+"Rows learned / richer" are the diag's rows and those that say more than a clause (the PB rows the search keeps under
+BAGUETTE_PB_CLAUSE=loop; a row that is a clause gives way to the loop's 1UIP clause). Tables
+`/cluster/arthur/baguette-results/shortrow/m2/table.txt` and `m3/table.txt` (per family; `m3/table-per-instance.txt`).
+The diag runs' conflicts equal their stat runs' in every pair, so the counters stand for the timed runs.
+
+| arm | mode | instructions a conflict | cycles a conflict | cycles a node | conflicts a node | given up `too_long` | rows learned / richer | complete | incumbent better / worse / equal (share) |
+|---|---|---|---|---|---|---|---|---|---|
+| `K` | without proof | 1 | 1 | 1 | 1 | 0.715 | 241 310 / 83 634 | 1 | |
+| `core` (`m2` WT) | without proof | 1.021 | 1.024 | 1.037 | 1.012 | 0.623 | 322 180 / 103 214 | 0 | 9 / 14 / 108 (0.481) |
+| `level` (`m2` WL) | without proof | 1.035 | 1.039 | 1.030 | 0.991 | 0.644 | 299 840 / 95 380 | 1 | 13 / 14 / 105 (0.496) |
+| `corelevel` (`m2` WB) | without proof | 1.069 | 1.088 | 1.093 | 1.005 | 0.499 | 429 296 / 120 822 | 0 | 14 / 19 / 99 (0.481) |
+| `weaken` (`m3` WP) | without proof | 1.046 | 1.062 | 1.063 | 1.001 | 0.629 | 316 303 / 157 220 | 2 | 23 / 12 / 96 (0.542) |
+| `both` (`m3` BP) | without proof | 1.132 | 1.164 | 1.145 | 0.983 | 0.513 | 410 942 / 201 767 | 2 | 31 / 19 / 81 (0.546) |
+| `K` | with proof | 1 | 1 | 1 | 1 | 0.673 | 149 935 / 50 239 | 0 | |
+| `core` | with proof | 1.011 | 1.015 | 1.027 | 1.012 | 0.562 | 202 485 / 65 800 | 0 | 7 / 12 / 115 (0.481) |
+| `level` | with proof | 1.015 | 1.009 | 1.004 | 0.995 | 0.619 | 175 396 / 56 569 | 0 | 8 / 13 / 113 (0.481) |
+| `corelevel` | with proof | 1.038 | 1.047 | 1.052 | 1.005 | 0.445 | 258 136 / 74 321 | 0 | 10 / 14 / 110 (0.485) |
+| `weaken` | with proof | 1.025 | 1.039 | 1.039 | 1.000 | 0.571 | 198 298 / 99 539 | 1 | 15 / 19 / 99 (0.485) |
+| `both` | with proof | 1.080 | 1.101 | 1.097 | 0.996 | 0.465 | 246 926 / 126 752 | 1 | 22 / 27 / 85 (0.481) |
+
+(`K` is `m3`'s; `m2`'s `K` gives the same counters, its prices are against its own units. With proof the proof file is
+0.999 to 1.031 times `K`'s; peak RSS 1.01 to 1.09.)
+
+**What the reductions do.** They convert give-ups as section 2 predicted: `both` brings the share given up from 0.715
+to 0.513 (0.673 to 0.465 with proof), and the rows that say more than a clause to 2.4 and 2.5 times the default's;
+`weaken` to 1.9 and 2.0 times at a smaller drop of the give-ups. Weakening every non-falsified term (`core`,
+`corelevel`) gives far fewer of them, because the degree falls by the whole non-falsified mass and the row left is
+usually a clause: its degree is minus the conflict's slack, mostly 1. **What it costs.** The price to the same search
+point grows with the PB rows kept: 1.06 and 1.04 for `weaken`, 1.15 and 1.10 for `both`. On depot-placement st70_5
+(`both` 2.9 times the cycles a conflict) the default gives up 99 % of its analyses and keeps 2 PB rows; `both` keeps
+7 496, and its profile is the rows' counting (Engine.kcollect 12 %, pb.ml's counting about 19 %), and its analyses take
+9.4 s against 1.0 s (114 515 steps against 738). qr72 def: `weaken` 3.0 times the cycles a conflict, its give-ups from
+0.81 to 0.11. **What the search gains at equal decisions: little.** The incumbent shares are 0.54 and 0.55 without
+proof and 0.48 with; seat-moving sm-20-20-00 is the one instance solved within the budget by `weaken` and `both` (in
+1 325 conflicts, where the default makes 5 642 without an answer), as `T1` solved it in D-0377.
+
+**What the rows replace: a 1UIP clause they mostly do not imply.** D-0341's diagnostic (BAGUETTE_PB_VS_CLAUSE=1,
+which changes no decision: the 169 runs without proof of `K` on `m3` make the same conflicts with and without it)
+compares each learned PB row with the clause loop's 1UIP clause of the same conflict, over the bounds at level 0 (not
+the holes). 676 diag runs at the without-proof budget (`m4v`, 2026-12-13 12:07 to 12:11 UTC,
+`/cluster/arthur/baguette-results/shortrow/m4v/vs.txt`):
+
+| arm | PB rows (say more than a clause) | the row implies the clause (stronger or equal) | the clause strictly stronger | incomparable |
+|---|---|---|---|---|
+| `K` | 83 599 | 0.250 | 0.116 | 0.634 |
+| `level` | 95 338 | 0.227 | 0.140 | 0.633 |
+| `weaken` | 157 013 | 0.236 | 0.092 | 0.672 |
+| `both` | 201 391 | 0.197 | 0.124 | 0.678 |
+
+By family under `K` the row implies the clause on 0.296 of all_different's rows, 0.310 of cumulative's, 0.222 of
+element's, 0.285 of the rest. So under the default `C'` with BAGUETTE_PB_CLAUSE=loop, **three PB rows in four replace a
+1UIP clause they do not imply**, and on one in nine the clause is strictly stronger. A PB row learned in place of the
+clause gives up part of what the clause propagates; the shortenings learn more such rows and change that share little.
+The default's rows do it as often, so it is not the shortening's doing, and it is a likely place where the richer rows
+lose whatever keeps them (not shown here: no arm learns the row only when it implies the clause).
+
+
+### 7. The proofs checked at the budget ((L4), and the switch's soundness on real instances)
+
+Every run with proof of `both`, `weaken` and `core` at the with-proof budget (190 instance-modes each, binary `m3`)
+was written to local /scratch and judged by veripb 3.0.2 `d5644ca4` to the conclusion the node limit leaves (BOUNDS for
+an optimisation, NONE otherwise), within 3 600 s, then deleted (`m5c`, 570 runs, 2026-12-13 12:11 to 12:46 UTC on
+fataepyc-06 and -07; shortrow_job.sh with CHECK=1; 345 GB of proofs in all, 6.2 GB at most for one): **570 of 570
+VERIFIED** (546 BOUNDS, 24 NO CONCLUSION), none rejected, none past the 3 600 s. The runs exercise the shortening: the
+instance-modes whose diag run at the same budget shortened the row are 160 of 190 for each arm, and 140 (`both`), 116
+(`weaken`) and 115 (`core`, read from `m2`'s `WT`, the same rule) learned a row after a shortening.
+
+**Checks of the branch** (commit `6ca4d5bf`, fataepyc-06, 2026-12-13): scripts/check_fmt.sh clean, check_test_widths.py
+clean; `dune runtest --root . --force -j 8` under `ulimit -v 4000000` exit 0, 7 555 `ok` (D-0377's 7 531 and this
+record's 24 in test_pb), peak RSS 175 192 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 547 `ok`, peak RSS 233 528 KB
+(test_pb's solves then run bin/main.exe under BAGUETTE_DEBUG, so the shortening's invariant checks run on them);
+scripts/diff_lane.sh `--tier all -j 8` 393 of 393 equal to the reference, `--debug` 377 of 377: with the switch off the
+solver is main's byte for byte.
+
+### 8. The launch rule applied: no candidate goes to a campaign
+
+| candidate | mode | (L1) give-ups drop, richer rows | (L2) cycles a node | (L3) incumbent share, complete | verdict |
+|---|---|---|---|---|---|
+| `core` | without / with proof | 0.092 (fails) / 0.111; 1.23 / 1.31 | 1.037 / 1.027 | 0.481 / 0.481 (fail); 0 against 1 (fails) / 0 against 0 | fails (L1), (L3) |
+| `level` | without / with | 0.071 / 0.054 (fail); 1.14 / 1.13 (fail) | 1.030 / 1.004 | 0.496 / 0.481 (fail) | fails (L1), (L3) |
+| `corelevel` | without / with | 0.216 / 0.228; 1.44 / 1.48 | 1.093 / 1.052 (fail) | 0.481 / 0.485 (fail); 0 against 1 (fails) | fails (L2), (L3) |
+| `weaken` | without / with | 0.086 (fails) / 0.102; 1.88 / 1.98 | 1.063 (fails) / 1.039 | 0.542 / 0.485 (fails); 2 against 1, 1 against 0 | fails (L1), (L2) without proof, (L3) with |
+| `both` | without / with | 0.202 / 0.208; 2.41 / 2.52 | 1.145 / 1.097 (fail) | 0.546 / 0.481 (fails); 2 against 1, 1 against 0 | fails (L2), (L3) with proof |
+
+**By the rule of section 5 no candidate goes to a seeded campaign, and no default changes.** The nearest is `weaken`:
+it misses (L1) without proof by 0.014, (L2) without proof by 0.013, and (L3) with proof (0.485). What that says: the
+row can be kept under the cap at a price of 4 to 15 % to the same search point, and the PB rows it keeps (twice the
+default's) do not buy a search that is better at equal decisions; the likeliest reason is that three in four of them
+replace a 1UIP clause they do not imply (section 6). A campaign would measure that price at 300 s, where D-0377's `T1`,
+cheaper than `both` and as good at equal decisions, failed the time items without proof and was at parity with proof.
+
+### 9. What is left
+
+1. **A PB row learned in place of the 1UIP clause should imply it** (section 6). Under the default three PB rows in
+   four do not, so each richer row trades part of the clause's propagation for its own. The user's direction makes the
+   clause the degree-1 case of the one analysis: its rows should be at least the clause. Two ways to measure, both in
+   lib/core/search.ml's learning path (outside this record's claim): learn the row only when it implies the clause
+   (BAGUETTE_PB_CLAUSE=stronger's test under the loop form, D-0341), or find why the analysis's row stops on other
+   literals than the 1UIP cut (its stop reads the slack through the ladder, D-0341; the reductions weaken; the reasons
+   are rows where the clause loop reads facts) and make the row imply the clause by construction. Either has to be
+   measured at fixed budgets first, as here.
+2. **The price of the PB rows kept is their counting** (section 6, depot-placement; D-0377 section 7 item 1): a
+   shortening that keeps twice the PB rows pays their propagation. A counting whose price does not grow with the rows
+   alive would make `weaken` or `both` a question of search alone.
+3. BAGUETTE_PB_SHORT stays in the code, off, for the next measurement of either item: `weaken` keeps the most richer
+   rows a give-up, `both` converts the most give-ups. The give-up profile (`diag: pb-giveup`) and the shortening's
+   counters (`diag: pb-short`) are printed under BAGUETTE_DIAG.

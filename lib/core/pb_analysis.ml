@@ -2233,7 +2233,14 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    [Justify.emit_stating]'s `ia` compares it with the row the integer arithmetic gave.
    [antecedents] and [antecedent_rows] are listed under BAGUETTE_DEBUG and for a test that
    sets [report_derived_premises], and left empty otherwise (nothing in a solve reads
-   them). *)
+   them).
+
+   AT THE CAP (D-0379). Under BAGUETTE_PB_MAX_TERMS the loop gives up when the working row
+   has more terms than the cap. BAGUETTE_PB_SHORT (off by default, [short_setting]) shortens
+   the row there instead, by weakening terms not falsified at the conflict and by carrying
+   the rungs one level falsified onto one ([shorten]), and gives up only if it is still
+   over; both keep the slack under every prefix that ends a level, so the row still
+   conflicts and asserts what it asserted. *)
 
 (* The integer loop is the representation of the single PB analysis since D-0337's
    addendum (criterion (v) measured again: verified 3 times out of 3 under both forms):
@@ -2497,6 +2504,444 @@ module Vread = struct
           && List.map fst (movers store x ~upper:true q) = List.map fst !up.(x)
           && List.map fst (movers store x ~upper:false q) = List.map fst !dn.(x))
 end
+
+(* D-0379: THE GIVE-UPS of the single PB analysis's cap (BAGUETTE_PB_MAX_TERMS), profiled
+   under BAGUETTE_DIAG. When the working row passes the cap, its terms (the expansion's, one
+   per rung) are classed by their state at the conflict: falsified at the conflict level,
+   below it above level 0, at level 0; true at level 0, true above it; open; and the terms
+   that are not order literals of a store variable ([gu_other]). Beside them the row's
+   segments, variables and coefficient spread, the lengths four reductions would leave
+   (what [gu_fit] counts), and, for a give-up after a step, the step that made the row pass:
+   the row before it, after its move, the reason reduced (its terms, falsified before the
+   entry or not) and after the combination. Read by nothing; `diag: pb-giveup` lines at exit
+   ([gu0] the give-ups at the conflict row itself, [gu1] after a step). *)
+type gu = {
+  mutable gu_n : int;
+  mutable gu_steps : int;
+  mutable gu_rungs : int;
+  mutable gu_segs : int;
+  mutable gu_vars : int;
+  mutable gu_other : int;
+  mutable gu_f_cl : int;
+  mutable gu_f_mid : int;
+  mutable gu_f_0 : int;
+  mutable gu_t_0 : int;
+  mutable gu_t_mid : int;
+  mutable gu_open : int;
+  mutable gu_lvl_groups : int;
+      (** distinct (variable, polarity, level) of falsified rungs *)
+  mutable gu_groups : int;  (** distinct (variable, polarity) of falsified rungs *)
+  mutable gu_levels : int;  (** distinct levels above 0 of falsified rungs *)
+  gu_spread : int array;  (** max/min coefficient: 1, below 10, below 100, more *)
+  gu_len : int array;  (** the row's terms: to 100, 200, 500, 1000, more *)
+  gu_fit : int array;
+      (** rows at most the cap after: weakening the terms true at level 0; that and the
+          rungs falsified at level 0 moved onto one per group; the falsified rungs moved
+          onto one per (group, level); weakening every non-falsified term; both; counting a
+          segment as one term *)
+  mutable gu_by_reason : int;  (** the reason reduced alone over the cap *)
+  mutable gu_before : int;
+  mutable gu_moved : int;
+  mutable gu_reason_raw : int;
+  mutable gu_reduced : int;
+  mutable gu_red_fals : int;
+  mutable gu_red_nonfals : int;
+  mutable gu_after : int;
+}
+
+let gu_make () =
+  {
+    gu_n = 0;
+    gu_steps = 0;
+    gu_rungs = 0;
+    gu_segs = 0;
+    gu_vars = 0;
+    gu_other = 0;
+    gu_f_cl = 0;
+    gu_f_mid = 0;
+    gu_f_0 = 0;
+    gu_t_0 = 0;
+    gu_t_mid = 0;
+    gu_open = 0;
+    gu_lvl_groups = 0;
+    gu_groups = 0;
+    gu_levels = 0;
+    gu_spread = Array.make 4 0;
+    gu_len = Array.make 5 0;
+    gu_fit = Array.make 6 0;
+    gu_by_reason = 0;
+    gu_before = 0;
+    gu_moved = 0;
+    gu_reason_raw = 0;
+    gu_reduced = 0;
+    gu_red_fals = 0;
+    gu_red_nonfals = 0;
+    gu_after = 0;
+  }
+
+let gu0 = gu_make ()
+let gu1 = gu_make ()
+
+(* The step the next give-up check reads: (row before, after the move, the reason's raw
+   terms, reduced, reduced falsified, reduced not falsified, after). *)
+let gu_last = Array.make 7 0
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        List.iter
+          (fun (tag, g) ->
+            if g.gu_n > 0 then
+              let a = Array.to_list in
+              let s v = String.concat "," (List.map string_of_int (a v)) in
+              Printf.eprintf
+                "diag: pb-giveup %s n=%d steps=%d rungs=%d segs=%d vars=%d other=%d \
+                 f_cl=%d f_mid=%d f_0=%d t_0=%d t_mid=%d open=%d lvl_groups=%d groups=%d \
+                 levels=%d spread=%s len=%s fit=%s by_reason=%d before=%d moved=%d \
+                 reason_raw=%d reduced=%d red_fals=%d red_nonfals=%d after=%d\n\
+                 %!"
+                tag g.gu_n g.gu_steps g.gu_rungs g.gu_segs g.gu_vars g.gu_other g.gu_f_cl
+                g.gu_f_mid g.gu_f_0 g.gu_t_0 g.gu_t_mid g.gu_open g.gu_lvl_groups
+                g.gu_groups g.gu_levels (s g.gu_spread) (s g.gu_len) (s g.gu_fit)
+                g.gu_by_reason g.gu_before g.gu_moved g.gu_reason_raw g.gu_reduced
+                g.gu_red_fals g.gu_red_nonfals g.gu_after)
+          [ ("step0", gu0); ("later", gu1) ])
+
+(* The rungs of [(a, b]] a bound's movers falsified, by level: [f lo hi lvl] for each mover
+   of [x]'s upper bound (falsifying [x>=k], [k] in [(now, old]]) or lower bound
+   (falsifying ~[x>=k], [k] in [(old, now]]), newest first, then the declared domain's part
+   at level 0 ([k > declared hi], or [k <= declared lo]). *)
+let gu_movers store x ~upper f =
+  let rec back p (last : Store.entry option) =
+    if p = Store.no_support then
+      let d = match last with Some e -> e.Store.old | None -> Store.get store x in
+      if upper then f (Domain.hi d) max_int 0 else f min_int (Domain.lo d) 0
+    else
+      let e = Store.trail_entry store p in
+      let l = Store.level_of_index store p in
+      if upper then f (Domain.hi e.Store.now) (Domain.hi e.Store.old) l
+      else f (Domain.lo e.Store.old) (Domain.lo e.Store.now) l;
+      back (if upper then e.Store.sup_hi else e.Store.sup_lo) (Some e)
+  in
+  back (if upper then Store.hi_support store x else Store.lo_support store x) None
+
+let gu_profile store ~conflict_level ~steps (w : Learned.Irow.t) =
+  let module I = Learned.Irow in
+  let g = if steps = 0 then gu0 else gu1 in
+  let cap = !max_terms in
+  let q0 = Store.trail_mark_at store 0 in
+  let count u v = if v > u then v - u else 0 in
+  let lvl_tbl = Hashtbl.create 64
+  and grp = Hashtbl.create 64
+  and f0g = Hashtbl.create 16
+  and levs = Hashtbl.create 16
+  and vars = Hashtbl.create 64 in
+  let f_cl = ref 0 and f_mid = ref 0 and f_0 = ref 0 in
+  let t_0 = ref 0 and t_mid = ref 0 and opn = ref 0 in
+  let other = ref (List.length w.I.atoms) in
+  let cmin = ref max_int and cmax = ref 0 in
+  let note c =
+    if c < !cmin then cmin := c;
+    if c > !cmax then cmax := c
+  in
+  List.iter (fun (tm : Learned.term) -> note tm.Learned.coeff) w.I.atoms;
+  Array.iter
+    (fun (s : I.seg) ->
+      note s.I.c;
+      let x = s.I.x in
+      if x < 0 then other := !other + I.len s
+      else (
+        Hashtbl.replace vars x ();
+        let d = Store.get store x in
+        let lo = Domain.lo d and hi = Domain.hi d in
+        let lo0, hi0 = if conflict_level >= 1 then bounds_at store x q0 else (lo, hi) in
+        let a = s.I.a and b = s.I.b in
+        let nonf, tru, tru0 =
+          if s.I.pos then
+            (count a (Int.min b hi), count a (Int.min b lo), count a (Int.min b lo0))
+          else (count (Int.max a lo) b, count (Int.max a hi) b, count (Int.max a hi0) b)
+        in
+        t_0 := !t_0 + tru0;
+        t_mid := !t_mid + (tru - tru0);
+        opn := !opn + (nonf - tru);
+        gu_movers store x ~upper:s.I.pos (fun u v l ->
+            let n = count (Int.max a u) (Int.min b v) in
+            if n > 0 then (
+              if l = 0 then (
+                f_0 := !f_0 + n;
+                Hashtbl.replace f0g (x, s.I.pos) ())
+              else if l >= conflict_level then f_cl := !f_cl + n
+              else f_mid := !f_mid + n;
+              Hashtbl.replace lvl_tbl (x, s.I.pos, l) ();
+              Hashtbl.replace grp (x, s.I.pos) ();
+              if l > 0 then Hashtbl.replace levs l ()))))
+    w.I.segs;
+  let n = I.length w in
+  let fals = !f_cl + !f_mid + !f_0 in
+  g.gu_n <- g.gu_n + 1;
+  g.gu_steps <- g.gu_steps + steps;
+  g.gu_rungs <- g.gu_rungs + n;
+  g.gu_segs <- g.gu_segs + Array.length w.I.segs;
+  g.gu_vars <- g.gu_vars + Hashtbl.length vars;
+  g.gu_other <- g.gu_other + !other;
+  g.gu_f_cl <- g.gu_f_cl + !f_cl;
+  g.gu_f_mid <- g.gu_f_mid + !f_mid;
+  g.gu_f_0 <- g.gu_f_0 + !f_0;
+  g.gu_t_0 <- g.gu_t_0 + !t_0;
+  g.gu_t_mid <- g.gu_t_mid + !t_mid;
+  g.gu_open <- g.gu_open + !opn;
+  g.gu_lvl_groups <- g.gu_lvl_groups + Hashtbl.length lvl_tbl;
+  g.gu_groups <- g.gu_groups + Hashtbl.length grp;
+  g.gu_levels <- g.gu_levels + Hashtbl.length levs;
+  let r = if !cmin <= 0 || !cmin = max_int then 1 else !cmax / !cmin in
+  let bk = if r <= 1 then 0 else if r < 10 then 1 else if r < 100 then 2 else 3 in
+  g.gu_spread.(bk) <- g.gu_spread.(bk) + 1;
+  let lb =
+    if n <= 100 then 0
+    else if n <= 200 then 1
+    else if n <= 500 then 2
+    else if n <= 1000 then 3
+    else 4
+  in
+  g.gu_len.(lb) <- g.gu_len.(lb) + 1;
+  let fit i m = if m <= cap then g.gu_fit.(i) <- g.gu_fit.(i) + 1 in
+  fit 0 (n - !t_0);
+  fit 1 (n - !t_0 - !f_0 + Hashtbl.length f0g);
+  fit 2 (n - fals + Hashtbl.length lvl_tbl);
+  fit 3 (fals + !other);
+  fit 4 (Hashtbl.length lvl_tbl + !other);
+  fit 5 (Array.length w.I.segs + List.length w.I.atoms);
+  if steps >= 1 then (
+    let l = gu_last in
+    if l.(3) > cap then g.gu_by_reason <- g.gu_by_reason + 1;
+    g.gu_before <- g.gu_before + l.(0);
+    g.gu_moved <- g.gu_moved + l.(1);
+    g.gu_reason_raw <- g.gu_reason_raw + l.(2);
+    g.gu_reduced <- g.gu_reduced + l.(3);
+    g.gu_red_fals <- g.gu_red_fals + l.(4);
+    g.gu_red_nonfals <- g.gu_red_nonfals + l.(5);
+    g.gu_after <- g.gu_after + l.(6))
+
+(* A reduced reason's terms falsified just before [q], and the others (the pivot among
+   them), for [gu_last]. *)
+let gu_reason_split store (r : Learned.Irow.t) ~q =
+  let module I = Learned.Irow in
+  let count u v = if v > u then v - u else 0 in
+  let fals = ref 0 and nonf = ref (List.length r.I.atoms) in
+  Array.iter
+    (fun (s : I.seg) ->
+      if s.I.x < 0 then nonf := !nonf + I.len s
+      else
+        let lo, hi = bounds_at store s.I.x q in
+        let nf =
+          if s.I.pos then count s.I.a (Int.min s.I.b hi)
+          else count (Int.max s.I.a lo) s.I.b
+        in
+        nonf := !nonf + nf;
+        fals := !fals + (I.len s - nf))
+    r.I.segs;
+  (!fals, !nonf)
+
+(* D-0379: THE WORKING ROW KEPT UNDER THE CAP, BAGUETTE_PB_SHORT=off|weaken|level|both, off
+   by default. Under BAGUETTE_PB_MAX_TERMS the integer loop gives up as soon as its working
+   row has more terms than the cap, and the conflict is then learned as the clause loop's
+   clause. D-0379 section 2 measured what such a row holds: about a third of its terms are
+   falsified at the conflict, the rest are true or open (half of them true at level 0, the
+   rungs of an integer term below its root bound that a reason of coefficient 1 carries in
+   whole), and the falsified rungs of one (variable, polarity) group are often falsified at
+   one level by several bound moves. With this switch the loop SHORTENS the row when it
+   passes the cap, and gives up only if it is still over:
+
+     [weaken]  every term of the row that is not falsified at the conflict is weakened away
+               (a literal axiom at its coefficient). The slack under every prefix of the
+               trail is unchanged: a term not falsified at the conflict is falsified under
+               no prefix, so it leaves the sum of the non-falsified coefficients and the
+               degree together. So the row still conflicts, and one level below the
+               conflict it still has the slack it had, its conflict-level rungs unchanged.
+               What it loses is the chance to propagate the weakened literals themselves.
+     [level]   the rungs of a (variable, polarity) group that one level falsified are
+               carried onto the weakest of them by the ladder rows, as the step's MOVE
+               carries those of one entry ([Irow.move], [ladder_chain]). Rungs falsified at
+               one level have the same state under every prefix that ends a level, so the
+               slack at every level is unchanged too. A group whose variable has no ladder
+               rows (the bits encoding) is left as it is.
+     [both]    [weaken], then [level].
+
+   The derivation is the step's kind: literal axioms and ladder rows added to the row so
+   far in one more summand list, so the row's `pol` and `ia` are what the integer
+   arithmetic gives. Only at the cap, so an analysis whose row never passes it is the
+   default's, byte for byte. Read once, at start-up. *)
+type short_weaken = Sw_none | Sw_all | Sw_needed
+type short = { s_on : bool; s_weaken : short_weaken; s_level : bool }
+
+let short_of = function
+  | None | Some ("" | "off") -> Some { s_on = false; s_weaken = Sw_none; s_level = false }
+  | Some "core" -> Some { s_on = true; s_weaken = Sw_all; s_level = false }
+  | Some "corelevel" -> Some { s_on = true; s_weaken = Sw_all; s_level = true }
+  | Some "weaken" -> Some { s_on = true; s_weaken = Sw_needed; s_level = false }
+  | Some "level" -> Some { s_on = true; s_weaken = Sw_none; s_level = true }
+  | Some "both" -> Some { s_on = true; s_weaken = Sw_needed; s_level = true }
+  | Some _ -> None
+
+let short_setting =
+  let v = Sys.getenv_opt "BAGUETTE_PB_SHORT" in
+  ref
+    (match short_of v with
+    | Some s -> s
+    | None -> bad_switch "BAGUETTE_PB_SHORT" (Option.get v))
+
+(* Under BAGUETTE_DIAG: the shortenings made, the rows under the cap after one, the terms
+   weakened and moved, the rows learned from an analysis that shortened, and how many of
+   those say more than a clause. One `diag: pb-short` line at exit; read by nothing. *)
+let sh_calls = ref 0
+let sh_fit = ref 0
+let sh_weakened = ref 0
+let sh_moved = ref 0
+let sh_rows = ref 0
+let sh_richer = ref 0
+let sh_terms = ref 0
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        if !sh_calls > 0 then
+          Printf.eprintf
+            "diag: pb-short calls=%d fit=%d weakened=%d moved=%d rows=%d richer=%d \
+             row_terms=%d\n\
+             %!"
+            !sh_calls !sh_fit !sh_weakened !sh_moved !sh_rows !sh_richer !sh_terms)
+
+(* [weaken]'s half on segments: the row without its terms not falsified at the conflict,
+   and the weakening axioms that derive it, [(coefficient, negated literal)] as
+   [weakened_axioms] writes them. A segment of a variable the store does not know, and the
+   atoms, are kept. *)
+let weaken_unfalsified store (r : Learned.Irow.t) =
+  let module I = Learned.Irow in
+  let bf = I.buf (Array.length r.I.segs) in
+  let ws = ref [] and mass = ref 0 and n = ref 0 in
+  let drop (s : I.seg) u v =
+    (* the rungs (u, v] of [s] *)
+    if v > u then (
+      for k = v downto u + 1 do
+        ws := (s.I.c, Lit.negate (I.lit_of s k)) :: !ws
+      done;
+      n := !n + (v - u);
+      mass := Checked.add !mass (Checked.mul s.I.c (v - u)))
+  in
+  Array.iter
+    (fun (s : I.seg) ->
+      if s.I.x < 0 then I.push bf s
+      else
+        let d = Store.get store s.I.x in
+        let lo = Domain.lo d and hi = Domain.hi d in
+        if s.I.pos then (
+          (* [x>=k] is not falsified iff k <= hi *)
+          let m = Int.max s.I.a (Int.min s.I.b hi) in
+          drop s s.I.a m;
+          I.push bf { s with I.a = m })
+        else
+          (* ~[x>=k] is not falsified iff k > lo *)
+          let m = Int.min s.I.b (Int.max s.I.a lo) in
+          drop s m s.I.b;
+          I.push bf { s with I.b = m })
+    r.I.segs;
+  ( { r with I.segs = I.contents bf; degree = Checked.sub r.I.degree !mass },
+    List.rev !ws,
+    !n )
+
+(* [level]'s groups: for each variable of the row and each polarity of its rungs, the
+   thresholds each level falsified at the conflict, as [(lvl, u, v)] (the rungs [(u, v]]),
+   one interval a level: the movers of one level are consecutive on the bound's chain and
+   their intervals adjacent. Inside the declared domain only (the declared part has no
+   rung in a row). *)
+let level_intervals store x ~upper =
+  let acc = ref [] in
+  let rec back p =
+    if p <> Store.no_support then (
+      let e = Store.trail_entry store p in
+      let l = Store.level_of_index store p in
+      let u, v =
+        if upper then (Domain.hi e.Store.now, Domain.hi e.Store.old)
+        else (Domain.lo e.Store.old, Domain.lo e.Store.now)
+      in
+      (if v > u then
+         match !acc with
+         | (l', u', v') :: rest when l' = l ->
+             acc := (l, Int.min u u', Int.max v v') :: rest
+         | _ -> acc := (l, u, v) :: !acc);
+      back (if upper then e.Store.sup_hi else e.Store.sup_lo))
+  in
+  back (if upper then Store.hi_support store x else Store.lo_support store x);
+  !acc
+
+(* [weaken]'s half, weakening only what the cap asks: the row's terms not falsified at the
+   conflict, cut into PIECES (the rungs of a segment that became true at one level, or that
+   are open), are weakened in the order (the level they became true at, open last; then
+   the coefficient; then the row's order) until [excess] terms are gone, the last piece in
+   part (its weakest rungs first: the smallest thresholds of a positive piece, the largest
+   of a negative one). A literal true at a low level is open only below that level, so it
+   is the one the learned row is least likely to propagate; a small coefficient leaves the
+   degree most of its weight. Returns what [weaken_unfalsified] returns. *)
+let weaken_needed store (r : Learned.Irow.t) ~excess =
+  let module I = Learned.Irow in
+  let segs = r.I.segs in
+  let pieces = ref [] in
+  Array.iteri
+    (fun i (s : I.seg) ->
+      if s.I.x >= 0 then (
+        let x = s.I.x and a = s.I.a and b = s.I.b in
+        let d = Store.get store x in
+        let lo = Domain.lo d and hi = Domain.hi d in
+        let add key u v =
+          let u = Int.max a u and v = Int.min b v in
+          if v > u then pieces := (key, s.I.c, i, u, v) :: !pieces
+        in
+        (* the open rungs: (lo, hi] at either polarity *)
+        add max_int lo hi;
+        (* the true ones, by the level of the bound move that made them true: [x>=k] by a
+           lower bound reaching k, ~[x>=k] by an upper bound going below k *)
+        List.iter
+          (fun (l, u, v) -> add l u v)
+          (level_intervals store x ~upper:(not s.I.pos))))
+    segs;
+  let pieces =
+    List.sort
+      (fun (k1, c1, i1, u1, _) (k2, c2, i2, u2, _) ->
+        compare (k1, c1, i1, u1) (k2, c2, i2, u2))
+      !pieces
+  in
+  (* the rungs dropped from each segment, as ranges *)
+  let drops = Array.make (Array.length segs) [] in
+  let left = ref excess in
+  List.iter
+    (fun (_, _, i, u, v) ->
+      if !left > 0 then (
+        let n = Int.min !left (v - u) in
+        let u, v = if segs.(i).I.pos then (u, u + n) else (v - n, v) in
+        drops.(i) <- (u, v) :: drops.(i);
+        left := !left - n))
+    pieces;
+  let bf = I.buf (Array.length segs) in
+  let ws = ref [] and mass = ref 0 and nw = ref 0 in
+  Array.iteri
+    (fun i (s : I.seg) ->
+      let ds = List.sort compare drops.(i) in
+      let a = ref s.I.a in
+      List.iter
+        (fun (u, v) ->
+          I.push bf { s with I.a = !a; b = u };
+          for k = v downto u + 1 do
+            ws := (s.I.c, Lit.negate (I.lit_of s k)) :: !ws
+          done;
+          nw := !nw + (v - u);
+          mass := Checked.add !mass (Checked.mul s.I.c (v - u));
+          a := v)
+        ds;
+      I.push bf { s with I.a = !a })
+    segs;
+  ( { r with I.segs = I.contents bf; degree = Checked.sub r.I.degree !mass },
+    List.rev !ws,
+    !nw )
 
 (* A candidate pivot entry: its position, and the variable and polarity of the row's rungs
    it falsified. *)
@@ -4175,9 +4620,15 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
     in
     (* 1. the move *)
     let wb = if Debug.enabled then wirow w else I.empty in
+    if diag_on then (
+      Array.fill gu_last 0 7 0;
+      gu_last.(0) <- wlen w);
     let w1, pieces, _mass =
       timed ph_combine (fun () -> wmove w ~name ~x ~pos ~lo ~hi ~onto)
     in
+    if diag_on then (
+      gu_last.(1) <- wlen w1;
+      gu_last.(6) <- gu_last.(1));
     let move_summands, move_premises =
       match pieces with
       | [] -> ((fun () -> []), fun () -> [])
@@ -4247,6 +4698,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
         with
         | Some r -> (
             let derived = r.f_base in
+            if diag_on then gu_last.(2) <- r.f_len;
             if derived then incr derived_offered;
             try
               let prepared = prepare ~id:e.Store.prop r ~at:cd.i_at ~pivot:p in
@@ -4265,10 +4717,118 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
         with Checked.Overflow m -> raise (Give_up (Overflow m))
       in
       if budget > 0 then spend (wlen w2);
+      if diag_on then (
+        let f, nf = gu_reason_split store reduced ~q:cd.i_at in
+        gu_last.(3) <- I.length reduced;
+        gu_last.(4) <- f;
+        gu_last.(5) <- nf;
+        gu_last.(6) <- wlen w2);
       ( w2,
         lit_onto,
         (fun () -> move_summands () @ [ Explanation.term a (derive ()) ]),
         fun () -> move_premises () @ prem () )
+  in
+  (* ------------------------------------------------- the row kept short (D-0379) *)
+  (* BAGUETTE_PB_SHORT: the working row over the cap shortened, with what the step adds to
+     the derivation for it (literal axioms, ladder rows) and its premises. *)
+  let shorten (w : wrow) =
+    let r0 = wirow w in
+    let r = ref r0 and moves = ref [] and nm = ref 0 in
+    (if !short_setting.s_level then
+       (* each variable and polarity of the row once, in the row's order *)
+       let seen = Hashtbl.create 16 in
+       Array.iter
+         (fun (s : I.seg) ->
+           let x = s.I.x in
+           if x >= 0 && not (Hashtbl.mem seen (x, s.I.pos)) then (
+             Hashtbl.replace seen (x, s.I.pos) ();
+             let name = s.I.name and pos = s.I.pos in
+             List.iter
+               (fun (_, u, v) ->
+                 (* the present rungs of (u, v] at this polarity *)
+                 let ks = ref [] in
+                 Array.iter
+                   (fun (t : I.seg) ->
+                     if t.I.pos = pos && I.same_var t s then
+                       for k = Int.max t.I.a u + 1 to Int.min t.I.b v do
+                         ks := k :: !ks
+                       done)
+                   !r.I.segs;
+                 match !ks with
+                 | [] | [ _ ] -> ()
+                 | ks -> (
+                     let kmin = List.fold_left Int.min max_int ks
+                     and kmax = List.fold_left Int.max min_int ks in
+                     let lo, hi, onto =
+                       if pos then (kmin, kmax, kmin) else (kmin - 1, kmax - 1, kmax)
+                     in
+                     let r', pieces, _ = I.move !r ~name ~x ~pos ~lo ~hi ~onto in
+                     match ladder_chain ~ladder_id ~name ~pos ~onto pieces with
+                     | None -> ()
+                     | Some rows ->
+                         Debug.check "D-0379: the level move equals its ladder rows"
+                           (fun () ->
+                             Learned.equal (I.expand r')
+                               (Learned.add_multiples (I.expand !r)
+                                  (List.map
+                                     (fun (v, m, _) -> (m, Ladder.ladder_row ~name v))
+                                     (rows ()))));
+                         nm := !nm + List.length ks - 1;
+                         moves := (name, rows) :: !moves;
+                         r := r'))
+               (level_intervals store x ~upper:pos)))
+         r0.I.segs);
+    let r, ws, nw =
+      match !short_setting.s_weaken with
+      | Sw_none -> (!r, [], 0)
+      | Sw_all -> weaken_unfalsified store !r
+      | Sw_needed ->
+          let n = I.length !r in
+          if n > !max_terms then weaken_needed store !r ~excess:(n - !max_terms)
+          else (!r, [], 0)
+    in
+    let moves = List.rev !moves in
+    let summands () =
+      (match ws with [] -> [] | _ -> [ Explanation.weaken ws ])
+      @ List.concat_map
+          (fun (_, rows) ->
+            List.map
+              (fun (_, m, cid) -> Explanation.term m (Explanation.model_row cid))
+              (rows ()))
+          moves
+    and prem =
+      if not premises_wanted then fun () -> []
+      else fun () ->
+        List.concat_map
+          (fun (name, rows) ->
+            List.map (fun (v, _, cid) -> (cid, Ladder.ladder_row ~name v)) (rows ()))
+          moves
+    in
+    Debug.check "D-0379: the shortened row's slack is the row's" (fun () ->
+        let sl (t : I.t) =
+          let e = I.expand t in
+          Checked.sub
+            (List.fold_left
+               (fun a (tm : Learned.term) ->
+                 if falsified_now store tm.Learned.lit then a else a + tm.Learned.coeff)
+               0 (Learned.terms e))
+            (Learned.degree e)
+        in
+        sl r = sl r0);
+    if diag_on then (
+      incr sh_calls;
+      sh_weakened := !sh_weakened + nw;
+      sh_moved := !sh_moved + !nm;
+      if I.length r <= !max_terms then incr sh_fit);
+    let w' =
+      if !dense_setting then
+        try
+          Drow.of_irow r;
+          Wd
+        with Drow.Bail -> Wi r
+      else Wi r
+    in
+    (w', summands, prem)
   in
   (* ----------------------------------------------------------------- the loop *)
   try
@@ -4356,10 +4916,21 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       else Wi w0
     in
     (* [steps_rev]: what each step adds to the derivation, newest first. *)
+    let shortened = ref false in
     let rec loop w steps pivots steps_rev =
+      let w, steps_rev =
+        if !max_terms > 0 && !short_setting.s_on && wlen w > !max_terms then (
+          let w', summands, prem = shorten w in
+          shortened := true;
+          let summands = if summands_wanted then summands else no_summands in
+          (w', (summands, prem) :: steps_rev))
+        else (w, steps_rev)
+      in
       (if !max_terms > 0 then
          let n = wlen w in
-         if n > !max_terms then raise (Give_up (Too_long n)));
+         if n > !max_terms then (
+           if diag_on then gu_profile store ~conflict_level ~steps (wirow w);
+           raise (Give_up (Too_long n))));
       let w, (best, sum, largest, glargest) =
         timed ph_criterion (fun () -> wscan w ~steps)
       in
@@ -4424,6 +4995,15 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
                 if at = Store.no_support then max_int else Store.level_of_index store at);
           }
         in
+        if diag_on && !shortened then (
+          incr sh_rows;
+          sh_terms := !sh_terms + List.length (Learned.terms row);
+          let d = Learned.degree row in
+          if
+            List.exists
+              (fun (tm : Learned.term) -> tm.Learned.coeff < d)
+              (Learned.terms row)
+          then incr sh_richer);
         Debug.check "D-0337: the integer scan's criterion agrees with the list criterion"
           (fun () ->
             assertive_slack.stop v

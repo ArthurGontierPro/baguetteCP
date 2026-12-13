@@ -2058,6 +2058,205 @@ let test_count_lifetime () =
   Pb.count_open := open_before;
   Pb.hybrid_on := hybrid_before
 
+(* ---------------------------------------------------------------------------
+   D-0379: THE WORKING ROW KEPT UNDER THE CAP (BAGUETTE_PB_SHORT). Two halves.
+
+   (a) The helpers on a hand-built store, x in 0..9 moved over four levels: level 0
+   x >= 2, level 1 x <= 7, level 2 x >= 4, level 3 x <= 5. The row is
+   1*[x>=1] + ... + 1*[x>=9] + 3*[y>=1] >= 9 with y in 0..1 untouched: at the conflict
+   [x>=k] is true for k <= 4 (k <= 2 since level 0, k in 3..4 since level 2), open for k = 5,
+   falsified for k >= 6 (k in 6..7 at level 3, k in 8..9 at level 1); [y>=1] is open.
+   [weaken_unfalsified] keeps exactly the four falsified rungs and lowers the degree by the
+   mass it weakened, so the slack is the row's; [weaken_needed] weakens the rungs true at
+   level 0 first, then those of level 2, the weakest first, then the open ones;
+   [level_intervals] gives one interval a level.
+
+   (b) The real solve: models of test/models/ through bin/main.exe with the cap at 3 (so
+   that their small rows pass it) under a shortening, the proof judged by veripb: it must
+   VERIFY, and the diagnosis must show that the shortening ran, changed the row and that a
+   row was learned after it, so the proof holds the weakening axioms or the ladder rows.
+   Three UNSAT models, and for `level` alone a SAT one (no UNSAT model of the suite learns
+   a row after a level move at this cap) with BAGUETTE_SAT_PROOF=full, so that its proof
+   keeps every derivation instead of being cut back to the solution (D-0313). *)
+module Pa = Baguette_core.Pb_analysis
+module I = Learned.Irow
+
+let d0379_store () =
+  let s = store_of [ ("x", (0, 9)); ("y", (0, 1)) ] in
+  let x = Var.of_int 0 in
+  let why lit = Reason.because ~concludes:None Reason.none (Explanation.decision lit) in
+  ignore (Store.set_lo s x 2 (why (Lit.ge "x" 2)));
+  Store.new_level s;
+  ignore (Store.set_hi s x 7 (why (Lit.negate (Lit.ge "x" 8))));
+  Store.new_level s;
+  ignore (Store.set_lo s x 4 (why (Lit.ge "x" 4)));
+  Store.new_level s;
+  ignore (Store.set_hi s x 5 (why (Lit.negate (Lit.ge "x" 6))));
+  s
+
+let d0379_row () =
+  {
+    I.segs =
+      [|
+        { I.name = "x"; x = 0; pos = true; a = 0; b = 9; c = 1 };
+        { I.name = "y"; x = 1; pos = true; a = 0; b = 1; c = 3 };
+      |];
+    atoms = [];
+    degree = 9;
+  }
+
+(* The slack at the conflict of a row on segments, read literal by literal. *)
+let d0379_slack s (r : I.t) =
+  let e = I.expand r in
+  List.fold_left
+    (fun a (tm : Learned.term) ->
+      if Pa.falsified_now s tm.Learned.lit then a else a + tm.Learned.coeff)
+    0 (Learned.terms e)
+  - Learned.degree e
+
+let d0379_thresholds (r : I.t) name =
+  List.concat_map
+    (fun (s : I.seg) ->
+      if s.I.name = name then List.init (s.I.b - s.I.a) (fun i -> s.I.a + 1 + i) else [])
+    (Array.to_list r.I.segs)
+
+let test_d0379_helpers () =
+  print_endline "\n-- D-0379 (a): the shortening's helpers on a hand-built store";
+  let s = d0379_store () and r = d0379_row () in
+  check_eq "a: the scene's row conflicts by 1" (d0379_slack s r) (-1);
+  let w, ws, n = Pa.weaken_unfalsified s r in
+  check "a: weaken_unfalsified keeps the four falsified rungs of x and nothing of y"
+    (d0379_thresholds w "x" = [ 6; 7; 8; 9 ] && d0379_thresholds w "y" = []);
+  check_eq "a: ...weakens 6 terms, one axiom each" n 6;
+  check_eq "a: ...the axioms are as many" (List.length ws) 6;
+  check_eq "a: ...the degree falls by the mass weakened (5 + 3)" w.I.degree 1;
+  check_eq "a: ...and the slack is the row's" (d0379_slack s w) (-1);
+  let w2, _, n2 = Pa.weaken_needed s r ~excess:2 in
+  check "a: weaken_needed 2: the rungs true at level 0 go first ([x>=1], [x>=2])"
+    (n2 = 2
+    && d0379_thresholds w2 "x" = [ 3; 4; 5; 6; 7; 8; 9 ]
+    && d0379_thresholds w2 "y" = [ 1 ]);
+  let w3, _, n3 = Pa.weaken_needed s r ~excess:3 in
+  check "a: weaken_needed 3: then the weakest rung true at level 2 ([x>=3])"
+    (n3 = 3 && d0379_thresholds w3 "x" = [ 4; 5; 6; 7; 8; 9 ]);
+  let w5, _, n5 = Pa.weaken_needed s r ~excess:5 in
+  check "a: weaken_needed 5: the open rungs last, the smaller coefficient first ([x>=5])"
+    (n5 = 5 && d0379_thresholds w5 "x" = [ 6; 7; 8; 9 ] && d0379_thresholds w5 "y" = [ 1 ]);
+  check "a: ...every partial weakening keeps the slack"
+    (List.for_all (fun w -> d0379_slack s w = -1) [ w2; w3; w5 ]);
+  let iv = List.sort compare (Pa.level_intervals s 0 ~upper:true) in
+  check "a: level_intervals of the upper bound: (7, 9] at level 1 and (5, 7] at level 3"
+    (iv = [ (1, 7, 9); (3, 5, 7) ]);
+  let iv = List.sort compare (Pa.level_intervals s 0 ~upper:false) in
+  check "a: ...of the lower bound: (0, 2] at level 0 and (2, 4] at level 2"
+    (iv = [ (0, 0, 2); (2, 2, 4) ])
+
+(* bin/main.exe above the test's cwd, as test_endtoend.ml finds it. *)
+let d0379_binary () =
+  let exe = Filename.concat "bin" "main.exe" in
+  let rec up d n =
+    if n > 6 then None
+    else
+      let p = Filename.concat d exe in
+      if Sys.file_exists p then Some p
+      else up (Filename.concat d Filename.parent_dir_name) (n + 1)
+  in
+  up (Sys.getcwd ()) 0
+
+let d0379_model name =
+  let rel = Filename.concat "test" (Filename.concat "models" (name ^ ".fzn")) in
+  let rec up d n =
+    if n > 6 then None
+    else
+      let p = Filename.concat d rel in
+      if Sys.file_exists p then Some p
+      else up (Filename.concat d Filename.parent_dir_name) (n + 1)
+  in
+  up (Sys.getcwd ()) 0
+
+let test_d0379_solve () =
+  print_endline "\n-- D-0379 (b): the shortened rows' proofs on real solves";
+  match (d0379_binary (), Baguette_proof.Checker.find ()) with
+  | None, _ -> check "b: bin/main.exe is found above the test's directory" false
+  | _, None -> check "b: veripb 3.0.2 is on PATH -- a missing checker is a failure" false
+  | Some exe, Some veri ->
+      List.iter
+        (fun (model, setting, unsat) ->
+          match d0379_model model with
+          | None -> check ("b: test/models/" ^ model ^ ".fzn is found") false
+          | Some fzn -> (
+              let dir = Filename.temp_file "baguette_d0379" "" in
+              Sys.remove dir;
+              Sys.mkdir dir 0o700;
+              let p = Filename.concat dir "m" in
+              let out = p ^ ".out" and err = p ^ ".err" and log = p ^ ".log" in
+              let rc =
+                Sys.command
+                  (Printf.sprintf
+                     "%sBAGUETTE_PB_MAX_TERMS=3 BAGUETTE_PB_SHORT=%s BAGUETTE_DIAG=1 %s \
+                      --proof %s %s > %s 2> %s"
+                     (if unsat then "" else "BAGUETTE_SAT_PROOF=full ")
+                     setting (Filename.quote exe) (Filename.quote p) (Filename.quote fzn)
+                     (Filename.quote out) (Filename.quote err))
+              in
+              let vrc =
+                Sys.command
+                  (Printf.sprintf "%s %s %s > %s 2>&1" (Filename.quote veri)
+                     (Filename.quote (p ^ ".opb"))
+                     (Filename.quote (p ^ ".pbp"))
+                     (Filename.quote log))
+              in
+              let o = read_file out and e = read_file err and v = read_file log in
+              let tag = Printf.sprintf "b: %s under %s" model setting in
+              check
+                (tag
+                ^ if unsat then ": the solve answers UNSAT" else ": the solve answers SAT"
+                )
+                (rc = 0
+                &&
+                if unsat then contains ~needle:"=====UNSATISFIABLE=====" o
+                else contains ~needle:"----------" o);
+              let kv line key =
+                List.find_map
+                  (fun f ->
+                    match String.split_on_char '=' f with
+                    | [ k; v ] when k = key -> int_of_string_opt v
+                    | _ -> None)
+                  (String.split_on_char ' ' line)
+              in
+              let short =
+                List.find_opt
+                  (fun l -> String.length l > 15 && String.sub l 0 15 = "diag: pb-short ")
+                  (String.split_on_char '\n' e)
+              in
+              check
+                (tag
+               ^ ": the shortening ran, changed the row, and a row was learned after it")
+                (match short with
+                | None -> false
+                | Some l ->
+                    let g k = Option.value (kv l k) ~default:0 in
+                    g "calls" > 0 && g "rows" > 0 && g "weakened" + g "moved" > 0);
+              if vrc <> 0 then Printf.printf "     checker said: %s\n" (String.trim v);
+              check
+                (tag ^ ": veripb VERIFIES the proof")
+                (vrc = 0
+                && contains
+                     ~needle:
+                       (if unsat then "s VERIFIED UNSATISFIABLE"
+                        else "s VERIFIED SATISFIABLE")
+                     v);
+              List.iter
+                (fun f -> try Sys.remove f with _ -> ())
+                [ out; err; log; p ^ ".opb"; p ^ ".pbp" ];
+              try Sys.rmdir dir with _ -> ()))
+        [
+          ("alldiff_search_unsat", "both", true);
+          ("gcc_lu_dupcover_repeatvar_unsat", "both", true);
+          ("gcc_shim_unsat", "weaken", true);
+          ("gcc_dupcover_low_up_src_sat", "level", false);
+        ]
+
 let () =
   test_since_wake ();
   test_wake_index_random ();
@@ -2084,6 +2283,8 @@ let () =
   test_break_backjump_on_pb ();
   test_retention_citations ();
   test_pass_layout ();
+  test_d0379_helpers ();
+  test_d0379_solve ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
