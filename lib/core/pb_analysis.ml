@@ -2764,16 +2764,24 @@ let gu_reason_split store (r : Learned.Irow.t) ~q =
    far in one more summand list, so the row's `pol` and `ia` are what the integer
    arithmetic gives. Only at the cap, so an analysis whose row never passes it is the
    default's, byte for byte. Read once, at start-up. *)
-type short = Short_off | Short_weaken | Short_level | Short_both
+type short_weaken = Sw_none | Sw_all | Sw_needed
+type short = { s_on : bool; s_weaken : short_weaken; s_level : bool }
+
+let short_of = function
+  | None | Some ("" | "off") -> Some { s_on = false; s_weaken = Sw_none; s_level = false }
+  | Some "core" -> Some { s_on = true; s_weaken = Sw_all; s_level = false }
+  | Some "corelevel" -> Some { s_on = true; s_weaken = Sw_all; s_level = true }
+  | Some "weaken" -> Some { s_on = true; s_weaken = Sw_needed; s_level = false }
+  | Some "level" -> Some { s_on = true; s_weaken = Sw_none; s_level = true }
+  | Some "both" -> Some { s_on = true; s_weaken = Sw_needed; s_level = true }
+  | Some _ -> None
 
 let short_setting =
+  let v = Sys.getenv_opt "BAGUETTE_PB_SHORT" in
   ref
-    (match Sys.getenv_opt "BAGUETTE_PB_SHORT" with
-    | None | Some ("" | "off") -> Short_off
-    | Some "weaken" -> Short_weaken
-    | Some "level" -> Short_level
-    | Some "both" -> Short_both
-    | Some v -> bad_switch "BAGUETTE_PB_SHORT" v)
+    (match short_of v with
+    | Some s -> s
+    | None -> bad_switch "BAGUETTE_PB_SHORT" (Option.get v))
 
 (* Under BAGUETTE_DIAG: the shortenings made, the rows under the cap after one, the terms
    weakened and moved, the rows learned from an analysis that shortened, and how many of
@@ -2858,6 +2866,75 @@ let level_intervals store x ~upper =
   in
   back (if upper then Store.hi_support store x else Store.lo_support store x);
   !acc
+
+(* [weaken]'s half, weakening only what the cap asks: the row's terms not falsified at the
+   conflict, cut into PIECES (the rungs of a segment that became true at one level, or that
+   are open), are weakened in the order (the level they became true at, open last; then
+   the coefficient; then the row's order) until [excess] terms are gone, the last piece in
+   part (its weakest rungs first: the smallest thresholds of a positive piece, the largest
+   of a negative one). A literal true at a low level is open only below that level, so it
+   is the one the learned row is least likely to propagate; a small coefficient leaves the
+   degree most of its weight. Returns what [weaken_unfalsified] returns. *)
+let weaken_needed store (r : Learned.Irow.t) ~excess =
+  let module I = Learned.Irow in
+  let segs = r.I.segs in
+  let pieces = ref [] in
+  Array.iteri
+    (fun i (s : I.seg) ->
+      if s.I.x >= 0 then (
+        let x = s.I.x and a = s.I.a and b = s.I.b in
+        let d = Store.get store x in
+        let lo = Domain.lo d and hi = Domain.hi d in
+        let add key u v =
+          let u = Int.max a u and v = Int.min b v in
+          if v > u then pieces := (key, s.I.c, i, u, v) :: !pieces
+        in
+        (* the open rungs: (lo, hi] at either polarity *)
+        add max_int lo hi;
+        (* the true ones, by the level of the bound move that made them true: [x>=k] by a
+           lower bound reaching k, ~[x>=k] by an upper bound going below k *)
+        List.iter
+          (fun (l, u, v) -> add l u v)
+          (level_intervals store x ~upper:(not s.I.pos))))
+    segs;
+  let pieces =
+    List.sort
+      (fun (k1, c1, i1, u1, _) (k2, c2, i2, u2, _) ->
+        compare (k1, c1, i1, u1) (k2, c2, i2, u2))
+      !pieces
+  in
+  (* the rungs dropped from each segment, as ranges *)
+  let drops = Array.make (Array.length segs) [] in
+  let left = ref excess in
+  List.iter
+    (fun (_, _, i, u, v) ->
+      if !left > 0 then (
+        let n = Int.min !left (v - u) in
+        let u, v = if segs.(i).I.pos then (u, u + n) else (v - n, v) in
+        drops.(i) <- (u, v) :: drops.(i);
+        left := !left - n))
+    pieces;
+  let bf = I.buf (Array.length segs) in
+  let ws = ref [] and mass = ref 0 and nw = ref 0 in
+  Array.iteri
+    (fun i (s : I.seg) ->
+      let ds = List.sort compare drops.(i) in
+      let a = ref s.I.a in
+      List.iter
+        (fun (u, v) ->
+          I.push bf { s with I.a = !a; b = u };
+          for k = v downto u + 1 do
+            ws := (s.I.c, Lit.negate (I.lit_of s k)) :: !ws
+          done;
+          nw := !nw + (v - u);
+          mass := Checked.add !mass (Checked.mul s.I.c (v - u));
+          a := v)
+        ds;
+      I.push bf { s with I.a = !a })
+    segs;
+  ( { r with I.segs = I.contents bf; degree = Checked.sub r.I.degree !mass },
+    List.rev !ws,
+    !nw )
 
 (* A candidate pivot entry: its position, and the variable and polarity of the row's rungs
    it falsified. *)
@@ -4649,14 +4726,8 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
      the derivation for it (literal axioms, ladder rows) and its premises. *)
   let shorten (w : wrow) =
     let r0 = wirow w in
-    let weaken =
-      match !short_setting with Short_weaken | Short_both -> true | _ -> false
-    and level =
-      match !short_setting with Short_level | Short_both -> true | _ -> false
-    in
-    let r1, ws, nw = if weaken then weaken_unfalsified store r0 else (r0, [], 0) in
-    let r = ref r1 and moves = ref [] and nm = ref 0 in
-    (if level then
+    let r = ref r0 and moves = ref [] and nm = ref 0 in
+    (if !short_setting.s_level then
        (* each variable and polarity of the row once, in the row's order *)
        let seen = Hashtbl.create 16 in
        Array.iter
@@ -4699,8 +4770,17 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
                          moves := (name, rows) :: !moves;
                          r := r'))
                (level_intervals store x ~upper:pos)))
-         r1.I.segs);
-    let r = !r and moves = List.rev !moves in
+         r0.I.segs);
+    let r, ws, nw =
+      match !short_setting.s_weaken with
+      | Sw_none -> (!r, [], 0)
+      | Sw_all -> weaken_unfalsified store !r
+      | Sw_needed ->
+          let n = I.length !r in
+          if n > !max_terms then weaken_needed store !r ~excess:(n - !max_terms)
+          else (!r, [], 0)
+    in
+    let moves = List.rev !moves in
     let summands () =
       (match ws with [] -> [] | _ -> [ Explanation.weaken ws ])
       @ List.concat_map
@@ -4832,7 +4912,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
     let shortened = ref false in
     let rec loop w steps pivots steps_rev =
       let w, steps_rev =
-        if !max_terms > 0 && !short_setting <> Short_off && wlen w > !max_terms then (
+        if !max_terms > 0 && !short_setting.s_on && wlen w > !max_terms then (
           let w', summands, prem = shorten w in
           shortened := true;
           let summands = if summands_wanted then summands else no_summands in

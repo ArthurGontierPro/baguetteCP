@@ -10,11 +10,16 @@ stat run with proof is judged by veripb before its proof is deleted.
 """
 import sys
 
+# On binary m2 (D-0379 section 3) `weaken` weakened every non-falsified term and `both` did that then the level move:
+# m3's `core` and `corelevel`. From m3 on `weaken` and `both` weaken only what the cap asks.
 ARMS = {
     "K": [],
     "WT": ["BAGUETTE_PB_SHORT=weaken"],
     "WL": ["BAGUETTE_PB_SHORT=level"],
     "WB": ["BAGUETTE_PB_SHORT=both"],
+    "WP": ["BAGUETTE_PB_SHORT=weaken"],
+    "BP": ["BAGUETTE_PB_SHORT=both"],
+    "WC": ["BAGUETTE_PB_SHORT=core"],
 }
 
 JOB = "/cluster/arthur/baguette-results/shortrow/tools/shortrow_job.sh"
