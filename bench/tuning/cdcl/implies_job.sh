@@ -4,7 +4,7 @@
 # KIND stat: perf stat instructions:u and cycles:u, /usr/bin/time's wall and peak RSS, --stats, no BAGUETTE_DIAG; with
 #   MODE P the proof is written to the node's local /scratch/arthur/implies/proof, its sizes kept (NAME.sizes) and
 #   then deleted (price only), unless CHECK=1 is among ENV: then veripb judges it first (NAME.verdict).
-# KIND diag: BAGUETTE_DIAG=1 and no proof, its diag lines kept in NAME.err (the search at a node budget is the same
+# KIND diag: BAGUETTE_DIAG=1 BAGUETTE_PB_VS_CLAUSE=1 (D-0341, D-0380: no decision changed) and no proof, its diag lines kept in NAME.err (the search at a node budget is the same
 #   with and without proof and with or without the diag, which only counts).
 # ENV are VAR=VALUE settings on top of the default. Each run in its own scope, MemoryMax=32G; its PID in NAME.pid.
 OUT=$1; N=$2; BIN=$3; KIND=$4; MODE=$5; NODES=$6; Z=$7; shift 7
@@ -30,7 +30,7 @@ if [ "$KIND" = stat ]; then
     rm -f "$p.pbp" "$p.opb"
   fi
 else
-  env "${ENVS[@]}" BAGUETTE_DIAG=1 BAGUETTE_NODE_LIMIT="$NODES" systemd-run --user --scope -q -p MemoryMax=32G \
+  env "${ENVS[@]}" BAGUETTE_DIAG=1 BAGUETTE_PB_VS_CLAUSE=1 BAGUETTE_NODE_LIMIT="$NODES" systemd-run --user --scope -q -p MemoryMax=32G \
     /usr/bin/time -f 'TIME %e %M' -o "$o.time" \
     "$BIN" --no-proof --stats --max-heap-mb 8192 --time-limit 3000 "$Z" > "$o.out" 2> "$o.err"
   echo $? > "$o.exit"

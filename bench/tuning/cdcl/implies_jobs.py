@@ -4,7 +4,7 @@
     implies_jobs.py BUDGETS.tsv BINDIR FZNDIR OUTDIR ARMS KINDS [CHECK] > units.txt
 
 ARMS is a comma list of arm names (ARMS below), each arm NAME or NAME@BIN to run another binary of BINDIR (default
-`v1`). KINDS is a comma list among stat, diag. One line per UNIT: every arm's run of one instance, mode and kind,
+`v2`). KINDS is a comma list among stat, diag. One line per UNIT: every arm's run of one instance, mode and kind,
 started together and waited for, so the arms compared run side by side on one node under one load. With CHECK, a
 stat run with proof is judged by veripb before its proof is deleted.
 """
@@ -37,7 +37,7 @@ def main():
         for kind in kinds.split(","):
             cmds = []
             for a in arms:
-                name, binary = a[0], (a[1] if len(a) > 1 else "v1")
+                name, binary = a[0], (a[1] if len(a) > 1 else "v2")
                 tag = name if len(a) == 1 else f"{name}-{binary}"
                 run = f"{iid}.{tag}.{mode}.{kind}"
                 env = " ".join(ARMS[name] + (["CHECK=1"] if check and kind == "stat" and mode == "P" else []))
