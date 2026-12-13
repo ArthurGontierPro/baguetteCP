@@ -2156,18 +2156,37 @@ let rec sift_min (a : int array) i n =
       a.(c) <- x;
       sift_min a c n)
 
+(* Below [insertion_max] cells the sort is an insertion sort instead (D-0375): on the
+   short slices most entries give (one or two learned clauses watching the variable) the
+   heap's build and its [len - 1] sifts cost more than the few moves of an insertion, and
+   their branches are not predicted. Both sort the same cells into the same descending
+   order, so the result, as the header says, is [List.sort_uniq]'s whichever runs. *)
+let insertion_max = 16
+
 let sort_desc_uniq (a : int array) len =
   if len <= 1 then len
   else (
-    for i = (len / 2) - 1 downto 0 do
-      sift_min a i len
-    done;
-    for n = len - 1 downto 1 do
-      let x = a.(0) in
-      a.(0) <- a.(n);
-      a.(n) <- x;
-      sift_min a 0 n
-    done;
+    if len > Array.length a then invalid_arg "Engine.sort_desc_uniq: len past the array";
+    if len <= insertion_max then
+      for i = 1 to len - 1 do
+        let x = Array.unsafe_get a i in
+        let j = ref (i - 1) in
+        while !j >= 0 && Array.unsafe_get a !j < x do
+          Array.unsafe_set a (!j + 1) (Array.unsafe_get a !j);
+          decr j
+        done;
+        Array.unsafe_set a (!j + 1) x
+      done
+    else (
+      for i = (len / 2) - 1 downto 0 do
+        sift_min a i len
+      done;
+      for n = len - 1 downto 1 do
+        let x = a.(0) in
+        a.(0) <- a.(n);
+        a.(n) <- x;
+        sift_min a 0 n
+      done);
     let m = ref 1 in
     for i = 1 to len - 1 do
       if a.(i) <> a.(!m - 1) then (
