@@ -373,6 +373,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 04:59 step F's next item: agent-caprows (D-0377), the rows under both caps at 100 (D-0368 section 8
   item 3). Phase 1 the price at fixed budgets now (06 at 16 procs, 04 after the series); phase 2's seeded campaign waits
   for D-0371's default and the orchestrator's go with the base commit.
+- 2026-12-13 05:24 D-0370 merged (`cf850266`): 555 verified with proof (545), 654 complete without (642). Gate 237
+  (doc-only) waits for fataepyc-06's load to fall under 72 (gate237_when_room.sh, PID in gate237.pid).
 
 ## Reserved numbers
 

@@ -1349,7 +1349,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 4 h 58)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 5 h 25)
 
 Ce qui est fait.
 
@@ -1794,6 +1794,16 @@ Ce qui reste.
   la recherche du nom d'une variable dans la preuve passe par une petite mémoire. Avec les deux records, le temps baisse
   d'environ 10 % sans preuve et de 5 % avec preuve, et l'instance d'opd prend 0,59 de son temps d'avant. Les réponses et
   les preuves restent identiques au bit près.
+- La série Challenge sur le nouveau défaut, l'analyse PB unique (record D-0370, fataepyc-04, du 2026-12-12 à 20 h 43
+  au 2026-12-13 à 5 h 16, fusionnée à 5 h 24). Avec preuve, 555 réponses vérifiées contre 545 dans la série précédente
+  (record D-0351), avec 30 gagnées et 20 perdues. Sans preuve, 654 réponses complètes contre 642, avec 42 gagnées et 30
+  perdues. La somme des scores de la catégorie libre passe de 15 032 à 15 309 avec preuve et de 16 694 à 17 071 sans
+  preuve. Aucune preuve n'est rejetée, et le vérificateur n'a manqué de mémoire qu'une fois (road-cons road_25, une
+  preuve de 21,6 Go), contre quatre fois dans la série précédente. Sur les optimisations que la recherche ne finit pas,
+  le meilleur objectif est meilleur sur 268 instances et moins bon sur 174 avec preuve (258 et 159 sans preuve). Les
+  familles qui gagnent le plus sont soccer-computational et costas-array avec preuve, is et costas-array sans preuve.
+  pentominoes 07 est perdue dans les trois éditions, avec et sans preuve, ce qui ressemble à une perte systématique.
+  Cette série a tourné sur le binaire d'avant les deux séries d'accélérations de cette nuit.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
