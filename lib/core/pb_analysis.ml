@@ -3740,6 +3740,22 @@ let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
           if slack = 0 then Ok (reduced, List.rev !weakened, weakened_atoms, d)
           else Error (Postcondition_failed (slack, d))
 
+(* D-0380: the rungs this analysis weakened away, recorded only under D-0341's diagnostic
+   BAGUETTE_PB_VS_CLAUSE (which changes no decision) for [record_vs_cause]: per (variable
+   index, polarity), the threshold ranges (a, b] a reduction weakened. Cleared at the start
+   of each analysis. *)
+let vk_weak_on =
+  match Sys.getenv_opt "BAGUETTE_PB_VS_CLAUSE" with
+  | None | Some ("" | "0" | "off") -> false
+  | Some _ -> true
+
+let vk_weak : (int * bool, (int * int) list) Hashtbl.t = Hashtbl.create 16
+
+let vk_note_weak x pos a b =
+  if a < b then
+    Hashtbl.replace vk_weak (x, pos)
+      ((a, b) :: Option.value (Hashtbl.find_opt vk_weak (x, pos)) ~default:[])
+
 (* The literal axioms of a reduction's weakened pieces, in row order, as
    [Reduce.derivation] wants them: the negation of every weakened literal at its
    coefficient. *)
@@ -4272,6 +4288,21 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       let o, wrap, lift =
         reduce_or_lift ~stop ~ladder_id ~break_ladder ~reduction rr pivot falsified
       in
+      if vk_weak_on then (
+        let kept = Hashtbl.create 16 in
+        List.iter
+          (fun (tm : Learned.term) -> Hashtbl.replace kept tm.Learned.lit ())
+          (Learned.terms o.Reduce.reduced);
+        List.iter
+          (fun (tm : Learned.term) ->
+            let l = tm.Learned.lit in
+            match l.Lit.v with
+            | Lit.Ge (n, k) when not (Hashtbl.mem kept l) -> (
+                match Store.var_named store n with
+                | Some v -> vk_note_weak (Var.to_int v) l.Lit.positive (k - 1) k
+                | None -> ())
+            | Lit.Ge _ | Lit.Eq _ | Lit.Bit _ -> ())
+          (Learned.terms rr));
       if diag_on then (
         incr rs_list_ok;
         if Option.is_some lift then incr rs_list_lifted);
@@ -4314,6 +4345,8 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
               | Some o ->
                   Learned.equal o.Reduce.reduced (I.expand reduced)
                   && Reduce.postcondition_holds reduction v o);
+        if vk_weak_on then
+          List.iter (fun ((sg : I.seg), u, v) -> vk_note_weak sg.I.x sg.I.pos u v) pieces;
         let derive () =
           Reduce.derivation ~weakened:(weakened_axioms pieces watoms) ~divisor:d (wrap ())
         in
@@ -5297,15 +5330,361 @@ let () =
 
 let vc_dumped = ref 0
 
+(* ------------------------------------------ why a row does not imply the clause (D-0380)
+
+   Under BAGUETTE_PB_VS_CLAUSE (D-0341's diagnostic, which changes no decision), each
+   learned row that does NOT imply the conflict's 1UIP clause (the clause strictly
+   stronger, or the two incomparable) is classed further, and the classes are printed at
+   exit as one `pb-vs-cause:` line on stderr ([vk_names]):
+   - the implication read three more ways: [raw_implies] over the 1UIP CUT before the
+     minimisation's rules (the row implies the clause the walk found, and what separates
+     it from the learned clause is the minimisation); [b_implies] over the bounds at the
+     clause's ASSERTING level b (the row does what the clause does under every trail that
+     keeps level b: the difference shows only once the search goes below b);
+     [holes_implies] over the level-0 DOMAINS, holes read ([vs_clause] reads the bounds);
+   - at the jump: the row's jump against b, and when they are equal whether the row
+     forces the clause's asserting literal at b (its loss when that literal is false
+     exceeds its slack there, lib/core/prop/pb.ml's group rule);
+   - the stop against the 1UIP cut, by the trail positions of the row's terms falsified at
+     the conflict level against the UIP's (the clause's literal at that level): only on
+     the UIP's (variable, polarity) group ([stop_at]); one on another group falsified
+     after the UIP ([stop_before]: the row stopped before the cut, it holds a literal the
+     walk resolved); none on the UIP's group, all before it ([stop_past]: the analysis
+     resolved past the UIP); on the UIP's group and others before it ([stop_mixed]); none
+     at the conflict level ([stop_none]); a clause without one literal at that level
+     ([stop_unknown]);
+   - the clause's literals in the row: a literal whose group the row lacks ([missing]),
+     of those one this analysis weakened away ([missing_weakened]: a reduction weakened
+     that very rung, [vk_weak]); a group the row has with a rung WEAKER than the clause's
+     literal ([weaker_threshold]); the row's terms on variables the clause lacks, on a
+     variable the cut had before the minimisation ([minimised_away]) or not ([extra]); a
+     term not falsified at the conflict ([nonfalsified]);
+   - ONE cause per row, in this order ([cause_*], shares that sum to the rows): the
+     minimisation ([raw_implies]); the holes ([holes_implies]); the stop (not [stop_at]);
+     a missing literal; a weaker threshold; extra terms (minimised away or not); other. *)
+
+let vk_names =
+  [|
+    "not_implying";
+    "raw_implies";
+    "b_implies";
+    "holes_implies";
+    "jump_lower";
+    "jump_same_forces";
+    "jump_same_not";
+    "jump_higher";
+    "jump_none";
+    "stop_at";
+    "stop_before";
+    "stop_past";
+    "stop_mixed";
+    "stop_none";
+    "stop_unknown";
+    "missing";
+    "missing_weakened";
+    "weaker_threshold";
+    "minimised_away";
+    "extra";
+    "nonfalsified";
+    "cause_min";
+    "cause_holes";
+    "cause_stop";
+    "cause_missing";
+    "cause_threshold";
+    "cause_extra";
+    "cause_other";
+    "implying";
+  |]
+
+let vk = Array.make (Array.length vk_names) 0
+
+let vk_index name =
+  let rec go i = if String.equal vk_names.(i) name then i else go (i + 1) in
+  go 0
+
+let () =
+  if vs_clause_setting >= 0 then
+    at_exit (fun () ->
+        Printf.eprintf "pb-vs-cause: %s\n%!"
+          (String.concat " "
+             (Array.to_list
+                (Array.mapi (fun i n -> Printf.sprintf "%s=%d" n vk.(i)) vk_names))))
+
+(* [vs_clause]'s first test ("the row implies the clause") with each variable's bounds read
+   by [bounds] (its store index) and a piece of its values [a, b] kept only when
+   [reach x a b] (some value of the piece is in its domain). [None] for a pair [vs_clause]
+   does not read. *)
+let row_implies_over store ~(bounds : int -> int * int)
+    ~(reach : int -> int -> int -> bool) (row : Learned.t) (clause : Lit.t list) :
+    bool option =
+  let readable (l : Lit.t) =
+    match l.Lit.v with
+    | Lit.Ge (n, _) -> Store.var_named store n <> None
+    | Lit.Eq (n, _) -> Lit.interval_parts n = None && Store.var_named store n <> None
+    | Lit.Bit _ -> false
+  in
+  let terms = Learned.terms row in
+  if
+    not
+      (List.for_all (fun (tm : Learned.term) -> readable tm.Learned.lit) terms
+      && List.for_all readable clause)
+  then None
+  else
+    let holds (l : Lit.t) v =
+      match l.Lit.v with
+      | Lit.Ge (_, k) -> v >= k = l.Lit.positive
+      | Lit.Eq (_, b) -> v = b = l.Lit.positive
+      | Lit.Bit _ -> false
+    in
+    let tbl = Hashtbl.create 16 in
+    let add n (l : Lit.t) c =
+      let rs, cs = match Hashtbl.find_opt tbl n with Some p -> p | None -> ([], []) in
+      Hashtbl.replace tbl n
+        (match c with Some c -> ((c, l) :: rs, cs) | None -> (rs, l :: cs))
+    in
+    List.iter
+      (fun (tm : Learned.term) ->
+        add (Lit.owner tm.Learned.lit.Lit.v) tm.Learned.lit (Some tm.Learned.coeff))
+      terms;
+    List.iter (fun (l : Lit.t) -> add (Lit.owner l.Lit.v) l None) clause;
+    let tautology = ref false in
+    let mx =
+      Hashtbl.fold
+        (fun n (rs, cs) acc ->
+          let x =
+            match Store.var_named store n with Some v -> Var.to_int v | None -> -1
+          in
+          let lo, hi = bounds x in
+          let pts = ref [ lo ] in
+          let pt v = if v > lo && v <= hi then pts := v :: !pts in
+          List.iter
+            (fun (l : Lit.t) ->
+              match l.Lit.v with
+              | Lit.Ge (_, k) -> pt k
+              | Lit.Eq (_, b) ->
+                  pt b;
+                  pt (b + 1)
+              | Lit.Bit _ -> ())
+            (List.map snd rs @ cs);
+          let rec pieces = function
+            | [] -> []
+            | [ p ] -> if reach x p hi then [ p ] else []
+            | p :: (q :: _ as rest) ->
+                if reach x p (q - 1) then p :: pieces rest else pieces rest
+          in
+          let ok =
+            List.filter
+              (fun v -> List.for_all (fun l -> not (holds l v)) cs)
+              (pieces (List.sort_uniq Int.compare !pts))
+          in
+          if ok = [] then (
+            tautology := true;
+            acc)
+          else
+            acc
+            + List.fold_left
+                (fun m v ->
+                  Int.max m
+                    (List.fold_left (fun a (c, l) -> if holds l v then a + c else a) 0 rs))
+                0 ok)
+        tbl 0
+    in
+    Some (!tautology || mx < Learned.degree row)
+
+(* One row that does not imply its 1UIP clause, classed ([vk_names]). [clause] and [raw]
+   are the minimised clause and the cut before the minimisation's rules, each literal with
+   its level; [clause_jump] the clause's asserting level; [row_jump] the row's. *)
+let record_vs_cause store ~(t : t) ~(clause : (Lit.t * int) list)
+    ~(raw : (Lit.t * int) list) ~clause_jump ~(row_jump : int option) =
+  let inc name =
+    let i = vk_index name in
+    vk.(i) <- vk.(i) + 1
+  in
+  inc "not_implying";
+  let row = t.row in
+  let terms = Learned.terms row in
+  let lits = List.map fst clause in
+  let q0 = Store.trail_mark_at store 0 in
+  let qb = Store.trail_mark_at store clause_jump in
+  let x_of n = match Store.var_named store n with Some v -> Var.to_int v | None -> -1 in
+  let b0 x = bounds_at store x q0 in
+  let any _ _ _ = true in
+  let yes = function Some true -> true | Some false | None -> false in
+  let raw_imp =
+    yes (row_implies_over store ~bounds:b0 ~reach:any row (List.map fst raw))
+  in
+  if raw_imp then inc "raw_implies";
+  if
+    yes
+      (row_implies_over store ~bounds:(fun x -> bounds_at store x qb) ~reach:any row lits)
+  then inc "b_implies";
+  let len = Store.trail_length store in
+  let in0 x v =
+    let var = Var.of_int x in
+    Domain.mem (Store.get store var) v
+    || Store.remover store ~before:len ~var v <> None
+       && Store.remover store ~before:q0 ~var v = None
+  in
+  let reach x a b =
+    let rec go v n = v <= b && (n = 0 || in0 x v || go (v + 1) (n - 1)) in
+    go a 64
+  in
+  let holes_imp = yes (row_implies_over store ~bounds:b0 ~reach row lits) in
+  if holes_imp then inc "holes_implies";
+  let d = t.conflict_level in
+  let uip = List.filter (fun (_, lv) -> lv = d) clause in
+  let group (l : Lit.t) = (Lit.owner l.Lit.v, l.Lit.positive) in
+  (* falsified at the end of level b *)
+  let false_b (l : Lit.t) =
+    match l.Lit.v with
+    | Lit.Ge (m, k) ->
+        let x = x_of m in
+        x >= 0
+        &&
+        let lb, hb = bounds_at store x qb in
+        if l.Lit.positive then k > hb else k <= lb
+    | Lit.Eq _ | Lit.Bit _ -> false
+  in
+  (match row_jump with
+  | None -> inc "jump_none"
+  | Some j when j < clause_jump -> inc "jump_lower"
+  | Some j when j > clause_jump -> inc "jump_higher"
+  | Some _ ->
+      let forces =
+        match uip with
+        | [ (u, _) ] -> (
+            match u.Lit.v with
+            | Lit.Ge (_, k) ->
+                let slack =
+                  List.fold_left
+                    (fun a (tm : Learned.term) ->
+                      if false_b tm.Learned.lit then a else a + tm.Learned.coeff)
+                    0 terms
+                  - Learned.degree row
+                in
+                let gu = group u in
+                let loss =
+                  List.fold_left
+                    (fun a (tm : Learned.term) ->
+                      let l = tm.Learned.lit in
+                      match l.Lit.v with
+                      | Lit.Ge (_, k') when group l = gu && not (false_b l) ->
+                          if
+                            (u.Lit.positive && k' >= k)
+                            || ((not u.Lit.positive) && k' <= k)
+                          then a + tm.Learned.coeff
+                          else a
+                      | Lit.Ge _ | Lit.Eq _ | Lit.Bit _ -> a)
+                    0 terms
+                in
+                slack >= 0 && loss > slack
+            | Lit.Eq _ | Lit.Bit _ -> false)
+        | _ -> false
+      in
+      inc (if forces then "jump_same_forces" else "jump_same_not"));
+  let stop =
+    match uip with
+    | [ (u, _) ] ->
+        let pu = falsified_at store u in
+        let gu = group u in
+        let at_d =
+          List.filter_map
+            (fun (tm : Learned.term) ->
+              let l = tm.Learned.lit in
+              let p = falsified_at store l in
+              if p <> Store.no_support && Store.level_of_index store p = d then
+                Some (group l, p)
+              else None)
+            terms
+        in
+        if at_d = [] then "stop_none"
+        else
+          let on_u = List.exists (fun (g, _) -> g = gu) at_d in
+          if List.exists (fun (g, p) -> g <> gu && p > pu) at_d then "stop_before"
+          else if not on_u then "stop_past"
+          else if List.exists (fun (g, _) -> g <> gu) at_d then "stop_mixed"
+          else "stop_at"
+    | _ -> "stop_unknown"
+  in
+  inc stop;
+  let groups = Hashtbl.create 16 and vars = Hashtbl.create 16 in
+  List.iter
+    (fun (tm : Learned.term) ->
+      let l = tm.Learned.lit in
+      Hashtbl.replace vars (Lit.owner l.Lit.v) ();
+      match l.Lit.v with
+      | Lit.Ge (_, k) ->
+          let g = group l in
+          Hashtbl.replace groups g
+            (k :: Option.value (Hashtbl.find_opt groups g) ~default:[])
+      | Lit.Eq _ | Lit.Bit _ -> ())
+    terms;
+  let missing = ref false and missing_w = ref false and weaker = ref false in
+  List.iter
+    (fun (l : Lit.t) ->
+      match l.Lit.v with
+      | Lit.Ge (m, k) -> (
+          match Hashtbl.find_opt groups (group l) with
+          | None ->
+              missing := true;
+              let x = x_of m in
+              if
+                List.exists
+                  (fun (a, b) -> a < k && k <= b)
+                  (Option.value
+                     (Hashtbl.find_opt vk_weak (x, l.Lit.positive))
+                     ~default:[])
+              then missing_w := true
+          | Some ks ->
+              if List.exists (fun k' -> if l.Lit.positive then k' < k else k' > k) ks then
+                weaker := true)
+      | Lit.Eq _ | Lit.Bit _ ->
+          if not (Hashtbl.mem vars (Lit.owner l.Lit.v)) then missing := true)
+    lits;
+  if !missing then inc "missing";
+  if !missing_w then inc "missing_weakened";
+  if !weaker then inc "weaker_threshold";
+  let cvars = Hashtbl.create 16 and rvars = Hashtbl.create 16 in
+  List.iter (fun (l : Lit.t) -> Hashtbl.replace cvars (Lit.owner l.Lit.v) ()) lits;
+  List.iter (fun ((l : Lit.t), _) -> Hashtbl.replace rvars (Lit.owner l.Lit.v) ()) raw;
+  let min_away = ref false and extra = ref false and nonfals = ref false in
+  List.iter
+    (fun (tm : Learned.term) ->
+      let l = tm.Learned.lit in
+      let o = Lit.owner l.Lit.v in
+      if falsified_at store l = Store.no_support then nonfals := true;
+      if not (Hashtbl.mem cvars o) then
+        if Hashtbl.mem rvars o then min_away := true else extra := true)
+    terms;
+  if !min_away then inc "minimised_away";
+  if !extra then inc "extra";
+  if !nonfals then inc "nonfalsified";
+  inc
+    (if raw_imp then "cause_min"
+     else if holes_imp then "cause_holes"
+     else if not (String.equal stop "stop_at") then "cause_stop"
+     else if !missing then "cause_missing"
+     else if !weaker then "cause_threshold"
+     else if !min_away || !extra then "cause_extra"
+     else "cause_other")
+
 (* One conflict's pair, recorded (and printed while BAGUETTE_PB_VS_CLAUSE=dump:N has not
    printed N pairs that are not equivalent). [clause] is the 1UIP clause with each
    literal's level; [clause_jump] its asserting level; [row_jump] the row's
    ([None]: no level below the conflict's). *)
-let record_vs_clause store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
+let record_vs_clause ?raw store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
     ~(row_jump : int option) =
   let inc i = vc.(i) <- vc.(i) + 1 in
   inc 0;
   let k = vs_clause store ~row:t.row ~clause:(List.map fst clause) in
+  (* D-0380: [raw] (the cut before the minimisation's rules) asks for the causes *)
+  (match (k, raw) with
+  | (Vs_clause_stronger | Vs_incomparable), Some raw ->
+      record_vs_cause store ~t ~clause ~raw ~clause_jump ~row_jump
+  | (Vs_equal | Vs_row_stronger), Some _ ->
+      vk.(vk_index "implying") <- vk.(vk_index "implying") + 1
+  | (Vs_clause_stronger | Vs_incomparable | Vs_equal | Vs_row_stronger | Vs_unread), _ ->
+      ());
   inc
     (match k with
     | Vs_equal -> 1
@@ -5368,6 +5747,7 @@ let record_vs_clause store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
 let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_only store c
     ~row_of ~name_of ~ladder_id ~break_ladder ~reduction ~criterion : result =
   let t0 = if diag_on then Sys.time () else 0. in
+  if vk_weak_on then Hashtbl.reset vk_weak;
   let run () =
     (* D-0337: the integer loop, under BAGUETTE_PB_ONLY unless BAGUETTE_PB_TERMS=lits, for
        the criterion and the reductions it is written for, above level 0. *)

@@ -5882,15 +5882,14 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
                 stats.stopped_in_analysis <- true;
                 raise Limit_hit
         in
-        let vs =
-          if Pb_analysis.vs_clause_setting < 0 then None
-          else Option.map Learn.levelled uip
-        in
+        let vs = if Pb_analysis.vs_clause_setting < 0 then None else uip in
         let vs_record t row_jump =
           match vs with
           | None -> ()
-          | Some levelled ->
+          | Some l ->
+              let levelled = Learn.levelled l in
               Pb_analysis.record_vs_clause store ~t ~clause:levelled
+                ~raw:(Learn.raw_levelled l)
                 ~clause_jump:(fst (asserting_level ~entry levelled))
                 ~row_jump
         in

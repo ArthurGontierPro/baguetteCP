@@ -831,6 +831,9 @@ type t = {
       (* The literals [Search] hands [Activity.bump_lits] for this conflict: [l_lits] under
          BAGUETTE_BUMP=learned, the cut's clause before the minimisation's rules under
          [cut] (D-0354; [l_lits] itself when the rules removed nothing). *)
+  l_raw : Analysis.t;
+      (* D-0380: the 1UIP cut before the minimisation's rules, for D-0341's diagnostic
+         (BAGUETTE_PB_VS_CLAUSE) only. *)
   l_min_supports : int list;
       (* Trail positions of the entries the minimisation's removals rest on
          (M19-config-T6, D-0241). Their lines are what the checker replays to re-derive a
@@ -845,6 +848,11 @@ let converts t = t.l_converts
 let lbd t = t.l_lbd
 let levelled t = t.l_levelled
 let bump_lits t = t.l_bump
+
+(* D-0380: the clause of the cut before the minimisation's rules, each literal with its
+   level (the same reading [l_levelled] makes of the minimised cut). *)
+let raw_levelled t =
+  to_intervals (minimise_with Strongest (Analysis.lits_levelled t.l_raw))
 
 (* Under BAGUETTE_MINIMISE_STATS, the counts [min_stats] accumulates for one learned
    clause: its width as the 1UIP walk left it, and at level 1 what each rule would remove
@@ -1010,6 +1018,7 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m ?on_reso
                           (to_intervals
                              (minimise_with policy (Analysis.lits_levelled raw)))
                     | Bump_cut | Bump_learned -> ls);
+                  l_raw = raw;
                   l_min_supports = mr.Analysis.mr_supports;
                 }))
 
