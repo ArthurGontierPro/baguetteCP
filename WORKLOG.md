@@ -1440,7 +1440,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 18 h 56)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 20 h 02)
 
 Ce qui est fait.
 
@@ -1981,6 +1981,15 @@ Ce qui reste.
   change (28 preuves vérifiées, aucune rejetée). Un agent essaie maintenant de garder une copie de la clé de chaque
   contrainte à côté de son entrée dans le moteur, pour éviter un défaut de cache par passage, sans changer le
   comportement du solveur (record D-0383).
+- La copie de la clé dans l'entrée du moteur (record D-0383, fusionné le 2026-12-13 à 20 h 01, seulement des
+  documents, vérification verte à 20 h 30). Elle ne change pas le comportement du solveur, mais elle le ralentit, surtout avec la limite de 100
+  termes (10 % sur qr72), parce que le défaut de cache se déplace vers l'annulation des comptes au lieu de disparaître.
+  Elle n'est pas gardée. Pour l'instant, le coût des longues contraintes apprises ne se réduit pas sans réécrire l'état
+  du compteur, donc je laisse cette piste.
+- L'écart entre les réponses avec et sans preuve (record D-0384, en cours). Dans la dernière série, 73 instances sont
+  complètes sans preuve mais pas avec. 71 s'arrêtent à la limite de temps et 2 sont refusées faute de mémoire. Là où
+  les deux finissent, le run avec preuve prend 2,3 fois le temps du run sans preuve. Un agent mesure où passe ce temps
+  sur ces instances, puis accélère l'écriture de la preuve sans changer un octet de la preuve.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -2272,6 +2281,11 @@ BAGUETTE_PB_PARTIAL off by default, BAGUETTE_PB_LEN_DIAG, the engine's and pb.ml
 peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 572 ok, its two FAIL lines are `ok` lines naming a
 break); a new binary (md5 de13c81d, the branch's dev build, gate 242's f641ebd6), the 318 test models' artefacts
 byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 244 (fresh clone `baguette-gate-20261213k`, main `802694e8`, the merge of `wave226-keycopy`, D-0383: docs and
+scripts only): `make check` green (188 s, peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 572 ok,
+its two FAIL lines are `ok` lines naming a break); the binary unchanged (md5 de13c81d, as gate 243), the 318 test models'
+artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
