@@ -1836,7 +1836,7 @@ Ce qui reste.
   un peu plus vite là où les deux finissent (0,954). Avec preuve, elle a 1,25 réponse de moins, pour un temps de
   0,992. Une série Challenge sur ce défaut est lancée sur fataepyc-04 dès que la vérification est verte (record D-0378).
 - Les explications plus riches que des clauses, mesurées avec une limite de 100 termes au lieu de 50 pour l'analyse PB
-  (record D-0377, fusionné le 2026-12-13 à 11 h 30, vérification en cours). Aucun réglage par défaut ne change. Le prix
+  (record D-0377, fusionné le 2026-12-13 à 11 h 30, vérification verte à 11 h 59). Aucun réglage par défaut ne change. Le prix
   d'abord, mesuré à nombre de nœuds fixé. Monter la limite à 100 coûte environ 6 % d'instructions par conflit sans
   preuve et 4,5 % avec, concentrés sur quelques instances (qr72 coûte 7,9 fois plus de cycles par conflit), à cause du
   comptage des contraintes apprises de 51 à 100 termes. Ensuite quatre tirages à 300 s, avec et sans preuve, sur les
@@ -2104,6 +2104,12 @@ check` green (207 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest --force` e
 lines naming a break); a new binary (md5 a583fcc1, gate 237's ed7932bd); the 318 test models' artefacts byte-identical (they
 run the fixed search, as at gate 231), both diff lanes equal to the re-recorded reference (393 of 393, debug 377 of 377,
 the references recorded on the branch before D-0372 to D-0376, all byte-identical, still hold), scaling ok.
+
+Gate 239 (fresh clone `baguette-gate-20261213f`, main `8730ea7c`, the merge of `wave219-caprows`, D-0377: no default
+changes, a BAGUETTE_DIAG counter in pb_analysis.ml only, and `af3ddd4b`, the --help text of BAGUETTE_MINIMISE): `make
+check` green (185 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (its two FAIL lines are `ok` lines
+naming a break); a new binary (md5 a9686826, gate 238's a583fcc1), the 318 test models' artefacts byte-identical, both
+diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
