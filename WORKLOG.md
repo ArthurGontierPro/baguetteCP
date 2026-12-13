@@ -1982,7 +1982,7 @@ Ce qui reste.
   contrainte à côté de son entrée dans le moteur, pour éviter un défaut de cache par passage, sans changer le
   comportement du solveur (record D-0383).
 - La copie de la clé dans l'entrée du moteur (record D-0383, fusionné le 2026-12-13 à 20 h 01, seulement des
-  documents). Elle ne change pas le comportement du solveur, mais elle le ralentit, surtout avec la limite de 100
+  documents, vérification verte à 20 h 30). Elle ne change pas le comportement du solveur, mais elle le ralentit, surtout avec la limite de 100
   termes (10 % sur qr72), parce que le défaut de cache se déplace vers l'annulation des comptes au lieu de disparaître.
   Elle n'est pas gardée. Pour l'instant, le coût des longues contraintes apprises ne se réduit pas sans réécrire l'état
   du compteur, donc je laisse cette piste.
@@ -2281,6 +2281,11 @@ BAGUETTE_PB_PARTIAL off by default, BAGUETTE_PB_LEN_DIAG, the engine's and pb.ml
 peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 572 ok, its two FAIL lines are `ok` lines naming a
 break); a new binary (md5 de13c81d, the branch's dev build, gate 242's f641ebd6), the 318 test models' artefacts
 byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 244 (fresh clone `baguette-gate-20261213k`, main `802694e8`, the merge of `wave226-keycopy`, D-0383: docs and
+scripts only): `make check` green (188 s, peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 572 ok,
+its two FAIL lines are `ok` lines naming a break); the binary unchanged (md5 de13c81d, as gate 243), the 318 test models'
+artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
