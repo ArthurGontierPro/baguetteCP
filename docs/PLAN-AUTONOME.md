@@ -379,6 +379,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   (cycles 1.09 / 1.06), a tail of instances where many long rows count (qr72 def 7.9x cycles); the rows change nothing at
   cap 50 and little at 100 (half the analyses still give up). Stage A (5 088 runs, the 212 family instances) launched on
   -04 on base a59cfaad before D-0371's verdict, by decision: rerun if D-0371 changes the default.
+- 2026-12-13 07:04 gate 237 green (D-0370, doc-only). pentominoes 07, lost in series9's three editions: one seed-0
+  trajectory; in pbcamp3's four draws L solves it 1/4 in each mode, C' 2/4 without proof and 0/4 with. Not chased.
 
 ## Reserved numbers
 
