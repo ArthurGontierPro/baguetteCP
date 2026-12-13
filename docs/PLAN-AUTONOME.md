@@ -358,6 +358,11 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   counted the I-P2 debug re-run. agent-dbgfix continued (D-0374) on test_analysis, test_engine, test_prop under debug.
 - 2026-12-13 00:27 D-0374 merged (7fe9d961), gate 234 green: five defects in the tests, none in the solver; the unit suite
   is clean under BAGUETTE_DEBUG=1, and the gate scripts now run it.
+- 2026-12-13 00:29 agent-defspeed (D-0375) launched. 01:32 two agents found stuck on a Bash call that hung in the harness with
+  no process behind it (agent-relearn since 22:05, agent-defspeed since 00:31): stopped and resumed from their transcripts.
+  agent-relearn's pilot (2 128 runs) picked two candidates, the bump `cut` and BAGUETTE_PB_CLAUSE=loop; its campaign of
+  10 152 runs goes on -07 (88) and -06 (76) once its rule is pushed. Check agents' last transcript timestamp, not only
+  ListAgents, when nothing of theirs runs.
 
 ## Reserved numbers
 
