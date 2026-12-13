@@ -1409,7 +1409,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 14 h 07)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 17 h 26)
 
 Ce qui est fait.
 
@@ -1918,6 +1918,17 @@ Ce qui reste.
   à 99,7 % du budget de nœuds, et aucune variante ne la finit. J'ai décidé de lancer quand même la campagne complète
   de la variante qui minimise la contrainte PB (record D-0381), parce que cet échec tient au bord du budget et que
   cette variante est ta direction. C'est la campagne qui tranche, avec la règle habituelle et sa clause de parité.
+- La campagne de la variante qui adapte la minimisation des clauses à la contrainte PB (record D-0381, fusionné le
+  2026-12-13 à 17 h 26). Quatre tirages à 300 s, avec et sans preuve, sur les 400 instances mises de côté plus les
+  instances de codes (6 768 runs, 991 preuves vérifiées, aucune rejetée, 8 trop longues à vérifier, toutes sur la
+  même instance is, comme dans les campagnes précédentes). Elle fait jeu égal avec le défaut. Sans preuve, elle a
+  autant de réponses en moyenne par tirage, pour un temps de 1,026 là où les deux finissent. Avec preuve, elle a
+  0,25 réponse de moins, pour un temps de 1,015. Mais elle perd trois instances de codes QR que le défaut résout à
+  chaque tirage, deux sans preuve et une avec, et la règle comme la clause de parité interdisent toute perte sur
+  les codes. Elle ne devient donc pas le défaut, et rien ne change. Ce qui ressort des trois mesures de la journée,
+  c'est que les contraintes apprises plus riches ne font pas mieux chercher à nombre de décisions égal sous le
+  défaut actuel, qu'elles impliquent la clause ou non. Le coût de propager les longues contraintes apprises reste
+  ce qui sépare une limite de 100 termes du défaut.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -1964,8 +1975,8 @@ Les décisions prises seul, la plus lourde d'abord.
   bab09df0 7866f67f`.
 - D-0381 : la campagne complète de la variante qui adapte la minimisation des clauses à la contrainte PB est lancée,
   alors que la règle de lancement écrite avant les mesures (D-0380) échouait sur une seule instance finie par le défaut
-  à 99,7 % du budget. C'est la campagne qui décidera du défaut. Annulation : rien à annuler tant que la campagne n'a
-  pas changé le défaut.
+  à 99,7 % du budget. La campagne l'a trouvée à égalité mais perdante sur trois instances de codes, donc le défaut
+  n'a pas changé. Rien à annuler.
 - D-0330 : la nouvelle recherche devient le défaut, parce que la règle écrite avant la mesure le disait (aucune preuve
   rejetée, aucune perte due à un défaut), malgré le recul des objectifs, qui est noté avec ses deux suspects.
   Annulation : `git revert 67cd1d6a 5649d80a`.

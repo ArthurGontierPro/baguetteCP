@@ -401,6 +401,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   launched 14:06. 14:06 [AUTONOME] D-0381: agent-implies resumed to run the seeded campaign of `minimise` (D-0356
   section 3's rule, parity clause), fataepyc-06 and -07.
 - 2026-12-13 14:37 gate 241 green (main 7a4452e8, byte-identical, binary f641ebd6); github pushed.
+- 2026-12-13 17:26 D-0381 merged (8a5a088a): `minimise` at parity but three codes instances lost, no default change.
+  Docs and scripts only; the gate after series D-0378's merge covers it.
 
 ## Reserved numbers
 
