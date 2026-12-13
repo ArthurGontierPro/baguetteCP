@@ -22,6 +22,10 @@ module Shapes : sig
   type 'a t
 end
 
+module Names : sig
+  type 'a t
+end
+
 type ctx = private {
   writer : Baguette_proof.Writer.t;
   encoding : Baguette_proof.Encoding.t;
@@ -32,7 +36,7 @@ type ctx = private {
   mutable pending_hi : int;
   mutable stated_by_level : int array list array;
   mutable stated_hi : int;
-  names : int Baguette_proof.Name_tbl.t;
+  names : int Names.t;
   mutable name_of : string array;
   mutable declared : Bytes.t;
   combine_origins : (unit -> string) Shapes.t;
@@ -47,6 +51,12 @@ type ctx = private {
     fields (the claim index, the interned names, the wipe epochs). *)
 
 val create : writer:Baguette_proof.Writer.t -> encoding:Baguette_proof.Encoding.t -> ctx
+
+val sort_pairs : int array -> unit
+(** The claim key's sort, in place: the pairs [(a.(2i), a.(2i+1))] ascending by their first
+    integer, then their second. Exposed for test_justify.ml, which pins its packed long
+    path (D-0384) against a reference sort. *)
+
 val writer : ctx -> Baguette_proof.Writer.t
 val wipe_level : ctx -> int -> unit
 val with_level : ctx -> int -> (unit -> 'a) -> 'a

@@ -123,6 +123,14 @@ type witness_value = Zero | One | To of Lit.t
 val red :
   t -> origin:string -> witness:(Lit.pbvar * witness_value) list -> Opb.constr -> cid
 
+(* [red] with its origin rendered only if read (the audit, the mutation hook), D-0384. *)
+val red_lazy :
+  t ->
+  origin:(unit -> string) ->
+  witness:(Lit.pbvar * witness_value) list ->
+  Opb.constr ->
+  cid
+
 val delete_many : t -> cid list -> unit
 val delete : t -> cid -> unit
 val pol_concluding_lazy : t -> origin:(unit -> string) -> claim:Opb.constr -> Pol.t -> cid

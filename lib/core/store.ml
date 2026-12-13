@@ -1732,11 +1732,48 @@ let rec lo_support_before t ~upto p =
 let rec hi_support_before t ~upto p =
   if p = no_support || p < upto then p else hi_support_before t ~upto t.trail.(p).sup_hi
 
+(* The same answer from the bound's HISTORY (D-0384), in O(min(steps, log moves)). The
+   walk above visits the bound's movers newest first along [sup_lo]/[sup_hi], and that
+   chain IS [lo_hist]/[hi_hist] read backwards ([hi_below]'s header says why; [hist_ok]
+   checks it under BAGUETTE_DEBUG), so "the first mover the walk finds below [upto]" is
+   "the largest position of the history below [upto]", which the history, ascending,
+   gives by binary search after the newest [walk_first] are tested one by one. The walk
+   cost O(moves since [upto]) per term per materialisation, and a trace materialises its
+   entries oldest first, so on a deep branch whose bounds move many times it was
+   quadratic: one conflict's trace of 2021_flowshop-workers 5stat_ex3 at node 14 139 ran
+   past 1 000 s, three quarters of it in this walk (D-0384 section 1). The walk stays as
+   the BAGUETTE_DEBUG cross-check. *)
+let support_in (h : int array) n ~upto =
+  let rec newest top steps =
+    if top < 0 then no_support
+    else if h.(top) < upto then h.(top)
+    else if steps > 1 then newest (top - 1) (steps - 1)
+    else
+      (* every position from [top] up is at or past [upto]: the first j in [0, top) that is *)
+      let lo = ref 0 and hi = ref top in
+      while !lo < !hi do
+        let mid = (!lo + !hi) lsr 1 in
+        if h.(mid) >= upto then hi := mid else lo := mid + 1
+      done;
+      if !lo = 0 then no_support else h.(!lo - 1)
+  in
+  newest (n - 1) walk_first
+
 let lo_support_at h v =
-  lo_support_before h.h_store ~upto:h.h_upto (lo_support h.h_store v)
+  let t = h.h_store and i = Var.to_int v in
+  let r = support_in t.lo_hist.(i) t.lo_hn.(i) ~upto:h.h_upto in
+  if Debug.enabled && r <> lo_support_before t ~upto:h.h_upto (lo_support t v) then
+    failwith
+      "invariant violated: D-0384: lo_support_at's history search and its walk differ";
+  r
 
 let hi_support_at h v =
-  hi_support_before h.h_store ~upto:h.h_upto (hi_support h.h_store v)
+  let t = h.h_store and i = Var.to_int v in
+  let r = support_in t.hi_hist.(i) t.hi_hn.(i) ~upto:h.h_upto in
+  if Debug.enabled && r <> hi_support_before t ~upto:h.h_upto (hi_support t v) then
+    failwith
+      "invariant violated: D-0384: hi_support_at's history search and its walk differ";
+  r
 
 (* The domain [v] was created with: the [old] of its oldest entry, or its current domain
    while it has none. Only needed when a bound has no support within the history, i.e.

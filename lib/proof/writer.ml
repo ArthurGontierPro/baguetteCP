@@ -145,50 +145,70 @@ module Pol = struct
      Integers and literal names go straight into the line's bytes ([Text.int],
      [Text.lit]), with no [Printf] "%d" interpreted per operator (M11-complexity-T5,
      D-0145) and no intermediate [Buffer.t] (M20-pernode-T5, D-0209). *)
+  (* D-0384: [spine] and [walk] are functions of their own rather than closures over [b]
+     and [cite], so a call allocates no closure, and [walk] writes the two right operands
+     [sum] and [lin_comb] build, a reference and a reference times a coefficient, in
+     place: the bytes and the token count [write_with] gives them by recursion ("@c<id>",
+     1 token; "@c<id> <k> *", 3 tokens). A `pol` of hundreds of thousands of operands
+     (2026_tdtsp's element derivations) spent half of its proved node in this walk. *)
+  let cite_into (b : Text.t) cite c =
+    match cite with
+    | None ->
+        Text.string b "@c";
+        Text.int b c
+    | Some f -> Text.string b (f c)
+
+  let rec spine ops = function
+    | (Id _ | Axiom _) as leaf -> (leaf, ops)
+    | (Add (a, _) | Mul (a, _) | Div (a, _) | Sat a | Weaken (a, _)) as op ->
+        spine (op :: ops) a
+
   let rec write_with (b : Text.t) cite p =
-    let rec spine ops = function
-      | (Id _ | Axiom _) as leaf -> (leaf, ops)
-      | (Add (a, _) | Mul (a, _) | Div (a, _) | Sat a | Weaken (a, _)) as op ->
-          spine (op :: ops) a
-    in
     let leaf, ops = spine [] p in
     (match leaf with
-    | Id c -> (
-        match cite with
-        | None ->
-            Text.string b "@c";
-            Text.int b c
-        | Some f -> Text.string b (f c))
+    | Id c -> cite_into b cite c
     | Axiom l -> Text.lit b l
     | _ -> assert false);
-    let rec walk n = function
-      | [] -> n
-      | Add (_, c) :: ops ->
-          Text.char b ' ';
-          let k = write_with b cite c in
-          Text.string b " +";
-          walk (n + k + 1) ops
-      | Mul (_, k) :: ops ->
-          Text.char b ' ';
-          Text.int b k;
-          Text.string b " *";
-          walk (n + 2) ops
-      | Div (_, k) :: ops ->
-          Text.char b ' ';
-          Text.int b k;
-          Text.string b " d";
-          walk (n + 2) ops
-      | Sat _ :: ops ->
-          Text.string b " s";
-          walk (n + 1) ops
-      | Weaken (_, v) :: ops ->
-          Text.char b ' ';
-          Text.var b v;
-          Text.string b " w";
-          walk (n + 2) ops
-      | (Id _ | Axiom _) :: _ -> assert false
-    in
-    walk 1 ops
+    walk b cite 1 ops
+
+  and walk b cite n = function
+    | [] -> n
+    | Add (_, Id c) :: ops ->
+        Text.char b ' ';
+        cite_into b cite c;
+        Text.string b " +";
+        walk b cite (n + 2) ops
+    | Add (_, Mul (Id c, k)) :: ops ->
+        Text.char b ' ';
+        cite_into b cite c;
+        Text.char b ' ';
+        Text.int b k;
+        Text.string b " * +";
+        walk b cite (n + 4) ops
+    | Add (_, c) :: ops ->
+        Text.char b ' ';
+        let k = write_with b cite c in
+        Text.string b " +";
+        walk b cite (n + k + 1) ops
+    | Mul (_, k) :: ops ->
+        Text.char b ' ';
+        Text.int b k;
+        Text.string b " *";
+        walk b cite (n + 2) ops
+    | Div (_, k) :: ops ->
+        Text.char b ' ';
+        Text.int b k;
+        Text.string b " d";
+        walk b cite (n + 2) ops
+    | Sat _ :: ops ->
+        Text.string b " s";
+        walk b cite (n + 1) ops
+    | Weaken (_, v) :: ops ->
+        Text.char b ' ';
+        Text.var b v;
+        Text.string b " w";
+        walk b cite (n + 2) ops
+    | (Id _ | Axiom _) :: _ -> assert false
 
   (* The writer's own path: every reference "@c<id>", [Opb.label_of]'s bytes. *)
   let write_labelled b p = write_with b None p
@@ -1403,7 +1423,31 @@ let rup_ladder_half t ~origin ~name ~bounds:(lo, hi) ~v ~b1 =
     fresh_lazy t ~origin:(fun () -> origin))
 
 (* Reverse unit propagation of a clause -- the common case. *)
-let rup_clause_lazy t ~origin lits = rup_lazy t ~origin (Opb.clause lits)
+(* Without a hook the clause is written from its literals (D-0384): "+1 <lit> " per
+   literal and ">= 1", the bytes [add_constr_body] writes for [Opb.clause lits], without
+   building the clause's list of (1, l) terms that only the mutation hook reads. Nearly
+   every line the search writes is one ([Trace]'s lines go through
+   [Justify.emit_rup_clause_lazy]). A writer with a hook, or the null writer, takes
+   [rup_lazy]'s path as before. *)
+let rup_clause_lazy t ~origin lits =
+  match t.hook with
+  | None when not t.null ->
+      let id = t.next_id + 1 in
+      t.n_rup <- t.n_rup + 1;
+      let b = line_buf t in
+      add_label b id;
+      Text.string b "rup ";
+      List.iter
+        (fun l ->
+          Text.string b "+1 ";
+          Text.lit b l;
+          Text.char b ' ')
+        lits;
+      Text.string b ">= 1 ;";
+      put_line t;
+      fresh_lazy t ~origin
+  | _ -> rup_lazy t ~origin (Opb.clause lits)
+
 let rup_clause t ~origin lits = rup t ~origin (Opb.clause lits)
 
 (* ---------------- stating what a step CONCLUDES (M1-T51) ------------------
@@ -1466,29 +1510,53 @@ let implied t ~origin ~hint c = implied_lazy t ~origin:(fun () -> origin) ~hint 
    channelling, reified variables). The witness maps variables to 0, 1 or a literal. *)
 type witness_value = Zero | One | To of Lit.t
 
-let witness_value_to_string = function
-  | Zero -> "0"
-  | One -> "1"
-  | To l -> Lit.to_string l
-
-let red t ~origin ~witness c =
+(* "@c<id> red <body> : <witness> ;" in [t.buf] (D-0384), the bytes [line]'s format wrote
+   from [label_for], [Opb.constr_body] and the witness's [Printf]: the body is
+   [add_constr_body] (pinned to [Opb.constr_body] by test_proof.ml), a witness entry is
+   [Lit.var_name] ([Text.var]), " -> " and "0", "1" or [Lit.to_string] ([Text.lit]), the
+   entries joined by one space. A bits variable's atom is two `red` lines when first
+   named ([Encoding.ensure_atom]), and through the format they were 18 % of a proved
+   road-cons node and 10 % of an ATSP one (D-0384 section 1). Written as [line] wrote it:
+   refused once the proof has ended, one call to the channel, counted in [emit_lines], and
+   not ticking the deadline (which [line] did not), so a stop before the search falls
+   where it fell. *)
+let red_lazy t ~origin ~witness c =
   (match witness with [] -> invalid_arg "Writer.red: empty witness" | _ -> ());
-  if t.null then fresh t ~origin
+  if t.null then fresh_lazy t ~origin
   else
-    let c = corrupt_claim t ~origin:(fun () -> origin) c in
-    let w =
-      String.concat " "
-        (List.map
-           (fun (v, value) ->
-             Printf.sprintf "%s -> %s" (Lit.var_name v) (witness_value_to_string value))
-           witness)
-    in
+    let c = corrupt_claim t ~origin c in
+    if t.finished then invalid_arg "Writer: the proof has already ended";
     (* `red <constraint> : <witness> ;` -- the rule ends at the first `;`, so a witness
        written after one is silently not a witness, and the checker says "A witness must
        be specified for the red-rule". Measured. *)
     let id = t.next_id + 1 in
-    line t "%sred %s : %s ;" (label_for t id) (Opb.constr_body c) w;
-    fresh t ~origin
+    let b = line_buf t in
+    add_label b id;
+    Text.string b "red ";
+    add_constr_body b c;
+    Text.string b " : ";
+    List.iteri
+      (fun i (v, value) ->
+        if i > 0 then Text.char b ' ';
+        Text.var b v;
+        Text.string b " -> ";
+        match value with
+        | Zero -> Text.char b '0'
+        | One -> Text.char b '1'
+        | To l -> Text.lit b l)
+      witness;
+    Text.string b " ;";
+    Text.char b '\n';
+    let t0 = if !emit_clock then emit_now () else 0 in
+    enter t;
+    Text.output t.oc b;
+    incr emit_lines;
+    if !emit_clock then emit_us := !emit_us + (emit_now () - t0);
+    Text.shrink b ~keep:buf_keep;
+    leave t;
+    fresh_lazy t ~origin
+
+let red t ~origin ~witness c = red_lazy t ~origin:(fun () -> origin) ~witness c
 
 (* ---------------------------- deletion ----------------------------------- *)
 

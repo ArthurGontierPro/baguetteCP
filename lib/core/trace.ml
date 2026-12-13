@@ -588,8 +588,13 @@ let linear_shape (e : Explanation.t) =
         parts
   | _ -> false
 
+(* Two lists equal literal for literal are the same clause, so the two sorts are skipped
+   when they would compare two equal lists (D-0384): the bits arm's clause and the trace's
+   own come in one order unless a claim settled past a hole, and the sorts were 0.35 % of
+   a proved code-generator node in allocation alone. The answer is the one the sorts give. *)
 let same_clause a b =
-  List.equal Lit.equal (List.sort_uniq Lit.compare a) (List.sort_uniq Lit.compare b)
+  List.equal Lit.equal a b
+  || List.equal Lit.equal (List.sort_uniq Lit.compare a) (List.sort_uniq Lit.compare b)
 
 (* [Store.remover] is the trail entry that took a value out of a variable's domain, and
    [settle_facts] below cites that entry's reason. [None] means a hole with no trail entry
@@ -642,10 +647,46 @@ let add_fact_rev racc l = if List.exists (Lit.equal l) racc then racc else l :: 
    tail. [Lit.equal] is structural equality, which is what the table compares. *)
 let dedup_list_max = 32
 
+(* The table behind a long tail (D-0384): [Lit.equal], which tests the integers before the
+   identifier, and a hash of the identifier's length and last eight bytes (where
+   FlatZinc's generated names differ, as [Text.slot] reads them), its kind, value and
+   sign, so no C call hashes the string and no polymorphic [compare] decides a hit. The
+   table is only asked [mem] and told [replace]; nothing iterates it, so the order of its
+   buckets reaches no line, and its answers are those of the polymorphic table it replaces
+   (both compare by structural equality on the literal). *)
+module Lit_tbl = Hashtbl.Make (struct
+  type t = Lit.t
+
+  let equal = Lit.equal
+
+  let hash (l : Lit.t) =
+    let x, v, k =
+      match l.Lit.v with
+      | Lit.Ge (x, v) -> (x, v, 0)
+      | Lit.Eq (x, v) -> (x, v, 1)
+      | Lit.Bit (x, v) -> (x, v, 2)
+    in
+    let n = String.length x in
+    let h =
+      if n >= 8 then Int64.to_int (String.get_int64_le x (n - 8))
+      else
+        let h = ref 0 in
+        for i = 0 to n - 1 do
+          h := (!h lsl 8) lor Char.code (String.unsafe_get x i)
+        done;
+        !h
+    in
+    let z = h lxor n * 0x2545F4914F6CDD1D in
+    let z =
+      z lxor (v * 0x1E3779B97F4A7C15) lxor (k lsl 1) lxor Bool.to_int l.Lit.positive
+    in
+    z lxor (z lsr 31) land max_int
+end)
+
 type dedup = {
   mutable racc : Lit.t list;
   mutable n : int;
-  mutable seen : (Lit.t, unit) Hashtbl.t option;
+  mutable seen : unit Lit_tbl.t option;
 }
 
 let dedup_of racc = { racc; n = List.length racc; seen = None }
@@ -654,16 +695,16 @@ let dedup_add d l =
   Baguette_proof.Deadline.poll 1;
   match d.seen with
   | Some h ->
-      if not (Hashtbl.mem h l) then (
-        Hashtbl.replace h l ();
+      if not (Lit_tbl.mem h l) then (
+        Lit_tbl.replace h l ();
         d.racc <- l :: d.racc)
   | None ->
       if not (List.exists (Lit.equal l) d.racc) then (
         d.racc <- l :: d.racc;
         d.n <- d.n + 1;
         if d.n > dedup_list_max then (
-          let h = Hashtbl.create (4 * dedup_list_max) in
-          List.iter (fun x -> Hashtbl.replace h x ()) d.racc;
+          let h = Lit_tbl.create (4 * dedup_list_max) in
+          List.iter (fun x -> Lit_tbl.replace h x ()) d.racc;
           d.seen <- Some h))
 
 (* The old walk, kept one wave as [position_of]'s [BAGUETTE_DEBUG] cross-check and as

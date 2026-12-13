@@ -57397,3 +57397,338 @@ pairs), fataepyc-04 and -07 idle but for this session's 16 runs at a time.
 exit 0, 7 572 `ok`, 0 FAIL, peak RSS 233 684 KB; scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the
 reference (exit 0) and `--debug` 377 of 377 (exit 0); scripts/scaling_lane.sh -j 16 ok, every line within its threshold
 (exit 0). Results kept in /cluster/arthur/baguette-results/keycopy/ (no proofs, no binaries).
+
+## D-0384  [AUTONOME] M20-pernode-T5 continued: where the proof arm spends its extra time on the 73 Challenge answers series D-0378 lost with the proof, profiled at equal node budgets, and twelve byte-identical speed-ups of the proof side
+
+**Status**: DONE (agent-proofcost, branch `wave227-proofcost` from main `72f80c0a`, 2026-12-13 20:02 to 23:10 UTC).
+Defaults unchanged, every change byte-identical. Profiled at equal node budgets, the proof arm's extra time on the 73 is
+CPU (the explanations only the proof reads, the runtime, the writing, Trace's fact deduplication), and the two heap
+refusals are memory per live line. Twelve byte-identical changes: with proof 0.867 of main's cycles on 20 instances
+(0.56 to 1.00, none slower), without 0.994 (instructions 0.992); a quadratic walk inside a trace removed
+(flowshop-workers 5stat_ex3, lost at 1 200 s, now complete in 213 s). On the 73 at 1 200 s, in two paired draws main
+completes 4 and 2 and the new binaries 8 and 3 (VERIFIED 3 and 2 against 6 and 2); a draw at half the load completes 15,
+of which 7 are checked within the hour. Proposed with numbers and not built: all_different's per-value rows on small
+scopes, 1.2 to 9 times faster at equal nodes with proofs that check faster on 7 of 8.
+
+agent-proofcost. Main's binary `p0` is the flambda build (switch baguette-flambda, `make release-flambda`'s recipe, as
+the series) of `72f80c0a`, md5 `56812df9`. The final binary `p10`, md5 `5d8a0513`, is the same build of `0fb5087d`, the
+branch's last code commit (later commits are scripts and records). The builds on the way are the steps of section 3:
+`p1` `4e4d2398`, `p2` `21b6d6bf`, `p3` `e5a68c1e`, `p4` `1cd3ec55`, `p5` `10804ba5` (rows 1 to 11 with the cache of row
+13), `p7` `74d3cb69`, `p8` `e7858752` (row 11's hash withdrawn), `p9` `2ad5c778` (rows 1 to 12 and row 13's cache) and
+`p10` (rows 1 to 12, row 13 withdrawn). The final dev build is `7211158b`. Scripts in bench/tuning/proofcost/, results (no proofs, no
+binaries) in /cluster/arthur/baguette-results/proofcost/.
+
+### 1. Where the time goes
+
+**Method.** The 73 instances complete without proof and not with it in D-0378 (`pairs.tsv`, 71 TIMEOUT and 2
+REFUSED), plus the 30 of the 566 complete in both with the largest wall ratio over 30 s (`ratio30.txt`). Each run
+with proof and without at the SAME node budget (BAGUETTE_NODE_LIMIT): an eighth of the nodes D-0378's proof arm
+reached in 1 200 s for the 73, the whole run (cut to 200 s) for the 30 (`budget.tsv`). The search is the same with and
+without proof: on all 101 runs that finished (the two refused ones stop on the heap budget at a point that moves
+with memory, section 2), nodes and stdout are equal. Flat `perf record -F 499` on both runs, the extra samples
+attributed by symbol (proof minus no proof, `decomp.py`), on fataepyc-04, 50 runs at a time (20:11 to 20:20); then
+frame-pointer call graphs (switch baguette-fp, same source) of 20 representative instances with proof, each sample
+filed under its outermost proof frame and its innermost activity (`stackagg.py`).
+
+**The proof run's extra time, mean shares of the proof run by family** (`prof0_families.txt`; "expl" is the
+explanations built for the proof alone, the propagators' and Store's code under `Explanation.force`, "write" is
+Text, Writer, Encoding and libc, "gc" the runtime):
+
+| family | set | n | ratio | extra | expl | justify | trace | write | gc | kernel | MB/s | klines/s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| elitserien | lost | 10 | 5.00 | 81.0 | 22.0 | 6.0 | 2.5 | 15.4 | 30.4 | 2.6 | 20 | 160 |
+| black-hole | lost | 4 | 10.57 | 88.7 | 18.6 | 5.7 | 8.0 | 22.1 | 28.4 | 3.1 | 22 | 18 |
+| is | lost | 4 | 28.64 | 97.7 | 64.1 | 0.4 | 1.1 | 4.2 | 23.1 | 4.7 | 6 | 8 |
+| ma-path-finding | lost | 4 | 2.73 | 63.2 | 12.7 | 4.5 | 3.6 | 16.1 | 23.4 | 2.4 | 17 | 78 |
+| groupsplitter | lost | 3 | 2.25 | 55.7 | 2.7 | 5.3 | 2.2 | 12.8 | 28.0 | 4.2 | 9 | 76 |
+| mario | lost | 3 | 17.90 | 94.9 | 52.9 | 4.0 | 0.1 | 6.4 | 21.1 | 2.1 | 6 | 25 |
+| prize-collecting | lost | 3 | 2.67 | 63.2 | 19.2 | 6.5 | 2.4 | 16.0 | 16.5 | 2.0 | 16 | 211 |
+| tdtsp | lost | 3 | 45.34 | 97.5 | 15.7 | 9.4 | 0.4 | 52.4 | 11.8 | 6.5 | 108 | 34 |
+| code-generator | lost | 2 | 2.46 | 60.0 | 9.8 | 7.2 | 2.9 | 13.0 | 24.1 | 2.4 | 10 | 140 |
+| gfd-schedule | lost | 2 | 1.71 | 41.3 | 5.7 | 4.8 | 2.2 | 9.3 | 16.6 | 2.0 | 7 | 112 |
+| kidney-exchange | lost | 2 | 4.61 | 79.0 | 29.2 | 5.6 | 1.0 | 13.1 | 25.9 | 1.9 | 16 | 194 |
+| multi-agent-graph-coverage | lost | 2 | 5.70 | 83.2 | 28.4 | 6.7 | 1.0 | 15.7 | 27.4 | 2.0 | 18 | 240 |
+| road-cons | lost | 2 | 5.40 | 81.8 | 17.2 | 6.7 | 1.5 | 25.1 | 25.9 | 4.4 | 26 | 226 |
+| still-life-wastage | lost | 2 | 2.59 | 62.0 | 19.1 | 6.4 | 2.5 | 15.9 | 15.6 | 1.9 | 14 | 174 |
+| is | slow | 7 | 14.96 | 93.0 | 54.7 | 0.3 | 1.5 | 5.5 | 26.1 | 4.8 | 23 | 6 |
+| tpp | slow | 7 | 8.56 | 89.1 | 33.4 | 5.9 | 0.9 | 13.8 | 29.8 | 2.0 | 18 | 199 |
+| perfect_square | slow | 3 | 10.47 | 90.7 | 21.6 | 6.4 | 0.2 | 18.2 | 35.9 | 2.7 | 11 | 80 |
+| ptv | slow | 3 | 7.93 | 88.3 | 27.4 | 10.7 | 0.9 | 25.5 | 20.7 | 2.7 | 36 | 61 |
+| ghoulomb | slow | 2 | 10.28 | 89.6 | 37.7 | 4.8 | 0.3 | 16.9 | 24.2 | 2.7 | 28 | 146 |
+| aircraft-disassembly | slow | 1 | 6.90 | 87.0 | 1.8 | 0.1 | 0.0 | 54.9 | 4.7 | 25.1 | 0 | 3 |
+| community-detection-2021 | slow | 1 | 7.40 | 87.0 | 21.5 | 7.0 | 0.8 | 26.4 | 28.4 | 2.5 | 27 | 14 |
+| mapping | slow | 1 | 7.29 | 87.6 | 70.4 | 2.1 | 1.3 | 5.3 | 6.5 | 1.6 | 5 | 57 |
+| network_50_cstr | slow | 1 | 14.09 | 93.2 | 28.0 | 9.8 | 0.3 | 24.8 | 27.3 | 2.5 | 29 | 7 |
+| road-cons | slow | 1 | 6.95 | 85.8 | 18.1 | 5.7 | 1.6 | 29.5 | 24.9 | 4.7 | 35 | 296 |
+| sudoku_fixed | slow | 1 | 9.00 | 89.4 | 32.6 | 5.8 | 0.5 | 13.1 | 31.5 | 2.6 | 0 | 0 |
+| sudoku_opt | slow | 1 | 8.57 | 89.0 | 32.6 | 5.7 | 0.6 | 13.1 | 31.7 | 2.2 | 19 | 190 |
+| unit-commitment | slow | 1 | 10.01 | 90.6 | 29.6 | 9.4 | 1.0 | 29.1 | 17.7 | 3.2 | 43 | 112 |
+| 26 other families, one instance each | lost | 26 | 3.40 | 63.3 | 16.1 | 5.7 | 1.8 | 16.3 | 20.0 | 2.7 | 17 | 130 |
+
+Ratio is the proof run's wall over the run without proof at equal nodes; it is far above D-0378's median 2.3 on the
+families that lose (is 15 to 41, tdtsp 29 to 78, mario 17 to 20, black-hole 4 to 20, elitserien 4.5 to 5.5). Proof
+bytes are written at 4 to 116 MB/s, 2 000 to 324 000 lines/s: the disk (7 NVMe in RAID 0) is never the limit, and
+the kernel's write and page-cache time is 2 to 7 % of the proof run (12 % on table-layout, 25 % on the one-node
+aircraft-disassembly). The time is CPU in four places, in this order:
+
+1. **Building the explanations only the proof reads**, 15 to 70 % of the proof run: all_different's at-most-one
+   inductions (mario 75 % under `Alldiff.core_summands`, sudoku 38 %, elitserien 22 %, tpp 48 %), `Linear`'s
+   snapshots of a row's terms with every settled hole's remover and its removal derivation (the `is` family, 62 %:
+   `Store.reasons_under`, `Store.remover`, element's per-value memo, the cited lists hashed for the hash-consing),
+   element's ladder derivations (tdtsp).
+2. **The runtime**, 5 to 37 % and about a quarter on most families: the proof's allocation is promoted and marked
+   (minor and major collections, `caml_shared_try_alloc`), spread over every site that builds a line, a list of facts or
+   a tree.
+3. **Writing**, 5 to 55 %: Text and the `pol` walk (tdtsp 52 %, its `pol` lines of hundreds of thousands of
+   operands), the atoms' `red` lines through `Printf` (road-cons 18 %, ATSP 10 %), the claim keys sorted and hashed.
+4. **Trace's own work**, 1 to 43 %: the deduplication of a settle's facts compared literals by `String.compare`
+   (black-hole 42 %, network_50 11 %).
+
+Call-graph contexts of the proof run on 20 instances (`cgfp_p0_contexts.txt`, shares of the proof run; "search" is
+everything outside a proof frame, the run without proof included):
+
+| instance (proof run) | trace | outside a proof frame | learn | wipe | explanations | runtime | justify | writing | encoding | kernel write |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2011_black-hole_9 | 86.7 | 5.9 | 5.5 | 0.6 | 7.1 | 9.4 | 20.6 | 6.6 | 0.5 | 1.5 |
+| 2013_mario_mario_t_hard_1 | 89.7 | 6.5 | 0.0 | 0.9 | 71.1 | 6.8 | 5.3 | 4.9 | 5.6 | 0.9 |
+| 2014_road-cons_road_16 | 71.0 | 16.6 | 6.3 | 2.8 | 4.7 | 16.1 | 10.8 | 29.0 | 11.5 | 2.7 |
+| 2015_is_HgSWGJHxY5 | 80.4 | 2.8 | 0.0 | 0.3 | 62.3 | 19.5 | 1.1 | 7.4 | 1.7 | 1.4 |
+| 2016_prize-collecting_30-5-6-8 | 49.4 | 29.1 | 10.2 | 4.1 | 6.9 | 10.2 | 12.2 | 13.5 | 5.9 | 1.7 |
+| 2019_kidney-exchange_3_25_0.20_3 | 65.6 | 16.0 | 8.7 | 3.6 | 29.7 | 15.5 | 9.3 | 13.3 | 3.3 | 1.8 |
+| 2020_pillars-and-planks_p-d7 | 43.5 | 38.3 | 9.4 | 4.3 | 5.0 | 8.0 | 11.7 | 13.3 | 5.1 | 1.9 |
+| 2022_gfd-schedule_n180f7d50m30k18_ | 31.6 | 62.0 | 0.1 | 2.1 | 1.5 | 17.6 | 8.0 | 6.8 | 7.7 | 1.2 |
+| 2022_ma-path-finding_ins_g24_p20_a | 42.3 | 39.5 | 0.8 | 1.6 | 4.6 | 23.0 | 7.7 | 14.2 | 10.7 | 2.2 |
+| 2023_code-generator_mips_rasta.map | 47.1 | 40.4 | 0.7 | 3.2 | 3.6 | 25.0 | 12.4 | 11.3 | 11.5 | 2.0 |
+| 2023_elitserien_handball2 | 73.6 | 17.0 | 4.1 | 3.2 | 20.9 | 18.8 | 13.3 | 13.1 | 4.0 | 2.0 |
+| 2023_sudoku_fixed_sudoku_p28 | 79.2 | 11.7 | 3.5 | 3.9 | 36.9 | 19.6 | 10.4 | 13.3 | 2.0 | 1.9 |
+| 2024_network_50_cstr_MODEL22041500 | 91.1 | 7.8 | 0.0 | 0.9 | 14.0 | 5.8 | 25.8 | 12.9 | 11.4 | 2.0 |
+| 2025_atsp_instance11_0p25 | 73.1 | 18.3 | 4.1 | 2.4 | 9.2 | 13.3 | 11.8 | 22.1 | 11.8 | 2.2 |
+| 2025_groupsplitter_u15g1pref2 | 33.7 | 37.4 | 2.9 | 1.6 | 0.3 | 35.9 | 9.1 | 10.2 | 17.1 | 2.8 |
+
+The PB conflict analysis and retention cost nothing extra with the proof beyond the lines they have written: their own
+code is under 0.3 % of the extra samples (`decomp.py`), the learned constraints' lines under `Learn` are 0 to 10 % of the
+proof run (prize-collecting 10 %), and the backtracks' deletions (`Writer.wipe_level`, `Justify.wipe_level`) 0.3 to 4 %.
+The SAT-proof cut (D-0313) is one truncation at the end; a satisfaction model still pays for every line before the cut
+(perfect_square 57, 102 and 195 and sudoku_fixed p89, SAT answers whose final proof is a few lines, have ratios of 8 to 12).
+
+**What the extra nodes cost, not only the first eighth.** A ratio at an eighth of the run understates the late one on
+some instances: groupsplitter u15g1pref2 is 1.9 at 124 nodes and 3.0 over D-0378's whole run (988 nodes in 1 200 s
+against 1 049 in 419 s without proof). flowshop-workers 5stat_ex3 is the extreme: 14 101 nodes in 12.8 s with the proof
+here, where D-0378's proof arm had 14 139 after 1 200 s: one conflict's trace at that node never ended (section 3,
+row 12).
+
+### 2. The two heap refusals
+
+Both are the proof side's memory, not its time. `2023_table-layout_p2000_m16_r1000_c200` refuses at the root
+(1 node, its first conflict) after 150 s, the OCaml heap at 8.2 GB past the 8 192 MB budget; without the budget the
+run ends UNSAT in 132 s at a peak heap of 1.58 G words (12.6 GB) where the run without proof peaks at 0.77 G words
+(6.1 GB), with a .opb of 12.6 GB (103 M ladder clauses over 600 000 order variables held back from bits by element)
+and 14 M proof lines at level 0. `2021_pentominoes-zayenz_size_20_tiles_10_seed_42_strategy_far` refuses at 7 or 8
+nodes after 200 s; without the budget the proof run dies of "allocation failure during minor GC" (the 16 GiB address
+space) at 14.6 GB RSS before 40 nodes, where the run without proof holds 10.7 GB at 40 nodes: its `table` prunings
+write 15.8 M `rup` lines (1.4 GB) in those few nodes, all live. What the proof side holds is per LIVE line: the
+writer's tag of every id (a `Hashtbl` bucket), Trace's line record on the trail entry, Justify's deferred claim key
+(D-0366) and, at level 0, all of them for the whole run. Nothing here changes that (section 7, item 3); the refusal
+point moves with memory from run to run of one binary (13 069 405 and 13 067 714 lines for two runs of `p0` on
+table-layout), so these two runs are not byte-comparable.
+
+### 3. What changed, and why each is byte-identical
+
+Each rule is stated in the module header or the comment at its site.
+
+| # | change | where | rule, and why no byte moves |
+|---|---|---|---|
+| 1 | `Lit.equal`, `Lit.var_equal` on the integers first | lib/proof/lit.ml | kind, value and sign compared, then the names by `==` or `String.equal`: equal exactly when `compare` gives 0 |
+| 2 | the settle's dedup table hashed in OCaml | lib/core/trace.ml | `Hashtbl.Make` over `Lit.equal` and a hash of the name's length and last 8 bytes, kind, value and sign; asked `mem`/`replace` only, never iterated |
+| 3 | `same_clause` skips its two sorts on equal lists | lib/core/trace.ml | two lists equal literal for literal are the same set |
+| 4 | `red` lines through Text, the atoms' origins lazy | lib/proof/writer.ml, encoding.ml | `add_constr_body` (pinned to `Opb.constr_body`), `Text.var`, `Text.lit`; the accounting of `line`, and no deadline tick since `line` had none |
+| 5 | the `pol` walk without closures, its two common right operands in place | lib/proof/writer.ml | `@c<id> +` and `@c<id> <k> * +`, with the token counts the recursion returned |
+| 6 | `rup` clauses written from their literals when no hook | lib/proof/writer.ml | "+1 <lit> " per literal and ">= 1", `add_constr_body`'s bytes for `Opb.clause`; a hook takes the old path |
+| 7 | the direct tables dense | lib/proof/encoding.ml | an array over [lo, hi] with -1 for unset; the one full reader (`direct_ids`) sorts |
+| 8 | the claim key's long sort on packed ints | lib/core/justify.ml | (word, value) packed injectively and order-preservingly when both fit, sorted by a monomorphic merge sort; the comparison sort otherwise; pinned by test_justify against a reference on 903 arrays |
+| 9 | the interning table hashed in OCaml | lib/core/justify.ml | only `find_opt`/`add`, never iterated |
+| 10 | all_different's pairwise rows keyed by name ids | lib/core/prop/alldiff.ml | (name id, name id, value) packed into one int, a name id being the first term carrying the name, so the key names the row the string key named; the string table where the packing would overflow |
+| 11 | element's value tables hashed by the value | lib/core/prop/element.ml | `mem`/`find_opt`/`replace` only. A multiply-and-shift hash (`p8`) was measured and withdrawn: it gave back the gain (2015_is 1.00 of main's cycles against 0.68), the identity keeping consecutive values in consecutive buckets as D-0369 found for the writer's table |
+| 12 | `Store.lo_support_at`/`hi_support_at` from the bound histories | lib/core/store.ml | the walk along `sup_lo`/`sup_hi` visits the bound's history backwards (the invariant `hist_ok` checks), so its answer is the largest history position below the cut, found by binary search after the newest four; the walk stays as the BAGUETTE_DEBUG cross-check |
+| 13 | (withdrawn) Text's prefix cache at 2^16 slots | lib/proof/text.ml | byte-identical by D-0209's argument, measured and reverted (`0fb5087d`): the larger array is allocated at start-up and marked at every major cycle with or without proof, +1.1 % instructions without proof on code-generator (1.000 once reverted) |
+
+Row 12 is the one change that is not a constant factor. A trace materialises its entries oldest first, and each
+`Linear` entry's snapshot asked every term's support as of its own position by walking back from the CURRENT support,
+O(moves since) per term: quadratic on a deep branch whose bounds move often. On 2021_flowshop-workers 5stat_ex3 one
+conflict's trace at node 14 139 ran past 1 000 s, three quarters of it in that walk (frame-pointer profile of a 150 s
+run); with row 12 the instance ends OPT in 213 s with its proof (257 989 nodes, the stdout of the run without proof, a
+proof of 8.3 GB and 84 M lines), but VeriPB 3.0.2 does not finish checking that proof within the hour (3 600 s on
+fataepyc-07 under 80 other runs): an answer complete with the proof, not yet a verified one.
+
+Steps measured on the way (paired runs of the two binaries at the same time, fataepyc-04, user time): `p1` (rows 1, 2,
+4, 8) against `p0`: black-hole_9 0.605, ATSP 0.865, road-cons_16 0.877, network_50 0.934, elitserien handball2 0.943
+(three rounds); `p2` (+ rows 3, 7, 10) against `p1`: mario 0.790, kidney 0.872, sudoku_p28 0.917 (two rounds); `p4`
+(+ rows 5, 6, 9, 11) against `p0` on the 103 at their budgets, one round under load: median 0.930, the `is` family 0.52
+to 0.65, the tail 1.02 to 1.08 on six instances (single runs under 80 others; none of them is slower in the perf-stat
+sample of section 5).
+
+### 4. The identity evidence
+
+- The 318 test models with proof, `p0` against `p3`, `p4`, `p5`, `p8`, `p9` and `p10`, each under the default search and under
+  `--fixed-search` (the gate's): stdout, exit code, .opb and .pbp md5 the same on 318 of 318 every time
+  (`models_id.sh`).
+- The 103 instances at their budgets, `p0` against `p4` with proof: the same stdout, nodes, .opb and .pbp md5 on 101 of
+  103; the two others are the heap refusals of section 2 (both refused, the same .opb, a proof cut at a point that moves
+  with memory, as between two runs of `p0`). Without proof 100 of 100 the same stdout and nodes.
+- The 20-instance sample of section 5, three rounds a side, both modes, `p0` against `p5`, `p9` and `p10`: the same
+  stdout, nodes and md5s in every pair.
+- The differential lane on the head's dev build (`e5295cc2` at `5888bbf4`, then `7211158b` at `0fb5087d`, the final code):
+  393 of 393 runs equal to the reference and 377 of 377 under `--debug`, both times (fataepyc-07, clone of the branch).
+
+### 5. Old against new: instructions, cycles, wall
+
+`p10` against `p0` on 20 instances of the families above (`sample20.tsv`: one or two a family, the node budget of
+section 1 cut to about 100 s), `perf stat -e cycles:u,instructions:u` through `run1.sh`, the two binaries' runs of a round
+at the same time, three rounds a side, eight pairs at once on fataepyc-06 otherwise idle (21:42 to 21:55 UTC); every pair
+gave one stdout, node count, .opb and .pbp md5. Sums over the rounds, new over old:
+
+| instance | node budget | cycles with proof | instructions with proof | cycles without | instructions without |
+|---|---|---|---|---|---|
+| 2011_black-hole_9 | 206 | 0.559 | 0.550 | 0.992 | 0.992 |
+| 2012_tpp_tpp_7_5_20_1 | 6279 | 0.855 | 0.859 | 0.996 | 0.997 |
+| 2013_mario_mario_t_hard_1 | 37196 | 0.801 | 0.769 | 0.898 | 0.936 |
+| 2014_road-cons_road_16 | 761 | 0.803 | 0.719 | 0.995 | 1.006 |
+| 2015_is_HgSWGJHxY5 | 1500 | 0.666 | 0.923 | 0.948 | 0.947 |
+| 2016_prize-collecting_30-5-6-8 | 19252 | 0.932 | 0.972 | 1.000 | 1.005 |
+| 2018_elitserien_handball6 | 7352 | 0.901 | 0.855 | 1.004 | 0.992 |
+| 2019_kidney-exchange_3_25_0.20_3 | 14886 | 0.919 | 0.895 | 0.989 | 0.997 |
+| 2019_nside_HARD_200_50 | 2343 | 0.950 | 0.880 | 1.004 | 1.000 |
+| 2019_ptv_pax_period_20_3b | 69593 | 0.875 | 0.876 | 1.011 | 1.003 |
+| 2020_pillars-and-planks_p-d7 | 23960 | 0.997 | 0.973 | 0.996 | 0.998 |
+| 2021_perfect_square_195 | 8840 | 0.982 | 0.964 | 0.998 | 1.000 |
+| 2022_gfd-schedule_n180f7d50m30k18_10124 | 19025 | 0.935 | 0.994 | 1.033 | 1.000 |
+| 2022_ma-path-finding_ins_g24_p20_a10 | 2542 | 0.977 | 0.972 | 0.992 | 0.993 |
+| 2023_code-generator_mips_rasta.mapping.comp_Jboundaries | 2734 | 0.910 | 0.983 | 1.015 | 1.000 |
+| 2023_elitserien_handball2 | 10036 | 0.879 | 0.842 | 0.994 | 0.984 |
+| 2023_sudoku_fixed_sudoku_p28 | 2102 | 0.913 | 0.889 | 0.988 | 0.987 |
+| 2024_network_50_cstr_MODEL2204150001 | 37916 | 0.761 | 0.731 | 1.010 | 1.000 |
+| 2025_atsp_instance11_0p25 | 46491 | 0.884 | 0.844 | 1.018 | 1.004 |
+| 2025_groupsplitter_u15g1pref2 | 123 | 0.996 | 0.991 | 1.007 | 1.000 |
+| **geometric mean** | | **0.867** | **0.866** | **0.994** | **0.992** |
+
+With proof every instance is faster, 0.56 (black-hole) to 1.00 (pillars), geometric mean 0.867 of the cycles. Without
+proof the instructions are 0.98 to 1.006 (mario 0.94 and `is` 0.95 gain from rows 1 and 11, which run in the search
+too), geometric mean 0.992; the cycles are 0.994 in geometric mean, with gfd-schedule 1.033 at equal instructions in all
+three samples of this session (`p5`, `p9`, `p10`): an instruction-sampled profile puts the difference in
+`Activity.select_unfixed` and `Linear.propagate`, which no change touches (the code layout of the binary, not work), and
+ATSP 1.018. User time follows the cycles (the same ratios within 0.003).
+
+The earlier binaries on the same sample: `p5` 0.866 with proof and 0.995 without (`st5p_stat.txt`, `st5n_stat.txt`),
+`p9` 0.881 and 0.998 (`st9p_stat.txt`, `st9n_stat.txt`); `p9` against `p5` paired directly on five instances: 0.952 of the
+cycles at 1.002 of the instructions (`st59_stat.txt`), so the samples of different hours differ by a few percent in cycles
+and the instruction ratios are the stable figure.
+
+### 6. The 73 at 1 200 s, with the series' settings
+
+Three draws of the 73 with D-0378's settings and `rerun.sh`/`rerun1.sh` (each run under MemoryMax=32G and 16 GiB, 1 200
+s; a complete answer checked by VeriPB 3.0.2 at 3 600 s under MemoryMax=64G, verdict by compare.py), halves on
+fataepyc-04 and -07 (`lost73_h04.txt`, `lost73_h07.txt`). The two PAIRED draws run main's binary and the new one on one
+instance at the same time on one node: `rr`, `p0` against `p5` (rows 1 to 11; 20:57 and 21:07 UTC, 74 and 88 runs on the
+nodes), and `rf`, `p0` against the final `p10` (21:58 UTC, 74 and 72 runs, with some 15 checks of the other draws and the
+md5 of 100 GB proofs beside, so the most loaded). `rn` is `p9` (rows 1 to 12) alone, 37 and 36 runs a node (21:25 and
+21:27 UTC), so it ran with half the neighbours of the others.
+
+| draw | binary | complete | VERIFIED | check at its 3 600 s limit |
+|---|---|---|---|---|
+| rr | `p0` main | 4 | 3 | 1 |
+| rr | `p5` | 8 | 6 | 2 |
+| rf | `p0` main | 2 | 2 | 0 |
+| rf | `p10` final | 3 | 2 | 1 |
+| rn | `p9`, half the load | 15 | 7 | 8 |
+
+D-0378's proof arm completed none of these 73 by definition, under 92 runs a node and the I/O of the whole series; main's
+binary completes 2 to 4 of them here, which is the load. In each paired draw the new binary completes more (+4 and +1)
+and verifies at least as many (+3 and 0). The answers gained are the instances whose run without the change ends between
+1 000 and 1 200 s, so one draw moves them both ways, and with half the neighbours (`rn`) the new binary completes 15. The
+second wall is the checker: 8 of `rn`'s 15 complete answers are not checked within the hour (prize-collecting 30-5-6-2
+and -8, two groupsplitter, elitserien handball1, tower 070, ma-path-finding g24, flowshop-workers), as D-0378 counted 23
+such answers over the whole Challenge.
+
+| instance | rf:old | rf:new | rr:old | rr:new | rn:new9 |
+|---|---|---|---|---|---|
+| 2012_parity-learning_44_22_5.2 | OPT 1068 s, VERIFIED 609 s | OPT 1154 s, VERIFIED 604 s | OPT 1032 s, VERIFIED 648 s | OPT 1087 s, VERIFIED 662 s | OPT 924 s, VERIFIED 627 s |
+| 2012_still-life-wastage_12 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1096 s, VERIFIED 1206 s |
+| 2012_still-life-wastage_13 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1104 s, VERIFIED 1439 s |
+| 2014_stochastic-fjsp_fjsp-a1-s3_fjsp-t20-j4-m3-a1_det | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1122 s, VERIFIED 950 s | OPT 1119 s, VERIFIED 932 s |
+| 2016_prize-collecting_30-5-6-2 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1004 s, TIMEOUT-CHECK 3600 s |
+| 2016_prize-collecting_30-5-6-8 | TIMEOUT | TIMEOUT | OPT 1131 s, TIMEOUT-CHECK 3600 s | OPT 1126 s, TIMEOUT-CHECK 3600 s | OPT 886 s, TIMEOUT-CHECK 3600 s |
+| 2017_groupsplitter_u12g1pref0 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1155 s, TIMEOUT-CHECK 3600 s |
+| 2017_groupsplitter_u12g1pref1 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1092 s, TIMEOUT-CHECK 3600 s |
+| 2018_concert-hall-cap_concert-cap.mznc2018.02 | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1145 s, VERIFIED 1752 s | TIMEOUT |
+| 2018_elitserien_handball1 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1164 s, TIMEOUT-CHECK 3601 s |
+| 2020_cable_tree_wiring_A031 | TIMEOUT | TIMEOUT | OPT 1174 s, VERIFIED 1487 s | OPT 1114 s, VERIFIED 1595 s | OPT 917 s, VERIFIED 1564 s |
+| 2020_pillars-and-planks_p-d7 | TIMEOUT | TIMEOUT | OPT 1170 s, VERIFIED 572 s | OPT 1111 s, VERIFIED 616 s | OPT 904 s, VERIFIED 577 s |
+| 2020_tower_challenge_tower_070_070_15_070-06 | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1199 s, TIMEOUT-CHECK 3600 s | OPT 1017 s, TIMEOUT-CHECK 3600 s |
+| 2021_flowshop-workers_5stat_ex3 | TIMEOUT | OPT 364 s, TIMEOUT-CHECK 3600 s | TIMEOUT | TIMEOUT | OPT 220 s, TIMEOUT-CHECK 3601 s |
+| 2022_ma-path-finding_ins_g24_p20_a10 | TIMEOUT | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1166 s, TIMEOUT-CHECK 3600 s |
+| 2025_mondoku_14-14-8 | OPT 1168 s, VERIFIED 1469 s | OPT 1140 s, VERIFIED 1492 s | TIMEOUT | OPT 1158 s, VERIFIED 1674 s | OPT 938 s, VERIFIED 1805 s |
+
+flowshop-workers 5stat_ex3, lost by a quadratic trace (row 12), completes in 220 s in `rn` and in 364 s in `rf`, both
+times with a proof the checker does not finish within the hour (8.3 GB, 84 M lines).
+
+### 7. What is left, and what is not for this record
+
+Items 1, 2 and 4 change the bytes, so they are proposals with what was measured of their reach; items 3 and 5 are
+byte-identical work left.
+
+1. **all_different's per-value rows where the pairwise table is small** (`BAGUETTE_ALLDIFF_ROWS=amo`, D-0271; the
+   default `auto` keeps the pairwise rows below 16 M of them, D-0272's amendment). The at-most-one inductions over pairs
+   are most of the proof run on the alldiff families (section 1). Measured at the SAME node budget, with proof, `p5`
+   with and without the switch, the two runs at the same time (the same stdout and nodes, other .opb and .pbp, so not for
+   this record), the proofs kept and checked by VeriPB 3.0.2 (`amocheck.sh`, fataepyc-07, 21:46 to 21:58 UTC). All 16
+   VERIFIED, and the checker is faster under `amo` on 7 of the 8:
+
+   | instance | solve, pairs | solve, amo | check, pairs | check, amo | proof, pairs | proof, amo |
+   |---|---|---|---|---|---|---|
+   | 2012_tpp_tpp_7_5_20_1 | 151 s | 41 s | 226 s | 79 s | 2.72 GB | 0.58 GB |
+   | 2013_ghoulomb_4-9-10 | 130 s | 26 s | 289 s | 73 s | 3.77 GB | 0.46 GB |
+   | 2013_mario_mario_t_hard_1 | 97 s | 11 s | 120 s | 105 s | 0.83 GB | 0.09 GB |
+   | 2018_elitserien_handball6 | 64 s | 49 s | 368 s | 337 s | 1.47 GB | 1.20 GB |
+   | 2019_kidney-exchange_3_25_0.20_3 | 49 s | 24 s | 183 s | 132 s | 0.99 GB | 0.35 GB |
+   | 2022_sudoku_opt_sudoku_p90 | 138 s | 63 s | 607 s | 498 s | 2.89 GB | 0.90 GB |
+   | 2023_elitserien_handball2 | 47 s | 40 s | 157 s | 162 s | 1.02 GB | 0.87 GB |
+   | 2023_sudoku_fixed_sudoku_p28 | 126 s | 44 s | 499 s | 423 s | 2.33 GB | 0.71 GB |
+
+   The solve is 1.2 to 9 times faster and the proof 1.2 to 9 times smaller. D-0272's amendment kept the pairs for the
+   CHECKER's time (4 of 42 alldiff instances checked up to 1.91 times slower at equal nodes under `amo`); on these eight
+   the check is faster too. A size rule that sends these families to `amo` changes the normative rows of PROOF-FORMAT
+   section 3 by default, which is the user's decision; the evidence above says it is worth a campaign on the verified
+   count.
+2. **`Linear_term`'s cited reasons computed only where they are rendered.** On the `is` family 50 to 65 % of the proof
+   run builds, for every term of a long row, the list of its bound's support and every settled hole's removal derivation
+   (`Store.reasons_under`), which the bits arm never renders (it reads the term's literal and width only) but which the
+   hash-consing hashes and compares. Leaving the lists out for bits terms makes two nodes that differ only there one node,
+   so a later build finds the first one's line: fewer lines, not the same bytes. Reach: up to half of the `is` proof runs,
+   which still need 3 to 8 times to finish within 1 200 s.
+3. **The proof side's memory per live line** (section 2): the writer's tag table, Trace's line records and the deferred
+   claims at level 0 hold tens of bytes per live line, 3 GB at pentominoes 07's 15.8 M lines; a dense level array for the
+   writer's tags (D-0209 section 3 named it) and dropping level-0 deferred claims that no reader can reach (their keys
+   are only read by `defining_key`) would change no byte but D-0369 measured the tag table's layouts slower; the claims
+   part is byte-identical and not built here for lack of time to measure it.
+4. **tdtsp's element derivations** are `pol` lines of hundreds of thousands of operands (the ladder of the result
+   variable), 108 MB/s of proof and half of the proof run in the `pol` walk alone: a `rup` over the ladder rows (D-0270's
+   ladder rule) would write a fraction of the bytes, at the checker's cost to be measured.
+5. **The runtime's share (about a quarter of every proof run)** is the proof's allocation: the lists of facts, the
+   `Opb.constr` of every line, the explanation trees. No single site dominates (the largest caller of `caml_call_gc` is
+   under 2 % of a proved node); what is left is a review of every allocation on the trace's path, which this record did
+   not do.
+
+**Context of these numbers**: the free search's default `C'` with D-0371's clause case (main `72f80c0a`, the series'
+settings of D-0378), flambda builds, with proof unless said; profiles and budgets on fataepyc-04 under 50 to 90
+runs of this session, the perf-stat sample on fataepyc-06 under 16 runs, the 1 200 s reruns on fataepyc-04 and -07 under
+88 and 74 runs. The eighth-of-a-run budgets understate the late cost of a proof (section 1).
+
+**Checks of the branch** (the final code `0fb5087d`, dev build `7211158b`, in a clone on fataepyc-07, 21:43 to 21:56 UTC):
+scripts/check_fmt.sh clean (exit 0) and check_test_widths.py clean (exit 0) at the head; `dune runtest --root . --force
+-j 16` under `ulimit -v 4000000` exit 0, 7 581 `ok`, 0 FAIL, peak RSS 173 584 KB; the same with BAGUETTE_DEBUG=1 exit 0,
+7 573 `ok`, 0 FAIL, peak RSS 233 496 KB (the mutation lane is in it); scripts/diff_lane.sh `--tier all -j 16` 393 of 393
+equal to the reference (exit 0) and `--debug` 377 of 377 (exit 0); scripts/scaling_lane.sh -j 16 ok, every line within
+its threshold (exit 0).
+
+**Revert**: the code commits `2d3d54a3`, `9283afbd`, `6301e3e2`, `13392479`, `8f5b0a8f` and the format commit; each
+change is independent of the others except the `red_lazy` writer function the atoms call.

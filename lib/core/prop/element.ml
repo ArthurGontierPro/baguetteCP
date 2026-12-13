@@ -920,7 +920,20 @@ let residue_cancel t fr ~dead =
    [List.mem] per declared position -- O(|decl_pos| x |live|) on every pruning's eager
    explanation, and [filter_result] builds one per hole it punches. Same positions, same
    order: the walk is still over [t.decl_pos]. *)
-module Int_tbl = Hashtbl.Make (Int)
+(* Keyed by a value, hashed by the value itself (D-0384): [Int.hash] is the generic hash, a C
+   call at every probe, and a removal's derivation memo below ([expl_of]) is asked once per
+   hole every time a settle cites one -- 26 % of a proved 2015_is node. The identity keeps
+   consecutive values in consecutive buckets, as [Writer.Itbl]'s does for consecutive ids
+   (D-0369 section 1): a multiplicative hash was measured and gave back the gain (2015_is
+   0.68 of main's cycles with the identity, 1.00 with the multiply). The tables are only
+   asked [mem]/[find_opt] and told [replace]; nothing iterates them, so the bucket layout
+   reaches no output. *)
+module Int_tbl = Hashtbl.Make (struct
+  type t = int
+
+  let equal = Int.equal
+  let hash (x : int) = x land max_int
+end)
 
 let int_set l =
   let s = Int_tbl.create ((2 * List.length l) + 1) in

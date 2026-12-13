@@ -2562,6 +2562,69 @@ let test_shared_d0277 () =
   check "d0277: forget keeps a tree with a node below its head"
     (Explanation.For_tests.is_forced nested)
 
+(* D-0384: the claim key's sort. Its long path packs each pair into one int and sorts the
+   ints; it must give exactly the comparison sort's array (pairs ascending by word, then by
+   value, as signed integers), and fall back to it when a pair does not fit 30 + 32 bits. *)
+let test_d0384_sort_pairs_is_the_reference () =
+  let rng = Random.State.make [| 384 |] in
+  let reference a =
+    let n = Array.length a / 2 in
+    let l = List.init n (fun i -> (a.(2 * i), a.((2 * i) + 1))) in
+    let l = List.sort compare l in
+    let r = Array.make (2 * n) 0 in
+    List.iteri
+      (fun i (w, v) ->
+        r.(2 * i) <- w;
+        r.((2 * i) + 1) <- v)
+      l;
+    r
+  in
+  let bad = ref 0 and runs = ref 0 in
+  let words = [| 0; 1; 7; 8; 1000; (1 lsl 30) - 1; 1 lsl 30; (1 lsl 40) + 3 |] in
+  let values =
+    [|
+      0;
+      1;
+      -1;
+      5;
+      -7;
+      1000;
+      (1 lsl 31) - 1;
+      -(1 lsl 31);
+      1 lsl 31;
+      -(1 lsl 31) - 1;
+      max_int;
+      min_int + 1;
+    |]
+  in
+  for n = 0 to 300 do
+    for wide = 0 to 2 do
+      incr runs;
+      let a = Array.make (2 * n) 0 in
+      for i = 0 to n - 1 do
+        (* a few words and values only, so repeats and runs of one word are common; [wide]
+           1 draws from the edges of the packed range, 2 from past it as well *)
+        a.(2 * i) <-
+          (match wide with
+          | 0 -> Random.State.int rng 40
+          | 1 -> words.(Random.State.int rng 6)
+          | _ -> words.(Random.State.int rng (Array.length words)));
+        a.((2 * i) + 1) <-
+          (match wide with
+          | 0 -> Random.State.int rng 60 - 30
+          | 1 -> values.(Random.State.int rng 8)
+          | _ -> values.(Random.State.int rng (Array.length values)))
+      done;
+      let expected = reference a in
+      Justify.sort_pairs a;
+      if a <> expected then incr bad
+    done
+  done;
+  check
+    (Printf.sprintf
+       "D-0384: sort_pairs equals the reference sort on %d arrays (%d differ)" !runs !bad)
+    (!bad = 0)
+
 let () =
   test_model_row ();
   test_decision_has_no_id ();
@@ -2624,6 +2687,7 @@ let () =
   test_reduce_preserves_the_conflicting_invariant ();
   test_reduce_property_has_teeth ();
   test_reduction_truncation_is_rejected ();
+  test_d0384_sort_pairs_is_the_reference ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

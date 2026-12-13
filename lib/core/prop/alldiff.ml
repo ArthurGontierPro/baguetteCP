@@ -374,6 +374,7 @@ type gone = Gone_below | Gone_above | Gone_hole_root | Gone_hole of Reason.t
 type snap = {
   s_var : Var.t;
   s_name : string;
+  s_nid : int; (* its term's [nid] *)
   s_dlo : int;
   s_dhi : int;
   s_lo : int;
@@ -411,6 +412,9 @@ type snap = {
 type term = {
   x : Var.t;
   name : string;
+  (* The index of the first term with this [name] ([canon]'s answer), the name's id within
+     the instance: the pairwise-row table is keyed by it (D-0384). *)
+  nid : int;
   decl_lo : int;
   decl_hi : int;
   rungs : (int -> int option) Lazy.t;
@@ -443,6 +447,91 @@ type gate = {
   mutable g_sp : int;
 }
 
+(* THE PAIRWISE-ROW TABLE (D-0384). [Encoding.add_all_different] names each row by the pair
+   of identifiers and the value, and the table used to be a polymorphic [Hashtbl] keyed by
+   that (string, string, int): every lookup hashed both names with the generic hash and
+   compared keys with the polymorphic [compare], C calls walking the strings. On
+   2013_mario's proved nodes [row] was a quarter of the cycles, all of it under
+   [pair_amo] (D-0384 section 1). The key is now the two names' ids within the instance
+   ([term.nid], the first term carrying the name) and the value, packed in one [int]:
+   ((a * n) + b) * span + (v - vlo), over the value range [vlo, vlo + span) of every
+   declared domain of the scope. A row's two names are names of the scope and its value
+   is in both declared domains, so the packed key exists for every row a lookup can ask
+   about; a lookup names two terms of the scope ([snap.s_nid]), so it asks the same row
+   the string key asked. A name id is the name's, not the variable's: two terms with one
+   name have one id, as they had one string. When n * n * span would not fit in an
+   [int], the table is the string-keyed one, as before. *)
+module Rows = struct
+  module Itbl = Hashtbl.Make (struct
+    type t = int
+
+    let equal = Int.equal
+
+    let hash k =
+      let h = k * 0x2545F4914F6CDD1D in
+      h lxor (h lsr 29) land max_int
+  end)
+
+  type 'a tbl = {
+    n : int;
+    vlo : int;
+    span : int;
+    packed : bool;
+    ints : 'a Itbl.t;
+    strs : (string * string * int, 'a) Hashtbl.t;
+    nid_of : (string, int) Hashtbl.t;
+  }
+
+  type t = int tbl
+
+  (* [names] the scope's names in term order: a name's id is the index of its first term. *)
+  let create (names : string array) ~vlo ~vhi entries =
+    let n = Array.length names in
+    let nid_of = Hashtbl.create ((2 * n) + 1) in
+    Array.iteri
+      (fun i x -> if not (Hashtbl.mem nid_of x) then Hashtbl.add nid_of x i)
+      names;
+    let span = vhi - vlo + 1 in
+    let lim = max_int / 4 in
+    let packed =
+      n > 0 && span > 0 && span <= lim && n <= lim / span && n <= lim / (span * n)
+    in
+    let t =
+      {
+        n;
+        vlo;
+        span;
+        packed;
+        ints = Itbl.create (if packed then 2 * List.length entries else 1);
+        strs = Hashtbl.create (if packed then 1 else 2 * List.length entries);
+        nid_of;
+      }
+    in
+    let key a b v = (((a * t.n) + b) * t.span) + (v - t.vlo) in
+    List.iter
+      (fun ((x, z, v), h) ->
+        if packed then
+          match (Hashtbl.find_opt nid_of x, Hashtbl.find_opt nid_of z) with
+          | Some a, Some b when v >= vlo && v - vlo < span ->
+              Itbl.replace t.ints (key a b v) h;
+              Itbl.replace t.ints (key b a v) h
+          | _ -> () (* a row no lookup can name: not a pair of the scope's names *)
+        else (
+          Hashtbl.replace t.strs (x, z, v) h;
+          Hashtbl.replace t.strs (z, x, v) h))
+      entries;
+    t
+
+  let length t = if t.packed then Itbl.length t.ints else Hashtbl.length t.strs
+
+  let find_opt t ~a ~an ~b ~bn v =
+    if t.packed then
+      if v >= t.vlo && v - t.vlo < t.span then
+        Itbl.find_opt t.ints ((((a * t.n) + b) * t.span) + (v - t.vlo))
+      else None
+    else Hashtbl.find_opt t.strs (an, bn, v)
+end
+
 type t = {
   terms : term array;
   enc : Encoding.t;
@@ -455,14 +544,14 @@ type t = {
   cutoff : int;
   (* (x, z, v) -> the id of the .opb row "x <> v \/ z <> v", both orders of the pair
      present so a lookup never has to know which way [add_all_different] listed it. *)
-  rows : (string * string * int, int) Hashtbl.t;
+  rows : Rows.t;
   (* M7-T28 (D-0151 section 2), the LEMMA-ROW HOOK: the same pairwise rows when they are
      root lemmas rather than model rows -- an all_different IMPLIED by an `inverse`, whose
      .opb states the channel rows and not the pairs ([Encoding.add_cited_lemma]). Keyed
      like [rows]; resolved to an id only when a derivation is rendered, because the id
      does not exist until [Encoding.start_proof] has written the lemma. Empty for every
      all_different the model posts. *)
-  lemmas : (string * string * int, Encoding.lemma) Hashtbl.t;
+  lemmas : Encoding.lemma Rows.tbl;
   (* D-0271, BAGUETTE_ALLDIFF_ROWS=amo: the scope's rows are one per VALUE
      ([Encoding.add_all_different_amo]) and [amo] narrows the per-value line instead of
      building on pairs; [rows] and [lemmas] are then empty. [None] by default. *)
@@ -574,40 +663,43 @@ let make_gate terms =
    reason, that [Linear.make] and [Ne.make] state. *)
 let make ?(cutoff = default_cutoff) ?(lemma_rows = []) ?value_amo ?(gate = true)
     ?(quiet = true) store enc ~rows vars =
-  let tbl = Hashtbl.create (2 * List.length rows) in
-  List.iter
-    (fun ((x, z, v), cid) ->
-      Hashtbl.replace tbl (x, z, v) cid;
-      Hashtbl.replace tbl (z, x, v) cid)
-    rows;
-  let lemmas = Hashtbl.create (2 * List.length lemma_rows) in
-  List.iter
-    (fun ((x, z, v), h) ->
-      Hashtbl.replace lemmas (x, z, v) h;
-      Hashtbl.replace lemmas (z, x, v) h)
-    lemma_rows;
-  let terms =
+  let named =
     Array.of_list
       (List.map
          (fun x ->
            let d = Store.get store x in
-           let name = Store.name store x in
-           {
-             x;
-             name;
-             decl_lo = Domain.lo d;
-             decl_hi = Domain.hi d;
-             rungs = lazy (Encoding.consistency_ids enc name);
-           })
+           (x, Store.name store x, d))
          vars)
   in
+  (* A name's id: the index of the first term carrying it, which is what [canon] was. *)
   let canon =
     Array.map
-      (fun tm ->
-        let rec first j = if terms.(j).name = tm.name then j else first (j + 1) in
+      (fun (_, name, _) ->
+        let rec first j =
+          let _, n, _ = named.(j) in
+          if n = name then j else first (j + 1)
+        in
         first 0)
-      terms
+      named
   in
+  let terms =
+    Array.mapi
+      (fun i (x, name, d) ->
+        {
+          x;
+          name;
+          nid = canon.(i);
+          decl_lo = Domain.lo d;
+          decl_hi = Domain.hi d;
+          rungs = lazy (Encoding.consistency_ids enc name);
+        })
+      named
+  in
+  let names = Array.map (fun tm -> tm.name) terms in
+  let vlo = Array.fold_left (fun m tm -> Int.min m tm.decl_lo) max_int terms
+  and vhi = Array.fold_left (fun m tm -> Int.max m tm.decl_hi) min_int terms in
+  let tbl = Rows.create names ~vlo ~vhi rows in
+  let lemmas = Rows.create names ~vlo ~vhi lemma_rows in
   {
     terms;
     enc;
@@ -740,6 +832,7 @@ let snap_of store tm =
   {
     s_var = tm.x;
     s_name = tm.name;
+    s_nid = tm.nid;
     s_dlo = tm.decl_lo;
     s_dhi = tm.decl_hi;
     s_lo = Domain.lo d;
@@ -772,11 +865,11 @@ let cid_of what = function
 (* One lookup per table (D-0216): an all_different an `inverse` implies has no model rows,
    and its every pair went through three hashes of the (string, string, int) key here. *)
 let row t s1 s2 v =
-  let key = (s1.s_name, s2.s_name, v) in
-  match if Hashtbl.length t.rows = 0 then None else Hashtbl.find_opt t.rows key with
+  let a = s1.s_nid and an = s1.s_name and b = s2.s_nid and bn = s2.s_name in
+  match if Rows.length t.rows = 0 then None else Rows.find_opt t.rows ~a ~an ~b ~bn v with
   | Some id -> id
   | None -> (
-      match Hashtbl.find_opt t.lemmas key with
+      match Rows.find_opt t.lemmas ~a ~an ~b ~bn v with
       | Some h -> cid_of "the pairwise root lemma" (Encoding.root_lemma_id t.enc h)
       | None ->
           invalid_arg
@@ -1840,6 +1933,7 @@ let window_snap tm ~a ~b =
   {
     s_var = tm.x;
     s_name = tm.name;
+    s_nid = tm.nid;
     s_dlo = tm.decl_lo;
     s_dhi = tm.decl_hi;
     s_lo = Int.max a tm.decl_lo;
