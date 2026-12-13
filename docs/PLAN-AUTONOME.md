@@ -407,6 +407,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   that does not grow with their length, then the cap of 100 again), fataepyc-06 and -07.
 - 2026-12-13 17:52 series D-0378 done; 18:03 merged (c7eb5373): 566 verified with proof, 665 complete without (D-0370
   555 / 654), free scores 15 522 / 17 295. Gate 242 launched 18:03 (covers D-0381 too). fataepyc-04 free.
+- 2026-12-13 18:32 gate 242 green (main c7eb5373, binary f641ebd6 unchanged); github pushed.
 
 ## Reserved numbers
 

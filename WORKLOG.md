@@ -1938,8 +1938,8 @@ Ce qui reste.
   c'est que les contraintes apprises plus riches ne font pas mieux chercher à nombre de décisions égal sous le
   défaut actuel, qu'elles impliquent la clause ou non. Le coût de propager les longues contraintes apprises reste
   ce qui sépare une limite de 100 termes du défaut.
-- La série Challenge sur le défaut actuel (record D-0378, fusionnée le 2026-12-13 à 18 h 03, vérification en
-  cours). Elle a tourné avec les accélérations de cette nuit, et le cas clause de l'analyse PB y est fait par
+- La série Challenge sur le défaut actuel (record D-0378, fusionnée le 2026-12-13 à 18 h 03, vérification
+  verte à 18 h 32). Elle a tourné avec les accélérations de cette nuit, et le cas clause de l'analyse PB y est fait par
   l'algorithme de clauses optimisé. Elle donne 566 réponses vérifiées avec preuve et 665 complètes sans preuve, contre
   555 et 654 dans la série précédente. Le score libre total passe de 15 309 à 15 522 avec preuve, et de 17 071 à 17 295
   sans. Aucune preuve n'est rejetée. Le vérificateur a manqué de mémoire une seule fois, sur road-cons road_25, dont la
@@ -2228,6 +2228,12 @@ BAGUETTE_PB_IMPLIES off by default, the `pb-vs-cause:` diagnostic under BAGUETTE
 check` green (187 s, peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 565 ok, its two FAIL lines are
 `ok` lines naming a break); a new binary (md5 f641ebd6, the branch's dev build, gate 240's b38f5187), the 318 test
 models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 242 (fresh clone `baguette-gate-20261213i`, main `c7eb5373`, the merges of `wave224-minimise`, D-0381, and
+`wave220-series10`, D-0378: docs, scripts, README and HISTORY only): `make check` green (193 s, peak RSS 174 MB),
+`BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 565 ok, its two FAIL lines are `ok` lines naming a break); the binary
+unchanged (md5 f641ebd6, as gate 241), the 318 test models' artefacts byte-identical, both diff lanes equal to the
+reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
