@@ -2240,7 +2240,15 @@ let analyse_core ?(stop = fun () -> false) ?(bits = Ladder.no_bits)
    the row there instead, by weakening terms not falsified at the conflict and by carrying
    the rungs one level falsified onto one ([shorten]), and gives up only if it is still
    over; both keep the slack under every prefix that ends a level, so the row still
-   conflicts and asserts what it asserted. *)
+   conflicts and asserts what it asserted.
+
+   PAST THE STOP (D-0380). Under BAGUETTE_PB_IMPLIES=minimise or minclause (off by default,
+   lib/core/search.ml) the loop does not end at its stop: with the clause loop's 1UIP walk
+   made before the analysis (BAGUETTE_PB_CLAUSE=loop), it resolves away, with each term's
+   trail entry's reason taken as a clause, the terms on groups the minimised 1UIP clause
+   lacks and the cut before the minimisation had ([minimise_then_finish]), so that the row
+   implies the clause as the cut's minimisation does. Each step is the loop's step, so the
+   proof is the same kind of `pol`. *)
 
 (* The integer loop is the representation of the single PB analysis since D-0337's
    addendum (criterion (v) measured again: verified 3 times out of 3 under both forms):
@@ -3740,6 +3748,22 @@ let reduce_int store ~(keep : divisor:int -> int -> bool) (r : Learned.Irow.t)
           if slack = 0 then Ok (reduced, List.rev !weakened, weakened_atoms, d)
           else Error (Postcondition_failed (slack, d))
 
+(* D-0380: the rungs this analysis weakened away, recorded only under D-0341's diagnostic
+   BAGUETTE_PB_VS_CLAUSE (which changes no decision) for [record_vs_cause]: per (variable
+   index, polarity), the threshold ranges (a, b] a reduction weakened. Cleared at the start
+   of each analysis. *)
+let vk_weak_on =
+  match Sys.getenv_opt "BAGUETTE_PB_VS_CLAUSE" with
+  | None | Some ("" | "0" | "off") -> false
+  | Some _ -> true
+
+let vk_weak : (int * bool, (int * int) list) Hashtbl.t = Hashtbl.create 16
+
+let vk_note_weak x pos a b =
+  if a < b then
+    Hashtbl.replace vk_weak (x, pos)
+      ((a, b) :: Option.value (Hashtbl.find_opt vk_weak (x, pos)) ~default:[])
+
 (* The literal axioms of a reduction's weakened pieces, in row order, as
    [Reduce.derivation] wants them: the negation of every weakened literal at its
    coefficient. *)
@@ -4093,9 +4117,24 @@ let derive_binst (added : (int * int) list) (e : Explanation.t) : Explanation.t 
 
 let no_summands () = []
 
+(* D-0380: the minimisation phase's counts ([minimise_then_finish] in [analyse_int]): rows
+   minimised (at least one step) and their steps, rows with nothing to remove, phases given
+   up. Printed under BAGUETTE_DIAG with the PB analysis's counts. *)
+let min_rows = ref 0
+let min_steps = ref 0
+let min_none = ref 0
+let min_aborted = ref 0
+
+let () =
+  if diag_on then
+    at_exit (fun () ->
+        if !min_rows + !min_none + !min_aborted > 0 then
+          Printf.eprintf "diag: pb-minimise rows=%d steps=%d nothing=%d given_up=%d\n%!"
+            !min_rows !min_steps !min_none !min_aborted)
+
 let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = true)
     ?(row_static = fun _ -> false) ?(entry_clause = fun ~at:_ ~pivot:_ -> None)
-    ?(conflict_clause = fun () -> None) store (c : Store.conflict)
+    ?(conflict_clause = fun () -> None) ?minimise store (c : Store.conflict)
     ~(row_of : ?query:Propagator.row_query -> int -> Propagator.pb_row option)
     ~(name_of : int -> string) ~(ladder_id : string -> int -> int option)
     ~(break_ladder : bool) ~(reduction : Reduce.t) : result =
@@ -4272,6 +4311,21 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       let o, wrap, lift =
         reduce_or_lift ~stop ~ladder_id ~break_ladder ~reduction rr pivot falsified
       in
+      if vk_weak_on then (
+        let kept = Hashtbl.create 16 in
+        List.iter
+          (fun (tm : Learned.term) -> Hashtbl.replace kept tm.Learned.lit ())
+          (Learned.terms o.Reduce.reduced);
+        List.iter
+          (fun (tm : Learned.term) ->
+            let l = tm.Learned.lit in
+            match l.Lit.v with
+            | Lit.Ge (n, k) when not (Hashtbl.mem kept l) -> (
+                match Store.var_named store n with
+                | Some v -> vk_note_weak (Var.to_int v) l.Lit.positive (k - 1) k
+                | None -> ())
+            | Lit.Ge _ | Lit.Eq _ | Lit.Bit _ -> ())
+          (Learned.terms rr));
       if diag_on then (
         incr rs_list_ok;
         if Option.is_some lift then incr rs_list_lifted);
@@ -4314,6 +4368,8 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
               | Some o ->
                   Learned.equal o.Reduce.reduced (I.expand reduced)
                   && Reduce.postcondition_holds reduction v o);
+        if vk_weak_on then
+          List.iter (fun ((sg : I.seg), u, v) -> vk_note_weak sg.I.x sg.I.pos u v) pieces;
         let derive () =
           Reduce.derivation ~weakened:(weakened_axioms pieces watoms) ~divisor:d (wrap ())
         in
@@ -4607,7 +4663,7 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
   (* ----------------------------------------------------------------- a step *)
   (* What a step adds to the derivation, kept as closures until the row is stated: the
      summands after [term 1 (the row so far)], and the premises. *)
-  let step (w : wrow) (cd : icand) =
+  let step ?(force_clause = false) (w : wrow) (cd : icand) =
     let e = Store.trail_entry store cd.i_at in
     let name = cd.i_name and x = cd.i_x and pos = cd.i_pos in
     let onto, lo, hi =
@@ -4691,10 +4747,12 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
       in
       let reduced, derive, prem =
         match
-          timed ph_reason_row (fun () ->
-              row_of
-                ~query:{ Propagator.q_at = cd.i_at; q_pivot = Some p; q_pb_only = true }
-                e.Store.prop)
+          if force_clause then None
+          else
+            timed ph_reason_row (fun () ->
+                row_of
+                  ~query:{ Propagator.q_at = cd.i_at; q_pivot = Some p; q_pb_only = true }
+                  e.Store.prop)
         with
         | Some r -> (
             let derived = r.f_base in
@@ -4917,6 +4975,182 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
     in
     (* [steps_rev]: what each step adds to the derivation, newest first. *)
     let shortened = ref false in
+    (* The row at the stop, stated: the derivation, the premises, the levels. *)
+    let finish ?(minimised = false) w steps pivots steps_rev =
+      timed ph_finish @@ fun () ->
+      let row = I.expand (wirow w) in
+      let steps_in_order = List.rev steps_rev in
+      let derivation =
+        Explanation.deferred (fun () ->
+            List.fold_left
+              (fun e (summands, _) ->
+                match summands () with
+                | [] -> e
+                | ss -> Explanation.combine (Explanation.term 1 e :: ss) 1)
+              expl0 steps_in_order)
+      in
+      let antecedents, antecedent_rows =
+        if not premises_wanted then ([], [])
+        else
+          let seen = Int_tbl.create 16 in
+          let acc = ref [] in
+          List.iter
+            (fun (cid, r) ->
+              if not (Int_tbl.mem seen cid) then (
+                Int_tbl.replace seen cid ();
+                acc := (cid, r) :: !acc))
+            (prem0 () @ List.concat_map (fun (_, pr) -> pr ()) steps_in_order);
+          List.split (List.rev !acc)
+      in
+      (* The levels, from the expansion and the frozen view, as [analyse_core] reads
+         them under the true slack. *)
+      let fat = Lit_tbl.create 64 in
+      let falsified_at l =
+        match Lit_tbl.find_opt fat l with
+        | Some i -> i
+        | None ->
+            let i = falsified_at_with ~var_named store l in
+            Lit_tbl.add fat l i;
+            i
+      in
+      let at_of_row = row_memo (lits_array row) falsified_at in
+      let v =
+        {
+          c_row = row;
+          c_conflict_level = conflict_level;
+          c_steps = steps;
+          c_level_of =
+            (fun l ->
+              let at = at_of_row l in
+              if at = Store.no_support then max_int else Store.level_of_index store at);
+        }
+      in
+      if diag_on && !shortened then (
+        incr sh_rows;
+        sh_terms := !sh_terms + List.length (Learned.terms row);
+        let d = Learned.degree row in
+        if
+          List.exists
+            (fun (tm : Learned.term) -> tm.Learned.coeff < d)
+            (Learned.terms row)
+        then incr sh_richer);
+      Debug.check "D-0337: the integer scan's criterion agrees with the list criterion"
+        (fun () ->
+          minimised || assertive_slack.stop v
+          || !ladder_stop_setting
+             && ladder_asserts_reference store ~q:q_cl ~lvl:(conflict_level - 1)
+                  ~level_of:v.c_level_of row);
+      Learned_row
+        {
+          row;
+          derivation;
+          steps;
+          pivots = List.rev pivots;
+          reduction_name = reduction.Reduce.name;
+          criterion_name = assertive_slack.crit_name;
+          antecedents;
+          antecedent_rows;
+          ladder_rungs = 0;
+          bits_bridges = 0;
+          levels = row_levels v;
+          asserting_level = asserting_level v;
+          conflict_level;
+        }
+    in
+    (* D-0380, BAGUETTE_PB_IMPLIES=minimise (off by default): THE ROW MINIMISED AS THE CLAUSE
+       IS. [groups] says, of a (variable index, polarity) group, whether the clause loop's
+       minimised 1UIP clause of this conflict has a literal on it ([in_c]) and whether the
+       1UIP cut before the minimisation's rules had one ([in_raw]); the walk is made before
+       this analysis under BAGUETTE_PB_CLAUSE=loop. At the stop, the analysis goes on: the
+       latest-falsified term above level 0 on a group the clause lacks, that the cut had
+       (the minimisation removed it: it is implied by the clause's literals through the
+       trail's reasons) or that a step of this phase brought or that sits at the conflict
+       level (the row stopped before the 1UIP cut), is resolved away by the step of the
+       loop with its trail entry's reason taken AS A CLAUSE (the facts the clause walk
+       and its minimisation read, [entry_clause]), until no such term is left. A term on a
+       variable neither the clause nor the cut name (the row's own) is kept. D-0380
+       section 2: of the rows that do not imply the clause, 0.86 imply the cut before the
+       minimisation; this phase removes from them what the minimisation removed from the
+       cut, so that they imply the clause. Each step is the loop's (a move along the
+       ladder, a combination with a clause), so the derivation is the loop's and every
+       line is the same `pol`. Given up, and the row at the stop learned as without this
+       phase, when a step meets a decision or a level-0 entry, gives up, passes the term
+       cap, or after [min_budget] steps. The criterion's check at the finish is skipped
+       for a minimised row: it may assert lower than at the stop, and the search reads its
+       jump ([Search.pb_row_jump]). *)
+    let min_budget = 200 in
+    let minimise_then_finish (in_c, in_raw) w steps pivots steps_rev =
+      let r0 = wirow w in
+      let stop_groups = Hashtbl.create 16 in
+      Array.iter
+        (fun (sg : I.seg) -> Hashtbl.replace stop_groups (sg.I.x, sg.I.pos) ())
+        r0.I.segs;
+      let eliminable g lvl =
+        (not (in_c g))
+        && (lvl = conflict_level || in_raw g || not (Hashtbl.mem stop_groups g))
+      in
+      let candidate w =
+        List.fold_left
+          (fun best (tm : Learned.term) ->
+            let l = tm.Learned.lit in
+            match l.Lit.v with
+            | Lit.Ge (name, _) -> (
+                let p = falsified_at_with ~var_named store l in
+                if p = Store.no_support then best
+                else
+                  let lvl = Store.level_of_index store p in
+                  let g = (var_of name, l.Lit.positive) in
+                  if lvl < 1 || not (eliminable g lvl) then best
+                  else
+                    match best with
+                    | Some b when b.i_at >= p -> best
+                    | _ -> Some { i_at = p; i_name = name; i_x = fst g; i_pos = snd g })
+            | Lit.Eq _ | Lit.Bit _ -> best)
+          None
+          (Learned.terms (I.expand (wirow w)))
+      in
+      let rec mloop w steps pivots steps_rev n =
+        match candidate w with
+        | None -> Some (w, steps, pivots, steps_rev, n)
+        | Some cd -> (
+            if
+              n >= min_budget || stop ()
+              || Reason.is_empty (Store.trail_entry store cd.i_at).Store.reason
+            then None
+            else
+              match step ~force_clause:true w cd with
+              | exception Give_up _ -> None
+              | exception Checked.Overflow _ -> None
+              | w', lit, summands, prem ->
+                  if !max_terms > 0 && wlen w' > !max_terms then None
+                  else
+                    let summands = if summands_wanted then summands else no_summands in
+                    mloop w' (steps + 1) (lit :: pivots)
+                      ((summands, prem) :: steps_rev)
+                      (n + 1))
+      in
+      let w0 = Wi r0 in
+      (* a row that says no more than a clause gives way to the 1UIP clause under
+         BAGUETTE_PB_CLAUSE=loop: nothing to minimise *)
+      let d0 = r0.I.degree in
+      if
+        not
+          (Array.exists (fun (sg : I.seg) -> sg.I.c < d0) r0.I.segs
+          || List.exists (fun (tm : Learned.term) -> tm.Learned.coeff < d0) r0.I.atoms)
+      then finish w0 steps pivots steps_rev
+      else
+        match mloop w0 steps pivots steps_rev 0 with
+        | Some (w, steps', pivots, steps_rev, n) ->
+            if n > 0 then (
+              incr min_rows;
+              min_steps := !min_steps + n)
+            else incr min_none;
+            nsteps := steps';
+            finish ~minimised:(n > 0) w steps' pivots steps_rev
+        | None ->
+            incr min_aborted;
+            finish w0 steps pivots steps_rev
+    in
     let rec loop w steps pivots steps_rev =
       let w, steps_rev =
         if !max_terms > 0 && !short_setting.s_on && wlen w > !max_terms then (
@@ -4946,86 +5180,11 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
            (incr ladder_stops;
             true)
       in
-      if stops then (
-        timed ph_finish @@ fun () ->
-        let row = I.expand (wirow w) in
-        let steps_in_order = List.rev steps_rev in
-        let derivation =
-          Explanation.deferred (fun () ->
-              List.fold_left
-                (fun e (summands, _) ->
-                  match summands () with
-                  | [] -> e
-                  | ss -> Explanation.combine (Explanation.term 1 e :: ss) 1)
-                expl0 steps_in_order)
-        in
-        let antecedents, antecedent_rows =
-          if not premises_wanted then ([], [])
-          else
-            let seen = Int_tbl.create 16 in
-            let acc = ref [] in
-            List.iter
-              (fun (cid, r) ->
-                if not (Int_tbl.mem seen cid) then (
-                  Int_tbl.replace seen cid ();
-                  acc := (cid, r) :: !acc))
-              (prem0 () @ List.concat_map (fun (_, pr) -> pr ()) steps_in_order);
-            List.split (List.rev !acc)
-        in
-        (* The levels, from the expansion and the frozen view, as [analyse_core] reads
-           them under the true slack. *)
-        let fat = Lit_tbl.create 64 in
-        let falsified_at l =
-          match Lit_tbl.find_opt fat l with
-          | Some i -> i
-          | None ->
-              let i = falsified_at_with ~var_named store l in
-              Lit_tbl.add fat l i;
-              i
-        in
-        let at_of_row = row_memo (lits_array row) falsified_at in
-        let v =
-          {
-            c_row = row;
-            c_conflict_level = conflict_level;
-            c_steps = steps;
-            c_level_of =
-              (fun l ->
-                let at = at_of_row l in
-                if at = Store.no_support then max_int else Store.level_of_index store at);
-          }
-        in
-        if diag_on && !shortened then (
-          incr sh_rows;
-          sh_terms := !sh_terms + List.length (Learned.terms row);
-          let d = Learned.degree row in
-          if
-            List.exists
-              (fun (tm : Learned.term) -> tm.Learned.coeff < d)
-              (Learned.terms row)
-          then incr sh_richer);
-        Debug.check "D-0337: the integer scan's criterion agrees with the list criterion"
-          (fun () ->
-            assertive_slack.stop v
-            || !ladder_stop_setting
-               && ladder_asserts_reference store ~q:q_cl ~lvl:(conflict_level - 1)
-                    ~level_of:v.c_level_of row);
-        Learned_row
-          {
-            row;
-            derivation;
-            steps;
-            pivots = List.rev pivots;
-            reduction_name = reduction.Reduce.name;
-            criterion_name = assertive_slack.crit_name;
-            antecedents;
-            antecedent_rows;
-            ladder_rungs = 0;
-            bits_bridges = 0;
-            levels = row_levels v;
-            asserting_level = asserting_level v;
-            conflict_level;
-          })
+      if stops then
+        match minimise with
+        | Some groups when steps >= 1 ->
+            minimise_then_finish groups w steps pivots steps_rev
+        | Some _ | None -> finish w steps pivots steps_rev
       else
         match best with
         | None -> raise (Give_up No_pivot)
@@ -5297,15 +5456,361 @@ let () =
 
 let vc_dumped = ref 0
 
+(* ------------------------------------------ why a row does not imply the clause (D-0380)
+
+   Under BAGUETTE_PB_VS_CLAUSE (D-0341's diagnostic, which changes no decision), each
+   learned row that does NOT imply the conflict's 1UIP clause (the clause strictly
+   stronger, or the two incomparable) is classed further, and the classes are printed at
+   exit as one `pb-vs-cause:` line on stderr ([vk_names]):
+   - the implication read three more ways: [raw_implies] over the 1UIP CUT before the
+     minimisation's rules (the row implies the clause the walk found, and what separates
+     it from the learned clause is the minimisation); [b_implies] over the bounds at the
+     clause's ASSERTING level b (the row does what the clause does under every trail that
+     keeps level b: the difference shows only once the search goes below b);
+     [holes_implies] over the level-0 DOMAINS, holes read ([vs_clause] reads the bounds);
+   - at the jump: the row's jump against b, and when they are equal whether the row
+     forces the clause's asserting literal at b (its loss when that literal is false
+     exceeds its slack there, lib/core/prop/pb.ml's group rule);
+   - the stop against the 1UIP cut, by the trail positions of the row's terms falsified at
+     the conflict level against the UIP's (the clause's literal at that level): only on
+     the UIP's (variable, polarity) group ([stop_at]); one on another group falsified
+     after the UIP ([stop_before]: the row stopped before the cut, it holds a literal the
+     walk resolved); none on the UIP's group, all before it ([stop_past]: the analysis
+     resolved past the UIP); on the UIP's group and others before it ([stop_mixed]); none
+     at the conflict level ([stop_none]); a clause without one literal at that level
+     ([stop_unknown]);
+   - the clause's literals in the row: a literal whose group the row lacks ([missing]),
+     of those one this analysis weakened away ([missing_weakened]: a reduction weakened
+     that very rung, [vk_weak]); a group the row has with a rung WEAKER than the clause's
+     literal ([weaker_threshold]); the row's terms on variables the clause lacks, on a
+     variable the cut had before the minimisation ([minimised_away]) or not ([extra]); a
+     term not falsified at the conflict ([nonfalsified]);
+   - ONE cause per row, in this order ([cause_*], shares that sum to the rows): the
+     minimisation ([raw_implies]); the holes ([holes_implies]); the stop (not [stop_at]);
+     a missing literal; a weaker threshold; extra terms (minimised away or not); other. *)
+
+let vk_names =
+  [|
+    "not_implying";
+    "raw_implies";
+    "b_implies";
+    "holes_implies";
+    "jump_lower";
+    "jump_same_forces";
+    "jump_same_not";
+    "jump_higher";
+    "jump_none";
+    "stop_at";
+    "stop_before";
+    "stop_past";
+    "stop_mixed";
+    "stop_none";
+    "stop_unknown";
+    "missing";
+    "missing_weakened";
+    "weaker_threshold";
+    "minimised_away";
+    "extra";
+    "nonfalsified";
+    "cause_min";
+    "cause_holes";
+    "cause_stop";
+    "cause_missing";
+    "cause_threshold";
+    "cause_extra";
+    "cause_other";
+    "implying";
+  |]
+
+let vk = Array.make (Array.length vk_names) 0
+
+let vk_index name =
+  let rec go i = if String.equal vk_names.(i) name then i else go (i + 1) in
+  go 0
+
+let () =
+  if vs_clause_setting >= 0 then
+    at_exit (fun () ->
+        Printf.eprintf "pb-vs-cause: %s\n%!"
+          (String.concat " "
+             (Array.to_list
+                (Array.mapi (fun i n -> Printf.sprintf "%s=%d" n vk.(i)) vk_names))))
+
+(* [vs_clause]'s first test ("the row implies the clause") with each variable's bounds read
+   by [bounds] (its store index) and a piece of its values [a, b] kept only when
+   [reach x a b] (some value of the piece is in its domain). [None] for a pair [vs_clause]
+   does not read. *)
+let row_implies_over store ~(bounds : int -> int * int)
+    ~(reach : int -> int -> int -> bool) (row : Learned.t) (clause : Lit.t list) :
+    bool option =
+  let readable (l : Lit.t) =
+    match l.Lit.v with
+    | Lit.Ge (n, _) -> Store.var_named store n <> None
+    | Lit.Eq (n, _) -> Lit.interval_parts n = None && Store.var_named store n <> None
+    | Lit.Bit _ -> false
+  in
+  let terms = Learned.terms row in
+  if
+    not
+      (List.for_all (fun (tm : Learned.term) -> readable tm.Learned.lit) terms
+      && List.for_all readable clause)
+  then None
+  else
+    let holds (l : Lit.t) v =
+      match l.Lit.v with
+      | Lit.Ge (_, k) -> v >= k = l.Lit.positive
+      | Lit.Eq (_, b) -> v = b = l.Lit.positive
+      | Lit.Bit _ -> false
+    in
+    let tbl = Hashtbl.create 16 in
+    let add n (l : Lit.t) c =
+      let rs, cs = match Hashtbl.find_opt tbl n with Some p -> p | None -> ([], []) in
+      Hashtbl.replace tbl n
+        (match c with Some c -> ((c, l) :: rs, cs) | None -> (rs, l :: cs))
+    in
+    List.iter
+      (fun (tm : Learned.term) ->
+        add (Lit.owner tm.Learned.lit.Lit.v) tm.Learned.lit (Some tm.Learned.coeff))
+      terms;
+    List.iter (fun (l : Lit.t) -> add (Lit.owner l.Lit.v) l None) clause;
+    let tautology = ref false in
+    let mx =
+      Hashtbl.fold
+        (fun n (rs, cs) acc ->
+          let x =
+            match Store.var_named store n with Some v -> Var.to_int v | None -> -1
+          in
+          let lo, hi = bounds x in
+          let pts = ref [ lo ] in
+          let pt v = if v > lo && v <= hi then pts := v :: !pts in
+          List.iter
+            (fun (l : Lit.t) ->
+              match l.Lit.v with
+              | Lit.Ge (_, k) -> pt k
+              | Lit.Eq (_, b) ->
+                  pt b;
+                  pt (b + 1)
+              | Lit.Bit _ -> ())
+            (List.map snd rs @ cs);
+          let rec pieces = function
+            | [] -> []
+            | [ p ] -> if reach x p hi then [ p ] else []
+            | p :: (q :: _ as rest) ->
+                if reach x p (q - 1) then p :: pieces rest else pieces rest
+          in
+          let ok =
+            List.filter
+              (fun v -> List.for_all (fun l -> not (holds l v)) cs)
+              (pieces (List.sort_uniq Int.compare !pts))
+          in
+          if ok = [] then (
+            tautology := true;
+            acc)
+          else
+            acc
+            + List.fold_left
+                (fun m v ->
+                  Int.max m
+                    (List.fold_left (fun a (c, l) -> if holds l v then a + c else a) 0 rs))
+                0 ok)
+        tbl 0
+    in
+    Some (!tautology || mx < Learned.degree row)
+
+(* One row that does not imply its 1UIP clause, classed ([vk_names]). [clause] and [raw]
+   are the minimised clause and the cut before the minimisation's rules, each literal with
+   its level; [clause_jump] the clause's asserting level; [row_jump] the row's. *)
+let record_vs_cause store ~(t : t) ~(clause : (Lit.t * int) list)
+    ~(raw : (Lit.t * int) list) ~clause_jump ~(row_jump : int option) =
+  let inc name =
+    let i = vk_index name in
+    vk.(i) <- vk.(i) + 1
+  in
+  inc "not_implying";
+  let row = t.row in
+  let terms = Learned.terms row in
+  let lits = List.map fst clause in
+  let q0 = Store.trail_mark_at store 0 in
+  let qb = Store.trail_mark_at store clause_jump in
+  let x_of n = match Store.var_named store n with Some v -> Var.to_int v | None -> -1 in
+  let b0 x = bounds_at store x q0 in
+  let any _ _ _ = true in
+  let yes = function Some true -> true | Some false | None -> false in
+  let raw_imp =
+    yes (row_implies_over store ~bounds:b0 ~reach:any row (List.map fst raw))
+  in
+  if raw_imp then inc "raw_implies";
+  if
+    yes
+      (row_implies_over store ~bounds:(fun x -> bounds_at store x qb) ~reach:any row lits)
+  then inc "b_implies";
+  let len = Store.trail_length store in
+  let in0 x v =
+    let var = Var.of_int x in
+    Domain.mem (Store.get store var) v
+    || Store.remover store ~before:len ~var v <> None
+       && Store.remover store ~before:q0 ~var v = None
+  in
+  let reach x a b =
+    let rec go v n = v <= b && (n = 0 || in0 x v || go (v + 1) (n - 1)) in
+    go a 64
+  in
+  let holes_imp = yes (row_implies_over store ~bounds:b0 ~reach row lits) in
+  if holes_imp then inc "holes_implies";
+  let d = t.conflict_level in
+  let uip = List.filter (fun (_, lv) -> lv = d) clause in
+  let group (l : Lit.t) = (Lit.owner l.Lit.v, l.Lit.positive) in
+  (* falsified at the end of level b *)
+  let false_b (l : Lit.t) =
+    match l.Lit.v with
+    | Lit.Ge (m, k) ->
+        let x = x_of m in
+        x >= 0
+        &&
+        let lb, hb = bounds_at store x qb in
+        if l.Lit.positive then k > hb else k <= lb
+    | Lit.Eq _ | Lit.Bit _ -> false
+  in
+  (match row_jump with
+  | None -> inc "jump_none"
+  | Some j when j < clause_jump -> inc "jump_lower"
+  | Some j when j > clause_jump -> inc "jump_higher"
+  | Some _ ->
+      let forces =
+        match uip with
+        | [ (u, _) ] -> (
+            match u.Lit.v with
+            | Lit.Ge (_, k) ->
+                let slack =
+                  List.fold_left
+                    (fun a (tm : Learned.term) ->
+                      if false_b tm.Learned.lit then a else a + tm.Learned.coeff)
+                    0 terms
+                  - Learned.degree row
+                in
+                let gu = group u in
+                let loss =
+                  List.fold_left
+                    (fun a (tm : Learned.term) ->
+                      let l = tm.Learned.lit in
+                      match l.Lit.v with
+                      | Lit.Ge (_, k') when group l = gu && not (false_b l) ->
+                          if
+                            (u.Lit.positive && k' >= k)
+                            || ((not u.Lit.positive) && k' <= k)
+                          then a + tm.Learned.coeff
+                          else a
+                      | Lit.Ge _ | Lit.Eq _ | Lit.Bit _ -> a)
+                    0 terms
+                in
+                slack >= 0 && loss > slack
+            | Lit.Eq _ | Lit.Bit _ -> false)
+        | _ -> false
+      in
+      inc (if forces then "jump_same_forces" else "jump_same_not"));
+  let stop =
+    match uip with
+    | [ (u, _) ] ->
+        let pu = falsified_at store u in
+        let gu = group u in
+        let at_d =
+          List.filter_map
+            (fun (tm : Learned.term) ->
+              let l = tm.Learned.lit in
+              let p = falsified_at store l in
+              if p <> Store.no_support && Store.level_of_index store p = d then
+                Some (group l, p)
+              else None)
+            terms
+        in
+        if at_d = [] then "stop_none"
+        else
+          let on_u = List.exists (fun (g, _) -> g = gu) at_d in
+          if List.exists (fun (g, p) -> g <> gu && p > pu) at_d then "stop_before"
+          else if not on_u then "stop_past"
+          else if List.exists (fun (g, _) -> g <> gu) at_d then "stop_mixed"
+          else "stop_at"
+    | _ -> "stop_unknown"
+  in
+  inc stop;
+  let groups = Hashtbl.create 16 and vars = Hashtbl.create 16 in
+  List.iter
+    (fun (tm : Learned.term) ->
+      let l = tm.Learned.lit in
+      Hashtbl.replace vars (Lit.owner l.Lit.v) ();
+      match l.Lit.v with
+      | Lit.Ge (_, k) ->
+          let g = group l in
+          Hashtbl.replace groups g
+            (k :: Option.value (Hashtbl.find_opt groups g) ~default:[])
+      | Lit.Eq _ | Lit.Bit _ -> ())
+    terms;
+  let missing = ref false and missing_w = ref false and weaker = ref false in
+  List.iter
+    (fun (l : Lit.t) ->
+      match l.Lit.v with
+      | Lit.Ge (m, k) -> (
+          match Hashtbl.find_opt groups (group l) with
+          | None ->
+              missing := true;
+              let x = x_of m in
+              if
+                List.exists
+                  (fun (a, b) -> a < k && k <= b)
+                  (Option.value
+                     (Hashtbl.find_opt vk_weak (x, l.Lit.positive))
+                     ~default:[])
+              then missing_w := true
+          | Some ks ->
+              if List.exists (fun k' -> if l.Lit.positive then k' < k else k' > k) ks then
+                weaker := true)
+      | Lit.Eq _ | Lit.Bit _ ->
+          if not (Hashtbl.mem vars (Lit.owner l.Lit.v)) then missing := true)
+    lits;
+  if !missing then inc "missing";
+  if !missing_w then inc "missing_weakened";
+  if !weaker then inc "weaker_threshold";
+  let cvars = Hashtbl.create 16 and rvars = Hashtbl.create 16 in
+  List.iter (fun (l : Lit.t) -> Hashtbl.replace cvars (Lit.owner l.Lit.v) ()) lits;
+  List.iter (fun ((l : Lit.t), _) -> Hashtbl.replace rvars (Lit.owner l.Lit.v) ()) raw;
+  let min_away = ref false and extra = ref false and nonfals = ref false in
+  List.iter
+    (fun (tm : Learned.term) ->
+      let l = tm.Learned.lit in
+      let o = Lit.owner l.Lit.v in
+      if falsified_at store l = Store.no_support then nonfals := true;
+      if not (Hashtbl.mem cvars o) then
+        if Hashtbl.mem rvars o then min_away := true else extra := true)
+    terms;
+  if !min_away then inc "minimised_away";
+  if !extra then inc "extra";
+  if !nonfals then inc "nonfalsified";
+  inc
+    (if raw_imp then "cause_min"
+     else if holes_imp then "cause_holes"
+     else if not (String.equal stop "stop_at") then "cause_stop"
+     else if !missing then "cause_missing"
+     else if !weaker then "cause_threshold"
+     else if !min_away || !extra then "cause_extra"
+     else "cause_other")
+
 (* One conflict's pair, recorded (and printed while BAGUETTE_PB_VS_CLAUSE=dump:N has not
    printed N pairs that are not equivalent). [clause] is the 1UIP clause with each
    literal's level; [clause_jump] its asserting level; [row_jump] the row's
    ([None]: no level below the conflict's). *)
-let record_vs_clause store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
+let record_vs_clause ?raw store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
     ~(row_jump : int option) =
   let inc i = vc.(i) <- vc.(i) + 1 in
   inc 0;
   let k = vs_clause store ~row:t.row ~clause:(List.map fst clause) in
+  (* D-0380: [raw] (the cut before the minimisation's rules) asks for the causes *)
+  (match (k, raw) with
+  | (Vs_clause_stronger | Vs_incomparable), Some raw ->
+      record_vs_cause store ~t ~clause ~raw ~clause_jump ~row_jump
+  | (Vs_equal | Vs_row_stronger), Some _ ->
+      vk.(vk_index "implying") <- vk.(vk_index "implying") + 1
+  | (Vs_clause_stronger | Vs_incomparable | Vs_equal | Vs_row_stronger | Vs_unread), _ ->
+      ());
   inc
     (match k with
     | Vs_equal -> 1
@@ -5365,9 +5870,11 @@ let record_vs_clause store ~(t : t) ~(clause : (Lit.t * int) list) ~clause_jump
     Printf.eprintf "\n%!")
 
 (* [analyse_core] with the diagnosis's counts around it. *)
-let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_only store c
-    ~row_of ~name_of ~ladder_id ~break_ladder ~reduction ~criterion : result =
+let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_only
+    ?minimise store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction ~criterion :
+    result =
   let t0 = if diag_on then Sys.time () else 0. in
+  if vk_weak_on then Hashtbl.reset vk_weak;
   let run () =
     (* D-0337: the integer loop, under BAGUETTE_PB_ONLY unless BAGUETTE_PB_TERMS=lits, for
        the criterion and the reductions it is written for, above level 0. *)
@@ -5376,8 +5883,8 @@ let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_on
       && (reduction == Reduce.round_to_one || reduction == Reduce.division)
       && Store.level store >= 1
     then
-      analyse_int ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause store c
-        ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
+      analyse_int ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?minimise
+        store c ~row_of ~name_of ~ladder_id ~break_ladder ~reduction
     else
       analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
         ~name_of ~ladder_id ~break_ladder ~reduction ~criterion

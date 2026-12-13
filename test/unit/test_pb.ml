@@ -2257,6 +2257,113 @@ let test_d0379_solve () =
           ("gcc_dupcover_low_up_src_sat", "level", false);
         ]
 
+(* ---------------------------------------------------------------------------
+   D-0380: THE LEARNED PB ROW AT LEAST THE 1UIP CLAUSE (BAGUETTE_PB_IMPLIES). Two halves.
+
+   (a) [Pb_analysis.row_implies_over], the implication test the diagnostic reads three
+   ways, on a hand-built store, x in 0..9 and y in 0..1. The row 2*[x>=5] + 1*[y>=1] >= 2
+   implies the clause [x>=5] (y alone brings 1); the row 1*[x>=5] + 1*[y>=1] >= 1 does not
+   (y alone satisfies it); 1*[x>=5] + 1*[x>=3] >= 2 implies [x>=5] (x >= 5 is needed for
+   both rungs). Over the bounds narrowed to x in 5..9 every row implies the clause (it is
+   true there, a tautology). With the piece [3, 4] of x reachable by no value (the holes
+   reading), the row 1*[x>=3] >= 1 implies [x>=5] although it does not over the bounds.
+
+   (b) The real solve: models of test/models/ through bin/main.exe under each setting, the
+   proof judged by veripb: it must VERIFY, and the counters must show the path ran (rows
+   replaced by the clause, pairs learned, rows minimised). Four UNSAT models whose rows
+   take the path at the default caps. *)
+let test_d0380_implies () =
+  print_endline "\n-- D-0380 (a): the implication test of a row against a clause";
+  let s = store_of [ ("x", (0, 9)); ("y", (0, 1)) ] in
+  let row terms degree = Learned.make terms degree in
+  let x5 = Lit.ge "x" 5 and x3 = Lit.ge "x" 3 and y1 = Lit.ge "y" 1 in
+  let wide = function 0 -> (0, 9) | _ -> (0, 1) in
+  let narrow = function 0 -> (5, 9) | _ -> (0, 1) in
+  let any _ _ _ = true in
+  let imp ?(bounds = wide) ?(reach = any) r c =
+    Pa.row_implies_over s ~bounds ~reach r c = Some true
+  in
+  check "a: 2[x>=5] + [y>=1] >= 2 implies the clause [x>=5]"
+    (imp (row [ (2, x5); (1, y1) ] 2) [ x5 ]);
+  check "a: [x>=5] + [y>=1] >= 1 does not imply [x>=5]"
+    (not (imp (row [ (1, x5); (1, y1) ] 1) [ x5 ]));
+  check "a: [x>=5] + [x>=3] >= 2 implies [x>=5]" (imp (row [ (1, x5); (1, x3) ] 2) [ x5 ]);
+  check "a: over x in 5..9 the clause [x>=5] is true, so every row implies it"
+    (imp ~bounds:narrow (row [ (1, x5); (1, y1) ] 1) [ x5 ]);
+  check "a: [x>=3] >= 1 does not imply [x>=5] over the bounds"
+    (not (imp (row [ (1, x3) ] 1) [ x5 ]));
+  check "a: [x>=3] >= 1 implies [x>=5] when no value of 3..4 is in x's domain"
+    (imp ~reach:(fun x a b -> not (x = 0 && a >= 3 && b <= 4)) (row [ (1, x3) ] 1) [ x5 ])
+
+let test_d0380_solve () =
+  print_endline "\n-- D-0380 (b): the rows against the 1UIP clause on real solves";
+  match (d0379_binary (), Baguette_proof.Checker.find ()) with
+  | None, _ -> check "b: bin/main.exe is found above the test's directory" false
+  | _, None -> check "b: veripb 3.0.2 is on PATH -- a missing checker is a failure" false
+  | Some exe, Some veri ->
+      List.iter
+        (fun (model, setting, line, key) ->
+          match d0379_model model with
+          | None -> check ("b: test/models/" ^ model ^ ".fzn is found") false
+          | Some fzn -> (
+              let dir = Filename.temp_file "baguette_d0380" "" in
+              Sys.remove dir;
+              Sys.mkdir dir 0o700;
+              let p = Filename.concat dir "m" in
+              let out = p ^ ".out" and err = p ^ ".err" and log = p ^ ".log" in
+              let rc =
+                Sys.command
+                  (Printf.sprintf
+                     "BAGUETTE_PB_IMPLIES=%s BAGUETTE_DIAG=1 %s --proof %s %s > %s 2> %s"
+                     setting (Filename.quote exe) (Filename.quote p) (Filename.quote fzn)
+                     (Filename.quote out) (Filename.quote err))
+              in
+              let vrc =
+                Sys.command
+                  (Printf.sprintf "%s %s %s > %s 2>&1" (Filename.quote veri)
+                     (Filename.quote (p ^ ".opb"))
+                     (Filename.quote (p ^ ".pbp"))
+                     (Filename.quote log))
+              in
+              let o = read_file out and e = read_file err and v = read_file log in
+              let tag = Printf.sprintf "b: %s under %s" model setting in
+              check
+                (tag ^ ": the solve answers UNSAT")
+                (rc = 0 && contains ~needle:"=====UNSATISFIABLE=====" o);
+              let kv l k =
+                List.find_map
+                  (fun f ->
+                    match String.split_on_char '=' f with
+                    | [ k'; v ] when k' = k -> int_of_string_opt v
+                    | _ -> None)
+                  (String.split_on_char ' ' l)
+              in
+              let n = String.length line in
+              let found =
+                List.find_opt
+                  (fun l -> String.length l > n && String.sub l 0 n = line)
+                  (String.split_on_char '\n' e)
+              in
+              check
+                (Printf.sprintf "%s: the path ran (%s%s > 0)" tag line key)
+                (match found with
+                | Some l -> Option.value (kv l key) ~default:0 > 0
+                | None -> false);
+              if vrc <> 0 then Printf.printf "     checker said: %s\n" (String.trim v);
+              check
+                (tag ^ ": veripb VERIFIES the proof")
+                (vrc = 0 && contains ~needle:"s VERIFIED UNSATISFIABLE" v);
+              List.iter
+                (fun f -> try Sys.remove f with _ -> ())
+                [ out; err; log; p ^ ".opb"; p ^ ".pbp" ];
+              try Sys.rmdir dir with _ -> ()))
+        [
+          ("gcc_dupcover_closed_src_unsat", "clause", "pb-implies: ", "clause");
+          ("pb_parity_hamming8_unsat", "both", "pb-implies: ", "both");
+          ("nvalue_unsat", "minimise", "diag: pb-minimise ", "rows");
+          ("table_unsat", "minclause", "diag: pb-minimise ", "rows");
+        ]
+
 let () =
   test_since_wake ();
   test_wake_index_random ();
@@ -2285,6 +2392,8 @@ let () =
   test_pass_layout ();
   test_d0379_helpers ();
   test_d0379_solve ();
+  test_d0380_implies ();
+  test_d0380_solve ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
