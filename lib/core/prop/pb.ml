@@ -2158,6 +2158,10 @@ type wstate = {
           Read and written by the diagnosis only. *)
   mutable pcur : int;
       (** PARTIAL COUNTING: where the next cell to count is looked for, round the cells *)
+  mutable epos : int array;
+      (** THE KEY COPY (D-0383): the engine's positions of this row's slot entries
+          ([Propagator.key_copy]), [[||]] before the engine binds the row *)
+  mutable ekc : Propagator.key_copy;  (** the engine's key copies, [kc_none] before *)
 }
 
 let watch_wanted =
@@ -2365,6 +2369,9 @@ let rec hdown k g len i =
       key.(i) <- k;
       grp.(i) <- g)
 
+(* No engine's copies: a row the engine has not bound ([set_kp]). *)
+let kc_none = { Propagator.kc_v = [||] }
+
 let watch_of row =
   {
     wrow = row;
@@ -2403,7 +2410,37 @@ let watch_of row =
     cob_wit = Store.dummy_entry;
     wdg = -1;
     pcur = 0;
+    epos = [||];
+    ekc = kc_none;
   }
+
+(* THE KEY COPY (D-0383, [Propagator.key_copy]): every write of a key goes through [set_kp] or
+   [set_kn], which writes the copy the engine keeps beside the cell's slot entry on that side
+   ([epos.(2 j + 1)] the upper entry, [epos.(2 j)] the lower one, [-1] for none) when the
+   engine has bound the row ([epos] not empty) and the entry exists. So the engine answers an
+   ask from the copy without reading the row's key array, and the copy is the key at every ask.
+   Two writes do not come here: the engine's own copy after [unit_decline] (it knows the
+   position) and the undo of a UNIT record, which has the slot and not the row and writes
+   through the slot's binding ([cbpos], [cbkc], [gl_undo]). A write of the same value is
+   still a write; [count_resync_all] skips the unchanged keys, so that a run's recount
+   writes through only the keys it moved. *)
+let[@inline] key_through s j up v =
+  let ep = s.epos in
+  if Array.length ep > 0 then
+    let p = Array.unsafe_get ep ((2 * j) + up) in
+    if p >= 0 then
+      Array.unsafe_set
+        (Array.unsafe_get s.ekc.Propagator.kc_v
+           ((3 * Array.unsafe_get s.wix.wvar j) + 1 + up))
+        p v
+
+let[@inline] set_kp s j v =
+  Array.unsafe_set s.kp j v;
+  key_through s j 1 v
+
+let[@inline] set_kn s j v =
+  Array.unsafe_set s.kn j v;
+  key_through s j 0 v
 
 (* THE COUNTING TABLE (D-0363): every counting row's numbers an ask reads, by slot, [cw] ints a
    slot: the slack, [cmx], the epoch, ELIG (the undo generation [cgen] while the row counts
@@ -2422,6 +2459,12 @@ let ctab : int array ref = ref [||]
    writes back, reached without the row (and without a pointer in the record, whose store
    would be a write barrier per record). *)
 let ckeys : int array array ref = ref [||]
+
+(* By slot, the engine's binding of the row (THE KEY COPY, D-0383): its entry positions
+   ([epos]) and the engine's copies ([ekc]), for the undo of a unit record, which writes the
+   key back without the row. [[||]] and [kc_none] while unbound. *)
+let cbpos : int array array ref = ref [||]
+let cbkc : Propagator.key_copy array ref = ref [||]
 let cnext = ref 0
 let cfree : int list ref = ref []
 let cepoch = ref 0
@@ -2471,11 +2514,19 @@ let slot_alloc s =
           ctab := a;
           let ks = Array.make (2 * (Array.length a / cw)) [||] in
           Array.blit !ckeys 0 ks 0 (Array.length !ckeys);
-          ckeys := ks);
+          ckeys := ks;
+          let bp = Array.make (Array.length a / cw) [||] in
+          Array.blit !cbpos 0 bp 0 (Array.length !cbpos);
+          cbpos := bp;
+          let bk = Array.make (Array.length a / cw) kc_none in
+          Array.blit !cbkc 0 bk 0 (Array.length !cbkc);
+          cbkc := bk);
         k
   in
   !ckeys.(2 * k) <- s.kp;
   !ckeys.((2 * k) + 1) <- s.kn;
+  !cbpos.(k) <- s.epos;
+  !cbkc.(k) <- s.ekc;
   let b = k * cw in
   Array.fill !ctab b cw 0;
   Array.unsafe_set !ctab (b + 3) (-1);
@@ -2492,7 +2543,12 @@ let slot_free s =
     Array.unsafe_set !ctab ((s.cslot * cw) + 2) (-1);
     !ckeys.(2 * s.cslot) <- [||];
     !ckeys.((2 * s.cslot) + 1) <- [||];
-    cfree := s.cslot :: !cfree)
+    !cbpos.(s.cslot) <- [||];
+    !cbkc.(s.cslot) <- kc_none;
+    cfree := s.cslot :: !cfree);
+  (* the engine removed the row: nothing of it is written through any more (D-0383) *)
+  s.epos <- [||];
+  s.ekc <- kc_none
 
 (* In a run [a, b) sorted by threshold ascending, the shortest weak end of amount at least
    [need] (which the run's non-false part [a, q) or [q, b) reaches): positive, the end [e]
@@ -2855,12 +2911,12 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
           if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
             drop s.ap.(j);
             s.ap.(j) <- 0;
-            s.kp.(j) <- min_int;
+            set_kp s j min_int;
             touch s j);
           if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
             drop s.an.(j);
             s.an.(j) <- 0;
-            s.kn.(j) <- max_int;
+            set_kn s j max_int;
             touch s j);
           if s.kp.(j) = min_int && s.kn.(j) = max_int then wv_remove s j
         done
@@ -2872,12 +2928,12 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
             if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
               drop s.ap.(j);
               s.ap.(j) <- 0;
-              s.kp.(j) <- min_int;
+              set_kp s j min_int;
               touch s j);
             if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
               drop s.an.(j);
               s.an.(j) <- 0;
-              s.kn.(j) <- max_int;
+              set_kn s j max_int;
               touch s j);
             if s.kp.(j) = min_int && s.kn.(j) = max_int then wv_remove s j)
         done;
@@ -2911,12 +2967,12 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
           if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
             drop s.ap.(j);
             s.ap.(j) <- 0;
-            s.kp.(j) <- min_int;
+            set_kp s j min_int;
             touch s j);
           if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
             drop s.an.(j);
             s.an.(j) <- 0;
-            s.kn.(j) <- max_int;
+            set_kn s j max_int;
             touch s j);
           if s.kp.(j) <> min_int || s.kn.(j) <> max_int then (
             wbuf_add !nk j;
@@ -2929,12 +2985,12 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
           if s.kp.(j) <> min_int && d.Domain.hi < s.kp.(j) then (
             drop s.ap.(j);
             s.ap.(j) <- 0;
-            s.kp.(j) <- min_int;
+            set_kp s j min_int;
             touch s j);
           if s.kn.(j) <> max_int && d.Domain.lo >= s.kn.(j) then (
             drop s.an.(j);
             s.an.(j) <- 0;
-            s.kn.(j) <- max_int;
+            set_kn s j max_int;
             touch s j)
         done;
         if named_all then
@@ -2962,16 +3018,16 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
   else if s.wdelta then (
     for i = 0 to s.wvn - 1 do
       let j = Array.unsafe_get s.wvars i in
-      s.kp.(j) <- min_int;
-      s.kn.(j) <- max_int;
+      set_kp s j min_int;
+      set_kn s j max_int;
       touch s j
     done;
     wv_clear s)
   else
     for i = 0 to Array.length old - 1 do
       let j = Array.unsafe_get old i in
-      s.kp.(j) <- min_int;
-      s.kn.(j) <- max_int;
+      set_kp s j min_int;
+      set_kn s j max_int;
       touch s j
     done;
   let na = ref !nk in
@@ -2996,11 +3052,11 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
            let need = degree - (!sum - !mx) in
            if need <= a && need <= !mx then (
              let e = pos_end t w p0 q need in
-             s.kp.(jj) <- kv.(wt.(e - 1));
+             set_kp s jj kv.(wt.(e - 1));
              s.ap.(jj) <- c.(e) - c.(p0);
              take s.ap.(jj))
            else (
-             s.kp.(jj) <- kv.(wt.(q - 1));
+             set_kp s jj kv.(wt.(q - 1));
              s.ap.(jj) <- a;
              take a));
       (if (not (enough ())) && p2 > p1 && s.kn.(jj) = max_int then
@@ -3010,11 +3066,11 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
            let need = degree - (!sum - !mx) in
            if need <= a && need <= !mx then (
              let e = neg_start t w q p2 need in
-             s.kn.(jj) <- kv.(wt.(e));
+             set_kn s jj kv.(wt.(e));
              s.an.(jj) <- c.(p2) - c.(e);
              take s.an.(jj))
            else (
-             s.kn.(jj) <- kv.(wt.(q));
+             set_kn s jj kv.(wt.(q));
              s.an.(jj) <- a;
              take a));
       if (not had) && (s.kp.(jj) <> min_int || s.kn.(jj) <> max_int) then
@@ -3086,13 +3142,13 @@ let choose_b s store =
      s.ap.(jj) <- 0;
      s.an.(jj) <- 0;
      let q = first_above t w p0 p1 d.Domain.hi in
-     s.kp.(jj) <- (if q > p0 then kv.(wt.(q - 1)) else min_int);
+     set_kp s jj (if q > p0 then kv.(wt.(q - 1)) else min_int);
      s.cp.(jj) <- s.kp.(jj);
      amt.(2 * jj) <- c.(q) - c.(p0);
      take amt.(2 * jj);
      if q < p1 then push (Store.hi_below store x kv.(wt.(q))) (2 * jj);
      let r = first_above t w p1 p2 d.Domain.lo in
-     s.kn.(jj) <- (if r < p2 then kv.(wt.(r)) else max_int);
+     set_kn s jj (if r < p2 then kv.(wt.(r)) else max_int);
      s.cn.(jj) <- s.kn.(jj);
      amt.((2 * jj) + 1) <- c.(p2) - c.(r);
      take amt.((2 * jj) + 1);
@@ -3124,7 +3180,7 @@ let choose_b s store =
          | Some h0 when h0 > kv.(wt.(e)) -> first_above t w e p1 h0
          | _ -> first_above t w e p1 kv.(wt.(e))
        in
-       s.kp.(jj) <- kv.(wt.(e' - 1));
+       set_kp s jj kv.(wt.(e' - 1));
        grow g (c.(e') - c.(e));
        if e' < p1 then push (Store.hi_below store x kv.(wt.(e'))) g)
      else
@@ -3136,7 +3192,7 @@ let choose_b s store =
          | Some l0 when l0 < kv.(wt.(e - 1)) - 1 -> first_above t w p1 e l0
          | _ -> first_above t w p1 e (kv.(wt.(e - 1)) - 1)
        in
-       s.kn.(jj) <- kv.(wt.(e'));
+       set_kn s jj kv.(wt.(e'));
        grow g (c.(e) - c.(e'));
        if e' > p1 then push (Store.lo_at_least store x kv.(wt.(e' - 1))) g
    done;
@@ -3168,8 +3224,8 @@ let choose_whole s =
     let p0 = w.wfirst.(2 * j)
     and p1 = w.wfirst.((2 * j) + 1)
     and p2 = w.wfirst.((2 * j) + 2) in
-    s.kp.(j) <- (if p1 > p0 then t.kv.(w.wterm.(p1 - 1)) else min_int);
-    s.kn.(j) <- (if p2 > p1 then t.kv.(w.wterm.(p1)) else max_int);
+    set_kp s j (if p1 > p0 then t.kv.(w.wterm.(p1 - 1)) else min_int);
+    set_kn s j (if p2 > p1 then t.kv.(w.wterm.(p1)) else max_int);
     if s.wdelta then wv_add s j else wbuf_add j j
   done;
   s.wcase <- 3;
@@ -3547,8 +3603,10 @@ let gl_push s store tag cs m k key =
 (* A UNIT record (THE UNIT ASK, D-0363): side [cs] ([2 j] or [2 j + 1]) of a unit cell of the
    row at [slot] had count [m] (its coefficient) and key [key]; written [-2 - cs] in the
    cell's field and the slot in the cut's, the row nowhere: its undo reads the table and the
-   slot's key array ([ckeys]) only, and the record is ints alone. *)
-let gl_push_unit store tag slot cs m key =
+   slot's key array ([ckeys]) only, and the record is ints alone. The cell's variable [x] is
+   in the cut's field above the slot (bits 32 and up), for the undo's write of the key copy
+   (D-0383: the entry's slot in the engine is [3 x + 2] or [3 x + 1]). *)
+let gl_push_unit store tag slot x cs m key =
   gl_mark store tag;
   let n = !gl_n in
   gl_room n;
@@ -3557,7 +3615,7 @@ let gl_push_unit store tag slot cs m key =
   Array.unsafe_set g (r + 1) (Array.unsafe_get !ctab ((slot * cw) + 2));
   Array.unsafe_set g (r + 2) (-2 - cs);
   Array.unsafe_set g (r + 3) m;
-  Array.unsafe_set g (r + 4) slot;
+  Array.unsafe_set g (r + 4) (slot lor (x lsl 32));
   Array.unsafe_set g (r + 5) key;
   gl_n := n + 1;
   if n >= !gl_hw then gl_hw := n + 1
@@ -3596,9 +3654,9 @@ let mark_stale s =
           Array.unsafe_set cc (b + 2) (if nn > 0 then p2 - 1 else p2);
           Array.unsafe_set cc (b + 3) nn);
         if Array.unsafe_get cc (b + 5) > Array.unsafe_get cc (b + 4) then
-          Array.unsafe_set kp j max_int;
+          set_kp s j max_int;
         if Array.unsafe_get cc (b + 6) > Array.unsafe_get cc (b + 5) then
-          Array.unsafe_set kn j min_int)
+          set_kn s j min_int)
     done
 
 (* The key a cut gives on side [cs land 1] of cell [cs lsr 1]: the threshold of the last
@@ -3630,8 +3688,8 @@ let gl_undo l =
     (if cs <= -2 then (
        (* a UNIT record (THE UNIT ASK): the table and the key array, not the row; applied
           while the slot's epoch is the record's, which no other row's epoch can be *)
-       let slot = Array.unsafe_get g (r + 4)
-       and tab = !ctab in
+       let sx = Array.unsafe_get g (r + 4) in
+       let slot = sx land 0xFFFF_FFFF and tab = !ctab in
        let b = slot * cw in
        if Array.unsafe_get tab (b + 2) = Array.unsafe_get g (r + 1) then (
          let cs = -2 - cs in
@@ -3646,6 +3704,16 @@ let gl_undo l =
          Array.unsafe_set tab b
            (Array.unsafe_get tab b + m - ucount m (Array.unsafe_get keys j));
          Array.unsafe_set keys j key;
+         (* the key copy (D-0383), through the slot's binding: no row here *)
+         (let ep = Array.unsafe_get !cbpos slot in
+          if Array.length ep > 0 then
+            let up = 1 - (cs land 1) in
+            let p = Array.unsafe_get ep ((2 * j) + up) in
+            if p >= 0 then
+              Array.unsafe_set
+                (Array.unsafe_get (Array.unsafe_get !cbkc slot).Propagator.kc_v
+                   ((3 * (sx lsr 32)) + 1 + up))
+                p key);
          if m > Array.unsafe_get tab (b + 1) then Array.unsafe_set tab (b + 1) m;
          if len_diag then ld_addn !ld_slot_n.(slot) 18 1;
          incr count_undone))
@@ -3667,12 +3735,12 @@ let gl_undo l =
              set_cslack s (cslack s + m - Array.unsafe_get cc (b + 1));
              Array.unsafe_set cc b q;
              Array.unsafe_set cc (b + 1) m;
-             Array.unsafe_set s.kp j key)
+             set_kp s j key)
            else (
              set_cslack s (cslack s + m - Array.unsafe_get cc (b + 3));
              Array.unsafe_set cc (b + 2) q;
              Array.unsafe_set cc (b + 3) m;
-             Array.unsafe_set s.kn j key);
+             set_kn s j key);
            if m > cmx s then set_cmx s m;
            if len_diag then ld_addn s.wrow.n_terms 19 1;
            incr count_undone));
@@ -3893,11 +3961,11 @@ let count_fresh s store j =
     Array.unsafe_set cc (b + 1) np;
     Array.unsafe_set cc (b + 2) r;
     Array.unsafe_set cc (b + 3) nn);
-  Array.unsafe_set s.kp j
+  set_kp s j
     (if q > p0 then Array.unsafe_get cc (tb + (2 * (q - 1)))
      else if p1 > p0 then never_p
      else min_int);
-  Array.unsafe_set s.kn j
+  set_kn s j
     (if r < p2 then Array.unsafe_get cc (tb + (2 * r))
      else if p2 > p1 then never_n
      else max_int);
@@ -3929,8 +3997,8 @@ let count_resync_partial s store =
        let c = count_fresh s store jj in
        if c = 0 then (
          (* all its terms false: it adds nothing, left out *)
-         Array.unsafe_set s.kp jj min_int;
-         Array.unsafe_set s.kn jj max_int)
+         set_kp s jj min_int;
+         set_kn s jj max_int)
        else (
          sum := !sum + c;
          if !fresh_mx > !mx then mx := !fresh_mx;
@@ -3971,8 +4039,8 @@ let count_resync_partial s store =
           Array.unsafe_set s.cc ((8 * jj) + 1) 0;
           Array.unsafe_set s.cc ((8 * jj) + 2) (Array.unsafe_get s.cc ((8 * jj) + 6));
           Array.unsafe_set s.cc ((8 * jj) + 3) 0;
-          Array.unsafe_set s.kp jj min_int;
-          Array.unsafe_set s.kn jj max_int;
+          set_kp s jj min_int;
+          set_kn s jj max_int;
           touch s jj;
           sum := !sum - c;
           incr out)
@@ -4045,8 +4113,8 @@ let count_resync_all s store =
       else if p2 > p1 then never_n
       else max_int
     in
-    Array.unsafe_set s.kp j kp;
-    Array.unsafe_set s.kn j kn
+    if kp <> Array.unsafe_get s.kp j then set_kp s j kp;
+    if kn <> Array.unsafe_get s.kn j then set_kn s j kn
   done;
   (* Every cell has a term, so after a count every cell has a key ([never_p] / [never_n]
      where nothing is counted), and no undo restores [min_int] or [max_int]: the set is
@@ -4137,8 +4205,7 @@ let count_cell_runs s store ~tag j (d : Domain.t) =
     set_cslack s (cslack s - delta);
     Array.unsafe_set cc (b + 1) (old - delta);
     Array.unsafe_set cc b q;
-    Array.unsafe_set kp j
-      (if q > p0 then Array.unsafe_get cc (tb + (2 * (q - 1))) else never_p));
+    set_kp s j (if q > p0 then Array.unsafe_get cc (tb + (2 * (q - 1))) else never_p));
   let lo = d.Domain.lo in
   let kn = s.kn in
   if lo >= Array.unsafe_get kn j then (
@@ -4162,7 +4229,7 @@ let count_cell_runs s store ~tag j (d : Domain.t) =
     set_cslack s (cslack s - delta);
     Array.unsafe_set cc (b + 3) (old - delta);
     Array.unsafe_set cc (b + 2) r;
-    Array.unsafe_set kn j (if r < p2 then Array.unsafe_get cc (tb + (2 * r)) else never_n))
+    set_kn s j (if r < p2 then Array.unsafe_get cc (tb + (2 * r)) else never_n))
 
 (* Count again the side(s) of cell [j] whose key fails over [d], logging what they replace
    under [tag], the last trail position [d] reflects. A unit cell reads its key and nothing
@@ -4175,16 +4242,21 @@ let count_cell s store ~tag j (d : Domain.t) =
     let kp = s.kp in
     let k = Array.unsafe_get kp j in
     if d.Domain.hi < k then (
-      if tag >= !u_level1 then gl_push_unit store tag s.cslot (2 * j) u k;
+      if tag >= !u_level1 then
+        gl_push_unit store tag s.cslot (Array.unsafe_get s.wix.wvar j) (2 * j) u k;
       set_cslack s (cslack s - u);
-      Array.unsafe_set kp j never_p))
+      set_kp s j never_p))
   else if u < 0 then (
     let kn = s.kn in
     let k = Array.unsafe_get kn j in
     if d.Domain.lo >= k then (
-      if tag >= !u_level1 then gl_push_unit store tag s.cslot ((2 * j) + 1) (-u) k;
+      if tag >= !u_level1 then
+        gl_push_unit store tag s.cslot
+          (Array.unsafe_get s.wix.wvar j)
+          ((2 * j) + 1)
+          (-u) k;
       set_cslack s (cslack s + u);
-      Array.unsafe_set kn j never_n))
+      set_kn s j never_n))
   else count_cell_runs s store ~tag j d
 
 (* ------------------------------------------------------------------------------------
@@ -4578,8 +4650,10 @@ let count_test s store =
    reached its condition; otherwise the row counts again, from the store. *)
 let to_watch s store =
   let nv = Array.length s.wix.wvar in
-  Array.fill s.kp 0 nv min_int;
-  Array.fill s.kn 0 nv max_int;
+  for j = 0 to nv - 1 do
+    set_kp s j min_int;
+    set_kn s j max_int
+  done;
   Array.fill s.ap 0 nv 0;
   Array.fill s.an 0 nv 0;
   wv_clear s;
@@ -4622,8 +4696,8 @@ let partial_extend s store =
     (if not (counted s jj) then
        let c = count_fresh s store jj in
        if c = 0 then (
-         Array.unsafe_set s.kp jj min_int;
-         Array.unsafe_set s.kn jj max_int)
+         set_kp s jj min_int;
+         set_kn s jj max_int)
        else (
          set_cslack s (cslack s + c);
          if !fresh_mx > !mx then mx := !fresh_mx;
@@ -4662,8 +4736,8 @@ let partial_ask s store j (d : Domain.t) =
   (* a count under the truth (a pop since it was taken) may come back above [cmx] *)
   if !fresh_mx > cmx s then set_cmx s !fresh_mx;
   if c = 0 then (
-    Array.unsafe_set s.kp j min_int;
-    Array.unsafe_set s.kn j max_int;
+    set_kp s j min_int;
+    set_kn s j max_int;
     set_ppout s (ppout s + 1);
     touch s j;
     Propagator.keys_moved := true);
@@ -4732,14 +4806,14 @@ let count_fail s store j (d : Domain.t) =
    the one [wc_fail] gives, and I-P7 holds for its declines by the argument of "COUNTING
    PROPAGATION" (D-0346, D-0357). Under BAGUETTE_PB_COUNT_DIAG every ask goes to [wc_fail]
    (its diagnosis reads the row). *)
-let unit_decline store slot j a keys (d : Domain.t) =
+let unit_decline store slot j a keys k x (d : Domain.t) =
   slot >= 0 && (not cdiag)
   &&
   let tab = !ctab and b = slot * cw in
   Array.unsafe_get tab (b + 3) = !ugen
-  &&
-  let k = Array.unsafe_get keys j in
-  (if a > 0 then d.Domain.hi < k else d.Domain.lo >= k)
+  (* [k] is [keys.(j)], from the engine's copy (D-0383): the row's key array is written
+     below, not read *)
+  && (if a > 0 then d.Domain.hi < k else d.Domain.lo >= k)
   &&
   let ua = if a > 0 then a else -a in
   let sl = Array.unsafe_get tab b - ua and mx = Array.unsafe_get tab (b + 1) in
@@ -4754,7 +4828,7 @@ let unit_decline store slot j a keys (d : Domain.t) =
    if Array.unsafe_get tab (b + 5) = 0 && sl < Array.unsafe_get tab (b + 7) then (
      let tag = Store.trail_length store - 1 in
      if tag >= !u_level1 then
-       gl_push_unit store tag slot (if a > 0 then 2 * j else (2 * j) + 1) ua k;
+       gl_push_unit store tag slot x (if a > 0 then 2 * j else (2 * j) + 1) ua k;
      Array.unsafe_set tab b sl;
      Array.unsafe_set keys j (if a > 0 then never_p else never_n))
    else (
@@ -4772,8 +4846,8 @@ let unit_decline store slot j a keys (d : Domain.t) =
 
 (* Every ask to [wc_fail]: the engine before D-0363, for test/unit/test_pb.ml's
    [test_unit_ask]. *)
-let no_unit_decline (_ : Store.t) (_ : int) (_ : int) (_ : int) (_ : int array)
-    (_ : Domain.t) =
+let no_unit_decline (_ : Store.t) (_ : int) (_ : int) (_ : int) (_ : int array) (_ : int)
+    (_ : int) (_ : Domain.t) =
   false
 
 (* Set whatever the wake: only a counting row's entries carry a coefficient
@@ -5099,6 +5173,13 @@ let watch_keys s =
       wc_unit = s.cu;
       wc_slot = s.cslot;
       wc_remove = (fun () -> slot_free s);
+      wc_bind =
+        (fun kc pos ->
+          s.ekc <- kc;
+          s.epos <- pos;
+          if s.cslot >= 0 then (
+            !cbpos.(s.cslot) <- pos;
+            !cbkc.(s.cslot) <- kc));
     }
 
 (* D-0367: THE FREE SEARCH'S DEFAULTS of this module's switches of `C'` (BAGUETTE_PB_WAKE=count,

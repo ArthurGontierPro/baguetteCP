@@ -188,6 +188,20 @@ let rests : watch = -1
    failure falsified and wants the run only when the counter says a run may prune. A
    [false] is a decline in every sense of I-P7: the engine counts it as [advised] and checks
    it under BAGUETTE_DEBUG as it checks an advisor's. *)
+(* THE KEY COPY (D-0383): the engine keeps, beside each slot entry of a keyed instance, a copy
+   of the entry's KEY, the instance's [wc_hi.(c)] on an upper slot ([watch_hi]) and
+   [wc_lo.(c)] on a lower one ([watch_lo]), so that an ask the key answers reads no line of the
+   instance. [kc_v.(s).(p)] is the copy of the entry at position [p] of slot [s]; the engine
+   replaces the inner arrays when it grows them, so a writer reads [kc_v] at every write. The
+   instance WRITES THROUGH: [wc_bind kc pos] hands it, once, the engine's copies and its own
+   array of entry positions ([pos.(2 c)] the lower entry of cell [c], [pos.(2 c + 1)] the
+   upper one, [-1] for none, kept by the engine as entries move and filled with [-1] when the
+   engine removes the instance), and from then on every write of [wc_hi.(c)] or [wc_lo.(c)]
+   writes the copy of the cell's entry on that side too, if it has one. So the copy equals the
+   instance's key at every ask. The one exception is the write [unit_decline] makes, whose
+   copy the engine writes itself after the call (it knows the entry's position). *)
+type key_copy = { mutable kc_v : int array array }
+
 type watch_cells = {
   wc_cell : int array;
   wc_hi : int array;
@@ -199,6 +213,7 @@ type watch_cells = {
   wc_unit : int array;
   wc_slot : int;
   wc_remove : unit -> unit;
+  wc_bind : key_copy -> int array -> unit;
 }
 
 (* THE UNIT ASK (D-0363). [wc_unit] is, per cell, the coefficient of a counting row's UNIT
@@ -206,14 +221,17 @@ type watch_cells = {
    for every other cell, or [[||]]; [wc_slot] the row's slot in lib/core/prop/pb.ml's dense
    table of counting numbers ([-1]: none); [wc_remove] is called by [Engine.remove] (the
    row frees its slot). The engine keeps a unit cell's coefficient beside its slot entry and,
-   on an ask of that entry, first calls [!unit_decline store slot c a keys d] with [keys]
-   the key array of the entry's side ([wc_hi] for [a > 0], [wc_lo] for [a < 0]): [true]
+   on an ask of that entry, first calls [!unit_decline store slot c a keys k x d] with [keys]
+   the key array of the entry's side ([wc_hi] for [a > 0], [wc_lo] for [a < 0]), [k] its key
+   [keys.(c)] as the engine's copy holds it, and [x] the cell's variable (its undo record
+   keeps it), both for THE KEY COPY (D-0383): [true]
    means the row counted the cell and declines, exactly as its [wc_fail] would have (its
    state written the same way), without the row's closure or record; [false] means nothing
    was done, and the engine asks [wc_fail] as before. lib/core/prop/pb.ml ("THE UNIT ASK")
    says why every such decline is the one [wc_fail] would give (I-P7). *)
-let unit_decline : (Store.t -> int -> int -> int -> int array -> Domain.t -> bool) ref =
-  ref (fun _ _ _ _ _ _ -> false)
+let unit_decline :
+    (Store.t -> int -> int -> int -> int array -> int -> int -> Domain.t -> bool) ref =
+  ref (fun _ _ _ _ _ _ _ _ -> false)
 
 (* Called by [Engine.propagate] at the start of every call, before its seed asks anything
    (D-0346): lib/core/prop/pb.ml's counting rows undo there what the backtracks since the last

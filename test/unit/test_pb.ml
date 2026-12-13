@@ -1330,7 +1330,8 @@ let engine_ask store (wc : Propagator.watch_cells) c side d =
     coef <> 0
     && !Propagator.unit_decline store wc.Propagator.wc_slot c coef
          (if coef > 0 then wc.Propagator.wc_hi else wc.Propagator.wc_lo)
-         d
+         (if coef > 0 then wc.Propagator.wc_hi else wc.Propagator.wc_lo).(c)
+         wc.Propagator.wc_var.(c) d
   then false
   else wc.Propagator.wc_fail store c d
 
