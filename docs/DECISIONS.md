@@ -54647,7 +54647,13 @@ equal (198 s) and 377 of 377 under `--debug` (1 158 s).
 
 ## D-0371  [AUTONOME] M19-config-T24 continued: the learning settings chosen under the clause loop (minimisation `rec`, retention `tiered`, the activity bump set, the PB gate, BAGUETTE_PB_PROPAGATE_MAX=50, BAGUETTE_PB_MAX_TERMS=50) measured again under `C'`, the free search's default since D-0367: which of them act, a pilot that chooses at most two candidates, then their seeded campaign against `C'` under D-0356 section 3's rule, written before the runs
 
-**Status**: IN PROGRESS (agent-relearn, `wave213-relearn` from main `d8479f03`, 2026-12-12).
+**Status**: DONE (agent-relearn, `wave213-relearn` from main `d8479f03`, 2026-12-12 and 13). Of the six settings,
+BAGUETTE_PB_PROPAGATE_MAX is inert under `C'` (it never refuses a row while BAGUETTE_PB_MAX_TERMS is 50) and the others
+act, because the clause path still learns the median instance's 72 to 75 % of learned constraints (section 2). A pilot
+on 133 tuning instances chose two candidates (section 4): the bump set `cut` and BAGUETTE_PB_CLAUSE=loop. Campaign
+`relearn`, 10 152 of 10 152 runs, 1 489 proofs VERIFIED, none rejected (section 6): neither beats `C'` by the rule;
+both are at parity; `loop` becomes the free search's default by the parity clause, and `cut`, to which section 5 does
+not apply the clause, stays off.
 
 `C'` is the default of the free search with the CDCL loop since D-0367 (BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count
 BAGUETTE_PB_CLAUSE=rowclause BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on
@@ -54883,3 +54889,71 @@ clause path, `too_long`, the minimisation, the evictions).
 restarts, phase saving, retention `tiered`, minimisation `rec`, bump `learned`), release binary `68fe320e`, the 423
 instances, 300 s, both modes, fataepyc-07 and -06. The candidates were chosen on one draw of 133 tuning and guard
 instances (section 4). The seed perturbs the activity order's ties and the LNS neighbourhoods only (D-0345).
+
+### 6. Results and decision (campaign `relearn`, binary md5 `68fe320e`)
+
+Sections 1 to 5 were pushed (`791daa08`) before the first run. The campaign started at 02:32:31 UTC on fataepyc-07
+(scheduler PID 2479027) and 02:32:55 on fataepyc-06 (PID 2817186), 2026-12-13. It was ready at 22:05 the evening
+before; two harness calls that never returned (22:05 to 01:32 and 01:32 to 02:31, the second an `rm` with a glob)
+held it back, and the job lists were written again into campjobs2/ with the same content.
+
+Every run of an instance was on one node. fataepyc-07 finished at 06:38 and fataepyc-06 at 07:21 UTC. The 1-minute load
+at a run's start had a median of 82 on 06 (at most 92) and stayed near 86 on 07. 10 152 of 10 152 runs. With proof,
+1 503 proofs were judged: 1 489 VERIFIED, none rejected (no ALARM), and 14 timed out at 3 600 s, so those 14 count as
+incomplete (`is` BnMUR3YMRk in all twelve arms, l2p l2p2 under `S3`, mario easy_4 under `BCS2`). The same four
+instances as in pbcamp3 end on the heap budget's refusal in every run, on both sides. No proof was left on /scratch.
+Tables in `/cluster/arthur/baguette-results/relearn/camp/` (`rule-BC.txt`, `rule-LO.txt`, `decomp-LO.txt`,
+`decomp-BC.txt`, `out/`).
+
+| candidate | mode | default side per draw (mean) | candidate per draw (mean) | net_bar | share_bar | time_bar [95 %] | the 337's net |
+|---|---|---|---|---|---|---|---|
+| `BC` | without proof | 132, 137, 132, 133 (133.50) | 129, 127, 133, 134 (130.75) | -2.75 | 0.456 | 0.988 [0.902, 1.076] | -0.75 |
+| `BC` | with proof | 109, 109, 108, 104 (107.50) | 111, 104, 106, 110 (107.75) | +0.25 | 0.478 | 1.033 [0.952, 1.112] | -0.25 |
+| `LO` | without proof | 132, 137, 132, 133 (133.50) | 133, 130, 131, 130 (131.00) | -2.50 | 0.487 | 0.954 [0.880, 1.027] | -1.25 |
+| `LO` | with proof | 109, 109, 108, 104 (107.50) | 106, 106, 107, 106 (106.25) | -1.25 | 0.479 | 0.992 [0.927, 1.066] | -0.25 |
+
+The floor is nb_M 3.50 in both modes (nb_T / 2), m_M 0.085 without proof and 0.088 with. stops_bar is +0.00 for both
+candidates in both modes, sf_M 0.25. No codes instance is lost by either candidate: every codes instance and costas 14
+is complete in the same number of draws on both sides, except X2_q48_fix_orbit_e1 with proof, which `LO` completes in 4
+of 4 against the default's 3 of 4 (a draw, deciding nothing). The qr72 bags are 4 of 4 on every side in both modes (def
+under `LO` median 241 s against 201 s without proof, 279 s against 243 s with).
+
+**The rule, point by point.**
+
+- `BC`, without proof: (a) fails (share 0.456 below 0.585), (a') fails (net -2.75), (c), (d), (e) hold. **Does not beat
+  `C'`.** With proof: (a) fails (0.478), (a') fails (+0.25), (c), (d), (e) hold. **Does not beat `C'`.** (f) holds in
+  both. The parity items (p1) to (p5) hold in both modes (net -2.75 and +0.25 at least -3.50, share 0.456 and 0.478 at
+  least 0.45, time 0.988 and 1.033 with upper bounds 1.076 and 1.112), so relearn_rule.py prints "YES, by the parity
+  clause". By section 5 the parity clause does not apply to `BC`, which becomes the default only by the rule. **`BC`
+  does not become the default.** Its share without proof, 0.456, is the loss in incumbents D-0354 measured under the
+  clause loop (0.453), which is the case section 5 wrote the restriction for.
+- `LO`, without proof: (a) fails (share 0.487), (a') fails (net -2.50), (c), (d), (e) hold. **Does not beat `C'`.**
+  With proof: (a) fails (0.479), (a') fails (net -1.25), (c), (d), (e) hold. **Does not beat `C'`.** (f) holds in both.
+  The parity clause: (p1) net -2.50 and -1.25 at least -3.50, (p2) share 0.487 and 0.479 at least 0.45, (p3) time 0.954
+  (upper bound 1.027) and 0.992 (upper bound 1.066), (p4) (d) and (e), (p5) (f), in both modes, and no codes instance
+  is lost. **By the parity clause, `LO` becomes the free search's default.**
+
+**Reported beside, deciding nothing.**
+
+- `LO` per draw against its paired default draw: without proof +1, -7, -1, -3 in completions, time 0.943, 0.929, 0.982,
+  0.976; with proof the means are 106.25 against 107.50.
+- The decomposition over the 423 (pbcost6_decomp.py, four paired draws): without proof `LO` loses 29 and gains 19, net
+  -10, of which price -4 (7 losses, 3 gains) and search -6 (22 losses, 16 gains); with proof 25 and 21, net -4, price -1
+  and search -3. As for `C'` against `L` in pbcamp3, nearly every difference is search.
+- The instances whose completions differ by 3 or 4 draws under `LO`: without proof rotating-workforce Example1242 (-4),
+  depot-placement st70_5 (-3); with proof perfect_square 57 (+4), l2p l2p2 (-3), rotating-workforce Example1242 (-3).
+- The draws the seed does not move: 20 instances on the default side and 19 on `LO`'s without proof, 18 and 16 with
+  proof (relearn_rule.py's last section), the same kind as in pbcamp3. The rule was not changed for them.
+
+**The decision [AUTONOME].** `LO`, BAGUETTE_PB_CLAUSE=loop, becomes the free search's default by the parity clause
+written before the runs; `BC` stays a switch, off. Under the user's direction the single analysis's clause case is the
+clause loop's minimised clause, and the measurement cannot tell `LO` and `rowclause` apart on answers (net -2.50 and
+-1.25 inside the floor of 3.50, share inside 0.45) while it is faster where both finish without proof (0.954, upper bound
+1.027) and level with proof (0.992). The work of section 5's last paragraph follows: the default in its own commit,
+identity checked before it, the differential lane re-recorded, the module maps. Revert: the default commit and the
+re-record commit.
+
+**The contexts.** The numbers hold for the free search's CDCL loop of main `d8479f03` with `C'` as its default (lns3
+with the walk, Luby restarts, phase saving, retention `tiered`, minimisation `rec`, bump `learned`), release binary
+`68fe320e`, the 423 instances, 300 s, both modes, fataepyc-07 and -06 at load 82 to 92, every instance's 24 runs on
+one node. The candidates were chosen on one draw of 133 tuning and guard instances (section 4), none in the 423.
