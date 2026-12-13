@@ -1382,7 +1382,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 11 h 33)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 12 h 50)
 
 Ce qui est fait.
 
@@ -1864,6 +1864,21 @@ Ce qui reste.
   abandonnent encore à 100 termes. La contrainte que l'analyse construit dépasse la limite, et 28 % dépassent 200
   termes. Un agent cherche maintenant ce qui l'allonge et comment la garder courte en affaiblissant les littéraux qui
   ne sont pas faux, comme le fait RoundingSat, au lieu d'abandonner (record D-0379).
+- Pourquoi l'analyse PB abandonne, et comment l'éviter (record D-0379, fusionné le 2026-12-13 à 12 h 47, vérification
+  en cours). Sous le défaut, 72 % des analyses abandonnent sans preuve et 67 % avec. Un quart des abandons viennent de
+  la contrainte en conflit elle-même, une contrainte du modèle sur des entiers d'environ 1 300 termes. Les autres
+  dépassent la limite en une seule étape, quand une raison d'environ 180 termes s'ajoute, dont les deux tiers ne sont
+  pas faux. Quatre façons de raccourcir la contrainte au lieu d'abandonner ont été construites (en affaiblissant les
+  littéraux qui ne sont pas faux, tous ou juste assez, et en regroupant les échelons faux d'un même niveau). Elles
+  font baisser les abandons jusqu'à 51 % et gardent jusqu'à 2,5 fois plus de contraintes plus riches qu'une clause.
+  Mais elles coûtent de 4 à 15 % de temps pour arriver au même point de la recherche, surtout pour propager ces
+  contraintes, et la recherche n'avance pas mieux à nombre de décisions égal. Aucune ne passe la règle écrite avant
+  les mesures, donc rien ne change (570 preuves vérifiées, aucune rejetée). La découverte qui compte est ailleurs.
+  Sous le défaut, quand l'analyse apprend une contrainte PB à la place de la clause 1UIP du même conflit, cette
+  contrainte n'implique la clause qu'une fois sur quatre. Trois fois sur quatre elle est plus faible ou incomparable,
+  donc la contrainte riche fait perdre une partie de ce que la clause aurait propagé. C'est sans doute pour cela que
+  les explications plus riches n'ont jamais payé. Un agent cherche maintenant pourquoi, et mesure des contraintes
+  apprises qui contiennent au moins la clause (record D-0380).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui

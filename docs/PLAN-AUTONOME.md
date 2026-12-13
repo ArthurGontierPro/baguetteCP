@@ -392,6 +392,9 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   launched 11:30 (covers af3ddd4b too). 11:31 agent-shortrow launched (D-0379, D-0377 section 7 item 2: the working
   row kept short instead of giving up at 50 terms). Series D-0378 merges after it ends, then gate 240.
 - 2026-12-13 11:59 gate 239 green (main 8730ea7c, byte-identical, binary a9686826); github pushed.
+- 2026-12-13 12:47 D-0379 merged (b2e44dcf): BAGUETTE_PB_SHORT off, no candidate passes; the lever: 75 % of the PB
+  rows learned in place of the 1UIP clause do not imply it. Gate 240 launched 12:47. 12:48 agent-implies launched
+  (D-0380, D-0379 section 9 item 1).
 
 ## Reserved numbers
 
