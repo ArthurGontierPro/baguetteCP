@@ -396,6 +396,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   rows learned in place of the 1UIP clause do not imply it. Gate 240 launched 12:47. 12:48 agent-implies launched
   (D-0380, D-0379 section 9 item 1).
 - 2026-12-13 13:16 gate 240 green (main b2e44dcf, byte-identical, binary b38f5187); github pushed.
+- 2026-12-13 14:05 D-0380 merged (7a4452e8): 0.86 of the non-implying rows are the clause minimisation's doing;
+  BAGUETTE_PB_IMPLIES off, every candidate fails D-0380's launch rule on one completion at the budget's edge. Gate 241
+  launched 14:06. 14:06 [AUTONOME] D-0381: agent-implies resumed to run the seeded campaign of `minimise` (D-0356
+  section 3's rule, parity clause), fataepyc-06 and -07.
 
 ## Reserved numbers
 

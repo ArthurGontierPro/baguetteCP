@@ -1399,7 +1399,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 12 h 49)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 14 h 07)
 
 Ce qui est fait.
 
@@ -1896,6 +1896,18 @@ Ce qui reste.
   donc la contrainte riche fait perdre une partie de ce que la clause aurait propagé. C'est sans doute pour cela que
   les explications plus riches n'ont jamais payé. Un agent cherche maintenant pourquoi, et mesure des contraintes
   apprises qui contiennent au moins la clause (record D-0380).
+- Pourquoi la contrainte PB apprise n'implique pas la clause 1UIP (record D-0380, fusionné le 2026-12-13 à 14 h 05,
+  vérification en cours). Dans 86 % des cas, c'est la minimisation de la clause. La contrainte PB implique bien la
+  clause telle qu'elle sort de l'analyse, mais la boucle de clauses enlève ensuite de la clause les littéraux que
+  d'autres raisons rendent inutiles, et la contrainte PB ne profite pas de cette étape. Quatre variantes ont été
+  mesurées à nombre de nœuds fixé (aucune preuve rejetée sur 760). La plus simple apprend la clause à la place
+  d'une contrainte qui ne l'implique pas. Une autre apprend les deux. La dernière adapte la minimisation des clauses à
+  la contrainte PB et garde une seule contrainte apprise par conflit, c'est-à-dire exactement la direction que tu as
+  donnée. Aucune ne coûte plus de 1 % de temps, et aucune ne fait mieux chercher à nombre de décisions égal. Toutes
+  échouent à la règle écrite avant les mesures sur un seul point. Le défaut finit une instance (perfect_square 57)
+  à 99,7 % du budget de nœuds, et aucune variante ne la finit. J'ai décidé de lancer quand même la campagne complète
+  de la variante qui minimise la contrainte PB (record D-0381), parce que cet échec tient au bord du budget et que
+  cette variante est ta direction. C'est la campagne qui tranche, avec la règle habituelle et sa clause de parité.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -1940,6 +1952,10 @@ Les décisions prises seul, la plus lourde d'abord.
 - D-0367 : l'analyse PB limitée à 50 termes devient le défaut de la recherche libre, parce qu'elle passe la règle
   écrite avant la campagne, avec et sans preuve, sans perdre d'instance de codes. Annulation : `git revert 8b47069c
   bab09df0 7866f67f`.
+- D-0381 : la campagne complète de la variante qui adapte la minimisation des clauses à la contrainte PB est lancée,
+  alors que la règle de lancement écrite avant les mesures (D-0380) échouait sur une seule instance finie par le défaut
+  à 99,7 % du budget. C'est la campagne qui décidera du défaut. Annulation : rien à annuler tant que la campagne n'a
+  pas changé le défaut.
 - D-0330 : la nouvelle recherche devient le défaut, parce que la règle écrite avant la mesure le disait (aucune preuve
   rejetée, aucune perte due à un défaut), malgré le recul des objectifs, qui est noté avec ses deux suspects.
   Annulation : `git revert 67cd1d6a 5649d80a`.
