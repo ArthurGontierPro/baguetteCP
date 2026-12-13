@@ -371,7 +371,38 @@ end)
    name as the polymorphic [Hashtbl] it replaced (D-0192), whose lookup compared keys
    with [compare] (the C [compare_val] walking both strings), a quarter of [intern]'s
    cost on soccer. *)
-module Names = Baguette_proof.Name_tbl
+(* D-0384: the interning table hashes a name in OCaml, from its length and its last
+   sixteen bytes (and its first eight past 24), where FlatZinc's generated names differ,
+   rather than with [String.hash], a C call over the whole string; on network_50 and nside
+   [intern] was 13 % and 9 % of a proved node, most of it the hash. This table is only
+   asked [find_opt] and told [add] ([intern]); nothing iterates it, so its bucket layout
+   reaches no output, and a key is still compared with [String.equal]. Two names that
+   agree on the bytes read share a bucket and cost a longer walk, never a wrong id. *)
+module Names = Hashtbl.Make (struct
+  type t = string
+
+  let equal = String.equal
+
+  let hash (s : string) =
+    let n = String.length s in
+    let mix h w =
+      let h = (h lxor w) * 0x2545F4914F6CDD1D in
+      h lxor (h lsr 32)
+    in
+    let h =
+      if n >= 8 then
+        let h = mix n (Int64.to_int (String.get_int64_le s (n - 8))) in
+        let h = if n >= 16 then mix h (Int64.to_int (String.get_int64_le s (n - 16))) else h in
+        if n >= 24 then mix h (Int64.to_int (String.get_int64_le s 0)) else h
+      else
+        let w = ref 0 in
+        for i = 0 to n - 1 do
+          w := (!w lsl 8) lor Char.code (String.unsafe_get s i)
+        done;
+        mix n !w
+    in
+    h land max_int
+end)
 
 (* The table of [combine_origin]'s shapes, keyed by the two integers packed as one, the
    count in the high bits. Its hash is [finish], which spreads the high bits into the low
@@ -580,9 +611,84 @@ let pack_word ctx (l : Lit.t) =
    because two pairs that compare equal are equal pairs. *)
 let insertion_max = 24
 
+(* An [int array] sorted ascending in place: insertion sort over runs of 16, then a
+   bottom-up merge through one scratch array. Monomorphic, so no comparison is a closure
+   call (D-0384). *)
+let sort_ints (a : int array) =
+  let n = Array.length a in
+  let run = 16 in
+  let i = ref 0 in
+  while !i < n do
+    let hi = Int.min n (!i + run) in
+    for j = !i + 1 to hi - 1 do
+      let x = Array.unsafe_get a j in
+      let k = ref (j - 1) in
+      while !k >= !i && Array.unsafe_get a !k > x do
+        Array.unsafe_set a (!k + 1) (Array.unsafe_get a !k);
+        decr k
+      done;
+      Array.unsafe_set a (!k + 1) x
+    done;
+    i := hi
+  done;
+  if n > run then (
+    let src = ref a and dst = ref (Array.make n 0) in
+    let width = ref run in
+    while !width < n do
+      let s = !src and d = !dst in
+      let lo = ref 0 in
+      while !lo < n do
+        let mid = Int.min n (!lo + !width) and hi = Int.min n (!lo + (2 * !width)) in
+        let i = ref !lo and j = ref mid and o = ref !lo in
+        while !i < mid && !j < hi do
+          let x = Array.unsafe_get s !i and y = Array.unsafe_get s !j in
+          if x <= y then (
+            Array.unsafe_set d !o x;
+            incr i)
+          else (
+            Array.unsafe_set d !o y;
+            incr j);
+          incr o
+        done;
+        Array.blit s !i d !o (mid - !i);
+        Array.blit s !j d (!o + (mid - !i)) (hi - !j);
+        lo := hi
+      done;
+      src := d;
+      dst := s;
+      width := 2 * !width
+    done;
+    if !src != a then Array.blit !src 0 a 0 n)
+
+(* The long case packs each pair into ONE int when every pair fits (D-0384): the word,
+   which is non-negative ([pack_word]), in the high 30 bits, the value biased by 2^31 in
+   the low 32. That map is injective and keeps the order of [sort_pairs]' comparison (word
+   first, then value, both as signed integers), so sorting the packed ints and unpacking
+   them gives the array the comparison sort gave: the order on pairs is total, and two
+   pairs that compare equal are equal pairs. A pair that does not fit (a name id past
+   2^27, a value outside 32 bits) sends the whole key through the comparison sort as
+   before. On black-hole the claim index's sort of its long keys was most of
+   [flush_claims], 15 % of a proved node (D-0384 section 1). *)
+let pair_fits w v = w >= 0 && w < 1 lsl 30 && v >= -(1 lsl 31) && v < 1 lsl 31
+
 let sort_pairs (a : int array) =
   let n = Array.length a / 2 in
-  if n <= insertion_max then
+  let all_fit () =
+    let rec go i = i >= n || (pair_fits a.(2 * i) a.((2 * i) + 1) && go (i + 1)) in
+    go 0
+  in
+  if n > insertion_max && all_fit () then (
+    let k = Array.make n 0 in
+    for i = 0 to n - 1 do
+      k.(i) <- (a.(2 * i) lsl 32) lor (a.((2 * i) + 1) + (1 lsl 31))
+    done;
+    sort_ints k;
+    for i = 0 to n - 1 do
+      let x = k.(i) in
+      a.(2 * i) <- x lsr 32;
+      a.((2 * i) + 1) <- (x land 0xFFFFFFFF) - (1 lsl 31)
+    done)
+  else if n <= insertion_max then
     for i = 1 to n - 1 do
       let w = a.(2 * i) and v = a.((2 * i) + 1) in
       let j = ref (i - 1) in
