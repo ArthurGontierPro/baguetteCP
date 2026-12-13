@@ -55493,3 +55493,9 @@ for D-0371's verdict in either case, on the base the orchestrator names then.
   and md5-checked on arrival. 300 s, `--stats --max-heap-mb 8192`; with proof, an answer whose proof veripb 3.0.2
   `d5644ca4` VERIFIES within 3 600 s is complete, the proof deleted once judged, a rejected one kept and the scheduler
   stopped by ALARM. Results to `/cluster/arthur/baguette-results/caprows/camp/` by caprows_analyse.sh.
+
+**Checks of the branch** (its only solver change is section 2's diag counter, on fataepyc-06, 2026-12-13): scripts/
+check_fmt.sh clean, check_test_widths.py clean; `dune runtest --root . --force -j 8` under `ulimit -v 4000000` exit 0,
+7 531 `ok`, peak RSS 173 672 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 523 `ok`, peak RSS 233 560 KB;
+scripts/diff_lane.sh `--tier all -j 8` 393 of 393 equal to the reference, `--debug` 377 of 377. The phase-1 runs are
+`/cluster/arthur/baguette-results/caprows/p1/` and `prof/`.
