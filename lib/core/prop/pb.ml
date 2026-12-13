@@ -2156,10 +2156,94 @@ type wstate = {
   mutable wdg : int;
       (** BAGUETTE_PB_COUNT_DIAG (D-0353): the row's record in the diagnosis, [-1] for none.
           Read and written by the diagnosis only. *)
+  mutable pcur : int;
+      (** PARTIAL COUNTING: where the next cell to count is looked for, round the cells *)
 }
 
 let watch_wanted =
   ref (!wake_mode = Wake_watch || !wake_mode = Wake_keyed || !wake_mode = Wake_count)
+
+(* BAGUETTE_PB_LEN_DIAG=1 (D-0382): what the learned rows of the counting wake cost BY THEIR
+   LENGTH, one `diag: pb-len` line per bucket of terms at exit (<= 10, 30, 50, 75, 100,
+   more): the rows made, their asks by kind (a unit ask declined from the table, a counting
+   ask, a watched ask of THE HYBRID and how it ended), the turns between counting and
+   watching, the runs and those that moved the store, the groups (a)'s round visited, the
+   open bounds taken again and the undo records applied. Counters only: read and written by
+   the diagnosis, so the search is the same with or without it. *)
+let len_diag = Propagator.len_diag
+
+let ld_names =
+  [|
+    "rows";
+    "terms";
+    "tight";
+    "unit_asks";
+    "count_asks";
+    "count_yes";
+    "watch_asks";
+    "watch_kept";
+    "watch_to_count";
+    "to_watch";
+    "to_watch_failed";
+    "count_runs";
+    "count_runs_eff";
+    "watch_runs";
+    "watch_runs_eff";
+    "round_groups";
+    "choose_a";
+    "open_bound";
+    "undo_unit";
+    "undo_row";
+    "resync";
+    "card";
+    "visits";
+  |]
+
+let ld_k = Array.length ld_names
+let ld = Array.make (6 * ld_k) 0
+
+let[@inline] ld_bucket n =
+  if n <= 10 then 0
+  else if n <= 30 then 1
+  else if n <= 50 then 2
+  else if n <= 75 then 3
+  else if n <= 100 then 4
+  else 5
+
+let ld_addn n k v =
+  let i = (ld_bucket n * ld_k) + k in
+  ld.(i) <- ld.(i) + v
+
+(* by counting slot, the row's length (the unit asks and records reach the row by slot) *)
+let ld_slot_n : int array ref = ref [||]
+
+let ld_slot_set k n =
+  if k >= Array.length !ld_slot_n then (
+    let a = Array.make (Int.max 64 (2 * (k + 1))) 0 in
+    Array.blit !ld_slot_n 0 a 0 (Array.length !ld_slot_n);
+    ld_slot_n := a);
+  !ld_slot_n.(k) <- n
+
+let () =
+  if len_diag then
+    Propagator.kvisit :=
+      fun slots nk ->
+        for j = 0 to nk - 1 do
+          let k = slots.(j) in
+          if k >= 0 && k < Array.length !ld_slot_n then ld_addn !ld_slot_n.(k) 22 1
+        done
+
+let () =
+  if len_diag then
+    at_exit (fun () ->
+        let lab = [| "1-10"; "11-30"; "31-50"; "51-75"; "76-100"; ">100" |] in
+        for b = 0 to 5 do
+          Printf.eprintf "diag: pb-len %s" lab.(b);
+          for k = 0 to ld_k - 1 do
+            Printf.eprintf " %s=%d" ld_names.(k) ld.((b * ld_k) + k)
+          done;
+          Printf.eprintf "\n%!"
+        done)
 
 (* BAGUETTE_PB_WAKE=count (D-0346): the rows count, "COUNTING PROPAGATION" below. A
    reference only so that test/unit/test_pb.ml can count under any setting (it then calls
@@ -2192,6 +2276,27 @@ let count_open =
           (Printf.sprintf
              "baguette: BAGUETTE_PB_COUNT_OPEN=%S is not a setting. Use on or off." v);
         exit 2)
+
+(* BAGUETTE_PB_PARTIAL=on (D-0382): PARTIAL COUNTING, the section of that name below: a
+   counting row counts a part of its cells only, the others costing nothing, and the part
+   grows inside an ask when the counter would say the row is near. It replaces THE HYBRID,
+   which is off under it. A reference so that test/unit/test_pb.ml can run under it. Off by
+   default. *)
+let partial_on = Propagator.partial_drop
+
+(* BAGUETTE_PB_PARTIAL_MARGIN (D-0382): the part's surplus, in hundredths of the degree. A
+   part is counted until the slack reaches the largest count plus the larger of that count
+   and this share of the degree (PARTIAL COUNTING below). 25 by default, a choice of this
+   record's pilot, not a number measured elsewhere. *)
+let partial_margin =
+  ref
+    (match
+       Option.bind (Sys.getenv_opt "BAGUETTE_PB_PARTIAL_MARGIN") int_of_string_opt
+     with
+    | Some n when n >= 0 -> n
+    | _ -> 25)
+
+let () = if !partial_on then hybrid_on := false
 
 (* BAGUETTE_PB_WAKE=keyed (D-0342): the group watch, its requirements handed to the engine
    as KEYS ([Propagator.inst_watch_keys]), so that the asks on its slots are answered in the
@@ -2297,6 +2402,7 @@ let watch_of row =
     cob_len = -1;
     cob_wit = Store.dummy_entry;
     wdg = -1;
+    pcur = 0;
   }
 
 (* THE COUNTING TABLE (D-0363): every counting row's numbers an ask reads, by slot, [cw] ints a
@@ -2325,6 +2431,15 @@ let[@inline] cslack s = !ctab.(s.cslot * cw)
 let[@inline] set_cslack s v = !ctab.(s.cslot * cw) <- v
 let[@inline] cmx s = !ctab.((s.cslot * cw) + 1)
 let[@inline] set_cmx s v = !ctab.((s.cslot * cw) + 1) <- v
+
+(* PARTIAL COUNTING (D-0382): in the table beside the slack, the row's REGIME ([1] partial,
+   [0] exact, the only one without BAGUETTE_PB_PARTIAL), the number of its cells not counted,
+   and FAR, the slack from which an exact row turns partial ([max_int]: never). *)
+let[@inline] preg s = Array.unsafe_get !ctab ((s.cslot * cw) + 5)
+let[@inline] set_preg s v = !ctab.((s.cslot * cw) + 5) <- v
+let[@inline] ppout s = !ctab.((s.cslot * cw) + 6)
+let[@inline] set_ppout s v = !ctab.((s.cslot * cw) + 6) <- v
+let[@inline] set_pfar s v = !ctab.((s.cslot * cw) + 7) <- v
 
 (* The row's epoch; [-1] before it counts. *)
 let[@inline] cep s = if s.cslot < 0 then -1 else !ctab.((s.cslot * cw) + 2)
@@ -2365,6 +2480,8 @@ let slot_alloc s =
   Array.fill !ctab b cw 0;
   Array.unsafe_set !ctab (b + 3) (-1);
   Array.unsafe_set !ctab (b + 4) s.wrow.degree;
+  Array.unsafe_set !ctab (b + 7) max_int;
+  if len_diag then ld_slot_set k s.wrow.n_terms;
   s.cslot <- k
 
 (* The engine removed the row: its slot is free, its numbers dead (ELIG [-1]); [cslot] is
@@ -2909,6 +3026,9 @@ let choose_a ?(fails = -1) ?(named_all = true) s store =
     incr cnt;
     j := if jj + 1 = nv then 0 else jj + 1
   done;
+  if len_diag then (
+    ld_addn t.n_terms 15 !cnt;
+    ld_addn t.n_terms 16 1);
   if enough () then (
     s.wcase <- 1;
     sync_elig s;
@@ -3449,28 +3569,36 @@ let[@inline] ucount a k = if k = never_p || k = never_n then 0 else a
 (* A backtrack went below [s]'s last count from the store: its counts may be low, so it
    counts again at its next use; under THE HYBRID (D-0353) every side with terms asks at
    every move until then. *)
+(* PARTIAL COUNTING (D-0382): whether cell [j] is counted. A cell not counted has the keys no
+   slot has on both its sides ([min_int] / [max_int]); a counted one has a threshold,
+   [never_p] / [never_n] or a stale key on each side with terms, and every cell has a term. *)
+let[@inline] counted s j =
+  Array.unsafe_get s.kp j <> min_int || Array.unsafe_get s.kn j <> max_int
+
 let mark_stale s =
   s.cstale <- true;
   sync_elig s;
-  if !hybrid_on then
+  if !hybrid_on || !partial_on then
     let cc = s.cc and kp = s.kp and kn = s.kn and cu = s.cu in
     for j = 0 to (s.ctb / 8) - 1 do
-      let b = 8 * j in
-      (* a unit cell's cut and count, which its key no longer says, into [cc] for the
-         debug check ([count_ok]); no answer reads a stale row's counts (THE UNIT CELLS) *)
-      let u = Array.unsafe_get cu j in
-      if u <> 0 then (
-        let p0 = Array.unsafe_get cc (b + 4) and p2 = Array.unsafe_get cc (b + 6) in
-        let np = if u > 0 then ucount u (Array.unsafe_get kp j) else 0
-        and nn = if u < 0 then ucount (-u) (Array.unsafe_get kn j) else 0 in
-        Array.unsafe_set cc b (if np > 0 then p0 + 1 else p0);
-        Array.unsafe_set cc (b + 1) np;
-        Array.unsafe_set cc (b + 2) (if nn > 0 then p2 - 1 else p2);
-        Array.unsafe_set cc (b + 3) nn);
-      if Array.unsafe_get cc (b + 5) > Array.unsafe_get cc (b + 4) then
-        Array.unsafe_set kp j max_int;
-      if Array.unsafe_get cc (b + 6) > Array.unsafe_get cc (b + 5) then
-        Array.unsafe_set kn j min_int
+      (* PARTIAL COUNTING: a cell not counted has no slot and stays so *)
+      if (not !partial_on) || counted s j then (
+        let b = 8 * j in
+        (* a unit cell's cut and count, which its key no longer says, into [cc] for the
+           debug check ([count_ok]); no answer reads a stale row's counts (THE UNIT CELLS) *)
+        let u = Array.unsafe_get cu j in
+        if u <> 0 then (
+          let p0 = Array.unsafe_get cc (b + 4) and p2 = Array.unsafe_get cc (b + 6) in
+          let np = if u > 0 then ucount u (Array.unsafe_get kp j) else 0
+          and nn = if u < 0 then ucount (-u) (Array.unsafe_get kn j) else 0 in
+          Array.unsafe_set cc b (if np > 0 then p0 + 1 else p0);
+          Array.unsafe_set cc (b + 1) np;
+          Array.unsafe_set cc (b + 2) (if nn > 0 then p2 - 1 else p2);
+          Array.unsafe_set cc (b + 3) nn);
+        if Array.unsafe_get cc (b + 5) > Array.unsafe_get cc (b + 4) then
+          Array.unsafe_set kp j max_int;
+        if Array.unsafe_get cc (b + 6) > Array.unsafe_get cc (b + 5) then
+          Array.unsafe_set kn j min_int)
     done
 
 (* The key a cut gives on side [cs land 1] of cell [cs lsr 1]: the threshold of the last
@@ -3519,6 +3647,7 @@ let gl_undo l =
            (Array.unsafe_get tab b + m - ucount m (Array.unsafe_get keys j));
          Array.unsafe_set keys j key;
          if m > Array.unsafe_get tab (b + 1) then Array.unsafe_set tab (b + 1) m;
+         if len_diag then ld_addn !ld_slot_n.(slot) 18 1;
          incr count_undone))
      else
        let s = Array.unsafe_get rows i in
@@ -3545,6 +3674,7 @@ let gl_undo l =
              Array.unsafe_set cc (b + 3) m;
              Array.unsafe_set s.kn j key);
            if m > cmx s then set_cmx s m;
+           if len_diag then ld_addn s.wrow.n_terms 19 1;
            incr count_undone));
     n := i
   done;
@@ -3678,11 +3808,209 @@ let cfirst_above cc tb a b c =
   done;
   !lo
 
+(* ------------------------------------------------------------------------------------
+   PARTIAL COUNTING (D-0382), BAGUETTE_PB_PARTIAL=on, off by default; THE HYBRID is off
+   under it.
+
+   WHY. A counting row is asked at every falsification of any of its terms, so a row of 100
+   terms costs twice the asks of a row of 50 at every bound move, whatever its distance from
+   propagation. THE HYBRID watches a far row instead, but its watched ask replaces the watch
+   (a round of the row, then two slot moves in the engine after the walk), and a row near
+   propagation turns back to counting with every cell recounted and every slot put back.
+   D-0382 section 2 measured both under the cap of 100 terms: on the peacable queens the
+   turns were 20 to 25 a conflict and most of the price; on H_qr72_bag_def the watched asks
+   of the rows of 76 to 100 terms (835 a conflict) cost about five times a counting ask.
+
+   THE RULE. A counting row is in one of two REGIMES, kept in the table beside its slack
+   ([preg]).
+   - EXACT: D-0346's row, every cell counted, every count logged and undone (THE UNDO), the
+     counting test with the open test. A near row is exact.
+   - PARTIAL: RoundingSat's watched propagation (Devriendt, CP 2020) on the counter. The row
+     counts a PART of its cells, the others with count 0 and the keys no slot has
+     ([min_int] / [max_int], [counted]): the engine holds no slot for them, so a bound move
+     on one costs nothing. Nothing is logged and nothing is undone. The part is kept so that
+
+       (J)   cslack  >=  every count          ([cmx] is at least every count)
+
+     holds after every ask and every count from the store. An ask counts its cell again from
+     the domain; a cell left with count 0 (every term false) leaves the part, and the engine
+     removes its slot entry in place ([Propagator.partial_drop], lib/core/engine.ml): it
+     never comes back by itself, as RoundingSat drops a falsified watch. When (J) fails, the
+     part is EXTENDED inside the ask ([partial_extend]): cells not counted are counted from
+     the store, round the cells from [pcur], until the slack reaches the TARGET, [cmx] plus
+     the larger of [cmx] and BAGUETTE_PB_PARTIAL_MARGIN hundredths of the degree; a cell
+     whose terms are all false is left out. When even (J) cannot be reached, every cell is
+     counted from the store ([count_resync_all]) and the row is exact: the row is near. An exact row turns partial at an ask that leaves the slack at FAR or
+     more ([pfar]: the target plus its margin again, set when the row becomes exact): a new
+     epoch, which drops its records, and nothing else; its cells then leave the part as
+     they are falsified.
+   The unit ask ("THE UNIT ASK") answers a partial row's ask of a unit cell from the table
+   (the cell leaves the part, declined iff (J) holds after), and the switch of an exact row
+   too; every other case is [wc_fail]'s. A count from the store ([count_resync]: the first
+   choice, a stale row) counts the part again, extends it to the target, drops counted
+   cells while what stays is at the target plus the margin, and is exact (with its BASE
+   record) when it counted every cell or (J) cannot be reached.
+
+   WHY A DECLINE IS SOUND (I-P7). EXACT: D-0346's argument, (iv) included, since the row is
+   exact only from a count of every cell from the store, and logs every count after it.
+   PARTIAL: (i) of "COUNTING PROPAGATION", every count at most the truth: an ask or a count
+   from the store reads the current domain, a cell not counted counts 0, and a pop only
+   widens domains while no count moves. With (J), (ii) there says the pass finds no
+   conflict and nothing to force, whatever the cells not counted or the stale counts do;
+   (J) holds after every ask (a decline is answered only with it, a falling short extends
+   or makes the row exact) and nothing else moves a count of a partial row: no undo, and a
+   pop moves no count. So every decline of a partial row holds, its asks' and the engine's
+   without an ask. The turn from exact to partial happens with (J) true (FAR is above the
+   largest count) on exact counts; dropping the records leaves counts that a pop only
+   leaves under the truth. A row the engine runs without asking is stale and counted from
+   the store after its run, in either regime.
+
+   SAME DEDUCTIONS, OTHER ORDER. A row runs only exact, when the counting test allows a
+   pruning, so the rows run in another order than under THE HYBRID: other trees and proofs,
+   a switch. Under BAGUETTE_DEBUG every decline is run by the engine ([check_declined]) and
+   [count_ok] checks (J), the part and the counts. *)
+
+(* PARTIAL COUNTING: cell [j] counted from the store as [count_resync] counts every cell: its
+   cuts and counts into [cc] (a unit cell's into its keys, THE UNIT CELLS) and its keys set.
+   Returns the sum of its two counts, their larger in [fresh_mx]. *)
+let fresh_mx = ref 0
+
+let count_fresh s store j =
+  let cc = s.cc and tb = s.ctb in
+  let b = 8 * j in
+  let d = Store.get store (Var.of_int (Array.unsafe_get cc (b + 7))) in
+  let p0 = Array.unsafe_get cc (b + 4)
+  and p1 = Array.unsafe_get cc (b + 5)
+  and p2 = Array.unsafe_get cc (b + 6) in
+  let q = if p1 > p0 then cfirst_above cc tb p0 p1 d.Domain.hi else p0 in
+  let r = if p2 > p1 then cfirst_above cc tb p1 p2 d.Domain.lo else p2 in
+  let np = Array.unsafe_get cc (tb + (2 * q) + 1) - Array.unsafe_get cc (tb + (2 * p0) + 1)
+  and nn =
+    Array.unsafe_get cc (tb + (2 * p2) + 1) - Array.unsafe_get cc (tb + (2 * r) + 1)
+  in
+  if Array.unsafe_get s.cu j = 0 then (
+    Array.unsafe_set cc b q;
+    Array.unsafe_set cc (b + 1) np;
+    Array.unsafe_set cc (b + 2) r;
+    Array.unsafe_set cc (b + 3) nn);
+  Array.unsafe_set s.kp j
+    (if q > p0 then Array.unsafe_get cc (tb + (2 * (q - 1)))
+     else if p1 > p0 then never_p
+     else min_int);
+  Array.unsafe_set s.kn j
+    (if r < p2 then Array.unsafe_get cc (tb + (2 * r))
+     else if p2 > p1 then never_n
+     else max_int);
+  fresh_mx := Int.max np nn;
+  np + nn
+
+(* PARTIAL COUNTING: the target of an extension over the largest count [mx]. *)
+let[@inline] partial_target s mx = mx + Int.max mx (s.wrow.degree * !partial_margin / 100)
+
+(* PARTIAL COUNTING: [count_resync] under BAGUETTE_PB_PARTIAL (the section above). Exact,
+   with its BASE record, only when it counted every cell. *)
+let count_resync_partial s store =
+  let t = s.wrow in
+  let nv = s.ctb / 8 in
+  let first = s.wcase <> 4 in
+  let sum = ref 0 and mx = ref 0 and out = ref 0 in
+  (* the cells counted before, counted again *)
+  for j = 0 to nv - 1 do
+    if (not first) && counted s j then (
+      sum := !sum + count_fresh s store j;
+      if !fresh_mx > !mx then mx := !fresh_mx)
+    else incr out
+  done;
+  (* extended round the cells to the target *)
+  let j = ref s.pcur and n = ref 0 in
+  while !out > 0 && !sum - t.degree < partial_target s !mx && !n < nv do
+    let jj = !j in
+    (if first || not (counted s jj) then
+       let c = count_fresh s store jj in
+       if c = 0 then (
+         (* all its terms false: it adds nothing, left out *)
+         Array.unsafe_set s.kp jj min_int;
+         Array.unsafe_set s.kn jj max_int)
+       else (
+         sum := !sum + c;
+         if !fresh_mx > !mx then mx := !fresh_mx;
+         decr out;
+         if not first then touch s jj));
+    incr n;
+    j := if jj + 1 = nv then 0 else jj + 1
+  done;
+  s.pcur <- !j;
+  (* short of the target with every cell that has a count: every cell counted, exact *)
+  let exact = !out = 0 || !sum - t.degree < !mx in
+  if exact && !out > 0 then (
+    for jj = 0 to nv - 1 do
+      if not (counted s jj) then (
+        sum := !sum + count_fresh s store jj;
+        if !fresh_mx > !mx then mx := !fresh_mx;
+        if not first then touch s jj)
+    done;
+    out := 0);
+  (* a partial part far above the target drops counted cells (counts above 0) while what
+     stays is at the target plus the margin again *)
+  let keep = partial_target s !mx + (partial_target s !mx - !mx) in
+  if (not exact) && !sum - t.degree > keep then
+    for jj = 0 to nv - 1 do
+      if counted s jj then
+        let u = Array.unsafe_get s.cu jj in
+        let c =
+          if u > 0 then
+            let k = Array.unsafe_get s.kp jj in
+            if k = never_p then 0 else u
+          else if u < 0 then
+            let k = Array.unsafe_get s.kn jj in
+            if k = never_n then 0 else -u
+          else Array.unsafe_get s.cc ((8 * jj) + 1) + Array.unsafe_get s.cc ((8 * jj) + 3)
+        in
+        if c > 0 && !sum - c - t.degree >= keep then (
+          Array.unsafe_set s.cc (8 * jj) (Array.unsafe_get s.cc ((8 * jj) + 4));
+          Array.unsafe_set s.cc ((8 * jj) + 1) 0;
+          Array.unsafe_set s.cc ((8 * jj) + 2) (Array.unsafe_get s.cc ((8 * jj) + 6));
+          Array.unsafe_set s.cc ((8 * jj) + 3) 0;
+          Array.unsafe_set s.kp jj min_int;
+          Array.unsafe_set s.kn jj max_int;
+          touch s jj;
+          sum := !sum - c;
+          incr out)
+    done;
+  if first then (
+    (* the cells left out by the first count: their cuts the empty ends, counts 0 *)
+    for jj = 0 to nv - 1 do
+      if not (counted s jj) then (
+        let b = 8 * jj in
+        Array.unsafe_set s.cc b (Array.unsafe_get s.cc (b + 4));
+        Array.unsafe_set s.cc (b + 1) 0;
+        Array.unsafe_set s.cc (b + 2) (Array.unsafe_get s.cc (b + 6));
+        Array.unsafe_set s.cc (b + 3) 0)
+    done;
+    touch_all s);
+  let cs = !sum - t.degree in
+  incr count_resyncs;
+  if s.wcase = 4 && cs > cslack s then incr count_low;
+  set_cslack s cs;
+  set_cmx s !mx;
+  s.cob_len <- -1;
+  new_epoch s;
+  s.cstale <- false;
+  s.cgen <- !ugen;
+  set_ppout s !out;
+  set_preg s (if exact then 0 else 1);
+  set_pfar s keep;
+  let b = Store.trail_length store in
+  s.cbase <- b;
+  if exact && b - 1 >= level1 store then gl_push s store (b - 1) (-1) 0 0 0;
+  s.wcase <- 4;
+  sync_elig s
+
 (* Every cell counted from the store, the keys with them ([never_p], [never_n] where a side
    has terms and nothing counted), [cslack] and [cmx] exact for those counts; a new epoch
    (the older records dropped), the base set here and its BASE record logged. The first
-   choice, and a stale row's next use. *)
-let count_resync s store =
+   choice, and a stale row's next use. Under PARTIAL COUNTING, [count_resync_partial]. *)
+let count_resync_all s store =
   let t = s.wrow and cc = s.cc and tb = s.ctb in
   let nv = tb / 8 in
   let sum = ref 0 and mx = ref 0 in
@@ -3736,20 +4064,36 @@ let count_resync s store =
   let b = Store.trail_length store in
   s.cbase <- b;
   if b - 1 >= level1 store then gl_push s store (b - 1) (-1) 0 0 0;
+  if !partial_on then (
+    (* PARTIAL COUNTING (D-0382): exact, every cell counted *)
+    set_preg s 0;
+    set_ppout s 0;
+    set_pfar s (partial_target s !mx + (partial_target s !mx - !mx)));
   s.wcase <- 4;
   sync_elig s
 
+let count_resync s store =
+  if len_diag then ld_addn s.wrow.n_terms 20 1;
+  if !partial_on then count_resync_partial s store else count_resync_all s store
+
 (* [cmx] brought down to the largest count. *)
 (* The counts of cell [j]: [cc]'s, or a unit cell's key's (THE UNIT CELLS, D-0363). *)
+(* A unit cell's key [min_int] (positive) / [max_int] (negative) is a cell PARTIAL COUNTING
+   does not count (D-0382): count 0. No other row's unit cell has it (a stale key is the
+   other one of the two). *)
 let[@inline] count_pos s j =
   let u = Array.unsafe_get s.cu j in
-  if u > 0 then ucount u (Array.unsafe_get s.kp j)
+  if u > 0 then
+    let k = Array.unsafe_get s.kp j in
+    if k = min_int then 0 else ucount u k
   else if u < 0 then 0
   else Array.unsafe_get s.cc ((8 * j) + 1)
 
 let[@inline] count_neg s j =
   let u = Array.unsafe_get s.cu j in
-  if u < 0 then ucount (-u) (Array.unsafe_get s.kn j)
+  if u < 0 then
+    let k = Array.unsafe_get s.kn j in
+    if k = max_int then 0 else ucount (-u) k
   else if u > 0 then 0
   else Array.unsafe_get s.cc ((8 * j) + 3)
 
@@ -4146,6 +4490,7 @@ let open_bound_full s store =
   (!mx, !b)
 
 let count_open_bound s store =
+  if len_diag then ld_addn s.wrow.n_terms 17 1;
   let cc = s.cc and tb = s.ctb and cu = s.cu and ord = s.cord in
   let nv = tb / 8 in
   let b = ref 0 and mx = ref 0 and k = ref 0 in
@@ -4250,9 +4595,11 @@ let to_watch s store =
   Propagator.keys_moved := true;
   if choose_a s store then (
     incr hyb_to_watch;
+    if len_diag then ld_addn s.wrow.n_terms 9 1;
     true)
   else (
     incr hyb_to_watch_failed;
+    if len_diag then ld_addn s.wrow.n_terms 10 1;
     count_resync s store;
     false)
 
@@ -4261,16 +4608,103 @@ let to_watch s store =
    equal-groups case; with unequal groups (a) needs fewer). *)
 let[@inline] far s = 2 * (s.wrow.degree + cmx s) <= cslack s + s.wrow.degree
 
+(* PARTIAL COUNTING (D-0382): (J) failed on a partial row. Cells not counted are counted from
+   the store, round the cells from [pcur], until the slack reaches the target; a cell whose
+   terms are all false adds nothing and is left out. When (J) is still out of reach, every
+   cell is counted from the store ([count_resync_all]) and the row is exact. Every cell whose
+   state changes is touched (the engine brings its slots to the keys after the walk or the
+   run). *)
+let partial_extend s store =
+  let nv = s.ctb / 8 in
+  let mx = ref (cmx s) and j = ref s.pcur and n = ref 0 and out = ref (ppout s) in
+  while !out > 0 && cslack s < partial_target s !mx && !n < nv do
+    let jj = !j in
+    (if not (counted s jj) then
+       let c = count_fresh s store jj in
+       if c = 0 then (
+         Array.unsafe_set s.kp jj min_int;
+         Array.unsafe_set s.kn jj max_int)
+       else (
+         set_cslack s (cslack s + c);
+         if !fresh_mx > !mx then mx := !fresh_mx;
+         decr out;
+         touch s jj));
+    incr n;
+    j := if jj + 1 = nv then 0 else jj + 1
+  done;
+  set_cmx s !mx;
+  set_ppout s !out;
+  s.pcur <- !j;
+  if cslack s < !mx then (
+    if len_diag then ld_addn s.wrow.n_terms 10 1;
+    count_resync_all s store;
+    touch_all s)
+
+(* PARTIAL COUNTING: a partial row's ask on cell [j], whose key failed over [d]: the cell
+   counted again from [d], not logged; with count 0 it leaves the part (its keys the ones no
+   slot has: the engine removes the asked entry in place, the other side's after the walk).
+   Then (J), extended when it fails; the counting test once the row is exact. *)
+let partial_ask s store j (d : Domain.t) =
+  let cc = s.cc and b = 8 * j in
+  let u = Array.unsafe_get s.cu j in
+  let old =
+    if u > 0 then
+      let k = Array.unsafe_get s.kp j in
+      if k = never_p || k = min_int then 0 else u
+    else if u < 0 then
+      let k = Array.unsafe_get s.kn j in
+      if k = never_n || k = max_int then 0 else -u
+    else Array.unsafe_get cc (b + 1) + Array.unsafe_get cc (b + 3)
+  in
+  ignore d;
+  let c = count_fresh s store j in
+  set_cslack s (cslack s - old + c);
+  (* a count under the truth (a pop since it was taken) may come back above [cmx] *)
+  if !fresh_mx > cmx s then set_cmx s !fresh_mx;
+  if c = 0 then (
+    Array.unsafe_set s.kp j min_int;
+    Array.unsafe_set s.kn j max_int;
+    set_ppout s (ppout s + 1);
+    touch s j;
+    Propagator.keys_moved := true);
+  if cslack s >= cmx s then false
+  else (
+    count_max s;
+    if cslack s >= cmx s then false
+    else (
+      Propagator.keys_moved := true;
+      partial_extend s store;
+      if preg s = 0 then count_test s store else false))
+
 (* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d],
    the current one; count it again, the record tagged with the last trail position (the
    tag rule of "THE UNDO", D-0357), and want the run iff the counter may allow a pruning
-   (the section above). *)
+   (the section above). Under PARTIAL COUNTING a partial row's ask is [partial_ask]'s, and
+   an exact row turns partial when the ask leaves its slack at FAR or more. *)
 let count_fail s store j (d : Domain.t) =
   incr count_asks;
   if cdiag then cdiag_ask s store j d;
-  if s.cstale || s.cgen <> !ugen then count_resync s store
-  else count_cell s store ~tag:(Store.trail_length store - 1) j d;
-  let yes = count_test s store in
+  let stale = s.cstale || s.cgen <> !ugen in
+  if stale then (
+    count_resync s store;
+    if !partial_on then Propagator.keys_moved := true);
+  let yes =
+    if !partial_on && preg s = 1 then
+      if stale then (* the count from the store read [d]: (J) holds after it *)
+        false
+      else partial_ask s store j d
+    else (
+      if not stale then count_cell s store ~tag:(Store.trail_length store - 1) j d;
+      let yes = count_test s store in
+      if
+        (not yes) && !partial_on && cslack s >= Array.unsafe_get !ctab ((s.cslot * cw) + 7)
+      then (
+        (* EXACT to PARTIAL: (J) holds, the records go *)
+        if len_diag then ld_addn s.wrow.n_terms 9 1;
+        new_epoch s;
+        set_preg s 1);
+      yes)
+  in
   let yes =
     if (not yes) && !hybrid_on && far s then
       if to_watch s store then false else count_test s store
@@ -4278,6 +4712,9 @@ let count_fail s store j (d : Domain.t) =
   in
   if yes then incr count_yes;
   if cdiag && yes then incr w_yes;
+  if len_diag then (
+    ld_addn s.wrow.n_terms 4 1;
+    if yes then ld_addn s.wrow.n_terms 5 1);
   yes
 
 (* THE UNIT ASK (D-0363): the engine's ask of a unit cell's slot entry ([Propagator.unit_decline],
@@ -4313,11 +4750,24 @@ let unit_decline store slot j a keys (d : Domain.t) =
   &&
   (incr count_asks;
    incr count_unit_declined;
-   let tag = Store.trail_length store - 1 in
-   if tag >= !u_level1 then
-     gl_push_unit store tag slot (if a > 0 then 2 * j else (2 * j) + 1) ua k;
-   Array.unsafe_set tab b sl;
-   Array.unsafe_set keys j (if a > 0 then never_p else never_n);
+   if len_diag then ld_addn !ld_slot_n.(slot) 3 1;
+   if Array.unsafe_get tab (b + 5) = 0 && sl < Array.unsafe_get tab (b + 7) then (
+     let tag = Store.trail_length store - 1 in
+     if tag >= !u_level1 then
+       gl_push_unit store tag slot (if a > 0 then 2 * j else (2 * j) + 1) ua k;
+     Array.unsafe_set tab b sl;
+     Array.unsafe_set keys j (if a > 0 then never_p else never_n))
+   else (
+     (* PARTIAL COUNTING (D-0382): the cell leaves the part, nothing logged (the engine
+        removes the entry in place); an exact row at FAR turns partial first, a new epoch *)
+     if Array.unsafe_get tab (b + 5) = 0 then (
+       if len_diag then ld_addn !ld_slot_n.(slot) 9 1;
+       incr cepoch;
+       Array.unsafe_set tab (b + 2) !cepoch;
+       Array.unsafe_set tab (b + 5) 1);
+     Array.unsafe_set tab (b + 6) (Array.unsafe_get tab (b + 6) + 1);
+     Array.unsafe_set tab b sl;
+     Array.unsafe_set keys j (if a > 0 then min_int else max_int));
    true)
 
 (* Every ask to [wc_fail]: the engine before D-0363, for test/unit/test_pb.ml's
@@ -4342,9 +4792,13 @@ let hybrid_fail s store c =
   let fails = s.wnf in
   s.wnf <- 0;
   Propagator.keys_moved := true;
-  if choose_a ~fails ~named_all:false s store then false
+  if len_diag then ld_addn s.wrow.n_terms 6 1;
+  if choose_a ~fails ~named_all:false s store then (
+    if len_diag then ld_addn s.wrow.n_terms 7 1;
+    false)
   else (
     incr hyb_to_count;
+    if len_diag then ld_addn s.wrow.n_terms 8 1;
     count_resync s store;
     let yes = count_test s store in
     if yes then incr count_yes;
@@ -4355,7 +4809,9 @@ let hybrid_fail s store c =
    engine does not ask it about (the self-wake veto), counted under the last trail position
    (D-0357). *)
 let count_own s store t0 =
-  if s.cstale || s.cgen <> !ugen then count_resync s store
+  (* PARTIAL COUNTING (D-0382): a partial row runs only stale (it never asks for a run); its
+     counts are taken from the store all the same *)
+  if s.cstale || s.cgen <> !ugen || (!partial_on && preg s = 1) then count_resync s store
   else
     let len = Store.trail_length store in
     for p = t0 to len - 1 do
@@ -4375,7 +4831,7 @@ let count_own s store t0 =
 let count_ok s store =
   let t = s.wrow and w = s.wix in
   let c = w.wcum in
-  let sum = ref 0 and ok = ref true in
+  let sum = ref 0 and ok = ref true and nunc = ref 0 and maxc = ref 0 in
   for j = 0 to Array.length w.wvar - 1 do
     let p0 = w.wfirst.(2 * j)
     and p1 = w.wfirst.((2 * j) + 1)
@@ -4383,18 +4839,26 @@ let count_ok s store =
     let kp = s.kp.(j) and kn = s.kn.(j) in
     (* a stale row under BAGUETTE_PB_HYBRID asks at every move: its keys are not cuts, and
        its cuts are read off its counts *)
-    let skeys = s.cstale && !hybrid_on in
+    (* the cell's keys are the stale ones of [mark_stale] (a row stale from a run the engine
+       made without asking keeps its cuts as keys) *)
+    let skeys = s.cstale && ((p1 > p0 && kp = max_int) || (p2 > p1 && kn = min_int)) in
+    (* PARTIAL COUNTING (D-0382): a cell not counted, its counts 0 and its cuts the ends *)
+    let unc = !partial_on && kp = min_int && kn = max_int in
+    if unc then incr nunc;
     let q =
-      if skeys then s.cc.(8 * j)
+      if unc then p0
+      else if skeys then s.cc.(8 * j)
       else if kp = min_int || kp = never_p then p0
       else first_above t w p0 p1 kp
     in
     let r =
-      if skeys then s.cc.((8 * j) + 2)
+      if unc then p2
+      else if skeys then s.cc.((8 * j) + 2)
       else if kn = max_int || kn = never_n then p2
       else first_above t w p1 p2 (kn - 1)
     in
-    if kp = min_int <> (p1 = p0) || kn = max_int <> (p2 = p1) then ok := false;
+    if (not unc) && (kp = min_int <> (p1 = p0) || kn = max_int <> (p2 = p1)) then
+      ok := false;
     if
       (not skeys) && kp <> min_int && kp <> never_p
       && (q = p0 || t.kv.(w.wterm.(q - 1)) <> kp)
@@ -4403,7 +4867,7 @@ let count_ok s store =
       (not skeys) && kn <> max_int && kn <> never_n && (r = p2 || t.kv.(w.wterm.(r)) <> kn)
     then ok := false;
     (* a unit cell's counts are its keys', or [cc]'s from [mark_stale] on (THE UNIT CELLS) *)
-    let incc = s.cu.(j) = 0 || skeys in
+    let incc = s.cu.(j) = 0 || (skeys && not unc) in
     let cnp = if incc then s.cc.((8 * j) + 1) else count_pos s j
     and cnn = if incc then s.cc.((8 * j) + 3) else count_neg s j in
     if cnp <> c.(q) - c.(p0) || cnn <> c.(p2) - c.(r) then ok := false;
@@ -4425,14 +4889,23 @@ let count_ok s store =
     done;
     if s.cc.(s.ctb + (2 * p2) + 1) <> c.(p2) then ok := false;
     if cnp > cmx s || cnn > cmx s then ok := false;
-    if (kp <> min_int || kn <> max_int) <> wv_mem s j then ok := false;
+    if (not !partial_on) && (kp <> min_int || kn <> max_int) <> wv_mem s j then
+      ok := false;
     let d = Store.get store (Var.of_int w.wvar.(j)) in
     let tp = c.(first_above t w p0 p1 d.Domain.hi) - c.(p0)
     and tn = c.(p2) - c.(first_above t w p1 p2 d.Domain.lo) in
     if (not s.cstale) && (cnp > tp || cnn > tn) then ok := false;
-    sum := !sum + cnp + cnn
+    sum := !sum + cnp + cnn;
+    maxc := Int.max !maxc (Int.max cnp cnn)
   done;
-  !ok && cslack s = !sum - t.degree
+  (* PARTIAL COUNTING: the cells not counted, none for an exact row, and (J) for a partial
+     one, over the largest count ([cmx] may be above it) *)
+  !ok
+  && cslack s = !sum - t.degree
+  && ((not !partial_on)
+     || !nunc = ppout s
+        && (preg s = 0 || s.cstale || cslack s >= !maxc)
+        && (preg s = 1 || !nunc = 0))
 
 (* After a run: the choice kept while it holds (the section above), else made again. *)
 (* Whether the choice still holds (the section above): (a) every requirement; (b) every
@@ -4481,6 +4954,13 @@ let rewatch s store =
       s.an <- Array.make nv 0);
     if not w.wplain then choose_whole s
     else if counting then (
+      if len_diag then (
+        let t = s.wrow in
+        let mass = Array.fold_left ( + ) 0 t.coef in
+        ld_addn t.n_terms 0 1;
+        ld_addn t.n_terms 1 t.n_terms;
+        ld_addn t.n_terms 2 (1000 * t.degree / Int.max 1 mass);
+        if Array.for_all (fun a -> a = 1) t.coef then ld_addn t.n_terms 21 1);
       s.cc <- count_layout s.wrow w;
       s.cu <- unit_layout w;
       s.cord <- cap_order w;
@@ -4520,7 +5000,13 @@ module Learned_pb_watch = struct
           ok);
       Propagator.Fixpoint)
     else if s.wcase = 1 then (
+      let t0 = Store.trail_length store in
       let r = propagate s.wrow store in
+      if len_diag then (
+        ld_addn s.wrow.n_terms 13 1;
+        match r with
+        | Propagator.Fixpoint when Store.trail_length store = t0 -> ()
+        | Propagator.Fixpoint | Propagator.Conflict _ -> ld_addn s.wrow.n_terms 14 1);
       (* THE HYBRID: a watched row whose watch cannot be chosen again counts *)
       if !hybrid_on && Array.length s.cc > 0 then (
         incr hyb_run_to_count;
@@ -4538,6 +5024,11 @@ module Learned_pb_watch = struct
          match r with
          | Propagator.Fixpoint when Store.trail_length store = t0 -> incr w_idle
          | Propagator.Fixpoint | Propagator.Conflict _ -> ());
+      if len_diag then (
+        ld_addn s.wrow.n_terms 11 1;
+        match r with
+        | Propagator.Fixpoint when Store.trail_length store = t0 -> ()
+        | Propagator.Fixpoint | Propagator.Conflict _ -> ld_addn s.wrow.n_terms 12 1);
       count_own s store t0;
       Debug.check "D-0346: a counting row's counts are its keys' and the truth" (fun () ->
           count_ok s store);
@@ -4628,6 +5119,6 @@ let set_wake m =
 let free_search_default () =
   let unset n = match Sys.getenv_opt n with None | Some "" -> true | Some _ -> false in
   if unset "BAGUETTE_PB_WAKE" then set_wake Wake_count;
-  if unset "BAGUETTE_PB_HYBRID" then hybrid_on := true;
+  if unset "BAGUETTE_PB_HYBRID" then hybrid_on := not !partial_on;
   if unset "BAGUETTE_PB_COUNT_OPEN" then count_open := true;
   if unset "BAGUETTE_PB_TERMS" && unset "BAGUETTE_PB_ONLY" then batch_false := true

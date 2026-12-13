@@ -1341,19 +1341,29 @@ let row_state (s : Pb.wstate) =
     (String.concat "," (Array.to_list (Array.map string_of_int s.Pb.kp)))
     (String.concat "," (Array.to_list (Array.map string_of_int s.Pb.kn)))
 
-let test_count_random ?(open_ = false) ?(hybrid = false) ?trace () =
+let test_count_random ?(open_ = false) ?(hybrid = false) ?(partial = false) ?trace () =
   let unit0 = !Pb.count_unit_declined in
   let tr f = match trace with Some b -> Buffer.add_string b (f ()) | None -> () in
   print_endline
-    (if hybrid then "\n-- D-0353: the counting rows on random rows, under the hybrid"
+    (if partial then
+       "\n-- D-0382: the counting rows on random rows, under partial counting"
+     else if hybrid then "\n-- D-0353: the counting rows on random rows, under the hybrid"
      else if open_ then
        "\n-- D-0353: the counting rows on random rows, under the open test"
      else "\n-- D-0346: the counting rows on random rows");
   let boxes = [ ("x", (0, 7)); ("y", (0, 7)); ("z", (0, 3)); ("u", (0, 1)) ] in
   let decl = decl_of boxes in
   let rng =
-    Random.State.make [| (if hybrid then 0x3530 else if open_ then 0x0353 else 0x0346) |]
+    Random.State.make
+      [|
+        (if partial then 0x0382
+         else if hybrid then 0x3530
+         else if open_ then 0x0353
+         else 0x0346);
+      |]
   in
+  let partial_before = !Pb.partial_on in
+  let parts = ref 0 in
   let sound = ref true and inv = ref true in
   let asks = ref 0 and declined = ref 0 and calls_idle = ref 0 and runs = ref 0 in
   let idle_runs = ref 0 in
@@ -1364,7 +1374,8 @@ let test_count_random ?(open_ = false) ?(hybrid = false) ?trace () =
   Pb.keys_on := true;
   Pb.count_on := true;
   Pb.count_open := open_;
-  Pb.hybrid_on := hybrid;
+  Pb.hybrid_on := hybrid && not partial;
+  Pb.partial_on := partial;
   let decide lit =
     Reason.because ~concludes:None Reason.none (Explanation.decision lit)
   in
@@ -1444,8 +1455,16 @@ let test_count_random ?(open_ = false) ?(hybrid = false) ?trace () =
                 let c = w.Pb.wcum in
                 let tp = c.(Pb.first_above row w p0 p1 (Domain.hi dd)) - c.(p0)
                 and tn = c.(p2) - c.(Pb.first_above row w p1 p2 (Domain.lo dd)) in
-                if Pb.count_pos s j <> tp || Pb.count_neg s j <> tn then ok := false)
+                (* D-0382: a cell partial counting does not count counts 0, and a partial
+                   row's counts are at most the truth (nothing is logged); an exact row's
+                   are exact *)
+                let unc = !Pb.partial_on && not (Pb.counted s j) in
+                let tp = if unc then 0 else tp and tn = if unc then 0 else tn in
+                if !Pb.partial_on && Pb.preg s = 1 then (
+                  if Pb.count_pos s j > tp || Pb.count_neg s j > tn then ok := false)
+                else if Pb.count_pos s j <> tp || Pb.count_neg s j <> tn then ok := false)
               w.Pb.wvar;
+            if !Pb.partial_on && Pb.preg s = 1 then incr parts;
             if !ok || s.Pb.cstale then incr exact)
         in
         (* Another propagator's run inside the same call, after the hook: its pushes are
@@ -1573,6 +1592,10 @@ let test_count_random ?(open_ = false) ?(hybrid = false) ?trace () =
   Pb.count_on := count_before;
   Pb.count_open := open_before;
   Pb.hybrid_on := hybrid_before;
+  Pb.partial_on := partial_before;
+  if partial then (
+    Printf.printf "     %d checks found the row partial\n" !parts;
+    check "D-0382: the partial draw reaches partial rows" (!parts > 300));
   if hybrid then (
     Printf.printf "     %d checks found the row watched\n" !watched;
     check "D-0353: the hybrid draw reaches watched rows" (!watched > 300));
@@ -2372,6 +2395,7 @@ let () =
   test_count_random ();
   test_count_random ~open_:true ();
   test_count_random ~open_:true ~hybrid:true ();
+  test_count_random ~open_:true ~partial:true ();
   test_count_two_levels ();
   test_count_shared ();
   test_count_shared ~hybrid:true ();
