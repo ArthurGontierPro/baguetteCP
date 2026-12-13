@@ -3356,14 +3356,15 @@ let pb_beside =
 
 let beside_clause_rows = ref 0
 
-(* - BAGUETTE_PB_IMPLIES=off|clause|both (D-0380): under BAGUETTE_PB_CLAUSE=loop (the free
-     search's default, D-0371), what a conflict learns when the single PB analysis's row
-     says more than a clause but does NOT imply the clause loop's minimised 1UIP clause of
-     the same conflict ([Pb_analysis.vs_clause] over the level-0 bounds; the walk is made
-     before the analysis on every conflict under [loop], so the test reads a clause already
-     at hand). D-0379 section 6: three such rows in four under the default.
-     [off]    the row, as D-0371's default (each switch below is off by default and the
-              search is then the default's byte for byte);
+(* - BAGUETTE_PB_IMPLIES=off|clause|both|minimise|minclause (D-0380): under
+     BAGUETTE_PB_CLAUSE=loop (the free search's default, D-0371), what a conflict learns
+     when the single PB analysis's row says more than a clause but does NOT imply the
+     clause loop's minimised 1UIP clause of the same conflict ([Pb_analysis.vs_clause]
+     over the level-0 bounds; the walk is made before the analysis on every conflict
+     under [loop], so the test reads a clause already at hand). D-0379 section 6: three
+     such rows in four under the default.
+     [off]    the row, D-0371's default and this switch's: the search is then the
+              default's byte for byte;
      [clause] the 1UIP clause in place of the row (D-0341's [stronger] for the rows that
               say more than a clause): nothing of the row is written;
      [minimise] the analysis goes on past its stop and resolves away, with their trail
