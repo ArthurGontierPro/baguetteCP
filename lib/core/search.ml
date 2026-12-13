@@ -7,7 +7,9 @@
    alone, else first-fail with min-value branching, depth first, no restarts. Under the
    free search the CDCL loop runs (D-0330), and since D-0367 its conflicts go to the single
    PB analysis, `C'` ([free_search_pb_defaults]: one PB row per conflict, a clause its
-   degree-1 case); `--no-cdcl` and `--fixed-search` keep the clause loop with PB rows beside.
+   degree-1 case, and since D-0371 that clause is the clause loop's minimised 1UIP clause,
+   BAGUETTE_PB_CLAUSE=loop); `--no-cdcl` and `--fixed-search` keep the clause loop with PB
+   rows beside.
 
    What is in this file, in order:
      - the node outcomes ([node], [nogood]) and the counters ([stats]) that tests, --stats
@@ -2395,7 +2397,8 @@ let default_config =
 (* D-0367: THE FREE SEARCH'S PB DEFAULTS. Under the free search with the CDCL loop (bin/main.ml:
    neither --fixed-search nor --no-cdcl), every switch of `C'` the environment leaves unset takes
    C''s value: BAGUETTE_PB_ONLY=on (here), BAGUETTE_PB_WAKE=count, BAGUETTE_PB_HYBRID=on and
-   BAGUETTE_PB_COUNT_OPEN=on (lib/core/prop/pb.ml), BAGUETTE_PB_CLAUSE=rowclause and
+   BAGUETTE_PB_COUNT_OPEN=on (lib/core/prop/pb.ml), BAGUETTE_PB_CLAUSE=loop (D-0371;
+   `rowclause` under D-0367, which BAGUETTE_PB_CLAUSE=rowclause gives back) and
    BAGUETTE_PB_MAX_TERMS=50 (lib/core/pb_analysis.ml), BAGUETTE_PB_PROPAGATE_MAX=50
    (lib/core/learned.ml). Campaign pbcamp3 decided it by D-0356 section 3's rule. A switch given
    in the environment wins, so the former default, the clause loop with its PB rows beside, is
