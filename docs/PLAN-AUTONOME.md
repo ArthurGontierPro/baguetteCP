@@ -395,6 +395,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 12:47 D-0379 merged (b2e44dcf): BAGUETTE_PB_SHORT off, no candidate passes; the lever: 75 % of the PB
   rows learned in place of the 1UIP clause do not imply it. Gate 240 launched 12:47. 12:48 agent-implies launched
   (D-0380, D-0379 section 9 item 1).
+- 2026-12-13 13:16 gate 240 green (main b2e44dcf, byte-identical, binary b38f5187); github pushed.
 
 ## Reserved numbers
 

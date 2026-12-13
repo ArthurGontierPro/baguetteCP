@@ -1865,7 +1865,7 @@ Ce qui reste.
   termes. Un agent cherche maintenant ce qui l'allonge et comment la garder courte en affaiblissant les littéraux qui
   ne sont pas faux, comme le fait RoundingSat, au lieu d'abandonner (record D-0379).
 - Pourquoi l'analyse PB abandonne, et comment l'éviter (record D-0379, fusionné le 2026-12-13 à 12 h 47, vérification
-  en cours). Sous le défaut, 72 % des analyses abandonnent sans preuve et 67 % avec. Un quart des abandons viennent de
+  verte à 13 h 16). Sous le défaut, 72 % des analyses abandonnent sans preuve et 67 % avec. Un quart des abandons viennent de
   la contrainte en conflit elle-même, une contrainte du modèle sur des entiers d'environ 1 300 termes. Les autres
   dépassent la limite en une seule étape, quand une raison d'environ 180 termes s'ajoute, dont les deux tiers ne sont
   pas faux. Quatre façons de raccourcir la contrainte au lieu d'abandonner ont été construites (en affaiblissant les
@@ -2142,6 +2142,12 @@ changes, a BAGUETTE_DIAG counter in pb_analysis.ml only, and `af3ddd4b`, the --h
 check` green (185 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (its two FAIL lines are `ok` lines
 naming a break); a new binary (md5 a9686826, gate 238's a583fcc1), the 318 test models' artefacts byte-identical, both
 diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 240 (fresh clone `baguette-gate-20261213g`, main `b2e44dcf`, the merge of `wave222-shortrow`, D-0379:
+BAGUETTE_PB_SHORT off by default, BAGUETTE_DIAG counters, 24 new test_pb checks): `make check` green (188 s, peak RSS
+174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 547 ok, its two FAIL lines are `ok` lines naming a break); a
+new binary (md5 b38f5187, gate 239's a9686826), the 318 test models' artefacts byte-identical, both diff lanes equal to
+the reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
