@@ -1349,7 +1349,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 5 h 25)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 7 h 06)
 
 Ce qui est fait.
 
@@ -1802,7 +1802,10 @@ Ce qui reste.
   preuve de 21,6 Go), contre quatre fois dans la série précédente. Sur les optimisations que la recherche ne finit pas,
   le meilleur objectif est meilleur sur 268 instances et moins bon sur 174 avec preuve (258 et 159 sans preuve). Les
   familles qui gagnent le plus sont soccer-computational et costas-array avec preuve, is et costas-array sans preuve.
-  pentominoes 07 est perdue dans les trois éditions, avec et sans preuve, ce qui ressemble à une perte systématique.
+  pentominoes 07 est perdue dans les trois éditions, avec et sans preuve. C'est une seule trajectoire, rejouée trois
+  fois parce que le solveur est déterministe. Dans la campagne de quatre tirages à 300 s qui a décidé le défaut (record
+  D-0367), l'ancien réglage la résout sur un tirage sur quatre avec comme sans preuve, et le nouveau sur deux sans preuve et
+  aucun avec preuve. C'est donc une instance de chance plutôt qu'une perte systématique.
   Cette série a tourné sur le binaire d'avant les deux séries d'accélérations de cette nuit.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
