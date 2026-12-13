@@ -1,0 +1,148 @@
+agent-checkcost (D-0386): the measurement build of VeriPB 3.0.2 (source d5644ca4, ~/veripb-dev). Apply in a copy of the source with patch -p0 from its root after copying veripb-prof.rs to veripb-checker/src/prof.rs; build with cargo build --release. Never the checker of record.
+--- /users/grad/arthur/veripb-dev/veripb-checker/src/checker.rs	2026-10-02 14:22:59.165064073 +0000
++++ veripb-checker/src/checker.rs	2026-12-13 23:17:40.755556483 +0000
+@@ -153,6 +153,44 @@
+         line: usize,
+         rule: VeriPBRule,
+     ) -> Result<(), ForwardsCheckerError> {
++        if !crate::prof::enabled() {
++            return self.execute_rule_inner(line, rule);
++        }
++        use crate::prof::*;
++        let kind = match &rule {
++            VeriPBRule::RUPRule(r) => {
++                if r.hint.is_some() {
++                    K_RUP_H
++                } else {
++                    K_RUP
++                }
++            }
++            VeriPBRule::PolRule(_) => K_POL,
++            VeriPBRule::ImpliesRule(_) => K_IA,
++            VeriPBRule::RedundanceBasedStrengtheningRule(_) => K_RED,
++            VeriPBRule::Deletion(_) => K_DEL,
++            VeriPBRule::Comment(_) => K_COMMENT,
++            VeriPBRule::SolutionRule(_) => K_SOL,
++            VeriPBRule::ObjectiveUpdateRule(_) => K_OBJU,
++            VeriPBRule::ConclusionRule(_) | VeriPBRule::OutputRule(_) | VeriPBRule::EndProof(_) => {
++                K_END
++            }
++            VeriPBRule::HeaderRule(_) | VeriPBRule::FormulaCheck(_) => K_HEADER,
++            VeriPBRule::MoveToCoreRule(_) | VeriPBRule::StrengtheningToCoreRule(_) => K_CORE,
++            VeriPBRule::SetLevelRule(_) => K_LEVEL,
++            _ => K_OTHER,
++        };
++        let t0 = std::time::Instant::now();
++        let r = self.execute_rule_inner(line, rule);
++        record(line, kind, t0.elapsed(), self.database.len());
++        r
++    }
++
++    fn execute_rule_inner(
++        &mut self,
++        line: usize,
++        rule: VeriPBRule,
++    ) -> Result<(), ForwardsCheckerError> {
+         // Determine whether this rule should be traced. The next constraint ID
+         // a rule introduces is the current database length.
+         self.context.trace_enabled = self
+@@ -245,9 +283,12 @@
+                 }
+             }
+ 
+-            deletion_sequence
++            let td = std::time::Instant::now();
++            let r = deletion_sequence
+                 .delete_constraints(&mut self.database, &mut self.context)
+-                .map_err(|e| e.add_context(self.context.config.derivation_path.clone(), line))?
++                .map_err(|e| e.add_context(self.context.config.derivation_path.clone(), line));
++            crate::prof::sub(2, td.elapsed());
++            r?
+         }
+ 
+         // Change the currently considered database.
+--- /users/grad/arthur/veripb-dev/veripb-checker/src/rules/rup.rs	2026-10-02 14:22:59.378063428 +0000
++++ veripb-checker/src/rules/rup.rs	2026-12-13 23:17:40.758556571 +0000
+@@ -58,8 +58,11 @@
+         match &self.hint {
+             None => {
+                 // Do unit propagation check to see if constraint is implied.
++                let t0 = std::time::Instant::now();
+                 database.update_propagation_index(&mut context.propagation_engine)?;
+-                if context
++                crate::prof::sub(0, t0.elapsed());
++                let t1 = std::time::Instant::now();
++                let res = context
+                     .propagation_engine
+                     .reverse_unit_propagation_check(
+                         &context.var_names,
+@@ -69,7 +72,9 @@
+                         context.elaborator.is_some(),
+                         context.config.trace_failed,
+                     )?
+-                    .is_conflict()
++                    .is_conflict();
++                crate::prof::sub(1, t1.elapsed());
++                if res
+                 {
+                     if let Some(elaborator) = context.elaborator.as_mut() {
+                         elaborator.write_rup_step(
+--- /users/grad/arthur/veripb-dev/veripb-checker/src/lib.rs	2026-10-02 14:22:59.188064004 +0000
++++ veripb-checker/src/lib.rs	2026-12-13 23:17:40.761826905 +0000
+@@ -14,6 +14,7 @@
+ pub mod error;
+ pub mod occurrence_list;
+ pub mod order;
++pub mod prof;
+ pub mod order_context;
+ pub mod prelude;
+ pub mod proofgoal;
+--- /users/grad/arthur/veripb-dev/src/lib.rs	2026-10-02 14:22:58.891064903 +0000
++++ src/lib.rs	2026-12-13 23:17:47.363750484 +0000
+@@ -64,6 +64,7 @@
+ pub fn run_checker(args: Args) -> Result<(), anyhow::Error> {
+     // Start measuring statistics if requested.
+     let statistics = args.stats.then(Statistics::start);
++    veripb_checker::prof::init();
+ 
+     validate_input_paths(&args)?;
+ 
+@@ -81,6 +82,7 @@
+     // Set up context and forwards-checker.
+     let context = Context::new(args, variables, preserved_vars);
+     let mut checker = ForwardsChecker::new(context, formula)?;
++    veripb_checker::prof::loaded();
+ 
+     // Version 2 signals itself via a parse error. All other errors propagate.
+     let mut is_version2 = false;
+@@ -95,7 +97,10 @@
+     ) {
+         match err {
+             ForwardsCheckerError::Parse(e) if e.is_version_error() => is_version2 = true,
+-            other => return Err(other.into()),
++            other => {
++                veripb_checker::prof::finish();
++                return Err(other.into());
++            }
+         }
+     }
+ 
+@@ -111,6 +116,7 @@
+         }
+     }
+ 
++    veripb_checker::prof::finish();
+     if let Some(statistics) = statistics {
+         statistics.report();
+         checker.context.print_custom_timers();
+--- /users/grad/arthur/veripb-dev/Cargo.toml	2026-10-02 14:22:58.842065051 +0000
++++ Cargo.toml	2026-12-13 23:17:40.766821313 +0000
+@@ -104,7 +104,7 @@
+ lto = true
+ panic = "abort"
+ # Comment out the following line for profiling to enable debug symbols.
+-# debug = true
++debug = 1
+ 
+ [profile.bench]
+ debug = true
