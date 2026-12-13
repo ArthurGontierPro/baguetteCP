@@ -920,16 +920,21 @@ let residue_cancel t fr ~dead =
    [List.mem] per declared position -- O(|decl_pos| x |live|) on every pruning's eager
    explanation, and [filter_result] builds one per hole it punches. Same positions, same
    order: the walk is still over [t.decl_pos]. *)
-(* Keyed by a value, hashed by the value itself (D-0384): [Int.hash] is the generic hash, a C
-   call at every probe, and a removal's derivation memo below ([expl_of]) is asked once per
-   hole every time a settle cites one -- 26 % of a proved 2015_is node. The tables are only
-   asked [mem]/[find_opt] and told [replace]; nothing iterates them, so the bucket layout
-   reaches no output. *)
+(* Keyed by a value, hashed in OCaml by a multiply and a shift (D-0384): [Int.hash] is the
+   generic hash, a C call at every probe, and a removal's derivation memo below ([expl_of])
+   is asked once per hole every time a settle cites one -- 26 % of a proved 2015_is node.
+   The value itself as its hash was tried first and lost up to 1 % of the instructions
+   without proof on code-generator, whose carried values share their low bits, which pick
+   the bucket. The tables are only asked [mem]/[find_opt] and told [replace]; nothing
+   iterates them, so the bucket layout reaches no output. *)
 module Int_tbl = Hashtbl.Make (struct
   type t = int
 
   let equal = Int.equal
-  let hash (x : int) = x land max_int
+
+  let hash (x : int) =
+    let h = x * 0x2545F4914F6CDD1D in
+    h lxor (h lsr 32) land max_int
 end)
 
 let int_set l =
