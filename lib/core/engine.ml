@@ -567,10 +567,6 @@ type t = {
   mutable kd_keys : int array array array;
       (** at the same position as [kd_cell]: the coefficient of the cell when it is a counting
           row's UNIT CELL on this slot's side, else 0 ("THE UNIT ASK", D-0363) *)
-  kcopy : Propagator.key_copy;
-      (** [kcopy.kc_v.(s)], at the same position as [kd_cell]: the entry's KEY, its instance's
-          [ks_hi.(id).(c)] on an upper slot and [ks_lo.(id).(c)] on a lower one ("THE KEY
-          COPY", D-0383), written through by the instance ([Propagator.key_copy]) *)
   mutable kd_len : int array;
       (** WATCH SLOT -> the KEYED instances that currently watch it (D-0342, "THE KEYED
           WATCH SET"): [kd_ids.(s).(0 .. kd_len.(s) - 1)], in no particular order, and at
@@ -908,7 +904,6 @@ let ensure_var t x =
       (let b = Array.make (3 * m) [||] in
        Array.blit t.kd_keys 0 b 0 (min (Array.length t.kd_keys) (3 * n));
        b);
-    t.kcopy.Propagator.kc_v <- grow t.kcopy.Propagator.kc_v;
     let kl = Array.make (3 * m) 0 in
     Array.blit t.kd_len 0 kl 0 (min (Array.length t.kd_len) (3 * n));
     t.kd_len <- kl)
@@ -1001,7 +996,7 @@ let dyn_remove t x i =
    [record_unasked] records [dyn_ids]', and after each run [sync_keyed] checks the
    positions and, for every variable of the scope, that the cells answer as the advisor. *)
 
-let kd_push t x id cell coef slot keys kv =
+let kd_push t x id cell coef slot keys =
   ensure_var t (x / 3);
   let len = t.kd_len.(x) in
   let a = t.kd_ids.(x) in
@@ -1016,7 +1011,6 @@ let kd_push t x id cell coef slot keys kv =
     t.kd_cell.(x) <- grow t.kd_cell.(x) 0;
     t.kd_coef.(x) <- grow t.kd_coef.(x) 0;
     t.kd_slot.(x) <- grow t.kd_slot.(x) (-1);
-    t.kcopy.Propagator.kc_v.(x) <- grow t.kcopy.Propagator.kc_v.(x) 0;
     t.kd_keys.(x) <-
       (let c = Array.make m [||] in
        Array.blit t.kd_keys.(x) 0 c 0 len;
@@ -1026,7 +1020,6 @@ let kd_push t x id cell coef slot keys kv =
   t.kd_coef.(x).(len) <- coef;
   t.kd_slot.(x).(len) <- slot;
   t.kd_keys.(x).(len) <- keys;
-  t.kcopy.Propagator.kc_v.(x).(len) <- kv;
   t.kd_len.(x) <- len + 1;
   len
 
@@ -1043,8 +1036,6 @@ let kd_remove t x i =
   t.kd_slot.(x).(i) <- t.kd_slot.(x).(len - 1);
   t.kd_keys.(x).(i) <- t.kd_keys.(x).(len - 1);
   t.kd_keys.(x).(len - 1) <- [||];
-  (let v = t.kcopy.Propagator.kc_v.(x) in
-   v.(i) <- v.(len - 1));
   t.kd_len.(x) <- len - 1;
   if i < len - 1 then t.kc_pos.(moved).((2 * c) + if x mod 3 = 2 then 1 else 0) <- i
 
@@ -1299,29 +1290,6 @@ let[@inline] key_fails_k t (d : Domain.t) id c coef keys =
   else if coef < 0 then d.Domain.lo >= Array.unsafe_get keys c
   else key_fails t d id c
 
-(* [key_fails_k] for the entry of cell [c] whose key copy is [kv] (THE KEY COPY, D-0383): the
-   key of the entry's own side ([upper]: its slot is [watch_hi], its key [ks_hi.(id).(c)]) is
-   read off the copy, so an entry with a unit coefficient reads no line of its instance; one
-   without reads the other side's key from the instance only when its own does not fail. The
-   same disjunction as [key_fails], its two sides read in the other order on a lower slot;
-   BAGUETTE_DEBUG checks the copy against the instance's key at every ask ([check_copy]). *)
-let[@inline] key_fails_c t (d : Domain.t) id c coef upper kv =
-  if upper then
-    d.Domain.hi < kv
-    || (coef = 0 && d.Domain.lo >= Array.unsafe_get (Array.unsafe_get t.ks_lo id) c)
-  else
-    d.Domain.lo >= kv
-    || (coef = 0 && d.Domain.hi < Array.unsafe_get (Array.unsafe_get t.ks_hi id) c)
-
-let check_copy t id c upper kv =
-  let k = if upper then t.ks_hi.(id).(c) else t.ks_lo.(id).(c) in
-  if k <> kv then
-    raise
-      (Bad_watch
-         (Printf.sprintf
-            "D-0383: propagator #%d %s's key copy of cell %d is %d, its key %d" id
-            t.instances.(id).Propagator.inst_name c kv k))
-
 (* Under BAGUETTE_DEBUG: the keyed answer is the advisor's (the contract of
    [Propagator.inst_watch_keys]). *)
 let check_key t store id v yes =
@@ -1361,11 +1329,9 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
   and lo = wc.Propagator.wc_lo in
   let n = Array.length var in
   if Array.length t.kc_pos.(id) <> 2 * n then (
-    (* the instance's cells are fixed from its first run on; nothing is watched before. The
-       instance writes its keys through to the copies of its entries from now on (D-0383) *)
+    (* the instance's cells are fixed from its first run on; nothing is watched before *)
     t.kc_pos.(id) <- Array.make (2 * n) (-1);
-    t.kc_var.(id) <- var;
-    wc.Propagator.wc_bind t.kcopy t.kc_pos.(id));
+    t.kc_var.(id) <- var);
   (* a unit entry keeps its key array and slot beside it (D-0366): brought to new ones if the
      instance changed either (a counting row never does after its first run) *)
   if
@@ -1377,7 +1343,6 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
         (fun (p, sl, keys) ->
           if p >= 0 then (
             t.kd_keys.(sl).(p) <- (if t.kd_coef.(sl).(p) <> 0 then keys else [||]);
-            t.kcopy.Propagator.kc_v.(sl).(p) <- keys.(c);
             t.kd_slot.(sl).(p) <- wc.Propagator.wc_slot))
         [
           (t.kc_pos.(id).((2 * c) + 1), (3 * var.(c)) + 2, hi);
@@ -1402,8 +1367,7 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
             kd_push t
               ((3 * x) + 2)
               id c coef wc.Propagator.wc_slot
-              (if coef <> 0 then hi else [||])
-              (Array.unsafe_get hi c))
+              (if coef <> 0 then hi else [||]))
       else if pos.(ph) >= 0 then (
         kd_remove t ((3 * x) + 2) pos.(ph);
         pos.(ph) <- -1);
@@ -1414,8 +1378,7 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
             kd_push t
               ((3 * x) + 1)
               id c coef wc.Propagator.wc_slot
-              (if coef <> 0 then lo else [||])
-              (Array.unsafe_get lo c))
+              (if coef <> 0 then lo else [||]))
       else if pos.(pl) >= 0 then (
         kd_remove t ((3 * x) + 1) pos.(pl);
         pos.(pl) <- -1));
@@ -1433,8 +1396,6 @@ let sync_keyed t (inst : Propagator.instance) store (_ : unit -> Propagator.watc
                     && t.kd_cell.(sl).(p) = c
                     && t.kd_coef.(sl).(p)
                        = unit_coef unit c (if sl mod 3 = 2 then 1 else -1)
-                    && (t.kcopy.Propagator.kc_v.(sl).(p)
-                       = if sl mod 3 = 2 then hi.(c) else lo.(c))
                     && (t.kd_coef.(sl).(p) = 0
                        || t.kd_slot.(sl).(p) = wc.Propagator.wc_slot
                           && t.kd_keys.(sl).(p) == if sl mod 3 = 2 then hi else lo))
@@ -1674,7 +1635,6 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       kd_coef = [||];
       kd_slot = [||];
       kd_keys = [||];
-      kcopy = { Propagator.kc_v = [||] };
       kd_len = [||];
       births = [];
       newborns = List.rev_map (fun (i : Propagator.instance) -> i.Propagator.id) instances;
@@ -1869,8 +1829,6 @@ let remove t id =
        if pos.(2 * c) >= 0 then kd_remove t ((3 * var.(c)) + 1) pos.(2 * c);
        if pos.((2 * c) + 1) >= 0 then kd_remove t ((3 * var.(c)) + 2) pos.((2 * c) + 1)
      done;
-     (* the instance holds this array to write its keys through (D-0383): no entry left *)
-     Array.fill pos 0 (Array.length pos) (-1);
      t.kc_pos.(id) <- [||];
      t.kc_var.(id) <- [||];
      t.kc_fail.(id) <- fail_yes;
@@ -2295,26 +2253,20 @@ let[@inline] count_declined t id v =
    [Propagator.unit_decline], which declines it from the row's dense numbers when its
    [wc_fail] would (lib/core/prop/pb.ml, "THE UNIT ASK", D-0363), and otherwise does nothing;
    every other ask, and a unit ask it does not decline, is [wc_fail]'s. *)
-let[@inline] keyed_fail t store id c coef slot keys kv sl j (d : Domain.t) =
-  if coef <> 0 && !Propagator.unit_decline store slot c coef keys kv (sl / 3) d then (
-    (* its key written by [unit_decline], which does not write the copy (D-0383) *)
-    Array.unsafe_set
-      (Array.unsafe_get t.kcopy.Propagator.kc_v sl)
-      j (Array.unsafe_get keys c);
-    false)
+let[@inline] keyed_fail t store id c coef slot keys (d : Domain.t) =
+  if coef <> 0 && !Propagator.unit_decline store slot c coef keys d then false
   else (Array.unsafe_get t.kc_fail id) store c d
 
 (* [wants] for a KEYED instance (D-0342, "THE KEYED WATCH SET"): the same veto, mask and
    counters, the advisor's answer read off the entry's cell [c] over [v]'s domain [d]. *)
-let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c coef upper
-    kv =
+let[@inline] keyed_wants t store ~vetoed ~self_id id bound v (d : Domain.t) c coef keys =
   if vetoed && id = self_id then (
     t.ctr.c_vetoed <- t.ctr.c_vetoed + 1;
     false)
   else if wakes_id t id ~bound then (
     incr wakes;
     t.ctr.c_wakes <- t.ctr.c_wakes + 1;
-    let yes = key_fails_c t d id c coef upper kv in
+    let yes = key_fails_k t d id c coef keys in
     if Debug.enabled then check_key t store id v yes;
     yes
     ||
@@ -2395,18 +2347,15 @@ let watchers_of_new_entries ?self t store ~since =
       let dl = !wake_scratch in
       let ids = t.kd_ids.(sl) and cells = t.kd_cell.(sl) and coefs = t.kd_coef.(sl) in
       let slots = t.kd_slot.(sl) and keyss = t.kd_keys.(sl) in
-      let kvs = Array.unsafe_get t.kcopy.Propagator.kc_v sl and upper = sl mod 3 = 2 in
       if Propagator.len_diag then !Propagator.kvisit slots nk;
       if not !Propagator.partial_drop then
         for j = 0 to nk - 1 do
           let id = Array.unsafe_get ids j in
           let c = Array.unsafe_get cells j
           and coef = Array.unsafe_get coefs j
-          and kv = Array.unsafe_get kvs j in
-          if Debug.enabled then check_copy t id c upper kv;
-          if keyed_wants t store ~vetoed ~self_id id bound v d c coef upper kv then (
-            let keys = Array.unsafe_get keyss j in
-            if keyed_fail t store id c coef (Array.unsafe_get slots j) keys kv sl j d then (
+          and keys = Array.unsafe_get keyss j in
+          if keyed_wants t store ~vetoed ~self_id id bound v d c coef keys then (
+            if keyed_fail t store id c coef (Array.unsafe_get slots j) keys d then (
               dl.(!dn) <- id;
               incr dn)
             else count_declined t id v;
@@ -2423,11 +2372,8 @@ let watchers_of_new_entries ?self t store ~since =
           let c = Array.unsafe_get cells jj
           and coef = Array.unsafe_get coefs jj
           and keys = Array.unsafe_get keyss jj in
-          (* the key read from the instance, as before the copy (D-0383) *)
-          let kv = if upper then t.ks_hi.(id).(c) else t.ks_lo.(id).(c) in
-          if keyed_wants t store ~vetoed ~self_id id bound v d c coef upper kv then (
-            if keyed_fail t store id c coef (Array.unsafe_get slots jj) keys kv sl jj d
-            then (
+          if keyed_wants t store ~vetoed ~self_id id bound v d c coef keys then (
+            if keyed_fail t store id c coef (Array.unsafe_get slots jj) keys d then (
               dl.(!dn) <- id;
               incr dn)
             else count_declined t id v;
@@ -2857,11 +2803,7 @@ let seed_dirty t store ~since ~epoch =
           else
             let yes = key_fails_k t d id cells.(jj) coefs.(jj) keyss.(jj) in
             if Debug.enabled then check_key t store id v yes;
-            if
-              yes
-              && keyed_fail t store id cells.(jj) coefs.(jj) slots.(jj) keyss.(jj)
-                   t.kcopy.Propagator.kc_v.(sl).(jj)
-                   sl jj d
+            if yes && keyed_fail t store id cells.(jj) coefs.(jj) slots.(jj) keyss.(jj) d
             then mark_dirty t id
             else count_declined t id v;
             if !Propagator.keys_moved then key_moved t id;
