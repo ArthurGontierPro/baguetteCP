@@ -417,6 +417,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 20:30 gate 244 green (main 802694e8, binary de13c81d unchanged); github pushed.
 - 2026-12-13 23:06 D-0384 merged (b08afb70): the proof arm's extra time is CPU, never the disk; twelve byte-identical speed-ups of the proof side, with proof cycles 0.867 on 20 instances, without 0.994; the 73 at 1 200 s gain 6 vs 3 and 2 vs 2 verified. Section 7 item 1 (all_different's per-value rows on small scopes, 1.2 to 9 times faster at equal nodes, 16 of 16 verified) changes the .opb rows. Gate 245 running.
 - 2026-12-13 23:09 agent-amorows launched (D-0385, worktree /scratch/arthur/wt-amorows, wave228-amorows from ccc043e9): a per-value rows rule for all_different chosen outside the held-out set, then D-0356's seeded campaign on the verified count, the default changed by the rule.
+- 2026-12-13 23:10 agent-checkcost launched (D-0386, worktree /scratch/arthur/wt-checkcost, wave229-checkcost from c813e2a4, fataepyc-04): where VeriPB spends its time on the proofs at the one-hour check limit, then proof-shape changes behind a switch.
 
 ## Reserved numbers
 
