@@ -367,6 +367,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   a Bash call with `rm` over a glob seems to wait on a check that never returns for a subagent. Stopped and resumed,
   told to use `find -delete` or a new directory. agent-series9 ended its turn at 00:45 with no live waiter, its run on
   -04 goes on (rows A 757, C 804 at 02:30): the orchestrator waits on the run's EVENT file and resumes the agent then.
+- 2026-12-13 02:54 D-0375 merged (`8d3f27f0`), gate 235 green at 03:28. agent-defspeed resumed on D-0376 (its four
+  cross-session requests). agent-relearn's campaign (10 152 runs) launched at 02:32 on -06 (76) and -07 (88).
 
 ## Reserved numbers
 
