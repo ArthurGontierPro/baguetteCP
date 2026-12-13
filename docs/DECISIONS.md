@@ -55465,3 +55465,31 @@ under `C'`'s seven settings; the 423 instances (`/scratch/arthur/cdcl/pbclause/c
 -06 and -07 as free, every run of an instance on one node. Section 3's prices were measured on main `8541c530`, at a
 fifth of the default's 300 s nodes, on the instances it names; the caps' 50 was chosen on 26 held-out instances, seed
 1, without proof (D-0352 section 4) and the 100 here on nothing but section 3 and the pilot of D-0371.
+
+**Amendment of 2026-12-13, 05:55 UTC, before any run [AUTONOME, the orchestrator's decision].** Stage A runs now, on
+main `a59cfaad` as the base, without waiting for D-0371's verdict (due 08:30 to 09:00 UTC). The orchestrator's reasons:
+D-0371's two candidates were marginal in its pilot (`BC` net -1 / +2, `LO` -1 / -2), so the default most likely stays
+`C'`, and fataepyc-04 would otherwise sit idle for three to four hours. If D-0371 changes the default, stage A's
+conclusions are stale under the new default (CLAUDE.md, "A number holds in the context it was measured in") and stage
+A runs again on the new base, said here. If it does not, stage A stands as measured. Stage B, if a gate opens, waits
+for D-0371's verdict in either case, on the base the orchestrator names then.
+
+### 5. Stage A's launch
+
+- **Base** main `a59cfaad`, whose solver sources equal `8541c530`'s and `d53b9d9a`'s (`git diff 8541c530 a59cfaad --
+  lib bin mznlib dune-project test` is empty; gate 236 passed `d53b9d9a`). **Binary** `main`, its release build
+  (`dune build --root . -j 8 --profile release --build-dir _build_release bin/main.exe` in a detached worktree of
+  `a59cfaad`), md5 `2e37299c` (`2e37299c81004f82da3e903077f9713a`), `/cluster/arthur/baguette-results/caprows/camp/bin/main`.
+  It is the binary of section 3's main without the diag counter (the same md5 as the first build of this branch before
+  that counter), so `K` here is section 3's `K`.
+- **Node** fataepyc-04 alone (the orchestrator: 06 and 07 stay with D-0371 and gate 237 until told), the 212 instances,
+  5 088 runs, at most 88 jobs of this campaign at once (MAXP 88), NODECAP 92 (arthur's `main` and `veripb` processes on
+  the node), OTHERCPU 400 (the scheduler waits while another experiment uses four cores or more), each run in its own
+  `MemoryMax=32G` scope, the checker in a 64G one. 04 at launch: load 0.00, no other process of arthur's, 12 TB free on
+  /scratch.
+- **Machinery** bench/tuning/cdcl/caprows_campjobs.sh (the job list, D-0371's arms and mkjobs.py's order),
+  pbcost4_launch.sh unchanged (seed_start.sh, seed_job.sh, nogoods_job.sh, D-0323's scheduler dflt2_sched.sh), directory
+  `/scratch/arthur/cdcl/caprows/camp` on 04, the instances rsynced from `/scratch/arthur/cdcl/pbclause/camp` (fataepyc-06)
+  and md5-checked on arrival. 300 s, `--stats --max-heap-mb 8192`; with proof, an answer whose proof veripb 3.0.2
+  `d5644ca4` VERIFIES within 3 600 s is complete, the proof deleted once judged, a rejected one kept and the scheduler
+  stopped by ALARM. Results to `/cluster/arthur/baguette-results/caprows/camp/` by caprows_analyse.sh.
