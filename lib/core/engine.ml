@@ -350,6 +350,18 @@ let () =
 type t = {
   mutable instances : Propagator.instance array;
       (** By id, [0 .. count - 1]; the slots past [count] are [vacant]. *)
+  mutable run_fn : (Store.t -> Propagator.result) array;
+  mutable adv_fn : (Store.t -> Var.t -> bool) array;
+  mutable inst_id : int array;
+      (** THE DENSE FIELDS (D-0375): [run_fn.(i) == instances.(i).run], [adv_fn.(i) ==
+          instances.(i).inst_advise] and [inst_id.(i) = instances.(i).id], for every [i]
+          of [instances] (the vacant tail included), written together by [set_slot] and
+          grown together in [add]; nothing else writes [instances] or these. [run_one]
+          and [advises] read them instead of the instance record: the record is one more
+          dependent load, a cache miss on a learned database, for one field (the walk's
+          and the run's hottest loads by the profile of D-0375 section 1). The values are
+          the record's own, physically, so every run, answer and wake is the same.
+          BAGUETTE_DEBUG checks the equality at each run ([check_dense]). *)
   mutable count : int;
       (** The number of instances. Every id-indexed array of this record is at least
           this long and grows by DOUBLING in [add]. Each grew by one before M6-T22, so a
@@ -608,6 +620,29 @@ let room a id fill =
     let b = Array.make (max (id + 1) (2 * n)) fill in
     Array.blit a 0 b 0 n;
     b
+
+(* Slot [i] of [instances] and its dense fields, together (D-0375, the record's
+   [run_fn]). *)
+let set_slot t i (inst : Propagator.instance) =
+  t.instances.(i) <- inst;
+  t.run_fn.(i) <- inst.Propagator.run;
+  t.adv_fn.(i) <- inst.Propagator.inst_advise;
+  t.inst_id.(i) <- inst.Propagator.id
+
+exception Bad_dense of string
+
+(* Under BAGUETTE_DEBUG: slot [i]'s dense fields are its record's. *)
+let check_dense t i =
+  let inst = t.instances.(i) in
+  if
+    t.run_fn.(i) != inst.Propagator.run
+    || t.adv_fn.(i) != inst.Propagator.inst_advise
+    || t.inst_id.(i) <> inst.Propagator.id
+  then
+    raise
+      (Bad_dense
+         (Printf.sprintf "D-0375: slot %d (%s): a dense field is not its record's" i
+            inst.Propagator.inst_name))
 
 (* A trigger as the byte [trig_bits] holds, and that table grown to [n] ids,
    filled with [wake_on_any]'s byte as [room] fills [triggers]. *)
@@ -1466,6 +1501,15 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
   let t =
     {
       instances = Array.of_list instances;
+      run_fn =
+        Array.of_list
+          (List.map (fun (i : Propagator.instance) -> i.Propagator.run) instances);
+      adv_fn =
+        Array.of_list
+          (List.map (fun (i : Propagator.instance) -> i.Propagator.inst_advise) instances);
+      inst_id =
+        Array.of_list
+          (List.map (fun (i : Propagator.instance) -> i.Propagator.id) instances);
       count = List.length instances;
       triggers;
       trig_bits =
@@ -1546,7 +1590,7 @@ let create ?(trigger = default_trigger) (instances : Propagator.instance list) :
       if inst.Propagator.id >= 0 then
         Flags.set t.keyed inst.Propagator.id
           (Option.is_some inst.Propagator.inst_watch_keys);
-      t.instances.(i) <- indexed t inst)
+      set_slot t i (indexed t inst))
     t.instances;
   Array.iteri
     (fun x a ->
@@ -1687,7 +1731,7 @@ let remove t id =
           already; an instance leaves once (D-0226)"
          id t.count);
   Flags.set t.removed id true;
-  t.instances.(id) <- tombstone t.instances.(id);
+  set_slot t id (tombstone t.instances.(id));
   let o1 = t.wv1.(id) and o2 = t.wv2.(id) in
   if o1 >= 0 then dyn_remove t o1 t.wp1.(id);
   if o2 >= 0 && o2 <> o1 then dyn_remove t o2 t.wp2.(id);
@@ -1789,6 +1833,9 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
          inst.Propagator.inst_name inst.Propagator.id expected);
   let id = inst.Propagator.id in
   t.instances <- room t.instances id vacant;
+  t.run_fn <- room t.run_fn id vacant.Propagator.run;
+  t.adv_fn <- room t.adv_fn id vacant.Propagator.inst_advise;
+  t.inst_id <- room t.inst_id id vacant.Propagator.id;
   t.count <- id + 1;
   t.wv1 <- room t.wv1 id (-1);
   t.wv2 <- room t.wv2 id (-1);
@@ -1813,7 +1860,7 @@ let add ?(trigger = default_trigger) (t : t) (inst : Propagator.instance) =
   t.releasing <- Flags.room t.releasing id;
   t.removed <- Flags.room t.removed id;
   index_static t inst;
-  t.instances.(id) <- indexed t inst;
+  set_slot t id (indexed t inst);
   let scope = scope_of inst in
   t.triggers <- room t.triggers id wake_on_any;
   t.triggers.(id) <- trigger inst;
@@ -1923,8 +1970,11 @@ let check_advise (inst : Propagator.instance) (store : Store.t) v =
 let[@inline] advises t store id v =
   if id < 0 || id >= t.count then true
   else
-    let ask = t.instances.(id).Propagator.inst_advise in
-    (* D-0243: the default advisor is answered without the call. It is
+    let ask = Array.unsafe_get t.adv_fn id in
+    if Debug.enabled then check_dense t id;
+    (* [adv_fn.(id)] is [t.instances.(id)]'s advisor ([id] is below [count], and every
+       id-indexed array is at least [count] long), read without the record (D-0375).
+       D-0243: the default advisor is answered without the call. It is
        [fun _ _ -> true], so skipping it changes no answer and no counter. *)
     if ask == Propagator.advise_always || ask store v then true
     else (
@@ -2309,9 +2359,10 @@ exception Mis_attributed of string
    learned database it is every learned clause naming the variable, and D-0138 measured
    that walk at 15 % of a QR48 solve. [t.scopes] is built from the same [inst_vars] at the
    same two places ([create], [add]), so the answer is the table's. *)
-let check_attribution (t : t) (inst : Propagator.instance) store ~since
+let check_attribution_of (t : t) id (inst : Propagator.instance) store ~since
     ~(conflict : Store.conflict option) =
-  let id = inst.Propagator.id in
+  (* [id] is [inst]'s id, handed over by [run_one] from [inst_id] (D-0375): the record
+     [inst] is read for its name when a check raises, and only then. *)
   (* Membership in the instance's own sorted scope, through the [attr_ok] memo
      ([watches_memo]), which is the watcher table's answer by construction (both are
      built from [inst_vars], at [create] and at [add]). It used to be [List.mem id] over
@@ -2360,6 +2411,9 @@ let check_attribution (t : t) (inst : Propagator.instance) store ~since
                  resolution STARTS, so this                  id is the first constraint \
                  of the learned clause."
                 id inst.Propagator.inst_name c.Store.c_prop))
+
+let check_attribution t (inst : Propagator.instance) store ~since ~conflict =
+  check_attribution_of t inst.Propagator.id inst store ~since ~conflict
 
 (* ------------------------------------------------- I-P2, checked by re-running *)
 
@@ -2829,7 +2883,10 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
                 clear_queues ()))
     in
     let run_one id =
-      let inst = t.instances.(id) in
+      (* The run and the id off the dense fields, not the record (D-0375): the record is
+         read only by [check_attribution] when it raises. *)
+      let run = t.run_fn.(id) and iid = Array.unsafe_get t.inst_id id in
+      if Debug.enabled then check_dense t id;
       let before = Store.trail_length store in
       incr runs;
       t.ctr.c_runs <- t.ctr.c_runs + 1;
@@ -2839,18 +2896,20 @@ let propagate ?stop ?(poll_runs = default_poll_runs) (t : t) (store : Store.t) :
          [check_attribution] then reads it back on both arms -- a propagator may push
          prunings and *then* conflict, so the conflict arm has new entries to check too,
          which is why the check is not simply folded into [watchers_of_new_entries]. *)
-      match Store.run_as store inst.Propagator.id inst.Propagator.run store with
+      match Store.run_as store iid run store with
       | Propagator.Conflict c ->
-          check_attribution t inst store ~since:before ~conflict:(Some c);
+          check_attribution_of t iid t.instances.(id) store ~since:before
+            ~conflict:(Some c);
           t.ctr.c_contra <- t.ctr.c_contra + 1;
           bump_by_id t id ~eff:false;
           conflict := Some c
       | Propagator.Fixpoint ->
-          check_attribution t inst store ~since:before ~conflict:None;
+          check_attribution_of t iid t.instances.(id) store ~since:before ~conflict:None;
           let pruned = Store.trail_length store > before in
           if pruned then t.ctr.c_effectful <- t.ctr.c_effectful + 1;
           bump_by_id t id ~eff:pruned;
-          if pruned && Debug.enabled && vetoes_self t id then check_claim inst store;
+          if pruned && Debug.enabled && vetoes_self t id then
+            check_claim t.instances.(id) store;
           (* A run that pushed nothing has no entry to walk, so the walk is not called (it
              would return [] after its setup); nine runs in ten on codes-cp's QR48 are
              such runs (M11-complexity-T14). [t.declined] is [[]] here either way: every
