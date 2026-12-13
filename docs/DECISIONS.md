@@ -54957,3 +54957,46 @@ re-record commit.
 with the walk, Luby restarts, phase saving, retention `tiered`, minimisation `rec`, bump `learned`), release binary
 `68fe320e`, the 423 instances, 300 s, both modes, fataepyc-07 and -06 at load 82 to 92, every instance's 24 runs on
 one node. The candidates were chosen on one draw of 133 tuning and guard instances (section 4), none in the 423.
+
+### 7. The default change, its checks, and what is left
+
+**The commits** on `wave213-relearn`, in section 5's order.
+
+- `f0b8bbfb`, the default. Under the free search with the CDCL loop, an unset BAGUETTE_PB_CLAUSE is `loop`
+  (lib/core/pb_analysis.ml [free_search_default], called by `Search.free_search_pb_defaults`), where D-0367 made it
+  `rowclause`. BAGUETTE_PB_CLAUSE=rowclause gives back D-0367's default. `--fixed-search` and `--no-cdcl` do not call
+  [free_search_default], so they are unchanged by construction. The module header, search.ml's header and its
+  defaults comment, and `--help` say so.
+- `a53669b5`, the differential lane re-recorded (`scripts/diff_lane.sh --tier all -j 8 --update` and the same with
+  `--debug`, with the default commit's dev build, md5 `671be3f4`): 393 references recorded, every proof accepted by
+  veripb, and 377 under `--debug`, every proof accepted. Only the `free` and `free-noproof` configurations changed (46 files plain, 44 under
+  `--debug`); every fixed-search configuration was recorded identical.
+- `e2941c90`, the module maps of CLAUDE.md and docs/ARCHITECTURE.md section 1 (pb_analysis.ml), the same text in both.
+
+**Identity before the default took effect** (fataepyc-06, 07:31 to 07:36 UTC, a scratch worktree with two added
+configurations). `freeLO` and `freeLO-noproof` recorded with the old dev binary (`15b6deee`, the build of `174cb2d7`,
+whose solver sources are `d8479f03`'s) under BAGUETTE_PB_CLAUSE=loop, 46 references, every proof accepted; then the lane
+with the new dev binary (`671be3f4`) with `freeLO` under no setting and `free` under BAGUETTE_PB_CLAUSE=rowclause against
+the old references: 439 of 439 runs equal (the 46 `freeLO` runs, the 46 `free` runs and every fixed-search
+configuration).
+
+**The checks on the default commit.** `dune runtest --root . -j 16 --force` under `ulimit -v 4000000`: exit 0, peak RSS
+173 720 kB, 46.2 s. The free model lane (`scripts/free_model_tests.sh`): 318 passed, 0 failed, 0 skipped, peak RSS
+15 232 kB. The differential lane against the new references, without `--update`, on the same dev build: 393 of 393
+runs equal (144 s). Its debug pass was not run again beyond the re-record's (377 recorded, every proof accepted).
+
+**What is left.**
+
+1. **A Challenge series is owed** (CLAUDE.md: a merge that changes the default search), after the orchestrator's gate.
+2. The pilot's other readings are one draw on tuning instances and decide nothing, but they say where to look: the
+   minimisation `rec` and the retention `tiered` still pay under `C'` (turning either off lost 4 to 7 answers in both
+   modes), raising both caps to 100 or 200 still loses answers, and the PB gate saves time without answers. None was
+   campaigned, so they remain hypotheses that the pilot did not contradict.
+3. BAGUETTE_PB_PROPAGATE_MAX is inert while BAGUETTE_PB_MAX_TERMS is 50 (section 2). A later raise of BAGUETTE_PB_MAX_TERMS
+   must raise it too, or the rows the analysis completes are refused after the work.
+4. `BC` (the bump set `cut`) is at parity under `C'`, with the share without proof (0.456) at the loss D-0354 measured
+   under the clause loop. It stays off.
+5. `--help` still says BAGUETTE_MINIMISE is "Default off", stale since D-0349 made `rec` the default. Not fixed here
+   (outside this record's subject).
+6. The conclusions measured under `rowclause` are now in an older context, as D-0367 section 6 item 2 said of the clause
+   loop: D-0368's richer rows (all_different `tight`, cumulative, element) were measured under `rowclause`.
