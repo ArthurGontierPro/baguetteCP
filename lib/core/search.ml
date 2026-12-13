@@ -3356,6 +3356,84 @@ let pb_beside =
 
 let beside_clause_rows = ref 0
 
+(* - BAGUETTE_PB_IMPLIES=off|clause|both (D-0380): under BAGUETTE_PB_CLAUSE=loop (the free
+     search's default, D-0371), what a conflict learns when the single PB analysis's row
+     says more than a clause but does NOT imply the clause loop's minimised 1UIP clause of
+     the same conflict ([Pb_analysis.vs_clause] over the level-0 bounds; the walk is made
+     before the analysis on every conflict under [loop], so the test reads a clause already
+     at hand). D-0379 section 6: three such rows in four under the default.
+     [off]    the row, as D-0371's default (each switch below is off by default and the
+              search is then the default's byte for byte);
+     [clause] the 1UIP clause in place of the row (D-0341's [stronger] for the rows that
+              say more than a clause): nothing of the row is written;
+     [minimise] the analysis goes on past its stop and resolves away, with their trail
+              entries' reasons as clauses, the row's terms the minimisation removed from
+              the cut ([Pb_analysis.analyse_int]'s [minimise_then_finish]), and the row it
+              ends on is learned (D-0380 section 2: 0.86 of the rows that do not imply the
+              clause imply the cut before the minimisation);
+     [minclause] [minimise], then [clause] on the row it gives;
+     [both]   the clause strictly stronger: the clause; the two incomparable: BOTH, each
+              its own derivation (the row's `pol`, the clause's `rup`), its own retention
+              entry with its own LBD, its own runtime instance and its own deletion (I-X2);
+              the clause drives the jump (its asserting level), the restarts read its LBD
+              and the activity heuristic bumps its literals, as the loop does for a clause.
+   A row that implies the clause is learned alone under every setting. *)
+type pb_implies =
+  | Implies_off
+  | Implies_clause
+  | Implies_both
+  | Implies_minimise
+  | Implies_minclause
+
+let pb_implies =
+  match Sys.getenv_opt "BAGUETTE_PB_IMPLIES" with
+  | None | Some ("" | "off") -> Implies_off
+  | Some "clause" -> Implies_clause
+  | Some "both" -> Implies_both
+  | Some "minimise" -> Implies_minimise
+  | Some "minclause" -> Implies_minclause
+  | Some v ->
+      search_switch "BAGUETTE_PB_IMPLIES" v
+        ~use:"off, clause, both, minimise or minclause"
+
+(* [minimise] and [minclause]: the groups of the 1UIP clause and of the cut before the
+   minimisation's rules, for the analysis's minimisation phase
+   ([Pb_analysis.analyse_int]'s [minimise_then_finish]) *)
+let implies_groups store (l : Learn.t) =
+  let set ls =
+    let t = Hashtbl.create 16 in
+    List.iter
+      (fun ((lit : Lit.t), _) ->
+        match lit.Lit.v with
+        | Lit.Ge (n, _) -> (
+            match Store.var_named store n with
+            | Some v -> Hashtbl.replace t (Var.to_int v, lit.Lit.positive) ()
+            | None -> ())
+        | Lit.Eq _ | Lit.Bit _ -> ())
+      ls;
+    t
+  in
+  let c = set (Learn.levelled l) and r = set (Learn.raw_levelled l) in
+  (Hashtbl.mem c, Hashtbl.mem r)
+
+(* the rows replaced by the clause, learned beside it, and kept alone (they imply it) *)
+let implies_clause = ref 0
+let implies_both = ref 0
+let implies_kept = ref 0
+
+(* set by [pb_analyse_and_record] when [both] learned the row of an incomparable pair: the
+   CDCL loop then learns the clause too, by the clause path *)
+let implies_both_pending = ref false
+
+let () =
+  if
+    pb_implies <> Implies_off
+    && (report_learning_enabled || Sys.getenv_opt "BAGUETTE_DIAG" = Some "1")
+  then
+    at_exit (fun () ->
+        Printf.eprintf "pb-implies: clause=%d both=%d kept=%d\n%!" !implies_clause
+          !implies_both !implies_kept)
+
 let () =
   if pb_beside && report_learning_enabled then
     at_exit (fun () -> Printf.eprintf "pb-beside: clause_rows=%d\n%!" !beside_clause_rows)
@@ -3396,8 +3474,8 @@ let pb_row_static engine id =
    propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
    trace line of its propagation at the jump level rests on it, as a learned clause's
    does). Answers the analysis, the row's id and whether its instance is on the engine. *)
-let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx stats cfg
-    (c : Store.conflict) ~clause_converts ~lbd ~decl :
+let rec pb_analyse_and_record ?register_clause ?sole_lbd ?uip ~sole engine store ctx stats
+    cfg (c : Store.conflict) ~clause_converts ~lbd ~decl :
     (Pb_analysis.t * Writer.cid * bool) option =
   if not (cfg.learn && cfg.pb) then None
   else (
@@ -3412,8 +3490,13 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
            else None)
         ?conflict_clause:
           (if cfg.pb_only && cfg.cdcl then Some (pb_conflict_clause ctx stats c) else None)
-        ~pb_only:(cfg.pb_only && cfg.cdcl) store c ~row_of:(Engine.row_of engine store)
-        ~name_of:(Engine.name_of engine)
+        ~pb_only:(cfg.pb_only && cfg.cdcl)
+        ?minimise:
+          (match (pb_implies, uip) with
+          | (Implies_minimise | Implies_minclause), Some l when sole ->
+              Some (implies_groups store l)
+          | _ -> None)
+        store c ~row_of:(Engine.row_of engine store) ~name_of:(Engine.name_of engine)
         ~ladder_id:
           (if cfg.pb_ladder then Encoding.consistency_id ctx.Justify.encoding
            else fun _ _ -> None)
@@ -3464,6 +3547,32 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ~sole engine store ctx 
         (* D-0361, BAGUETTE_PB_BESIDE: the conflict's 1UIP clause is learned already; a row
            that says no more than a clause is not stated beside it. *)
         incr beside_clause_rows;
+        None
+    | Pb_analysis.Learned_row t
+      when sole
+           && (match pb_implies with
+              | Implies_clause | Implies_both | Implies_minclause -> true
+              | Implies_off | Implies_minimise -> false)
+           &&
+           match uip with
+           | None -> false
+           | Some l -> (
+               match
+                 Pb_analysis.vs_clause store ~row:t.Pb_analysis.row ~clause:(Learn.lits l)
+               with
+               | Pb_analysis.Vs_clause_stronger -> true
+               | Pb_analysis.Vs_incomparable ->
+                   if pb_implies = Implies_both then (
+                     implies_both_pending := true;
+                     false)
+                   else true
+               | Pb_analysis.Vs_equal | Pb_analysis.Vs_row_stronger
+               | Pb_analysis.Vs_unread ->
+                   incr implies_kept;
+                   false) ->
+        (* D-0380, BAGUETTE_PB_IMPLIES: the row does not imply the 1UIP clause; the caller's
+           clause path learns the clause instead, nothing of this row is recorded. *)
+        incr implies_clause;
         None
     | Pb_analysis.Learned_row t ->
         Debug.check
@@ -5902,10 +6011,22 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
         in
         let sole_lbd = if pb_lbd_uip then Option.map Learn.lbd uip else None in
         match
-          pb_analyse_and_record ~register_clause ?sole_lbd ~sole:true engine store ctx
-            stats cfg c ~clause_converts:false ~lbd:0
+          implies_both_pending := false;
+          pb_analyse_and_record ~register_clause ?sole_lbd
+            ?uip:(if loop_form then uip else None)
+            ~sole:true engine store ctx stats cfg c ~clause_converts:false ~lbd:0
             ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
         with
+        | Some (t, _, true) when !implies_both_pending ->
+            (* D-0380, BAGUETTE_PB_IMPLIES=both: the row is learned (stated, registered,
+               held) and the clause loop learns the 1UIP clause beside it, by the clause
+               path below with the walk already made; the clause drives the jump, so the
+               row is not offered as a lower one ([stats.last_pb]). *)
+            implies_both_pending := false;
+            incr implies_both;
+            vs_record t (pb_row_jump store ~entry ~top:d t.Pb_analysis.row);
+            stats.last_pb <- None;
+            None
         | Some (t, _, true) -> (
             let j = pb_row_jump store ~entry ~top:d t.Pb_analysis.row in
             vs_record t j;
