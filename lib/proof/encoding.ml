@@ -530,6 +530,9 @@ type t = {
   mutable found_last : ivar option;
       (* The variable [find] answered last: a one-entry memo in front of [ints], see
          [find]. *)
+  mutable find_memo : ivar option array;
+      (* The direct-mapped memo behind it ([find], D-0376): [memo_size] cells, allocated
+         at the first miss of [found_last], [[||]] until then. *)
   mutable sink : sink;
   occurs : Occurs.t; (* the distinct variable names of every committed row *)
   mutable renamed_rev : string list; (* `name x -> x'` comments, newest first *)
@@ -665,6 +668,7 @@ let create config =
     taken = Names.create 64;
     decl_rev = [];
     found_last = None;
+    find_memo = [||];
     sink =
       (match config.row_sink with
       | Retain_rows -> Retain []
@@ -727,15 +731,51 @@ let create ?config () =
    being physical. The memo keeps the [Some] the table returned, so a miss allocates
    nothing more than it did; a version that kept a placeholder variable instead of an
    option measured 0.3 % worse. *)
+(* And behind it since D-0376 a DIRECT-MAPPED memo of [memo_size] cells, the cell chosen
+   by the name's length and last eight bytes ([memo_slot], Store's of D-0245), a hit when
+   the cell's variable's name is PHYSICALLY [x]. Sound for the same reason: a cell holds a
+   variable the table answered for an equal name, and the table never rebinds one; the
+   slot only decides where an answer is kept. It answers the bits arm's derivations, which
+   look up every term of a row by name ([Justify.order_summand], [bound_lines]): 5.5 % of
+   tiny-cvrp medium 13's cycles with the proof went to the table's hashing and walk
+   (D-0375 section 5). A cell is written only on a miss, so a hit costs no write barrier,
+   and it holds the [Some] the table returned, so a hit that refreshes [found_last]
+   allocates nothing. *)
+let memo_bits = 12
+let memo_size = 1 lsl memo_bits
+
+external string_get64u : string -> int -> int64 = "%caml_string_get64u"
+
+let memo_slot name =
+  let n = String.length name in
+  let h =
+    if n >= 8 then Int64.to_int (string_get64u name (n - 8))
+    else
+      let h = ref 0 in
+      for i = 0 to n - 1 do
+        h := (!h lsl 8) lor Char.code (String.unsafe_get name i)
+      done;
+      !h
+  in
+  (h lxor n * 0x2545F4914F6CDD1D) lsr (Sys.int_size - memo_bits)
+
 let find t x =
   match t.found_last with
   | Some v when v.name == x -> v
   | _ -> (
-      match Names.find_opt t.ints x with
-      | Some v as found ->
-          t.found_last <- found;
+      if Array.length t.find_memo = 0 then t.find_memo <- Array.make memo_size None;
+      let slot = memo_slot x in
+      match Array.unsafe_get t.find_memo slot with
+      | Some v as c when v.name == x ->
+          t.found_last <- c;
           v
-      | None -> raise (Undeclared x))
+      | _ -> (
+          match Names.find_opt t.ints x with
+          | Some v as found ->
+              t.found_last <- found;
+              Array.unsafe_set t.find_memo slot found;
+              v
+          | None -> raise (Undeclared x)))
 
 let is_declared t x = Names.mem t.ints x
 
