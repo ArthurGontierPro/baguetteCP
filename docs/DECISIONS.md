@@ -57732,3 +57732,95 @@ its threshold (exit 0).
 
 **Revert**: the code commits `2d3d54a3`, `9283afbd`, `6301e3e2`, `13392479`, `8f5b0a8f` and the format commit; each
 change is independent of the others except the `red_lazy` writer function the atoms call.
+
+## D-0386  [AUTONOME] M20-pernode-T5 continued: where VeriPB 3.0.2 spends its time on the proofs whose check reaches the hour, and a pool of trace lines that a backjump would delete (BAGUETTE_TRACE_REUSE), measured at equal nodes
+
+**Status**: IN PROGRESS (agent-checkcost, branch `wave229-checkcost`, 2026-12-13/14). Sections 1 to 5 were written
+before the decisive runs; section 5 is the rule for a default change.
+
+### 1. What ran
+
+The proofs of series D-0378's 22 distinct complete answers whose check reached 3 600 s (the 23 of its table, less
+`2020_is_A3PZaPjnUz`, the same file as `2015_is_A3PZaPjnUz`) and of the 8 that D-0384 section 6's half-load draw completed
+and could not check, regenerated with main `c813e2a4`, release build `04491ece` (`bench/tuning/checkcost/regen.sh`):
+the series' settings (series10/driver.sh, solver_wrap.sh: 1 200 s killed by `timeout -k 30`, 16 GiB of address space,
+MemoryMax=32G, `--stats --max-heap-mb 8192 --proof`), all 30 at once on fataepyc-04 at 23:13 UTC beside agent-amorows's
+runs (load 70 to 90). 25 complete; prize-collecting 30-5-6-2, groupsplitter u12g1pref0, elitserien handball1, tower 070 and
+ma-path-finding g24_p20 time out at 1 200 s and are left out. The proofs of the 22 have the bytes of the series' (the
+same sizes to the byte: D-0384 changed no byte).
+
+The checker: VeriPB 3.0.2 rebuilt from its own source (`d5644ca4`, the binary of record) with a clock around every rule
+it executes (`bench/tuning/checkcost/veripb-prof.patch`, `veripb-prof.rs`): the time by rule kind, two phases of an
+unhinted `rup` (bringing the propagation index up to date, the propagation itself), the deletions, the load of the
+`.opb`, and one 13-byte record per rule (line, kind, time, database length) so that a line can be tied to its id: a rule
+that adds a constraint adds it at id = database length - 1, which is baguette's `@c<id>` label (checked on
+2011_depot-placement_ts225_6). On that instance's proof (0.83 GB) it and the binary of record, run at the same time,
+both say `VERIFIED BOUNDS 6000`, in 236 s and 241 s: the clock costs nothing measurable. A line is tied to the code
+that wrote it by BAGUETTE_PROOF_ORIGINS=<file> (new, `lib/proof/writer.ml`, unset by default): every id with its
+`~origin`, written by [fresh_lazy]; the 21 runs made with it wrote proofs byte-identical to regen's.
+
+### 2. Where the checker's time goes (preliminary, the first 10 to 30 minutes of each check)
+
+Unhinted `rup` lines are 96 to 99.9 % of the rule time on every instance but flowshop-workers (where `red`, `pol`, `del`
+and the parse of 84 M lines share it), and nearly all of it is trace lines (a pruning's clause, D-0018): on sdn-chain
+d30n600-7 99.7 % (207 287 lines, 1.3 ms each), on is_jZ9pQqRxJ2 93 % (1 901 lines, 81 ms each, the costliest above
+4 s), on groupsplitter u6g1pref1 99 % (dead table selectors as unit lines, about 190 ms each). Learned clauses,
+the PB analysis's rows, `pol`, `ia`, `red`, deletions and the `.opb` load are each under 1 %. Inside the propagation,
+`perf` on the measurement build: on the `is` family 94 % of the cycles are one linear search, the position of a
+literal in a general PB constraint's `watched_but_not_contributing` vector
+(`veripb-propagator/src/general_pb_watcher.rs:283`), which grows with the root-falsified literals of a long row of large
+largest coefficient (the objective row of `is`, 1.1 M terms over order ladders with the objective's bits up to 2^19).
+
+### 3. The repeats
+
+`bench/tuning/checkcost/dupcost.py` reads a proof beside the checker's per-line times: a `rup` line whose body was
+already written earlier in the proof is a REPEAT. On the part of each proof checked so far:
+
+| instance | `rup` lines | repeats | repeat share of the `rup` time | previous copy still live |
+|---|---|---|---|---|
+| 2016_carpet-cutting_mzn_rnd_test.02 | 1.78 M | 1.62 M | 0.964 | 0.3 % of it |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 3.10 M | 2.86 M | 0.950 | 0.0 % |
+| 2017_ma-path-finding_ins_g24_p10_a05 | | 1.75 M | 0.829 | 0.0 % |
+| 2026_sdn-chain_d30n600-7 | 0.84 M | 0.67 M | 0.819 | 0 |
+| 2015_mapping_mesh2x2_mpeg | 1.06 M | 0.95 M | 0.566 | 3.4 % |
+| 2018_team-assignment_data2_4_15 | 4.21 M | 3.96 M | 0.449 | 0.7 % |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 0.80 M | 0.28 M | 0.343 | 3.0 % |
+| 2021_flowshop-workers_5stat_ex3 | 26 k | 21 k | 0.157 (the `rup` lines are 8 % of its time) | |
+
+A trace line is decision-free and valid on every branch (D-0018), but it is tagged with its trail entry's level and the
+backjump deletes it; the next conflict that walks the same pruning (the CDCL loop re-propagates after every jump) writes
+the same clause and the checker checks it again over its whole database. The previous copy was almost never live.
+
+### 4. What was built (off by default)
+
+`BAGUETTE_TRACE_REUSE=N` (`lib/proof/writer.ml` [pool], `Justify.emit_rup_clause_lazy ~reuse:true`, called by
+`Trace.emit_line_lazy` only). A trace line keyed exactly (its packed literals, sorted) is POOLED. [wipe_level] does not
+delete a pooled line: it makes it dormant (tag 0, so no later wipe reaches it; it stays in the checker's database), and
+a later request for the same clause revives it (the old id, retagged to the current level, nothing written). A revived
+line is deleted or made dormant with that level as a fresh one would be, so every caller keeps the lifetime it had. At
+most N dormant lines (`on` or `1` = 1 000 000); past N the oldest eighth is deleted. The dormant lines left are deleted
+before the conclusion. No search decision reads it. With it on, the 318 test models pass `run_model_tests.sh` (every
+proof verified), at N = 1 000 000 and at N = 3 with BAGUETTE_PROOF_AUDIT=1 (evictions on 30 models, the audit's I-X2
+check clean).
+
+### 5. The rule for making it the default (written before the decisive runs)
+
+Arms: main's proof (regen's binary, the switch off) and `BAGUETTE_TRACE_REUSE=on`, the same instance at EQUAL NODES (no
+1 200 s kill, the run ends where the search ends; stdout compared), each proof checked by the binary of record,
+`~/.cargo/bin/veripb` 3.0.2, the two checks of one instance at the same time on fataepyc-04, under MemoryMax=64G and a
+cap of 7 200 s. Two sets: S, the 25 complete check-limited answers of section 1; K, 20 answers series D-0378 verified with
+a check of 300 to 3 600 s (every sixth of the 123 sorted by check time, starting at the third: is 1vERFuvviS,
+team-assignment data2_5_6, peacable_queens n7, cyclic-rcpsp easy_3, vaccine v857, fast-food ff63, project-planning
+16_6 and 16_8, tc-graph-color k10_31, community-detection adjourn.s200.k3, carpet-cutting test.01, hrc exp1-1-5145,
+openshop gp10-4, sdn-chain d26n600-5, concert-hall-cap 148, kidney-exchange 3_20_0.30_5, l2p13, code-generator
+pegwit.ec_vlong, kidney-exchange 3_20_0.40_3, carpet-cutting test.11).
+
+The default becomes `on` if and only if all of these hold:
+1. the same stdout and the same node and conflict counts in both arms on every instance of S and K;
+2. no proof of the new arm refused, on S and K, the model suite with the switch on, and the gate's checks;
+3. on S, the new arm verifies within 3 600 s at least 3 more answers than main's;
+4. on K, no answer verified within 3 600 s by main's arm fails to verify within 3 600 s in the new arm, and the sum of
+   the check times new/old is at most 1.00;
+5. the solver: the sum of the solve times new/old at most 1.05 on S and on K, and the median peak RSS ratio at most 1.10.
+
+If 3 fails and 4 holds, the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off.
