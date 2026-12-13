@@ -2021,7 +2021,9 @@ Ce qui reste.
   machine. La vérification limitée à une heure devient le second obstacle. Une piste plus forte change la preuve. Elle
   consiste à écrire les contraintes de all_different par valeur plutôt que par paire sur les petites instances. À
   nœuds égaux, la résolution va 1,2 à 9 fois plus vite et la preuve est 1,2 à 9 fois plus petite. Les 16 preuves sont
-  vérifiées et la vérification est plus rapide sur 7 instances de 8.
+  vérifiées et la vérification est plus rapide sur 7 instances de 8. Deux agents travaillent depuis 23 h 10. Le premier essaie cette piste
+  sur les instances gardées à part pour décider du défaut, avec une règle écrite avant les runs (record D-0385). Le
+  second mesure où le vérificateur passe son temps sur les preuves qui dépassent l'heure (record D-0386).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
