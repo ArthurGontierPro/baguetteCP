@@ -57070,8 +57070,9 @@ comparison of the two is one of price; on the tail it changes on pq_n7, n8_q3 an
 sm-10-12-00.)
 
 **The proofs** ((L3); runs with proof at the with-proof budget, judged by veripb 3.0.2 to the conclusion the node limit
-leaves, `c1check/`): the eight tail instances, 8 of 8 VERIFIED (qr72 NO CONCLUSION, the others BOUNDS); the twenty
-family instance-modes with the smallest `T1P100` proofs: see the verdict line in section 6. The free model lane under
+leaves, `c1check/`, fataepyc-04, 18:37 to 18:50 UTC): the eight tail instances and the twenty family instance-modes with
+the smallest `T1P100` proofs, **28 of 28 VERIFIED** (27 BOUNDS, qr72 def NO CONCLUSION), none rejected, the longest check
+271 s, 4.8 GB of proofs in all, deleted after their check. The free model lane under
 BAGUETTE_DEBUG=1 with BAGUETTE_PB_PARTIAL=on, margin 100 and both caps at 100 (dev build `de13c81d` of `9206f298`):
 318 passed, 0 failed (every proof verified, every declined ask run by the engine).
 
@@ -57081,7 +57082,7 @@ BAGUETTE_DEBUG=1 with BAGUETTE_PB_PARTIAL=on, margin 100 and both caps at 100 (d
 |---|---|---|
 | (L1) cycles a node over `K`, family, without / with proof | 1.105 / 1.055 (`T1` 1.112 / 1.060) | fails (needs 1.02 / 1.05) |
 | (L2) the tail's excess halved, without proof | 0 of 5 instances; geomean 1.914 against `T1`'s 2.096 (needs 1.548) | fails |
-| (L3) no proof rejected | none rejected (section 5) | holds |
+| (L3) no proof rejected | 28 of 28 VERIFIED, none rejected; the free lane under debug 318 of 318 | holds |
 | (L4) incumbent share at least 0.48 | 0.446 / 0.477 (the same as `T1`'s) | fails |
 
 **Three items fail, so the seeded campaign does not run and no default changes.** Partial counting takes off 9 % of
@@ -57107,3 +57108,10 @@ incumbents are `T1`'s.
    partial counting under it the far rows it adds would cost less, the near ones the same.
 4. BAGUETTE_PB_PARTIAL and BAGUETTE_PB_LEN_DIAG stay in the code, off: the diagnosis prints the asks, visits and turns
    of the learned rows by length (`diag: pb-len`) for the next measurement.
+
+**Checks of the branch** (commit `9206f298`'s solver, fataepyc-06, 2026-12-13): scripts/check_fmt.sh clean,
+check_test_widths.py clean; `dune runtest --root . --force -j 8` under `ulimit -v 4000000` 7 580 `ok`, 0 FAIL, peak RSS
+173 608 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 572 `ok`, 0 FAIL, peak RSS 233 572 KB; scripts/diff_lane.sh
+`--tier all -j 12` 393 of 393 equal to the reference and `--debug` 377 of 377 (dev build `de13c81d`): with the switch
+off the solver is main's byte for byte; scripts/scaling_lane.sh -j 16 ok, every line within its threshold (the engine's
+walk and seed changed: an extra test per keyed slot, and a removal in place under the switch only).
