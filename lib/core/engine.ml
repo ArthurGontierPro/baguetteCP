@@ -92,6 +92,15 @@
    the check refuses exactly what it refused. The wake order, the woken set and every
    counter are unchanged, and with them the search and the artefacts.
 
+   And a run and an ask read no instance record, and a wake allocates nothing, by three
+   more rules (M20-pernode-T4, D-0375), each giving the same answer by the argument at its
+   definition: (e) the run closure and the advisor are read from dense per-slot arrays
+   kept physically equal to the record's fields ([run_fn], [adv_fn], written only by
+   [set_slot]; BAGUETTE_DEBUG checks them, [check_dense]), and the instance's id is its slot
+   while [ids_dense] holds; (f) [propagate]'s queues are a ring of ids ([Ring]), popped in
+   push order as [Stdlib.Queue] was; (g) the woken ids of one entry are sorted by insertion
+   when there are 16 or fewer ([sort_desc_uniq]), into the same order the heap sort gives.
+
    THE COST-CLASS QUEUE, behind BAGUETTE_PRIORITY=classes and OFF by default ([off], the
    FIFO above, is the default and is untouched byte for byte). D-0246 added it as an
    option and kept the FIFO as the default, because on the tuning set it lost share
