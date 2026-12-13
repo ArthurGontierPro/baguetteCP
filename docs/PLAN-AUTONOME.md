@@ -403,6 +403,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 14:37 gate 241 green (main 7a4452e8, byte-identical, binary f641ebd6); github pushed.
 - 2026-12-13 17:26 D-0381 merged (8a5a088a): `minimise` at parity but three codes instances lost, no default change.
   Docs and scripts only; the gate after series D-0378's merge covers it.
+- 2026-12-13 17:27 agent-longprop launched (D-0382, D-0377 section 7 item 1: long learned rows propagated at a price
+  that does not grow with their length, then the cap of 100 again), fataepyc-06 and -07.
 
 ## Reserved numbers
 
