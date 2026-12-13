@@ -363,6 +363,10 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
   agent-relearn's pilot (2 128 runs) picked two candidates, the bump `cut` and BAGUETTE_PB_CLAUSE=loop; its campaign of
   10 152 runs goes on -07 (88) and -06 (76) once its rule is pushed. Check agents' last transcript timestamp, not only
   ListAgents, when nothing of theirs runs.
+- 2026-12-13 02:31 agent-relearn stuck again from 01:32, on `rm -f campjobs/*` (agent-defspeed's hang was `rm -f prof0/*`):
+  a Bash call with `rm` over a glob seems to wait on a check that never returns for a subagent. Stopped and resumed,
+  told to use `find -delete` or a new directory. agent-series9 ended its turn at 00:45 with no live waiter, its run on
+  -04 goes on (rows A 757, C 804 at 02:30): the orchestrator waits on the run's EVENT file and resumes the agent then.
 
 ## Reserved numbers
 
