@@ -57241,3 +57241,159 @@ check_test_widths.py clean; `dune runtest --root . --force -j 8` under `ulimit -
 `--tier all -j 12` 393 of 393 equal to the reference and `--debug` 377 of 377 (dev build `de13c81d`): with the switch
 off the solver is main's byte for byte; scripts/scaling_lane.sh -j 16 ok, every line within its threshold (the engine's
 walk and seed changed: an extra test per keyed slot, and a removal in place under the switch only).
+
+## D-0383  [AUTONOME] M20-pernode-T4 continued: the counting entry's key beside it in the engine (D-0382 section 7 item 1), profiled on the default and on the cap of 100, built byte-identical and measured slower; two other byte-identical layouts of the same walk measured and dropped; no campaign
+
+**Status**: DONE, not merged; nothing kept in the solver (agent-keycopy, branch `wave226-keycopy` from main `e6c28940`,
+2026-12-13). The key copy is commit `2bb1cca8`, reverted by `2d4e9af0`, so the branch's solver is main's (dev build md5
+`de13c81d`, D-0382's). On the default `K` it is byte-identical (stdout, counters and proofs on 194 timed pairs, the 318
+test models, the diff lanes of section 3) and slower: cycles 1.0044 without proof and 1.0007 with proof on D-0375's
+sample, qr72 def 1.03 in both modes, and 1.030 / 1.022 for the cap of 100 (`T1`) on D-0382's tail, qr72 def 1.10.
+Section 3 says why: a counting row WRITES the key of every entry whose key fails, so the copy does not save that line, it
+moves its miss into the write and adds a second write, through the entry's position, at every undo and every choice of
+the hybrid. `T1`'s price against `K` does not move, so D-0382 section 4's (L1) is not met and no campaign runs.
+
+### 1. Why
+
+D-0382 section 2 measured on qr72 def under `T1` that Engine.kcollect, the walk of the keyed slot entries, is 13 % of the
+cycles at about 40 ns a visit, 54 % of its samples on the load of the row's key, and proposed (section 7 item 1) to keep a
+copy of each entry's key beside it in the engine's slot entry, so that a visit the key answers reads no line of the row,
+the undo writing the copy through the entry's position. D-0342 section 4 had refused copies of the group watch's keys
+because every choice rewrote them; for counting a key changes at every count, so the question was whether the writes cost
+more than the misses they save. Every number below is from this record, at fixed node budgets (D-0377's for the tail,
+D-0375's for its sample), on the default `C'` of D-0367 (`K`, no setting) and `T1` (BAGUETTE_PB_MAX_TERMS=100
+BAGUETTE_PB_PROPAGATE_MAX=100). Main's binary `m0` is the release build of `e6c28940`, md5 `65c1edac`, the same bytes as
+D-0382's `c1`, so D-0382's family numbers are on this binary.
+
+### 2. The profile (binary `m0`; fataepyc-04 idle but for this session's 24 runs, 19:00 to 19:03 UTC; the counts on fataepyc-06)
+
+**What kcollect costs the default** (flat cycles profiles, perf record cycles:u at 999 Hz, the 28 sample instances in both
+modes and the eight tail instances, `p0/`, table by keycopy_share.py). Share of the cycles:
+
+| | kcollect | the unit ask (`unit_decline`) | the undo (`gl_undo`) | the slot moves (`sync_keyed`, `kd_push`, `kd_remove`) |
+|---|---|---|---|---|
+| `K`, mean over 35 instances (qr72 def apart), without proof | 0.58 % | 0.06 % | 0.13 % | 0.47 % |
+| `K`, mean over 28, with proof | 0.23 % | 0.02 % | 0.05 % | 0.19 % |
+| `K` qr72 def, without / with proof | 5.1 % / 3.9 % | 1.4 % / 0.9 % | 2.4 % / 1.8 % | 1.4 % / 1.2 % |
+| `K` open-stacks 10_20_1 / concert-hall-cap .148 / racp j60 | 3.9 / 3.2 / 1.5 % | 0.3 / 0.5 / 0.1 % | 0.6 / 1.1 / 0.3 % | 5.2 / 2.1 / 0.3 % |
+| `T1` qr72 def / pq_n7 / concert .148 / sm-10-12-00, without proof | 13.8 / 3.7 / 7.8 / 4.9 % | 2.4 / 0.5 / 1.4 / 0.6 % | 5.0 / 0.8 / 3.3 / 1.7 % | 5.4 / 7.3 / 2.7 / 1.4 % |
+
+So on the default the walk is half a percent of the cycles in mean without proof, and the most a copy could save there is
+a part of that; qr72 def is the exception it was on D-0375's sample. Annotated (perf annotate, qr72 def and open-stacks
+10_20_1 at their budgets), the skid samples after the key loads are 34 % of kcollect on qr72 def under `K` and 53 % under
+`T1` (the unit entries' `keys.(c)`), and on open-stacks 50 %, two thirds of them on entries without a unit coefficient,
+whose key is read through `ks_hi.(id)` then `.(c)`, two dependent loads.
+
+**How the visits are answered** (a counting build, bench/tuning/cdcl/keycopy_diag.patch, not committed: each keyed ask of
+the walk and the seed counted by whether its key fails, `d0/`, keycopy_diag.py; without proof, both arms):
+
+| instance | asks of keys a conflict, `K` / `T1` | answered by the key without the row, `K` / `T1` |
+|---|---|---|
+| qr72 def | 1 156 / 7 744 | 0.000 / 0.000 |
+| pq_n7 | 259 / 2 123 | 0.04 / 0.07 |
+| concert-hall-cap .148 | 845 / 3 185 | 0.27 / 0.28 |
+| n8_q3, sm-10-12-00 | 25, 24 / 1 281, 3 321 | 0.29, 0.64 / 0.16, 0.50 |
+| open-stacks 10_20_1, racp j60, fillomino 7x7, ihtc test05 | 3 097, 1 612, 453, 525 (`K`) | 0.54, 0.62, 0.52, 0.61 (`K`) |
+
+On qr72 def EVERY ask's key fails: a learned row over Booleans is asked when one of its counted terms is falsified, and
+the ask then counts the cell and writes its key (`never_p`). Where the key declines (the integer cells, a falsified unit
+cell asked again), the cells without a unit coefficient also need the other side's key on many declines (racp 0.38 of
+the asks under `T1`, open-stacks 0.20 under `K`).
+
+### 3. The key copy (commit `2bb1cca8`, reverted by `2d4e9af0`)
+
+**What it was.** Beside each keyed slot entry the engine kept `kcopy.kc_v.(s).(p)`, the key of the entry's own side
+(`ks_hi.(id).(c)` on an upper slot, `ks_lo.(id).(c)` on a lower one), a `Propagator.key_copy` record shared with the row.
+The invariant: the copy equals the row's key at every ask. The row wrote through: every write of `kp` or `kn` in
+lib/core/prop/pb.ml (about forty sites, the group watch's choices, the counting, the resync, the stale keys, the hybrid's
+turn, partial counting) went through `set_kp` / `set_kn`, which also wrote the copy at the position the engine keeps for
+the cell's entry (`kc_pos.(id)`, handed to the row once by a new `watch_cells` field `wc_bind`); the undo of a unit record,
+which has the slot and not the row, wrote through a binding by slot, the cell's variable packed in the record; the write
+of `unit_decline` was copied by the engine, which knows the entry's position, and `unit_decline` took the key from the
+copy instead of the row's array. The walk read the copy; an entry without a unit coefficient read the other side from
+the row only when its own side did not fail. BAGUETTE_DEBUG compared the copy with the row's key at every visit and at
+every sync.
+
+**Byte-identical.** 194 timed pairs of `m0` and the copy's release build `c2` (md5 `95acd3cb`) on the tail and the sample,
+with and without proof, the same stdout, counters (clock fields removed), exit codes and md5 of the `.opb` and the
+`.pbp`; the 318 test models with proof, `m0`'s dev build against the copy's (md5 `7a0dc4fd`), the same stdout, exit code
+and proof md5 on 318 of 318 (keycopy_model.sh, `models/`); ten BAGUETTE_DEBUG runs of the first build `c1` at 1 500 nodes (qr72 def,
+pq_n7, open-stacks, sm-10-12-00, racp j60, both arms) with no copy mismatch; the diff lanes on the copy's dev build from the branch's worktree,
+`--tier all -j 16` 393 of 393 runs equal to the reference (98 s) and `--debug` 377 of 377 (615 s), the debug pass
+comparing the copy with the row's key at every visit (fataepyc-06, 19:43 to 19:54 UTC).
+
+**Slower** (paired runs of `m0` and `c2`, the two started together, 16 at a time, at half the budgets, fataepyc-04 with no
+other load; geometric means of B / A over the instances, each over its repetitions; `s3/` three repetitions, `s4/` two):
+
+| set | arm, mode | instructions | cycles | cache misses | worst instances, cycles |
+|---|---|---|---|---|---|
+| D-0375's sample, 29 | `K` without proof | 1.0024 | **1.0044** | 1.016 | open-stacks 1.035, qr72 def 1.030, racp 1.021 |
+| the sample and the tail, 36 | `K` with proof | 1.0009 | **1.0007** | 1.009 | qr72 def 1.032, concert 06 1.010 |
+| D-0382's tail, 8 | `K` without proof | 1.0049 | 1.0077 | 1.037 | qr72 def 1.033, pq_n7 1.015 |
+| D-0382's tail, 8 | `T1` without proof | 1.0184 | **1.0298** | 1.067 | qr72 def 1.097, pq_n7 1.051, concert .148 1.037 |
+| D-0382's tail, 8 | `T1` with proof | 1.0109 | **1.0215** | 1.054 | qr72 def 1.102, concert .148 1.032 |
+
+(The first build, `c1` md5 `5e1f0902`, whose `unit_decline` still read the row's key, gave 1.0085 and 1.0292 on the tail
+without proof, `s2/`.) No set gets faster; D-0376's acceptance (the default not slower) fails.
+
+**Where the cycles went** (one profile each of `m0` and `c2` on qr72 def under `T1` at its budget, fataepyc-04, samples
+over `m0`'s total; single profiles not paired, so the shares and not the total are the reading): kcollect 13.4 % to 8.5 %, but `unit_decline` 2.6 % to 8.2 %, the undo 5.0 % to 15.0 %, the hybrid's
+choice (`choose_a_inner`) 7.5 % to 9.7 %, `count_cell` 1.0 % to 2.5 %. The visit's miss moved into the unit ask, which must
+write the row's key line it no longer reads (a store miss to the same line), and the writes through the entry's position
+added the miss of the engine's position line and of the copy's line at every undo record and every key a choice moves:
+on qr72 def an undo record per falsified counted term, as many as the asks whose key fails. The copy can only save the
+asks the key declines, and those are none on qr72 def and a minority where the walk costs most.
+
+What would change the verdict: a counter whose falsified-term write is not a write to the row (the unit cell's state
+kept in the engine's entry ALONE, the row reading it there for its resync, open test and analysis), which is not a copy
+but a move of the key's ownership into the engine; section 6 item 1.
+
+### 4. Two other byte-identical changes of the same walk, measured and dropped
+
+Both on `m0`'s base, paired as above.
+
+| change | where measured | `K` cycles | `T1` cycles | why dropped |
+|---|---|---|---|---|
+| the next entry's key read one entry ahead in kcollect (a software prefetch by an early load, bench/tuning/cdcl/keycopy_preload.patch, md5 `1856d90d`) | the tail, three repetitions, fataepyc-04 (`s1/`) | 0.9968 (qr72 def 1.010) | 1.0023 (qr72 def 1.024) | no gain: the out-of-order core already overlaps the misses of consecutive entries; one load more a visit |
+| both key arrays beside every entry (`kd_keys`, `kd_okeys`: the arrays of an entry without a unit coefficient, read without `ks_hi.(id)` and `ks_lo.(id)` first, no write in the counting), md5 `c472fcad` | the sample and the tail, two repetitions, fataepyc-07 idle (`l1a/`) | 0.9999 (handball16 0.985, qr72 def 1.017, tiny-cvrp 1.016) | 1.0124 (qr72 def 1.037) | neutral on the default, slower under `T1`: one more array moved at every push and removal of an entry, which the hybrid's turns make often |
+
+Both identical to `m0` on every pair (stdout, counters, exit). The second also ran 16 BAGUETTE_DEBUG runs at 1 500 nodes
+(eight instances, both arms): 13 ended without a failure, and three (handball16 `K`, hoist PU_2_2_3 both arms) were
+stopped by their 1 200 s timeout with no check failing before it.
+
+### 5. `T1`'s price against `K`, and the launch rule
+
+Nothing is kept, so `T1`'s price is `m0`'s. On the tail at half the budgets (`m0`'s runs of `s3/` and `s4/`, cycles a
+conflict, `T1` over `K`): 1.420 without proof and 1.268 with proof in geometric mean, qr72 def 3.02 and 2.48, pq_n7 1.93
+and 1.54, n8_q3 1.47 and 1.15, sm-10-12-00 1.37 and 1.02, concert .148 1.34 and 1.25 (keycopy_price.py). With the copy
+they would be 1.451 and 1.292. On D-0382's family the price is D-0382 section 5's, measured on the same binary: 1.112 cycles
+a node without proof and 1.060 with. D-0382 section 4's (L1) asks 1.02 and 1.05, so no launch rule is written and no
+campaign runs (the task's step 4 is conditional on (L1)).
+
+### 6. What is left
+
+1. **The key's ownership in the engine.** Section 3's measurement says that a copy loses because the row writes the key at
+   every count and the undo writes it back. A unit cell's key is one of four states (its threshold, `never_p`, the stale
+   key, no slot), so the entry could OWN it: `unit_decline` and the undo would write the engine's entry only (the undo
+   record would carry the entry's slot and a position kept stable, which swap-removal does not give, so tombstones in the
+   slot arrays), and the row would read the entry for its resync, its open test and its analysis. That reverses D-0363's
+   layout and is a rewrite of the counter's state, not a speed-up of the walk; worth it only for `T1`-like loads, where the
+   unit asks and their undo are most of the price.
+2. **A static bound beside the entry.** For a cell of several terms, the largest positive threshold (and the smallest
+   negative one) never changes; a move above it falsifies no term, and the key cannot fail unless the row is stale. An
+   entry could keep that bound (no write in the counting) and decline from it, the stale rows announcing themselves at
+   `mark_stale` and the resync. It saves only declines, which are at most 0.3 % of the default's cycles by section 2; not
+   built.
+3. The walk itself on the default is 0.58 % of the cycles without proof in mean (section 2); D-0375 section 5's list (the
+   seed's heap, the per-variable arrays interleaved) is where the default's engine time is.
+
+**Context of these numbers**: the default `C'` (D-0367, with BAGUETTE_PB_CLAUSE=loop since D-0371) on main `e6c28940`,
+release builds on the `baguette` switch (not flambda), runs in the first fifth of a 300 s run (half of that for the timed
+pairs), fataepyc-04 and -07 idle but for this session's 16 runs at a time.
+
+**Checks of the branch** (its solver is main's: the copy is reverted, dev build md5 `de13c81d`, D-0382's; fataepyc-06,
+19:44 to 19:59 UTC): scripts/check_fmt.sh clean (exit 0), check_test_widths.py clean (exit 0); `dune runtest --root .
+--force -j 8` under `ulimit -v 4000000` exit 0, 7 580 `ok`, 0 FAIL, peak RSS 173 628 KB; the same with BAGUETTE_DEBUG=1
+exit 0, 7 572 `ok`, 0 FAIL, peak RSS 233 684 KB; scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the
+reference (exit 0) and `--debug` 377 of 377 (exit 0); scripts/scaling_lane.sh -j 16 ok, every line within its threshold
+(exit 0). Results kept in /cluster/arthur/baguette-results/keycopy/ (no proofs, no binaries).
