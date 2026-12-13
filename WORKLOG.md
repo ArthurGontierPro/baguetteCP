@@ -1961,7 +1961,7 @@ Ce qui reste.
   de la précédente, c'est-à-dire des instances au bord de la limite de temps qui basculent d'un run à l'autre. Sans
   preuve, costas-array 17 et 18 sont perdues dans deux éditions.
 - Le coût de propagation des longues contraintes apprises (record D-0382, fusionné le 2026-12-13 à 18 h 54,
-  vérification en cours). Le profil montre que chaque passage du moteur sur une contrainte apprise est un défaut de
+  vérification verte à 19 h 24). Le profil montre que chaque passage du moteur sur une contrainte apprise est un défaut de
   cache sur cette contrainte. Sur qr72, le moteur fait 7 593 passages par conflit avec la limite de 100 termes, contre
   1 127 avec le défaut. Un agent a construit la propagation surveillée de RoundingSat sur le compteur. Une contrainte
   loin de propager ne compte qu'une partie de ses termes, et les autres ne coûtent rien. L'excès de coût de la limite
@@ -2255,6 +2255,12 @@ Gate 242 (fresh clone `baguette-gate-20261213i`, main `c7eb5373`, the merges of 
 `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 565 ok, its two FAIL lines are `ok` lines naming a break); the binary
 unchanged (md5 f641ebd6, as gate 241), the 318 test models' artefacts byte-identical, both diff lanes equal to the
 reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 243 (fresh clone `baguette-gate-20261213j`, main `08c26d04`, the merge of `wave225-longprop`, D-0382:
+BAGUETTE_PB_PARTIAL off by default, BAGUETTE_PB_LEN_DIAG, the engine's and pb.ml's hooks): `make check` green (188 s,
+peak RSS 174 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 572 ok, its two FAIL lines are `ok` lines naming a
+break); a new binary (md5 de13c81d, the branch's dev build, gate 242's f641ebd6), the 318 test models' artefacts
+byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 

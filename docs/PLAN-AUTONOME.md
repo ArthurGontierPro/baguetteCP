@@ -410,6 +410,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 18:32 gate 242 green (main c7eb5373, binary f641ebd6 unchanged); github pushed.
 - 2026-12-13 18:54 D-0382 merged (08c26d04): BAGUETTE_PB_PARTIAL off, the launch rule fails, no default change.
   Gate 243 launched 18:55. 18:56 agent-keycopy launched (D-0383, D-0382 section 7 item 1, byte-identical).
+- 2026-12-13 19:24 gate 243 green (main 08c26d04, byte-identical, binary de13c81d); github pushed.
 
 ## Reserved numbers
 
