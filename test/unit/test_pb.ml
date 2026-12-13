@@ -1455,10 +1455,14 @@ let test_count_random ?(open_ = false) ?(hybrid = false) ?(partial = false) ?tra
                 let c = w.Pb.wcum in
                 let tp = c.(Pb.first_above row w p0 p1 (Domain.hi dd)) - c.(p0)
                 and tn = c.(p2) - c.(Pb.first_above row w p1 p2 (Domain.lo dd)) in
-                (* D-0382: a cell partial counting does not count counts 0 *)
+                (* D-0382: a cell partial counting does not count counts 0, and while a
+                   cell is not counted the counts are at most the truth (an extension's
+                   count is not logged); exact once every cell is counted *)
                 let unc = !Pb.partial_on && not (Pb.counted s j) in
                 let tp = if unc then 0 else tp and tn = if unc then 0 else tn in
-                if Pb.count_pos s j <> tp || Pb.count_neg s j <> tn then ok := false)
+                if !Pb.partial_on && s.Pb.pout > 0 then (
+                  if Pb.count_pos s j > tp || Pb.count_neg s j > tn then ok := false)
+                else if Pb.count_pos s j <> tp || Pb.count_neg s j <> tn then ok := false)
               w.Pb.wvar;
             if s.Pb.pout > 0 then incr parts;
             if !ok || s.Pb.cstale then incr exact)

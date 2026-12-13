@@ -3604,32 +3604,6 @@ let mark_stale s =
           Array.unsafe_set kn j min_int)
     done
 
-(* PARTIAL COUNTING (D-0382): cell [j] no longer counted. Its counts leave the slack, its keys
-   become the ones no slot has, its cuts the empty ends of its runs, and it is touched, so the
-   engine drops its slots at the row's next sync (until then they read keys that never fail).
-   [cmx] stays: it is still at least every count. *)
-let uncount s j =
-  let cc = s.cc and b = 8 * j in
-  let u = Array.unsafe_get s.cu j in
-  let c =
-    if u > 0 then
-      let k = Array.unsafe_get s.kp j in
-      if k = never_p || k = min_int then 0 else u
-    else if u < 0 then
-      let k = Array.unsafe_get s.kn j in
-      if k = never_n || k = max_int then 0 else -u
-    else Array.unsafe_get cc (b + 1) + Array.unsafe_get cc (b + 3)
-  in
-  set_cslack s (cslack s - c);
-  Array.unsafe_set cc b (Array.unsafe_get cc (b + 4));
-  Array.unsafe_set cc (b + 1) 0;
-  Array.unsafe_set cc (b + 2) (Array.unsafe_get cc (b + 6));
-  Array.unsafe_set cc (b + 3) 0;
-  Array.unsafe_set s.kp j min_int;
-  Array.unsafe_set s.kn j max_int;
-  s.pout <- s.pout + 1;
-  touch s j
-
 (* The key a cut gives on side [cs land 1] of cell [cs lsr 1]: the threshold of the last
    counted positive term, or of the first counted negative one; [never_p] / [never_n] when
    nothing is counted. What [gl_undo] put back before D-0363, now the debug check of the key a
@@ -3682,11 +3656,6 @@ let gl_undo l =
        let s = Array.unsafe_get rows i in
        if s.cgen = !ugen && cep s = Array.unsafe_get g (r + 1) then (
          if cs < 0 then mark_stale s
-         else if Array.unsafe_get g (r + 3) < 0 then (
-           (* an EXTENSION record (PARTIAL COUNTING, D-0382): the cell was not counted *)
-           uncount s (cs lsr 1);
-           if len_diag then ld_addn s.wrow.n_terms 19 1;
-           incr count_undone)
          else
            let m = Array.unsafe_get g (r + 3)
            and q = Array.unsafe_get g (r + 4)
@@ -3953,15 +3922,30 @@ let count_resync_partial s store =
   let j = ref s.pcur and n = ref 0 in
   while !out > 0 && !sum - t.degree < partial_target s !mx && !n < nv do
     let jj = !j in
-    if first || not (counted s jj) then (
-      sum := !sum + count_fresh s store jj;
-      if !fresh_mx > !mx then mx := !fresh_mx;
-      decr out;
-      if not first then touch s jj);
+    (if first || not (counted s jj) then
+       let c = count_fresh s store jj in
+       if c = 0 then (
+         (* all its terms false: it adds nothing, left out *)
+         Array.unsafe_set s.kp jj min_int;
+         Array.unsafe_set s.kn jj max_int)
+       else (
+         sum := !sum + c;
+         if !fresh_mx > !mx then mx := !fresh_mx;
+         decr out;
+         if not first then touch s jj));
     incr n;
     j := if jj + 1 = nv then 0 else jj + 1
   done;
   s.pcur <- !j;
+  (* short of the target with every cell that has a count: every cell counted *)
+  if !out > 0 && !sum - t.degree < partial_target s !mx then (
+    for jj = 0 to nv - 1 do
+      if not (counted s jj) then (
+        sum := !sum + count_fresh s store jj;
+        if !fresh_mx > !mx then mx := !fresh_mx;
+        if not first then touch s jj)
+    done;
+    out := 0);
   (* a part far above the target drops counted cells (counts above 0) while what is left
      stays at the target plus the margin again *)
   let keep = partial_target s !mx + (partial_target s !mx - !mx) in
@@ -4614,31 +4598,44 @@ let to_watch s store =
    equal-groups case; with unequal groups (a) needs fewer). *)
 let[@inline] far s = 2 * (s.wrow.degree + cmx s) <= cslack s + s.wrow.degree
 
-(* PARTIAL COUNTING (D-0382): (J) failed; cells not counted are counted from the store,
-   round the cells from [pcur], until the slack reaches the target or every cell is counted.
-   Each count is LOGGED as an EXTENSION record (the count field -1) under [tag], the ask's
-   (D-0357's rule), so that a pop of what it read makes the cell not counted again. *)
-let partial_extend s store ~tag =
+(* PARTIAL COUNTING (D-0382): (J) failed. Cells not counted are counted from the store, round
+   the cells from [pcur], until the slack reaches the target; a cell whose terms are all false
+   adds nothing and is left out. These counts are NOT logged: the cells stay in the part when
+   what they read is popped (their counts then at most the truth, which (J) needs, the
+   section above). When the round cannot reach the target or counts the last cell, every
+   cell is counted from the store ([count_resync_all]: exact, a new epoch, its BASE record),
+   and the row counts as D-0346's. *)
+let partial_extend s store =
   let nv = s.ctb / 8 in
   let mx = ref (cmx s) and j = ref s.pcur and n = ref 0 in
   while s.pout > 0 && cslack s < partial_target s !mx && !n < nv do
     let jj = !j in
-    if not (counted s jj) then (
-      let c = count_fresh s store jj in
-      if tag >= !u_level1 then gl_push s store tag (2 * jj) (-1) 0 0;
-      set_cslack s (cslack s + c);
-      if !fresh_mx > !mx then mx := !fresh_mx;
-      s.pout <- s.pout - 1;
-      touch s jj);
+    (if not (counted s jj) then
+       let c = count_fresh s store jj in
+       if c = 0 then (
+         Array.unsafe_set s.kp jj min_int;
+         Array.unsafe_set s.kn jj max_int)
+       else (
+         set_cslack s (cslack s + c);
+         if !fresh_mx > !mx then mx := !fresh_mx;
+         s.pout <- s.pout - 1;
+         touch s jj));
     incr n;
     j := if jj + 1 = nv then 0 else jj + 1
   done;
   set_cmx s !mx;
-  s.pcur <- !j
+  s.pcur <- !j;
+  (* every cell counted, by the round or because it fell short: the counts the part kept from
+     earlier extensions may be under the truth, which a row counting every cell may not have
+     ((iv)), so every cell is counted from the store *)
+  if s.pout = 0 || cslack s < partial_target s !mx then (
+    count_resync_all s store;
+    s.pout <- 0;
+    touch_all s)
 
 (* PARTIAL COUNTING: the answer of a counting row, the counting test once every cell is
    counted, else no while (J) holds, the part extended first when it does not. *)
-let partial_test s store ~tag =
+let partial_test s store =
   if s.pout = 0 then count_test s store
   else if cslack s >= cmx s then false
   else (
@@ -4647,7 +4644,7 @@ let partial_test s store ~tag =
     else (
       (* inside an ask: the engine brings the slots to the new keys after the walk *)
       Propagator.keys_moved := true;
-      partial_extend s store ~tag;
+      partial_extend s store;
       if s.pout = 0 then count_test s store else false))
 
 (* The engine's [wc_fail] for a counting row: cell [j]'s key failed over the domain [d],
@@ -4663,7 +4660,7 @@ let count_fail s store j (d : Domain.t) =
     count_resync s store;
     if !partial_on then Propagator.keys_moved := true)
   else count_cell s store ~tag j d;
-  let yes = if !partial_on then partial_test s store ~tag else count_test s store in
+  let yes = if !partial_on then partial_test s store else count_test s store in
   let yes =
     if (not yes) && !hybrid_on && far s then
       if to_watch s store then false else count_test s store
@@ -4767,7 +4764,7 @@ let count_own s store t0 =
     (* PARTIAL COUNTING (D-0382): (J) again after the row's own prunings, which nothing asks *)
     if !partial_on && s.pout > 0 && cslack s < cmx s then (
       count_max s;
-      if cslack s < cmx s then partial_extend s store ~tag:(len - 1))
+      if cslack s < cmx s then partial_extend s store)
 
 (* The invariant of the counter, under BAGUETTE_DEBUG at the start and the end of each run
    (every walk done): each key is the strongest counted threshold of its side ([never_p] /
