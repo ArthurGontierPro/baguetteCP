@@ -126,7 +126,11 @@ type entry = {
   mutable bit : string;
 }
 
-let slot_bits = 14
+(* 2^16 slots since D-0384 (2^14 before, D-0209): on instances with tens of thousands of
+   variables the smaller table missed often enough that [Lit.sanitize] and the prefix
+   strings it rebuilds were 1 to 2 % of a proved node (gfd-schedule, 0.8 % on average over
+   D-0378's 73 instances lost with the proof). A miss costs time, never a byte (above). *)
+let slot_bits = 16
 let n_slots = 1 lsl slot_bits
 let dummy = { owner = ""; san = ""; ge = ""; eq = ""; bit = "" }
 
