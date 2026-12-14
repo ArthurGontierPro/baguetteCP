@@ -57759,17 +57759,66 @@ both say `VERIFIED BOUNDS 6000`, in 236 s and 241 s: the clock costs nothing mea
 that wrote it by BAGUETTE_PROOF_ORIGINS=<file> (new, `lib/proof/writer.ml`, unset by default): every id with its
 `~origin`, written by [fresh_lazy]; the 21 runs made with it wrote proofs byte-identical to regen's.
 
-### 2. Where the checker's time goes (preliminary, the first 10 to 30 minutes of each check)
+### 2. Where the checker's time goes
 
-Unhinted `rup` lines are 96 to 99.9 % of the rule time on every instance but flowshop-workers (where `red`, `pol`, `del`
-and the parse of 84 M lines share it), and nearly all of it is trace lines (a pruning's clause, D-0018): on sdn-chain
-d30n600-7 99.7 % (207 287 lines, 1.3 ms each), on is_jZ9pQqRxJ2 93 % (1 901 lines, 81 ms each, the costliest above
-4 s), on groupsplitter u6g1pref1 99 % (dead table selectors as unit lines, about 190 ms each). Learned clauses,
-the PB analysis's rows, `pol`, `ia`, `red`, deletions and the `.opb` load are each under 1 %. Inside the propagation,
-`perf` on the measurement build: on the `is` family 94 % of the cycles are one linear search, the position of a
-literal in a general PB constraint's `watched_but_not_contributing` vector
-(`veripb-propagator/src/general_pb_watcher.rs:283`), which grows with the root-falsified literals of a long row of large
-largest coefficient (the objective row of `is`, 1.1 M terms over order ladders with the objective's bits up to 2^19).
+**By rule kind** (`bench/tuning/checkcost/summary.py`; shares of the whole check, the measurement build on fataepyc-04
+at load 35 to 90, 23:25 to 00:30 UTC; `read` is the share of the proof's lines checked when the numbers were taken, a
+check stopped at 4 h or by hand; `whole` is that check's time projected linearly, or its end). What VeriPB itself offers
+is `--stats` (the total time only) and `-p` (progress); nothing per rule, hence the clock of section 1. `perf` resolves
+the binary of record's symbols, but its LTO build inlines the propagation into one function, so the measurement build
+carries line tables (`debug = 1`).
+
+| instance | read | whole | `rup` | `pol` | `ia` | `red` | `del` | `soli` | parse and the rest |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026_sdn-chain_d30n600-7 | 0.39 | 9 200 s | 0.994 | 0.000 | 0.000 | 0.000 | 0.001 | 0.000 | 0.005 |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 0.58 | 6 200 s | 0.974 | 0.002 | 0.000 | 0.000 | 0.002 | 0.001 | 0.020 |
+| 2016_carpet-cutting_mzn_rnd_test.02 | 0.61 | 5 900 s | 0.954 | 0.006 | 0.001 | 0.002 | 0.005 | 0.000 | 0.032 |
+| 2015_mapping_mesh2x2_mpeg | 1 | 3 843 s, VERIFIED | 0.866 | 0.054 | 0.003 | 0.004 | 0.007 | 0.011 | 0.055 |
+| 2018_team-assignment_data2_4_15 | 1 | 3 225 s, VERIFIED | 0.878 | 0.030 | 0.000 | 0.001 | 0.011 | 0.001 | 0.079 |
+| 2021_flowshop-workers_5stat_ex3 | 0.62 | 5 800 s | 0.906 | 0.008 | 0.001 | 0.017 | 0.014 | 0.004 | 0.050 |
+| 2016_prize-collecting_30-5-6-8 | 0.40 | 4 600 s | 0.581 | 0.224 | 0.089 | 0.000 | 0.011 | 0.000 | 0.094 |
+| 2022_sudoku_opt_sudoku_p90 | 0.59 | 3 100 s | 0.696 | 0.080 | 0.000 | 0.002 | 0.037 | 0.000 | 0.185 |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 0.06 | 64 000 s | 0.991 | 0.000 | 0.000 | 0.001 | 0.001 | 0.000 | 0.006 |
+| 2015_is_jZ9pQqRxJ2 | 0.25 | 11 000 s | 0.993 | 0.003 | 0.002 | 0.000 | 0.000 | 0.000 | 0.001 |
+| 2015_is_A3PZaPjnUz | 0.04 | 78 000 s | 0.998 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 2019_groupsplitter_u6g1pref1 | 0.002 | 870 000 s | 0.998 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+
+The other 13 profiled (elitserien handball7, nside, code-generator gobmk, four more `is`, ma-path g24_p10_a05, four more
+groupsplitter) have the same shape: unhinted `rup` 0.82 to 0.999 of the check. The `.opb` load is under 2 % everywhere,
+deletions under 4 %, and bringing the propagation index up to date under 1 % of the `rup` time: the time is the unit
+propagation itself. Against the solve of the same run (regen, 1 200 s at load 70 to 90): sdn-chain 109 s of search for a
+check of about 9 200 s, ma-path g16 197 s for 6 200 s, carpet test.02 291 s for 5 900 s, code-generator gcc 561 s for
+64 000 s, groupsplitter u6g1pref1 98 s for a check of about ten days.
+
+**By source** (`analyze.py` with the origins; the share of the rule time of the part checked):
+
+| instance | trace: a pruning's line | learned clause (1UIP `rup`) | PB analysis: a reason or the conflict as a clause | the rest |
+|---|---|---|---|---|
+| 2026_sdn-chain_d30n600-7 | 0.999 | 0.000 | 0.000 | 0.001 |
+| 2017_ma-path-finding_ins_g16_p10_a10 | 0.988 | 0.000 | 0.000 | 0.012 (`pol` of `Combine` 0.002) |
+| 2016_carpet-cutting_mzn_rnd_test.02 | 0.966 | 0.008 | 0.010 | 0.016 |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | 0.985 | 0.000 | 0.000 | 0.015 (`Justify` clauses 0.012) |
+| 2015_mapping_mesh2x2_mpeg | 0.593 | 0.287 | 0.015 | 0.105 (the bits arm's `pol` 0.061, `soli` 0.015) |
+| 2018_team-assignment_data2_4_15 | 0.738 (conflict lines 0.024) | 0.181 | 0.030 | 0.051 |
+| 2021_flowshop-workers_5stat_ex3 | 0.913 (conflict lines 0.021) | 0.030 | 0.006 | 0.051 (encoding atoms' `red` 0.020, `del` 0.017) |
+| 2015_is_jZ9pQqRxJ2 | 0.994 | 0.000 | 0.000 | 0.006 (the objective's bits `pol`/`ia` 0.005) |
+| 2020_is_v1HjuSBQMb | 0.950 | 0.012 | 0.000 | 0.038 (`soli` 0.017) |
+| 2019_groupsplitter_u6g1pref1 | 0.999 (dead table selectors, unit lines of 0 facts) | 0 | 0 | 0.001 |
+
+The ladder and encoding lemmas (`red` channels, atoms, bridges, links) are under 2 % everywhere. The costly `rup` lines
+are not long lines: a trace line of two or three literals costs 1 to 2 ms on sdn-chain and code-generator (a variable in
+14 384 rows of 122 terms, the reified rows between TWO variables that D-0314's rung form leaves as big-M rows), 80 ms to
+over 4 s on `is`, 80 to 190 ms on groupsplitter (a dead selector `~s` whose tuple names wide variables: the checker
+walks their ladders and every table row on them before the one hole clause that refutes it).
+
+**Inside the propagation** (`perf record` on the measurement build, 499 Hz). On the `is` family 94 % of the cycles are
+one linear search, the position of a literal in a general PB constraint's `watched_but_not_contributing` vector
+(`veripb-propagator/src/general_pb_watcher.rs:283`, `update_watch`): a row whose largest coefficient is large keeps
+watching up to that coefficient's worth of falsified literals, and every watch update searches them. `is`'s objective
+row is 1.1 M terms of coefficient 1 over order ladders beside the objective's bits up to 2^19. A build that keeps those
+literals in a hash map (`veripb-fixwatch`, measurement only, `bench/tuning/checkcost/veripb-fixwatch.patch`) checks the same lines of is_jZ9pQqRxJ2 16.8 times faster and of is_BnMUR3YMRk 24.7 times faster;
+on sdn-chain, carpet-cutting and groupsplitter it changes nothing measurable (0.81, 1.61 and 0.84, run 20 to 60 minutes
+apart at different loads). On those three no single loop dominates.
 
 ### 3. The repeats
 
