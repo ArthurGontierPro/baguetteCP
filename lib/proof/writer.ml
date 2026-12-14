@@ -93,10 +93,17 @@ module Ktbl = Hashtbl.Make (struct
     in
     go 0
 
+  (* A key is [Justify.reuse_key]'s [| n; h1; h2 |], whose [h1] is already a 63-bit mix
+     of every literal, so it is the hash (D-0391); the fold over the array, a closure and a
+     reference per call, stays for any other shape. The table is asked [find_opt],
+     [replace], [length] and [filter_map_inplace] only, whose answers do not depend on
+     where an entry sits, so no byte moves. *)
   let hash (a : int array) =
-    let h = ref (Array.length a) in
-    Array.iter (fun x -> h := (!h * 31) + x) a;
-    !h land max_int
+    if Array.length a = 3 then Array.unsafe_get a 1 land max_int
+    else
+      let h = ref (Array.length a) in
+      Array.iter (fun x -> h := (!h * 31) + x) a;
+      !h land max_int
 end)
 
 (* ---------------------------------------------------------------------------
@@ -496,6 +503,17 @@ type t = {
   oc : out_channel;
   mutable next_id : cid;
   live : (unit -> string) Itbl.t; (* id -> what introduced it, for audit failures *)
+  origins : bool;
+      (* Whether [live] keeps each id's [origin] thunk ([create ~origins], true unless the
+         host says otherwise) or the constant [origin_not_kept] (D-0391). Only
+         [audit_report] reads a kept origin, to name a leaked id; the KEYS of [live] are
+         the audit and are kept either way, so [is_live], [live_ids] and the conclusion's
+         sweep are the same. A thunk closes over what its caller rendered the line from (a
+         trace line's claim, a justification's literals) and the audit holds it for as long
+         as the line is live, which is every level-0 line for the whole run: on the answers
+         series D-0389 lost with the proof, that was memory the minor collector promoted
+         and the major one marked at every cycle, for a string nothing reads unless the
+         audit fails. bin/main.ml drops them; BAGUETTE_PROOF_AUDIT_ORIGINS=1 keeps them. *)
   mutable model : Bytes.t;
       (* The ids fixed by the .opb, not an obligation: byte [i] is ['\001'] while model
          row [i] has not been forgotten. Filled under [audit] only, by [header]. A byte
@@ -596,7 +614,11 @@ type t = {
 let audit_enabled () =
   match Sys.getenv_opt "BAGUETTE_PROOF_AUDIT" with Some "1" -> true | _ -> false
 
-let create ?(comments = false) ?audit ?(null = false) oc =
+(* What [live] holds for an id under [create ~origins:false] (D-0391): one constant. *)
+let origin_not_kept () =
+  "(origin not kept; BAGUETTE_PROOF_AUDIT_ORIGINS=1 keeps every live id's origin)"
+
+let create ?(comments = false) ?audit ?(null = false) ?(origins = true) oc =
   let audit = match audit with Some b -> b | None -> audit_enabled () in
   (* A null writer audits nothing, whatever the environment asked for --
      there is no page for I-X2 to be a statement about. *)
@@ -605,6 +627,7 @@ let create ?(comments = false) ?audit ?(null = false) oc =
     oc;
     next_id = 0;
     live = Itbl.create 256;
+    origins;
     model = Bytes.empty;
     objective = Itbl.create 8;
     tags = Itbl.create 256;
@@ -1010,7 +1033,8 @@ let fresh_lazy t ~origin =
     if fresh_check then
       if Itbl.mem t.tags t.next_id || (t.audit && Itbl.mem t.live t.next_id) then
         failwith "invariant violated: D-0369: a fresh id already has a tag";
-    if t.audit then Itbl.add t.live t.next_id origin;
+    if t.audit then
+      Itbl.add t.live t.next_id (if t.origins then origin else origin_not_kept);
     Itbl.add t.tags t.next_id t.level;
     let lv = t.level in
     (* Not level 0: see [by_lvl]. *)
@@ -1356,7 +1380,10 @@ let set_pooled p id on =
     Bytes.unsafe_set p.bits i (Char.unsafe_chr (c land lnot m));
     p.n_alive <- p.n_alive - 1)
 
-let is_dormant t id = Itbl.find_opt t.tags id = Some dormant_tag
+(* A match, not [= Some dormant_tag]: the polymorphic equality on an option was a C call
+   ([caml_equal]) per lookup, on every revival, deletion and eviction (D-0391). *)
+let is_dormant t id =
+  match Itbl.find_opt t.tags id with Some l -> l = dormant_tag | None -> false
 
 (* The pool's side of a deletion (called before the tag goes): the id is no longer pooled,
    nor dormant. Its [rkey] entry goes stale. *)

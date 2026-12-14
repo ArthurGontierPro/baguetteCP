@@ -592,6 +592,9 @@ let usage () =
   prerr_endline "  BAGUETTE_PROOF_AUDIT=0 disables the constraint-id audit (I-X2), which";
   prerr_endline "  is on by default here even though the library's own default is off.";
   prerr_endline
+    "  BAGUETTE_PROOF_AUDIT_ORIGINS=1 the audit keeps each live id's origin, to name a";
+  prerr_endline "                    leaked id by it (D-0391; off: by number and level).";
+  prerr_endline
     "  BAGUETTE_HASHCONS=0  every rebuilt derivation writes its own proof line (D-0172):";
   prerr_endline
     "                    the proof before hash-consing, for comparison. Default on.";
@@ -1479,6 +1482,13 @@ let audit_enabled () =
      refutation's intermediate steps left undeleted at level 0), and a user running the
      solver should get the check without having known to ask for it. *)
   match Sys.getenv_opt "BAGUETTE_PROOF_AUDIT" with Some "0" -> false | _ -> true
+
+(* Whether the audit keeps each live id's origin (D-0391): off here, so the audit holds the
+   ids and not what each line was rendered from, which it reads only to name a leaked id
+   (lib/proof/writer.ml, [create ~origins]). BAGUETTE_PROOF_AUDIT_ORIGINS=1 keeps them,
+   for the run that has to say where a leaked id came from. Changes no byte of a proof or
+   of stdout: the audit's set of ids, and so the conclusion's sweep, is the same. *)
+let audit_origins () = Sys.getenv_opt "BAGUETTE_PROOF_AUDIT_ORIGINS" = Some "1"
 
 (* ----------------------------------------------- measurement knobs (environment) *)
 
@@ -2458,7 +2468,7 @@ let solve opts (m : Model.t) =
         let proof_oc = open_proof_channel opts in
         let writer =
           Writer.create ~comments:opts.proof_comments ~audit:(audit_enabled ())
-            ~null:opts.no_proof proof_oc
+            ~origins:(audit_origins ()) ~null:opts.no_proof proof_oc
         in
         (* Explanations are hash-consed so that a rebuilt derivation shares one proof
            line (D-0172). With no line ever written there is nothing to share, so under
