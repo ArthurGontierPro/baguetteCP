@@ -59142,13 +59142,15 @@ current default and reaches the same "no change" for its own reason (speed).
 
 ### 8. Checks of the branch
 
-On the branch head `06c6334c` (code `cfc4ee89`), in a clone on fataepyc-04 (dev build `7009ff24` of `7ec2505b` for
-the lanes, the same `lib/` and `bin/`): scripts/check_fmt.sh clean (exit 0) and check_test_widths.py clean (exit 0);
-`dune runtest --root . --force -j 8` under `ulimit -v 4000000` exit 0, 7 588 `ok`, 0 FAIL, peak RSS 175 176 KB; the same
-with BAGUETTE_DEBUG=1 exit 0, 7 580 `ok`, 0 FAIL, peak RSS 233 536 KB (on `7ec2505b`, before the test of `c5866dee`:
-7 582 and 7 574 `ok`, 0 FAIL); scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the reference (exit 0) and
-`--debug` 377 of 377 (exit 0); scripts/scaling_lane.sh -j 16 ok, every line within its threshold (exit 0).
+On the code head `f0db114c` (`p8`'s source), in a clone on fataepyc-04, dev build `95af2067`: scripts/check_fmt.sh
+clean (exit 0) and check_test_widths.py clean (exit 0); `dune runtest --root . --force -j 8` under `ulimit -v 4000000`
+exit 0, 7 588 `ok`, 0 FAIL, peak RSS 175 160 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 580 `ok`, 0 FAIL, peak RSS
+233 556 KB (the suites keep the audit's table, so every `is_live` and `live_ids` of change 4 was checked against it
+there); scripts/diff_lane.sh `--tier all -j 12` 393 of 393 equal to the reference (exit 0) and `--debug` 377 of 377
+(exit 0); scripts/scaling_lane.sh -j 12 ok, every line within its threshold (exit 0). The same lanes and suites on
+`7ec2505b` (changes 1 to 3, dev build `7009ff24`) gave the same verdicts (393, 377, scaling ok; 7 582 and 7 574 `ok`,
+0 FAIL).
 
-**Revert**: `fdb3a015` (the writer: the audit without origins, the pool's hash, `is_dormant`; bin/main.ml's knob)
-and `cfc4ee89` (Trace's dedup table), independent of each other; `c5866dee` is the test of the first. No default
-changed.
+**Revert**: `cfc4ee89` (change 1, Trace's dedup table), `fdb3a015` (changes 2 and 3: the audit without origins and
+bin/main.ml's knob, the pool's hash, `is_dormant`) with its test `c5866dee`, and `f0db114c` (change 4, which rests on
+`fdb3a015`'s `origins`). Change 1 is independent of the others. No default changed.
