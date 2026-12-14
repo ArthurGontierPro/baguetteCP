@@ -59574,8 +59574,15 @@ bin/main.ml's knob, the pool's hash, `is_dormant`) with its test `c5866dee`, and
 
 ## D-0393  [AUTONOME] M20-pernode-T5 continued: the trace line settled past holes after the bits arm's `ia` written as a hinted `rup` (BAGUETTE_SETTLE_HINT, with ladder rows or a level-0 ladder lemma where the walk overshoots), Justify's claim index keyed by the clause's fingerprint and its name interning memoised, and elitserien's all_different explanations
 
-**Status**: IN PROGRESS (agent-proofcost3, branch `wave236-proofcost3` from main `9aeac42f`, 2026-12-14). Sections 1 to 4
-were written before the decisive runs of section 5.
+**Status**: **DECIDED, the default changes** (agent-proofcost3, branch `wave236-proofcost3` from main `9aeac42f`,
+2026-12-14, not merged). The trace line settled past holes after the bits arm's `ia` is a HINTED `rup` by default
+(BAGUETTE_SETTLE_HINT, `[AUTONOME]` commit): at equal nodes 4 of 17 answers at the check limit verify within the hour
+against 1, and the checks of 40 fresh controls take 0.907 and 0.951 of main's time, none lost, the solver unchanged
+(section 5, the rule of section 4 written before the runs). Justify's claim index keyed by the clause's fingerprint and
+its interning memoised (byte-identical): 0.960 of main's instructions with the proof on 22 instances, black-hole 0.78 to
+0.80 (section 6). elitserien's all_different explanations: two byte-identical memos measured without gain, the lever
+(inverse's all_different per value) requested of compile.ml and encoding.ml's holder (section 7). Sections 1 to 4 were
+written before the decisive runs of section 5.
 
 ### 1. What ran, and the context of every number below
 
@@ -59682,6 +59689,50 @@ word with K2 fresh):
 If 3 fails and 4 holds, the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off. The
 sums of criterion 4 run over the answers both arms verify; a check that dies on the checker's memory in both arms is
 neither verified nor lost.
+
+### 5. The decisive runs, and the verdict: the default changes
+
+Run on fataepyc-04, 2026-12-14 19:34 to 21:22 UTC (`dec.sh` with at most 34 instances and 76 of arthur's solver and checker
+processes at once, `decide.py`; `decide_d0393.txt`, `decide_d0393_md.txt`), beside the pilot's last checks, section 6's
+paired rounds and the lanes of section 8 (60 to 88 processes): `m0` against `h4` with BAGUETTE_SETTLE_HINT=1, each
+instance's two solves at the same time, then its two checks at the same time, cap 3 660 s, every proof deleted once
+checked (at most 460 GB of this record's proofs on the node at once).
+
+| set | verified within 3 600 s, main | hinted | refused | lost | check time where both verified | solve time | median peak RSS |
+|---|---|---|---|---|---|---|---|
+| S (17) | 1 | **4** | 0 | - | 3 453 s against 3 491 s (1.011, elitserien handball7) | 1.028 | 1.001 |
+| K (20) | 20 | 20 | 0 | none | 16 320 s against 14 794 s, **0.907** | 1.047 | 1.000 |
+| K2 (20) | 20 | 20 | 0 | none | 20 019 s against 19 042 s, **0.951** | 1.009 | 1.002 |
+
+The same stdout and node and conflict counts in all 57. S's answers verified only with the hints: 2015 is_jZ9pQqRxJ2
+1 943 s, prize-collecting 30-5-6-8 2 907 s, kidney-exchange 3_25_0.20_3 3 515 s; elitserien handball7 verifies in both
+(3 453 and 3 491 s); neither arm within the hour on the other nine `is`, the three groupsplitter and code-generator gcc.
+On the 40 controls the largest gains are on the families with the most settled lines (depot-placement st70_5, ulysses16_5
+and ulysses22_5 0.80 to 0.82, hrc exp2-1-5600 0.79, kidney-exchange 3_20_0.25_2 0.79, prize-collecting 28-4-7-4 and
+28-4-7-1 0.82 and 0.84, tower 070-02 0.82, mapping mesh2x2_mpeg 0.84), the largest losses hrc exp2-1-4795 274 to 307 s
+(1.12), pillars-and-planks p-d7 1.07, cable A031 1.06, project-planning 16_7 1.05; the proofs are as large (the hint
+lists add up to 2.4 % on the `is` family and nothing measurable elsewhere). The solve times run 1.01 to 1.05 of main's
+with the same instructions: on the two most slowed controls, fast-food ff63 (105 to 118 s here) and ATSP instance10
+(83 to 92 s), one `perf stat` pair at equal nodes gives instructions 1.001 and 1.000 (`st_ff2`), cycles 1.002 and
+1.074, the same pair's placement and the two binaries' layouts, not the work.
+
+The pilot (section 3) ended as: 13 of 16 verified with the hints against 12 (prize-collecting 30-5-6-8 3 078 s, main
+at the limit), check sum 0.826 where both verified (is_BnMUR3YMRk 1 349 to 883 s, is_9aGFgDaHX7 177 to 119 s,
+opt-cryptoanalysis 359 to 233 s, mondoku 12-12-8 398 to 414 s), the same stdout everywhere, solve sum 1.020.
+
+**The rule of section 4.** 1 holds (57 of 57). 2 holds on S, K and K2; the model suite with the switch on verifies 318
+of 318 (17 with hinted lines), plain and under BAGUETTE_DEBUG=1, the unit suites pass with it (7 611 `ok`, 0 FAIL), and
+the gate's checks are section 8's. 3 holds: S gains 3 answers verified within the hour (4 against 1). 4 holds on K and
+on K2: no loss, check sums 0.907 and 0.951. 5 holds: solve sums 1.028, 1.047 and 1.009, median peak RSS ratios 1.001,
+1.000 and 1.002. So BAGUETTE_SETTLE_HINT unset is ON (`[AUTONOME]` commit, revertable alone), and
+BAGUETTE_SETTLE_HINT=0 restores main's proof.
+
+**Context of these numbers.** Flambda builds; the free search's defaults of main `9aeac42f` (D-0389's with D-0390's
+BAGUETTE_CITES=read and D-0391's speed-ups), with the proof; VeriPB 3.0.2 `d5644ca4`, the binary of record; fataepyc-04
+at 34 to 88 processes, so a check time is not the series' (92 at once). Criterion 3 passes by its bound exactly, and one
+of the three answers it counts (kidney-exchange 3_25_0.20_3, 3 515 s) is 85 s inside the hour and was at the limit in
+both arms of the pilot: at the series' load it may fall either side. The solve-time margin of K (1.047 against 1.05) is
+the same pair noise; the hinted line's own work is not measurable in instructions.
 
 ### 6. Justify's share (item 2, agent-proofcost2's request of D-0391 section 7 item 3), byte-identical
 

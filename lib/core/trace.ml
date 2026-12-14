@@ -927,11 +927,12 @@ let settle_as_values store var =
    the next until the negation of D's remaining literal. Anything else (a hole without a line,
    a run that overshoots l_D's rung, a claim that is not an order literal, a hole stated by
    values) answers [None] and the line stays the unhinted `rup` it was: a hint that does not
-   suffice is a rejected line. The bytes change (the hint list) under the switch only, OFF by
-   default; the clause, its id and every other line are the same. A reference so that
-   test_trace.ml can run one model both ways. *)
+   suffice is a rejected line. The bytes change (the hint list) and nothing else: the clause,
+   its id and every other line are the same. ON BY DEFAULT since D-0393 section 5 (its rule,
+   written before the decisive runs); BAGUETTE_SETTLE_HINT=0 writes the unhinted `rup` as
+   before. A reference so that test_trace.ml can run one model both ways. *)
 let settle_hint =
-  ref (match Sys.getenv_opt "BAGUETTE_SETTLE_HINT" with Some "1" -> true | _ -> false)
+  ref (match Sys.getenv_opt "BAGUETTE_SETTLE_HINT" with Some "0" -> false | _ -> true)
 
 (* BAGUETTE_DIAG=1: the settled lines on the bits arm, hinted and not, and why not: the
    claim is not an order literal of the settled variable ([no_order]), D has more than one
