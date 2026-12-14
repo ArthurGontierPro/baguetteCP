@@ -58904,3 +58904,40 @@ smaller proofs on the all_different models (solve time 0.795 at the median there
 
 **Revert.** Nothing to revert: a measurement. The README's previous section is D-0388's
 (`/cluster/arthur/baguette-results/series11/readme/regen.sh`).
+
+## D-0391  [AUTONOME] M20-pernode-T5 continued: the proof side's price on the binary of series D-0389, profiled at equal nodes on the answers it completes without proof and not with (outside the `is` family), byte-identical speed-ups, and the OCaml runtime's parameters for proof runs
+
+**Status**: IN PROGRESS (agent-proofcost2, branch `wave234-proofcost2` from main `05a44198`, 2026-12-14). This
+section is written first so that the rule of section 4 is on the branch before its decisive runs.
+
+### 4. The runtime's parameters with the proof: the rule, written before the decisive runs
+
+Context. D-0326 measured `space_overhead` (`o`) and the minor heap (`s`) on the CDCL loop for MEMORY, with a rule that
+needed fewer memory stops, and no setting passed; the proof's share of the time was not its question. Here the
+question is the proof arm's speed at equal nodes, on the binary this record leaves, without more heap refusals or
+memory stops. Under the series' 16 GiB address space the minor heap is D-0198's eighth of it, 2 M words, not 4 M.
+A pilot on six instances (one unpaired run each, `gcp_*`, fataepyc-04 15:28 UTC) gave `o=200` 0.970 of the cycles
+at 1.23 times the peak RSS, `s=4M` 1.02 and `s=8M` 1.00: a hypothesis, nothing rests on it.
+
+Arms, on one binary, through `OCAMLRUNPARAM` (`v=0x400` on every arm, which only prints the counters at exit):
+`def` (nothing else), `o160` (`o=160`), `o200` (`o=200`), `s4M` (`s=4M`). A setting that passes is applied by
+bin/main.ml only when the proof is on and `OCAMLRUNPARAM` does not set it, so the run without proof is unchanged.
+
+Measures:
+
+- (a) speed: the 22 instances of `sample22.tsv` (section 1) at their node budgets with the proof, each arm paired
+  with `def` (the two runs of a pair at the same time), three rounds; per instance the ratio of the summed
+  `cycles:u`, arm over `def`.
+- (b) memory at equal nodes: the peak RSS of the same runs, the geometric mean of the ratio.
+- (c) memory stops: the 21 instances series D-0389 refused with the proof (its 22 refusals less the declaration
+  refusal of connect 0086_02), with the series' settings (1 200 s, 16 GiB, `MemoryMax=32G`, `--max-heap-mb 8192`),
+  each arm paired with `def`. A memory stop is a run whose stderr says the heap budget is exhausted or the resident
+  reading refused, or whose runtime died for memory, or that was killed (137). For an instance refused in both
+  runs of a pair, the progress at the refusal: the nodes reached, or the seconds when no node was reached.
+
+X PASSES iff (a) the geometric mean is at most 0.98 and no instance is above 1.03; (c) X's memory stops are at most
+`def`'s, no instance that `def` ends without a memory stop ends on one under X, and on the instances refused in both
+the geometric mean of X's progress over `def`'s is at least 0.95; and (b) the geometric mean is at most 1.30. Among
+the arms that pass, the lowest (a) is chosen and becomes the default for proof runs in its own `[AUTONOME]` commit;
+when none passes, nothing changes. A stdout, node count, `.opb` or `.pbp` md5 that differs between the two runs of
+any pair in (a) stops everything: it would mean the collector changes the search or the proof.
