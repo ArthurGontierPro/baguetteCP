@@ -419,6 +419,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-13 23:09 agent-amorows launched (D-0385, worktree /scratch/arthur/wt-amorows, wave228-amorows from ccc043e9): a per-value rows rule for all_different chosen outside the held-out set, then D-0356's seeded campaign on the verified count, the default changed by the rule.
 - 2026-12-13 23:10 agent-checkcost launched (D-0386, worktree /scratch/arthur/wt-checkcost, wave229-checkcost from c813e2a4, fataepyc-04): where VeriPB spends its time on the proofs at the one-hour check limit, then proof-shape changes behind a switch.
 - 2026-12-13 23:35 gate 245 green (main b08afb70, new binary 7211158b, artefacts byte-identical, 393/393, 377/377, scaling ok); github pushed.
+- 2026-12-14 02:14 D-0386 merged (50eef3c0): rup is 58 to 99.8 % of the check at the hour, 34 to 96 % of it re-checking clauses a backjump deleted; BAGUETTE_TRACE_REUSE verifies 10 of 25 against 1 but fails criteria 4 and 5, stays off. Gate 246 running. 02:15 agent-checkcost resumed on D-0387 (the dormant set bounded, wave230-dormant from ee26192f, fataepyc-04).
 
 ## Reserved numbers
 

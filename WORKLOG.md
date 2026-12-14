@@ -1475,7 +1475,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-13 23 h 36)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 2 h 16)
 
 Ce qui est fait.
 
@@ -2036,6 +2036,18 @@ Ce qui reste.
   vérifiées et la vérification est plus rapide sur 7 instances de 8. Deux agents travaillent depuis 23 h 10. Le premier essaie cette piste
   sur les instances gardées à part pour décider du défaut, avec une règle écrite avant les runs (record D-0385). Le
   second mesure où le vérificateur passe son temps sur les preuves qui dépassent l'heure (record D-0386).
+- Le temps du vérificateur sur les preuves qui dépassent l'heure (record D-0386, fusionné à 2 h 14, vérification en
+  cours). Sur 25 réponses complètes dont la preuve n'était pas vérifiée dans l'heure, presque tout le temps du
+  vérificateur va aux clauses que la recherche écrit en élaguant, de 59 à 99,9 % selon l'instance. De 34 à 96 % de ce
+  temps revérifie une clause que la preuve avait déjà écrite puis effacée lors d'un retour en arrière. Sur la famille
+  is, 94 % du temps du vérificateur passe dans une recherche linéaire de son propre code. Une table de hachage à la place
+  vérifie les mêmes lignes 17 à 25 fois plus vite. C'est une modification du vérificateur, faite seulement pour mesurer,
+  et on pourrait la proposer à ses auteurs, ce que je n'ai pas fait sans toi. Un agent a construit une variante qui
+  garde ces clauses en réserve au lieu de les effacer, pour les réutiliser quand elles reviennent. Elle fait vérifier
+  10 des 25 réponses dans l'heure, contre 1 sans elle. Elle ne devient pas le comportement par défaut, parce qu'elle
+  échoue à deux critères écrits avant les runs. Une instance déjà vérifiée ne l'est plus dans l'heure, et la mémoire du
+  solveur augmente de 24 % en médiane. Le même agent essaie depuis 2 h 15 de garder moins de clauses en réserve, ou de
+  mieux choisir lesquelles (record D-0387).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
