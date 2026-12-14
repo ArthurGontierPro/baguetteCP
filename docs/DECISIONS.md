@@ -59277,3 +59277,165 @@ the three lanes the same (6c). The VeriPB hybrid passes VeriPB's own tests (`car
 
 The default: `4103f91f` alone (BAGUETTE_CITES=all gives the old behaviour without a rebuild). The switch and its test:
 `9d8f2cc5`, `db7ec0ed`. The documentation: `635ff218`. Nothing else depends on them.
+
+## D-0392  [AUTONOME] M8-bits-encoding continued: an element result held by its element alone given a SCALED auxiliary (BAGUETTE_ELEMENT_SCALE), so that the result leaves the order encoding and its 16 384-wide ladder; the reach of the three options D-0390 named, the pilot on the `is` family, and campaign `sparse` with its rule written before the runs
+
+**Status**: sections 1 to 5 written before the decisive runs (agent-sparse, branch `wave235-sparse` from main `12069e41`,
+2026-12-14). The switch is built and off by default.
+
+### 1. What D-0390 left, and the context of every number below
+
+D-0390 sections 2 and 8 found one cause for the `is` family's cost on both sides: an element result declared 0..16 384
+over two to ten values is held on the ORDER encoding by element (lib/flatzinc/compile.ml, `held_families`), so it
+carries a ladder of 16 384 literals. VeriPB's general PB watcher then searches each of them, when a check decides the
+result, in a vector of up to 410 000 entries of the objective's row (`objective = sum x_i` on bits beside 27 to 185
+such ladders): 99.3 to 99.7 % of the linear search, seven `is` answers of series D-0389 complete with proof and
+checked past the hour.
+
+Context of the numbers below, unless a line says otherwise. Binaries: flambda release builds (`make release-flambda`)
+of this branch, `decd0572` (md5 `a3a80558`, the pilot) and `39007701` (md5 `1f6b9227`, the same code plus the
+`stats: elscale` line printed whenever the switch is on). Both arms of every comparison run the SAME binary, the
+switch off or on; off, [Compile.rewrite_elements] returns the model physically unchanged, so the off arm is main's
+behaviour (the differential lane checks it, section 7). Instances: D-0306's flattened Challenge files on fataepyc-07
+(`/scratch/arthur/series-s11-20261214/flat`, 1 575 files, 1 573 parsed by baguette). The default search of main
+`12069e41` (D-0389's defaults plus D-0390's BAGUETTE_CITES=read). The checker of record `~/.cargo/bin/veripb` 3.0.2
+(source `d5644ca4`, md5 `f122e9ef`). Node fataepyc-07, shared with nobody else's runs during the pilot (load 10 to 30).
+
+### 2. The options, and their reach
+
+The scan (bench/tuning/sparse/scan_element.py over the 1 575 files, results in
+`/cluster/arthur/baguette-results/sparse/reach.tsv` and `reach-v.tsv`): 204 instances have an element result declared
+64 wide or more over at most an eighth as many values. By the shape of the values over the index's declared domain:
+affine in the index (a two-entry array among them), a common step (gcd) that shrinks the width to 64 or less, and the
+rest, genuinely sparse (tdtsp, cgt, tower, prize-collecting, mario, depot-placement, liner-sf, much of table-layout).
+
+| option (D-0390 section 8) | what it reaches | what it needs |
+|---|---|---|
+| a two-entry array as a linear row in its index | `is`: 2025_is_9aGFgDaHX7's 39 results and two per other instance; a few elsewhere (work-task-variation, table-layout, carpet-cutting) | an affine rewrite |
+| a sparse ladder over the values | all 204 | an order variable whose literals exist only at its values: every `x_ge_k` with k in a gap canonicalised to the next value WHEN BUILT (`Lit.ge` knows no domain; 27 files build order literals); element's telescoping cites one ladder id per value (lib/core/prop/element.ml, agent-proofcost2's), and so do gcc, cumulative, all_different, lib/core/ladder.ml and pb_analysis.ml; Linear's `pol` and Order_reason assume a unit coefficient per rung (the "full declared-width axiom chain"). A normative change of PROOF-FORMAT section 3 and of most of the justification layer |
+| a bits twin per order term of a mixed row | the rows, not the ladders | each twin's channel row is again a 16 384-literal ladder beside bits coefficients: the same watcher shape in a smaller row |
+
+**The choice [AUTONOME]: a scaled auxiliary, the affine option generalised.** With V the values the result can take,
+v0 = min V and g the gcd of their offsets, the result is x = v0 + g y and element selects y over 0..W, W = (max V -
+v0) / g (lib/flatzinc/compile.ml, "An element result through a SCALED auxiliary", states the rule, the five
+conditions and why it is the same constraint). Why: it is sound by construction with machinery the project already
+proves (element, int_lin_eq, the bits arm for a mixed row, every one verified on every model test); it adds no literal
+kind, no proof rule and no name scheme (y is a model variable named `X_INTRODUCED_element_<n>`, encoded like any other,
+as builder.ml names the arithmetic auxiliaries); it touches no file another session holds; it removes the wide ladder
+on BOTH sides (no 16 384 derivations to build, no 16 384 literals to flip) and wherever such a result occurs. What it
+does not reach is the sparse class, which needs the sparse ladder (section 8).
+
+**The reach, read off the binary** (bench/tuning/sparse/reach_dry.sh: every file run with the switch on, `--stats`,
+the line `stats: elscale N`; `/cluster/arthur/baguette-results/sparse/touched.txt`): the rewrite fires on 101 of the
+1 573 instances, in 19 families: is 15 (1 791 results; 2015_is_A3PZaPjnUz and 2020_is_A3PZaPjnUz are the same file),
+carpet-cutting 22 (261), table-layout 10 (30 855), tpp 9, wordpress 5, stable-goods 5, saeling 5, rel2onto 5,
+kidney-exchange 4, MZNC connect 4, hrc 3, EchoSched 3, vrp-submission 2, liner-sf-repositioning 2, l2p 2,
+evm-super-compilation 2, work-task-variation 1, ship-schedule 1, depot-placement 1. 22 of the 101 are in the held-out
+400 (bench/tuning/heldout.lst). On the other 1 472 the switch changes nothing (section 3).
+
+### 3. What was built
+
+- `Compile.rewrite_elements` (lib/flatzinc/compile.ml, after [held_families]), a model-to-model function: under
+  BAGUETTE_ELEMENT_SCALE=on (off by default) each element whose result x is held by that element alone, declared over a
+  range, would go on bits once released ([Encoding.wants_bits]), takes two values or more with 8 W <= hi - lo, and not
+  under `--e2e`, becomes `array_int_element(idx, as', y)` and `int_lin_eq([1, -g], [x, y], v0)`, with as'[p] = W + 1 on
+  the positions the original refutes (an index value whose array value lies outside x's hull). The eighth is the
+  scan's threshold, not a measured optimum. A model with nothing to rewrite is returned physically, so every artefact is
+  byte-identical there.
+- bin/main.ml calls it before [Compile.compile]; every solution is re-checked against the rewritten model AND the
+  model as written (I-S1), so a defect of the rewrite cannot print a wrong answer unnoticed; `--stats` prints
+  `stats: elscale N` whenever the switch is on.
+- `--e2e` keeps the old encoding (condition 5): its prefix derives each row from cake_pb_cp's .opb by the FlatZinc item
+  it came from and has no derivation for the linear row, as for the rung form (D-0314).
+- Soundness evidence, the project's way. test/unit/test_compile.ml `test_element_scale`: (a) the decisions, each of the
+  five conditions failing alone keeps the model, and what is written (the auxiliary's domain, as', the row, a negative
+  v0, an index over a set domain); (b) the switch off returns the model physically; (c) the rewritten model has the same
+  solutions over the original variables on every point of the declared box, on three scenes (183, 92 and 4
+  solutions); (d) four scenes (two SAT, two UNSAT) solved end to end on the rewritten model, the answer the brute force's
+  over the model as written, every solution re-checked against both, x on bits, veripb accepting every proof. Three
+  models in test/models (element_scale_opt, element_scale_unsat, element_scale_hull_sat; declared widths 40 to 80),
+  whose output is the same with the switch off and on. The whole model suite with the switch on: 324 PASS, 0 FAIL, every
+  proof verified; four models are rewritten there (the three new ones and element_wide_index).
+
+### 4. The pilot: the 14 `is` answers, both arms at once, no time limit
+
+`bench/tuning/sparse/pair.sh` (after D-0390's `solvepair.sh`): one instance's two arms at the same time, the series'
+flags (`--stats --max-heap-mb 8192 --proof`, 16 GiB of address space, MemoryMax=32G), NO time limit (the run ends where
+the search ends), then the two proofs checked at the same time by the binary of record under MemoryMax=64G and 3 660 s,
+then deleted. Binary `decd0572`, fataepyc-07, 18:42 UTC on, 14 instances at once (load 10 to 30). Results in
+`/cluster/arthur/baguette-results/sparse/pilot1/`.
+
+| instance | nodes off / on | solve s off / on | proof off / on | check s off / on (VeriPB 3.0.2) |
+|---|---|---|---|---|
+| 2025_is_9aGFgDaHX7 | 67 / 67 | 2.30 / 0.04 | 143 MB / 0.56 MB | 176 / 0.10 |
+| 2025_is_avdoaYnfXq | 72 / 70 | 2.03 / 0.08 | 118 MB / 1.3 MB | 121 / 0.14 |
+| 2025_is_1vERFuvviS | 294 / 292 | 5.48 / 0.12 | 299 MB / 2.1 MB | 185 / 0.16 |
+| 2025_is_BnMUR3YMRk | 343 / 343 | 6.22 / 0.21 | 322 MB / 3.3 MB | PILOT_BNMU / 0.26 |
+| 2015_is_jZ9pQqRxJ2 | 1 101 / 1 101 | 16.4 / 0.37 | 0.96 GB / 7.4 MB | PILOT_JZ9 / 0.48 |
+| 2020_is_v1HjuSBQMb | 2 056 / 2 056 | 49.1 / 2.06 | 1.1 GB / 27 MB | PILOT_V1HJ / 2.6 |
+| 2015_is_A3PZaPjnUz | 1 553 / 1 556 | 43.5 / 1.73 | 3.2 GB / 36 MB | PILOT_A3PZ / 3.0 |
+| 2025_is_vWQp9idqMs | 1 934 / 1 888 | 70.6 / 3.51 | 2.5 GB / 52 MB | PILOT_VWQP / 5.5 |
+| 2015_is_y21PnVA2Hj | 7 003 / 7 098 | 133 / 21.3 | 7.4 GB / 0.65 GB | PILOT_Y21 / 97 |
+| 2015_is_1YHXeG1xYs | 9 998 / 14 266 | 286 / 66.0 | 12.9 GB / 1.8 GB | PILOT_1YHX / 304 |
+| 2020_is_LeTaZW8Ij5 | 16 914 / 15 691 | 370 / 38.6 | 8.4 GB / 0.37 GB | PILOT_LETA / 62 |
+| 2015_is_HgSWGJHxY5 | PILOT_HGSW |
+| 2020_is_Ws5Q6fhGi5 | PILOT_WS5Q |
+| 2020_is_YfFfEiuCQo | PILOT_YFFF |
+
+Every check that ended says VERIFIED with the same optimum in both arms. Three readings. The search moves (the node
+counts differ on 7 of the 11 compared), so the comparison that decides is seeded (section 5). The solve is 6 to 57
+times faster with the proof: D-0390's 16 383 derivations per settled term and the ladders' share of every line are gone.
+The checks of the `is` proofs of the off arm sit at the hour (D-0390 section 7: 9a 184 s, avdo 127 s, 1vER 193 s, BnMU
+1 375 s, the other ten over 3 660 s); with the switch they take 0.1 to 304 s.
+
+### 5. The rule for making the switch the default (written before the decisive runs)
+
+**Which rule, and why.** The search moves (section 4), so D-0387's five criteria, whose first is the same stdout and
+node counts at equal nodes, cannot be met by construction. D-0356 section 3's seeded campaign rule is carried, with two
+changes the change's reach forces, stated here: (1) the population is the instances the switch changes, not the
+held-out 400, because on the other 1 472 the two arms are one program (section 3) and a count over them is a count of
+ties; (2) the floor is this campaign's own off-side splits with a minimum of one answer, because D-0345's nb_T = 7 was
+measured over 400 instances and over 86 it would accept a loss of three answers as noise.
+
+**The sets.** T: the 14 `is` answers (`T.ids`), the pilot's, where the gain is expected. D: the other 86 instances the
+rewrite fires on (`D.ids`, section 2's list without `is`), which no run of this record has seen: the decisive control.
+U: 20 held-out instances the rewrite does not fire on (`U.ids`, md5 order of "u" + id), for the byte-identity check.
+
+**Campaign `sparse`** (bench/tuning/sparse/: mkjobs.py, sched.sh, job.sh = D-0343's job with its directory check under
+/scratch/arthur/sparse and the `elscale` counter kept). Binary `39007701` (md5 `1f6b9227`), fataepyc-07. Eight arms,
+both modes, on T and D: the off side L, S1, S2, S3 (BAGUETTE_SEED unset, 1, 2, 3), the on side E, ES1, ES2, ES3 (the
+same with BAGUETTE_ELEMENT_SCALE=on). 300 s (`--time-limit 300`), `--stats --max-heap-mb 8192`, each run in its own
+MemoryMax=32G scope; with proof, a complete answer's proof checked by the binary of record within 3 600 s under
+MemoryMax=64G, deleted once judged, a rejected one kept and the campaign stopped by ALARM. mkjobs.py's order (each
+instance's 16 runs adjacent, the arm order rotated per instance, the mode alternating); at most 80 runs of the campaign
+and 88 of arthur's solver and checker processes on the node; the scheduler waits while another experiment uses 4 cores
+or more.
+
+**The statistics** are pbcost4_rule.py's (D-0347 section 3), imported by bench/tuning/sparse/sparse_rule.py, never
+copied: net_bar (complete answers, VERIFIED with proof, on side minus off side, mean over the four draws), share_bar over
+the 16 cross pairs, time_bar (geometric mean where both complete) with its 95 % bootstrap interval resampling
+instances, stops_bar, rejected. The floor on D, per mode, from this campaign's four off-side draws split two against
+two, scaled to four against four: nb_M = max(1, splits), m_M = splits + 0.05, sf_M = 0.25.
+
+**The criteria.**
+- (D) In EACH mode on D, PARITY: (p1) net_bar >= -nb_M; (p2) share_bar >= 0.45; (p3) time_bar <= 1.05 and the upper
+  bound of its interval <= 1.15 (holds when no instance completes on both sides); (p4) stops_bar <= sf_M and no proof of
+  the on side rejected. The on side beating the off side there by D-0356's (a) or (a'), (c), (d), (e) with this floor
+  counts as parity.
+- (T) With proof on T: net_bar >= +3 (D-0387's criterion 3: at least three more verified answers), no `is` answer LOST
+  (the off side completes it, VERIFIED, in at least two more of its four draws than the on side), no proof rejected.
+  Without proof on T: (p1) with a floor of one answer, (p3) and (p4).
+- (U) The 20 untouched instances at a fixed node budget (BAGUETTE_NODE_LIMIT=20000, with proof, `pair.sh`): the same
+  stdout, the same node and conflict counts and the same .opb and .pbp bytes with the switch on as off.
+- (R) No proof of the on side refused anywhere: campaign, pilot, the model suite with the switch on, the unit tests, the
+  gate's checks.
+
+**The switch becomes the default iff (D), (T), (U) and (R) all hold.** Then: the default in its own `[AUTONOME]`
+commit with PROOF-FORMAT section 3's sentence on the auxiliary; the differential lane re-recorded in a second commit
+(`scripts/diff_lane.sh --tier all -j 16 --update`, a clean run, the `--debug` update and its clean pass); the module
+maps (CLAUDE.md, docs/ARCHITECTURE.md section 1) and `--help` in a third. A Challenge series is then owed. If (T) holds
+and (D) fails, the switch stays off and the record says what it costs and where. Otherwise nothing changes.
+
+**Reported beside, deciding nothing**: every arm against L and the paired draws, the instances whose completions
+differ, by family; the pilot; the equal-node measurement of D (BAGUETTE_NODE_LIMIT=10000, both modes, solve time, proof
+size, check time, whether the stdout moves), run after this section is committed.
