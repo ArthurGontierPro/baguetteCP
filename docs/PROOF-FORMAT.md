@@ -690,6 +690,24 @@ has no fresh variable: `t_0 = y - lo` and `w_0 = z - lo x`, four rows over `x, y
 satisfies is not written. Every row is an ordinary `int_lin_le` row and every pruning is `int_lin_le`'s
 (section 4). `--e2e` refuses int_times and int_div under either setting (section 3b, T6).
 
+### An element result through a scaled auxiliary, behind a switch *(D-0392)*
+
+**`BAGUETTE_ELEMENT_SCALE=off`, the default.** `array_int_element(idx, as, x)` is stated by its own rows over `x`'s
+order literals (`lib/core/prop/element.ml`'s header), and `x` is held on the order encoding.
+
+**`BAGUETTE_ELEMENT_SCALE=on`.** When that element is the only constraint holding `x` on the order encoding, `x` is
+declared over a range `lo..hi` and would go on bits once released, and the array's values at the positions `p` the
+index's declaration allows with `as[p]` in `lo..hi` are `v0 + g k` for `k` in `0..W` with `8 W <= hi - lo`
+(`v0` their minimum, `g` the gcd of their offsets), the model is rewritten before anything is declared
+(`Compile.rewrite_elements`): a fresh variable `X_INTRODUCED_element_<n>` over `0..W`, appended after every model
+variable, takes the element's place as its result, over the array `as'` with `as'[p] = (as[p] - v0) / g` at those
+positions and `W + 1` at the others (the positions the original refutes), and the linear row `x - g
+X_INTRODUCED_element_<n> = v0` (two rows, the order or bits substitution above) ties `x` to it. `x` then goes on the
+bits encoding by the ordinary rule and the auxiliary on the order encoding, held by element. No new literal kind and
+no new rule: element's rows and justifications over the auxiliary, `int_lin_eq`'s over the row. Every solution is
+re-checked against the model as written. `--e2e` keeps the element as written (section 3b has no derivation of the
+linear row from cake_pb_cp's .opb).
+
 ### Booleans
 
 `Lit.pbvar` has no Boolean constructor. A `var bool` is encoded as the order encoding on
