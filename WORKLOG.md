@@ -1484,7 +1484,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 2 h 15)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 2 h 20)
 
 Ce qui est fait.
 
@@ -2057,6 +2057,14 @@ Ce qui reste.
   échoue à deux critères écrits avant les runs. Une instance déjà vérifiée ne l'est plus dans l'heure, et la mémoire du
   solveur augmente de 24 % en médiane. Le même agent essaie depuis 2 h 15 de garder moins de clauses en réserve, ou de
   mieux choisir lesquelles (record D-0387).
+- Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
+  seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
+  nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
+  temps, en moyenne géométrique. La vérification reste plus lente sur quelques familles (tsptw 2,2, java-auto-gen 1,55,
+  mario 1,3), et aucun seuil de taille ne les sépare des autres. Sur les instances gardées à part, avec quatre tirages
+  par côté, 989 des 997 preuves sont vérifiées et aucune n'est rejetée. Les huit autres dépassent l'heure, des deux
+  côtés, sur une même instance. La vérification de cette fusion attend la fin de la précédente, et une série du
+  Challenge suivra, parce que l'écriture de chaque all_different a changé.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
@@ -2101,6 +2109,12 @@ Les décisions prises seul, la plus lourde d'abord.
 - D-0367 : l'analyse PB limitée à 50 termes devient le défaut de la recherche libre, parce qu'elle passe la règle
   écrite avant la campagne, avec et sans preuve, sans perdre d'instance de codes. Annulation : `git revert 8b47069c
   bab09df0 7866f67f`.
+- D-0385 : les contraintes de all_different s'écrivent maintenant dans le modèle de la preuve par valeur (une contrainte
+  « au plus un » par valeur) et plus par paire, pour toutes les tailles. La recherche ne change pas, seule la preuve
+  change. La campagne avec preuve la trouve à égalité en réponses vérifiées (1,75 de plus en moyenne par tirage, une
+  part de 0,523) et plus rapide là où les deux finissent (temps 0,939, intervalle 0,891 à 0,982), sans perdre
+  d'instance de codes, donc elle passe par la clause de parité. Annulation : `git revert c327587c 330a4f25 c67959ca`,
+  ou BAGUETTE_ALLDIFF_ROWS=auto pour un run.
 - D-0381 : la campagne complète de la variante qui adapte la minimisation des clauses à la contrainte PB est lancée,
   alors que la règle de lancement écrite avant les mesures (D-0380) échouait sur une seule instance finie par le défaut
   à 99,7 % du budget. La campagne l'a trouvée à égalité mais perdante sur trois instances de codes, donc le défaut
