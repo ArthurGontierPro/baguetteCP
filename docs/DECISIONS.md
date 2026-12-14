@@ -58907,7 +58907,7 @@ smaller proofs on the all_different models (solve time 0.795 at the median there
 
 ## D-0391  [AUTONOME] M20-pernode-T5 continued: the proof side's price on the binary of series D-0389, profiled at equal nodes on the answers it completes without proof and not with (outside the `is` family), byte-identical speed-ups, and the OCaml runtime's parameters for proof runs
 
-**Status**: IN PROGRESS, the second draw of section 6 running (agent-proofcost2, branch `wave234-proofcost2` from main `05a44198`, 2026-12-14 15:10 to @@END@@ UTC).
+**Status**: DONE (agent-proofcost2, branch `wave234-proofcost2` from main `05a44198`, 2026-12-14 15:10 to 18:55 UTC).
 Defaults unchanged, every change byte-identical. On the 62 answers series D-0389 completed without proof and not
 with it, outside `is`, the proof run at equal nodes is 1.2 to 64 times the run without proof (median 2.95), and its
 extra time is the runtime (20 %), the writing (16 %), the explanations only the proof reads (15 %) and Justify (8.5 %).
@@ -58915,8 +58915,11 @@ Four byte-identical changes: a settle's deduplication that was still quadratic (
 the CLI's audit without its origin thunks and its set read from the writer's tags (memory per live line: table-layout
 p2000 now ends UNSAT with its proof where main refuses at the heap budget), the pool's table hashed by its
 fingerprint. With the proof 0.947 of main's instructions and 0.966 of its cycles on 22 instances (black-hole 0.64 to
-0.78), peak RSS 0.939; without proof 1.000 of the instructions. No runtime parameter passes the rule written before its runs (`o=160`, `o=200`, `s=4M`: 0.98 to
-0.99 of the cycles), so the runtime's defaults stay. @@RERUN@@
+0.78), peak RSS 0.939; without proof 1.000 of the instructions. No runtime parameter passes the rule written before
+its runs (`o=160`, `o=200`, `s=4M`: 0.98 to 0.99 of the cycles), so the runtime's defaults stay. Rerun at 1 200 s with
+the series' settings, paired with main on one node: main completes 7 and verifies 3 of the 62, the final binary
+completes 11 and verifies 4 (the other draw, under heavier load and on the binary before change 4: main 4 and 2, new 4
+and 0); the answers gained wait on the checker, at its hour or dying at its 64 GB.
 
 agent-proofcost2, autonomous mode. Main's binary `p0` is series D-0389's, the flambda build (switch baguette-flambda,
 `make release-flambda`'s recipe) of `f2b82a55`, md5 `f4fcfd84` (rebuilt from `05a44198` to the same md5). The final
@@ -59103,7 +59106,8 @@ multi-agent 1.028, prize-collecting 1.021) have instructions 0.983 to 0.994. Wit
 to the unit on all 22 and the cycles spread from 0.973 to 1.089 (geometric mean 1.018): the changed code does not run
 without the proof (the null writer returns before the audit, the tags and the pool, and a trace is written only with
 the proof), so a few percent of cycles either way is the load of these rounds and the code's layout, which no
-instruction count moves. @@ST9N2@@ The steps on the same sample: `p5` (changes 1 to 3) against `p0`, 0.957 of the
+instruction count moves. The one instance at 1.09 in both of this record's no-proof rounds of 22 pairs,
+prize-collecting 32-4-8-0, gives 0.997 in five rounds of its own pair at instructions 1.000 (`tables/pz8.txt`). The steps on the same sample: `p5` (changes 1 to 3) against `p0`, 0.957 of the
 instructions and 0.966 of the cycles with the proof, peak RSS 0.969, without proof instructions 1.000 and cycles 1.003
 (`st5p`, `st5n`, 16:09 to 16:15 UTC); `p8` against `p5` (change 4), 0.989 of the instructions, 0.988 of the cycles,
 peak RSS 0.970 (`st8p`). On the 62 at their budgets, one round each with the proof (`id5p`, `id8p`): instructions
@@ -59111,7 +59115,47 @@ peak RSS 0.970 (`st8p`). On the 62 at their budgets, one round each with the pro
 
 ### 6. The answers at 1 200 s, with the series' settings
 
-@@S6@@
+Two paired draws with `rerun.sh` (D-0384 section 6's, paths changed): each instance solved by main's binary and the new
+one at the same time on fataepyc-04, each run under `MemoryMax=32G` and 16 GiB at 1 200 s with `--max-heap-mb 8192`; a
+complete answer (OPT, UNSAT, or SAT on a satisfaction model, by tools/compare/compare.py) checked by VeriPB 3.0.2 at 3 600
+s under `MemoryMax=64G`; every proof deleted once judged (the node held up to 1.6 TB of this record's proofs at once,
+`/scratch` back to 129 GB used at the end). `rr`: `p0` against `p5` (changes 1 to 3) on the 66 answers (the 62 and `is`'s
+four), 36 pairs at once beside the lanes of section 8 and section 5's rounds, 16:15 to 17:56 UTC. `rr2`: `p0` against
+the final `p8` on the 62, 36 pairs at once then fewer, 17:15 to 18:55 UTC (`rows/rr`, `rows/rr2`,
+`tables/rerun_rr*.txt`).
+
+| draw | binary | complete | VERIFIED | check at its 3 600 s limit | checker killed at 64 GB |
+|---|---|---|---|---|---|
+| rr | `p0` main | 4 | 2 | 2 | 0 |
+| rr | `p5` | 4 | 0 | 2 | 2 |
+| rr2 | `p0` main | 7 | 3 | 4 | 0 |
+| rr2 | `p8` final | 11 | 4 | 5 | 2 |
+
+| instance | rr: `p0` | rr: `p5` | rr2: `p0` | rr2: `p8` |
+|---|---|---|---|---|
+| 2012_parity-learning_44_22_5.2 | OPT 1 091 s, VERIFIED 575 s | TIMEOUT | TIMEOUT | OPT 1 122 s, VERIFIED 562 s |
+| 2014_road-cons_road_16 | TIMEOUT | OPT 1 127 s, checker killed at 64 GB (2 429 s) | TIMEOUT | OPT 930 s, checker killed at 64 GB (2 376 s) |
+| 2016_elitserien_handball17 | TIMEOUT | TIMEOUT | TIMEOUT | OPT 1 181 s, TIMEOUT-CHECK |
+| 2017_groupsplitter_u6g3pref0 | OPT 1 179 s, TIMEOUT-CHECK | TIMEOUT | OPT 1 197 s, TIMEOUT-CHECK | OPT 1 164 s, TIMEOUT-CHECK |
+| 2018_elitserien_handball1 | TIMEOUT | OPT 1 146 s, TIMEOUT-CHECK | OPT 1 171 s, TIMEOUT-CHECK | OPT 1 146 s, TIMEOUT-CHECK |
+| 2018_elitserien_handball6 | TIMEOUT | TIMEOUT | OPT 1 177 s, TIMEOUT-CHECK | OPT 1 192 s, TIMEOUT-CHECK |
+| 2020_tower_challenge_tower_070_070_15_070-06 | TIMEOUT | TIMEOUT | OPT 1 142 s, VERIFIED 2 369 s | OPT 1 142 s, VERIFIED 2 532 s |
+| 2022_ma-path-finding_ins_g24_p20_a10 | TIMEOUT | TIMEOUT | OPT 1 155 s, TIMEOUT-CHECK | OPT 1 119 s, TIMEOUT-CHECK |
+| 2023_kidney-exchange_3_20_0.40_2 | OPT 1 182 s, TIMEOUT-CHECK | OPT 1 199 s, TIMEOUT-CHECK | OPT 1 006 s, VERIFIED 3 036 s | OPT 1 109 s, VERIFIED 3 102 s |
+| 2023_multi-agent-graph-coverage_rnd_n10_p2000_c15_s1 | OPT 1 133 s, VERIFIED 1 736 s | TIMEOUT | OPT 1 147 s, VERIFIED 1 362 s | OPT 1 164 s, VERIFIED 1 327 s |
+| 2023_table-layout_p2000_m16_r1000_c200 | REFUSED (heap) | UNSAT 180 s, checker killed at 64 GB (191 s) | REFUSED (heap) | UNSAT 148 s, checker killed at 64 GB (184 s) |
+
+Series D-0389's proof arm completed none of these by definition, under 92 runs a node and the whole series' I/O; main
+completes 4 and 7 of them here, which is the load. Every answer of the table ends in the last 200 s before the limit
+except road-cons 16 under `p8` (930 s) and table-layout, so one draw moves them both ways: in `rr`, the more loaded,
+`p5` times out on parity-learning and multi-agent, which main completes there in 1 091 and 1 133 s and `p8` completes
+in `rr2` in 1 122 and 1 164 s. Two answers are this record's and not a draw: table-layout p2000 (main refuses at the heap budget at 13.4 M lines in both draws, the new binary ends UNSAT with
+a 14.1 M-line proof in both, change 2 and change 4 being memory per live line) and road-cons 16 (completed in both draws
+by the new binary only, 930 to 1 127 s). Neither is verified: VeriPB 3.0.2 is killed at its 64 GB, table-layout's
+`.opb` being 12.6 GB (103 M ladder clauses, D-0384 section 2) and road-cons 16's proof 28.6 GB. The second wall is the
+checker, as in D-0384: of the 11 answers `p8` completes in `rr2`, 5 reach the hour of the check (elitserien handball1,
+6 and 17, groupsplitter u6g3pref0, ma-path-finding g24) and 2 its memory. VERIFIED: main 3, `p8` 4 in `rr2`; main 2,
+`p5` 0 in `rr`.
 
 ### 7. What is left, and what is not for this record
 
