@@ -428,6 +428,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 06:09 diff lane re-recorded on the merged tree (6e390974: 393 then clean 393 of 393, debug 377 then clean 377 of 377, every proof accepted; only proof hashes and rup line counts moved, 54 files). 06:10 gate 248 launched on 6e390974.
 - 2026-12-14 06:38 gate 248 green (main 6e390974, new binary caf6ebfc; stdout, exit codes and .opb identical on 318, 72 intended .pbp differences; 393/393, 377/377, scaling ok); github pushed.
 - 2026-12-14 06:39 agent-series12 launched (D-0389, worktree /scratch/arthur/wt-series12, wave232-series12 from f2b82a55, fataepyc-04): the Challenge series after D-0387, beside series11 on 07.
+- 2026-12-14 12:39 D-0388 merged (62aa2120): series11 on fataepyc-07, 552 verified with proof (566), 647 without (665), 33 checks at the limit (23); search identical, the node ran at 0.88 of D-0378's nodes/s and VeriPB 1.13 times slower, so the drop is the node's; alldiff models 98 to 97 with proof. Gate 249 launched 12:39 (docs only).
 
 ## Reserved numbers
 

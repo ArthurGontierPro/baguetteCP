@@ -1511,7 +1511,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 6 h 39)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 12 h 40)
 
 Ce qui est fait.
 
@@ -2097,8 +2097,15 @@ Ce qui reste.
   temps, en moyenne géométrique. La vérification reste plus lente sur quelques familles (tsptw 2,2, java-auto-gen 1,55,
   mario 1,3), et aucun seuil de taille ne les sépare des autres. Sur les instances gardées à part, avec quatre tirages
   par côté, 989 des 997 preuves sont vérifiées et aucune n'est rejetée. Les huit autres dépassent l'heure, des deux
-  côtés, sur une même instance. La vérification de cette fusion est verte à 3 h 11. Une série du
-  Challenge est lancée depuis 3 h 12, parce que l'écriture de chaque all_different a changé (record D-0388).
+  côtés, sur une même instance. La vérification de cette fusion est verte à 3 h 11. La série du
+  Challenge qui a suivi (record D-0388, sur la machine 07, fusionnée à 12 h 39) donne 552 réponses vérifiées avec preuve
+  contre 566 dans la série précédente, et 647 complètes sans preuve contre 665. Ce recul vient de la machine. Sans
+  preuve, la recherche est identique, avec le même nombre de nœuds sur chaque réponse, et pourtant cette machine a
+  tourné à 0,88 de la vitesse de la série précédente, et le vérificateur y a mis 1,13 fois plus de temps sur des
+  preuves identiques. Les 18 réponses perdues sans preuve le montrent, puisque rien n'y a changé. Sur les modèles avec
+  all_different, les réponses vérifiées passent de 98 à 97, ce qui reste dans l'écart d'un tirage, et la résolution
+  avec preuve y prend 0,90 du temps de la série précédente, contre 1,12 sans preuve. La seconde série, lancée sur la
+  machine 04 comme la précédente, permettra de séparer l'effet de la machine.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
