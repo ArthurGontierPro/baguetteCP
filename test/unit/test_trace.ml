@@ -2654,8 +2654,8 @@ let test_d0393_ladder_lemma () =
   Encoding.start_proof encoding writer;
   let ctx = Justify.create ~writer ~encoding in
   let trace = Trace.create () in
-  let a = Trace.ladder_lemma ctx trace ~name:"x" ~hi:25 ~lo:3 in
-  let b = Trace.ladder_lemma ctx trace ~name:"x" ~hi:25 ~lo:3 in
+  let a = Trace.ladder_lemma ctx trace ~name:"x" ~high:25 ~low:3 in
+  let b = Trace.ladder_lemma ctx trace ~name:"x" ~high:25 ~low:3 in
   Writer.conclusion ~audit:false writer Writer.No_conclusion;
   close_out oc;
   let proof = read_file pbp in

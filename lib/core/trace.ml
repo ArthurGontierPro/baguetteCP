@@ -973,7 +973,7 @@ let max_inline =
 
 let max_lemmas = 1 lsl 16
 
-let ladder_lemma (ctx : Justify.ctx) t ~name ~hi ~lo =
+let ladder_lemma (ctx : Justify.ctx) t ~name ~high:hi ~low:lo =
   match Hashtbl.find_opt t.lemmas (name, hi, lo) with
   | Some _ as c -> c
   | None when Hashtbl.length t.lemmas >= max_lemmas -> None
@@ -1056,7 +1056,7 @@ let settled_hints (ctx : Justify.ctx) t ~name ~claim ~facts ~cited
                    && if upper then c > tv else c < tv ->
                 if abs (c - tv) > !max_inline then
                   match
-                    ladder_lemma ctx t ~name ~hi:(Int.max c tv) ~lo:(Int.min c tv)
+                    ladder_lemma ctx t ~name ~high:(Int.max c tv) ~low:(Int.min c tv)
                   with
                   | Some l -> `Closed [ l; dcid ]
                   | None -> `Long

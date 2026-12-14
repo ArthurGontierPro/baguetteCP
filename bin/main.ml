@@ -606,6 +606,15 @@ let usage () =
     "                    is a rup (D-0311): the checker does not search for it. Same";
   prerr_endline "                    search, larger proof. Default off.";
   prerr_endline
+    "  BAGUETTE_SETTLE_HINT=0|1  a trace line settled past holes after the bits arm's";
+  prerr_endline
+    "                    ia is a rup hinted by the hole lines (ladder rows or a";
+  prerr_endline
+    "                    ladder lemma where the walk overshoots) and the ia, so the";
+  prerr_endline
+    "                    checker propagates those lines only (D-0393). Same search, the";
+  prerr_endline "                    same lines but their hint lists. Default 1.";
+  prerr_endline
     "  BAGUETTE_CITES=read|all  a linear row with a bits term snapshots its terms without";
   prerr_endline
     "                    the derivations their bounds rest on, which only the order";
