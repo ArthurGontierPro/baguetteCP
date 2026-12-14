@@ -715,32 +715,37 @@ let test_i_s4_ordering () =
     (r.r_audit_error = None);
   expect_accepted ~title:"b: the correctly-ordered proof" ~dir ~opb ~pbp;
   cleanup dir [ opb; pbp ];
-  (* The break: the `w` first, the derivation second. *)
+  (* The break: the `w` first, the derivation second. Without the trace-line pool
+     (BAGUETTE_TRACE_REUSE, D-0386, D-0387): under it the retired level's trace lines stay
+     dormant in the checker's database, so the hole line is still there when the derivation
+     rests on it and the break this lane stages does not happen. *)
   (* M6-T8 (D-0091): under BAGUETTE_DEBUG the I-S4 debug gate in Search stops the run on
      this deliberate violation before any proof is written, which is the gate doing its
      job; the lane asserts THAT instead of the checker's verdict it cannot reach. *)
   if Baguette_core.Debug.enabled then
     check "b BREAK (BAGUETTE_DEBUG): the debug gate stops the run on the I-S4 violation"
       (match
-         run
-           ~config:
-             {
-               Search.default_config with
-               test_hooks = { Search.no_test_hooks with break_i_s4 = true };
-             }
-           settle_src
+         Writer.For_tests.without_reuse (fun () ->
+             run
+               ~config:
+                 {
+                   Search.default_config with
+                   test_hooks = { Search.no_test_hooks with break_i_s4 = true };
+                 }
+               settle_src)
        with
       | exception Failure m -> String.length m > 0
       | _ -> false)
   else
     let rb, dirb, opbb, pbpb =
-      run
-        ~config:
-          {
-            Search.default_config with
-            test_hooks = { Search.no_test_hooks with break_i_s4 = true };
-          }
-        settle_src
+      Writer.For_tests.without_reuse (fun () ->
+          run
+            ~config:
+              {
+                Search.default_config with
+                test_hooks = { Search.no_test_hooks with break_i_s4 = true };
+              }
+            settle_src)
     in
     check "b BREAK: the solver's own I-S4 check reports the violation"
       (Search.stats_i_s4_broken rb.r_stats <> []);
