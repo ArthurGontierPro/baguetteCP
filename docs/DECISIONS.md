@@ -59501,13 +59501,21 @@ budget is the series' flag; under another budget the two connect instances might
   stdout and counters, equal); 2022_sudoku_opt_sudoku_p22's identical 4.5 GB proof is VERIFIED by the off arm's check in
   3 150 s and reaches the 3 660 s cap in the on arm's, the same bytes under a load of 79 to 84.
 - **Equal node budgets on D** (BAGUETTE_NODE_LIMIT=10000, both arms at once, with proof then without; `Bp/`, `Bn/`):
-  (running at the time of writing; filled in below when it ends)
+  with the proof (`Bp-table.md`), 78 of the 86 finished both solves; the other 8 (liner-sf fm3_5 and fm3_11, Wordpress7,
+  8, 10, 11 and 12, vrp-submission toy_D_2v_4l) were stopped by their PIDs once their proofs passed 24 to 91 GB an arm,
+  unchecked (the sizes reached are in `Bp-stopped.txt`: on/off 0.84 and 0.81 for liner-sf, 0.74 to 1.39 for wordpress).
+  70 verify in both arms: check time median ratio on/off 0.972, solve time 0.998, proof size 1.000; the stdout differs
+  on 25 of the 86 at equal nodes (the search moves, as on T); no proof rejected; seven checks of 5 to 21 GB proofs had not
+  ended when this was written. Without the proof (`Bn-table.md`), 82 finished: solve time median ratio 1.038, the stdout
+  differs on 21. The equal-node runs held up to about 1.1 TB of proofs at once on fataepyc-07's /scratch before the
+  stop, every proof deleted once judged.
 - **The mutation lanes** (scripts/mutate_proof.sh: pol-coeff, pol-cite, rup-drop-lit, rhs-const) on the proofs of the three
   new models and of 2025_is_9aGFgDaHX7, with the switch on and off: the same verdict lane for lane on all 16 pairs. rhs-const
   is refused at the checker's wording everywhere, rup-drop-lit on 9a and element_scale_opt; the lanes the checker accepts
   (pol-coeff and pol-cite on the bits arm's `pol ... s` lines, which a doubled multiplier leaves implying its `ia`, and
   rup-drop-lit on two small proofs) accept on the switch-off proofs too, so the switch adds no slack the lanes can see.
-- **The gate's lanes, switch off** (worktree dev build of `e37a5888`, fataepyc-06): `scripts/diff_lane.sh --tier all -j 16`
+- **The gate's lanes, switch off** (worktree dev builds of `800c76a5` and `e37a5888`, the same code but for `--help`'s
+  text, fataepyc-06): `scripts/diff_lane.sh --tier all -j 16`
   393 of 393 equal to the reference (exit 0), `--debug` 377 of 377 (exit 0), `scripts/scaling_lane.sh -j 16` ok, every line
   within its threshold (exit 0).
 
@@ -59537,9 +59545,10 @@ budget is the series' flag; under another budget the two connect instances might
 
 ### 9. Checks of the branch
 
-At `CHECKS_HEAD` in the worktree on fataepyc-06 (dev build): `scripts/check_fmt.sh` clean (exit 0),
+At `41f208cb` in the worktree on fataepyc-06 (dev build; the code is `e37a5888`'s): `scripts/check_fmt.sh` clean (exit 0),
 `check_test_widths.py` clean (exit 0); `dune runtest --root . --force -j 16` under `ulimit -v 4000000` exit 0, 7 629 `ok`,
-0 FAIL, peak RSS 175 152 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 621 `ok`, 0 FAIL, peak RSS 233 552 KB; the model
+0 FAIL, peak RSS 175 176 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 621 `ok`, 0 FAIL, peak RSS 233 544 KB (the same
+counts at `800c76a5`); the model
 suite with BAGUETTE_ELEMENT_SCALE=on 324 PASS, 0 FAIL (section 3); the lanes of section 7. No reference re-recorded (the
 default does not change and the off path writes the same bytes).
 
