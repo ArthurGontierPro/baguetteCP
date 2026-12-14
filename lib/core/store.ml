@@ -372,10 +372,19 @@ let build_classes (_, rep) =
     done;
     Some cls
 
+(* The [names] array of the store created last (D-0390): [names] is a private copy fixed at
+   [create] and never written, so its physical identity names one store (as
+   lib/core/prop/pb.ml's interned literals use it). [Justify.create] reads it to tie the
+   predicate it hands lib/core/prop/linear.ml to the store of its own model, so that a later
+   store (another model in the same process: the unit tests) is never read through it. *)
+let last_names : string array ref = ref [||]
+let last_created_names () = !last_names
+
 let create ~names ~domains =
   if Array.length names <> Array.length domains then
     invalid_arg "Store.create: names and domains differ in length";
   let names = Array.copy names in
+  last_names := names;
   let by_name = lazy (build_name_index names) in
   let nv = Stdlib.max 1 (Array.length domains) in
   let ufx = Array.make ((Array.length domains + 31) lsr 5) 0 and n_ufx = ref 0 in

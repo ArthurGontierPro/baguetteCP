@@ -1,0 +1,110 @@
+agent-isfam (D-0390): the VeriPB change PROPOSED to its authors (D-0390 section 7), against pristine 3.0.2 source d5644ca4: the general PB watcher keeps its watched-but-not-contributing literals in a hash map instead of a vector searched linearly in update_watch. Apply with git apply from the source root.
+diff --git a/veripb-propagator/src/general_pb_watcher.rs b/veripb-propagator/src/general_pb_watcher.rs
+index 03dc4af9..f7245f76 100644
+--- a/veripb-propagator/src/general_pb_watcher.rs
++++ b/veripb-propagator/src/general_pb_watcher.rs
+@@ -27,7 +27,7 @@ pub struct GeneralPBWatcher<N: Int> {
+     /// Mapping from watched literals which are contributing the current slack to their coefficient.
+     pub watches: HashMap<Lit, N>,
+     /// List of watched literals (paired with their coefficient) which are not contributing to the current slack.
+-    pub watched_but_not_contributing: Vec<(Lit, N)>,
++    pub watched_but_not_contributing: HashMap<Lit, N>,
+     /// Upper bound on the current slack of the watched literals. This is only an upper bound since falsified literals might be watched and we have not updated the slack for them.
+     pub watches_slack: N,
+     /// Largest coefficient of the constraint.
+@@ -63,7 +63,7 @@ where
+             }),
+             sorted_terms,
+             watches: HashMap::new(),
+-            watched_but_not_contributing: Vec::new(),
++            watched_but_not_contributing: HashMap::new(),
+             watches_slack: slack_init.clone(),
+             max_coeff,
+             next_pos: 0,
+@@ -94,7 +94,7 @@ where
+                 constraint: constraint.clone(),
+                 sorted_terms,
+                 watches: HashMap::new(),
+-                watched_but_not_contributing: Vec::new(),
++                watched_but_not_contributing: HashMap::new(),
+                 watches_slack: -pb_constraint.get_degree().clone(),
+                 max_coeff: max_term.get_coeff().to_owned(),
+                 next_pos: 0,
+@@ -107,7 +107,7 @@ where
+                 constraint: constraint.clone(),
+                 sorted_terms,
+                 watches: HashMap::new(),
+-                watched_but_not_contributing: Vec::new(),
++                watched_but_not_contributing: HashMap::new(),
+                 watches_slack: -pb_constraint.get_degree().clone(),
+                 max_coeff: N::zero(),
+                 next_pos: 0,
+@@ -245,7 +245,7 @@ where
+                 BoolValue::Unassigned | BoolValue::Assigned(true) => {}
+                 BoolValue::Assigned(false) => {
+                     self.watched_but_not_contributing
+-                        .push((term.get_lit(), term.get_coeff().clone()));
++                        .insert(term.get_lit(), term.get_coeff().clone());
+                     watches.push(term.get_lit());
+                     temp_slack += term.get_coeff();
+                     if temp_slack >= self.max_coeff {
+@@ -277,12 +277,10 @@ where
+             coeff_old_watch = coeff;
+             self.watches_slack -= &coeff_old_watch;
+         } else {
+-            let index = self
++            coeff_old_watch = self
+                 .watched_but_not_contributing
+-                .iter()
+-                .position(|&(lit, _)| lit == old_watch)
++                .remove(&old_watch)
+                 .expect("literal should be watched");
+-            (_, coeff_old_watch) = self.watched_but_not_contributing.swap_remove(index);
+         }
+ 
+         // Maybe we still watch enough literals.
+@@ -345,7 +343,7 @@ where
+         added_watches.push(old_watch);
+         // The old watch is no longer contributing to the slack of the watches and should be recovered later.
+         self.watched_but_not_contributing
+-            .push((old_watch, coeff_old_watch));
++            .insert(old_watch, coeff_old_watch);
+ 
+         WatchUpdate::Unknown {
+             propagated,
+@@ -357,7 +355,7 @@ where
+     fn get_watches(&self) -> impl Iterator<Item = &Lit> {
+         self.watches
+             .keys()
+-            .chain(self.watched_but_not_contributing.iter().map(|(l, _)| l))
++            .chain(self.watched_but_not_contributing.keys())
+     }
+ 
+     #[inline]
+@@ -374,7 +372,7 @@ where
+ 
+     #[inline]
+     fn reset_not_contributing(&mut self, assign: &Assignment<BooleanVar>) {
+-        let mut watched_but_not_contributing_new = Vec::new();
++        let mut watched_but_not_contributing_new = HashMap::new();
+         for (lit, coeff) in self.watched_but_not_contributing.iter() {
+             let value = unsafe { assign.get_lit_value_unchecked(*lit) };
+             match value {
+@@ -385,7 +383,7 @@ where
+                 }
+                 BoolValue::Assigned(false) => {
+                     // watch is not contributing, so put it back
+-                    watched_but_not_contributing_new.push((*lit, coeff.clone()));
++                    watched_but_not_contributing_new.insert(*lit, coeff.clone());
+                 }
+             }
+         }
+@@ -397,7 +395,7 @@ where
+         for lit in self
+             .watches
+             .keys()
+-            .chain(self.watched_but_not_contributing.iter().map(|(l, _)| l))
++            .chain(self.watched_but_not_contributing.keys())
+         {
+             let list = watchlist.get_mut(lit.get_lit_data()).unwrap();
+             let index = list.iter().position(|w| *w == watch_index).unwrap();

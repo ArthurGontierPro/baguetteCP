@@ -208,7 +208,7 @@ type t = {
   rhs : int;
   row_id : int;
   arith : arith;
-  mutable cites_for : string -> bool;
+  mutable cites_for : Store.t -> string -> bool;
       (* the [cites_unread] predicate [cites_read] was last computed under (D-0390) *)
   mutable cites_read : bool;
       (* whether the renderer of this row's prunings reads the reasons a term's bound rests
@@ -270,9 +270,10 @@ let term_share : (int * Var.t * int * int, term) Hashtbl.t option ref = ref None
    declared 0..16384 over a handful of values settles over thousands of holes, each a binary
    search and a removal derivation, and the hash-consing then hashed and compared the lists.
 
-   THE RULE. [cites_unread name] says that the renderer reads no cited derivation of a row
-   naming [name]. lib/core/justify.ml installs it when it is created and the switch below is
-   on ([Justify.create]: the bits encoding's variables), so the knowledge of which rendering reads what stays with the
+   THE RULE. [cites_unread store name] says that the renderer reads no cited derivation of a
+   row of [store] naming [name]. lib/core/justify.ml installs it when it is created and the
+   switch below is on ([Justify.create]: the bits encoding's variables, for the store of its
+   own model and no other, [Store.last_created_names]), so the knowledge of which rendering reads what stays with the
    renderer and nothing here names a representation (D-0130 section 3.1). A row with any term
    it answers [true] for snapshots its terms with [cited = []]; every other row, and every row
    while nothing is installed (`--no-proof`, the unit tests that build no [Justify.ctx]), is
@@ -285,8 +286,8 @@ let term_share : (int * Var.t * int * int, term) Hashtbl.t option ref = ref None
    reader that would render such a row on the ORDER arm is a citation of its entry from an
    order-arm derivation, and that already refuses a bits term ([Justify.emit]'s
    "is on the bits encoding"); D-0390 measured the suite and the `is` proofs byte for byte. *)
-let no_hook : string -> bool = fun _ -> false
-let cites_unread : (string -> bool) ref = ref no_hook
+let no_hook : Store.t -> string -> bool = fun _ _ -> false
+let cites_unread : (Store.t -> string -> bool) ref = ref no_hook
 let set_cites_unread f = cites_unread := f
 
 (* The switch, BAGUETTE_CITES=read (D-0390), OFF by default: [Justify.create] installs its
@@ -346,7 +347,10 @@ let cites_read t store =
   if t.cites_for != hook then (
     t.cites_for <- hook;
     t.cites_read <-
-      not (Array.exists (fun tm -> tm.coeff <> 0 && hook (Store.name store tm.x)) t.arr));
+      not
+        (Array.exists
+           (fun tm -> tm.coeff <> 0 && hook store (Store.name store tm.x))
+           t.arr));
   t.cites_read
 
 (* The terms in row order, as a list (the tests and [Reif_lin_eq] read them so). The row

@@ -493,10 +493,12 @@ let create ~writer ~encoding =
   (* D-0390, BAGUETTE_CITES=read (off by default): the bits arm reads no term's cited
      derivations ([bits_term_fragment] reads its literal and width), so a [Linear] row with
      a bits term need not build them (lib/core/prop/linear.ml, [cites_unread]). *)
-  Linear.set_cites_unread
-    (if !Linear.cites_read_only then fun name ->
-       match Encoding.is_bits encoding name with b -> b | exception _ -> false
-     else Linear.no_hook);
+  (let owner = Store.last_created_names () in
+   Linear.set_cites_unread
+     (if !Linear.cites_read_only then fun store name ->
+        Store.names store == owner
+        && match Encoding.is_bits encoding name with b -> b | exception _ -> false
+      else Linear.no_hook));
   {
     writer;
     encoding;

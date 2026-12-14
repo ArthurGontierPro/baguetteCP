@@ -158,6 +158,11 @@ val to_string : t -> string
 val names : t -> string array
 (** Every variable's name, by index (the store's own array: do not mutate it). *)
 
+val last_created_names : unit -> string array
+(** The [names] array of the store [create] made last, compared by physical equality with
+    [names t] to tell whether [t] is that store (D-0390: [Justify.create] ties the predicate
+    it installs in lib/core/prop/linear.ml to the store of its own model). *)
+
 val trail_mark_at : t -> int -> int
 (** The trail length at which level mark [k] was set. *)
 
