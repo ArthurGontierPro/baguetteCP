@@ -58005,7 +58005,12 @@ measured before it was built); K is outside it.
 
 ## D-0387  [AUTONOME] M20-pernode-T5 continued: the dormant trace lines bounded or chosen, so that BAGUETTE_TRACE_REUSE keeps D-0386's verified answers without its two failures
 
-**Status**: IN PROGRESS (agent-checkcost, branch `wave230-dormant` from main `ee26192f`, 2026-12-14).
+**Status**: **DECIDED, the default changes** (agent-checkcost, branch `wave230-dormant` from main `ee26192f`, 2026-12-14,
+not merged). The rule of section 4 holds on all five criteria (section 5): BAGUETTE_TRACE_REUSE is on by default with at
+most min(300 000, max(1 000, 0.5 x the model's rows)) dormant trace lines (`b5d504f3`, `[AUTONOME]`, revertable alone);
+the differential lanes are re-recorded (`87b3fe23`), the module map and --help say so (`172c873e`). With it, 11 of the 25
+answers whose check reached the hour verify within it at equal nodes (1 without), and 40 controls lose none and check in
+0.57 and 0.65 of main's time.
 
 ### 1. What D-0386 left
 
@@ -58144,3 +58149,20 @@ BAGUETTE_TRACE_REUSE=0 restores main's proof (`[AUTONOME]` commit, revertable al
 **Context of these numbers.** Release builds, not flambda; the free search's defaults with D-0371's clause case;
 VeriPB 3.0.2 `d5644ca4`, the binary of record; fataepyc-04 at 45 to 88 processes, so a check time is not the series'
 (92 at once). S and the five slowed controls of K were measured before R was chosen (D-0386, the pilot); K2 was not.
+
+### 6. Checks, and how to revert
+
+On the head `172c873e` (the default on), in a clone on fataepyc-04, 05:15 to 05:40 UTC: scripts/check_fmt.sh exit 0,
+check_test_widths.py exit 0; `dune runtest --root . --force -j 16` under `ulimit -v 4000000` exit 0, 7 581 `ok`, 0 FAIL,
+peak RSS 175 184 KB; the same under BAGUETTE_DEBUG=1 exit 0, 7 573 `ok`, 0 FAIL, peak RSS 233 600 KB;
+scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the re-recorded reference (exit 0), `--debug` 377 of 377
+(exit 0); scripts/scaling_lane.sh -j 16 every line within its threshold (exit 0). The re-record itself (`rerecord.sh`,
+release `b11b0abe` of `b5d504f3`): `--update` 393 references, every proof accepted, then 393 of 393; `--debug --update`
+377, then 377 of 377. test_learn.ml's retire-ordering lane runs without the pool (`0e503f71`,
+`Writer.For_tests.without_reuse`), so the suites pass with it on, as they did with it off.
+
+**Revert**: `git revert b5d504f3` restores the default off (the knobs stay); the references of `87b3fe23` then go back
+with it (re-record, or revert that commit too). Both knobs that stayed measurement-only, BAGUETTE_TRACE_REUSE_HOT (second
+chance) and BAGUETTE_TRACE_REUSE_MIN (the floor), change nothing unset. A Challenge series should follow the merge: the
+proofs change on every instance that backjumps.
+
