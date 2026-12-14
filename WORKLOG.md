@@ -2120,6 +2120,10 @@ Ce qui reste.
   vérification prend au total 0,61 du temps de la série précédente, la preuve 0,80 de la taille, et le solveur le même
   temps avec 2,5 % de mémoire en plus. Il reste 19 réponses complètes dont la vérification dépasse l'heure, contre 23,
   dont sept de la famille is.
+- Deux agents travaillent depuis 15 h 12 sur les réponses encore perdues avec preuve. Le premier traite la famille is de
+  bout en bout, c'est-à-dire le temps de résolution avec preuve et la recherche lente du vérificateur, en cherchant une
+  forme de preuve qui l'évite (record D-0390). Le second refait la mesure de l'écriture de la preuve sur le binaire de
+  la dernière série et accélère ce qui peut l'être sans changer un octet (record D-0391).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
