@@ -5096,6 +5096,70 @@ let test_m11t5_lazy_origin () =
     | _ -> false);
   check "m11t5: and rendered it for that id only" (!forced = 1)
 
+(* D-0391: [Writer.create ~origins:false], the CLI's writer. The same script under both
+   settings writes the same bytes and keeps the same live set at every step (the audit's ids
+   are what the conclusion's sweep reads), the audit still fails on a leaked id and names it
+   by number, and no origin thunk is rendered or kept: a thunk that counts its calls is never
+   called. *)
+let test_d0391_audit_without_origins () =
+  let run origins =
+    let forced = ref 0 in
+    let origin () =
+      incr forced;
+      "a kept origin"
+    in
+    let path = Filename.temp_file "baguette_proof" ".pbp" in
+    let oc = open_out path in
+    let w = Writer.create ~comments:true ~audit:true ~origins oc in
+    let lives = ref [] in
+    let r =
+      try
+        Writer.header w ~n_model_constraints:1;
+        Writer.set_level w 1;
+        let a = Writer.rup_clause_lazy w ~origin [ Lit.ge "x" 1 ] in
+        let b = Writer.pol_lazy w ~origin (Pol.id 1) in
+        (* the leaked id: level 1, never deleted *)
+        ignore (Writer.fresh_lazy w ~origin : int);
+        lives := Writer.live_ids w :: !lives;
+        Writer.set_level w 2;
+        let c = Writer.rup_clause_lazy w ~origin [ Lit.ge "y" 2 ] in
+        ignore (Writer.fresh_lazy w ~origin : int);
+        lives := Writer.live_ids w :: !lives;
+        Writer.wipe_level w 2;
+        lives := Writer.live_ids w :: !lives;
+        ignore c;
+        Writer.delete_many w [ a; b ];
+        lives := Writer.live_ids w :: !lives;
+        Writer.conclusion w Writer.No_conclusion;
+        Ok ()
+      with e -> Error e
+    in
+    (try close_out oc with _ -> ());
+    let ic = open_in_bin path in
+    let bytes = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    Sys.remove path;
+    (bytes, List.rev !lives, r, !forced)
+  in
+  let b1, l1, r1, f1 = run true and b0, l0, r0, f0 = run false in
+  check_eq "d0391: the same bytes with and without origins" ~expected:b1 ~got:b0;
+  check "d0391: the same live set at every step" (l1 = l0);
+  let report = function Error (Writer.Audit_failed s) -> Some s | _ -> None in
+  let contains s needle =
+    let n = String.length needle and m = String.length s in
+    let rec at i = i + n <= m && (String.sub s i n = needle || at (i + 1)) in
+    at 0
+  in
+  check "d0391: with origins the audit names the leaked id by its origin"
+    (match report r1 with Some s -> contains s "from a kept origin" | None -> false);
+  check "d0391: without origins the audit still fails on the leaked id"
+    (match report r0 with
+    | Some s ->
+        contains s "1 constraint id(s) never deleted" && not (contains s "a kept origin")
+    | None -> false);
+  check "d0391: without origins no origin is ever rendered" (f0 = 0);
+  check "d0391: with origins only the leaked id's is rendered" (f1 = 1)
+
 (* M11-complexity-T5 (D-0145, D-0140 W5): [wipe_level] collects the doomed ids without a
    sort when they are already ascending and sorts when a level was re-entered. Random
    level walks, against a model that keeps every live id's level and computes `w l`'s set
@@ -5381,6 +5445,7 @@ let () =
   test_m20t5_text_is_the_reference ();
   test_m20t4_find_memo ();
   test_m11t5_lazy_origin ();
+  test_d0391_audit_without_origins ();
   test_m11t5_wipe_order ();
   test_m14t3_e2e_contract ();
   test_d0290_opb_comments ();
