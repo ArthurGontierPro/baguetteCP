@@ -934,7 +934,7 @@ section 1. Shares are inclusive, of the whole run.
   `X_INTRODUCED_element_<n>` over 0..W and the row x - g y = v0, so x goes on bits; every solution is re-checked against the
   model as written too. It fires on 101 of the 1 573 Challenge instances. Off: the model is returned physically, diff lanes equal.
 - Campaign `sparse` (D-0392 section 6): the 14 `is` answers verify with proof in every draw (14 against 4, checks under
-  417 s), parity on the 86 others, but connect_0083_02 (without proof) and connect_0041_02 (with) stop at the 8 GiB heap
+  550 s), parity on the 86 others, but connect_0083_02 (without proof) and connect_0041_02 (with) stop at the 8 GiB heap
   budget on the on side, where no arm answers. The rule written before says no: the default is the user's call, with the
   options in D-0392 section 8 (recommendation: make it the default).
 - Left: the sparse ladder for results without a common step (ROADMAP M8-bits-encoding-T9, 103 more instances), and what grows

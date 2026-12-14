@@ -59282,7 +59282,8 @@ The default: `4103f91f` alone (BAGUETTE_CITES=all gives the old behaviour withou
 
 **Status**: **DECIDED, the switch stays off** (agent-sparse, branch `wave235-sparse` from main `12069e41`, 2026-12-14, not
 merged). BAGUETTE_ELEMENT_SCALE=on verifies, with the proof, all 14 `is` answers in every draw of campaign `sparse`
-where the default verifies 4 (net +10.00, checks of 0.1 to 417 s where the default's pass the hour), and on the 86 other
+where the default verifies 4 (net +10.00; its checks take at most 550 s there, 417 s in the pilot, where the
+default's pass the hour), and on the 86 other
 instances it touches it is at parity in answers (net +0.50 in both modes, share 0.50, time 0.93 and 0.94). It fails the
 rule written before the runs (section 5) on one item only, the memory deaths: on two MZNC connect instances, at the
 8 GiB heap budget in both arms, the on side stops 4 times in 4 draws without the proof (connect_0083_02) and twice in 4
@@ -59522,7 +59523,7 @@ budget is the series' flag; under another budget the two connect instances might
 ### 8. What else was learned, and what is left
 
 - The `is` family's verified answers rest on one encoding question, as D-0390 found: with the element results off the
-  order encoding, every one of the 14 verifies within 417 s in every draw, its solve 9 times faster without the proof and
+  order encoding, every one of the 14 verifies in every draw (checks of at most 550 s under the campaign's load), its solve 9 times faster without the proof and
   30 times with it where both complete (time_bar 0.111 and 0.033) and its proof 7 to 260 times smaller. Nothing in VeriPB changes.
 - **The options for the user** (the default stays off by the rule):
 
