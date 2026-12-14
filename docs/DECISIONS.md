@@ -59050,3 +59050,52 @@ byte-identical change makes one moot, each adaptation said):
    removes allocation, so a rise would be a defect.)
 
 If any fails, the switch stays off and this record says what it measured.
+
+### 6. The first decisive round, and its verdict: the switch stays off
+
+Run with `solvepair.sh` on fataepyc-07 from 15:52 UTC (load 30 to 53, beside this record's check measurements), main
+`f4fcfd84` against `a41e48f7` with BAGUETTE_CITES=read, `isfam/dec1`. On every instance both arms finished (36 of 42 by
+16:05; the table of section 8 has the rest), stdout, counters, `.opb` and `.pbp` are the same bytes, and every new-arm proof
+checked so far is VERIFIED. Two criteria fail, either one enough:
+
+- **Criterion 4**: 2019_hrc_exp1-1-5460 solved in 23.63 s by main and 26.88 s by the switch, 1.138 x, at load 50 with the
+  two arms side by side. The K3 sum is 0.949 (26 of 28 at 16:05). hrc has 71 bits variables and 381 243 bits-arm lines, so
+  the change applies to it and can only remove work there. Three solves of each arm ALTERNATING one at a time afterwards
+  (load 46 to 49, a diagnostic outside the rule) gave main 23.90, 23.34, 23.13 s and the switch 21.86, 23.51, 23.06 s: the
+  side-by-side pair carries more noise than the 10 % the criterion allows on one instance.
+- **Criterion 2**: `dune runtest --force` with BAGUETTE_CITES=read had 4 FAILs in test_prop (7 589 ok): the predicate
+  `Justify.create` installs is global, and a later unit test's store, with variables named like the bits variables of an
+  earlier model's encoding, had its rows' lists dropped where the test asserts them. In one solver run there is one store,
+  so no artefact moved; the defect is real all the same. Fixed in `db7ec0ed`: the predicate answers only for the store
+  created last before the context ([Store.last_created_names], compared physically), and test_prop passes with the switch on.
+
+### 6b. The second decisive round's rule (written before its runs)
+
+Why a second round: criterion 4 as written read one side-by-side pair per instance, and section 6 shows that reading is
+noisier than the cap it is held to; and the code changed (`db7ec0ed`). K3 has now been seen, so the controls are fresh again.
+
+Arms: main (`f4fcfd84`) and `db7ec0ed`'s flambda build (md5 `00c47816`) with BAGUETTE_CITES=read. Sets:
+
+- **S**: the 14 `is` answers, one pair each, both arms at the same time (`solvepair.sh`, as section 5).
+- **K4**, fresh: 26 answers series D-0389 verified with proof, outside `is`, K3 and D-0386/D-0387's sets, every 19th of the
+  sorted list starting at the 15th (`isfam/setK4.txt`): depot-placement ulysses16_5, pattern-set-mining german-credit-k1,
+  table-layout en-1000-1274-line521, league model30-4-6, radiation m07_07_20, black-hole 6, league model30-8-4, radiation
+  i8-7, mqueens n11, solbat sb_15_15_7_1, grid-colouring 4_8, filters ar_1_3, maximum-dag 31_02, tpp 7_3_30_1, cargo
+  challenge22, soccer-computational xIGData_26_16_20_4, kidney-exchange 3_20_0.25_5, bnn-planner inventory_4_8s, racp
+  j30_26_2_1.0, ATSP instance10_0p25, seat-moving sm-10-13-00, kidney-exchange 3_25_0.10_2, unit-commitment L7-T12G5L5,
+  word-equations 01_track_140-int, tower 050_050_10_050-03, sdn-chain d15n180-1. Each solved THREE times per arm,
+  alternating main, switch, main, switch, main, switch, one solve at a time in the instance's slot (`solverep.sh`), at most
+  14 slots at once; an arm's solve time is the median of its three walls.
+
+The default becomes `read` if and only if all of these hold, criteria 1 to 5 of section 5 with these readings:
+
+1. every run of S and K4 has the stdout, counters, `.opb` and `.pbp` of main's (first) run;
+2. each K4 instance's first new-arm proof and the new-arm proofs of the four S answers series D-0389 verified are VERIFIED
+   by the binary of record under 3 660 s; `dune runtest --force` passes with BAGUETTE_CITES=read, and the gate's checks
+   pass with `read` the default;
+3. the sum of the solve times new/old over S at most 0.85;
+4. the sum of the median solve times new/old over K4 at most 1.00, and no K4 instance whose median old solve takes 5 s or
+   more has a median ratio above 1.10;
+5. the median peak RSS ratio (of the first runs) at most 1.00 on S and at most 1.05 on K4.
+
+If any fails, the switch stays off.
