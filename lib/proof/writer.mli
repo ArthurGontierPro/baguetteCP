@@ -67,7 +67,12 @@ type stop_verdict =
 
 type t
 
-val create : ?comments:bool -> ?audit:bool -> ?null:bool -> out_channel -> t
+val create :
+  ?comments:bool -> ?audit:bool -> ?null:bool -> ?origins:bool -> out_channel -> t
+(** [~origins:false] (D-0391): the audit keeps every live id but not its [origin] thunk, so a
+    failed audit names a leaked id by number and level only. The default, [true], keeps
+    them. *)
+
 val auditing : t -> bool
 val is_null : t -> bool
 val last_id : t -> cid
