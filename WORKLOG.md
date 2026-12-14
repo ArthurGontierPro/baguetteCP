@@ -2175,7 +2175,7 @@ Ce qui reste.
   16 384 littéraux. C'est un changement de l'encodage de la preuve, donc construit derrière un réglage, et il ne
   deviendra le défaut que par une règle écrite avant les runs (record D-0392).
 - La mesure de l'écriture de la preuve refaite sur le binaire de la dernière série (record D-0391, fusionné à 18 h 57,
-  vérification en cours). Sur les 62 réponses complètes sans preuve mais pas avec (hors famille is), le temps en plus
+  vérification verte à 19 h 26). Sur les 62 réponses complètes sans preuve mais pas avec (hors famille is), le temps en plus
   se partage entre la gestion de la mémoire par OCaml (20 %), l'écriture (16 %), les explications (15 %) et leur
   justification (8,5 %). Quatre changements qui ne changent pas un octet de la preuve ramènent le run avec preuve à
   0,95 des instructions et 0,94 de la mémoire. Le run sans preuve reste à l'identique. Les réglages de la gestion de
@@ -2556,6 +2556,12 @@ Gate 251 (fresh clone `baguette-gate-20261214f`, main `a8d49fe2`, the merge of `
 BAGUETTE_CITES=read by default, byte-identical): `make check` green (176 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest
 --force` exit 0 (7 582 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 fa3187a3, gate 250's
 caf6ebfc), the 318 test models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of
+377), scaling ok.
+
+Gate 252 (fresh clone `baguette-gate-20261214g`, main `76a81010`, the merge of `wave234-proofcost2`, D-0391: four
+byte-identical changes of the proof side): `make check` green (173 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest
+--force` exit 0 (7 588 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 41ec4df5, gate 251's
+fa3187a3), the 318 test models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of
 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
