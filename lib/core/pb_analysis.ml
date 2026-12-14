@@ -2455,7 +2455,19 @@ let movers store x ~upper q =
    per analysis and kept here, stamped with the analysis ([gen]); the scan's answers, hence
    the rows, the proof and the search, are the same. On D-0344's profiles the scan was 7 to
    16 % of a run under BAGUETTE_PB_ONLY, its two lazies, the movers' walks and their
-   [List.nth] a large part of it. BAGUETTE_DEBUG checks every hit against fresh reads. *)
+   [List.nth] a large part of it. BAGUETTE_DEBUG checks every hit against fresh reads.
+
+   WHAT THE CACHE MUST NOT KEEP (D-0394). The movers are trail entries, each with its
+   reason, and a stamp from an earlier analysis only says "read again before use": until
+   this module released them, the lists of every variable an analysis had read stayed in
+   [up] and [dn] until that variable was read again, holding entries the backjump had popped.
+   On 2021 MZNC connect 0083_02 without proof that was 2.2 GB of 2.5 GB live at 6 000 nodes
+   (4.7 of 5.0 GB with BAGUETTE_ELEMENT_SCALE=on): one node's propagation there moves a bound
+   thousands of times, and the analysis after it kept every move. So [start] empties the
+   lists the previous analysis filled ([filled]) before it opens a new one, at a cost of one
+   write per variable read; nothing reads a list without [fill] first, and [fill] refills
+   any variable whose stamp is not the current one, so no read changes and no byte with it.
+   One analysis's movers are held at most until the next. *)
 module Vread = struct
   let gen = ref 0
   let stamp = ref [||]
@@ -2465,7 +2477,18 @@ module Vread = struct
   let hb = ref [||]
   let up : (int * Store.entry) list array ref = ref [||]
   let dn : (int * Store.entry) list array ref = ref [||]
-  let start () = incr gen
+
+  (* The variables [fill] wrote in the current generation, so [start] can drop their movers. *)
+  let filled : int list ref = ref []
+
+  let start () =
+    List.iter
+      (fun x ->
+        Array.unsafe_set !up x [];
+        Array.unsafe_set !dn x [])
+      !filled;
+    filled := [];
+    incr gen
 
   let grow x =
     let n = Array.length !stamp in
@@ -2497,6 +2520,7 @@ module Vread = struct
       let d = Store.get store x in
       let l = Domain.lo d and h = Domain.hi d in
       let u = movers store x ~upper:true q and v = movers store x ~upper:false q in
+      filled := x :: !filled;
       !stamp.(x) <- !gen;
       !lo.(x) <- l;
       !hi.(x) <- h;
