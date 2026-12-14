@@ -1543,7 +1543,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 15 h 10)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 18 h 20)
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
 réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
@@ -2135,10 +2135,22 @@ Ce qui reste.
   vérification prend au total 0,61 du temps de la série précédente, la preuve 0,80 de la taille, et le solveur le même
   temps avec 2,5 % de mémoire en plus. Il reste 19 réponses complètes dont la vérification dépasse l'heure, contre 23,
   dont sept de la famille is.
-- Deux agents travaillent depuis 15 h 12 sur les réponses encore perdues avec preuve. Le premier traite la famille is de
-  bout en bout, c'est-à-dire le temps de résolution avec preuve et la recherche lente du vérificateur, en cherchant une
-  forme de preuve qui l'évite (record D-0390). Le second refait la mesure de l'écriture de la preuve sur le binaire de
-  la dernière série et accélère ce qui peut l'être sans changer un octet (record D-0391).
+- La famille is de bout en bout (record D-0390, fusionné à 18 h 19, vérification en cours). Côté solveur, une contrainte
+  linéaire dont un terme est écrit en bits ne construit plus les raisons que seule l'écriture par échelons lit. La
+  preuve reste identique à l'octet près, et le solveur fait 0,37 des instructions d'avant sur 14 réponses is, 0,94 sur
+  25 témoins neufs, aucun n'étant plus lent de plus de 1 %. Les quatre résolutions is qui dépassaient 1 200 s avec
+  preuve prennent maintenant 415 à 921 s. Leur vérification dépasse pourtant toujours l'heure. La lenteur du
+  vérificateur vient de la ligne de l'objectif, écrite en bits avec des coefficients jusqu'à 2^20, et des échelons de
+  16 384 littéraux des variables d'element. Quand une de ces variables est fixée, ses 16 384 littéraux basculent et le
+  vérificateur cherche chacun dans un vecteur de 410 000 entrées. Des indications ajoutées à la preuve accélèrent les
+  vérifications déjà sous l'heure (0,46 à 0,78 du temps), sans en faire passer aucune de celles qui la dépassent. Une
+  modification du vérificateur, qui ajoute une table de positions seulement quand le vecteur dépasse 64 entrées,
+  vérifie ces preuves environ 10 fois plus vite et ferait passer 4 réponses is de plus sous l'heure. Elle ne ralentit
+  pas les autres (0,98 des instructions, au pire 1,013) et la suite de tests du vérificateur passe. Le correctif est
+  dans `bench/tuning/isfam/veripb-hybrid.patch`. L'envoyer aux auteurs du vérificateur est ta décision, et je ne
+  l'ai pas fait.
+- Un agent refait depuis 15 h 12 la mesure de l'écriture de la preuve sur le binaire de la dernière série, et accélère
+  ce qui peut l'être sans changer un octet (record D-0391).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
@@ -2202,6 +2214,10 @@ Les décisions prises seul, la plus lourde d'abord.
   modèle, et les cite de nouveau quand elles reviennent. La recherche ne change pas. Elle passe les cinq critères
   écrits avant les runs, dont aucune réponse témoin perdue et une mémoire en hausse de moins de 10 %. Annulation :
   `git revert b5d504f3` seul (puis les runs de référence à réenregistrer), ou BAGUETTE_TRACE_REUSE=0 pour un run.
+- D-0390 : une contrainte linéaire dont un terme est en bits ne construit plus les raisons que seule l'écriture par
+  échelons lit. La preuve ne change pas d'un octet, et la règle écrite avant les runs passe à sa troisième manche
+  (les deux premières avaient échoué, l'une sur un défaut de test corrigé depuis, l'autre sur le bruit du temps
+  mesuré, d'où la mesure en instructions). Annulation : `git revert 4103f91f`, ou BAGUETTE_CITES=all pour un run.
 - D-0385 : les contraintes de all_different s'écrivent maintenant dans le modèle de la preuve par valeur (une contrainte
   « au plus un » par valeur) et plus par paire, pour toutes les tailles. La recherche ne change pas, seule la preuve
   change. La campagne avec preuve la trouve à égalité en réponses vérifiées (1,75 de plus en moyenne par tirage, une
