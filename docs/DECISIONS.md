@@ -59099,3 +59099,45 @@ The default becomes `read` if and only if all of these hold, criteria 1 to 5 of 
 5. the median peak RSS ratio (of the first runs) at most 1.00 on S and at most 1.05 on K4.
 
 If any fails, the switch stays off.
+
+### 6c. The second round, and its verdict: the switch stays off
+
+`isfam/dec2s` and `isfam/dec2k`, fataepyc-07 from 16:05 UTC, main `f4fcfd84` against `00c47816` (`db7ec0ed`), load 12 to 80
+with this record's checks running beside. Identity holds on every run (S, and all 156 runs of K4); every checked new-arm
+proof is VERIFIED (26 of K4, the four S answers); `dune runtest --force` with BAGUETTE_CITES=read: exit 0, 7 590 ok, 0 FAIL,
+peak RSS 175 MB; the differential lane with BAGUETTE_CITES=read set (`db7ec0ed`): 393 of 393 runs equal the reference,
+`--debug` 377 of 377, the scaling lane ok. K4: the sum of the median solve times new/old is 0.993 and the median peak RSS
+ratio 1.002. S (13 of 14 at 16:55): sum 0.463, median RSS 0.791. Criterion 4 fails on two instances:
+2018_soccer-computational_xIGData_26_16_20_4 (medians 23.77 and 33.00 s, 1.388; main's own three runs 23.8, 38.9 and 21.2 s)
+and 2026_sdn-chain_d15n180-1 (5.59 and 7.47 s, 1.336; the switch's runs 8.4, 7.5, 5.6 s). In the same round, side by side,
+2025_is_BnMUR3YMRk took 9.75 s with main and 13.58 s with the switch, where the pilot and the first round measured 0.70 and
+0.71: one arm's three runs spread by up to 1.8 x at this load, so the wall clock cannot be read at 10 % per instance here.
+
+### 6d. The third round's rule (written before its runs)
+
+Why: criteria 3 and 4 are about the solver's WORK, which a byte-identical change can only add (the predicate and its field
+read) or remove (the lists), and the wall clock on a node this session loads cannot resolve 10 % per instance (6, 6c). The
+user-space instruction count (`perf stat -e instructions:u`, the scaling lane's measure) does not move with load.
+
+Arms: main (`f4fcfd84`) and `ce924d08`'s flambda build (md5 `c30f44b3`; the code of `db7ec0ed`, a comment reflowed) with
+BAGUETTE_CITES=read. Each instance in one slot, main then the switch, one solve at a time, each under `perf stat -e
+instructions:u` with the series' flags and no time limit (`solveinstr.sh`, at most 14 slots). Sets: **S**, the 14 `is`
+answers; **K5**, fresh: 25 answers series D-0389 verified with proof, outside `is`, K3, K4 and D-0386/D-0387's sets, every 19th
+of the sorted list starting at the 5th (`isfam/setK5.txt`): bacp-9, grid-colouring 10_10, ship-schedule 4Ships, fast-food
+ff61, project-planning ProjectPlannertest_12_8, tpp 5_3_20_1, l2p1, radiation i6-11, fillomino 6x6_5, solbat sb_15_15_6_1,
+nmseq 83, filters fir_1_3, oocsp_racks 030_e6_cc, zephyrus 14_6_8_3, gfd-schedule n90f5d40m30k6, accap instance6,
+steelmillslab bench_17_7, minimal-decision-sets australian_train5, skill-allocation 1m_1, opt-cryptoanalysis r2, chessboard4,
+sudoku_fixed p48, monitor-placement-1id rf6461_real_hard, skill-allocation 5d_1, nside MEDIUM_5_3.
+
+The default becomes `read` if and only if all of these hold:
+
+1. on every instance of S and K5, the same stdout, counters, `.opb` and `.pbp` in both arms;
+2. each K5 instance's new-arm proof and the new-arm proofs of the four S answers series D-0389 verified are VERIFIED by the
+   binary of record under 3 660 s; `dune runtest --force` passes with BAGUETTE_CITES=read (6c), and the gate's checks pass
+   with `read` the default;
+3. the sum of the instruction counts new/old over S at most 0.85;
+4. the sum of the instruction counts new/old over K5 at most 1.00, and no K5 instance whose main run takes 5 s or more has
+   an instruction ratio above 1.02;
+5. the median peak RSS ratio at most 1.00 on S and at most 1.05 on K5.
+
+The wall times are reported beside, as information. If any criterion fails, the switch stays off and no fourth round is run.
