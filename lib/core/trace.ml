@@ -513,7 +513,8 @@ let clause_of ~claim ~facts = claim @ List.map Lit.negate facts
 (* [~origin] rendered on demand (D-0145, D-0140 J6); [emit_line] is the same over a
    string. *)
 let emit_line_lazy (ctx : Justify.ctx) ~origin ~claim ~facts =
-  Justify.emit_rup_clause_lazy ctx ~origin (clause_of ~claim ~facts)
+  (* through the writer's trace-line pool under BAGUETTE_TRACE_REUSE (D-0386) *)
+  Justify.emit_rup_clause_lazy ~reuse:true ctx ~origin (clause_of ~claim ~facts)
 
 let emit_line ctx ~origin ~claim ~facts =
   emit_line_lazy ctx ~origin:(fun () -> origin) ~claim ~facts

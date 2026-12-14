@@ -1096,14 +1096,44 @@ let emit_clause ?node ctx lits =
 (* [~origin] is a thunk (D-0145): [Trace] builds it from the line's literals,
    and only the writer's audit and the mutation knob ever render it. [emit_rup_clause]
    below is the same over a string, for [Search]'s bridges. *)
-let emit_rup_clause_lazy ctx ~origin lits =
+(* [~reuse:true] ([Trace]'s lines only) goes through the writer's trace-line pool under
+   BAGUETTE_TRACE_REUSE (D-0386). The key is a FINGERPRINT of the clause as a set of
+   literals: their count and two 63-bit sums of a strong mix of each packed literal (its two
+   words), so the same clause in another order is the same line, and nothing is copied or
+   sorted. The literals themselves were the key first, a sorted copy of [w]: a trace line
+   of sdn-chain d30n600-7 has tens of them, and the copies and the kept keys raised the
+   solver's peak RSS from 1.71 to 2.56 GB. Two clauses with one fingerprint would revive a
+   line stating the other clause, which the checker refuses at the first line that needs
+   this one (it never accepts it); with a million pooled lines the chance is about
+   10^12 / 2^126. *)
+let reuse_key (w : int array) =
+  let mix x =
+    let x = x lxor (x lsr 31) * 0x3f4a7c15b9e3779 in
+    let x = x lxor (x lsr 29) * 0x1ce4e5b9bf58476d in
+    x lxor (x lsr 32)
+  in
+  let h1 = ref 0 and h2 = ref 0 in
+  for i = 0 to (Array.length w / 2) - 1 do
+    let a = Array.unsafe_get w (2 * i) and v = Array.unsafe_get w ((2 * i) + 1) in
+    let x = mix (a * 0x100000001b3 lxor v) in
+    h1 := !h1 + x;
+    h2 := !h2 + mix (x lxor 0x2545f4914f6cdd1d)
+  done;
+  [| Array.length w / 2; !h1; !h2 |]
+
+let emit_rup_clause_lazy ?(reuse = false) ctx ~origin lits =
   (* Under `--no-proof` the writer is null (M9-no-proof-T2): an id is still counted, but
      no line is written, no claim-index entry made, no literal validated. *)
   if Writer.is_null ctx.writer then Writer.fresh_lazy ctx.writer ~origin
   else
     (* validated now, stated later (THE DEFERRED CLAIMS, D-0366) *)
     let w = validated_words ctx lits in
-    let cid = Writer.rup_clause_lazy ctx.writer ~origin lits in
+    let cid =
+      match w with
+      | Some w when reuse && Writer.reuse_on ->
+          Writer.rup_clause_reusable ctx.writer ~origin ~key:(reuse_key w) lits
+      | _ -> Writer.rup_clause_lazy ctx.writer ~origin lits
+    in
     (match w with None -> () | Some w -> defer_claim ctx w cid);
     cid
 

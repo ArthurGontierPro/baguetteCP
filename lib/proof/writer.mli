@@ -118,6 +118,16 @@ val rup_ladder_half :
 
 val rup_clause_lazy : t -> origin:(unit -> string) -> Lit.t list -> cid
 
+val reuse_on : bool
+(** BAGUETTE_TRACE_REUSE is set to a positive number of dormant lines (D-0386). *)
+
+val rup_clause_reusable :
+  t -> origin:(unit -> string) -> key:int array -> Lit.t list -> cid
+(** [rup_clause_lazy] through the trace-line pool (D-0386, writer.ml's [pool]): [key] is
+    the clause's fingerprint ([Justify.reuse_key]). A line of the
+    same clause that a backjump made dormant comes back retagged to the current level and
+    nothing is written. The array is kept: the caller must not mutate it afterwards. *)
+
 type witness_value = Zero | One | To of Lit.t
 
 val red :
