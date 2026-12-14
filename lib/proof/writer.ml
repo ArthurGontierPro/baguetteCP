@@ -1302,9 +1302,16 @@ let pool_forget t id =
 
 (* A pooled id at its wipe: tagged dormant (no wipe reaches it), in the checker's database
    still. *)
+let dormant_origin () = "a dormant trace line (D-0386)"
+
 let fall_asleep t id =
   let p = t.pool in
   Itbl.replace t.tags id dormant_tag;
+  (* The audit (on by default in bin/main.ml) keeps each live id's origin thunk, which
+     closes over the line's literals; a dormant line keeps a constant one. Without this the
+     pool's dormant lines held their literal lists: the solver's peak RSS on
+     2015_is_A3PZaPjnUz went from 0.90 GB to 2.14 GB with 220 000 dormant lines. *)
+  if t.audit then Itbl.replace t.live id dormant_origin;
   Queue.push id p.dormant;
   p.n_dormant <- p.n_dormant + 1;
   (* the queue keeps stale entries (revived or deleted ids); rebuilt when they dominate *)
