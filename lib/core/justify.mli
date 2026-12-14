@@ -31,13 +31,15 @@ type ctx = private {
   encoding : Baguette_proof.Encoding.t;
   stated : stated Claims.t;
   mutable pending : (int array * Baguette_proof.Writer.cid) list array;
-      (** the deferred claims of the trace lines, by level (D-0366, justify.ml's "THE
-          DEFERRED CLAIMS") *)
+      (** the deferred claims of the trace lines, by level, each its fingerprint (D-0366,
+          justify.ml's "THE DEFERRED CLAIMS"; D-0393) *)
   mutable pending_hi : int;
   mutable stated_by_level : int array list array;
   mutable stated_hi : int;
   names : int Names.t;
   mutable name_of : string array;
+  mutable memo_name : string array;
+  mutable memo_id : int array;  (** [intern]'s memo by the name's identity (D-0393) *)
   mutable declared : Bytes.t;
   combine_origins : (unit -> string) Shapes.t;
   serial : int;
