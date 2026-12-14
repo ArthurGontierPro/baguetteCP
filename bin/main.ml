@@ -1571,10 +1571,11 @@ let pb_analysis () =
       exit 2
 
 (* BAGUETTE_ALLDIFF_ROWS=auto|pairs|amo, which .opb rows state an all_different (M18-coverage-T9,
-   D-0271, D-0272 amendment): `auto`, the default, gives a scope the pairwise rows (one
-   clause per pair of variables and shared value) while its pairwise table has at most
-   [Encoding.alldiff_threshold] rows and the per-value rows (one at-most-one row per shared
-   value) above; `pairs` and `amo` force one form everywhere. --e2e takes pairs whatever
+   D-0271, D-0272 amendment, D-0385): `amo`, the default since D-0385, gives every scope the
+   per-value rows (one at-most-one row per shared value); `pairs` the pairwise rows (one
+   clause per pair of variables and shared value) everywhere; `auto`, the default before
+   D-0385, the pairwise rows while a scope's pairwise table has at most
+   [Encoding.alldiff_threshold] rows and the per-value rows above. --e2e takes pairs whatever
    this says. BAGUETTE_ALLDIFF_T=N replaces the threshold: a TEST knob (the boundary test
    pins the rule with small domains), not a tuning one. Read once, here, before the
    compile. *)
@@ -1594,9 +1595,9 @@ let alldiff_rows () =
             exit 2)
   in
   match Sys.getenv_opt "BAGUETTE_ALLDIFF_ROWS" with
-  | None | Some "auto" -> (Encoding.Auto, threshold)
+  | Some "auto" -> (Encoding.Auto, threshold)
   | Some "pairs" -> (Encoding.Pairs, threshold)
-  | Some "amo" -> (Encoding.Amo, threshold)
+  | None | Some "amo" -> (Encoding.Amo, threshold)
   | Some v ->
       prerr_endline
         (Printf.sprintf

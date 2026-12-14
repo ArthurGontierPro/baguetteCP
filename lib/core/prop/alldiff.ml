@@ -195,12 +195,14 @@
    model row gets, since a `pol` cites a derived line exactly as it cites a model row.
 
    ---------------------------------------------------------------------------
-   Rows per VALUE: a scope above the size threshold, or BAGUETTE_ALLDIFF_ROWS=amo
+   Rows per VALUE: the default (BAGUETTE_ALLDIFF_ROWS=amo, D-0385)
    ---------------------------------------------------------------------------
 
    The pairwise table is n (n - 1) / 2 rows per shared value (297 M on whirlpool d29), and
-   its ids were the heap of the refused alldiff instances (D-0265). For a scope whose table
-   exceeds Encoding.alldiff_threshold (D-0272 amendment), or under `amo`, the .opb holds one row per value instead ([Encoding.add_all_different_amo]) and
+   its ids were the heap of the refused alldiff instances (D-0265). By default (`amo`, since
+   D-0385), and for a scope whose table exceeds Encoding.alldiff_threshold under `auto`
+   (D-0272 amendment), the .opb holds one row per value instead
+   ([Encoding.add_all_different_amo]) and
    [Encoding.start_proof] derives from each the direct at-most-one over EVERY variable
    whose declared domain holds the value. THE ONE RULE that changes here, in [amo]: the
    at-most-one over a set comes from that line, either narrowed by one literal axiom per
@@ -208,7 +210,8 @@
    clause against it, whichever is shorter by count ([narrow_by_axioms], [pair]); [rows]
    and [lemmas] are empty. Everything else (the at-least-one lines, the cancellations, every [Combine]
    around [amo]) is the same code, so the counting is the same and only the at-most-one
-   summands change. A pairwise scope ([value_amo] = [None]) is every byte as before.
+   summands change. A pairwise scope ([value_amo] = [None]: `pairs`, `auto` up to its
+   threshold, `--e2e`) is every byte as the pairwise default before D-0385.
 
    THE PRUNED VARIABLE JOINS ONLY THE VALUES ITS PRUNING NEEDS (D-0274, rows per value
    only). A pruning over a Hall set H and its value set V needs [~y_eq_v] for the values

@@ -5841,10 +5841,22 @@ let build_alldiff_hall ~take_halls dir =
    variable's bound has moved, so the derivation cancels to [0 >= 1] and IS the
    contradiction -- the conclusion cites the `pol`. In the second the bounds moved, the
    derivation has to cancel them with lines the claim index already holds, that makes it
-   rest on a clause, and [Search.rests_on_a_clause] closes the root with `rup >= 1`. *)
+   rest on a clause, and [Search.rests_on_a_clause] closes the root with `rup >= 1`.
+
+   The scope is compiled with the PAIRWISE rows ([Encoding.Pairs]), the form these
+   obligations were written against and the one `--e2e` and BAGUETTE_ALLDIFF_ROWS=pairs keep:
+   (a) reads the Hall pol's own citations back, and under the per-value rows (the default
+   since D-0385) a tight set's at-least-one lines and their root cancellations are ONE base
+   line shared by its prunings (D-0274), so the final pol cites that line rather than each
+   moved bound's unit. The per-value form's derivation has its own lanes (test_mutation's
+   alldiff-amo and alldiff-amo-need). *)
 let alldiff_conclusion_kind dir ~file src =
   let m = Flatzinc.Builder.of_string ~file src in
-  let t = Compile.compile m in
+  let t =
+    Encoding.For_tests.with_default
+      (fun c -> { c with Encoding.alldiff_rows = Encoding.Pairs })
+      (fun () -> Compile.compile m)
+  in
   let opb = Filename.concat dir (file ^ ".opb") in
   let pbp = Filename.concat dir (file ^ ".pbp") in
   let oc = open_out opb in
