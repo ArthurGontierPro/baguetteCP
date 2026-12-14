@@ -58904,3 +58904,149 @@ smaller proofs on the all_different models (solve time 0.795 at the median there
 
 **Revert.** Nothing to revert: a measurement. The README's previous section is D-0388's
 (`/cluster/arthur/baguette-results/series11/readme/regen.sh`).
+
+## D-0390  [AUTONOME] M20-pernode-T5 continued: the `is` family end to end. Which proof lines drive VeriPB's linear search (the objective's model rows, through the `soli` lines and the unhinted `rup` lines that flip a wide element result), the cited derivations the bits arm never reads left unbuilt (BAGUETTE_CITES=read, byte-identical), a hinted shape for the settled follow-ups measured on rewritten proofs, and the VeriPB change proposed to its authors
+
+**Status**: sections 1 to 5 written BEFORE the decisive runs (agent-isfam, branch `wave233-isfam` from main `05a44198`,
+2026-12-14); section 5 is the rule for a default change. Later sections are added when the runs end.
+
+### 1. What ran, and the context of every number below
+
+Binary of record for "main": the flambda release build of `05a44198` (md5 `f4fcfd84`, the series D-0389 binary to the
+byte). This branch's build with the switch: `a41e48f7` (commit `9d8f2cc5` plus nothing; the switch is off unless
+`BAGUETTE_CITES=read`). Instances: the 14 distinct `is` answers of the Challenge (`2015_is_A3PZaPjnUz` and
+`2020_is_A3PZaPjnUz` are the same file), flattened by D-0306 (`/scratch/arthur/series-s11-20261214/flat` on fataepyc-07,
+copied to `/cluster/arthur/baguette-results/isfam/fzn/`). Series flags (`--stats --max-heap-mb 8192 --proof`, 16 GiB of
+address space, MemoryMax=32G), NO time limit: the search does not read the clock, so both arms of one instance run the same
+nodes (equal node budgets by construction, checked by stdout and counters). Everything on fataepyc-07 (idle but for this
+session: load 1 to 30 from these runs). The checker of record is `~/.cargo/bin/veripb` 3.0.2 (md5 `f122e9ef`, source
+`d5644ca4`). Two MEASUREMENT builds of the same source, never checkers of record: `veripb-count` (D-0386's clock patch plus
+`bench/tuning/isfam/wcount.rs`: per constraint, the linear searches of `watched_but_not_contributing` in
+`general_pb_watcher.rs:283` and the positions they scan, and per proof line the positions scanned during it), and
+`veripb-fixwatch` (D-0386's patch: that vector as a hash map), both built on fataepyc-07 with `cargo build --release -j 16`.
+
+### 2. Which lines drive the linear search, and why
+
+**The constraints.** On every `is` proof measured, 99.3 to 99.97 % of the positions the linear search scans are in TWO
+rows of the `.opb`, the two halves of the objective's definition `objective = sum_i x_i` (int_lin_eq, D-0011):
+
+| instance | positions scanned | in the two rows | their terms | largest coefficient | largest vector |
+|---|---|---|---|---|---|
+| 2025_is_9aGFgDaHX7 (whole check, 2 536 lines) | 370.7 G | 368.1 G | 442 389 each | 2^20 | 360 451 |
+| 2025_is_BnMUR3YMRk (first 10 705 lines) | 1 534.7 G | 1 528.4 G | 557 076 each | 2^19 | 393 217 |
+
+The third constraint on each list is a 16 384-term order bridge (D-0270), at 0.04 to 0.06 % of the positions.
+
+**Why those rows.** Each x_i is an element result over a constant array (`[16384, 0]`, `[16384, 16384, 8192, 4096, 8192,
+16384, 16384, 8192, 8192, 0]`, ...): declared 0..16384, two to five values, held on the ORDER encoding by element
+(lib/flatzinc/compile.ml, `held_families`), so its ladder is 16 384 literals tied into two to five groups by the holes. The
+objective (0..1.1 M to 2.1 M) is on the bits encoding. The row is the objective's 20 or 21 bits against 27 to 70 such
+ladders: 0.44 M to 1.1 M unit terms beside coefficients up to 2^20. VeriPB's general PB watcher watches literals until their
+slack reaches the largest coefficient; this row's unit terms sum below 2^20, so it watches every literal and keeps every
+falsified one in `watched_but_not_contributing`, a vector. A check whose propagation decides an x_i flips its 16 384 ladder
+literals at once (the ladder and hole clauses run before the general PB rows: `propagate_with_precedence`), the watcher is
+called once per literal, and each literal already in the vector from an earlier check is found by a linear search through
+it: the cost is quadratic in the ladder literals one check flips. Nothing about the row's length alone would cost this: a
+row of unit coefficients watches degree + 1 literals.
+
+**The lines.** Per line, on 9a (instrumented, the original proof; seconds of rule time at load about 13):
+
+| line kind | seconds | of which |
+|---|---|---|
+| `soli` (7) | 120.3 | one at 34.6, one at 26.2: a full assignment flips every x_i |
+| unhinted `rup` (1 006) | 212.3 | 8 lines at 25.8 to 26.8 each, all the trace's line for a claim SETTLED past the holes, written as a `rup` after the bits arm's `ia` (lib/core/trace.ml, "else the ordinary `rup` follows it"); a root hole line at 3.2 |
+| `pol`, `ia`, `red`, `del` | 1.9 | |
+
+The settled follow-up is `~x_ge_1 \/ R` after the `ia` stated `~x_ge_16384 \/ R`: the resolvent of that `ia` with the root
+gap line `~x_ge_1 \/ x_ge_16384` (D-0268), both on the page. Unhinted, the checker propagates its negation over the whole
+database, which decides the x_i of R and flips their ladders.
+
+### 3. The solve side: BAGUETTE_CITES=read (built, off by default)
+
+D-0384 section 7 item 2, measured again on main `05a44198`: `perf record` of 2025_is_BnMUR3YMRk with proof puts
+`Store.remover` and `Domain.mem` (its binary search) at 13.9 % of the samples, the hole filter of `Store.reasons_under`, the
+list functions and `Explanation`'s summand hash at about 7 % more, and the runtime (marking, sweeping, minor collections,
+allocation) at 31 %, most of it these lists. The lists are a term's `cited`: the entry that moved its bound and one removal
+derivation per hole its settle walked over, 16 383 for an x_i settled from 1 to 16384. Only the ORDER rendering of a
+`Linear_term` reads them (`Justify.emit_summand`); every pruning and conflict of a row with a bits term is rendered by the
+bits arm (`Trace.bits_arm`, `conflict_line_to_page`), which reads a term's literal and width.
+
+Built: `lib/core/prop/linear.ml` [cites_unread], a predicate `Justify.create` installs when BAGUETTE_CITES=read (the bits
+encoding's variables), and [cites_read], per row and per installed predicate: a row naming any variable it answers true for
+snapshots its terms with `cited = []`. Nothing in prop/ names a representation (D-0130 section 3.1): the renderer says what
+it reads. Byte-identical by construction, because the bits arm renders a term with `cited = []` as one with a list and
+memoises no node, and measured so (the pilot below, and `test_justify.ml`'s `test_d0390_cites`: same answer and same proof
+bytes off, on and off again, the switch leaving out 23 snapshots' lists, veripb accepting).
+
+**Pilot** (fataepyc-07, 15:36 to 15:52 UTC, `solvepair.sh`: both arms of an instance at the same time, all 14 at once, load
+14 to 30; main `f4fcfd84` against `a41e48f7` with the switch on): on the 10 that finished first, stdout, counters, `.opb`
+and `.pbp` are the same bytes, and
+
+| instance | solve, main | solve, read | peak RSS, main | peak RSS, read | proof |
+|---|---|---|---|---|---|
+| 2015_is_1YHXeG1xYs | 493.6 s | 289.8 s | 1 942 MB | 1 651 MB | 12.9 GB |
+| 2015_is_y21PnVA2Hj | 242.7 s | 133.8 s | 1 700 MB | 1 441 MB | 7.4 GB |
+| 2025_is_vWQp9idqMs | 128.2 s | 73.9 s | 1 064 MB | 758 MB | 2.5 GB |
+| 2020_is_v1HjuSBQMb | 125.5 s | 51.4 s | 1 182 MB | 823 MB | 1.1 GB |
+| 2015_is_A3PZaPjnUz | 80.8 s | 44.2 s | 890 MB | 761 MB | 3.2 GB |
+| 2015_is_jZ9pQqRxJ2 | 43.0 s | 16.3 s | 1 265 MB | 761 MB | 0.96 GB |
+| 2025_is_BnMUR3YMRk | 9.1 s | 6.3 s | 531 MB | 399 MB | 0.32 GB |
+| 2025_is_1vERFuvviS | 8.9 s | 6.3 s | 642 MB | 428 MB | 0.30 GB |
+| 2025_is_9aGFgDaHX7 | 4.3 s | 2.6 s | 492 MB | 248 MB | 0.14 GB |
+| 2025_is_avdoaYnfXq | 2.6 s | 2.4 s | 313 MB | 246 MB | 0.12 GB |
+
+The same bytes mean the same check: this side cannot verify an answer whose check is at the limit, only one whose SOLVE is
+(the four `is` timeouts of series D-0389 with proof, 2015 HgSWGJHxY5 and 2020 YfFfEiuCQo, Ws5Q6fhGi5, LeTaZW8Ij5).
+
+### 4. The check side: what baguette's lines can and cannot change
+
+- **The settled follow-ups can be hinted.** `bench/tuning/isfam/hint_settled.py` rewrites each into `rup T : ~ @G @D ;` (G
+  the gap line, D the `ia`), a MEASUREMENT on an existing proof: 54 of 9a's 60 have one live gap line. The binary of record
+  verifies the rewritten 9a (117.6 s, against 175.6 s for the original at a lower load), and the instrumented build shows
+  where the time went: unhinted `rup` 212 s to 7.2 s, but `soli` 120 s to 213 s. The hinted lines no longer touch the
+  objective rows, so nothing between two solutions empties the watcher's vector of the literals a previous check left in it,
+  and each `soli` searches a fuller one. The cost moves to the solutions. Writing it would be lib/core/trace.ml's (held by
+  agent-proofcost2), so it is measured here and left as a request.
+- **The `soli` lines cannot.** A solution assigns every literal (`propagate_solution`: `add_assumptions` of the whole list,
+  then propagation), so every x_i flips in one check whatever the line lists; listing fewer literals moves the assignments to
+  the ladder clauses, which run first. 46 to 58 solutions on the 2015 instances.
+- **The rows themselves** are the model's: a shorter row needs an encoding without 16 384-wide ladders for a two-valued element
+  result (an element over a two-entry constant array is a linear function of its index, so its result could leave the order
+  encoding; or a bits twin of each order term in a mixed row, D-0386 section 7 item 1). Both change the `.opb` and the
+  search's propagators (lib/flatzinc/compile.ml, lib/proof/encoding.ml, outside this claim), so they are proposals.
+- **VeriPB's watcher** is the place where the cost is one line of code: section 7.
+
+### 5. The rule for making BAGUETTE_CITES=read the default (written before the decisive runs)
+
+Arms: main (`f4fcfd84`, environment unchanged) and this branch's build with BAGUETTE_CITES=read, both arms of an instance
+solved at the same time on fataepyc-07 with the series' flags and no time limit (`solvepair.sh`), at most 14 instances at
+once, none launched while arthur runs 84 or more solver and checker processes there. Two sets:
+
+- **S**: the 14 distinct `is` answers (the family the change is for; the pilot saw them).
+- **K3**, fresh, never run by the pilot: 28 answers series D-0389 verified with proof, outside `is` and outside D-0386's and
+  D-0387's S, K and K2, every 19th of the sorted list starting at the 10th (`isfam/setK3.txt`): costas-array 16, nonogram
+  non_awful_1, ship-schedule 5ShipsMixed, fast-food ff3, nonogram non_fast_8, solbat sb_15_15_6_3, filters ewf_2_1, nonogram
+  dom_10, amaze 2012-03-09, rectangle-packing rpp22_false, stochastic-fjsp a1-s5 t8-j2-m3-a1_det, p1f 13, filters ewf_1_2,
+  mrcpsp j30_1_10, tpp 7_3_20_1, steelmillslab bench_19_5, soccer-computational xIGData_22_12_22_5, hrc exp1-1-5460,
+  zephyrus 12_6_6_3, pentominoes 04, soccer-computational xIGData_24_24_16_1, opt-cryptoanalysis r4, tower
+  070_070_15_085-09, roster chicroster_dataset_large_16, harmony twinkle, mondoku 14-14-8, filters fir_4_2,
+  zephyrus-2016 12_6_10_3.
+
+The default becomes `read` if and only if all of these hold (D-0387 section 4's five criteria, adapted where a
+byte-identical change makes one moot, each adaptation said):
+
+1. **Identity**: on every instance of S and K3 that both arms finish, the same stdout, the same node, conflict and
+   propagation counts, and the same `.opb` and `.pbp` bytes. (D-0387's criterion 1, plus the bytes: this change claims them.)
+2. **No refusal**: each new-arm proof of K3 and of the S answers whose check finished within the hour in series D-0389 is
+   VERIFIED by the binary of record under 3 660 s; the unit suites pass with BAGUETTE_CITES=read set, and the gate's checks
+   pass with it the default. (D-0387's criterion 2; the other S proofs are the same bytes as main's, whose checks are at
+   the limit, so checking them is section 6's measurement, not a criterion.)
+3. **Gain on S**: the sum of the solve times new/old over S is at most 0.85. (Replaces D-0387's "3 more answers verified
+   within the hour": the same bytes cannot verify a check at the limit, and the solves at the limit are four; the series
+   after the merge counts them.)
+4. **No loss on K3**: the sum of the solve times new/old over K3 is at most 1.00, and no instance whose old solve takes 5 s
+   or more is slower than 1.10 x. (D-0387's criterion 4 was on the check times, which identical bytes fix at 1.00.)
+5. **Memory**: the median peak RSS ratio new/old at most 1.00 on S and at most 1.05 on K3. (D-0387: 1.10; the change only
+   removes allocation, so a rise would be a defect.)
+
+If any fails, the switch stays off and this record says what it measured.
