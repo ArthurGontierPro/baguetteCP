@@ -59692,7 +59692,7 @@ neither verified nor lost.
 
 ### 5. The decisive runs, and the verdict: the default changes
 
-Run on fataepyc-04, 2026-12-14 19:34 to 21:22 UTC (`dec.sh` with at most 34 instances and 76 of arthur's solver and checker
+Run on fataepyc-04, 2026-12-14 19:34 to 21:16 UTC (`dec.sh` with at most 34 instances and 76 of arthur's solver and checker
 processes at once, `decide.py`; `decide_d0393.txt`, `decide_d0393_md.txt`), beside the pilot's last checks, section 6's
 paired rounds and the lanes of section 8 (60 to 88 processes): `m0` against `h4` with BAGUETTE_SETTLE_HINT=1, each
 instance's two solves at the same time, then its two checks at the same time, cap 3 660 s, every proof deleted once
@@ -59711,7 +59711,7 @@ On the 40 controls the largest gains are on the families with the most settled l
 and ulysses22_5 0.80 to 0.82, hrc exp2-1-5600 0.79, kidney-exchange 3_20_0.25_2 0.79, prize-collecting 28-4-7-4 and
 28-4-7-1 0.82 and 0.84, tower 070-02 0.82, mapping mesh2x2_mpeg 0.84), the largest losses hrc exp2-1-4795 274 to 307 s
 (1.12), pillars-and-planks p-d7 1.07, cable A031 1.06, project-planning 16_7 1.05; the proofs are as large (the hint
-lists add up to 2.4 % on the `is` family and nothing measurable elsewhere). The solve times run 1.01 to 1.05 of main's
+lists add 2 to 3 % to the `is` family's proofs, under 1 % to most others, mario easy_5's 0.37 GB the most, 3 %). The solve times run 1.01 to 1.05 of main's
 with the same instructions: on the two most slowed controls, fast-food ff63 (105 to 118 s here) and ATSP instance10
 (83 to 92 s), one `perf stat` pair at equal nodes gives instructions 1.001 and 1.000 (`st_ff2`), cycles 1.002 and
 1.074, the same pair's placement and the two binaries' layouts, not the work.
@@ -59802,3 +59802,32 @@ line, one `pol` a value), and handed to Alldiff as `value_amo`, so that its Hall
 all_different do since D-0385. That is lib/flatzinc/compile.ml and lib/proof/encoding.ml, agent-sparse's (D-0392):
 written as a cross-session request in WORKLOG.md. Justify's changes of section 6 give elitserien 0.950 to 0.956 of the
 instructions and 0.89 to 0.94 of the peak RSS.
+
+### 8. Checks of the branch
+
+- **Identity of section 6's changes** (with the switch off, before the default changed): the 62 answers of D-0391's
+  `budget.tsv` (`budget62.tsv`) at their budgets, one paired round with the proof, `m0` against `j1` (`id_j1p.txt`): the
+  same stdout, nodes, `.opb` and `.pbp` md5 on 62 of 62 (the two heap refusals of D-0391, budget 0, ran one node here),
+  instructions 0.964 and peak RSS 0.941 in geometric mean. Without the proof (`st_j1n_m0.txt`), three rounds on the 22:
+  instructions 1.000 on every instance, cycles 0.875 to 1.238 under the load of section 5 (geometric mean 0.996), the
+  changed code does not run without the proof.
+- On the code before the default changed (`bdce296f`, and the clone of `1df89da5` for the lanes): `dune runtest --root .
+  --force -j 8` under `ulimit -v 4000000` exit 0, 7 611 `ok`, 0 FAIL, peak RSS 175 184 KB; with BAGUETTE_DEBUG=1 exit 0,
+  7 603 `ok`, 0 FAIL, peak RSS 233 496 KB; with BAGUETTE_SETTLE_HINT=1 exit 0, 7 611 `ok`, 0 FAIL;
+  scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to main's reference and `--debug` 377 of 377;
+  scripts/scaling_lane.sh -j 16 ok.
+- After the `[AUTONOME]` commit `60cbdda9`: the differential lane re-recorded (`c63342cb`, 108 of 393 references with
+  new proof hashes, every proof accepted by VeriPB 3.0.2) and a clean run 393 of 393; the debug references re-recorded
+  (`f3455b28`, 105 of 377) and a clean `--debug` run 377 of 377 (fataepyc-04, a clone).
+- On the head `a22c6bbb` (the code of the final binary): scripts/check_fmt.sh clean (exit 0), check_test_widths.py clean
+  (exit 0); `dune runtest --root . --force -j 8` exit 0, 7 611 `ok`, 0 FAIL, peak RSS 175 232 KB; with BAGUETTE_DEBUG=1
+  exit 0, 7 603 `ok`, 0 FAIL, peak RSS 233 528 KB (fataepyc-06, idle); scripts/scaling_lane.sh -j 16 ok, every line
+  within its threshold (fataepyc-04). The 318 test models with the default's hints verify (17 with hinted lines), plain
+  and under BAGUETTE_DEBUG=1.
+- Binaries: the final flambda build of `a22c6bbb` is `8747f68d`; the binary of section 9 (`f52bf61e`, the build of
+  `60cbdda9` with the third commit's --help text) and it give the same stdout, `.opb` and `.pbp` on the 318 test models
+  (the label rename of `a22c6bbb` moves the code's layout, not its behaviour).
+
+**Revert**: `60cbdda9` alone restores main's proof (BAGUETTE_SETTLE_HINT unset is off again; the re-recorded references
+`c63342cb` and `f3455b28` go with it); the switch itself is `21911ff5` and `1423213e`; section 6's changes are `f228a0b5`
+(independent of the rest).
