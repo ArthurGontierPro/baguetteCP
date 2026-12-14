@@ -203,7 +203,17 @@ type term = { coeff : int; x : Var.t; decl_lo : int; decl_hi : int }
    (M16-file-review-T2, D-0190: a run used to be [List.length] and two [List.iteri], a
    closure call per term on the hottest loop of a linear-heavy model). [make] builds both
    and nothing else builds a [t]. *)
-type t = { arr : term array; rhs : int; row_id : int; arith : arith }
+type t = {
+  arr : term array;
+  rhs : int;
+  row_id : int;
+  arith : arith;
+  mutable cites_for : string -> bool;
+      (* the [cites_unread] predicate [cites_read] was last computed under (D-0390) *)
+  mutable cites_read : bool;
+      (* whether the renderer of this row's prunings reads the reasons a term's bound rests
+         on, as of [cites_for]; see [cites_unread] *)
+}
 
 (* How a run of this row does its arithmetic (D-0212, the header's "Arithmetic"). Chosen
    once, at [make], and never changed. [Plain]: the row passed the precondition, every
@@ -247,6 +257,50 @@ let consistency = Propagator.Bounds
    fresh record per term, as before. *)
 let term_share : (int * Var.t * int * int, term) Hashtbl.t option ref = ref None
 
+(* ------------------------------------------- whose cited reasons are read (D-0390)
+
+   A term's snapshot carries [cited], the derivations its bound rests on: the entry that
+   moved it and one removal derivation per hole its settle walked over ([Store.lo_reasons_at],
+   [Store.reasons_under]). Only the ORDER rendering of a [Linear_term] reads that list
+   (lib/core/justify.ml, [emit_summand]: one [Term] per cited derivation). A row with a term on
+   the bits encoding is rendered by the BITS arm ([Justify.emit_bits_pruning], chosen by
+   lib/core/trace.ml for every pruning and conflict of such a row), which reads a term's
+   coefficient, name, declared bounds and value and never its [cited]. Building the list for
+   it anyway was 50 to 65 % of an `is` proof run (D-0384 section 7 item 2): an element result
+   declared 0..16384 over a handful of values settles over thousands of holes, each a binary
+   search and a removal derivation, and the hash-consing then hashed and compared the lists.
+
+   THE RULE. [cites_unread name] says that the renderer reads no cited derivation of a row
+   naming [name]. lib/core/justify.ml installs it when it is created and the switch below is
+   on ([Justify.create]: the bits encoding's variables), so the knowledge of which rendering reads what stays with the
+   renderer and nothing here names a representation (D-0130 section 3.1). A row with any term
+   it answers [true] for snapshots its terms with [cited = []]; every other row, and every row
+   while nothing is installed (`--no-proof`, the unit tests that build no [Justify.ctx]), is
+   as before. The answer is per row and computed once per installed predicate ([cites_read]).
+
+   Why it is sound, and why no byte moves: on the bits arm a term with [cited = []] renders
+   exactly as one with a list (the fact's literal, [Explanation.lt_lit], and the declared
+   width), the reason half ([fact_at]) never read [cited], and the bits arm memoises no node,
+   so two snapshots that now hash-cons to one node still each write their own line. The one
+   reader that would render such a row on the ORDER arm is a citation of its entry from an
+   order-arm derivation, and that already refuses a bits term ([Justify.emit]'s
+   "is on the bits encoding"); D-0390 measured the suite and the `is` proofs byte for byte. *)
+let no_hook : string -> bool = fun _ -> false
+let cites_unread : (string -> bool) ref = ref no_hook
+let set_cites_unread f = cites_unread := f
+
+(* The switch, BAGUETTE_CITES=read (D-0390), OFF by default: [Justify.create] installs its
+   predicate only when it is on, and every row builds its cited lists otherwise ([all], the
+   behaviour before D-0390). A reference and not a constant so that test_justify.ml can run
+   one model both ways; nothing else writes it. *)
+let cites_read_only =
+  ref (match Sys.getenv_opt "BAGUETTE_CITES" with Some "read" -> true | _ -> false)
+
+(* How many term snapshots were taken without their cited derivations ([cites = false]): read
+   by test_justify.ml to tell the switch's two runs apart where their bytes are equal. One
+   increment per snapshot of a row whose renderer reads none. *)
+let uncited_snapshots = ref 0
+
 let with_shared_terms f =
   let saved = !term_share in
   term_share := Some (Hashtbl.create 64);
@@ -276,7 +330,24 @@ let make ~row_id store raw_terms rhs =
   let arith =
     if not in_range then Checked_each else if Debug.enabled then Audited else Plain
   in
-  { arr = Array.of_list terms; rhs; row_id; arith }
+  {
+    arr = Array.of_list terms;
+    rhs;
+    row_id;
+    arith;
+    cites_for = no_hook;
+    cites_read = true;
+  }
+
+(* Whether the renderer reads this row's cited derivations ([cites_unread] above), computed
+   once per installed predicate: one name lookup per term, then a field read per pruning. *)
+let cites_read t store =
+  let hook = !cites_unread in
+  if t.cites_for != hook then (
+    t.cites_for <- hook;
+    t.cites_read <-
+      not (Array.exists (fun tm -> tm.coeff <> 0 && hook (Store.name store tm.x)) t.arr));
+  t.cites_read
 
 (* The terms in row order, as a list (the tests and [Reif_lin_eq] read them so). The row
    holds them ONCE, as [arr]: it held the same records again in a list until D-0273
@@ -569,7 +640,7 @@ let value_at (h : Store.history) (tm : term) =
   if tm.coeff >= 0 then Int.max (Store.lo_at h tm.x) tm.decl_lo
   else Int.min (Store.hi_at h tm.x) tm.decl_hi
 
-let snapshot_at (h : Store.history) (tm : term) : source_snap option =
+let snapshot_at ?(cites = true) (h : Store.history) (tm : term) : source_snap option =
   if tm.coeff = 0 then None
   else
     (* A bound that rests on a decision keeps its [value] and drops its [cited] -- the
@@ -580,7 +651,11 @@ let snapshot_at (h : Store.history) (tm : term) : source_snap option =
     let citable rests = if rests_on_a_decision rests then [] else rests in
     let value = value_at h tm in
     let cited =
-      if tm.coeff >= 0 then
+      if not cites then (
+        (* D-0390: the renderer reads none ([cites_unread]) *)
+        incr uncited_snapshots;
+        [])
+      else if tm.coeff >= 0 then
         if value <= tm.decl_lo then [] else citable (Store.lo_reasons_at h tm.x)
       else if value >= tm.decl_hi then []
       else citable (Store.hi_reasons_at h tm.x)
@@ -656,7 +731,7 @@ let others_except terms idx = List.filteri (fun i _ -> i <> idx) terms
    conflict, justifies the row's own contradiction, when [idx] is [None] and every
    term is "other"). Cheap eagerly (the snapshot decision above); the [Lit.t] chain
    and any recursive [emit] happen only once [Justify.emit] actually forces this. *)
-let row_snaps_at (h : Store.history) (terms : term array) ~exclude =
+let row_snaps_at ?cites (h : Store.history) (terms : term array) ~exclude =
   let rec go i acc =
     if i = Array.length terms then List.rev acc
     else
@@ -664,13 +739,14 @@ let row_snaps_at (h : Store.history) (terms : term array) ~exclude =
       let skip = match exclude with Some j -> j = i | None -> false in
       if skip then go (i + 1) acc
       else
-        match snapshot_at h tm with
+        match snapshot_at ?cites h tm with
         | None -> go (i + 1) acc
         | Some s -> go (i + 1) (s :: acc)
   in
   go 0 []
 
-let row_snaps store terms ~exclude = row_snaps_at (Store.history store) terms ~exclude
+let row_snaps ?cites store terms ~exclude =
+  row_snaps_at ?cites (Store.history store) terms ~exclude
 
 (* [List.map fact_of_snap (row_snaps_at h terms ~exclude)], built directly. *)
 let facts_at (h : Store.history) (terms : term array) ~exclude =
@@ -771,11 +847,11 @@ let justified_of_snaps ~concludes base snaps divisor : Reason.justified =
    [explain_cross_conflict ~opposite] below. A [Store.t] here would be one careless
    edit from a thunk that reads live state; a [Store.history] cannot answer for any
    position at or past the pruning, whatever is asked of it. *)
-let justified_at ~concludes base (h : Store.history) terms ~exclude divisor :
+let justified_at ?cites ~concludes base (h : Store.history) terms ~exclude divisor :
     Reason.justified =
   let snaps () =
     Store.check_history h;
-    row_snaps_at h terms ~exclude
+    row_snaps_at ?cites h terms ~exclude
   in
   Reason.because_later ~concludes
     ~empty:(no_other_term terms ~exclude)
@@ -946,7 +1022,10 @@ let prune_term t store mins ~slack idx (tm : term) =
       let concludes =
         Some (Reason.at_most ~name:(Store.name store tm.x) ~decl:tm.decl_hi new_hi)
       in
-      let j = justified_at ~concludes (base_explanation t) h t.arr ~exclude tm.coeff in
+      let j =
+        justified_at ~cites:(cites_read t store) ~concludes (base_explanation t) h t.arr
+          ~exclude tm.coeff
+      in
       match Store.set_hi store tm.x new_hi j with
       | Store.Conflict _ ->
           Some (cross_conflict t store tm (row_snaps_at h t.arr ~exclude))
@@ -961,7 +1040,10 @@ let prune_term t store mins ~slack idx (tm : term) =
       let concludes =
         Some (Reason.at_least ~name:(Store.name store tm.x) ~decl:tm.decl_lo new_lo)
       in
-      let j = justified_at ~concludes (base_explanation t) h t.arr ~exclude divisor in
+      let j =
+        justified_at ~cites:(cites_read t store) ~concludes (base_explanation t) h t.arr
+          ~exclude divisor
+      in
       match Store.set_lo store tm.x new_lo j with
       | Store.Conflict _ ->
           Some (cross_conflict t store tm (row_snaps_at h t.arr ~exclude))
@@ -998,7 +1080,7 @@ let propagate t store =
   let total_min = !total_min in
   let slack = sub m t.rhs total_min in
   if slack < 0 then
-    let snaps = row_snaps store t.arr ~exclude:None in
+    let snaps = row_snaps ~cites:(cites_read t store) store t.arr ~exclude:None in
     Propagator.Conflict
       (Store.conflict store
          (justified_of_snaps ~concludes:None (base_explanation t) snaps 1))
