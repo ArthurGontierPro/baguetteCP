@@ -245,6 +245,10 @@ lib/core/       Baguette_core
                             subtour cut is ONE pol, the rows around the cycle divided by n,
                             written ahead (M18-coverage-T3, D-0217)
     linear.ml               int_lin_le. THE REFERENCE PROPAGATOR — copy this shape.
+                            A row with a bits term snapshots its terms WITHOUT the
+                            derivations their bounds rest on, which only the order
+                            rendering reads (BAGUETTE_CITES=read, the default since
+                            D-0390; `all` builds them; the same bytes either way)
     lin_eq.ml               int_lin_eq (two model rows, see D-0011)
     ne.ml                   int_lin_ne and int_ne (VALUE consistency)
     int_le.ml int_lt.ml     degenerate linear constraints, delegate to Linear

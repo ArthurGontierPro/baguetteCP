@@ -2625,6 +2625,102 @@ let test_d0384_sort_pairs_is_the_reference () =
        "D-0384: sort_pairs equals the reference sort on %d arrays (%d differ)" !runs !bad)
     (!bad = 0)
 
+(* D-0390, BAGUETTE_CITES=read: a [Linear] row with a term on the bits encoding snapshots its
+   terms without their cited derivations, because the bits arm that renders every pruning of
+   such a row never reads them. The claim to hold: the same answer and the SAME PROOF BYTES with
+   the switch off and on (the bits arm reads a term's literal and width only, and memoises no
+   node), veripb accepting both, and the switch actually skipping the lists (the snapshot count).
+
+   The model: three element results over constant arrays, so each is held on the ORDER encoding
+   with holes between its values (x1, x2 in {0, 8}, x3 in {0, 4, 8}), summed into [obj], which is
+   on the BITS encoding, and [obj] in 9..11, which no sum of their values reaches. Every pruning
+   of the sum row settles a bound over holes, so its order terms' cited lists hold the holes'
+   removal derivations: what the switch leaves out. The off run is taken again after the on run,
+   so a switch left on would show. *)
+let d0390_source =
+  {|
+var 1..2: i1;
+var 1..2: i2;
+var 1..3: i3;
+var 0..8: x1;
+var 0..8: x2;
+var 0..8: x3;
+var 0..30: obj :: output_var;
+constraint array_int_element(i1, [0, 8], x1);
+constraint array_int_element(i2, [8, 0], x2);
+constraint array_int_element(i3, [0, 4, 8], x3);
+constraint int_lin_eq([1, -1, -1, -1], [obj, x1, x2, x3], 0);
+constraint int_le(9, obj);
+constraint int_le(obj, 11);
+solve satisfy;
+|}
+
+let solve_cites ~on dir =
+  let module F = Baguette_flatzinc in
+  let tag = "D-0390 BAGUETTE_CITES" in
+  let opb = Filename.concat dir (if on then "cites_on.opb" else "cites_off.opb") in
+  let pbp = Filename.concat dir (if on then "cites_on.pbp" else "cites_off.pbp") in
+  let saved = !Linear.cites_read_only in
+  Linear.cites_read_only := on;
+  Fun.protect
+    ~finally:(fun () -> Linear.cites_read_only := saved)
+    (fun () ->
+      let m = F.Builder.of_string ~file:"d0390_cites" d0390_source in
+      let comp = F.Compile.compile m in
+      let encoding = comp.F.Compile.encoding in
+      let oc = open_out opb in
+      Encoding.write_opb ~comments:[ tag ] encoding oc;
+      close_out oc;
+      let oc = open_out pbp in
+      let writer = Writer.create ~audit:true oc in
+      Encoding.start_proof encoding writer;
+      let ctx = Justify.create ~writer ~encoding in
+      let trace = Baguette_core.Trace.create ~history:true () in
+      let before = !Linear.uncited_snapshots in
+      let outcome =
+        Baguette_core.Search.solve ~engine:comp.F.Compile.engine
+          ~store:comp.F.Compile.store ~ctx
+          ~check:(fun _ -> true)
+          ~trace ()
+      in
+      close_out oc;
+      let ic = open_in_bin pbp in
+      let proof = really_input_string ic (in_channel_length ic) in
+      close_in ic;
+      (outcome, proof, !Linear.uncited_snapshots - before, opb, pbp))
+
+let test_d0390_cites () =
+  let tag = "D-0390 BAGUETTE_CITES" in
+  let dir = Filename.temp_file "baguette_cites" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let o_off, p_off, n_off, _, _ = solve_cites ~on:false dir in
+  let o_on, p_on, n_on, _, _ = solve_cites ~on:true dir in
+  let o_off2, p_off2, n_off2, _, _ = solve_cites ~on:false dir in
+  check (tag ^ ": UNSAT with the switch off") (o_off = Baguette_core.Search.Unsat);
+  check (tag ^ ": UNSAT with the switch on") (o_on = Baguette_core.Search.Unsat);
+  check (tag ^ ": UNSAT off again") (o_off2 = Baguette_core.Search.Unsat);
+  check
+    (Printf.sprintf "%s: off, every snapshot carries its cited derivations (%d without)"
+       tag n_off)
+    (n_off = 0 && n_off2 = 0);
+  check
+    (Printf.sprintf "%s: on, the sum row's snapshots leave them out (%d without)" tag n_on)
+    (n_on > 0);
+  check
+    (tag ^ ": the proof with the switch on is the proof without, byte for byte")
+    (String.equal p_off p_on);
+  check
+    (tag ^ ": off again, the proof is the first off proof byte for byte")
+    (String.equal p_off p_off2);
+  List.iter
+    (fun f -> try Sys.remove (Filename.concat dir f) with _ -> ())
+    [ "cites_on.opb"; "cites_on.pbp"; "cites_off.opb"; "cites_off.pbp" ];
+  (try Sys.rmdir dir with _ -> ());
+  run_veripb ~name:(tag ^ ": the proof with the switch on, end to end") ~build:(fun d ->
+      let _, _, _, opb, pbp = solve_cites ~on:true d in
+      (opb, pbp))
+
 let () =
   test_model_row ();
   test_decision_has_no_id ();
@@ -2688,6 +2784,7 @@ let () =
   test_reduce_property_has_teeth ();
   test_reduction_truncation_is_rejected ();
   test_d0384_sort_pairs_is_the_reference ();
+  test_d0390_cites ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)
