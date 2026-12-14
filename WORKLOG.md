@@ -1563,7 +1563,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 18 h 20)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 18 h 58)
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
 réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
@@ -2173,8 +2173,16 @@ Ce qui reste.
   variables d'element, déclarées sur 0 à 16 384 mais qui ne prennent que 2 à 5 valeurs, un encodage sans échelon de
   16 384 littéraux. C'est un changement de l'encodage de la preuve, donc construit derrière un réglage, et il ne
   deviendra le défaut que par une règle écrite avant les runs (record D-0392).
-- Un agent refait depuis 15 h 12 la mesure de l'écriture de la preuve sur le binaire de la dernière série, et accélère
-  ce qui peut l'être sans changer un octet (record D-0391).
+- La mesure de l'écriture de la preuve refaite sur le binaire de la dernière série (record D-0391, fusionné à 18 h 57,
+  vérification en cours). Sur les 62 réponses complètes sans preuve mais pas avec (hors famille is), le temps en plus
+  se partage entre la gestion de la mémoire par OCaml (20 %), l'écriture (16 %), les explications (15 %) et leur
+  justification (8,5 %). Quatre changements qui ne changent pas un octet de la preuve ramènent le run avec preuve à
+  0,95 des instructions et 0,94 de la mémoire. Le run sans preuve reste à l'identique. Les réglages de la gestion de
+  la mémoire d'OCaml ne passent pas la règle écrite avant les runs, parce qu'ils gagnent moins de 2 % de temps pour 17
+  à 32 % de mémoire en plus. Relancées à 1 200 s, ces 62 réponses en donnent 11 complètes et 4 vérifiées avec le
+  nouveau binaire, contre 7 et 3 avant. Deux des nouvelles sont refusées par le vérificateur, qui dépasse ses 64 Go de
+  mémoire. Les runs ont gardé jusqu'à 1,6 To de preuves à la fois sur le disque de la machine 04. Tout a été effacé
+  ensuite. Pendant moins d'une minute, 94 processus y ont tourné, deux de plus que la limite de 92.
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
