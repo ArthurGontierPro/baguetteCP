@@ -2067,7 +2067,7 @@ Ce qui reste.
   10 des 25 réponses dans l'heure, contre 1 sans elle. Elle ne devient pas le comportement par défaut, parce qu'elle
   échoue à deux critères écrits avant les runs. Une instance déjà vérifiée ne l'est plus dans l'heure, et la mémoire du
   solveur augmente de 24 % en médiane.
-- La réserve de clauses pour le vérificateur, plafonnée selon la taille du modèle (record D-0387, fusionné à 5 h 43,
+- La réserve de clauses pour le vérificateur, plafonnée selon la taille du modèle (record D-0387, fusionné à 5 h 43, vérification verte à 6 h 38,
   décision prise seul, voir plus bas). La réserve garde au plus une ligne pour deux contraintes du modèle, entre 1 000
   et 300 000 lignes. Les petits modèles gardent donc une petite réserve. Mesurée à nœuds égaux, elle fait vérifier 11
   des 25 réponses dans l'heure, contre 1 sans elle. Sur 40 réponses témoins déjà vérifiées, dont 20 choisies après le
@@ -2410,6 +2410,14 @@ code identical on all 318, 69 INTENDED artefact differences on 37 models (32 `.o
 all_different, inverse or circuit (the 5 with a `.pbp` difference alone have their per-value and pairwise rows equal in the
 `.opb`); both diff lanes equal to the reference re-recorded on the branch (393 of 393, debug 377 of 377), scaling ok. A
 Challenge series is owed (CLAUDE.md: the encoding changed).
+
+Gate 248 (fresh clone `baguette-gate-20261214c`, main `6e390974`: the merge `7255b9b5` of `wave230-dormant`, D-0387
+[AUTONOME], the trace-line pool on by default, and the diff lane re-recorded on the merged tree): `make check` green (176 s,
+peak RSS 175 MB, every test model's proof verified), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 574 ok, its two FAIL
+lines are `ok` lines naming a break); a new binary (md5 caf6ebfc, gate 247's 979a294f); the 318 test models under
+`--fixed-search`: stdout, exit code and `.opb` identical on all 318, 72 INTENDED `.pbp` differences (the trace lines a
+backtrack deletes now stay dormant and are cited again); both diff lanes equal to the re-recorded reference (393 of 393,
+debug 377 of 377), scaling ok. A Challenge series is owed (the proofs change).
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
