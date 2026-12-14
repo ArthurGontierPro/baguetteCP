@@ -586,6 +586,15 @@ let usage () =
   prerr_endline
     "  BAGUETTE_REIF_ROWS=bigm|clauses  rows of b <-> x <= c or x = c (default clauses)";
   prerr_endline
+    "  BAGUETTE_ELEMENT_SCALE=off|on  an element result held by its element alone, whose";
+  prerr_endline
+    "                    values are v0 + g k for k in 0..W with 8 W at most its width, is";
+  prerr_endline
+    "                    selected through an auxiliary y over 0..W and x = v0 + g y, so x";
+  prerr_endline
+    "                    leaves the order encoding for bits (D-0392). Default off; --e2e";
+  prerr_endline "                    keeps the element as written.";
+  prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
     "                    the deterministic stop, for byte-comparing two builds.";
