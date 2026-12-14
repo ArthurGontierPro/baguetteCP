@@ -1578,7 +1578,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 18 h 58)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 21 h 21)
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
 réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
@@ -2184,10 +2184,22 @@ Ce qui reste.
   pas les autres (0,98 des instructions, au pire 1,013) et la suite de tests du vérificateur passe. Le correctif est
   dans `bench/tuning/isfam/veripb-hybrid.patch`. L'envoyer aux auteurs du vérificateur est ta décision, et je ne
   l'ai pas fait.
-- Un agent travaille depuis 18 h 21 à la cause commune des deux lenteurs de la famille is. Il s'agit de donner à ces
-  variables d'element, déclarées sur 0 à 16 384 mais qui ne prennent que 2 à 5 valeurs, un encodage sans échelon de
-  16 384 littéraux. C'est un changement de l'encodage de la preuve, donc construit derrière un réglage, et il ne
-  deviendra le défaut que par une règle écrite avant les runs (record D-0392).
+- Un encodage sans échelon de 16 384 littéraux pour ces variables d'element (record D-0392, fusionné à 21 h 21,
+  désactivé par défaut, vérification en cours). Quand un résultat d'element ne prend que des valeurs régulièrement
+  espacées sur une plage au moins 8 fois plus large que leur nombre, l'element choisit une nouvelle variable petite,
+  et une contrainte linéaire la relie au résultat, qui passe en bits. Cela touche 101 instances sur 1 573, dans 19
+  familles, dont les 15 de la famille is. Sur les 14 réponses is, les 14 sont vérifiées avec preuve à chaque tirage,
+  contre 4 sans ce réglage, avec une résolution 20 fois plus rapide et une preuve 45 fois plus petite. Sur les 86
+  autres instances touchées, le résultat est à égalité en réponses et en temps. Mais deux instances de la famille
+  connect atteignent plus souvent la limite de mémoire de 8 Go avec le réglage, alors qu'aucun des deux côtés n'y
+  trouve de solution. La règle écrite avant les runs échoue donc sur ce critère, et le défaut ne change pas. L'agent
+  recommandait de passer outre, mais je ne change pas un défaut contre une règle après en avoir vu le résultat. Il
+  cherche depuis 21 h 21 ce que l'encodage coûte en mémoire sur ces deux instances, pour le corriger si c'est sa faute
+  puis relancer la même règle (record D-0394). Deux écarts de sa part pendant ce travail. Ses runs ont gardé jusqu'à
+  1,1 To de preuves à la fois sur la machine 07, avant qu'il arrête les plus grosses. Il a aussi effacé sur la machine
+  06 tous les dossiers temporaires de tests de mutation dans /tmp, sans les avoir listés avant, donc sans pouvoir
+  prouver qu'aucun n'appartenait à une autre session. La vérification qui tournait alors utilisait un autre dossier
+  et est restée verte. Je lui ai demandé de n'effacer que ce qu'il a créé et listé.
 - La mesure de l'écriture de la preuve refaite sur le binaire de la dernière série (record D-0391, fusionné à 18 h 57,
   vérification verte à 19 h 26). Sur les 62 réponses complètes sans preuve mais pas avec (hors famille is), le temps en plus
   se partage entre la gestion de la mémoire par OCaml (20 %), l'écriture (16 %), les explications (15 %) et leur
