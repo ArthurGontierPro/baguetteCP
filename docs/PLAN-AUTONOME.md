@@ -434,6 +434,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 15:12 agent-isfam launched (D-0390, wave233-isfam from 05a44198, fataepyc-07: the `is` family, solve side and VeriPB's slow watcher) and agent-proofcost2 (D-0391, wave234-proofcost2, fataepyc-04: D-0384 redone on the binary of D-0389, byte-identical speed-ups and the runtime's parameters).
 - 2026-12-14 15:38 gate 250 green (main c0d9e214, binary caf6ebfc unchanged, artefacts byte-identical, 393/393, 377/377, scaling ok); github pushed.
 - 2026-12-14 18:19 D-0390 merged (a8d49fe2), [AUTONOME] BAGUETTE_CITES=read by default, byte-identical: is instructions 0.374, fresh controls 0.937 (worst 1.0086); is checks still over the hour (VeriPB's falsified-literal vector on the bits objective row and element's 16 384-literal ladders); VeriPB hybrid patch proposed, not sent (user's decision); cross-session request on trace.ml (hints for the settled follow-ups) to agent-proofcost2. Gate 251 launched 18:19.
+- 2026-12-14 18:21 agent-sparse launched (D-0392, wave235-sparse from 12069e41, fataepyc-07): element results over a wide declared range with few values get no full-width order ladder (D-0390 section 8 item 1), behind a switch, measured on the verified count.
 
 ## Reserved numbers
 

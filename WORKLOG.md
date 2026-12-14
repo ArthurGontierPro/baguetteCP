@@ -2150,6 +2150,10 @@ Ce qui reste.
   pas les autres (0,98 des instructions, au pire 1,013) et la suite de tests du vérificateur passe. Le correctif est
   dans `bench/tuning/isfam/veripb-hybrid.patch`. L'envoyer aux auteurs du vérificateur est ta décision, et je ne
   l'ai pas fait.
+- Un agent travaille depuis 18 h 21 à la cause commune des deux lenteurs de la famille is. Il s'agit de donner à ces
+  variables d'element, déclarées sur 0 à 16 384 mais qui ne prennent que 2 à 5 valeurs, un encodage sans échelon de
+  16 384 littéraux. C'est un changement de l'encodage de la preuve, donc construit derrière un réglage, et il ne
+  deviendra le défaut que par une règle écrite avant les runs (record D-0392).
 - Un agent refait depuis 15 h 12 la mesure de l'écriture de la preuve sur le binaire de la dernière série, et accélère
   ce qui peut l'être sans changer un octet (record D-0391).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
