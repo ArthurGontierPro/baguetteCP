@@ -58907,8 +58907,122 @@ smaller proofs on the all_different models (solve time 0.795 at the median there
 
 ## D-0391  [AUTONOME] M20-pernode-T5 continued: the proof side's price on the binary of series D-0389, profiled at equal nodes on the answers it completes without proof and not with (outside the `is` family), byte-identical speed-ups, and the OCaml runtime's parameters for proof runs
 
-**Status**: IN PROGRESS (agent-proofcost2, branch `wave234-proofcost2` from main `05a44198`, 2026-12-14). This
-section is written first so that the rule of section 4 is on the branch before its decisive runs.
+**Status**: IN PROGRESS, the second draw of section 6 running (agent-proofcost2, branch `wave234-proofcost2` from main `05a44198`, 2026-12-14 15:10 to @@END@@ UTC).
+Defaults unchanged, every change byte-identical. On the 62 answers series D-0389 completed without proof and not
+with it, outside `is`, the proof run at equal nodes is 1.2 to 64 times the run without proof (median 2.95), and its
+extra time is the runtime (20 %), the writing (16 %), the explanations only the proof reads (15 %) and Justify (8.5 %).
+Four byte-identical changes: a settle's deduplication that was still quadratic (black-hole, 21 % of the proof run),
+the CLI's audit without its origin thunks and its set read from the writer's tags (memory per live line: table-layout
+p2000 now ends UNSAT with its proof where main refuses at the heap budget), the pool's table hashed by its
+fingerprint. With the proof 0.947 of main's instructions and 0.966 of its cycles on 22 instances (black-hole 0.64 to
+0.78), peak RSS 0.939; without proof 1.000 of the instructions. No runtime parameter passes the rule written before its runs (`o=160`, `o=200`, `s=4M`: 0.98 to
+0.99 of the cycles), so the runtime's defaults stay. @@RERUN@@
+
+agent-proofcost2, autonomous mode. Main's binary `p0` is series D-0389's, the flambda build (switch baguette-flambda,
+`make release-flambda`'s recipe) of `f2b82a55`, md5 `f4fcfd84` (rebuilt from `05a44198` to the same md5). The final
+binary `p8`, md5 `4aa5fefd`, is the same build of `f0db114c`, the branch's last code commit (later commits are scripts
+and records); `p5`, md5 `4fa8712d`, the build of `cfc4ee89` (changes 1 to 3), is the binary of section 6. The steps: `p1`
+`45442dee` (changes 2 and 3), `p2` `a9be81de` (and the dedup's list bound at 8, dropped), `p3` `027538d8` (and the
+remover skip, dropped), `p4` `2bd8abc0` (change 1 before formatting), `p6m` `b5ba44c8` and `p7mt` `53373f74` (the cache
+sizes, dropped), the instrumented build `instr` (counts, not kept). Frame-pointer build `03170f3d` (switch
+baguette-fp). D-0384's final binary `p10` `5d8a0513` for section 1's comparison. Scripts in bench/tuning/proofcost2/,
+results (no proofs, no binaries) in /cluster/arthur/baguette-results/proofcost2/ (`tables/`, `cgfp/`).
+
+### 1. Where the time goes now, and what moved since D-0384
+
+**Method** (D-0384 section 1's, scripts in bench/tuning/proofcost2/, results without proofs or binaries in
+/cluster/arthur/baguette-results/proofcost2/). The answers series D-0389 completed without proof and not with it
+(`tables/pairs.tsv` of series12: 66, of which 64 TIMEOUT and 2 REFUSED), less the four of the `is` family that
+agent-isfam takes (D-0390): 62 instances (`budget.tsv`). Each run with the proof and without at the SAME node budget
+(BAGUETTE_NODE_LIMIT), an eighth of the nodes D-0389's proof arm reached in 1 200 s (0 for the two refusals); the
+series' flags (16 GiB, `MemoryMax=32G`, `--max-heap-mb 8192`), `OCAMLRUNPARAM=v=0x400` for the runtime's counters at
+exit, flat `perf record -F 499`, 46 runs at a time on fataepyc-04 otherwise idle (15:15 to 15:40 UTC). Main's binary
+`p0` is series D-0389's, flambda `f4fcfd84` (rebuilt here from `05a44198` to the same md5: `lib/` and `bin/` are
+`f2b82a55`'s). On all 60 instances with a budget, stdout and node count are the same with and without proof.
+Frame-pointer call graphs (switch baguette-fp, `03170f3d`) of 22 of them with the proof (`cg22.tsv`, `cgfp/*.agg`).
+
+**The proof run's extra time by family, mean shares of the proof run** (`tables/prof0_families.md`, the columns of
+D-0384's table; "alloc" and "promoted" are the proof run's allocated and promoted words over the run without proof):
+
+| family | n | ratio | expl | justify | trace | write | gc | kernel | MB/s | alloc | promoted |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| elitserien | 11 | 4.02 | 21.2 | 8.8 | 3.1 | 13.8 | 26.4 | 2.6 | 17 | 4.41 | 4.70 |
+| black-hole | 4 | 6.25 | 12.9 | 13.3 | 19.1 | 16.6 | 19.6 | 3.4 | 31 | 4.65 | 5.82 |
+| groupsplitter | 4 | 2.48 | 4.0 | 8.1 | 2.4 | 11.6 | 28.4 | 4.1 | 6 | 2.17 | 1.82 |
+| ma-path-finding | 4 | 2.23 | 11.1 | 7.5 | 4.0 | 10.1 | 20.1 | 1.8 | 4 | 3.05 | 2.03 |
+| road-cons | 3 | 3.96 | 11.8 | 7.0 | 1.3 | 22.7 | 25.6 | 6.1 | 38 | 5.22 | 2.71 |
+| tdtsp | 3 | 38.44 | 17.1 | 9.4 | 0.4 | 50.7 | 12.4 | 7.2 | 128 | 90.65 | 14.53 |
+| prize-collecting | 2 | 2.65 | 19.7 | 7.8 | 2.4 | 15.4 | 15.8 | 1.9 | 14 | 2.79 | 3.20 |
+| still-life-wastage | 2 | 2.35 | 17.8 | 8.1 | 2.5 | 14.3 | 13.9 | 1.6 | 10 | 3.16 | 3.31 |
+| gfd-schedule | 2 | 1.68 | 6.9 | 6.3 | 2.0 | 7.2 | 15.9 | 1.5 | 4 | 2.39 | 1.77 |
+| code-generator | 2 | 2.28 | 9.4 | 8.7 | 2.7 | 10.8 | 22.1 | 2.6 | 6 | 2.56 | 1.86 |
+| 24 other families, one instance each | 24 | 3.17 | 15.2 | 8.2 | 1.9 | 14.2 | 17.6 | 2.7 | 17 | 6.44 | 4.35 |
+| all 61 | 61 | 5.07 | 14.8 | 8.5 | 3.4 | 15.8 | 20.3 | 3.0 | 22 | 9.05 | 4.38 |
+
+The time is still CPU in the same four places as in D-0384, the runtime first: the collector is 20 % of the proof run
+on average (26 to 28 % on elitserien, groupsplitter, road-cons), the explanations only the proof reads 15 %, the
+writing 16 % (tdtsp 51 %), Justify 8.5 %. Call-graph contexts (`tables/cgfp_contexts.txt`): the trace is the outermost
+proof frame of 30 to 89 % of the proof run on 21 of the 22 (tdtsp: Justify's element derivations, 87 %), the `.opb`
+writing 16 to 17 % on groupsplitter u15g1pref2 and road-cons 33 (their models have 2.1 M and 368 000 variables), the
+learned constraints' lines 0 to 19 %, the wipes 0.5 to 7 %.
+
+**What moved since D-0384.** D-0384's numbers were taken on main `72f80c0a` before D-0385 (all_different's per-value
+rows) and D-0387 (the trace-line pool). Paired at equal nodes with the proof (`tables/mv_p10_384_vs_p0.txt`, one
+round, the two runs of an instance at the same time, 30 pairs at once), D-0384's final binary `p10` (`5d8a0513`)
+against `p0`: cycles 0.957 in geometric mean over 58 instances, proof bytes 0.650, lines 0.600, peak RSS 1.022;
+elitserien 0.906 (bytes 0.69), ma-path-finding 0.910 (bytes 0.19), code-generator 0.932, but groupsplitter 1.095
+(bytes 0.58, the pool's table: its lookups and resizes are 6 % of u15g1pref2's proof run), tower 070 1.185.
+Family by family against D-0384's table (D-0384's budgets were an eighth of D-0378's nodes, these an eighth of
+D-0389's, so the ratios compare runs of about the same length, not the same runs):
+
+- elitserien: ratio 5.00 to 4.02, the runtime 30.4 to 26.4 %, the explanations 22.0 to 21.2 %. D-0385 made the proof
+  0.69 of its bytes, but building all_different's at-most-one explanations is still a fifth of the proof run
+  (in the call graphs of handball2, 6 and 17, alldiff.ml's frames are 22 to 24 % of the proof run, its propagation
+  included, and `Alldiff.core_summands` alone 13 to 17 %).
+- black-hole: 10.57 to 6.25 (D-0384's dedup by hashing), and the trace's share 8 to 19 %: one settle's deduplication
+  was still quadratic (section 2, change 1), 4.72 once removed.
+- mario: no longer in the list; its three t_hard answers complete with the proof in D-0389, at the check limit.
+- tdtsp: 45.3 to 38.4, the writing 52.4 to 50.7 %, 124 to 128 MB/s of proof (29 to 37 GB in four minutes at an
+  eighth of the nodes): element's ladder derivations as `pol` lines of thousands of operands (D-0384 section 7 item 4)
+  are untouched, and no byte-identical change reaches a ratio of 38.
+- road-cons: 5.40 to 3.96, the writing 25.1 to 22.7 %, the runtime 25.9 to 25.6 %.
+- the runtime: about a quarter in D-0384, 20.3 % on average here, 26 to 28 % on the families above.
+
+### 2. What changed, and why each is byte-identical
+
+| # | change | where | rule, and why no byte moves |
+|---|---|---|---|
+| 1 | a settle's dedup table built at its first fact once the accumulator is past the list bound | lib/core/trace.ml | it was built only when a NEW fact took the count past 32, so a settle whose base (the propagator's own facts) was already a long list walked it for every hole fact that was a repeat. On 2011 black-hole_9 at 242 nodes, 13 765 settles of 1 500 base facts each, 60 682 settled-over holes bringing 418 facts each, one in 130 new: 21 % of the proof run (instrumented build, not kept). The table answers the membership the walk answered, so the accumulator grows by the same literals in the same order |
+| 2 | the CLI's audit keeps each live id without its origin thunk | lib/proof/writer.ml (`create ~origins`), bin/main.ml | the audit's KEYS (the live ids) are kept, so `is_live`, `live_ids` and the conclusion's sweep are the same; only a failed audit's message loses each id's origin (BAGUETTE_PROOF_AUDIT_ORIGINS=1 keeps them, the library's default keeps them, test_proof's m11t5 still checks the message). The thunks closed over the literals each line was rendered from and lived as long as the line, every level-0 line for the whole run |
+| 3 | the pool's table hashed by the fingerprint's first word, and `is_dormant` without a polymorphic compare | lib/proof/writer.ml | the key is `Justify.reuse_key`'s `[| n; h1; h2 |]`, `h1` already a 63-bit mix; the table is asked `find_opt`, `replace`, `length`, `filter_map_inplace` only, whose answers do not depend on where an entry sits. `Itbl.find_opt t.tags id = Some dormant_tag` was a `caml_equal` per call |
+| 4 | the audit's set read from the tags; the live table kept only for the origins or under BAGUETTE_DEBUG | lib/proof/writer.ml | under the audit an id is live exactly when it is tagged and not one of the `objective` ids `improving` handed back: `fresh_lazy` adds to both tables, `improving` forgets its id and files it in `objective` (never emptied), `wipe_level`, `delete_many` and `delete_core` remove from both, `fall_asleep` and `retag` change a tag and not its presence; the one other `forget`, the id a conclusion cites, now leaves the tags too (`discharge`), after which nothing is written. `is_live`, `live_ids` and `check_audit` answer from the tags, and whenever the table is kept (every library writer, the test suites, BAGUETTE_DEBUG) each answer is checked against it: the suites ran it on every audit query (section 8). The CLI's writer saves a bucket and a slot per live line, about 40 bytes |
+
+Measured and dropped (byte-identical, no gain): the list bound of the dedup at 8 instead of 32 (no instruction moved:
+the lists were long from the start, which is change 1); skipping a remover whose facts a settle had already merged
+(60 644 of 60 682 removers were distinct); Encoding's name memo at 2^16 cells (D-0376's 2^12) and Text's prefix cache
+at 2^16 slots allocated at its first use (instructions 1.000 and 0.995 on six instances with large models, cycles
+within noise, `tables/st6m_memo16.txt`, `st7mt_textcache.txt`): on groupsplitter's 2.1 M variables and nside's 125 000
+the misses are cold lookups that no direct-mapped cache of that size holds.
+
+### 3. The identity evidence
+
+- The 318 test models with the proof, main's `p0` against `p5` (changes 1 to 3) and against the step `p2` (changes 2
+  and 3 and the list bound at 8, `a9be81de`), each under the default search and under `--fixed-search`: stdout, exit code,
+  `.opb` and `.pbp` md5 the same on 318 of 318 every time (`models_id.sh`, `tables/models_id.txt`).
+- The 62 instances at their budgets, `p0` against `p5`, one paired round with the proof (`id5p`): the same stdout,
+  nodes, `.opb` and `.pbp` md5 on 60 of 62. The two others are the heap refusals: pentominoes 20/10/42 refuses in both
+  with the same `.opb` and a proof cut 6 lines apart (10 004 691 and 10 004 685 lines, the refusal point moves with
+  memory as between two runs of one binary, D-0384 section 2), and table-layout p2000 refuses under `p0` at
+  13 370 112 lines and ENDS under `p5`: UNSAT at its one node in 177 s, 14 128 195 lines, the stdout of the run
+  without proof. Without proof (`id5n`) 61 of 61 the same stdout and nodes (pentominoes, without a budget, stops at
+  the 300 s limit of that round in both and is not compared).
+- Change 4 on top, the final binary `p8` (`4aa5fefd`, the flambda build of `f0db114c`) against `p0`: the 318 test models
+  under both searches, 318 of 318 every time; the 62 instances, one paired round with the proof (`id8p`), 60 of 62 the
+  same stdout, nodes and md5s, and the same two heap refusals moving as before (pentominoes refuses in both, 9 lines
+  apart; table-layout ends UNSAT under `p8` in 149 s with the same 14 128 195-line proof as `p5`'s, main refuses).
+- The 22 instances of section 5, three rounds a side, both modes: the same stdout, nodes and md5s in every pair.
+- The test suites and the differential lanes on the branch (section 8).
+
 
 ### 4. The runtime's parameters with the proof: the rule, written before the decisive runs
 
@@ -58941,3 +59055,100 @@ the geometric mean of X's progress over `def`'s is at least 0.95; and (b) the ge
 the arms that pass, the lowest (a) is chosen and becomes the default for proof runs in its own `[AUTONOME]` commit;
 when none passes, nothing changes. A stdout, node count, `.opb` or `.pbp` md5 that differs between the two runs of
 any pair in (a) stops everything: it would mean the collector changes the search or the proof.
+
+### 4 (continued). The decisive runs: no setting passes, nothing changes
+
+The decisive runs on `p5` (fataepyc-04, 16:04 to 16:13 UTC, `o200` and `o160` side by side, 88 runs, then `s4M` beside
+section 5's rounds; `tables/gc_a_*.txt`). Every pair gave one stdout, node count and md5s.
+
+| arm | (a) cycles, geometric mean | (a) the largest | instructions | (b) peak RSS | verdict |
+|---|---|---|---|---|---|
+| `o200` | 0.994 | 1.096 (kidney 3_20_0.40_2) | 0.969 | 1.321 | fails (a) and (b) |
+| `o160` | 0.991 | 1.091 (still-life 12) | 0.981 | 1.171 | fails (a) |
+| `s4M` | 0.981 | 1.043 (code-generator mips) | 0.980 | 1.006 | fails (a) |
+
+No arm passes (a), so (c) was not run and the default stays (`o=120`, D-0198's minor heap). The runs used `p5`, the
+binary of the record at that hour; change 4, added after them, only takes a bucket per live line off the heap the
+collector marks, and the verdict was not measured again on `p8`. A larger `o` takes 2 to 3 %
+of the instructions off (fewer major slices) but not the cycles, at 17 to 32 % more memory; the pilot's 0.970 for
+`o=200` was one unpaired run each. The runtime's share is what the proof allocates and keeps, not how the collector is
+tuned: the proof run allocates 2 to 6 times the words of the run without proof and promotes 2 to 6 times as many (tdtsp
+91 and 15, section 1), and what would lower it is fewer words allocated and kept.
+
+### 5. Old against new: instructions, cycles, memory
+
+The final `p8` against `p0` on the 22 instances of `sample22.tsv` (one to three a family, the budget of section 1 cut
+so that the proof run takes about a minute), `perf stat -e cycles:u,instructions:u` through `run1.sh`, the two
+binaries' runs of a round at the same time, three rounds a side, 22 pairs at once (17:08 to 17:13 UTC, beside the
+differential lane at -j 12 and six checks of section 6); sums over the rounds, new over old (`tables/st9p_*`,
+`st9n_*`):
+
+| instance | cycles with proof | instructions with proof | cycles without | instructions without |
+|---|---|---|---|---|
+| 2011_black-hole_9 | 0.831 | 0.780 | 1.001 | 1.000 |
+| 2025_black-hole_layout_3 | 0.707 | 0.638 | 1.004 | 1.000 |
+| 2016_elitserien_handball17 | 0.972 | 0.925 | 1.020 | 1.000 |
+| 2018_elitserien_handball6 | 0.985 | 0.942 | 1.041 | 1.000 |
+| 2023_elitserien_handball2 | 0.972 | 0.948 | 1.006 | 1.000 |
+| 2014_road-cons_road_16 | 0.938 | 0.955 | 1.039 | 1.000 |
+| 2025_groupsplitter_u15g1pref2 | 0.977 | 0.963 | 1.012 | 1.000 |
+| 2019_nside_HARD_200_50 | 0.986 | 0.982 | 1.030 | 1.000 |
+| 2015_tdtsp_inst_10_34_00 | 1.039 | 0.994 | 1.015 | 1.000 |
+| the other 13 | 0.928 to 1.093 | 0.969 to 1.000 | 0.973 to 1.089 | 1.000 |
+| **geometric mean, 22** | **0.966** | **0.947** | **1.018** | **1.000** |
+
+With the proof the instructions are 0.638 to 1.000, none above, and the peak RSS 0.939 in geometric mean (largest
+1.062, tdtsp). The cycles go from 0.707 to 1.093: the four above 1.01 (still-life 12 1.093, tdtsp 1.039,
+multi-agent 1.028, prize-collecting 1.021) have instructions 0.983 to 0.994. Without proof the instructions are equal
+to the unit on all 22 and the cycles spread from 0.973 to 1.089 (geometric mean 1.018): the changed code does not run
+without the proof (the null writer returns before the audit, the tags and the pool, and a trace is written only with
+the proof), so a few percent of cycles either way is the load of these rounds and the code's layout, which no
+instruction count moves. @@ST9N2@@ The steps on the same sample: `p5` (changes 1 to 3) against `p0`, 0.957 of the
+instructions and 0.966 of the cycles with the proof, peak RSS 0.969, without proof instructions 1.000 and cycles 1.003
+(`st5p`, `st5n`, 16:09 to 16:15 UTC); `p8` against `p5` (change 4), 0.989 of the instructions, 0.988 of the cycles,
+peak RSS 0.970 (`st8p`). On the 62 at their budgets, one round each with the proof (`id5p`, `id8p`): instructions
+0.965 and 0.953, peak RSS 0.970 and 0.935.
+
+### 6. The answers at 1 200 s, with the series' settings
+
+@@S6@@
+
+### 7. What is left, and what is not for this record
+
+1. **all_different's explanations on elitserien**, the largest family of the list (11 answers): a fifth of the proof run
+   still builds the at-most-one inductions (`Alldiff.core_summands`, `reuse`, `grow`, `pair_amo`), now over D-0385's
+   per-value rows. elitserien's ratio is 4.0 at equal nodes and its runs without proof end in 330 to 1 190 s, so the
+   four that end in 332 to 441 s need a ratio of 3.6 to 2.7 to be won at 1 200 s.
+2. **The runtime, a fifth of the proof run**: none of `o` and `s` helps (section 4). What the proof keeps per live line
+   is now the writer's tag (a bucket), the audit's id (a bucket), Trace's line record, the pool's key, and Justify's
+   deferred claim; the last is agent-isfam's file (cross-session request of 2026-12-14 in WORKLOG.md).
+3. **Justify, 8.5 % of the proof run** (black-hole 13 %): the claim keys' sort (`sort_ints`, 6 % of black-hole_9), the
+   interning by name (`intern`'s string hash and compare, 2 % of nside); the same request.
+4. **tdtsp's `pol` writing** (D-0384 section 7 item 4, unchanged): half of the proof run, 124 MB/s, a ratio of 38 to
+   40 that no byte-identical change reaches; a `rup` over the ladder rows would change the bytes and the checker's
+   cost.
+5. **The `.opb` and `soli` lines over very many variables** (groupsplitter u15g1pref2's 2.1 M): `Encoding.find`'s
+   misses and the `Occurs` table's string hashing are 7 to 16 % of its proof run; a larger direct-mapped memo did not
+   help (section 2), only a lookup that does not go through the name would.
+
+**Context of these numbers.** The free search's default of series D-0389 (`C'` with D-0371's clause case, D-0385's
+rows, D-0387's pool), main `f2b82a55`'s `lib/` and `bin/`, flambda builds, with the proof unless said, the series'
+flags (16 GiB, `MemoryMax=32G`, `--max-heap-mb 8192`), all on fataepyc-04: the profiles under 46 runs of this session
+(15:15 to 15:40 UTC), the paired rounds under 44 to 88, the 1 200 s reruns under 72 beside the lanes (section 6). The
+eighth-of-a-run budgets understate the late cost of a proof (D-0384 section 1); the ratios of section 1 compare with
+D-0384's at about the same share of a run, not at the same node. D-0326's conclusion (no runtime setting removes a
+memory stop) was taken on the clause loop without the proof's share in view; section 4 measured the proof arm on the
+current default and reaches the same "no change" for its own reason (speed).
+
+### 8. Checks of the branch
+
+On the branch head `06c6334c` (code `cfc4ee89`), in a clone on fataepyc-04 (dev build `7009ff24` of `7ec2505b` for
+the lanes, the same `lib/` and `bin/`): scripts/check_fmt.sh clean (exit 0) and check_test_widths.py clean (exit 0);
+`dune runtest --root . --force -j 8` under `ulimit -v 4000000` exit 0, 7 588 `ok`, 0 FAIL, peak RSS 175 176 KB; the same
+with BAGUETTE_DEBUG=1 exit 0, 7 580 `ok`, 0 FAIL, peak RSS 233 536 KB (on `7ec2505b`, before the test of `c5866dee`:
+7 582 and 7 574 `ok`, 0 FAIL); scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the reference (exit 0) and
+`--debug` 377 of 377 (exit 0); scripts/scaling_lane.sh -j 16 ok, every line within its threshold (exit 0).
+
+**Revert**: `fdb3a015` (the writer: the audit without origins, the pool's hash, `is_dormant`; bin/main.ml's knob)
+and `cfc4ee89` (Trace's dedup table), independent of each other; `c5866dee` is the test of the first. No default
+changed.
