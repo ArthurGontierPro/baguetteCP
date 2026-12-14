@@ -59851,3 +59851,132 @@ default does not change and the off path writes the same bytes).
 
 Nothing changes the default. The switch: `decd0572` (compile.ml, main.ml), `e873ad03` and `39007701` (tests, models,
 the `elscale` line), `e37a5888` (`--help`), `b2e272f4` (PROOF-FORMAT section 3's paragraph). Nothing else depends on them.
+
+## D-0394  M8-bits-encoding-T8 continued: why BAGUETTE_ELEMENT_SCALE stops at the 8 GiB heap budget on two MZNC connect instances. The rewrite's own structures are smaller; the heap that stops the runs is the memory of single-node propagation waves, which stays live while PB conflict analysis is on, in both arms, and the on arm's trajectory meets more of those waves early. Nothing to fix in the rewrite, so no fixed binary and the rule not run again; a request to the holder of the PB analysis
+
+**Status**: **DECIDED, nothing changes** (agent-sparse, branch `wave237-scale2` from main `64b3743e`, 2026-12-14). The
+default stays off as D-0392 decided. The memory is measured, its trigger isolated (the PB conflict analysis, the default
+since D-0367), and the object that keeps it alive not found (section 4). The coordinator's step 2 (fix it if the
+rewrite causes it) does not apply, and so neither does step 3: with no fix there is no fixed binary to draw on (section
+6).
+
+### 1. The question, and the context of every number below
+
+D-0392's campaign failed its rule on stops alone: connect_0083_02 without proof stopped 4 of 4 times with the switch on,
+connect_0041_02 with proof 2 of 4, and no arm of either found a solution. The coordinator asked what the rewrite adds to
+the heap there, whether the off arm also stops later, a fix if the rewrite is the cause, then D-0392 section 5's rule
+again.
+
+Binaries: the flambda release build `39007701` (md5 `1f6b9227`, D-0392's campaign binary; its rewrite is main `12705c9e`'s,
+byte for byte) and sixteen MEASUREMENT builds of `64b3743e` plus `bench/tuning/sparse/heapdiag.patch` (at exit: the heap
+before and after full major cycles, `Obj.reachable_words` and a closure-aware traversal of each root named below; with
+BAGUETTE_HEAPDIAG=2 the live heap around every PB analysis, with =3 the heap every 50 MB of growth by node). The patch is
+never applied to lib/ or bin/. Instance 2021_MZNC_connect_connect__0083_02 unless a line says otherwise, the default
+search, fataepyc-07 (idle but for these runs, 1 to 12 at once). "At N nodes" runs use BAGUETTE_NODE_LIMIT=N and no heap
+budget; "campaign flags" runs use `--time-limit 300 --max-heap-mb 8192 --no-proof`, as the campaign did. The two
+settings follow different trajectories (the free search reads the time limit), so they are compared within, never
+across. Outputs in `/cluster/arthur/baguette-results/sparse/heapdiag/`.
+
+### 2. What the rewrite itself adds: less than it removes
+
+The rewrite gives 286 results of connect_0083_02 an auxiliary (`stats: elscale 286`): 1 803 variables on bits instead
+of 1 517, 1 182 595 ladder clauses instead of 3 358 839, 1 201 536 .opb lines instead of 3 376 640.
+
+| | off | on |
+|---|---|---|
+| RSS at 50 nodes | 177 MB | 108 MB |
+| heap before the first propagation wave (campaign flags) | 168 MB (node 651) | 114 MB (node 2 504) |
+| at 3 000 nodes, the on arm before its first wave: heap / live | | 107 / 69 MB |
+| at 3 000 nodes: reachable from the store, the engine, the encoding | | 32, 43, 2.3 MB |
+
+So the auxiliaries y, the int_lin_eq rows, element over y and x on bits take less memory than the order ladders they
+replace. None of the growth below comes from them.
+
+### 3. Where the heap comes from: single-node propagation waves, in both arms
+
+The heap grows in steps of 0.4 to 1.6 GB, each within ONE node: the node's propagation (`Linear.propagate`,
+`Linear.prune_term` and `Engine.watchers_of_new_entries` lead the CPU profile of a run to 3 200 nodes) allocates that
+much before the next node starts. Under the campaign flags:
+
+| arm | the waves (node: growth) in the first 6 500 nodes | heap |
+|---|---|---|
+| off | 2 230: +1.57 GB, 2 427: +1.09, 2 596: +1.32, 2 923: +1.06, then 6 206 to 6 234 at level 2: +2.8 GB | 8.1 GB at 105 s, top 8.6 GB by 182 s |
+| on | 3 177: +1.62 GB, 3 446: +1.39, 5 046: +0.94, 5 286: +0.65, 5 354: +0.44, 5 646: +1.13, 6 016: +1.25 | 8.2 GB at 103 s, the stop |
+
+The waves are the instance's (each arm meets them, at different nodes because the trajectories differ) and are the same
+size in both arms.
+
+### 4. What keeps them: the PB conflict analysis being on
+
+At 6 000 nodes, the live heap after a full major cycle (each pair the same trajectory: the same conflicts and depth):
+
+| arm | default | BAGUETTE_PB_ANALYSIS=off | BAGUETTE_PB_ONLY=off | BAGUETTE_PB_GATE=auto |
+|---|---|---|---|---|
+| off | 2 479 MB | 258 MB | | |
+| on | 4 972 MB | 256 MB | 320 MB | 1 164 MB |
+
+With the analysis off the waves' memory is garbage once the search moves on; with it on (the single analysis of every
+conflict, D-0367) it stays, in proportion to the analyses run. The analysis itself allocates nothing that survives
+(BAGUETTE_HEAPDIAG=2: the live heap before and after each of the first 199 analyses moves by at most 3 MB); the jumps
+happen between analyses, at the waves (attempt 59 at 79 MB, attempt 60 at 1 682 MB, attempt 61 at 2 566 MB).
+
+What holds it is not found. At 6 000 nodes on the on arm, 4 972 MB is live, of which 246 MB is reachable from the store
+(trail, reasons, domains), the engine, the encoding, the justification context, the search statistics with the
+retention database, the search configuration, the trace, the signal handlers and every module-level table of lib/core
+and lib/proof (226 values, and the shared placeholders), counted by a closure-aware traversal and cross-checked with
+`Obj.reachable_words` (both tested on closures, lazies and mutually recursive closures). Backtracking the store to level
+0 frees 5 MB. Three full major cycles, a compaction and OCAMLRUNPARAM=o=40 leave 4 972 MB; allocating 0.54 GB more grows
+the heap by 0.53 GB, so the space is occupied, not free. The roots left are those a program cannot list (the stack at
+exit, the runtime's own tables, ephemeron data).
+
+### 5. At the stop, and whether the off arm stops later
+
+Under the campaign flags the on arm stops at 6 422 nodes and 103 s of CPU: the heap guard forces a cycle and still finds
+8 256 MB, live 7 785 MB (encoding.ml `poll_heap`). The off arm's heap tops at 8 627 MB by 182 s, but each forced cycle
+brings it back under the budget (live 4 941 MB at 300 s), so it is never refused. Run past 300 s with the series'
+flags and the release binary:
+
+- connect_0083_02, off, without proof: no stop in 1 200 s (232 438 nodes, peak RSS 9.1 GB);
+- connect_0041_02, off, with proof: stopped at the heap budget at 517 s (53 375 nodes, peak RSS 9.7 GB).
+
+So on connect_0041_02 the off arm stops too, later; on connect_0083_02 it does not within 1 200 s. Both
+arms of both instances run within a few hundred MB of the 8 GiB budget, carried there by the same retained waves.
+
+### 6. The verdict: the rewrite is not what adds the memory; no fix, no new draws
+
+The on arm stops first because its trajectory meets seven waves in its first 6 500 nodes while the PB analysis keeps
+each, not because its representation costs more (section 2) or its waves are larger (section 3). Narrowing the rewrite's
+condition would not follow from this cause: the waves come in the off arm too, so they depend on nothing the rewrite
+does to those 286 results, and any condition that removed connect would be chosen from D's verdict, which is the
+selection the coordinator ruled out. A cheaper representation of the rewrite would not help either, since the rewrite's
+own memory is already the smaller.
+
+So there is no fixed binary, and D-0392 section 5's rule is not run again: on the same binary, fresh seeds draw the same
+trajectories on these two instances (D-0392's four on-side draws stopped at the same node, 6 422, on connect_0083_02,
+and reached the same 19 993 nodes on connect_0041_02), so the stops would recur and the verdict with them. D has been
+seen once; a second campaign is owed only on a binary changed for a reason found outside D's verdict, such as a fix of
+the retention below.
+
+### 7. The request, and what is left
+
+- **To the holder of lib/core/search.ml and pb_analysis.ml** (WORKLOG, Cross-session requests): under the default free
+  search (D-0367, every conflict through the PB analysis) the memory of a propagation wave stays live after the search
+  leaves it, about 1 GB a wave on connect, 2.5 GB at 6 000 nodes in the off arm, 0.26 GB with BAGUETTE_PB_ANALYSIS=off on
+  the same trajectory. Reproducer: `BAGUETTE_NODE_LIMIT=6000 main.exe --no-proof --stats
+  2021_MZNC_connect_connect__0083_02.baguette.fzn` with and without BAGUETTE_PB_ANALYSIS=off, and
+  `bench/tuning/sparse/heapdiag.patch` for the measurements. If it is a leak, its fix helps both arms, and then a fresh
+  campaign under D-0392 section 5's rule unchanged is the way to ask the default question again.
+- For the user, the options D-0392 section 8 gave stand: keep it off; make it the default with two connect instances
+  stopping at the heap budget where no arm answers, against ten `is` answers verified; or wait for the retention's fix
+  and a new campaign.
+- Not measured: whether the waves themselves (1 GB in a node) are a propagation fixpoint walking wide bounds in small
+  steps; the CPU profile says Linear, not which rows.
+
+### 8. Checks of the branch
+
+CHECKS_PLACEHOLDER
+
+### 9. Revert
+
+Nothing to revert: no line of lib/ or bin/ changed. The record, the request, the ROADMAP sentence and the scripts
+(`heapdiag.patch`, `hd_run.sh`, `long_run.sh`, `checks.sh`) are the branch's only changes.
