@@ -465,7 +465,11 @@ lib/proof/      Baguette_proof
   writer.ml writer.mli      writes the .pbp proof; owns the constraint-id counter
                             (I-X2: an id you receive is an id you must delete). A SAT
                             answer's proof is cut back to its header and `sol` at the
-                            conclusion (D-0313; BAGUETTE_SAT_PROOF=full keeps every line)
+                            conclusion (D-0313; BAGUETTE_SAT_PROOF=full keeps every line).
+                            A trace line a backjump deletes stays DORMANT in the checker's
+                            database and is cited again when its clause comes back, at most
+                            min(300 000, max(1 000, 0.5 x the model's rows)) of them, on by
+                            default since D-0387 (D-0386; BAGUETTE_TRACE_REUSE=0 is off)
   text.ml                   one line's bytes, for writer.ml and opb.ml: integers and
                             literal names written in place, each variable's name prefix
                             rendered once (M20-pernode-T5, D-0209)
