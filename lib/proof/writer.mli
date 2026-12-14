@@ -118,8 +118,9 @@ val rup_ladder_half :
 
 val rup_clause_lazy : t -> origin:(unit -> string) -> Lit.t list -> cid
 
-val reuse_on : bool
-(** BAGUETTE_TRACE_REUSE is set to a positive number of dormant lines (D-0386). *)
+val reuse_enabled : t -> bool
+(** This writer has the trace-line pool (D-0386): BAGUETTE_TRACE_REUSE is a positive number
+    of dormant lines and the writer was not made inside [For_tests.without_reuse]. *)
 
 val rup_clause_reusable :
   t -> origin:(unit -> string) -> key:int array -> Lit.t list -> cid
@@ -190,6 +191,11 @@ val objective_update :
 (** Internals the unit tests reach; nothing in lib/ or bin/ may use them. *)
 module For_tests : sig
   val create_hooked : ?comments:bool -> ?audit:bool -> hook:hook -> out_channel -> t
+
+  val without_reuse : (unit -> 'a) -> 'a
+  (** [f ()] with every writer made inside it without the trace-line pool (D-0387): for a
+      lane that stages a deletion the pool would turn into a dormant line. *)
+
   val cite : 'a -> int -> string
   val live_count : t -> int
   val objective_ids : t -> cid list
