@@ -36,7 +36,7 @@ check() { # check ARM
 while read -r i; do
   [ -n "$i" ] || continue
   [ -e "$OUT/$i.old.pid" ] && continue
-  while [ "$(busy)" -ge 84 ] || [ "$(mine)" -ge "$MAXI" ]; do sleep 20; done
+  while [ "$(busy)" -ge "${BUSYMAX:-84}" ] || [ "$(mine)" -ge "$MAXI" ]; do sleep 20; done
   (
     solve old "$OLD" "" & solve new "$NEW" "$ENVS" & wait
     if cmp -s "$OUT/$i.old.out" "$OUT/$i.new.out"; then echo same > "$OUT/$i.stdout"; else echo differs > "$OUT/$i.stdout"; fi

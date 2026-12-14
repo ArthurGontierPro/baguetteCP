@@ -59721,8 +59721,8 @@ runs of a pair at the same time, three rounds, 22 pairs at once beside the pilot
 No instance has more instructions with the change; the five with cycles above 1.01 (kidney-exchange 0.40_2 1.043,
 still-life 12 1.036, groupsplitter u15g1pref2 1.022, tdtsp 1.020, gfd-schedule 1.020) have instructions 0.969 to 0.995,
 the load of these rounds (section 8 has the rounds taken on the final binary). nside HARD_200_50 gains 1 % only: its
-125 000 variables make most of `intern`'s asks cold (the memo answers about one in six on its frame-pointer profile of
-`j1`'s code), D-0391's finding for Encoding's memo of the same size. road-cons 16's `validate_lit` is 25 % of its
+125 000 variables make most of `intern`'s asks cold (on the frame-pointer profile of `j1`'s code the table behind the
+memo is still 6.5 of `intern`'s 7.9 %), D-0391's finding for Encoding's memo of the same size. road-cons 16's `validate_lit` is 25 % of its
 proof run, nearly all of it `Encoding.ensure_atom` minting new bits atoms (`red` lines), the encoding's and the
 proof's bytes, not this item's.
 
