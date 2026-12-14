@@ -437,6 +437,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 18:21 agent-sparse launched (D-0392, wave235-sparse from 12069e41, fataepyc-07): element results over a wide declared range with few values get no full-width order ladder (D-0390 section 8 item 1), behind a switch, measured on the verified count.
 - 2026-12-14 18:47 gate 251 green (main a8d49fe2, new binary fa3187a3, artefacts byte-identical, 393/393, 377/377, scaling ok); github pushed.
 - 2026-12-14 18:57 D-0391 merged (76a81010): four byte-identical proof-side changes, with proof 0.947 instructions, memory 0.939, without proof 1.000; runtime parameters fail their rule; 1 200 s rerun 11 complete / 4 verified against 7 / 3. Gate 252 launched 18:57.
+- 2026-12-14 18:59 agent-proofcost3 launched (D-0393, wave236-proofcost3 from 9aeac42f, fataepyc-04): the settled follow-ups as hinted rup (isfam's request), Justify's share (proofcost2's request), elitserien's all_different explanations.
 
 ## Reserved numbers
 

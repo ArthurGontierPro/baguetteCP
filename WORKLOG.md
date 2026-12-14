@@ -2184,6 +2184,9 @@ Ce qui reste.
   nouveau binaire, contre 7 et 3 avant. Deux des nouvelles sont refusées par le vérificateur, qui dépasse ses 64 Go de
   mémoire. Les runs ont gardé jusqu'à 1,6 To de preuves à la fois sur le disque de la machine 04. Tout a été effacé
   ensuite. Pendant moins d'une minute, 94 processus y ont tourné, deux de plus que la limite de 92.
+- Un agent travaille depuis 18 h 59 sur ce qui reste côté preuve. Il ajoute des indications à certaines lignes pour que le
+  vérificateur aille plus vite, il accélère la justification, et il s'attaque à elitserien, la famille qui perd le
+  plus de réponses avec preuve (record D-0393).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
