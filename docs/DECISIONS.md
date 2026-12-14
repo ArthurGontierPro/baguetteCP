@@ -58907,8 +58907,16 @@ smaller proofs on the all_different models (solve time 0.795 at the median there
 
 ## D-0390  [AUTONOME] M20-pernode-T5 continued: the `is` family end to end. Which proof lines drive VeriPB's linear search (the objective's model rows, through the `soli` lines and the unhinted `rup` lines that flip a wide element result), the cited derivations the bits arm never reads left unbuilt (BAGUETTE_CITES=read, byte-identical), a hinted shape for the settled follow-ups measured on rewritten proofs, and the VeriPB change proposed to its authors
 
-**Status**: sections 1 to 5 written BEFORE the decisive runs (agent-isfam, branch `wave233-isfam` from main `05a44198`,
-2026-12-14); section 5 is the rule for a default change. Later sections are added when the runs end.
+**Status**: **DECIDED, the default changes** (agent-isfam, branch `wave233-isfam` from main `05a44198`, 2026-12-14, not
+merged). BAGUETTE_CITES=read, which leaves out the derivations the bits arm never reads, is the default (`4103f91f`,
+`[AUTONOME]`): the same bytes everywhere, 0.37 of main's instructions on the 14 `is` answers at equal nodes and 0.94 on 25
+fresh controls (section 6e, the third decisive round; the first two failed on wall-clock noise and on a test defect,
+sections 6 and 6c, each rule written before its runs). The four `is` solves series D-0389 lost at 1 200 s with the proof now
+take 415 to 921 s. The checks are VeriPB's: 99.3 to 99.7 % of its linear search is the objective's two model rows, driven by
+the `soli` lines and by any unhinted `rup` that flips a wide element result (section 2); a VeriPB change measured here (a
+position map beside the vector, section 7) verifies 4 more `is` answers within the hour and costs the controls nothing in
+instructions (0.98); it is written up for its authors and nobody was contacted. Sections 1 to 5 were written before the
+decisive runs.
 
 ### 1. What ran, and the context of every number below
 
@@ -58919,7 +58927,7 @@ byte). This branch's build with the switch: `a41e48f7` (commit `9d8f2cc5` plus n
 copied to `/cluster/arthur/baguette-results/isfam/fzn/`). Series flags (`--stats --max-heap-mb 8192 --proof`, 16 GiB of
 address space, MemoryMax=32G), NO time limit: the search does not read the clock, so both arms of one instance run the same
 nodes (equal node budgets by construction, checked by stdout and counters). Everything on fataepyc-07 (idle but for this
-session: load 1 to 30 from these runs). The checker of record is `~/.cargo/bin/veripb` 3.0.2 (md5 `f122e9ef`, source
+session: load 1 to 80 from these runs). The checker of record is `~/.cargo/bin/veripb` 3.0.2 (md5 `f122e9ef`, source
 `d5644ca4`). Two MEASUREMENT builds of the same source, never checkers of record: `veripb-count` (D-0386's clock patch plus
 `bench/tuning/isfam/wcount.rs`: per constraint, the linear searches of `watched_but_not_contributing` in
 `general_pb_watcher.rs:283` and the positions they scan, and per proof line the positions scanned during it), and
@@ -58927,23 +58935,24 @@ session: load 1 to 30 from these runs). The checker of record is `~/.cargo/bin/v
 
 ### 2. Which lines drive the linear search, and why
 
-**The constraints.** On every `is` proof measured, 99.3 to 99.97 % of the positions the linear search scans are in TWO
+**The constraints.** On every `is` proof measured, 99.3 to 99.7 % of the positions the linear search scans are in TWO
 rows of the `.opb`, the two halves of the objective's definition `objective = sum_i x_i` (int_lin_eq, D-0011):
 
 | instance | positions scanned | in the two rows | their terms | largest coefficient | largest vector |
 |---|---|---|---|---|---|
 | 2025_is_9aGFgDaHX7 (whole check, 2 536 lines) | 370.7 G | 368.1 G | 442 389 each | 2^20 | 360 451 |
-| 2025_is_BnMUR3YMRk (first 10 705 lines) | 1 534.7 G | 1 528.4 G | 557 076 each | 2^19 | 393 217 |
+| 2025_is_BnMUR3YMRk (whole check, 15 022 lines) | 2 754.1 G | 2 745.2 G | 557 076 each | 2^19 | 409 603 |
 
-The third constraint on each list is a 16 384-term order bridge (D-0270), at 0.04 to 0.06 % of the positions.
+The third constraint on each list is a 16 384-term order bridge (D-0270), at 0.04 % of the positions on both.
 
 **Why those rows.** Each x_i is an element result over a constant array (`[16384, 0]`, `[16384, 16384, 8192, 4096, 8192,
 16384, 16384, 8192, 8192, 0]`, ...): declared 0..16384, two to five values, held on the ORDER encoding by element
 (lib/flatzinc/compile.ml, `held_families`), so its ladder is 16 384 literals tied into two to five groups by the holes. The
 objective (0..1.1 M to 2.1 M) is on the bits encoding. The row is the objective's 20 or 21 bits against 27 to 70 such
 ladders: 0.44 M to 1.1 M unit terms beside coefficients up to 2^20. VeriPB's general PB watcher watches literals until their
-slack reaches the largest coefficient; this row's unit terms sum below 2^20, so it watches every literal and keeps every
-falsified one in `watched_but_not_contributing`, a vector. A check whose propagation decides an x_i flips its 16 384 ladder
+slack reaches the largest coefficient; this row's slack (its coefficients' sum less its degree) is about one largest
+coefficient, so the watcher watches nearly every literal, can replace almost none that falls, and keeps each one it cannot
+replace in `watched_but_not_contributing`, a vector. A check whose propagation decides an x_i flips its 16 384 ladder
 literals at once (the ladder and hole clauses run before the general PB rows: `propagate_with_precedence`), the watcher is
 called once per literal, and each literal already in the vector from an earlier check is found by a linear search through
 it: the cost is quadratic in the ladder literals one check flips. Nothing about the row's length alone would cost this: a
@@ -58956,6 +58965,10 @@ row of unit coefficients watches degree + 1 literals.
 | `soli` (7) | 120.3 | one at 34.6, one at 26.2: a full assignment flips every x_i |
 | unhinted `rup` (1 006) | 212.3 | 8 lines at 25.8 to 26.8 each, all the trace's line for a claim SETTLED past the holes, written as a `rup` after the bits arm's `ia` (lib/core/trace.ml, "else the ordinary `rup` follows it"); a root hole line at 3.2 |
 | `pol`, `ia`, `red`, `del` | 1.9 | |
+
+On BnMUR3YMRk (its first 10 797 lines, 1 702 s of rule time) the split is 0.65 other unhinted `rup` lines (2-literal trace
+lines among them at 8.8 s each), 0.32 settled follow-ups, 0.03 `soli` (10 lines): there the lines that flip the x_i are the
+trace's own, whichever propagator wrote them; 400 lines carry 0.987 of the time.
 
 The settled follow-up is `~x_ge_1 \/ R` after the `ia` stated `~x_ge_16384 \/ R`: the resolvent of that `ia` with the root
 gap line `~x_ge_1 \/ x_ge_16384` (D-0268), both on the page. Unhinted, the checker propagates its negation over the whole
@@ -59014,7 +59027,7 @@ The same bytes mean the same check: this side cannot verify an answer whose chec
   result (an element over a two-entry constant array is a linear function of its index, so its result could leave the order
   encoding; or a bits twin of each order term in a mixed row, D-0386 section 7 item 1). Both change the `.opb` and the
   search's propagators (lib/flatzinc/compile.ml, lib/proof/encoding.ml, outside this claim), so they are proposals.
-- **VeriPB's watcher** is the place where the cost is one line of code: section 7.
+- **VeriPB's watcher** is the place where the cost is one data structure: section 7.
 
 ### 5. The rule for making BAGUETTE_CITES=read the default (written before the decisive runs)
 
@@ -59141,3 +59154,126 @@ The default becomes `read` if and only if all of these hold:
 5. the median peak RSS ratio at most 1.00 on S and at most 1.05 on K5.
 
 The wall times are reported beside, as information. If any criterion fails, the switch stays off and no fourth round is run.
+
+### 6e. The third round, and its verdict: the default changes
+
+`isfam/dec3`, fataepyc-07, 16:56 to 18:01 UTC (load 11 to 40), main `f4fcfd84` against `c30f44b3` with BAGUETTE_CITES=read,
+each pair one solve after the other under `perf stat -e instructions:u`. All five criteria hold:
+
+1. identity: on all 14 S and 25 K5 instances, the same stdout, counters, `.opb` and `.pbp`;
+2. no refusal: the 25 K5 new-arm proofs and the four S ones are VERIFIED by the binary of record (S: 2025 is BnMUR3YMRk
+   1 340 s, 1vERFuvviS 187 s, 9aGFgDaHX7 179 s, avdoaYnfXq 122 s); the suites with the switch on pass (6c) and with it the
+   default (section 9);
+3. S: instructions new/old 0.3735 (wall 0.393, information);
+4. K5: instructions new/old 0.9365, the largest ratio at 5 s or more 1.0086 (2018_gfd-schedule_n90f5d40m30k6, under the 1.02
+   cap); 2012_fast-food_ff61 0.539, everything else 0.95 to 1.009 (wall 0.966, information);
+5. median peak RSS ratio 0.765 on S and 1.011 on K5.
+
+| S instance | instructions new/old | solve, main | solve, read | peak RSS, main | peak RSS, read |
+|---|---|---|---|---|---|
+| 2020_is_Ws5Q6fhGi5 | 0.310 | 2 962.8 s | 914.1 s | 1 757 MB | 1 373 MB |
+| 2020_is_YfFfEiuCQo | 0.365 | 2 334.6 s | 921.5 s | 1 867 MB | 1 567 MB |
+| 2015_is_HgSWGJHxY5 | 0.464 | 1 520.8 s | 733.6 s | 1 596 MB | 1 406 MB |
+| 2020_is_LeTaZW8Ij5 | 0.307 | 1 250.4 s | 415.3 s | 2 039 MB | 1 505 MB |
+| 2015_is_1YHXeG1xYs | 0.535 | 485.4 s | 302.2 s | 1 821 MB | 1 628 MB |
+| 2015_is_y21PnVA2Hj | 0.524 | 241.6 s | 134.5 s | 1 635 MB | 1 452 MB |
+| 2020_is_v1HjuSBQMb | 0.364 | 130.0 s | 48.7 s | 1 156 MB | 804 MB |
+| 2025_is_vWQp9idqMs | 0.542 | 125.5 s | 69.6 s | 1 044 MB | 741 MB |
+| 2015_is_A3PZaPjnUz | 0.513 | 82.5 s | 44.8 s | 871 MB | 732 MB |
+| 2015_is_jZ9pQqRxJ2 | 0.372 | 40.8 s | 16.4 s | 1 208 MB | 744 MB |
+| 2025_is_BnMUR3YMRk | 0.673 | 9.0 s | 6.4 s | 520 MB | 390 MB |
+| 2025_is_1vERFuvviS | 0.593 | 8.9 s | 5.5 s | 627 MB | 417 MB |
+| 2025_is_9aGFgDaHX7 | 0.599 | 3.8 s | 2.4 s | 480 MB | 243 MB |
+| 2025_is_avdoaYnfXq | 0.769 | 2.7 s | 2.1 s | 306 MB | 241 MB |
+
+So BAGUETTE_CITES=read becomes the default (`[AUTONOME]` commit 4103f91f; `all` builds every row's cited lists, as before). It
+writes the same bytes, so the differential lane needs no new reference: it was run with the switch set before the change
+(6c) and plain after it (section 9), equal to the reference both times. Its gain is the SOLVE: the four `is` answers series
+D-0389 lost at 1 200 s with the proof (2015 HgSWGJHxY5, 2020 LeTaZW8Ij5, Ws5Q6fhGi5, YfFfEiuCQo) solve here in 415 to 921 s
+at equal nodes (main: 1 250 to 2 963 s). Their checks are at the limit like the other `is` ones (section 7), so the
+verified count does not move from this side alone.
+
+What the three rounds teach about the rule: on a node that the same session loads with checks, side-by-side walls of two
+arms of one instance spread by up to 1.8 x (6c), so a per-instance wall cap of 10 % is not measurable there; for a change
+that claims the same bytes the instruction count is the measure, and the wall time information.
+
+### 7. The VeriPB change, a proposal for its authors
+
+**Where.** `veripb-propagator/src/general_pb_watcher.rs`, `GeneralPBWatcher::update_watch`: a falsified literal that is not
+among the contributing watches is looked up in `watched_but_not_contributing: Vec<(Lit, N)>` by `iter().position(..)` and
+removed by `swap_remove`. A constraint whose slack is about its largest coefficient watches nearly every literal and keeps
+each falsified one it cannot replace in that vector, and each later falsification of a literal still in it scans the
+vector. On the `is` proofs the vector of the objective's row holds 115 000 to 410 000 literals (section 2), and 99.3 to
+99.7 % of the positions scanned are in those two rows.
+
+**Two variants, measured** (fataepyc-07, the same proofs, both checkers at once):
+
+- (a) the vector as a `HashMap<Lit, N>`, the type `watches` already has (D-0386's `veripb-fixwatch.patch`; here
+  `veripb-proposal.patch` against pristine `d5644ca4`). It costs where the vector is short and busy: under `perf stat -e
+  instructions:u`, 2016_mrcpsp_j30_1_10 +9.0 % and 2021_opt-cryptoanalysis_r4 +19.4 % instructions against the binary of
+  record (cycles +7.7 % and +21 %).
+- (b) the HYBRID, the proposal (`bench/tuning/isfam/veripb-hybrid.patch`, made by `patch_hybrid.py`, 76 changed lines in one file):
+  the vector stays, and beside it, only while it holds 64 literals or more, a map from each literal to its position; removal
+  is O(1) on a long vector and the same linear search on a short one. Instructions against the binary of record: mrcpsp
+  -0.4 %, cryptoanalysis r4 +1.35 %; on the 28 K3 controls the sum is 0.982 and the largest ratio 1.0132 (r4), the same
+  verdict on all 28.
+
+| `is` proof (equal nodes) | size | record | (a) | (b) | record, hinted follow-ups |
+|---|---|---|---|---|---|
+| 2025_is_9aGFgDaHX7 | 0.14 GB | 184 s | 12 to 13 s | 15 s | 120 s |
+| 2025_is_avdoaYnfXq | 0.12 GB | 127 s | 27 to 29 s | 35 s | 99 s |
+| 2025_is_1vERFuvviS | 0.30 GB | 193 s | 41 to 47 s | 38 s | 89 s |
+| 2025_is_BnMUR3YMRk | 0.32 GB | 1 375 s | 96 to 103 s | 129 s | 1 033 s |
+| 2015_is_jZ9pQqRxJ2 | 0.96 GB | > 3 660 s | 286 to 357 s | 362 s | > 3 660 s |
+| 2020_is_v1HjuSBQMb | 1.1 GB | > 3 660 s | 1 936 to 2 184 s | 1 835 s | > 3 660 s |
+| 2015_is_A3PZaPjnUz | 3.2 GB | > 3 660 s | 2 136 to 2 516 s | 2 224 s | > 3 660 s |
+| 2025_is_vWQp9idqMs | 2.5 GB | > 3 660 s | > 3 660 s | > 3 660 s | > 3 660 s |
+| 2015 y21PnVA2Hj, 1YHXeG1xYs, HgSWGJHxY5; 2020 LeTaZW8Ij5, Ws5Q6fhGi5, YfFfEiuCQo | 7.4 to 15 GB | > 3 660 s | > 3 660 s | | > 3 660 s |
+
+Every check that ended says VERIFIED, with the same bounds in every arm. The checks of one row ran at once, at loads 20 to
+80, so the ratios carry the noise section 6c describes; the order of magnitude does not. With (b), at equal nodes, 2015
+jZ9pQqRxJ2, 2020 v1HjuSBQMb and A3PZaPjnUz (listed in 2015 and in 2020) verify within the hour: four more `is` answers
+than series D-0389's four, eight of the fifteen. The larger proofs stay at the limit: past the linear search, their
+unhinted `rup` lines still propagate the whole database.
+
+**Not done here.** Nobody was contacted. The record, the two patches and `isfam/count/` (the per-constraint counts) are the
+proposal; whether to send it is the user's decision.
+
+### 8. What else was learned, and what is left
+
+- The family's cost on both sides has one cause: element results declared 0..16 384 over two to five values, on the order
+  encoding because element holds them. The solve side built 16 383 removal derivations per settled term (section 3); the
+  check side watches 16 384-literal ladders in one row beside a coefficient of 2^20 (section 2). An encoding that gives such a
+  result no 16 384-wide ladder (an element over a constant array with two entries is linear in its index; a sparse ladder over
+  the values; a bits twin per order term of a mixed row) would remove both, and is a normative change of PROOF-FORMAT
+  section 3 (lib/flatzinc/compile.ml, lib/proof/encoding.ml): proposed, not built.
+- The settled follow-ups as hinted `rup` lines save 0.22 to 0.54 of the checks that end within the hour (section 7's last
+  column) and none of the ones at the limit; on 9a part of the saving moves to the `soli` lines, because the objective row's
+  vector is no longer emptied between two solutions. Requested of lib/core/trace.ml's holder (WORKLOG).
+- The `soli` lines cannot be made cheap from baguette's side: a solution assigns every literal in one check.
+- BAGUETTE_CITES's predicate is installed by [Justify.create], as [Reason.set_hole_citable] is: a global, tied to its model's
+  store so that a unit test's later model is not read through it (section 6, `db7ec0ed`). A [Justify.ctx] created before its store
+  installs a predicate that answers for no store, which is the old behaviour.
+
+**Context of these numbers**: the default search of main `05a44198` (D-0389's), with proof, the series' flags, NO time limit
+(equal nodes), flambda builds, fataepyc-07 under 10 to 92 runs of this session only; VeriPB 3.0.2 `d5644ca4` (record
+`f122e9ef`, measurement builds `veripb-count`, `veripb-fixwatch` `592137ba`, `veripb-proposal` `341425c6`, `veripb-hybrid`
+`2b30c136`). Results in `/cluster/arthur/baguette-results/isfam/` (`decide_round1.txt`, `decide_round2_{S,K4}.txt`,
+`decide_round3.txt`, `count/`, `propcrypto/`); the run directories were on fataepyc-07's `/scratch/arthur/isfam`, at most
+about 165 GB of proofs at once, deleted once judged.
+
+### 9. Checks of the branch
+
+At `635ff218` (the default changed and documented), in a clone on fataepyc-07, 18:01 to 18:16 UTC, dev build
+`fa3187a3`: `scripts/check_fmt.sh` clean (exit 0) and `check_test_widths.py` clean (exit 0); `dune runtest --root . --force
+-j 16` under `ulimit -v 4000000` exit 0, 7 590 `ok`, 0 FAIL, peak RSS 175 180 KB; the same with BAGUETTE_DEBUG=1 exit 0, 7 582
+`ok`, 0 FAIL, peak RSS 233 520 KB; `scripts/diff_lane.sh --tier all -j 16` 393 of 393 equal to the reference (exit 0) and
+`--debug` 377 of 377 (exit 0), so no reference is re-recorded (the same bytes); `scripts/scaling_lane.sh -j 16` ok, every line
+within its threshold (exit 0). Before the change, with BAGUETTE_CITES=read set at `db7ec0ed`: the suite exit 0, 7 590 ok, and
+the three lanes the same (6c). The VeriPB hybrid passes VeriPB's own tests (`cargo test --release --workspace`: 919 passed,
+0 failed, 21 ignored).
+
+### 10. Revert
+
+The default: `4103f91f` alone (BAGUETTE_CITES=all gives the old behaviour without a rebuild). The switch and its test:
+`9d8f2cc5`, `db7ec0ed`. The documentation: `635ff218`. Nothing else depends on them.

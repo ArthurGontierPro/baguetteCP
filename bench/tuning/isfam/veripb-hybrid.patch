@@ -1,0 +1,148 @@
+agent-isfam (D-0390): the VeriPB change PROPOSED to its authors (D-0390 section 7, variant b), against pristine 3.0.2 source d5644ca4, as made by patch_hybrid.py: watched_but_not_contributing stays a vector, and beside it, only while it holds 64 literals or more, a map from each literal to its position. Apply with git apply from the source root.
+diff --git a/veripb-propagator/src/general_pb_watcher.rs b/veripb-propagator/src/general_pb_watcher.rs
+index 03dc4af9..40252e5b 100644
+--- a/veripb-propagator/src/general_pb_watcher.rs
++++ b/veripb-propagator/src/general_pb_watcher.rs
+@@ -28,6 +28,9 @@ pub struct GeneralPBWatcher<N: Int> {
+     pub watches: HashMap<Lit, N>,
+     /// List of watched literals (paired with their coefficient) which are not contributing to the current slack.
+     pub watched_but_not_contributing: Vec<(Lit, N)>,
++    /// Position of each literal in `watched_but_not_contributing`, kept only while that vector holds at
++    /// least `NC_INDEX_MIN` literals: below that a linear search costs less than hashing.
++    nc_index: Option<HashMap<Lit, usize>>,
+     /// Upper bound on the current slack of the watched literals. This is only an upper bound since falsified literals might be watched and we have not updated the slack for them.
+     pub watches_slack: N,
+     /// Largest coefficient of the constraint.
+@@ -64,6 +67,7 @@ where
+             sorted_terms,
+             watches: HashMap::new(),
+             watched_but_not_contributing: Vec::new(),
++            nc_index: None,
+             watches_slack: slack_init.clone(),
+             max_coeff,
+             next_pos: 0,
+@@ -76,6 +80,52 @@ where
+ 
+ impl<N: Int> GeneralPBWatcher<N> {}
+ 
++/// Below this many literals in `watched_but_not_contributing` no position map is kept.
++const NC_INDEX_MIN: usize = 64;
++
++#[inline]
++fn nc_rebuild<N>(vec: &[(Lit, N)], index: &mut Option<HashMap<Lit, usize>>) {
++    if vec.len() >= NC_INDEX_MIN {
++        let mut map = HashMap::with_capacity(vec.len());
++        for (pos, (lit, _)) in vec.iter().enumerate() {
++            map.insert(*lit, pos);
++        }
++        *index = Some(map);
++    } else {
++        *index = None;
++    }
++}
++
++#[inline]
++fn nc_push<N>(vec: &mut Vec<(Lit, N)>, index: &mut Option<HashMap<Lit, usize>>, lit: Lit, coeff: N) {
++    vec.push((lit, coeff));
++    if index.is_some() {
++        index.as_mut().unwrap().insert(lit, vec.len() - 1);
++    } else if vec.len() >= NC_INDEX_MIN {
++        nc_rebuild(vec, index);
++    }
++}
++
++#[inline]
++fn nc_remove<N>(vec: &mut Vec<(Lit, N)>, index: &mut Option<HashMap<Lit, usize>>, lit: Lit) -> N {
++    let pos = if index.is_some() {
++        index.as_mut().unwrap().remove(&lit).expect("literal should be watched")
++    } else {
++        vec.iter().position(|&(l, _)| l == lit).expect("literal should be watched")
++    };
++    let (_, coeff) = vec.swap_remove(pos);
++    if index.is_some() {
++        if pos < vec.len() {
++            let moved = vec[pos].0;
++            index.as_mut().unwrap().insert(moved, pos);
++        }
++        if vec.len() < NC_INDEX_MIN / 2 {
++            *index = None;
++        }
++    }
++    coeff
++}
++
+ impl<N: Int> Watchable for GeneralPBWatcher<N>
+ where
+     PBConstraintEnum: From<GeneralPBConstraint<N>>,
+@@ -95,6 +145,7 @@ where
+                 sorted_terms,
+                 watches: HashMap::new(),
+                 watched_but_not_contributing: Vec::new(),
++                nc_index: None,
+                 watches_slack: -pb_constraint.get_degree().clone(),
+                 max_coeff: max_term.get_coeff().to_owned(),
+                 next_pos: 0,
+@@ -108,6 +159,7 @@ where
+                 sorted_terms,
+                 watches: HashMap::new(),
+                 watched_but_not_contributing: Vec::new(),
++                nc_index: None,
+                 watches_slack: -pb_constraint.get_degree().clone(),
+                 max_coeff: N::zero(),
+                 next_pos: 0,
+@@ -244,8 +296,12 @@ where
+             match value {
+                 BoolValue::Unassigned | BoolValue::Assigned(true) => {}
+                 BoolValue::Assigned(false) => {
+-                    self.watched_but_not_contributing
+-                        .push((term.get_lit(), term.get_coeff().clone()));
++                    nc_push(
++                        &mut self.watched_but_not_contributing,
++                        &mut self.nc_index,
++                        term.get_lit(),
++                        term.get_coeff().clone(),
++                    );
+                     watches.push(term.get_lit());
+                     temp_slack += term.get_coeff();
+                     if temp_slack >= self.max_coeff {
+@@ -277,12 +333,11 @@ where
+             coeff_old_watch = coeff;
+             self.watches_slack -= &coeff_old_watch;
+         } else {
+-            let index = self
+-                .watched_but_not_contributing
+-                .iter()
+-                .position(|&(lit, _)| lit == old_watch)
+-                .expect("literal should be watched");
+-            (_, coeff_old_watch) = self.watched_but_not_contributing.swap_remove(index);
++            coeff_old_watch = nc_remove(
++                &mut self.watched_but_not_contributing,
++                &mut self.nc_index,
++                old_watch,
++            );
+         }
+ 
+         // Maybe we still watch enough literals.
+@@ -344,8 +399,12 @@ where
+         // Could not find enough watches so that the watch slack is at least the largest coefficient. Keep old watch to watch enough after reset.
+         added_watches.push(old_watch);
+         // The old watch is no longer contributing to the slack of the watches and should be recovered later.
+-        self.watched_but_not_contributing
+-            .push((old_watch, coeff_old_watch));
++        nc_push(
++            &mut self.watched_but_not_contributing,
++            &mut self.nc_index,
++            old_watch,
++            coeff_old_watch,
++        );
+ 
+         WatchUpdate::Unknown {
+             propagated,
+@@ -390,6 +449,7 @@ where
+             }
+         }
+         self.watched_but_not_contributing = watched_but_not_contributing_new;
++        nc_rebuild(&self.watched_but_not_contributing, &mut self.nc_index);
+         self.is_reset_not_contributing = true;
+     }
+ 
