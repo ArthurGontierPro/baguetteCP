@@ -559,6 +559,7 @@ section 1. Shares are inclusive, of the whole run.
   both arms (connect_0041_02 off at 517 s). Reproducer: `BAGUETTE_NODE_LIMIT=6000 main.exe --no-proof --stats` on that
   file with and without BAGUETTE_PB_ANALYSIS=off; `bench/tuning/sparse/heapdiag.patch` (branch wave237-scale2) prints the
   measurements at exit.
+- 2026-12-14 23:20, agent-sparse: the request just above is RESOLVED by D-0394 itself (reopened claim): the holder was `Pb_analysis.Vread` (the mover cache), released after each analysis in `c26f966c` and `b07fce1d`, byte-identical; nothing is asked of anyone.
 
 ## Completed
 

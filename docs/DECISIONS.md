@@ -59852,13 +59852,15 @@ default does not change and the off path writes the same bytes).
 Nothing changes the default. The switch: `decd0572` (compile.ml, main.ml), `e873ad03` and `39007701` (tests, models,
 the `elscale` line), `e37a5888` (`--help`), `b2e272f4` (PROOF-FORMAT section 3's paragraph). Nothing else depends on them.
 
-## D-0394  M8-bits-encoding-T8 continued: why BAGUETTE_ELEMENT_SCALE stops at the 8 GiB heap budget on two MZNC connect instances. The rewrite's own structures are smaller; the heap that stops the runs is the memory of single-node propagation waves, which stays live while PB conflict analysis is on, in both arms, and the on arm's trajectory meets more of those waves early. Nothing to fix in the rewrite, so no fixed binary and the rule not run again; a request to the holder of the PB analysis
+## D-0394  M8-bits-encoding-T8 continued: why BAGUETTE_ELEMENT_SCALE stops at the 8 GiB heap budget on two MZNC connect instances. The rewrite's own structures are smaller; the heap is single-node propagation waves kept alive by the PB analysis's per-variable mover cache (`Vread`), in both arms; the cache released after each analysis (byte-identical), and D-0392 section 5's rule run again, unchanged, on the fixed binary
 
-**Status**: **DECIDED, nothing changes** (agent-sparse, branch `wave237-scale2` from main `64b3743e`, 2026-12-14). The
-default stays off as D-0392 decided. The memory is measured, its trigger isolated (the PB conflict analysis, the default
-since D-0367), and the object that keeps it alive not found (section 4). The coordinator's step 2 (fix it if the
-rewrite causes it) does not apply, and so neither does step 3: with no fix there is no fixed binary to draw on (section
-6).
+**Status**: sections 1 to 7 written before the decisive runs (agent-sparse, branch `wave237-scale2` from main
+`64b3743e`, 2026-12-14). The cause is found and fixed: `Pb_analysis.Vread` kept every analysed variable's conflict-level
+trail entries alive until that variable was read again, 2.2 of 2.5 GB live off and 4.7 of 5.0 GB on at 6 000 nodes on
+connect_0083_02; released after each analysis (`c26f966c`, `b07fce1d`), the same reads and the same bytes, 0.26 GB live
+in both arms. The rewrite is unchanged (all 101 instances still rewritten). A first version of this record (`05b26353`)
+concluded that the holder was not found; the census then reached the nested module `Vread`, which the first one had
+missed (section 4).
 
 ### 1. The question, and the context of every number below
 
@@ -59906,7 +59908,7 @@ much before the next node starts. Under the campaign flags:
 The waves are the instance's (each arm meets them, at different nodes because the trajectories differ) and are the same
 size in both arms.
 
-### 4. What keeps them: the PB conflict analysis being on
+### 4. What keeps them: the PB analysis's mover cache
 
 At 6 000 nodes, the live heap after a full major cycle (each pair the same trajectory: the same conflicts and depth):
 
@@ -59915,68 +59917,74 @@ At 6 000 nodes, the live heap after a full major cycle (each pair the same traje
 | off | 2 479 MB | 258 MB | | |
 | on | 4 972 MB | 256 MB | 320 MB | 1 164 MB |
 
-With the analysis off the waves' memory is garbage once the search moves on; with it on (the single analysis of every
-conflict, D-0367) it stays, in proportion to the analyses run. The analysis itself allocates nothing that survives
+With the analysis off the waves' memory is garbage once the search moves on; with it on (every conflict analysed,
+D-0367) it stays, in proportion to the analyses run. The analysis allocates nothing that survives it
 (BAGUETTE_HEAPDIAG=2: the live heap before and after each of the first 199 analyses moves by at most 3 MB); the jumps
-happen between analyses, at the waves (attempt 59 at 79 MB, attempt 60 at 1 682 MB, attempt 61 at 2 566 MB).
+come between analyses, at the waves (attempt 59 at 79 MB, attempt 60 at 1 682 MB, attempt 61 at 2 566 MB).
 
-What holds it is not found. At 6 000 nodes on the on arm, 4 972 MB is live, of which 246 MB is reachable from the store
-(trail, reasons, domains), the engine, the encoding, the justification context, the search statistics with the
-retention database, the search configuration, the trace, the signal handlers and every module-level table of lib/core
-and lib/proof (226 values, and the shared placeholders), counted by a closure-aware traversal and cross-checked with
-`Obj.reachable_words` (both tested on closures, lazies and mutually recursive closures). Backtracking the store to level
-0 frees 5 MB. Three full major cycles, a compaction and OCAMLRUNPARAM=o=40 leave 4 972 MB; allocating 0.54 GB more grows
-the heap by 0.53 GB, so the space is occupied, not free. The roots left are those a program cannot list (the stack at
-exit, the runtime's own tables, ephemeron data).
+The holder: `Pb_analysis.Vread.up` and `.dn`, module-level arrays of each variable's movers at the conflict level, as
+(trail position, trail entry) lists (D-0344's cache of the scan's reads). An analysis stamps the variables it reads; the
+next analysis refills a variable only when it reads it. So the lists of every variable read once stayed, holding trail
+entries, with their reasons, that the backjump had long popped, and a variable whose bound one wave moved thousands of
+times held thousands. Measured by a closure-aware traversal after the store, the engine, the justification context, the
+stats, the configuration and 226 module-level tables had been counted: `Vread.up` 2 218 MB and `dn` 3 MB of the off arm's
+2 479 MB, `up` 4 520 MB and `dn` 195 MB of the on arm's 4 972 MB. The first census missed them because it matched
+top-level definitions only, and `Vread` is a nested module.
 
-### 5. At the stop, and whether the off arm stops later
+### 5. At the stop, and whether the off arm stops later (binary `39007701`, before the fix)
 
 Under the campaign flags the on arm stops at 6 422 nodes and 103 s of CPU: the heap guard forces a cycle and still finds
 8 256 MB, live 7 785 MB (encoding.ml `poll_heap`). The off arm's heap tops at 8 627 MB by 182 s, but each forced cycle
 brings it back under the budget (live 4 941 MB at 300 s), so it is never refused. Run past 300 s with the series'
-flags and the release binary:
+flags:
 
 - connect_0083_02, off, without proof: no stop in 1 200 s (232 438 nodes, peak RSS 9.1 GB);
 - connect_0041_02, off, with proof: stopped at the heap budget at 517 s (53 375 nodes, peak RSS 9.7 GB).
 
-So on connect_0041_02 the off arm stops too, later; on connect_0083_02 it does not within 1 200 s. Both
-arms of both instances run within a few hundred MB of the 8 GiB budget, carried there by the same retained waves.
+So on connect_0041_02 the off arm stops too, later; on connect_0083_02 it does not within 1 200 s. Both arms of both
+instances ran within a few hundred MB of the 8 GiB budget, carried there by the same kept waves; the on arm met seven
+waves in its first 6 500 nodes, each kept.
 
-### 6. The verdict: the rewrite is not what adds the memory; no fix, no new draws
+### 6. The fix, and why it follows from the cause and not from D's verdict
 
-The on arm stops first because its trajectory meets seven waves in its first 6 500 nodes while the PB analysis keeps
-each, not because its representation costs more (section 2) or its waves are larger (section 3). Narrowing the rewrite's
-condition would not follow from this cause: the waves come in the off arm too, so they depend on nothing the rewrite
-does to those 286 results, and any condition that removed connect would be chosen from D's verdict, which is the
-selection the coordinator ruled out. A cheaper representation of the rewrite would not help either, since the rewrite's
-own memory is already the smaller.
+`Vread.release` empties the lists the analysis filled (one write per variable it read), called when an analysis returns,
+however it ends (`Fun.protect` in `analyse`), and by `start` before a new one. Nothing reads a list without `fill`, and
+`fill` refills any variable whose stamp is not the current one; what a step keeps for later holds the lists themselves,
+not the arrays. So every read, row, proof and search is the same (section 9's lanes: the same bytes on 393 and 377 runs),
+and between two analyses the cache holds no mover. lib/core/pb_analysis.ml's `Vread` header states the rule and the
+measurement.
 
-So there is no fixed binary, and D-0392 section 5's rule is not run again: on the same binary, fresh seeds draw the same
-trajectories on these two instances (D-0392's four on-side draws stopped at the same node, 6 422, on connect_0083_02,
-and reached the same 19 993 nodes on connect_0041_02), so the stops would recur and the verdict with them. D has been
-seen once; a second campaign is owed only on a binary changed for a reason found outside D's verdict, such as a fix of
-the retention below.
+| connect_0083_02 | live at 6 000 nodes, off / on | peak RSS at 6 000 nodes, off / on | 300 s, campaign flags, without proof |
+|---|---|---|---|
+| before (`39007701`) | 2 479 / 4 972 MB | 6.4 / 8.4 GB | off 118 219 nodes; on stopped at 6 422 nodes |
+| release at start only (`c26f966c`) | 258 / 1 222 MB | 4.9 / 6.0 GB | off 132 313 nodes, on 33 372, no stop, RSS 7.0 / 7.0 GB |
+| release at return too (`b07fce1d`) | 258 / 257 MB | 3.0 / 4.0 GB | |
 
-### 7. The request, and what is left
+connect_0041_02 with proof, 300 s, `c26f966c`: no stop on either side (51 940 and 21 445 nodes, RSS 9.3 and 9.5 GB, the
+proof's own). The fix is in the PB analysis, the default of every free search: it changes no rewrite and removes none
+of the 101 instances the rewrite touches. It follows from the holder found in section 4, which the off arm has too, and
+it would have been made had the rewrite not existed: it is not a condition chosen to make D pass.
 
-- **To the holder of lib/core/search.ml and pb_analysis.ml** (WORKLOG, Cross-session requests): under the default free
-  search (D-0367, every conflict through the PB analysis) the memory of a propagation wave stays live after the search
-  leaves it, about 1 GB a wave on connect, 2.5 GB at 6 000 nodes in the off arm, 0.26 GB with BAGUETTE_PB_ANALYSIS=off on
-  the same trajectory. Reproducer: `BAGUETTE_NODE_LIMIT=6000 main.exe --no-proof --stats
-  2021_MZNC_connect_connect__0083_02.baguette.fzn` with and without BAGUETTE_PB_ANALYSIS=off, and
-  `bench/tuning/sparse/heapdiag.patch` for the measurements. If it is a leak, its fix helps both arms, and then a fresh
-  campaign under D-0392 section 5's rule unchanged is the way to ask the default question again.
-- For the user, the options D-0392 section 8 gave stand: keep it off; make it the default with two connect instances
-  stopping at the heap budget where no arm answers, against ten `is` answers verified; or wait for the retention's fix
-  and a new campaign.
-- Not measured: whether the waves themselves (1 GB in a node) are a propagation fixpoint walking wide bounds in small
-  steps; the CPU profile says Linear, not which rows.
+### 7. The rule for the second campaign (written before its runs)
 
-### 8. Checks of the branch
+**The rule is D-0392 section 5's, unchanged, word for word**: the sets T (the 14 `is` answers) and D (the 86 other
+instances the rewrite fires on), eight arms (L, S1, S2, S3 off; E, ES1, ES2, ES3 with BAGUETTE_ELEMENT_SCALE=on), both
+modes, 300 s, `--stats --max-heap-mb 8192`, the checks by VeriPB 3.0.2 within 3 600 s, the statistics of pbcost4_rule.py,
+D's floor from this campaign's off-side splits with a minimum of one answer, the criteria (D) parity in each mode by
+(p1) to (p4) or beating, (T) with proof net_bar >= +3 and none lost and without proof (p1), (p3), (p4), (U) the
+untouched instances byte-identical, (R) no proof refused; bench/tuning/sparse/sparse_rule.py unchanged. The draws are
+fresh: the binary is `b07fce1d` (md5 `9e49520a`), both sides on it. (U) is carried by D-0392's measurement, since the
+rewrite is the same code, and by this binary's lanes (section 9).
 
-CHECKS_PLACEHOLDER
+**D has been seen once.** D-0392's campaign was run on it, and its verdict (stops on two connect instances) is what this
+record investigated. A change chosen to make D pass would be selection. The change made here is not a condition on the
+rewrite: it is the release of a cache found by measuring where the memory was held (section 4), it is byte-identical,
+and it applies to both sides and to every free search. That is the justification for reading D again; the reader
+should weigh it.
 
-### 9. Revert
-
-Nothing to revert: no line of lib/ or bin/ changed. The record, the request, the ROADMAP sentence and the scripts
-(`heapdiag.patch`, `hd_run.sh`, `long_run.sh`, `checks.sh`) are the branch's only changes.
+**Campaign `sparse2`**: mkjobs.py's 1 600 runs on fataepyc-07, `/scratch/arthur/sparse/camp2`, at most 72 runs of the
+campaign at once (the lanes of section 9 may run beside it, 16 more), the scheduler's node cap 88, and a new cap on the
+proofs held: no run starts while the campaign's proofs total 300 GB or more (sched.sh's CAPGB), so that the proofs held
+at once stay well under a terabyte. If the rule holds: the default in its own `[AUTONOME]` commit with the PROOF-FORMAT
+section 3 sentence, the differential lane re-recorded in a second, the module maps and `--help` in a third. If it fails,
+nothing changes but the cache's release, which stands on its own (byte-identical).

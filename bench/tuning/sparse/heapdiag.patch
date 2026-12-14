@@ -9,7 +9,7 @@
  let solve opts (m : Model.t) =
    (* The .opb's rows go to disk as they are minted, never to the heap: the heap was one
       of the three places M7-T27 found the memory wall (D-0123, family C). With a proof
-@@ -2542,6 +2544,378 @@
+@@ -2542,6 +2544,380 @@
       only wired up under a flag is a counter no test exercises. --stats decides whether it
       is PRINTED, not whether it is kept. *)
    let stats = Search.stats_create () in
@@ -349,6 +349,8 @@
 +         List.iter (fun (n, sg) -> match Sys.signal sg Sys.Signal_default with
 +           | Sys.Signal_handle f -> gd ("signal " ^ n) (Obj.repr f) | _ -> ())
 +           [ ("term", Sys.sigterm); ("int", Sys.sigint); ("xcpu", Sys.sigxcpu); ("alrm", Sys.sigalrm); ("vtalrm", Sys.sigvtalrm) ];
++         gd "Pb_analysis.Vread.up" (Obj.repr !Baguette_core.Pb_analysis.Vread.up);
++         gd "Pb_analysis.Vread.dn" (Obj.repr !Baguette_core.Pb_analysis.Vread.dn);
 +         gd "Explanation.roots" (Obj.repr (Baguette_core.Explanation.heapdiag_roots ()));
 +            d "Search.staged_cache" !Baguette_core.Search.staged_cache
 +          with e -> Printf.eprintf "heapdiag: deep failed %s\n%!" (Printexc.to_string e));
@@ -388,7 +390,7 @@
    let writer = ctx.Justify.writer in
    (* An incumbent the proof records, which is one a stopped run can return (D-0225). *)
    let have_incumbent () = Writer.has_incumbent writer in
-@@ -2668,9 +3042,30 @@
+@@ -2668,9 +3044,30 @@
                  chrono = opts.chrono;
                  stop =
                    (match node_limit () with
@@ -421,7 +423,7 @@
                }
              in
              (* D-0367: the free search with the CDCL loop takes `C'` (the single PB analysis,
-@@ -2678,6 +3073,7 @@
+@@ -2678,6 +3075,7 @@
              let config =
                if opts.free_pb then Search.free_search_pb_defaults config else config
              in
