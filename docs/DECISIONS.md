@@ -57861,6 +57861,15 @@ ids a bitmap and the dormant ones a tag of -1: 2.39 GB at N = 1 000 000. `on` is
 to 146 s off). A counter bug the cap of 100 000 exposed (a deleted dormant id left the dormant count high, so an
 eviction emptied the pool) was fixed before these numbers. The binary of the decisive runs is release `b6c87a3e`.
 
+Found DURING the decisive runs, and fixed (`3135fea9`, release `1da69bc6`): bin/main.ml turns the writer's I-X2 audit on
+by default, and the audit keeps every live id's origin thunk, which closes over the line's literals; a dormant line is
+live, so the pool kept the literal lists of up to 300 000 lines. On the `is` family that was most of the solver's memory
+(2015_is_1YHXeG1xYs 1.77 GB off, 8.46 GB on; 2015_is_A3PZaPjnUz 0.90 GB off, 2.14 GB on). A dormant line now keeps a
+constant origin: is_A3PZaPjnUz 0.92 GB, sdn-chain d30n600-7 1.93 GB (off 1.71). The fix writes byte-identical proofs
+(`cmp` of `.pbp` and `.opb` against the decisive runs' on both), so criteria 1 to 4 of section 5, which read only the
+proofs and their checks, are measured on `b6c87a3e`'s proofs, and criterion 5, the solver's cost, on `1da69bc6` (both
+measurements are given in section 6).
+
 The pilot, the first version at N = 1 000 000 (release `9923a77e`), not part of the decision: three instances of S at
 equal nodes, the stdout identical, the proof checked by VeriPB 3.0.2 at load 40 to 60: 2017_ma-path-finding_ins_g16_p10_a10
 VERIFIED in 195 s (proof 1.92 GB against 3.71), 2016_carpet-cutting_mzn_rnd_test.02 in 393 s, 2026_sdn-chain_d30n600-7
@@ -57888,3 +57897,26 @@ The default becomes `on` if and only if all of these hold:
 5. the solver: the sum of the solve times new/old at most 1.05 on S and on K, and the median peak RSS ratio at most 1.10.
 
 If 3 fails and 4 holds, the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off.
+
+### 7. What else would cut the check time, by what was measured here
+
+1. **VeriPB's general PB watcher** (section 2): on the `is` family 94 % of the checker's cycles are a linear search, and a
+   hash map in its place checks the same lines 17 to 25 times faster. It is the checker's, so the levers are a report to
+   the VeriPB authors (the `perf` line of section 2 and `bench/tuning/checkcost/veripb-fixwatch.patch`) or, on
+   baguette's side, an objective row with no largest coefficient of 2^19 over 1.1 M unit terms (`is`'s objective is a
+   sum of order-encoded variables of width ~30 000 written against the objective's bits: partial sums with their own
+   bits would bound every row's largest coefficient). That is `lib/flatzinc/compile.ml` and `lib/proof/encoding.ml`
+   (held by agent-amorows) and a normative encoding change; not built.
+2. **Hints where the pool cannot reach**: groupsplitter's cost is the FIRST writing of its root lines (dead table
+   selectors, unit lines of no fact, 80 to 190 ms each, 0 repeats in the part checked) and only hints help there: the
+   selector's DEF row and the hole clause of the value it names, which table.ml knows and does not hand to the trace.
+   The learned clauses' `rup` (mapping 29 %, team-assignment 18 % of the check) would take the 1UIP walk's reason lines as
+   hints (`lib/core/learn.ml`). D-0311 section 5.3 measured hints at 2 to 36 times on prefixes.
+3. **The pool's own cost** (section 6): its live data is about 18 words a pooled line (the fingerprint table, the tag
+   of a dormant id, the queue), which OCaml's default GC pacing turns into 2 to 3 times that much RSS (sdn-chain with
+   `OCAMLRUNPARAM=o=20`: +170 MB of 638 MB; by default +470 MB of 1.71 GB), and the solver's CPU grows 9 to 13 % where
+   revivals number 9 to 25 M (no function of the pool in a `perf` profile's top 30: the cost is the collector's).
+   Compact tables (an open-addressing table of fingerprints, a ring buffer for the dormant queue, the dormant marker in
+   a bitmap rather than in the tag table) and a policy that keeps dormant only lines that came back once would cut both.
+4. **`pol` lines** are a fifth of the check on prize-collecting (22 % `pol`, 9 % `ia`, the bits arm's derivations) and 8 %
+   on sudoku_p90; nowhere else above 6 %.
