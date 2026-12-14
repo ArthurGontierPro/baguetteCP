@@ -78,8 +78,9 @@ module Itbl = Hashtbl.Make (struct
   let hash x = x land max_int
 end)
 
-(* The keys of the trace-line pool (BAGUETTE_TRACE_REUSE, D-0386): a clause as its packed
-   literals, sorted ([Justify]'s words, two ints a literal), compared and hashed by value. *)
+(* The keys of the trace-line pool (BAGUETTE_TRACE_REUSE, D-0386): a clause's fingerprint
+   ([Justify.reuse_key]: its literal count and two 63-bit hashes of its packed literals,
+   sorted), compared and hashed by value. *)
 module Ktbl = Hashtbl.Make (struct
   type t = int array
 
@@ -366,32 +367,46 @@ type stop_verdict =
    carpet-cutting 96 %).
 
    Under the switch, [wipe_level] does not delete a pooled line: it makes it DORMANT (its
-   tag becomes 0, so no later wipe reaches it, and it stays in the checker's database), and
+   tag becomes [dormant_tag], -1, so no later wipe reaches it, and it stays in the
+   checker's database; a bit per id says which ids are pooled), and
    a later request for the same clause REVIVES it: the id comes back, retagged to the
    current level, with no line written and so nothing for the checker to check. A revived
    line is deleted or made dormant again with that level, exactly as a fresh one would be,
    so a caller sees the lifetime it always had. At most N lines are dormant; past N the
-   oldest eighth is deleted in one `del id` line. The dormant lines left at [conclusion]
+   oldest eighth is deleted, 4 096 ids a `del id` line. `on` is N = 300 000, chosen on ONE
+   instance before the decisive runs (2026_sdn-chain_d30n600-7, release build, fataepyc-04):
+   762 294 lines pooled and 9.6 M revivals; the solver's peak RSS 1.71 GB off, 2.39 GB at
+   N = 1 000 000 (proof 0.21 GB), 2.18 GB at 300 000 (0.25 GB), 1.99 GB at 100 000
+   (0.33 GB), against a proof of 1.08 GB off; the solve time unchanged (113 to 128 s
+   against 121 to 146 s). The dormant lines left at [conclusion]
    are deleted before it. Sound because a dormant line is a constraint the checker already
    accepted and has not deleted: citing it, or letting unit propagation use it, needs no
-   new check. Only a clause [Justify] keys exactly (its packed literals, sorted) is pooled,
-   and only a line written with no mutation hook, by a writer that is not null. *)
+   new check. A clause is pooled under [Justify.reuse_key]'s fingerprint (its length and
+   126 bits of hash of its literals as a set: a collision would revive a line stating
+   another clause, which the checker refuses at the first line that needs this one), and
+   only a line written with
+   no mutation hook, by a writer that is not null. *)
 type pool = {
-  rkey : cid Ktbl.t; (* key -> the pooled id that states it, live or dormant *)
-  rid : int array Itbl.t; (* pooled id -> its key *)
+  rkey : cid Ktbl.t;
+      (* key -> the last id pooled under it; STALE once that id is deleted or live again
+         (a lookup checks that the id is dormant), cleaned when stale entries dominate *)
+  mutable bits : Bytes.t; (* bit [id]: [id] is pooled (live or dormant) *)
+  mutable n_alive : int; (* ids whose bit is set *)
   dormant : cid Queue.t;
       (* dormant ids, oldest first; revived or deleted ones are stale *)
-  dset : unit Itbl.t; (* the ids dormant now *)
   mutable n_dormant : int;
   mutable n_pooled : int;
   mutable n_revived : int;
   mutable n_evicted : int;
 }
 
+(* A dormant id's tag. Levels are >= 0, so no wipe and no level test ever matches it. *)
+let dormant_tag = -1
+
 let reuse_cap =
   match Sys.getenv_opt "BAGUETTE_TRACE_REUSE" with
   | None | Some ("" | "0" | "off") -> 0
-  | Some ("1" | "on") -> 1_000_000
+  | Some ("1" | "on") -> 300_000
   | Some v -> (
       match int_of_string_opt v with
       | Some n when n >= 0 -> n
@@ -399,7 +414,7 @@ let reuse_cap =
           invalid_arg
             (Printf.sprintf
                "BAGUETTE_TRACE_REUSE=%S: expected a number of dormant lines, 0 or off, 1 \
-                or on (1 000 000)"
+                or on (300 000)"
                v))
 
 let reuse_on = reuse_cap > 0
@@ -407,9 +422,9 @@ let reuse_on = reuse_cap > 0
 let new_pool () =
   {
     rkey = Ktbl.create (if reuse_on then 4096 else 1);
-    rid = Itbl.create (if reuse_on then 4096 else 1);
+    bits = Bytes.make (if reuse_on then 1 lsl 16 else 1) '\000';
+    n_alive = 0;
     dormant = Queue.create ();
-    dset = Itbl.create (if reuse_on then 4096 else 1);
     n_dormant = 0;
     n_pooled = 0;
     n_revived = 0;
@@ -1255,34 +1270,50 @@ let del_run t (lo, hi) =
     del_range t lo hi;
     del_id t hi)
 
-(* The pool's side of a deletion: the id is no longer pooled, nor dormant. *)
+let pooled p id =
+  let i = id lsr 3 in
+  i < Bytes.length p.bits
+  && Char.code (Bytes.unsafe_get p.bits i) land (1 lsl (id land 7)) <> 0
+
+let set_pooled p id on =
+  let i = id lsr 3 in
+  if i >= Bytes.length p.bits then (
+    let b = Bytes.make (Stdlib.max (i + 1) (2 * Bytes.length p.bits)) '\000' in
+    Bytes.blit p.bits 0 b 0 (Bytes.length p.bits);
+    p.bits <- b);
+  let c = Char.code (Bytes.unsafe_get p.bits i) and m = 1 lsl (id land 7) in
+  let was = c land m <> 0 in
+  if on && not was then (
+    Bytes.unsafe_set p.bits i (Char.unsafe_chr (c lor m));
+    p.n_alive <- p.n_alive + 1)
+  else if (not on) && was then (
+    Bytes.unsafe_set p.bits i (Char.unsafe_chr (c land lnot m));
+    p.n_alive <- p.n_alive - 1)
+
+let is_dormant t id = Itbl.find_opt t.tags id = Some dormant_tag
+
+(* The pool's side of a deletion (called before the tag goes): the id is no longer pooled,
+   nor dormant. Its [rkey] entry goes stale. *)
 let pool_forget t id =
   let p = t.pool in
-  match Itbl.find_opt p.rid id with
-  | None -> ()
-  | Some key ->
-      Itbl.remove p.rid id;
-      (match Ktbl.find_opt p.rkey key with
-      | Some id' when id' = id -> Ktbl.remove p.rkey key
-      | _ -> ());
-      if Itbl.mem p.dset id then (
-        Itbl.remove p.dset id;
-        p.n_dormant <- p.n_dormant - 1)
+  if pooled p id then (
+    if is_dormant t id then p.n_dormant <- p.n_dormant - 1;
+    set_pooled p id false)
 
-(* A pooled id at its wipe: tag 0 (no wipe reaches it), in the checker's database still. *)
+(* A pooled id at its wipe: tagged dormant (no wipe reaches it), in the checker's database
+   still. *)
 let fall_asleep t id =
   let p = t.pool in
-  Itbl.replace t.tags id 0;
-  Itbl.replace p.dset id ();
+  Itbl.replace t.tags id dormant_tag;
   Queue.push id p.dormant;
   p.n_dormant <- p.n_dormant + 1;
-  (* the queue keeps stale entries (revived or deleted ids); rebuild it when they dominate *)
-  if Queue.length p.dormant > (4 * p.n_dormant) + 65536 then (
+  (* the queue keeps stale entries (revived or deleted ids); rebuilt when they dominate *)
+  if Queue.length p.dormant > (2 * p.n_dormant) + 65536 then (
     let q = Queue.create () in
     let seen = Itbl.create p.n_dormant in
     Queue.iter
       (fun i ->
-        if Itbl.mem p.dset i && not (Itbl.mem seen i) then (
+        if is_dormant t i && not (Itbl.mem seen i) then (
           Itbl.add seen i ();
           Queue.push i q))
       p.dormant;
@@ -1390,9 +1421,7 @@ let wipe_level t l =
   let doomed =
     if not reuse_on then doomed
     else
-      let doomed, sleepers =
-        List.partition (fun id -> not (Itbl.mem t.pool.rid id)) doomed
-      in
+      let doomed, sleepers = List.partition (fun id -> not (pooled t.pool id)) doomed in
       List.iter (fall_asleep t) sleepers;
       doomed
   in
@@ -1630,18 +1659,21 @@ let rup_clause_reusable t ~origin ~key lits =
                evicted=%d\n"
               reuse_cap p.n_pooled p.n_revived p.n_dormant p.n_evicted));
     match Ktbl.find_opt p.rkey key with
-    | Some id when Itbl.mem p.dset id ->
-        Itbl.remove p.dset id;
+    | Some id when is_dormant t id ->
         p.n_dormant <- p.n_dormant - 1;
         p.n_revived <- p.n_revived + 1;
-        (* tag 0 while dormant; now the current level's, as a fresh line would be *)
-        if t.level > 0 then retag t id t.level;
+        (* dormant until now; the current level's from now on, as a fresh line would be *)
+        retag t id t.level;
         id
     | prev ->
         let id = rup_clause_lazy t ~origin lits in
-        (match prev with Some old -> Itbl.remove p.rid old | None -> ());
+        (* a live pooled copy is not shared: it is deleted at its own wipe *)
+        (match prev with Some old -> set_pooled p old false | None -> ());
         Ktbl.replace p.rkey key id;
-        Itbl.replace p.rid id key;
+        set_pooled p id true;
+        (* the stale entries out, when they are most of the table *)
+        if Ktbl.length p.rkey > (2 * p.n_alive) + 65536 then
+          Ktbl.filter_map_inplace (fun _ i -> if pooled p i then Some i else None) p.rkey;
         p.n_pooled <- p.n_pooled + 1;
         id
 
@@ -1774,30 +1806,33 @@ let delete_many t ids =
         ids;
       Text.string b " ;";
       put_line t;
-      List.iter (Itbl.remove t.tags) ids;
+      (* the pool reads the tag (dormant or not) before it goes *)
       if reuse_on then List.iter (pool_forget t) ids;
+      List.iter (Itbl.remove t.tags) ids;
       List.iter (forget t) ids
 
 let delete t id = delete_many t [ id ]
 
-(* The oldest dormant lines deleted, down to seven eighths of the cap, 4 096 ids a line. *)
+(* The oldest dormant lines deleted, down to seven eighths of the cap, 4 096 ids a line. A
+   dormant id can sit in the queue twice (dormant, revived, dormant again); [taken] keeps a
+   line from naming it twice, and once deleted it is not dormant any more. *)
 let () =
   evict_ref :=
     fun t ->
       let p = t.pool in
       let target = reuse_cap - (reuse_cap / 8) in
-      let out = ref [] and n = ref 0 in
+      let out = ref [] and n = ref 0 and taken = Itbl.create 4096 in
       let flush () =
         if !out <> [] then (
           delete_many t (List.rev !out);
           out := [];
-          n := 0)
+          n := 0;
+          Itbl.reset taken)
       in
-      while p.n_dormant > target && not (Queue.is_empty p.dormant) do
+      while p.n_dormant - !n > target && not (Queue.is_empty p.dormant) do
         let id = Queue.pop p.dormant in
-        if Itbl.mem p.dset id then (
-          Itbl.remove p.dset id;
-          p.n_dormant <- p.n_dormant - 1;
+        if is_dormant t id && not (Itbl.mem taken id) then (
+          Itbl.add taken id ();
           p.n_evicted <- p.n_evicted + 1;
           out := id :: !out;
           incr n;
@@ -1809,7 +1844,10 @@ let () =
 let flush_pool t =
   if reuse_on && t.pool.n_dormant > 0 then (
     let ids =
-      Itbl.fold (fun id () acc -> id :: acc) t.pool.dset [] |> List.sort Int.compare
+      Queue.fold
+        (fun acc id -> if is_dormant t id then id :: acc else acc)
+        [] t.pool.dormant
+      |> List.sort_uniq Int.compare
     in
     let rec chunks = function
       | [] -> ()

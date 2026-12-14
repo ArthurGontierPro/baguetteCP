@@ -57798,10 +57798,25 @@ the same clause and the checker checks it again over its whole database. The pre
 delete a pooled line: it makes it dormant (tag 0, so no later wipe reaches it; it stays in the checker's database), and
 a later request for the same clause revives it (the old id, retagged to the current level, nothing written). A revived
 line is deleted or made dormant with that level as a fresh one would be, so every caller keeps the lifetime it had. At
-most N dormant lines (`on` or `1` = 1 000 000); past N the oldest eighth is deleted. The dormant lines left are deleted
-before the conclusion. No search decision reads it. With it on, the 318 test models pass `run_model_tests.sh` (every
-proof verified), at N = 1 000 000 and at N = 3 with BAGUETTE_PROOF_AUDIT=1 (evictions on 30 models, the audit's I-X2
-check clean).
+most N dormant lines; past N the oldest eighth is deleted. The dormant lines left are deleted before the conclusion. No
+search decision reads it. With it on, the 318 test models pass `run_model_tests.sh` (every proof verified), at
+N = 1 000 000 and at N = 3 with BAGUETTE_PROOF_AUDIT=1 (evictions on 30 models, the audit's I-X2 check clean).
+
+Changed after the rule of section 5 was written and before its runs, for the solver's memory, on one pilot instance
+(2026_sdn-chain_d30n600-7, release builds, fataepyc-04 at load 40 to 60): the first version kept each pooled clause's
+literals as its key, and the solver's peak RSS went from 1.71 GB to 2.56 GB (762 294 lines pooled, 9.6 M revivals). The
+key is now a fingerprint (the clause's length and two 63-bit sums of a strong mix of each literal, so its literals as a
+set; a collision would revive a line stating another clause, which the checker would refuse, never accept), the pooled
+ids a bitmap and the dormant ones a tag of -1: 2.39 GB at N = 1 000 000. `on` is N = 300 000 (2.18 GB, proof 0.25 GB;
+1 000 000: 0.21 GB; 100 000: 1.99 GB and 0.33 GB; off: 1.08 GB). The solve time is unchanged (113 to 128 s against 121
+to 146 s off). A counter bug the cap of 100 000 exposed (a deleted dormant id left the dormant count high, so an
+eviction emptied the pool) was fixed before these numbers. The binary of the decisive runs is release `b6c87a3e`.
+
+The pilot, the first version at N = 1 000 000 (release `9923a77e`), not part of the decision: three instances of S at
+equal nodes, the stdout identical, the proof checked by VeriPB 3.0.2 at load 40 to 60: 2017_ma-path-finding_ins_g16_p10_a10
+VERIFIED in 195 s (proof 1.92 GB against 3.71), 2016_carpet-cutting_mzn_rnd_test.02 in 393 s, 2026_sdn-chain_d30n600-7
+in 764 s (0.21 GB against 1.08). Main's proofs of the three were then at 32, 28 and 16 % of their checks after about
+1 900 s (D-0311 measured 14 318 s and 13 409 s for the first two).
 
 ### 5. The rule for making it the default (written before the decisive runs)
 

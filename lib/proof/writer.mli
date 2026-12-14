@@ -124,7 +124,7 @@ val reuse_on : bool
 val rup_clause_reusable :
   t -> origin:(unit -> string) -> key:int array -> Lit.t list -> cid
 (** [rup_clause_lazy] through the trace-line pool (D-0386, writer.ml's [pool]): [key] is
-    the clause as [Justify] packs it, sorted, and must determine it exactly. A line of the
+    the clause's fingerprint ([Justify.reuse_key]). A line of the
     same clause that a backjump made dormant comes back retagged to the current level and
     nothing is written. The array is kept: the caller must not mutate it afterwards. *)
 
