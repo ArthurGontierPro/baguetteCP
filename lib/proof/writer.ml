@@ -355,7 +355,7 @@ type stop_verdict =
   | Nothing_known
   | Floor_and_incumbent of { floor : int; incumbent : int option }
 
-(* THE TRACE-LINE POOL (BAGUETTE_TRACE_REUSE=N, D-0386; unset or 0 is off).
+(* THE TRACE-LINE POOL (BAGUETTE_TRACE_REUSE, D-0386, D-0387; on by default since D-0387, 0 is off).
 
    A trace line ([Trace], through [Justify.emit_rup_clause_lazy ~reuse:true] and
    [rup_clause_reusable]) is a clause "the facts imply the claim" with no decision in it,
@@ -378,8 +378,16 @@ type stop_verdict =
    762 294 lines pooled and 9.6 M revivals; the solver's peak RSS 1.71 GB off, 2.39 GB at
    N = 1 000 000 (proof 0.21 GB), 2.18 GB at 300 000 (0.25 GB), 1.99 GB at 100 000
    (0.33 GB), against a proof of 1.08 GB off; the solve time unchanged (113 to 128 s
-   against 121 to 146 s). The dormant lines left at [conclusion]
-   are deleted before it. Sound because a dormant line is a constraint the checker already
+   against 121 to 146 s). SINCE D-0387 the cap is also relative to the model: at most
+   min(N, max(1 000, R x the .opb's rows / 1 000)) dormant lines, R = 500
+   (BAGUETTE_TRACE_REUSE_REL). A dormant line costs the checker a share of every later
+   `rup`, in proportion to what it adds to a database whose bulk is the model's rows: with
+   N alone, 300 000 dormant lines made peacable_queens pq_n7's check (a few thousand rows)
+   six to seven times slower and lost kidney-exchange 3_20_0.40_3 at the hour (D-0386
+   section 6), where the relative cap gives such models a few thousand and keeps the large
+   models' revivals (D-0387: 11 of 25 answers at the hour verified within it against 1, the
+   40 controls' checks 0.57 and 0.65 of main's, none lost). The dormant lines left at
+   [conclusion] are deleted before it. Sound because a dormant line is a constraint the checker already
    accepted and has not deleted: citing it, or letting unit propagation use it, needs no
    new check. A clause is pooled under [Justify.reuse_key]'s fingerprint (its length and
    126 bits of hash of its literals as a set: a collision would revive a line stating
@@ -409,10 +417,13 @@ type pool = {
 (* A dormant id's tag. Levels are >= 0, so no wipe and no level test ever matches it. *)
 let dormant_tag = -1
 
+(* ON BY DEFAULT since D-0387 ([AUTONOME], its section 4's rule): unset is `on`, N = 300 000
+   and the cap relative to the model (BAGUETTE_TRACE_REUSE_REL, 500 per mille);
+   BAGUETTE_TRACE_REUSE=0 is the proof without the pool, D-0386's. *)
 let reuse_cap =
   match Sys.getenv_opt "BAGUETTE_TRACE_REUSE" with
-  | None | Some ("" | "0" | "off") -> 0
-  | Some ("1" | "on") -> 300_000
+  | Some ("0" | "off") -> 0
+  | None | Some ("" | "1" | "on") -> 300_000
   | Some v -> (
       match int_of_string_opt v with
       | Some n when n >= 0 -> n
@@ -425,7 +436,8 @@ let reuse_cap =
 
 let reuse_on = reuse_cap > 0
 
-(* D-0387 measurement knobs, unset by default. BAGUETTE_TRACE_REUSE_HOT=1: a clause is
+(* D-0387's knobs. BAGUETTE_TRACE_REUSE_REL=R is part of the default (R = 500, `0` drops the
+   relative cap); the other two are measurement knobs, unset by default. BAGUETTE_TRACE_REUSE_HOT=1: a clause is
    pooled only when it is written for the second time (the first writing records its
    fingerprint in a direct-mapped table of 2^20 slots, 8 MB, and goes as before), so the
    dormant set holds only lines that have already come back once. BAGUETTE_TRACE_REUSE_REL=R:
@@ -435,14 +447,15 @@ let reuse_hot = Sys.getenv_opt "BAGUETTE_TRACE_REUSE_HOT" = Some "1"
 
 let reuse_rel =
   match Sys.getenv_opt "BAGUETTE_TRACE_REUSE_REL" with
-  | None | Some "" -> None
+  | None | Some "" -> Some 500
+  | Some "0" -> None
   | Some v -> (
       match int_of_string_opt v with
       | Some r when r > 0 -> Some r
       | _ ->
           invalid_arg
-            (Printf.sprintf "BAGUETTE_TRACE_REUSE_REL=%S: expected a positive per mille" v)
-      )
+            (Printf.sprintf
+               "BAGUETTE_TRACE_REUSE_REL=%S: expected a per mille, 0 for none" v))
 
 let reuse_min =
   match Sys.getenv_opt "BAGUETTE_TRACE_REUSE_MIN" with
