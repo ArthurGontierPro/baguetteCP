@@ -603,6 +603,18 @@ let usage () =
     "                    is a rup (D-0311): the checker does not search for it. Same";
   prerr_endline "                    search, larger proof. Default off.";
   prerr_endline
+    "  BAGUETTE_TRACE_REUSE=on|0|N  a trace line a backjump would delete stays in the";
+  prerr_endline
+    "                    checker's database, dormant, and is cited again when its clause";
+  prerr_endline
+    "                    comes back (D-0386, D-0387). Default on: at most min(N, max(1 \
+     000,";
+  prerr_endline
+    "                    R x the model's rows / 1 000)) dormant, N = 300 000, R =";
+  prerr_endline
+    "                    BAGUETTE_TRACE_REUSE_REL (500; 0 for no relative cap). 0 writes";
+  prerr_endline "                    the proof without the pool. Same search.";
+  prerr_endline
     "  BAGUETTE_SAT_PROOF=solution|full  the proof of a SATISFIABLE answer (D-0313).";
   prerr_endline
     "                    solution (default): the header, the solution and the conclusion,";

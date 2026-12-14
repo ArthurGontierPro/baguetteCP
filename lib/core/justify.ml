@@ -1130,7 +1130,7 @@ let emit_rup_clause_lazy ?(reuse = false) ctx ~origin lits =
     let w = validated_words ctx lits in
     let cid =
       match w with
-      | Some w when reuse && Writer.reuse_on ->
+      | Some w when reuse && Writer.reuse_enabled ctx.writer ->
           Writer.rup_clause_reusable ctx.writer ~origin ~key:(reuse_key w) lits
       | _ -> Writer.rup_clause_lazy ctx.writer ~origin lits
     in

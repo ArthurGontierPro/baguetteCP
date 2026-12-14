@@ -590,7 +590,7 @@ work vetoed/wakes 7329 wakes
 work advised/wakes 1994 wakes
 work seeded/runs 27216 runs
 work skipped/slots 1305312 slots
-search rup/lines 9538 lines
+search rup/lines 806 lines
 search pol/lines 30392 lines
 search pol-tokens/tokens 315434 tokens
 search pol-widest/tokens 22 tokens
@@ -603,4 +603,4 @@ search bitsladder/lines 274 lines
 search bitsrup/lines 97 lines
 search atoms/prune/atoms 0.098 atoms
 opb c3a7f67439f10555398cf44bff80debd17ea45bfa77143bf6faf23ce08e7141d
-pbp fc3a2e680dfaa7152ffa3e59bbde1cb7ccd19e4f3576c10bde90376fc7d7f7f7
+pbp 4203fd7a986d45455c910b64dfcdd9cefad09b3c47e192e965038ab61e71640a

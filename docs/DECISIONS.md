@@ -58394,3 +58394,167 @@ line within its threshold (exit 0). The same suites on the default commit's cont
 
 `git revert` of the default commit `c67959ca` and of the re-record `330a4f25` restores `auto`. For one run,
 BAGUETTE_ALLDIFF_ROWS=auto.
+
+## D-0387  [AUTONOME] M20-pernode-T5 continued: the dormant trace lines bounded or chosen, so that BAGUETTE_TRACE_REUSE keeps D-0386's verified answers without its two failures
+
+**Status**: **DECIDED, the default changes** (agent-checkcost, branch `wave230-dormant` from main `ee26192f`, 2026-12-14,
+not merged). The rule of section 4 holds on all five criteria (section 5): BAGUETTE_TRACE_REUSE is on by default with at
+most min(300 000, max(1 000, 0.5 x the model's rows)) dormant trace lines (`b5d504f3`, `[AUTONOME]`, revertable alone);
+the differential lanes are re-recorded (`87b3fe23`), the module map and --help say so (`172c873e`). With it, 11 of the 25
+answers whose check reached the hour verify within it at equal nodes (1 without), and 40 controls lose none and check in
+0.57 and 0.65 of main's time.
+
+### 1. What D-0386 left
+
+D-0386's pool (a trace line a backjump would delete stays dormant in the checker's database and is revived when its
+clause comes back; at most 300 000 dormant, oldest first out) verified 10 of the 25 answers at the hour within it at equal
+nodes, against 1, and failed its rule twice on 20 verified controls K: kidney-exchange 3_20_0.40_3 lost (2 363 s to over
+4 126 s) with 6 controls slower (peacable_queens 7.3 times), and the solver's median peak RSS ratio 1.24 on K. Its
+solver-only probe (D-0386 section 6) put the reason in the dormant set's size: peacable_queens keeps 9.7 M of its 10.7 M
+revivals with 10 000 dormant lines and pays for 300 000 at every later `rup`, where ma-path-finding g16_p10_a10 keeps 1.6
+M of 16.5 M at 10 000 and needs 100 000 or more. A fixed size cannot fit both.
+
+### 2. The candidates, and the solver-only probes
+
+Built behind measurement knobs (`lib/proof/writer.ml`, unset by default; `7c42498b`, `3bb88fbc`):
+- `BAGUETTE_TRACE_REUSE_HOT=1`, **second chance**: a clause is pooled only at its second writing. The first writing records
+  its fingerprint in a direct-mapped table (2^20 slots, 8 MB) and is deleted at its wipe as before, so only lines that have
+  already come back once go dormant.
+- `BAGUETTE_TRACE_REUSE_REL=R`, **a cap relative to the model**: at most min(N, max(M, R x the `.opb`'s rows / 1 000))
+  dormant lines, M = `BAGUETTE_TRACE_REUSE_MIN` (1 000). The reasoning: a dormant line costs the checker a share of every
+  later `rup` in proportion to what it adds to the database, and the model's rows are the database's bulk; peacable_queens
+  has a few thousand rows and paid for 300 000 dormant lines, ma-path-finding has 712 000 and did not.
+- Eviction stays oldest-dormant-first, which is least-recently-used: a revived line goes to the back of the queue at its
+  next wipe.
+
+Probes (`bench/tuning/checkcost/probe2.sh`, `probe_table.py`; `probe2_table.txt`): the 45 instances of D-0386's S and K,
+release `6c0252fb`, each configuration solved to the end at equal nodes with BAGUETTE_DIAG=1's pool counters, the proof's
+size and /usr/bin/time, fataepyc-04 at 50 to 84 processes, 02:19 to 03:00 UTC, not paired (each configuration at its own
+moment). `kept` is the revivals against the most any configuration reached on that instance.
+
+| configuration | S: median kept | S: median proof/off | S: median RSS/off | K: median kept | K: median RSS/off | K: median most dormant |
+|---|---|---|---|---|---|---|
+| N = 300 000 (D-0386) | 1.00 | 0.84 | 1.035 | 1.00 | 1.237 | 223 783 |
+| second chance, N = 300 000 | 0.98 | 0.83 | 1.033 | 0.98 | 1.165 | 101 342 |
+| R = 200 | 0.99 | 0.86 | 1.024 | 0.85 | 1.053 | 2 999 |
+| second chance and R = 200 | 0.96 | 0.86 | 1.028 | 0.84 | 1.104 | 2 884 |
+| N = 30 000 | 0.85 | 0.97 | 1.019 | 0.97 | 1.085 | 30 680 |
+
+The same node and conflict counts as `off` in all 270 runs. Second chance keeps the revivals and halves the dormant set,
+but not where it hurt (peacable_queens 215 000 dormant, kidney-exchange 0.40_3 300 000: there most lines do come back).
+A fixed N = 30 000 keeps 28 % of ma-path-finding g16's revivals. The relative cap gives the small models of K a few
+thousand dormant lines (peacable_queens 2 142, kidney-exchange 0.30_5 2 087, 49 and 62 % of their revivals) and keeps
+the large models' (ma-path-finding g16 0.99, nside 1.00, mapping 0.99, gobmk 0.89, ma-path-finding g24 0.87, sdn-chain
+0.79, team-assignment data2_4_15 0.82).
+
+### 3. The pilot, and the choice
+
+Not part of the decision (`pilot.sh`, release `74858592`, 02:44 to 03:23 UTC, fataepyc-04 at 45 to 80 processes): nine
+instances, the five K controls D-0386 found slower and four S answers it gained, every arm of an instance solved at the
+same time and its proofs checked by VeriPB 3.0.2 at the same time (cap 3 660 s). All VERIFIED. Seconds:
+
+| instance | off | N = 300 000 | R = 200 | R = 500 | R = 200, M = 10 000 |
+|---|---|---|---|---|---|
+| peacable_queens pq_n7 (K) | 296 | 1 746 | 283 | 253 | 280 |
+| team-assignment data2_5_6 (K) | 283 | 363 | 200 | 207 | 203 |
+| tc-graph-color k10_31 (K) | 583 | 1 205 | 537 | 521 | |
+| kidney-exchange 3_20_0.30_5 (K) | 1 095 | 1 935 | 1 087 | 1 002 | 1 043 |
+| kidney-exchange 3_20_0.40_3 (K) | 1 660 | | 1 511 | 1 549 | 1 632 |
+| ma-path-finding g16_p10_a10 (S) | | 208 | 246 | 198 | 247 |
+| carpet-cutting test.02 (S) | | 376 | 366 | 395 | 382 |
+| ma-path-finding g24_p10_a05 (S) | | 870 | 2 121 | 884 | 2 131 |
+| sdn-chain d30n600-7 (S) | | 1 151 | | 1 954 | |
+
+A blank is an arm still running when the table was taken (the `off` arms of the S answers run to the cap). The N = 300 000
+column, kidney-exchange 0.40_3's `off` and M = 10 000 and ma-path-finding g24's R = 200 arms came in after section 4 was
+committed (`291cbddb`) and did not change it. N = 300 000
+reproduces D-0386's slowdowns at the same moment (peacable_queens 5.9 times, kidney-exchange 0.30_5 1.8, tc-graph 2.1).
+With the cap relative to the model, the five controls are as fast as without the pool or faster, and the S answers keep
+verifying within the hour. R = 500 is chosen over R = 200: as fast on the controls, and its larger caps on the large
+models keep S's revivals (ma-path-finding g24 884 s against 2 121 s; the probes: team-assignment data2_4_15 and sdn-chain
+kept 0.82 and 0.79 at R = 200).
+
+### 4. The rule for making it the default (written before the decisive runs)
+
+Arms: main's proof (main `ee26192f`, release `1da69bc6`, the switch off) and `BAGUETTE_TRACE_REUSE=on
+BAGUETTE_TRACE_REUSE_REL=500` (release `74858592` of this branch's `3bb88fbc`: at most min(300 000, max(1 000, 0.5 x the
+model's rows)) dormant lines, oldest first out), the same instance at EQUAL NODES (no 1 200 s kill, the run ends where the
+search ends; stdout compared), the two arms' solves at the same time and each proof checked by the binary of record,
+`~/.cargo/bin/veripb` 3.0.2, the two checks of one instance at the same time on fataepyc-04, under MemoryMax=64G and a
+cap of 3 660 s (`bench/tuning/checkcost/dec2.sh`). Three sets: S and K as in D-0386 section 5, and **K2**, 20 answers series
+D-0378 verified with a check of 300 to 3 600 s, every sixth of the same 123 starting at the SIXTH (disjoint from K):
+minimal-decision-sets cleve_train5, team-assignment data1_6_6, fast-food ff21, radiation i9-11, tower 070_070_15_070-02,
+median-string p2_10_8-3, carpet-cutting cc_rnd_4_4, prize-collecting 25-5-5-9, hrc exp2-1-4795, mario easy_5, pennies-opt
+n7, mario medium_1, mondoku 12-12-8, tiny-cvrp easy_instance_04, community-detection Polblogs.s2480.k2, prize-collecting
+28-4-7-4, depot-placement ulysses22_5, nside EASY_200_50, smelt_4, routing-flexible GCM_0022.
+
+The default becomes this arm if and only if all of these hold (D-0386 section 5's five criteria, word for word but for
+K2, which joins K wherever K is named):
+1. the same stdout and the same node and conflict counts in both arms on every instance of S, K and K2;
+2. no proof of the new arm refused, on S, K and K2, the model suite with the switch on, and the gate's checks;
+3. on S, the new arm verifies within 3 600 s at least 3 more answers than main's;
+4. on K and on K2, no answer verified within 3 600 s by main's arm fails to verify within 3 600 s in the new arm, and the
+   sum of the check times new/old is at most 1.00;
+5. the solver: the sum of the solve times new/old at most 1.05 on S, on K and on K2, and the median peak RSS ratio at most
+   1.10.
+
+If 3 fails and 4 holds, the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off.
+
+What changed from D-0386 section 5, and why. K2 is added because K is no longer outside the design: its five slowed
+instances were in the pilot that chose R. The solve times of criterion 5 are those of the decisive solves themselves (the
+two arms at once, as D-0386's separate `solvepair.sh` did), on the binary whose proofs are checked. The check cap is
+3 660 s instead of 7 200 s: only the hour enters criteria 3 and 4, and the sums of criterion 4 run over the answers both
+arms verify.
+
+### 5. The decisive runs, and the verdict: the default changes
+
+Run on fataepyc-04, 2026-12-14 03:24 to 04:58 UTC (`dec2.sh`, `decide2.py`; `decide_d0387.txt`, `decide_d0387_md.txt` in
+`/cluster/arthur/baguette-results/checkcost/`), at 45 to 88 of arthur's solver and checker processes (the pilot's last arms
+beside them until about 03:56): main `1da69bc6` against release `74858592` with `BAGUETTE_TRACE_REUSE=on
+BAGUETTE_TRACE_REUSE_REL=500`, each instance's two solves at the same time, then its two checks at the same time, cap
+3 660 s. Every proof deleted once checked.
+
+| set | verified within 3 600 s, main | with the pool | refused | lost | check time where both verified | solve time | median peak RSS |
+|---|---|---|---|---|---|---|---|
+| S (25) | 1 | **11** | 0 | - | 3 164 s against 2 592 s (0.82, team-assignment data2_4_15) | 1.030 | 1.028 |
+| K (20) | 20 | 20 | 0 | none | 20 405 s against 11 676 s, **0.572** | 1.039 | 1.055 |
+| K2 (20) | 20 | 20 | 0 | none | 21 795 s against 14 090 s, **0.647** | 1.012 | 1.064 |
+
+The same stdout and node and conflict counts in all 65. S's answers verified with the pool: ma-path-finding g16_p10_a10
+211 s, carpet-cutting test.02 439 s, nside MEDIUM 1 115 s, ma-path-finding g24_p10_a05 1 177 s, is_BnMUR3YMRk 1 298 s,
+mapping mesh2x2 1 887 s, code-generator gobmk 2 310 s, sdn-chain d30n600-7 2 361 s, team-assignment data2_4_15 2 592 s
+(main 3 164 s), sudoku_p90 3 217 s, flowshop-workers 5stat_ex3 3 453 s; neither arm within the hour on the five
+groupsplitter, six of the seven `is`, code-generator gcc, prize-collecting 30-5-6-8 and elitserien handball7. On the 40
+controls the pool is never more than 3 % slower (kidney-exchange 0.30_5 1 346 s to 1 377 s, community-detection adjourn
+751 s to 776 s) and down to 0.08 (carpet-cutting test.11 2 801 s to 232 s); kidney-exchange 0.40_3, D-0386's loss, 2 501 s
+to 2 233 s; peacable_queens 370 s to 301 s. The largest RSS ratios are mario easy_5 1.21 (0.46 GB proof), sudoku_p90 1.19,
+depot-placement ulysses22_5 1.15.
+
+**The rule of section 4.** 1 holds (65 of 65). 2 holds on S, K and K2; the model suite passes with the pool as the new
+default sets it (318 of 318, and the unit suites 7 581 `ok` plain and 7 573 under BAGUETTE_DEBUG=1, 0 FAIL, in a clone of
+`429401ae` with BAGUETTE_TRACE_REUSE=on BAGUETTE_TRACE_REUSE_REL=500), and the gate's checks are section 6's. 3 holds: S
+gains 10 answers verified within the hour (11 against 1). 4 holds on K and on K2: no loss, check sums 0.572 and 0.647. 5
+holds: solve sums 1.030, 1.039 and 1.012, median peak RSS ratios 1.028, 1.055 and 1.064. So the default becomes the pool
+with the relative cap: BAGUETTE_TRACE_REUSE unset is `on` (N = 300 000), BAGUETTE_TRACE_REUSE_REL unset is 500, and
+BAGUETTE_TRACE_REUSE=0 restores main's proof (`[AUTONOME]` commit, revertable alone).
+
+**Context of these numbers.** Release builds, not flambda; the free search's defaults with D-0371's clause case;
+VeriPB 3.0.2 `d5644ca4`, the binary of record; fataepyc-04 at 45 to 88 processes, so a check time is not the series'
+(92 at once). S and the five slowed controls of K were measured before R was chosen (D-0386, the pilot); K2 was not.
+
+### 6. Checks, and how to revert
+
+On the head `172c873e` (the default on), in a clone on fataepyc-04, 05:15 to 05:40 UTC: scripts/check_fmt.sh exit 0,
+check_test_widths.py exit 0; `dune runtest --root . --force -j 16` under `ulimit -v 4000000` exit 0, 7 581 `ok`, 0 FAIL,
+peak RSS 175 184 KB; the same under BAGUETTE_DEBUG=1 exit 0, 7 573 `ok`, 0 FAIL, peak RSS 233 600 KB;
+scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the re-recorded reference (exit 0), `--debug` 377 of 377
+(exit 0); scripts/scaling_lane.sh -j 16 every line within its threshold (exit 0). The re-record itself (`rerecord.sh`,
+release `b11b0abe` of `b5d504f3`): `--update` 393 references, every proof accepted, then 393 of 393; `--debug --update`
+377, then 377 of 377. test_learn.ml's retire-ordering lane runs without the pool (`0e503f71`,
+`Writer.For_tests.without_reuse`), so the suites pass with it on, as they did with it off.
+
+**Revert**: `git revert b5d504f3` restores the default off (the knobs stay); the references of `87b3fe23` then go back
+with it (re-record, or revert that commit too). Both knobs that stayed measurement-only, BAGUETTE_TRACE_REUSE_HOT (second
+chance) and BAGUETTE_TRACE_REUSE_MIN (the floor), change nothing unset. A Challenge series should follow the merge: the
+proofs change on every instance that backjumps.
+

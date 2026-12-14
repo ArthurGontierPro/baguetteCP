@@ -355,7 +355,7 @@ type stop_verdict =
   | Nothing_known
   | Floor_and_incumbent of { floor : int; incumbent : int option }
 
-(* THE TRACE-LINE POOL (BAGUETTE_TRACE_REUSE=N, D-0386; unset or 0 is off).
+(* THE TRACE-LINE POOL (BAGUETTE_TRACE_REUSE, D-0386, D-0387; on by default since D-0387, 0 is off).
 
    A trace line ([Trace], through [Justify.emit_rup_clause_lazy ~reuse:true] and
    [rup_clause_reusable]) is a clause "the facts imply the claim" with no decision in it,
@@ -378,8 +378,16 @@ type stop_verdict =
    762 294 lines pooled and 9.6 M revivals; the solver's peak RSS 1.71 GB off, 2.39 GB at
    N = 1 000 000 (proof 0.21 GB), 2.18 GB at 300 000 (0.25 GB), 1.99 GB at 100 000
    (0.33 GB), against a proof of 1.08 GB off; the solve time unchanged (113 to 128 s
-   against 121 to 146 s). The dormant lines left at [conclusion]
-   are deleted before it. Sound because a dormant line is a constraint the checker already
+   against 121 to 146 s). SINCE D-0387 the cap is also relative to the model: at most
+   min(N, max(1 000, R x the .opb's rows / 1 000)) dormant lines, R = 500
+   (BAGUETTE_TRACE_REUSE_REL). A dormant line costs the checker a share of every later
+   `rup`, in proportion to what it adds to a database whose bulk is the model's rows: with
+   N alone, 300 000 dormant lines made peacable_queens pq_n7's check (a few thousand rows)
+   six to seven times slower and lost kidney-exchange 3_20_0.40_3 at the hour (D-0386
+   section 6), where the relative cap gives such models a few thousand and keeps the large
+   models' revivals (D-0387: 11 of 25 answers at the hour verified within it against 1, the
+   40 controls' checks 0.57 and 0.65 of main's, none lost). The dormant lines left at
+   [conclusion] are deleted before it. Sound because a dormant line is a constraint the checker already
    accepted and has not deleted: citing it, or letting unit propagation use it, needs no
    new check. A clause is pooled under [Justify.reuse_key]'s fingerprint (its length and
    126 bits of hash of its literals as a set: a collision would revive a line stating
@@ -398,15 +406,24 @@ type pool = {
   mutable n_pooled : int;
   mutable n_revived : int;
   mutable n_evicted : int;
+  mutable cap : int; (* the most dormant lines; [reuse_cap] unless scaled at [header] *)
+  mutable seen : int array;
+      (* BAGUETTE_TRACE_REUSE_HOT: the clauses written once, direct-mapped by fingerprint *)
+  mutable n_first : int; (* lines written unpooled because their clause was new *)
+  mutable mx_dormant : int;
+  on : bool; (* the switch for this writer: [reuse_on], unless made in [without_reuse] *)
 }
 
 (* A dormant id's tag. Levels are >= 0, so no wipe and no level test ever matches it. *)
 let dormant_tag = -1
 
+(* ON BY DEFAULT since D-0387 ([AUTONOME], its section 4's rule): unset is `on`, N = 300 000
+   and the cap relative to the model (BAGUETTE_TRACE_REUSE_REL, 500 per mille);
+   BAGUETTE_TRACE_REUSE=0 is the proof without the pool, D-0386's. *)
 let reuse_cap =
   match Sys.getenv_opt "BAGUETTE_TRACE_REUSE" with
-  | None | Some ("" | "0" | "off") -> 0
-  | Some ("1" | "on") -> 300_000
+  | Some ("0" | "off") -> 0
+  | None | Some ("" | "1" | "on") -> 300_000
   | Some v -> (
       match int_of_string_opt v with
       | Some n when n >= 0 -> n
@@ -419,6 +436,45 @@ let reuse_cap =
 
 let reuse_on = reuse_cap > 0
 
+(* D-0387's knobs. BAGUETTE_TRACE_REUSE_REL=R is part of the default (R = 500, `0` drops the
+   relative cap); the other two are measurement knobs, unset by default. BAGUETTE_TRACE_REUSE_HOT=1: a clause is
+   pooled only when it is written for the second time (the first writing records its
+   fingerprint in a direct-mapped table of 2^20 slots, 8 MB, and goes as before), so the
+   dormant set holds only lines that have already come back once. BAGUETTE_TRACE_REUSE_REL=R:
+   the cap is min(N, max(M, R * model rows / 1 000)), R per mille of the .opb's rows and M
+   BAGUETTE_TRACE_REUSE_MIN (1 000). *)
+let reuse_hot = Sys.getenv_opt "BAGUETTE_TRACE_REUSE_HOT" = Some "1"
+
+let reuse_rel =
+  match Sys.getenv_opt "BAGUETTE_TRACE_REUSE_REL" with
+  | None | Some "" -> Some 500
+  | Some "0" -> None
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some r when r > 0 -> Some r
+      | _ ->
+          invalid_arg
+            (Printf.sprintf
+               "BAGUETTE_TRACE_REUSE_REL=%S: expected a per mille, 0 for none" v))
+
+let reuse_min =
+  match Sys.getenv_opt "BAGUETTE_TRACE_REUSE_MIN" with
+  | None | Some "" -> 1000
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some n when n >= 0 -> n
+      | _ ->
+          invalid_arg
+            (Printf.sprintf "BAGUETTE_TRACE_REUSE_MIN=%S: expected a number of lines" v))
+
+let seen_bits = 20
+
+(* [For_tests.without_reuse]: writers made inside it have no pool, whatever the switch says
+   (test_learn.ml's lane that retires a hole line before the line resting on it: under the
+   pool that line stays dormant in the checker's database, so the break it stages would not
+   break). *)
+let reuse_suspended = ref false
+
 let new_pool () =
   {
     rkey = Ktbl.create (if reuse_on then 4096 else 1);
@@ -429,6 +485,11 @@ let new_pool () =
     n_pooled = 0;
     n_revived = 0;
     n_evicted = 0;
+    cap = reuse_cap;
+    seen = [||];
+    n_first = 0;
+    mx_dormant = 0;
+    on = reuse_on && not !reuse_suspended;
   }
 
 type t = {
@@ -1027,6 +1088,11 @@ let header ?e2e_prefix t ~n_model_constraints =
   (* The f rule makes the model constraints ids 1..n. *)
   t.next_id <- n_model_constraints;
   t.n_model <- n_model_constraints;
+  (match reuse_rel with
+  | Some r when t.pool.on ->
+      t.pool.cap <-
+        Stdlib.min reuse_cap (Stdlib.max reuse_min (r * n_model_constraints / 1000))
+  | _ -> ());
   if t.audit then t.model <- Bytes.make (n_model_constraints + 1) '\001'
 
 let model_ids t =
@@ -1314,6 +1380,7 @@ let fall_asleep t id =
   if t.audit then Itbl.replace t.live id dormant_origin;
   Queue.push id p.dormant;
   p.n_dormant <- p.n_dormant + 1;
+  if p.n_dormant > p.mx_dormant then p.mx_dormant <- p.n_dormant;
   (* the queue keeps stale entries (revived or deleted ids); rebuilt when they dominate *)
   if Queue.length p.dormant > (2 * p.n_dormant) + 65536 then (
     let q = Queue.create () in
@@ -1426,7 +1493,7 @@ let wipe_level t l =
         "invariant violated: Writer.wipe_level per-level doomed set = whole-table fold";
   (* THE TRACE-LINE POOL (D-0386): a pooled id is not deleted but made dormant. *)
   let doomed =
-    if not reuse_on then doomed
+    if not t.pool.on then doomed
     else
       let doomed, sleepers = List.partition (fun id -> not (pooled t.pool id)) doomed in
       List.iter (fall_asleep t) sleepers;
@@ -1435,7 +1502,7 @@ let wipe_level t l =
   List.iter (Itbl.remove t.tags) doomed;
   List.iter (del_run t) (runs doomed);
   if t.audit then List.iter (Itbl.remove t.live) doomed;
-  if reuse_on && t.pool.n_dormant > reuse_cap then evict t
+  if t.pool.on && t.pool.n_dormant > t.pool.cap then evict t
 
 (* Move a live derived id to level [l] (D-0336, M19-config-T25: trail saving). The id's
    tag becomes [l], and for [l > 0] a run of that one id goes in front of level [l]'s
@@ -1645,7 +1712,25 @@ let rup_clause_lazy t ~origin lits =
   | _ -> rup_lazy t ~origin (Opb.clause lits)
 
 let rup_clause t ~origin lits = rup t ~origin (Opb.clause lits)
+let reuse_enabled t = t.pool.on
+
+let without_reuse f =
+  reuse_suspended := true;
+  Fun.protect ~finally:(fun () -> reuse_suspended := false) f
+
 let reuse_stats_registered = ref false
+
+(* BAGUETTE_TRACE_REUSE_HOT's table: has a clause of this fingerprint been written before?
+   It answers true and keeps the slot, or records the clause and answers false. A slot holds
+   one fingerprint, so a collision forgets the older clause (it is then written once more
+   before it is pooled), never the reverse. *)
+let seen_before p (key : int array) =
+  if Array.length p.seen = 0 then p.seen <- Array.make (1 lsl seen_bits) 0;
+  let slot = key.(1) land ((1 lsl seen_bits) - 1) and v = key.(2) lor 1 in
+  if p.seen.(slot) = v then true
+  else (
+    p.seen.(slot) <- v;
+    false)
 
 (* [rup_clause_lazy] through the trace-line pool (D-0386, see [pool]): [key] is the clause
    [lits] as [Justify] packs it, sorted. A dormant line stating it is revived (retagged to
@@ -1654,7 +1739,8 @@ let reuse_stats_registered = ref false
    caller's), the new line takes the key. Off, or for a null or hooked writer, this IS
    [rup_clause_lazy]. *)
 let rup_clause_reusable t ~origin ~key lits =
-  if (not reuse_on) || t.null || Option.is_some t.hook then rup_clause_lazy t ~origin lits
+  if (not t.pool.on) || t.null || Option.is_some t.hook then
+    rup_clause_lazy t ~origin lits
   else
     let p = t.pool in
     if not !reuse_stats_registered then (
@@ -1663,8 +1749,9 @@ let rup_clause_reusable t ~origin ~key lits =
         at_exit (fun () ->
             Printf.eprintf
               "baguette: trace reuse (D-0386) cap=%d pooled=%d revived=%d dormant=%d \
-               evicted=%d\n"
-              reuse_cap p.n_pooled p.n_revived p.n_dormant p.n_evicted));
+               evicted=%d first=%d max_dormant=%d model=%d\n"
+              p.cap p.n_pooled p.n_revived p.n_dormant p.n_evicted p.n_first p.mx_dormant
+              t.n_model));
     match Ktbl.find_opt p.rkey key with
     | Some id when is_dormant t id ->
         p.n_dormant <- p.n_dormant - 1;
@@ -1672,6 +1759,10 @@ let rup_clause_reusable t ~origin ~key lits =
         (* dormant until now; the current level's from now on, as a fresh line would be *)
         retag t id t.level;
         id
+    | None when reuse_hot && not (seen_before p key) ->
+        (* its first writing: recorded, not pooled *)
+        p.n_first <- p.n_first + 1;
+        rup_clause_lazy t ~origin lits
     | prev ->
         let id = rup_clause_lazy t ~origin lits in
         (* a live pooled copy is not shared: it is deleted at its own wipe *)
@@ -1814,7 +1905,7 @@ let delete_many t ids =
       Text.string b " ;";
       put_line t;
       (* the pool reads the tag (dormant or not) before it goes *)
-      if reuse_on then List.iter (pool_forget t) ids;
+      if t.pool.on then List.iter (pool_forget t) ids;
       List.iter (Itbl.remove t.tags) ids;
       List.iter (forget t) ids
 
@@ -1827,7 +1918,7 @@ let () =
   evict_ref :=
     fun t ->
       let p = t.pool in
-      let target = reuse_cap - (reuse_cap / 8) in
+      let target = p.cap - (p.cap / 8) in
       let out = ref [] and n = ref 0 and taken = Itbl.create 4096 in
       let flush () =
         if !out <> [] then (
@@ -1849,7 +1940,7 @@ let () =
 
 (* Every dormant line deleted (before the conclusion: I-X2, and the audit's empty live set). *)
 let flush_pool t =
-  if reuse_on && t.pool.n_dormant > 0 then (
+  if t.pool.on && t.pool.n_dormant > 0 then (
     let ids =
       Queue.fold
         (fun acc id -> if is_dormant t id then id :: acc else acc)
@@ -2257,6 +2348,7 @@ let conclude_interrupted t =
 (* The internals the unit tests reach (the interface says so). *)
 module For_tests = struct
   let create_hooked = create_hooked
+  let without_reuse = without_reuse
   let cite = cite
   let live_count = live_count
   let objective_ids = objective_ids
