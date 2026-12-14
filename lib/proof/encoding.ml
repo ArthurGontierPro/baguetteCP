@@ -526,7 +526,9 @@ let default_config =
     (* [Some 0] is the DEFAULT since D-0199/D-0201, see [bits_above] below *)
     bits_above = Some 0;
     encoding_budget = None;
-    alldiff_rows = Auto;
+    (* [Amo] is the DEFAULT since D-0385 (the per-value rows for every scope), see
+       [add_all_different]'s header; [Auto] was the default before *)
+    alldiff_rows = Amo;
     alldiff_threshold = default_alldiff_threshold;
   }
 
@@ -3786,19 +3788,21 @@ let ne_clause t x value =
    names in the order given and the value. The caller (lib/flatzinc/compile.ml) hands
    the list to the propagator, which names the ids with [Explanation.Model_row].
 
-   WHICH FORM AN all_different GETS (D-0272 amendment, the ONE place it is decided,
-   [alldiff_per_value] below). These pairwise rows are the default; the per-value rows
-   of [add_all_different_amo] are used for a scope whose pairwise table would exceed
-   [alldiff_threshold] rows, under `auto` (the default setting of
-   BAGUETTE_ALLDIFF_ROWS), and for every scope under `amo`; `pairs` keeps the pairwise
-   rows everywhere, and lib/flatzinc/compile.ml gives `--e2e` the pairwise rows whatever
-   this says. The table's size is known before any row is written: it is
-   sum_v C(K_v, 2) over the values v held by K_v of the scope's declared domains, the
-   number of (pair, shared value) rows this function would write. Why a size rule:
-   veripb's unit propagation in the proof's ordinary `rup` lines runs longer without
-   the pairwise clauses (up to 1.91 times at equal nodes on small scopes), and the
-   per-value rows only pay where the table is large (D-0265's refused instances: 42 to
-   364 M rows). [alldiff_threshold]'s value and its measurement: D-0272 amendment. *)
+   WHICH FORM AN all_different GETS (D-0272 amendment, D-0385, the ONE place it is decided,
+   [alldiff_per_value] below). The per-value rows of [add_all_different_amo] are the
+   default (`amo`, since D-0385) for every scope; these pairwise rows are used under
+   `pairs` for every scope, under `auto` (the default from D-0272's amendment to D-0385)
+   for a scope whose pairwise table has at most [alldiff_threshold] rows, and under
+   `--e2e` whatever the setting (lib/flatzinc/compile.ml). The table's size is known before
+   any row is written: it is sum_v C(K_v, 2) over the values v held by K_v of the scope's
+   declared domains, the number of (pair, shared value) rows this function would write.
+   Why per-value by default (D-0385): with proof, at equal nodes, the at-most-one
+   inductions over pairs are most of the proof run on the all_different families
+   (D-0384), and the per-value rows solve about twice as fast with proofs about half the
+   size; veripb's unit propagation runs longer without the pairwise clauses on some
+   families (D-0272 amendment: up to 2.36 times at equal nodes, measured on 2026-11-28)
+   and shorter on others, and D-0385's seeded campaign on the verified count decided.
+   [alldiff_threshold]'s value and its measurement: D-0272 amendment. *)
 let add_all_different t (names : string list) : ((string * string * int) * cid) list =
   let rec pairs = function
     | [] -> []
@@ -3820,12 +3824,12 @@ let add_all_different t (names : string list) : ((string * string * int) * cid) 
     (pairs names)
 
 (* ---------------------------------------------------------------------------
-   The OPTION: all_different_int as one row per VALUE (M18-coverage-T9, D-0271)
+   The DEFAULT: all_different_int as one row per VALUE (M18-coverage-T9, D-0271, D-0385)
    ---------------------------------------------------------------------------
 
-   Used for a scope whose pairwise table exceeds [alldiff_threshold] under `auto` (the
-   default setting) and for every scope under BAGUETTE_ALLDIFF_ROWS=amo; the rule is
-   [alldiff_per_value], stated in [add_all_different]'s header (D-0272 amendment).
+   Used for every scope under BAGUETTE_ALLDIFF_ROWS=amo (the default since D-0385) and for
+   a scope whose pairwise table exceeds [alldiff_threshold] under `auto`; the rule is
+   [alldiff_per_value], stated in [add_all_different]'s header (D-0272 amendment, D-0385).
 
    THE RULE. Per value v held by the declared domains of K_v >= 2 of the scope's
    variables P_v, ONE .opb row

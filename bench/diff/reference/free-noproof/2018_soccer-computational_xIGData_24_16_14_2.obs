@@ -1,7 +1,7 @@
 rc 0
 out =====UNKNOWN=====
 search ladder/cls 2380 cls
-search opb/lines 11626 lines
+search opb/lines 10570 lines
 search direct/vals 0 vals
 search widest/wide 90 wide
 search bits/vars 70 vars

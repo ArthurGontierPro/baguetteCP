@@ -249,6 +249,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0330 | 0 | [AUTONOME] The CDCL loop becomes the free search's default, with its cost on the incumbents stated |
 | D-0320 | 52 | [AUTONOME] The incumbent guide on the CDCL loop: lns3 with the walk (BAGUETTE_LNS_REPLACE, the prefix decided again after a jump) is the default; lns2 and off measured against it |
 | D-0334 | 5 | [AUTONOME] What fills the heap at the memory stops of the CDCL loop (the model, not the learned database), and BAGUETTE_HEAP_READ=live, the budget on the live data, the default by its rule |
+| D-0385 | 16 | [AUTONOME] all_different's per-value .opb rows for every scope by default (BAGUETTE_ALLDIFF_ROWS=amo), by a seeded campaign on the verified count |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 

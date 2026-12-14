@@ -2162,10 +2162,11 @@ let test_d0272_e2e_takes_pairs () =
 (* D-0272 amendment: the size rule of `auto`, pinned at its boundary. One all_different over
    x, y, z in 1..3 has a pairwise table of 3 pairs x 3 shared values = 9 rows. With the
    threshold lowered to 9 by BAGUETTE_ALLDIFF_T (the test-only knob, so no test declares a
-   wide domain) the default setting must give the pairwise rows, the .opb of
-   BAGUETTE_ALLDIFF_ROWS=pairs byte for byte; at 8, the per-value rows, the .opb of
-   BAGUETTE_ALLDIFF_ROWS=amo byte for byte; with no override (the real threshold is far
-   above 9), the pairwise rows. Both forms' proofs are verified. *)
+   wide domain) `auto` must give the pairwise rows, the .opb of BAGUETTE_ALLDIFF_ROWS=pairs
+   byte for byte; at 8, the per-value rows, the .opb of BAGUETTE_ALLDIFF_ROWS=amo byte for
+   byte; `auto` with no override (the real threshold is far above 9), the pairwise rows.
+   With no setting at all, the default since D-0385, the per-value rows (D-0385 took the
+   default from `auto` to `amo`). Both forms' proofs are verified. *)
 let test_d0272_auto_boundary () =
   match m9_binary () with
   | None ->
@@ -2202,20 +2203,28 @@ let test_d0272_auto_boundary () =
       in
       let rc_p, opb_p = run "pairs" "BAGUETTE_ALLDIFF_ROWS=pairs" in
       let rc_a, opb_a = run "amo" "BAGUETTE_ALLDIFF_ROWS=amo" in
-      let rc_9, opb_9 = run "t9" "BAGUETTE_ALLDIFF_T=9" in
-      let rc_8, opb_8 = run "t8" "BAGUETTE_ALLDIFF_T=8" in
+      let rc_9, opb_9 = run "t9" "BAGUETTE_ALLDIFF_ROWS=auto BAGUETTE_ALLDIFF_T=9" in
+      let rc_8, opb_8 = run "t8" "BAGUETTE_ALLDIFF_ROWS=auto BAGUETTE_ALLDIFF_T=8" in
+      let rc_u, opb_u = run "auto" "BAGUETTE_ALLDIFF_ROWS=auto" in
       let rc_d, opb_d = run "dflt" "" in
       check "D-0272 amendment: every run exits 0"
-        (List.for_all (( = ) 0) [ rc_p; rc_a; rc_9; rc_8; rc_d ]);
+        (List.for_all (( = ) 0) [ rc_p; rc_a; rc_9; rc_8; rc_u; rc_d ]);
       check "D-0272 amendment: the two forms differ on this model (the test can see them)"
         (opb_p <> opb_a);
-      check "D-0272 amendment: a table of 9 rows at threshold 9 gets the pairwise rows"
+      check
+        "D-0272 amendment: under `auto` a table of 9 rows at threshold 9 gets the \
+         pairwise rows"
         (opb_9 = opb_p);
-      check "D-0272 amendment: a table of 9 rows at threshold 8 gets the per-value rows"
+      check
+        "D-0272 amendment: under `auto` a table of 9 rows at threshold 8 gets the \
+         per-value rows"
         (opb_8 = opb_a);
       check
-        "D-0272 amendment: the default threshold gives this small table the pairwise rows"
-        (opb_d = opb_p);
+        "D-0272 amendment: `auto` at the default threshold gives this small table the \
+         pairwise rows"
+        (opb_u = opb_p);
+      check "D-0385: with no setting (the default `amo`) the per-value rows"
+        (opb_d = opb_a);
       (match veripb_path () with
       | None ->
           incr failures;
@@ -3803,7 +3812,10 @@ let test_d0278_poll () =
    derivation over the six plus itself, so the four meet on 7 and the root is refuted, and
    every derivation is forced. With reuse the Hall set's pairs are built once, without it
    every pruning rebuilds them; the proof must be the same bytes either way, and veripb
-   must accept it. *)
+   must accept it. The scope is compiled with the PAIRWISE rows ([Encoding.Pairs]), the form
+   whose at-most-one inductions this counts: under the per-value rows (the default since
+   D-0385) the at-most-one over the Hall set is the per-value line narrowed by axioms, no
+   pair is built either way, and the count would be 0 against 0. *)
 let d0216_src =
   let b = Buffer.create 512 in
   for i = 1 to 6 do
@@ -3826,7 +3838,11 @@ let test_d0216_amo_reuse () =
     Alldiff.amo_reuse := reuse;
     Counters.c.pair_builds <- 0;
     let name = if reuse then "reuse" else "rebuild" in
-    let opb, proof, outcome = el_solve dir name d0216_src in
+    let opb, proof, outcome =
+      Encoding.For_tests.with_default
+        (fun c -> { c with Encoding.alldiff_rows = Encoding.Pairs })
+        (fun () -> el_solve dir name d0216_src)
+    in
     (opb, proof, outcome, Counters.c.pair_builds)
   in
   Fun.protect

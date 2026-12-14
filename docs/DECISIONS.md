@@ -58002,3 +58002,395 @@ measured before it was built); K is outside it.
    a bitmap rather than in the tag table) and a policy that keeps dormant only lines that came back once would cut both.
 4. **`pol` lines** are a fifth of the check on prize-collecting (22 % `pol`, 9 % `ia`, the bits arm's derivations) and 8 %
    on sudoku_p90; nowhere else above 6 %.
+
+## D-0385  [AUTONOME] M18-coverage-T9 continued (D-0384 section 7 item 1): all_different's per-value `.opb` rows everywhere (`BAGUETTE_ALLDIFF_ROWS=amo`) in place of the size rule `auto`, the search shown unmoved without proof, the candidate chosen at equal node budgets outside the held-out set, and the seeded campaign `amorows` with proof under D-0356 section 3's rule word for word, written before the runs
+
+**Status**: DONE, not merged (agent-amorows, branch `wave228-amorows` from main `ccc043e9`, the claim commit, whose solver
+sources are those of the merge `b08afb70`, D-0384, 2026-12-13 23:08 to 2026-12-14 02:30 UTC). Sections 1 to 6 were pushed
+(`ba78c770`, 23:37:50 UTC) before the first run. The per-value rows do not move the search (section 2). Chosen on 81
+instances outside the held-out set, `amo` for every scope solves 1.6 times faster with proof at equal nodes and checks in
+0.94 of the time (section 3). In campaign `amorows`, with proof, 3 384 of 3 384 runs, it is at parity with the default
+and faster where both finish (net_bar +1.75, share_bar 0.523, time_bar 0.939 [0.891, 0.982], (f) +0.25, no codes
+instance lost, 989 of 997 proofs VERIFIED, none rejected), so **it becomes the default by the parity clause**:
+BAGUETTE_ALLDIFF_ROWS unset means `amo` (`c67959ca`), the differential lane re-recorded (`330a4f25`), `--help` and the
+maps (`c327587c`). A Challenge series is owed.
+Scripts in bench/tuning/amorows/, results (no proofs, no binaries) in /cluster/arthur/baguette-results/amorows/.
+
+### 1. The decision to run [AUTONOME]
+
+**Context.** The headline goal is the number of Challenge answers solved with a proof that VeriPB accepts. D-0378's
+series lost 71 answers to the 1 200 s limit with the proof (complete without it), and D-0384 found, profiling them at
+equal node budgets, that on the all_different families most of the proof run is the at-most-one inductions over the
+PAIRWISE `.opb` rows. Its section 7 item 1 measured, at the same node budget with proof, the per-value rows
+(`BAGUETTE_ALLDIFF_ROWS=amo`, D-0271: one at-most-one row per value) against the default `auto` (the pairwise rows for
+a scope whose pairwise table has at most 16 M rows, the per-value rows above, D-0272's amendment): the solve 1.2 to 9
+times faster, proofs 1.2 to 9 times smaller, 16 of 16 proofs verified, the checker faster on 7 of 8.
+
+Against it stands D-0272's amendment, which kept the pairs below 16 M because the CHECKER was slower under the
+per-value rows at equal nodes on some families (tsptw n100 2.29, cgt 3_h39 2.36, orthorio 12 1.42, whirlpool d12 1.26,
+vrplc13 1.11, the cause located in veripb's unit propagation in the ordinary `rup` and `ia` lines, which runs longer
+without the pairwise clauses). That measurement was taken on 2026-11-28, under the free search before the CDCL loop
+and the single PB analysis became its default (D-0330, D-0367), at 200 and 500 nodes, and it compared the check time
+alone, not the solve time with proof, which is where D-0378's series lost its answers. So it is a hypothesis for
+today's question, not evidence on it (CLAUDE.md, "A number holds in the context it was measured in"), and the
+question is measured here: in today's default, does the choice of rows change the number of verified answers?
+
+**The options.**
+
+| option | consequence |
+|---|---|
+| leave `auto` | nothing moves, and D-0384's measured solve gain on the all_different families stays unused |
+| change the default on D-0384's eight instances | three of the eight are held-out instances (tpp 7_5_20_1, ghoulomb 4-9-10, kidney 3_25_0.20_3), and eight instances say nothing about the other families, among them those D-0272's amendment found slower to check |
+| choose one candidate outside the held-out set, then a seeded campaign under D-0356 section 3's rule (chosen) | about three hours of fataepyc-07 and -06, and the default changes only if the rule says so |
+
+**Why a campaign.** The change moves no search (section 2), so a gain can only come from time and memory, but its
+two directions pull apart: a faster solve with proof (D-0384) against a slower check per node on some families (D-0272's
+amendment). Which wins on the verified count at 300 s with a 3 600 s check is exactly what the rule measures. The rows
+are normative (docs/PROOF-FORMAT.md section 3), so the default would normally be the user's decision. In autonomous mode
+the rule written before the runs decides, in its own commit, and this record says how to revert it.
+
+**Revert.** If the default changes, `git revert` of the default commit and of the re-record (section 5, "If `AM`
+becomes the default"). For one run, BAGUETTE_ALLDIFF_ROWS=auto.
+
+### 2. The search does not move: the campaign runs with proof only
+
+**Why it cannot move.** PB conflict analysis reads an all_different entry through `Alldiff.pb_row` (D-0332): the row
+`sum_{x in S} (L_x + U_x) >= |S| - k` of a Hall interval, whose terms are the interval's two literals per variable
+and whose set S is read from the push's own record and the trail (alldiff.ml, "the Hall row for PB conflict
+analysis"). Nothing in it is a model row: its DERIVATION cites the pairwise rows or the per-value lines, and it is
+deferred, built only for a row that is learned and only with a proof. Every other place alldiff.ml reads
+[value_amo] (the form of the rows) is inside an [Explanation.deferred] derivation ([prune_summands], [prune_expl],
+[remove_summands], [remove_expl], [amo]) that the search never forces. Without proof the rows are still minted
+([Encoding.add_constraint] commits them, the `opb` counter of `--stats` differs), but nothing on the search's path
+reads them back.
+
+**Measured** with the release build `m0` of `ccc043e9` (md5 `04491ece`), BAGUETTE_ALLDIFF_ROWS unset against `amo`,
+the two sides at the same time, `--stats` (bench/tuning/amorows/ident.sh: stdout and the search counters nodes,
+decisions, conflicts, maxdepth, exhausted, skipped, learned, restarts, pb-tried, pb-learned, pb-steps, minimised,
+glob-prune, cls-prune, pb-prune, pb-inst compared byte for byte):
+
+- the 318 test models at a budget of 20 000 nodes, without and with proof: 636 of 636 pairs with the same stdout and the
+  same counters, every run exit 0. 48 models post an all_different and 32 of them have another `.opb` row count under
+  `amo` (the others' scopes give the same row either way: two variables, or no shared value);
+- 24 of the campaign's 94 instances with such a scope (every fourth by name, bench/tuning/amorows's idchal list in the
+  results) at 3 000 nodes: without proof 24 of 24 pairs the same. With proof 21 of 24 the same, and on the other three
+  (ghoulomb 5-7-22, cable_tree A073 and fbd1 FBDk08, pairwise tables of 12.9 M, 3.9 M and 3.0 M rows) the default side
+  reached the run's 600 s limit before the budget, at 1 969, 931 and 2 844 nodes, while `amo` reached the budget, and
+  the default's stdout is a prefix of `amo`'s (equal on two, the first 941 bytes of 4 705 on cable_tree)
+- with proof at the selection budgets of section 3: 68 of 68 pairs with the same nodes and the same stdout.
+
+So without proof the candidate's run IS the default's run, the same search over the same answers, with a compile that
+builds fewer rows: per value held by K variables of a scope, one row of at most 2K literals in place of K(K-1)/2
+clauses of at most 4 literals (equal when K = 2, fewer above). The campaign therefore runs the with-proof mode alone,
+as the orchestrator's brief says for this case, and section 5 reads D-0356's "in each mode" as "in the with-proof mode".
+What this costs: a regression without proof that came from the compile could not be seen, and none can come from it,
+since the candidate never builds more rows or literals than the default.
+### 3. The candidate and its evidence
+
+**The data, outside the held-out set.** Every instance that posts an all_different (`all_different_int`, or circuit
+and inverse, which post one) among: D-0384's 73 lost instances less the 16 that are held-out (57), D-0272's amendment's
+14 instances and its list of the slower checks at 500 nodes less the 5 that are held-out (whirlpool d12, ghoulomb
+5-7-22, cable_tree A073, multi-agent n40, fbd1 FBDk08), and the 200 instances of the tuning set (bench/tuning/set.lst,
+none held-out). 83 instances, 81 with a node count in D-0378's series (atp-stage2 has none, elitserien handball1 was
+dropped by a join), of which 61 post a scope whose rows the candidate changes. D-0384's eight less its three held-out
+instances are among them. None of the 81 is held-out (checked against bench/tuning/heldout.lst). The `.fzn` are the
+series' (`/scratch/arthur/series-s10-20261213/flat` on fataepyc-04).
+
+**How.** bench/tuning/amorows/selmeasure.sh: binary `m0`, today's default, with proof, each instance at ONE node budget
+for both sides, the nodes D-0378's proof arm reached scaled to about 150 s of its run (min(1, 150 s / its time), at least
+200), the default `auto` and `amo` solved at the same time, then the two proofs checked at the same time by veripb 3.0.2
+(3 600 s, its own 64G scope). fataepyc-04 ran 30 pairs at once (from 23:16 UTC, among another session's runs, load 70 to
+90), and a second copy of the 20 instances of D-0272's families and the larger tables on fataepyc-07 (from 23:25, 20
+pairs at once, otherwise idle) so that they came first. The feeder on 04 was stopped at 23:29 once the 07 copy held the
+rest, its running pairs left to finish. Tables in /cluster/arthur/baguette-results/amorows/sel/ (`table_at_choice.txt`
+is the state at the choice, and the 07 copy is the one kept where both ran).
+
+**At the choice** (23:40 UTC), 68 pairs solved and 44 with both proofs checked:
+
+- the search: the same nodes and the same stdout in 68 of 68 pairs, with proof (section 2);
+- the solve with proof, `amo` / `auto`: geometric mean 0.590 over the 44, and on the 61 instances whose rows change
+  never above 1.06 (lot-sizing pigment30c 1.06, code-generator mips 1.05, soccer 1.02, and the instances whose rows do not
+  change are within 0.97 to 1.01), and 0.05 to 0.30 on fbd1 FBDk09, the three mario t_hard, whirlpool d8, ghoulomb 3-9-16 and
+  4-9-20, tpp 7_5_30_1, 0.38 on cgt 3_h39, 0.40 on the three sudoku;
+- the check, `amo` / `auto`: geometric mean 0.931, faster on tpp 0.37, ghoulomb 0.32 and 0.55, whirlpool d8 0.45,
+  multi-agent n10 0.64, stripboard 0.73, kidney 0.77, the sudoku 0.77 to 0.85, cable_tree A031 0.82, and SLOWER above 1.10 on
+  java-auto-gen routing_7 1.55, p1f_13 1.40, orthorio 12 1.32, the four mario 1.26 to 1.32, open-stacks wbp 1.22,
+  orthorio 01 1.16;
+- solve plus check: geometric mean 0.837, above 1.10 on java-auto-gen 1.34, mario n_medium_4 1.26, orthorio 12 1.25,
+  p1f_13 1.16, open-stacks wbp 1.11, and the mario t_hard at 0.74 to 0.76 (the solve 0.10 outweighs the check 1.3);
+- proof bytes: geometric mean 0.528, every proof VERIFIED, none rejected.
+
+**D-0272's families under today's default**, each against the ratio its amendment measured on 2026-11-28 (check only,
+200 or 500 nodes): tsptw n20w140.005 check 0.96 (then 1.91), solve 0.74. tsptw n100w120.003 solve 0.82, the default's
+check 341 s, `amo`'s still running. orthorio 01 check 1.16 (1.38) and 12 1.32 (1.42), solves 0.60 and 0.93. vrplc9 1.09
+(1.12), solve 0.70. vrplc13 solve 0.59, cgt 3_h39 solve 0.38, the checks still running. seat-moving sm-10-20-05 1.01
+(1.33), p1f_13 1.40 (1.31), p1f-pjs_14 1.00 (1.30). whirlpool d12 is held-out and was not measured, whirlpool d8 check
+0.45. So the slower check persists on orthorio and p1f, is gone on tsptw n20, seat-moving and p1f-pjs, and is not
+larger than 1.55 anywhere measured, and the solve is faster on every one of them.
+
+**The candidate: `amo` for every scope** (`AM` = BAGUETTE_ALLDIFF_ROWS=amo). Why this one and not a size rule:
+
+1. The measure of the campaign is an answer solved within 300 s whose proof veripb verifies within 3 600 s. The solve
+   with proof is where D-0378 lost its answers (71 to the limit), and `amo` is faster there on every family measured,
+   about 1.7 times in geometric mean, never slower beyond 6 %. The check is 1.1 to 1.55 times slower on some families
+   at equal nodes, and the bound it must stay under is twelve times the solve's: in D-0381's campaign 8 of 999 proofs
+   went over it, all of one instance.
+2. No size threshold separates the slower checks from the faster ones: the slower come at pairwise tables of 990
+   (p1f_13), 1 274 (java-auto-gen), 13 050 (open-stacks, mario n_medium), 81 675 to 624 024 (orthorio) and 495 000
+   (mario t_hard) rows, the faster at 2 307 to 7.2 M (multi-agent, kidney, cable_tree, sudoku, tpp, stripboard,
+   whirlpool d8, ghoulomb). A rule keeping the pairs below some T would give up the solve gain on costas 16 (3 255 rows,
+   solve 0.48), the sudoku (3 825 to 4 750, 0.40) and tpp (20 825, 0.29) to protect checks that are 1.1 to 1.55 slower
+   on others. The pairwise threshold that remains (16 M) was set by the heap, and `amo` is the form the threshold
+   switches to above it.
+3. One form for every scope is the simplest rule (CLAUDE.md, "keep one shared rule"), and it is the form the user's
+   direction asks for (section 5, the parity clause).
+4. The checks still running at the choice (cgt, vrplc13, tsptw n100's `amo` side, and 04's tail) cannot change it: a
+   size rule cannot isolate them (2), and a check 2.4 times slower, D-0272's worst, still has the 3 600 s bound to
+   spend. They are reported in section 7 when complete.
+
+What the choice does not know: whether at 300 s the faster solve spends its gain on more nodes whose proofs then check
+slower than the default's. That is what the campaign counts.
+### 4. The campaign `amorows`
+
+- **Binary** `m0`, md5 `04491ece` (`04491ecea07535c653fcd3c8523638df`), the release build (`dune build --root . -j 16
+  --profile release --build-dir _build_release bin/main.exe`) of `ccc043e9`, main after this record's claim commit, whose
+  solver sources are those of the merge `b08afb70` (D-0384). Both sides run on it, fresh in this campaign, renamed `main`
+  so that NODECAP counts it.
+- **Instances**, the 423 of D-0348's campaign (`/scratch/arthur/cdcl/pbclause/camp`: the 400 held-out of
+  bench/tuning/heldout.lst, the 22 codes instances, costas 14), md5-checked on arrival on each node. 94 of the 423 post
+  an all_different whose pairwise table is at most 16 M rows (D-0272's tables_size.py on the campaign's `.fzn`), so the
+  candidate changes their `.opb`; one (whirlpool d30, 364 M) is above the threshold and has the per-value rows on both
+  sides. On the other 328 the two sides run the same bytes, and they are kept because the rule's means are over the 400.
+- **Arms**, WITH PROOF ONLY (section 2), 300 s, `--stats --max-heap-mb 8192`. The default side `L`, `S1`, `S2`, `S3`
+  (no setting, BAGUETTE_SEED unset, 1, 2, 3). The candidate `AM` = BAGUETTE_ALLDIFF_ROWS=amo, with `AMS1`, `AMS2`,
+  `AMS3` (its setting plus the seeds). Eight arms, 3 384 runs.
+- **Nodes.** In md5 order of the id the instances are dealt to fataepyc-07 and fataepyc-06 in turn (212 and 211
+  instances, 1 696 and 1 688 runs, every run of an instance on one node), as D-0381. fataepyc-04 carries two other
+  sessions' runs (load 90 at 23:30 UTC: agent-checkcost's solves and a veripb profile) and takes nothing. On 07 at most
+  88 jobs of this campaign and NODECAP 92 (arthur's `main` and `veripb` processes on the node, every session's),
+  OTHERCPU 400 (the scheduler waits while another experiment uses 4 cores or more). On 06 MAXP 80 and NODECAP 92 with
+  OTHERCPU off (other sessions of this project run there by design and NODECAP bounds them together, and the orchestrator's
+  gate holds about 16 processes until about 00:15 UTC). Cores 0 to 95, each run in its own `MemoryMax=32G` scope (the
+  checker in its own 64G one). An answer whose proof veripb 3.0.2 `d5644ca4` VERIFIES within 3 600 s is complete, the
+  proof is deleted once judged, a rejected one kept and the node's scheduler stopped by ALARM. Each node's campaign
+  directory holds its own proof directory (`$C/proofs`), used by no other campaign.
+- **Machinery**: bench/tuning/amorows/amorows_campjobs.sh (D-0381's minimise_campjobs.sh, mode P),
+  amorows_launch.sh and amorows_job.sh (minimise_launch.sh and minimise_job.sh, the job unchanged, the directories the
+  campaign's own), the scheduler bench/tuning/pb/dflt2_sched.sh and bench/tuning/cdcl/seed_start.sh; directories
+  `/scratch/arthur/cdcl/amorows_07/camp` on 07 and `/scratch/arthur/cdcl/amorows/camp` on 06; results to `/cluster/arthur/baguette-results/amorows/camp/` by
+  amorows_analyse.sh.
+
+### 5. The rule, written before the runs
+
+**The rule** is D-0356 section 3's word for word with `AM` for `C` and today's default for `L`, read in the with-proof
+mode, the only one run (section 2). D-0347's rule on means over the 400 held-out instances (net_bar, share_bar over the
+16 cross pairs, time_bar with its bootstrap interval, stops_bar), the floor from this campaign's four default-side
+draws (nb_M = max(nb_T / 2, the 2-against-2 splits' scaled |net|), m_M = max((m_T - 0.05) / 2, the splits' scaled
+|share - 0.5|) + 0.05, sf_M = max(sf_T / 2, 0.25), D-0345's nb_T 7, m_T 0.126 with proof, sf_T 0). `AM` beats the
+default in the mode iff (a) or (a'), (c), (d) and (e) hold, with D-0347's items
+
+- (a) share_bar >= 0.5 + m_M and net_bar >= -nb_M, or (a') net_bar > nb_M and share_bar >= 0.5 - m_M;
+- (c) the interval of time_bar does not lie entirely above 1;
+- (d) stops_bar <= sf_M;
+- (e) no proof of the candidate's side is rejected (a rejection is a bug, reported, and decides nothing until fixed).
+
+A codes instance is LOST iff the default side completes it (VERIFIED) in at least two more of its four draws than the
+candidate's side does; a difference of one draw is listed and decides nothing.
+
+**Condition (f)**, D-0352 section 5's amendment carried over: (f) holds iff `AM`'s net_bar on the 337 held-out
+instances outside the 68 (bench/tuning/cdcl/pbcost6_heldout_outside68.ids) is not below minus the 400's nb_M (the same
+floor, not rescaled). (f) was written against a selection effect: the cap 50 was chosen on 26 instances of the held-out
+set itself, which the verdict counts. It does not apply to this candidate in that sense, since `amo` was chosen on 81
+instances none of which is held-out (section 3, the three held-out instances of D-0384's eight left out of the
+choice) and the 68 have no tie to it. It is kept because the rule is taken word for word, and it cannot fail by
+selection here.
+
+**By the rule**, `AM` becomes the default iff it beats the default in the with-proof mode, (f) holds there, and it
+loses no codes instance.
+
+**The parity clause [AUTONOME]**, D-0356 section 3's word for word with `AM` for `C`. If `AM` does not become the default
+by the rule, it becomes the default all the same iff no codes instance is lost and, in the with-proof mode,
+
+- (p1) net_bar >= -nb_M, which is (a)'s net half unchanged;
+- (p2) share_bar >= 0.45, in place of (a)'s share half (0.5 + m_M, about 0.588);
+- (p3) time_bar <= 1.05 and the upper bound of its 95 % bootstrap interval <= 1.15;
+- (p4) (d) and (e), unchanged;
+- (p5) (f).
+
+A mode where `AM` beats by the rule with (f) counts as satisfying the parity clause (D-0356 section 3's reading). The
+clause's reason in D-0356 is the user's direction of 2026-12-04, the constraints stated and reasoned about as
+pseudo-Boolean inequalities, a clause their degree-1 case. It holds for this candidate in the plainest way: the
+per-value row is all_different's at-most-one stated as ONE cardinality inequality per value, the pairwise rows are its
+clausal decomposition, and the per-value form is also the smaller file. At measured parity in the answers and the time,
+the form the user asked for wins.
+
+**If `AM` becomes the default** (by either route): the default change in its own commit, marked [AUTONOME] in this
+record: `BAGUETTE_ALLDIFF_ROWS` unset means `amo` (bin/main.ml's switch, lib/proof/encoding.ml's default config, the
+headers of encoding.ml, alldiff.ml and compile.ml that name the default), `auto` and `pairs` kept as settings, `--e2e`
+still taking the pairwise rows, and docs/PROOF-FORMAT.md section 3's normative sentence on the all_different rows (the
+per-value rows the normative default, the pairwise rows under `pairs`, under `auto` up to 16 M, and under `--e2e`); the
+end-to-end paths that bridge to cake_pb_cp keep passing BAGUETTE_ALLDIFF_ROWS=pairs (tools/e2e/chain.sh and measure.sh,
+D-0272 addendum), checked; `dune runtest --root . --force` under `ulimit -v 4000000`, plain and with BAGUETTE_DEBUG=1,
+green on that commit; the differential lane re-recorded in a second commit (`scripts/diff_lane.sh --tier all -j 16
+--update`, then a clean run of 393 of 393 and the `--debug` pass), only the `.opb` and `.pbp` hashes and the row and line
+counters moving; the module maps' lines (CLAUDE.md and docs/ARCHITECTURE.md section 1, alldiff.ml) and `--help` in a
+third. A Challenge series is then owed (the default changes the encoding). Revert: the default commit and the re-record.
+Otherwise nothing changes.
+
+**The analysis** is bench/tuning/amorows/amorows_rule.py (D-0381's minimise_rule.py with this record's name), which runs
+pbcamp2_rule.py (imported, never copied) with `AM AMS1 AMS2 AMS3` as the X side and pbcamp_rule.py's MODES restricted to
+the with-proof mode, so the arithmetic is D-0356's, D-0365's, D-0367's, D-0371's and D-0381's to the line. Its last block
+reads the mode's own verdict words and applies the two routes above. Run before the campaign on D-0381's outputs
+(`/cluster/arthur/baguette-results/minimise/camp/out`) with `MI` as the candidate, its with-proof block is D-0381 section
+5's with-proof row to the last digit (L side 107, 109, 108, 107, candidate 107, 109, 108, 106, net_bar -0.25, share_bar
+0.504, time_bar 1.015 [0.971, 1.062], the 337's -0.25, the floor 3.50 / 0.088, PARITY, X2_q48_fix_orbit_e2 lost) and its
+verdict "NO", as D-0381's.
+
+**Reported beside, deciding nothing**: the paired draws, the instances whose completions differ by family, the
+decomposition against the default per draw (pbcost6_decomp.py), the 94 instances where the rows differ apart from the
+328 where they do not (on those 328 the two sides run the same bytes, so their differences measure the campaign's noise),
+costas 14, the qr72 bags, the 337's share and time, the check times and proof sizes of the answers both sides verify.
+
+**The contexts.** The free search's CDCL loop of main `ccc043e9` with `C'` as its default (BAGUETTE_PB_CLAUSE=loop, lns3
+with the walk, Luby restarts, phase saving, retention `tiered`, minimisation `rec`, bump `learned`), release binary
+`04491ece`, the 423 instances, 300 s, with proof, fataepyc-07 and -06. The candidate was measured at fixed node
+budgets of an eighth to all of D-0378's series run, with proof, on 81 instances outside the held-out set (section 3).
+The seed perturbs the activity order's ties and the LNS neighbourhoods only (D-0345).
+
+### 6. Checks before the launch
+
+- The binary against D-0381's campaign binary `2c06b858` (the release build of `ed2e6cf4`, D-0384's changes between the
+  two are byte-identical by its record): 2011_cyclic-rcpsp_medium_3 and 2016_elitserien_handball3 at 4 000 nodes,
+  without and with proof: stdout identical, the `--stats` nodes, decisions, conflicts, props, learned, restarts and
+  pb-learned identical, and with proof the `.opb` and `.pbp` md5 identical, in 4 of 4 pairs
+  (`/scratch/arthur/amorows/bincheck`).
+- The rule's script on D-0381's outputs, as said in section 5.
+- The search identity of section 2.
+
+### 7. Results and decision (campaign `amorows`, binary md5 `04491ece`, 3 384 of 3 384 runs)
+
+Sections 1 to 6 were pushed (`ba78c770`) at 23:37:50 UTC, before the first run. The campaign started at 23:39:25 UTC on
+fataepyc-06 (scheduler PID 810923, the orchestrator's gate not running at launch, 0 `main` or `veripb` process on
+the node) and on fataepyc-07 at 23:46:23. On 07 the first scheduler (PID 15903, OTHERCPU 400) waited from 23:38:57 on
+this session's own selection checks (12 veripb on `/scratch/arthur/amorows/sel07`, 1 225 % of CPU), so it was stopped
+by its PID before launching anything and a two-phase restart (bench/tuning/amorows's `restart07.sh`, kept in the
+campaign's tools/ on 07, PID 30713) ran the same list with OTHERCPU 1 600 (those 12 cores plus D-0381's 400) from
+23:46:25 (PID 30715), then, once no selection check was left, stopped that scheduler by its PID and started a second
+one on a copy of the list with OTHERCPU 400 at 00:29:37 (PID 143321), the job's lock and `.done` skipping what had run.
+No other experiment ran on 07 meanwhile (the only other process with CPU was an idle `claude` session at 25 %).
+fataepyc-06 finished at 01:30 and fataepyc-07 at 01:44 UTC. Every run of an instance was on one node. 997 proofs were
+judged: 989 VERIFIED, none rejected (no ALARM), and 8 over the 3 600 s, so those 8 count as incomplete (`is` BnMUR3YMRk
+in all eight arms, as in D-0371 and D-0381). No proof was left on /scratch. Tables in
+`/cluster/arthur/baguette-results/amorows/camp/` (`rule-AM.txt`, `decomp-AM.txt`, `beside.txt`, `out/`).
+
+| mode | default side per draw (mean) | `AM` per draw (mean) | net_bar | share_bar | time_bar [95 %] | stops_bar | the 337's net |
+|---|---|---|---|---|---|---|---|
+| with proof | 106, 106, 105, 109 (106.50) | 108, 110, 108, 107 (108.25) | +1.75 | 0.523 | 0.939 [0.891, 0.982] | -0.25 | +0.25 |
+
+The floor is nb_M 3.50 (nb_T / 2), m_M 0.088, sf_M 0.25. time_bar has 1 626 ratios over 116 instances. The 337: share
+0.525, time_bar 0.962 [0.909, 1.008].
+
+**The rule, point by point.**
+
+- (a) fails (share 0.523 below 0.588), (a') fails (net +1.75, not above 3.50), (c) holds (the interval lies below 1),
+  (d) holds (-0.25), (e) holds (no proof rejected). **`AM` does not beat the default by the rule.** (f) holds (+0.25,
+  at least -3.50).
+- The parity clause: (p1) net +1.75 at least -3.50, (p2) share 0.523 at least 0.45, (p3) time 0.939 at most 1.05 and
+  its upper bound 0.982 at most 1.15, (p4) (d) and (e), (p5) (f): PARITY. No codes instance is lost: every codes
+  instance is complete in the same number of draws on both sides but H_qr72_bag_def (3 of 4 under `AM`, 1 of 4 under
+  the default, a gain that decides nothing). No codes instance posts an all_different, so the two sides run the same
+  bytes on the codes, and that difference of two draws is the campaign's timing noise on an instance at the limit.
+- **By the parity clause of section 5, `AM` becomes the default.** amorows_rule.py prints "CANDIDATE BECOMES THE
+  DEFAULT: YES, by the parity clause".
+
+**Reported beside, deciding nothing** (amorows_beside.py, pbcost6_decomp.py).
+
+| held-out instances | default side per draw (mean) | `AM` per draw (mean) | net | answers both verify in a draw pair | `AM` / default veripb time (gm) | proof size (gm) |
+|---|---|---|---|---|---|---|
+| 93 whose rows `AM` changes | 15, 19, 17, 18 (17.25) | 17, 22, 20, 18 (19.25) | +2.00 | 69 | 0.841 (53 pairs) | 0.700 |
+| 307 where both sides run the same bytes | 91, 87, 88, 91 (89.25) | 91, 88, 88, 89 (89.00) | -0.25 | 351 | 0.963 (267 pairs) | 1.000 |
+
+The second row measures the campaign's noise: identical runs differ by a quarter of an answer in mean and their checks
+by 4 % in time. The decomposition per draw pair: `AM` loses 7 answers and gains 16 (net +9, mean +2.25), every one by
+price (the loser stopped at 300 s, the winner finished). The 7 losses are all on instances whose rows `AM` does not
+change (mapping mesh2x2 and mesh3x3, oocsp_racks 030, opt-cryptoanalysis r4, evm-super-compilation block 6, sdn-chain
+d26n600-5, qr72 bag u1), so they are noise. The gains on instances whose rows change: tpp 7_5_20_1 (3 of 4 against 0
+of 4), ghoulomb 4-9-10 (4 against 1), kidney-exchange 3_20_0.30_4 (2 against 0), the three families D-0384 measured.
+costas 14 is complete in 4 of 4 on both sides, in a median 23 s under `AM` against 51 s. Checks over 3 600 s: 4 on each
+side, all `is` BnMUR3YMRk.
+
+**A possible selection effect, checked.** Two of the three held-out instances D-0384 measured before proposing the
+change (tpp 7_5_20_1 and ghoulomb 4-9-10, the third being kidney 3_25_0.20_3) give 6 of the 16 gains. They were left out
+of section 3's choice, but they are why the candidate was proposed at all. Without the three (397 held-out instances,
+336 outside the 68) the rule gives net_bar +0.25, share_bar 0.523, time_bar 0.942 [0.894, 0.984], PARITY and the same
+verdict (`rule-AM-without-d0384-three.txt`).
+
+**The selection's checks completed after the choice** (section 3's table, `table_final.txt`): 68 pairs, 60 with both
+proofs VERIFIED, 8 with both checks over the 3 600 s (cgt 3_h39, cvrp A-n64-k9, code-generator mips, two ma-path-finding,
+yumi-dynamic, `is` LeTaZW8Ij5 and YfFfEiuCQo), none one-sided. Over the 60: solve 0.623, check 0.938, solve plus check
+0.860, proof 0.555 (geometric means, `amo` / `auto`). tsptw n100w120.003 checks 2.20 times slower under `amo` (D-0272's
+amendment measured 2.29), solve 0.82, solve plus check 1.81: the one family where the amendment's measurement holds
+under today's default at its full size. vrplc13 checks 0.87 (then 1.11), cvrp B-n45-k5 0.81. Proofs of up to 34 GB a
+run were written there (tdtsp at its budget, both sides alike, 239 GB on fataepyc-04's /scratch at the peak, deleted
+once checked).
+
+**What it says.** At 300 s with proof on the 400 held-out instances, all_different's per-value rows complete two answers
+more on average on the 93 instances whose rows they change and lose none there. Where both sides finish they finish
+faster (time_bar 0.939, the whole interval below 1), and the answers both verify check in 0.84 of the time with proofs
+0.70 of the size. The checker's slowdown that D-0272's amendment kept the pairs for is real on some families at equal
+nodes (tsptw n100 2.2, orthorio 1.16 to 1.32, mario 1.3, java-auto-gen 1.55) but cost no answer here: the solve is
+where answers are lost, and the 3 600 s check bound was never reached by a proof the default checked in time. The gain
+is not large enough to beat the default by the rule (share 0.523 against the 0.588 asked, net +1.75 against 3.50),
+because 307 of the 400 instances run the same bytes on both sides and dilute it. It passes by the parity clause.
+
+**The default change** (section 5, "If `AM` becomes the default"). Three commits on `wave228-amorows`:
+
+1. `c67959ca` [AUTONOME], the default: BAGUETTE_ALLDIFF_ROWS unset means `amo` (bin/main.ml), the default config of
+   lib/proof/encoding.ml, the headers of encoding.ml and alldiff.ml that name the default, docs/PROOF-FORMAT.md section
+   3's normative sentence (the per-value rows the normative default, the pairwise rows under `pairs`, under `auto` up to
+   16 M rows, and under `--e2e`) and section 4's all_different row. `--e2e` keeps taking the pairwise rows
+   (compile.ml unchanged), and tools/e2e/chain.sh and measure.sh still pass BAGUETTE_ALLDIFF_ROWS=pairs (checked). Three
+   tests that read the pairwise form's own derivation are pinned to `Pairs` (test_prop's all_different conclusion
+   obligations, whose obligation (a) reads the Hall pol's citations back, and test_endtoend's D-0216 pair reuse, which
+   counts pairwise inductions), and the D-0272 boundary test runs `auto` explicitly and checks that no setting gives
+   the per-value rows. Nothing is weakened: each pinned test tests the form it was written for, which `pairs` and
+   `--e2e` keep, and the per-value form keeps its own lanes (test_mutation's alldiff-amo and alldiff-amo-need).
+2. `330a4f25`, the differential lane re-recorded (`scripts/diff_lane.sh --tier all -j 16 --update` and the same
+   with `--debug`). Before it, the lane on the default commit differed from the old reference on 38 of 393 runs (96 of
+   96 `bool`, 259 of 297 `int` equal), and on those 38 only in the `.opb` and `.pbp` hashes and five proof-shape
+   counters the lane labels SEARCH (`opb/lines` 76 items, `rup/lines`, `pol/lines` and `pol-tokens` 66 each,
+   `pol-widest` 32): no stdout, exit code, node, decision, conflict or learned count moved. On cyclic-rcpsp easy_6 at
+   2 000 nodes, for instance, the `.opb` goes from 7 017 to 4 113 rows, the proof from 327 687 `pol` lines of 11.3 M
+   tokens to 85 683 of 2.2 M, and from 21 928 `rup` lines to 28 390.
+3. `c327587c`, `--help`, the module maps' alldiff.ml line (CLAUDE.md and docs/ARCHITECTURE.md section 1) and a
+   docs/REFERENCES.md row for D-0385.
+
+A Challenge series is owed (the default changes the encoding of every all_different).
+
+### 8. Checks of the branch
+
+On the head `c327587c` (dev build `4105356c`), fataepyc-06, 2026-12-14 02:03 to 02:18 UTC: scripts/check_fmt.sh clean
+(exit 0) and scripts/check_test_widths.py clean (exit 0). `dune runtest --root . --force -j 16` under `ulimit -v 4000000`
+exit 0, 7 582 `ok`, 0 FAIL, peak RSS 173 588 KB. The same with BAGUETTE_DEBUG=1 exit 0, 7 574 `ok`, 0 FAIL, peak RSS
+233 520 KB (the mutation lanes, the amo lanes among them, are in it). scripts/diff_lane.sh `--tier all -j 16` 393 of 393
+equal to the re-recorded reference (exit 0) and `--debug` 377 of 377 (exit 0). scripts/scaling_lane.sh -j 16 ok, every
+line within its threshold (exit 0). The same suites on the default commit's content before the help text was split off
+(the local branch it was prepared on): plain 7 582 `ok`, debug 7 574 `ok`, 0 FAIL each.
+
+### 9. What is left
+
+1. tsptw n100 checks 2.2 times slower under the per-value rows at equal nodes (section 7). D-0272's amendment located
+   the cause in veripb's unit propagation in the ordinary `rup` lines, which runs longer without the pairwise clauses,
+   and adding the pairwise clauses back restored the time. A cheaper middle form, the per-value row in the `.opb` and
+   the pairwise clauses of the scopes that need them derived as `rup` lemmas at the top of the proof (each pair is one
+   `rup` against its value's line), would give the checker its clauses back where they pay. It would be measured on tsptw n100,
+   orthorio 12 and java-auto-gen routing_7 first, against the check time and the proof's size.
+2. The e2e paths keep the pairwise rows (D-0272 addendum). Teaching tools/e2e/bridge.py the per-value row (the
+   induction of D-0271 section 3) would let the end-to-end chain run the default's `.opb`.
+3. `auto` and the 16 M threshold stay as a setting nothing selects by default. They can be dropped once nothing reads
+   them, with the D-0272 boundary test.
+
+### 10. Revert
+
+`git revert` of the default commit `c67959ca` and of the re-record `330a4f25` restores `auto`. For one run,
+BAGUETTE_ALLDIFF_ROWS=auto.
