@@ -424,6 +424,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 02:43 gate 246 green (main 50eef3c0, new binary e3d2c223, artefacts byte-identical, 393/393, 377/377, scaling ok); gate 247 launched (main bafa1b8b, the D-0385 merge).
 - 2026-12-14 03:11 gate 247 green (main bafa1b8b, new binary 979a294f; stdout identical on 318, 69 intended artefact differences on 37 alldiff/inverse/circuit models; 393/393, 377/377 against the re-recorded reference, scaling ok); github pushed. Next: the Challenge series owed by D-0385.
 - 2026-12-14 03:12 agent-series11 launched (D-0388, worktree /scratch/arthur/wt-series11, wave231-series11 from b12325b7, fataepyc-07): the Challenge series after D-0385, both arms, D-0378's settings.
+- 2026-12-14 05:43 D-0387 merged (7255b9b5), [AUTONOME] default change: BAGUETTE_TRACE_REUSE on with the relative cap (REL 500): S 11 of 25 verified within the hour against 1, K and K2 none lost, checks 0.572 / 0.647, solve 1.01 to 1.04, RSS 1.03 to 1.06. The branch lacked D-0385, so the diff lane's reference is re-recorded on the merged tree (rerec248, worktree /scratch/arthur/wt-rerec, branch rerec-248), then gate 248. Series11 (running on b12325b7) measures D-0385 without the pool; a series after D-0387 is owed.
 
 ## Reserved numbers
 

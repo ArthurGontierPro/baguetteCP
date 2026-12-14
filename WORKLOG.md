@@ -1495,7 +1495,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 3 h 12)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 5 h 43)
 
 Ce qui est fait.
 
@@ -2066,8 +2066,15 @@ Ce qui reste.
   garde ces clauses en réserve au lieu de les effacer, pour les réutiliser quand elles reviennent. Elle fait vérifier
   10 des 25 réponses dans l'heure, contre 1 sans elle. Elle ne devient pas le comportement par défaut, parce qu'elle
   échoue à deux critères écrits avant les runs. Une instance déjà vérifiée ne l'est plus dans l'heure, et la mémoire du
-  solveur augmente de 24 % en médiane. Le même agent essaie depuis 2 h 15 de garder moins de clauses en réserve, ou de
-  mieux choisir lesquelles (record D-0387).
+  solveur augmente de 24 % en médiane.
+- La réserve de clauses pour le vérificateur, plafonnée selon la taille du modèle (record D-0387, fusionné à 5 h 43,
+  décision prise seul, voir plus bas). La réserve garde au plus une ligne pour deux contraintes du modèle, entre 1 000
+  et 300 000 lignes. Les petits modèles gardent donc une petite réserve. Mesurée à nœuds égaux, elle fait vérifier 11
+  des 25 réponses dans l'heure, contre 1 sans elle. Sur 40 réponses témoins déjà vérifiées, dont 20 choisies après le
+  pilote pour qu'il ne les ait pas vues, aucune n'est perdue. La vérification y prend 0,57 et 0,65 du temps d'avant,
+  aucune n'étant plus lente de plus de 3 %. Le solveur prend 1 à 4 % de temps et 3 à 6 % de mémoire en plus. Ces
+  mesures ont été prises avant l'écriture par valeur des contraintes de all_different, et la série du Challenge
+  suivante mesurera les deux ensemble.
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
@@ -2120,6 +2127,10 @@ Les décisions prises seul, la plus lourde d'abord.
 - D-0367 : l'analyse PB limitée à 50 termes devient le défaut de la recherche libre, parce qu'elle passe la règle
   écrite avant la campagne, avec et sans preuve, sans perdre d'instance de codes. Annulation : `git revert 8b47069c
   bab09df0 7866f67f`.
+- D-0387 : la preuve garde en réserve les clauses qu'un retour en arrière efface, au plus une pour deux contraintes du
+  modèle, et les cite de nouveau quand elles reviennent. La recherche ne change pas. Elle passe les cinq critères
+  écrits avant les runs, dont aucune réponse témoin perdue et une mémoire en hausse de moins de 10 %. Annulation :
+  `git revert b5d504f3` seul (puis les runs de référence à réenregistrer), ou BAGUETTE_TRACE_REUSE=0 pour un run.
 - D-0385 : les contraintes de all_different s'écrivent maintenant dans le modèle de la preuve par valeur (une contrainte
   « au plus un » par valeur) et plus par paire, pour toutes les tailles. La recherche ne change pas, seule la preuve
   change. La campagne avec preuve la trouve à égalité en réponses vérifiées (1,75 de plus en moyenne par tirage, une
