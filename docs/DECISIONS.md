@@ -58108,3 +58108,39 @@ instances were in the pilot that chose R. The solve times of criterion 5 are tho
 two arms at once, as D-0386's separate `solvepair.sh` did), on the binary whose proofs are checked. The check cap is
 3 660 s instead of 7 200 s: only the hour enters criteria 3 and 4, and the sums of criterion 4 run over the answers both
 arms verify.
+
+### 5. The decisive runs, and the verdict: the default changes
+
+Run on fataepyc-04, 2026-12-14 03:24 to 04:58 UTC (`dec2.sh`, `decide2.py`; `decide_d0387.txt`, `decide_d0387_md.txt` in
+`/cluster/arthur/baguette-results/checkcost/`), at 45 to 88 of arthur's solver and checker processes (the pilot's last arms
+beside them until about 03:56): main `1da69bc6` against release `74858592` with `BAGUETTE_TRACE_REUSE=on
+BAGUETTE_TRACE_REUSE_REL=500`, each instance's two solves at the same time, then its two checks at the same time, cap
+3 660 s. Every proof deleted once checked.
+
+| set | verified within 3 600 s, main | with the pool | refused | lost | check time where both verified | solve time | median peak RSS |
+|---|---|---|---|---|---|---|---|
+| S (25) | 1 | **11** | 0 | - | 3 164 s against 2 592 s (0.82, team-assignment data2_4_15) | 1.030 | 1.028 |
+| K (20) | 20 | 20 | 0 | none | 20 405 s against 11 676 s, **0.572** | 1.039 | 1.055 |
+| K2 (20) | 20 | 20 | 0 | none | 21 795 s against 14 090 s, **0.647** | 1.012 | 1.064 |
+
+The same stdout and node and conflict counts in all 65. S's answers verified with the pool: ma-path-finding g16_p10_a10
+211 s, carpet-cutting test.02 439 s, nside MEDIUM 1 115 s, ma-path-finding g24_p10_a05 1 177 s, is_BnMUR3YMRk 1 298 s,
+mapping mesh2x2 1 887 s, code-generator gobmk 2 310 s, sdn-chain d30n600-7 2 361 s, team-assignment data2_4_15 2 592 s
+(main 3 164 s), sudoku_p90 3 217 s, flowshop-workers 5stat_ex3 3 453 s; neither arm within the hour on the five
+groupsplitter, six of the seven `is`, code-generator gcc, prize-collecting 30-5-6-8 and elitserien handball7. On the 40
+controls the pool is never more than 3 % slower (kidney-exchange 0.30_5 1 346 s to 1 377 s, community-detection adjourn
+751 s to 776 s) and down to 0.08 (carpet-cutting test.11 2 801 s to 232 s); kidney-exchange 0.40_3, D-0386's loss, 2 501 s
+to 2 233 s; peacable_queens 370 s to 301 s. The largest RSS ratios are mario easy_5 1.21 (0.46 GB proof), sudoku_p90 1.19,
+depot-placement ulysses22_5 1.15.
+
+**The rule of section 4.** 1 holds (65 of 65). 2 holds on S, K and K2; the model suite passes with the pool as the new
+default sets it (318 of 318, and the unit suites 7 581 `ok` plain and 7 573 under BAGUETTE_DEBUG=1, 0 FAIL, in a clone of
+`429401ae` with BAGUETTE_TRACE_REUSE=on BAGUETTE_TRACE_REUSE_REL=500), and the gate's checks are section 6's. 3 holds: S
+gains 10 answers verified within the hour (11 against 1). 4 holds on K and on K2: no loss, check sums 0.572 and 0.647. 5
+holds: solve sums 1.030, 1.039 and 1.012, median peak RSS ratios 1.028, 1.055 and 1.064. So the default becomes the pool
+with the relative cap: BAGUETTE_TRACE_REUSE unset is `on` (N = 300 000), BAGUETTE_TRACE_REUSE_REL unset is 500, and
+BAGUETTE_TRACE_REUSE=0 restores main's proof (`[AUTONOME]` commit, revertable alone).
+
+**Context of these numbers.** Release builds, not flambda; the free search's defaults with D-0371's clause case;
+VeriPB 3.0.2 `d5644ca4`, the binary of record; fataepyc-04 at 45 to 88 processes, so a check time is not the series'
+(92 at once). S and the five slowed controls of K were measured before R was chosen (D-0386, the pilot); K2 was not.
