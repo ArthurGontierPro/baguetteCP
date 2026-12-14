@@ -59682,3 +59682,72 @@ word with K2 fresh):
 If 3 fails and 4 holds, the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off. The
 sums of criterion 4 run over the answers both arms verify; a check that dies on the checker's memory in both arms is
 neither verified nor lost.
+
+### 6. Justify's share (item 2, agent-proofcost2's request of D-0391 section 7 item 3), byte-identical
+
+Where it went, frame-pointer call graphs at the budgets of D-0391's `sample22.tsv` with the proof (`02801ca2`, main's
+code but for the switch, 7 instances at once): on 2011_black-hole_9 the deferred claims' sort (`flush_claims` ->
+`sort_pairs` -> `sort_ints`) is 10.0 % of the proof run and `intern` 9.3 % (inside `validated_words`, 13.3 %); the
+claim table's hashing of 3 000-integer keys is most of `Hashtbl.key_index`'s 10.8 %. On nside HARD_200_50 `intern` is
+8.8 %, on 2025 black-hole_layout_3 the sort 7.8 % and `intern` 8.6 %.
+
+Two changes (`f228a0b5`):
+
+| # | change | why no byte moves |
+|---|---|---|
+| 1 | the claim index keyed by the clause's FINGERPRINT (`Justify.fingerprint`, D-0386's pool key: the count and two 63-bit sums of a strong mix of each packed literal), the trace lines' deferred claims stated without sorting, the fingerprint folded while the literals are validated (`validated_fingerprint`, no packed array built), one array shared by the pool and the index | a lookup still builds the sorted packed key (its repeat test) and asks by its fingerprint, and the sums commute, so a clause in any order has one key. The index is no longer injective: two clauses with one fingerprint would share an entry and a lookup could hand back the other clause's line, which the checker refuses at the first line that reads it, never accepts (a `pol` citing it derives something else, a conclusion citing it concludes nothing); with ten million claims the chance is about 10^14 / 2^126, the pool's argument of D-0386. A deferred claim with a repeated literal, kept out before, is stated under its own fingerprint, which no lookup asks (a lookup's key has no repeat and the count is part of the key), up to the same chance. Nothing iterates the table |
+| 2 | `intern` behind a direct-mapped memo of 4 096 cells by the name's length and last eight bytes, a hit when the cell's name is PHYSICALLY the name asked (Encoding's memo of D-0376) | `names` never rebinds a name, so a cell holds the id the table gave an equal name; an equal string that is not that very one misses and asks the table |
+
+Identity: the 318 test models with the proof, main's dev build against the branch's, under the default search and under
+`--fixed-search`: stdout, exit code, `.opb` and `.pbp` md5 the same on 318 of 318 each time. The 22 instances of
+`sample22.tsv` at their budgets, three paired rounds (`st_j1p`): the same stdout, nodes, `.opb` and `.pbp` md5 in every
+pair. The 62 of `budget62.tsv` (D-0391's list): section 8.
+
+Old against new, `m0` against `j1` (which carries the switch off), with the proof, `perf stat` through `run1.sh`, the two
+runs of a pair at the same time, three rounds, 22 pairs at once beside the pilot and the decisive runs of section 5
+(19:25 to 19:33 UTC, fataepyc-04 at 60 to 88 processes; `st_j1p_m0.txt`):
+
+| instance | cycles | instructions | peak RSS |
+|---|---|---|---|
+| 2011_black-hole_9 | 0.804 | 0.781 | 0.909 |
+| 2025_black-hole_layout_3 | 0.837 | 0.798 | 0.868 |
+| 2016_elitserien_handball17 | 0.949 | 0.950 | 0.890 |
+| 2018_elitserien_handball6 | 0.982 | 0.952 | 0.937 |
+| 2023_elitserien_handball2 | 0.986 | 0.956 | 0.915 |
+| 2024_network_50_cstr_MODEL2204150001 | 0.937 | 0.968 | 0.689 |
+| the other 16 | 0.963 to 1.043 | 0.969 to 0.999 | 0.959 to 1.002 |
+| **geometric mean, 22** | **0.977** | **0.960** | **0.952** |
+
+No instance has more instructions with the change; the five with cycles above 1.01 (kidney-exchange 0.40_2 1.043,
+still-life 12 1.036, groupsplitter u15g1pref2 1.022, tdtsp 1.020, gfd-schedule 1.020) have instructions 0.969 to 0.995,
+the load of these rounds (section 8 has the rounds taken on the final binary). nside HARD_200_50 gains 1 % only: its
+125 000 variables make most of `intern`'s asks cold (the memo answers about one in six on its frame-pointer profile of
+`j1`'s code), D-0391's finding for Encoding's memo of the same size. road-cons 16's `validate_lit` is 25 % of its
+proof run, nearly all of it `Encoding.ensure_atom` minting new bits atoms (`red` lines), the encoding's and the
+proof's bytes, not this item's.
+
+### 7. elitserien's all_different explanations (item 3)
+
+Where the time goes, frame-pointer call graph of 2016 elitserien handball17 at 9 305 nodes with the proof (main's code):
+the trace 65 % of the proof run, `Trace.derive_ahead` 41 %, `Alldiff.core_summands` 17 %, `Alldiff.reuse` 15 %,
+`Alldiff.grow` 15 %, `Alldiff.pair_amo` 8.8 %; the collector 20.7 %, the explanation nodes 17.7 %, Justify 12.6 %,
+the writer 8.4 % of the leaves. `pair_amo` is the five-id pairwise `pol` of D-0216: these all_different are inverse's
+STAGE 2 instances (compile.ml, D-0151), whose pairwise rows are root lemmas and which have no per-value rows, so D-0385
+did not reach them and their Hall sets are built by D-0216's induction on pairs. An instrumented build (counts, not
+kept): 3.78 M `reuse` lookups, 2.57 M answered by the epoch, 0.55 M by `rebuilds_to`, 0.66 M keys absent, 0.80 M
+builds; inside the 0.60 M steps built, 3.9 M pairs built of only 44 000 distinct (u, z, v).
+
+Two byte-identical candidates, measured at equal nodes against `j1` (three rounds, `st_a1p`, `st_a2p`) and dropped:
+
+- the pairs in a memo of their own (`reuse ~pairs:true`, `d487805b`, removed by `bdce296f`): instructions 1.004 to 1.006
+  on the three elitserien, peak RSS +1 to +2 %. A memo hit costs what a build costs (the hash-consing lookup that
+  `rebuilds_to` repeats), so the 99 % of repeats save nothing;
+- the steps' memo 16 times larger (64 entries a (variable, value) pair instead of 4, at most 65 536): instructions
+  1.003 to 1.006, peak RSS 1.56 to 1.69 on elitserien.
+
+What would reach it changes the proof: inverse's all_different given per-value lemmas, each derived once at the root
+from the channel rows CH(i, v) of the value and the other array's at-most-one at v (sum of the K channel rows plus that
+line, one `pol` a value), and handed to Alldiff as `value_amo`, so that its Hall sets narrow whole as the model's
+all_different do since D-0385. That is lib/flatzinc/compile.ml and lib/proof/encoding.ml, agent-sparse's (D-0392):
+written as a cross-session request in WORKLOG.md. Justify's changes of section 6 give elitserien 0.950 to 0.956 of the
+instructions and 0.89 to 0.94 of the peak RSS.
