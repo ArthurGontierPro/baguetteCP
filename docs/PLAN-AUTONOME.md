@@ -430,6 +430,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 06:39 agent-series12 launched (D-0389, worktree /scratch/arthur/wt-series12, wave232-series12 from f2b82a55, fataepyc-04): the Challenge series after D-0387, beside series11 on 07.
 - 2026-12-14 12:39 D-0388 merged (62aa2120): series11 on fataepyc-07, 552 verified with proof (566), 647 without (665), 33 checks at the limit (23); search identical, the node ran at 0.88 of D-0378's nodes/s and VeriPB 1.13 times slower, so the drop is the node's; alldiff models 98 to 97 with proof. Gate 249 launched 12:39 (docs only).
 - 2026-12-14 13:08 gate 249 green (main 62aa2120, binary caf6ebfc unchanged, artefacts byte-identical, 393/393, 377/377, scaling ok); github pushed.
+- 2026-12-14 15:10 D-0389 merged (c0d9e214): series12 on fataepyc-04, 577 verified with proof (D-0378: 566), 664 without (665), 19 checks at the limit (23); 9 of D-0387's 25 S now verified; pool alone on the 1 205 models without all_different: check 0.61 in total, .pbp 0.80, solve 1.00, memory 1.025. Gate 250 launched 15:10 (docs only).
 
 ## Reserved numbers
 

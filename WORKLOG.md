@@ -1526,7 +1526,11 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 12 h 40)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 15 h 10)
+
+Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
+réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
+plus courte à écrire et plus rapide à vérifier (records D-0384, D-0385 et D-0387, détaillés plus bas).
 
 Ce qui est fait.
 
@@ -2104,8 +2108,16 @@ Ce qui reste.
   des 25 réponses dans l'heure, contre 1 sans elle. Sur 40 réponses témoins déjà vérifiées, dont 20 choisies après le
   pilote pour qu'il ne les ait pas vues, aucune n'est perdue. La vérification y prend 0,57 et 0,65 du temps d'avant,
   aucune n'étant plus lente de plus de 3 %. Le solveur prend 1 à 4 % de temps et 3 à 6 % de mémoire en plus. Ces
-  mesures ont été prises avant l'écriture par valeur des contraintes de all_different. Une seconde série du
-  Challenge, lancée à 6 h 39 sur une autre machine, mesure les deux ensemble (record D-0389).
+  mesures ont été prises avant l'écriture par valeur des contraintes de all_different. La série du Challenge qui
+  mesure les deux ensemble (record D-0389, sur la machine 04 comme la série précédente, fusionnée à 15 h 10) donne 577
+  réponses vérifiées avec preuve contre 566, et 664 complètes sans preuve contre 665. Les réponses sans preuve et leurs
+  nombres de nœuds sont ceux de la série précédente, donc cette série se compare à elle. Sur les 12 réponses vérifiées
+  en plus, 9 sont des vérifications qui finissent maintenant dans l'heure, sur les mêmes réponses et les mêmes nœuds.
+  Elles font partie des 25 réponses dont la preuve dépassait l'heure. Les 3 autres gains et la seule perte restent dans
+  l'écart d'un tirage. Sur les 1 205 modèles sans all_different, où seule la réserve change la preuve, la
+  vérification prend au total 0,61 du temps de la série précédente, la preuve 0,80 de la taille, et le solveur le même
+  temps avec 2,5 % de mémoire en plus. Il reste 19 réponses complètes dont la vérification dépasse l'heure, contre 23,
+  dont sept de la famille is.
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
@@ -2119,8 +2131,8 @@ Ce qui reste.
   tourné à 0,88 de la vitesse de la série précédente, et le vérificateur y a mis 1,13 fois plus de temps sur des
   preuves identiques. Les 18 réponses perdues sans preuve le montrent, puisque rien n'y a changé. Sur les modèles avec
   all_different, les réponses vérifiées passent de 98 à 97, ce qui reste dans l'écart d'un tirage, et la résolution
-  avec preuve y prend 0,90 du temps de la série précédente, contre 1,12 sans preuve. La seconde série, lancée sur la
-  machine 04 comme la précédente, permettra de séparer l'effet de la machine.
+  avec preuve y prend 0,90 du temps de la série précédente, contre 1,12 sans preuve. La seconde série, sur la machine
+  04, confirme que l'écart venait de la machine, puisqu'elle y retrouve les réponses sans preuve de la série précédente.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
