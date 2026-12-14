@@ -427,6 +427,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 05:43 D-0387 merged (7255b9b5), [AUTONOME] default change: BAGUETTE_TRACE_REUSE on with the relative cap (REL 500): S 11 of 25 verified within the hour against 1, K and K2 none lost, checks 0.572 / 0.647, solve 1.01 to 1.04, RSS 1.03 to 1.06. The branch lacked D-0385, so the diff lane's reference is re-recorded on the merged tree (rerec248, worktree /scratch/arthur/wt-rerec, branch rerec-248), then gate 248. Series11 (running on b12325b7) measures D-0385 without the pool; a series after D-0387 is owed.
 - 2026-12-14 06:09 diff lane re-recorded on the merged tree (6e390974: 393 then clean 393 of 393, debug 377 then clean 377 of 377, every proof accepted; only proof hashes and rup line counts moved, 54 files). 06:10 gate 248 launched on 6e390974.
 - 2026-12-14 06:38 gate 248 green (main 6e390974, new binary caf6ebfc; stdout, exit codes and .opb identical on 318, 72 intended .pbp differences; 393/393, 377/377, scaling ok); github pushed.
+- 2026-12-14 06:39 agent-series12 launched (D-0389, worktree /scratch/arthur/wt-series12, wave232-series12 from f2b82a55, fataepyc-04): the Challenge series after D-0387, beside series11 on 07.
 
 ## Reserved numbers
 

@@ -1496,7 +1496,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 5 h 43)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 6 h 39)
 
 Ce qui est fait.
 
@@ -2074,8 +2074,8 @@ Ce qui reste.
   des 25 réponses dans l'heure, contre 1 sans elle. Sur 40 réponses témoins déjà vérifiées, dont 20 choisies après le
   pilote pour qu'il ne les ait pas vues, aucune n'est perdue. La vérification y prend 0,57 et 0,65 du temps d'avant,
   aucune n'étant plus lente de plus de 3 %. Le solveur prend 1 à 4 % de temps et 3 à 6 % de mémoire en plus. Ces
-  mesures ont été prises avant l'écriture par valeur des contraintes de all_different, et la série du Challenge
-  suivante mesurera les deux ensemble.
+  mesures ont été prises avant l'écriture par valeur des contraintes de all_different. Une seconde série du
+  Challenge, lancée à 6 h 39 sur une autre machine, mesure les deux ensemble (record D-0389).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
