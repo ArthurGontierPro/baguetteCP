@@ -58058,20 +58058,24 @@ same time and its proofs checked by VeriPB 3.0.2 at the same time (cap 3 660 s).
 
 | instance | off | N = 300 000 | R = 200 | R = 500 | R = 200, M = 10 000 |
 |---|---|---|---|---|---|
-| peacable_queens pq_n7 (K) | 296 | still running at 03:23 (2 133 in D-0386) | 283 | 253 | 280 |
-| team-assignment data2_5_6 (K) | 283 | | 200 | 207 | 203 |
-| tc-graph-color k10_31 (K) | 583 | | 537 | 521 | |
-| kidney-exchange 3_20_0.30_5 (K) | 1 095 | | 1 087 | 1 002 | 1 043 |
-| kidney-exchange 3_20_0.40_3 (K) | (2 363 in D-0386) | | 1 511 | 1 549 | |
+| peacable_queens pq_n7 (K) | 296 | 1 746 | 283 | 253 | 280 |
+| team-assignment data2_5_6 (K) | 283 | 363 | 200 | 207 | 203 |
+| tc-graph-color k10_31 (K) | 583 | 1 205 | 537 | 521 | |
+| kidney-exchange 3_20_0.30_5 (K) | 1 095 | 1 935 | 1 087 | 1 002 | 1 043 |
+| kidney-exchange 3_20_0.40_3 (K) | 1 660 | | 1 511 | 1 549 | 1 632 |
 | ma-path-finding g16_p10_a10 (S) | | 208 | 246 | 198 | 247 |
 | carpet-cutting test.02 (S) | | 376 | 366 | 395 | 382 |
-| ma-path-finding g24_p10_a05 (S) | | 870 | | 884 | |
+| ma-path-finding g24_p10_a05 (S) | | 870 | 2 121 | 884 | 2 131 |
 | sdn-chain d30n600-7 (S) | | 1 151 | | 1 954 | |
 
-With the cap relative to the model, the five controls D-0386 slowed are as fast as without the pool or faster, and the
-S answers keep verifying within the hour. R = 500 is chosen over R = 200: as fast on the controls, and its larger caps on
-the large models keep more of S's revivals (the probes: team-assignment data2_4_15 and sdn-chain kept 0.82 and 0.79 at
-R = 200).
+A blank is an arm still running when the table was taken (the `off` arms of the S answers run to the cap). The N = 300 000
+column, kidney-exchange 0.40_3's `off` and M = 10 000 and ma-path-finding g24's R = 200 arms came in after section 4 was
+committed (`291cbddb`) and did not change it. N = 300 000
+reproduces D-0386's slowdowns at the same moment (peacable_queens 5.9 times, kidney-exchange 0.30_5 1.8, tc-graph 2.1).
+With the cap relative to the model, the five controls are as fast as without the pool or faster, and the S answers keep
+verifying within the hour. R = 500 is chosen over R = 200: as fast on the controls, and its larger caps on the large
+models keep S's revivals (ma-path-finding g24 884 s against 2 121 s; the probes: team-assignment data2_4_15 and sdn-chain
+kept 0.82 and 0.79 at R = 200).
 
 ### 4. The rule for making it the default (written before the decisive runs)
 
