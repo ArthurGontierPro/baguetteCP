@@ -1,0 +1,13 @@
+% D-0392 (BAGUETTE_ELEMENT_SCALE): one index selects two results whose sum is always 40,
+% and the sum is bounded by 30. Under the switch both results go through scaled
+% auxiliaries (x = 20 y1, z = 20 y2), the refutation crosses the two linear rows and the
+% two elements, and its proof must verify; off, the model is what it always was.
+var 1..3: i :: output_var;
+var 0..40: x :: output_var;
+var 0..40: z :: output_var;
+var 0..80: s :: output_var;
+constraint array_int_element(i, [0, 20, 40], x);
+constraint array_int_element(i, [40, 20, 0], z);
+constraint int_lin_eq([1,1,-1],[x,z,s],0);
+constraint int_lin_le([1],[s],30);
+solve satisfy;

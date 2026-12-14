@@ -2440,6 +2440,13 @@ let solve opts (m : Model.t) =
      default, and a model with nothing to rewrite comes back physically unchanged. *)
   let written = m in
   let m = Compile.rewrite_elements ~encoding_config m in
+  if opts.stats && m != written then
+    Printf.eprintf
+      "stats: %-10s %10d vars   element results given a scaled auxiliary \
+       (BAGUETTE_ELEMENT_SCALE, D-0392)\n\
+       %!"
+      "elscale"
+      (Model.nvars m - Model.nvars written);
   let compiled = Timing.phase "compile" (fun () -> Compile.compile ~encoding_config m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in
