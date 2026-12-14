@@ -4,7 +4,7 @@
 OLD=$1; NEW=$2; OUT=$3; shift 3
 mkdir -p "$OUT"; echo $$ > "$OUT/pid"
 export OLD NEW OUT FLAGS="$*"
-ls /scratch/arthur/proofcost2/models/*.fzn | xargs -P 32 -n 1 bash -c 'f=$0; b=$(basename $f .fzn)
+ls /scratch/arthur/proofcost2/models/*.fzn | xargs -P ${PAR:-32} -n 1 bash -c 'f=$0; b=$(basename $f .fzn)
   for s in old new; do bin=$OLD; [ $s = new ] && bin=$NEW
     (ulimit -v 4000000; timeout 300 $bin $FLAGS --proof $OUT/$b.$s $f > $OUT/$b.$s.out 2>/dev/null; echo "exit $?" >> $OUT/$b.$s.out)
     { md5sum < $OUT/$b.$s.opb; md5sum < $OUT/$b.$s.pbp; } 2>/dev/null | cut -c1-32 >> $OUT/$b.$s.out
