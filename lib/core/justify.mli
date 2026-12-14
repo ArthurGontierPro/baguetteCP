@@ -65,6 +65,7 @@ val ensure_lit : ctx -> Baguette_proof.Lit.t -> unit
 
 val emit_rup_clause_lazy :
   ?reuse:bool ->
+  ?hints:Baguette_proof.Writer.cid list ->
   ctx ->
   origin:(unit -> string) ->
   Baguette_proof.Lit.t list ->

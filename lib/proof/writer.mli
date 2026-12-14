@@ -123,16 +123,24 @@ val rup_ladder_half :
 
 val rup_clause_lazy : t -> origin:(unit -> string) -> Lit.t list -> cid
 
+val rup_clause_hinted_lazy :
+  t -> origin:(unit -> string) -> hints:cid list -> Lit.t list -> cid
+(** [rup_clause_lazy] with a hint list (D-0393): `rup <clause> : ~ <hints> ;`, checked by
+    propagating the negated clause and then the listed lines in order, nothing else. The
+    caller guarantees the lines suffice and are live. *)
+
 val reuse_enabled : t -> bool
 (** This writer has the trace-line pool (D-0386): BAGUETTE_TRACE_REUSE is a positive number
     of dormant lines and the writer was not made inside [For_tests.without_reuse]. *)
 
 val rup_clause_reusable :
-  t -> origin:(unit -> string) -> key:int array -> Lit.t list -> cid
+  ?hints:cid list -> t -> origin:(unit -> string) -> key:int array -> Lit.t list -> cid
 (** [rup_clause_lazy] through the trace-line pool (D-0386, writer.ml's [pool]): [key] is
     the clause's fingerprint ([Justify.reuse_key]). A line of the
     same clause that a backjump made dormant comes back retagged to the current level and
-    nothing is written. The array is kept: the caller must not mutate it afterwards. *)
+    nothing is written. The array is kept: the caller must not mutate it afterwards.
+    [?hints] writes a new line as [rup_clause_hinted_lazy] does (D-0393); a revived line
+    needs none. *)
 
 type witness_value = Zero | One | To of Lit.t
 

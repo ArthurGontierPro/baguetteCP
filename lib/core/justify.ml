@@ -1131,7 +1131,10 @@ let reuse_key (w : int array) =
   done;
   [| Array.length w / 2; !h1; !h2 |]
 
-let emit_rup_clause_lazy ?(reuse = false) ctx ~origin lits =
+(* [?hints] (D-0393, [Trace]'s settled lines under BAGUETTE_SETTLE_HINT): the line is
+   written with that hint list ([Writer.rup_clause_hinted_lazy]); the caller has shown the
+   listed lines suffice. *)
+let emit_rup_clause_lazy ?(reuse = false) ?hints ctx ~origin lits =
   (* Under `--no-proof` the writer is null (M9-no-proof-T2): an id is still counted, but
      no line is written, no claim-index entry made, no literal validated. *)
   if Writer.is_null ctx.writer then Writer.fresh_lazy ctx.writer ~origin
@@ -1141,8 +1144,11 @@ let emit_rup_clause_lazy ?(reuse = false) ctx ~origin lits =
     let cid =
       match w with
       | Some w when reuse && Writer.reuse_enabled ctx.writer ->
-          Writer.rup_clause_reusable ctx.writer ~origin ~key:(reuse_key w) lits
-      | _ -> Writer.rup_clause_lazy ctx.writer ~origin lits
+          Writer.rup_clause_reusable ?hints ctx.writer ~origin ~key:(reuse_key w) lits
+      | _ -> (
+          match hints with
+          | None -> Writer.rup_clause_lazy ctx.writer ~origin lits
+          | Some hints -> Writer.rup_clause_hinted_lazy ctx.writer ~origin ~hints lits)
     in
     (match w with None -> () | Some w -> defer_claim ctx w cid);
     cid
