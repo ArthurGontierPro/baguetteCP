@@ -1,7 +1,7 @@
 rc 0
 out =====UNKNOWN=====
 search ladder/cls 2380 cls
-search opb/lines 11626 lines
+search opb/lines 10570 lines
 search direct/vals 0 vals
 search widest/wide 90 wide
 search bits/vars 70 vars
@@ -82,10 +82,10 @@ work vetoed/wakes 16919 wakes
 work advised/wakes 15343 wakes
 work seeded/runs 277050 runs
 work skipped/slots 7292780 slots
-search rup/lines 66107 lines
-search pol/lines 68234 lines
-search pol-tokens/tokens 992577 tokens
-search pol-widest/tokens 52 tokens
+search rup/lines 66152 lines
+search pol/lines 67875 lines
+search pol-tokens/tokens 989480 tokens
+search pol-widest/tokens 129 tokens
 search atoms/atoms 1565 atoms
 search atomlinks/lines 2551 lines
 search bridges/lines 3699 lines
@@ -94,5 +94,5 @@ search bitsprune/lines 65227 lines
 search bitsladder/lines 6945 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.024 atoms
-opb f3c3e1b8031dee8f31365874dfc8dd9c2355279d716b14c7b1be59125d2b4b5a
-pbp 3bbe881d38f8a54a437dabc870901e7379a4ba24afa33407caa81f05b04b53f8
+opb 6918cdb03e7407264f99770dbed45cd4b0295c0789f985b5b805446df50c583b
+pbp 9f344ee52c0027d994a44f28afc4f700ea75709a899504b43214c8d648e62459

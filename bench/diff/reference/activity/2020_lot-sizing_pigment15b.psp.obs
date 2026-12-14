@@ -104,7 +104,7 @@ out production_by_order = array1d(1..15, [10, 11, 0, 8, 12, 1, 2, 3, 4, 5, 6, 7,
 out inventory_periods = array1d(1..13, [0, 2, 3, 6, 0, 2, 3, 3, 1, 10, 12, 4, 0]);
 out ----------
 search ladder/cls 5855 cls
-search opb/lines 14353 lines
+search opb/lines 13198 lines
 search direct/vals 0 vals
 search widest/wide 4118 wide
 search bits/vars 41 vars
@@ -196,9 +196,9 @@ work vetoed/wakes 22455 wakes
 work advised/wakes 124458 wakes
 work seeded/runs 132498 runs
 work skipped/slots 3668407 slots
-search rup/lines 159748 lines
-search pol/lines 142681 lines
-search pol-tokens/tokens 3645549 tokens
+search rup/lines 164500 lines
+search pol/lines 91215 lines
+search pol-tokens/tokens 3105655 tokens
 search pol-widest/tokens 723 tokens
 search atoms/atoms 1462 atoms
 search atomlinks/lines 2712 lines
@@ -208,5 +208,5 @@ search bitsprune/lines 54843 lines
 search bitsladder/lines 22815 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.027 atoms
-opb a2aa3dcdb2b04d20c35590adb2d0876157cff0ad707f063c8d976d60c9870ab2
-pbp 89bfef6b4565d17b9aae1cf0c7360882cfe385743c439cc0d74d56285a9d2e31
+opb 07b58e049d120a1d3b4cf4b82d55406f04e778f5f8b5da8d9ddaf2e893f72874
+pbp 53e7d7732a5716939acf47b0e2f5b6ccda37415de852ce32f4a1f500b12a4ea1

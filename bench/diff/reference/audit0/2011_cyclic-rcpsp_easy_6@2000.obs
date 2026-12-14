@@ -44,7 +44,7 @@ out s = array1d(1..21, [0, 0, 0, 1, 2, 0, 6, 3, 0, 7, 4, 7, 8, 8, 5, 8, 9, 1, 1,
 out k = array1d(1..21, [0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1]);
 out ----------
 search ladder/cls 1216 cls
-search opb/lines 7017 lines
+search opb/lines 4113 lines
 search direct/vals 0 vals
 search widest/wide 4290 wide
 search bits/vars 63 vars
@@ -130,10 +130,10 @@ work vetoed/wakes 67887 wakes
 work advised/wakes 370044 wakes
 work seeded/runs 175320 runs
 work skipped/slots 4580631 slots
-search rup/lines 21928 lines
-search pol/lines 327687 lines
-search pol-tokens/tokens 11285049 tokens
-search pol-widest/tokens 142 tokens
+search rup/lines 28390 lines
+search pol/lines 85683 lines
+search pol-tokens/tokens 2186829 tokens
+search pol-widest/tokens 385 tokens
 search atoms/atoms 1560 atoms
 search atomlinks/lines 2817 lines
 search bridges/lines 766 lines
@@ -142,5 +142,5 @@ search bitsprune/lines 70295 lines
 search bitsladder/lines 35547 lines
 search bitsrup/lines 0 lines
 search atoms/prune/atoms 0.022 atoms
-opb 3ab0b932f670f5b7911dee5d7693a0af31da318222511786fb747864059e0841
-pbp 610f6d729bbc2455e38e46edc678eff6358933f17b55ca56335f19fde5346db0
+opb f9478284ef5db67bd63c518c063062f720641ea9cbce997138731951dc73483e
+pbp 40f1aebdcde5d6507485dd7c88ca08361311e51ab1bc91c9c49ba6cb797af948

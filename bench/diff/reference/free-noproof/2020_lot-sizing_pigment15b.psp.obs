@@ -60,7 +60,7 @@ out production_by_order = array1d(1..15, [1, 5, 0, 6, 8, 9, 12, 13, 2, 3, 10, 0,
 out inventory_periods = array1d(1..13, [5, 0, 1, 0, 8, 9, 1, 2, 8, 0, 1, 2, 7]);
 out ----------
 search ladder/cls 5855 cls
-search opb/lines 14353 lines
+search opb/lines 13198 lines
 search direct/vals 0 vals
 search widest/wide 4118 wide
 search bits/vars 41 vars
