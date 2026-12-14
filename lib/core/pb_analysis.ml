@@ -2463,11 +2463,13 @@ let movers store x ~upper q =
    [up] and [dn] until that variable was read again, holding entries the backjump had popped.
    On 2021 MZNC connect 0083_02 without proof that was 2.2 GB of 2.5 GB live at 6 000 nodes
    (4.7 of 5.0 GB with BAGUETTE_ELEMENT_SCALE=on): one node's propagation there moves a bound
-   thousands of times, and the analysis after it kept every move. So [start] empties the
-   lists the previous analysis filled ([filled]) before it opens a new one, at a cost of one
-   write per variable read; nothing reads a list without [fill] first, and [fill] refills
-   any variable whose stamp is not the current one, so no read changes and no byte with it.
-   One analysis's movers are held at most until the next. *)
+   thousands of times, and the analysis after it kept every move. So [release] empties the
+   lists the analysis filled ([filled]) when it returns ([analyse] calls it however the
+   analysis ends) and [start] before it opens a new one, at a cost of one write per variable
+   read; nothing reads a list without [fill] first, [fill] refills any variable whose stamp
+   is not the current one, and what a step keeps for later holds the lists themselves, not
+   the arrays, so no read changes and no byte with it. Between two analyses the cache holds
+   no mover. *)
 module Vread = struct
   let gen = ref 0
   let stamp = ref [||]
@@ -2481,13 +2483,16 @@ module Vread = struct
   (* The variables [fill] wrote in the current generation, so [start] can drop their movers. *)
   let filled : int list ref = ref []
 
-  let start () =
+  let release () =
     List.iter
       (fun x ->
         Array.unsafe_set !up x [];
         Array.unsafe_set !dn x [])
       !filled;
-    filled := [];
+    filled := []
+
+  let start () =
+    release ();
     incr gen
 
   let grow x =
@@ -5899,7 +5904,7 @@ let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_on
     result =
   let t0 = if diag_on then Sys.time () else 0. in
   if vk_weak_on then Hashtbl.reset vk_weak;
-  let run () =
+  let run_body () =
     (* D-0337: the integer loop, under BAGUETTE_PB_ONLY unless BAGUETTE_PB_TERMS=lits, for
        the criterion and the reductions it is written for, above level 0. *)
     if
@@ -5913,6 +5918,8 @@ let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_on
       analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
         ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
   in
+  (* D-0394: the mover cache keeps nothing past the analysis, however it ends. *)
+  let run () = Fun.protect ~finally:Vread.release run_body in
   let r =
     match !gate_setting with
     | Always -> run ()
