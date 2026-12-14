@@ -429,7 +429,8 @@ let reuse_on = reuse_cap > 0
    pooled only when it is written for the second time (the first writing records its
    fingerprint in a direct-mapped table of 2^20 slots, 8 MB, and goes as before), so the
    dormant set holds only lines that have already come back once. BAGUETTE_TRACE_REUSE_REL=R:
-   the cap is min(N, max(1 000, R * model rows / 1 000)), R per mille of the .opb's rows. *)
+   the cap is min(N, max(M, R * model rows / 1 000)), R per mille of the .opb's rows and M
+   BAGUETTE_TRACE_REUSE_MIN (1 000). *)
 let reuse_hot = Sys.getenv_opt "BAGUETTE_TRACE_REUSE_HOT" = Some "1"
 
 let reuse_rel =
@@ -442,6 +443,16 @@ let reuse_rel =
           invalid_arg
             (Printf.sprintf "BAGUETTE_TRACE_REUSE_REL=%S: expected a positive per mille" v)
       )
+
+let reuse_min =
+  match Sys.getenv_opt "BAGUETTE_TRACE_REUSE_MIN" with
+  | None | Some "" -> 1000
+  | Some v -> (
+      match int_of_string_opt v with
+      | Some n when n >= 0 -> n
+      | _ ->
+          invalid_arg
+            (Printf.sprintf "BAGUETTE_TRACE_REUSE_MIN=%S: expected a number of lines" v))
 
 let seen_bits = 20
 
@@ -1067,7 +1078,7 @@ let header ?e2e_prefix t ~n_model_constraints =
   (match reuse_rel with
   | Some r when t.pool.on ->
       t.pool.cap <-
-        Stdlib.min reuse_cap (Stdlib.max 1000 (r * n_model_constraints / 1000))
+        Stdlib.min reuse_cap (Stdlib.max reuse_min (r * n_model_constraints / 1000))
   | _ -> ());
   if t.audit then t.model <- Bytes.make (n_model_constraints + 1) '\001'
 
