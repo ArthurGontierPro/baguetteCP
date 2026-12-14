@@ -2433,6 +2433,13 @@ let solve opts (m : Model.t) =
       opb_comments = opts.proof_comments;
     }
   in
+  (* BAGUETTE_ELEMENT_SCALE (D-0392): an element result held only by its element is given
+     a scaled auxiliary, appended after the model's variables; [m] is then the rewritten
+     model, which the store is built from, and [written] the model as the file wrote it,
+     against which every solution is re-checked as well (see [check] below). Off by
+     default, and a model with nothing to rewrite comes back physically unchanged. *)
+  let written = m in
+  let m = Compile.rewrite_elements ~encoding_config m in
   let compiled = Timing.phase "compile" (fun () -> Compile.compile ~encoding_config m) in
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in
@@ -2499,7 +2506,10 @@ let solve opts (m : Model.t) =
         (proof_oc, ctx))
   in
   let check assignment =
-    Model.check_assignment m (assignment_values m store assignment)
+    let values = assignment_values m store assignment in
+    Model.check_assignment m values
+    && (written == m
+       || Model.check_assignment written (Array.sub values 0 (Model.nvars written)))
   in
   (* The search-tree counters, always allocated and always threaded: they cost three
      increments per node whether or not anyone asks to see them, and a counter that is
