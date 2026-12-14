@@ -32,20 +32,20 @@ Floats, set variables and multi-objective optimisation are out of scope (`docs/S
 
 ## Performance on the MiniZinc Challenge
 
-All sixteen editions of the MiniZinc Challenge (2011 to 2026, 1 600 instances, 1 575 flattened), run with the Challenge's own settings: 1 200 s per instance, 16 GiB of memory, one thread, on an AMD EPYC 7643. An answer with a proof counts only when VeriPB verifies the proof. Measured on 2026-12-14 (`docs/DECISIONS.md` D-0388, flambda binary `4062fc3f`, commit `b12325b`).
+All sixteen editions of the MiniZinc Challenge (2011 to 2026, 1 600 instances, 1 575 flattened), run with the Challenge's own settings: 1 200 s per instance, 16 GiB of memory, one thread, on an AMD EPYC 7643. An answer with a proof counts only when VeriPB verifies the proof. Measured on 2026-12-14 (`docs/DECISIONS.md` D-0389, flambda binary `f4fcfd84`, commit `f2b82a5`).
 
 ### Free search: baguette, GCS and Chuffed
 
 baguette's default search (the free search since D-0261) against GCS `-f` and Chuffed `-f`, on the same 1 600 instances. A complete answer with a proof counts only when VeriPB verifies the proof. GCS does not learn in these runs (its `--restarts`, which keeps nogoods across restarts, is off by default and was not set), while Chuffed and baguette learn from conflicts. Chuffed logs no proof.
 
-| Instances | baguette, with proof (`4062fc3f`, 2026-12-14, D-0388) | GCS `-f`, with proof (`ebffdc08`, 2026-11-30/01, D-0281) | baguette, `--no-proof` (`4062fc3f`, 2026-12-14, D-0388) | Chuffed `-f`, no proof (`d3079869`, 2026-11-30, D-0281) |
+| Instances | baguette, with proof (`f4fcfd84`, 2026-12-14, D-0389) | GCS `-f`, with proof (`ebffdc08`, 2026-11-30/01, D-0281) | baguette, `--no-proof` (`f4fcfd84`, 2026-12-14, D-0389) | Chuffed `-f`, no proof (`d3079869`, 2026-11-30, D-0281) |
 |---|---|---|---|---|
-| Complete answers (optimal, UNSAT, or a solution of a satisfaction model) | 585 | 235 | 647 (unverified) | 960 (unverified) |
-| of which the proof is verified | 552 | 118 | not applicable | not applicable |
-| of which VeriPB hit its time limit (3 600 s) | 33 | 113 | not applicable | not applicable |
+| Complete answers (optimal, UNSAT, or a solution of a satisfaction model) | 596 | 235 | 664 (unverified) | 960 (unverified) |
+| of which the proof is verified | 577 | 118 | not applicable | not applicable |
+| of which VeriPB hit its time limit (3 600 s) | 19 | 113 | not applicable | not applicable |
 | of which VeriPB failed (its memory, or another error) | 0 | 4 | not applicable | not applicable |
-| Solver timeout at 1 200 s with a solution, not complete | 780 | 700 | 753 | 541 |
-| Solver timeout, no solution | 188 | 596 | 161 | 65 |
+| Solver timeout at 1 200 s with a solution, not complete | 778 | 700 | 745 | 541 |
+| Solver timeout, no solution | 179 | 596 | 152 | 65 |
 | Incompatible: not flattened by the solver's own library | 25 | 19 | 25 | 19 |
 | Incompatible: refused by the solver | 1 | 5 | 1 | 0 |
 | Memory: a clean refusal | 21 | 0 | 13 | 0 |
@@ -61,12 +61,12 @@ Rank in the free-search category of each edition, each solver inserted alone amo
 | Edition | 2026 | 2025 | 2024 | 2023 | 2022 | 2021 | 2020 | 2019 | 2018 | 2017 | 2016 | 2015 | 2014 | 2013 | 2012 | 2011 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | official entrants | 26 | 20 | 21 | 17 | 18 | 16 | 16 | 13 | 14 | 21 | 22 | 18 | 16 | 17 | 16 | 13 |
-| baguette, with proof | 10 | 6 | 6 | 5 | 11 | 7 | 5 | 3 | 4 | 7 | 9 | 9 | 4 | 3 | 3 | 2 |
+| baguette, with proof | 10 | 5 | 6 | 5 | 9 | 7 | 4 | 3 | 4 | 6 | 9 | 8 | 4 | 2 | 2 | 2 |
 | GCS, with proof | 24 | 17 | 22 | 14 | 18 | 16 | 15 | 13 | 15 | 22 | 22 | 19 | 16 | 16 | 14 | 10 |
-| baguette, without proof | 9 | 5 | 6 | 4 | 9 | 5 | 4 | 3 | 4 | 3 | 7 | 6 | 4 | 2 | 2 | 2 |
+| baguette, without proof | 8 | 4 | 6 | 4 | 9 | 5 | 4 | 3 | 3 | 3 | 7 | 5 | 3 | 2 | 2 | 2 |
 | Chuffed, without proof | 2 | 1 | 2 | 2 | 3 | 4 | 2 | 1 | 1 | 2 | 3 | 2 | 2 | 1 | 1 | 1 |
 
-Score summed over the sixteen editions: 15 325 baguette with proof, 6 739 GCS with proof, 16 893 baguette without proof, 21 071 Chuffed without proof.
+Score summed over the sixteen editions: 15 742 baguette with proof, 6 739 GCS with proof, 17 293 baguette without proof, 21 071 Chuffed without proof.
 
 ### Fixed search: baguette, GCS and Chuffed
 
@@ -106,16 +106,16 @@ Score summed over the sixteen editions: 4 771 baguette with proof, 2 792 GCS wit
 
 | Outcome per instance | Default search, with proof | Default search, `--no-proof` |
 |---|---|---|
-| Optimal or UNSAT, proof verified | 431 | 518 (unverified) |
-| Satisfiable, proof verified | 121 | 129 (unverified) |
-| Complete answer, VeriPB hit its time limit (3 600 s) | 33 | not applicable |
+| Optimal or UNSAT, proof verified | 455 | 531 (unverified) |
+| Satisfiable, proof verified | 122 | 133 (unverified) |
+| Complete answer, VeriPB hit its time limit (3 600 s) | 19 | not applicable |
 | Solution found, not proved optimal, proof verified | 0 | not applicable |
-| Solution found, not proved optimal, proof not verified | 780 | 753 |
-| Timeout at 1 200 s, no solution | 188 | 161 |
+| Solution found, not proved optimal, proof not verified | 778 | 745 |
+| Timeout at 1 200 s, no solution | 179 | 152 |
 | Refused by the solver (its memory budget, or a model it does not take) | 22 | 14 |
 | Crash | 0 | 0 |
 | **Proofs rejected by VeriPB** | **0** | not applicable |
-| Optimisation runs that printed an objective value (optimal ones included) | 1 228 | 1 254 |
+| Optimisation runs that printed an objective value (optimal ones included) | 1 236 | 1 259 |
 
 The first rows down to the rejected proofs add up to the 1 575 instances, checked when this table was written. A check that ran out of time or memory is the checker's limit, not a rejected proof, so it is counted apart.
 
@@ -123,17 +123,17 @@ What proof logging costs, over the instances both runs complete, comparing the r
 
 | | median ratio (no proof / proof) |
 |---|---|
-| wall time | 0.47 |
-| peak memory | 0.81 |
-| nodes per second | 1.96 |
+| wall time | 0.44 |
+| peak memory | 0.80 |
+| nodes per second | 2.02 |
 
-Without proof, 8 instances that hit the memory budget or a crash with proof become ordinary attempts, and 1 of them end with a complete answer.
+Without proof, 8 instances that hit the memory budget or a crash with proof become ordinary attempts, and 2 of them end with a complete answer.
 
-The 552 verified proofs (all proof arms) have a median size of 94 MB, the largest is 20.4 GB and together they were 557.7 GB. They are deleted once checked, their sizes stay in the tables.
+The 577 verified proofs (all proof arms) have a median size of 92 MB, the largest is 28.1 GB and together they were 593.7 GB. They are deleted once checked, their sizes stay in the tables.
 
-baguette's score summed over the sixteen editions, each arm in the category of its search: 15 325 with proof (free category), 16 893 without proof (free category).
+baguette's score summed over the sixteen editions, each arm in the category of its search: 15 742 with proof (free category), 17 293 without proof (free category).
 
-The series before this one, D-0378 (flambda `c7086575`, commit `c3cf940`, 2026-12-13, on fataepyc-04), wrote each all_different of the model file as one row per pair of variables whenever that made fewer than 16 000 000 rows. It verified 566 answers with proof and completed 665 without.
+The series before this one, D-0388 (flambda `4062fc3f`, commit `b12325b`, 2026-12-14, on fataepyc-07), ran the same search and wrote the same proof without keeping the lines a backjump deletes, on a machine where the same search ran slower: it verified 552 answers with proof and completed 647 without. The one before it, D-0378 (flambda `c7086575`, commit `c3cf940`, 2026-12-13), ran on fataepyc-04 as this one does: 566 and 665.
 
 How to read these numbers.
 
@@ -144,61 +144,59 @@ How to read these numbers.
   D-0349 the learned clause is minimised. Since D-0367 every conflict of the free search goes to one pseudo-Boolean
   conflict analysis over every reason, and the row it learns is the only constraint kept, a clause being its degree-1
   case. Since D-0371 that clause case is the minimised 1UIP clause of the clause-learning loop. Since D-0385 the model
-  file that the proof starts from writes each all_different as one row per value, where it used to write one row per
-  pair of variables on all but the largest. The fixed table above keeps baguette's `--fixed-search` arms of an older
-  series (D-0266, binary `aedfd1c6`, 2026-11-28 and 29), as its column headers say, and it compares an older baguette
-  than the free table does.
-- The two baguette columns of the free table are the two arms of one series, D-0388 (flambda binary `4062fc3f` of main
-  `b12325b`, 2026-12-14), run side by side on fataepyc-07 on the same 1 575 flattened files as the series before. The
-  plain release build of the same commit is `ea8be77b`, and on 10 test models the two builds write the same bytes of
+  file that the proof starts from writes each all_different as one row per value. Since D-0387 a line of the proof
+  that a backjump would delete stays in the checker's memory, up to a number set by the size of the model, and is
+  cited again when the solver needs the same clause, so the checker does not check it a second time. The fixed table
+  above keeps baguette's `--fixed-search` arms of an older series (D-0266, binary `aedfd1c6`, 2026-11-28 and 29), as
+  its column headers say, and it compares an older baguette than the free table does.
+- The two baguette columns of the free table are the two arms of one series, D-0389 (flambda binary `f4fcfd84` of main
+  `f2b82a5`, 2026-12-14), run side by side on fataepyc-04 on the same 1 575 flattened files as the series before. The
+  plain release build of the same commit is `ec61941e`, and on 10 test models the two builds write the same bytes of
   answer, `.opb` and `.pbp`. That comparison was made on these 10 models and on no Challenge instance.
-- Two changes since the series before touch the proof and leave the search without proof as it was. D-0385 writes each
-  all_different of the model file as one row per value, which on the 81 instances used to choose it made the run with
-  proof 1.6 times faster at the same number of nodes. D-0384 makes the side of the solver that writes the proof faster
-  and leaves every byte of the proof the same. The other merges since the series before add options that are off by
-  default, or change only documents.
-- The node changed too. The series before ran on fataepyc-04 and this one on fataepyc-07, two machines with the same
-  processor, memory size, kernel and disks, both with 92 runs at once. Without proof the search is the same in both
-  series, and here it ran at 0.88 of the nodes per second at the median. With proof, on the models without an
-  all_different, the search and the proof are the same as in the series before, and the checker took 1.13 times as
-  long on them at the median. The two binaries run equally fast side by side on fataepyc-07 (24 instances,
-  median 1.00), so the binary is not the cause, and the cause on the node was not found. The comparison with the
-  series before therefore mixes the changes and the node.
-- With proof, against the series before (D-0378, flambda `c7086575`, 2026-12-13), the verified answers go from 566 to
-  552 (4 gained, 18 lost) and the summed score in the free category from 15 522 to 15 325. Without proof the complete
-  answers go from 665 to 647 (none gained, 18 lost) and the summed score from 17 295 to 16 893. Without proof the
-  search is unchanged, so its 18 losses are what the slower node costs, every one an answer the series before found
-  late. With proof 15 of the 18 losses are on models without all_different, whose proofs did not change, and 14 of
-  those are also complete without proof in both series.
-- On the models with an all_different (395 of the 1 575), the verified answers go from 98 to 97 with proof (2 gained,
-  3 lost) and the complete answers from 147 to 143 without. Three `mario` and one `elitserien` handball instance are now
-  solved with proof within the limit where the series before ran out of time, but their checks do not end within the
-  hour.
-- On the optimisation instances that neither run completes, the best solution found is worse more often than better.
-  Without proof it is better on 20 and worse on 156 (569 equal), which is the same search with less time. With proof it
-  is better on 87 and worse on 153 (561 equal).
-- No proof was rejected and no check ended on the checker's memory. 33 complete answers have a proof whose check does
-  not end within the hour (23 in the series before), 20 of them on models with an all_different (eight `is`, four
-  `elitserien` handball, three `mario`). They are counted with the solutions whose proof is not verified.
+- The series before, D-0388 (flambda `4062fc3f`, 2026-12-14), ran the same search without D-0387 on fataepyc-07, a
+  machine where the same search ran slower than on fataepyc-04. This series ran on fataepyc-04, the machine of the
+  series before that, D-0378 (flambda `c7086575`, 2026-12-13). Without proof the search is the same in the three
+  series, and here it completes 664 answers against 665 in D-0378 and 647 in D-0388, with the same number of nodes as
+  D-0378 on every answer both complete. So the 18 answers D-0388 lost without proof were the machine's, and D-0378 is
+  the series to compare with. Against D-0378 the proof changes by D-0387's reuse of deleted lines, by D-0385's rows
+  on the models with an all_different, and the side of the solver that writes the proof is faster (D-0384, which
+  leaves every byte of the proof the same).
+- With proof, against D-0378, the verified answers go from 566 to 577 (12 gained, 1 lost) and the summed score in the
+  free category from 15 522 to 15 742. Nine of the twelve are answers both series complete whose check now ends
+  within the hour, where in D-0378 it did not: two `ma-path-finding`, `team-assignment`, `sudoku_opt`, `nside`,
+  `mapping`, `code-generator`, `carpet-cutting` and one `is`. The three others (`cable_tree_wiring`,
+  `pillars-and-planks`, `mondoku`) and the one lost (`opd`) are answers found near the time limit, which move this way
+  between two runs. Without proof the complete answers go from 665 to 664 (2 gained, 3 lost) and the summed score
+  from 17 295 to 17 293.
+- On the models without an all_different (1 205 of the 1 575), the proof differs from D-0378's only by D-0387. There,
+  on the 467 answers both verify, the checker takes 0.87 of D-0378's time at the median and 0.61 in total, and 0.60
+  in total on the checks that took 10 minutes or more. The proof files are 0.80 of D-0378's in total, and the solver's
+  time is the same (1.00).
+- 19 complete answers have a proof whose check does not end within the hour (23 in D-0378, 33 in D-0388): seven `is`,
+  three `mario`, three `groupsplitter` and one each of `elitserien` handball, `prize-collecting`, `kidney-exchange`,
+  `code-generator`, `flowshop-workers` and `sdn-chain`. They are counted with the solutions whose proof is not
+  verified. No proof was rejected. Two checks ended on the checker's memory (64 GB), on two `road-cons` runs that
+  stopped with a solution and no optimality claim, one of them the same as in D-0378.
+- On the optimisation instances that neither run completes, the best solution found with proof is better than in
+  D-0378 on 129 and worse on 36 (632 equal). Without proof, where the search is the same, it is better on 44 and worse
+  on 28 (671 equal), which is what two runs of one search give.
 - The editions 2011 to 2014 had a limit of 900 s and baguette ran them with 1 200 s, so their ranks and scores favour
   baguette. `bench/series/HISTORY.md` has a calibration of the ranks against our node, measured with Chuffed. With it,
-  the free-category ranks of this series become 2 to 11 with proof (2 to 11 as published) and 2 to 10 without (2 to 9
-  as published).
+  the free-category ranks of this series stay 2 to 10 with proof and 2 to 9 without, as published.
 - The solver has 16 GiB of address space, and it refuses an instance when its own heap reaches 8 GiB, or before the
   search when a lower bound of its encoding's heap already exceeds what the run has (D-0263). Of the 22 refusals with
-  proof, 21 are that budget and 1 is a declaration the solver does not take. Three of them are new, on
-  `flowshop-workers`, where the run with proof now goes on until its heap is full instead of reaching the time limit.
-  Without proof the refusals are 14, of which 13 are the budget.
+  proof, 21 are that budget and 1 is a declaration the solver does not take, the same 22 as in D-0388. Without proof
+  the refusals are 14, of which 13 are the budget.
 - GCS and Chuffed were not run again. In the free table their columns are the runs of D-0281 (2026-11-30 and 12-01, on
   fataepyc-07, the same settings, each instance flattened with the solver's own library). In the fixed table they are
   the runs of D-0211 (2026-11-24 and 25). Each column names its binary and date.
-- Verified answer for verified answer, baguette has 552 complete answers with a verified proof in the free search and
-  GCS 118. 106 are verified in both, 446 in baguette only and 12 in GCS only. In the fixed search, with baguette's
+- Verified answer for verified answer, baguette has 577 complete answers with a verified proof in the free search and
+  GCS 118. 108 are verified in both, 469 in baguette only and 10 in GCS only. In the fixed search, with baguette's
   arms of D-0266, the counts are 420 and 141, with 127 in both, 293 in baguette only and 14 in GCS only.
 - About half of GCS's complete answers cannot be checked within the hour (113 of 235 in the free search, 135 of 279 in
-  the fixed one), against 33 of 585 for baguette in the free search and 35 of 455 in the fixed one. GCS wrote 164 TB
-  of proof over the free campaign. baguette's proof arm wrote 16.3 TB here. All of it was deleted once checked.
-- Chuffed, which logs nothing, is the scale. Without proof, baguette completes 647 answers against Chuffed's 960 in
+  the fixed one), against 19 of 596 for baguette in the free search and 35 of 455 in the fixed one. GCS wrote 164 TB
+  of proof over the free campaign. baguette's proof arm wrote 17.0 TB here. All of it was deleted once checked.
+- Chuffed, which logs nothing, is the scale. Without proof, baguette completes 664 answers against Chuffed's 960 in
   the free search and 510 against 770 in the fixed one.
 - A node is still expensive. On the factor lane's plan a node with proof costs from 13 to 196 times the instructions
   of the reference solver's (`make factor`, the row of `bench/series/HISTORY.md`). That lane was last run on
