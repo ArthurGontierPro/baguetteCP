@@ -273,8 +273,9 @@ let term_share : (int * Var.t * int * int, term) Hashtbl.t option ref = ref None
    THE RULE. [cites_unread store name] says that the renderer reads no cited derivation of a
    row of [store] naming [name]. lib/core/justify.ml installs it when it is created and the
    switch below is on ([Justify.create]: the bits encoding's variables, for the store of its
-   own model and no other, [Store.last_created_names]), so the knowledge of which rendering reads what stays with the
-   renderer and nothing here names a representation (D-0130 section 3.1). A row with any term
+   own model and no other, [Store.last_created_names]), so the knowledge of which rendering
+   reads what stays with the renderer and nothing here names a representation (D-0130
+   section 3.1). A row with any term
    it answers [true] for snapshots its terms with [cited = []]; every other row, and every row
    while nothing is installed (`--no-proof`, the unit tests that build no [Justify.ctx]), is
    as before. The answer is per row and computed once per installed predicate ([cites_read]).
