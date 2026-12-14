@@ -271,14 +271,14 @@ let term_share : (int * Var.t * int * int, term) Hashtbl.t option ref = ref None
    search and a removal derivation, and the hash-consing then hashed and compared the lists.
 
    THE RULE. [cites_unread store name] says that the renderer reads no cited derivation of a
-   row of [store] naming [name]. lib/core/justify.ml installs it when it is created and the
-   switch below is on ([Justify.create]: the bits encoding's variables, for the store of its
-   own model and no other, [Store.last_created_names]), so the knowledge of which rendering
-   reads what stays with the renderer and nothing here names a representation (D-0130
-   section 3.1). A row with any term
-   it answers [true] for snapshots its terms with [cited = []]; every other row, and every row
-   while nothing is installed (`--no-proof`, the unit tests that build no [Justify.ctx]), is
-   as before. The answer is per row and computed once per installed predicate ([cites_read]).
+   row of [store] naming [name]. lib/core/justify.ml installs it when it is created, unless
+   the switch below says [all] ([Justify.create]: the bits encoding's variables, for the
+   store of its own model and no other, [Store.last_created_names]), so the knowledge of
+   which rendering reads what stays with the renderer and nothing here names a
+   representation (D-0130 section 3.1). A row with any term it answers [true] for snapshots
+   its terms with [cited = []]; every other row, and every row while nothing is installed
+   (`--no-proof`, the unit tests that build no [Justify.ctx]), is as before. The answer is
+   per row and computed once per installed predicate ([cites_read]).
 
    Why it is sound, and why no byte moves: on the bits arm a term with [cited = []] renders
    exactly as one with a list (the fact's literal, [Explanation.lt_lit], and the declared
@@ -291,12 +291,14 @@ let no_hook : Store.t -> string -> bool = fun _ _ -> false
 let cites_unread : (Store.t -> string -> bool) ref = ref no_hook
 let set_cites_unread f = cites_unread := f
 
-(* The switch, BAGUETTE_CITES=read (D-0390), OFF by default: [Justify.create] installs its
-   predicate only when it is on, and every row builds its cited lists otherwise ([all], the
-   behaviour before D-0390). A reference and not a constant so that test_justify.ml can run
-   one model both ways; nothing else writes it. *)
+(* The switch, BAGUETTE_CITES=read|all (D-0390), [read] BY DEFAULT since D-0390's third round
+   (instruction counts at equal nodes: 0.43 of main's on the `is` family, 0.94 on 25 fresh
+   controls, none above 1.009, the same bytes everywhere): [Justify.create] installs its
+   predicate; [all] installs none, and every row builds its cited lists, the behaviour before
+   D-0390. A reference and not a constant so that test_justify.ml can run one model both
+   ways; nothing else writes it. *)
 let cites_read_only =
-  ref (match Sys.getenv_opt "BAGUETTE_CITES" with Some "read" -> true | _ -> false)
+  ref (match Sys.getenv_opt "BAGUETTE_CITES" with Some "all" -> false | _ -> true)
 
 (* How many term snapshots were taken without their cited derivations ([cites = false]): read
    by test_justify.ml to tell the switch's two runs apart where their bytes are equal. One
