@@ -2136,7 +2136,7 @@ Ce qui reste.
   vérification prend au total 0,61 du temps de la série précédente, la preuve 0,80 de la taille, et le solveur le même
   temps avec 2,5 % de mémoire en plus. Il reste 19 réponses complètes dont la vérification dépasse l'heure, contre 23,
   dont sept de la famille is.
-- La famille is de bout en bout (record D-0390, fusionné à 18 h 19, vérification en cours). Côté solveur, une contrainte
+- La famille is de bout en bout (record D-0390, fusionné à 18 h 19, vérification verte à 18 h 47). Côté solveur, une contrainte
   linéaire dont un terme est écrit en bits ne construit plus les raisons que seule l'écriture par échelons lit. La
   preuve reste identique à l'octet près, et le solveur fait 0,37 des instructions d'avant sur 14 réponses is, 0,94 sur
   25 témoins neufs, aucun n'étant plus lent de plus de 1 %. Les quatre résolutions is qui dépassaient 1 200 s avec
@@ -2520,6 +2520,12 @@ Gate 250 (fresh clone `baguette-gate-20261214e`, main `c0d9e214`, the merge of `
 and HISTORY only): `make check` green (176 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 574 ok,
 its two FAIL lines are `ok` lines naming a break); the binary unchanged (md5 caf6ebfc, as gate 249), the 318 test models'
 artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 251 (fresh clone `baguette-gate-20261214f`, main `a8d49fe2`, the merge of `wave233-isfam`, D-0390 [AUTONOME]:
+BAGUETTE_CITES=read by default, byte-identical): `make check` green (176 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest
+--force` exit 0 (7 582 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 fa3187a3, gate 250's
+caf6ebfc), the 318 test models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of
+377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
