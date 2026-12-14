@@ -1485,7 +1485,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 2 h 20)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 3 h 12)
 
 Ce qui est fait.
 
@@ -2064,8 +2064,8 @@ Ce qui reste.
   temps, en moyenne géométrique. La vérification reste plus lente sur quelques familles (tsptw 2,2, java-auto-gen 1,55,
   mario 1,3), et aucun seuil de taille ne les sépare des autres. Sur les instances gardées à part, avec quatre tirages
   par côté, 989 des 997 preuves sont vérifiées et aucune n'est rejetée. Les huit autres dépassent l'heure, des deux
-  côtés, sur une même instance. La vérification de cette fusion est verte à 3 h 11, et une série du
-  Challenge suivra, parce que l'écriture de chaque all_different a changé.
+  côtés, sur une même instance. La vérification de cette fusion est verte à 3 h 11. Une série du
+  Challenge est lancée depuis 3 h 12, parce que l'écriture de chaque all_different a changé (record D-0388).
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
   premier de ces deux niveaux, une contrainte comptée gardait un compte trop bas et refusait ensuite un réveil qui lui
