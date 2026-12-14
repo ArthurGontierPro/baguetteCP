@@ -1,11 +1,11 @@
 #!/bin/bash
 # agent-proofcost2 (D-0391), after agent-proofcost (D-0384). rerun.sh LIST OUT BIN_OLD BIN_NEW: each instance of LIST ("id sense" per line) solved by
-# (D-0391) $S holds byte copies of scripts/checker.sh and tools/compare/compare.py next to these scripts.
 # both binaries at the same time with the series' settings (D-0378: --stats --max-heap-mb 8192 --proof, 1 200 s,
 # 16 GiB address space, MemoryMax=32G); an answer complete by tools/compare/compare.py's classify (OPT, UNSAT, or
 # SAT on a satisfaction model) is checked by VeriPB 3.0.2 (scripts/checker.sh's resolution) at 3 600 s under
 # MemoryMax=64G, verdict by compare.py's verdict. Every proof is deleted once judged (a TIMEOUT's at once).
 # One row per run: OUT/<id>.<old|new>.row. PAR instances at a time (2 x PAR runs). Pidfile OUT/pid.
+# (D-0391) $S holds byte copies of scripts/checker.sh and tools/compare/compare.py next to these scripts.
 set -u
 LIST=$1; OUT=$2; OLD=$3; NEW=$4; PAR=${PAR:-36}
 S=/cluster/arthur/baguette-results/proofcost2/scripts
