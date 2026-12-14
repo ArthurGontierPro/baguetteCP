@@ -2628,6 +2628,91 @@ let test_d0393_settle_hint () =
       Printf.printf
         "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
 
+(* D-0393, the ladder lemma that closes a long overshoot ([Trace.ladder_lemma]): over a
+   model holding one order variable x in 0..30 and nothing else (satisfiable, so the line is
+   judged and not vacuous), the lemma `~x_ge_25 \/ x_ge_3` is one hinted `rup` citing the 22
+   ladder rows between, written once (a second ask answers the same id and writes nothing),
+   accepted by veripb, and REJECTED by the RUP check once one of its hints is removed. *)
+let test_d0393_ladder_lemma () =
+  let tag = "D-0393 ladder lemma" in
+  let dir = Filename.temp_file "baguette_ladder_lemma" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let opb = Filename.concat dir "model.opb" in
+  let pbp = Filename.concat dir "model.pbp" in
+  let m =
+    F.Builder.of_string ~file:"d0393_lemma"
+      "var 0..30: x :: output_var;\nsolve satisfy;\n"
+  in
+  let comp = F.Compile.compile m in
+  let encoding = comp.F.Compile.encoding in
+  let oc = open_out opb in
+  Encoding.write_opb ~comments:[ tag ] encoding oc;
+  close_out oc;
+  let oc = open_out pbp in
+  let writer = Writer.create ~audit:true oc in
+  Encoding.start_proof encoding writer;
+  let ctx = Justify.create ~writer ~encoding in
+  let trace = Trace.create () in
+  let a = Trace.ladder_lemma ctx trace ~name:"x" ~hi:25 ~lo:3 in
+  let b = Trace.ladder_lemma ctx trace ~name:"x" ~hi:25 ~lo:3 in
+  Writer.conclusion ~audit:false writer Writer.No_conclusion;
+  close_out oc;
+  let proof = read_file pbp in
+  let lemma_lines =
+    List.filter
+      (fun l -> contains "rup +1 ~x_ge_25 +1 x_ge_3 >= 1 : ~" l)
+      (lines_of proof)
+  in
+  check (tag ^ ": written") (a <> None);
+  check (tag ^ ": asked twice, one id") (a = b);
+  check (tag ^ ": one line") (List.length lemma_lines = 1);
+  let n_hints =
+    match lemma_lines with
+    | [ l ] ->
+        List.length
+          (List.filter (fun w -> starts_with "@c" w) (String.split_on_char ' ' l))
+        - 1
+    | _ -> 0
+  in
+  check (Printf.sprintf "%s: 22 ladder rows cited (%d)" tag n_hints) (n_hints = 22);
+  (match run_veripb ~dir ~opb proof with
+  | Some ok ->
+      check (tag ^ ": veripb accepts it") ok;
+      if not ok then Printf.printf "  veripb said:\n%s\n" !last_veripb_log
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag);
+  (* the 11th hint dropped *)
+  let mutated =
+    List.map
+      (fun l ->
+        if contains "rup +1 ~x_ge_25 +1 x_ge_3 >= 1 : ~" l then
+          let ws = String.split_on_char ' ' l in
+          let k = ref 0 in
+          String.concat " "
+            (List.filter
+               (fun w ->
+                 if starts_with "@c" w then (
+                   incr k;
+                   !k <> 12)
+                 else true)
+               ws)
+        else l)
+      (lines_of proof)
+  in
+  match run_veripb ~dir ~opb (String.concat "\n" mutated) with
+  | Some ok ->
+      check
+        (tag ^ ": veripb REJECTS it once one ladder row is removed from its hints")
+        (not ok);
+      check_rejection_is ~tag ~what:"the lemma fails its RUP check" rup_rejection_wordings
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
+
 let () =
   print_endline "";
   (match veripb with
@@ -2674,6 +2759,7 @@ let () =
   test_m11t5_resync_and_levels ();
   test_d0311_trace_pol ();
   test_d0393_settle_hint ();
+  test_d0393_ladder_lemma ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

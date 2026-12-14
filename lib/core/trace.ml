@@ -166,6 +166,10 @@ type t = {
      which the major GC walks for as long as the run lasts. [create ~history:true] keeps
      them; [Search]'s own trace does not. (D-0145, D-0140 J4.) *)
   history : bool;
+  (* BAGUETTE_SETTLE_HINT's ladder lemmas (D-0393, [ladder_lemma]): the level-0 line
+     `~x_ge_hi \/ x_ge_lo` by (x, hi, lo), written once and cited by every hinted line whose
+     walk overshoots by that run. Empty unless the switch is on. *)
+  lemmas : (string * int * int, Writer.cid) Hashtbl.t;
 }
 
 (* One "line A rests on line B" edge, with the two facts I-S4 is about, **measured at the
@@ -225,6 +229,7 @@ let create ?(history = false) () =
     cites_rev = [];
     low_water = None;
     history;
+    lemmas = Hashtbl.create 16;
   }
 
 let permanent_ids t = List.rev t.permanent
@@ -928,20 +933,79 @@ let settle_as_values store var =
 let settle_hint =
   ref (match Sys.getenv_opt "BAGUETTE_SETTLE_HINT" with Some "1" -> true | _ -> false)
 
-(* BAGUETTE_DIAG=1: the settled lines on the bits arm, hinted and not *)
+(* BAGUETTE_DIAG=1: the settled lines on the bits arm, hinted and not, and why not: the
+   claim is not an order literal of the settled variable ([no_order]), D has more than one
+   literal outside T ([outside]), the hole lines run out before l_D ([short]), a line does
+   not continue the walk ([break]); [ladder] counts the hinted lines whose last run
+   overshot l_D's rung and were closed by ladder rows or a ladder lemma ([ladder_lemma]),
+   [ladder_long] those left unhinted because no lemma could be written, [lemmas] the
+   lemmas written. *)
 let n_hinted = ref 0
 let n_unhinted = ref 0
+let why_not = Array.make 6 0
+let r_no_order = 0
+let r_outside = 1
+let r_short = 2
+let r_break = 3
+let r_ladder = 4
+let r_ladder_long = 5
+let n_lemmas = ref 0
 
 let () =
   if Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" then
     at_exit (fun () ->
         if !n_hinted + !n_unhinted > 0 then
           Printf.eprintf
-            "baguette: settled lines after an ia (D-0393) hinted=%d unhinted=%d\n"
-            !n_hinted !n_unhinted)
+            "baguette: settled lines after an ia (D-0393) hinted=%d unhinted=%d \
+             no_order=%d outside=%d short=%d break=%d ladder=%d ladder_long=%d lemmas=%d\n"
+            !n_hinted !n_unhinted why_not.(0) why_not.(1) why_not.(2) why_not.(3)
+            why_not.(4) why_not.(5) !n_lemmas)
 
-let settled_hints encoding ~name ~claim ~facts ~cited
+(* An overshoot of at most [max_inline] rungs is closed by the ladder rows themselves, in
+   the hint list. A longer one cites a LADDER LEMMA, the clause `~x_ge_hi \/ x_ge_lo` (x >= hi
+   implies x >= lo), written once at level 0 as a `rup` hinted by the hi - lo ladder rows
+   between, and kept in [t.lemmas]: on the `is` family a hole run of an element result
+   declared 0..16 384 overshoots by thousands of rungs, and the same few runs recur. At most
+   [max_lemmas] of them; past it a longer overshoot leaves the line unhinted. *)
+let max_inline =
+  ref 16 (* a reference so that test_trace.ml can send every overshoot to a lemma *)
+
+let max_lemmas = 1 lsl 16
+
+let ladder_lemma (ctx : Justify.ctx) t ~name ~hi ~lo =
+  match Hashtbl.find_opt t.lemmas (name, hi, lo) with
+  | Some _ as c -> c
+  | None when Hashtbl.length t.lemmas >= max_lemmas -> None
+  | None -> (
+      let enc = ctx.Justify.encoding in
+      let ks = List.init (hi - lo) (fun i -> hi - 1 - i) in
+      let ids = List.filter_map (Encoding.consistency_id enc name) ks in
+      if List.length ids <> List.length ks then None
+      else
+        match (Encoding.ge enc name hi, Encoding.ge enc name lo) with
+        | Encoding.Cond l_hi, Encoding.Cond l_lo ->
+            let cid =
+              Writer.with_level ctx.Justify.writer 0 (fun () ->
+                  Writer.rup_clause_hinted_lazy ctx.Justify.writer
+                    ~origin:(fun () ->
+                      Printf.sprintf "ladder lemma (D-0393): %s >= %d -> %s >= %d" name hi
+                        name lo)
+                    ~hints:ids
+                    [ Lit.negate l_hi; l_lo ])
+            in
+            record t ~level:0 cid;
+            incr n_lemmas;
+            Hashtbl.replace t.lemmas (name, hi, lo) cid;
+            Some cid
+        | _ -> None)
+
+let settled_hints (ctx : Justify.ctx) t ~name ~claim ~facts ~cited
     ((dcid, dclause) : Writer.cid * Lit.t list) =
+  let encoding = ctx.Justify.encoding in
+  let fail r =
+    why_not.(r) <- why_not.(r) + 1;
+    None
+  in
   match claim with
   | [ ({ Lit.v = Lit.Ge (x, _); _ } as lt) ] when String.equal x name -> (
       let upper = not lt.Lit.positive in
@@ -956,15 +1020,15 @@ let settled_hints encoding ~name ~claim ~facts ~cited
       in
       let outside =
         match dclause with
-        | ld :: drest when prefix drest nfacts -> Some [ ld ]
+        | ld :: drest when prefix drest nfacts -> [ ld ]
         | _ ->
             let h = Lit_tbl.create 64 in
             List.iter (fun l -> Lit_tbl.replace h l ()) (lt :: nfacts);
-            Some (List.filter (fun l -> not (Lit_tbl.mem h l)) dclause)
+            List.filter (fun l -> not (Lit_tbl.mem h l)) dclause
       in
       match outside with
-      | Some [] -> Some [ dcid ]
-      | Some [ ld ] ->
+      | [] -> Some [ dcid ]
+      | [ ld ] ->
           let target = Lit.negate ld in
           (* the cited lines in walk order, each once (a run's line covers several holes) *)
           let ws =
@@ -977,34 +1041,70 @@ let settled_hints encoding ~name ~claim ~facts ~cited
             in
             dedup [] (if upper then cited else List.rev cited)
           in
+          (* An overshoot: the walk's true literal [p] is past [target] on the same ladder
+             (upper: x_ge_c true, target x_ge_t with c > t; lower: ~x_ge_c true, target
+             ~x_ge_t with c < t). The ladder rows x_ge_(k+1) -> x_ge_k between the two
+             ([Encoding.consistency_id], order variables only) carry it to [target]: for an
+             upper bound k = c-1 down to t, each setting x_ge_k; for a lower one k = c up to
+             t-1, each setting ~x_ge_(k+1). *)
+          let ladder p =
+            match (p.Lit.v, target.Lit.v) with
+            | Lit.Ge (xp, c), Lit.Ge (xt, tv)
+              when String.equal xp name && String.equal xt name
+                   && p.Lit.positive = target.Lit.positive
+                   && if upper then c > tv else c < tv ->
+                if abs (c - tv) > !max_inline then
+                  match
+                    ladder_lemma ctx t ~name ~hi:(Int.max c tv) ~lo:(Int.min c tv)
+                  with
+                  | Some l -> `Closed [ l; dcid ]
+                  | None -> `Long
+                else
+                  let ks =
+                    if upper then List.init (c - tv) (fun i -> c - 1 - i)
+                    else List.init (tv - c) (fun i -> c + i)
+                  in
+                  let ids = List.filter_map (Encoding.consistency_id encoding name) ks in
+                  if List.length ids = List.length ks then `Closed (ids @ [ dcid ])
+                  else `Long
+            | _ -> `Not_past
+          in
           let rec walk p ws =
             if Lit.equal p target then Some [ dcid ]
             else
-              match ws with
-              | [] -> None
-              | w :: rest -> (
-                  let run =
-                    match w.w_hole with
-                    | Hole v -> Some (v, v)
-                    | Gap (a, b) -> Some (a, b)
-                    | No_hole | Bridge _ -> None
-                  in
-                  match Option.bind run (fun (a, b) -> gap_clause encoding name a b) with
-                  | Some [ l1; l2 ] -> (
-                      let f = Lit.negate p in
-                      let next =
-                        if Lit.equal l1 f then Some l2
-                        else if Lit.equal l2 f then Some l1
-                        else None
+              match ladder p with
+              | `Closed ids ->
+                  why_not.(r_ladder) <- why_not.(r_ladder) + 1;
+                  Some ids
+              | `Long -> fail r_ladder_long
+              | `Not_past -> (
+                  match ws with
+                  | [] -> fail r_short
+                  | w :: rest -> (
+                      let run =
+                        match w.w_hole with
+                        | Hole v -> Some (v, v)
+                        | Gap (a, b) -> Some (a, b)
+                        | No_hole | Bridge _ -> None
                       in
-                      match next with
-                      | None -> None
-                      | Some n -> Option.map (fun r -> w.w_cid :: r) (walk n rest))
-                  | _ -> None)
+                      match
+                        Option.bind run (fun (a, b) -> gap_clause encoding name a b)
+                      with
+                      | Some [ l1; l2 ] -> (
+                          let f = Lit.negate p in
+                          let next =
+                            if Lit.equal l1 f then Some l2
+                            else if Lit.equal l2 f then Some l1
+                            else None
+                          in
+                          match next with
+                          | None -> fail r_break
+                          | Some n -> Option.map (fun r -> w.w_cid :: r) (walk n rest))
+                      | _ -> fail r_break))
           in
           walk (Lit.negate lt) ws
-      | _ -> None)
-  | _ -> None
+      | _ -> fail r_outside)
+  | _ -> fail r_no_order
 
 (* Record one I-S4 edge and, under BAGUETTE_DEBUG, fail at the citation rather than at
    the checker. [Debug.check] is the live gate; [i_s4_violations] is the same verdict as
@@ -1278,7 +1378,7 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                       (* D-0393: settled past holes after the bits arm's `ia` *)
                       let hints =
                         if !settle_hint then
-                          settled_hints ctx.Justify.encoding ~name ~claim ~facts ~cited d
+                          settled_hints ctx t ~name ~claim ~facts ~cited d
                         else None
                       in
                       (match hints with
