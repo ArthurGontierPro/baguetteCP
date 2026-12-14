@@ -564,6 +564,10 @@ type t = {
      with a proof; [amo_count] entries. *)
   mutable amo_memo : amo_entry list array;
   mutable amo_count : int;
+  (* D-0393: the PAIRS' nodes, [pair t a u v] by (a, u, v), a table of their own under the
+     same rule ([reuse ~pairs:true]), so that they do not empty the steps' table. *)
+  mutable pair_memo : amo_entry list array;
+  mutable pair_count : int;
   (* D-0235: a bound vector on which stage 1 once moved nothing ([pass]). A hint, never
      a fact about the store, so no trail restores it. *)
   quiet : quiet;
@@ -713,6 +717,8 @@ let make ?(cutoff = default_cutoff) ?(lemma_rows = []) ?value_amo ?(gate = true)
     value_amo;
     amo_memo = [||];
     amo_count = 0;
+    pair_memo = [||];
+    pair_count = 0;
     canon;
     repeats = Array.exists Fun.id (Array.mapi (fun i c -> c <> i) canon);
     quiet_on = quiet;
@@ -952,14 +958,21 @@ let pair_amo t sx sz v =
    rebuilds to itself, costs a build, never a wrong node. *)
 let no_prev = Explanation.model_row (-1)
 
-let reuse t ~prev ~a ~u v build =
+(* D-0393: [~pairs:true] keeps the node in [pair_memo] instead of [amo_memo]. A step's pairs
+   (u, s) were built at every step built, and on 2016 elitserien handball17 at 9 305 nodes 3.9 M
+   pair builds were of 44 000 distinct (u, s, v): 99 % repeats, [pair_amo] 8.8 % of the proof
+   run. They go through this function like the base pair, under the same key (a pair's first
+   variable, its second, the value: the node [pair t a u v]), so the same contract holds: a
+   node is handed back only when building it again would return that very node. *)
+let reuse ?(pairs = false) t ~prev ~a ~u v build =
   let epoch = if !amo_reuse then Explanation.reuse_epoch () else -1 in
   if epoch < 0 then build ()
-  else (
+  else
+    let memo () = if pairs then t.pair_memo else t.amo_memo in
     (* As many buckets as the instance has (variable, value) pairs, times four, within
        [1 024, 65 536]; emptied when it holds as many entries as buckets, which bounds the
        nodes it keeps alive past their lines. *)
-    if Array.length t.amo_memo = 0 then (
+    if Array.length (memo ()) = 0 then (
       let span =
         Array.fold_left (fun w tm -> max w (tm.decl_hi - tm.decl_lo + 1)) 1 t.terms
       in
@@ -968,7 +981,9 @@ let reuse t ~prev ~a ~u v build =
       while !size < want do
         size := 2 * !size
       done;
-      t.amo_memo <- Array.make !size []);
+      if pairs then t.pair_memo <- Array.make !size []
+      else t.amo_memo <- Array.make !size []);
+    let tbl = memo () in
     (* The key's fields are small consecutive ints (variable ids, values); a
        multiplicative mix and a fold of the high bits spread them over the low bits the
        bucket is taken from. *)
@@ -977,14 +992,14 @@ let reuse t ~prev ~a ~u v build =
       lxor (v * 0x632BE5AB)
     in
     let h = h lxor (h lsr 29) lxor (h lsr 13) in
-    let b = h land (Array.length t.amo_memo - 1) in
+    let b = h land (Array.length tbl - 1) in
     let rec find = function
       | [] -> None
       | e :: rest ->
           if e.k_prev == prev && e.k_a = a && e.k_u = u && e.k_v = v then Some e
           else find rest
     in
-    match find t.amo_memo.(b) with
+    match find tbl.(b) with
     | Some e
       when e.k_seen = epoch
            || Explanation.rebuilds_to e.k_node
@@ -999,14 +1014,18 @@ let reuse t ~prev ~a ~u v build =
         node
     | None ->
         let node = build () in
-        if t.amo_count >= Array.length t.amo_memo then (
-          Array.fill t.amo_memo 0 (Array.length t.amo_memo) [];
-          t.amo_count <- 0);
-        t.amo_memo.(b) <-
+        let count = if pairs then t.pair_count else t.amo_count in
+        let count =
+          if count >= Array.length tbl then (
+            Array.fill tbl 0 (Array.length tbl) [];
+            0)
+          else count
+        in
+        tbl.(b) <-
           { k_prev = prev; k_a = a; k_u = u; k_v = v; k_node = node; k_seen = -1 }
-          :: t.amo_memo.(b);
-        t.amo_count <- t.amo_count + 1;
-        node)
+          :: tbl.(b);
+        if pairs then t.pair_count <- count + 1 else t.amo_count <- count + 1;
+        node
 
 (* D-0271, under BAGUETTE_ALLDIFF_ROWS=amo: the same line, from the per-value one.
 
@@ -1085,13 +1104,18 @@ let rec amo t ss v =
                 reuse t ~prev:acc ~a:(-1) ~u:(id u) v (fun () ->
                     Explanation.combine
                       (Explanation.term (m - 1) acc
-                      :: List.rev_map (fun s -> Explanation.term 1 (pair t u s v)) rhave)
+                      :: List.rev_map
+                           (fun s ->
+                             Explanation.term 1
+                               (reuse ~pairs:true t ~prev:no_prev ~a:(id u) ~u:(id s) v
+                                  (fun () -> pair t u s v)))
+                           rhave)
                       m)
               in
               grow step (u :: rhave) (m + 1) more
         in
         let base =
-          reuse t ~prev:no_prev ~a:(id first) ~u:(id second) v (fun () ->
+          reuse ~pairs:true t ~prev:no_prev ~a:(id first) ~u:(id second) v (fun () ->
               pair t first second v)
         in
         grow base [ second; first ] 2 rest
