@@ -2063,7 +2063,7 @@ Ce qui reste.
   temps, en moyenne géométrique. La vérification reste plus lente sur quelques familles (tsptw 2,2, java-auto-gen 1,55,
   mario 1,3), et aucun seuil de taille ne les sépare des autres. Sur les instances gardées à part, avec quatre tirages
   par côté, 989 des 997 preuves sont vérifiées et aucune n'est rejetée. Les huit autres dépassent l'heure, des deux
-  côtés, sur une même instance. La vérification de cette fusion attend la fin de la précédente, et une série du
+  côtés, sur une même instance. La vérification de cette fusion est verte à 3 h 11, et une série du
   Challenge suivra, parce que l'écriture de chaque all_different a changé.
 - Le défaut de réveil des contraintes PB comptées (record D-0357, fusionné le 2026-12-12 vers 3 h 45). Une décision
   de la recherche ouvre parfois deux niveaux d'un coup (x ≥ m puis x ≤ m). Quand un retour en arrière revenait au
@@ -2379,6 +2379,15 @@ BAGUETTE_TRACE_REUSE and BAGUETTE_PROOF_ORIGINS, both off): `make check` green (
 `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 573 ok, its two FAIL lines are `ok` lines naming a break); a new binary
 (md5 e3d2c223, gate 245's 7211158b), the 318 test models' artefacts byte-identical, both diff lanes equal to the
 reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 247 (fresh clone `baguette-gate-20261214b`, main `bafa1b8b`, the merge `0052dc42` of `wave228-amorows`, D-0385
+[AUTONOME]: all_different's per-value `.opb` rows by default): `make check` green (183 s, peak RSS 175 MB, every test
+model's proof verified), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 574 ok, its two FAIL lines are `ok` lines naming
+a break); a new binary (md5 979a294f, gate 246's e3d2c223); the 318 test models under `--fixed-search`: stdout and exit
+code identical on all 318, 69 INTENDED artefact differences on 37 models (32 `.opb`, 37 `.pbp`), every one a model with an
+all_different, inverse or circuit (the 5 with a `.pbp` difference alone have their per-value and pairwise rows equal in the
+`.opb`); both diff lanes equal to the reference re-recorded on the branch (393 of 393, debug 377 of 377), scaling ok. A
+Challenge series is owed (CLAUDE.md: the encoding changed).
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 

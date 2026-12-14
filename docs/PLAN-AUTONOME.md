@@ -422,6 +422,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 02:14 D-0386 merged (50eef3c0): rup is 58 to 99.8 % of the check at the hour, 34 to 96 % of it re-checking clauses a backjump deleted; BAGUETTE_TRACE_REUSE verifies 10 of 25 against 1 but fails criteria 4 and 5, stays off. Gate 246 running. 02:15 agent-checkcost resumed on D-0387 (the dormant set bounded, wave230-dormant from ee26192f, fataepyc-04).
 - 2026-12-14 02:19 D-0385 merged (0052dc42), [AUTONOME] default change: all_different's per-value .opb rows everywhere, by the parity clause (net_bar +1.75, share_bar 0.523, time_bar 0.939 [0.891, 0.982], no codes lost, 989 of 997 proofs verified, none rejected); search unmoved without proof. Gate 247 queued behind gate 246 (artefact differences expected on the alldiff models); a Challenge series is owed after it.
 - 2026-12-14 02:43 gate 246 green (main 50eef3c0, new binary e3d2c223, artefacts byte-identical, 393/393, 377/377, scaling ok); gate 247 launched (main bafa1b8b, the D-0385 merge).
+- 2026-12-14 03:11 gate 247 green (main bafa1b8b, new binary 979a294f; stdout identical on 318, 69 intended artefact differences on 37 alldiff/inverse/circuit models; 393/393, 377/377 against the re-recorded reference, scaling ok); github pushed. Next: the Challenge series owed by D-0385.
 
 ## Reserved numbers
 
