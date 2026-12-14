@@ -58558,3 +58558,183 @@ with it (re-record, or revert that commit too). Both knobs that stayed measureme
 chance) and BAGUETTE_TRACE_REUSE_MIN (the floor), change nothing unset. A Challenge series should follow the merge: the
 proofs change on every instance that backjumps.
 
+## D-0388  M17-bench-series: the Challenge series after D-0385 (BAGUETTE_ALLDIFF_ROWS=amo, all_different's per-value `.opb` rows on every scope, the default), both arms, flambda `4062fc3f` of main `b12325b7`, fataepyc-07, 2026-12-14 03:22 to 12:26. Verified with proof 431 + 121 = 552 (D-0378: 566), without proof 518 + 129 = 647 (D-0378: 665). Free category: summed score 15 325 with proof and 16 893 without (15 522 and 17 295), ranks 2 to 11 and 2 to 9. No proof rejected, no checker memory death. The node is not D-0378's, and on it the same search ran slower: the series does not measure D-0385 against D-0378
+
+**Status**: **MEASUREMENT**, done. The runs started on 2026-12-14 at 03:22 UTC on fataepyc-07 (idle at the launch: load
+3.4, 9.5 TB free on `/scratch`, no other busy process), once the orchestrator's gate 247 on `bafa1b8b` was green (the
+merge `0052dc42` of D-0385; `git diff bafa1b8b b12325b7 -- lib bin mznlib tools/baguette.msc` is empty), and the last
+edition closed at 12:26 (9.1 h). Runs by agent-series11 (branch `wave231-series11`, main `feb76eb9` merged in after the
+runs, which adds D-0387 to the tree but not to the binary). Nothing under `lib/` or `bin/` changes. Everything is in
+`/cluster/arthur/baguette-results/series11/`: the scripts, copied from series10 (D-0378) with only the paths, the
+commit, the binary, the node and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`,
+`02_launch.sh`, `driver.sh`, `watch.sh`, `sync.sh`, `pool_slot.py`, `read.sh`, `read.py`, `gainloss.py`,
+`incumbents.py`, `families.py`, `gcs_overlap.py`, `readme/regen.sh`), two of this series (`gl_flags.py`, the gains and
+losses with their all_different flag, and `control/control.sh`, section 4), `01_setup.log`, `00_defaultcheck.log`,
+`campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/` (rows and logs, no proof), `tables/`, `readme/`, `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Commit | `b12325b7` (main: the merge `0052dc42` of D-0385 that gate 247 checked on `bafa1b8b`, then WORKLOG commits and this series' claim) |
+| Binary | flambda `4062fc3f` (switch baguette-flambda, -O3, D-0302); the plain release build `ea8be77b` writes the same bytes of answer, `.opb` and `.pbp` on 10 test models (10 of 10), and the checker accepts `chain_sat`'s (`01_setup.log`) |
+| Defaults checked before the runs | the binary's default against the explicit settings of every default since D-0378 with D-0385's rows (`BAGUETTE_OPT=lns3 BAGUETTE_LNS_REPLACE=on BAGUETTE_CUMULATIVE=ef BAGUETTE_CUMULATIVE_DETECT=auto BAGUETTE_HEAP_READ=live BAGUETTE_MINIMISE=rec BAGUETTE_PB_ONLY=on BAGUETTE_PB_WAKE=count BAGUETTE_PB_CLAUSE=loop BAGUETTE_PB_PROPAGATE_MAX=50 BAGUETTE_PB_COUNT_OPEN=on BAGUETTE_PB_HYBRID=on BAGUETTE_PB_MAX_TERMS=50 BAGUETTE_ALLDIFF_ROWS=amo`) with proof on 89 test models (D-0378's 50 and every model that calls all_different): the same bytes on 89 of 89; `BAGUETTE_ALLDIFF_ROWS=auto` (D-0378's rows) writes other bytes on 37 of them (`01_setup.log`). On D-0378's five Challenge instances without proof at 20 000 nodes the default's stdout equals the explicit settings' on 5 of 5, and `auto`'s on 5 of 5 too (D-0385 section 2: the rows do not move the search without proof); with proof at 2 000 nodes the default's `.opb` equals the explicit settings' on 5 of 5 and differs from `auto`'s on the one instance with an all_different (handball4, 43 calls) (`00_defaultcheck.log`) |
+| Arms | A (default, proof), C (default, `--no-proof`); no fixed-search arm, so the README's fixed table stays on D-0266 |
+| Settings | D-0378's: 1 200 s, 16 GiB address space and `MemoryMax=32G` a solve, `--max-heap-mb 8192`, check limit 3 600 s at `MemoryMax=64G`, VeriPB 3.0.2; 32 drivers (one per arm and edition) on ONE pool of 92 slots, `CHECK_STOPPED=0`, 28 big-proof slots, each edition longest first by D-0378's times |
+| Instances | D-0306's 1 575 flattened files by hard link, through a copy of series10's directory rsync'ed from fataepyc-04 to fataepyc-07 (the md5 of the 1 575 files equal on both nodes, `tmp/md5_04.txt`, `tmp/md5_07copy.txt`); mznlib and `tools/baguette.msc` unchanged since `c3cba2be`; 25 flatten failures |
+| Node | **fataepyc-07**, where D-0378 ran on fataepyc-04 (fataepyc-04 carried agent-checkcost's runs, D-0387). The load stayed at 92 from the launch to the tail, available memory never under 1 480 GB, and the watcher saw no other busy process. Proofs in flight held up to 725 GB of `/scratch` at once (free space 9 675 GB at the end, 8 950 GB at its lowest, sampled every 5 minutes), every proof deleted once judged |
+
+What the series measures. The merges between D-0378's commit `c3cf940f` and `b12325b7` (`git log --merges
+c3cf940f..b12325b7`), by what they do to the default. Gates 239 to 246 found the test models' artefacts byte-identical to
+the gate before (or the merge docs only), gate 247 found D-0385's intended differences.
+
+| merge | record | the default |
+|---|---|---|
+| `0052dc42` | D-0385 | **changes the proof bytes** on every model that calls all_different, inverse or circuit: BAGUETTE_ALLDIFF_ROWS=amo (`c67959ca`), one at-most-one row per value on every scope, where `auto` kept the pairwise rows below 16 M rows a scope. The search does not move without proof (D-0385 section 2). Gate 247: stdout identical on 318 test models, 69 intended artefact differences on 37 models; differential lane re-recorded (`330a4f25`) |
+| `b08afb70` | D-0384 | byte-identical, faster with proof: twelve speed-ups of the proof side, 0.867 of main's cycles with proof on 20 instances and 0.994 without (D-0384); gate 245 |
+| `50eef3c0` | D-0386 | byte-identical: BAGUETTE_TRACE_REUSE and its knobs, off (gate 246) |
+| `08c26d04` | D-0382 | byte-identical: BAGUETTE_PB_PARTIAL, off (gate 243) |
+| `7a4452e8`, `8a5a088a` | D-0380, D-0381 | byte-identical: BAGUETTE_PB_IMPLIES, off, and D-0381's campaign kept the default (gates 241, 242) |
+| `b2e44dcf` | D-0379 | byte-identical: BAGUETTE_PB_SHORT, off (gate 240) |
+| `8730ea7c` | D-0377 | byte-identical: two counters under BAGUETTE_DIAG, no default changed (gate 239) |
+| `802694e8` | D-0383 | docs and scripts only, the layout reverted (gate 244) |
+| `c7eb5373` | D-0378 | this series' predecessor, records only |
+
+and one commit outside a merge, `af3ddd4b`, the `--help` text of BAGUETTE_MINIMISE (gate 239). So against D-0378 the
+proof arm moves by D-0385's rows on the models with an all_different (395 of the 1 575 flattened files call
+all_different, inverse or circuit, `tmp/alldiff_flags.tsv`) and by D-0384's speed-ups everywhere, and the arm without
+proof should not move at all. In this series the search is indeed the same as D-0378's: on every answer complete in both
+series the node count is equal, 576 of 576 with proof (111 of them on the all_different models) and 647 of 647 without.
+Context (CLAUDE.md, "A number holds in the context it was measured in"): D-0385 chose `amo` on 81 instances outside the
+held-out set at equal node budgets (solve 0.62, check 0.94 with proof) and made it the default by the parity clause of its
+seeded campaign (net +1.75 with proof, time 0.939), on fataepyc-07 and -06 at 300 s. This series is one run of each arm
+on all 1 600 at 1 200 s, on another node than D-0378's.
+
+### 2. Results
+
+| Outcome | A, proof | C, `--no-proof` |
+|---|---|---|
+| OPT + UNSAT verified | 431 (415 + 16) | 518 (unverified) |
+| SAT verified | 121 | 129 (unverified) |
+| complete, check at its time limit | 33 | - |
+| incumbent, proof verified | 0 | - |
+| incumbent, not verified (4 check time limit) | 780 | 753 |
+| timeout, no solution | 188 | 161 |
+| refused (21 and 13 heap budget, 1 declaration) | 22 | 14 |
+| rejected proofs | 0 | - |
+
+No check ended on the checker's memory (D-0378 had one, `2017_road-cons_road_25`, a solution without an optimality claim
+whose check reaches the 3 600 s limit here instead, one of the 4 incumbents counted at the check limit). Three refusals are new, all with proof on `flowshop-workers` (8s_ex3, ex4, real_ex2): D-0384
+removed that family's quadratic trace, and the run with proof now goes on until its heap budget at 424 to 466 s where it
+reached the time limit before, with no complete answer either way. Proof bytes written by A 16.3 TB (D-0378 19.1 TB), of
+which the 552 verified proofs 578.2 GB. C against A on the 550 complete in both: wall 0.47, peak RSS 0.81, nodes/s 1.96
+(medians, `tables/arms.txt`; D-0378 0.44, 0.84 and 2.12). These three ratios are taken within the series, on one node at
+one time, so they are the one clean measure here of what the proof costs: it costs less than in D-0378.
+
+Free category: summed 15 325 (A) and 16 893 (C), ranks 2 to 11 and 2 to 9; calibrated (`tables/calibration.txt`, era
+column) 2 to 11 and 2 to 10. Fixed category (the HISTORY columns): 7 441, ranks 2 to 5 (A) and 8 191, ranks 1 to 4 (C).
+
+The answers complete with proof whose check reached the 3 600 s limit are 33 (D-0378: 23, of which 21 again here),
+`tables/check_limit_A.txt`. By family: `is` 8 (2015 1YHXeG1xYs, A3PZaPjnUz, jZ9pQqRxJ2, y21PnVA2Hj; 2020 A3PZaPjnUz,
+v1HjuSBQMb; 2025 BnMUR3YMRk, vWQp9idqMs), `elitserien` handball 4 (7, 14, 17, 4), `mario` t_hard 3 (1, 2, 5),
+`groupsplitter` 3 (u5g1pref0, u6g1pref1, u9g1pref1), `ma-path-finding` 2 (g16_p10_a10, g24_p10_a05), and one each of
+`cyclic-rcpsp` medium_3, `road-cons` road_14, `smelt` 4, `mapping` mesh2x2_mpeg, `carpet-cutting` test.02, `celar`
+CELAR6-SUB0, `team-assignment` data2_4_15, `nside` MEDIUM_200_50, `code-generator` gobmk autohelperpat508,
+`flowshop-workers` 5stat_ex3, `sudoku_opt` p90, `atp-stage2` instance5 and `sdn-chain` d30n600-7. 20 of the 33 are on
+models with an all_different. The 12 new ones: 7 D-0378 verified (cyclic-rcpsp, handball14, road_14, smelt_4,
+CELAR6-SUB0, handball4, atp-stage2), and 5 D-0378 did not complete with proof (mario t_hard 1, 2, 5, handball17,
+flowshop-workers 5stat_ex3), four of them on all_different models solved here in 513 to 1 179 s. The two that leave the
+list are no longer complete (groupsplitter u6g3pref0, code-generator control_flow_insn_p).
+
+### 3. Against D-0378
+
+| | D-0378 | D-0388 | gained | lost |
+|---|---|---|---|---|
+| A verified complete | 566 | 552 | 4 (4 by status) | 18 (11 by status, 7 by verification) |
+| C complete | 665 | 647 | 0 | 18 |
+
+A's wall time on the 548 complete in both: ratio 1.07 [0.95, 1.49] (median), sums 57 584 s to 67 549 s; peak RSS 0.97,
+nodes/s 0.96. C's on the 647 complete in both: 1.10 [1.00, 1.53], sums 66 723 s to 85 745 s; peak RSS 0.99, nodes/s
+0.88 (`tables/arms_vs_d0378{A,C}.txt`, `tables/gainloss_{A,C}_vs_d0378.txt`, `tables/gainloss_A_flags.txt`,
+`tables/families.txt`).
+
+**Without proof the search is D-0378's, and it ran slower.** C's 18 losses are one-sided (none gained) and each is an
+answer D-0378 found after 631 s or later: `prize-collecting` 32-4-8-0 of 2011 and 30-5-6-2 of 2016, `still-life-wastage` 12 and 13,
+`pattern-set-mining` hypothyroid-k1, `stochastic-fjsp` a1-s3, `nmseq_176`, `cargo` challenge06, `ma-path-finding`
+g16_p10_a20, `opd` small_bibd_06_50_25 and others (`tables/gainloss_C_vs_d0378.txt`). The same search finishing later is
+the node, not a draw: two runs of one deterministic search at one speed give the same answers. Its incumbents say the
+same thing: on the optimisations neither run completes, better on 20, worse on 156, equal on 569 (share 0.409; two runs
+of one search give about as many better as worse, D-0331's note).
+
+**With proof**, the 4 gained are near the limit: `stochastic-fjsp` a1-s3 of 2014 (1 193 s) and `pillars-and-planks`
+p-d7 (1 105 s), both of which C LOST in this series, `kidney-exchange` 3_20_0.40_2 (1 084 s, its check 3 121 s) and
+`cable_tree_wiring` A031 (856 s; D-0378 had lost it against D-0370), the last two on all_different models. The 18 lost:
+by status `chicroster` large_20 (879 s in D-0378), `pattern-set-mining-k2` segment (839 s), `nmseq_143` (1 150 s),
+`prize-collecting` 28-4-7-1 (866 s), `hrc` exp2-1-4795 (717 s), `opd` small_bibd_06_50_25 (1 171 s), `median-string`
+p2_10_8-3 (603 s), `collaborative-construction` 37 (722 s), `harmony` brother (599 s), `skill-allocation` 3m_3 of 2025
+(1 053 s) and `sdn-chain` d10n780-7 (643 s); by verification, their check now past the hour, `cyclic-rcpsp` medium_3
+(check 1 901 s in D-0378), `elitserien_handball14` (2 892 s), `road-cons` road_14 (2 378 s), `smelt_4` (2 665 s),
+`CELAR6-SUB0` (2 898 s), `elitserien_handball4` (3 328 s) and `atp-stage2` instance5 (1 894 s).
+
+Which differences come from the all_different families, and which are within one draw:
+
+| | with proof (A, verified) | without proof (C) |
+|---|---|---|
+| models with all_different, inverse or circuit | 98 -> 97 (+2 -3) | 147 -> 143 (+0 -4) |
+| the other models | 468 -> 455 (+2 -15) | 518 -> 504 (+0 -14) |
+
+- On the other models the proof of every answer complete in both is the one D-0378 wrote (the same search, D-0385 does
+  not touch their rows and D-0384 is byte-identical), and they lose about as many with proof as without (-13 and -14).
+  14 of their 15 losses with proof are complete without proof in both series. Their solve with proof took 1.12 times
+  D-0378's (median, equal nodes, `tables/speed_by_flag.txt`) and their check 1.13 times on the same proofs, against 1.06
+  for the same search without proof. These losses are the node's, and beyond one draw in sum.
+- On the all_different models the proof arm nets -1 (+2 -3), within one draw (D-0345's floor, about 7 answers a side),
+  while the same models lose 4 without proof. Their solve with proof took 0.90 times D-0378's at equal nodes, against
+  1.12 without proof, so D-0385's rows made the proof run about 0.80 of what the node alone would give (a ratio of two
+  ratios over different instance sets, a rough figure). The time it saves goes to the check: four of these answers
+  (three `mario` t_hard, `handball17`) are now complete with proof within the limit but their check passes the hour, and
+  the three lost by verification (handball14, handball4, atp-stage2) are on these models too. Their check time on the
+  answers verified in both is 1.04 times D-0378's (0.86 to 1.38), against 1.13 on the other models, so the per-value
+  rows did not slow the checker in sum, but the answers they bring are ones whose check was already near the hour.
+- Net with proof -14 against -18 without: relative to the same node, the proof-side changes recover about 4 answers,
+  within one draw.
+
+### 4. The node
+
+D-0378 ran on fataepyc-04 and this series on fataepyc-07, the two with the same processor (2 x AMD EPYC 7643, 192
+threads, boost off, governor `performance`), 2 TB, kernel 7.0.0-31, the same transparent huge pages and NUMA balancing
+settings, and `/scratch` an ext4 RAID0 of seven NVMe drives (Micron 7400 on fataepyc-04, 7450 on fataepyc-07). Both
+series held 92 slots. Yet the same search ran at 0.88 of D-0378's nodes/s without proof (median, 0.65 to 1.00), and
+VeriPB 3.0.2 took 1.13 times as long on the same proof bytes. To tell the binary from the node, `control/control.sh` ran
+D-0378's binary `c7086575` and this series' `4062fc3f` side by side on fataepyc-07 after the series, without proof, on 24
+instances complete in both C arms with equal nodes (one per family, seed 388): the new over the old wall time is 1.003
+at the median (0.963 to 1.053, sums 1 401 s new and 1 434 s old), and 23 of the 24 pairs give D-0378's node count. So the
+binary is not slower, and the difference is in the run, on this node at this time, under a load of 92. Its cause is not
+found. This series therefore does not measure D-0385 against D-0378: its counts against D-0378 mix the change with a
+slower run, and the only clean comparisons in it are within the series (A against C, section 2) and section 3's split
+by family. D-0389 (agent-series12) runs the same settings on fataepyc-04 with D-0387 on top: its arm C, the same search
+without proof again, says whether fataepyc-04 gives D-0378's 665 back.
+
+### 5. The best objectives of the unfinished optimisations
+
+On the optimisation instances neither series completes, this series' best objective is better on 20, worse on 156 and
+equal on 569 without proof (share 0.409), and better on 87, worse on 153 and equal on 561 with proof (share 0.459)
+(`tables/incumbents_{A,C}_vs_d0378.txt`). D-0378 against D-0370 had 0.553 and 0.543. Without proof the search is the
+same, so its worse incumbents are the slower run; with proof the run is less behind.
+
+### 6. What follows
+
+- No default changes. The README's free table and the series section now carry this series (`readme/regen.sh`, notes
+  `readme/readme_notes.md`, which say that the node changed and what it cost); the fixed table stays on D-0266.
+- D-0385 is not contradicted here, nor confirmed: its own campaign compared the two rows on one node at one time, and
+  on the all_different models this series' proof arm loses one answer net while the same models lose four without
+  proof. What it does show is where D-0385's time goes: four all_different answers newly solved with proof, and seven
+  verified answers of D-0378, all of them now waiting on a check past the hour. That is D-0386's and D-0387's subject
+  (the trace lines a backjump deletes and checks again), and D-0387's pool is on by default since `b5d504f3`; series
+  D-0389 measures it.
+- A series compared with the one before should run on the same node, or carry a control of the previous binary under
+  the series' own load. Here the control ran after the series at a lower load (about 50 runs); it says the binaries
+  are equally fast, not how much faster fataepyc-04 is.
+
+**Revert.** Nothing to revert: a measurement. The README's previous section is D-0378's
+(`/cluster/arthur/baguette-results/series10/readme/regen.sh`).
