@@ -2185,7 +2185,7 @@ Ce qui reste.
   dans `bench/tuning/isfam/veripb-hybrid.patch`. L'envoyer aux auteurs du vérificateur est ta décision, et je ne
   l'ai pas fait.
 - Un encodage sans échelon de 16 384 littéraux pour ces variables d'element (record D-0392, fusionné à 21 h 21,
-  désactivé par défaut, vérification en cours). Quand un résultat d'element ne prend que des valeurs régulièrement
+  désactivé par défaut, vérification verte à 21 h 48). Quand un résultat d'element ne prend que des valeurs régulièrement
   espacées sur une plage au moins 8 fois plus large que leur nombre, l'element choisit une nouvelle variable petite,
   et une contrainte linéaire la relie au résultat, qui passe en bits. Cela touche 101 instances sur 1 573, dans 19
   familles, dont les 15 de la famille is. Sur les 14 réponses is, les 14 sont vérifiées avec preuve à chaque tirage,
@@ -2589,6 +2589,13 @@ byte-identical changes of the proof side): `make check` green (173 s, peak RSS 1
 --force` exit 0 (7 588 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 41ec4df5, gate 251's
 fa3187a3), the 318 test models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of
 377), scaling ok.
+
+Gate 253 (fresh clone `baguette-gate-20261214h`, main `12705c9e`, the merge of `wave235-sparse`, D-0392:
+BAGUETTE_ELEMENT_SCALE off by default, three new test models): `make check` green (175 s, peak RSS 175 MB),
+`BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 627 ok, its two FAIL lines are `ok` lines naming a break); a new binary
+(md5 83edc9e5, gate 252's 41ec4df5), the 321 test models' artefacts byte-identical (the three new ones included), both diff
+lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok; the stray count 1 976 (1 964 before) is the three
+new models' files in test/out.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
