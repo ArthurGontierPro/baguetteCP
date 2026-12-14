@@ -344,7 +344,9 @@ type entry = { origin : unit -> string; level : int } [@@warning "-69"]
    tables gain and lose their ids at the same sites: [fresh_lazy], [wipe_level],
    [delete_many], [delete_core]). It kept an [entry] until M11-complexity-T12 (D-0166,
    what a proved run keeps alive once a line is written): 24 bytes per live id, and
-   2011_black-hole_9 holds 3.37 M of them at node 40. *)
+   2011_black-hole_9 holds 3.37 M of them at node 40. Since D-0391 the CLI's writer keeps
+   no [live] at all: the audit's set is read from [tags] (see [keep_live]), and [live]
+   exists only for the origins a library writer keeps, or under BAGUETTE_DEBUG. *)
 
 (* A RUN of consecutive ids [lo..hi] that [fresh] tagged at one level. A level's bucket
    in [by_lvl] lists its runs newest first, because a level's ids are almost always
@@ -514,6 +516,18 @@ type t = {
          series D-0389 lost with the proof, that was memory the minor collector promoted
          and the major one marked at every cycle, for a string nothing reads unless the
          audit fails. bin/main.ml drops them; BAGUETTE_PROOF_AUDIT_ORIGINS=1 keeps them. *)
+  keep_live : bool;
+      (* Whether [live] is kept at all (D-0391): under the audit, when the origins are
+         kept or under BAGUETTE_DEBUG. THE AUDIT'S SET IS READ FROM [tags]: under the
+         audit an id is live exactly when it is tagged and not one of the [objective] ids
+         [improving] handed back. [fresh_lazy] puts an id in both tables, [improving]
+         takes its id out of the live set at once and files it in [objective] (which
+         nothing empties), [wipe_level], [delete_many] and [delete_core] take an id out of
+         both, [fall_asleep] and [retag] change its tag and not its presence. So
+         [is_live], [live_ids] and [check_audit] answer from [tags] and [objective], and
+         the CLI's writer keeps no table of its own per live line, a bucket and a slot
+         fewer per line on top of the origins. When [live] is kept, every answer is
+         checked against it. *)
   mutable model : Bytes.t;
       (* The ids fixed by the .opb, not an obligation: byte [i] is ['\001'] while model
          row [i] has not been forgotten. Filled under [audit] only, by [header]. A byte
@@ -614,6 +628,12 @@ type t = {
 let audit_enabled () =
   match Sys.getenv_opt "BAGUETTE_PROOF_AUDIT" with Some "1" -> true | _ -> false
 
+(* BAGUETTE_DEBUG, read here because [fresh_check] below is defined after [create]. *)
+let live_debug =
+  match Sys.getenv_opt "BAGUETTE_DEBUG" with
+  | Some ("1" | "true" | "yes" | "on") -> true
+  | _ -> false
+
 (* What [live] holds for an id under [create ~origins:false] (D-0391): one constant. *)
 let origin_not_kept () =
   "(origin not kept; BAGUETTE_PROOF_AUDIT_ORIGINS=1 keeps every live id's origin)"
@@ -628,6 +648,7 @@ let create ?(comments = false) ?audit ?(null = false) ?(origins = true) oc =
     next_id = 0;
     live = Itbl.create 256;
     origins;
+    keep_live = audit && (origins || live_debug);
     model = Bytes.empty;
     objective = Itbl.create 8;
     tags = Itbl.create 256;
@@ -692,8 +713,26 @@ let shape_stats (t : t) : shape_stats =
     pol_widest = t.pol_widest ();
   }
 
-let live_count t = Itbl.length t.live
-let live_ids t = Itbl.fold (fun id _ acc -> id :: acc) t.live [] |> List.sort Int.compare
+(* The audit's set, from [tags] and [objective] (see [keep_live]); checked against [live]
+   when it is kept. *)
+let live_ids t =
+  if not t.audit then []
+  else
+    let ids =
+      Itbl.fold
+        (fun id _ acc -> if Itbl.mem t.objective id then acc else id :: acc)
+        t.tags []
+      |> List.sort Int.compare
+    in
+    if t.keep_live then
+      if
+        not
+          (List.equal Int.equal ids
+             (Itbl.fold (fun id _ acc -> id :: acc) t.live [] |> List.sort Int.compare))
+      then failwith "invariant violated: D-0391: the audit's set read from the tags";
+    ids
+
+let live_count t = List.length (live_ids t)
 
 (* The ids [improving] handed back, which are discharged by the conclusion and
    never deleted. Exposed so a test can assert they are still on the page rather than
@@ -701,7 +740,11 @@ let live_ids t = Itbl.fold (fun id _ acc -> id :: acc) t.live [] |> List.sort In
 let objective_ids t =
   Itbl.fold (fun id _ acc -> id :: acc) t.objective [] |> List.sort Int.compare
 
-let is_live t id = Itbl.mem t.live id
+let is_live t id =
+  let r = t.audit && Itbl.mem t.tags id && not (Itbl.mem t.objective id) in
+  if t.keep_live && r <> Itbl.mem t.live id then
+    failwith "invariant violated: D-0391: is_live read from the tags";
+  r
 
 (* The proof is append-only and is never rewound (invariant I-X4: backtracking in the
    solver becomes deletion in the proof, never a rewind); once [conclusion]
@@ -1031,9 +1074,9 @@ let fresh_lazy t ~origin =
        without first walking the bucket for it: 1.9 % of the cycles with the proof on qr72
        def went to that walk. Under BAGUETTE_DEBUG the absence is checked. *)
     if fresh_check then
-      if Itbl.mem t.tags t.next_id || (t.audit && Itbl.mem t.live t.next_id) then
+      if Itbl.mem t.tags t.next_id || (t.keep_live && Itbl.mem t.live t.next_id) then
         failwith "invariant violated: D-0369: a fresh id already has a tag";
-    if t.audit then
+    if t.keep_live then
       Itbl.add t.live t.next_id (if t.origins then origin else origin_not_kept);
     Itbl.add t.tags t.next_id t.level;
     let lv = t.level in
@@ -1404,7 +1447,7 @@ let fall_asleep t id =
      closes over the line's literals; a dormant line keeps a constant one. Without this the
      pool's dormant lines held their literal lists: the solver's peak RSS on
      2015_is_A3PZaPjnUz went from 0.90 GB to 2.14 GB with 220 000 dormant lines. *)
-  if t.audit then Itbl.replace t.live id dormant_origin;
+  if t.keep_live then Itbl.replace t.live id dormant_origin;
   Queue.push id p.dormant;
   p.n_dormant <- p.n_dormant + 1;
   if p.n_dormant > p.mx_dormant then p.mx_dormant <- p.n_dormant;
@@ -1528,7 +1571,7 @@ let wipe_level t l =
   in
   List.iter (Itbl.remove t.tags) doomed;
   List.iter (del_run t) (runs doomed);
-  if t.audit then List.iter (Itbl.remove t.live) doomed;
+  if t.keep_live then List.iter (Itbl.remove t.live) doomed;
   if t.pool.on && t.pool.n_dormant > t.pool.cap then evict t
 
 (* Move a live derived id to level [l] (D-0336, M19-config-T25: trail saving). The id's
@@ -1914,8 +1957,16 @@ let red t ~origin ~witness c = red_lazy t ~origin:(fun () -> origin) ~witness c
 
 let forget t id =
   if t.audit then (
-    Itbl.remove t.live id;
+    if t.keep_live then Itbl.remove t.live id;
     if id > 0 && id < Bytes.length t.model then Bytes.set t.model id '\000')
+
+(* The id a conclusion cites, discharged by it (D-0391): out of the audit's set as [forget]
+   takes it, and out of [tags] too, since the audit's set is read from [tags] (see
+   [keep_live]). Nothing is written after a conclusion, so no wipe or tag read of it can
+   follow. *)
+let discharge t id =
+  Itbl.remove t.tags id;
+  forget t id
 
 let delete_many t ids =
   match ids with
@@ -2152,22 +2203,27 @@ let () =
 
 let audit_report t =
   let b = Buffer.create 256 in
+  let ids = live_ids t in
   Buffer.add_string b
     (Printf.sprintf "proof audit: %d constraint id(s) never deleted (invariant I-X2)\n"
-       (Itbl.length t.live));
+       (List.length ids));
   List.iter
     (fun id ->
-      let origin = Itbl.find t.live id in
+      let origin =
+        if t.keep_live then
+          match Itbl.find_opt t.live id with Some o -> o | None -> origin_not_kept
+        else origin_not_kept
+      in
       let level =
         match Itbl.find_opt t.tags id with Some l -> string_of_int l | None -> "?"
       in
       Buffer.add_string b
         (Printf.sprintf "  id %d from %s (level %s)\n" id (origin ()) level))
-    (live_ids t);
+    ids;
   Buffer.contents b
 
 let check_audit t =
-  if t.audit && Itbl.length t.live > 0 then
+  if t.audit && live_ids t <> [] then
     (* No printing here: the exception carries the report and has a printer, so a
        solver that lets it escape still shows it, and a test that expects it is not
        forced to swallow stderr. *)
@@ -2270,7 +2326,7 @@ let conclusion ?(output = "NONE") ?(audit = true) t v =
     | Unsat None -> rule t "conclusion UNSAT"
     | Unsat (Some id) ->
         rule t (Printf.sprintf "conclusion UNSAT : %s" (cite t id));
-        forget t id
+        discharge t id
     | Bounds { lower; lower_id; upper; upper_assignment } ->
         let b = Buffer.create 64 in
         Buffer.add_string b
@@ -2280,7 +2336,7 @@ let conclusion ?(output = "NONE") ?(audit = true) t v =
         (match lower_id with
         | Some id ->
             Buffer.add_string b (Printf.sprintf " : %s" (cite t id));
-            forget t id
+            discharge t id
         | None -> ());
         Buffer.add_string b
           (match upper with None -> " INF" | Some u -> Printf.sprintf " %d" u);
