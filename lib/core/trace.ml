@@ -692,10 +692,29 @@ type dedup = {
 
 let dedup_of racc = { racc; n = List.length racc; seen = None }
 
+(* The table is built at the first [dedup_add] once the accumulator is past
+   [dedup_list_max], however it got there (D-0391). It was built only when a NEW fact took
+   the count past the bound, so a settle whose own facts were already a long list (the
+   propagator's reason, the [base] of [settle_facts_folded]) walked that whole list for
+   every hole fact that was a repeat, and nearly all are: on 2011 black-hole_9, 1 500 base
+   facts a settle, 418 facts brought by each settled-over hole's remover, one in 130 new,
+   21 % of the proof run. The table answers the membership the walk answered, so [racc]
+   grows by the same literals in the same order. *)
+let dedup_table d =
+  let h = Lit_tbl.create (2 * d.n) in
+  List.iter (fun x -> Lit_tbl.replace h x ()) d.racc;
+  d.seen <- Some h;
+  h
+
 let dedup_add d l =
   Baguette_proof.Deadline.poll 1;
   match d.seen with
   | Some h ->
+      if not (Lit_tbl.mem h l) then (
+        Lit_tbl.replace h l ();
+        d.racc <- l :: d.racc)
+  | None when d.n > dedup_list_max ->
+      let h = dedup_table d in
       if not (Lit_tbl.mem h l) then (
         Lit_tbl.replace h l ();
         d.racc <- l :: d.racc)
