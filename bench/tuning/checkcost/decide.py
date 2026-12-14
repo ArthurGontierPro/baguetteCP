@@ -52,8 +52,11 @@ def check(d, i, tag, limit):
     return (f"ERROR rc={rc}", t)
 
 
+MD = "--md" in sys.argv
+
+
 def main():
-    decs, deck, regen, kold, sp, limit = sys.argv[1:7]
+    decs, deck, regen, kold, sp, limit = [a for a in sys.argv[1:] if a != "--md"][:6]
     limit = float(limit)
     verdict = {}
     for name, d, old in (("S", decs, regen), ("K", deck, kold)):
@@ -84,8 +87,13 @@ def main():
                 sn += tn
             gbo = os.path.getsize(os.path.join(old, f"{i}.pbp")) / 1e9 if os.path.exists(os.path.join(old, f"{i}.pbp")) else float("nan")
             gbn = os.path.getsize(os.path.join(d, f"{i}.pbp")) / 1e9 if os.path.exists(os.path.join(d, f"{i}.pbp")) else float("nan")
-            ratio = f"{tn / to:.3f}" if to and tn else "-"
-            print(f"{i}\t{st}\t{counts}\t{o} {to or 0:.0f}\t{n} {tn or 0:.0f}\t{ratio}\t{gbo:.2f}\t{gbn:.2f}")
+            ratio = f"{tn / to:.2f}" if to and tn else "-"
+            if MD:
+                fo = f"{o} {to:.0f} s" if to else o
+                fn = f"{n} {tn:.0f} s" if tn else n
+                print(f"| {i} | {fo} | {fn} | {ratio} | {gbo:.2f} | {gbn:.2f} |")
+            else:
+                print(f"{i}\t{st}\t{counts}\t{o} {to or 0:.0f}\t{n} {tn or 0:.0f}\t{ratio}\t{gbo:.2f}\t{gbn:.2f}")
         print(f"verified within {limit:.0f} s: old {vo}, new {vn}; refused (new) {refused}; lost {lost}")
         if so:
             print(f"sum of check times where both verified: old {so:.0f} s, new {sn:.0f} s, ratio {sn / so:.3f}")

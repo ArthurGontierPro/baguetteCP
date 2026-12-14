@@ -57735,8 +57735,12 @@ change is independent of the others except the `red_lazy` writer function the at
 
 ## D-0386  [AUTONOME] M20-pernode-T5 continued: where VeriPB 3.0.2 spends its time on the proofs whose check reaches the hour, and a pool of trace lines that a backjump would delete (BAGUETTE_TRACE_REUSE), measured at equal nodes
 
-**Status**: IN PROGRESS (agent-checkcost, branch `wave229-checkcost`, 2026-12-13/14). Sections 1 to 5 were written
-before the decisive runs; section 5 is the rule for a default change.
+**Status**: **MEASUREMENT, nothing changes by default** (agent-checkcost, branch `wave229-checkcost`, 2026-12-13/14, not
+merged). Sections 1 to 5 were written before the decisive runs; section 5 is the rule for a default change, and section 6
+finds criteria 4 and 5 unmet: `BAGUETTE_TRACE_REUSE` stays off. Where the check goes: unhinted `rup` of the trace's lines,
+and on 6 of the 22 the one linear search of VeriPB's PB watcher (section 2). With the pool, 10 of the 25 answers at the
+hour verify within it at equal nodes (1 without); 6 of the 20 controls check slower, one is lost, and the solver's memory
+grows a quarter on the small ones.
 
 ### 1. What ran
 
@@ -57897,6 +57901,84 @@ The default becomes `on` if and only if all of these hold:
 5. the solver: the sum of the solve times new/old at most 1.05 on S and on K, and the median peak RSS ratio at most 1.10.
 
 If 3 fails and 4 holds, the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off.
+
+### 6. The decisive runs, and the verdict: the default stays off
+
+Run on fataepyc-04, 2026-12-14 00:22 to 02:04 UTC, at 45 to 90 of arthur's solver and checker processes (agent-amorows's
+checks beside ours until about 00:30): the new arm by release `b6c87a3e` with `BAGUETTE_TRACE_REUSE=on` (N = 300 000) at
+equal nodes, both arms' proofs of an instance checked by VeriPB 3.0.2 (`~/.cargo/bin/veripb`, the binary of record) at the
+same time (`pair.sh`); the old arm's proofs are regen's (S) and `solve.sh`'s with main's `04491ece` (K). The checks still
+running at 02:04 were stopped by their pidfiles, every one past 3 600 s (`stopped_checks.txt`); `decide.py` makes the
+tables (`decide_final_checks.txt`, `decide_solver_*.txt`, everything in `/cluster/arthur/baguette-results/checkcost/`).
+
+**S, the 25 complete answers whose check reached the hour.** The same stdout and the same node and conflict counts on
+all 25, no proof refused. Verified within 3 600 s: **10 with the pool, 1 without**.
+
+| instance | main's proof | with the pool | ratio | GB, main | GB, pool |
+|---|---|---|---|---|---|
+| 2017_ma-path-finding_ins_g16_p10_a10 | over 3 846 s (stopped) | VERIFIED 228 s | | 3.71 | 1.92 |
+| 2016_carpet-cutting_mzn_rnd_test.02 | over 3 736 s | VERIFIED 390 s | | 4.13 | 3.42 |
+| 2017_ma-path-finding_ins_g24_p10_a05 | over 5 711 s | VERIFIED 1 074 s | | 7.46 | 4.74 |
+| 2019_nside_MEDIUM_200_50 | over 5 223 s | VERIFIED 1 164 s | | 13.26 | 11.47 |
+| 2025_is_BnMUR3YMRk | over 4 035 s | VERIFIED 1 320 s | | 0.33 | 0.32 |
+| 2026_sdn-chain_d30n600-7 | over 3 928 s | VERIFIED 1 355 s | | 1.08 | 0.25 |
+| 2015_mapping_mesh2x2_mpeg | VERIFIED 3 615 s (late) | VERIFIED 1 780 s | 0.49 | 5.73 | 5.43 |
+| 2018_team-assignment_data2_4_15 | VERIFIED 3 700 s (late) | VERIFIED 2 083 s | 0.56 | 6.65 | 5.50 |
+| 2020_code-generator_mips_gobmk.patterns.autohelperpat508 | over 5 379 s | VERIFIED 2 199 s | | 6.79 | 3.62 |
+| 2022_sudoku_opt_sudoku_p90 | VERIFIED 3 254 s | VERIFIED 3 480 s | 1.07 | 13.61 | 12.96 |
+| 2021_flowshop-workers_5stat_ex3 | over 3 844 s | VERIFIED 3 624 s (late) | | 8.31 | 8.22 |
+| 2016_elitserien_handball7 | VERIFIED 4 494 s (late) | VERIFIED 4 364 s (late) | 0.97 | 13.04 | 11.19 |
+| 2016_prize-collecting_30-5-6-8 | over 4 991 s | VERIFIED 4 489 s (late) | | 11.44 | 9.42 |
+| 2020_code-generator_mips_gcc.cfgbuild.control_flow_insn_p | over 5 560 s | over 5 556 s | | 6.23 | 3.37 |
+| the six other `is` (1YHXeG1xYs, A3PZaPjnUz, jZ9pQqRxJ2, y21PnVA2Hj, v1HjuSBQMb, vWQp9idqMs) | over 3 760 to 5 487 s | over 3 760 to 5 485 s | | 0.96 to 13.33 | 0.96 to 12.96 |
+| the five groupsplitter | over 3 637 to 4 989 s | over 3 637 to 4 986 s | | 1.28 to 21.91 | 0.90 to 18.46 |
+
+**K, the 20 answers main verifies in 300 to 3 600 s.** The same stdout and counts on all 20, no proof refused. Verified
+within 3 600 s: **19 with the pool, 20 without**: 2019_kidney-exchange_3_20_0.40_3 verified in 2 363 s without and was
+not verified at 4 126 s with (stopped). Sum of the check times where both verified 13 770 s against 16 260 s (0.85).
+Faster with the pool on 13 (carpet-cutting test.11 2 770 to 227 s, test.01 806 to 100 s, sdn-chain d26n600-5 1 196 to
+209 s, vaccine 0.42, project-planning 0.50 and 0.61, hrc 0.55, l2p13 0.57, is 1vERFuvviS 0.62, pegwit 0.63, cyclic-rcpsp
+0.70, openshop 0.75, fast-food 0.76); slower on 6: **peacable_queens pq_n7 293 to 2 133 s (7.3)**, tc-graph-color k10_31
+655 to 1 705 s (2.6), kidney-exchange 0.30_5 1 152 to 2 564 s (2.2), team-assignment data2_5_6 1.34, community-detection
+1.10, concert-hall-cap 1.09. The pool removes most of a proof's repeats on all of them (peacable_queens 2.11 GB to 0.88
+GB): what slows them is the dormant lines left in the checker's database, which every later `rup` propagates over. The
+solver-only probe of section 7's third item (`capprobe.sh`, release `1da69bc6`) shows that the revivals do not all need a
+large pool: peacable_queens keeps 9.7 M of its 10.7 M revivals at N = 10 000 and carpet-cutting test.02 7.3 M of 8.1 M,
+where ma-path-finding g16_p10_a10 keeps 1.6 M of 16.5 M at 10 000 and 14.1 M at 100 000 (sdn-chain: 4.2, 6.5, 8.3, 9.2
+and 9.6 M at 10 000, 30 000, 100 000, 300 000 and 1 000 000).
+
+**The solver at equal nodes** (`solvepair.sh`: both arms of an instance at once, 8 pairs at a time). With `1da69bc6`
+(the audit fix of section 4, the same proofs): S, sum of the solve times new/old 1.044, median peak RSS ratio 1.025;
+K, 1.026 and **1.240** (kidney-exchange 0.30_5 421 to 708 MB, peacable_queens 400 to 635 MB, cyclic-rcpsp 327 to 449 MB:
+on the small models the pool's tables are a large part of the heap). With `b6c87a3e`, before the fix: S 1.067 and 1.111,
+K 1.113 and 1.383.
+
+**The rule of section 5.** 1 holds (45 of 45 the same stdout and counts). 2 holds (no proof refused; the model suite
+passes with the switch on). 3 holds: S gains 9 answers verified within the hour (10 against 1). **4 fails**: one answer
+K verifies within the hour without the pool is not verified within it with the pool, though the sum of K's check times is
+0.85. **5 fails** on K's median peak RSS ratio (1.240 against at most 1.10; the solve times pass, 1.044 and 1.026). So
+nothing changes: `BAGUETTE_TRACE_REUSE` stays off, and its rule is not met in its present form. What it shows is that the
+repeats are most of the check on the answers at the hour, and that keeping their lines cuts it by 2 to 25 times there;
+what blocks it is the cost of the dormant lines to the checker on some models that verify today, and their memory on
+small ones. A pool that keeps fewer dormant lines (section 7, item 3) is the next measurement, with this record's rule.
+
+**Checks of the branch** (head `da6a19db`, the code of `3135fea9`, in a clone on fataepyc-04, 01:22 to 01:50 UTC):
+scripts/check_fmt.sh exit 0, check_test_widths.py exit 0; `dune runtest --root . --force -j 16` under `ulimit -v 4000000`
+exit 0, 7 581 `ok`, 0 FAIL, peak RSS 175 152 KB; the same under BAGUETTE_DEBUG=1 exit 0, 7 573 `ok`, 0 FAIL, peak RSS
+233 548 KB; scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to the reference (exit 0), `--debug` 377 of 377
+(exit 0); scripts/scaling_lane.sh -j 16 every line within its threshold (exit 0). With the switch on (not the default):
+`run_model_tests.sh` 318 of 318 (at N = 300 000, and at N = 3 with BAGUETTE_PROOF_AUDIT=1 and BAGUETTE_DEBUG=1); the
+unit suites 7 578 `ok` and two FAIL, both in test_learn.ml's lane that deletes a trace line before the line that needs it
+and expects the checker to refuse: under the pool the line stays dormant in the database, so that break no longer breaks.
+A default change would have to run that lane with the switch off.
+
+**Context of these numbers.** Release builds of main `c813e2a4` (`04491ece`, the series' settings: 1 200 s, 16 GiB,
+MemoryMax=32G, `--max-heap-mb 8192`) and of the branch (`b6c87a3e`, `1da69bc6`), not flambda; VeriPB 3.0.2 `d5644ca4`
+(the measurement builds `c8589ede`/`e5023e4f`/`636c884c` for the profiles, `219b02f8` for the watcher measurement);
+fataepyc-04 at 30 to 90 of arthur's solver and checker processes, so a check time here is not the series' (D-0378 ran
+92 at once: team-assignment data2_4_15 and mapping, at the hour there, verify in 3 225 s and 3 843 s here without the
+pool). The free search's defaults with D-0371's clause case. S is the set this change was designed on (its repeats were
+measured before it was built); K is outside it.
 
 ### 7. What else would cut the check time, by what was measured here
 
