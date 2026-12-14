@@ -567,10 +567,11 @@ let usage () =
   prerr_endline
     "                    clause per pair and shared value (pairs), or one at-most-one";
   prerr_endline
-    "                    row per shared value (amo, D-0271). Default auto: pairs while";
+    "                    row per shared value (amo, D-0271). Default amo (D-0385);";
   prerr_endline
-    "                    the pairwise table has at most 16 000 000 rows, amo above";
-  prerr_endline "                    (D-0272 amendment). --e2e takes pairs.";
+    "                    auto: pairs while the pairwise table has at most 16 000 000";
+  prerr_endline
+    "                    rows, amo above (D-0272 amendment). --e2e takes pairs.";
   prerr_endline
     "  BAGUETTE_ARITH_SPLIT=values|bits  the case split of int_times and int_div:";
   prerr_endline
