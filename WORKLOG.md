@@ -2045,8 +2045,8 @@ Ce qui reste.
   vérifiées et la vérification est plus rapide sur 7 instances de 8. Deux agents travaillent depuis 23 h 10. Le premier essaie cette piste
   sur les instances gardées à part pour décider du défaut, avec une règle écrite avant les runs (record D-0385). Le
   second mesure où le vérificateur passe son temps sur les preuves qui dépassent l'heure (record D-0386).
-- Le temps du vérificateur sur les preuves qui dépassent l'heure (record D-0386, fusionné à 2 h 14, vérification en
-  cours). Sur 25 réponses complètes dont la preuve n'était pas vérifiée dans l'heure, presque tout le temps du
+- Le temps du vérificateur sur les preuves qui dépassent l'heure (record D-0386, fusionné à 2 h 14, vérification
+  verte à 2 h 43). Sur 25 réponses complètes dont la preuve n'était pas vérifiée dans l'heure, presque tout le temps du
   vérificateur va aux clauses que la recherche écrit en élaguant, de 59 à 99,9 % selon l'instance. De 34 à 96 % de ce
   temps revérifie une clause que la preuve avait déjà écrite puis effacée lors d'un retour en arrière. Sur la famille
   is, 94 % du temps du vérificateur passe dans une recherche linéaire de son propre code. Une table de hachage à la place
@@ -2373,6 +2373,12 @@ byte-identical speed-ups of the proof side): `make check` green (189 s, peak RSS
 --force` exit 0 (7 573 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 7211158b, the branch's dev
 build, gate 244's de13c81d), the 318 test models' artefacts byte-identical, both diff lanes equal to the reference (393
 of 393, debug 377 of 377), scaling ok.
+
+Gate 246 (fresh clone `baguette-gate-20261214a`, main `50eef3c0`, the merge of `wave229-checkcost`, D-0386:
+BAGUETTE_TRACE_REUSE and BAGUETTE_PROOF_ORIGINS, both off): `make check` green (184 s, peak RSS 175 MB),
+`BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 573 ok, its two FAIL lines are `ok` lines naming a break); a new binary
+(md5 e3d2c223, gate 245's 7211158b), the 318 test models' artefacts byte-identical, both diff lanes equal to the
+reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
