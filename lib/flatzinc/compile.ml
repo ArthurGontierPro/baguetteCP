@@ -892,6 +892,203 @@ let held_families (m : Model.t) : (int, string list) Hashtbl.t =
     m.Model.constraints;
   held
 
+(* ---------------------------------------------------------------------------
+   An element result through a SCALED auxiliary (BAGUETTE_ELEMENT_SCALE, D-0392)
+   ---------------------------------------------------------------------------
+
+   The shape it removes. `array_int_element(idx, as, x)` holds [x] on the order encoding
+   ([held_families]), so [x] carries one ladder literal per value of its DECLARED hull.
+   MiniZinc declares such a result over the hull of the array (the `is` family: 0..16384
+   for two to ten values), so a result that can take k values carries a ladder of
+   16 384, and every row [x] occurs in carries it too. D-0390 section 2 measured what that
+   costs the checker: the objective row `objective = sum x_i` (bits, coefficients up to
+   2^20, beside 27 to 185 such ladders) is 99.3 to 99.7 % of VeriPB's linear search.
+
+   The rewrite, a MODEL-to-model function run by bin/main.ml before [compile] when
+   BAGUETTE_ELEMENT_SCALE=on (off by default). Let P be the positions p of the array
+   that the index's declaration allows and whose value lies in x's declared hull
+   [lo, hi], V = { as[p] : p in P }, v0 = min V, g the gcd of { v - v0 : v in V } and
+   W = (max V - v0) / g. Then
+
+     array_int_element(idx, as, x)   becomes   array_int_element(idx, as', y)
+                                               int_lin_eq([1, -g], [x, y], v0)
+
+   with y a fresh variable over 0..W (named `X_INTRODUCED_element_<n>`, appended after
+   every model variable, as builder.ml appends the arithmetic auxiliaries), as'[p] =
+   (as[p] - v0) / g on P and W + 1 elsewhere.
+
+   Why it is the same constraint. On P, x = as[p] iff x = v0 + g (as[p] - v0) / g, and
+   g divides as[p] - v0 by construction. A position outside P either cannot be taken by
+   idx (its value is irrelevant) or carries a value outside x's hull, which the original
+   refutes (element's row for it degenerates to the unit `idx <> p`, lib/core/prop/
+   element.ml's header); as'[p] = W + 1 lies outside y's declared 0..W, so the rewritten
+   element refutes it the same way. So the two models have the same solutions over the
+   original variables, and bin/main.ml re-checks every solution against the model AS
+   WRITTEN as well as the rewritten one (I-S1), so a defect here cannot print a wrong
+   answer unnoticed.
+
+   Why the search keeps its strength. element stays domain consistent between idx and
+   y, and the linear row is exact between x's bounds and y's: x <= X iff y <= floor((X -
+   v0) / g). After a fixpoint x's bounds are v0 + g lo(y) and v0 + g hi(y), both values of
+   V, as the original's bounds were. What x no longer holds is the INTERIOR holes the
+   original element punched in x; nothing reads them when x occurs in nothing but this
+   element (condition 1 below) and linear rows, whose propagation reads bounds only. The
+   search is not byte-identical: the trail, the reasons and the learned clauses differ.
+
+   When it applies (every condition read off the model, before any declaration):
+     1. x is a variable held by THIS element alone: [held_families] gives it no family
+        but "element", and no other element names it, as index or result;
+     2. x is declared over a range (a set domain is held by "holes", condition 1);
+     3. x would go on bits once released ([Encoding.wants_bits]: never under
+        `--bits-above none`, where the rewrite would only add a variable);
+     4. V has two values or more and 8 W <= hi - lo: the auxiliary's ladder is at most an
+        eighth of the one it replaces (the eighth is the reach scan's threshold, D-0392
+        section 2, not a measured optimum);
+     5. not under `--e2e`, whose prefix derives each row from cake_pb_cp's .opb by the
+        FlatZinc item it came from and has no derivation for the linear row
+        (lib/proof/e2e.ml; the same exclusion as the rung form's, [rung_scope]).
+   A model none of whose elements qualifies is returned physically unchanged, so with
+   the switch off or on such a model every artefact is byte-identical. *)
+type element_scale = Scale_off | Scale_on
+
+let element_scale_default = Scale_off
+
+(* Read once per [rewrite_elements]; a test sets the cell. *)
+let element_scale : element_scale option ref = ref None
+
+let element_scale_setting () =
+  match !element_scale with
+  | Some s -> s
+  | None -> (
+      match Sys.getenv_opt "BAGUETTE_ELEMENT_SCALE" with
+      | None | Some "" -> element_scale_default
+      | Some "off" -> Scale_off
+      | Some "on" -> Scale_on
+      | Some v ->
+          Error.failf Pos.unknown
+            "BAGUETTE_ELEMENT_SCALE=%S is not a setting. Use off or on." v)
+
+(* The scaled form of one element over a result declared [lo, hi], or [None] when
+   condition 4 fails: [Some (v0, g, w, values')]. *)
+let scale_of_element (m : Model.t) ~lo ~hi (idx : int) (values : int array) =
+  let n = Array.length values in
+  let in_index =
+    match (Model.var m idx).Model.v_dom with
+    | Model.Dbool -> fun p -> p = 0 || p = 1
+    | Model.Drange (a, b) -> fun p -> a <= p && p <= b
+    | Model.Dset vs ->
+        let t = Hashtbl.create (List.length vs) in
+        List.iter (fun v -> Hashtbl.replace t v ()) vs;
+        fun p -> Hashtbl.mem t p
+  in
+  let supported p = in_index p && lo <= values.(p - 1) && values.(p - 1) <= hi in
+  let vmin = ref max_int and vmax = ref min_int in
+  for p = 1 to n do
+    if supported p then (
+      vmin := min !vmin values.(p - 1);
+      vmax := max !vmax values.(p - 1))
+  done;
+  if !vmin >= !vmax then None
+  else
+    let rec gcd a b = if b = 0 then a else gcd b (a mod b) in
+    let g = ref 0 in
+    for p = 1 to n do
+      if supported p then g := gcd !g (values.(p - 1) - !vmin)
+    done;
+    let g = !g and v0 = !vmin in
+    let w = (!vmax - v0) / g in
+    if 8 * w > hi - lo then None
+    else
+      Some
+        ( v0,
+          g,
+          w,
+          Array.init n (fun i ->
+              if supported (i + 1) then (values.(i) - v0) / g else w + 1) )
+
+let rewrite_elements ?encoding_config (m : Model.t) : Model.t =
+  let config = Encoding.resolve_config encoding_config in
+  if element_scale_setting () = Scale_off || config.Encoding.e2e_request <> None then m
+  else
+    let held = held_families m in
+    (* How many element constraints name each variable, as index or result. *)
+    let uses = Hashtbl.create 64 in
+    let use = function
+      | Model.Var i ->
+          Hashtbl.replace uses i (1 + Option.value (Hashtbl.find_opt uses i) ~default:0)
+      | Model.Const _ -> ()
+    in
+    List.iter
+      (fun (c : Model.constr) ->
+        match c.Model.k with
+        | Model.Array_int_element (i, _, r) ->
+            use i;
+            use r
+        | _ -> ())
+      m.Model.constraints;
+    let names = Hashtbl.create (Model.nvars m) in
+    Array.iter
+      (fun (v : Model.var) -> Hashtbl.replace names v.Model.v_name ())
+      m.Model.vars;
+    let next = ref 0 in
+    let rec fresh_name () =
+      let s = Printf.sprintf "X_INTRODUCED_element_%d" !next in
+      incr next;
+      if Hashtbl.mem names s then fresh_name ()
+      else (
+        Hashtbl.replace names s ();
+        s)
+    in
+    let added = ref [] and nvars = ref (Model.nvars m) in
+    let eligible idx x =
+      x <> idx
+      && Hashtbl.find_opt held x = Some [ "element" ]
+      && Hashtbl.find_opt uses x = Some 1
+    in
+    let constraints =
+      List.concat_map
+        (fun (c : Model.constr) ->
+          match c.Model.k with
+          | Model.Array_int_element (Model.Var idx, values, Model.Var x)
+            when eligible idx x -> (
+              match (Model.var m x).Model.v_dom with
+              | Model.Drange (lo, hi) when Encoding.wants_bits config ~lo ~hi -> (
+                  match scale_of_element m ~lo ~hi idx values with
+                  | None -> [ c ]
+                  | Some (v0, g, w, values') ->
+                      let y = !nvars in
+                      incr nvars;
+                      added :=
+                        {
+                          Model.v_name = fresh_name ();
+                          v_dom = Model.Drange (0, w);
+                          v_pos = c.Model.c_pos;
+                        }
+                        :: !added;
+                      [
+                        {
+                          c with
+                          Model.k =
+                            Model.Array_int_element (Model.Var idx, values', Model.Var y);
+                        };
+                        {
+                          Model.k = Model.Int_lin_eq ([ (1, x); (-g, y) ], v0);
+                          c_pos = c.Model.c_pos;
+                          c_id = "";
+                        };
+                      ])
+              | _ -> [ c ])
+          | _ -> [ c ])
+        m.Model.constraints
+    in
+    if !added = [] then m
+    else
+      {
+        m with
+        Model.vars = Array.append m.Model.vars (Array.of_list (List.rev !added));
+        constraints;
+      }
+
 (* A guard definition is a reification, so it packs like one -- without [~row:], for
    the reason [pack_reif_as] gives. It reports the arithmetic builtin and not
    `int_lin_le_reif`, because the model contains no reification: a reader sent looking

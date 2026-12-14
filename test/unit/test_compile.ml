@@ -818,13 +818,33 @@ let assignment_array (m : M.t) (a : Search.assignment) =
   List.iter (fun (v, value) -> arr.(Var.to_int v) <- value) a;
   arr
 
+(* BAGUETTE_ELEMENT_SCALE=on for the length of [f] (D-0392). *)
+let with_element_scale f =
+  let saved = !Compile.element_scale in
+  Compile.element_scale := Some Compile.Scale_on;
+  Fun.protect ~finally:(fun () -> Compile.element_scale := saved) f
+
 (* [?order] defaults to the model's OWN compiled annotation, which is what bin/main.ml
    passes (`?order:compiled.Compile.order` at its two Search call sites). So an
    annotated model run through here is searched the way the annotation says and its
    proof is checked in that shape -- M7-T2 obligation (c). [~order] overrides it, and
    exists for the break lane below. *)
-let run_model_with ?order ?mutate ?(expect_reject = false) ?expect_sat ~title ~src () =
-  let m = build src in
+let run_model_with ?order ?mutate ?(expect_reject = false) ?expect_sat ?(scale = false)
+    ~title ~src () =
+  (* D-0392: [~scale:true] solves the model [Compile.rewrite_elements] makes under
+     BAGUETTE_ELEMENT_SCALE=on, as bin/main.ml does, and re-checks every solution against
+     the model AS WRITTEN as well; the brute force reads the model as written. *)
+  let written = build src in
+  let m =
+    if scale then with_element_scale (fun () -> Compile.rewrite_elements written)
+    else written
+  in
+  let evaluate m' a =
+    evaluate m' a
+    && (written == m' || written == m
+       || evaluate written (Array.sub a 0 (M.nvars written)))
+  in
+  let brute_force _ = brute_force written in
   let c = Compile.compile m in
   let order = match order with Some o -> Some o | None -> c.Compile.order in
   (* M18-coverage-T2: [?expect_sat] replaces the box enumeration by the caller's own
@@ -3132,6 +3152,220 @@ let test_diffn_models () =
        !relaxed !sat !unsat)
     (!relaxed >= 8 && !sat > 0 && !unsat > 0)
 
+(* ------------------------------------- an element result through a scaled auxiliary
+
+   D-0392, BAGUETTE_ELEMENT_SCALE (lib/flatzinc/compile.ml, "An element result through a
+   SCALED auxiliary"). Checked here, whatever the default:
+
+     (a) the rewrite's decisions: which elements it rewrites (each of the header's five
+         conditions failing alone keeps the model), and what it writes: the auxiliary's
+         domain, the array as' (W + 1 outside P), the row x - g y = v0;
+     (b) with the switch off, or with nothing to rewrite, the model comes back
+         PHYSICALLY unchanged, which is what makes every artefact byte-identical there;
+     (c) the rewritten model has the same solutions over the original variables as the
+         model as written, on every point of the box (brute force over both);
+     (d) scenes solved end to end on the rewritten model: the answer agrees with the
+         brute force over the model as written, every solution satisfies both models,
+         veripb accepts every proof, and x is on the bits encoding there. *)
+let element_scale_src ?(x = "var 0..40: x;") ?(arr = "[40, 20, 0]") ?(extra = "") () =
+  Printf.sprintf
+    "var 1..3: i;\n\
+     %s\n\
+     var 0..80: o;\n\
+     constraint array_int_element(i, %s, x);\n\
+     constraint int_lin_le([1, -1], [x, o], 0);\n\
+     %s\n\
+     solve satisfy;\n"
+    x arr extra
+
+let rewritten src = with_element_scale (fun () -> Compile.rewrite_elements (build src))
+
+let test_element_scale_body () =
+  (* (a) the rewrite of the plain scene: x over 0..40, as = [40, 20, 0], so v0 = 0,
+     g = 20, W = 2, as' = [2, 1, 0]. *)
+  let m0 = build (element_scale_src ()) in
+  let m = rewritten (element_scale_src ()) in
+  check "D-0392 (a): one auxiliary appended" (M.nvars m = M.nvars m0 + 1);
+  check "D-0392 (a): the model's variables keep their indices"
+    (Array.for_all2
+       (fun (a : M.var) (b : M.var) -> a.M.v_name = b.M.v_name)
+       m0.M.vars
+       (Array.sub m.M.vars 0 (M.nvars m0)));
+  let y = M.nvars m0 in
+  let x = Option.get (M.find_var m "x") and i = Option.get (M.find_var m "i") in
+  check "D-0392 (a): the auxiliary is X_INTRODUCED_element_0 over 0..2"
+    ((M.var m y).M.v_name = "X_INTRODUCED_element_0"
+    && (M.var m y).M.v_dom = M.Drange (0, 2));
+  let ks = List.map (fun (c : M.constr) -> c.M.k) m.M.constraints in
+  check "D-0392 (a): the element names the auxiliary over as' = [2, 1, 0]"
+    (List.mem (M.Array_int_element (M.Var i, [| 2; 1; 0 |], M.Var y)) ks);
+  check "D-0392 (a): and the row x - 20 y = 0 follows it"
+    (List.mem (M.Int_lin_eq ([ (1, x); (-20, y) ], 0)) ks);
+  check "D-0392 (a): two constraints in place of one"
+    (List.length m.M.constraints = List.length m0.M.constraints + 1);
+  (* A value outside the hull and a negative offset: x over -30..30, as = [-30, 0, 30,
+     60], i over {1, 2, 4}: P = {1, 2} (3 is not an index value, 60 is outside the hull),
+     V = {-30, 0}, v0 = -30, g = 30, W = 1, as' = [0, 1, 2, 2]. *)
+  let src =
+    "var {1, 2, 4}: i;\n\
+     var -30..30: x;\n\
+     var -30..30: o;\n\
+     constraint array_int_element(i, [-30, 0, 30, 60], x);\n\
+     constraint int_lin_le([1, -1], [x, o], 0);\n\
+     solve satisfy;\n"
+  in
+  let m = rewritten src in
+  let y = M.nvars m - 1 in
+  let ks = List.map (fun (c : M.constr) -> c.M.k) m.M.constraints in
+  check "D-0392 (a): as' maps the positions outside P to W + 1, v0 negative"
+    (List.mem (M.Array_int_element (M.Var 0, [| 0; 1; 2; 2 |], M.Var y)) ks
+    && List.mem (M.Int_lin_eq ([ (1, 1); (-30, y) ], -30)) ks
+    && (M.var m y).M.v_dom = M.Drange (0, 1));
+  (* (a) and (b): each condition failing alone keeps the model, physically. *)
+  let kept what src =
+    let m0 = build src in
+    let m = with_element_scale (fun () -> Compile.rewrite_elements m0) in
+    check (Printf.sprintf "D-0392 (a): not rewritten when %s" what) (m == m0)
+  in
+  kept "x is also in an all_different (condition 1)"
+    (element_scale_src ~extra:"var 0..40: z;\nconstraint all_different_int([x, z]);" ());
+  kept "a second element names x (condition 1)"
+    (element_scale_src
+       ~extra:"var 1..3: j;\nconstraint array_int_element(j, [0, 20, 40], x);" ());
+  kept "x is the index of another element (condition 1)"
+    (element_scale_src
+       ~extra:"var 0..9: z;\nconstraint array_int_element(x, [1, 2, 3], z);" ());
+  kept "x has a set domain (condition 2)" (element_scale_src ~x:"var {0, 20, 40}: x;" ());
+  kept "V has one value (condition 4)" (element_scale_src ~arr:"[20, 20, 20]" ());
+  kept "the auxiliary would be wider than an eighth (condition 4)"
+    (element_scale_src ~arr:"[0, 3, 40]" ());
+  with_bits_above None (fun () ->
+      kept "--bits-above none (condition 3)" (element_scale_src ()));
+  (let m0 = build (element_scale_src ()) in
+   let config =
+     { (Encoding.resolve_config None) with Encoding.e2e_request = Some "/nonexistent" }
+   in
+   let m =
+     with_element_scale (fun () -> Compile.rewrite_elements ~encoding_config:config m0)
+   in
+   check "D-0392 (a): not rewritten under --e2e (condition 5)" (m == m0));
+  (let m0 = build (element_scale_src ()) in
+   let saved = !Compile.element_scale in
+   Compile.element_scale := Some Compile.Scale_off;
+   let m = Compile.rewrite_elements m0 in
+   Compile.element_scale := saved;
+   check "D-0392 (b): the switch off returns the model physically" (m == m0));
+  (* (c) the same solutions over the original variables, on every point of the box. *)
+  let same_solutions what src =
+    let m0 = build src in
+    let m = rewritten src in
+    let n0 = M.nvars m0 in
+    (* the declared values: [evaluate] reads the constraints, not the declarations *)
+    let values (v : M.var) =
+      match v.M.v_dom with
+      | M.Dbool -> [ 0; 1 ]
+      | M.Drange (l, u) -> List.init (u - l + 1) (fun k -> l + k)
+      | M.Dset vs -> List.sort_uniq compare vs
+    in
+    let assign = Array.make (M.nvars m) 0 and ok = ref true and n_sol = ref 0 in
+    (* every assignment of the original variables: it satisfies the original iff some
+       value of the auxiliaries satisfies the rewritten model *)
+    let rec aux k =
+      if k = M.nvars m then evaluate m assign
+      else
+        List.exists
+          (fun v ->
+            assign.(k) <- v;
+            aux (k + 1))
+          (values (M.var m k))
+    in
+    let rec go k =
+      if k = n0 then (
+        let a = evaluate m0 (Array.sub assign 0 n0) and b = aux n0 in
+        if a then incr n_sol;
+        if a <> b then ok := false)
+      else
+        List.iter
+          (fun v ->
+            assign.(k) <- v;
+            go (k + 1))
+          (values (M.var m k))
+    in
+    go 0;
+    check
+      (Printf.sprintf "D-0392 (c): %s: the same %d solutions over the original variables"
+         what !n_sol)
+      (!ok && !n_sol > 0 && M.nvars m > n0)
+  in
+  same_solutions "the plain scene" (element_scale_src ());
+  same_solutions "a value outside the hull, a negative offset" src;
+  same_solutions "two results over one index"
+    "var 1..4: i;\n\
+     var 0..40: x;\n\
+     var 0..60: z;\n\
+     constraint array_int_element(i, [40, 0, 20, 40], x);\n\
+     constraint array_int_element(i, [0, 60, 40, 20], z);\n\
+     constraint int_lin_le([1, 1], [x, z], 60);\n\
+     solve satisfy;\n";
+  (* (d) end to end on the rewritten model, proofs checked. *)
+  let scenes =
+    [
+      ( None,
+        "D-0392 (d): two results, a bits sum, SAT",
+        "var 1..3: i;\n\
+         var 1..3: j;\n\
+         var 0..40: x;\n\
+         var 0..40: y;\n\
+         var 0..80: o;\n\
+         constraint array_int_element(i, [40, 20, 0], x);\n\
+         constraint array_int_element(j, [0, 40, 20], y);\n\
+         constraint int_lin_eq([1, 1, -1], [x, y, o], 0);\n\
+         constraint int_lin_le([1], [o], 20);\n\
+         constraint int_lin_le([-1], [o], -20);\n\
+         constraint int_ne(i, j);\n\
+         solve satisfy;\n" );
+      ( None,
+        "D-0392 (d): one index, two results whose sum is fixed, UNSAT",
+        "var 1..3: i;\n\
+         var 0..40: x;\n\
+         var 0..40: y;\n\
+         var 0..80: o;\n\
+         constraint array_int_element(i, [0, 20, 40], x);\n\
+         constraint array_int_element(i, [40, 20, 0], y);\n\
+         constraint int_lin_eq([1, 1, -1], [x, y, o], 0);\n\
+         constraint int_lin_le([1], [o], 30);\n\
+         solve satisfy;\n" );
+      (* an index over a set domain, which [brute_force] does not walk: the answers
+         are (c)'s, i = 1 and x = -30 for the first, none for the second (x >= 1 needs
+         position 3, outside the index's domain, or 60, outside x's hull) *)
+      ( Some true,
+        "D-0392 (d): a value outside the hull, a negative offset, an index hole, SAT",
+        src );
+      ( Some false,
+        "D-0392 (d): the out-of-hull position is the only way, UNSAT",
+        "var {1, 2, 4}: i;\n\
+         var -30..30: x;\n\
+         constraint array_int_element(i, [-30, 0, 30, 60], x);\n\
+         constraint int_lin_le([-1], [x], -1);\n\
+         solve satisfy;\n" );
+    ]
+  in
+  List.iter
+    (fun (expect_sat, title, src) ->
+      let m = rewritten src in
+      let c = Compile.compile m in
+      let x = Option.get (M.find_var m "x") in
+      check
+        (title ^ ": rewritten, x on the bits encoding")
+        (M.nvars m > M.nvars (build src)
+        && Encoding.is_bits c.Compile.encoding (M.var m x).M.v_name);
+      run_model_with ?expect_sat ~scale:true ~title ~src ())
+    scenes
+
+(* Under the solver's default, `--bits-above 0` (the tests' own default is the order
+   encoding, [test_bits_default_is_order]), since condition 3 reads it. *)
+let test_element_scale () = with_bits_above (Some 0) test_element_scale_body
+
 let () =
   print_endline "";
   test_variable_identity ();
@@ -3149,6 +3383,7 @@ let () =
   test_element_oracle ();
   test_element_view ();
   test_element_defining_level_rule ();
+  test_element_scale ();
   test_search_annotations ();
   test_search_annotated_proofs ();
   test_set_domain_holes ();
