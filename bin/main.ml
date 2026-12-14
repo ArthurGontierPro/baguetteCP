@@ -603,6 +603,13 @@ let usage () =
     "                    is a rup (D-0311): the checker does not search for it. Same";
   prerr_endline "                    search, larger proof. Default off.";
   prerr_endline
+    "  BAGUETTE_CITES=read|all  a linear row with a bits term snapshots its terms without";
+  prerr_endline
+    "                    the derivations their bounds rest on, which only the order";
+  prerr_endline
+    "                    rendering reads (D-0390). Default read; all builds them, as";
+  prerr_endline "                    before. Same search, same proof bytes.";
+  prerr_endline
     "  BAGUETTE_TRACE_REUSE=on|0|N  a trace line a backjump would delete stays in the";
   prerr_endline
     "                    checker's database, dormant, and is cited again when its clause";
