@@ -60700,3 +60700,45 @@ a gain well past the noise D-0393's controls showed (0.907 and 0.951 for a small
 unchanged: no verified answer lost, the solve at most 5 % dearer, the memory at most 10 %. If 3 fails and 4 and 5 hold,
 the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off. A check that dies on the
 checker's memory in both arms is neither verified nor lost.
+
+### 2a. Where the check goes (measured before section 4)
+
+`mo` (main's code with one change of `BAGUETTE_PROOF_ORIGINS`, D-0386's measurement aid: a trace line's origin names its
+propagator, `trace: [int_lin_le_reif] ...`; no proof byte moves, 60 test models compared) solved 24 instances (series
+D-0389's answers at or near the check limit, D-0386's, and long checks of other families) with the series' flags and
+no kill under 4 000 s, and the measurement checker checked each proof for at most 2 400 s (`profrun.sh`, `analyze2.py`,
+fataepyc-07 at 20 to 50 processes, 08:16 to 10:45 UTC). The share of the rule time of the part checked, by the code that
+wrote the line, the kinds this record hints in bold (`learned`: the 1UIP clause and a learned constraint's own
+propagation lines; `reason`: the PB analysis's clauses; `trace`: lines over a `Linear` row):
+
+| instance (check, read) | the largest kinds of line, share of the check (ms a line) |
+|---|---|
+| 2026 sdn-chain d30n600-7 (2 091 s, whole) | **trace int_lin_le_reif 0.977 (1.9)**, int_eq_reif 0.015 |
+| 2020 bnn-planner sysadmin_5_4s (at 2 400 s) | **trace int_lin_le_reif 0.975 (0.20)**, **learned 0.018** |
+| 2015 mapping mesh2x2_mpeg (1 246 s, whole) | **learned 0.621 (22) + its propagation 0.116**, bits arm `pol` 0.132, **reason 0.038** |
+| 2016 celar CELAR6-SUB0 (1 386 s, whole) | **learned 0.556 (23) + 0.108**, bits arm 0.291 |
+| 2016 carpet-cutting test.02 (241 s, whole) | **reason 0.335 (1.7)**, **learned 0.288 (28) + 0.053**, bits arm 0.079 |
+| 2021 flowshop-workers 5stat_ex3 (at 2 400 s) | **learned 0.457 (51) + 0.185 (20)**, conflict lines of bool_clause 0.144 |
+| 2014 road-cons road_14 (at 2 400 s) | **learned 0.660 (410) + 0.031**, bits arm 0.125 |
+| 2018 team-assignment data2_4_15 (1 082 s, whole) | **learned 0.295 + learned_pb lines 0.122**, all_different lines 0.346, **reason 0.064** |
+| 2019 kidney-exchange 3_25_0.20_3 (at 2 400 s) | all_different settled lines 0.268, **learned 0.207 + 0.075**, **reason 0.100**, Justify clauses 0.098 |
+| 2022 sudoku_opt p90 (1 740 s, whole) | Justify clauses 0.322 (alldiff pairs), all_different lines 0.422, **learned 0.084 + 0.076** |
+| 2017 ma-path-finding g16 (151 s, whole) | decision bridges 0.239 (7.2), **trace int_lin_le 0.121 + int_lin_le_reif 0.077**, int_eq/ne_reif rung clauses 0.25 |
+| 2014 elitserien handball12 (206 s, whole) | bits arm `Resolve` `rup` 0.382 (0.26), Justify clauses 0.119, all_different lines 0.20, **learned 0.086** |
+| 2016 elitserien handball7 (at 2 400 s) | bits arm `Resolve` `rup` 0.451, Justify clauses 0.101, **learned 0.075**, all_different 0.072 |
+| 2020 code-generator gcc (at 2 400 s) | table 0.409, **trace int_times 0.199**, bool2int 0.091, Justify clauses 0.072, array_bool_and 0.061 |
+| 2020 code-generator gobmk (1 579 s, whole) | **trace int_times 0.202 + int_lin_le_reif 0.168 + int_lin_le 0.085**, table 0.169, **learned 0.059** |
+| 2013 mario t_hard_1 (at 2 400 s) | element holes 0.842 (6.7), all_different 0.046, **learned 0.017** |
+| 2019 groupsplitter u6g1pref1 (at 2 400 s) | table bound lines 0.993 (77: the dead selectors) |
+| 2018 proteindesign12 2DHC (at 2 400 s) | table 0.973 |
+| 2019 rcpsp-wet-diverse j90 (at 2 400 s) | the bits arm's objective lines 0.998 (three lines of 714 s each) |
+| 2011 roster chicroster large_20 (at 2 400 s) | the bits arm's `pol` 0.990 (no `rup` at all) |
+
+Unhinted `rup` is 0.84 to 0.99 of every check above but roster's and rcpsp-wet-diverse's. What the record can hint, by
+the content the solver keeps: the learned clause (its walk's lines), the reason clauses (the entry's lines), a line over
+a `Linear` row (the row's terms). What it cannot without more of the encoding's content in the solver: the bits arm's
+`Resolve` ladder `rup` (its parts' `pol`s are sums of atom definitions, bound lines and A/B rows whose content no layer
+keeps), all_different's lines (they rest on a derivation written ahead, a `pol` of unknown content), the Justify clauses
+of all_different's per-value pairs (`~x_eq_v \/ ~z_eq_v`, which rest on the per-value ORDER row and four channel lines,
+not on the direct at-most-one line, whose `pol` is not saturated: a hint list of that one line would be refused), and
+element's holes. groupsplitter's dead table selectors are hintable (section 3's `table`), at a price section 5 gives.
