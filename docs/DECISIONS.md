@@ -60773,6 +60773,7 @@ resolved once, kept as one word a literal), the links chased through every minte
 when a support is asked), a fixpoint pass per learned clause over long candidate lists in the order the pool's ids gave
 (now in trail order), a derivation rebuilt for every trace line to find its row (now the rows by instance), a closure
 per `Linear` row that kept the row's term list alive (now its array), and a content store that ran in every mode
-through an operator precedence slip (fixed). On `h7`, at equal nodes, the instructions with all three sites against main:
+through an operator precedence slip (fixed). On `h7`'s code (the dev build on fataepyc-06, not the flambda `h7` itself),
+at equal node budgets, the instructions with all three sites against main's code:
 team-assignment 1.064 (learned 1.041, reason 1.033, trace 1.022 alone), bnn-planner 1.125 (trace 1.108, learned and
 reason 1.020), sdn-chain 1.126 (trace 1.109); cycles 1.03 to 1.06 higher again. That price is what criterion 5 weighs.
