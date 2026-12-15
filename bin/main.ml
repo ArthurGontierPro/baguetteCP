@@ -2459,7 +2459,7 @@ let solve opts (m : Model.t) =
      default, and a model with nothing to rewrite comes back physically unchanged. *)
   let written = m in
   let m = Compile.rewrite_elements ~encoding_config m in
-  if opts.stats && Compile.element_scale_setting () = Compile.Scale_on then
+  if opts.stats && m != written then
     Printf.eprintf
       "stats: %-10s %10d vars   element results given a scaled auxiliary \
        (BAGUETTE_ELEMENT_SCALE, D-0392)\n\
