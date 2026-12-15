@@ -89,3 +89,4 @@ exploration is judged on the same verified count and search measures as everythi
 - 2026-12-15 13:51 gate 258 green (main 7c49fdb4, new binary 2e8aae7a, artefacts byte-identical, 393/393, 377/377, scaling ok); gate 259 launched 13:51 on db1f0b22.
 - 2026-12-15 14:14 D-0400 merged (2e0b4b20); gate 260 queued behind gate 259.
 - 2026-12-15 14:15 agent-explore resumed on D-0401 (wave244-explore3 from b955dedc, fataepyc-04): the fixpoint test, then cuts.
+- 2026-12-15 14:18 gate 259 green (main db1f0b22, new binary cdd125f1, artefacts byte-identical, 393/393, 377/377, scaling ok); gate 260 launched 14:18 on 2e0b4b20.

@@ -2373,7 +2373,7 @@ Ce qui reste.
   Le même agent cherche depuis 13 h 25 une version moins coûteuse. Il s'agit de ne mettre ces listes que là où elles font
   gagner le plus, ou d'alléger la simulation (record D-0399).
 - Ce que les explications plus riches que des clauses apportent à la recherche (record D-0398, exploration, fusionné à
-  13 h 43, vérification en attente). Mesuré sans preuve sur 173 instances d'optimisation mises à part du lot de
+  13 h 43, vérification verte à 14 h 18). Mesuré sans preuve sur 173 instances d'optimisation mises à part du lot de
   décision. Seuls 2,6 à 12 % des contraintes apprises sont de vraies inégalités, selon la famille. La raison est que 54
   à 82 % des analyses abandonnent sur la limite de 50 termes. Mais une inégalité apprise élague et resert comme raison
   3 à 7 fois plus qu'une clause apprise. Avec des clauses seules, il faut 1,065 fois plus de nœuds pour atteindre
@@ -2824,6 +2824,12 @@ off by default, lib/core/rup_hints.ml): `make check` green (178 s, peak RSS 177 
 exit 0 (7 706 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 2e8aae7a, gate 257's ac2b29c6), the
 325 test models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling
 ok.
+
+Gate 259 (fresh clone `baguette-gate-20261215f`, main `db1f0b22`, the merge of `wave241-explore`, D-0398:
+BAGUETTE_PB_LONG_CONFLICT off, the learned-use line): `make check` green (178 s, peak RSS 177 MB), `BAGUETTE_DEBUG=1 dune
+runtest --force` exit 0 (7 706 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 cdd125f1, gate 258's
+2e8aae7a), the 325 test models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of
+377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
