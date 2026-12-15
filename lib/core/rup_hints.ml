@@ -131,6 +131,10 @@ type ovar = {
   mutable h : int;
   mutable tr : (int * int * int) list;
   mutable fr : (int * int * int) list;
+  mutable rl : int; (* a bits variable's bounds at level 0, [find]'s [root] *)
+  mutable rh : int;
+  mutable rver : int; (* [root]'s answer for it, cached by [find]'s [root_version] *)
+  mutable root_ans : (int * int) option;
 }
 
 (* Any other PB variable: its value (-1 open, 0, 1), the event that set it, and for a bits
@@ -174,6 +178,10 @@ let dummy_var =
     h = 0;
     tr = [];
     fr = [];
+    rl = 0;
+    rh = 0;
+    rver = -1;
+    root_ans = None;
   }
 
 let dummy_cell = { pv = Lit.Bit ("", 0); atom = None; cep = -1; cv = -1; ce = -1 }
@@ -199,7 +207,37 @@ let reg enc =
       the_reg := Some r;
       r
 
-let var_index r x =
+(* [var_index]'s memo by the name's identity (the names a line's literals carry are the
+   store's own strings), direct-mapped on its length and last four bytes, as Encoding's
+   [find] memo is: a hit costs no hash of the whole string. *)
+let memo_bits = 12
+let memo_key : string array = Array.make (1 lsl memo_bits) ""
+let memo_val : int array = Array.make (1 lsl memo_bits) 0
+let memo_reg : Encoding.t option ref = ref None
+
+let memo_slot x =
+  let n = String.length x in
+  let h = ref n in
+  for k = Stdlib.max 0 (n - 4) to n - 1 do
+    h := (!h * 31) + Char.code (String.unsafe_get x k)
+  done;
+  !h land ((1 lsl memo_bits) - 1)
+
+let rec var_index r x =
+  (match !memo_reg with
+  | Some e when e == r.r_enc -> ()
+  | _ ->
+      Array.fill memo_key 0 (Array.length memo_key) "";
+      memo_reg := Some r.r_enc);
+  let k = memo_slot x in
+  if Array.unsafe_get memo_key k == x then Array.unsafe_get memo_val k
+  else
+    let i = var_index_tbl r x in
+    Array.unsafe_set memo_key k x;
+    Array.unsafe_set memo_val k i;
+    i
+
+and var_index_tbl r x =
   match Hashtbl.find_opt r.vidx x with
   | Some i -> i
   | None ->
@@ -223,6 +261,10 @@ let var_index r x =
                   h = hi;
                   tr = [];
                   fr = [];
+                  rl = lo;
+                  rh = hi;
+                  rver = -1;
+                  root_ans = None;
                 };
               r.nv <- r.nv + 1;
               r.nv - 1)
@@ -312,6 +354,12 @@ let k_neg = 0
 let k_link = 2
 let k_cand = 3
 
+(* A ROOT UNIT: a literal that holds at level 0, given as a unit line (lib/core/trace.ml
+   writes it); its id is a negative placeholder until then. Created the first time the
+   simulation reads the variable (an order variable's root bounds) or the atom (a bits
+   variable's), and counted before every candidate. *)
+let k_unit = 4
+
 type st = {
   r : reg;
   mutable kind : int array;
@@ -320,6 +368,11 @@ type st = {
   mutable round : int array; (* a candidate's event: the stamp its propagation began at *)
   mutable n : int;
   mutable now : int; (* the stamp the running candidate's propagation began at *)
+  mutable root : string -> (int * int) option;
+  mutable root_version : int;
+  units : (int, int) Hashtbl.t; (* placeholder -> the unit's slot *)
+  bunits : (int, int) Hashtbl.t; (* a bits atom's unit: its slot -> event *)
+  mutable next_ph : int;
 }
 
 exception Give_up
@@ -345,6 +398,11 @@ let new_event st kind cid ante =
   e
 
 (* A variable or a cell, reset to "nothing assigned" the first time this simulation reads it. *)
+let unit_event st us =
+  st.next_ph <- st.next_ph - 1;
+  Hashtbl.replace st.units st.next_ph us;
+  new_event st k_unit st.next_ph (-1)
+
 let ov st i =
   let o = Array.unsafe_get st.r.vars i in
   if o.ep <> st.r.epoch then (
@@ -352,7 +410,28 @@ let ov st i =
     o.l <- o.o_lo;
     o.h <- o.o_hi;
     o.tr <- [];
-    o.fr <- []);
+    o.fr <- [];
+    o.rl <- o.o_lo;
+    o.rh <- o.o_hi;
+    if o.rver <> st.root_version then (
+      o.rver <- st.root_version;
+      o.root_ans <- st.root o.o_name);
+    match o.root_ans with
+    | None -> ()
+    | Some (rl, rh) ->
+        if o.bits then (
+          o.rl <- Stdlib.max o.o_lo rl;
+          o.rh <- Stdlib.min o.o_hi rh)
+        else (
+          (* the root bounds, each the event of its unit line *)
+          if rl > o.o_lo && rl <= o.o_hi then (
+            let e = unit_event st ((((i lsl 32) lor (rl - o.o_lo)) lsl 2) lor 2) in
+            o.tr <- [ (rl, rl, e) ];
+            o.l <- rl);
+          if rh < o.o_hi && rh >= o.o_lo && rh >= o.l then (
+            let e = unit_event st (((i lsl 32) lor (rh + 1 - o.o_lo)) lsl 2) in
+            o.fr <- [ (rh + 1, rh + 1, e) ];
+            o.h <- rh)));
   o
 
 let cl st i =
@@ -374,7 +453,11 @@ let value st s =
       else
         let o = ov st (p lsr 32) in
         let v = o.o_lo + (p land 0xFFFFFFFF) in
-        if v <= o.l then 1 else if v > o.h then 0 else -1
+        if v <= o.l then 1
+        else if v > o.h then 0
+        else if o.bits && v <= o.rl then 1
+        else if o.bits && v > o.rh then 0
+        else -1
     in
     if r < 0 || pos then r else 1 - r
 
@@ -471,7 +554,19 @@ let false_support st s =
     if s land 1 = 1 then ((cl st p).ce, [])
     else
       let o = ov st (p lsr 32) in
-      rung_support st o (o.o_lo + (p land 0xFFFFFFFF)) ~true_side:(not pos)
+      let v = o.o_lo + (p land 0xFFFFFFFF) in
+      if o.bits && if pos then v > o.rh else v <= o.rl then
+        (* false at the root: the unit of its negation, once per atom. The root first, so
+           that a literal a candidate read as the root's is not given a later record's
+           support: the root unit is there before every candidate *)
+        let us = negate_slot s in
+        match Hashtbl.find_opt st.bunits us with
+        | Some e -> (e, [])
+        | None ->
+            let e = unit_event st us in
+            Hashtbl.replace st.bunits us e;
+            (e, [])
+      else rung_support st o v ~true_side:(not pos)
 
 (* Make slot [s] true, set by an event of [kind]/[cid]/[ante]; the ladder is implicit in
    the records, the links between bits atoms are followed. *)
@@ -578,13 +673,64 @@ let propagate st i c =
           terms;
         if !ch then `Changed else `Quiet
 
+(* The supports of every false rung of order variable [o] ([true_side]: every true rung)
+   that was so before stamp [before], in one walk over its records: each record's event,
+   and for the rungs between two records the event of the record they were carried from
+   with the ladder rows that carried them -- what [rung_support] answers rung by rung, in
+   O(records + width). Records never overlap (a rung already set gets none). *)
+let range_support st o ~true_side ~before f =
+  let early (_, _, e) = e < before || st.kind.(e) = k_unit in
+  let ids w = match o.ids w with Some id -> id | None -> raise Give_up in
+  if not true_side then (
+    let recs =
+      List.sort
+        (fun (a1, _, _) (a2, _, _) -> Int.compare a1 a2)
+        (List.filter early o.fr)
+    in
+    match recs with
+    | [] -> ()
+    | (_, b0, e0) :: rest ->
+        f e0 [];
+        (* from the record (b, e) up to the next record's start, or the top *)
+        let rec walk b e rest =
+          let stop = match rest with (a', _, _) :: _ -> a' - 1 | [] -> o.o_hi in
+          if stop > b then f e (List.init (stop - b) (fun k -> ids (b + k)));
+          match rest with
+          | (_, b', e') :: rest' ->
+              f e' [];
+              walk b' e' rest'
+          | [] -> ()
+        in
+        walk b0 e0 rest)
+  else
+    let recs =
+      List.sort
+        (fun (a1, _, _) (a2, _, _) -> Int.compare a2 a1)
+        (List.filter early o.tr)
+    in
+    match recs with
+    | [] -> ()
+    | (a0, _, e0) :: rest ->
+        f e0 [];
+        (* from the record (a, e) down to the next record's end, or the bottom *)
+        let rec walk a e rest =
+          let stop = match rest with (_, b', _) :: _ -> b' + 1 | [] -> o.o_lo + 1 in
+          if stop < a then f e (List.init (a - stop) (fun k -> ids (a - 1 - k)));
+          match rest with
+          | (a', _, e') :: rest' ->
+              f e' [];
+              walk a' e' rest'
+          | [] -> ()
+        in
+        walk a0 e0 rest
+
 (* The supports of the literals candidate [c] read as false when it acted at stamp [before]
    (every one for the conflict, [before] = max_int): [f event ladder_rows]. *)
 let antecedents st c before f =
   let lit l =
     if value st l = 0 then
       let e, lad = false_support st l in
-      if e >= 0 && e < before then f e lad
+      if e >= 0 && (e < before || st.kind.(e) = k_unit) then f e lad
   in
   match c with
   | Cl (_, lits) -> Array.iter lit lits
@@ -592,18 +738,8 @@ let antecedents st c before f =
   | Lin (_, ints, terms, _) ->
       Array.iter
         (fun (a, x) ->
-          let o = ov st x in
           (* a > 0 reads the false rungs, a < 0 the true ones *)
-          if a > 0 then
-            for u = o.h + 1 to o.o_hi do
-              let e, lad = rung_support st o u ~true_side:false in
-              if e >= 0 && e < before then f e lad
-            done
-          else
-            for u = o.o_lo + 1 to o.l do
-              let e, lad = rung_support st o u ~true_side:true in
-              if e >= 0 && e < before then f e lad
-            done)
+          range_support st (ov st x) ~true_side:(a < 0) ~before f)
         ints;
       Array.iter (fun (_, l) -> lit l) terms
 
@@ -611,25 +747,48 @@ let antecedents st c before f =
    when the conflict was an assignment contradicting one): every needed event's line, and
    the ladder rows that carried a needed rung, ordered by the stamp of the event they
    follow. *)
+(* [collect]'s marks, one per event, kept between calls (cleared through [marked]) so that a
+   hint list allocates no array of the events' size. *)
+let need = ref (Array.make 1024 false)
+let marked = ref []
+
+(* [collect]'s tables, kept between calls and cleared, so that a hint list allocates no
+   bucket array *)
+module Itbl = Hashtbl.Make (Int)
+
+let lad_tbl : unit Itbl.t = Itbl.create 64
+let read_tbl : unit Itbl.t = Itbl.create 64
+let seen_tbl : unit Itbl.t = Itbl.create 64
+
 let collect st (cands : cand array) ~ci ~ce =
-  let need = Array.make st.n false in
+  (* a list given up on half way left its marks *)
+  List.iter (fun e -> if e < Array.length !need then !need.(e) <- false) !marked;
+  marked := [];
+  if Array.length !need < st.n then need := Array.make (2 * st.n) false;
+  let need = !need in
   let stack = ref [] in
-  (* ladder rows: id -> (stamp, position in its chain) *)
-  let lad = Hashtbl.create 32 in
-  let seq = ref 0 in
+  (* the ladder rows, each once, in the order they are met, with the event they follow:
+     [(key, id)], key = (stamp + 1) lsl 24 lor (its rank) so that one integer sort puts
+     an event's line before the rows that follow it, and a root unit (stamp -1) first *)
+  let lad = lad_tbl in
+  Itbl.clear lad;
+  let items = ref [] and seq = ref 0 in
   let push e rows =
     if e >= 0 then (
       List.iter
         (fun id ->
-          if not (Hashtbl.mem lad id) then (
+          if not (Itbl.mem lad id) then (
             incr seq;
-            Hashtbl.replace lad id (e, !seq)))
+            Itbl.replace lad id ();
+            items := ((((e + 1) lsl 24) lor (!seq land 0xFFFFFF)), id) :: !items))
         rows;
       if not need.(e) then (
         need.(e) <- true;
+        marked := e :: !marked;
         stack := e :: !stack))
   in
-  let read = Hashtbl.create 16 in
+  let read = read_tbl in
+  Itbl.clear read;
   (match ci with Some i -> antecedents st cands.(i) max_int push | None -> ());
   List.iter (fun (e, rows) -> push e rows) ce;
   while !stack <> [] do
@@ -640,27 +799,32 @@ let collect st (cands : cand array) ~ci ~ce =
         let k = st.kind.(e) in
         if k = k_link then push st.ante.(e) []
         else if k = k_cand then (
-          let key = (st.ante.(e), st.round.(e)) in
-          if not (Hashtbl.mem read key) then (
-            Hashtbl.replace read key ();
+          let key = (st.ante.(e) lsl 31) lor st.round.(e) in
+          if not (Itbl.mem read key) then (
+            Itbl.replace read key ();
             antecedents st cands.(st.ante.(e)) st.round.(e) push))
   done;
-  (* (stamp, order, id): an event's line before the ladder rows that follow it *)
-  let items = ref [] in
-  for e = 0 to st.n - 1 do
-    if need.(e) && st.kind.(e) <> k_neg then items := (e, 0, st.cid.(e)) :: !items
-  done;
-  Hashtbl.iter (fun id (e, q) -> items := (e, q, id) :: !items) lad;
-  let items = List.sort compare !items in
-  let seen = Hashtbl.create 32 and out = ref [] and len = ref 0 in
+  List.iter
+    (fun e ->
+      need.(e) <- false;
+      (* a root unit first, every candidate may read it *)
+      if st.kind.(e) = k_unit then items := ((e land 0xFFFFFF), st.cid.(e)) :: !items
+      else if st.kind.(e) <> k_neg then items := (((e + 1) lsl 24), st.cid.(e)) :: !items)
+    !marked;
+  marked := [];
+  let items = Array.of_list !items in
+  Array.sort (fun (a, _) (b, _) -> Int.compare a b) items;
+  let seen = seen_tbl in
+  Itbl.clear seen;
+  let out = ref [] and len = ref 0 in
   let add id =
-    if not (Hashtbl.mem seen id) then (
-      Hashtbl.replace seen id ();
+    if not (Itbl.mem seen id) then (
+      Itbl.replace seen id ();
       out := id :: !out;
       incr len;
       if !len > max_hints then raise Give_up)
   in
-  List.iter (fun (_, _, id) -> add id) items;
+  Array.iter (fun (_, id) -> add id) items;
   (match ci with Some i -> add (cid_of cands.(i)) | None -> ());
   List.rev !out
 
@@ -676,10 +840,10 @@ let clause_cand enc cid lits = Cl (cid, slots enc lits)
    [row_cands]). A row with a variable this module does not follow as an order variable (a
    bits term) is no candidate. *)
 let rows : (int, (int * string) list Lazy.t * int) Hashtbl.t =
-  Hashtbl.create (if sites.trace then 1024 else 1)
+  Hashtbl.create (if on then 1024 else 1)
 
 let register_row cid (terms : (int * string) list Lazy.t) rhs =
-  if sites.trace then Hashtbl.replace rows cid (terms, rhs)
+  if on then Hashtbl.replace rows cid (terms, rhs)
 
 let row enc cid =
   let r = reg enc in
@@ -702,6 +866,85 @@ let row enc cid =
       in
       Hashtbl.replace r.rowc cid c;
       c
+
+(* THE ONE-ROW CASE, without the simulation: a line that one linear row over order
+   variables refutes under the negated clause, as a pruning's line rests on its [Linear]
+   row. The negated clause bounds each row variable it names (a literal [x_ge_v] negated is
+   [x <= v - 1], a literal [~x_ge_v] negated is [x >= v]); the row's slack over those
+   intervals is what the checker's propagation computes once each bound's rung has been
+   carried along the ladder to the end of the domain the row reads it at (a term with a
+   positive coefficient reads its false rungs, one with a negative its true ones). So when
+   that slack is below zero the hint list is those ladder rows, in the order they carry,
+   then the row: the list [find] would answer for this one candidate, which shows the
+   same thing by simulating it, at the price of its events. [None] when the slack is not
+   negative (the general case may still find a list, with root units) or a literal is not
+   a rung this module follows. *)
+let lin_fast enc ~clause (c : cand) =
+  match c with
+  | Lin (cid, ints, [||], d) -> (
+      let r = reg enc in
+      (* the bounds the negated clause puts on the row's variables, in the registry's own
+         scratch fields under a fresh epoch: nothing allocated *)
+      r.epoch <- r.epoch + 1;
+      let var i =
+        let o = Array.unsafe_get r.vars i in
+        if o.ep <> r.epoch then (
+          o.ep <- r.epoch;
+          o.l <- o.o_lo;
+          o.h <- o.o_hi;
+          o.tr <- [];
+          o.fr <- []);
+        o
+      in
+      try
+        List.iter
+          (fun (l : Lit.t) ->
+            let s = slot_r r l in
+            if s >= 0 && s land 1 = 0 then
+              let p = s lsr 2 in
+              let o = var (p lsr 32) in
+              if not o.bits then
+                let v = o.o_lo + (p land 0xFFFFFFFF) in
+                (* [x_ge_v] negated is x <= v - 1, [~x_ge_v] negated x >= v *)
+                if l.Lit.positive then (if v - 1 < o.h then o.h <- v - 1)
+                else if v > o.l then o.l <- v)
+          clause;
+        let slack = ref (-d) in
+        Array.iter
+          (fun (a, i) ->
+            let o = var i in
+            if o.l > o.h then raise Exit;
+            slack := !slack + if a > 0 then a * o.h else a * o.l)
+          ints;
+        if !slack >= 0 then None
+        else
+          let out = ref [] and n = ref 0 in
+          let add id =
+            out := id :: !out;
+            incr n;
+            if !n > max_hints then raise Exit
+          in
+          Array.iter
+            (fun (a, i) ->
+              let o = var i in
+              let ids w = match o.ids w with Some id -> id | None -> raise Exit in
+              if a > 0 then (
+                (* x_ge_(h+1) false, then each rung above by x_ge_(w+1) -> x_ge_w; once *)
+                if o.h < o.o_hi && o.tr = [] then (
+                  for w = o.h + 1 to o.o_hi - 1 do
+                    add (ids w)
+                  done;
+                  o.tr <- [ (0, 0, 0) ]))
+              else if o.l > o.o_lo && o.fr = [] then (
+                for w = o.l - 1 downto o.o_lo + 1 do
+                  add (ids w)
+                done;
+                o.fr <- [ (0, 0, 0) ]))
+            ints;
+          add cid;
+          Some (List.rev !out)
+      with Exit -> None)
+  | _ -> None
 
 (* The answer counters by site, read by BAGUETTE_DIAG=1: found, none, gave up, hints. *)
 let counters : (string, int array) Hashtbl.t = Hashtbl.create 8
@@ -732,6 +975,49 @@ let () =
    that hold at level 0 are given as UNIT candidates, with a negative placeholder id each,
    and the answer pairs every placeholder it cites with the literal of its unit, which the
    caller writes (lib/core/trace.ml's [hints_for]). *)
+(* The candidates as an array, in a buffer kept between calls (its slots past the count
+   are never read: [propagate] runs over [n_cands] of them). *)
+let cand_buf = ref (Array.make 256 (Cl (0, [||])))
+let n_cands = ref 0
+
+let to_buffer cands =
+  let n = List.length cands in
+  if Array.length !cand_buf < n then cand_buf := Array.make (2 * n) (Cl (0, [||]));
+  let a = !cand_buf in
+  List.iteri (fun i c -> Array.unsafe_set a i c) cands;
+  n_cands := n;
+  a
+
+(* The simulation's event arrays, kept between calls: a simulation allocates its records,
+   not its arrays. *)
+let st_cache : st option ref = ref None
+
+let the_st r =
+  match !st_cache with
+  | Some st when st.r == r ->
+      st.n <- 0;
+      st.now <- 0;
+      st
+  | _ ->
+      let st =
+        {
+          r;
+          kind = Array.make 1024 0;
+          cid = Array.make 1024 0;
+          ante = Array.make 1024 0;
+          round = Array.make 1024 0;
+          n = 0;
+          now = 0;
+          root = (fun _ -> None);
+          root_version = 0;
+          units = Hashtbl.create 16;
+          bunits = Hashtbl.create 16;
+          next_ph = 0;
+        }
+      in
+      st_cache := Some st;
+      st
+
 let tm = Sys.getenv_opt "BAGUETTE_HINTS_TIME" = Some "1"
 let t_find = ref 0.0
 let w_find = ref 0.0
@@ -754,58 +1040,22 @@ let rec find ?site ?root enc ~clause cands =
     r)
   else find_ ?site ?root enc ~clause cands
 
-and find_ ?(site = "other") ?(root = fun (_ : string) -> None) enc ~clause (cands : cand list)
-    : (int list * (int * Lit.t) list) option =
+and find_ ?(site = "other") ?(root = (-1, fun (_ : string) -> None)) enc ~clause
+    (cands : cand list) : (int list * (int * Lit.t) list) option =
   let r = reg enc in
   r.epoch <- r.epoch + 1;
-  let st =
-    {
-      r;
-      kind = Array.make 64 0;
-      cid = Array.make 64 0;
-      ante = Array.make 64 0;
-      round = Array.make 64 0;
-      n = 0;
-      now = 0;
-    }
-  in
+  let st = the_st r in
   let result =
     try
-      (* the root units: an order variable's root bounds once each, a bits atom the root
-         decides itself (its root bound need not be a minted atom) *)
-      let units = Hashtbl.create 8 and next = ref 0 and done_vars = Hashtbl.create 16 in
-      let add us =
-        if not (Hashtbl.mem units us) then (
-          decr next;
-          Hashtbl.replace units us !next)
-      in
-      let rung i o v pos = ((((i lsl 32) lor (v - o.o_lo)) lsl 2) lor if pos then 2 else 0) in
-      let unit s =
-        if s >= 0 && s land 1 = 0 then
-          let p = s lsr 2 in
-          let i = p lsr 32 in
-          let o = r.vars.(i) in
-          if o.bits then (
-            match root o.o_name with
-            | None -> ()
-            | Some (rl, rh) ->
-                let v = o.o_lo + (p land 0xFFFFFFFF) in
-                if v <= rl then add (s lor 2) else if v > rh then add (s land lnot 2))
-          else if not (Hashtbl.mem done_vars i) then (
-            Hashtbl.replace done_vars i ();
-            match root o.o_name with
-            | None -> ()
-            | Some (rl, rh) ->
-                if rl > o.o_lo && rl <= o.o_hi then add (rung i o rl true);
-                if rh < o.o_hi && rh >= o.o_lo then add (rung i o (rh + 1) false))
-      in
-      List.iter
-        (function
-          | Cl (_, ls) -> Array.iter unit ls
-          | Pb (_, ts, _) | Lin (_, _, ts, _) -> Array.iter (fun (_, l) -> unit l) ts)
-        cands;
-      let ucands = Hashtbl.fold (fun us ph acc -> Cl (ph, [| us |]) :: acc) units [] in
-      let cands = Array.of_list (ucands @ cands) in
+      (* a version that is not the last one's asks every variable's root bounds again;
+         [-1], no root, every time *)
+      let ver, rootf = root in
+      st.root <- rootf;
+      st.root_version <- (if ver < 0 then st.root_version - 1000003 else ver);
+      Hashtbl.clear st.units;
+      Hashtbl.clear st.bunits;
+      st.next_ph <- 0;
+      let cands = to_buffer cands in
       let hints =
         try
           (* the negated clause: every literal false *)
@@ -814,16 +1064,15 @@ and find_ ?(site = "other") ?(root = fun (_ : string) -> None) enc ~clause (cand
             let ch = ref false in
             let res = ref None in
             (try
-               Array.iteri
-                 (fun i c ->
-                   st.now <- st.n;
-                   match propagate st i c with
-                   | `Conflict ->
-                       res := Some (collect st cands ~ci:(Some i) ~ce:[]);
-                       raise Exit
-                   | `Changed -> ch := true
-                   | `Quiet -> ())
-                 cands
+               for i = 0 to !n_cands - 1 do
+                 st.now <- st.n;
+                 match propagate st i (Array.unsafe_get cands i) with
+                 | `Conflict ->
+                     res := Some (collect st cands ~ci:(Some i) ~ce:[]);
+                     raise Exit
+                 | `Changed -> ch := true
+                 | `Quiet -> ()
+               done
              with Exit -> ());
             match !res with Some h -> Some h | None -> if !ch then pass () else None
           in
@@ -837,12 +1086,14 @@ and find_ ?(site = "other") ?(root = fun (_ : string) -> None) enc ~clause (cand
       | None | Some [] -> None
       | Some hs ->
           let placeholders =
-            Hashtbl.fold
-              (fun us ph acc ->
-                if List.mem ph hs then
-                  match slot_lit r us with Some l -> (ph, l) :: acc | None -> acc
-                else acc)
-              units []
+            List.filter_map
+              (fun h ->
+                if h >= 0 then None
+                else
+                  match Hashtbl.find_opt st.units h with
+                  | Some us -> Option.map (fun l -> (h, l)) (slot_lit r us)
+                  | None -> None)
+              hs
           in
           Some (hs, placeholders)
     with Give_up ->

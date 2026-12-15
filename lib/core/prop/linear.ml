@@ -335,7 +335,7 @@ let make ~row_id store raw_terms rhs =
     if not in_range then Checked_each else if Debug.enabled then Audited else Plain
   in
   (* D-0397: the row as a hint candidate of the trace lines that rest on it *)
-  if Rup_hints.sites.trace then
+  if Rup_hints.on then
     Rup_hints.register_row row_id
       (lazy
         (List.filter_map

@@ -4370,10 +4370,7 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) ?precomputed engine sto
                       | Trace.No_hole -> None
                       | Trace.Hole _ | Trace.Gap _ | Trace.Bridge _ -> Some s.Learn.s_cid)
                     ss)
-              ~extra:
-                (match Trace.last_conflict trace with
-                | Some (cid, cl) -> [ Rup_hints.Cl (cid, cl) ]
-                | None -> [])
+              ~extra:(Trace.conflict_cands trace ctx.Justify.encoding c)
               ()
           else None
         in
