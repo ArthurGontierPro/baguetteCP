@@ -450,6 +450,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-15 08:10 D-0396 merged (0d62a170): BAGUETTE_INVERSE_AMO off by default (criterion 3 fails: no verified answer gained; solve 0.61 to 0.99, checks 0.56 to 1.00, RSS 0.50 to 0.99, search unmoved). Not overridden after the results; flagged for the user. Gate 256 launched 08:10.
 - 2026-12-15 08:11 agent-hints launched (D-0397, wave240-hints from 98c3cfd5, fataepyc-07): hints on the trace's ordinary rup lines, after D-0393's settled lines; rule before, gain criterion may be the check time if stated before.
 - 2026-12-15 08:37 gate 256 green (main 0d62a170, new binary ac2b29c6, 325 models byte-identical, 393/393, 377/377, scaling ok); github pushed.
+- 2026-12-15 10:40 D-0395 merged (704f2b2a): series13 on fataepyc-04, 589 verified with proof (577), 665 without (664); touched by the element rewrite +11 -1 (all is), others +3 -1; 15 checks at the limit (19); is 15 of 15. Gate 257 launched 10:40.
 
 ## Reserved numbers
 

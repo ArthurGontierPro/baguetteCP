@@ -1653,11 +1653,12 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 8 h 10)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 10 h 40)
 
-Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
-réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
-plus courte à écrire et plus rapide à vérifier (records D-0384, D-0385 et D-0387, détaillés plus bas).
+Le résultat principal des derniers jours. La dernière série du Challenge (record D-0395, 15 décembre) vérifie 589
+réponses avec preuve, contre 577 le 14 décembre et 566 le 13 décembre. Sans preuve, elle en complète 665, comme le
+13 décembre. Le gain vient de la preuve, plus courte à écrire et plus rapide à vérifier (records D-0384 à D-0394,
+détaillés plus bas). Toute la famille is est maintenant vérifiée, 15 réponses sur 15 contre 4.
 
 Ce qui est fait.
 
@@ -2303,8 +2304,15 @@ Ce qui reste.
   aussi plus rapide sans changer un octet (0,96 des instructions avec preuve, 0,95 de la mémoire). Pour elitserien,
   le coût vient des all_different créés par inverse, qui n'ont pas les contraintes par valeur. Les leur donner
   demande de toucher à l'encodage, donc c'est laissé en demande.
-- Une série du Challenge tourne depuis 2 h 21 sur la machine 04, la même que la série précédente, pour mesurer ensemble
-  les changements du 14 décembre et de cette nuit (records D-0390 à D-0394, record D-0395).
+- La série du Challenge du 15 décembre (record D-0395, sur la machine 04 comme la précédente, fusionnée à 10 h 40,
+  vérification en cours). Elle donne 589 réponses vérifiées avec preuve contre 577, et 665 complètes sans preuve contre
+  664. Sur les 101 instances que touche le nouvel encodage des variables d'element, il y a 11 gains et 1 perte avec
+  preuve. Les 11 gains viennent tous de la famille is. Quatre résolutions y finissent maintenant, et sept vérifications
+  qui dépassaient l'heure y prennent de 0,6 à 400 s. La perte, l2p13, demande quatre fois plus de nœuds avec le nouvel
+  encodage. Sur les 1 499 autres instances, il y a 3 gains et 1 perte, dans l'écart d'un tirage, avec les mêmes
+  nombres de nœuds partout. Le solveur avec preuve y prend 0,94 du temps de la série précédente, la vérification
+  0,96 et la mémoire 0,90. Il reste 15 réponses complètes dont la vérification dépasse l'heure, contre 19, dont
+  aucune de la famille is. Il y a aussi quatre vérifications refusées faute de mémoire, au-delà de 64 Go.
 - Les contraintes par valeur pour les all_different créés par inverse (record D-0396, fusionné à 8 h 10, désactivé par
   défaut, vérification verte à 8 h 37). Le réglage touche 70 fichiers du Challenge dans cinq familles, dont elitserien. La
   recherche ne bouge pas. À nœuds égaux, la résolution avec preuve prend 0,61 à 0,99 du temps, la vérification 0,56
