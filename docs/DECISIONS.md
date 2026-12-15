@@ -60586,6 +60586,155 @@ BAGUETTE_INVERSE_AMO=on turns the lines on (`--help`, PROOF-FORMAT section 3 and
 `0959f774` (the mutation lanes), `8a96aed2` (documentation), this record. Reverting all of it removes an off switch and
 changes nothing else.
 
+## D-0395  M17-bench-series: the Challenge series after D-0393 and D-0394 (BAGUETTE_SETTLE_HINT and BAGUETTE_ELEMENT_SCALE on by default, with D-0390's BAGUETTE_CITES=read and D-0391's speed-ups), both arms, flambda `4797e05e` of main `b56f72b9`, fataepyc-04, 2026-12-15 02:22 to 10:27. Verified with proof 467 + 122 = 589 (D-0389: 577), without proof 532 + 133 = 665 (664). Free category: summed score 15 922 with proof and 17 333 without (D-0389: 15 742 and 17 293), ranks 2 to 10 and 2 to 8. The `is` family verified on all 15 (4). No proof rejected, four checker memory deaths. 15 complete answers at the check limit (19)
+
+**Status**: **MEASUREMENT**, done. Runs by agent-series13 (branch `wave238-series13`). The series was first set up on
+`c2139bad` (main after D-0393) at 01:53 UTC and that setup was removed when the orchestrator changed the commit to
+`b56f72b9` (D-0394 merged, BAGUETTE_ELEMENT_SCALE on by default) at about 01:55. The setup on `b56f72b9` ran at 01:56,
+the runs started at 02:22 once the orchestrator's gate 255 on `b56f72b9` was green, and the last edition closed at 10:27
+(8.1 h). fataepyc-04 was idle before (load 0.0, 12 TB free on `/scratch`). Nothing under `lib/` or `bin/` changes.
+Everything is in `/cluster/arthur/baguette-results/series13/`: the scripts, copied from series12 (D-0389) with only the
+paths, the commit, the binary and the default check changed (`common.sh`, `00_defaultcheck.sh`, `01_setup.sh`,
+`02_launch.sh`, `driver.sh`, `watch.sh`, `sync.sh`, `st.sh`, `progress.py`, `read.sh`, `read.py`, `families.py`,
+`readme/regen.sh`; `pool_slot.py`, `gainloss.py`, `incumbents.py`, `gcs_overlap.py`, `poolcmp.py` and `poolsplit.py`
+the same code, `poolsplit.py` with one label corrected, section 6), one new reader (`touched.py`, section 3),
+`01_setup.log` and `01_setup_c2139bad.log`, `00_defaultcheck.log`, `campaign.log`, `watch.log`, `run/{A,C}/<YEAR>/`
+(rows and logs, no proof), `tables/`, `readme/`, `bin/main.exe`.
+
+### 1. What ran
+
+| | |
+|---|---|
+| Commit | `b56f72b9`, main's merge of D-0394. Against series12's `f2b82a55` the merges are D-0388 and D-0389 (records), D-0390 (`[AUTONOME]` BAGUETTE_CITES=read on, byte-identical), D-0391 (byte-identical speed-ups of the proof side), D-0392 (BAGUETTE_ELEMENT_SCALE, off, byte-identical when off), D-0393 (`[AUTONOME]` BAGUETTE_SETTLE_HINT on: the `.pbp` changes, the search does not; Justify's index and interning byte-identical) and D-0394 (`[AUTONOME]` BAGUETTE_ELEMENT_SCALE on: the model and the search change on the 101 instances whose element results the rewrite scales; the Pb_analysis `Vread` cache released after each analysis, byte-identical). mznlib and `tools/baguette.msc` unchanged |
+| Binary | flambda `4797e05e` (switch baguette-flambda, -O3, D-0302). The plain release build `35924a30` writes the same bytes of answer, `.opb` and `.pbp` on 10 test models, and the checker accepts `chain_sat`'s (`01_setup.log`) |
+| Defaults checked before the runs | the binary's default against the explicit settings of D-0389 plus `BAGUETTE_CITES=read BAGUETTE_SETTLE_HINT=1 BAGUETTE_ELEMENT_SCALE=on` (the values `lib/core/prop/linear.ml`, `lib/core/trace.ml` and `lib/flatzinc/compile.ml` take when the variables are unset; BAGUETTE_ELEMENT_SCALE takes `on` or `off` only) with proof on 91 test models, the same bytes on 91 of 91. `BAGUETTE_SETTLE_HINT=0` (D-0389's proof) writes other bytes on 10 of them, never in the `.opb`. `BAGUETTE_ELEMENT_SCALE=off` (D-0389's model) on 2 (element_scale_hull_sat, element_scale_opt). `BAGUETTE_CITES=all` (the rows before D-0390) on none. On six Challenge instances (D-0389's five and `is` jZ9pQqRxJ2) at 20 000 nodes without proof the default's stdout equals the three others' on 6 of 6. With proof at 2 000 nodes the `.pbp` differs from `BAGUETTE_SETTLE_HINT=0`'s on 4 (handball4, mrcpsp, ATSP, `is`), by a few kB, and `BAGUETTE_ELEMENT_SCALE=off` changes the `.opb` of the `is` instance only (`00_defaultcheck.log`). The setup on `c2139bad` had given the same verdicts without the scale (`01_setup_c2139bad.log`) |
+| Arms | A (default, proof), C (default, `--no-proof`). No fixed-search arm, so the README's fixed table stays on D-0266 |
+| Settings | D-0389's: 1 200 s, 16 GiB address space and `MemoryMax=32G` a solve, `--max-heap-mb 8192`, check limit 3 600 s at `MemoryMax=64G`, VeriPB 3.0.2. 32 drivers on ONE pool of 92 slots (at most 92 solvers and checkers at once in `watch.log`), `CHECK_STOPPED=0`, 28 big-proof slots, each edition longest first by D-0389's times |
+| Node | fataepyc-04, D-0389's and D-0378's node, nothing else running |
+| Instances | D-0306's 1 575 flattened files by hard link (through series12's directory on fataepyc-04), 25 flatten failures |
+| Disk | proofs deleted once judged. `/scratch` held at most 742 GB at once (free space 10 918 GB at the lowest, 11 660 GB after; D-0389 744 GB) |
+
+What the series measures. On the same node as D-0389 the proof changes everywhere a settled line is written after the
+bits arm's `ia` (D-0393), the proof side is faster by D-0390, D-0391 and D-0393's byte-identical parts, and the solver
+holds less memory after a backjump (D-0394's cache). The search moves only on the 101 instances whose element results
+D-0394 scales (`/cluster/arthur/baguette-results/sparse/touched.txt`: 15 `is`, 22 `carpet-cutting`, 10 `table-layout`,
+9 `tpp`, and 45 in 15 other families). So the arm without proof is no longer D-0389's search on those 101, and the
+comparison is split in two (`touched.py`, `tables/touched_vs_d0389.txt`): the 101 touched instances, where the model and
+the search changed, and the 1 499 others, where only the proof and the speed changed and two runs differ by the draw.
+Context (CLAUDE.md, "A number holds in the context it was measured in"). D-0393 and D-0394 decided their defaults at
+equal nodes or at 300 s on chosen sets. This is one run of each arm on all 1 600 at 1 200 s and a load of 92, against
+D-0389's one run on another day. D-0345's floor of about 7 answers a side was measured on the 400 held-out instances at
+300 s with four seeds a side, and is used here only as the order of one draw.
+
+### 2. Results
+
+| Outcome | A, proof | C, `--no-proof` |
+|---|---|---|
+| OPT + UNSAT verified | 467 (451 + 16) | 532 (unverified) |
+| SAT verified | 122 | 133 (unverified) |
+| complete, check at its time limit | 15 | - |
+| complete, checker memory death | 2 | - |
+| incumbent, not verified (1 check time limit, 2 checker memory deaths) | 769 | 743 |
+| timeout, no solution | 181 | 152 |
+| refused (18 and 14 heap budget, 1 declaration) | 19 | 15 |
+| rejected proofs | 0 | - |
+
+The four checker memory deaths (VeriPB killed at 64 GB): `2014_road-cons_road_16`, complete here (982 s, a 28.5 GB proof,
+2 783 s) and a timeout in D-0389, `2017_road-cons_road_25` again (D-0389's, D-0378's and D-0370's, an incumbent, 42.9 GB),
+`2021_flowshop-workers_8s_ex3` (an incumbent at 625 s, 24.0 GB, refused at the heap budget in D-0389), and
+`2023_table-layout_p2000_m16_r1000_c200`, touched, proved UNSAT in 156 s with a 12.0 GB `.opb` and a 1.8 GB `.pbp`, the
+checker dead after 181 s (refused at the heap budget in D-0389, 12.6 GB of `.opb`). The refusals with proof go from 22
+to 19, three that the heap budget stopped in D-0389 now running (`liner-sf-repositioning` tp7_10, a timeout, and the
+`flowshop-workers` and `table-layout` runs above). Without proof one more, `code-generator` mesa auxWireBox at 1 118 s
+(9.4 GB, a timeout at 9.3 GB in D-0389). Proof bytes written by A 18.3 TB (D-0389 17.0 TB), of which the 589 verified
+proofs 637 GB. C against A on the 589 complete in both: wall 0.47, peak RSS 0.86, nodes/s 1.90 (medians,
+`tables/arms.txt`; D-0389 0.44, 0.80 and 2.02, proof cheaper relative to no proof).
+
+Free category: summed 15 922 (A) and 17 333 (C), ranks 2 to 10 and 2 to 8. A gains a place in 2017 (6 to 5), C in 2022
+(9 to 8). Calibrated (`tables/calibration.txt`, era column), 2 to 10 and 2 to 9. Fixed category (the HISTORY columns):
+7 752, ranks 1 to 5 (A; D-0389 7 668, 2 to 5) and 8 397, ranks 1 to 4 (C; 8 379, 1 to 4).
+
+### 3. Against D-0389, touched and untouched
+
+| | D-0389 | D-0395 | touched (101) | untouched (1 499) |
+|---|---|---|---|---|
+| A verified complete | 577 | 589 | 35 to 45: +11 (4 by status, 7 by verification) -1 | 542 to 544: +3 (2 by status, 1 by verification) -1 |
+| C complete | 664 | 665 | 47 to 47: +0 -0 | 617 to 618: +1 -0 |
+| A summed free score | 15 742 | 15 922 (+180) | `is` +87.1 | |
+| C summed free score | 17 293 | 17 333 (+40) | `is` +45.9, `MZNC_connect` -14.0 | |
+
+**The untouched instances.** Without proof the 617 answers complete in both have the same node count on all 617 (the
+node counts of `arms_vs_d0389C.tsv`), and the solve time ratio is 1.002 at the median (sums 0.989). The one gain,
+`hitori` h11-1 at 1 169 s, is a draw. With proof the 541 answers verified in both have the same node count on all 541.
+The solver takes 0.941 of D-0389's time at the median (sums 0.949), the checker 0.988 at the median and 0.961 in total,
+and 0.952 in total on the 51 checks of 600 s or more (D-0393 measured 0.907 and 0.951 on its controls at equal nodes, the
+same order). Over every run of 64 MB or more with proof the peak RSS is 0.90 of D-0389's [0.85, 0.95] (1 457 runs), which
+is D-0394's cache. Gained with proof: `parity-learning` 44_22_5.2 (solve 1 109 s) and `tower_challenge` 070_070_15_070-06
+(1 147 s), solves that now finish near the limit, and `prize-collecting` 30-5-6-8, a check that now ends at 3 257 s where
+D-0389's reached 3 600 s. Lost, `mondoku` 14-14-8 (1 177 s in D-0389, a timeout here, as D-0389 gained it from D-0378).
+Counting complete answers whatever the check, the untouched instances gain 7 by status and lose 1, all between 982 s and
+1 179 s: the two above and `road-cons` road_16 (checker memory), `groupsplitter` u6g3pref0, `elitserien` handball1 and
+handball6 and `kidney-exchange` 3_20_0.40_2 (all four at the check limit). Seven against one is at the edge of one draw,
+in the direction of the proof side's 0.94. On the untouched set the verified count moves by +3 -1, within one draw.
+
+**The touched instances.** Without proof the 47 answers complete in both are the same 47, but only 13 have the same node
+count. The solve time is 0.949 at the median and 1.094 in sums, the sum carried by `l2p` l2p13 (165 s to 1 026 s, 133 020
+to 521 745 nodes). With proof the eleven gains are all `is`, the whole family now verified (15 of 15, 4 in D-0389). Four
+are solves that now finish (HgSWGJHxY5, LeTaZW8Ij5, Ws5Q6fhGi5, YfFfEiuCQo, a timeout in D-0389, now 45 s to 133 s and a
+check of 76 s to 325 s), and seven are answers D-0389 completed whose check reached the hour and now ends in 0.6 s to
+400 s (1YHXeG1xYs, A3PZaPjnUz of 2015 and 2020, jZ9pQqRxJ2, y21PnVA2Hj, v1HjuSBQMb, vWQp9idqMs), with solves of 0.5 s to
+87 s against 43 s to 528 s. These are not a draw. The model changed and the eleven answers moved by orders of magnitude,
+as D-0392 and D-0394 measured on the same family. The one loss is `l2p` l2p13 (515 s and verified in D-0389, a timeout
+here), whose search the rewrite makes four times longer in nodes without proof. On the touched answers verified in both
+the check takes 0.822 of D-0389's time at the median and 0.561 in total (34 answers). `MZNC_connect`'s 14 points without
+proof are connect_0061, an incumbent in D-0389 and none here.
+
+So the verified count's +12 is the `is` family's eleven (the rewrite) and +3 -1 elsewhere (a draw, with the proof side
+faster), less `l2p`'s one.
+
+### 4. The checks at the limit
+
+15 complete answers have a proof whose check reached 3 600 s (D-0389 19, D-0378 23): four `groupsplitter` (u5g1pref0,
+u6g3pref0, u6g1pref1, u9g1pref1), three `mario` (t_hard_1, t_hard_2, t_hard_5), three `elitserien` (handball7,
+handball1, handball6), two `kidney-exchange` (3_25_0.20_3, 3_20_0.40_2), `code-generator` mips_gcc control_flow_insn_p,
+`flowshop-workers` 5stat_ex3 and `sdn-chain` d30n600-7 (`tables/poolcmp_vs_d0389.txt`). None is `is`. Of D-0389's 19,
+eight are verified here (the seven `is` and `prize-collecting` 30-5-6-8) and eleven are still at the limit; the four
+others are new complete answers (section 3). Of D-0387's 25 S answers, 16 are verified (D-0389 9, D-0378 0).
+
+### 5. The best objectives of the unfinished optimisations
+
+On the optimisation instances neither series completes, this series' best objective against D-0389's is better on 130,
+worse on 19 and equal on 636 with proof (share 0.571), and better on 33, worse on 45 and equal on 666 without proof (share
+0.492) (`tables/incumbents_{A,C}_vs_d0389.txt`). Without proof the search is D-0389's except on the touched instances, so
+33 against 45 is mostly two runs of one search. With proof the run goes further on the same nodes, by the proof side's
+0.94.
+
+### 6. A correction to series12's reader
+
+`poolsplit.py` (series12, D-0389 section 4) printed "same node count" by comparing column 7 of `results.tsv`, which
+`scripts/compare_run.sh` writes as the `.fzn` size (`id solver status wall objective nsols fzn opb pbp verdict check_s
+detail`), not the node count. That test only says both runs read the same flattened file. The conclusion of D-0389
+sections 3 and 4 still holds by the real node counts (`arms_compare.py`'s tsv): the 465 OPT or UNSAT answers verified in
+both D-0378 and D-0389 have equal nodes on all 465, and without proof 529 of 529. series13's copy prints the column under
+its real name, and `touched.py` reads the nodes from `arms_vs_d0389{A,C}.tsv`.
+
+### 7. What follows
+
+- No default changes. The README's free table and series section now carry this series (`readme/regen.sh`, notes
+  `readme/readme_notes.md`); the fixed table stays on D-0266.
+- D-0394 holds on the whole Challenge at 1 200 s: the `is` family, the largest family still lost with proof in D-0389 (D-0390), is
+  verified on all 15, with no proof rejected. Its one cost is `l2p` l2p13, whose search the rewrite lengthens (four times
+  the nodes without proof); D-0392 counted `l2p` in D and its parity rule held over the set, so this is one instance, not
+  a criterion failed.
+- D-0393 holds: on the instances the rewrite leaves alone, the search is the same, the checks take 0.96 of D-0389's time
+  in total and 0.95 on the long ones, and no answer is lost by verification.
+- The 15 checks still at the limit are `groupsplitter`, `mario`, `elitserien` (D-0396 measured inverse's per-value lemmas
+  on elitserien without a verified gain) and a few single instances; the `table-layout` UNSAT whose 12 GB `.opb` kills the
+  checker in three minutes is a new case for the encoding's size.
+
+**Revert.** Nothing to revert: a measurement. The README's previous section is D-0389's
+(`/cluster/arthur/baguette-results/series12/readme/regen.sh`).
+
 ## D-0397  [AUTONOME] M20-pernode-T5 continued: the lines a `rup` rests on written as its hint list (BAGUETTE_HINTS, off by default), found and shown sufficient by a small simulation of the checker's hinted check before the line is written: the 1UIP learned clause, the PB analysis's reason and conflict clauses, and a pruning's trace line over a `Linear` row; where VeriPB's time goes by the propagator that wrote each line, the pilot, and the rule for a default change written before the decisive runs
 
 **Status**: sections 1 to 4 written before the decisive runs (agent-hints, branch `wave240-hints` from main `98c3cfd5`,
