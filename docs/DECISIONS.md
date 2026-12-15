@@ -60735,10 +60735,11 @@ its real name, and `touched.py` reads the nodes from `arms_vs_d0389{A,C}.tsv`.
 **Revert.** Nothing to revert: a measurement. The README's previous section is D-0389's
 (`/cluster/arthur/baguette-results/series12/readme/regen.sh`).
 
-## D-0397  [AUTONOME] M20-pernode-T5 continued: the lines a `rup` rests on written as its hint list (BAGUETTE_HINTS, off by default), found and shown sufficient by a small simulation of the checker's hinted check before the line is written: the 1UIP learned clause, the PB analysis's reason and conflict clauses, and a pruning's trace line over a `Linear` row; where VeriPB's time goes by the propagator that wrote each line, the pilot, and the rule for a default change written before the decisive runs
+## D-0397  [AUTONOME] M20-pernode-T5 continued: the lines a `rup` rests on written as its hint list (BAGUETTE_HINTS, off by default), found and shown sufficient by a small simulation of the checker's hinted check before the line is written: the 1UIP learned clause, the PB analysis's reason and conflict clauses, and a pruning's trace line over a `Linear` row; where VeriPB's time goes by the propagator that wrote each line, the pilot, and the rule for a default change written before the decisive runs; the verdict: at equal nodes the checks of fresh controls 0.814 and 0.802 of main's and one more answer verified within the hour, none lost, but the solve 1.08 to 1.19 of main's (about 1.2 on an idle node), so the switch stays off
 
 **Status**: sections 1 to 4 written before the decisive runs (agent-hints, branch `wave240-hints` from main `98c3cfd5`,
-2026-12-15 08:11 UTC on). Sections 5 on are the decisive runs and the verdict.
+2026-12-15 08:11 UTC on). Sections 5 on are the decisive runs and the verdict: criterion 5 failed, the switch stays off,
+no default changed.
 
 ### 1. What ran, and the context of every number below
 
@@ -60778,7 +60779,7 @@ was tabulated while the decisive runs ran).
   `Engine.row_of`). The rows an instance's derivations cite are gathered by instance (`Trace.row_cands`), so a
   derivation is rebuilt (without memoising it on its thunk, `Explanation.reforce`) only for an instance's first lines.
 - `table` (not in `all`): a table's dead selector line, by its tuple's DEF row (registered by compile.ml's
-  `post_table`) and the line of the hole its tuple names (the coordinator's request; see section 5's note on its price).
+  `post_table`) and the line of the hole its tuple names (the coordinator's request; section 6 gives its price).
 
 **The check before writing** (lib/core/rup_hints.ml, `Rup_hints.find`): a simulation of VeriPB 3.0.2's hinted `rup`
 (veripb-checker/src/rules/rup.rs: the negated clause, then each hint propagated in turn, pass after pass, until a
@@ -60809,7 +60810,7 @@ answer and no hinted line with the switch off, veripb accepts, and the first hin
 line whose propagation conflicts) is REFUSED by the RUP check at that very line, in the checker's words. The 325 test
 models with BAGUETTE_HINTS=all (BAGUETTE_SAT_PROOF=full): every proof VERIFIED, 177 with hinted lines (learned 568 of
 613 hinted, reason 1 802 of 1 867, trace 2 102 of 2 110). Off: stdout, exit code, `.opb` and `.pbp` the same as main's on
-325 of 325 under the free search and under `--fixed-search` (`h2`, re-run on `h7` in section 8).
+325 of 325 under the free search and under `--fixed-search` (`h2`, re-run on `h7` in section 7).
 
 ### 4. The rule for making BAGUETTE_HINTS=all the default (written before the decisive runs)
 
@@ -60926,3 +60927,153 @@ through an operator precedence slip (fixed). On `h7`'s code (the dev build on fa
 at equal node budgets, the instructions with all three sites against main's code:
 team-assignment 1.064 (learned 1.041, reason 1.033, trace 1.022 alone), bnn-planner 1.125 (trace 1.108, learned and
 reason 1.020), sdn-chain 1.126 (trace 1.109); cycles 1.03 to 1.06 higher again. That price is what criterion 5 weighs.
+
+### 5. The decisive runs and the verdict
+
+Section 4's arms on fataepyc-07, 11:07 to 13:20 UTC, at 26 to 55 of the session's solver and checker processes (no other
+experiment was seen there, load 26 to 53), `bench/tuning/hints/pair.sh` with `decide.py` reading its directory. The proofs held at once were
+kept under 300 GB by stopping the pairs still solving when the bound neared (`stopset.sh`, by the pairs' pidfiles) and
+running them again later. Three K and K2 pairs whose proofs reach 7 to 16 GB an arm (collaborative-construction 37,
+network 50_cstr MODEL2204190004, minimal-decision-sets australian_train5) were stopped a second time at 12:25 and not run
+again, because criterion 5 had by then failed on all three sets and nothing they could show would change the verdict.
+parity-learning 44_22_5.2 was run again at 12:52 after a list had cut its name.
+
+| set | pairs judged | 1. same stdout, nodes, conflicts | 2. new proofs refused | verified within 3 600 s, main / new | check new/old where both verify | 5. solve new/old | median peak RSS new/old | proof bytes new/old |
+|---|---|---|---|---|---|---|---|---|
+| S | 15 of 15 | 15 | 0 | 4 / 5 (flowshop-workers 5stat_ex3 gained, none lost) | 0.739 (4 answers) | 1.080 | 1.065 | 1.010 |
+| K | 24 of 26 | 24 | 0 | 24 / 24 (none gained, none lost) | 0.814 (24 answers) | 1.188 | 1.059 | 1.018 |
+| K2 | 24 of 25 | 24 | 0 | 24 / 24 (none gained, none lost) | 0.802 (24 answers) | 1.163 | 1.062 | 1.021 |
+
+Criterion by criterion. 1 holds. 2 holds (with section 7's model suite and gate). 3 holds through its second branch:
+on S one more answer verified, short of three, but on K and K2 the checks are 0.814 and 0.802 of main's, both under 0.85.
+4 holds. **5 fails**: the solve is 1.080, 1.188 and 1.163 of main's (the median memory, 1.065, 1.059 and 1.062, is within
+1.10). **So BAGUETTE_HINTS stays off.** The default is unchanged, so the differential lane is not re-recorded and the
+1 200 s rerun paired with main is not run.
+
+S, pair by pair (wall seconds; `limit` is the checker's 3 660 s cap):
+
+| instance | solve main / new | check main | check new |
+|---|---|---|---|
+| 2013 mario t_hard_1 | 601 / 403 | limit | limit |
+| 2014 mario t_hard_5 | 656 / 449 | limit | limit |
+| 2014 mario t_hard_2 | 601 / 456 | limit | limit |
+| 2016 elitserien handball7 | 582 / 656 | 3 334 | 2 949 |
+| 2017 groupsplitter u5g1pref0 | 417 / 504 | limit | limit |
+| 2017 groupsplitter u6g3pref0 | 1 052 / 1 836 | limit | limit |
+| 2018 elitserien handball1 | 1 153 / 1 072 | limit | limit |
+| 2018 elitserien handball6 | 1 014 / 1 460 | limit | limit |
+| 2019 groupsplitter u6g1pref1 | 214 / 297 | limit | limit |
+| 2019 kidney-exchange 3_25_0.20_3 | 803 / 948 | 3 103 | 3 160 |
+| 2019 groupsplitter u9g1pref1 | 617 / 495 | limit | limit |
+| 2020 code-generator gcc | 866 / 724 | limit | limit |
+| 2021 flowshop-workers 5stat_ex3 | 373 / 363 | limit | **3 110** |
+| 2023 kidney-exchange 3_20_0.40_2 | 1 212 / 1 155 | 3 047 | 2 643 |
+| 2026 sdn-chain d30n600-7 | 116 / 286 | 2 460 | **69** |
+
+On K and K2 (per pair in `/cluster/arthur/baguette-results/hints/decide_final.txt`) the check ratio of a pair runs from
+0.08 to 1.14, median 0.82. The largest gains (no profile of these instances was taken, so which site paid is not
+measured): multi-knapsack mknap1-5 459 to 37 s, pattern-set-mining german-credit-k1 615 to 110 s, l2p l2p2 852 to 275 s, solbat
+sb_13_13_5_5 543 to 268 s. Eight of the 48 check 1 to 14 % slower in the new arm (fast-food ff61 520 to 595 s, the three
+depot-placement pairs 1 to 6 %), and no control lost or gained an answer.
+
+**Whether the solve's price is the load's.** These solves ran two by two at 26 to 55 processes, and a pair's wall ratio
+moves by a third with the load: mario's three t_hard pairs solved in 0.67 to 0.76 of main's time although the new arm
+does main's work and a little more (2a: element's holes, which no site hints, are 0.84 of mario's check). So three
+instances were solved again on fataepyc-04, idle, the arms one after the other, under `perf stat`
+(`bench/tuning/hints/quiet.sh`, 12:41 to 12:55 UTC, the same stdout and node counts in every arm):
+
+| instance | solve, main / `h7` | instructions | cycles | peak RSS | on fataepyc-07 under load |
+|---|---|---|---|---|---|
+| 2026 sdn-chain d30n600-7 | 97.4 / 120.2 s | 1.122 | 1.235 | 1.11 | 2.47 |
+| 2015 spot5_54 | 93.1 / 112.2 s | 1.190 | 1.205 | 1.05 | 2.64 |
+| 2013 l2p l2p2 | 189.2 / 234.5 s | 1.201 | 1.239 | 1.19 | 1.59 |
+
+`h9` (`253d165c`, the table fix) is `h7` within 1.5 % on all three, with proofs of the same size. The price is real,
+about 1.2 of the solve on a quiet node on these three, which is more than the pilot's 1.06 to 1.13 at node budgets of
+about 100 s on the dev build. The cycles grow faster than the instructions (sdn-chain 0.471 cycles an instruction against
+main's 0.428), which points at memory traffic (the kept clauses, the registry, the root units, the lists) more than at
+the work itself, and under load the ratio reaches 2.5 to 2.6 (sdn-chain, spot5_54). groupsplitter's memory in S
+(u5g1pref0 4.78 to 8.17 GB) comes with `h7`'s registration of every table tuple under every site, which `253d165c`
+removed (groupsplitter's heap at 20 nodes in trace mode +31 % before, +2 % after; S was not run again on `h9`).
+
+### 6. What was learned
+
+- **Where the check goes.** Section 2a: unhinted `rup` is 0.84 to 0.99 of the checks that reach the hour, and the
+  kinds the solver can hint today are the 1UIP learned clause and a learned constraint's propagation lines (0.29 to 0.74
+  of mapping, celar, team-assignment, carpet-cutting, flowshop-workers, road-cons), the PB analysis's reason clauses (up
+  to 0.34, carpet-cutting) and the lines over `Linear` rows (0.98 of sdn-chain and bnn-planner: the reified big-M rows
+  between two variables that D-0314's rung form leaves, the coordinator's second cause). A hint list cuts those lines'
+  check by a factor that grows with how much of the database the unhinted line used to visit: sdn-chain's
+  1.9 ms lines become 0.02 ms (its whole check 555 to 20 s at 30 000 nodes, and 69 s for the whole search against main's
+  hour), a learned clause of 10 to 50 ms a few tenths of a millisecond.
+- **What it cannot reach without more content in the solver** (section 2a's last paragraph): elitserien's bits-arm
+  `Resolve` `rup` (0.38 to 0.45 of its check) needs the content of its parts' `pol`s, i.e. of the A/B rows of
+  int_lin_ne / int_eq_reif over a bits scope, which encoding.ml writes and no layer keeps: registering them as the
+  `Linear` rows are (their literal content at `add_int_lin_ne`) would let the simulation check D-0270 section 3.3's
+  argument (each part propagates its selector under the negated clause) line by line. all_different's per-value pair
+  clauses (Justify, 0.10 to 0.32 of elitserien and sudoku) rest on the per-value ORDER row and four channel lines, not on
+  the direct at-most-one line (whose `pol` in `derive_value_amo` is not saturated, so it does not propagate the pair):
+  their hint list is that row and those lines, all of which encoding.ml knows. element's holes (mario) and all_different's
+  lines rest on derivations written ahead, whose content no one keeps.
+- **groupsplitter's dead table selectors** (the coordinator's first cause), the `table` site: hinted by the tuple's DEF
+  row and the line of the hole the tuple names. At 20 nodes of u6g1pref1 it hints a third of the selector lines (the
+  others name variables wider than the simulation follows, 1 024 values, or need more than 256 ladder rows) and costs the
+  solve 2.7 times and the heap 1.4 times (`h8`, fataepyc-07 at 50 processes, 22.5 to 60 s, 2.12 to 3.01 GB), and both
+  checks of that pair, main's 87 MB proof and the table site's 145 MB, reach the 3 660 s cap. So the site does not bring
+  groupsplitter's root within the hour, and it stays out of `all`.
+- **The price grows with the search.** The pilot's instruction counts at node budgets of about 100 s (1.06 to 1.13)
+  were below the whole search's on a quiet node (1.12 to 1.20, and 1.21 to 1.24 in cycles), and the whole search under
+  load costs up to 2.6 times main's solve (spot5_54, sdn-chain 2.5). The next solver price should be measured on the whole search, on a quiet node and
+  under the load the decisive runs will have, before a rule is written around it.
+- **What the switch is worth as it stands.** Where the check is the wall and the solve is not, BAGUETTE_HINTS=all checks
+  in 0.8 of main's time (fresh controls), sdn-chain's 2 460 s in 69 s, for about 1.2 of the solve. A narrower default
+  would need its own rule: the `trace` site alone costs sdn-chain and bnn-planner 1.11 of the instructions for 0.04 and
+  0.16 of the check, the `learned` site alone 1.02 to 1.04 for most of the other gains.
+- **The price** is per line, not per hint: the clause of every line a later list may cite (learned, reason) is kept
+  while its trail position holds it, 3 to 5 % of the instructions on its own, and what is kept is promoted by the minor
+  collection; the learned clause's search is 1 to 2 %; the one-row path of a `Linear` line 2 to 11 % where nearly every
+  line is one (bnn-planner). The memory is the kept clauses (a trail's worth of lines: groupsplitter's root holds
+  millions), the registry of the variables they name, and in `h7` a closure per table tuple registered under every site
+  (fixed while the decisive runs ran on `h7`, `253d165c`: groupsplitter's heap in trace mode +31 % to +2 %). Two cheaper layouts were
+  measured and dropped: a direct-mapped cache of 65 536 lines (no removal work, the same instructions, the heap +22 to
+  +55 % from the lists it keeps), and of 4 096 (the heap +5 %, but three quarters of the learned clauses lose a line of
+  their walk and go unhinted).
+- **VeriPB 3.0.2's hinted check** clears its whole assignment for every hinted line
+  (`annotated_rup_assignment.reset()`, a fill over every variable, veripb-checker/src/rules/rup.rs), so a hinted line
+  costs at least the number of the proof's variables; a reset by trail, as the unhinted check backtracks, would remove
+  that floor. Worth proposing to its authors with D-0390's watcher change.
+
+### 7. Checks of the branch
+
+- **The switch off is main's proof.** The 325 test models with the proof, `m0` against `h7` (and `h2` before it),
+  stdout, exit code, `.opb` and `.pbp`: the same on 325 of 325 under the free search and under `--fixed-search`. `h7`
+  against `h8` (the same code after `dune fmt`) with BAGUETTE_HINTS=all: the same on 325 of 325; `h8` against `h9`
+  (`253d165c`, the table registration fix) with BAGUETTE_HINTS=all: the same on 325 of 325.
+- **The switch on.** The 325 test models with BAGUETTE_HINTS=all and BAGUETTE_SAT_PROOF=full: every proof VERIFIED (177
+  with hinted lines). test_trace's D-0397 checks: 28 `ok`, 0 FAIL (section 3's tests and the direct test of
+  `Rup_hints.find`). The whole suite run under BAGUETTE_HINTS=all fails 25 checks, every one a check that pins the
+  unhinted shape of a line or the ids a line cites: test_trace's `chain bytes` and M1-T57's standalone replay of the
+  trace lines (a hinted line cites unit lines and ladder rows the replay does not carry), D-0393's "off, no hinted
+  line", test_learn's I-S4 break (the line is refused one line earlier, at its hint naming the retired line, with
+  "Trying to access constraint with ID 18 that has already been deleted" in place of the RUP wording), the mutation
+  lanes whose target line changed shape and the D-0066 census (its flips are now REFUSED: a hinted line is not vacuous),
+  all_different's Hall `pol` citing the root unit lines this record writes in place of the trace's, and D-0263's words
+  per unit (the rows registered). None is a proof refused that should verify. Were the default to change, those checks
+  would have to pin the hinted shape.
+- On `253d165c`, the last commit under lib/ and bin/ (a fresh clone on fataepyc-04, `bench/tuning/hints/gate.sh`):
+  scripts/check_fmt.sh exit 0, check_test_widths.py exit 0; `dune runtest --root . --force -j 16` under
+  `ulimit -v 4000000` exit 0, 7 714 `ok`, 0 FAIL (the two lines that match the word are `ok` lines naming a FAIL), peak
+  RSS 176 756 KB; with BAGUETTE_DEBUG=1 exit 0, 7 706 `ok`, 0 FAIL, peak RSS 233 544 KB; scripts/diff_lane.sh `--tier all
+  -j 16` 393 of 393 runs equal to main's reference, `--debug` 377 of 377; scripts/scaling_lane.sh -j 16 every line within
+  its threshold. The same gate on `648c310e` (before the formatting, the tests and the fix) gave 7 710 and 7 702 `ok`, 0
+  FAIL, 393 of 393 and 377 of 377, the scaling lane green. The logs are in `/cluster/arthur/baguette-results/hints/gate1`
+  and `gate2`.
+
+### 8. How to use it, and how to revert it
+
+BAGUETTE_HINTS=all (or `learned`, `reason`, `trace`, `table`, comma-separated) turns the hint lists on (`--help`);
+unset or `0` is main's proof byte for byte. BAGUETTE_HINT_MAX bounds a list (256 lines). BAGUETTE_DIAG=1 prints the
+lists found and not found by site, the root units written and the registry's size. BAGUETTE_PROOF_ORIGINS names a trace
+line's propagator. The code: `e9477c35` (origins), `bab156b6` to `1ea8db72` (the engine and the sites), `a00c7e45`
+(formatting), `4d7ddb7d` (tests), `253d165c` (the registration fix), `7606a577` (the module map and `--help`), `f12e058f` (the decision
+and measurement scripts), this record. Reverting all of it removes an off switch and changes nothing else.
