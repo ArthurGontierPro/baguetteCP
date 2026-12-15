@@ -592,8 +592,10 @@ let usage () =
   prerr_endline
     "                    selected through an auxiliary y over 0..W and x = v0 + g y, so x";
   prerr_endline
-    "                    leaves the order encoding for bits (D-0392). Default off; --e2e";
-  prerr_endline "                    keeps the element as written.";
+    "                    leaves the order encoding for bits (D-0392). Default on \
+     (D-0394);";
+  prerr_endline
+    "                    off restores the order encoding; --e2e keeps the element.";
   prerr_endline
     "  BAGUETTE_NODE_LIMIT=N  stop as --time-limit does, past N search nodes (M6-T9):";
   prerr_endline
@@ -2455,8 +2457,9 @@ let solve opts (m : Model.t) =
   (* BAGUETTE_ELEMENT_SCALE (D-0392): an element result held only by its element is given
      a scaled auxiliary, appended after the model's variables; [m] is then the rewritten
      model, which the store is built from, and [written] the model as the file wrote it,
-     against which every solution is re-checked as well (see [check] below). Off by
-     default, and a model with nothing to rewrite comes back physically unchanged. *)
+     against which every solution is re-checked as well (see [check] below). On by
+     default since D-0394, and a model with nothing to rewrite comes back physically
+     unchanged. *)
   let written = m in
   let m = Compile.rewrite_elements ~encoding_config m in
   if opts.stats && m != written then

@@ -30,7 +30,11 @@ lib/flatzinc/   Baguette_flatzinc
                             this is the flatzinc -> core edge. One [post_*] function per
                             constraint family over a [ctx] record (D-0291). [rung_scope]
                             is the ONE rule that says which reifications take the rung
-                            form (D-0314)
+                            form (D-0314). [rewrite_elements], run by bin/main.ml before
+                            [compile], gives an element result held by its element alone
+                            a scaled auxiliary (x = v0 + g y, y over 0..W), so x leaves the
+                            order encoding: BAGUETTE_ELEMENT_SCALE, on by default since
+                            D-0394 (D-0392)
   output.ml                 solution printing in FlatZinc output format
 
 lib/scp/        Baguette_scp (M23-inputs, D-0228 section 14, D-0230)
@@ -92,7 +96,8 @@ lib/core/       Baguette_core
                             more than 50 terms (BAGUETTE_PB_MAX_TERMS), D-0367, and in place
                             of a row that is a clause learns the clause loop's minimised
                             1UIP clause, bumping its variables (BAGUETTE_PB_CLAUSE=loop,
-                            D-0371; `rowclause` before)
+                            D-0371; `rowclause` before). Its per-variable mover cache
+                            (`Vread`) holds no trail entry between two analyses (D-0394)
   ladder.ml                 the order-encoding ladder chain AS A ROW, so a PB reason
                             can propagate: lifts a Linear reason onto the ladder rungs
                             that actually carry its strength (M2-L11, D-0028/D-0010)
