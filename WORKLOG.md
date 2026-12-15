@@ -1654,7 +1654,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 12 h 51)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 12 h 52)
 
 Depuis le 15 décembre, la mission est longue : un solveur efficace qui fait des explications de plus haut niveau,
 c'est-à-dire l'optimisation du solveur et l'exploration (docs/PLAN-AUTONOME.md). Pour me répondre depuis ailleurs,
@@ -2331,6 +2331,9 @@ Ce qui reste.
 - Un agent travaille depuis 8 h 11 sur ce qui ralentit maintenant le plus la vérification. Il s'agit des lignes ordinaires
   de la trace, que le vérificateur doit retrouver par propagation sur toute la base. Il leur ajoute les indications que
   la raison de chaque élagage connaît déjà, comme pour les lignes réglées, derrière un réglage (record D-0397).
+- Un agent travaille depuis 12 h 52 sur le volet exploration. Il fait le point sur ce que les explications plus riches que
+  des clauses ont apporté à la recherche jusqu'ici, et dans quel contexte. Il mesure ce qu'elles apportent avec les
+  réglages actuels, puis il essaie la piste la plus prometteuse (record D-0398).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du

@@ -62,6 +62,8 @@ exploration is judged on the same verified count and search measures as everythi
 - [ ] l2p13 lost under BAGUETTE_ELEMENT_SCALE (four times the nodes without proof, D-0395).
 - [ ] The answers complete without proof but not with (665 against 589 + 15 at the hour): profile again on the binary of
       D-0395 (D-0391's method).
+- [ ] D-0398 agent-explore (launched 2026-12-15 12:52, fataepyc-04, wave241-explore): what higher-level explanations buy the
+      search under the current default, a synthesis of D-0328 to D-0383, measurements at equal nodes, one experiment.
 - [ ] Exploration: the explanations' strength. Which families' PB analyses give up at the 50-term cap and what a longer or
       reduced row would learn there (D-0379, D-0382); Hall-set and energy reasons under the current default; the sparse
       ladder (M8-bits-encoding-T9); inverse(x, x) posting all_different twice (D-0396 section 7).
@@ -71,3 +73,4 @@ exploration is judged on the same verified count and search measures as everythi
 ## Log (newest last)
 
 - 2026-12-15 12:51 mission set by the user; the 2026-12-04 plan archived to docs/history/; docs/RETOURS.md created for the user's feedback through GitHub; the hourly wake-up recreated (job 841b51a8, expires about 2026-12-22, recreate by 2026-12-20).
+- 2026-12-15 12:52 agent-explore launched (D-0398, wave241-explore from 5518ed7b, fataepyc-04).
