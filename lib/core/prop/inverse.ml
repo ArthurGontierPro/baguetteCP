@@ -86,7 +86,10 @@
    ROOT LEMMAS, `rup` from CH(i, j) and CH(k, j) at the start of the proof
    ([Encoding.add_cited_lemma]), and alldiff names their ids through its lemma-row hook
    ([?lemma_rows] of [Alldiff.make]). compile.ml posts that; this module does not know
-   about it.
+   about it. Under BAGUETTE_INVERSE_AMO=on (D-0396) the pairs give way to one at-most-one
+   line per shared value, derived from the channel rows CH(i, v) of its holders and the
+   other cell's ladder ([Encoding.add_channel_amo]), and alldiff takes its per-value path
+   ([?value_amo]), as for an all_different the model posts (D-0271, D-0385).
 
    The scan is O(|f| * |g|) per call over the live domains, and allocates only the reasons
    of the prunings it makes. *)

@@ -1,0 +1,13 @@
+# S continued (D-0396 section 5): the ten S instances the first batch did not run to the end (h15 stopped at 03:58 by
+# hand, its proofs nearing the 300 GB bound, and GNU xargs launching nothing after a killed command), smallest expected
+# proofs first; the 4th column is the pair's expected proofs in GB (both arms), reserved by pair3.sh
+2016_elitserien_handball7 min 0 20
+2018_elitserien_handball1 min 0 42
+2018_elitserien_handball6 min 0 44
+2016_elitserien_handball17 min 0 44
+2014_elitserien_handball11 min 0 44
+2023_elitserien_handball2 min 0 50
+2016_elitserien_handball20 min 0 62
+2023_elitserien_handball9 min 0 70
+2023_elitserien_handball8 min 0 74
+2018_elitserien_handball15 min 0 98

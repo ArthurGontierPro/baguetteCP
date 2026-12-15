@@ -573,6 +573,13 @@ let usage () =
   prerr_endline
     "                    rows, amo above (D-0272 amendment). --e2e takes pairs.";
   prerr_endline
+    "  BAGUETTE_INVERSE_AMO=off|on  the at-most-one lines of the all_different an inverse";
+  prerr_endline
+    "                    implies: one root lemma per pair and value (off, the default,";
+  prerr_endline
+    "                    D-0151), or one line per value derived from the channel rows";
+  prerr_endline "                    (on, D-0396).";
+  prerr_endline
     "  BAGUETTE_ARITH_SPLIT=values|bits  the case split of int_times and int_div:";
   prerr_endline
     "                    one guard Boolean and a group of rows per value of the case";
@@ -2479,6 +2486,16 @@ let solve opts (m : Model.t) =
       "elscale"
       (Model.nvars m - Model.nvars written);
   let compiled = Timing.phase "compile" (fun () -> Compile.compile ~encoding_config m) in
+  (* D-0396: under BAGUETTE_INVERSE_AMO=on, the stage-2 scopes of `inverse` by form. *)
+  (match !Compile.inverse_amo_count with
+  | 0, 0 -> ()
+  | pv, kept ->
+      if opts.stats then
+        Printf.eprintf
+          "stats: %-10s %10d scopes inverse's all_different with per-value lines, %d \
+           kept pairwise (BAGUETTE_INVERSE_AMO, D-0396)\n\
+           %!"
+          "invamo" pv kept);
   let store = compiled.Compile.store in
   let encoding = compiled.Compile.encoding in
   if opts.stats then report_encoding_cost encoding_config (Encoding.cost encoding);

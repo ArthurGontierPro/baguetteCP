@@ -1710,6 +1710,35 @@ let post_regular ctx pos (r : Model.regular) =
           p);
     ]
 
+(* D-0396: BAGUETTE_INVERSE_AMO=off|on, the at-most-one lines of an all_different an
+   `inverse` implies (stage 2 below). [Inv_amo_off] (the default): the pairwise root lemmas
+   of D-0151, one `rup` per pair and shared value. [Inv_amo_on]: one line per shared value,
+   derived from the channel rows ([Encoding.add_channel_amo]), and alldiff's per-value path
+   (D-0271, D-0385) instead of D-0216's induction on pairs. Read once per compile; a test
+   sets the cell. *)
+type inverse_amo = Inv_amo_off | Inv_amo_on
+
+let inverse_amo_default = Inv_amo_off
+let inverse_amo : inverse_amo option ref = ref None
+
+let inverse_amo_setting () =
+  match !inverse_amo with
+  | Some s -> s
+  | None -> (
+      match Sys.getenv_opt "BAGUETTE_INVERSE_AMO" with
+      | None | Some "" -> inverse_amo_default
+      | Some "off" -> Inv_amo_off
+      | Some "on" -> Inv_amo_on
+      | Some v ->
+          Error.failf Pos.unknown
+            "BAGUETTE_INVERSE_AMO=%S is not a setting. Use off or on." v)
+
+(* What the last [compile] did with the stage-2 scopes, for `--stats` (D-0396): how many
+   took the per-value lines, and how many kept the pairwise lemmas although the switch
+   asked for the lines (a value outside the other index set, or a variable in both
+   arrays). Reset by [compile]. *)
+let inverse_amo_count = ref (0, 0)
+
 (* --------------------------------------------------------------- inverse (M7-T28)
 
    `baguette_inverse(f, fmin, g, gmin)` (D-0146 section 7, D-0151 section 2): the
@@ -1759,21 +1788,28 @@ let post_inverse ctx pos (iv : Model.inverse) =
         else `L [ Lit.negate (Lit.ge name (v + 1)) ]
   in
   let row parts =
-    if not (List.mem `T parts) then
+    if List.mem `T parts then -1
+    else
       let lits = List.concat_map (function `L l -> l | `T | `F -> []) parts in
-      ignore (Encoding.add_constraint encoding (Opb.clause lits) : int)
+      Encoding.add_constraint encoding (Opb.clause lits)
   in
+  let row_ parts = ignore (row parts : int) in
   let gmax = gmin + ng - 1 and fmax = fmin + nf - 1 in
   Array.iter
     (fun c ->
-      row [ ge c gmin ];
-      row [ le c gmax ])
+      row_ [ ge c gmin ];
+      row_ [ le c gmax ])
     f;
   Array.iter
     (fun c ->
-      row [ ge c fmin ];
-      row [ le c fmax ])
+      row_ [ ge c fmin ];
+      row_ [ le c fmax ])
     g;
+  (* D-0396: under BAGUETTE_INVERSE_AMO=on the four channel rows' ids per (i, j), -1 for a
+     row not written, kept for stage 2's per-value lines until [Encoding.start_proof] has
+     derived them (it drops the closures that hold this table). *)
+  let amo_on = inverse_amo_setting () = Inv_amo_on in
+  let ch_ids = if amo_on then Array.make (4 * nf * ng) (-1) else [||] in
   Array.iteri
     (fun kf cf ->
       let i = fmin + kf in
@@ -1781,10 +1817,16 @@ let post_inverse ctx pos (iv : Model.inverse) =
         (fun kg cg ->
           let j = gmin + kg in
           (* CH(i, j): f_i = j -> g_j = i; CH'(j, i): g_j = i -> f_i = j *)
-          row [ ne cf j; ge cg i ];
-          row [ ne cf j; le cg i ];
-          row [ ne cg i; ge cf j ];
-          row [ ne cg i; le cf j ])
+          let r0 = row [ ne cf j; ge cg i ] in
+          let r1 = row [ ne cf j; le cg i ] in
+          let r2 = row [ ne cg i; ge cf j ] in
+          let r3 = row [ ne cg i; le cf j ] in
+          if amo_on then (
+            let at = 4 * ((kf * ng) + kg) in
+            ch_ids.(at) <- r0;
+            ch_ids.(at + 1) <- r1;
+            ch_ids.(at + 2) <- r2;
+            ch_ids.(at + 3) <- r3))
         g)
     f;
   let p = Inverse.make ~f ~fmin ~g ~gmin in
@@ -1810,7 +1852,12 @@ let post_inverse ctx pos (iv : Model.inverse) =
      when the model does not already post all_different over the same set (its model
      rows would make this one a duplicate). A constant in the array is left to the
      channel. *)
-  let stage2 (arr : Model.operand list) =
+  let other_vars side =
+    List.filter_map
+      (function Model.Var i -> Some i | Model.Const _ -> None)
+      (if side = `F then iv.Model.inv_g else iv.Model.inv_f)
+  in
+  let stage2 side (arr : Model.operand list) =
     let is =
       List.filter_map (function Model.Var i -> Some i | Model.Const _ -> None) arr
     in
@@ -1838,40 +1885,110 @@ let post_inverse ctx pos (iv : Model.inverse) =
         let d = Store.get store (Var.of_int i) in
         (Domain.lo d, Domain.hi d)
       in
-      let rec pairs = function
-        | [] -> []
-        | x :: rest -> List.map (fun z -> (x, z)) rest @ pairs rest
+      (* D-0396: the per-value lines from the channel rows, when the switch asks for them
+         and the derivation's two conditions hold: every shared value [v] is an index of
+         the other array (so a cell B_v and its channel rows exist), and a channel row
+         CH(i, v) the derivation reads is over two distinct variables. That holds when no
+         variable is in both arrays, and for an INVOLUTION, the same array on both sides
+         with the same first index (elitserien's opponents, p1f's partners): there B_v is
+         A_v, distinct from A_i for every holder i <> v, and the holder at its own index
+         is read through its direct encoding alone ([Encoding.derive_channel_amo]).
+         Otherwise the pairwise lemmas below, and `--stats` counts the scope as kept. *)
+      let values = Encoding.shared_values_of encoding names in
+      let base, len, other_cells = if side = `F then (gmin, ng, g) else (fmin, nf, f) in
+      let involution = fmin = gmin && iv.Model.inv_f = iv.Model.inv_g in
+      let per_value =
+        amo_on
+        && List.for_all (fun v -> base <= v && v < base + len) values
+        && (involution
+           ||
+           let mine = List.sort_uniq compare is in
+           not (List.exists (fun o -> List.mem o mine) (other_vars side)))
       in
-      let lemma_rows =
-        List.concat_map
-          (fun (x, z) ->
-            let (xlo, xhi), (zlo, zhi) = (decl x, decl z) in
-            let nx = name_of ctx pos x and nz = name_of ctx pos z in
-            List.init
-              (max 0 (min xhi zhi - max xlo zlo + 1))
-              (fun k ->
-                let v = max xlo zlo + k in
-                let c =
-                  Opb.clause
-                    (Encoding.ne_clause_lits ~name:nx ~decl_lo:xlo ~decl_hi:xhi v
-                    @ Encoding.ne_clause_lits ~name:nz ~decl_lo:zlo ~decl_hi:zhi v)
+      (if amo_on then
+         let pv, kept = !inverse_amo_count in
+         inverse_amo_count := if per_value then (pv + 1, kept) else (pv, kept + 1));
+      if per_value then (
+        let own_base = if side = `F then fmin else gmin in
+        (* the position in the array of each scope variable, and so its index *)
+        let arr_a = Array.of_list arr in
+        let pos_of = Hashtbl.create (Array.length arr_a) in
+        Array.iteri
+          (fun p op ->
+            match op with
+            | Model.Var i -> Hashtbl.replace pos_of i p
+            | Model.Const _ -> ())
+          arr_a;
+        let posv = Array.of_list (List.map (Hashtbl.find pos_of) is) in
+        let id_opt r = if r < 0 then None else Some r in
+        let cs =
+          {
+            Encoding.cs_names = Array.of_list names;
+            cs_index = Array.map (fun p -> own_base + p) posv;
+            cs_values = values;
+            cs_other =
+              (fun v ->
+                match other_cells.(v - base) with
+                | Inverse.Fixed c -> Encoding.Other_const c
+                | Inverse.Cell { name; _ } -> Encoding.Other_var name);
+            cs_rows =
+              (fun k v ->
+                let pa = posv.(k) and pb = v - base in
+                (* f's rows are slots 0, 1 of (pa, pb); g's are slots 2, 3 of (pb, pa) *)
+                let at, off =
+                  if side = `F then (4 * ((pa * ng) + pb), 0)
+                  else (4 * ((pb * ng) + pa), 2)
                 in
-                ((nx, nz, v), Encoding.add_cited_lemma encoding c)))
-          (pairs is)
-      in
-      let a = Alldiff.make ~lemma_rows store encoding ~rows:[] (List.map Var.of_int is) in
-      [
-        (fun id ->
-          Propagator.pack ~id ~row_at:(Alldiff.pb_row a)
-            (module Alldiff : Propagator.S with type t = Alldiff.t)
-            a);
-      ]
+                (id_opt ch_ids.(at + off), id_opt ch_ids.(at + off + 1)));
+          }
+        in
+        let value_amo = Encoding.add_channel_amo encoding cs in
+        let a =
+          Alldiff.make ~value_amo store encoding ~rows:[] (List.map Var.of_int is)
+        in
+        [
+          (fun id ->
+            Propagator.pack ~id ~row_at:(Alldiff.pb_row a)
+              (module Alldiff : Propagator.S with type t = Alldiff.t)
+              a);
+        ])
+      else
+        let rec pairs = function
+          | [] -> []
+          | x :: rest -> List.map (fun z -> (x, z)) rest @ pairs rest
+        in
+        let lemma_rows =
+          List.concat_map
+            (fun (x, z) ->
+              let (xlo, xhi), (zlo, zhi) = (decl x, decl z) in
+              let nx = name_of ctx pos x and nz = name_of ctx pos z in
+              List.init
+                (max 0 (min xhi zhi - max xlo zlo + 1))
+                (fun k ->
+                  let v = max xlo zlo + k in
+                  let c =
+                    Opb.clause
+                      (Encoding.ne_clause_lits ~name:nx ~decl_lo:xlo ~decl_hi:xhi v
+                      @ Encoding.ne_clause_lits ~name:nz ~decl_lo:zlo ~decl_hi:zhi v)
+                  in
+                  ((nx, nz, v), Encoding.add_cited_lemma encoding c)))
+            (pairs is)
+        in
+        let a =
+          Alldiff.make ~lemma_rows store encoding ~rows:[] (List.map Var.of_int is)
+        in
+        [
+          (fun id ->
+            Propagator.pack ~id ~row_at:(Alldiff.pb_row a)
+              (module Alldiff : Propagator.S with type t = Alldiff.t)
+              a);
+        ]
   in
   (fun id ->
     Propagator.pack ~idempotent ~id
       (module Inverse : Propagator.S with type t = Inverse.t)
       p)
-  :: (stage2 iv.Model.inv_f @ stage2 iv.Model.inv_g)
+  :: (stage2 `F iv.Model.inv_f @ stage2 `G iv.Model.inv_g)
 
 (* ---------------------------------------------------------------- member (M7-T28)
 
@@ -3361,6 +3478,8 @@ let compile ?encoding_config (m : Model.t) : t =
      model holds a reification (D-0314). *)
   ignore (reif_rows_setting () : reif_rows);
   ignore (reif_reason_setting () : Reif.rung_reason);
+  ignore (inverse_amo_setting () : inverse_amo);
+  inverse_amo_count := (0, 0);
   let objective_var = objective_of_model m in
   let search_order = order_of_model m in
   check_name_collisions m;

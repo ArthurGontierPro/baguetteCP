@@ -2779,9 +2779,17 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
          lemma-rhs     one pairwise root lemma's degree raised: stage 2's rows are
                        derived and checked, so a wrong one is a refused line, not a
                        stronger model. *)
-    let solve_inv ?mutation ~name () =
-      let m = F.Builder.of_string ~file:name inverse_src in
-      let c = Compile.compile m in
+    let solve_inv ?mutation ?(src = inverse_src) ?(amo = Compile.Inv_amo_off) ~name () =
+      let m = F.Builder.of_string ~file:name src in
+      (* D-0396: the stage-2 form pinned, so the lanes test the form they name whatever
+         BAGUETTE_INVERSE_AMO says. *)
+      let saved = !Compile.inverse_amo in
+      Compile.inverse_amo := Some amo;
+      let c =
+        Fun.protect
+          ~finally:(fun () -> Compile.inverse_amo := saved)
+          (fun () -> Compile.compile m)
+      in
       let opb = Filename.concat dir (name ^ ".opb")
       and pbp = Filename.concat dir (name ^ ".pbp") in
       let oc = open_out opb in
@@ -2828,6 +2836,62 @@ solve :: seq_search([int_search([b, y], input_order, indomain_min, complete), in
         regular_lane c ~build:build_inv
           ~knob:(knob ~site:"root lemma (D-0146)" Mutation.Strengthen_rhs)
           "lemma-rhs");
+
+    (* -- M18-coverage-T9 continued: inverse's per-value lines (D-0396) -----------------
+       test/models/inverse_amo_gaps_unsat (f over 0..4 into 10..14, f0 f2 f4 sharing
+       10..11) under BAGUETTE_INVERSE_AMO=on, pinned: no pairwise root lemma, and stage 2's
+       at-most-one at each shared value derived from the channel rows. The root refutation
+       rests on f's lines at 10 and 11 (measured: each one cut to its first operand makes
+       the conclusion's `rup` fail; the other eight do not). Two lanes on the line at 10,
+       each refused at the RUP wording:
+         amo-div    its first divisor `2 d` (holder f2's, strictly inside g10's range)
+                    made `3 d`: the rounding that makes f2's part say "f2 = 10 forces both
+                    of g10's literals" is lost, and the line no longer adds to an
+                    at-most-one;
+         amo-trunc  the derivation cut to its first operand, the channel row of holder
+                    f0: the line says only f0 = 10 -> g10 <= 0. *)
+    let gaps_src =
+      "var 10..11: f0 :: output_var;\n\
+       var 12..14: f1 :: output_var;\n\
+       var 10..11: f2 :: output_var;\n\
+       var 12..14: f3 :: output_var;\n\
+       var 10..11: f4 :: output_var;\n"
+      ^ String.concat ""
+          (List.map
+             (fun k -> Printf.sprintf "var 0..4: g%d :: output_var;\n" k)
+             [ 10; 11; 12; 13; 14 ])
+      ^ "constraint baguette_inverse([f0,f1,f2,f3,f4],0,[g10,g11,g12,g13,g14],10);\n\
+         solve satisfy;\n"
+    in
+    let b, outcome, n_lemmas =
+      solve_inv ~src:gaps_src ~amo:Compile.Inv_amo_on ~name:"inverse-amo" ()
+    in
+    check "inverse-amo: the solver refutes it (the instance is what we think it is)"
+      (match outcome with Search.Sat _ -> false | Search.Unsat -> true);
+    check
+      (Printf.sprintf "inverse-amo: no pairwise root lemma under the per-value lines (%d)"
+         n_lemmas)
+      (n_lemmas = 0);
+    check "inverse-amo: the proof derives the at-most-one lines from the channel rows"
+      (contains (read_file b.pbp) "from the channel rows (D-0396): 2 scopes");
+    let build_amo ~name ~mutation =
+      let b, _, _ = solve_inv ~mutation ~src:gaps_src ~amo:Compile.Inv_amo_on ~name () in
+      b
+    in
+    gated ~tag:"inverse-amo"
+      ~control:(fun () -> control_holds ~tag:"inverse-amo" ~proof:b.pbp)
+      ~declares:[ "amo-div"; "amo-trunc" ]
+      (fun c ->
+        regular_lane c ~build:build_amo
+          ~knob:
+            (knob ~site:"inverse all_different at-most-one at 10 (D-0396)"
+               Mutation.Perturb_coefficient)
+          "amo-div";
+        regular_lane c ~build:build_amo
+          ~knob:
+            (knob ~site:"inverse all_different at-most-one at 10 (D-0396)"
+               Mutation.Truncate_derivation)
+          "amo-trunc");
 
     (* -- M7-T28: member (D-0159) -------------------------------------------------------
        [member_src] above. Three lanes, each refused at the RUP wording:

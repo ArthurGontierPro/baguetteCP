@@ -1,0 +1,21 @@
+% M18-coverage-T9 continued (D-0396): written by hand in FlatZinc, in the shape mznlib's
+% baguette_inverse gives. f over indices 0..4 into 10..14 and g back: f[0], f[2], f[4] share
+% the two values 10..11, a pigeonhole the channel alone does not see (stage 2's
+% all_different over f refutes it at the root). Under BAGUETTE_INVERSE_AMO=on the
+% at-most-one at 10 and at 11 is derived from the channel rows of holders 0, 2 and 4,
+% whose GAPS at indices 1 and 3 are bridged by g's ladder rungs; on g's side the value 0
+% is held at indices 12..14 above f[0]'s declared top (a holder outside the other cell's
+% range). Offsets on both sides (fmin 0, gmin 10).
+predicate baguette_inverse(array [int] of var int: f,int: fmin,array [int] of var int: g,int: gmin);
+var 10..11: f0 :: output_var;
+var 12..14: f1 :: output_var;
+var 10..11: f2 :: output_var;
+var 12..14: f3 :: output_var;
+var 10..11: f4 :: output_var;
+var 0..4: g10 :: output_var;
+var 0..4: g11 :: output_var;
+var 0..4: g12 :: output_var;
+var 0..4: g13 :: output_var;
+var 0..4: g14 :: output_var;
+constraint baguette_inverse([f0,f1,f2,f3,f4],0,[g10,g11,g12,g13,g14],10);
+solve satisfy;
