@@ -193,6 +193,10 @@
    and [row] resolves one to its id when a derivation is rendered. That lookup is the
    whole of the change; the counting, the cancellations and every `pol` are the ones a
    model row gets, since a `pol` cites a derived line exactly as it cites a model row.
+   Under BAGUETTE_INVERSE_AMO=on (D-0396) such a scope has no pairwise lemma at all: it is
+   given [?value_amo] like a per-value model scope, its lines derived by
+   [Encoding.add_channel_amo] from the channel rows, and everything below about the rows
+   per value applies to it unchanged.
 
    ---------------------------------------------------------------------------
    Rows per VALUE: the default (BAGUETTE_ALLDIFF_ROWS=amo, D-0385)
