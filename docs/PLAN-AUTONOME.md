@@ -53,8 +53,10 @@ exploration is judged on the same verified count and search measures as everythi
 
 ## Open threads (rolling; add at the bottom, tick with the commit when done)
 
-- [ ] D-0397 agent-hints: hints on the trace's ordinary `rup` lines (elitserien, groupsplitter's dead table selectors,
-      sdn-chain's big-M reified rows), launched 2026-12-15 08:11.
+- [x] D-0397 agent-hints (7c49fdb4): BAGUETTE_HINTS built, off; checks 0.80 on fresh controls but the solve 1.08 to 1.19
+      (the sufficiency simulation), so criterion 5 fails. sdn-chain 2 460 s to 69 s.
+- [ ] Hints at a price the solve can afford: only the sites with the largest check gain per solve cost (the big-M
+      reified rows of sdn-chain and bnn-planner, the learned clauses), or a cheaper sufficiency check (D-0397 section 7).
 - [ ] Waiting for the user: send D-0390's VeriPB patch (`bench/tuning/isfam/veripb-hybrid.patch`) to the checker's
       authors? Make BAGUETTE_INVERSE_AMO the default (D-0396: faster on every axis, failed only the +3 verified criterion)?
 - [ ] The 15 answers complete with proof whose check reaches the hour (D-0395): groupsplitter 4, mario 3, elitserien 3,
@@ -74,3 +76,4 @@ exploration is judged on the same verified count and search measures as everythi
 
 - 2026-12-15 12:51 mission set by the user; the 2026-12-04 plan archived to docs/history/; docs/RETOURS.md created for the user's feedback through GitHub; the hourly wake-up recreated (job 841b51a8, expires about 2026-12-22, recreate by 2026-12-20).
 - 2026-12-15 12:52 agent-explore launched (D-0398, wave241-explore from 5518ed7b, fataepyc-04).
+- 2026-12-15 13:23 D-0397 merged (7c49fdb4), BAGUETTE_HINTS off (criterion 5: solve 1.08 to 1.19). Gate 258 launched 13:24.
