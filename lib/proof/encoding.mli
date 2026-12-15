@@ -66,6 +66,18 @@ val resolve_config : config option -> config
     [For_tests.set_default]. bin/main.ml always passes one. *)
 
 type amo_family = { af_index : int; af_names : string list; af_rows : (int * cid) list }
+type channel_other = Other_var of string | Other_const of int
+
+type channel_spec = {
+  cs_names : string array;
+  cs_index : int array;
+  cs_values : int list;
+  cs_other : int -> channel_other;
+  cs_rows : int -> int -> cid option * cid option;
+}
+(** D-0396: an all_different an `inverse` implies, given per-value at-most-one lines
+    derived from the channel rows ([add_channel_amo]); each field is described in
+    encoding.ml. *)
 
 type t
 (** An encoding being built. Abstract: the declaration table, the row sink, the
@@ -235,6 +247,14 @@ val add_all_different : t -> string list -> ((string * string * int) * cid) list
 val alldiff_per_value : t -> string list -> bool
 val add_all_different_amo : t -> string list -> amo_family
 val value_amo_id : t -> amo_family -> int -> Writer.cid option
+
+val add_channel_amo : t -> channel_spec -> amo_family
+(** D-0396: register an inverse's stage-2 scope whose per-value at-most-one lines
+    [start_proof] derives from the channel rows, one `pol` a value; no .opb row. *)
+
+val shared_values_of : t -> string list -> int list
+(** The values two or more of the declared ranges of [names] hold, in increasing order. *)
+
 val add_int_lin_ne : t -> (int * string) list -> int -> int * int
 
 val add_choice :

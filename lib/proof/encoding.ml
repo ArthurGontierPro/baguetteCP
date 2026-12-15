@@ -544,6 +544,23 @@ let resolve_config = function Some c -> c | None -> !implicit_config
    and the id of its .opb row. *)
 type amo_family = { af_index : int; af_names : string list; af_rows : (int * cid) list }
 
+(* D-0396: an all_different an `inverse` IMPLIES (lib/flatzinc/compile.ml's stage 2) given
+   the per-value at-most-one lines without a per-value .opb row: each is derived from the
+   channel rows, see [add_channel_amo]. [cs_names] and [cs_index] are the scope's
+   variables in order and the index each holds in its array; [cs_other v] is the cell of
+   the OTHER array at index [v]; [cs_rows k v] the ids of the two channel rows
+   `A_k <> v \/ B_v >= i` and `A_k <> v \/ B_v <= i` (i = [cs_index.(k)]), [None] for a
+   row the .opb does not hold because a half of it is the constant true. *)
+type channel_other = Other_var of string | Other_const of int
+
+type channel_spec = {
+  cs_names : string array;
+  cs_index : int array;
+  cs_values : int list;
+  cs_other : int -> channel_other;
+  cs_rows : int -> int -> cid option * cid option;
+}
+
 type t = {
   config : config; (* the configuration it was created with, D-0297 *)
   ints : ivar Names.t;
@@ -660,6 +677,12 @@ type t = {
   mutable amo_fams_rev : amo_family list;
   mutable n_amo_fams : int;
   amo_ids : (int * int, Writer.cid) Hashtbl.t;
+  (* D-0396, under BAGUETTE_INVERSE_AMO=on only: the families of [add_channel_amo], newest
+     first, their lines derived by [start_proof] from the channel rows and filed in
+     [amo_ids] under the family's index like the others. Emptied once derived, so the
+     channel rows' id table compile.ml's closures hold is released then. *)
+  mutable chan_fams_rev : (amo_family * channel_spec) list;
+  mutable n_chan_fams : int;
   (* Under `--e2e`, the prefix writer every declaration and every committed row is
      reported to ([E2e], see [e2e_request]). [None] otherwise, and then no line of this
      module behaves differently. *)
@@ -735,6 +758,8 @@ let create config =
     amo_fams_rev = [];
     n_amo_fams = 0;
     amo_ids = Hashtbl.create 16;
+    chan_fams_rev = [];
+    n_chan_fams = 0;
     e2e = Option.map E2e.create config.e2e_request;
   }
 
@@ -3284,34 +3309,35 @@ let e2e_stats t = Option.map E2e.stats t.e2e
    lose half a unit per variable and the sum divides to ceil((K_v - 1) / 2), the
    pairwise case's degree only at K_v = 2.) One `pol` per value, level 0, swept with the
    rest at the end of the run (I-X2). *)
+(* E(x, v) above, [None] for a [v] outside x's declared range. Shared by [derive_value_amo]
+   and [derive_channel_amo] (D-0396), where it turns the disequality clause of a channel
+   row into [~x_eq_v] the same way. *)
+let eq_part t ~who x v =
+  let iv = find t x in
+  let id what o =
+    match o with
+    | Some i -> Writer.Pol.id i
+    | None -> invalid_arg (Printf.sprintf "Encoding.%s: no %s for %s at %d" who what x v)
+  in
+  if iv.lo < v && v < iv.hi then
+    Some
+      (Writer.Pol.div
+         (Writer.Pol.sum
+            [
+              id "d_lo" (direct_lo_id t x v);
+              id "d_hi" (direct_hi_id t x v);
+              id "ladder rung" (consistency_id t x v);
+            ])
+         2)
+  else if v = iv.lo && v < iv.hi then Some (id "d_hi" (direct_hi_id t x v))
+  else if iv.lo < v && v = iv.hi then Some (id "d_lo" (direct_lo_id t x v))
+  else if v = iv.lo && v = iv.hi then Some (Writer.Pol.axiom (Lit.negate (Lit.eq x v)))
+  else None
+
 let derive_value_amo t w (fam : amo_family) =
   List.iter
     (fun (v, row) ->
-      let part x =
-        let iv = find t x in
-        let id what o =
-          match o with
-          | Some i -> Writer.Pol.id i
-          | None ->
-              invalid_arg
-                (Printf.sprintf "Encoding.derive_value_amo: no %s for %s at %d" what x v)
-        in
-        if iv.lo < v && v < iv.hi then
-          Some
-            (Writer.Pol.div
-               (Writer.Pol.sum
-                  [
-                    id "d_lo" (direct_lo_id t x v);
-                    id "d_hi" (direct_hi_id t x v);
-                    id "ladder rung" (consistency_id t x v);
-                  ])
-               2)
-        else if v = iv.lo && v < iv.hi then Some (id "d_hi" (direct_hi_id t x v))
-        else if iv.lo < v && v = iv.hi then Some (id "d_lo" (direct_lo_id t x v))
-        else if v = iv.lo && v = iv.hi then
-          Some (Writer.Pol.axiom (Lit.negate (Lit.eq x v)))
-        else None
-      in
+      let part x = eq_part t ~who:"derive_value_amo" x v in
       let id =
         Writer.pol w
           ~origin:(Printf.sprintf "all_different at-most-one at %d (D-0271)" v)
@@ -3319,6 +3345,140 @@ let derive_value_amo t w (fam : amo_family) =
       in
       Hashtbl.replace t.amo_ids (fam.af_index, v) id)
     fam.af_rows
+
+(* D-0396: the same direct at-most-one, [sum_{x in P_v} ~x_eq_v >= K_v - 1], for an
+   all_different an `inverse` implies, where no per-value row exists to start from. Write A
+   for the scope's array, B for the other one, i for the index a holder [a] = A_i holds,
+   and b = B_v (declared [blo, bhi]). The .opb holds, per holder, the two channel rows
+
+     CH_lo(i, v)   ne(a, v) + b_ge_i       >= 1        a = v -> b >= i
+     CH_hi(i, v)   ne(a, v) + ~b_ge_(i+1)  >= 1        a = v -> b <= i
+
+   with a half that is the constant true dropping the row, and a half that is the
+   constant false dropping out of it (compile.ml's [post_inverse]). Adding E(a, v) to a
+   row turns its ne(a, v) into ~a_eq_v exactly (E's degree is what the cancellations
+   leave), so per holder:
+
+     i outside [blo, bhi]       the row whose B half is false is ne(a, v) alone:
+                                G_i = CH + E = ~a_eq_v >= 1
+     blo < i < bhi              F_i = (CH_lo + CH_hi + 2 E + rung_b(i)) / 2
+                                    = ~a_eq_v + b_ge_i + ~b_ge_(i+1) >= 2
+     i = blo < bhi              F_i = CH_hi + E = ~a_eq_v + ~b_ge_(i+1) >= 1
+     blo < i = bhi              F_i = CH_lo + E = ~a_eq_v + b_ge_i >= 1
+     blo = i = bhi              the literal axiom ~a_eq_v >= 0
+
+   (rung_b(i) is the ladder row b_ge_(i+1) -> b_ge_i, [consistency_id]; the division
+   rounds 3/2 up to the 2 that makes F_i say "a = v forces both of b's literals", and it
+   needs E's own rounding first: summed undivided, the two halves lose a unit a holder).
+   Reading b_ge_blo as the constant 1 and b_ge_(bhi+1) as 0, every F_i is
+   [~a_eq_v + b_ge_i + ~b_ge_(i+1) >= 2], so the F_i of the holders i_1 < ... < i_m inside
+   [blo, bhi] telescope: ~b_ge_(i_k + 1) meets b_ge_(i_(k+1)), directly when the indices
+   are consecutive and through the rungs i_k + 1 .. i_(k+1) - 1 of b otherwise, each
+   meeting a constant 1. What is left is
+
+     sum_{in} ~a_eq_v + b_ge_(i_1) + ~b_ge_(i_m + 1)  >=  m + 1
+
+   and the literal axioms ~b_ge_(i_1) (when i_1 > blo) and b_ge_(i_m + 1) (when i_m < bhi)
+   cancel the two ends: [sum_{in} ~a_eq_v >= m - 1]. The G_i add one each, so the sum is
+   [K_v - 1] (K_v when no holder lies inside, a stronger line). A constant B_v = c is the
+   same with no b: G_i for every i <> c (the row whose half [b >= i] or [b <= i] is false),
+   the literal axiom for i = c. One `pol` per value, no line of its own per holder, level
+   0, swept with the rest at the end of the run (I-X2). Under the null writer of
+   `--no-proof` the ids are minted in the same order and nothing is built. *)
+let derive_channel_amo t w ((fam : amo_family), (cs : channel_spec)) =
+  let who = "derive_channel_amo" in
+  let need what x v = function
+    | Some i -> Writer.Pol.id i
+    | None -> invalid_arg (Printf.sprintf "Encoding.%s: no %s for %s at %d" who what x v)
+  in
+  let n = Array.length cs.cs_names in
+  List.iter
+    (fun v ->
+      let id =
+        if Writer.is_null w then
+          Writer.fresh w ~origin:"inverse all_different at-most-one (D-0396)"
+        else
+          let holders =
+            List.filter
+              (fun k ->
+                let iv = find t cs.cs_names.(k) in
+                iv.lo <= v && v <= iv.hi)
+              (List.init n Fun.id)
+          in
+          let e k =
+            match eq_part t ~who cs.cs_names.(k) v with
+            | Some p -> p
+            | None -> invalid_arg "Encoding.derive_channel_amo: not a holder"
+          in
+          let lo k = need "CH_lo row" cs.cs_names.(k) v (fst (cs.cs_rows k v))
+          and hi k = need "CH_hi row" cs.cs_names.(k) v (snd (cs.cs_rows k v)) in
+          let ax k = Writer.Pol.axiom (Lit.negate (Lit.eq cs.cs_names.(k) v)) in
+          let terms =
+            match cs.cs_other v with
+            | Other_const c ->
+                List.map
+                  (fun k ->
+                    let i = cs.cs_index.(k) in
+                    if i = c then ax k
+                    else if c > i then Writer.Pol.add (hi k) (e k)
+                    else Writer.Pol.add (lo k) (e k))
+                  holders
+            | Other_var b ->
+                let ib = find t b in
+                let blo = ib.lo and bhi = ib.hi in
+                let rung u = need "ladder rung" b u (consistency_id t b u) in
+                let outside, inside =
+                  List.partition
+                    (fun k ->
+                      let i = cs.cs_index.(k) in
+                      i < blo || i > bhi)
+                    holders
+                in
+                let g k =
+                  if cs.cs_index.(k) < blo then Writer.Pol.add (hi k) (e k)
+                  else Writer.Pol.add (lo k) (e k)
+                in
+                let f k =
+                  let i = cs.cs_index.(k) in
+                  if blo = i && i = bhi then ax k
+                  else if i = blo then Writer.Pol.add (hi k) (e k)
+                  else if i = bhi then Writer.Pol.add (lo k) (e k)
+                  else
+                    Writer.Pol.div
+                      (Writer.Pol.sum [ lo k; hi k; Writer.Pol.mul (e k) 2; rung i ])
+                      2
+                in
+                let inside =
+                  List.sort (fun k l -> compare cs.cs_index.(k) cs.cs_index.(l)) inside
+                in
+                let rec bridge acc = function
+                  | k :: (l :: _ as rest) ->
+                      let rec rungs acc u =
+                        if u >= cs.cs_index.(l) then acc else rungs (rung u :: acc) (u + 1)
+                      in
+                      bridge (rungs acc (cs.cs_index.(k) + 1)) rest
+                  | [ _ ] | [] -> acc
+                in
+                let ends =
+                  match inside with
+                  | [] -> []
+                  | first :: _ ->
+                      let last = List.nth inside (List.length inside - 1) in
+                      let i1 = cs.cs_index.(first) and im = cs.cs_index.(last) in
+                      (if i1 > blo then [ Writer.Pol.axiom (Lit.negate (Lit.ge b i1)) ]
+                       else [])
+                      @ if im < bhi then [ Writer.Pol.axiom (Lit.ge b (im + 1)) ] else []
+                in
+                List.map f inside
+                @ List.rev (bridge [] inside)
+                @ ends @ List.map g outside
+          in
+          Writer.pol w
+            ~origin:(Printf.sprintf "inverse all_different at-most-one at %d (D-0396)" v)
+            (Writer.Pol.sum terms)
+      in
+      Hashtbl.replace t.amo_ids (fam.af_index, v) id)
+    cs.cs_values
 
 let start_proof t w =
   (match t.e2e with
@@ -3336,8 +3496,17 @@ let start_proof t w =
   | [] -> ()
   | rev ->
       Writer.comment w "all_different at-most-one per value (D-0271): %d scopes"
-        t.n_amo_fams;
+        (List.length rev);
       List.iter (derive_value_amo t w) (List.rev rev));
+  (match t.chan_fams_rev with
+  | [] -> ()
+  | rev ->
+      Writer.comment w
+        "inverse all_different at-most-one per value, from the channel rows (D-0396): %d \
+         scopes"
+        t.n_chan_fams;
+      List.iter (derive_channel_amo t w) (List.rev rev);
+      t.chan_fams_rev <- []);
   emit_root_lemmas t w;
   List.iter (fun f -> f w) (List.rev t.at_start)
 
@@ -3932,6 +4101,33 @@ let add_all_different_amo t (names : string list) : amo_family =
   t.amo_fams_rev <- fam :: t.amo_fams_rev;
   t.n_amo_fams <- t.n_amo_fams + 1;
   fam
+
+(* D-0396: an all_different an `inverse` implies, given per-value at-most-one lines
+   derived from the channel rows ([derive_channel_amo]) in place of the pairwise root
+   lemmas. No .opb row is added: the family's [af_rows] is empty and its values are
+   [cs_values], which must be every value two or more of the scope's declared domains
+   hold (the values lib/core/prop/alldiff.ml may ask [value_amo_id] for). The caller
+   (compile.ml's stage 2) guarantees what the derivation needs: the scope's variables and
+   the other array's are disjoint, every value has a cell [cs_other v], and the direct
+   encoding of each scope variable is requested. *)
+let add_channel_amo t (cs : channel_spec) : amo_family =
+  let fam =
+    { af_index = t.n_amo_fams; af_names = Array.to_list cs.cs_names; af_rows = [] }
+  in
+  t.chan_fams_rev <- (fam, cs) :: t.chan_fams_rev;
+  t.n_amo_fams <- t.n_amo_fams + 1;
+  t.n_chan_fams <- t.n_chan_fams + 1;
+  fam
+
+(* The values [add_all_different_amo] writes a row for, exposed for [add_channel_amo]'s
+   caller: those two or more of [names]' declared ranges hold. *)
+let shared_values_of t (names : string list) =
+  shared_values
+    (List.map
+       (fun x ->
+         let iv = find t x in
+         (iv.lo, iv.hi))
+       names)
 
 (* The direct at-most-one line of [fam] at [v], once [start_proof] has derived it;
    [None] before it, and for a value no two of the scope hold. *)

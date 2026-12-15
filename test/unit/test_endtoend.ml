@@ -2159,6 +2159,243 @@ let test_d0272_e2e_takes_pairs () =
       check "D-0272: same stdout" (out_a = out_p && out_a <> "");
       m9_rm_rf dir
 
+(* D-0396: BAGUETTE_INVERSE_AMO=on gives the all_different an `inverse` implies one
+   at-most-one line per shared value, derived from the channel rows. Each line is pinned
+   to the row it must say by the CHECKER: after the block of `pol` lines the run writes,
+   one `ia sum_{x in P_v} ~x_eq_v >= K_v - 1 : @line ;` per value is inserted (syntactic
+   implication from that line alone, PROOF-FORMAT section 2a), and veripb must accept the
+   whole proof. A line that derived anything weaker (a lost rounding, a missing rung, an
+   end axiom on the wrong literal) is refused at its `ia`. The negative control asks one
+   line for K_v instead of K_v - 1 and must be refused at that `ia`. Six models: the gaps
+   (holders whose indices skip values, bridged by the other cell's rungs, and holders above
+   the other cell's range), a constant other cell and a holder below the range, the two end
+   axioms with a holder declared at the value, a singleton other cell with set domains, and
+   the two fallbacks (`--stats` counts them): a value outside the other index set, and a
+   variable in both arrays. The lines come G's scope first: compile.ml's
+   [stage2 `F f @ stage2 `G g] evaluates its right operand first, as the pairwise lemmas'
+   registration always did. *)
+type d0396_cell = R of int * int | S of int list | C of int
+
+let test_d0396_inverse_amo_exact () =
+  match (m9_binary (), veripb_path ()) with
+  | None, _ ->
+      incr failures;
+      print_endline "FAIL D-0396: bin/main.exe was not found above the test's cwd"
+  | _, None ->
+      incr failures;
+      print_endline "FAIL D-0396: veripb not found -- the proofs were NOT checked"
+  | Some binary, Some veripb ->
+      let binary =
+        if Filename.is_relative binary then Filename.concat (Sys.getcwd ()) binary
+        else binary
+      in
+      let dir = Filename.temp_file "baguette_d0396" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let hull = function
+        | R (a, b) -> (a, b)
+        | S l -> (List.hd l, List.nth l (List.length l - 1))
+        | C k -> (k, k)
+      in
+      let names pre cells = List.mapi (fun k _ -> Printf.sprintf "%s%d" pre k) cells in
+      let fzn ~fmin ~f ~gmin ~g ~extra =
+        let decl pre cells =
+          String.concat ""
+            (List.mapi
+               (fun k c ->
+                 match c with
+                 | R (a, b) ->
+                     Printf.sprintf "var %d..%d: %s%d :: output_var;\n" a b pre k
+                 | S l ->
+                     Printf.sprintf "var {%s}: %s%d :: output_var;\n"
+                       (String.concat "," (List.map string_of_int l))
+                       pre k
+                 | C _ -> "")
+               cells)
+        in
+        let arr pre cells =
+          String.concat ","
+            (List.mapi
+               (fun k c ->
+                 match c with C v -> string_of_int v | _ -> Printf.sprintf "%s%d" pre k)
+               cells)
+        in
+        "predicate baguette_inverse(array [int] of var int: f,int: fmin,array [int] of \
+         var int: g,int: gmin);\n" ^ decl "a" f ^ decl "b" g
+        ^ Printf.sprintf "constraint baguette_inverse([%s],%d,[%s],%d);\n" (arr "a" f)
+            fmin (arr "b" g) gmin
+        ^ extra ^ "solve satisfy;\n"
+      in
+      (* The expected lines of one scope (the array's variable cells), value by value. *)
+      let expected pre cells =
+        let held =
+          List.concat
+            (List.map2
+               (fun n c -> match c with C _ -> [] | c -> [ (n, hull c) ])
+               (names pre cells) cells)
+        in
+        let lo = List.fold_left (fun m (_, (a, _)) -> min m a) max_int held
+        and hi = List.fold_left (fun m (_, (_, b)) -> max m b) min_int held in
+        List.filter_map
+          (fun v ->
+            let p = List.filter (fun (_, (a, b)) -> a <= v && v <= b) held in
+            if List.length p < 2 then None
+            else
+              Some
+                ( String.concat ""
+                    (List.map (fun (n, _) -> Printf.sprintf "+1 ~%s_eq_%d " n v) p),
+                  List.length p ))
+          (List.init (max 0 (hi - lo + 1)) (fun k -> lo + k))
+      in
+      let run tag ~fmin ~f ~gmin ~g ?(extra = "") ?src ~stats () =
+        let src = match src with Some s -> s | None -> fzn ~fmin ~f ~gmin ~g ~extra in
+        let oc = open_out (Filename.concat dir (tag ^ ".fzn")) in
+        output_string oc src;
+        close_out oc;
+        let rc =
+          Sys.command
+            (Printf.sprintf
+               "cd %s && BAGUETTE_INVERSE_AMO=on BAGUETTE_SAT_PROOF=full %s %s.fzn \
+                --stats --proof-comments --proof %s > %s.out 2> %s.err"
+               (Filename.quote dir) (Filename.quote binary) tag tag tag tag)
+        in
+        check (Printf.sprintf "D-0396 %s: the solver exits 0" tag) (rc = 0);
+        let err = read_file (Filename.concat dir (tag ^ ".err")) in
+        check
+          (Printf.sprintf "D-0396 %s: --stats says `%s`" tag stats)
+          (m6_says err stats);
+        let lines =
+          Array.of_list
+            (String.split_on_char '\n' (read_file (Filename.concat dir (tag ^ ".pbp"))))
+        in
+        let at = ref (-1) in
+        Array.iteri
+          (fun i l ->
+            if !at < 0 && m6_says l "from the channel rows (D-0396)" then at := i)
+          lines;
+        let rec block i acc =
+          if i < Array.length lines && m6_says lines.(i) " pol " && lines.(i).[0] = '@'
+          then block (i + 1) (List.hd (String.split_on_char ' ' lines.(i)) :: acc)
+          else (i, List.rev acc)
+        in
+        if !at < 0 then (lines, Array.length lines, [])
+        else
+          let stop, labels = block (!at + 1) [] in
+          (lines, stop, labels)
+      in
+      let verify ?(opb_of = "") tag lines stop claims =
+        let ia =
+          List.map (fun (body, label) -> Printf.sprintf "ia %s: %s ;" body label) claims
+        in
+        let out =
+          Array.to_list (Array.sub lines 0 stop)
+          @ ia
+          @ Array.to_list (Array.sub lines stop (Array.length lines - stop))
+        in
+        let pbp = Filename.concat dir (tag ^ ".ia.pbp") in
+        let oc = open_out pbp in
+        output_string oc (String.concat "\n" out);
+        close_out oc;
+        let opb = if opb_of = "" then tag else opb_of in
+        m6_veripb veripb dir (Filename.concat dir (opb ^ ".opb")) pbp
+      in
+      let exact tag ~fmin ~f ~gmin ~g ?extra () =
+        let lines, stop, labels =
+          run tag ~fmin ~f ~gmin ~g ?extra
+            ~stats:"2 scopes inverse's all_different with per-value lines, 0 kept" ()
+        in
+        let want = expected "b" g @ expected "a" f in
+        check
+          (Printf.sprintf "D-0396 %s: one line per shared value of each scope (%d)" tag
+             (List.length want))
+          (List.length labels = List.length want);
+        if List.length labels = List.length want then (
+          let claims =
+            List.map2
+              (fun (t, k) l -> (Printf.sprintf "%s>= %d" t (k - 1), l))
+              want labels
+          in
+          let rc, log = verify tag lines stop claims in
+          check
+            (Printf.sprintf
+               "D-0396 %s: veripb accepts every line's `ia` of its at-most-one" tag)
+            (rc = 0);
+          if rc <> 0 then print_endline log;
+          (labels, want, lines, stop))
+        else (labels, want, lines, stop)
+      in
+      ignore
+        (exact "gaps" ~fmin:0
+           ~f:[ R (10, 11); R (12, 14); R (10, 11); R (12, 14); R (10, 11) ]
+           ~gmin:10
+           ~g:(List.init 5 (fun _ -> R (0, 4)))
+           ());
+      let labels, want, lines, stop =
+        exact "const" ~fmin:1
+          ~f:[ R (3, 5); R (2, 4); R (1, 5); R (2, 4); R (2, 4) ]
+          ~gmin:1
+          ~g:[ R (1, 5); R (1, 5); C 1; R (2, 5); R (1, 5) ]
+          ()
+      in
+      ignore
+        (exact "ends" ~fmin:1
+           ~f:[ R (3, 5); R (1, 4); R (1, 4); R (2, 2); R (5, 5) ]
+           ~gmin:1
+           ~g:[ R (2, 3); R (1, 5); C 1; R (1, 4); R (1, 5) ]
+           ~extra:"constraint int_lin_le([1,-1],[a2,a1],-1);\n" ());
+      ignore
+        (exact "single" ~fmin:1
+           ~f:[ S [ 1; 3 ]; R (1, 3); R (2, 3) ]
+           ~gmin:1
+           ~g:[ R (1, 3); R (2, 2); R (1, 3) ]
+           ());
+      (* The negative control, on const's value 2 of f (holders 2..5, three of them inside
+         g[2]'s range, so the line's degree is exactly K - 1): asked for K, refused. *)
+      (match (labels, want) with
+      | _ :: _, _ :: _ ->
+          let nb =
+            List.length (expected "b" [ R (1, 5); R (1, 5); C 1; R (2, 5); R (1, 5) ])
+          in
+          let t, k = List.nth want nb and l = List.nth labels nb in
+          let rc, log =
+            verify ~opb_of:"const" "const-neg" lines stop
+              [ (Printf.sprintf "%s>= %d" t k, l) ]
+          in
+          check
+            "D-0396 const: the control -- the same line asked for K_v is refused at its \
+             ia"
+            (rc <> 0 && m6_says log "Checking error at" && m6_says log "ia.pbp:")
+      | _ -> check "D-0396 const: lines to control" false);
+      (* The fallbacks: no line for the scope they concern, `--stats` counts it kept. *)
+      ignore
+        (run "outside" ~fmin:1
+           ~f:[ R (1, 3); R (1, 3) ]
+           ~gmin:1
+           ~g:[ R (1, 2); R (1, 2) ]
+           ~stats:"1 scopes inverse's all_different with per-value lines, 1 kept" ());
+      ignore
+        (run "shared" ~fmin:1 ~f:[] ~gmin:1 ~g:[]
+           ~src:
+             "predicate baguette_inverse(array [int] of var int: f,int: fmin,array [int] \
+              of var int: g,int: gmin);\n\
+              var 1..3: a :: output_var;\n\
+              var 1..3: b :: output_var;\n\
+              var 1..3: c :: output_var;\n\
+              constraint baguette_inverse([a,b,c],1,[a,b,c],1);\n\
+              solve satisfy;\n"
+           ~stats:"0 scopes inverse's all_different with per-value lines, 2 kept" ());
+      List.iter
+        (fun t ->
+          let rc, log =
+            m6_veripb veripb dir
+              (Filename.concat dir (t ^ ".opb"))
+              (Filename.concat dir (t ^ ".pbp"))
+          in
+          check (Printf.sprintf "D-0396 %s: the fallback's proof verifies" t) (rc = 0);
+          if rc <> 0 then print_endline log)
+        [ "outside"; "shared" ];
+      m9_rm_rf dir
+
 (* D-0272 amendment: the size rule of `auto`, pinned at its boundary. One all_different over
    x, y, z in 1..3 has a pairwise table of 3 pairs x 3 shared values = 9 rows. With the
    threshold lowered to 9 by BAGUETTE_ALLDIFF_T (the test-only knob, so no test declares a
@@ -5018,6 +5255,7 @@ let () =
   test_d0272_e2e_takes_pairs ();
   test_d0290_opb_comments_cli ();
   test_d0272_auto_boundary ();
+  test_d0396_inverse_amo_exact ();
   test_d0276_arith_split ();
   test_m7t32_std_flags ();
   test_m9t5_default_keeps_proof ();
