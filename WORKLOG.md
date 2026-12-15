@@ -1653,7 +1653,11 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 10 h 40)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 12 h 51)
+
+Depuis le 15 décembre, la mission est longue : un solveur efficace qui fait des explications de plus haut niveau,
+c'est-à-dire l'optimisation du solveur et l'exploration (docs/PLAN-AUTONOME.md). Pour me répondre depuis ailleurs,
+écris dans `docs/RETOURS.md` sur GitHub. Je le relis à chaque réveil, et deux questions t'y attendent déjà.
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0395, 15 décembre) vérifie 589
 réponses avec preuve, contre 577 le 14 décembre et 566 le 13 décembre. Sans preuve, elle en complète 665, comme le
