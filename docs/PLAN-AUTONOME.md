@@ -439,6 +439,8 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-14 18:57 D-0391 merged (76a81010): four byte-identical proof-side changes, with proof 0.947 instructions, memory 0.939, without proof 1.000; runtime parameters fail their rule; 1 200 s rerun 11 complete / 4 verified against 7 / 3. Gate 252 launched 18:57.
 - 2026-12-14 18:59 agent-proofcost3 launched (D-0393, wave236-proofcost3 from 9aeac42f, fataepyc-04): the settled follow-ups as hinted rup (isfam's request), Justify's share (proofcost2's request), elitserien's all_different explanations.
 - 2026-12-14 19:26 gate 252 green (main 76a81010, new binary 41ec4df5, artefacts byte-identical, 393/393, 377/377, scaling ok); github pushed.
+- 2026-12-14 21:21 D-0392 merged (12705c9e): BAGUETTE_ELEMENT_SCALE off by default; is +10.00 verified, D parity but stops +1.00 / +0.50 on two connect instances at the 8 GiB budget, so the rule fails and I do not override it after the results. Gate 253 launched 21:21. 21:21 agent-sparse resumed on D-0394 (the connect heap stops explained and fixed if the rewrite's, the same rule again), wave237-scale2 from 64b3743e. Noted: it held 1.1 TB on 07 and deleted every /tmp/baguette-mutate-* on 06 without listing them first.
+- 2026-12-14 21:48 gate 253 green (main 12705c9e, new binary 83edc9e5, 321 models byte-identical, 393/393, 377/377, scaling ok); github pushed.
 
 ## Reserved numbers
 

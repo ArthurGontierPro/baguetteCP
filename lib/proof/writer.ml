@@ -1782,6 +1782,43 @@ let rup_clause_lazy t ~origin lits =
   | _ -> rup_lazy t ~origin (Opb.clause lits)
 
 let rup_clause t ~origin lits = rup t ~origin (Opb.clause lits)
+
+(* A clause's `rup` with its HINT LIST (D-0393): "@c<id> rup <clause> : ~ @c<h1> .. @c<hk> ;".
+   Hinted, veripb 3.0.2 propagates the negated clause ([~]) and then the listed lines, in
+   order, and nothing else of the database; unhinted it propagates the whole database, which
+   on the `is` family's proofs means the objective's rows (D-0390 sections 2 and 4). The hint
+   follows a `:` before the terminator, as [implied]'s does. The caller owns the claim that the
+   listed lines suffice: a hint too short is a REJECTED line, never a weaker one, so a caller
+   that cannot show it writes [rup_clause_lazy] instead. A writer with a hook writes the claim
+   the hook returns, with the same hints. *)
+let rup_clause_hinted_lazy t ~origin ~hints lits =
+  if t.null then fresh_lazy t ~origin
+  else
+    let id = t.next_id + 1 in
+    t.n_rup <- t.n_rup + 1;
+    let b = line_buf t in
+    add_label b id;
+    Text.string b "rup ";
+    (match t.hook with
+    | None ->
+        List.iter
+          (fun l ->
+            Text.string b "+1 ";
+            Text.lit b l;
+            Text.char b ' ')
+          lits;
+        Text.string b ">= 1"
+    | Some h -> add_constr_body b (h.on_claim ~origin (Opb.clause lits)));
+    Text.string b " : ~";
+    List.iter
+      (fun h ->
+        Text.char b ' ';
+        add_cite b h)
+      hints;
+    Text.string b " ;";
+    put_line t;
+    fresh_lazy t ~origin
+
 let reuse_enabled t = t.pool.on
 
 let without_reuse f =
@@ -1808,7 +1845,12 @@ let seen_before p (key : int array) =
    pooled line of the same clause is not shared (its level may be wiped before the
    caller's), the new line takes the key. Off, or for a null or hooked writer, this IS
    [rup_clause_lazy]. *)
-let rup_clause_reusable t ~origin ~key lits =
+let rup_clause_reusable ?hints t ~origin ~key lits =
+  let rup_clause_lazy t ~origin lits =
+    match hints with
+    | None -> rup_clause_lazy t ~origin lits
+    | Some hints -> rup_clause_hinted_lazy t ~origin ~hints lits
+  in
   if (not t.pool.on) || t.null || Option.is_some t.hook then
     rup_clause_lazy t ~origin lits
   else

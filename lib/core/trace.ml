@@ -166,6 +166,10 @@ type t = {
      which the major GC walks for as long as the run lasts. [create ~history:true] keeps
      them; [Search]'s own trace does not. (D-0145, D-0140 J4.) *)
   history : bool;
+  (* BAGUETTE_SETTLE_HINT's ladder lemmas (D-0393, [ladder_lemma]): the level-0 line
+     `~x_ge_hi \/ x_ge_lo` by (x, hi, lo), written once and cited by every hinted line whose
+     walk overshoots by that run. Empty unless the switch is on. *)
+  lemmas : (string * int * int, Writer.cid) Hashtbl.t;
 }
 
 (* One "line A rests on line B" edge, with the two facts I-S4 is about, **measured at the
@@ -225,6 +229,7 @@ let create ?(history = false) () =
     cites_rev = [];
     low_water = None;
     history;
+    lemmas = Hashtbl.create 16;
   }
 
 let permanent_ids t = List.rev t.permanent
@@ -512,9 +517,9 @@ let clause_of ~claim ~facts = claim @ List.map Lit.negate facts
 
 (* [~origin] rendered on demand (D-0145, D-0140 J6); [emit_line] is the same over a
    string. *)
-let emit_line_lazy (ctx : Justify.ctx) ~origin ~claim ~facts =
+let emit_line_lazy ?hints (ctx : Justify.ctx) ~origin ~claim ~facts =
   (* through the writer's trace-line pool under BAGUETTE_TRACE_REUSE (D-0386) *)
-  Justify.emit_rup_clause_lazy ~reuse:true ctx ~origin (clause_of ~claim ~facts)
+  Justify.emit_rup_clause_lazy ~reuse:true ?hints ctx ~origin (clause_of ~claim ~facts)
 
 let emit_line ctx ~origin ~claim ~facts =
   emit_line_lazy ctx ~origin:(fun () -> origin) ~claim ~facts
@@ -895,6 +900,213 @@ let cite_holes ctx t store ~before (facts : Reason.fact list) =
 let settle_as_values store var =
   Analysis.default_holes () = Analysis.Keep && Reason.cite_hole (Store.name store var)
 
+(* ---------------------------------------------------------------------------
+   The settled line with its hint list (BAGUETTE_SETTLE_HINT, D-0393)
+   ---------------------------------------------------------------------------
+
+   On the bits arm an entry's derivation ends in an `ia` stating D = (l_D \/ ~F), the bound
+   the propagator asked for under its facts F. When the store settled that bound past holes,
+   the trace line is T = (l_T \/ ~F \/ ~H), l_T the settled bound of the same variable and H
+   the facts of the holes walked over ([settle_facts]), and T was written as an unhinted
+   `rup`: veripb then propagates its whole database, which on the `is` family is the
+   objective's rows (D-0390 sections 2 and 4: rewriting finished proofs this way, the checks
+   that end within the hour took 0.46 to 0.78 of the time).
+
+   T follows from D and the lines of the holes between l_T and l_D, all on the page (I-S4).
+   Assume ~T: l_T false, every literal of F and H true. For an upper bound, l_T = ~x_ge_(s+1)
+   so x_ge_(s+1) is true; the line of the hole run (a, b) with a = s+1 is
+   `~x_ge_a \/ x_ge_(b+1) \/ ~R`, R among H, so it sets x_ge_(b+1); and so on upward until
+   x_ge_(u+1), where D = (~x_ge_(u+1) \/ ~F) is falsified. A lower bound walks down the same
+   way. Written `rup T : ~ <the hole lines, in walk order> <the ia> ;`, the checker propagates
+   those lines only.
+
+   [settled_hints] SHOWS that walk before it writes it, clause by clause, on the literals the
+   lines were written with (each hole line's claim is [gap_clause] of its run, recomputed
+   here; its facts are the remover's reason, which [settle_facts] put in T): every literal of
+   D but one is in T, and the hole lines, in order, each turn the previous true literal into
+   the next until the negation of D's remaining literal. Anything else (a hole without a line,
+   a run that overshoots l_D's rung, a claim that is not an order literal, a hole stated by
+   values) answers [None] and the line stays the unhinted `rup` it was: a hint that does not
+   suffice is a rejected line. The bytes change (the hint list) and nothing else: the clause,
+   its id and every other line are the same. ON BY DEFAULT since D-0393 section 5 (its rule,
+   written before the decisive runs); BAGUETTE_SETTLE_HINT=0 writes the unhinted `rup` as
+   before. A reference so that test_trace.ml can run one model both ways. *)
+let settle_hint =
+  ref (match Sys.getenv_opt "BAGUETTE_SETTLE_HINT" with Some "0" -> false | _ -> true)
+
+(* BAGUETTE_DIAG=1: the settled lines on the bits arm, hinted and not, and why not: the
+   claim is not an order literal of the settled variable ([no_order]), D has more than one
+   literal outside T ([outside]), the hole lines run out before l_D ([short]), a line does
+   not continue the walk ([break]); [ladder] counts the hinted lines whose last run
+   overshot l_D's rung and were closed by ladder rows or a ladder lemma ([ladder_lemma]),
+   [ladder_long] those left unhinted because no lemma could be written, [lemmas] the
+   lemmas written. *)
+let n_hinted = ref 0
+let n_unhinted = ref 0
+let why_not = Array.make 6 0
+let r_no_order = 0
+let r_outside = 1
+let r_short = 2
+let r_break = 3
+let r_ladder = 4
+let r_ladder_long = 5
+let n_lemmas = ref 0
+
+let () =
+  if Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" then
+    at_exit (fun () ->
+        if !n_hinted + !n_unhinted > 0 then
+          Printf.eprintf
+            "baguette: settled lines after an ia (D-0393) hinted=%d unhinted=%d \
+             no_order=%d outside=%d short=%d break=%d ladder=%d ladder_long=%d lemmas=%d\n"
+            !n_hinted !n_unhinted why_not.(0) why_not.(1) why_not.(2) why_not.(3)
+            why_not.(4) why_not.(5) !n_lemmas)
+
+(* An overshoot of at most [max_inline] rungs is closed by the ladder rows themselves, in
+   the hint list. A longer one cites a LADDER LEMMA, the clause `~x_ge_hi \/ x_ge_lo` (x >= hi
+   implies x >= lo), written once at level 0 as a `rup` hinted by the hi - lo ladder rows
+   between, and kept in [t.lemmas]: on the `is` family a hole run of an element result
+   declared 0..16 384 overshoots by thousands of rungs, and the same few runs recur. At most
+   [max_lemmas] of them; past it a longer overshoot leaves the line unhinted. *)
+let max_inline =
+  ref 16 (* a reference so that test_trace.ml can send every overshoot to a lemma *)
+
+let max_lemmas = 1 lsl 16
+
+let ladder_lemma (ctx : Justify.ctx) t ~name ~high:hi ~low:lo =
+  match Hashtbl.find_opt t.lemmas (name, hi, lo) with
+  | Some _ as c -> c
+  | None when Hashtbl.length t.lemmas >= max_lemmas -> None
+  | None -> (
+      let enc = ctx.Justify.encoding in
+      let ks = List.init (hi - lo) (fun i -> hi - 1 - i) in
+      let ids = List.filter_map (Encoding.consistency_id enc name) ks in
+      if List.length ids <> List.length ks then None
+      else
+        match (Encoding.ge enc name hi, Encoding.ge enc name lo) with
+        | Encoding.Cond l_hi, Encoding.Cond l_lo ->
+            let cid =
+              Writer.with_level ctx.Justify.writer 0 (fun () ->
+                  Writer.rup_clause_hinted_lazy ctx.Justify.writer
+                    ~origin:(fun () ->
+                      Printf.sprintf "ladder lemma (D-0393): %s >= %d -> %s >= %d" name hi
+                        name lo)
+                    ~hints:ids
+                    [ Lit.negate l_hi; l_lo ])
+            in
+            record t ~level:0 cid;
+            incr n_lemmas;
+            Hashtbl.replace t.lemmas (name, hi, lo) cid;
+            Some cid
+        | _ -> None)
+
+let settled_hints (ctx : Justify.ctx) t ~name ~claim ~facts ~cited
+    ((dcid, dclause) : Writer.cid * Lit.t list) =
+  let encoding = ctx.Justify.encoding in
+  let fail r =
+    why_not.(r) <- why_not.(r) + 1;
+    None
+  in
+  match claim with
+  | [ ({ Lit.v = Lit.Ge (x, _); _ } as lt) ] when String.equal x name -> (
+      let upper = not lt.Lit.positive in
+      let nfacts = List.map Lit.negate facts in
+      (* D's literals outside T: the claim l_D alone. D is the claim then F's negations, in
+         [facts]' order, which T's tail starts with ([settle_facts] keeps the base first). *)
+      let rec prefix d t =
+        match (d, t) with
+        | [], _ -> true
+        | a :: d', b :: t' -> Lit.equal a b && prefix d' t'
+        | _ :: _, [] -> false
+      in
+      let outside =
+        match dclause with
+        | ld :: drest when prefix drest nfacts -> [ ld ]
+        | _ ->
+            let h = Lit_tbl.create 64 in
+            List.iter (fun l -> Lit_tbl.replace h l ()) (lt :: nfacts);
+            List.filter (fun l -> not (Lit_tbl.mem h l)) dclause
+      in
+      match outside with
+      | [] -> Some [ dcid ]
+      | [ ld ] ->
+          let target = Lit.negate ld in
+          (* the cited lines in walk order, each once (a run's line covers several holes) *)
+          let ws =
+            let rec dedup acc = function
+              | [] -> List.rev acc
+              | (_, w) :: rest -> (
+                  match acc with
+                  | w' :: _ when w'.w_cid = w.w_cid -> dedup acc rest
+                  | _ -> dedup (w :: acc) rest)
+            in
+            dedup [] (if upper then cited else List.rev cited)
+          in
+          (* An overshoot: the walk's true literal [p] is past [target] on the same ladder
+             (upper: x_ge_c true, target x_ge_t with c > t; lower: ~x_ge_c true, target
+             ~x_ge_t with c < t). The ladder rows x_ge_(k+1) -> x_ge_k between the two
+             ([Encoding.consistency_id], order variables only) carry it to [target]: for an
+             upper bound k = c-1 down to t, each setting x_ge_k; for a lower one k = c up to
+             t-1, each setting ~x_ge_(k+1). *)
+          let ladder p =
+            match (p.Lit.v, target.Lit.v) with
+            | Lit.Ge (xp, c), Lit.Ge (xt, tv)
+              when String.equal xp name && String.equal xt name
+                   && p.Lit.positive = target.Lit.positive
+                   && if upper then c > tv else c < tv ->
+                if abs (c - tv) > !max_inline then
+                  match
+                    ladder_lemma ctx t ~name ~high:(Int.max c tv) ~low:(Int.min c tv)
+                  with
+                  | Some l -> `Closed [ l; dcid ]
+                  | None -> `Long
+                else
+                  let ks =
+                    if upper then List.init (c - tv) (fun i -> c - 1 - i)
+                    else List.init (tv - c) (fun i -> c + i)
+                  in
+                  let ids = List.filter_map (Encoding.consistency_id encoding name) ks in
+                  if List.length ids = List.length ks then `Closed (ids @ [ dcid ])
+                  else `Long
+            | _ -> `Not_past
+          in
+          let rec walk p ws =
+            if Lit.equal p target then Some [ dcid ]
+            else
+              match ladder p with
+              | `Closed ids ->
+                  why_not.(r_ladder) <- why_not.(r_ladder) + 1;
+                  Some ids
+              | `Long -> fail r_ladder_long
+              | `Not_past -> (
+                  match ws with
+                  | [] -> fail r_short
+                  | w :: rest -> (
+                      let run =
+                        match w.w_hole with
+                        | Hole v -> Some (v, v)
+                        | Gap (a, b) -> Some (a, b)
+                        | No_hole | Bridge _ -> None
+                      in
+                      match
+                        Option.bind run (fun (a, b) -> gap_clause encoding name a b)
+                      with
+                      | Some [ l1; l2 ] -> (
+                          let f = Lit.negate p in
+                          let next =
+                            if Lit.equal l1 f then Some l2
+                            else if Lit.equal l2 f then Some l1
+                            else None
+                          in
+                          match next with
+                          | None -> fail r_break
+                          | Some n -> Option.map (fun r -> w.w_cid :: r) (walk n rest))
+                      | _ -> fail r_break))
+          in
+          walk (Lit.negate lt) ws
+      | _ -> fail r_outside)
+  | _ -> fail r_no_order
+
 (* Record one I-S4 edge and, under BAGUETTE_DEBUG, fail at the citation rather than at
    the checker. [Debug.check] is the live gate; [i_s4_violations] is the same verdict as
    data, for a test that wants to perform the break and then ask. *)
@@ -1163,6 +1375,19 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                   | Some (dcid, dclause)
                     when same_clause dclause (clause_of ~claim ~facts) ->
                       dcid
+                  | Some d when cited <> [] && not as_values -> (
+                      (* D-0393: settled past holes after the bits arm's `ia` *)
+                      let hints =
+                        if !settle_hint then
+                          settled_hints ctx t ~name ~claim ~facts ~cited d
+                        else None
+                      in
+                      (match hints with
+                      | Some _ -> incr n_hinted
+                      | None -> incr n_unhinted);
+                      match hints with
+                      | Some hints -> emit_line_lazy ~hints ctx ~origin ~claim ~facts
+                      | None -> emit_line_lazy ctx ~origin ~claim ~facts)
                   | _ -> emit_line_lazy ctx ~origin ~claim ~facts
                 in
                 record t ~level cid;

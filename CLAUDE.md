@@ -247,11 +247,16 @@ lib/core/       Baguette_core
                             constructor without a decision record. explanation.mli makes [t]
                             private: only the smart constructors build it (D-0293)
   justify.ml justify.mli    Explanation.t -> VeriPB rules -> constraint id. Lives in
-                            core, not proof, because proof cannot see Explanation.
+                            core, not proof, because proof cannot see Explanation. Its
+                            claim index is keyed by the clause's fingerprint, the trace-
+                            line pool's key (D-0393)
   trace.ml                  records what a branch learned so its nogood is plain RUP
                             (D-0018, M1-T13).
                             BAGUETTE_TRACE_POL=1 writes a linear pruning as pol + ia, off
-                            by default (D-0311)
+                            by default (D-0311). A line settled past holes after the bits
+                            arm's `ia` is a HINTED `rup` (the hole lines, ladder rows or a
+                            level-0 ladder lemma, the `ia`), BAGUETTE_SETTLE_HINT=0 the
+                            unhinted one; on by default since D-0393
   learned.ml                the LEARNED-CONSTRAINT type: a PB inequality of which a
                             clause is the degree-1 case, plus its runtime instance and
                             its proof-side introduction/deletion (M2-L1, D-0044)

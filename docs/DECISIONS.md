@@ -59852,6 +59852,298 @@ default does not change and the off path writes the same bytes).
 Nothing changes the default. The switch: `decd0572` (compile.ml, main.ml), `e873ad03` and `39007701` (tests, models,
 the `elscale` line), `e37a5888` (`--help`), `b2e272f4` (PROOF-FORMAT section 3's paragraph). Nothing else depends on them.
 
+## D-0393  [AUTONOME] M20-pernode-T5 continued: the trace line settled past holes after the bits arm's `ia` written as a hinted `rup` (BAGUETTE_SETTLE_HINT, with ladder rows or a level-0 ladder lemma where the walk overshoots), Justify's claim index keyed by the clause's fingerprint and its name interning memoised, and elitserien's all_different explanations
+
+**Status**: **DECIDED, the default changes** (agent-proofcost3, branch `wave236-proofcost3` from main `9aeac42f`,
+2026-12-14 18:58 to 2026-12-15 01:25 UTC, not merged). The trace line settled past holes after the bits arm's `ia` is a HINTED `rup` by default
+(BAGUETTE_SETTLE_HINT, `[AUTONOME]` commit): at equal nodes 4 of 17 answers at the check limit verify within the hour
+against 1, and the checks of 40 fresh controls take 0.907 and 0.951 of main's time, none lost, the solver unchanged
+(section 5, the rule of section 4 written before the runs). Justify's claim index keyed by the clause's fingerprint and
+its interning memoised (byte-identical): 0.960 of main's instructions with the proof on 22 instances, black-hole 0.78 to
+0.80 (section 6). elitserien's all_different explanations: two byte-identical memos measured without gain, the lever
+(inverse's all_different per value) requested of compile.ml and encoding.ml's holder (section 7). Sections 1 to 4 were
+written before the decisive runs of section 5. At 1 200 s with the series' settings, paired with main on the 76 answers
+concerned, one draw: 41 complete and 14 verified against 42 and 14, the hints winning is_jZ9pQqRxJ2 and kidney-exchange
+3_25_0.20_3 and the solve-time draws taking two gfd-schedule back (section 9).
+
+### 1. What ran, and the context of every number below
+
+Main's binary `m0` is the flambda release build (switch baguette-flambda, `make release-flambda`'s recipe) of main
+`9aeac42f`, md5 `c92b951b`. The branch's binaries, same build: `h1` `389b3a25` (the hinted settled line without the
+overshoot), `h4` `d89ffd4d` (commit `1423213e`'s trace.ml: the hint with ladder rows and the ladder lemma; the binary of
+section 3's pilot and section 5's decisive runs), `j1` `97a4b9fe` (`f228a0b5`: `h4` and Justify's two changes of section
+6). Frame-pointer build `02801ca2` (switch baguette-fp) for call graphs. Instances: the Challenge files flattened by D-0306
+as series D-0389 ran them (fataepyc-04, `/scratch/arthur/series-s12-20261214/flat`, hard-linked to
+`/scratch/arthur/proofcost3/inst`). The series' flags (`--stats --max-heap-mb 8192 --proof`, 16 GiB of address space,
+`MemoryMax=32G`); the checker of record `~/.cargo/bin/veripb` 3.0.2 (source `d5644ca4`) under `MemoryMax=64G`. Everything
+on fataepyc-04, idle at 18:58 UTC but for this session. Scripts in bench/tuning/proofcost3/ (copies in
+/cluster/arthur/baguette-results/proofcost3/scripts/), results without proofs or binaries in
+/cluster/arthur/baguette-results/proofcost3/.
+
+### 2. The settled line as a hinted `rup` (item 1, agent-isfam's request of D-0390 section 4)
+
+On the bits arm a pruning's derivation ends in an `ia` stating D = (l_D or not F), the bound the propagator asked for
+under its facts F. When the store settled that bound past holes, the trace line is T = (l_T or not F or not H), l_T the
+settled bound and H the facts of the holes walked over, and it was an unhinted `rup` after the `ia`. Unhinted, VeriPB
+propagates its whole database, which on the `is` family means the objective's rows (D-0390 section 2). T follows from D
+and the lines of the holes between l_T and l_D, all on the page by I-S4: assuming not T, x_ge_(s+1) is true for an upper
+bound s, each hole line `~x_ge_a + x_ge_(b+1) + not R` (R among H) carries it to x_ge_(b+1), up to x_ge_(u+1), where D is
+falsified. A lower bound walks down the same way.
+
+Built behind **BAGUETTE_SETTLE_HINT=1**, off by default (`21911ff5`, `1423213e`):
+
+- `Writer.rup_clause_hinted_lazy` writes `rup <clause> : ~ <ids> ;` (and the pool's `rup_clause_reusable ?hints`, a
+  revived line needing none). Measured on VeriPB 3.0.2: the hints are propagated to a fixpoint (their order does not
+  matter), and a hint list one line short is REJECTED with the RUP wording even where the unhinted line passes.
+- `Trace.settled_hints` shows the walk before writing it, clause by clause on the literals the lines were written with:
+  every literal of D but one is in T, and the hole lines (their claim recomputed by `gap_clause`, their facts the
+  remover's reason that `settle_facts` put in T), in walk order, each turn the previous true literal into the next until
+  the negation of D's remaining literal. Anything else leaves the unhinted `rup`.
+- **The overshoot.** A run's line can carry the walk past l_D's rung (a gap line `~x_ge_a + x_ge_(b+1)` with u inside
+  the run). Up to 16 rungs the ladder rows themselves (`Encoding.consistency_id`) join the hint list; beyond, a LADDER
+  LEMMA `~x_ge_hi + x_ge_lo >= 1`, written once at level 0 as a `rup` hinted by the hi - lo ladder rows, kept by
+  (x, hi, lo) in the trace (at most 65 536) and cited. On the `is` family the element results declared 0..16 384 have
+  runs of thousands of rungs: without the overshoot (`h1`) 2 557 of the settled lines of 2015 is_y21PnVA2Hj in 60 s
+  stayed unhinted (1 169 hinted), and on the 11 `is` answers 37 526 of 47 927; with it (`h4`), none, with 2 to 56 lemmas
+  an instance.
+- BAGUETTE_DIAG=1 prints the settled lines after an `ia`, hinted and not, and why not.
+- Tests: test_trace's `D-0393 BAGUETTE_SETTLE_HINT` (on, a hinted line and veripb accepts; its first hint removed, the RUP
+  rejection in the checker's words, on a satisfiable model; off, no hint; the on proof without its hint lists is the off
+  proof byte for byte) and `D-0393 ladder lemma` (one line citing 22 ladder rows, cached, accepted, and rejected once a
+  row is removed). The 318 test models with the switch: every proof VERIFIED, 17 with hinted lines; without it, `.opb`,
+  `.pbp` and stdout the same as main's on 318 of 318 under both searches.
+
+**Which families have such lines.** `h1` with the switch, 60 s with the proof, on the 601 answers series D-0389
+completed with the proof (577 VERIFIED, 22 TIMEOUT-CHECK, 2 CHECK-ERROR; `scan60_h1.txt`): 80 families write them. The
+most, in lines per 60 s: solbat (0.9 M on 19 answers), prize-collecting (0.69 M on 4), steelmillslab, tower, harmony,
+soccer-computational, opt-cryptoanalysis, tpp, mondoku, depot-placement, tc-graph-color, kidney-exchange; they are 0.1 to
+6 % of the proof's lines. On the 75 answers where `h1` left more than 100 unhinted, `h4` leaves none (2.76 M hinted,
+1.09 M of them closing an overshoot, 49 147 lemmas).
+
+### 3. The pilot (not part of the decision)
+
+`dec.sh` (D-0387's `dec2.sh`), `m0` against `h4` with BAGUETTE_SETTLE_HINT=1 at EQUAL NODES (no kill: the search does
+not read the clock), the two solves of an instance at the same time, then its two checks at the same time, cap 3 660 s,
+from 19:20 UTC, fataepyc-04 at 20 to 60 processes. Sixteen answers: four `is` (9aGFgDaHX7, BnMUR3YMRk, y21PnVA2Hj,
+v1HjuSBQMb), kidney-exchange 3_25_0.20_3 and prize-collecting 30-5-6-8 (both at the check limit in the series), and ten
+answers verified in the series with many settled lines (opt-cryptoanalysis r4, prize-collecting 25-5-5-9, tower
+050-03, tc-graph-color k10_31, kidney-exchange 3_20_0.30_4, solbat sb_13_13_5_5 (2016), harmony ode, mondoku 12-12-8,
+depot-placement rat99_6, mario easy_4). The six that had verified by 19:33 UTC: is_9aGFgDaHX7 177 to 119 s,
+opt-cryptoanalysis 359 to 233 s, prize-collecting 25-5-5-9 355 to 301 s, tower 270 to 188 s, harmony ode 306 to 288 s,
+depot-placement rat99_6 356 to 290 s (sum 0.778); the same stdout, nodes and conflicts; the solves 1.004 of main's, peak
+RSS 1.000; the proofs as large (1.41 and 1.41 GB, 4.57 and 4.57 GB). The rest of the pilot is in section 5 beside the
+decisive runs, which do not wait for it: nothing in the candidate is chosen from it.
+
+### 4. The rule for making BAGUETTE_SETTLE_HINT the default (written before the decisive runs)
+
+Arms: main's proof (`m0`, the switch absent) and `h4` with BAGUETTE_SETTLE_HINT=1, the same instance at EQUAL NODES (no
+kill, stdout compared), the two solves at the same time, each proof checked by the binary of record at the same time as
+the other arm's, `MemoryMax=64G`, cap 3 660 s (`dec.sh`). Three sets, none of them in the pilot but S's
+answers named in section 3:
+
+- **S** (17), the answers series D-0389 lost at the check and whose proofs have settled lines: the 13 it completed and
+  checked to the limit (2015 is y21PnVA2Hj, jZ9pQqRxJ2, 1YHXeG1xYs, A3PZaPjnUz, 2020 is v1HjuSBQMb, 2025 is vWQp9idqMs,
+  kidney-exchange 3_25_0.20_3, prize-collecting 30-5-6-8, elitserien handball7, groupsplitter u5g1pref0, u6g1pref1,
+  u9g1pref1, code-generator mips gcc) and the four `is` it did not complete at 1 200 s (2015 HgSWGJHxY5, 2020
+  YfFfEiuCQo, Ws5Q6fhGi5, LeTaZW8Ij5), which complete at equal nodes since D-0390;
+- **K** (20) and **K2** (20), FRESH controls: of the answers series D-0389 verified with a check of 300 to 3 600 s and
+  at least 1 000 settled lines in `h1`'s 60 s, outside `is` and outside the pilot (42), sorted by family then by that
+  count, K the odd positions and K2 the even ones (`setK.txt`, `setK2.txt`, drawn by the selection of this section:
+  K ATSP instance10_0p25, celar CELAR6-SUB0, depot-placement st70_5 and ulysses16_5, fast-food ff63 and ff61, harmony
+  twinkle, hrc exp1-1-5145 and exp2-1-5600, kidney-exchange 3_20_0.25_2 and 3_25_0.15_4, mapping mesh2x2_mpeg, mario
+  medium_1, median-string p2_10_8-3, mondoku 14-14-8, pillars-and-planks p-d7, prize-collecting 28-4-7-1,
+  project-planning 16_7, solbat sb_13_13_5_5 (2014), tiny-cvrp easy_04; K2 cable A031, concert-hall-cap 148,
+  depot-placement ulysses22_5, elitserien handball4, fast-food ff59 and ff21, harmony brother, hrc exp2-1-4795,
+  kidney-exchange 3_20_0.40_3 and 3_20_0.30_5, mapping mesh3x3_mp3_2, mario easy_5, median-string p2_10_8-0,
+  minimal-decision-sets colic_train4, pennies-opt n7, prize-collecting 28-4-7-4, project-planning 16_8, roster
+  chicroster large_20, stable-goods s-d7, tower 070-02).
+
+The default becomes BAGUETTE_SETTLE_HINT=1 if and only if all of these hold (D-0387 section 4's five criteria, word for
+word with K2 fresh):
+1. the same stdout and the same node and conflict counts in both arms on every instance of S, K and K2;
+2. no proof of the new arm refused, on S, K and K2, the model suite with the switch on, and the gate's checks;
+3. on S, the new arm verifies within 3 600 s at least 3 more answers than main's;
+4. on K and on K2, no answer verified within 3 600 s by main's arm fails to verify within 3 600 s in the new arm, and the
+   sum of the check times new/old is at most 1.00;
+5. the solver: the sum of the solve times new/old at most 1.05 on S, on K and on K2, and the median peak RSS ratio at most
+   1.10.
+
+If 3 fails and 4 holds, the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off. The
+sums of criterion 4 run over the answers both arms verify; a check that dies on the checker's memory in both arms is
+neither verified nor lost.
+
+### 5. The decisive runs, and the verdict: the default changes
+
+Run on fataepyc-04, 2026-12-14 19:34 to 21:16 UTC (`dec.sh` with at most 34 instances and 76 of arthur's solver and checker
+processes at once, `decide.py`; `decide_d0393.txt`, `decide_d0393_md.txt`), beside the pilot's last checks, section 6's
+paired rounds and the lanes of section 8 (60 to 88 processes): `m0` against `h4` with BAGUETTE_SETTLE_HINT=1, each
+instance's two solves at the same time, then its two checks at the same time, cap 3 660 s, every proof deleted once
+checked (at most 460 GB of this record's proofs on the node at once).
+
+| set | verified within 3 600 s, main | hinted | refused | lost | check time where both verified | solve time | median peak RSS |
+|---|---|---|---|---|---|---|---|
+| S (17) | 1 | **4** | 0 | - | 3 453 s against 3 491 s (1.011, elitserien handball7) | 1.028 | 1.001 |
+| K (20) | 20 | 20 | 0 | none | 16 320 s against 14 794 s, **0.907** | 1.047 | 1.000 |
+| K2 (20) | 20 | 20 | 0 | none | 20 019 s against 19 042 s, **0.951** | 1.009 | 1.002 |
+
+The same stdout and node and conflict counts in all 57. S's answers verified only with the hints: 2015 is_jZ9pQqRxJ2
+1 943 s, prize-collecting 30-5-6-8 2 907 s, kidney-exchange 3_25_0.20_3 3 515 s; elitserien handball7 verifies in both
+(3 453 and 3 491 s); neither arm within the hour on the other nine `is`, the three groupsplitter and code-generator gcc.
+On the 40 controls the largest gains are on the families with the most settled lines (depot-placement st70_5, ulysses16_5
+and ulysses22_5 0.80 to 0.82, hrc exp2-1-5600 0.79, kidney-exchange 3_20_0.25_2 0.79, prize-collecting 28-4-7-4 and
+28-4-7-1 0.82 and 0.84, tower 070-02 0.82, mapping mesh2x2_mpeg 0.84), the largest losses hrc exp2-1-4795 274 to 307 s
+(1.12), pillars-and-planks p-d7 1.07, cable A031 1.06, project-planning 16_7 1.05; the proofs are as large (the hint
+lists add 2 to 3 % to the `is` family's proofs, under 1 % to most others, mario easy_5's 0.37 GB the most, 3 %). The solve times run 1.01 to 1.05 of main's
+with the same instructions: on the two most slowed controls, fast-food ff63 (105 to 118 s here) and ATSP instance10
+(83 to 92 s), one `perf stat` pair at equal nodes gives instructions 1.001 and 1.000 (`st_ff2`), cycles 1.002 and
+1.074, the same pair's placement and the two binaries' layouts, not the work.
+
+The pilot (section 3) ended as: 13 of 16 verified with the hints against 12 (prize-collecting 30-5-6-8 3 078 s, main
+at the limit), check sum 0.826 where both verified (is_BnMUR3YMRk 1 349 to 883 s, is_9aGFgDaHX7 177 to 119 s,
+opt-cryptoanalysis 359 to 233 s, mondoku 12-12-8 398 to 414 s), the same stdout everywhere, solve sum 1.020.
+
+**The rule of section 4.** 1 holds (57 of 57). 2 holds on S, K and K2; the model suite with the switch on verifies 318
+of 318 (17 with hinted lines), plain and under BAGUETTE_DEBUG=1, the unit suites pass with it (7 611 `ok`, 0 FAIL), and
+the gate's checks are section 8's. 3 holds: S gains 3 answers verified within the hour (4 against 1). 4 holds on K and
+on K2: no loss, check sums 0.907 and 0.951. 5 holds: solve sums 1.028, 1.047 and 1.009, median peak RSS ratios 1.001,
+1.000 and 1.002. So BAGUETTE_SETTLE_HINT unset is ON (`[AUTONOME]` commit, revertable alone), and
+BAGUETTE_SETTLE_HINT=0 restores main's proof.
+
+**Context of these numbers.** Flambda builds; the free search's defaults of main `9aeac42f` (D-0389's with D-0390's
+BAGUETTE_CITES=read and D-0391's speed-ups), with the proof; VeriPB 3.0.2 `d5644ca4`, the binary of record; fataepyc-04
+at 34 to 88 processes, so a check time is not the series' (92 at once). Criterion 3 passes by its bound exactly, and one
+of the three answers it counts (kidney-exchange 3_25_0.20_3, 3 515 s) is 85 s inside the hour and was at the limit in
+both arms of the pilot: at the series' load it may fall either side. The solve-time margin of K (1.047 against 1.05) is
+the same pair noise; the hinted line's own work is not measurable in instructions.
+
+### 6. Justify's share (item 2, agent-proofcost2's request of D-0391 section 7 item 3), byte-identical
+
+Where it went, frame-pointer call graphs at the budgets of D-0391's `sample22.tsv` with the proof (`02801ca2`, main's
+code but for the switch, 7 instances at once): on 2011_black-hole_9 the deferred claims' sort (`flush_claims` ->
+`sort_pairs` -> `sort_ints`) is 10.0 % of the proof run and `intern` 9.3 % (inside `validated_words`, 13.3 %); the
+claim table's hashing of 3 000-integer keys is most of `Hashtbl.key_index`'s 10.8 %. On nside HARD_200_50 `intern` is
+8.8 %, on 2025 black-hole_layout_3 the sort 7.8 % and `intern` 8.6 %.
+
+Two changes (`f228a0b5`):
+
+| # | change | why no byte moves |
+|---|---|---|
+| 1 | the claim index keyed by the clause's FINGERPRINT (`Justify.fingerprint`, D-0386's pool key: the count and two 63-bit sums of a strong mix of each packed literal), the trace lines' deferred claims stated without sorting, the fingerprint folded while the literals are validated (`validated_fingerprint`, no packed array built), one array shared by the pool and the index | a lookup still builds the sorted packed key (its repeat test) and asks by its fingerprint, and the sums commute, so a clause in any order has one key. The index is no longer injective: two clauses with one fingerprint would share an entry and a lookup could hand back the other clause's line, which the checker refuses at the first line that reads it, never accepts (a `pol` citing it derives something else, a conclusion citing it concludes nothing); with ten million claims the chance is about 10^14 / 2^126, the pool's argument of D-0386. A deferred claim with a repeated literal, kept out before, is stated under its own fingerprint, which no lookup asks (a lookup's key has no repeat and the count is part of the key), up to the same chance. Nothing iterates the table |
+| 2 | `intern` behind a direct-mapped memo of 4 096 cells by the name's length and last eight bytes, a hit when the cell's name is PHYSICALLY the name asked (Encoding's memo of D-0376) | `names` never rebinds a name, so a cell holds the id the table gave an equal name; an equal string that is not that very one misses and asks the table |
+
+Identity: the 318 test models with the proof, main's dev build against the branch's, under the default search and under
+`--fixed-search`: stdout, exit code, `.opb` and `.pbp` md5 the same on 318 of 318 each time. The 22 instances of
+`sample22.tsv` at their budgets, three paired rounds (`st_j1p`): the same stdout, nodes, `.opb` and `.pbp` md5 in every
+pair. The 62 of `budget62.tsv` (D-0391's list): section 8.
+
+Old against new, `m0` against `j1` (which carries the switch off), with the proof, `perf stat` through `run1.sh`, the two
+runs of a pair at the same time, three rounds, 22 pairs at once beside the pilot and the decisive runs of section 5
+(19:25 to 19:33 UTC, fataepyc-04 at 60 to 88 processes; `st_j1p_m0.txt`):
+
+| instance | cycles | instructions | peak RSS |
+|---|---|---|---|
+| 2011_black-hole_9 | 0.804 | 0.781 | 0.909 |
+| 2025_black-hole_layout_3 | 0.837 | 0.798 | 0.868 |
+| 2016_elitserien_handball17 | 0.949 | 0.950 | 0.890 |
+| 2018_elitserien_handball6 | 0.982 | 0.952 | 0.937 |
+| 2023_elitserien_handball2 | 0.986 | 0.956 | 0.915 |
+| 2024_network_50_cstr_MODEL2204150001 | 0.937 | 0.968 | 0.689 |
+| the other 16 | 0.963 to 1.043 | 0.969 to 0.999 | 0.959 to 1.002 |
+| **geometric mean, 22** | **0.977** | **0.960** | **0.952** |
+
+No instance has more instructions with the change; the five with cycles above 1.01 (kidney-exchange 0.40_2 1.043,
+still-life 12 1.036, groupsplitter u15g1pref2 1.022, tdtsp 1.020, gfd-schedule 1.020) have instructions 0.969 to 0.995,
+the load of these rounds (section 8 has the rounds taken on the final binary). nside HARD_200_50 gains 1 % only: its
+125 000 variables make most of `intern`'s asks cold (on the frame-pointer profile of `j1`'s code the table behind the
+memo is still 6.5 of `intern`'s 7.9 %), D-0391's finding for Encoding's memo of the same size. road-cons 16's `validate_lit` is 25 % of its
+proof run, nearly all of it `Encoding.ensure_atom` minting new bits atoms (`red` lines), the encoding's and the
+proof's bytes, not this item's.
+
+### 7. elitserien's all_different explanations (item 3)
+
+Where the time goes, frame-pointer call graph of 2016 elitserien handball17 at 9 305 nodes with the proof (main's code):
+the trace 65 % of the proof run, `Trace.derive_ahead` 41 %, `Alldiff.core_summands` 17 %, `Alldiff.reuse` 15 %,
+`Alldiff.grow` 15 %, `Alldiff.pair_amo` 8.8 %; the collector 20.7 %, the explanation nodes 17.7 %, Justify 12.6 %,
+the writer 8.4 % of the leaves. `pair_amo` is the five-id pairwise `pol` of D-0216: these all_different are inverse's
+STAGE 2 instances (compile.ml, D-0151), whose pairwise rows are root lemmas and which have no per-value rows, so D-0385
+did not reach them and their Hall sets are built by D-0216's induction on pairs. An instrumented build (counts, not
+kept): 3.78 M `reuse` lookups, 2.57 M answered by the epoch, 0.55 M by `rebuilds_to`, 0.66 M keys absent, 0.80 M
+builds; inside the 0.60 M steps built, 3.9 M pairs built of only 44 000 distinct (u, z, v).
+
+Two byte-identical candidates, measured at equal nodes against `j1` (three rounds, `st_a1p`, `st_a2p`) and dropped:
+
+- the pairs in a memo of their own (`reuse ~pairs:true`, `d487805b`, removed by `bdce296f`): instructions 1.004 to 1.006
+  on the three elitserien, peak RSS +1 to +2 %. A memo hit costs what a build costs (the hash-consing lookup that
+  `rebuilds_to` repeats), so the 99 % of repeats save nothing;
+- the steps' memo 16 times larger (64 entries a (variable, value) pair instead of 4, at most 65 536): instructions
+  1.003 to 1.006, peak RSS 1.56 to 1.69 on elitserien.
+
+What would reach it changes the proof: inverse's all_different given per-value lemmas, each derived once at the root
+from the channel rows CH(i, v) of the value and the other array's at-most-one at v (sum of the K channel rows plus that
+line, one `pol` a value), and handed to Alldiff as `value_amo`, so that its Hall sets narrow whole as the model's
+all_different do since D-0385. That is lib/flatzinc/compile.ml and lib/proof/encoding.ml, agent-sparse's (D-0392):
+written as a cross-session request in WORKLOG.md. Justify's changes of section 6 give elitserien 0.950 to 0.956 of the
+instructions and 0.89 to 0.94 of the peak RSS.
+
+### 8. Checks of the branch
+
+- **Identity of section 6's changes** (with the switch off, before the default changed): the 62 answers of D-0391's
+  `budget.tsv` (`budget62.tsv`) at their budgets, one paired round with the proof, `m0` against `j1` (`id_j1p.txt`): the
+  same stdout, nodes, `.opb` and `.pbp` md5 on 62 of 62 (the two heap refusals of D-0391, budget 0, ran one node here),
+  instructions 0.964 and peak RSS 0.941 in geometric mean. Without the proof (`st_j1n_m0.txt`), three rounds on the 22:
+  instructions 1.000 on every instance, cycles 0.875 to 1.238 under the load of section 5 (geometric mean 0.996), the
+  changed code does not run without the proof.
+- On the code before the default changed (`bdce296f`, and the clone of `1df89da5` for the lanes): `dune runtest --root .
+  --force -j 8` under `ulimit -v 4000000` exit 0, 7 611 `ok`, 0 FAIL, peak RSS 175 184 KB; with BAGUETTE_DEBUG=1 exit 0,
+  7 603 `ok`, 0 FAIL, peak RSS 233 496 KB; with BAGUETTE_SETTLE_HINT=1 exit 0, 7 611 `ok`, 0 FAIL;
+  scripts/diff_lane.sh `--tier all -j 16` 393 of 393 equal to main's reference and `--debug` 377 of 377;
+  scripts/scaling_lane.sh -j 16 ok.
+- After the `[AUTONOME]` commit `60cbdda9`: the differential lane re-recorded (`c63342cb`, 108 of 393 references with
+  new proof hashes, every proof accepted by VeriPB 3.0.2) and a clean run 393 of 393; the debug references re-recorded
+  (`f3455b28`, 105 of 377) and a clean `--debug` run 377 of 377 (fataepyc-04, a clone).
+- On the head `a22c6bbb` (the code of the final binary): scripts/check_fmt.sh clean (exit 0), check_test_widths.py clean
+  (exit 0); `dune runtest --root . --force -j 8` exit 0, 7 611 `ok`, 0 FAIL, peak RSS 175 232 KB; with BAGUETTE_DEBUG=1
+  exit 0, 7 603 `ok`, 0 FAIL, peak RSS 233 528 KB (fataepyc-06, idle); scripts/scaling_lane.sh -j 16 ok, every line
+  within its threshold (fataepyc-04). The 318 test models with the default's hints verify (17 with hinted lines), plain
+  and under BAGUETTE_DEBUG=1.
+- Binaries: the final flambda build of `a22c6bbb` is `8747f68d`; the binary of section 9 (`f52bf61e`, the build of
+  `60cbdda9` with the third commit's --help text) and it give the same stdout, `.opb` and `.pbp` on the 318 test models
+  (the label rename of `a22c6bbb` moves the code's layout, not its behaviour).
+
+
+### 9. The answers at 1 200 s, with the series' settings
+
+`rerun.sh` (D-0391 section 6's, paths changed): each instance solved by main's `m0` and the final binary (`f52bf61e`,
+section 8) at the same time on fataepyc-04, each run under `MemoryMax=32G` and 16 GiB at 1 200 s with
+`--max-heap-mb 8192`, the new arm with the default's hints; a complete answer (OPT, UNSAT, or SAT on a satisfaction
+model, by tools/compare/compare.py) checked by VeriPB 3.0.2 at 3 600 s under `MemoryMax=64G`; every proof deleted once
+judged. The answers concerned: D-0391's 66 answers lost with the proof (`lost66.txt`, the four `is` of S among them) less
+the three tdtsp (a proof/no-proof ratio of 38, D-0391 section 7 item 4, and 30 GB of proof each at an eighth of the
+nodes), and the 13 other answers of S: 76, 14 then 13 pairs at once (`rr`, 21:19 to 01:20 UTC, and `rr_s` for S's 13
+from 22:17), beside nothing else after 21:50; at most 522 GB of proofs on the node at once (`rerun_d0393.txt`).
+
+| binary | complete | VERIFIED | check at its 3 600 s limit | checker killed at 64 GB |
+|---|---|---|---|---|
+| `m0` main | 42 | 14 | 28 | 0 |
+| final | 41 | 14 | 27 | 0 |
+
+The answers that differ: verified only with the hints, 2015 is_jZ9pQqRxJ2 (1 935 s) and kidney-exchange 3_25_0.20_3
+(3 422 s, main at the check limit); verified by main only, gfd-schedule n180f7d50m30k18 and its _10124 (main completes
+them in 1 127 s and 1 190 s and verifies them in 696 s and 509 s, the new binary times out at 1 200 s); complete with the
+new binary only, groupsplitter u12g1pref0 and u15g1pref2 and road-cons 18 (their checks at the limit, u15g1pref2 solved in 1 113 s); complete
+with main only, prize-collecting 32-4-8-0 (1 199 s) and elitserien handball11 (1 153 s), checks at the limit. Every
+answer that moves either way ends in the last 120 s before the solve limit except the two the hints win, which are the
+check: at the series' load one draw moves those answers both ways (D-0391 section 6). On S at 1 200 s, prize-collecting
+30-5-6-8 verifies in both (3 512 and 2 990 s), elitserien handball7 in both (3 455 and 3 592 s), and the other `is`,
+groupsplitter and code-generator gcc reach the check limit in both. No proof refused.
+
+**Context of these numbers.** The free search's defaults of main `9aeac42f` with the proof, the final binary of this
+branch against main's, fataepyc-04 at 22 to 56 processes (not the series' 92), one draw.
+
+**Revert**: `60cbdda9` alone restores main's proof (BAGUETTE_SETTLE_HINT unset is off again; the re-recorded references
+`c63342cb` and `f3455b28` go with it); the switch itself is `21911ff5` and `1423213e`; section 6's changes are `f228a0b5`
+(independent of the rest).
+
 ## D-0394  [AUTONOME] M8-bits-encoding-T8 continued: why BAGUETTE_ELEMENT_SCALE stops at the 8 GiB heap budget on two MZNC connect instances. The rewrite's own structures are smaller; the heap is single-node propagation waves kept alive by the PB analysis's per-variable mover cache (`Vread`), in both arms; the cache released after each analysis (byte-identical), and D-0392 section 5's rule run again, unchanged, on the fixed binary
 
 **Status**: **DECIDED, the default changes** (agent-sparse, branch `wave237-scale2` from main `64b3743e`, 2026-12-14
@@ -60021,7 +60313,12 @@ is byte-identical by the lanes of section 9), (R) no proof refused in the campai
 the module maps and `--help` in the third. A Challenge series is owed.
 
 **Context**: the default search of main `64b3743e` plus the cache's release, 300 s, `--max-heap-mb 8192`, fataepyc-07
-loaded by this campaign and section 9's lanes, VeriPB 3.0.2 `d5644ca4`.
+loaded by this campaign and section 9's lanes, VeriPB 3.0.2 `d5644ca4`. **Without D-0393's hints**: D-0393
+(BAGUETTE_SETTLE_HINT on by default, the settled trace line as a hinted `rup`) reached main (`023cb45c`) after this
+campaign was launched, so both arms ran without it, on the one binary `b07fce1d`; the comparison is between the arms, not
+with main. The branch then merged main, so the default it proposes carries both the hints and the rewrite; the lane of
+section 9 was re-recorded on that merged tree, and no campaign measured the two together (the Challenge series owed
+after the merge will).
 
 ### 9. Checks of the branch
 
