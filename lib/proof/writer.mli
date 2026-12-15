@@ -123,6 +123,10 @@ val rup_ladder_half :
 
 val rup_clause_lazy : t -> origin:(unit -> string) -> Lit.t list -> cid
 
+val origins_on : bool
+(** BAGUETTE_PROOF_ORIGINS is set (D-0386): every id's origin is rendered and written, so
+    a caller may afford a richer origin (D-0397: the trace line names its propagator). *)
+
 val rup_clause_hinted_lazy :
   t -> origin:(unit -> string) -> hints:cid list -> Lit.t list -> cid
 (** [rup_clause_lazy] with a hint list (D-0393): `rup <clause> : ~ <hints> ;`, checked by

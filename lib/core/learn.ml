@@ -827,6 +827,10 @@ type t = {
          clause's own. Computed here because this is where both the levels and the
          survivors are in hand; what is done with it is [Retention]'s business, not this
          module's. *)
+  l_resolved : int list;
+      (* D-0397, under BAGUETTE_HINTS only ([] otherwise): the trail positions of the
+         entries the walk resolved, newest first, whose lines the clause's `rup` propagates
+         along *)
   l_bump : Lit.t list;
       (* The literals [Search] hands [Activity.bump_lits] for this conflict: [l_lits] under
          BAGUETTE_BUMP=learned, the cut's clause before the minimisation's rules under
@@ -842,6 +846,16 @@ type t = {
 
 let lits t = t.l_lits
 let clause t = t.l_clause
+
+(* D-0397: the ids of the lines the clause's `rup` propagates along (under BAGUETTE_HINTS):
+   those on the entries the walk resolved and on the entries a minimisation removal rests
+   on ([l_min_supports]). The folds' hole lines are [supports]'s third source. *)
+let resolved_lines store trace t =
+  List.concat_map
+    (fun p ->
+      List.map (fun w -> w.Trace.w_cid) (Trace.lines_at trace (Store.trail_entry store p)))
+    (t.l_resolved @ t.l_min_supports)
+
 let cut t = t.l_cut
 let levels t = t.l_levels
 let converts t = t.l_converts
@@ -903,6 +917,15 @@ let measure_minimisation store raw policy =
 let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m ?on_resolve store
     (c : Store.conflict) ~(scope_of : int -> int array option)
     ~(decl : string -> (int * int) option) : t option =
+  let resolved = ref [] in
+  let on_resolve =
+    if Rup_hints.on () then
+      Some
+        (fun at ->
+          resolved := at :: !resolved;
+          match on_resolve with Some f -> f at | None -> ())
+    else on_resolve
+  in
   match Analysis.analyse ?on_resolve store c ~scope_of ~criterion:Analysis.one_uip with
   | Error _ -> None
   | Ok raw -> (
@@ -1019,6 +1042,7 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m ?on_reso
                              (minimise_with policy (Analysis.lits_levelled raw)))
                     | Bump_cut | Bump_learned -> ls);
                   l_raw = raw;
+                  l_resolved = !resolved;
                   l_min_supports = mr.Analysis.mr_supports;
                 }))
 
@@ -1038,7 +1062,7 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m ?on_reso
    since D-0145 ([Writer.rup_lazy]), but [Learned.introduce] takes a string, so the test
    stays here. The origin is never written to the .pbp, so neither arm can change a byte.
    Introduced by M11-complexity-T4 (item J6 of D-0140's inventory, D-0144). *)
-let introduce ctx t : Writer.cid =
+let introduce ?hints ctx t : Writer.cid =
   let origin =
     if Writer.is_null (Justify.writer ctx) then ""
     else
@@ -1060,7 +1084,7 @@ let introduce ctx t : Writer.cid =
             | None -> Encoding.ensure_hole_atom enc w owner b b)
         | Lit.Ge _ | Lit.Bit _ -> ())
       t.l_lits;
-  Learned.introduce ctx t.l_clause ~origin
+  Learned.introduce ?hints ctx t.l_clause ~origin
 
 (* ------------------------------------------------------------------ I-S4 *)
 

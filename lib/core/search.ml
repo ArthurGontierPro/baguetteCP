@@ -3200,7 +3200,29 @@ let inner_stop cfg = if cfg.stop_poll_runs > 0 then cfg.stop else fun () -> fals
    all true and [pivot] unassigned, so the clause propagates [pivot] with slack 0, which
    is what [Reduce]'s postcondition asks. [None] for a value or bit literal (not built
    yet), which keeps the analysis's [No_row] fallback. *)
-let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option =
+(* D-0397 (BAGUETTE_HINTS=reason): the hint list of a reason or conflict clause, from the
+   lines of the entry ([at]) or the conflict line, and the ladder. *)
+let reason_hints ?trace ?at store ctx lits =
+  match trace with
+  | Some trace when (Rup_hints.sites ()).reason ->
+      let lines =
+        match at with
+        | Some at ->
+            List.map
+              (fun w -> w.Trace.w_cid)
+              (Trace.lines_at trace (Store.trail_entry store at))
+        | None -> []
+      in
+      let extra =
+        match (at, Trace.last_conflict trace) with
+        | None, Some (cid, cl) -> [ Rup_hints.Cl (cid, cl) ]
+        | _ -> []
+      in
+      Trace.hints_for ~site:"reason" ctx trace ~clause:lits ~lines ~extra ()
+  | _ -> None
+
+let pb_entry_clause ?trace store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option
+    =
   let row_of_clause lits cid =
     Some
       {
@@ -3224,8 +3246,9 @@ let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row opt
       in
       if not (Writer.is_null ctx.Justify.writer) then Justify.ensure_lit ctx claim;
       let lits = [ pivot; Lit.negate claim ] in
+      let hints = reason_hints ?trace ~at store ctx lits in
       let cid =
-        Justify.emit_rup_clause_lazy ctx
+        Justify.emit_rup_clause_lazy ?hints ctx
           ~origin:(fun () ->
             Printf.sprintf "PB analysis: a rung of trail entry %d's bound (D-0328)" at)
           lits
@@ -3252,8 +3275,9 @@ let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row opt
         :: List.map Lit.negate
              (Reason.lits_of_facts (Reason.facts e.Store.reason @ hole_facts))
       in
+      let hints = reason_hints ?trace ~at store ctx lits in
       let cid =
-        Justify.emit_rup_clause_lazy ctx
+        Justify.emit_rup_clause_lazy ?hints ctx
           ~origin:(fun () ->
             Printf.sprintf
               "PB analysis: the reason of trail entry %d as a clause (D-0328)" at)
@@ -3272,12 +3296,14 @@ let pb_entry_clause store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row opt
    analysis from the clause of its facts, "not all of these hold", written as a `rup`
    (the conflict's own line, written just before, is the same clause or its derivation).
    [None] for a conflict without facts. *)
-let pb_conflict_clause ctx stats (c : Store.conflict) () : Propagator.pb_row option =
+let pb_conflict_clause ?trace store ctx stats (c : Store.conflict) () :
+    Propagator.pb_row option =
   match List.map Lit.negate (Reason.lits_of_facts (Reason.facts c.Store.c_reason)) with
   | [] -> None
   | lits ->
+      let hints = reason_hints ?trace store ctx lits in
       let cid =
-        Justify.emit_rup_clause_lazy ctx
+        Justify.emit_rup_clause_lazy ?hints ctx
           ~origin:(fun () -> "PB analysis: the conflict's facts as a clause (D-0328)")
           lits
       in
@@ -3475,8 +3501,8 @@ let pb_row_static engine id =
    propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
    trace line of its propagation at the jump level rests on it, as a learned clause's
    does). Answers the analysis, the row's id and whether its instance is on the engine. *)
-let rec pb_analyse_and_record ?register_clause ?sole_lbd ?uip ~sole engine store ctx stats
-    cfg (c : Store.conflict) ~clause_converts ~lbd ~decl :
+let rec pb_analyse_and_record ?trace ?register_clause ?sole_lbd ?uip ~sole engine store
+    ctx stats cfg (c : Store.conflict) ~clause_converts ~lbd ~decl :
     (Pb_analysis.t * Writer.cid * bool) option =
   if not (cfg.learn && cfg.pb) then None
   else (
@@ -3487,10 +3513,12 @@ let rec pb_analyse_and_record ?register_clause ?sole_lbd ?uip ~sole engine store
         ~proof:(not (Writer.is_null ctx.Justify.writer))
         ~row_static:(pb_row_static engine)
         ?entry_clause:
-          (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause store ctx stats)
+          (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause ?trace store ctx stats)
            else None)
         ?conflict_clause:
-          (if cfg.pb_only && cfg.cdcl then Some (pb_conflict_clause ctx stats c) else None)
+          (if cfg.pb_only && cfg.cdcl then
+             Some (pb_conflict_clause ?trace store ctx stats c)
+           else None)
         ~pb_only:(cfg.pb_only && cfg.cdcl)
         ?minimise:
           (match (pb_implies, uip) with
@@ -4333,7 +4361,24 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) ?precomputed engine sto
             | m :: _ -> m
             | [] -> "I-S4: the learned clause's supports are live at its derivation")
             (fun () -> broken = []);
-        let cid = Learn.introduce ctx l in
+        (* D-0397: the learned clause with the lines its `rup` rests on: the supports,
+           the conflict line, and the root units they need *)
+        let hints =
+          if (Rup_hints.sites ()).learned && not (Writer.is_null ctx.Justify.writer) then
+            Trace.hints_for ~site:"learned" ctx trace ~clause:(Learn.lits l)
+              ~lines:
+                (Learn.resolved_lines store trace l
+                @ List.filter_map
+                    (fun (s : Learn.support) ->
+                      match s.Learn.s_hole with
+                      | Trace.No_hole -> None
+                      | Trace.Hole _ | Trace.Gap _ | Trace.Bridge _ -> Some s.Learn.s_cid)
+                    ss)
+              ~extra:(Trace.conflict_cands trace ctx.Justify.encoding c)
+              ()
+          else None
+        in
+        let cid = Learn.introduce ?hints ctx l in
         (match stats.strat with
         | Some st -> (
             st.st_lbd <- Some (Learn.lbd l);
@@ -6013,7 +6058,7 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
         let sole_lbd = if pb_lbd_uip then Option.map Learn.lbd uip else None in
         match
           implies_both_pending := false;
-          pb_analyse_and_record ~register_clause ?sole_lbd
+          pb_analyse_and_record ~trace ~register_clause ?sole_lbd
             ?uip:(if loop_form then uip else None)
             ~sole:true engine store ctx stats cfg c ~clause_converts:false ~lbd:0
             ~decl:(Learned.decl_of_encoding ctx.Justify.encoding)
@@ -6372,6 +6417,8 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
      It is state this function would otherwise own privately; passing one in changes
      nothing about what is emitted. *)
   let trace = match trace with Some t -> t | None -> Trace.create () in
+  if (Rup_hints.sites ()).trace then
+    Trace.set_rows_of trace (fun id -> Engine.row_of engine store id);
   (* [?stats] is read back the same way [?trace] is: state this function would
      otherwise own privately, passed in so a caller can see it. Passing one changes no
      byte of what is emitted -- the counters are read by nothing inside the search. The

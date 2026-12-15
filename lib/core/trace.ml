@@ -133,6 +133,19 @@ module Lit = Baguette_proof.Lit
 module Writer = Baguette_proof.Writer
 module Encoding = Baguette_proof.Encoding
 
+(* D-0397: a line's clause as BAGUETTE_HINTS keeps it, by the line's id: the trail position
+   whose line it is, and the literals as written, turned into slots ([Rup_hints.slots]) the
+   first time a hint list reads them, so that a line no list reads costs no resolution. *)
+type kept = { k_pos : int; k_slots : int array }
+
+(* A line of this many facts or more is not kept: a long row's pruning (122 terms on
+   sdn-chain) is rarely a step of a learned clause's walk, and keeping every such line cost
+   that model a tenth of its run; a walk through one finds no hint list and its clause is
+   written unhinted. Chosen, not measured. *)
+let max_kept_facts = 32
+
+module Ctbl = Hashtbl.Make (Int)
+
 type t = {
   (* The trail entries already given their line, by position. Physical identity is the
      key: see [resync]. *)
@@ -170,6 +183,24 @@ type t = {
      `~x_ge_hi \/ x_ge_lo` by (x, hi, lo), written once and cited by every hinted line whose
      walk overshoots by that run. Empty unless the switch is on. *)
   lemmas : (string * int * int, Writer.cid) Hashtbl.t;
+  (* BAGUETTE_HINTS (D-0397, lib/core/rup_hints.ml), all empty unless it is on: the clause
+     of every line this module wrote, by id, while its trail position holds it ([remember]
+     drops it); the last conflict line and its clause; the bounds each variable has at
+     level 0, read off the root entries as they are traced; and the level-0 UNIT lines
+     written for them, by (name, lower side), with their bound ([root_unit]). *)
+  content : kept Ctbl.t;
+      (* by id: the trail position whose line it is now, and the clause; a pooled line
+         revived at another position (D-0386) moves with it *)
+  mutable last_conflict : (Writer.cid * int array) option;
+  root_lo : (string, int) Hashtbl.t;
+  root_hi : (string, int) Hashtbl.t;
+  mutable root_version : int; (* grows whenever a root bound does *)
+  units : (string * int * bool, Writer.cid) Hashtbl.t;
+  (* BAGUETTE_HINTS=trace (D-0397): the PB row an instance exposes, [Engine.row_of], set by
+     [Search] ([set_rows_of]); a learned constraint's is its own line. *)
+  mutable rows_of : int -> Propagator.pb_row option;
+  row_ids : (int, Rup_hints.cand list) Hashtbl.t; (* [row_cands]' rows by instance *)
+  row_fresh : (int, int) Hashtbl.t; (* [fresh_allowed]'s count by instance *)
 }
 
 (* One "line A rests on line B" edge, with the two facts I-S4 is about, **measured at the
@@ -219,6 +250,9 @@ and citation = {
   hole : int; (* the hole value whose line is cited -- for the failure message *)
 }
 
+(* each trace's root versions apart from every other's ([Rup_hints] caches by them) *)
+let trace_serial = ref 0
+
 let create ?(history = false) () =
   {
     done_ = Array.make 64 Store.dummy_entry;
@@ -230,8 +264,20 @@ let create ?(history = false) () =
     low_water = None;
     history;
     lemmas = Hashtbl.create 16;
+    content = Ctbl.create (if Rup_hints.on () then 4096 else 1);
+    last_conflict = None;
+    root_lo = Hashtbl.create (if Rup_hints.on () then 256 else 1);
+    root_hi = Hashtbl.create (if Rup_hints.on () then 256 else 1);
+    root_version =
+      (incr trace_serial;
+       !trace_serial lsl 32);
+    units = Hashtbl.create (if Rup_hints.on () then 256 else 1);
+    rows_of = (fun _ -> None);
+    row_ids = Hashtbl.create (if Rup_hints.on () then 1024 else 1);
+    row_fresh = Hashtbl.create (if Rup_hints.on () then 64 else 1);
   }
 
+let set_rows_of t f = t.rows_of <- f
 let permanent_ids t = List.rev t.permanent
 
 (* A trace made without [~history:true] has no record to give, and says so rather than
@@ -302,6 +348,13 @@ let remember t i (e : Store.entry) =
   (* [emit] calls this once per position it is about to write lines for, and only for
      positions at or past [n_done], so any ids recorded here before are from a branch a
      backtrack has since retired. Clear them rather than let a settle cite one. *)
+  if Rup_hints.on () then
+    List.iter
+      (fun w ->
+        match Ctbl.find_opt t.content w.w_cid with
+        | Some k when k.k_pos = i -> Ctbl.remove t.content w.w_cid
+        | _ -> ())
+      t.line_ids.(i);
   t.line_ids.(i) <- [];
   t.n_done <- Stdlib.max t.n_done (i + 1)
 
@@ -332,7 +385,21 @@ let resync t store =
     else if Store.trail_entry store i == t.done_.(i) then go (i + 1)
     else i
   in
-  t.n_done <- go (Stdlib.min start n)
+  let old = t.n_done in
+  t.n_done <- go (Stdlib.min start n);
+  (* D-0397: the lines of the positions a backtrack retired are gone from the page (or
+     dormant in the pool, D-0386, whence a revival is kept again when it is written), so
+     their clauses are no candidate any more: dropped, so that what is kept is the
+     trail's, not every line the run ever wrote at that depth *)
+  if Rup_hints.keeps_lines () then
+    for i = t.n_done to old - 1 do
+      List.iter
+        (fun w ->
+          match Ctbl.find_opt t.content w.w_cid with
+          | Some k when k.k_pos = i -> Ctbl.remove t.content w.w_cid
+          | _ -> ())
+        t.line_ids.(i)
+    done
 
 (* The trail position at which level [k + 1] opened: [Store.level_marks]' [k]-th element,
    read in place (M11-complexity-T5, see [emit_to_page]). *)
@@ -881,6 +948,12 @@ let hole_bridge (ctx : Justify.ctx) t store ~before name v =
                       ~claim ~facts)
               in
               record t ~level cid;
+              if Rup_hints.keeps_lines () then
+                Ctbl.replace t.content cid
+                  {
+                    k_pos = p;
+                    k_slots = Rup_hints.clause_slots ctx.Justify.encoding ~claim ~facts;
+                  };
               t.line_ids.(p) <-
                 { w_hole = Bridge (v, v); w_cid = cid; w_level = level } :: t.line_ids.(p)
         )
@@ -1175,6 +1248,334 @@ let record_citation t (w : Writer.t) ~citing ~citing_level ~cited ~cited_level ~
    [Search.solve]'s end-of-run sweep does (I-X2). It is not recorded in [t.permanent]:
    this module owns the lines it writes through [emit_line], and an id [Justify] minted
    and memoised is [Justify]'s. *)
+(* ------------------------------------------------------- D-0397: hint lists *)
+
+(* The clause of a line this module wrote, as slots ([Rup_hints.slots]), while its position
+   holds it (BAGUETTE_HINTS). *)
+let content_in enc t cid =
+  match Ctbl.find_opt t.content cid with
+  | None -> None
+  | Some k ->
+      ignore enc;
+      Some k.k_slots
+
+(* The last conflict line and its clause (slots), when the last conflict had one. *)
+let last_conflict t = t.last_conflict
+
+(* A fact a candidate line needs that holds at LEVEL 0: the checker's database propagates
+   the root lines before any `rup`, so an unhinted line gets it for nothing, but a hinted
+   check starts from the negated clause alone. So it is handed a UNIT line stating it,
+   written once at level 0 (an unhinted `rup` of one literal, which the checker refutes at
+   once against its root propagation) and cited. An order variable's unit is its root
+   bound, whose ladder carries every weaker rung; a bits atom's is the atom itself, which
+   needs no link ([Rup_hints.find] chooses them from [root_bounds]). *)
+let root_bounds t x =
+  match (Hashtbl.find_opt t.root_lo x, Hashtbl.find_opt t.root_hi x) with
+  | None, None -> None
+  | lo, hi -> Some (Option.value lo ~default:min_int, Option.value hi ~default:max_int)
+
+let n_units = ref 0
+
+(* The unit line of [lit], written now at level 0 unless the same literal's unit is on the
+   page. Level-0 lines go to the end-of-search sweep with every other (I-X2). *)
+let unit_line (ctx : Justify.ctx) t (lit : Lit.t) =
+  let key = (Lit.owner lit.Lit.v, Lit.value lit.Lit.v, lit.Lit.positive) in
+  match Hashtbl.find_opt t.units key with
+  | Some cid -> cid
+  | None ->
+      let cid =
+        Justify.with_level ctx 0 (fun () ->
+            Justify.emit_rup_clause_lazy ctx
+              ~origin:(fun () ->
+                Printf.sprintf "D-0397: root unit %s for a hinted line"
+                  (Lit.to_string lit))
+              [ lit ])
+      in
+      record t ~level:0 cid;
+      incr n_units;
+      Hashtbl.replace t.units key cid;
+      cid
+
+let () =
+  if Rup_hints.on () && Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" then
+    at_exit (fun () -> Printf.eprintf "baguette: hints (D-0397) root units=%d\n" !n_units)
+
+let hints_debug = Sys.getenv_opt "BAGUETTE_HINTS_DEBUG" = Some "1"
+
+(* The hint list of a `rup` of [clause]: the candidates [lines] (ids of lines this module
+   wrote, by their kept clause; an id it does not hold is skipped), [extra] (candidates the
+   caller knows the content of), and a unit line for every fact any of them needs that
+   holds at level 0, shown sufficient by [Rup_hints.find]. The units the answer cites are
+   written first, at level 0. [None] when the writer is null or the candidates do not
+   suffice: the caller writes the unhinted line. *)
+let seen_lines : (Writer.cid, unit) Hashtbl.t = Hashtbl.create 256
+
+let hints_for ?site (ctx : Justify.ctx) t ~clause ?(lines = []) ?(extra = []) () =
+  if Writer.is_null ctx.Justify.writer then None
+  else
+    let enc = ctx.Justify.encoding in
+    (* the lines in the caller's order, which is the trail's (a learned clause's walk, an
+       entry's lines), the order they propagate in, so that one pass of the simulation,
+       and of the checker, usually reaches the conflict; each once *)
+    let seen = seen_lines in
+    if Hashtbl.length seen > 256 then Hashtbl.reset seen else Hashtbl.clear seen;
+    let cands =
+      List.filter_map
+        (fun cid ->
+          if Hashtbl.mem seen cid then None
+          else (
+            Hashtbl.replace seen cid ();
+            Option.map (fun c -> Rup_hints.Cl (cid, c)) (content_in enc t cid)))
+        lines
+      @ extra
+    in
+    match
+      Rup_hints.find ?site ~root:(t.root_version, root_bounds t) enc ~clause cands
+    with
+    | None ->
+        if hints_debug then
+          Printf.eprintf "D-0397 none: lines=%d unknown=%d extra=%d clause [%s]\n"
+            (List.length lines)
+            (List.length (List.filter (fun cid -> content_in enc t cid = None) lines))
+            (List.length extra)
+            (String.concat " " (List.map Lit.to_string clause));
+        None
+    | Some (hs, units) ->
+        if hints_debug then
+          Printf.eprintf "D-0397 hints: clause [%s] -> [%s] units [%s]\n"
+            (String.concat " " (List.map Lit.to_string clause))
+            (String.concat " " (List.map string_of_int hs))
+            (String.concat " "
+               (List.map (fun (h, l) -> Printf.sprintf "%d=%s" h (Lit.to_string l)) units));
+        Some
+          (List.map
+             (fun h ->
+               if h >= 0 then h
+               else
+                 match List.assoc_opt h units with
+                 | Some lit -> unit_line ctx t lit
+                 | None -> invalid_arg "Trace.hints_for: an unknown placeholder")
+             hs)
+
+let hints_for_line ?prop ctx t ~clause ~lines ~extra =
+  (* one of the rows alone, without the simulation ([Rup_hints.lin_fast]): a reified
+     family's instance holds the rows of its pieces, and a pruning rests on one; the row
+     that answered goes to the front of its instance's list, where the next line of the
+     same piece finds it first *)
+  let fast =
+    if lines <> [] then None
+    else
+      match Rup_hints.lin_fast_rows ctx.Justify.encoding ~clause extra with
+      | Some (row, h) ->
+          Rup_hints.count "trace" 0 1;
+          Rup_hints.count "trace" 3 (List.length h);
+          (match (prop, extra) with
+          | Some p, first :: _ when first != row ->
+              Hashtbl.replace t.row_ids p (row :: List.filter (fun r -> r != row) extra)
+          | _ -> ());
+          Some h
+      | None -> None
+  in
+  match fast with
+  | Some h -> Some h
+  | None -> hints_for ~site:"trace" ctx t ~clause ~lines ~extra ()
+
+(* D-0397 (BAGUETTE_HINTS=trace): a line whose derivation cites no row but whose claim is
+   about a variable some rows DEFINE ([Rup_hints.var_rows]: a table's selector and its DEF
+   row), with the lines of the holes those rows' values fall in, each the line of the
+   value's remover before position [before] ([hole_line_of]). A dead selector's line
+   (table.ml's rule K) is the DEF row against the hole its tuple names: the checker walked
+   every table row on the tuple's variables to find that (D-0386, groupsplitter). *)
+let var_hints (ctx : Justify.ctx) t store ~before ~claim ~facts =
+  match claim with
+  | [ ({ Lit.v = Lit.Ge (s, _); _ } : Lit.t) ] -> (
+      match Rup_hints.var_rows ctx.Justify.encoding s with
+      | [] -> None
+      | rows ->
+          (* the values the rows' literals pin: x_ge_t and ~x_ge_(t+1) both name t *)
+          let holes = ref [] in
+          List.iter
+            (function
+              | Rup_hints.Pb (_, ts, _) ->
+                  Array.iter
+                    (fun (_, sl) ->
+                      match
+                        Rup_hints.slot_lit (Rup_hints.reg ctx.Justify.encoding) sl
+                      with
+                      | Some { Lit.v = Lit.Ge (x, v); positive }
+                        when not (String.equal x s) ->
+                          let value = if positive then v else v - 1 in
+                          if not (List.mem (x, value) !holes) then
+                            holes := (x, value) :: !holes
+                      | _ -> ())
+                    ts
+              | _ -> ())
+            rows;
+          let lines =
+            List.filter_map
+              (fun (x, value) ->
+                match Store.var_named store x with
+                | None -> None
+                | Some var -> (
+                    match Store.remover store ~before ~var value with
+                    | None -> None
+                    | Some r -> Option.map (fun w -> w.w_cid) (hole_line_of t r value)))
+              !holes
+          in
+          hints_for ~site:"table" ctx t ~clause:(clause_of ~claim ~facts) ~lines
+            ~extra:rows ())
+  | _ -> None
+
+(* D-0397 (BAGUETTE_HINTS=trace): the rows a pruning's or a conflict's line may rest on, as
+   hint candidates: the model rows its derivation cites by id that [Rup_hints.row] holds
+   ([Linear]'s, and a reified family's pieces, which are [Linear] rows), and the PB row
+   its propagator exposes when that row IS a line ([r_base = None]: a learned clause's or
+   PB row's own line, a [Linear]'s model row). The derivation is read without being
+   memoised on its thunk ([Explanation.reforce]), so nothing is kept alive by the asking:
+   the trace forces no derivation it did not force before. *)
+let peek why =
+  match why with
+  | Explanation.Deferred th ->
+      if Explanation.is_released th then Explanation.force why else Explanation.reforce th
+  | e -> e
+
+let row_of_pb enc (r : Propagator.pb_row) =
+  match r.Propagator.r_base with
+  | Some _ -> None
+  | None ->
+      if
+        r.Propagator.r_degree = 1
+        && List.for_all (fun (c, _) -> c = 1) r.Propagator.r_terms
+      then
+        Some
+          (Rup_hints.clause_cand enc r.Propagator.r_cid
+             (List.map snd r.Propagator.r_terms))
+      else
+        (* a negative coefficient is a negated literal plus a constant *)
+        let d = ref r.Propagator.r_degree in
+        let ts =
+          List.map
+            (fun (c, l) ->
+              if c >= 0 then (c, l)
+              else (
+                d := !d - c;
+                (-c, Lit.negate l)))
+            r.Propagator.r_terms
+        in
+        let sl = Rup_hints.slots enc (List.map snd ts) in
+        Some
+          (Rup_hints.Pb
+             ( r.Propagator.r_cid,
+               Array.of_list (List.mapi (fun i (c, _) -> (c, sl.(i))) ts),
+               !d ))
+
+let n_cited = ref 0
+let n_cited_neg = ref 0
+
+let () =
+  if Sys.getenv_opt "BAGUETTE_HINTS_TIME" = Some "1" then
+    at_exit (fun () ->
+        Printf.eprintf "cited_rows calls %d (prop<0 %d)\n" !n_cited !n_cited_neg)
+
+let cited_rows why =
+  incr n_cited;
+  match peek why with
+  | Explanation.Model_row id -> [ id ]
+  | Explanation.Combine _ as c ->
+      List.filter_map
+        (function Explanation.Term (_, Explanation.Model_row id) -> Some id | _ -> None)
+        (Explanation.expand_rows c)
+  | _ -> []
+  | exception _ -> []
+
+(* The rows an instance's derivations cite, by instance, gathered as they are read: a
+   [Linear] cites its one row whatever it prunes, a reified family one of its pieces'
+   rows, so after its first pruning an instance's derivation need not be built again to
+   find them ([row_cands ~fresh:false]); a hint list they do not make sufficient reads the
+   derivation, and adds what it cites ([fresh]). *)
+let row_cands ?(fresh = false) enc t why prop =
+  (* the registered rows only: a derivation also cites ladder rows ([Rows] runs), which no
+     candidate needs, since the ladder is the simulation's own *)
+  let from_rows =
+    match Hashtbl.find_opt t.row_ids prop with
+    | Some known when not fresh -> known
+    | known ->
+        let cited = List.filter_map (Rup_hints.row enc) (cited_rows why) in
+        let all =
+          match known with
+          | None -> cited
+          | Some k ->
+              k
+              @ List.filter
+                  (fun c ->
+                    not
+                      (List.exists (fun c' -> Rup_hints.cid_of c' = Rup_hints.cid_of c) k))
+                  cited
+        in
+        if prop < 0 then incr n_cited_neg;
+        if prop >= 0 then Hashtbl.replace t.row_ids prop all;
+        all
+  in
+  let from_prop =
+    if from_rows <> [] then []
+    else
+      match t.rows_of prop with
+      | Some r -> Option.to_list (row_of_pb enc r)
+      | None -> []
+      | exception _ -> []
+  in
+  from_rows @ from_prop
+
+(* Whether a line its instance's known rows did not make sufficient may read its derivation
+   for rows not yet known: an instance that has rows, at most [max_fresh] times (a reified
+   family's pieces are found in two or four), so that an instance whose lines no row
+   decides does not rebuild a derivation per line. *)
+let max_fresh = 8
+
+let fresh_allowed t prop =
+  match Hashtbl.find_opt t.row_ids prop with
+  | Some (_ :: _) ->
+      let n = Option.value (Hashtbl.find_opt t.row_fresh prop) ~default:0 in
+      if n >= max_fresh then false
+      else (
+        Hashtbl.replace t.row_fresh prop (n + 1);
+        true)
+  | Some [] | None -> false
+
+(* D-0397: what the last conflict's line rests on as a candidate: the conflict line when
+   it wrote one, else the rows its derivation cites (a [Linear] conflict writes no line:
+   the checker refutes the row unaided, see [conflict_line_to_page]). *)
+let conflict_cands t enc (c : Store.conflict) =
+  match t.last_conflict with
+  | Some (cid, cl) -> [ Rup_hints.Cl (cid, cl) ]
+  | None ->
+      if Sys.getenv_opt "BAGUETTE_HINTS_DEBUG" = Some "1" then
+        Printf.eprintf "D-0397 conflict without line: %s ahead=%b facts=%d\n"
+          (match peek c.Store.c_why with
+          | Explanation.Combine _ -> "combine"
+          | Explanation.Clause _ -> "clause"
+          | Explanation.Resolve _ -> "resolve"
+          | Explanation.Linear _ -> "linear"
+          | Explanation.Model_row _ -> "row"
+          | _ -> "other")
+          c.Store.c_ahead
+          (List.length (Reason.facts c.Store.c_reason));
+      row_cands enc t c.Store.c_why c.Store.c_prop
+
+(* D-0397: the bounds [e]'s variable has at level 0, kept for [root_unit]. *)
+let note_root t name (e : Store.entry) =
+  let d = e.Store.now in
+  (match Hashtbl.find_opt t.root_lo name with
+  | Some l when l >= Domain.lo d -> ()
+  | _ ->
+      Hashtbl.replace t.root_lo name (Domain.lo d);
+      t.root_version <- t.root_version + 1);
+  match Hashtbl.find_opt t.root_hi name with
+  | Some h when h <= Domain.hi d -> ()
+  | _ ->
+      Hashtbl.replace t.root_hi name (Domain.hi d);
+      t.root_version <- t.root_version + 1
+
 let derive_ahead (ctx : Justify.ctx) store (e : Store.entry) =
   if e.Store.ahead then
     (* M11-complexity-T13 (D-0168): the explanation is emitted as it stands, a thunk
@@ -1361,7 +1762,10 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                    facts: the audit keeps it while the line is live. *)
                 let n_facts = List.length facts in
                 let origin () =
-                  Printf.sprintf "trace: %s from %d fact(s)%s"
+                  Printf.sprintf "trace: %s%s from %d fact(s)%s"
+                    (if Writer.origins_on then
+                       "[" ^ !Explanation.producer_name e.Store.prop ^ "] "
+                     else "")
                     (String.concat " \\/ " (List.map Lit.to_string claim))
                     n_facts
                     (match settled_over with
@@ -1388,9 +1792,55 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                       match hints with
                       | Some hints -> emit_line_lazy ~hints ctx ~origin ~claim ~facts
                       | None -> emit_line_lazy ctx ~origin ~claim ~facts)
+                  | None
+                    when ((Rup_hints.sites ()).trace || (Rup_hints.sites ()).table)
+                         && (not e.Store.ahead) && (not bulk) && not as_values ->
+                      (* D-0397: the line with the rows its derivation cites, and the
+                         hole lines a settle walked over *)
+                      let why = Store.explanation store e in
+                      let try_ fresh =
+                        match
+                          row_cands ~fresh ctx.Justify.encoding t why e.Store.prop
+                        with
+                        | [] when (not fresh) && (Rup_hints.sites ()).table ->
+                            var_hints ctx t store ~before:i ~claim ~facts
+                        | [] -> None
+                        | _ when not (Rup_hints.sites ()).trace -> None
+                        | rows ->
+                            hints_for_line ~prop:e.Store.prop ctx t
+                              ~clause:(clause_of ~claim ~facts)
+                              ~lines:(List.map (fun (_, w) -> w.w_cid) cited)
+                              ~extra:rows
+                      in
+                      let hints =
+                        match try_ false with
+                        | Some h -> Some h
+                        | None when fresh_allowed t e.Store.prop -> try_ true
+                        | None -> None
+                      in
+                      emit_line_lazy ?hints ctx ~origin ~claim ~facts
                   | _ -> emit_line_lazy ctx ~origin ~claim ~facts
                 in
                 record t ~level cid;
+                if Rup_hints.on () then (
+                  if
+                    (Rup_hints.keeps_lines ()
+                    || ((Rup_hints.sites ()).table && hole <> No_hole))
+                    && n_facts < max_kept_facts
+                  then
+                    Ctbl.replace t.content cid
+                      {
+                        k_pos = i;
+                        (* the line's clause as slots, one word a literal: what is kept
+                           for every line is copied once by the minor collection, and a
+                           list of literals is nine words a literal *)
+                        k_slots =
+                          (match derived with
+                          | Some (dcid, dclause) when dcid = cid ->
+                              Rup_hints.slots ctx.Justify.encoding dclause
+                          | _ -> Rup_hints.clause_slots ctx.Justify.encoding ~claim ~facts);
+                      };
+                  if level = 0 then note_root t name e);
                 t.line_ids.(i) <-
                   { w_hole = hole; w_cid = cid; w_level = level } :: t.line_ids.(i);
                 (* I-S4's edges, one per hole line this line rests on. Recorded after the
@@ -1439,6 +1889,7 @@ let emit ?stop (ctx : Justify.ctx) t store =
    [Store.backtrack]) went with it. [Reason.none] materialising to [[]] is exactly what
    the un-armed slot's [None] used to mean, so what gets written is unchanged. *)
 let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
+  if Rup_hints.on () then t.last_conflict <- None;
   let all_facts = Reason.facts c.Store.c_reason in
   (* D-0325: the removed values on the conflict's tail, defined and bridged first, from
      the store this trace last resynchronised on (every conflict line follows an [emit]). *)
@@ -1466,13 +1917,15 @@ let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
        && linear_shape c.Store.c_why
   in
   if bits then (
-    let cid, _ =
+    let cid, clause =
       Justify.emit_bits_pruning ctx
         ~origin:
           (Printf.sprintf "bits trace: conflict from %d fact(s)" (List.length all_facts))
         ~concludes:None c.Store.c_why
     in
     record t ~level:(Writer.current_level ctx.Justify.writer) cid;
+    if Rup_hints.on () then
+      t.last_conflict <- Some (cid, Rup_hints.slots ctx.Justify.encoding clause);
     Some cid)
   else
     match Reason.lits_of_facts all_facts with
@@ -1483,13 +1936,29 @@ let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
            the `rup` below is RUP in sequence -- the conflict twin of [derive_ahead] for
            an entry. *)
         if c.Store.c_ahead then ignore (Justify.emit ctx c.Store.c_why : Writer.cid);
+        let hints =
+          if (Rup_hints.sites ()).trace && not c.Store.c_ahead then
+            match row_cands ctx.Justify.encoding t c.Store.c_why c.Store.c_prop with
+            | [] -> None
+            | rows ->
+                hints_for_line ctx t ~clause:(List.map Lit.negate facts) ~lines:[]
+                  ~extra:rows
+          else None
+        in
         let cid =
           let n_facts = List.length facts in
-          Justify.emit_rup_clause_lazy ctx
-            ~origin:(fun () -> Printf.sprintf "trace: conflict from %d fact(s)" n_facts)
+          Justify.emit_rup_clause_lazy ?hints ctx
+            ~origin:(fun () ->
+              Printf.sprintf "trace: conflict from %d fact(s)%s" n_facts
+                (if Writer.origins_on then
+                   " [" ^ !Explanation.producer_name c.Store.c_prop ^ "]"
+                 else ""))
             (List.map Lit.negate facts)
         in
         record t ~level:(Writer.current_level ctx.Justify.writer) cid;
+        if Rup_hints.on () then
+          t.last_conflict <-
+            Some (cid, Rup_hints.slots ctx.Justify.encoding (List.map Lit.negate facts));
         Some cid
 
 (* M9-no-proof-T2 (D-0126): under the null writer the conflict's reason is not

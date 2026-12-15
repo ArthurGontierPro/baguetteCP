@@ -76,6 +76,7 @@ module Linear = Baguette_core.Linear
 module Lin_eq = Baguette_core.Lin_eq
 module Engine = Baguette_core.Engine
 module Search = Baguette_core.Search
+module Rup_hints = Baguette_core.Rup_hints
 module Justify = Baguette_core.Justify
 module Trace = Baguette_core.Trace
 
@@ -2628,6 +2629,279 @@ let test_d0393_settle_hint () =
       Printf.printf
         "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
 
+(* D-0397, BAGUETTE_HINTS: a line written with the lines it rests on as its hint list,
+   found and shown sufficient by [Rup_hints] before it is written. Two satisfiable models
+   (the database is not contradictory, so a `rup` is judged and not vacuous, D-0066), each
+   run with one set of sites on and with none:
+
+     - element_learn_hole_sat's (M7-T25), on the CLI's default encoding (the bits arm
+       included): the 1UIP learned clauses and the PB analysis's reason clauses ("learned",
+       "reason");
+     - D-0393's model on the ORDER encoding, whose [Linear] prunings are trace lines over
+       their rows ("trace").
+
+   Five checks each: the sites on write hinted lines and veripb accepts the proof; the
+   search is the same with them off (the same outcome), and off writes no hinted line;
+   and the first hinted line with its LAST hint removed -- the line whose propagation
+   conflicts, which the list always ends on -- is REJECTED by the RUP check at that very
+   line, in the checker's own words. *)
+let test_d0397_hints ~tag ~source ~bits ~sites () =
+  let dir = Filename.temp_file "baguette_hints" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let opb = Filename.concat dir "model.opb" in
+  let run on =
+    let saved = Rup_hints.sites () in
+    Rup_hints.set_sites (if on then sites else Rup_hints.no_sites);
+    Fun.protect
+      ~finally:(fun () -> Rup_hints.set_sites saved)
+      (fun () ->
+        let pbp = Filename.concat dir "model.pbp" in
+        let m = F.Builder.of_string ~file:"d0397_hints" source in
+        let comp =
+          F.Compile.compile
+            ~encoding_config:
+              {
+                (Baguette_proof.Encoding.resolve_config None) with
+                Baguette_proof.Encoding.bits_above = bits;
+              }
+            m
+        in
+        let encoding = comp.F.Compile.encoding in
+        let oc = open_out opb in
+        Encoding.write_opb ~comments:[ tag ] encoding oc;
+        close_out oc;
+        let oc = open_out pbp in
+        let writer = Writer.create ~audit:true oc in
+        Encoding.start_proof encoding writer;
+        let ctx = Justify.create ~writer ~encoding in
+        let trace = Trace.create ~history:true () in
+        (* the CLI's free search: the CDCL loop and the single PB analysis (D-0367) *)
+        let config =
+          Search.free_search_pb_defaults
+            {
+              Search.default_config with
+              Search.search = Search.Alternate;
+              restarts =
+                (match Baguette_core.Restart.of_string "luby" with
+                | Ok p -> p
+                | Error m -> failwith m);
+              phase_saving = true;
+              cdcl = true;
+            }
+        in
+        let outcome =
+          Search.solve ~config ~engine:comp.F.Compile.engine ~store:comp.F.Compile.store
+            ~ctx
+            ~check:(fun _ -> true)
+            ~trace ()
+        in
+        close_out oc;
+        (outcome, read_file pbp))
+  in
+  let hinted l = contains " : ~ " l in
+  let o_on, p_on = run true in
+  let o_off, p_off = run false in
+  let on_lines = lines_of p_on in
+  let n_hinted = List.length (List.filter hinted on_lines) in
+  check (tag ^ ": the same outcome on and off") (o_on = o_off && o_on <> Search.Unsat);
+  check (Printf.sprintf "%s: on, %d hinted line(s)" tag n_hinted) (n_hinted > 0);
+  check (tag ^ ": off, no hinted line") (not (List.exists hinted (lines_of p_off)));
+  (match run_veripb ~dir ~opb p_on with
+  | Some ok ->
+      check (tag ^ ": veripb accepts the proof with the hints") ok;
+      if not ok then Printf.printf "  veripb said:\n%s\n" !last_veripb_log
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag);
+  (* the first hinted line with its last hint removed *)
+  let at = ref 0 in
+  let mutated =
+    List.mapi
+      (fun k l ->
+        if !at = 0 && hinted l then
+          let semi = String.rindex l ';' in
+          let body = String.trim (String.sub l 0 semi) in
+          match String.rindex_opt body ' ' with
+          | Some j when String.length body > j + 1 && body.[j + 1] = '@' ->
+              at := k + 1;
+              String.sub body 0 j ^ " ;"
+          | _ -> l
+        else l)
+      on_lines
+  in
+  check (tag ^ ": a hint was removed") (!at > 0);
+  match run_veripb ~dir ~opb (String.concat "\n" mutated) with
+  | Some ok ->
+      check (tag ^ ": veripb REJECTS the line once its last hint is removed") (not ok);
+      check_rejection_is ~tag ~what:"the hinted line fails its RUP check"
+        rup_rejection_wordings;
+      check
+        (Printf.sprintf "%s: the rejection is at the line whose hint was removed (%d)" tag
+           !at)
+        (contains (Printf.sprintf "check.pbp:%d" !at) !last_veripb_log)
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
+
+(* The same checks through the CLI, for the learned clause and the PB analysis's reason
+   clauses: they are written on the CLI's free search (the CDCL loop, the single PB
+   analysis), which the CLI assembles (bin/main.ml), on a satisfiable test model with
+   learned clauses (BAGUETTE_SAT_PROOF=full keeps every line of a SAT answer's proof, D-0313,
+   so that the lines are judged; BAGUETTE_SETTLE_HINT=0 in both runs, so that every hinted
+   line is this record's). bin/main.exe is found above the test's directory as
+   test_pb.ml's D-0379 lane finds it; a missing binary or checker is a failure. *)
+let d0397_find rel =
+  let rec up d n =
+    if n > 6 then None
+    else
+      let p = Filename.concat d rel in
+      if Sys.file_exists p then Some p
+      else up (Filename.concat d Filename.parent_dir_name) (n + 1)
+  in
+  up (Sys.getcwd ()) 0
+
+let test_d0397_cli ~tag ~model ~sites () =
+  let tag = tag ^ " " ^ model in
+  match
+    ( d0397_find (Filename.concat "bin" "main.exe"),
+      d0397_find (Filename.concat "test" (Filename.concat "models" (model ^ ".fzn"))) )
+  with
+  | None, _ -> check (tag ^ ": bin/main.exe is found above the test's directory") false
+  | _, None -> check (tag ^ ": the model is found") false
+  | Some exe, Some fzn -> (
+      let dir = Filename.temp_file "baguette_hints_cli" "" in
+      Sys.remove dir;
+      Sys.mkdir dir 0o700;
+      let run env name =
+        let p = Filename.concat dir name in
+        let rc =
+          Sys.command
+            (Printf.sprintf
+               "env %s BAGUETTE_SAT_PROOF=full BAGUETTE_SETTLE_HINT=0 %s --proof %s %s > \
+                %s 2>/dev/null"
+               env (Filename.quote exe) (Filename.quote p) (Filename.quote fzn)
+               (Filename.quote (p ^ ".out")))
+        in
+        (rc, read_file (p ^ ".out"), read_file (p ^ ".pbp"), p ^ ".opb")
+      in
+      let rc_on, out_on, p_on, opb = run ("BAGUETTE_HINTS=" ^ sites) "on" in
+      let rc_off, out_off, p_off, _ = run "BAGUETTE_HINTS=0" "off" in
+      let hinted l = contains " : ~ " l in
+      let on_lines = lines_of p_on in
+      let n_hinted = List.length (List.filter hinted on_lines) in
+      check
+        (tag ^ ": the same answer on and off")
+        (rc_on = 0 && rc_off = 0 && out_on = out_off);
+      check (Printf.sprintf "%s: on, %d hinted line(s)" tag n_hinted) (n_hinted > 0);
+      check (tag ^ ": off, no hinted line") (not (List.exists hinted (lines_of p_off)));
+      (match run_veripb ~dir ~opb p_on with
+      | Some ok ->
+          check (tag ^ ": veripb accepts the proof with the hints") ok;
+          if not ok then Printf.printf "  veripb said:\n%s\n" !last_veripb_log
+      | None ->
+          incr failures;
+          Printf.printf
+            "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag);
+      let at = ref 0 in
+      let mutated =
+        List.mapi
+          (fun k l ->
+            if !at = 0 && hinted l then
+              let semi = String.rindex l ';' in
+              let body = String.trim (String.sub l 0 semi) in
+              match String.rindex_opt body ' ' with
+              | Some j when String.length body > j + 1 && body.[j + 1] = '@' ->
+                  at := k + 1;
+                  String.sub body 0 j ^ " ;"
+              | _ -> l
+            else l)
+          on_lines
+      in
+      check (tag ^ ": a hint was removed") (!at > 0);
+      match run_veripb ~dir ~opb (String.concat "\n" mutated) with
+      | Some ok ->
+          check (tag ^ ": veripb REJECTS the line once its last hint is removed") (not ok);
+          check_rejection_is ~tag ~what:"the hinted line fails its RUP check"
+            rup_rejection_wordings;
+          check
+            (Printf.sprintf "%s: the rejection is at the line whose hint was removed (%d)"
+               tag !at)
+            (contains (Printf.sprintf "check.pbp:%d" !at) !last_veripb_log)
+      | None ->
+          incr failures;
+          Printf.printf
+            "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag)
+
+(* D-0397, the simulation itself ([Rup_hints.find]) on a hand-made scene, no checker: the
+   order variables x in 0..5 and y in 0..3 of a compiled model (their ladder ids are the
+   encoding's), and the row x + y <= 4 as a candidate under a made-up id. The line
+   `~x_ge_3 \/ ~y_ge_2` (x >= 3 and y >= 2 cannot both hold) needs the row and, for each
+   bound, the ladder rows carrying it down to the declared lower bound: x_ge_3 -> x_ge_2 ->
+   x_ge_1 and y_ge_2 -> y_ge_1, then the row last. [Rup_hints.lin_fast_rows] gives the same
+   list without the simulation. A line the row does not refute (x >= 2 and y >= 2) gets no
+   list; nor does one about a variable the candidates do not mention. *)
+let test_d0397_find () =
+  let tag = "D-0397 Rup_hints.find" in
+  let m =
+    F.Builder.of_string ~file:"d0397_find"
+      {|
+var 0..5: x :: output_var;
+var 0..3: y :: output_var;
+var 0..3: z :: output_var;
+constraint int_lin_le([1,1],[x,y],4);
+constraint int_lin_le([1,1],[y,z],5);
+solve satisfy;
+|}
+  in
+  let comp =
+    F.Compile.compile
+      ~encoding_config:
+        {
+          (Baguette_proof.Encoding.resolve_config None) with
+          Baguette_proof.Encoding.bits_above = None;
+        }
+      m
+  in
+  let enc = comp.F.Compile.encoding in
+  let lad x v = Option.get (Encoding.consistency_id enc x v) in
+  let saved = Rup_hints.sites () in
+  Rup_hints.set_sites Rup_hints.all_sites;
+  Fun.protect
+    ~finally:(fun () -> Rup_hints.set_sites saved)
+    (fun () ->
+      (* the row through the registry, as [Linear.make] registers it *)
+      Rup_hints.register_row 999_999 (fun () -> ([ (1, "x"); (1, "y") ], 4));
+      let cand = Option.get (Rup_hints.row enc 999_999) in
+      let clause = [ Lit.negate (Lit.ge "x" 3); Lit.negate (Lit.ge "y" 2) ] in
+      let want = [ lad "x" 2; lad "x" 1; lad "y" 1; 999_999 ] in
+      (match Rup_hints.find enc ~clause [ cand ] with
+      | Some (hs, []) ->
+          check
+            (Printf.sprintf "%s: the ladder rows then the row (%s)" tag
+               (String.concat " " (List.map string_of_int hs)))
+            (List.sort compare hs = List.sort compare want
+            && List.nth hs (List.length hs - 1) = 999_999)
+      | Some (_, _ :: _) -> check (tag ^ ": no root unit is asked") false
+      | None -> check (tag ^ ": a list is found") false);
+      (match Rup_hints.lin_fast_rows enc ~clause [ cand ] with
+      | Some (_, hs) ->
+          check
+            (tag ^ ": the one-row path gives the same list")
+            (List.sort compare hs = List.sort compare want)
+      | None -> check (tag ^ ": the one-row path finds it") false);
+      check
+        (tag ^ ": a line the row does not refute gets no list")
+        (Rup_hints.find enc
+           ~clause:[ Lit.negate (Lit.ge "x" 2); Lit.negate (Lit.ge "y" 2) ]
+           [ cand ]
+        = None);
+      check
+        (tag ^ ": nor a line about a variable no candidate mentions")
+        (Rup_hints.find enc ~clause:[ Lit.negate (Lit.ge "z" 3) ] [ cand ] = None))
+
 (* D-0393, the ladder lemma that closes a long overshoot ([Trace.ladder_lemma]): over a
    model holding one order variable x in 0..30 and nothing else (satisfiable, so the line is
    judged and not vacuous), the lemma `~x_ge_25 \/ x_ge_3` is one hinted `rup` citing the 22
@@ -2759,6 +3033,14 @@ let () =
   test_m11t5_resync_and_levels ();
   test_d0311_trace_pol ();
   test_d0393_settle_hint ();
+  test_d0397_cli ~tag:"D-0397 BAGUETTE_HINTS=learned,reason (bin/main.exe)"
+    ~model:"element_learn_hole_sat" ~sites:"learned,reason" ();
+  test_d0397_cli ~tag:"D-0397 BAGUETTE_HINTS=learned,reason (bin/main.exe)"
+    ~model:"alldiff_regin_conflict_learn_sat" ~sites:"learned,reason" ();
+  test_d0397_find ();
+  test_d0397_hints ~tag:"D-0397 BAGUETTE_HINTS=trace" ~source:d0393_source ~bits:None
+    ~sites:{ Rup_hints.no_sites with Rup_hints.trace = true }
+    ();
   test_d0393_ladder_lemma ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;

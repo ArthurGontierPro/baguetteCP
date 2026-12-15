@@ -210,6 +210,11 @@ val consistency_ids : t -> string -> int -> int option
 val close_atoms : t -> unit
 val order_bridge : t -> Writer.t -> string -> int -> b1:bool -> cid
 val ensure_atom : t -> Writer.t -> string -> int -> cid * cid
+val atom_neighbour : t -> string -> int -> below:bool -> (int * cid) option
+(* D-0397: the minted atom of bits variable [x] adjacent to the minted atom [v], below or
+    above, with the id of the link line between the two ([~x_ge_v \/ x_ge_u] below,
+    [~x_ge_w \/ x_ge_v] above); [None] when there is none. *)
+
 val bound_lines : t -> Writer.t -> string -> cid * cid
 val request_direct : ?where:(unit -> string) -> t -> string -> unit
 val direct_lo_id : t -> string -> int -> cid option
