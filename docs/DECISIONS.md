@@ -60448,8 +60448,8 @@ the same time by the binary of record under MemoryMax=64G, cap 3 660 s, then its
   search (no node budget: the run ends where the search ends; solve killed at 5 400 s), four instances at a time, the
   largest expected proof first, so that the proofs held at once stay under 300 GB. The four black-hole and three tdtsp
   answers lost with proof are not in S: their proofs at the series' 1 200 s are 30 to 148 GB on main and their proof arm
-  is 4.7 to 14 times short of the no-proof node count, which no change of this size moves; the four black-hole and two of
-  the tdtsp are in K2 (the pilot ran black-hole 9 and tdtsp 10_34_00);
+  is 4.7 to 14 times short of the no-proof node count, which no change of this size moves; three of the black-hole and
+  two of the tdtsp are in K2 (the pilot ran black-hole 9 and tdtsp 10_34_00);
 - **K**, 10: the answers series D-0389 verified among the instances the change reaches: black-hole 2011_10, 2011_17,
   2013_6, elitserien 2014 handball12 and 14, 2023 handball4, p1f 13 and 15, p1f-pjs 10, travelling-thief n10_k3 r46. The
   full search, solve killed at 3 600 s;
