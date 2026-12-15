@@ -2292,7 +2292,7 @@ Ce qui reste.
 - Une série du Challenge tourne depuis 2 h 21 sur la machine 04, la même que la série précédente, pour mesurer ensemble
   les changements du 14 décembre et de cette nuit (records D-0390 à D-0394, record D-0395).
 - Les contraintes par valeur pour les all_different créés par inverse (record D-0396, fusionné à 8 h 10, désactivé par
-  défaut, vérification en cours). Le réglage touche 70 fichiers du Challenge dans cinq familles, dont elitserien. La
+  défaut, vérification verte à 8 h 37). Le réglage touche 70 fichiers du Challenge dans cinq familles, dont elitserien. La
   recherche ne bouge pas. À nœuds égaux, la résolution avec preuve prend 0,61 à 0,99 du temps, la vérification 0,56
   à 1,00 et la mémoire 0,50 à 0,99, sans aucune perte. Mais la règle écrite avant les runs demandait au moins 3
   réponses vérifiées de plus, et il n'y en a aucune. Les preuves complètes d'elitserien dépassent 13,7 Go et la
@@ -2712,6 +2712,13 @@ are `ok` lines naming a break); a new binary (md5 99c8396d, gate 254's 40578c86)
 element-scale models (element_scale_hull_sat, element_scale_opt, element_scale_unsat, element_wide_index); both diff lanes
 equal to the reference re-recorded on the merged tree (393 of 393, debug 377 of 377), scaling ok. Series13 (D-0395)
 launched on it.
+
+Gate 256 (fresh clone `baguette-gate-20261215c`, main `0d62a170`, the merge of `wave239-inverse`, D-0396:
+BAGUETTE_INVERSE_AMO off by default, four new test models, new mutation lanes): `make check` green (178 s, peak RSS 175 MB),
+`BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 678 ok, its two FAIL lines are `ok` lines naming a break); a new binary
+(md5 ac2b29c6, gate 255's 99c8396d), the 325 test models' artefacts byte-identical (the four new ones included), both diff
+lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok; the stray count 1 996 is the new models' files in
+test/out.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
