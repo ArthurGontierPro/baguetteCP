@@ -642,6 +642,8 @@ type t = {
   mutable held_back_rev : (string * int) list; (* family -> count, newest family first *)
   mutable n_atoms : int;
   mutable n_links : int;
+  links : (string * int * int, cid) Hashtbl.t;
+      (* D-0397: each link's id, by (x, vh, vl), for [atom_neighbour] *)
   mutable n_bridges : int;
   mutable n_bound_lines : int;
   mutable n_bits_prunings : int; (* bits-arm `pol` lines written (D-0130's atoms/prune) *)
@@ -743,6 +745,7 @@ let create config =
     held_back_rev = [];
     n_atoms = 0;
     n_links = 0;
+    links = Hashtbl.create 64;
     n_bridges = 0;
     n_bound_lines = 0;
     n_bits_prunings = 0;
@@ -2792,12 +2795,13 @@ let mint_bits_atom t w (iv : ivar) ~n v =
   let above = IMap.find_first_opt (fun u -> u > v) iv.atoms in
   let link ~upper:(vh, (b1h, _)) ~lower:(vl, (_, b2l)) =
     (* ~x_ge_vh \/ x_ge_vl, from B1 of the higher and B2 of the lower. *)
-    ignore
-      (Writer.pol_concluding_lazy w
-         ~origin:(fun () -> Printf.sprintf "link %s>=%d -> %s>=%d" x vh x vl)
-         ~claim:(Opb.clause [ Lit.negate (Lit.ge x vh); Lit.ge x vl ])
-         Writer.Pol.(div (saturate (add (id b1h) (id b2l))) (vh - vl + 1))
-        : cid);
+    let id =
+      Writer.pol_concluding_lazy w
+        ~origin:(fun () -> Printf.sprintf "link %s>=%d -> %s>=%d" x vh x vl)
+        ~claim:(Opb.clause [ Lit.negate (Lit.ge x vh); Lit.ge x vl ])
+        Writer.Pol.(div (saturate (add (id b1h) (id b2l))) (vh - vl + 1))
+    in
+    Hashtbl.replace t.links (x, vh, vl) id;
     t.n_links <- t.n_links + 1
   in
   (match below with
@@ -2807,6 +2811,28 @@ let mint_bits_atom t w (iv : ivar) ~n v =
   | Some (u, pair) -> link ~upper:(u, pair) ~lower:(v, (b1, b2))
   | None -> ());
   (b1, b2)
+
+(* D-0397: the minted atom of bits variable [x] adjacent to the minted atom [v], below it
+   ([below]) or above, with the id of the link between the two: [~x_ge_v \/ x_ge_u] for
+   the one below, [~x_ge_w \/ x_ge_v] for the one above. Every two adjacent minted atoms
+   have a link, written when the later of the two was minted (above); a link is a level-0
+   line nothing retires before the end-of-run sweep. [None] for an order variable, an atom
+   not minted, or no neighbour on that side. *)
+let atom_neighbour t x v ~below =
+  match find t x with
+  | exception Undeclared _ -> None
+  | iv -> (
+      if not (IMap.mem v iv.atoms) then None
+      else
+        let nb =
+          if below then IMap.find_last_opt (fun u -> u < v) iv.atoms
+          else IMap.find_first_opt (fun u -> u > v) iv.atoms
+        in
+        match nb with
+        | None -> None
+        | Some (u, _) ->
+            let key = if below then (x, v, u) else (x, u, v) in
+            Option.map (fun id -> (u, id)) (Hashtbl.find_opt t.links key))
 
 let order_rungs (iv : ivar) =
   List.init (iv.hi - iv.lo) (fun i -> Lit.ge iv.name (iv.lo + 1 + i))

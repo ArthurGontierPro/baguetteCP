@@ -675,8 +675,16 @@ let to_opb t = Opb.ge (List.map (fun tm -> (tm.coeff, tm.lit)) t.terms) t.degree
 
    I-X2: the id returned is an id you must delete. Nothing else will -- a backjump will
    not, which is the point; lib/core/retention.ml does, or [retire] below. *)
-let introduce ctx t ~origin : Writer.cid =
-  Justify.with_level ctx 0 (fun () -> Writer.rup (Justify.writer ctx) ~origin (to_opb t))
+let introduce ?hints ctx t ~origin : Writer.cid =
+  Justify.with_level ctx 0 (fun () ->
+      match hints with
+      | Some hints when t.degree = 1 && List.for_all (fun tm -> tm.coeff = 1) t.terms ->
+          (* D-0397: a clause with the lines its derivation rests on, shown sufficient by
+             [Trace.hints_for] *)
+          Writer.rup_clause_hinted_lazy (Justify.writer ctx)
+            ~origin:(fun () -> origin)
+            ~hints (lits t)
+      | _ -> Writer.rup (Justify.writer ctx) ~origin (to_opb t))
 
 (* The other half of I-X2, and a separate function rather than a comment on [introduce]
    because a learned constraint's lifetime is a policy (the retention policies of
