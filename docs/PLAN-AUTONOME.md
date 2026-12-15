@@ -448,6 +448,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-15 01:55 agent-inverse launched (D-0396, wave239-inverse from af9ed72c, fataepyc-07): per-value at-most-one root lemmas for inverse's stage-2 all_different (elitserien), behind a switch, rule before.
 - 2026-12-15 02:21 gate 255 green (main b56f72b9, new binary 99c8396d; 8 intended differences on the four element-scale models, stdout identical on 321; 393/393, 377/377, scaling ok); github pushed. Series13 given the go on b56f72b9 (flambda 4797e05e).
 - 2026-12-15 08:10 D-0396 merged (0d62a170): BAGUETTE_INVERSE_AMO off by default (criterion 3 fails: no verified answer gained; solve 0.61 to 0.99, checks 0.56 to 1.00, RSS 0.50 to 0.99, search unmoved). Not overridden after the results; flagged for the user. Gate 256 launched 08:10.
+- 2026-12-15 08:11 agent-hints launched (D-0397, wave240-hints from 98c3cfd5, fataepyc-07): hints on the trace's ordinary rup lines, after D-0393's settled lines; rule before, gain criterion may be the check time if stated before.
 
 ## Reserved numbers
 

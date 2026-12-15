@@ -2301,6 +2301,9 @@ Ce qui reste.
   et pourtant non adopté. Le critère du gain, emprunté à la réserve de clauses qui coûtait de la mémoire, est sans
   doute mal choisi pour un changement qui ne coûte rien. Je ne l'ai pas contourné après coup. Une prochaine série
   pourrait le décider avec une règle écrite avant (BAGUETTE_INVERSE_AMO=on pour l'essayer).
+- Un agent travaille depuis 8 h 11 sur ce qui ralentit maintenant le plus la vérification. Il s'agit des lignes ordinaires
+  de la trace, que le vérificateur doit retrouver par propagation sur toute la base. Il leur ajoute les indications que
+  la raison de chaque élagage connaît déjà, comme pour les lignes réglées, derrière un réglage (record D-0397).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
