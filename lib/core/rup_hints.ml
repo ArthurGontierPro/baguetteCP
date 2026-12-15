@@ -945,7 +945,7 @@ let row enc cid =
 let var_rows_src : (unit -> int * (int * Lit.t) list * int) list Stbl.t = Stbl.create 64
 
 let register_var_row name f =
-  if on () then
+  if (sites ()).table then
     Stbl.replace var_rows_src name
       (f :: Option.value (Stbl.find_opt var_rows_src name) ~default:[])
 
