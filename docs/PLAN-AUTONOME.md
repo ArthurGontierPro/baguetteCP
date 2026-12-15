@@ -444,6 +444,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-15 01:22 D-0393 merged (023cb45c), [AUTONOME] BAGUETTE_SETTLE_HINT on by default (S 4 against 1 verified within the hour, K/K2 none lost, checks 0.907/0.951, solve 1.047/1.009; criterion 3 at its bound); Justify byte-identical 0.960; elitserien's cost is inverse's all_different (request to agent-sparse, left open). 1 200 s rerun 14 verified both sides. Gate 254 launched 01:22. agent-sparse told to merge main before any re-record.
 - 2026-12-15 01:49 gate 254 green (main 023cb45c, new binary 40578c86; stdout, exit codes and .opb identical on 321, 20 intended .pbp differences; 393/393, 377/377, scaling ok); github pushed. Next: a Challenge series on fataepyc-04 for D-0390 to D-0393.
 - 2026-12-15 01:50 agent-series13 launched (D-0395, wave238-series13 from c2139bad, fataepyc-04): the Challenge series after D-0393.
+- 2026-12-15 01:54 D-0394 merged (b56f72b9), [AUTONOME] BAGUETTE_ELEMENT_SCALE on: the connect stops were a leak in Pb_analysis.Vread (fixed, byte-identical, live 258 MB at 6 000 nodes); D-0392's rule rerun unchanged passes (D parity, 0 stops; T +10.00). Gate 255 launched 01:54. agent-series13 told to switch to b56f72b9 and wait for gate 255 before launching.
 
 ## Reserved numbers
 

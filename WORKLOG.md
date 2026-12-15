@@ -1624,7 +1624,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 1 h 23)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 1 h 54)
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
 réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
@@ -2239,9 +2239,16 @@ Ce qui reste.
   autres instances touchées, le résultat est à égalité en réponses et en temps. Mais deux instances de la famille
   connect atteignent plus souvent la limite de mémoire de 8 Go avec le réglage, alors qu'aucun des deux côtés n'y
   trouve de solution. La règle écrite avant les runs échoue donc sur ce critère, et le défaut ne change pas. L'agent
-  recommandait de passer outre, mais je ne change pas un défaut contre une règle après en avoir vu le résultat. Il
-  cherche depuis 21 h 21 ce que l'encodage coûte en mémoire sur ces deux instances, pour le corriger si c'est sa faute
-  puis relancer la même règle (record D-0394). Deux écarts de sa part pendant ce travail. Ses runs ont gardé jusqu'à
+  recommandait de passer outre, mais je ne change pas un défaut contre une règle après en avoir vu le résultat. Il a
+  cherché ce que l'encodage coûtait en mémoire sur ces deux instances (record D-0394, fusionné à 1 h 54). Ce n'était
+  pas l'encodage, qui prend moins de mémoire que les échelons qu'il remplace. C'était une fuite dans l'analyse PB.
+  Un cache gardait en vie les entrées de la trace de chaque variable analysée bien après le retour en arrière, soit
+  2,2 Go sur 2,5 Go vivants au bout de 6 000 nœuds sans le réglage et 4,7 Go sur 5,0 avec. Le cache est maintenant
+  vidé après chaque analyse, sans changer un octet, et la mémoire vivante tombe à 258 Mo. La même règle, relancée sans
+  changement sur des tirages neufs, passe. Il y a égalité sur les 86 autres instances dans les deux modes, sans aucun
+  arrêt, et 10 réponses is vérifiées de plus, sans perte. Le réglage devient donc le défaut (décision prise seul). La
+  vérification de cette fusion tourne. La série du Challenge lancée à 1 h 50 attend qu'elle soit verte pour partir
+  sur ce binaire, et mesurera tout ensemble. Deux écarts de sa part pendant ce travail. Ses runs ont gardé jusqu'à
   1,1 To de preuves à la fois sur la machine 07, avant qu'il arrête les plus grosses. Il a aussi effacé sur la machine
   06 tous les dossiers temporaires de tests de mutation dans /tmp, sans les avoir listés avant, donc sans pouvoir
   prouver qu'aucun n'appartenait à une autre session. La vérification qui tournait alors utilisait un autre dossier
@@ -2267,8 +2274,9 @@ Ce qui reste.
   aussi plus rapide sans changer un octet (0,96 des instructions avec preuve, 0,95 de la mémoire). Pour elitserien,
   le coût vient des all_different créés par inverse, qui n'ont pas les contraintes par valeur. Les leur donner
   demande de toucher à l'encodage, donc c'est laissé en demande.
-- Une série du Challenge tourne depuis 1 h 50 sur la machine 04 pour mesurer ensemble les changements du 14 décembre
-  (records D-0390, D-0391 et D-0393), sur la même machine que la série précédente (record D-0395).
+- Une série du Challenge est prête sur la machine 04, la même que la série précédente, pour mesurer ensemble les
+  changements du 14 décembre et de cette nuit (records D-0390 à D-0394). Elle part dès que la vérification de la
+  dernière fusion est verte (record D-0395).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
@@ -2332,6 +2340,11 @@ Les décisions prises seul, la plus lourde d'abord.
   modèle, et les cite de nouveau quand elles reviennent. La recherche ne change pas. Elle passe les cinq critères
   écrits avant les runs, dont aucune réponse témoin perdue et une mémoire en hausse de moins de 10 %. Annulation :
   `git revert b5d504f3` seul (puis les runs de référence à réenregistrer), ou BAGUETTE_TRACE_REUSE=0 pour un run.
+- D-0394 : un résultat d'element qui ne prend que des valeurs régulièrement espacées sur une plage large passe par une
+  petite variable reliée par une contrainte linéaire, et le résultat passe en bits. La règle écrite pour D-0392, relancée
+  sans changement après la correction de la fuite de mémoire, passe : 10 réponses is vérifiées de plus et égalité
+  ailleurs. Annulation : `git revert c094e8e9` (puis les runs de référence à réenregistrer), ou BAGUETTE_ELEMENT_SCALE=0
+  pour un run. La correction de la fuite reste dans tous les cas.
 - D-0393 : une ligne de la preuve que le vérificateur retrouvait seul porte maintenant ses indications, vérifiées avant
   d'être écrites. La règle écrite avant les runs (cinq critères, témoins neufs) passe, avec un critère exactement à sa
   borne. Annulation : `git revert 60cbdda9` (puis les runs de référence à réenregistrer), ou BAGUETTE_SETTLE_HINT=0
