@@ -2175,8 +2175,9 @@ let post_table ctx pos (tb : Model.table) =
     match Table.def_lits cells (Array.sub tb.Model.tab_t (k * n) n) with
     | None ->
         let id = Encoding.add_constraint encoding (Opb.clause [ Lit.negate (slit k) ]) in
-        Baguette_core.Rup_hints.register_var_row (name_of ctx pos svars.(k)) (fun () ->
-            (id, [ (1, Lit.negate (slit k)) ], 1))
+        Baguette_core.Rup_hints.register_var_row
+          (name_of ctx pos svars.(k))
+          (fun () -> (id, [ (1, Lit.negate (slit k)) ], 1))
     | Some [] -> ()
     | Some ls ->
         let kk = List.length ls in
@@ -2185,8 +2186,9 @@ let post_table ctx pos (tb : Model.table) =
             (Opb.ge ((kk, Lit.negate (slit k)) :: List.map (fun l -> (1, l)) ls) kk)
         in
         (* D-0397: the DEF row as a hint candidate of the line that kills s_k *)
-        Baguette_core.Rup_hints.register_var_row (name_of ctx pos svars.(k)) (fun () ->
-            (id, (kk, Lit.negate (slit k)) :: List.map (fun l -> (1, l)) ls, kk))
+        Baguette_core.Rup_hints.register_var_row
+          (name_of ctx pos svars.(k))
+          (fun () -> (id, (kk, Lit.negate (slit k)) :: List.map (fun l -> (1, l)) ls, kk))
   done;
   let aliased = List.length (List.sort_uniq compare letters) <> List.length letters in
   let p =

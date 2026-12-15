@@ -268,7 +268,9 @@ let create ?(history = false) () =
     last_conflict = None;
     root_lo = Hashtbl.create (if Rup_hints.on () then 256 else 1);
     root_hi = Hashtbl.create (if Rup_hints.on () then 256 else 1);
-    root_version = (incr trace_serial; !trace_serial lsl 32);
+    root_version =
+      (incr trace_serial;
+       !trace_serial lsl 32);
     units = Hashtbl.create (if Rup_hints.on () then 256 else 1);
     rows_of = (fun _ -> None);
     row_ids = Hashtbl.create (if Rup_hints.on () then 1024 else 1);
@@ -276,7 +278,6 @@ let create ?(history = false) () =
   }
 
 let set_rows_of t f = t.rows_of <- f
-
 let permanent_ids t = List.rev t.permanent
 
 (* A trace made without [~history:true] has no record to give, and says so rather than
@@ -1286,7 +1287,8 @@ let unit_line (ctx : Justify.ctx) t (lit : Lit.t) =
         Justify.with_level ctx 0 (fun () ->
             Justify.emit_rup_clause_lazy ctx
               ~origin:(fun () ->
-                Printf.sprintf "D-0397: root unit %s for a hinted line" (Lit.to_string lit))
+                Printf.sprintf "D-0397: root unit %s for a hinted line"
+                  (Lit.to_string lit))
               [ lit ])
       in
       record t ~level:0 cid;
@@ -1327,7 +1329,9 @@ let hints_for ?site (ctx : Justify.ctx) t ~clause ?(lines = []) ?(extra = []) ()
         lines
       @ extra
     in
-    match Rup_hints.find ?site ~root:(t.root_version, root_bounds t) enc ~clause cands with
+    match
+      Rup_hints.find ?site ~root:(t.root_version, root_bounds t) enc ~clause cands
+    with
     | None ->
         if hints_debug then
           Printf.eprintf "D-0397 none: lines=%d unknown=%d extra=%d clause [%s]\n"
@@ -1395,10 +1399,14 @@ let var_hints (ctx : Justify.ctx) t store ~before ~claim ~facts =
               | Rup_hints.Pb (_, ts, _) ->
                   Array.iter
                     (fun (_, sl) ->
-                      match Rup_hints.slot_lit (Rup_hints.reg ctx.Justify.encoding) sl with
-                      | Some { Lit.v = Lit.Ge (x, v); positive } when not (String.equal x s) ->
+                      match
+                        Rup_hints.slot_lit (Rup_hints.reg ctx.Justify.encoding) sl
+                      with
+                      | Some { Lit.v = Lit.Ge (x, v); positive }
+                        when not (String.equal x s) ->
                           let value = if positive then v else v - 1 in
-                          if not (List.mem (x, value) !holes) then holes := (x, value) :: !holes
+                          if not (List.mem (x, value) !holes) then
+                            holes := (x, value) :: !holes
                       | _ -> ())
                     ts
               | _ -> ())
@@ -1414,7 +1422,8 @@ let var_hints (ctx : Justify.ctx) t store ~before ~claim ~facts =
                     | Some r -> Option.map (fun w -> w.w_cid) (hole_line_of t r value)))
               !holes
           in
-          hints_for ~site:"table" ctx t ~clause:(clause_of ~claim ~facts) ~lines ~extra:rows ())
+          hints_for ~site:"table" ctx t ~clause:(clause_of ~claim ~facts) ~lines
+            ~extra:rows ())
   | _ -> None
 
 (* D-0397 (BAGUETTE_HINTS=trace): the rows a pruning's or a conflict's line may rest on, as
@@ -1434,9 +1443,13 @@ let row_of_pb enc (r : Propagator.pb_row) =
   match r.Propagator.r_base with
   | Some _ -> None
   | None ->
-      if r.Propagator.r_degree = 1 && List.for_all (fun (c, _) -> c = 1) r.Propagator.r_terms
+      if
+        r.Propagator.r_degree = 1
+        && List.for_all (fun (c, _) -> c = 1) r.Propagator.r_terms
       then
-        Some (Rup_hints.clause_cand enc r.Propagator.r_cid (List.map snd r.Propagator.r_terms))
+        Some
+          (Rup_hints.clause_cand enc r.Propagator.r_cid
+             (List.map snd r.Propagator.r_terms))
       else
         (* a negative coefficient is a negated literal plus a constant *)
         let d = ref r.Propagator.r_degree in
@@ -1452,14 +1465,17 @@ let row_of_pb enc (r : Propagator.pb_row) =
         let sl = Rup_hints.slots enc (List.map snd ts) in
         Some
           (Rup_hints.Pb
-             (r.Propagator.r_cid, Array.of_list (List.mapi (fun i (c, _) -> (c, sl.(i))) ts), !d))
+             ( r.Propagator.r_cid,
+               Array.of_list (List.mapi (fun i (c, _) -> (c, sl.(i))) ts),
+               !d ))
 
 let n_cited = ref 0
 let n_cited_neg = ref 0
 
 let () =
   if Sys.getenv_opt "BAGUETTE_HINTS_TIME" = Some "1" then
-    at_exit (fun () -> Printf.eprintf "cited_rows calls %d (prop<0 %d)\n" !n_cited !n_cited_neg)
+    at_exit (fun () ->
+        Printf.eprintf "cited_rows calls %d (prop<0 %d)\n" !n_cited !n_cited_neg)
 
 let cited_rows why =
   incr n_cited;
@@ -1493,9 +1509,7 @@ let row_cands ?(fresh = false) enc t why prop =
               @ List.filter
                   (fun c ->
                     not
-                      (List.exists
-                         (fun c' -> Rup_hints.cid_of c' = Rup_hints.cid_of c)
-                         k))
+                      (List.exists (fun c' -> Rup_hints.cid_of c' = Rup_hints.cid_of c) k))
                   cited
         in
         if prop < 0 then incr n_cited_neg;
@@ -1780,13 +1794,14 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                       | None -> emit_line_lazy ctx ~origin ~claim ~facts)
                   | None
                     when ((Rup_hints.sites ()).trace || (Rup_hints.sites ()).table)
-                         && (not e.Store.ahead) && (not bulk)
-                         && not as_values ->
+                         && (not e.Store.ahead) && (not bulk) && not as_values ->
                       (* D-0397: the line with the rows its derivation cites, and the
                          hole lines a settle walked over *)
                       let why = Store.explanation store e in
                       let try_ fresh =
-                        match row_cands ~fresh ctx.Justify.encoding t why e.Store.prop with
+                        match
+                          row_cands ~fresh ctx.Justify.encoding t why e.Store.prop
+                        with
                         | [] when (not fresh) && (Rup_hints.sites ()).table ->
                             var_hints ctx t store ~before:i ~claim ~facts
                         | [] -> None
@@ -1926,7 +1941,8 @@ let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
             match row_cands ctx.Justify.encoding t c.Store.c_why c.Store.c_prop with
             | [] -> None
             | rows ->
-                hints_for_line ctx t ~clause:(List.map Lit.negate facts) ~lines:[] ~extra:rows
+                hints_for_line ctx t ~clause:(List.map Lit.negate facts) ~lines:[]
+                  ~extra:rows
           else None
         in
         let cid =
@@ -1954,4 +1970,3 @@ let conflict_line (ctx : Justify.ctx) t (c : Store.conflict) =
   if Writer.is_null ctx.Justify.writer then
     Some (Writer.fresh ctx.Justify.writer ~origin:"no-proof: conflict line")
   else conflict_line_to_page ctx t c
-

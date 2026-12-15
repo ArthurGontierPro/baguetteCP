@@ -852,8 +852,10 @@ let clause t = t.l_clause
    on ([l_min_supports]). The folds' hole lines are [supports]'s third source. *)
 let resolved_lines store trace t =
   List.concat_map
-    (fun p -> List.map (fun w -> w.Trace.w_cid) (Trace.lines_at trace (Store.trail_entry store p)))
+    (fun p ->
+      List.map (fun w -> w.Trace.w_cid) (Trace.lines_at trace (Store.trail_entry store p)))
     (t.l_resolved @ t.l_min_supports)
+
 let cut t = t.l_cut
 let levels t = t.l_levels
 let converts t = t.l_converts

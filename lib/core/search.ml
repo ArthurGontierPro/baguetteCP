@@ -3208,7 +3208,9 @@ let reason_hints ?trace ?at store ctx lits =
       let lines =
         match at with
         | Some at ->
-            List.map (fun w -> w.Trace.w_cid) (Trace.lines_at trace (Store.trail_entry store at))
+            List.map
+              (fun w -> w.Trace.w_cid)
+              (Trace.lines_at trace (Store.trail_entry store at))
         | None -> []
       in
       let extra =
@@ -3219,7 +3221,8 @@ let reason_hints ?trace ?at store ctx lits =
       Trace.hints_for ~site:"reason" ctx trace ~clause:lits ~lines ~extra ()
   | _ -> None
 
-let pb_entry_clause ?trace store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option =
+let pb_entry_clause ?trace store ctx stats ~at ~(pivot : Lit.t) : Propagator.pb_row option
+    =
   let row_of_clause lits cid =
     Some
       {
@@ -3498,8 +3501,8 @@ let pb_row_static engine id =
    propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
    trace line of its propagation at the jump level rests on it, as a learned clause's
    does). Answers the analysis, the row's id and whether its instance is on the engine. *)
-let rec pb_analyse_and_record ?trace ?register_clause ?sole_lbd ?uip ~sole engine store ctx stats
-    cfg (c : Store.conflict) ~clause_converts ~lbd ~decl :
+let rec pb_analyse_and_record ?trace ?register_clause ?sole_lbd ?uip ~sole engine store
+    ctx stats cfg (c : Store.conflict) ~clause_converts ~lbd ~decl :
     (Pb_analysis.t * Writer.cid * bool) option =
   if not (cfg.learn && cfg.pb) then None
   else (
@@ -3513,7 +3516,8 @@ let rec pb_analyse_and_record ?trace ?register_clause ?sole_lbd ?uip ~sole engin
           (if cfg.pb_only && cfg.cdcl then Some (pb_entry_clause ?trace store ctx stats)
            else None)
         ?conflict_clause:
-          (if cfg.pb_only && cfg.cdcl then Some (pb_conflict_clause ?trace store ctx stats c)
+          (if cfg.pb_only && cfg.cdcl then
+             Some (pb_conflict_clause ?trace store ctx stats c)
            else None)
         ~pb_only:(cfg.pb_only && cfg.cdcl)
         ?minimise:
@@ -6413,7 +6417,8 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
      It is state this function would otherwise own privately; passing one in changes
      nothing about what is emitted. *)
   let trace = match trace with Some t -> t | None -> Trace.create () in
-  if (Rup_hints.sites ()).trace then Trace.set_rows_of trace (fun id -> Engine.row_of engine store id);
+  if (Rup_hints.sites ()).trace then
+    Trace.set_rows_of trace (fun id -> Engine.row_of engine store id);
   (* [?stats] is read back the same way [?trace] is: state this function would
      otherwise own privately, passed in so a caller can see it. Passing one changes no
      byte of what is emitted -- the counters are read by nothing inside the search. The

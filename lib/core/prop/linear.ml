@@ -345,14 +345,7 @@ let make ~row_id store raw_terms rhs =
               if tm.coeff = 0 then acc else (tm.coeff, Store.name store tm.x) :: acc)
             arr [],
           rhs ));
-  {
-    arr;
-    rhs;
-    row_id;
-    arith;
-    cites_for = no_hook;
-    cites_read = true;
-  }
+  { arr; rhs; row_id; arith; cites_for = no_hook; cites_read = true }
 
 (* Whether the renderer reads this row's cited derivations ([cites_unread] above), computed
    once per installed predicate: one name lookup per term, then a field read per pruning. *)

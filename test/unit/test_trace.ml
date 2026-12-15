@@ -2691,7 +2691,8 @@ let test_d0397_hints ~tag ~source ~bits ~sites () =
             }
         in
         let outcome =
-          Search.solve ~config ~engine:comp.F.Compile.engine ~store:comp.F.Compile.store ~ctx
+          Search.solve ~config ~engine:comp.F.Compile.engine ~store:comp.F.Compile.store
+            ~ctx
             ~check:(fun _ -> true)
             ~trace ()
         in
@@ -2770,7 +2771,7 @@ let test_d0397_cli ~tag ~model ~sites () =
   with
   | None, _ -> check (tag ^ ": bin/main.exe is found above the test's directory") false
   | _, None -> check (tag ^ ": the model is found") false
-  | Some exe, Some fzn ->
+  | Some exe, Some fzn -> (
       let dir = Filename.temp_file "baguette_hints_cli" "" in
       Sys.remove dir;
       Sys.mkdir dir 0o700;
@@ -2779,8 +2780,8 @@ let test_d0397_cli ~tag ~model ~sites () =
         let rc =
           Sys.command
             (Printf.sprintf
-               "env %s BAGUETTE_SAT_PROOF=full BAGUETTE_SETTLE_HINT=0 %s --proof %s %s > %s \
-                2>/dev/null"
+               "env %s BAGUETTE_SAT_PROOF=full BAGUETTE_SETTLE_HINT=0 %s --proof %s %s > \
+                %s 2>/dev/null"
                env (Filename.quote exe) (Filename.quote p) (Filename.quote fzn)
                (Filename.quote (p ^ ".out")))
         in
@@ -2791,7 +2792,9 @@ let test_d0397_cli ~tag ~model ~sites () =
       let hinted l = contains " : ~ " l in
       let on_lines = lines_of p_on in
       let n_hinted = List.length (List.filter hinted on_lines) in
-      check (tag ^ ": the same answer on and off") (rc_on = 0 && rc_off = 0 && out_on = out_off);
+      check
+        (tag ^ ": the same answer on and off")
+        (rc_on = 0 && rc_off = 0 && out_on = out_off);
       check (Printf.sprintf "%s: on, %d hinted line(s)" tag n_hinted) (n_hinted > 0);
       check (tag ^ ": off, no hinted line") (not (List.exists hinted (lines_of p_off)));
       (match run_veripb ~dir ~opb p_on with
@@ -2818,7 +2821,7 @@ let test_d0397_cli ~tag ~model ~sites () =
           on_lines
       in
       check (tag ^ ": a hint was removed") (!at > 0);
-      (match run_veripb ~dir ~opb (String.concat "\n" mutated) with
+      match run_veripb ~dir ~opb (String.concat "\n" mutated) with
       | Some ok ->
           check (tag ^ ": veripb REJECTS the line once its last hint is removed") (not ok);
           check_rejection_is ~tag ~what:"the hinted line fails its RUP check"

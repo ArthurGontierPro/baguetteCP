@@ -285,7 +285,8 @@ and var_index_tbl r x =
                   o_lo = lo;
                   o_hi = hi;
                   bits;
-                  ids = (if bits then fun _ -> None else Encoding.consistency_ids r.r_enc x);
+                  ids =
+                    (if bits then fun _ -> None else Encoding.consistency_ids r.r_enc x);
                   ep = -1;
                   l = lo;
                   h = hi;
@@ -337,7 +338,7 @@ let slot_r r (l : Lit.t) =
           let o = r.vars.(i) in
           if v <= o.o_lo then if pos = 2 then s_true else s_false
           else if v > o.o_hi then if pos = 2 then s_false else s_true
-          else ((((i lsl 32) lor (v - o.o_lo)) lsl 2) lor pos))
+          else (((i lsl 32) lor (v - o.o_lo)) lsl 2) lor pos)
   | Lit.Eq _ | Lit.Bit _ -> (cell_index r l.Lit.v lsl 2) lor pos lor 1
 
 (* The slots of a clause's literals, for a line kept as hint content. *)
@@ -365,7 +366,8 @@ let clause_slots enc ~(claim : Lit.t list) ~(facts : Lit.t list) =
     facts;
   a
 
-let negate_slot s = if s = s_true then s_false else if s = s_false then s_true else s lxor 2
+let negate_slot s =
+  if s = s_true then s_false else if s = s_false then s_true else s lxor 2
 
 (* The literal a slot stands for (the root units [find] asks for are written from it). *)
 let slot_lit r s : Lit.t option =
@@ -426,7 +428,6 @@ type st = {
 }
 
 exception Give_up
-
 exception Conflict of (int * int list) * int
 (* what made the contradicted literal hold (its event, its ladder rows), and the event that
    contradicts it *)
@@ -515,7 +516,7 @@ let value st s =
    the adjacent minted atoms from its atom to [u]. *)
 let bits_support st o u ~true_side =
   let x = o.o_name in
-  if true_side then
+  if true_side then (
     match List.find_opt (fun (a, b, _) -> a <= u && u <= b) o.tr with
     | Some (_, _, e) -> (e, [])
     | None ->
@@ -533,7 +534,7 @@ let bits_support st o u ~true_side =
             | Some (w', id) when w' >= u -> chain w' (id :: acc)
             | _ -> raise Give_up
         in
-        (e, chain a [])
+        (e, chain a []))
   else
     match List.find_opt (fun (a, b, _) -> a <= u && u <= b) o.fr with
     | Some (_, _, e) -> (e, [])
@@ -558,7 +559,7 @@ let bits_support st o u ~true_side =
    rows from that record's rung to [u], in the order they carry it. -1 for a constant. *)
 let rung_support st o u ~true_side =
   if o.bits then bits_support st o u ~true_side
-  else if true_side then
+  else if true_side then (
     if u <= o.o_lo then (-1, [])
     else
       match List.find_opt (fun (a, b, _) -> a <= u && u <= b) o.tr with
@@ -574,9 +575,12 @@ let rung_support st o u ~true_side =
           (* the rows x_ge_(w+1) -> x_ge_w for w = a-1 down to u, in that order *)
           let rec chain w acc =
             if w < u then List.rev acc
-            else match o.ids w with Some id -> chain (w - 1) (id :: acc) | None -> raise Give_up
+            else
+              match o.ids w with
+              | Some id -> chain (w - 1) (id :: acc)
+              | None -> raise Give_up
           in
-          (e, chain (a - 1) [])
+          (e, chain (a - 1) []))
   else if u > o.o_hi then (-1, [])
   else
     match List.find_opt (fun (a, b, _) -> a <= u && u <= b) o.fr with
@@ -591,7 +595,10 @@ let rung_support st o u ~true_side =
         (* the rows x_ge_(w+1) -> x_ge_w for w = b up to u-1, in that order *)
         let rec chain w acc =
           if w >= u then List.rev acc
-          else match o.ids w with Some id -> chain (w + 1) (id :: acc) | None -> raise Give_up
+          else
+            match o.ids w with
+            | Some id -> chain (w + 1) (id :: acc)
+            | None -> raise Give_up
         in
         (e, chain b [])
 
@@ -605,7 +612,7 @@ let false_support st s =
     else
       let o = ov st (p lsr 32) in
       let v = o.o_lo + (p land 0xFFFFFFFF) in
-      if o.bits && if pos then v > o.rh else v <= o.rl then
+      if o.bits && if pos then v > o.rh else v <= o.rl then (
         (* false at the root: the unit of its negation, once per atom. The root first, so
            that a literal a candidate read as the root's is not given a later record's
            support: the root unit is there before every candidate *)
@@ -615,7 +622,7 @@ let false_support st s =
         | None ->
             let e = unit_event st us in
             Hashtbl.replace st.bunits us e;
-            (e, [])
+            (e, []))
       else rung_support st o v ~true_side:(not pos)
 
 (* Make slot [s] true, set by an event of [kind]/[cid]/[ante]; the ladder is implicit in
@@ -637,7 +644,9 @@ let rec assign st s kind cid ante =
             (* a bits atom: the link to the adjacent minted atom *)
             match Encoding.atom_neighbour st.r.r_enc x v ~below:pos with
             | Some (u, id) ->
-                let next = slot_r st.r (if pos then Lit.ge x u else Lit.negate (Lit.ge x u)) in
+                let next =
+                  slot_r st.r (if pos then Lit.ge x u else Lit.negate (Lit.ge x u))
+                in
                 assign st next k_link id e
             | None -> ())
         | None -> ())
@@ -735,9 +744,7 @@ let range_support st o ~true_side ~before f =
   let ids w = match o.ids w with Some id -> id | None -> raise Give_up in
   if not true_side then (
     let recs =
-      List.sort
-        (fun (a1, _, _) (a2, _, _) -> Int.compare a1 a2)
-        (List.filter early o.fr)
+      List.sort (fun (a1, _, _) (a2, _, _) -> Int.compare a1 a2) (List.filter early o.fr)
     in
     match recs with
     | [] -> ()
@@ -756,9 +763,7 @@ let range_support st o ~true_side ~before f =
         walk b0 e0 rest)
   else
     let recs =
-      List.sort
-        (fun (a1, _, _) (a2, _, _) -> Int.compare a2 a1)
-        (List.filter early o.tr)
+      List.sort (fun (a1, _, _) (a2, _, _) -> Int.compare a2 a1) (List.filter early o.tr)
     in
     match recs with
     | [] -> ()
@@ -813,7 +818,6 @@ module Itbl = Hashtbl.Make (Int)
    A table that held many entries is [reset] to its first size instead. *)
 let empty_itbl t = if Itbl.length t > 256 then Itbl.reset t else Itbl.clear t
 let empty_tbl t = if Hashtbl.length t > 256 then Hashtbl.reset t else Hashtbl.clear t
-
 let lad_tbl : unit Itbl.t = Itbl.create 64
 let read_tbl : unit Itbl.t = Itbl.create 64
 let seen_tbl : unit Itbl.t = Itbl.create 64
@@ -838,7 +842,7 @@ let collect st (cands : cand array) ~ci ~ce =
           if not (Itbl.mem lad id) then (
             incr seq;
             Itbl.replace lad id ();
-            items := ((((e + 1) lsl 24) lor (!seq land 0xFFFFFF)), id) :: !items))
+            items := (((e + 1) lsl 24) lor (!seq land 0xFFFFFF), id) :: !items))
         rows;
       if not need.(e) then (
         need.(e) <- true;
@@ -856,18 +860,18 @@ let collect st (cands : cand array) ~ci ~ce =
         stack := rest;
         let k = st.kind.(e) in
         if k = k_link then push st.ante.(e) []
-        else if k = k_cand then (
+        else if k = k_cand then
           let key = (st.ante.(e) lsl 31) lor st.round.(e) in
           if not (Itbl.mem read key) then (
             Itbl.replace read key ();
-            antecedents st cands.(st.ante.(e)) st.round.(e) push))
+            antecedents st cands.(st.ante.(e)) st.round.(e) push)
   done;
   List.iter
     (fun e ->
       need.(e) <- false;
       (* a root unit first, every candidate may read it *)
-      if st.kind.(e) = k_unit then items := ((e land 0xFFFFFF), st.cid.(e)) :: !items
-      else if st.kind.(e) <> k_neg then items := (((e + 1) lsl 24), st.cid.(e)) :: !items)
+      if st.kind.(e) = k_unit then items := (e land 0xFFFFFF, st.cid.(e)) :: !items
+      else if st.kind.(e) <> k_neg then items := ((e + 1) lsl 24, st.cid.(e)) :: !items)
     !marked;
   marked := [];
   let items = Array.of_list !items in
@@ -1014,14 +1018,21 @@ let lin_fast_rows enc ~clause (rows : cand list) =
               if !n > max_hints then raise Exit
             in
             (* each variable's chain once: [tr]/[fr] mark it written for this row *)
-            Array.iter (fun (_, i) -> let o = var i in o.tr <- []; o.fr <- []) ints;
+            Array.iter
+              (fun (_, i) ->
+                let o = var i in
+                o.tr <- [];
+                o.fr <- [])
+              ints;
             Array.iter
               (fun (a, i) ->
                 let o = var i in
                 let ids w = match o.ids w with Some id -> id | None -> raise Exit in
                 if a > 0 then (
-                  (* x_ge_(h+1) false, then each rung above by x_ge_(w+1) -> x_ge_w *)
-                  if o.h < o.o_hi && o.tr = [] then (
+                  if
+                    (* x_ge_(h+1) false, then each rung above by x_ge_(w+1) -> x_ge_w *)
+                    o.h < o.o_hi && o.tr = []
+                  then (
                     for w = o.h + 1 to o.o_hi - 1 do
                       add (ids w)
                     done;
@@ -1062,14 +1073,15 @@ let () =
     at_exit (fun () ->
         (match !the_reg with
         | Some r when on () ->
-            Printf.eprintf "baguette: hints (D-0397) registry: %d variables, %d cells, %d rows\n"
-              r.nv r.nc (Hashtbl.length r.rowc)
+            Printf.eprintf
+              "baguette: hints (D-0397) registry: %d variables, %d cells, %d rows\n" r.nv
+              r.nc (Hashtbl.length r.rowc)
         | _ -> ());
         Hashtbl.iter
           (fun site a ->
             Printf.eprintf
-              "baguette: hints (D-0397) %s: hinted=%d unhinted=%d gave_up=%d hints=%d\n" site
-              a.(0) a.(1) a.(2) a.(3))
+              "baguette: hints (D-0397) %s: hinted=%d unhinted=%d gave_up=%d hints=%d\n"
+              site a.(0) a.(1) a.(2) a.(3))
           counters)
 
 (* The hint list of `rup clause` over [cands], or [None]. [root x] is the bounds [x] has at
@@ -1131,7 +1143,8 @@ let n_cand = ref 0
 let () =
   if tm then
     at_exit (fun () ->
-        Printf.eprintf "hints find: %.2f s %.0f words events %d cands %d passes %d lits %d\n" !t_find
+        Printf.eprintf
+          "hints find: %.2f s %.0f words events %d cands %d passes %d lits %d\n" !t_find
           !w_find !n_ev !n_cand !n_passes !n_lits)
 
 let rec find ?site ?root enc ~clause cands =

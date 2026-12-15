@@ -21,6 +21,8 @@ md5sum "$OLD" "$NEW" "$VP" > "$OUT/binaries.md5"; echo "$ENVS" > "$OUT/env.txt"
 busy() { ps -u arthur -o comm --no-headers | grep -c -E '^(main|m0|mo|h[0-9]|veripb)'; }
 mine() { local n=0 f; for f in "$OUT"/*.old.pid; do [ -e "$f" ] || continue; [ -e "${f%.old.pid}.end" ] && continue; n=$((n + 1)); done; echo $n; }
 freegb() { df -BG --output=avail /scratch | tail -1 | tr -dc 0-9; }
+# the proofs this directory holds now, in GB (the node rule: under 300 GB at once)
+heldgb() { find "$OUT" -maxdepth 1 -name '*.pbp' -printf '%s\n' | awk '{s+=$1} END {printf "%d", s/1e9}'; }
 solve() { # solve ARM BIN ENV
   local L="$OUT/$i.$1"
   ( ulimit -v 16777216
@@ -44,7 +46,8 @@ check() { # check ARM
 while read -r i n; do
   [ -n "$i" ] || continue
   [ -e "$OUT/$i.old.pid" ] && continue
-  while [ "$(busy)" -ge "${BUSYMAX:-84}" ] || [ "$(mine)" -ge "$MAXI" ] || [ "$(freegb)" -lt 400 ]; do sleep 20; done
+  while [ "$(busy)" -ge "${BUSYMAX:-84}" ] || [ "$(mine)" -ge "$MAXI" ] || [ "$(freegb)" -lt 400 ] \
+    || [ "$(heldgb)" -ge "${HELDMAX:-200}" ]; do sleep 20; done
   if [ -n "${n:-}" ]; then NODEENV="BAGUETTE_NODE_LIMIT=$n"; else NODEENV=""; fi
   (
     solve old "$OLD" "" & solve new "$NEW" "$ENVS" & wait
