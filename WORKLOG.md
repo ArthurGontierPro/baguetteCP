@@ -2348,6 +2348,8 @@ Ce qui reste.
   2 460 s à 69 s. Mais le solveur prend 8 à 19 % de temps en plus, à cause de cette simulation, et la règle écrite
   avant les runs n'en admettait que 5 %. Le réglage reste donc désactivé. Les lignes de mario, de groupsplitter et une
   partie de celles d'elitserien ne se laissent pas encore indiquer de cette façon.
+  Le même agent cherche depuis 13 h 25 une version moins coûteuse. Il s'agit de ne mettre ces listes que là où elles font
+  gagner le plus, ou d'alléger la simulation (record D-0399).
 - Un agent travaille depuis 12 h 52 sur le volet exploration. Il fait le point sur ce que les explications plus riches que
   des clauses ont apporté à la recherche jusqu'ici, et dans quel contexte. Il mesure ce qu'elles apportent avec les
   réglages actuels, puis il essaie la piste la plus prometteuse (record D-0398).

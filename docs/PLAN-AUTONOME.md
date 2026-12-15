@@ -77,3 +77,4 @@ exploration is judged on the same verified count and search measures as everythi
 - 2026-12-15 12:51 mission set by the user; the 2026-12-04 plan archived to docs/history/; docs/RETOURS.md created for the user's feedback through GitHub; the hourly wake-up recreated (job 841b51a8, expires about 2026-12-22, recreate by 2026-12-20).
 - 2026-12-15 12:52 agent-explore launched (D-0398, wave241-explore from 5518ed7b, fataepyc-04).
 - 2026-12-15 13:23 D-0397 merged (7c49fdb4), BAGUETTE_HINTS off (criterion 5: solve 1.08 to 1.19). Gate 258 launched 13:24.
+- 2026-12-15 13:25 agent-hints resumed on D-0399 (wave242-hints2 from 33f8db83, fataepyc-07): the hints by site or with a cheaper sufficiency check.
