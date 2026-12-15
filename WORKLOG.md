@@ -2233,7 +2233,7 @@ Ce qui reste.
   nouveau binaire, contre 7 et 3 avant. Deux des nouvelles sont refusées par le vérificateur, qui dépasse ses 64 Go de
   mémoire. Les runs ont gardé jusqu'à 1,6 To de preuves à la fois sur le disque de la machine 04. Tout a été effacé
   ensuite. Pendant moins d'une minute, 94 processus y ont tourné, deux de plus que la limite de 92.
-- Ce qui restait côté preuve (record D-0393, fusionné à 1 h 22, décision prise seul, vérification en cours). Une ligne de
+- Ce qui restait côté preuve (record D-0393, fusionné à 1 h 22, décision prise seul, vérification verte à 1 h 49). Une ligne de
   la preuve que le vérificateur devait retrouver seul par propagation porte maintenant les lignes qui la justifient.
   Le solveur vérifie avant d'écrire que ces indications suffisent, sinon il garde l'ancienne ligne. À nœuds égaux,
   4 des 17 réponses dont la vérification dépassait l'heure passent dessous, contre 1 avant. Sur 40 réponses témoins,
@@ -2631,6 +2631,13 @@ BAGUETTE_ELEMENT_SCALE off by default, three new test models): `make check` gree
 (md5 83edc9e5, gate 252's 41ec4df5), the 321 test models' artefacts byte-identical (the three new ones included), both diff
 lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok; the stray count 1 976 (1 964 before) is the three
 new models' files in test/out.
+
+Gate 254 (fresh clone `baguette-gate-20261215a`, main `023cb45c`, the merge of `wave236-proofcost3`, D-0393 [AUTONOME]:
+BAGUETTE_SETTLE_HINT on by default, Justify byte-identical): `make check` green (175 s, peak RSS 175 MB, every test model's
+proof verified), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 642 ok, its two FAIL lines are `ok` lines naming a
+break); a new binary (md5 40578c86, gate 253's 83edc9e5); the 321 test models under `--fixed-search`: stdout, exit code and
+`.opb` identical on all 321, 20 INTENDED `.pbp` differences (the settled lines hinted); both diff lanes equal to the
+reference re-recorded on the branch (393 of 393, debug 377 of 377), scaling ok. A Challenge series is owed.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 
