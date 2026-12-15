@@ -2354,6 +2354,27 @@ let free_search_default () =
 let uip_taken = ref 0
 let rows_as_clauses = ref 0
 
+(* D-0398: THE CONFLICT ROW OVER THE CAP, BAGUETTE_PB_LONG_CONFLICT=off|clause, off by
+   default. Under BAGUETTE_PB_MAX_TERMS the integer loop gives up at once when the
+   conflict's own row has more terms than the cap (D-0379: a quarter to a half of the
+   give-ups), so that conflict meets no reason's inequality at all and learns the clause
+   loop's clause. With [clause] such a conflict starts from the clause of its facts instead
+   (what a conflict whose propagator exposes no row starts from, [conflict_clause], its `rup`
+   written by the caller), and the analysis goes on through the reasons' rows as on any
+   other conflict: the conflict's own arithmetic is dropped, the reasons' is kept. Judged
+   on the static row's length, the one the cap meets first. The integer loop only; the
+   list loop is unchanged. Read once, at start-up. *)
+let long_conflict_clause =
+  ref
+    (match Sys.getenv_opt "BAGUETTE_PB_LONG_CONFLICT" with
+    | None | Some ("" | "off") -> false
+    | Some "clause" -> true
+    | Some v -> bad_switch "BAGUETTE_PB_LONG_CONFLICT" v)
+
+(* The conflicts [long_conflict_clause] started from their clause; printed on the
+   `pb-rows:` line. *)
+let long_conflicts_clause = ref 0
+
 (* D-0341: the LBD of a row that says no more than a clause, read as the clause it is: per
    (variable, polarity) group only its WEAKEST falsified rung counts (the one falsified
    last, at the highest level), which is the literal the clause path's semantic
@@ -4934,6 +4955,18 @@ let analyse_int ?(stop = fun () -> false) ?(bits = Ladder.no_bits) ?(proof = tru
               | None ->
                   pd.Counters.pd_norow_conflict <- pd.Counters.pd_norow_conflict + 1;
                   raise (Give_up (No_row (name_of c.Store.c_prop))))
+          | Some f
+            when !long_conflict_clause && !max_terms > 0
+                 && List.length (Lazy.force f.f_row).Propagator.r_terms > !max_terms -> (
+              (* D-0398, BAGUETTE_PB_LONG_CONFLICT=clause: see [long_conflict_clause]. *)
+              match conflict_clause () with
+              | Some r ->
+                  incr long_conflicts_clause;
+                  let f = frow_of r in
+                  (f, base_of f, None)
+              | None ->
+                  if f.f_base then incr derived_conflicts;
+                  (f, base_of f, Some c.Store.c_prop))
           | Some f ->
               if f.f_base then incr derived_conflicts;
               (f, base_of f, Some c.Store.c_prop))
@@ -5308,10 +5341,13 @@ let () =
       at_exit (fun () ->
           Printf.eprintf
             "pb-rows: learned=%d richer=%d ladder_stops=%d uip_taken=%d lifted=%d \
-             as_clause=%d\n\
+             as_clause=%d%s\n\
              %!"
             !rows_learned !rows_richer !ladder_stops !uip_taken !lifted_mass
-            !rows_as_clauses)
+            !rows_as_clauses
+            (if !long_conflict_clause then
+               Printf.sprintf " long_conflict_clause=%d" !long_conflicts_clause
+             else ""))
   | _ -> ()
 
 (* ---------------------------------------------- the 1UIP clause beside the row (D-0341)

@@ -61077,3 +61077,194 @@ lists found and not found by site, the root units written and the registry's siz
 line's propagator. The code: `e9477c35` (origins), `bab156b6` to `1ea8db72` (the engine and the sites), `a00c7e45`
 (formatting), `4d7ddb7d` (tests), `253d165c` (the registration fix), `7606a577` (the module map and `--help`), `f12e058f` (the decision
 and measurement scripts), this record. Reverting all of it removes an off switch and changes nothing else.
+
+## D-0398  [AUTONOME] D-0328 step F, the exploration half of the long-term mission: what the higher-level explanations buy the search under the current default, measured at equal node budgets and to the same answer on the tuning set, by constraint family; why not more; BAGUETTE_PB_LONG_CONFLICT built and out (off by default); no campaign, no default changed
+
+**Status**: DONE, not merged (agent-explore, branch `wave241-explore` from main `5518ed7b`, 2026-12-15). The default's
+single PB analysis buys a little search over clauses alone (6 % fewer nodes to the proved optimum on 27 tuning
+instances, better incumbents at equal nodes on 18 of 68 optimisations against 7 worse) for 4 to 9 % of the instructions
+a node. It learns a genuine inequality on 2 to 12 % of the conflicts only; each such row prunes 3 to 7 times as often as
+a learned clause and is resolved by later conflicts 3 to 5 times as often. What keeps them rare is the cap on the
+analysis's WORKING row: capping the learned row instead (both existing switches) makes them 44 to 84 % of the conflicts
+at 8 to 23 % more instructions a node, each still used as much, with the search at equal nodes unchanged and 4.5 % fewer
+nodes to the optimum. D-0361's 1.9 to 4.5 times the clause loop's conflicts no longer holds: under BAGUETTE_PB_CLAUSE=loop
+the clause loop needs 1.057 times the default's nodes to the optimum on the same 27. The one switch built here
+(BAGUETTE_PB_LONG_CONFLICT=clause) does not move the search and stays off. Nothing changed in the default.
+
+### 1. What the records measured, in which context, and what is stale
+
+From the records' status lines and verdicts only. "The default" below is the free search's: the CDCL loop with its
+jump (D-0330), one PB analysis a conflict (`C'`, D-0367: counting rows, the open test, the hybrid, both caps at 50
+terms), and since D-0371 its clause case the clause loop's minimised 1UIP clause (BAGUETTE_PB_CLAUSE=loop). Since
+D-0382 the defaults that move the search without proof changed twice: all_different's per-value .opb rows (D-0385)
+and element's scaled result (D-0392, D-0394); the others (D-0387, D-0390, D-0393) are proof-side.
+
+| record | context (search, defaults, instances, mode) | what it found | stale? |
+|---|---|---|---|
+| D-0332 | `P`, the early single analysis (no cap, no counting rows), held-out, 2026-12-05 | alldiff's Hall row and gcc's capacity row out by the rule | yes: `P` is gone, and every later default changed what a row costs and how the clause case is learned |
+| D-0359 | `C` (D-0356, rowclause, no analysis cap), held-out by family, four draws | no family's row pays; cumulative's row cost perfect_square 57 | yes: `C` -> `C'` -> loop; D-0362 showed the perfect_square loss was one trajectory |
+| D-0361 | `C'` with rowclause, main `0108b5aa`, fataepyc-06 under load, without proof, 13 step-1 instances chosen for `C'`'s excess | the 1.9 to 4.5 times the clause loop's conflicts (costas 15, solbat, bacp-22/24, l2p13, perfect_square 195) were the learned constraint and the bump set, not the jump: 65 % of the rows that are clauses were weaker than the minimised 1UIP clause. `loop` took the step-1 set from 1.139 to 1.060 of the loop's conflicts | the 1.9 to 4.5 is stale since D-0371 made `loop` the default: what D-0361 left was about 6 % more conflicts on its own (selected) set. Section 3 measures it again on the tuning set |
+| D-0368 | `C'` with rowclause, held-out by family, four draws, both modes | no row pays (alldiff `tight`, cumulative off/auto, element); the cap gives up two analyses in three | partly: the clause case changed (loop) and element's encoding changed (D-0392); the cap's share is measured again here |
+| D-0371 | `C'`, campaign `relearn` on the 400 | `loop` at parity, made the default by the parity clause | current (it set the default) |
+| D-0377 | `C'` + loop (`c3cf940f`), fixed node budgets then campaign stage A | a cap of 100 costs 5 to 9 % a conflict, does not change the search a decision; alldiff's and element's rows change nothing | current except element (D-0392) and alldiff's .opb rows (D-0385) |
+| D-0379 | `C'` + loop, fixed node budgets | a quarter of give-ups are the conflict row itself, the rest pass the cap at one step whose reason brings about 180 terms; shortening at the cap (BAGUETTE_PB_SHORT) converts up to 0.21 of analyses into rows, no better search at equal decisions | current except element |
+| D-0380, D-0381 | `C'` + loop, fixed budgets, then campaign `minimise` on the 400 | 3 rows in 4 do not imply the 1UIP clause because the clause is minimised; rows that imply it search no better; `minimise` at parity, loses three codes instances, not the default | current |
+| D-0382 | `C'` + loop, fixed budgets | partial counting takes 9 % of the cap of 100's excess price; no campaign | current |
+
+So every measurement of richer rows since D-0368 ended in "no better search at equal decisions", in the default's
+context or one change from it, and none of them asked how often the default learns a genuine inequality at all, nor
+what the inequalities it does learn do afterwards. Sections 2 and 3 measure that.
+
+### 2. Where measured
+
+- **Binary** `d0`: the release build (`dune build --root . -j 16 --profile release --build-dir _build_release
+  bin/main.exe`) of main `5518ed7b`, md5 `8e94f576`. `d1` md5 `046e1229` = `d0` + the `learned-use:` counters of
+  section 7 (`bfcd0c08`); `d2` md5 `0d51400a` = `d1` + BAGUETTE_PB_LONG_CONFLICT (`fe4cbc00`). Identity, at the same
+  node budgets: `d1` against `d0` on 30 instances and `d2` (switch off) against `d1` on all 117, nodes, conflicts,
+  learned constraints, completion and `pb_sole` equal in every pair.
+- **Instances**: the tuning set (bench/tuning/set.lst, D-0205; none of the 400 held-out), the 173 that flatten, the
+  .fzn of D-0371's prefilter (`/scratch/arthur/lnstune/fzn` on fataepyc-06, copied to fataepyc-04; mznlib unchanged
+  since). All 173 are optimisations. An instance's FAMILY is the first of cumulative, all_different,
+  global_cardinality, element, table, linear its .fzn holds (bench/tuning/explore/fzn_tags.tsv), so "linear" means no
+  global of the others.
+- **Node and mode**: fataepyc-04, 2026-12-15 12:56 to 13:45 UTC, idle before (at most 88 runs of this session at once,
+  nothing else of arthur's), without proof, `--stats --max-heap-mb 8192`, each run in its own `MemoryMax=32G` scope,
+  BAGUETTE_DIAG=1 and BAGUETTE_CDCL_STATS=1 (counters only), `perf stat` instructions (bench/tuning/explore/
+  explore_job.sh).
+- **Arms**, each on top of the default: `D` none; `K0` BAGUETTE_PB_ANALYSIS=off (no PB analysis: the clause loop's
+  1UIP clauses only); `L` BAGUETTE_PB_ONLY=off (the clause loop with PB rows beside, the other `C'` settings kept);
+  `T0` BAGUETTE_PB_MAX_TERMS=0 BAGUETTE_PB_PROPAGATE_MAX=0 (no cap); `T0P` BAGUETTE_PB_MAX_TERMS=0
+  BAGUETTE_PB_PROPAGATE_MAX=50 (the working row uncapped, the learned row capped at 50: a longer one learns the loop's
+  clause, `pb-capped`); `R` BAGUETTE_ALLDIFF_ROW=tight BAGUETTE_GCC_ROW=tight BAGUETTE_ELEMENT_ROW=on (every richer
+  reason row on); `LC` BAGUETTE_PB_LONG_CONFLICT=clause (section 6).
+- **Runs**: `c1` the census, 173 instances x (`D`, `K0`, `L`), 60 s. `e1`/`e3`, EQUAL NODE BUDGETS: the 117 instances
+  where `D` made at least 500 conflicts in `c1` without completing, the budget `D`'s nodes in `c1` (3 571 to 260 569,
+  median 37 989), every arm to that budget (BAGUETTE_NODE_LIMIT, 900 s limit, none reached). `e2`/`e4`, TO THE SAME
+  ANSWER: the 27 instances some arm completed in `c1` with at least 100 conflicts, every arm with no budget, 300 s,
+  four draws (BAGUETTE_SEED unset, 1, 2, 3), ratios over the (instance, seed) pairs both sides complete, geometric
+  means over seeds then instances. Outputs `/cluster/arthur/baguette-results/explore/` (c1.tsv, e1.tsv, e2.tsv,
+  e2s0.tsv, e3.tsv, e4.tsv, e1.table, e2.table, e3.table), scripts bench/tuning/explore/.
+- One fault of the first launch, corrected: the `e2` lines of the unset seed ended in a blank, which `xargs -L 1` joins
+  to the next line, so those runs failed; they were rerun as `e2s0` and the launcher now strips trailing blanks.
+
+### 3. What the default learns, and what its learned rows do afterwards
+
+Census `c1` (60 s, by family over the instances' conflicts summed): of every conflict, 11 to 22 % meet only clausal
+reasons and learn the loop's clause without the analysis; 78 to 92 % are analysed, and **54 to 82 % of all conflicts
+give up at the 50-term cap**; 3 to 23 % learn a row that is a clause (replaced by the loop's clause, D-0371); **2.5 to
+13.5 % learn a genuine inequality**. A fifth to a half of the give-ups are the conflict's own row (`diag: pb-giveup`
+step0 against later). The reasons the integer loop reads average 76 to 242 integer terms each by family (cumulative's
+23; `diag: pb-reasons` int_terms over int, clause lines included), which is why the working row passes the cap within a
+step or two.
+
+At equal node budgets (`e1`, arm `D`), per learned constraint:
+
+| family (instances) | genuine rows / conflicts | given up at the cap / analyses | prunings a row / a clause | later-walk reasons a row / a clause | `D` against `K0`: incumbent better / worse / equal | nodes to the optimum `K0`/`D`, `L`/`D` (instances) |
+|---|---|---|---|---|---|---|
+| all_different (26) | 0.063 | 0.725 | 23.1 / 6.9 | 8.8 / 2.0 | 3 / 4 / 9 | 1.271, 1.207 (7) |
+| cumulative (7) | 0.047 | 0.771 | 47.4 / 6.7 | 13.5 / 2.9 | 1 / 0 / 4 | 0.774, 0.782 (3) |
+| element (29) | 0.090 | 0.736 | 39.1 / 11.7 | 13.0 / 3.8 | 7 / 1 / 6 | 1.123, 1.168 (2) |
+| gcc (8) | 0.121 | 0.839 | 37.2 / 5.9 | 10.1 / 2.0 | 1 / 1 / 1 | 0.865, 0.962 (2) |
+| linear (44) | 0.026 | 0.663 | 33.8 / 6.0 | 10.1 / 2.3 | 6 / 1 / 21 | 1.068, 1.054 (13) |
+| all (117; 27) | | | | | 18 / 7 / 43 | 1.065, 1.057 (27) |
+
+(table, 3 instances: no genuine row. The incumbent columns count the optimisations neither run completes at the budget;
+the rest stopped equal or without an incumbent on one side.)
+
+### 4. What the PB analysis buys against clauses, and D-0361 again
+
+- **Against clauses alone** (`K0`): conflicts a node at equal budgets within 0.93 to 1.10 by family, the instructions a
+  node 0.91 to 0.96 of `D`'s (the PB analysis costs 4 to 9 % a node); incumbents 18 better for `D`, 7 worse, 43 equal;
+  to the optimum `K0` needs 1.065 times `D`'s nodes and 0.965 times its instructions. By family the gain is on
+  all_different (1.271), element and linear; on the three cumulative instances clauses alone need 0.774 times the nodes,
+  and on the two gcc 0.865. Small samples outside all_different and linear.
+- **Against the clause loop with rows beside** (`L`): to the optimum 1.057 times `D`'s nodes and 1.043 times its
+  conflicts, 0.999 times its instructions, one completion fewer; at equal budgets 17 incumbents better for `D`, 12
+  worse. So on these 27 instances the single analysis needs FEWER conflicts than the clause loop, where D-0361 measured
+  1.9 to 4.5 times on its 13 held-out step-1 instances under `rowclause`. Its conclusion, that the excess was the
+  learned constraint and the bump set, is what D-0371's `loop` acted on; the excess itself is gone in this sample
+  (not the same instances: costas 15, solbat, bacp-22/24, l2p13 and perfect_square 195 are held-out).
+
+### 5. Why not more: the cap on the working row
+
+| arm | genuine rows / conflicts | instructions a node | conflicts a node | prunings a row | incumbent better / worse / equal | nodes to the optimum / `D` (instructions) |
+|---|---|---|---|---|---|---|
+| `T0` (no cap) | 0.45 to 0.84 | 1.44 to 1.90 | 0.98 to 1.09 | 9 to 32 | 14 / 12 / 38 | 0.982 (1.278), 75 of 81 complete |
+| `T0P` (learned row capped) | 0.44 to 0.84 | 1.08 to 1.23 | 0.96 to 1.02 | 22 to 51 | 5 / 6 / 57 | 0.955 (1.026), 81 of 81 |
+| `R` (richer reason rows) | `D`'s, all_different 0.115 | 0.99 to 1.04 | 0.97 to 1.01 | 18 to 47 | 2 / 6 / 60 | - |
+| `LC` (section 6) | `D`'s or lower | 0.97 to 1.03 | 0.98 to 1.05 | 23 to 51 | 4 / 3 / 60 | - |
+
+(Ranges over the five families with genuine rows, at the `e1` budgets; incumbents for the arm against `D`.)
+
+What this establishes, in the context of section 2:
+
+1. **The working-row cap, not the learned row's length, is what makes genuine rows rare.** With the working row free
+   and the learned row still at most 50 terms (`T0P`), 44 to 84 % of the conflicts learn a genuine inequality of at
+   most 50 terms: the working row passes 50 on its way and comes back under it. Uncapped (`T0`) adds the long rows,
+   which prune less often (9 to 32 times a row against the default's 23 to 47) and cost 1.4 to 1.9 times a node.
+2. **More genuine rows do not change the search at equal nodes** (`T0P`: conflicts a node 0.96 to 1.02, incumbents 5 /
+   6 / 57), while each of them still prunes about as often as the few the default learns. A row replaces the clause the
+   conflict would have learned, and the search goes the same way: the rows propagate more than clauses, but what they
+   propagate does not change the incumbents. On the 27 complete instances they take 4.5 % fewer nodes to the optimum
+   at 2.6 % more instructions in all; on the 117 harder ones they cost 8 to 23 % a node for nothing visible. This
+   matches D-0377 (cap 100), D-0379 (shortening) and D-0380 (rows that imply the clause), each "no better search at
+   equal decisions", and says why those levers could not move it: the share of rows was never the limit.
+3. **Richer reason rows** (`R`, all three switches) raise all_different's genuine share from 0.063 to 0.115 and change
+   nothing else, as D-0368 and D-0377 found under the caps.
+4. **Where the gain of the PB analysis comes from is not the genuine rows' number**: the default gains on all_different
+   with 6 % of its conflicts genuine, and `T0P` gains no incumbent with 44 %. The analysis's other effects (its jump,
+   its bump set, the loop's clause it falls back to) are not separated here; section 8 names the measurement.
+
+### 6. The experiments named, and the one built
+
+Named before section 5's numbers, from section 3's census:
+
+- **(a) `LC`, BAGUETTE_PB_LONG_CONFLICT=clause** (built, `fe4cbc00`, off by default). A conflict whose own row is over
+  the cap starts from the clause of its facts (the start of a conflict without a row) and goes on through the reasons'
+  rows, instead of giving up at once. Predicted: part of the give-ups at the conflict row become analyses, few of them
+  genuine rows because the reasons that follow are long, search unchanged. Measured (`e3`): the give-up share falls
+  (linear 0.663 to 0.511, all_different 0.725 to 0.690), the genuine share does not rise (element 0.090 to 0.068,
+  linear 0.026 to 0.018), conflicts a node 0.98 to 1.05, instructions 0.97 to 1.03, incumbents 4 / 3 / 60. It does
+  not move the search, so no launch rule and no campaign; it stays off. Its proofs: 16 of 16 VERIFIED by veripb 3.0.2
+  `d5644ca4` (10 instances with give-ups at the conflict row at 3 000 nodes and 6 of the complete ones,
+  bench/tuning/explore/explore_proof.sh).
+- **(b) The working row free, the learned row capped** (`T0P`, existing switches). Predicted: more genuine rows at the
+  analysis's price, search unchanged. Measured as predicted (section 5). Not campaigned: at equal nodes it moves no
+  incumbent, and its 8 to 23 % a node on the harder instances is what a seeded campaign at 300 s would mostly see.
+- **(c) Richer reason rows** (`R`). Predicted unchanged from D-0368 and D-0377; measured unchanged.
+
+No candidate moved the search at equal nodes, so no campaign ran and no default changed (CLAUDE.md, a default changes
+only by a rule written before its runs). The record's value is sections 3 to 5.
+
+### 7. What was added to the code (both off or byte-identical)
+
+- `learned-use:` (lib/core/search.ml, one stderr line under BAGUETTE_CDCL_STATS=1): the learned clause and PB row
+  instances, their prunings, the conflicts each kind reports (the clause count was counted and never printed), and the
+  entries of each kind the loop's whole 1UIP walk resolves at a later conflict (BAGUETTE_PB_CLAUSE=loop only). One byte
+  load an entry in the walk's hook.
+- BAGUETTE_PB_LONG_CONFLICT=off|clause (lib/core/pb_analysis.ml, the integer loop only), with its count on the
+  `pb-rows:` line when on.
+
+Checks on `fe4cbc00` (fataepyc-06): check_fmt.sh clean, check_test_widths.py clean; `dune runtest --root . --force`
+under `ulimit -v 4000000` exit 0, 7 686 ok and no FAIL, peak RSS 175 MB; under BAGUETTE_DEBUG=1 exit 0, 7 678 ok and
+no FAIL, peak 234 MB; `scripts/diff_lane.sh --tier all -j 16` 393 of 393 runs equal the reference, with `--debug`
+377 of 377; `scripts/scaling_lane.sh -j 16` ok, every line within its threshold (dune build of `fe4cbc00`, md5
+`71fbabde`).
+
+### 8. What is left
+
+1. **Separate what the PB analysis's gain over clauses is made of** (section 5 item 4): `D` against `K0` with the
+   jump, the bump set and the fallback clause held to the clause loop's one at a time, at equal nodes and to the
+   optimum, on all_different and linear where the gain is. If the gain is the jump or the bump set, the genuine rows
+   are not where the strength comes from yet.
+2. **Make a genuine row worth more than the clause it replaces.** `T0P` shows the rows can be the majority at a
+   moderate price and that the search does not notice. A row whose propagations differ from the clause's (it implies
+   the clause, D-0380, and propagates where the clause cannot) is the condition; measuring how often a genuine row's
+   prunings are ones the clause would also have made would say how far the rows are from it.
+3. **The price of `T0P`** (the analysis carried past 50 working terms): a working cap at 100 or 200 with the learned
+   row at 50 would keep most of its rows at a fraction of the price; worth a fixed-budget pass before any campaign.
+4. cumulative and gcc, where clauses alone needed fewer nodes on two and three instances: too few to conclude; the
+   held-out instances of those families would say whether the PB analysis costs search there.
+
+**Revert.** Nothing in the default changed. `fe4cbc00` adds the off switch, `bfcd0c08` the counters; reverting either
+changes no default.

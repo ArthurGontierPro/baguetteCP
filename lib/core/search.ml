@@ -802,6 +802,13 @@ type stats = {
          because their 1UIP walk resolved only clauses ("THE CLAUSE CASE" in [cdcl]). *)
   mutable lo_pb_walk_rich : int;
       (* ...walks made and not taken: an entry resolved had a row richer than a clause. *)
+  mutable lu_walk_entries : int;
+  mutable lu_cls_reason : int;
+  mutable lu_pb_reason : int;
+      (* D-0398, BAGUETTE_CDCL_STATS only: under BAGUETTE_PB_CLAUSE=loop, the entries the
+         whole 1UIP walk resolved, and of them those a learned clause instance or a learned
+         PB row instance pushed: how often a learned constraint's pruning is a reason of a
+         later conflict, by kind. Counted always (one byte load an entry), read by nothing. *)
   mutable clausal : Bytes.t;
       (* ...per instance id, whether its static PB row is no more than a clause ('\001'),
          richer ('\002'), or not yet read ('\000'). *)
@@ -929,6 +936,9 @@ let stats_create () =
     lo_pb_capped = 0;
     lo_pb_walked = 0;
     lo_pb_walk_rich = 0;
+    lu_walk_entries = 0;
+    lu_cls_reason = 0;
+    lu_pb_reason = 0;
     clausal = Bytes.empty;
     ts_saved = 0;
     ts_shape = 0;
@@ -1108,6 +1118,17 @@ let report_learning s =
      nothing printed) *)
   if report_learning_enabled && s.lo_pb_walked + s.lo_pb_walk_rich > 0 then
     Printf.eprintf "pb-walk: walked=%d rich=%d\n%!" s.lo_pb_walked s.lo_pb_walk_rich;
+  (* D-0398: what the learned constraints do later, by kind: prunings, conflicts they report
+     outright, and entries of theirs a later conflict's 1UIP walk resolves (the last under
+     BAGUETTE_PB_CLAUSE=loop only, 0 otherwise). *)
+  if report_learning_enabled then
+    Printf.eprintf
+      "learned-use: cls_inst=%d pb_inst=%d cls_prune=%d pb_prune=%d cls_confl=%d \
+       pb_confl=%d walk_entries=%d cls_reason=%d pb_reason=%d\n\
+       %!"
+      s.n_clause_instances s.n_pb_instances s.n_clause_prunes s.n_pb_prunes
+      s.n_clause_inst_conflicts s.n_pb_inst_conflicts s.lu_walk_entries s.lu_cls_reason
+      s.lu_pb_reason;
   if report_learning_enabled && s.lo_pb_capped > 0 then
     Printf.eprintf "pb-capped: %d\n%!" s.lo_pb_capped
 
@@ -5951,6 +5972,11 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
                (instance_clausal engine store stats c.Store.c_prop ~at:(-1) ~pivot:None))
         in
         let check at =
+          (let k = learned_kind stats (Store.trail_entry store at).Store.prop in
+           stats.lu_walk_entries <- stats.lu_walk_entries + 1;
+           if Char.equal k kind_pb then stats.lu_pb_reason <- stats.lu_pb_reason + 1
+           else if Char.equal k kind_clause then
+             stats.lu_cls_reason <- stats.lu_cls_reason + 1);
           if not !rich then
             let e = Store.trail_entry store at in
             if
