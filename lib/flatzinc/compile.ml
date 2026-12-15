@@ -905,7 +905,8 @@ let held_families (m : Model.t) : (int, string list) Hashtbl.t =
    2^20, beside 27 to 185 such ladders) is 99.3 to 99.7 % of VeriPB's linear search.
 
    The rewrite, a MODEL-to-model function run by bin/main.ml before [compile] when
-   BAGUETTE_ELEMENT_SCALE=on (off by default). Let P be the positions p of the array
+   BAGUETTE_ELEMENT_SCALE=on (the default since D-0394's campaign; `off` the old encoding). Let P be the positions p
+   of the array
    that the index's declaration allows and whose value lies in x's declared hull
    [lo, hi], V = { as[p] : p in P }, v0 = min V, g the gcd of { v - v0 : v in V } and
    W = (max V - v0) / g. Then
@@ -951,7 +952,7 @@ let held_families (m : Model.t) : (int, string list) Hashtbl.t =
    the switch off or on such a model every artefact is byte-identical. *)
 type element_scale = Scale_off | Scale_on
 
-let element_scale_default = Scale_off
+let element_scale_default = Scale_on
 
 (* Read once per [rewrite_elements]; a test sets the cell. *)
 let element_scale : element_scale option ref = ref None
