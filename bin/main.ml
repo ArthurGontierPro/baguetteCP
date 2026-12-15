@@ -633,6 +633,17 @@ let usage () =
     "                    checker propagates those lines only (D-0393). Same search, the";
   prerr_endline "                    same lines but their hint lists. Default 1.";
   prerr_endline
+    "  BAGUETTE_HINTS=0|all|LIST  a rup line written with the lines it rests on as its";
+  prerr_endline
+    "                    hint list, shown sufficient before it is written, so the checker";
+  prerr_endline
+    "                    propagates those only (D-0397): learned (the 1UIP clause),";
+  prerr_endline
+    "                    reason (the PB analysis's clauses), trace (a line over a linear";
+  prerr_endline
+    "                    row), table (a table's dead selector; not in all). Same search,";
+  prerr_endline "                    the same lines with hint lists. Default 0.";
+  prerr_endline
     "  BAGUETTE_CITES=read|all  a linear row with a bits term snapshots its terms without";
   prerr_endline
     "                    the derivations their bounds rest on, which only the order";

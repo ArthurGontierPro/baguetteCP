@@ -250,6 +250,12 @@ lib/core/       Baguette_core
                             core, not proof, because proof cannot see Explanation. Its
                             claim index is keyed by the clause's fingerprint, the trace-
                             line pool's key (D-0393)
+  rup_hints.ml              the lines a `rup` rests on, found by simulating the checker's
+                            hinted check over lines whose content the solver keeps (a
+                            trace line's clause, a Linear row's terms, a learned row), the
+                            ladder, the links between minted atoms and level-0 unit lines,
+                            so the line is written with them as its hint list
+                            (BAGUETTE_HINTS=learned,reason,trace; off by default, D-0397)
   trace.ml                  records what a branch learned so its nogood is plain RUP
                             (D-0018, M1-T13).
                             BAGUETTE_TRACE_POL=1 writes a linear pruning as pol + ia, off
