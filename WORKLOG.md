@@ -1638,7 +1638,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 2 h 21)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 8 h 10)
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
 réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
@@ -2290,9 +2290,16 @@ Ce qui reste.
   demande de toucher à l'encodage, donc c'est laissé en demande.
 - Une série du Challenge tourne depuis 2 h 21 sur la machine 04, la même que la série précédente, pour mesurer ensemble
   les changements du 14 décembre et de cette nuit (records D-0390 à D-0394, record D-0395).
-- Un agent travaille depuis 1 h 55 sur la famille elitserien, qui perd le plus de réponses avec preuve. Ses all_different
-  viennent d'inverse et n'ont pas encore les contraintes par valeur. Il les leur donne derrière un réglage, avec une
-  règle écrite avant les runs pour décider du défaut (record D-0396).
+- Les contraintes par valeur pour les all_different créés par inverse (record D-0396, fusionné à 8 h 10, désactivé par
+  défaut, vérification en cours). Le réglage touche 70 fichiers du Challenge dans cinq familles, dont elitserien. La
+  recherche ne bouge pas. À nœuds égaux, la résolution avec preuve prend 0,61 à 0,99 du temps, la vérification 0,56
+  à 1,00 et la mémoire 0,50 à 0,99, sans aucune perte. Mais la règle écrite avant les runs demandait au moins 3
+  réponses vérifiées de plus, et il n'y en a aucune. Les preuves complètes d'elitserien dépassent 13,7 Go et la
+  vérification d'une heure dans les deux versions, avec la moitié de ce temps passée dans la propagation des
+  lignes de la trace. Le réglage reste donc désactivé. C'est le seul changement mesuré plus rapide sur tous les axes
+  et pourtant non adopté. Le critère du gain, emprunté à la réserve de clauses qui coûtait de la mémoire, est sans
+  doute mal choisi pour un changement qui ne coûte rien. Je ne l'ai pas contourné après coup. Une prochaine série
+  pourrait le décider avec une règle écrite avant (BAGUETTE_INVERSE_AMO=on pour l'essayer).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
