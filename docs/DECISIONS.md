@@ -59852,15 +59852,17 @@ default does not change and the off path writes the same bytes).
 Nothing changes the default. The switch: `decd0572` (compile.ml, main.ml), `e873ad03` and `39007701` (tests, models,
 the `elscale` line), `e37a5888` (`--help`), `b2e272f4` (PROOF-FORMAT section 3's paragraph). Nothing else depends on them.
 
-## D-0394  M8-bits-encoding-T8 continued: why BAGUETTE_ELEMENT_SCALE stops at the 8 GiB heap budget on two MZNC connect instances. The rewrite's own structures are smaller; the heap is single-node propagation waves kept alive by the PB analysis's per-variable mover cache (`Vread`), in both arms; the cache released after each analysis (byte-identical), and D-0392 section 5's rule run again, unchanged, on the fixed binary
+## D-0394  [AUTONOME] M8-bits-encoding-T8 continued: why BAGUETTE_ELEMENT_SCALE stops at the 8 GiB heap budget on two MZNC connect instances. The rewrite's own structures are smaller; the heap is single-node propagation waves kept alive by the PB analysis's per-variable mover cache (`Vread`), in both arms; the cache released after each analysis (byte-identical), and D-0392 section 5's rule run again, unchanged, on the fixed binary
 
-**Status**: sections 1 to 7 written before the decisive runs (agent-sparse, branch `wave237-scale2` from main
-`64b3743e`, 2026-12-14). The cause is found and fixed: `Pb_analysis.Vread` kept every analysed variable's conflict-level
-trail entries alive until that variable was read again, 2.2 of 2.5 GB live off and 4.7 of 5.0 GB on at 6 000 nodes on
-connect_0083_02; released after each analysis (`c26f966c`, `b07fce1d`), the same reads and the same bytes, 0.26 GB live
-in both arms. The rewrite is unchanged (all 101 instances still rewritten). A first version of this record (`05b26353`)
-concluded that the holder was not found; the census then reached the nested module `Vread`, which the first one had
-missed (section 4).
+**Status**: **DECIDED, the default changes** (agent-sparse, branch `wave237-scale2` from main `64b3743e`, 2026-12-14
+and 15, not merged). The cause of D-0392's stops is found and fixed: `Pb_analysis.Vread` kept every analysed variable's
+conflict-level trail entries alive until that variable was read again (2.2 of 2.5 GB live off and 4.7 of 5.0 GB on at
+6 000 nodes on connect_0083_02); released after each analysis (`c26f966c`, `b07fce1d`), the same bytes, 0.26 GB live in
+both arms. The rewrite is unchanged (all 101 instances still rewritten). D-0392 section 5's rule, run again unchanged on
+the fixed binary (campaign `sparse2`, section 8), holds: the 14 `is` answers verified with proof in every draw against 4,
+parity on the 86 others in both modes, no stop, no proof refused. BAGUETTE_ELEMENT_SCALE=on is the default (`c094e8e9`,
+`[AUTONOME]`). Sections 1 to 7 were written before the decisive runs; a first version (`05b26353`) had concluded that the
+holder was not found, until the census reached the nested module `Vread` (section 4).
 
 ### 1. The question, and the context of every number below
 
@@ -59988,3 +59990,45 @@ proofs held: no run starts while the campaign's proofs total 300 GB or more (sch
 at once stay well under a terabyte. If the rule holds: the default in its own `[AUTONOME]` commit with the PROOF-FORMAT
 section 3 sentence, the differential lane re-recorded in a second, the module maps and `--help` in a third. If it fails,
 nothing changes but the cache's release, which stands on its own (byte-identical).
+
+### 8. The second campaign, and the verdict: the default changes
+
+Campaign `sparse2` as section 7 states it: binary `b07fce1d` (md5 `9e49520a`), fataepyc-07, 2026-12-14 22:55 to 2026-12-15
+00:39 UTC, 1 600 runs (100 instances, eight arms, two modes), at most 72 at once. No proof rejected (no ALARM), every
+on-side run printed `stats: elscale` above 0. The proofs held at once under `/scratch/arthur/sparse` peaked at 271 GB
+(sched.sh's 300 GB cap held new runs back once). Outputs `/cluster/arthur/baguette-results/sparse/camp2-out/`, the
+rule's report `decide2.txt` (bench/tuning/sparse/sparse_rule.py, unchanged).
+
+| set, mode | complete E side (E, ES1, ES2, ES3) | L side (L, S1, S2, S3) | net_bar | share_bar | time_bar [95 %] | stops_bar | rejected | verdict |
+|---|---|---|---|---|---|---|---|---|
+| D, without proof | 30, 31, 31, 32 | 31, 31, 30, 31 | +0.25 | 0.489 | 0.936 [0.799, 1.034] | 0 | 0 | parity |
+| D, with proof | 29, 29, 30, 30 | 29, 30, 29, 28 | +0.50 | 0.520 | 0.931 [0.794, 1.035] | 0 | 0 | parity |
+| T, without proof | 14, 14, 14, 14 | 14, 14, 13, 14 | +0.25 | 0.500 | 0.106 [0.075, 0.153] | 0 | 0 | parity |
+| T, with proof | 14, 14, 14, 14 | 4, 4, 4, 4 | +10.00 | 0.500 | 0.031 [0.024, 0.041] | 0 | 0 | GAIN (+3 asked), none lost |
+
+The floor on D: nb_M 1.00 in both modes (the off-side splits 0.35 and 0.71), m_M 0.081 and 0.070, sf_M 0.25. The two
+connect instances: no stop on either side (connect_0083_02 without proof: on 9 145 to 30 765 nodes at 3.7 GB RSS, off
+73 039 to 128 075 nodes at 5.0 to 5.4 GB). Where the answers moved on D (out of four, on / off): without proof
+tpp_7_5_30_1 4 / 3, stable-goods s-d7 1 / 0, l2p13 3 / 4; with proof tpp_7_5_30_1 4 / 2. On the 28 D instances verified
+in all eight draws with the proof: check time on/off 0.896, solve time 0.946, median proof size 0.974 (0.071 to 1.397),
+median peak checker RSS 238 / 286 MB.
+
+**Verdict by the rule.** (D) holds in both modes, (T) holds (+10.00, none lost, and parity without proof), (U) as section 7
+states it (the rewrite's code is D-0392's, whose 20 untouched instances were byte-identical, and the release of the cache
+is byte-identical by the lanes of section 9), (R) no proof refused in the campaign, the model suite with the default on
+(324 PASS, 0 FAIL at `c094e8e9`), the unit tests and the lanes. **BAGUETTE_ELEMENT_SCALE=on becomes the default**:
+`c094e8e9` (`[AUTONOME]`, with PROOF-FORMAT section 3's sentence), the differential lane re-recorded in the next commit,
+the module maps and `--help` in the third. A Challenge series is owed.
+
+**Context**: the default search of main `64b3743e` plus the cache's release, 300 s, `--max-heap-mb 8192`, fataepyc-07
+loaded by this campaign and section 9's lanes, VeriPB 3.0.2 `d5644ca4`.
+
+### 9. Checks of the branch
+
+CHECKS_PLACEHOLDER
+
+### 10. Revert
+
+The default: `c094e8e9` alone (BAGUETTE_ELEMENT_SCALE=off restores the old encoding without a rebuild), with the
+re-record that follows it. The cache's release: `c26f966c` and `b07fce1d` (byte-identical, independent of the default).
+The documentation: the module-map and `--help` commit, and this record.
