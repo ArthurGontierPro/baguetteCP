@@ -1625,7 +1625,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 1 h 54)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 2 h 21)
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
 réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
@@ -2248,8 +2248,8 @@ Ce qui reste.
   vidé après chaque analyse, sans changer un octet, et la mémoire vivante tombe à 258 Mo. La même règle, relancée sans
   changement sur des tirages neufs, passe. Il y a égalité sur les 86 autres instances dans les deux modes, sans aucun
   arrêt, et 10 réponses is vérifiées de plus, sans perte. Le réglage devient donc le défaut (décision prise seul). La
-  vérification de cette fusion tourne. La série du Challenge lancée à 1 h 50 attend qu'elle soit verte pour partir
-  sur ce binaire, et mesurera tout ensemble. Deux écarts de sa part pendant ce travail. Ses runs ont gardé jusqu'à
+  vérification de cette fusion est verte à 2 h 20, et la série du Challenge est partie sur ce binaire pour tout mesurer
+  ensemble. Deux écarts de sa part pendant ce travail. Ses runs ont gardé jusqu'à
   1,1 To de preuves à la fois sur la machine 07, avant qu'il arrête les plus grosses. Il a aussi effacé sur la machine
   06 tous les dossiers temporaires de tests de mutation dans /tmp, sans les avoir listés avant, donc sans pouvoir
   prouver qu'aucun n'appartenait à une autre session. La vérification qui tournait alors utilisait un autre dossier
@@ -2275,9 +2275,8 @@ Ce qui reste.
   aussi plus rapide sans changer un octet (0,96 des instructions avec preuve, 0,95 de la mémoire). Pour elitserien,
   le coût vient des all_different créés par inverse, qui n'ont pas les contraintes par valeur. Les leur donner
   demande de toucher à l'encodage, donc c'est laissé en demande.
-- Une série du Challenge est prête sur la machine 04, la même que la série précédente, pour mesurer ensemble les
-  changements du 14 décembre et de cette nuit (records D-0390 à D-0394). Elle part dès que la vérification de la
-  dernière fusion est verte (record D-0395).
+- Une série du Challenge tourne depuis 2 h 21 sur la machine 04, la même que la série précédente, pour mesurer ensemble
+  les changements du 14 décembre et de cette nuit (records D-0390 à D-0394, record D-0395).
 - Un agent travaille depuis 1 h 55 sur la famille elitserien, qui perd le plus de réponses avec preuve. Ses all_different
   viennent d'inverse et n'ont pas encore les contraintes par valeur. Il les leur donne derrière un réglage, avec une
   règle écrite avant les runs pour décider du défaut (record D-0396).
@@ -2680,6 +2679,15 @@ proof verified), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 642 ok, its t
 break); a new binary (md5 40578c86, gate 253's 83edc9e5); the 321 test models under `--fixed-search`: stdout, exit code and
 `.opb` identical on all 321, 20 INTENDED `.pbp` differences (the settled lines hinted); both diff lanes equal to the
 reference re-recorded on the branch (393 of 393, debug 377 of 377), scaling ok. A Challenge series is owed.
+
+Gate 255 (fresh clone `baguette-gate-20261215b`, main `b56f72b9`, the merge of `wave237-scale2`, D-0394 [AUTONOME]:
+BAGUETTE_ELEMENT_SCALE on by default, the Vread cache emptied after each analysis): `make check` green (176 s, peak RSS
+175 MB, every test model's proof verified), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 642 ok, its two FAIL lines
+are `ok` lines naming a break); a new binary (md5 99c8396d, gate 254's 40578c86); the 321 test models under
+`--fixed-search`: stdout and exit code identical on all 321, 8 INTENDED differences, the `.opb` and `.pbp` of the four
+element-scale models (element_scale_hull_sat, element_scale_opt, element_scale_unsat, element_wide_index); both diff lanes
+equal to the reference re-recorded on the merged tree (393 of 393, debug 377 of 377), scaling ok. Series13 (D-0395)
+launched on it.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 

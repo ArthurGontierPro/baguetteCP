@@ -446,6 +446,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-15 01:50 agent-series13 launched (D-0395, wave238-series13 from c2139bad, fataepyc-04): the Challenge series after D-0393.
 - 2026-12-15 01:54 D-0394 merged (b56f72b9), [AUTONOME] BAGUETTE_ELEMENT_SCALE on: the connect stops were a leak in Pb_analysis.Vread (fixed, byte-identical, live 258 MB at 6 000 nodes); D-0392's rule rerun unchanged passes (D parity, 0 stops; T +10.00). Gate 255 launched 01:54. agent-series13 told to switch to b56f72b9 and wait for gate 255 before launching.
 - 2026-12-15 01:55 agent-inverse launched (D-0396, wave239-inverse from af9ed72c, fataepyc-07): per-value at-most-one root lemmas for inverse's stage-2 all_different (elitserien), behind a switch, rule before.
+- 2026-12-15 02:20 gate 255 green (main b56f72b9, new binary 99c8396d; 8 intended differences on the four element-scale models, stdout identical on 321; 393/393, 377/377, scaling ok); github pushed. Series13 given the go on b56f72b9 (flambda 4797e05e).
 
 ## Reserved numbers
 
