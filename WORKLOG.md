@@ -2248,7 +2248,7 @@ Ce qui reste.
   vidé après chaque analyse, sans changer un octet, et la mémoire vivante tombe à 258 Mo. La même règle, relancée sans
   changement sur des tirages neufs, passe. Il y a égalité sur les 86 autres instances dans les deux modes, sans aucun
   arrêt, et 10 réponses is vérifiées de plus, sans perte. Le réglage devient donc le défaut (décision prise seul). La
-  vérification de cette fusion est verte à 2 h 20, et la série du Challenge est partie sur ce binaire pour tout mesurer
+  vérification de cette fusion est verte à 2 h 21, et la série du Challenge est partie sur ce binaire pour tout mesurer
   ensemble. Deux écarts de sa part pendant ce travail. Ses runs ont gardé jusqu'à
   1,1 To de preuves à la fois sur la machine 07, avant qu'il arrête les plus grosses. Il a aussi effacé sur la machine
   06 tous les dossiers temporaires de tests de mutation dans /tmp, sans les avoir listés avant, donc sans pouvoir
