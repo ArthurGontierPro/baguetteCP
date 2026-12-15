@@ -64,8 +64,11 @@ exploration is judged on the same verified count and search measures as everythi
 - [ ] l2p13 lost under BAGUETTE_ELEMENT_SCALE (four times the nodes without proof, D-0395).
 - [ ] The answers complete without proof but not with (665 against 589 + 15 at the hour): profile again on the binary of
       D-0395 (D-0391's method).
-- [ ] D-0398 agent-explore (launched 2026-12-15 12:52, fataepyc-04, wave241-explore): what higher-level explanations buy the
-      search under the current default, a synthesis of D-0328 to D-0383, measurements at equal nodes, one experiment.
+- [x] D-0398 agent-explore (db1f0b22): genuine rows 2.6 to 12 % of learned constraints (54 to 82 % of analyses give up at
+      the cap), each row used 3 to 7 times a clause's; clauses alone 1.065 times the nodes; uncapping the working row makes
+      rows the majority without moving the search. BAGUETTE_PB_LONG_CONFLICT built, off.
+- [ ] D-0398 section 8: why more rows do not buy more search: split the PB analysis's gain (jump, bump set, rows), count
+      the prunings a clause would have made anyway, a working cap of 100 or 200 with the learned row at 50.
 - [ ] Exploration: the explanations' strength. Which families' PB analyses give up at the 50-term cap and what a longer or
       reduced row would learn there (D-0379, D-0382); Hall-set and energy reasons under the current default; the sparse
       ladder (M8-bits-encoding-T9); inverse(x, x) posting all_different twice (D-0396 section 7).
@@ -78,3 +81,4 @@ exploration is judged on the same verified count and search measures as everythi
 - 2026-12-15 12:52 agent-explore launched (D-0398, wave241-explore from 5518ed7b, fataepyc-04).
 - 2026-12-15 13:23 D-0397 merged (7c49fdb4), BAGUETTE_HINTS off (criterion 5: solve 1.08 to 1.19). Gate 258 launched 13:24.
 - 2026-12-15 13:25 agent-hints resumed on D-0399 (wave242-hints2 from 33f8db83, fataepyc-07): the hints by site or with a cheaper sufficiency check.
+- 2026-12-15 13:43 D-0398 merged (db1f0b22); gate 259 queued behind gate 258.
