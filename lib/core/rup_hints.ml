@@ -69,12 +69,14 @@ module Encoding = Baguette_proof.Encoding
      learned  the 1UIP learned clause (lib/core/search.ml's [learn_at_conflict])
      reason   the PB analysis's reason and conflict clauses ([pb_entry_clause],
               [pb_conflict_clause])
-     trace    a pruning's trace line whose propagator's row is known (lib/core/trace.ml) *)
-type sites = { learned : bool; reason : bool; trace : bool }
+     trace    a pruning's trace line whose propagator's row is known (lib/core/trace.ml)
+     table    a table's dead selector, by its DEF row and the hole its tuple names; not in
+              "all": measured too dear on groupsplitter (D-0397 section 5) *)
+type sites = { learned : bool; reason : bool; trace : bool; table : bool }
 
 let sites_of_env () =
-  let none = { learned = false; reason = false; trace = false } in
-  let all = { learned = true; reason = true; trace = true } in
+  let none = { learned = false; reason = false; trace = false; table = false } in
+  let all = { learned = true; reason = true; trace = true; table = false } in
   match Sys.getenv_opt "BAGUETTE_HINTS" with
   | None | Some ("" | "0" | "off") -> none
   | Some ("1" | "all" | "on") -> all
@@ -85,6 +87,7 @@ let sites_of_env () =
           | "learned" -> { acc with learned = true }
           | "reason" -> { acc with reason = true }
           | "trace" -> { acc with trace = true }
+          | "table" -> { acc with table = true }
           | other ->
               Printf.eprintf "baguette: BAGUETTE_HINTS: unknown site %S ignored\n%!" other;
               acc)
@@ -97,12 +100,12 @@ let keeps_ref = ref false
 
 let set_sites s =
   sites_ref := s;
-  on_ref := s.learned || s.reason || s.trace;
+  on_ref := s.learned || s.reason || s.trace || s.table;
   keeps_ref := s.learned || s.reason
 
 let () = set_sites !sites_ref
-let all_sites = { learned = true; reason = true; trace = true }
-let no_sites = { learned = false; reason = false; trace = false }
+let all_sites = { learned = true; reason = true; trace = true; table = false }
+let no_sites = { learned = false; reason = false; trace = false; table = false }
 let[@inline] on () = !on_ref
 let[@inline] sites () = !sites_ref
 
@@ -166,9 +169,17 @@ type cell = {
   mutable ce : int;
 }
 
+(* a name, hashed by [String.hash] and compared by [String.equal] (D-0236's rule) *)
+module Stbl = Hashtbl.Make (struct
+  type t = string
+
+  let equal = String.equal
+  let hash = String.hash
+end)
+
 type reg = {
   r_enc : Encoding.t;
-  vidx : (string, int) Hashtbl.t; (* -1: not followed as an order variable *)
+  vidx : int Stbl.t; (* -1: not followed as an order variable *)
   mutable vars : ovar array;
   mutable nv : int;
   cidx : (Lit.pbvar, int) Hashtbl.t;
@@ -213,7 +224,7 @@ let reg enc =
       let r =
         {
           r_enc = enc;
-          vidx = Hashtbl.create 1024;
+          vidx = Stbl.create 1024;
           vars = Array.make 256 dummy_var;
           nv = 0;
           cidx = Hashtbl.create 1024;
@@ -257,7 +268,7 @@ let rec var_index r x =
     i
 
 and var_index_tbl r x =
-  match Hashtbl.find_opt r.vidx x with
+  match Stbl.find_opt r.vidx x with
   | Some i -> i
   | None ->
       let i =
@@ -289,7 +300,7 @@ and var_index_tbl r x =
               r.nv - 1)
         | exception Encoding.Undeclared _ -> -2
       in
-      Hashtbl.replace r.vidx x i;
+      Stbl.replace r.vidx x i;
       i
 
 let cell_index r (v : Lit.pbvar) =
@@ -333,6 +344,26 @@ let slot_r r (l : Lit.t) =
 let slots enc (lits : Lit.t list) =
   let r = reg enc in
   Array.of_list (List.map (slot_r r) lits)
+
+(* [slots (claim @ List.map Lit.negate facts)] without building that list. *)
+let clause_slots enc ~(claim : Lit.t list) ~(facts : Lit.t list) =
+  let r = reg enc in
+  let n = List.length claim + List.length facts in
+  let a = Array.make n 0 in
+  let k = ref 0 in
+  List.iter
+    (fun l ->
+      Array.unsafe_set a !k (slot_r r l);
+      incr k)
+    claim;
+  List.iter
+    (fun (l : Lit.t) ->
+      let s = slot_r r l in
+      Array.unsafe_set a !k
+        (if s = -1 then -2 else if s = -2 then -1 else if s < 0 then s else s lxor 2);
+      incr k)
+    facts;
+  a
 
 let negate_slot s = if s = s_true then s_false else if s = s_false then s_true else s lxor 2
 
@@ -777,6 +808,12 @@ let marked = ref []
    bucket array *)
 module Itbl = Hashtbl.Make (Int)
 
+(* Empty a table kept between calls. [clear] walks every bucket, and a table one large
+   list grew keeps its buckets: every later call paid for them (8 % of bnn-planner's run).
+   A table that held many entries is [reset] to its first size instead. *)
+let empty_itbl t = if Itbl.length t > 256 then Itbl.reset t else Itbl.clear t
+let empty_tbl t = if Hashtbl.length t > 256 then Hashtbl.reset t else Hashtbl.clear t
+
 let lad_tbl : unit Itbl.t = Itbl.create 64
 let read_tbl : unit Itbl.t = Itbl.create 64
 let seen_tbl : unit Itbl.t = Itbl.create 64
@@ -792,7 +829,7 @@ let collect st (cands : cand array) ~ci ~ce =
      [(key, id)], key = (stamp + 1) lsl 24 lor (its rank) so that one integer sort puts
      an event's line before the rows that follow it, and a root unit (stamp -1) first *)
   let lad = lad_tbl in
-  Itbl.clear lad;
+  empty_itbl lad;
   let items = ref [] and seq = ref 0 in
   let push e rows =
     if e >= 0 then (
@@ -809,7 +846,7 @@ let collect st (cands : cand array) ~ci ~ce =
         stack := e :: !stack))
   in
   let read = read_tbl in
-  Itbl.clear read;
+  empty_itbl read;
   (match ci with Some i -> antecedents st cands.(i) max_int push | None -> ());
   List.iter (fun (e, rows) -> push e rows) ce;
   while !stack <> [] do
@@ -836,7 +873,7 @@ let collect st (cands : cand array) ~ci ~ce =
   let items = Array.of_list !items in
   Array.sort (fun (a, _) (b, _) -> Int.compare a b) items;
   let seen = seen_tbl in
-  Itbl.clear seen;
+  empty_itbl seen;
   let out = ref [] and len = ref 0 in
   let add id =
     if not (Itbl.mem seen id) then (
@@ -896,6 +933,29 @@ let row enc cid =
       Hashtbl.replace r.rowc cid c;
       c
 
+(* Rows by the VARIABLE they define, for a trace line whose propagator's derivation cites
+   no row: a table's DEF row `kk ~s_t + (x = t's literals) >= kk` by its selector s_t
+   (lib/flatzinc/compile.ml's [post_table], D-0206), so that the line killing s_t finds it
+   (lib/core/trace.ml's [var_cands]). [(id, terms, degree)], terms with positive
+   coefficients. *)
+let var_rows_src : (unit -> int * (int * Lit.t) list * int) list Stbl.t = Stbl.create 64
+
+let register_var_row name f =
+  if on () then
+    Stbl.replace var_rows_src name
+      (f :: Option.value (Stbl.find_opt var_rows_src name) ~default:[])
+
+let var_rows enc name =
+  match Stbl.find_opt var_rows_src name with
+  | None -> []
+  | Some fs ->
+      let r = reg enc in
+      List.map
+        (fun f ->
+          let id, terms, d = f () in
+          Pb (id, Array.of_list (List.map (fun (c, l) -> (c, slot_r r l)) terms), d))
+        fs
+
 (* THE ONE-ROW CASE, without the simulation: a line that one linear row over order
    variables refutes under the negated clause, as a pruning's line rests on its [Linear]
    row. The negated clause bounds each row variable it names (a literal [x_ge_v] negated is
@@ -908,72 +968,80 @@ let row enc cid =
    same thing by simulating it, at the price of its events. [None] when the slack is not
    negative (the general case may still find a list, with root units) or a literal is not
    a rung this module follows. *)
-let lin_fast enc ~clause (c : cand) =
-  match c with
-  | Lin (cid, ints, [||], d) -> (
-      let r = reg enc in
-      (* the bounds the negated clause puts on the row's variables, in the registry's own
-         scratch fields under a fresh epoch: nothing allocated *)
-      r.epoch <- r.epoch + 1;
-      let var i =
-        let o = Array.unsafe_get r.vars i in
-        if o.ep <> r.epoch then (
-          o.ep <- r.epoch;
-          o.l <- o.o_lo;
-          o.h <- o.o_hi;
-          o.tr <- [];
-          o.fr <- []);
-        o
-      in
-      try
-        List.iter
-          (fun (l : Lit.t) ->
-            let s = slot_r r l in
-            if s >= 0 && s land 1 = 0 then
-              let p = s lsr 2 in
-              let o = var (p lsr 32) in
-              if not o.bits then
-                let v = o.o_lo + (p land 0xFFFFFFFF) in
-                (* [x_ge_v] negated is x <= v - 1, [~x_ge_v] negated x >= v *)
-                if l.Lit.positive then (if v - 1 < o.h then o.h <- v - 1)
-                else if v > o.l then o.l <- v)
-          clause;
-        let slack = ref (-d) in
-        Array.iter
-          (fun (a, i) ->
-            let o = var i in
-            if o.l > o.h then raise Exit;
-            slack := !slack + if a > 0 then a * o.h else a * o.l)
-          ints;
-        if !slack >= 0 then None
-        else
-          let out = ref [] and n = ref 0 in
-          let add id =
-            out := id :: !out;
-            incr n;
-            if !n > max_hints then raise Exit
-          in
+let lin_fast_rows enc ~clause (rows : cand list) =
+  let r = reg enc in
+  (* the bounds the negated clause puts on the order variables it names, in the registry's
+     own scratch fields under a fresh epoch, read once for every row tried *)
+  r.epoch <- r.epoch + 1;
+  let var i =
+    let o = Array.unsafe_get r.vars i in
+    if o.ep <> r.epoch then (
+      o.ep <- r.epoch;
+      o.l <- o.o_lo;
+      o.h <- o.o_hi;
+      o.tr <- [];
+      o.fr <- []);
+    o
+  in
+  List.iter
+    (fun (l : Lit.t) ->
+      let s = slot_r r l in
+      if s >= 0 && s land 1 = 0 then
+        let p = s lsr 2 in
+        let o = var (p lsr 32) in
+        if not o.bits then
+          let v = o.o_lo + (p land 0xFFFFFFFF) in
+          (* [x_ge_v] negated is x <= v - 1, [~x_ge_v] negated x >= v *)
+          if l.Lit.positive then (if v - 1 < o.h then o.h <- v - 1)
+          else if v > o.l then o.l <- v)
+    clause;
+  let one = function
+    | Lin (cid, ints, [||], d) -> (
+        try
+          let slack = ref (-d) in
           Array.iter
             (fun (a, i) ->
               let o = var i in
-              let ids w = match o.ids w with Some id -> id | None -> raise Exit in
-              if a > 0 then (
-                (* x_ge_(h+1) false, then each rung above by x_ge_(w+1) -> x_ge_w; once *)
-                if o.h < o.o_hi && o.tr = [] then (
-                  for w = o.h + 1 to o.o_hi - 1 do
+              if o.l > o.h then raise Exit;
+              slack := !slack + if a > 0 then a * o.h else a * o.l)
+            ints;
+          if !slack >= 0 then None
+          else
+            let out = ref [] and n = ref 0 in
+            let add id =
+              out := id :: !out;
+              incr n;
+              if !n > max_hints then raise Exit
+            in
+            (* each variable's chain once: [tr]/[fr] mark it written for this row *)
+            Array.iter (fun (_, i) -> let o = var i in o.tr <- []; o.fr <- []) ints;
+            Array.iter
+              (fun (a, i) ->
+                let o = var i in
+                let ids w = match o.ids w with Some id -> id | None -> raise Exit in
+                if a > 0 then (
+                  (* x_ge_(h+1) false, then each rung above by x_ge_(w+1) -> x_ge_w *)
+                  if o.h < o.o_hi && o.tr = [] then (
+                    for w = o.h + 1 to o.o_hi - 1 do
+                      add (ids w)
+                    done;
+                    o.tr <- [ (0, 0, 0) ]))
+                else if o.l > o.o_lo && o.fr = [] then (
+                  for w = o.l - 1 downto o.o_lo + 1 do
                     add (ids w)
                   done;
-                  o.tr <- [ (0, 0, 0) ]))
-              else if o.l > o.o_lo && o.fr = [] then (
-                for w = o.l - 1 downto o.o_lo + 1 do
-                  add (ids w)
-                done;
-                o.fr <- [ (0, 0, 0) ]))
-            ints;
-          add cid;
-          Some (List.rev !out)
-      with Exit -> None)
-  | _ -> None
+                  o.fr <- [ (0, 0, 0) ]))
+              ints;
+            add cid;
+            Some (List.rev !out)
+        with Exit -> None)
+    | _ -> None
+  in
+  let rec go = function
+    | [] -> None
+    | row :: rest -> ( match one row with Some h -> Some (row, h) | None -> go rest)
+  in
+  go rows
 
 (* The answer counters by site, read by BAGUETTE_DIAG=1: found, none, gave up, hints. *)
 let counters : (string, int array) Hashtbl.t = Hashtbl.create 8
@@ -992,6 +1060,11 @@ let count site k n =
 let () =
   if Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" then
     at_exit (fun () ->
+        (match !the_reg with
+        | Some r when on () ->
+            Printf.eprintf "baguette: hints (D-0397) registry: %d variables, %d cells, %d rows\n"
+              r.nv r.nc (Hashtbl.length r.rowc)
+        | _ -> ());
         Hashtbl.iter
           (fun site a ->
             Printf.eprintf
@@ -1084,8 +1157,8 @@ and find_ ?(site = "other") ?(root = (-1, fun (_ : string) -> None)) enc ~clause
       let ver, rootf = root in
       st.root <- rootf;
       st.root_version <- (if ver < 0 then st.root_version - 1000003 else ver);
-      Hashtbl.clear st.units;
-      Hashtbl.clear st.bunits;
+      empty_tbl st.units;
+      empty_tbl st.bunits;
       st.next_ph <- 0;
       let cands = to_buffer cands in
       let hints =

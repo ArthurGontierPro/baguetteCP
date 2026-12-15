@@ -335,14 +335,18 @@ let make ~row_id store raw_terms rhs =
     if not in_range then Checked_each else if Debug.enabled then Audited else Plain
   in
   (* D-0397: the row as a hint candidate of the trace lines that rest on it *)
+  let arr = Array.of_list terms in
+  (* D-0397: the row as a hint candidate, built from the instance's own array when a line
+     asks (a closure over [terms] kept the list alive: 3 words a term on every row) *)
   if Rup_hints.on () then
     Rup_hints.register_row row_id (fun () ->
-        ( List.filter_map
-            (fun tm -> if tm.coeff = 0 then None else Some (tm.coeff, Store.name store tm.x))
-            terms,
+        ( Array.fold_right
+            (fun tm acc ->
+              if tm.coeff = 0 then acc else (tm.coeff, Store.name store tm.x) :: acc)
+            arr [],
           rhs ));
   {
-    arr = Array.of_list terms;
+    arr;
     rhs;
     row_id;
     arith;

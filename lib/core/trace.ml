@@ -136,7 +136,13 @@ module Encoding = Baguette_proof.Encoding
 (* D-0397: a line's clause as BAGUETTE_HINTS keeps it, by the line's id: the trail position
    whose line it is, and the literals as written, turned into slots ([Rup_hints.slots]) the
    first time a hint list reads them, so that a line no list reads costs no resolution. *)
-type kept = { k_pos : int; mutable k_lits : Lit.t list; mutable k_slots : int array }
+type kept = { k_pos : int; k_slots : int array }
+
+(* A line of this many facts or more is not kept: a long row's pruning (122 terms on
+   sdn-chain) is rarely a step of a learned clause's walk, and keeping every such line cost
+   that model a tenth of its run; a walk through one finds no hint list and its clause is
+   written unhinted. Chosen, not measured. *)
+let max_kept_facts = 32
 
 module Ctbl = Hashtbl.Make (Int)
 
@@ -378,7 +384,21 @@ let resync t store =
     else if Store.trail_entry store i == t.done_.(i) then go (i + 1)
     else i
   in
-  t.n_done <- go (Stdlib.min start n)
+  let old = t.n_done in
+  t.n_done <- go (Stdlib.min start n);
+  (* D-0397: the lines of the positions a backtrack retired are gone from the page (or
+     dormant in the pool, D-0386, whence a revival is kept again when it is written), so
+     their clauses are no candidate any more: dropped, so that what is kept is the
+     trail's, not every line the run ever wrote at that depth *)
+  if Rup_hints.keeps_lines () then
+    for i = t.n_done to old - 1 do
+      List.iter
+        (fun w ->
+          match Ctbl.find_opt t.content w.w_cid with
+          | Some k when k.k_pos = i -> Ctbl.remove t.content w.w_cid
+          | _ -> ())
+        t.line_ids.(i)
+    done
 
 (* The trail position at which level [k + 1] opened: [Store.level_marks]' [k]-th element,
    read in place (M11-complexity-T5, see [emit_to_page]). *)
@@ -929,7 +949,10 @@ let hole_bridge (ctx : Justify.ctx) t store ~before name v =
               record t ~level cid;
               if Rup_hints.keeps_lines () then
                 Ctbl.replace t.content cid
-                  { k_pos = p; k_lits = clause_of ~claim ~facts; k_slots = [||] };
+                  {
+                    k_pos = p;
+                    k_slots = Rup_hints.clause_slots ctx.Justify.encoding ~claim ~facts;
+                  };
               t.line_ids.(p) <-
                 { w_hole = Bridge (v, v); w_cid = cid; w_level = level } :: t.line_ids.(p)
         )
@@ -1232,9 +1255,7 @@ let content_in enc t cid =
   match Ctbl.find_opt t.content cid with
   | None -> None
   | Some k ->
-      if k.k_lits <> [] then (
-        k.k_slots <- Rup_hints.slots enc k.k_lits;
-        k.k_lits <- []);
+      ignore enc;
       Some k.k_slots
 
 (* The last conflict line and its clause (slots), when the last conflict had one. *)
@@ -1295,7 +1316,7 @@ let hints_for ?site (ctx : Justify.ctx) t ~clause ?(lines = []) ?(extra = []) ()
        entry's lines), the order they propagate in, so that one pass of the simulation,
        and of the checker, usually reaches the conflict; each once *)
     let seen = seen_lines in
-    Hashtbl.clear seen;
+    if Hashtbl.length seen > 256 then Hashtbl.reset seen else Hashtbl.clear seen;
     let cands =
       List.filter_map
         (fun cid ->
@@ -1332,28 +1353,69 @@ let hints_for ?site (ctx : Justify.ctx) t ~clause ?(lines = []) ?(extra = []) ()
                  | None -> invalid_arg "Trace.hints_for: an unknown placeholder")
              hs)
 
-let hints_for_line ctx t ~clause ~lines ~extra =
+let hints_for_line ?prop ctx t ~clause ~lines ~extra =
   (* one of the rows alone, without the simulation ([Rup_hints.lin_fast]): a reified
-     family's instance holds the rows of its pieces, and a pruning rests on one *)
+     family's instance holds the rows of its pieces, and a pruning rests on one; the row
+     that answered goes to the front of its instance's list, where the next line of the
+     same piece finds it first *)
   let fast =
     if lines <> [] then None
     else
-      List.fold_left
-        (fun acc row ->
-          match acc with
-          | Some _ -> acc
-          | None -> (
-              match Rup_hints.lin_fast ctx.Justify.encoding ~clause row with
-              | Some h ->
-                  Rup_hints.count "trace" 0 1;
-                  Rup_hints.count "trace" 3 (List.length h);
-                  Some h
-              | None -> None))
-        None extra
+      match Rup_hints.lin_fast_rows ctx.Justify.encoding ~clause extra with
+      | Some (row, h) ->
+          Rup_hints.count "trace" 0 1;
+          Rup_hints.count "trace" 3 (List.length h);
+          (match (prop, extra) with
+          | Some p, first :: _ when first != row ->
+              Hashtbl.replace t.row_ids p (row :: List.filter (fun r -> r != row) extra)
+          | _ -> ());
+          Some h
+      | None -> None
   in
   match fast with
   | Some h -> Some h
   | None -> hints_for ~site:"trace" ctx t ~clause ~lines ~extra ()
+
+(* D-0397 (BAGUETTE_HINTS=trace): a line whose derivation cites no row but whose claim is
+   about a variable some rows DEFINE ([Rup_hints.var_rows]: a table's selector and its DEF
+   row), with the lines of the holes those rows' values fall in, each the line of the
+   value's remover before position [before] ([hole_line_of]). A dead selector's line
+   (table.ml's rule K) is the DEF row against the hole its tuple names: the checker walked
+   every table row on the tuple's variables to find that (D-0386, groupsplitter). *)
+let var_hints (ctx : Justify.ctx) t store ~before ~claim ~facts =
+  match claim with
+  | [ ({ Lit.v = Lit.Ge (s, _); _ } : Lit.t) ] -> (
+      match Rup_hints.var_rows ctx.Justify.encoding s with
+      | [] -> None
+      | rows ->
+          (* the values the rows' literals pin: x_ge_t and ~x_ge_(t+1) both name t *)
+          let holes = ref [] in
+          List.iter
+            (function
+              | Rup_hints.Pb (_, ts, _) ->
+                  Array.iter
+                    (fun (_, sl) ->
+                      match Rup_hints.slot_lit (Rup_hints.reg ctx.Justify.encoding) sl with
+                      | Some { Lit.v = Lit.Ge (x, v); positive } when not (String.equal x s) ->
+                          let value = if positive then v else v - 1 in
+                          if not (List.mem (x, value) !holes) then holes := (x, value) :: !holes
+                      | _ -> ())
+                    ts
+              | _ -> ())
+            rows;
+          let lines =
+            List.filter_map
+              (fun (x, value) ->
+                match Store.var_named store x with
+                | None -> None
+                | Some var -> (
+                    match Store.remover store ~before ~var value with
+                    | None -> None
+                    | Some r -> Option.map (fun w -> w.w_cid) (hole_line_of t r value)))
+              !holes
+          in
+          hints_for ~site:"table" ctx t ~clause:(clause_of ~claim ~facts) ~lines ~extra:rows ())
+  | _ -> None
 
 (* D-0397 (BAGUETTE_HINTS=trace): the rows a pruning's or a conflict's line may rest on, as
    hint candidates: the model rows its derivation cites by id that [Rup_hints.row] holds
@@ -1717,16 +1779,21 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                       | Some hints -> emit_line_lazy ~hints ctx ~origin ~claim ~facts
                       | None -> emit_line_lazy ctx ~origin ~claim ~facts)
                   | None
-                    when (Rup_hints.sites ()).trace && (not e.Store.ahead) && (not bulk)
+                    when ((Rup_hints.sites ()).trace || (Rup_hints.sites ()).table)
+                         && (not e.Store.ahead) && (not bulk)
                          && not as_values ->
                       (* D-0397: the line with the rows its derivation cites, and the
                          hole lines a settle walked over *)
                       let why = Store.explanation store e in
                       let try_ fresh =
                         match row_cands ~fresh ctx.Justify.encoding t why e.Store.prop with
+                        | [] when (not fresh) && (Rup_hints.sites ()).table ->
+                            var_hints ctx t store ~before:i ~claim ~facts
                         | [] -> None
+                        | _ when not (Rup_hints.sites ()).trace -> None
                         | rows ->
-                            hints_for_line ctx t ~clause:(clause_of ~claim ~facts)
+                            hints_for_line ~prop:e.Store.prop ctx t
+                              ~clause:(clause_of ~claim ~facts)
                               ~lines:(List.map (fun (_, w) -> w.w_cid) cited)
                               ~extra:rows
                       in
@@ -1741,15 +1808,22 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                 in
                 record t ~level cid;
                 if Rup_hints.on () then (
-                  if Rup_hints.keeps_lines () then
+                  if
+                    (Rup_hints.keeps_lines ()
+                    || ((Rup_hints.sites ()).table && hole <> No_hole))
+                    && n_facts < max_kept_facts
+                  then
                     Ctbl.replace t.content cid
                       {
                         k_pos = i;
-                        k_lits =
+                        (* the line's clause as slots, one word a literal: what is kept
+                           for every line is copied once by the minor collection, and a
+                           list of literals is nine words a literal *)
+                        k_slots =
                           (match derived with
-                          | Some (dcid, dclause) when dcid = cid -> dclause
-                          | _ -> clause_of ~claim ~facts);
-                        k_slots = [||];
+                          | Some (dcid, dclause) when dcid = cid ->
+                              Rup_hints.slots ctx.Justify.encoding dclause
+                          | _ -> Rup_hints.clause_slots ctx.Justify.encoding ~claim ~facts);
                       };
                   if level = 0 then note_root t name e);
                 t.line_ids.(i) <-
