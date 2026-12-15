@@ -1053,6 +1053,8 @@ let origins_oc =
       Some oc
   | _ -> None
 
+let origins_on = Option.is_some origins_oc
+
 let write_origin oc id o =
   let o = if String.length o > 96 then String.sub o 0 96 else o in
   let o = String.map (function '\t' | '\n' | '\r' -> ' ' | c -> c) o in

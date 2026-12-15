@@ -2020,8 +2020,11 @@ let name_of t id =
   if id >= 0 && id < t.count then t.instances.(id).Propagator.inst_name else "<unknown>"
 
 (* Under BAGUETTE_MEMO_STATS, the explanation statistics name the propagator that built
-   each explanation by its instance's name (M11-complexity-T15). *)
-let install_names t = if Explanation.stats_on then Explanation.producer_name := name_of t
+   each explanation by its instance's name (M11-complexity-T15); under
+   BAGUETTE_PROOF_ORIGINS a trace line's origin names it too (D-0397, a measurement aid). *)
+let install_names t =
+  if Explanation.stats_on || Baguette_proof.Writer.origins_on then
+    Explanation.producer_name := name_of t
 
 let trigger_of t id =
   if id >= 0 && id < Array.length t.triggers then t.triggers.(id) else wake_on_any

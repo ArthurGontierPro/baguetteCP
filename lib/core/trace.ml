@@ -1361,7 +1361,10 @@ let emit_to_page ?(stop = fun () -> false) (ctx : Justify.ctx) t store =
                    facts: the audit keeps it while the line is live. *)
                 let n_facts = List.length facts in
                 let origin () =
-                  Printf.sprintf "trace: %s from %d fact(s)%s"
+                  Printf.sprintf "trace: %s%s from %d fact(s)%s"
+                    (if Writer.origins_on then
+                       "[" ^ !Explanation.producer_name e.Store.prop ^ "] "
+                     else "")
                     (String.concat " \\/ " (List.map Lit.to_string claim))
                     n_facts
                     (match settled_over with
@@ -1486,7 +1489,11 @@ let conflict_line_to_page (ctx : Justify.ctx) t (c : Store.conflict) =
         let cid =
           let n_facts = List.length facts in
           Justify.emit_rup_clause_lazy ctx
-            ~origin:(fun () -> Printf.sprintf "trace: conflict from %d fact(s)" n_facts)
+            ~origin:(fun () ->
+              Printf.sprintf "trace: conflict from %d fact(s)%s" n_facts
+                (if Writer.origins_on then
+                   " [" ^ !Explanation.producer_name c.Store.c_prop ^ "]"
+                 else ""))
             (List.map Lit.negate facts)
         in
         record t ~level:(Writer.current_level ctx.Justify.writer) cid;
