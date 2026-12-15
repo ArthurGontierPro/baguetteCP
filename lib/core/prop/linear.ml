@@ -335,13 +335,12 @@ let make ~row_id store raw_terms rhs =
     if not in_range then Checked_each else if Debug.enabled then Audited else Plain
   in
   (* D-0397: the row as a hint candidate of the trace lines that rest on it *)
-  if Rup_hints.on then
-    Rup_hints.register_row row_id
-      (lazy
-        (List.filter_map
-           (fun tm -> if tm.coeff = 0 then None else Some (tm.coeff, Store.name store tm.x))
-           terms))
-      rhs;
+  if Rup_hints.on () then
+    Rup_hints.register_row row_id (fun () ->
+        ( List.filter_map
+            (fun tm -> if tm.coeff = 0 then None else Some (tm.coeff, Store.name store tm.x))
+            terms,
+          rhs ));
   {
     arr = Array.of_list terms;
     rhs;

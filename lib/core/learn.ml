@@ -917,7 +917,7 @@ let at_conflict ?(policy = Strongest) ?(closure = true) ?minimisation:m ?on_reso
     ~(decl : string -> (int * int) option) : t option =
   let resolved = ref [] in
   let on_resolve =
-    if Rup_hints.on then
+    if Rup_hints.on () then
       Some
         (fun at ->
           resolved := at :: !resolved;

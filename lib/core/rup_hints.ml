@@ -72,7 +72,7 @@ module Encoding = Baguette_proof.Encoding
      trace    a pruning's trace line whose propagator's row is known (lib/core/trace.ml) *)
 type sites = { learned : bool; reason : bool; trace : bool }
 
-let sites =
+let sites_of_env () =
   let none = { learned = false; reason = false; trace = false } in
   let all = { learned = true; reason = true; trace = true } in
   match Sys.getenv_opt "BAGUETTE_HINTS" with
@@ -90,7 +90,26 @@ let sites =
               acc)
         none (String.split_on_char ',' s)
 
-let on = sites.learned || sites.reason || sites.trace
+(* A ref, so that a test can set it for one run ([set_sites]); read once a line. *)
+let sites_ref = ref (sites_of_env ())
+let on_ref = ref false
+let keeps_ref = ref false
+
+let set_sites s =
+  sites_ref := s;
+  on_ref := s.learned || s.reason || s.trace;
+  keeps_ref := s.learned || s.reason
+
+let () = set_sites !sites_ref
+let all_sites = { learned = true; reason = true; trace = true }
+let no_sites = { learned = false; reason = false; trace = false }
+let[@inline] on () = !on_ref
+let[@inline] sites () = !sites_ref
+
+(* Whether a line's clause is kept for a later hint list (lib/core/trace.ml's [content]):
+   the learned clause's and the reason clauses' candidates are lines; a trace line's are
+   rows. *)
+let[@inline] keeps_lines () = !keeps_ref
 
 (* ------------------------------------------------------------- literals
 
@@ -611,7 +630,9 @@ let propagate st i c =
       let opn = ref 0 and n_open = ref 0 and sat = ref false in
       let n = Array.length lits in
       let j = ref 0 in
-      while (not !sat) && !j < n do
+      (* stops at a true literal or at the second open one: either way it propagates
+         nothing *)
+      while (not !sat) && !n_open < 2 && !j < n do
         let l = Array.unsafe_get lits !j in
         (match value st l with
         | 1 -> sat := true
@@ -839,11 +860,19 @@ let clause_cand enc cid lits = Cl (cid, slots enc lits)
    so a pruning whose derivation cites [Model_row id] finds its row here (lib/core/trace.ml's
    [row_cands]). A row with a variable this module does not follow as an order variable (a
    bits term) is no candidate. *)
-let rows : (int, (int * string) list Lazy.t * int) Hashtbl.t =
-  Hashtbl.create (if on then 1024 else 1)
+(* By the row's id, which is small and dense for the .opb's rows: a closure over the
+   instance's own term list and constant, one word and a closure a row, built into a
+   candidate the first time a line asks ([row]'s cache, by id too). *)
+let no_row () = ([], 0)
+let rows : (unit -> (int * string) list * int) array ref = ref [||]
 
-let register_row cid (terms : (int * string) list Lazy.t) rhs =
-  if on then Hashtbl.replace rows cid (terms, rhs)
+let register_row cid (f : unit -> (int * string) list * int) =
+  if on () && cid >= 0 then (
+    if cid >= Array.length !rows then (
+      let a = Array.make (Stdlib.max (2 * cid) 1024) no_row in
+      Array.blit !rows 0 a 0 (Array.length !rows);
+      rows := a);
+    !rows.(cid) <- f)
 
 let row enc cid =
   let r = reg enc in
@@ -851,18 +880,18 @@ let row enc cid =
   | Some c -> c
   | None ->
       let c =
-        match Hashtbl.find_opt rows cid with
-        | None -> None
-        | Some (terms, rhs) -> (
-            try
-              let ints =
-                List.map
-                  (fun (a, x) ->
-                    match var_index r x with i when i >= 0 -> (-a, i) | _ -> raise Exit)
-                  (Lazy.force terms)
-              in
-              Some (Lin (cid, Array.of_list ints, [||], -rhs))
-            with Exit -> None)
+        if cid < 0 || cid >= Array.length !rows || !rows.(cid) == no_row then None
+        else
+          let terms, rhs = !rows.(cid) () in
+          try
+            let ints =
+              List.map
+                (fun (a, x) ->
+                  match var_index r x with i when i >= 0 -> (-a, i) | _ -> raise Exit)
+                terms
+            in
+            Some (Lin (cid, Array.of_list ints, [||], -rhs))
+          with Exit -> None
       in
       Hashtbl.replace r.rowc cid c;
       c
@@ -961,7 +990,7 @@ let count site k n =
   a.(k) <- a.(k) + n
 
 let () =
-  if on && Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" then
+  if Sys.getenv_opt "BAGUETTE_DIAG" = Some "1" then
     at_exit (fun () ->
         Hashtbl.iter
           (fun site a ->
@@ -1019,6 +1048,8 @@ let the_st r =
       st
 
 let tm = Sys.getenv_opt "BAGUETTE_HINTS_TIME" = Some "1"
+let n_passes = ref 0
+let n_lits = ref 0
 let t_find = ref 0.0
 let w_find = ref 0.0
 let n_ev = ref 0
@@ -1027,8 +1058,8 @@ let n_cand = ref 0
 let () =
   if tm then
     at_exit (fun () ->
-        Printf.eprintf "hints find: %.2f s %.0f words events %d cands %d\n" !t_find !w_find !n_ev
-          !n_cand)
+        Printf.eprintf "hints find: %.2f s %.0f words events %d cands %d passes %d lits %d\n" !t_find
+          !w_find !n_ev !n_cand !n_passes !n_lits)
 
 let rec find ?site ?root enc ~clause cands =
   if tm then (
@@ -1037,6 +1068,7 @@ let rec find ?site ?root enc ~clause cands =
     t_find := !t_find +. (Sys.time () -. t0);
     w_find := !w_find +. (Gc.minor_words () -. w0);
     n_cand := !n_cand + List.length cands;
+    List.iter (function Cl (_, a) -> n_lits := !n_lits + Array.length a | _ -> ()) cands;
     r)
   else find_ ?site ?root enc ~clause cands
 
@@ -1061,6 +1093,7 @@ and find_ ?(site = "other") ?(root = (-1, fun (_ : string) -> None)) enc ~clause
           (* the negated clause: every literal false *)
           List.iter (fun l -> assign st (negate_slot (slot_r r l)) k_neg 0 (-1)) clause;
           let rec pass () =
+            if tm then incr n_passes;
             let ch = ref false in
             let res = ref None in
             (try

@@ -3204,7 +3204,7 @@ let inner_stop cfg = if cfg.stop_poll_runs > 0 then cfg.stop else fun () -> fals
    lines of the entry ([at]) or the conflict line, and the ladder. *)
 let reason_hints ?trace ?at store ctx lits =
   match trace with
-  | Some trace when Rup_hints.sites.reason ->
+  | Some trace when (Rup_hints.sites ()).reason ->
       let lines =
         match at with
         | Some at ->
@@ -4360,7 +4360,7 @@ let rec learn_at_conflict ?(closure = true) ?(pb = true) ?precomputed engine sto
         (* D-0397: the learned clause with the lines its `rup` rests on: the supports,
            the conflict line, and the root units they need *)
         let hints =
-          if Rup_hints.sites.learned && not (Writer.is_null ctx.Justify.writer) then
+          if (Rup_hints.sites ()).learned && not (Writer.is_null ctx.Justify.writer) then
             Trace.hints_for ~site:"learned" ctx trace ~clause:(Learn.lits l)
               ~lines:
                 (Learn.resolved_lines store trace l
@@ -6413,7 +6413,7 @@ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?tr
      It is state this function would otherwise own privately; passing one in changes
      nothing about what is emitted. *)
   let trace = match trace with Some t -> t | None -> Trace.create () in
-  if Rup_hints.sites.trace then Trace.set_rows_of trace (fun id -> Engine.row_of engine store id);
+  if (Rup_hints.sites ()).trace then Trace.set_rows_of trace (fun id -> Engine.row_of engine store id);
   (* [?stats] is read back the same way [?trace] is: state this function would
      otherwise own privately, passed in so a caller can see it. Passing one changes no
      byte of what is emitted -- the counters are read by nothing inside the search. The
