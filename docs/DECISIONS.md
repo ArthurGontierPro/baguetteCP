@@ -60585,3 +60585,118 @@ BAGUETTE_INVERSE_AMO=on turns the lines on (`--help`, PROOF-FORMAT section 3 and
 `off` is main's proof byte for byte. The code: `917d652d` (the switch and the derivation), `58eab586` (involutions),
 `0959f774` (the mutation lanes), `8a96aed2` (documentation), this record. Reverting all of it removes an off switch and
 changes nothing else.
+
+## D-0397  [AUTONOME] M20-pernode-T5 continued: the lines a `rup` rests on written as its hint list (BAGUETTE_HINTS, off by default), found and shown sufficient by a small simulation of the checker's hinted check before the line is written: the 1UIP learned clause, the PB analysis's reason and conflict clauses, and a pruning's trace line over a `Linear` row; where VeriPB's time goes by the propagator that wrote each line, the pilot, and the rule for a default change written before the decisive runs
+
+**Status**: sections 1 to 4 written before the decisive runs (agent-hints, branch `wave240-hints` from main `98c3cfd5`,
+2026-12-15 08:11 UTC on). Sections 5 on are the decisive runs and the verdict.
+
+### 1. What ran, and the context of every number below
+
+Main's binary `m0` is the flambda release build (switch baguette-flambda, `make release-flambda`'s recipe) of main
+`98c3cfd5`, md5 `1d56b91e`; main has moved to `b708f75a` since, with no change under lib/ or bin/ (series D-0395's docs
+and bench files), so `m0` is main's solver. The branch's binaries, same build: `mo` `3f49037f` (main's code with the
+origins of section 2, no proof byte moved), `h1` `0c7510eb`, `h3` `85fff93d`, `h5` `0f171b00`, `h6` `2ee645b1` (the
+pilot's successive builds) and `h7` `b9085cbc` (commit `1ea8db72`, the candidate of section 4). The checker of record is
+`~/.cargo/bin/veripb` 3.0.2 (source `d5644ca4`, md5 `f122e9ef`) under `MemoryMax=64G`; the profiles of section 2 use
+D-0386's measurement build (`bench/tuning/checkcost/veripb-prof.patch`, the binary `636c884c`, a clock per rule,
+microseconds). Instances: the Challenge files flattened by series D-0388 (`/scratch/arthur/series-s11-20261214/flat` on
+fataepyc-07), hard-linked to `/scratch/arthur/hints/inst`. Solves with the series' flags (`--stats --max-heap-mb 8192
+--proof`, 16 GiB of address space, `MemoryMax=32G`). Everything on fataepyc-07 (idle at 08:11 UTC but for this session;
+the session's own runs only, at most 48 solver and checker processes before section 5), the free search's defaults of
+main, with the proof. Scripts in bench/tuning/hints/ (copies in /cluster/arthur/baguette-results/hints/scripts/),
+results without proofs in /cluster/arthur/baguette-results/hints/.
+
+### 2. Where the check goes, by the code that wrote each line (filled from the profiles, run before section 4)
+
+See section 2a below (the table is long and was measured before the rule; it is placed after the rule only because it
+was tabulated while the decisive runs ran).
+
+### 3. What was built (off by default)
+
+**BAGUETTE_HINTS** = unset or `0` (main's proof), `1`/`all` (= `learned,reason,trace`), or a comma list of
+`learned`, `reason`, `trace`, `table`:
+
+- `learned`: the 1UIP learned clause (`Learn.introduce`, `Learned.introduce ?hints`), its candidates the trace lines of
+  the entries its walk resolved and of the entries its minimisation rests on (`Learn.resolved_lines`, a list kept by the
+  walk under the switch only), the hole lines `Learn.supports` names, and the conflict's line (or, for a conflict that
+  wrote none, the rows its derivation cites, `Trace.conflict_cands`).
+- `reason`: the PB analysis's clauses of D-0328 (`pb_entry_clause`, `pb_conflict_clause`): the reason of an entry as a
+  clause, a weaker rung of its bound, the conflict's facts; their candidates the entry's own lines, or the conflict line.
+- `trace`: a pruning's trace line (and a conflict line) whose derivation cites a `Model_row` that a `Linear` instance
+  registered as it was made (every int_lin_le row, both halves of an int_lin_eq, a reified family's big-M pieces, the
+  arithmetic case split's guarded rows), or whose propagator exposes its own row as a line (a learned clause or PB row:
+  `Engine.row_of`). The rows an instance's derivations cite are gathered by instance (`Trace.row_cands`), so a
+  derivation is rebuilt (without memoising it on its thunk, `Explanation.reforce`) only for an instance's first lines.
+- `table` (not in `all`): a table's dead selector line, by its tuple's DEF row (registered by compile.ml's
+  `post_table`) and the line of the hole its tuple names (the coordinator's request; see section 5's note on its price).
+
+**The check before writing** (lib/core/rup_hints.ml, `Rup_hints.find`): a simulation of VeriPB 3.0.2's hinted `rup`
+(veripb-checker/src/rules/rup.rs: the negated clause, then each hint propagated in turn, pass after pass, until a
+conflict or a pass that changes nothing) over the candidates, whose contents are exactly the lines' (a trace line's
+clause as it was written, kept by its id while its trail position holds it; a `Linear` row's terms and constant as the
+.opb row was written from them; a learned row's terms), plus the lines the encoding guarantees: the order LADDER rows
+`x_ge_(v+1) -> x_ge_v` (`Encoding.consistency_ids`), the LINKS between two adjacent minted atoms of a bits variable (their
+ids now kept, `Encoding.atom_neighbour`), and ROOT UNITS: a literal a candidate needs that holds at level 0 (the checker's
+database propagates the root lines for an unhinted line, a hinted check starts from nothing) is given as a unit line
+written once at level 0, an unhinted `rup` of one literal that the checker refutes at once against its root propagation
+(`Trace.unit_line`). A `Linear` row is evaluated on the order variables' intervals, which the simulation keeps exact by
+closing the ladder at each assignment; its slack is the normalised row's, and it forces every open rung of a term whose
+coefficient exceeds the slack, as the checker forces each such literal. When the simulation conflicts, the hint list is
+read back from the conflict through the reasons (only what the conflict needed), in the order it propagated, the
+conflicting line last; when it does not, or more than 256 lines would be cited (BAGUETTE_HINT_MAX), the unhinted line is
+written, as on main. A line over one `Linear` row has a direct path (`Rup_hints.lin_fast_rows`) that computes the row's
+slack under the negated clause and, when it is negative, cites the ladder rows each bound needs then the row: the list the
+simulation answers for that one candidate, without its events. Why it is sound: the simulation assigns a literal only
+where the checker's propagation of the same line under the same assignment assigns it, and that propagation is monotone,
+so the checker's fixpoint over the list contains the conflict; what it rests on is that each candidate's content is the
+line's, and a candidate that were not would make the checker REFUSE the line, at the line, with the RUP wording, never
+accept a wrong one (a hint list only restricts what the checker propagates over).
+
+Tests: test_trace's `D-0397 BAGUETTE_HINTS=trace` (D-0393's model on the order encoding through the library) and `D-0397
+BAGUETTE_HINTS=learned,reason (bin/main.exe)` on element_learn_hole_sat and alldiff_regin_conflict_learn_sat (the CLI's
+free search, BAGUETTE_SAT_PROOF=full so the satisfiable models' lines are judged, D-0066): hinted lines written, the same
+answer and no hinted line with the switch off, veripb accepts, and the first hinted line with its LAST hint removed (the
+line whose propagation conflicts) is REFUSED by the RUP check at that very line, in the checker's words. The 325 test
+models with BAGUETTE_HINTS=all (BAGUETTE_SAT_PROOF=full): every proof VERIFIED, 177 with hinted lines (learned 568 of
+613 hinted, reason 1 802 of 1 867, trace 2 102 of 2 110). Off: stdout, exit code, `.opb` and `.pbp` the same as main's on
+325 of 325 under the free search and under `--fixed-search` (`h2`, re-run on `h7` in section 8).
+
+### 4. The rule for making BAGUETTE_HINTS=all the default (written before the decisive runs)
+
+Arms: main's proof (`m0`, the switch absent) and `h7` with BAGUETTE_HINTS=all, the same instance at EQUAL NODES (the whole
+search, no kill: the search does not read the clock), the two solves at the same time, then the two proofs checked by
+the checker of record at the same time, `MemoryMax=64G`, cap 3 660 s (`bench/tuning/hints/pair.sh`). Three sets, read off
+series D-0395's results (main `b56f72b9`'s solver, which is `m0`'s), none of K or K2 in the pilot:
+
+- **S** (15): every COMPLETE answer series D-0395 checked to the limit: 2013 mario t_hard_1, 2014 mario t_hard_5 and
+  t_hard_2, 2016 elitserien handball7, 2017 groupsplitter u5g1pref0 and u6g3pref0, 2018 elitserien handball1 and
+  handball6, 2019 groupsplitter u6g1pref1 and u9g1pref1, 2019 kidney-exchange 3_25_0.20_3, 2020 code-generator mips gcc,
+  2021 flowshop-workers 5stat_ex3, 2023 kidney-exchange 3_20_0.40_2, 2026 sdn-chain d30n600-7 (`setS.txt`). Four of
+  them (mario t_hard_1, kidney 3_25_0.20_3, code-generator gcc, sdn-chain) were in the pilot at node budgets; S is the
+  target, not a control.
+- **K** (26) and **K2** (25), FRESH controls: of the answers series D-0395 verified with a check of 500 to 3 600 s,
+  outside the pilot's and the profile's instances (51), sorted by family then by check time, K the odd positions and K2
+  the even ones (`setK.txt`, `setK2.txt`).
+
+The default becomes BAGUETTE_HINTS=all if and only if all of these hold (D-0387 section 4's five criteria, with the third
+widened as said below):
+1. the same stdout and the same node and conflict counts in both arms on every instance of S, K and K2;
+2. no proof of the new arm refused, on S, K and K2, on the model suite with the switch on, and in the gate's checks;
+3. the gain: on S, the new arm verifies within 3 600 s at least 3 more answers than main's, OR the sum of the check times
+   new/old, over the answers both arms verify, is at most 0.85 on K AND on K2;
+4. on K and on K2, no answer verified within 3 600 s by main's arm fails to verify within 3 600 s in the new arm, and
+   the sum of the check times new/old is at most 1.00;
+5. the solver: the sum of the solve times new/old at most 1.05 on S, on K and on K2, and the median peak RSS ratio at
+   most 1.10.
+
+Why criterion 3 is widened, stated before the runs. The change acts on the checker's time where its three kinds of line
+are, and S is dominated by families whose wall is a kind this record does not hint: groupsplitter (a table's dead
+selectors, 66 ms a line), mario (element's holes), elitserien (the bits arm's `Resolve` `rup`, 38 % of handball12's
+check, and all_different's lines, whose derivations ahead have no content the solver keeps). Eleven of the fifteen are
+there, so S alone cannot show a gain the change makes on every family with learned clauses or `Linear` rows; D-0396
+section 7 found the same mismatch for a change of cost. The controls are where the change applies and are fresh; 0.85 is
+a gain well past the noise D-0393's controls showed (0.907 and 0.951 for a smaller change). Criteria 4 and 5 are D-0387's
+unchanged: no verified answer lost, the solve at most 5 % dearer, the memory at most 10 %. If 3 fails and 4 and 5 hold,
+the switch stays off and the record says what it gains; if 4 or 5 fails, it stays off. A check that dies on the
+checker's memory in both arms is neither verified nor lost.
