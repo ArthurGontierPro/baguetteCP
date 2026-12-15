@@ -2278,6 +2278,9 @@ Ce qui reste.
 - Une série du Challenge est prête sur la machine 04, la même que la série précédente, pour mesurer ensemble les
   changements du 14 décembre et de cette nuit (records D-0390 à D-0394). Elle part dès que la vérification de la
   dernière fusion est verte (record D-0395).
+- Un agent travaille depuis 1 h 55 sur la famille elitserien, qui perd le plus de réponses avec preuve. Ses all_different
+  viennent d'inverse et n'ont pas encore les contraintes par valeur. Il les leur donne derrière un réglage, avec une
+  règle écrite avant les runs pour décider du défaut (record D-0396).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
