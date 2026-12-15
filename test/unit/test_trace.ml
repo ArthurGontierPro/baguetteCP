@@ -2835,6 +2835,73 @@ let test_d0397_cli ~tag ~model ~sites () =
           Printf.printf
             "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag)
 
+(* D-0397, the simulation itself ([Rup_hints.find]) on a hand-made scene, no checker: the
+   order variables x in 0..5 and y in 0..3 of a compiled model (their ladder ids are the
+   encoding's), and the row x + y <= 4 as a candidate under a made-up id. The line
+   `~x_ge_3 \/ ~y_ge_2` (x >= 3 and y >= 2 cannot both hold) needs the row and, for each
+   bound, the ladder rows carrying it down to the declared lower bound: x_ge_3 -> x_ge_2 ->
+   x_ge_1 and y_ge_2 -> y_ge_1, then the row last. [Rup_hints.lin_fast_rows] gives the same
+   list without the simulation. A line the row does not refute (x >= 2 and y >= 2) gets no
+   list; nor does one about a variable the candidates do not mention. *)
+let test_d0397_find () =
+  let tag = "D-0397 Rup_hints.find" in
+  let m =
+    F.Builder.of_string ~file:"d0397_find"
+      {|
+var 0..5: x :: output_var;
+var 0..3: y :: output_var;
+var 0..3: z :: output_var;
+constraint int_lin_le([1,1],[x,y],4);
+constraint int_lin_le([1,1],[y,z],5);
+solve satisfy;
+|}
+  in
+  let comp =
+    F.Compile.compile
+      ~encoding_config:
+        {
+          (Baguette_proof.Encoding.resolve_config None) with
+          Baguette_proof.Encoding.bits_above = None;
+        }
+      m
+  in
+  let enc = comp.F.Compile.encoding in
+  let lad x v = Option.get (Encoding.consistency_id enc x v) in
+  let saved = Rup_hints.sites () in
+  Rup_hints.set_sites Rup_hints.all_sites;
+  Fun.protect
+    ~finally:(fun () -> Rup_hints.set_sites saved)
+    (fun () ->
+      (* the row through the registry, as [Linear.make] registers it *)
+      Rup_hints.register_row 999_999 (fun () -> ([ (1, "x"); (1, "y") ], 4));
+      let cand = Option.get (Rup_hints.row enc 999_999) in
+      let clause = [ Lit.negate (Lit.ge "x" 3); Lit.negate (Lit.ge "y" 2) ] in
+      let want = [ lad "x" 2; lad "x" 1; lad "y" 1; 999_999 ] in
+      (match Rup_hints.find enc ~clause [ cand ] with
+      | Some (hs, []) ->
+          check
+            (Printf.sprintf "%s: the ladder rows then the row (%s)" tag
+               (String.concat " " (List.map string_of_int hs)))
+            (List.sort compare hs = List.sort compare want
+            && List.nth hs (List.length hs - 1) = 999_999)
+      | Some (_, _ :: _) -> check (tag ^ ": no root unit is asked") false
+      | None -> check (tag ^ ": a list is found") false);
+      (match Rup_hints.lin_fast_rows enc ~clause [ cand ] with
+      | Some (_, hs) ->
+          check
+            (tag ^ ": the one-row path gives the same list")
+            (List.sort compare hs = List.sort compare want)
+      | None -> check (tag ^ ": the one-row path finds it") false);
+      check
+        (tag ^ ": a line the row does not refute gets no list")
+        (Rup_hints.find enc
+           ~clause:[ Lit.negate (Lit.ge "x" 2); Lit.negate (Lit.ge "y" 2) ]
+           [ cand ]
+        = None);
+      check
+        (tag ^ ": nor a line about a variable no candidate mentions")
+        (Rup_hints.find enc ~clause:[ Lit.negate (Lit.ge "z" 3) ] [ cand ] = None))
+
 (* D-0393, the ladder lemma that closes a long overshoot ([Trace.ladder_lemma]): over a
    model holding one order variable x in 0..30 and nothing else (satisfiable, so the line is
    judged and not vacuous), the lemma `~x_ge_25 \/ x_ge_3` is one hinted `rup` citing the 22
@@ -2970,6 +3037,7 @@ let () =
     ~model:"element_learn_hole_sat" ~sites:"learned,reason" ();
   test_d0397_cli ~tag:"D-0397 BAGUETTE_HINTS=learned,reason (bin/main.exe)"
     ~model:"alldiff_regin_conflict_learn_sat" ~sites:"learned,reason" ();
+  test_d0397_find ();
   test_d0397_hints ~tag:"D-0397 BAGUETTE_HINTS=trace" ~source:d0393_source ~bits:None
     ~sites:{ Rup_hints.no_sites with Rup_hints.trace = true }
     ();
