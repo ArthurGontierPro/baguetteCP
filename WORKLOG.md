@@ -2352,7 +2352,7 @@ Ce qui reste.
   doute mal choisi pour un changement qui ne coûte rien. Je ne l'ai pas contourné après coup. Une prochaine série
   pourrait le décider avec une règle écrite avant (BAGUETTE_INVERSE_AMO=on pour l'essayer).
 - Les indications sur les lignes ordinaires de la trace (record D-0397, fusionné à 13 h 23, désactivé par défaut,
-  vérification en cours). Le solveur écrit avec chaque clause apprise, chaque raison et chaque ligne issue d'une
+  vérification verte à 13 h 51). Le solveur écrit avec chaque clause apprise, chaque raison et chaque ligne issue d'une
   contrainte linéaire la liste des lignes dont le vérificateur a besoin. Avant d'écrire, il simule la vérification pour
   s'assurer que la liste suffit. La vérification prend alors 0,80 du temps sur 48 réponses témoins neuves, sans aucune
   perte, et 0,74 sur les 15 réponses qui dépassaient l'heure, dont une passe dessous. Sur sdn-chain, elle tombe de
@@ -2794,6 +2794,12 @@ Gate 257 (fresh clone `baguette-gate-20261215d`, main `704f2b2a`, the merge of `
 and HISTORY only): `make check` green (176 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 678 ok,
 its two FAIL lines are `ok` lines naming a break); the binary unchanged (md5 ac2b29c6, as gate 256), the 325 test models'
 artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
+
+Gate 258 (fresh clone `baguette-gate-20261215e`, main `7c49fdb4`, the merge of `wave240-hints`, D-0397: BAGUETTE_HINTS
+off by default, lib/core/rup_hints.ml): `make check` green (178 s, peak RSS 177 MB), `BAGUETTE_DEBUG=1 dune runtest --force`
+exit 0 (7 706 ok, its two FAIL lines are `ok` lines naming a break); a new binary (md5 2e8aae7a, gate 257's ac2b29c6), the
+325 test models' artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling
+ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 

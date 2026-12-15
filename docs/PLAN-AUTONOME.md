@@ -83,3 +83,4 @@ exploration is judged on the same verified count and search measures as everythi
 - 2026-12-15 13:25 agent-hints resumed on D-0399 (wave242-hints2 from 33f8db83, fataepyc-07): the hints by site or with a cheaper sufficiency check.
 - 2026-12-15 13:43 D-0398 merged (db1f0b22); gate 259 queued behind gate 258.
 - 2026-12-15 13:44 agent-explore resumed on D-0400 (wave243-explore2 from 838feef7, fataepyc-04): D-0398 section 8.
+- 2026-12-15 13:51 gate 258 green (main 7c49fdb4, new binary 2e8aae7a, artefacts byte-identical, 393/393, 377/377, scaling ok); gate 259 launched 13:51 on db1f0b22.
