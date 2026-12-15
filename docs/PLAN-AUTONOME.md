@@ -67,8 +67,11 @@ exploration is judged on the same verified count and search measures as everythi
 - [x] D-0398 agent-explore (db1f0b22): genuine rows 2.6 to 12 % of learned constraints (54 to 82 % of analyses give up at
       the cap), each row used 3 to 7 times a clause's; clauses alone 1.065 times the nodes; uncapping the working row makes
       rows the majority without moving the search. BAGUETTE_PB_LONG_CONFLICT built, off.
-- [ ] D-0398 section 8: why more rows do not buy more search: split the PB analysis's gain (jump, bump set, rows), count
-      the prunings a clause would have made anyway, a working cap of 100 or 200 with the learned row at 50.
+- [x] D-0400 (2e0b4b20): the analysis acts only through its rows; with seeds the default does not beat clauses alone;
+      74 % of a row's prunings the clause would not make, yet the search does not move. Hypothesis: the model's propagators
+      make them a few runs later at the same node; only a cut would steer.
+- [ ] D-0400 section 6: the fixpoint test (mask the row, does the node reach the same bound?), reductions that round
+      (partial weakening before division), learned rows that combine several constraints; more seeds before reading the 6 %.
 - [ ] Exploration: the explanations' strength. Which families' PB analyses give up at the 50-term cap and what a longer or
       reduced row would learn there (D-0379, D-0382); Hall-set and energy reasons under the current default; the sparse
       ladder (M8-bits-encoding-T9); inverse(x, x) posting all_different twice (D-0396 section 7).
@@ -84,3 +87,4 @@ exploration is judged on the same verified count and search measures as everythi
 - 2026-12-15 13:43 D-0398 merged (db1f0b22); gate 259 queued behind gate 258.
 - 2026-12-15 13:44 agent-explore resumed on D-0400 (wave243-explore2 from 838feef7, fataepyc-04): D-0398 section 8.
 - 2026-12-15 13:51 gate 258 green (main 7c49fdb4, new binary 2e8aae7a, artefacts byte-identical, 393/393, 377/377, scaling ok); gate 259 launched 13:51 on db1f0b22.
+- 2026-12-15 14:14 D-0400 merged (2e0b4b20); gate 260 queued behind gate 259.
