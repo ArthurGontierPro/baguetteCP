@@ -2245,6 +2245,8 @@ Ce qui reste.
   aussi plus rapide sans changer un octet (0,96 des instructions avec preuve, 0,95 de la mémoire). Pour elitserien,
   le coût vient des all_different créés par inverse, qui n'ont pas les contraintes par valeur. Les leur donner
   demande de toucher à l'encodage, donc c'est laissé en demande.
+- Une série du Challenge tourne depuis 1 h 50 sur la machine 04 pour mesurer ensemble les changements du 14 décembre
+  (records D-0390, D-0391 et D-0393), sur la même machine que la série précédente (record D-0395).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
