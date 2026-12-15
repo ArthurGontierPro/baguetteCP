@@ -1,173 +1,173 @@
-2011_bacp_bacp-28	minimize
-2011_carpet-cutting_mzn_rnd_test.18	minimize
-2011_depot-placement_ulysses16_5	minimize
-2011_open-stacks_wbp_15_30_1	minimize
-2011_pattern-set-mining_sonar-k2	maximize
-2011_prize-collecting_32-4-8-2	maximize
-2011_ship-schedule_8Ships	maximize
-2011_table-layout_en-1000-1274-line521	minimize
-2011_table-layout_en-1250-1074-line298	minimize
-2012_carpet-cutting_mzn_rnd_test.10	minimize
-2012_fast-food_ff63	minimize
-2012_mspsp_hard_01	minimize
-2012_parity-learning_44_22_5.2	minimize
-2012_pattern-set-mining-k1_ionosphere	maximize
-2012_pattern-set-mining-k2_segment	maximize
-2012_still-life-wastage_11	maximize
-2012_tpp_tpp_7_5_30_1	minimize
-2012_train_instance.12	minimize
-2013_filters_dct_2_2	minimize
-2013_fjsp_med10	minimize
-2013_ghoulomb_3-9-16	minimize
-2013_javarouting_trip_8_1	minimize
-2013_l2p_l2p1	minimize
-2013_league_model40-5-11	minimize
-2013_mario_mario_n_medium_4	maximize
-2013_on-call-rostering_20s-200d	minimize
-2013_radiation_i7-15	minimize
-2013_rcpsp_15	minimize
-2014_cyclic-rcpsp_easy_3	minimize
-2014_liner-sf-repositioning_tp7_0	minimize
-2014_mqueens_n11	minimize
-2014_openshop_j7per10-1	minimize
-2014_smelt_smelt_4	minimize
-2014_spot5_412	minimize
-2014_stochastic-fjsp_fjsp-a1-s3_fjsp-t20-j4-m3-a1_det	minimize
-2014_stochastic-vrp_vrp-s5-v2-c8_vrp-v2-c8_det	minimize
-2014_traveling-tppv_circ8ebal	minimize
-2015_cvrp_A-n64-k9.vrp	minimize
-2015_freepizza_pizza78	minimize
-2015_grid-colouring_13_11	minimize
-2015_mapping_ring_2	minimize
-2015_multi-knapsack_mknap2-1	maximize
-2015_open_stacks_wbop_15_30_1	minimize
-2015_p1f_13	minimize
-2015_project-planning_ProjectPlannertest_15_6	minimize
-2015_project-planning_ProjectPlannertest_16_6	minimize
-2016_celar_CELAR6-SUB4	minimize
-2016_elitserien_handball7	minimize
-2016_gbac_reduced_UD10-gbac	minimize
-2016_java-auto-gen_routing_7	minimize
-2016_maximum-dag_31_02	maximize
-2016_mrcpsp_j30_53_3	minimize
-2016_prize-collecting_30-5-6-2	maximize
-2016_zephyrus_12__6__8__3	minimize
-2017_city-position_city-5-08	minimize
-2017_crosswords_grid-05.02_dict-55	maximize
-2017_jp-encoding_data900	minimize
-2017_opd_small_bibd_06_60_30	minimize
-2017_rcpsp-wet_j60_19_6-wet	minimize
-2017_road-cons_road_17	minimize
-2017_routing-flexible_routing_GCM_0001	minimize
-2017_steelmillslab_bench_14_1	minimize
-2017_tc-graph-color_k10_34	minimize
-2017_tdtsp_inst_10_35_20	minimize
-2017_traveling-tppv_circ20inonbal	minimize
-2018_cargo_challenge24	minimize
-2018_concert-hall-cap_concert-cap.mznc2018.148	maximize
-2018_gfd-schedule_n100f7d50m20k10	minimize
-2018_largescheduling_instance-0800-4	minimize
-2018_neighbours_neighbours1	maximize
-2018_on-call-rostering_20s-100d-B	minimize
-2018_opt-cryptanalysis_r12	minimize
-2018_seat-moving_sm-10-20-05	minimize
-2018_test-scheduling_t30m10r3-15	minimize
-2019_hrc_exp2-1-5145	minimize
-2019_kidney-exchange_3_20_0.30_5	maximize
-2019_lot-sizing_pigment15a.psp	minimize
-2019_median-string_p1_15_20-1	minimize
-2019_nside_EASY_200_50	maximize
-2019_nside_HARD_200_50	maximize
-2019_ptv_pax_period_20_5b	minimize
-2019_rcpsp-wet-diverse_j30_27_5-wet-diverse-3	maximize
-2019_rcpsp-wet-diverse_j30_44_8-wet-diverse-4	maximize
-2019_stack-cuttingstock_d7	minimize
-2019_stochastic-vrp_vrp-s2-v2-c8_vrp-v2-c8_det	minimize
-2020_bnn-planner_sysadmin_5_4s	minimize
-2020_cable_tree_wiring_A031	minimize
-2020_collaborative-construction_307	minimize
-2020_hoist-benchmark-for-minizinc_PU_1_2_2	minimize
-2020_lot-sizing_pigment30c.psp	minimize
-2020_minimal-decision-sets_cleve_train5	minimize
-2020_pillars-and-planks_p-d12	minimize
-2020_racp_j60_9_9_1.25	minimize
-2020_radiation_i9-21	minimize
-2020_stable-goods_s-d16	maximize
-2020_stable-goods_s-d7	maximize
-2020_tower_challenge_tower_070_070_15_070-06	maximize
-2021_ATSP_instance5_0p15	minimize
-2021_community-detection-rnd_rnd_n100_e5000_s500_d300_c4_p50	maximize
-2021_flowshop-workers_5stat_ex3	minimize
-2021_flowshop-workers_5stat_ex6	minimize
-2021_java-routing_trip_8_2	minimize
-2021_MZNC_connect_connect__0083_02	minimize
-2021_opt-cryptoanalysis_r13	minimize
-2021_p1f-pjs_14	minimize
-2021_physician-scheduling_instance18_real	minimize
-2021_seat-moving_sm-10-13-00	minimize
-2021_vrp-submission_A_4v_22l	minimize
-2021_wmsmc-int_batch_0_case_115_instance_1_base_full_elements_3_sumreqs_702_candidates_86	minimize
-2022_accap_accap_a18_f140_t85	minimize
-2022_arithmetic-target_8657_with_1_1_2_3_4_4_5_5_8_9_50	minimize
-2022_blocks-world_16-4-5	minimize
-2022_diameterc-mst_c_v15_a105_d9	minimize
-2022_generalized-peacable-queens_n13_q5	maximize
-2022_ma-path-finding_ins_g16_p20_a30	minimize
-2022_nfc_30_5_6	minimize
-2022_roster-sickness_large-4-2	maximize
-2022_sudoku_opt_sudoku_p90	minimize
-2022_team-assignment_data1_4_6	maximize
-2022_vaccine_v857	maximize
-2022_vaccine_v946	maximize
-2022_yumi-static_p_8_SSSSS_SSS_yumi_grid_setup_3_4	minimize
-2023_chessboard_chessboard3	maximize
-2023_code-generator_mips_gcc.varasm.default_named_section_asm_out_destructor	minimize
-2023_evm-super-compilation_BDARUMA_run_code_of_0_block_284_170_0_input	minimize
-2023_gametes_gamete_nl7_m10_134	minimize
-2023_multi-agent-graph-coverage_rnd_n10_p2000_c15_s1	minimize
-2023_pennies-opt_n7	maximize
-2023_roster_chicroster_dataset_large_16	minimize
-2023_speck-optimisation_hard_0	minimize
-2023_unit-commitment_L15-T48G30L15	minimize
-2023_valve-network_horizon19	maximize
-2023_valve-network_horizon28	maximize
-2023_vrplc_vrplc9_5_10_s2	minimize
-2024_community-detection_Zakhary.s12.k3	maximize
-2024_compression_bin_20	minimize
-2024_fox-geese-corn_foxgeesecorn_19	maximize
-2024_graph-clear_planar_n20_seed2022_14	minimize
-2024_harmony_brother	minimize
-2024_hoist-benchmark_PU_3_4_3	minimize
-2024_network_50_cstr_MODEL2204150001	minimize
-2024_peacable_queens_pq_n7	maximize
-2024_portal_random_20_9_100	minimize
-2024_tiny-cvrp_easy_instance_04	minimize
-2024_triangular_n11	maximize
-2024_word-equations_word_equations_03_track_133-int	maximize
-2024_yumi-dynamic_p_5_GG_GGG_yumi_grid_setup_5_5_zones	minimize
-2025_atsp_instance14_0p25	minimize
-2025_EchoSched_12-12-0-1_7	minimize
-2025_fbd1_FBDk09	minimize
-2025_hitori_h20-2	maximize
-2025_ihtc-2024-kletzander_i02	minimize
-2025_ihtc-2024-marte_i11	minimize
-2025_is_1vERFuvviS	minimize
-2025_mondoku_10-10-6	minimize
-2025_products-and-shelves_ps-50-06	minimize
-2025_skill-allocation_skill_allocation_mzn_2w_2	minimize
-2025_stripboard_stripboard_w20_h15_l12_c6_n12	minimize
-2025_tower_tower_500_500_50_300-05	maximize
-2025_tsptw_n20w140.005	minimize
-2025_work-task-variation_generated-seed-3-length-10-open-8-workers-12-block-15	minimize
-2026_atp-stage2_instance2-stage2	minimize
-2026_community-detection-2021_rnd_n100_e1000_s50_d30_c8_p70	maximize
-2026_kitchen_real_kitchen_b1.instance	maximize
-2026_multiple-constant-multiplication_JOHANSSON08_28	minimize
-2026_orthorio_challenge_01	minimize
-2026_rect-euler_3venn_combined_model_input	minimize
-2026_saeling_instance__j0050_m003_w01_g5x5_s022	minimize
-2026_sdn-chain_d30n600-7	minimize
-2026_surface-based-tsp_ulysses16	minimize
-2026_warehouse_olil4	minimize
-2026_workforce-alloc_instance_24_56	minimize
-2026_zephyrus-2016_12__10__10__3	minimize
+2011_bacp_bacp-28	minimize	objective
+2011_carpet-cutting_mzn_rnd_test.18	minimize	RollLen
+2011_depot-placement_ulysses16_5	minimize	objective
+2011_open-stacks_wbp_15_30_1	minimize	objective
+2011_pattern-set-mining_sonar-k2	maximize	obj
+2011_prize-collecting_32-4-8-2	maximize	objective
+2011_ship-schedule_8Ships	maximize	objective
+2011_table-layout_en-1000-1274-line521	minimize	totalheight
+2011_table-layout_en-1250-1074-line298	minimize	totalheight
+2012_carpet-cutting_mzn_rnd_test.10	minimize	RollLen
+2012_fast-food_ff63	minimize	obj
+2012_mspsp_hard_01	minimize	objective
+2012_parity-learning_44_22_5.2	minimize	num_errors
+2012_pattern-set-mining-k1_ionosphere	maximize	X_INTRODUCED_1164_
+2012_pattern-set-mining-k2_segment	maximize	X_INTRODUCED_7416_
+2012_still-life-wastage_11	maximize	OBJECTIVE
+2012_tpp_tpp_7_5_30_1	minimize	X_INTRODUCED_133_
+2012_train_instance.12	minimize	X_INTRODUCED_203_
+2013_filters_dct_2_2	minimize	objective
+2013_fjsp_med10	minimize	objective
+2013_ghoulomb_3-9-16	minimize	X_INTRODUCED_31_
+2013_javarouting_trip_8_1	minimize	objective
+2013_l2p_l2p1	minimize	objective
+2013_league_model40-5-11	minimize	objective
+2013_mario_mario_n_medium_4	maximize	objective
+2013_on-call-rostering_20s-200d	minimize	objective
+2013_radiation_i7-15	minimize	X_INTRODUCED_702_
+2013_rcpsp_15	minimize	objective
+2014_cyclic-rcpsp_easy_3	minimize	objective
+2014_liner-sf-repositioning_tp7_0	minimize	X_INTRODUCED_104_
+2014_mqueens_n11	minimize	objective
+2014_openshop_j7per10-1	minimize	objective
+2014_smelt_smelt_4	minimize	objective
+2014_spot5_412	minimize	objective
+2014_stochastic-fjsp_fjsp-a1-s3_fjsp-t20-j4-m3-a1_det	minimize	objective
+2014_stochastic-vrp_vrp-s5-v2-c8_vrp-v2-c8_det	minimize	objective
+2014_traveling-tppv_circ8ebal	minimize	objective
+2015_cvrp_A-n64-k9.vrp	minimize	objective
+2015_freepizza_pizza78	minimize	objective
+2015_grid-colouring_13_11	minimize	objective
+2015_mapping_ring_2	minimize	objective
+2015_multi-knapsack_mknap2-1	maximize	objective
+2015_open_stacks_wbop_15_30_1	minimize	objective
+2015_p1f_13	minimize	objective
+2015_project-planning_ProjectPlannertest_15_6	minimize	objective
+2015_project-planning_ProjectPlannertest_16_6	minimize	objective
+2016_celar_CELAR6-SUB4	minimize	objective
+2016_elitserien_handball7	minimize	objective
+2016_gbac_reduced_UD10-gbac	minimize	objective
+2016_java-auto-gen_routing_7	minimize	objective
+2016_maximum-dag_31_02	maximize	objective
+2016_mrcpsp_j30_53_3	minimize	objective
+2016_prize-collecting_30-5-6-2	maximize	objective
+2016_zephyrus_12__6__8__3	minimize	objective
+2017_city-position_city-5-08	minimize	objective
+2017_crosswords_grid-05.02_dict-55	maximize	objective
+2017_jp-encoding_data900	minimize	objective
+2017_opd_small_bibd_06_60_30	minimize	objective
+2017_rcpsp-wet_j60_19_6-wet	minimize	objective
+2017_road-cons_road_17	minimize	objective
+2017_routing-flexible_routing_GCM_0001	minimize	objective
+2017_steelmillslab_bench_14_1	minimize	objective
+2017_tc-graph-color_k10_34	minimize	objective
+2017_tdtsp_inst_10_35_20	minimize	objective
+2017_traveling-tppv_circ20inonbal	minimize	objective
+2018_cargo_challenge24	minimize	objective
+2018_concert-hall-cap_concert-cap.mznc2018.148	maximize	objective
+2018_gfd-schedule_n100f7d50m20k10	minimize	objective
+2018_largescheduling_instance-0800-4	minimize	X_INTRODUCED_1602_
+2018_neighbours_neighbours1	maximize	objective
+2018_on-call-rostering_20s-100d-B	minimize	objective
+2018_opt-cryptanalysis_r12	minimize	objective
+2018_seat-moving_sm-10-20-05	minimize	objective
+2018_test-scheduling_t30m10r3-15	minimize	objective
+2019_hrc_exp2-1-5145	minimize	objective
+2019_kidney-exchange_3_20_0.30_5	maximize	objective
+2019_lot-sizing_pigment15a.psp	minimize	objective
+2019_median-string_p1_15_20-1	minimize	objective
+2019_nside_EASY_200_50	maximize	objective
+2019_nside_HARD_200_50	maximize	objective
+2019_ptv_pax_period_20_5b	minimize	objective
+2019_rcpsp-wet-diverse_j30_27_5-wet-diverse-3	maximize	objective
+2019_rcpsp-wet-diverse_j30_44_8-wet-diverse-4	maximize	objective
+2019_stack-cuttingstock_d7	minimize	objective
+2019_stochastic-vrp_vrp-s2-v2-c8_vrp-v2-c8_det	minimize	objective
+2020_bnn-planner_sysadmin_5_4s	minimize	objective
+2020_cable_tree_wiring_A031	minimize	objective
+2020_collaborative-construction_307	minimize	objective
+2020_hoist-benchmark-for-minizinc_PU_1_2_2	minimize	objective
+2020_lot-sizing_pigment30c.psp	minimize	objective
+2020_minimal-decision-sets_cleve_train5	minimize	objective
+2020_pillars-and-planks_p-d12	minimize	X_INTRODUCED_117_
+2020_racp_j60_9_9_1.25	minimize	objective
+2020_radiation_i9-21	minimize	X_INTRODUCED_1068_
+2020_stable-goods_s-d16	maximize	objective
+2020_stable-goods_s-d7	maximize	objective
+2020_tower_challenge_tower_070_070_15_070-06	maximize	objective
+2021_ATSP_instance5_0p15	minimize	X_INTRODUCED_95_
+2021_community-detection-rnd_rnd_n100_e5000_s500_d300_c4_p50	maximize	objective
+2021_flowshop-workers_5stat_ex3	minimize	objective
+2021_flowshop-workers_5stat_ex6	minimize	objective
+2021_java-routing_trip_8_2	minimize	objective
+2021_MZNC_connect_connect__0083_02	minimize	OBJ__PHASE_1
+2021_opt-cryptoanalysis_r13	minimize	objective
+2021_p1f-pjs_14	minimize	objective
+2021_physician-scheduling_instance18_real	minimize	objective
+2021_seat-moving_sm-10-13-00	minimize	objective
+2021_vrp-submission_A_4v_22l	minimize	objective
+2021_wmsmc-int_batch_0_case_115_instance_1_base_full_elements_3_sumreqs_702_candidates_86	minimize	objective
+2022_accap_accap_a18_f140_t85	minimize	objective
+2022_arithmetic-target_8657_with_1_1_2_3_4_4_5_5_8_9_50	minimize	objective
+2022_blocks-world_16-4-5	minimize	objective
+2022_diameterc-mst_c_v15_a105_d9	minimize	objective
+2022_generalized-peacable-queens_n13_q5	maximize	X_INTRODUCED_304_
+2022_ma-path-finding_ins_g16_p20_a30	minimize	objective
+2022_nfc_30_5_6	minimize	objective
+2022_roster-sickness_large-4-2	maximize	objective
+2022_sudoku_opt_sudoku_p90	minimize	objective
+2022_team-assignment_data1_4_6	maximize	objective
+2022_vaccine_v857	maximize	X_INTRODUCED_2282_
+2022_vaccine_v946	maximize	X_INTRODUCED_2200_
+2022_yumi-static_p_8_SSSSS_SSS_yumi_grid_setup_3_4	minimize	X_INTRODUCED_18889_
+2023_chessboard_chessboard3	maximize	obj
+2023_code-generator_mips_gcc.varasm.default_named_section_asm_out_destructor	minimize	objective
+2023_evm-super-compilation_BDARUMA_run_code_of_0_block_284_170_0_input	minimize	length
+2023_gametes_gamete_nl7_m10_134	minimize	X_INTRODUCED_347_
+2023_multi-agent-graph-coverage_rnd_n10_p2000_c15_s1	minimize	endtime
+2023_pennies-opt_n7	maximize	pennies
+2023_roster_chicroster_dataset_large_16	minimize	objective
+2023_speck-optimisation_hard_0	minimize	objective
+2023_unit-commitment_L15-T48G30L15	minimize	obj
+2023_valve-network_horizon19	maximize	checksum
+2023_valve-network_horizon28	maximize	checksum
+2023_vrplc_vrplc9_5_10_s2	minimize	objective
+2024_community-detection_Zakhary.s12.k3	maximize	objective
+2024_compression_bin_20	minimize	objective
+2024_fox-geese-corn_foxgeesecorn_19	maximize	objective
+2024_graph-clear_planar_n20_seed2022_14	minimize	var_z
+2024_harmony_brother	minimize	objective
+2024_hoist-benchmark_PU_3_4_3	minimize	objective
+2024_network_50_cstr_MODEL2204150001	minimize	X_INTRODUCED_5426_
+2024_peacable_queens_pq_n7	maximize	objective
+2024_portal_random_20_9_100	minimize	foundGoalAtStep
+2024_tiny-cvrp_easy_instance_04	minimize	total_ETA
+2024_triangular_n11	maximize	objective
+2024_word-equations_word_equations_03_track_133-int	maximize	objective
+2024_yumi-dynamic_p_5_GG_GGG_yumi_grid_setup_5_5_zones	minimize	X_INTRODUCED_12516_
+2025_atsp_instance14_0p25	minimize	X_INTRODUCED_1943_
+2025_EchoSched_12-12-0-1_7	minimize	objective
+2025_fbd1_FBDk09	minimize	N
+2025_hitori_h20-2	maximize	obj
+2025_ihtc-2024-kletzander_i02	minimize	objective
+2025_ihtc-2024-marte_i11	minimize	objective
+2025_is_1vERFuvviS	minimize	objective
+2025_mondoku_10-10-6	minimize	X_INTRODUCED_3547_
+2025_products-and-shelves_ps-50-06	minimize	X_INTRODUCED_6260_
+2025_skill-allocation_skill_allocation_mzn_2w_2	minimize	objective
+2025_stripboard_stripboard_w20_h15_l12_c6_n12	minimize	objective
+2025_tower_tower_500_500_50_300-05	maximize	objective
+2025_tsptw_n20w140.005	minimize	X_INTRODUCED_80_
+2025_work-task-variation_generated-seed-3-length-10-open-8-workers-12-block-15	minimize	cost
+2026_atp-stage2_instance2-stage2	minimize	objective
+2026_community-detection-2021_rnd_n100_e1000_s50_d30_c8_p70	maximize	objective
+2026_kitchen_real_kitchen_b1.instance	maximize	objective
+2026_multiple-constant-multiplication_JOHANSSON08_28	minimize	X_INTRODUCED_166_
+2026_orthorio_challenge_01	minimize	X_INTRODUCED_771_
+2026_rect-euler_3venn_combined_model_input	minimize	X_INTRODUCED_51_
+2026_saeling_instance__j0050_m003_w01_g5x5_s022	minimize	X_INTRODUCED_1074_
+2026_sdn-chain_d30n600-7	minimize	objective
+2026_surface-based-tsp_ulysses16	minimize	objective
+2026_warehouse_olil4	minimize	objective
+2026_workforce-alloc_instance_24_56	minimize	objective
+2026_zephyrus-2016_12__10__10__3	minimize	objective
