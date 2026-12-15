@@ -3093,6 +3093,84 @@ let cdiag_conflict stats engine store =
       stats.conflicts !n !terms !pn !pt;
     Pb.cdiag_dump store ~live:(fun id -> not (Engine.removed engine id)))
 
+(* D-0400, BAGUETTE_ROW_MARGIN=1 (a diagnostic; it decides nothing, so the search is the
+   same with or without it): THE MARGINAL STRENGTH of a learned row that says more than a
+   clause. Each such row learned by the single PB analysis under BAGUETTE_PB_CLAUSE=loop
+   keeps the clause loop's 1UIP clause of the same conflict as its SHADOW (the clause it
+   replaced); every bound the row's instance moves is then classed by what the shadow would
+   have done at that trail position, the domains read as they stood just before the entry
+   ([Pb_analysis.lo_before], [hi_before]): [same] the shadow is unit there on a literal of
+   the pruned variable and direction at least as strong; [weaker] unit on that variable and
+   direction but weaker; [silent] otherwise (not unit, or unit elsewhere); [unread] a
+   literal that is not an order literal. One `row-margin:` line at exit. *)
+let margin_on = Sys.getenv_opt "BAGUETTE_ROW_MARGIN" = Some "1"
+let shadow_next : Lit.t list option ref = ref None
+let shadows : (int, Lit.t array) Hashtbl.t = Hashtbl.create 64
+let mg = Array.make 9 0
+(* rows, prunes, same, weaker, silent, unread; then the conflicts that learned such a row
+   whose jump is below (closer to the root than), equal to, or above the clause's level *)
+
+let () =
+  if margin_on then
+    at_exit (fun () ->
+        Printf.eprintf
+          "row-margin: rows=%d prunes=%d same=%d weaker=%d silent=%d unread=%d \
+           jump_lower=%d jump_same=%d jump_higher=%d\n\
+           %!"
+          mg.(0) mg.(1) mg.(2) mg.(3) mg.(4) mg.(5) mg.(6) mg.(7) mg.(8))
+
+(* The bound a positive or negative order literal states: [`Lo k] (x >= k) or [`Hi k]
+   (x <= k); [None] for another kind. *)
+let lit_bound (l : Lit.t) =
+  match l.Lit.v with
+  | Lit.Ge (nm, k) -> Some (nm, if l.Lit.positive then `Lo k else `Hi (k - 1))
+  | Lit.Eq _ | Lit.Bit _ -> None
+
+let classify_margin store id at =
+  match Hashtbl.find_opt shadows id with
+  | None -> ()
+  | Some cl -> (
+      mg.(1) <- mg.(1) + 1;
+      let e = Store.trail_entry store at in
+      match lit_bound (entry_claim store e) with
+      | None -> mg.(5) <- mg.(5) + 1
+      | Some (pnm, pb) -> (
+          (* each clause literal: [1] true, [-1] false, [0] open, before [at]; [2] unread *)
+          let status (l : Lit.t) =
+            match lit_bound l with
+            | None -> 2
+            | Some (nm, b) -> (
+                match Store.var_named store nm with
+                | None -> 2
+                | Some x -> (
+                    let lo = Pb_analysis.lo_before store x at
+                    and hi = Pb_analysis.hi_before store x at in
+                    match b with
+                    | `Lo k -> if lo >= k then 1 else if hi < k then -1 else 0
+                    | `Hi k -> if hi <= k then 1 else if lo > k then -1 else 0))
+          in
+          let st = Array.map status cl in
+          if Array.exists (fun v -> v = 2) st then mg.(5) <- mg.(5) + 1
+          else
+            let n = Array.length cl in
+            let nfalse = Array.fold_left (fun a v -> if v = -1 then a + 1 else a) 0 st in
+            let unit_lit =
+              if nfalse = n - 1 then (
+                let r = ref None in
+                Array.iteri (fun i v -> if v = 0 then r := Some cl.(i)) st;
+                !r)
+              else None
+            in
+            match Option.bind unit_lit lit_bound with
+            | Some (nm, b) when String.equal nm pnm -> (
+                match (b, pb) with
+                | `Lo k, `Lo a ->
+                    if k >= a then mg.(2) <- mg.(2) + 1 else mg.(3) <- mg.(3) + 1
+                | `Hi k, `Hi a ->
+                    if k <= a then mg.(2) <- mg.(2) + 1 else mg.(3) <- mg.(3) + 1
+                | _ -> mg.(4) <- mg.(4) + 1)
+            | _ -> mg.(4) <- mg.(4) + 1))
+
 let register_learned_pb engine store ctx stats ~bump ~cid ~(row : Learned.t) =
   let decl = Learned.decl_of_encoding ctx.Justify.encoding in
   let id = Engine.next_id engine in
@@ -3106,6 +3184,12 @@ let register_learned_pb engine store ctx stats ~bump ~cid ~(row : Learned.t) =
       Engine.add engine (Retention.gate stats.db store ~cid inst);
       stats.n_pb_instances <- stats.n_pb_instances + 1;
       set_learned_kind stats id kind_pb;
+      (match !shadow_next with
+      | Some lits when margin_on ->
+          shadow_next := None;
+          mg.(0) <- mg.(0) + 1;
+          Hashtbl.replace shadows id (Array.of_list lits)
+      | Some _ | None -> ());
       Retention.cite_lazy stats.db ~cid ~by:(fun () ->
           Printf.sprintf "learned_pb instance #%d, %s (M2-L13)" id (Learned.to_string row));
       true
@@ -3444,6 +3528,28 @@ let pb_implies =
       search_switch "BAGUETTE_PB_IMPLIES" v
         ~use:"off, clause, both, minimise or minclause"
 
+(* D-0400, BAGUETTE_PB_SWAP=off|row (off by default; a measurement arm that changes the
+   search): under BAGUETTE_PB_CLAUSE=loop, a conflict whose single PB analysis learns a row
+   that says more than a clause learns the clause loop's 1UIP clause in place of the row (and
+   so the clause's jump, LBD and bump set), the analysis still run: what the analysis does
+   besides its rows, against BAGUETTE_PB_ANALYSIS=off. The LBD alone is BAGUETTE_PB_LBD_FROM=uip,
+   and the bump set is the clause's already under [loop]; the jump is compared, not swapped
+   (BAGUETTE_ROW_MARGIN's `jump_*`), because jumping to the clause's level can leave the row
+   conflicting there. The proof is the clause path's: the clause's own `rup`. *)
+type pb_swap = Swap_off | Swap_row
+
+let pb_swap =
+  match Sys.getenv_opt "BAGUETTE_PB_SWAP" with
+  | None | Some ("" | "off") -> Swap_off
+  | Some "row" -> Swap_row
+  | Some v -> search_switch "BAGUETTE_PB_SWAP" v ~use:"off or row"
+
+let swapped_rows = ref 0
+
+let () =
+  if pb_swap <> Swap_off && report_learning_enabled then
+    at_exit (fun () -> Printf.eprintf "pb-swap: rows=%d\n%!" !swapped_rows)
+
 (* [minimise] and [minclause]: the groups of the 1UIP clause and of the cut before the
    minimisation's rules, for the analysis's minimisation phase
    ([Pb_analysis.analyse_int]'s [minimise_then_finish]) *)
@@ -3599,6 +3705,13 @@ let rec pb_analyse_and_record ?trace ?register_clause ?sole_lbd ?uip ~sole engin
         incr beside_clause_rows;
         None
     | Pb_analysis.Learned_row t
+      when sole && pb_swap = Swap_row && uip <> None
+           && Pb_analysis.more_than_a_clause t.Pb_analysis.row ->
+        (* D-0400, BAGUETTE_PB_SWAP=row: the clause path learns the 1UIP clause instead,
+           nothing of this row is recorded. *)
+        incr swapped_rows;
+        None
+    | Pb_analysis.Learned_row t
       when sole
            && (match pb_implies with
               | Implies_clause | Implies_both | Implies_minclause -> true
@@ -3698,9 +3811,18 @@ let rec pb_analyse_and_record ?trace ?register_clause ?sole_lbd ?uip ~sole engin
               if made then incr Pb_analysis.rows_as_clauses;
               made
           | Some _ | None ->
-              register_learned_pb engine store ctx stats
-                ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
-                ~cid ~row:t.Pb_analysis.row
+              (if margin_on && sole && Pb_analysis.more_than_a_clause t.Pb_analysis.row
+               then
+                 match uip with
+                 | Some l -> shadow_next := Some (Learn.lits l)
+                 | None -> shadow_next := None);
+              let r =
+                register_learned_pb engine store ctx stats
+                  ~bump:(if cfg.test_hooks.break_pb_degree then 1 else 0)
+                  ~cid ~row:t.Pb_analysis.row
+              in
+              shadow_next := None;
+              r
         in
         if registered then stats.last_pb <- Some t.Pb_analysis.row;
         if sole then Retention.hold stats.db ~cid;
@@ -3784,17 +3906,18 @@ let count_learned_activity stats store ~since (o : Engine.outcome) : Engine.outc
      every learned instance id (D-0152, D-0140's row S1). [learned_kind] answers
      [kind_none] below [first_learned_id] and for an id no learned instance has, which is
      exactly when neither list held it. *)
-  let classify id =
+  let classify id i =
     let k = learned_kind stats id in
     if Char.equal k kind_pb then (
       stats.n_pb_prunes <- stats.n_pb_prunes + 1;
-      mark_pruned stats id ~pb:true)
+      mark_pruned stats id ~pb:true;
+      if margin_on then classify_margin store id i)
     else if Char.equal k kind_clause then (
       stats.n_clause_prunes <- stats.n_clause_prunes + 1;
       mark_pruned stats id ~pb:false)
   in
   for i = since to Store.trail_length store - 1 do
-    classify (Store.trail_entry store i).Store.prop
+    classify (Store.trail_entry store i).Store.prop i
   done;
   (match o with
   | Engine.Conflict c ->
@@ -6123,6 +6246,13 @@ let cdcl engine store ctx trace stats cfg (order : order) : node =
     in
     match sole with
     | Some (t, jump, uip) ->
+        (match uip with
+        | Some l when margin_on ->
+            (* D-0400, BAGUETTE_ROW_MARGIN: the row's jump against the clause's level *)
+            let c = fst (asserting_level ~entry (Learn.levelled l)) in
+            let k = if jump < c then 6 else if jump = c then 7 else 8 in
+            mg.(k) <- mg.(k) + 1
+        | Some _ | None -> ());
         stats.lo_pb_sole <- stats.lo_pb_sole + 1;
         stats.last_pb <- None;
         (* The row's own LBD and its literals' activity, as the clause path does for the

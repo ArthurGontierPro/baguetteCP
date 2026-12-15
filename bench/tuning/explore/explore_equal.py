@@ -116,4 +116,5 @@ def main():
                   f"{s['clr'] / max(1, s['cli']):.2f}\t{s['cx']},{s['cd']}\t{s['b']}/{s['w']}/{s['e']}")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -61268,3 +61268,146 @@ no FAIL, peak 234 MB; `scripts/diff_lane.sh --tier all -j 16` 393 of 393 runs eq
 
 **Revert.** Nothing in the default changed. `fe4cbc00` adds the off switch, `bfcd0c08` the counters; reverting either
 changes no default.
+
+## D-0400  [AUTONOME] D-0398 section 8: why more learned inequalities do not buy more search. The PB analysis's effect over clauses alone split into its parts (the analysis without its rows, the jump, the LBD, the bump set, the rows), the rows' marginal strength over the clause each replaces, and a working cap of 100 or 200 with the learned row at 50; no campaign, no default changed
+
+**Status**: DONE, not merged (agent-explore, branch `wave243-explore2` from main `838feef7`, 2026-12-15). Every
+difference between the default and clauses alone goes through the genuine rows: with the rows replaced by their clauses
+the search is clauses-alone's to the node (280 of 280 seeded pairs). The rows' jump is the clause's on 97 % of their
+conflicts, their LBD changes nothing measurable, and the bump set is the clause's under `loop`. The rows themselves are
+locally strong: 74 % of their prunings are ones the clause of the same conflict would not have made there. Yet with four
+draws the default does not beat clauses alone at equal nodes on all_different and linear (incumbents 23 better for
+clauses, 28 worse, 122 equal; sign test p = 0.58), and D-0398's 6 % to the optimum lies inside its own noise (95 %
+interval 0.95 to 1.23). A working cap of 100 or 200 with the learned row at 50 nearly doubles the rows' share (4.1 % to
+7.2 % of conflicts) at 4 to 6 % a node, moves no incumbent, and takes 2.5 to 4.5 % fewer nodes to the optimum within
+noise. Two switches added, both off: BAGUETTE_PB_SWAP=row (the arm) and BAGUETTE_ROW_MARGIN=1 (a diagnostic).
+
+### 1. Where measured
+
+- **Binary** `d3`: the release build of `d5a8c844` (main `838feef7` + this record's two switches), md5 `fedf81b6`.
+  With both switches off it is D-0398's default: nodes, conflicts, learned constraints and completion equal to D-0398's
+  `e1` runs of the default (`d1`, the same budgets) on every instance compared (section 2), and the diff lanes equal to
+  the reference (section 7). BAGUETTE_ROW_MARGIN only counts, so the default's runs carry it.
+- **Instances and method**: D-0398's (section 2 there): the tuning set, none of the 400 held-out; EQUAL NODE BUDGETS on
+  its 117 instances (the default's nodes at 60 s), here with four draws (BAGUETTE_SEED unset, 1, 2, 3) on the 70 of
+  all_different and linear, one draw on the other 47; TO THE OPTIMUM on its 27 instances, four draws, 300 s, the
+  default's and the clauses-only runs those of D-0398 (`e2`, `e2s0`; binary `d1`, the same search). Without proof
+  (nothing here is about the proof). fataepyc-04, 2026-12-15 13:53 to about 14:40 UTC, at most 88 runs at once and
+  nothing else of arthur's, each in its own `MemoryMax=32G` scope, BAGUETTE_DIAG=1 and BAGUETTE_CDCL_STATS=1.
+  Outputs `/cluster/arthur/baguette-results/explore/` (f1.tsv, f2.tsv, f1.split, f2.table), scripts
+  bench/tuning/explore/ (explore_split.py is new: seeded pairs, the sign test).
+- **Arms** (on top of the default `D`): `K0` BAGUETTE_PB_ANALYSIS=off (clauses only); `SR` BAGUETTE_PB_SWAP=row (the
+  analysis runs, every genuine row is replaced by the 1UIP clause of its conflict, with the clause's jump, LBD and bump
+  set); `SL` BAGUETTE_PB_LBD_FROM=uip (the row kept, the clause's LBD handed to the restarts and the retention);
+  `W100`, `W200` BAGUETTE_PB_MAX_TERMS=100 or 200 with BAGUETTE_PB_PROPAGATE_MAX=50 (item 3).
+
+### 2. The split (item 1): the analysis's effect over clauses, part by part
+
+At equal node budgets, all_different (26 instances) and linear (44), four draws each (280 pairs); to the optimum on the
+27, four draws. Ratios are the arm's over the default's; incumbents count the optimisations neither run completes, for
+the arm.
+
+| part swapped to the clause's | arm | equal budgets: conflicts / instructions a node | incumbents b / w / e (p) | to the optimum: nodes (95 % interval), instructions |
+|---|---|---|---|---|
+| everything: no PB analysis | `K0` | 1.000 / 0.920 | 23 / 28 / 122 (0.58) | 1.065 (0.95, 1.23), 0.965 |
+| the rows (with their jump, LBD, bump set), the analysis still run | `SR` | 1.000 / 0.979 | 23 / 28 / 122 (0.58) | 1.065 (0.95, 1.23), 1.025 |
+| the LBD only | `SL` | 1.002 / 1.001 | 10 / 5 / 158 (0.30) | 1.004 (0.99, 1.02), 1.002 |
+| the jump only | (compared, not swapped) | the row's jump equals the clause's on 97.1 % of its conflicts, lower on 2.6 %, higher on 0.4 % (by family 95.0 to 98.8 % equal) | | |
+| the bump set | (none) | under BAGUETTE_PB_CLAUSE=loop a genuine row's conflict bumps its clause's variables (D-0361), the set clauses alone bump | | |
+
+1. **`SR` is clauses alone, node for node**: nodes, conflicts, learned constraints and completion equal to `K0`'s in
+   280 of 280 pairs at the budgets, and the same nodes to the optimum on all 27. The analysis's other effects (its
+   walk made whole, its reason clauses, its give-ups) change nothing in the search; they cost 6 % of the instructions a
+   node (0.979 against 0.920). So the whole of the PB analysis's effect on the search is its genuine rows.
+2. **Of the rows' parts, the LBD and the bump set contribute nothing and the jump almost nothing.** `SL` moves 15 of
+   173 incumbents, at p = 0.30, and 3 of 27 instances to the optimum. A jump swap was built first and dropped after one sanity run
+   stalled (jumping to the clause's level can leave the row conflicting there, and the search then conflicts again
+   without a new node); with the jumps equal on 97 % of the rows' conflicts it could not carry much.
+3. **And the rows' effect is not distinguishable from zero** on these two families with four draws: 23 / 28 / 122 at
+   equal nodes, 1.065 to the optimum inside (0.95, 1.23). Two draws of the default alone differ by a median factor of
+   1.18 in nodes to the optimum on an instance (as much as 5.9). D-0398's 18 / 7 incumbents (one draw, all families)
+   is not reproduced here with draws on all_different and linear; its "6 % fewer nodes" was a point estimate inside that
+   noise.
+
+### 3. The rows' marginal strength (item 2)
+
+BAGUETTE_ROW_MARGIN=1 on the default's runs (all 117 at their budgets, four draws on all_different and linear): every
+bound a genuine row's instance moved, classed by its conflict's 1UIP clause (the one it replaced) read just before
+that trail entry.
+
+| family | rows / conflicts | prunings | the clause would make it (or stronger) | weaker | not at all |
+|---|---|---|---|---|---|
+| all_different | 0.061 | 2 168 419 | 0.204 | 0.076 | 0.720 |
+| cumulative | 0.047 | 178 577 | 0.332 | 0.005 | 0.663 |
+| element | 0.090 | 998 133 | 0.406 | 0.069 | 0.525 |
+| gcc | 0.121 | 442 020 | 0.163 | 0.006 | 0.831 |
+| linear | 0.026 | 3 251 526 | 0.183 | 0.003 | 0.814 |
+| all | 0.041 | 7 038 675 | 0.223 | 0.035 | 0.741 |
+
+So the rows are not clauses in disguise: three prunings in four are beyond the clause they replace at that point. (Not
+at all includes a clause already satisfied there; no literal was unreadable.)
+
+### 4. A working cap of 100 or 200 with the learned row at 50 (item 3)
+
+| arm | rows / conflicts (the default 0.041) | prunings the clause would not make | equal budgets (117, one draw): conflicts / instructions a node | incumbents b / w / e (p) | to the optimum: nodes (95 % interval), instructions |
+|---|---|---|---|---|---|
+| `W100` | 0.072 | 0.739 | 0.994 / 1.042 | 5 / 2 / 60 (0.45) | 0.975 (0.93, 1.02), 0.988 |
+| `W200` | 0.072 | 0.739 | 0.994 / 1.060 | 5 / 2 / 60 (0.45) | 0.955 (0.90, 1.00), 0.981 |
+
+It cuts D-0398's `T0P` price (1.08 to 1.23 a node) to 1.04 to 1.06, and with it most of `T0P`'s rows: `T0P`'s 44 to
+84 % come from working rows that pass 200 terms before coming back under 50. The two caps search alike at the budgets
+(the working row that passes 100 passes 200). To the optimum `W200` changes 10 of the 27 instances (6 fewer nodes, 4
+more), and its interval touches 1. Not a candidate: it moves no incumbent at equal nodes and costs 4 to 6 % a node on
+the harder instances, so no launch rule was written and no campaign ran (the criterion used, a sign test or an
+interval excluding 1 at equal nodes or to the optimum, is stated here after the numbers; no arm comes near it, the
+smallest p being 0.30).
+
+### 5. Why the learned inequalities do not steer the search
+
+What this establishes, in the context of section 1 (the tuning set, the default of `838feef7`, without proof):
+
+1. **Everything the PB analysis does to the search passes through its genuine rows** (section 2 item 1), and those
+   rows do prune where the clause would not: three prunings in four (section 3). The analysis is not wasted work that
+   collapses to clause learning; its rows are stronger constraints than the clauses they replace.
+2. **Their strength does not reach the search's outcome.** With 4 % of the conflicts (the default), 7 % (`W100`,
+   `W200`) or 44 to 84 % (D-0398's `T0P`) learning such rows, conflicts a node stay within 1 %, incumbents at equal nodes
+   do not move beyond chance, and nodes to the optimum stay within 5 %, inside the noise of four draws.
+3. **The likeliest reason, not yet measured: the rows re-derive the model's arithmetic.** A genuine row is a sum of
+   model rows (the conflict's and the reasons'), weakened and divided once; the prunings the clause cannot make are
+   prunings of those model rows' own arithmetic, which their propagators (linear's bounds, all_different's Hall
+   intervals, cumulative's energy) make at the same node, a few propagator runs later. A learned row then changes WHICH
+   propagator prunes first, not the node's fixpoint, and so not the search tree. Two facts fit: the rows' prunings are
+   many (3 to 7 times a clause's) while conflicts a node do not change at all; and `SR`, which removes them, gives a
+   tree that differs from the default's while being statistically the same.
+4. **What would make a learned inequality steer**: it has to state something the model's propagators do not enforce
+   at the node, i.e. a CUT: the combination of rows of different constraints whose sum the individual propagators
+   cannot see, or a division that rounds (Chvátal-Gomory) to a strictly stronger row. The default's rows are of the first
+   kind only when a conflict crosses several constraints, and its reductions divide by the pivot's coefficient, which is
+   1 whenever the pivot is a ladder literal of coefficient 1, and then nothing rounds (how often, not measured here).
+
+So the exploration's next measurement is a counterfactual at the fixpoint (section 6 item 1), and its next experiment
+reductions that round. The cap, the share of rows, the LBD, the jump and the bump set are settled as levers of the
+search under this default.
+
+### 6. What is left
+
+1. **The fixpoint test of item 5.3**: for each pruning of a genuine row, whether the node's fixpoint without the row
+   (the model's propagators and the other learned constraints) makes the same bound. A diagnostic run of the
+   propagation with the row's instance masked, at a sample of nodes; byte-identical by construction. If most rows'
+   prunings are in the fixpoint, item 5.3 holds and rows that are sums of model rows cannot steer.
+2. **Rows that round**: partial weakening before division (Koops et al., the strength not taken in pb_analysis.ml's
+   "What is left"), or a division by a common factor of the row's coefficients after the pivot's elimination; measured
+   by the share of learned rows that are not implied by the model rows they come from, then by the method here.
+3. More draws or more instances for the 6 % to the optimum: 27 instances and four draws cannot separate 6 % from zero;
+   the held-out families would.
+
+### 7. Checks and the code
+
+`d5a8c844` adds BAGUETTE_PB_SWAP=off|row and BAGUETTE_ROW_MARGIN=1 in lib/core/search.ml (the learning path), both off,
+the diagnostic one counting only. Identity: `d3` with both off (and with the diagnostic on) equals D-0398's default runs
+on all 117 instances at the budgets (nodes, conflicts, learned constraints, completion, `pb_sole`). check_fmt.sh and
+check_test_widths.py clean; `dune runtest --root . --force` under `ulimit -v 4000000` exit 0, 7 714 ok, no FAIL, peak
+175 MB; under BAGUETTE_DEBUG=1 exit 0, 7 706 ok, no FAIL, peak 233 MB; `scripts/diff_lane.sh --tier all -j 16` 393 of
+393 equal the reference, `--debug` 377 of 377; `scripts/scaling_lane.sh -j 16` ok.
+
+**Revert.** Nothing in the default changed; reverting `d5a8c844` removes the two switches.
