@@ -2305,7 +2305,7 @@ Ce qui reste.
   le coût vient des all_different créés par inverse, qui n'ont pas les contraintes par valeur. Les leur donner
   demande de toucher à l'encodage, donc c'est laissé en demande.
 - La série du Challenge du 15 décembre (record D-0395, sur la machine 04 comme la précédente, fusionnée à 10 h 40,
-  vérification en cours). Elle donne 589 réponses vérifiées avec preuve contre 577, et 665 complètes sans preuve contre
+  vérification verte à 11 h 07). Elle donne 589 réponses vérifiées avec preuve contre 577, et 665 complètes sans preuve contre
   664. Sur les 101 instances que touche le nouvel encodage des variables d'element, il y a 11 gains et 1 perte avec
   preuve. Les 11 gains viennent tous de la famille is. Quatre résolutions y finissent maintenant, et sept vérifications
   qui dépassaient l'heure y prennent de 0,6 à 400 s. La perte, l2p13, demande quatre fois plus de nœuds avec le nouvel
@@ -2741,6 +2741,11 @@ BAGUETTE_INVERSE_AMO off by default, four new test models, new mutation lanes): 
 (md5 ac2b29c6, gate 255's 99c8396d), the 325 test models' artefacts byte-identical (the four new ones included), both diff
 lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok; the stray count 1 996 is the new models' files in
 test/out.
+
+Gate 257 (fresh clone `baguette-gate-20261215d`, main `704f2b2a`, the merge of `wave238-series13`, D-0395: docs, README
+and HISTORY only): `make check` green (176 s, peak RSS 175 MB), `BAGUETTE_DEBUG=1 dune runtest --force` exit 0 (7 678 ok,
+its two FAIL lines are `ok` lines naming a break); the binary unchanged (md5 ac2b29c6, as gate 256), the 325 test models'
+artefacts byte-identical, both diff lanes equal to the reference (393 of 393, debug 377 of 377), scaling ok.
 
 ### 2026-12-04 PAUSED (agent-defaults, `wave168-defaults`, D-0323 and D-0324): two campaigns stopped until the backjump default is settled
 

@@ -451,6 +451,7 @@ switch, `BAGUETTE_PB_ONLY=on|off`, off until step E, acting under the CDCL loop 
 - 2026-12-15 08:11 agent-hints launched (D-0397, wave240-hints from 98c3cfd5, fataepyc-07): hints on the trace's ordinary rup lines, after D-0393's settled lines; rule before, gain criterion may be the check time if stated before.
 - 2026-12-15 08:37 gate 256 green (main 0d62a170, new binary ac2b29c6, 325 models byte-identical, 393/393, 377/377, scaling ok); github pushed.
 - 2026-12-15 10:40 D-0395 merged (704f2b2a): series13 on fataepyc-04, 589 verified with proof (577), 665 without (664); touched by the element rewrite +11 -1 (all is), others +3 -1; 15 checks at the limit (19); is 15 of 15. Gate 257 launched 10:40.
+- 2026-12-15 11:07 gate 257 green (main 704f2b2a, binary ac2b29c6 unchanged, artefacts byte-identical, 393/393, 377/377, scaling ok); github pushed (README performance section from series13).
 
 ## Reserved numbers
 
