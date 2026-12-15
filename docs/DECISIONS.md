@@ -60742,3 +60742,37 @@ keeps), all_different's lines (they rest on a derivation written ahead, a `pol` 
 of all_different's per-value pairs (`~x_eq_v \/ ~z_eq_v`, which rest on the per-value ORDER row and four channel lines,
 not on the direct at-most-one line, whose `pol` is not saturated: a hint list of that one line would be refused), and
 element's holes. groupsplitter's dead table selectors are hintable (section 3's `table`), at a price section 5 gives.
+
+### 3b. The pilot (not part of the decision)
+
+At EQUAL node budgets (BAGUETTE_NODE_LIMIT, each solve about 100 s), both arms at once, then both checks at once by the
+checker of record (`pair.sh`), on 13 of section 2a's instances (fataepyc-07, 20 to 48 processes, 08:52 to 11:00 UTC).
+Every proof VERIFIED, the same stdout in every pair, the proofs 0.1 to 4 % larger (sdn-chain 1.58 times: each of its
+trace lines cites about 20 ladder rows). The checks, main against the hints (`h3`, then `h6`, which differ in the
+solver's price only):
+
+| instance | check, main | check, all three sites | ratio | trace site alone (`h5`) |
+|---|---|---|---|---|
+| sdn-chain d30n600-7 | 555 s | 20 s | 0.036 | 0.04 |
+| bnn-planner sysadmin_5_4s | 216 s | 32 s | 0.15 | 0.16 |
+| carpet-cutting test.02 | 108 s | 69 s | 0.64 | 0.99 |
+| team-assignment data2_4_15 | 99 s | 67 s | 0.68 | 0.91 |
+| ma-path-finding g16 | 114 s | 80 s | 0.70 | 0.83 |
+| kidney-exchange 3_25_0.20_3 | 220 s | 156 s | 0.71 | |
+| celar CELAR6-SUB0 | 304 s | 220 s | 0.72 | |
+| code-generator gcc | 1 224 s | 943 s | 0.77 | |
+| prize-collecting 30-5-6-8 | 241 s | 213 s | 0.88 | |
+| elitserien handball12 | 249 s | 221 s | 0.89 | |
+| sudoku_opt p90 | 673 s | 652 s | 0.97 | |
+| mario t_hard_1 | 38 s | 40 s | 1.04 | 1.02 |
+
+The solver's price is where the work went. The first builds cost 1.3 to 2.3 times the solve on the instances with the
+most hinted lines; profiles with frame pointers (switch baguette-fp) and instruction counts (`perf stat`, the dev build
+on fataepyc-06, at the same node budgets) found, in order: a simulation per hint list that rehashed every literal (slots
+resolved once, kept as one word a literal), the links chased through every minted atom (now read off sparse records
+when a support is asked), a fixpoint pass per learned clause over long candidate lists in the order the pool's ids gave
+(now in trail order), a derivation rebuilt for every trace line to find its row (now the rows by instance), a closure
+per `Linear` row that kept the row's term list alive (now its array), and a content store that ran in every mode
+through an operator precedence slip (fixed). On `h7`, at equal nodes, the instructions with all three sites against main:
+team-assignment 1.064 (learned 1.041, reason 1.033, trace 1.022 alone), bnn-planner 1.125 (trace 1.108, learned and
+reason 1.020), sdn-chain 1.126 (trace 1.109); cycles 1.03 to 1.06 higher again. That price is what criterion 5 weighs.
