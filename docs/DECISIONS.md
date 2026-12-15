@@ -60309,8 +60309,11 @@ median peak checker RSS 238 / 286 MB.
 states it (the rewrite's code is D-0392's, whose 20 untouched instances were byte-identical, and the release of the cache
 is byte-identical by the lanes of section 9), (R) no proof refused in the campaign, the model suite with the default on
 (324 PASS, 0 FAIL at `c094e8e9`), the unit tests and the lanes. **BAGUETTE_ELEMENT_SCALE=on becomes the default**:
-`c094e8e9` (`[AUTONOME]`, with PROOF-FORMAT section 3's sentence), the differential lane re-recorded in the next commit,
-the module maps and `--help` in the third. A Challenge series is owed.
+`c094e8e9` (`[AUTONOME]`, with PROOF-FORMAT section 3's sentence); `ac0518c7` prints the `elscale` line only when the
+rewrite fires (on by default, a line on every `--stats` run was noise and was all that moved the lane's references);
+the module maps and `--help` (`5fd78bc8`); main `023cb45c` merged (`a42e609d`), then the differential lane re-recorded on
+the merged tree (`d4d188e9`: 393 and 377 references, every proof accepted, no observation moved, only the provenance
+lines; an earlier re-record before the merge, `4b3e3c4e`, is superseded by it). A Challenge series is owed.
 
 **Context**: the default search of main `64b3743e` plus the cache's release, 300 s, `--max-heap-mb 8192`, fataepyc-07
 loaded by this campaign and section 9's lanes, VeriPB 3.0.2 `d5644ca4`. **Without D-0393's hints**: D-0393
@@ -60322,10 +60325,19 @@ after the merge will).
 
 ### 9. Checks of the branch
 
-CHECKS_PLACEHOLDER
+On the merged tree `a42e609d` (main `023cb45c` with this branch; the head adds only the re-recorded provenance lines),
+in a clone on fataepyc-07, 01:27 to 02:20 UTC: `scripts/check_fmt.sh` clean (exit 0), `check_test_widths.py` clean (exit
+0); `dune runtest --root . --force -j 16` under `ulimit -v 4000000` exit 0, 7 650 `ok`, 0 FAIL, peak RSS 175 180 KB; the
+same with BAGUETTE_DEBUG=1 exit 0, 7 642 `ok`, 0 FAIL, peak RSS 233 576 KB; the model suite 324 PASS, 0 FAIL (the switch
+on by default); `scripts/diff_lane.sh --tier all -j 16 --update` 393 recorded, every proof accepted, then a clean run 393
+of 393 (exit 0); `--debug --update` 377 recorded, then the clean debug pass 377 of 377 (exit 0); `scripts/scaling_lane.sh
+-j 16` ok, every line within its threshold (exit 0). Before the default, on `b07fce1d` (the cache's release alone): the
+same suites exit 0 (7 635 and 7 627 `ok`, 0 FAIL), the lanes 393 of 393 and 377 of 377 against main's references (the
+release is byte-identical), scaling ok. Proofs held at once: 271 GB at most during campaign `sparse2` (the 300 GB cap),
+about 30 GB in the measurement runs, all deleted once judged.
 
 ### 10. Revert
 
-The default: `c094e8e9` alone (BAGUETTE_ELEMENT_SCALE=off restores the old encoding without a rebuild), with the
-re-record that follows it. The cache's release: `c26f966c` and `b07fce1d` (byte-identical, independent of the default).
-The documentation: the module-map and `--help` commit, and this record.
+The default: `c094e8e9` alone (BAGUETTE_ELEMENT_SCALE=off restores the old encoding without a rebuild); the re-record
+`d4d188e9` moved no observation, so it needs no revert of its own. The cache's release: `c26f966c` and `b07fce1d`
+(byte-identical, independent of the default). The documentation: `5fd78bc8`, `ac0518c7` (the stats line), this record.
