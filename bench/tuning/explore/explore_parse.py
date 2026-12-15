@@ -14,7 +14,7 @@ COLS = ["id", "arm", "complete", "wall", "rss_kb", "nodes", "conflicts", "learne
         "rows_learned", "clause_instances", "clauses_pruning", "pb_instances", "pb_pruning", "cls_prune",
         "pb_prune", "pb_confl", "cls_confl", "calls", "too_long", "fb_other", "gu0", "gu1", "pb_clause_reasons",
         "int_reasons", "int_terms", "alldiff_pushes", "cum_handed", "elem_handed", "gcc_pushes", "objective",
-        "use_cls_reason", "use_pb_reason", "use_walk_entries", "walked", "rich_walks", "as_clause", "uip_taken", "instr"]
+        "use_cls_reason", "use_pb_reason", "use_walk_entries", "walked", "rich_walks", "as_clause", "uip_taken", "instr", "mg_rows", "mg_prunes", "mg_same", "mg_weaker", "mg_silent", "mg_unread", "mg_jlower", "mg_jsame", "mg_jhigher"]
 
 
 def parse(d, name):
@@ -54,6 +54,12 @@ def parse(d, name):
             kv = dict(KV.findall(ln))
             r["rows_learned"], r["richer"] = kv.get("learned", ""), kv.get("richer", "")
             r["as_clause"], r["uip_taken"] = kv.get("as_clause", ""), kv.get("uip_taken", "")
+        elif ln.startswith("row-margin:"):
+            kv = dict(KV.findall(ln))
+            for k, c in [("rows", "mg_rows"), ("prunes", "mg_prunes"), ("same", "mg_same"),
+                         ("weaker", "mg_weaker"), ("silent", "mg_silent"), ("unread", "mg_unread"),
+                         ("jump_lower", "mg_jlower"), ("jump_same", "mg_jsame"), ("jump_higher", "mg_jhigher")]:
+                r[c] = kv.get(k, "")
         elif ln.startswith("pb-walk:"):
             kv = dict(KV.findall(ln))
             r["walked"], r["rich_walks"] = kv.get("walked", ""), kv.get("rich", "")
