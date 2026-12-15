@@ -2373,6 +2373,7 @@ Ce qui reste.
   La première sépare ce que l'analyse PB gagne par le saut, par les variables qu'elle crédite et par les inégalités
   elles-mêmes. La deuxième compte combien des élagages d'une inégalité une clause aurait faits de toute façon. La
   troisième essaie une limite de 100 ou 200 termes pendant l'analyse.
+  Le même agent fait ces trois mesures depuis 13 h 44 (record D-0400).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
