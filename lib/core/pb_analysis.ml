@@ -2455,7 +2455,21 @@ let movers store x ~upper q =
    per analysis and kept here, stamped with the analysis ([gen]); the scan's answers, hence
    the rows, the proof and the search, are the same. On D-0344's profiles the scan was 7 to
    16 % of a run under BAGUETTE_PB_ONLY, its two lazies, the movers' walks and their
-   [List.nth] a large part of it. BAGUETTE_DEBUG checks every hit against fresh reads. *)
+   [List.nth] a large part of it. BAGUETTE_DEBUG checks every hit against fresh reads.
+
+   WHAT THE CACHE MUST NOT KEEP (D-0394). The movers are trail entries, each with its
+   reason, and a stamp from an earlier analysis only says "read again before use": until
+   this module released them, the lists of every variable an analysis had read stayed in
+   [up] and [dn] until that variable was read again, holding entries the backjump had popped.
+   On 2021 MZNC connect 0083_02 without proof that was 2.2 GB of 2.5 GB live at 6 000 nodes
+   (4.7 of 5.0 GB with BAGUETTE_ELEMENT_SCALE=on): one node's propagation there moves a bound
+   thousands of times, and the analysis after it kept every move. So [release] empties the
+   lists the analysis filled ([filled]) when it returns ([analyse] calls it however the
+   analysis ends) and [start] before it opens a new one, at a cost of one write per variable
+   read; nothing reads a list without [fill] first, [fill] refills any variable whose stamp
+   is not the current one, and what a step keeps for later holds the lists themselves, not
+   the arrays, so no read changes and no byte with it. Between two analyses the cache holds
+   no mover. *)
 module Vread = struct
   let gen = ref 0
   let stamp = ref [||]
@@ -2465,7 +2479,21 @@ module Vread = struct
   let hb = ref [||]
   let up : (int * Store.entry) list array ref = ref [||]
   let dn : (int * Store.entry) list array ref = ref [||]
-  let start () = incr gen
+
+  (* The variables [fill] wrote in the current generation, so [start] can drop their movers. *)
+  let filled : int list ref = ref []
+
+  let release () =
+    List.iter
+      (fun x ->
+        Array.unsafe_set !up x [];
+        Array.unsafe_set !dn x [])
+      !filled;
+    filled := []
+
+  let start () =
+    release ();
+    incr gen
 
   let grow x =
     let n = Array.length !stamp in
@@ -2497,6 +2525,7 @@ module Vread = struct
       let d = Store.get store x in
       let l = Domain.lo d and h = Domain.hi d in
       let u = movers store x ~upper:true q and v = movers store x ~upper:false q in
+      filled := x :: !filled;
       !stamp.(x) <- !gen;
       !lo.(x) <- l;
       !hi.(x) <- h;
@@ -5875,7 +5904,7 @@ let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_on
     result =
   let t0 = if diag_on then Sys.time () else 0. in
   if vk_weak_on then Hashtbl.reset vk_weak;
-  let run () =
+  let run_body () =
     (* D-0337: the integer loop, under BAGUETTE_PB_ONLY unless BAGUETTE_PB_TERMS=lits, for
        the criterion and the reductions it is written for, above level 0. *)
     if
@@ -5889,6 +5918,8 @@ let analyse ?stop ?bits ?proof ?row_static ?entry_clause ?conflict_clause ?pb_on
       analyse_core ?stop ?bits ?entry_clause ?conflict_clause ?pb_only store c ~row_of
         ~name_of ~ladder_id ~break_ladder ~reduction ~criterion
   in
+  (* D-0394: the mover cache keeps nothing past the analysis, however it ends. *)
+  let run () = Fun.protect ~finally:Vread.release run_body in
   let r =
     match !gate_setting with
     | Always -> run ()

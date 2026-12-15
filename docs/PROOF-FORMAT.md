@@ -690,12 +690,12 @@ has no fresh variable: `t_0 = y - lo` and `w_0 = z - lo x`, four rows over `x, y
 satisfies is not written. Every row is an ordinary `int_lin_le` row and every pruning is `int_lin_le`'s
 (section 4). `--e2e` refuses int_times and int_div under either setting (section 3b, T6).
 
-### An element result through a scaled auxiliary, behind a switch *(D-0392)*
+### An element result through a scaled auxiliary *(normative — D-0392, the default since D-0394)*
 
-**`BAGUETTE_ELEMENT_SCALE=off`, the default.** `array_int_element(idx, as, x)` is stated by its own rows over `x`'s
+**`BAGUETTE_ELEMENT_SCALE=off`, the encoding before D-0394.** `array_int_element(idx, as, x)` is stated by its own rows over `x`'s
 order literals (`lib/core/prop/element.ml`'s header), and `x` is held on the order encoding.
 
-**`BAGUETTE_ELEMENT_SCALE=on`.** When that element is the only constraint holding `x` on the order encoding, `x` is
+**`BAGUETTE_ELEMENT_SCALE=on`, the default since D-0394.** When that element is the only constraint holding `x` on the order encoding, `x` is
 declared over a range `lo..hi` and would go on bits once released, and the array's values at the positions `p` the
 index's declaration allows with `as[p]` in `lo..hi` are `v0 + g k` for `k` in `0..W` with `8 W <= hi - lo`
 (`v0` their minimum, `g` the gcd of their offsets), the model is rewritten before anything is declared

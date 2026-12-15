@@ -1,0 +1,511 @@
+--- a/bin/main.ml
++++ b/bin/main.ml
+@@ -2413,6 +2413,8 @@
+ (* The pipeline of the header, for one model: compile, write the .opb, open the proof,
+    search, print the answer, then the reports. Every exception it raises is mapped to
+    an exit status by the main program. *)
++let hd_config : Obj.t option ref = ref None
++
+ let solve opts (m : Model.t) =
+   (* The .opb's rows go to disk as they are minted, never to the heap: the heap was one
+      of the three places M7-T27 found the memory wall (D-0123, family C). With a proof
+@@ -2542,6 +2544,380 @@
+      only wired up under a flag is a counter no test exercises. --stats decides whether it
+      is PRINTED, not whether it is kept. *)
+   let stats = Search.stats_create () in
++  (* MEASUREMENT BUILD ONLY (agent-sparse, D-0394, bench/tuning/sparse/heapdiag.patch): at exit, the heap and the
++     words reachable from each field of the store, the engine and the search's stats, and from the encoding and the
++     justification context. Never committed to lib/ or bin/. *)
++  (if Sys.getenv_opt "BAGUETTE_HEAPDIAG" <> None then
++     let mb w = float_of_int w *. 8. /. 1048576. in
++     (* Obj.reachable_words does not follow closure environments on this runtime (measured:
++        a closure over a 5 M array counts 0), so a traversal of our own: closures from their
++        startenv, a visited set by address (no compaction after full_major). *)
++     let module H = Hashtbl.Make (struct
++       type t = int
++       let equal = ( == )
++       let hash (k : int) = (k lsr 3) land max_int
++     end) in
++     let seen = H.create 1_000_000 in
++     let deep (root : Obj.t) =
++       let total = ref 0 in
++       let stack = ref [ root ] in
++       while !stack <> [] do
++         match !stack with
++         | [] -> ()
++         | x :: rest ->
++             stack := rest;
++             if Obj.is_block x then begin
++               let k : int = Obj.magic x in
++               if not (H.mem seen k) then begin
++                 H.add seen k ();
++                 let t = Obj.tag x and n = Obj.size x in
++                 total := !total + n + 1;
++                 if t = Obj.closure_tag then begin
++                   let info = Obj.raw_field x 1 in
++                   let se = Nativeint.(to_int (shift_right_logical (shift_left info 8) 9)) in
++                   for i = se to n - 1 do stack := Obj.field x i :: !stack done
++                 end
++                 else if t < Obj.no_scan_tag && t <> Obj.infix_tag then
++                   for i = 0 to n - 1 do stack := Obj.field x i :: !stack done
++               end
++             end
++       done;
++       !total
++     in
++     let fields name (x : Obj.t) =
++       if Obj.is_block x && Obj.tag x < Obj.no_scan_tag then
++         for i = 0 to Obj.size x - 1 do
++           let w = Obj.reachable_words (Obj.field x i) in
++           if w > 131072 then Printf.eprintf "heapdiag: %s.%d %.1f MB\n%!" name i (mb w)
++         done
++     in
++     at_exit (fun () ->
++         let q = Gc.quick_stat () in
++         Printf.eprintf "heapdiag: heap %.0f MB, top %.0f MB, minor %d, major %d\n%!" (mb q.Gc.heap_words)
++           (mb q.Gc.top_heap_words) q.Gc.minor_collections q.Gc.major_collections;
++         for k = 1 to 3 do
++           Gc.full_major ();
++           let st = Gc.stat () in
++           Printf.eprintf "heapdiag: full_major %d: heap %.0f MB, live %.0f MB\n%!" k (mb st.Gc.heap_words) (mb st.Gc.live_words)
++         done;
++         (* is the "live" space reusable? allocate 2 GB of small blocks and see the heap *)
++         (let keep = ref [] in
++          for _ = 1 to 2_000 do keep := Array.make 100 0 :: List.init 1000 (fun i -> Array.make 30 i) @ !keep done;
++          let st = Gc.quick_stat () in
++          Printf.eprintf "heapdiag: after allocating ~0.27 GB of small blocks: heap %.0f MB (kept %d)\n%!" (mb st.Gc.heap_words) (List.length !keep);
++          keep := []);
++         Printf.eprintf "heapdiag: store level at exit %d, trail length %d\n%!" (Store.level store) (Store.trail_length store);
++         while Store.level store > 0 do Store.backtrack store done;
++         Gc.full_major ();
++         (let st = Gc.stat () in
++          Printf.eprintf "heapdiag: after backtracking to level 0: live %.0f MB, trail length %d\n%!" (mb st.Gc.live_words) (Store.trail_length store));
++         Gc.compact ();
++         (let st = Gc.stat () in
++          Printf.eprintf "heapdiag: compact: heap %.0f MB, live %.0f MB\n%!" (mb st.Gc.heap_words) (mb st.Gc.live_words));
++         let st = Gc.stat () in
++         Printf.eprintf "heapdiag: after full_major: heap %.0f MB, live %.0f MB, free %.0f MB, largest free %.0f MB, fragments %d\n%!"
++           (mb st.Gc.heap_words) (mb st.Gc.live_words) (mb st.Gc.free_words) (mb st.Gc.largest_free) st.Gc.fragments;
++         (* the closure-aware sizes, in this order, each counting only what the previous
++            roots did not reach *)
++         let d name x = Printf.eprintf "heapdiag: deep %s %.1f MB (new)\n%!" name (mb (deep (Obj.repr x))) in
++         (try
++            let st = Obj.repr store in
++            for i = 0 to Obj.size st - 1 do d (Printf.sprintf "store.%d" i) (Obj.field st i) done;
++            let en = Obj.repr compiled.Compile.engine in
++            for i = 0 to Obj.size en - 1 do d (Printf.sprintf "engine.%d" i) (Obj.field en i) done;
++            d "encoding" encoding;
++            let cx = Obj.repr ctx in
++            for i = 0 to Obj.size cx - 1 do d (Printf.sprintf "ctx.%d" i) (Obj.field cx i) done;
++            let sx = Obj.repr stats in
++            for i = 0 to Obj.size sx - 1 do d (Printf.sprintf "stats.%d" i) (Obj.field sx i) done;
++            (match !Search.last_trace with Some t -> d "trace" t | None -> ());
++            d "Pb_analysis.memory" Baguette_core.Pb_analysis.memory;
++         let gd name x = let w = deep x in if w > 131072 then Printf.eprintf "heapdiag: deep global %s %.1f MB (new)\n%!" name (mb w) in
++         (try gd "Activity.seed" (Obj.repr Baguette_core.Activity.seed) with _ -> ());
++         (try gd "Activity.d_selects" (Obj.repr Baguette_core.Activity.d_selects) with _ -> ());
++         (try gd "Activity.d_annotated" (Obj.repr Baguette_core.Activity.d_annotated) with _ -> ());
++         (try gd "Activity.d_live" (Obj.repr Baguette_core.Activity.d_live) with _ -> ());
++         (try gd "Analysis.one_uip" (Obj.repr Baguette_core.Analysis.one_uip) with _ -> ());
++         (try gd "Analysis.conflict_side" (Obj.repr Baguette_core.Analysis.conflict_side) with _ -> ());
++         (try gd "Analysis.decision_cut" (Obj.repr Baguette_core.Analysis.decision_cut) with _ -> ());
++         (try gd "Analysis.decision_closure" (Obj.repr Baguette_core.Analysis.decision_closure) with _ -> ());
++         (try gd "Analysis.last_folds" (Obj.repr Baguette_core.Analysis.last_folds) with _ -> ());
++         (try gd "Analysis.min_off" (Obj.repr Baguette_core.Analysis.min_off) with _ -> ());
++         (try gd "Counters.c" (Obj.repr Baguette_core.Counters.c) with _ -> ());
++         (try gd "Domain.popcount8" (Obj.repr Baguette_core.Domain.popcount8) with _ -> ());
++         (try gd "Engine.wake_on_any" (Obj.repr Baguette_core.Engine.wake_on_any) with _ -> ());
++         (try gd "Engine.wake_on_bounds" (Obj.repr Baguette_core.Engine.wake_on_bounds) with _ -> ());
++         (try gd "Engine.runs" (Obj.repr Baguette_core.Engine.runs) with _ -> ());
++         (try gd "Engine.wakes" (Obj.repr Baguette_core.Engine.wakes) with _ -> ());
++         (try gd "Engine.masked_wakes" (Obj.repr Baguette_core.Engine.masked_wakes) with _ -> ());
++         (try gd "Engine.vacant" (Obj.repr Baguette_core.Engine.vacant) with _ -> ());
++         (try gd "Engine.wake_scratch" (Obj.repr Baguette_core.Engine.wake_scratch) with _ -> ());
++         (try gd "Guide.unit" (Obj.repr Baguette_core.Guide.unit) with _ -> ());
++         (try gd "Guide.replace" (Obj.repr Baguette_core.Guide.replace) with _ -> ());
++         (try gd "Guide.budget_override" (Obj.repr Baguette_core.Guide.budget_override) with _ -> ());
++         (try gd "Interval.empty" (Obj.repr Baguette_core.Interval.empty) with _ -> ());
++         (try gd "Ladder.no_bits" (Obj.repr Baguette_core.Ladder.no_bits) with _ -> ());
++         (try gd "Learn.minimisation" (Obj.repr Baguette_core.Learn.minimisation) with _ -> ());
++         (try gd "Learn.bump_set" (Obj.repr Baguette_core.Learn.bump_set) with _ -> ());
++         (try gd "Learn.census" (Obj.repr Baguette_core.Learn.census) with _ -> ());
++         (try gd "Learned.propagate_max_terms" (Obj.repr Baguette_core.Learned.propagate_max_terms) with _ -> ());
++         (try gd "Pb_analysis.first_resolution" (Obj.repr Baguette_core.Pb_analysis.first_resolution) with _ -> ());
++         (try gd "Pb_analysis.max_terms" (Obj.repr Baguette_core.Pb_analysis.max_terms) with _ -> ());
++         (try gd "Pb_analysis.true_slack_setting" (Obj.repr Baguette_core.Pb_analysis.true_slack_setting) with _ -> ());
++         (try gd "Pb_analysis.gate_setting" (Obj.repr Baguette_core.Pb_analysis.gate_setting) with _ -> ());
++         (try gd "Pb_analysis.budget_setting" (Obj.repr Baguette_core.Pb_analysis.budget_setting) with _ -> ());
++         (try gd "Pb_analysis.memory" (Obj.repr Baguette_core.Pb_analysis.memory) with _ -> ());
++         (try gd "Pb_analysis.filler" (Obj.repr Baguette_core.Pb_analysis.filler) with _ -> ());
++         (try gd "Pb_analysis.report_derived_premises" (Obj.repr Baguette_core.Pb_analysis.report_derived_premises) with _ -> ());
++         (try gd "Pb_analysis.derived_offered" (Obj.repr Baguette_core.Pb_analysis.derived_offered) with _ -> ());
++         (try gd "Pb_analysis.derived_used" (Obj.repr Baguette_core.Pb_analysis.derived_used) with _ -> ());
++         (try gd "Pb_analysis.derived_conflicts" (Obj.repr Baguette_core.Pb_analysis.derived_conflicts) with _ -> ());
++         (try gd "Pb_analysis.rs_list" (Obj.repr Baguette_core.Pb_analysis.rs_list) with _ -> ());
++         (try gd "Pb_analysis.rs_list_terms" (Obj.repr Baguette_core.Pb_analysis.rs_list_terms) with _ -> ());
++         (try gd "Pb_analysis.rs_list_bits" (Obj.repr Baguette_core.Pb_analysis.rs_list_bits) with _ -> ());
++         (try gd "Pb_analysis.rs_list_lifted" (Obj.repr Baguette_core.Pb_analysis.rs_list_lifted) with _ -> ());
++         (try gd "Pb_analysis.rs_list_ok" (Obj.repr Baguette_core.Pb_analysis.rs_list_ok) with _ -> ());
++         (try gd "Pb_analysis.rs_int" (Obj.repr Baguette_core.Pb_analysis.rs_int) with _ -> ());
++         (try gd "Pb_analysis.rs_int_terms" (Obj.repr Baguette_core.Pb_analysis.rs_int_terms) with _ -> ());
++         (try gd "Pb_analysis.rs_bits_int" (Obj.repr Baguette_core.Pb_analysis.rs_bits_int) with _ -> ());
++         (try gd "Pb_analysis.long_over_50" (Obj.repr Baguette_core.Pb_analysis.long_over_50) with _ -> ());
++         (try gd "Pb_analysis.long_over_100" (Obj.repr Baguette_core.Pb_analysis.long_over_100) with _ -> ());
++         (try gd "Pb_analysis.terms_setting" (Obj.repr Baguette_core.Pb_analysis.terms_setting) with _ -> ());
++         (try gd "Pb_analysis.ladder_stop_setting" (Obj.repr Baguette_core.Pb_analysis.ladder_stop_setting) with _ -> ());
++         (try gd "Pb_analysis.ladder_stops" (Obj.repr Baguette_core.Pb_analysis.ladder_stops) with _ -> ());
++         (try gd "Pb_analysis.clause_form" (Obj.repr Baguette_core.Pb_analysis.clause_form) with _ -> ());
++         (try gd "Pb_analysis.uip_taken" (Obj.repr Baguette_core.Pb_analysis.uip_taken) with _ -> ());
++         (try gd "Pb_analysis.rows_as_clauses" (Obj.repr Baguette_core.Pb_analysis.rows_as_clauses) with _ -> ());
++         (try gd "Pb_analysis.gu_last" (Obj.repr Baguette_core.Pb_analysis.gu_last) with _ -> ());
++         (try gd "Pb_analysis.sh_calls" (Obj.repr Baguette_core.Pb_analysis.sh_calls) with _ -> ());
++         (try gd "Pb_analysis.sh_fit" (Obj.repr Baguette_core.Pb_analysis.sh_fit) with _ -> ());
++         (try gd "Pb_analysis.sh_weakened" (Obj.repr Baguette_core.Pb_analysis.sh_weakened) with _ -> ());
++         (try gd "Pb_analysis.sh_moved" (Obj.repr Baguette_core.Pb_analysis.sh_moved) with _ -> ());
++         (try gd "Pb_analysis.sh_rows" (Obj.repr Baguette_core.Pb_analysis.sh_rows) with _ -> ());
++         (try gd "Pb_analysis.sh_richer" (Obj.repr Baguette_core.Pb_analysis.sh_richer) with _ -> ());
++         (try gd "Pb_analysis.sh_terms" (Obj.repr Baguette_core.Pb_analysis.sh_terms) with _ -> ());
++         (try gd "Pb_analysis.dense_setting" (Obj.repr Baguette_core.Pb_analysis.dense_setting) with _ -> ());
++         (try gd "Pb_analysis.lift_setting" (Obj.repr Baguette_core.Pb_analysis.lift_setting) with _ -> ());
++         (try gd "Pb_analysis.lifted_mass" (Obj.repr Baguette_core.Pb_analysis.lifted_mass) with _ -> ());
++         (try gd "Pb_analysis.vk_weak" (Obj.repr Baguette_core.Pb_analysis.vk_weak) with _ -> ());
++         (try gd "Pb_analysis.min_rows" (Obj.repr Baguette_core.Pb_analysis.min_rows) with _ -> ());
++         (try gd "Pb_analysis.min_steps" (Obj.repr Baguette_core.Pb_analysis.min_steps) with _ -> ());
++         (try gd "Pb_analysis.min_none" (Obj.repr Baguette_core.Pb_analysis.min_none) with _ -> ());
++         (try gd "Pb_analysis.min_aborted" (Obj.repr Baguette_core.Pb_analysis.min_aborted) with _ -> ());
++         (try gd "Pb_analysis.rows_learned" (Obj.repr Baguette_core.Pb_analysis.rows_learned) with _ -> ());
++         (try gd "Pb_analysis.rows_richer" (Obj.repr Baguette_core.Pb_analysis.rows_richer) with _ -> ());
++         (try gd "Pb_analysis.vc" (Obj.repr Baguette_core.Pb_analysis.vc) with _ -> ());
++         (try gd "Pb_analysis.vc_dumped" (Obj.repr Baguette_core.Pb_analysis.vc_dumped) with _ -> ());
++         (try gd "Pb_analysis.vk" (Obj.repr Baguette_core.Pb_analysis.vk) with _ -> ());
++         (try gd "Phase.rephase_interval" (Obj.repr Baguette_core.Phase.rephase_interval) with _ -> ());
++         (try gd "Probe.current" (Obj.repr Baguette_core.Probe.current) with _ -> ());
++         (try gd "Probe.time_limit" (Obj.repr Baguette_core.Probe.time_limit) with _ -> ());
++         (try gd "Probe.budget_override" (Obj.repr Baguette_core.Probe.budget_override) with _ -> ());
++         (try gd "Probe.yield_override" (Obj.repr Baguette_core.Probe.yield_override) with _ -> ());
++         (try gd "Probe.last" (Obj.repr Baguette_core.Probe.last) with _ -> ());
++         (try gd "Alldiff.amo_reuse" (Obj.repr Baguette_core.Alldiff.amo_reuse) with _ -> ());
++         (try gd "Alldiff.row_setting" (Obj.repr Baguette_core.Alldiff.row_setting) with _ -> ());
++         (try gd "Alldiff.rows_asked" (Obj.repr Baguette_core.Alldiff.rows_asked) with _ -> ());
++         (try gd "Alldiff.rows_pushes" (Obj.repr Baguette_core.Alldiff.rows_pushes) with _ -> ());
++         (try gd "Alldiff.rows_conflicts" (Obj.repr Baguette_core.Alldiff.rows_conflicts) with _ -> ());
++         (try gd "Alldiff.rows_declined" (Obj.repr Baguette_core.Alldiff.rows_declined) with _ -> ());
++         (try gd "Circuit.advisor" (Obj.repr Baguette_core.Circuit.advisor) with _ -> ());
++         (try gd "Cumulative.row_setting" (Obj.repr Baguette_core.Cumulative.row_setting) with _ -> ());
++         (try gd "Cumulative.rows_asked" (Obj.repr Baguette_core.Cumulative.rows_asked) with _ -> ());
++         (try gd "Cumulative.rows_handed" (Obj.repr Baguette_core.Cumulative.rows_handed) with _ -> ());
++         (try gd "Cumulative_detect.t_det" (Obj.repr Baguette_core.Cumulative_detect.t_det) with _ -> ());
++         (try gd "Cumulative_detect.n_det" (Obj.repr Baguette_core.Cumulative_detect.n_det) with _ -> ());
++         (try gd "Cumulative_detect.pool" (Obj.repr Baguette_core.Cumulative_detect.pool) with _ -> ());
++         (try gd "Cumulative_energy.level" (Obj.repr Baguette_core.Cumulative_energy.level) with _ -> ());
++         (try gd "Cumulative_energy.n_pass" (Obj.repr Baguette_core.Cumulative_energy.n_pass) with _ -> ());
++         (try gd "Element.next_id" (Obj.repr Baguette_core.Element.next_id) with _ -> ());
++         (try gd "Element.row_on" (Obj.repr Baguette_core.Element.row_on) with _ -> ());
++         (try gd "Element.current" (Obj.repr Baguette_core.Element.current) with _ -> ());
++         (try gd "Element.rows_asked" (Obj.repr Baguette_core.Element.rows_asked) with _ -> ());
++         (try gd "Element.rows_handed" (Obj.repr Baguette_core.Element.rows_handed) with _ -> ());
++         (try gd "Element.rows_declined" (Obj.repr Baguette_core.Element.rows_declined) with _ -> ());
++         (try gd "Element.rows_unlogged" (Obj.repr Baguette_core.Element.rows_unlogged) with _ -> ());
++         (try gd "Gcc.row_setting" (Obj.repr Baguette_core.Gcc.row_setting) with _ -> ());
++         (try gd "Gcc.rows_asked" (Obj.repr Baguette_core.Gcc.rows_asked) with _ -> ());
++         (try gd "Gcc.rows_pushes" (Obj.repr Baguette_core.Gcc.rows_pushes) with _ -> ());
++         (try gd "Gcc.rows_conflicts" (Obj.repr Baguette_core.Gcc.rows_conflicts) with _ -> ());
++         (try gd "Gcc.rows_declined" (Obj.repr Baguette_core.Gcc.rows_declined) with _ -> ());
++         (try gd "Linear.mins_scratch" (Obj.repr Baguette_core.Linear.mins_scratch) with _ -> ());
++         (try gd "Linear.term_share" (Obj.repr Baguette_core.Linear.term_share) with _ -> ());
++         (try gd "Linear.cites_unread" (Obj.repr Baguette_core.Linear.cites_unread) with _ -> ());
++         (try gd "Linear.cites_read_only" (Obj.repr Baguette_core.Linear.cites_read_only) with _ -> ());
++         (try gd "Linear.uncited_snapshots" (Obj.repr Baguette_core.Linear.uncited_snapshots) with _ -> ());
++         (try gd "Pb.scratch" (Obj.repr Baguette_core.Pb.scratch) with _ -> ());
++         (try gd "Pb.interned" (Obj.repr Baguette_core.Pb.interned) with _ -> ());
++         (try gd "Pb.no_layout" (Obj.repr Baguette_core.Pb.no_layout) with _ -> ());
++         (try gd "Pb.lit_filler" (Obj.repr Baguette_core.Pb.lit_filler) with _ -> ());
++         (try gd "Pb.lit_table" (Obj.repr Baguette_core.Pb.lit_table) with _ -> ());
++         (try gd "Pb.quick_enabled" (Obj.repr Baguette_core.Pb.quick_enabled) with _ -> ());
++         (try gd "Pb.wake_mode" (Obj.repr Baguette_core.Pb.wake_mode) with _ -> ());
++         (try gd "Pb.no_windex" (Obj.repr Baguette_core.Pb.no_windex) with _ -> ());
++         (try gd "Pb.since_wanted" (Obj.repr Baguette_core.Pb.since_wanted) with _ -> ());
++         (try gd "Pb.watch_wanted" (Obj.repr Baguette_core.Pb.watch_wanted) with _ -> ());
++         (try gd "Pb.ld" (Obj.repr Baguette_core.Pb.ld) with _ -> ());
++         (try gd "Pb.ld_slot_n" (Obj.repr Baguette_core.Pb.ld_slot_n) with _ -> ());
++         (try gd "Pb.count_on" (Obj.repr Baguette_core.Pb.count_on) with _ -> ());
++         (try gd "Pb.hybrid_on" (Obj.repr Baguette_core.Pb.hybrid_on) with _ -> ());
++         (try gd "Pb.count_open" (Obj.repr Baguette_core.Pb.count_open) with _ -> ());
++         (try gd "Pb.partial_margin" (Obj.repr Baguette_core.Pb.partial_margin) with _ -> ());
++         (try gd "Pb.keys_on" (Obj.repr Baguette_core.Pb.keys_on) with _ -> ());
++         (try gd "Pb.batch_false" (Obj.repr Baguette_core.Pb.batch_false) with _ -> ());
++         (try gd "Pb.hkey" (Obj.repr Baguette_core.Pb.hkey) with _ -> ());
++         (try gd "Pb.hgrp" (Obj.repr Baguette_core.Pb.hgrp) with _ -> ());
++         (try gd "Pb.bamt" (Obj.repr Baguette_core.Pb.bamt) with _ -> ());
++         (try gd "Pb.ctab" (Obj.repr Baguette_core.Pb.ctab) with _ -> ());
++         (try gd "Pb.ckeys" (Obj.repr Baguette_core.Pb.ckeys) with _ -> ());
++         (try gd "Pb.cnext" (Obj.repr Baguette_core.Pb.cnext) with _ -> ());
++         (try gd "Pb.cfree" (Obj.repr Baguette_core.Pb.cfree) with _ -> ());
++         (try gd "Pb.cepoch" (Obj.repr Baguette_core.Pb.cepoch) with _ -> ());
++         (try gd "Pb.wbuf" (Obj.repr Baguette_core.Pb.wbuf) with _ -> ());
++         (try gd "Pb.ugen" (Obj.repr Baguette_core.Pb.ugen) with _ -> ());
++         (try gd "Pb.count_asks" (Obj.repr Baguette_core.Pb.count_asks) with _ -> ());
++         (try gd "Pb.count_yes" (Obj.repr Baguette_core.Pb.count_yes) with _ -> ());
++         (try gd "Pb.count_runs" (Obj.repr Baguette_core.Pb.count_runs) with _ -> ());
++         (try gd "Pb.count_low" (Obj.repr Baguette_core.Pb.count_low) with _ -> ());
++         (try gd "Pb.count_resyncs" (Obj.repr Baguette_core.Pb.count_resyncs) with _ -> ());
++         (try gd "Pb.count_undone" (Obj.repr Baguette_core.Pb.count_undone) with _ -> ());
++         (try gd "Pb.count_open_declined" (Obj.repr Baguette_core.Pb.count_open_declined) with _ -> ());
++         (try gd "Pb.count_unit_declined" (Obj.repr Baguette_core.Pb.count_unit_declined) with _ -> ());
++         (try gd "Pb.hyb_to_watch" (Obj.repr Baguette_core.Pb.hyb_to_watch) with _ -> ());
++         (try gd "Pb.hyb_to_watch_failed" (Obj.repr Baguette_core.Pb.hyb_to_watch_failed) with _ -> ());
++         (try gd "Pb.hyb_asks" (Obj.repr Baguette_core.Pb.hyb_asks) with _ -> ());
++         (try gd "Pb.hyb_to_count" (Obj.repr Baguette_core.Pb.hyb_to_count) with _ -> ());
++         (try gd "Pb.hyb_run_to_count" (Obj.repr Baguette_core.Pb.hyb_run_to_count) with _ -> ());
++         (try gd "Pb.u_owner" (Obj.repr Baguette_core.Pb.u_owner) with _ -> ());
++         (try gd "Pb.u_reader" (Obj.repr Baguette_core.Pb.u_reader) with _ -> ());
++         (try gd "Pb.ub_dummy" (Obj.repr Baguette_core.Pb.ub_dummy) with _ -> ());
++         (try gd "Pb.gl_row" (Obj.repr Baguette_core.Pb.gl_row) with _ -> ());
++         (try gd "Pb.gl" (Obj.repr Baguette_core.Pb.gl) with _ -> ());
++         (try gd "Pb.gl_n" (Obj.repr Baguette_core.Pb.gl_n) with _ -> ());
++         (try gd "Pb.gl_hw" (Obj.repr Baguette_core.Pb.gl_hw) with _ -> ());
++         (try gd "Pb.gm_tag" (Obj.repr Baguette_core.Pb.gm_tag) with _ -> ());
++         (try gd "Pb.gm_wit" (Obj.repr Baguette_core.Pb.gm_wit) with _ -> ());
++         (try gd "Pb.gm_n" (Obj.repr Baguette_core.Pb.gm_n) with _ -> ());
++         (try gd "Pb.u_level1" (Obj.repr Baguette_core.Pb.u_level1) with _ -> ());
++         (try gd "Pb.fresh_mx" (Obj.repr Baguette_core.Pb.fresh_mx) with _ -> ());
++         (try gd "Pb.cdiag_lbd" (Obj.repr Baguette_core.Pb.cdiag_lbd) with _ -> ());
++         (try gd "Pb.cdiag_clock" (Obj.repr Baguette_core.Pb.cdiag_clock) with _ -> ());
++         (try gd "Pb.cd_rows" (Obj.repr Baguette_core.Pb.cd_rows) with _ -> ());
++         (try gd "Pb.cd_n" (Obj.repr Baguette_core.Pb.cd_n) with _ -> ());
++         (try gd "Pb.w_asks" (Obj.repr Baguette_core.Pb.w_asks) with _ -> ());
++         (try gd "Pb.w_samp" (Obj.repr Baguette_core.Pb.w_samp) with _ -> ());
++         (try gd "Pb.w_sh" (Obj.repr Baguette_core.Pb.w_sh) with _ -> ());
++         (try gd "Pb.w_shr" (Obj.repr Baguette_core.Pb.w_shr) with _ -> ());
++         (try gd "Pb.w_near" (Obj.repr Baguette_core.Pb.w_near) with _ -> ());
++         (try gd "Pb.w_hit" (Obj.repr Baguette_core.Pb.w_hit) with _ -> ());
++         (try gd "Pb.w_yes" (Obj.repr Baguette_core.Pb.w_yes) with _ -> ());
++         (try gd "Pb.w_runs" (Obj.repr Baguette_core.Pb.w_runs) with _ -> ());
++         (try gd "Pb.w_idle" (Obj.repr Baguette_core.Pb.w_idle) with _ -> ());
++         (try gd "Pb.w_wasks" (Obj.repr Baguette_core.Pb.w_wasks) with _ -> ());
++         (try gd "Pb.w_wruns" (Obj.repr Baguette_core.Pb.w_wruns) with _ -> ());
++         (try gd "Pb.w_widle" (Obj.repr Baguette_core.Pb.w_widle) with _ -> ());
++         (try gd "Pb.w_all" (Obj.repr Baguette_core.Pb.w_all) with _ -> ());
++         (try gd "Pb.cd_buf" (Obj.repr Baguette_core.Pb.cd_buf) with _ -> ());
++         (try gd "Propagator.unit_decline" (Obj.repr Baguette_core.Propagator.unit_decline) with _ -> ());
++         (try gd "Propagator.before_propagate" (Obj.repr Baguette_core.Propagator.before_propagate) with _ -> ());
++         (try gd "Propagator.kvisit" (Obj.repr Baguette_core.Propagator.kvisit) with _ -> ());
++         (try gd "Propagator.partial_drop" (Obj.repr Baguette_core.Propagator.partial_drop) with _ -> ());
++         (try gd "Propagator.keys_moved" (Obj.repr Baguette_core.Propagator.keys_moved) with _ -> ());
++         (try gd "Propagator.no_advisor" (Obj.repr Baguette_core.Propagator.no_advisor) with _ -> ());
++         (try gd "Reason.hole_mode" (Obj.repr Baguette_core.Reason.hole_mode) with _ -> ());
++         (try gd "Reason.hole_citable" (Obj.repr Baguette_core.Reason.hole_citable) with _ -> ());
++         (try gd "Reduce.division" (Obj.repr Baguette_core.Reduce.division) with _ -> ());
++         (try gd "Reduce.round_to_one" (Obj.repr Baguette_core.Reduce.round_to_one) with _ -> ());
++         (try gd "Retention.default_tier_params" (Obj.repr Baguette_core.Retention.default_tier_params) with _ -> ());
++         (try gd "Retention.keep_all" (Obj.repr Baguette_core.Retention.keep_all) with _ -> ());
++         (try gd "Retention.trace_every" (Obj.repr Baguette_core.Retention.trace_every) with _ -> ());
++         (try gd "Retention.trace_heap" (Obj.repr Baguette_core.Retention.trace_heap) with _ -> ());
++         (try gd "Search.staged_cache" (Obj.repr Baguette_core.Search.staged_cache) with _ -> ());
++         (try gd "Search.no_test_hooks" (Obj.repr Baguette_core.Search.no_test_hooks) with _ -> ());
++         (try gd "Search.default_config" (Obj.repr Baguette_core.Search.default_config) with _ -> ());
++         (try gd "Search.no_learning" (Obj.repr Baguette_core.Search.no_learning) with _ -> ());
++         (try gd "Search.no_retention" (Obj.repr Baguette_core.Search.no_retention) with _ -> ());
++         (try gd "Search.no_pb" (Obj.repr Baguette_core.Search.no_pb) with _ -> ());
++         (try gd "Search.no_propagate_learned" (Obj.repr Baguette_core.Search.no_propagate_learned) with _ -> ());
++         (try gd "Search.beside_clause_rows" (Obj.repr Baguette_core.Search.beside_clause_rows) with _ -> ());
++         (try gd "Search.implies_clause" (Obj.repr Baguette_core.Search.implies_clause) with _ -> ());
++         (try gd "Search.implies_both" (Obj.repr Baguette_core.Search.implies_both) with _ -> ());
++         (try gd "Search.implies_kept" (Obj.repr Baguette_core.Search.implies_kept) with _ -> ());
++         (try gd "Search.implies_both_pending" (Obj.repr Baguette_core.Search.implies_both_pending) with _ -> ());
++         (try gd "Search.last_trace" (Obj.repr Baguette_core.Search.last_trace) with _ -> ());
++         (try gd "Trace.pol_everywhere" (Obj.repr Baguette_core.Trace.pol_everywhere) with _ -> ());
++         (try gd "Checker.cached" (Obj.repr Baguette_proof.Checker.cached) with _ -> ());
++         (try gd "Deadline.armed" (Obj.repr Baguette_proof.Deadline.armed) with _ -> ());
++         (try gd "Deadline.every" (Obj.repr Baguette_proof.Deadline.every) with _ -> ());
++         (try gd "Deadline.left" (Obj.repr Baguette_proof.Deadline.left) with _ -> ());
++         (try gd "Deadline.on_reached" (Obj.repr Baguette_proof.Deadline.on_reached) with _ -> ());
++         (try gd "Deadline.poll_armed" (Obj.repr Baguette_proof.Deadline.poll_armed) with _ -> ());
++         (try gd "Deadline.poll_every" (Obj.repr Baguette_proof.Deadline.poll_every) with _ -> ());
++         (try gd "Deadline.poll_left" (Obj.repr Baguette_proof.Deadline.poll_left) with _ -> ());
++         (try gd "Lit.int_scratch" (Obj.repr Baguette_proof.Lit.int_scratch) with _ -> ());
++         (try gd "Lit.identity" (Obj.repr Baguette_proof.Lit.identity) with _ -> ());
++         (try gd "Opb.row_buf" (Obj.repr Baguette_proof.Opb.row_buf) with _ -> ());
++         (try gd "Text.dummy" (Obj.repr Baguette_proof.Text.dummy) with _ -> ());
++         (try gd "Text.names" (Obj.repr Baguette_proof.Text.names) with _ -> ());
++         (try gd "Pb.unbuilt" (Obj.repr Baguette_core.Pb.unbuilt) with _ -> ());
++         (try gd "Pb.const_arrays" (Obj.repr Baguette_core.Pb.const_arrays) with _ -> ());
++         (try gd "Pb.interned" (Obj.repr Baguette_core.Pb.interned) with _ -> ());
++         (try gd "Pb.lit_table" (Obj.repr Baguette_core.Pb.lit_table) with _ -> ());
++         (try gd "Pb.scratch" (Obj.repr Baguette_core.Pb.scratch) with _ -> ());
++         (try gd "Pb.no_windex" (Obj.repr Baguette_core.Pb.no_windex) with _ -> ());
++         (try gd "Pb.none_lit" (Obj.repr Baguette_core.Pb.none_lit) with _ -> ());
++         (try gd "Engine.vacant" (Obj.repr Baguette_core.Engine.vacant) with _ -> ());
++         (try gd "Search.no_test_hooks" (Obj.repr Baguette_core.Search.no_test_hooks) with _ -> ());
++         (try gd "Search.default_config" (Obj.repr Baguette_core.Search.default_config) with _ -> ());
++         (try gd "Search.no_retention" (Obj.repr Baguette_core.Search.no_retention) with _ -> ());
++         (try gd "Ladder.no_bits" (Obj.repr Baguette_core.Ladder.no_bits) with _ -> ());
++         (try gd "Learn.census" (Obj.repr Baguette_core.Learn.census) with _ -> ());
++         (try gd "Retention.default" (Obj.repr Baguette_core.Retention.default) with _ -> ());
++         (try gd "Reason.none" (Obj.repr Baguette_core.Reason.none) with _ -> ());
++         (try gd "Pb_analysis.criteria" (Obj.repr Baguette_core.Pb_analysis.criteria) with _ -> ());
++         (try gd "Pb_analysis.assertive_slack" (Obj.repr Baguette_core.Pb_analysis.assertive_slack) with _ -> ());
++         (match !hd_config with Some c -> gd "config" c; (let n = Obj.size c in for i = 0 to n - 1 do gd (Printf.sprintf "config.%d" i) (Obj.field c i) done) | None -> ());
++         List.iter (fun (n, sg) -> match Sys.signal sg Sys.Signal_default with
++           | Sys.Signal_handle f -> gd ("signal " ^ n) (Obj.repr f) | _ -> ())
++           [ ("term", Sys.sigterm); ("int", Sys.sigint); ("xcpu", Sys.sigxcpu); ("alrm", Sys.sigalrm); ("vtalrm", Sys.sigvtalrm) ];
++         gd "Pb_analysis.Vread.up" (Obj.repr !Baguette_core.Pb_analysis.Vread.up);
++         gd "Pb_analysis.Vread.dn" (Obj.repr !Baguette_core.Pb_analysis.Vread.dn);
++         gd "Explanation.roots" (Obj.repr (Baguette_core.Explanation.heapdiag_roots ()));
++            d "Search.staged_cache" !Baguette_core.Search.staged_cache
++          with e -> Printf.eprintf "heapdiag: deep failed %s\n%!" (Printexc.to_string e));
++         let tot name x = Printf.eprintf "heapdiag: %s total %.1f MB\n%!" name (mb (Obj.reachable_words (Obj.repr x))) in
++         tot "store" store;
++         fields "store" (Obj.repr store);
++         tot "engine" compiled.Compile.engine;
++         fields "engine" (Obj.repr compiled.Compile.engine);
++         tot "encoding" encoding;
++         tot "ctx" ctx;
++         fields "ctx" (Obj.repr ctx);
++         (match !Search.last_trace with
++         | Some t -> tot "trace" t; fields "trace" (Obj.repr t)
++         | None -> ());
++         tot "stats" stats;
++         let g name x = Printf.eprintf "heapdiag: global %s %.1f MB\n%!" name (mb (Obj.reachable_words x)) in
++         List.iter (fun (n, x) -> g n x) (Baguette_core.Explanation.heapdiag_roots ());
++         g "Pb.ctab" (Obj.repr !Baguette_core.Pb.ctab); g "Pb.ckeys" (Obj.repr !Baguette_core.Pb.ckeys); g "Pb.gl_row" (Obj.repr !Baguette_core.Pb.gl_row);
++         g "Pb.gl" (Obj.repr !Baguette_core.Pb.gl); g "Pb.gm_tag" (Obj.repr !Baguette_core.Pb.gm_tag); g "Pb.gm_wit" (Obj.repr !Baguette_core.Pb.gm_wit);
++         g "Pb.cd_rows" (Obj.repr !Baguette_core.Pb.cd_rows); g "Pb.ld_slot_n" (Obj.repr !Baguette_core.Pb.ld_slot_n);
++         g "Pb.hkey" (Obj.repr !Baguette_core.Pb.hkey); g "Pb.wbuf" (Obj.repr !Baguette_core.Pb.wbuf); g "Pb.cd_buf" (Obj.repr !Baguette_core.Pb.cd_buf);
++         g "Pb.cfree" (Obj.repr !Baguette_core.Pb.cfree);
++         g "Linear.mins_scratch" (Obj.repr !Baguette_core.Linear.mins_scratch);
++         g "Engine.wake_scratch" (Obj.repr !Baguette_core.Engine.wake_scratch);
++         g "Pb_analysis.vk_weak" (Obj.repr Baguette_core.Pb_analysis.vk_weak);
++         g "Pb_analysis.memory" (Obj.repr Baguette_core.Pb_analysis.memory);
++         g "Pb_analysis.memory.kept" (Obj.repr Baguette_core.Pb_analysis.memory.Baguette_core.Pb_analysis.kept);
++         g "Pb_analysis.memory.row_len" (Obj.repr Baguette_core.Pb_analysis.memory.Baguette_core.Pb_analysis.row_len);
++         Printf.eprintf "heapdiag: kept entries %d, kept_segs %d\n%!"
++           (Hashtbl.length Baguette_core.Pb_analysis.memory.Baguette_core.Pb_analysis.kept)
++           Baguette_core.Pb_analysis.memory.Baguette_core.Pb_analysis.kept_segs;
++         g "Pb_analysis.gu0" (Obj.repr Baguette_core.Pb_analysis.gu0);
++         g "Pb_analysis.gu1" (Obj.repr Baguette_core.Pb_analysis.gu1);
++         g "Search.staged_cache" (Obj.repr !Baguette_core.Search.staged_cache);
++         g "Element.current" (Obj.repr !Baguette_core.Element.current);
++         fields "stats" (Obj.repr stats)));
+   let writer = ctx.Justify.writer in
+   (* An incumbent the proof records, which is one a stopped run can return (D-0225). *)
+   let have_incumbent () = Writer.has_incumbent writer in
+@@ -2668,9 +3044,30 @@
+                 chrono = opts.chrono;
+                 stop =
+                   (match node_limit () with
+-                  | None -> fun () -> by_signal () || by_time ()
++                  | None ->
++                      let last = ref 0 in
++                      let hd = Sys.getenv_opt "BAGUETTE_HEAPDIAG" = Some "3" in
++                      fun () ->
++                        (if hd then
++                           let h = (Gc.quick_stat ()).Gc.heap_words in
++                           if h - !last > 6_553_600 then (
++                             last := h;
++                             Printf.eprintf "heapdiag3: node %d conflicts %d level %d heap %.0f MB t %.1f\n%!"
++                               stats.Search.nodes stats.Search.conflicts (Store.level store)
++                               (float_of_int h *. 8. /. 1048576.) (Sys.time ())));
++                        by_signal () || by_time ()
+                   | Some n ->
+-                      fun () -> stats.Search.nodes > n || by_signal () || by_time ());
++                      let last = ref 0 in
++                      let hd = Sys.getenv_opt "BAGUETTE_HEAPDIAG" = Some "3" in
++                      fun () ->
++                        (if hd then
++                           let h = (Gc.quick_stat ()).Gc.heap_words in
++                           if h - !last > 6_553_600 then (
++                             last := h;
++                             Printf.eprintf "heapdiag3: node %d conflicts %d level %d heap %.0f MB\n%!"
++                               stats.Search.nodes stats.Search.conflicts (Store.level store)
++                               (float_of_int h *. 8. /. 1048576.)));
++                        stats.Search.nodes > n || by_signal () || by_time ());
+               }
+             in
+             (* D-0367: the free search with the CDCL loop takes `C'` (the single PB analysis,
+@@ -2678,6 +3075,7 @@
+             let config =
+               if opts.free_pb then Search.free_search_pb_defaults config else config
+             in
++            hd_config := Some (Obj.repr config);
+             (* The same stop, asked INSIDE one step by [Deadline.poll] (D-0278): the
+                clock and a stop signal, never the node limit, which counts nodes and so
+                cannot become true inside one (and a stop it moved would move the node-
+--- a/lib/core/search.ml
++++ b/lib/core/search.ml
+@@ -3475,6 +3475,25 @@
+    propagate), and it is HELD until the next conflict's trace is on the page (I-X11: the
+    trace line of its propagation at the jump level rests on it, as a learned clause's
+    does). Answers the analysis, the row's id and whether its instance is on the engine. *)
++(* MEASUREMENT BUILD ONLY (heapdiag.patch): the live heap before and after one analysis. *)
++let hd_attempt = ref 0
++let hd_wrap level (f : unit -> Pb_analysis.result) : Pb_analysis.result =
++  if Sys.getenv_opt "BAGUETTE_HEAPDIAG" <> Some "2" then f ()
++  else begin
++    incr hd_attempt;
++    let live () = Gc.full_major (); (Gc.stat ()).Gc.live_words in
++    let mb w = float_of_int w *. 8. /. 1048576. in
++    let l0 = live () in
++    let r = f () in
++    let l1 = live () in
++    Printf.eprintf "heapdiag2: attempt %d level %d: live %.0f -> %.0f MB (%+.1f) %s\n%!" !hd_attempt level (mb l0) (mb l1)
++      (mb (l1 - l0))
++      (match r with
++       | Pb_analysis.Fallback _ -> "fallback"
++       | Pb_analysis.Learned_row t -> Printf.sprintf "row %d terms" (List.length (Learned.terms t.Pb_analysis.row)));
++    r
++  end
++
+ let rec pb_analyse_and_record ?register_clause ?sole_lbd ?uip ~sole engine store ctx stats
+     cfg (c : Store.conflict) ~clause_converts ~lbd ~decl :
+     (Pb_analysis.t * Writer.cid * bool) option =
+@@ -3483,7 +3502,7 @@
+     stats.n_pb_attempts <- stats.n_pb_attempts + 1;
+     match
+       (* A row with a bits term is instantiated through its atoms' bridges (D-0153). *)
+-      Pb_analysis.analyse ~stop:(inner_stop cfg) ~bits:(Pb_analysis.bits_of_ctx ctx)
++      hd_wrap (Store.level store) @@ fun () -> Pb_analysis.analyse ~stop:(inner_stop cfg) ~bits:(Pb_analysis.bits_of_ctx ctx)
+         ~proof:(not (Writer.is_null ctx.Justify.writer))
+         ~row_static:(pb_row_static engine)
+         ?entry_clause:
+@@ -6362,6 +6381,9 @@
+    the trace it may have created privately, and the stats with the retention database. *)
+ exception Interrupted of Trace.t * stats
+ 
++(* MEASUREMENT BUILD ONLY (heapdiag.patch): the last trace search_core made. *)
++let last_trace : Trace.t option ref = ref None
++
+ let search_core ~(engine : Engine.t) ~(store : Store.t) ~(ctx : Justify.ctx) ?trace ?stats
+     ?(order = spec_order) ?(config = default_config) () : node * Trace.t * stats =
+   Engine.install_names engine;
+@@ -6372,6 +6394,7 @@
+      It is state this function would otherwise own privately; passing one in changes
+      nothing about what is emitted. *)
+   let trace = match trace with Some t -> t | None -> Trace.create () in
++  last_trace := Some trace;
+   (* [?stats] is read back the same way [?trace] is: state this function would
+      otherwise own privately, passed in so a caller can see it. Passing one changes no
+      byte of what is emitted -- the counters are read by nothing inside the search. The
+--- a/lib/core/explanation.ml
++++ b/lib/core/explanation.ml
+@@ -1921,3 +1921,13 @@
+   let release = release
+   let fresh_tables = fresh_tables
+ end
++
++(* MEASUREMENT BUILD ONLY (heapdiag.patch). *)
++let heapdiag_roots () =
++  [
++    ("Explanation.lit_pool", Obj.repr lit_pool);
++    ("Explanation.pair_pool", Obj.repr pair_pool);
++    ("Explanation.cur", Obj.repr !cur);
++    ("Explanation.cited_rows", Obj.repr cited_rows);
++    ("Explanation.born", Obj.repr born);
++  ]
+--- a/lib/core/explanation.mli
++++ b/lib/core/explanation.mli
+@@ -270,3 +270,4 @@
+   val lits : t -> Baguette_proof.Lit.t list
+   val top_weaken_owners : t -> String.t list
+ end
++val heapdiag_roots : unit -> (string * Obj.t) list
