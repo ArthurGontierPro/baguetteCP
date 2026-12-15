@@ -60342,7 +60342,7 @@ The default: `c094e8e9` alone (BAGUETTE_ELEMENT_SCALE=off restores the old encod
 `d4d188e9` moved no observation, so it needs no revert of its own. The cache's release: `c26f966c` and `b07fce1d`
 (byte-identical, independent of the default). The documentation: `5fd78bc8`, `ac0518c7` (the stats line), this record.
 
-## D-0396  [AUTONOME] M18-coverage-T9 continued: the all_different an `inverse` implies given one at-most-one line per shared value, derived from the channel rows (BAGUETTE_INVERSE_AMO), so that alldiff's per-value path of D-0271/D-0385 reaches inverse's stage 2 (elitserien's opponents, p1f's partners); the derivation, its evidence, the reach, the pilot and the rule written before the decisive runs
+## D-0396  [AUTONOME] M18-coverage-T9 continued: the all_different an `inverse` implies given one at-most-one line per shared value, derived from the channel rows (BAGUETTE_INVERSE_AMO), so that alldiff's per-value path of D-0271/D-0385 reaches inverse's stage 2 (elitserien's opponents, p1f's partners); the derivation, its evidence, the reach, the pilot, the rule written before the decisive runs, and the verdict: the search unmoved, the proof run 0.61 to 0.83 and the proof 0.40 to 0.95 where it applies, no verified answer gained (elitserien's wall is the check), so the switch stays off
 
 agent-inverse, branch `wave239-inverse` (from main `af9ed72c`), worktree `/scratch/arthur/wt-inverse` on fataepyc-06,
 runs on fataepyc-07. Autonomous mode. Results and scripts: `/cluster/arthur/baguette-results/inverse/` (scripts also in
@@ -60434,6 +60434,11 @@ Both VERIFIED in both arms; the same stdout and search counters (nodes, decision
 propagations and the rest of `pair.sh`'s digest) with proof and without, in both arms. Without proof the arms take the
 same time (7.15 / 7.05 s, 9.28 / 9.23 s): the lines are minted, not built, under the null writer.
 
+The pilot's other two instances, measured the same way: 2011 black-hole 9 at 2 000 nodes, solve 437 s / 340 s (0.78),
+proof 22.0 / 21.2 GB, peak RSS 1.23 / 0.80 GB, both checks at the 3 660 s cap; 2015 tdtsp 10_34_00 at 5 000 nodes, solve
+463 s / 459 s, proof 55.5 / 55.4 GB, check 2 717 s / 2 733 s, both VERIFIED. tdtsp's proof is not the all_different's
+(4 instances, 1 357 propagator runs a node, 11 MB of proof a node): the change does nothing measurable there.
+
 ### 4. The rule for making it the default (written before the decisive runs)
 
 The search does not move in the pilot (section 3), so D-0387 section 4's five criteria apply, word for word but for the
@@ -60475,3 +60480,108 @@ the series' 1 200 s as well as a check within the hour, because the change works
 the hour of the check (handball1, 6 and 17). Since the search does not move, the full search's solve time is the time at
 which the series' run would have completed. The solve cap of 5 400 s is above the expected full search of every S
 instance on main (1 200 s times series D-0389's no-proof nodes over its proof nodes: 690 to 3 110 s).
+
+### 5. The decisive runs
+
+Run on fataepyc-07, 2026-12-15 02:33 to 08:05 UTC (`batch.sh`, `batch3.sh`, `pair.sh` to `pair3.sh`, `decide.py`;
+`decide_*.txt` and the rows in `/cluster/arthur/baguette-results/inverse/rows/`), 2 to 17 of arthur's solver and checker
+processes (status samples), beside the lanes and suites of section 8 in the first hour (load 2 to 24 of 192 cores):
+`inv-3f403cde` with the switch off against the same binary with it on, each instance's two solves at the same time, then
+its two checks, then its two solves without proof.
+Every proof deleted once checked. The proofs held at once peaked at 289 GB (03:57 UTC).
+
+Two departures from section 4, both forced by the 300 GB bound and neither touching an arm or a number. (a) S's largest
+instance, 2018 handball15, was stopped by hand at 03:57 with its two proofs at 48.5 and 42.8 GB, the three S pairs then
+running having outgrown the series' size estimate (their proofs ended at 51 to 53 GB on main); the batch's GNU xargs then
+launched nothing more (it stops after a killed command), so the rest of S ran in a second batch with a reservation gate
+(`pair3.sh`). (b) That batch was stopped after 2023 handball2 at 06:37, once criterion 3 could no longer hold (below), so
+S's four largest, handball15, 8, 9 and 20, were not run: their proofs on the new arm (est. 20 to 43 GB) would need VeriPB
+at 5.6 MB/s or more to finish within the hour, against 2.8 to 4.8 MB/s measured on every elitserien check here, and even
+two more answers would leave the new arm short of the 3 the criterion asks. One K2 tdtsp pair (2017 10_58_20) was stopped
+at 04:53 for the same bound (67 GB in four minutes against 34 reserved), its files deleted, and run again from the start
+in a second tdtsp batch with reservations from the measured pairs (its rows at 06:33).
+
+| set | instances | same stdout and counters | refused (new) | verified within the hour, main / new | check time where both verify | solve time new/old | median peak RSS | proof bytes |
+|---|---|---|---|---|---|---|---|---|
+| S | 8 of 12 | 8 of 8 | 0 | complete in 1 200 s and verified: 1 / 1 (handball7) | 2 209 s / 2 414 s (0.92, handball7) | 0.816 | 0.916 | 0.743 |
+| K | 10 | 10 of 10 | 0 | 10 / 10, none lost | 3 349 s / 3 566 s, **0.939** | **0.761** | 0.784 | 0.734 |
+| K2 | 45 | 45 of 45 | 0 | 41 / 41, none lost | 20 831 s / 22 699 s, **0.918** | **0.885** | 0.815 | 0.962 |
+
+S, each at the full search (main / new; every check of a proof of 14 GB or more reached the 3 660 s cap in both arms):
+
+| instance | nodes | solve with proof | proof | check |
+|---|---|---|---|---|
+| 2016 handball7 | 50 158 | 460 s / 356 s (0.77) | 8.77 / 6.12 GB | VERIFIED 2 414 s / VERIFIED 2 209 s |
+| 2018 handball1 | 74 417 | 825 s / 665 s (0.81) | 18.93 / 14.38 GB | cap / cap |
+| 2016 handball17 | 79 543 | 860 s / 808 s (0.94) | 19.62 / 14.57 GB | cap / cap |
+| 2018 handball6 | 74 977 | 863 s / 677 s (0.78) | 19.67 / 15.01 GB | cap / cap |
+| 2014 handball11 | 109 854 | 1 057 s / 825 s (0.78) | 19.90 / 13.73 GB | cap / cap |
+| 2023 handball2 | 129 940 | 1 440 s / 1 103 s (0.77) | 29.28 / 21.30 GB | cap / cap |
+| 2023 handball10 | 164 011 | 2 262 s / 1 997 s (0.88) | 51.14 / 37.97 GB | cap / cap |
+| 2018 handball18 | 151 068 | 2 317 s / 1 795 s (0.77) | 53.05 / 40.75 GB | cap / cap |
+
+K and K2 by family (sums over the family; the check over the proofs both arms verify):
+
+| family | instances | solve with proof | proof bytes | check | mean peak RSS ratio |
+|---|---|---|---|---|---|
+| p1f-pjs | 10 | 0.61 | 0.40 | 0.56 | 0.71 |
+| p1f | 4 | 0.69 | 0.50 | 0.82 | 0.74 |
+| black-hole 2011, 2013 | 9 | 0.71 | 0.92 | 0.85 | 0.50 |
+| elitserien | 8 | 0.77 | 0.74 | 0.94 | 0.84 |
+| black-hole layout | 5 | 0.83 | 0.95 | 0.82 | 0.58 |
+| tdtsp | 14 | 0.99 | 1.00 | 1.00 | 0.95 |
+| travelling-thief | 5 | 0.99 | 0.99 | 1.00 (one proof both verify; four at the cap in both) | 0.99 |
+
+Without proof the two arms take the same time (K: 0.5 % apart on the elitserien, which run longest), and stdout and the
+search's counters are equal with and without proof in all 63 instances.
+
+### 6. The verdict: the default does not change
+
+1 holds (63 of 63). 2 holds on S, K and K2, on the model suite with the switch on (325 of 325), and the unit suites under
+the switch (section 2). **3 fails**: on S, one answer complete within 1 200 s and verified within the hour in each arm,
+handball7, which both arms verify (2 209 s against 2 414 s). The new arm completes every S instance faster (0.816 of
+main's solve time, handball2 within the 1 200 s main misses), but every elitserien proof of 13.7 GB or more reaches the
+hour of the check in both arms. 4 holds on K and K2 (no verified proof lost, check sums 0.939 and 0.918). 5 holds (solve
+sums 0.816, 0.761 and 0.885; median peak RSS ratios 0.916, 0.784 and 0.815). By section 4, 3 failing with 4 holding: the
+switch stays off, BAGUETTE_INVERSE_AMO unset is `off`, and this record says what it gains (section 7).
+
+### 7. What was learned, and what is left
+
+- The change does what D-0393 section 7 predicted on the solve side, at no cost found: wherever inverse's all_different
+  work, the proof run is 0.61 to 0.83 of main's at equal nodes (p1f-pjs, p1f, black-hole, elitserien), the proof 0.40 to
+  0.95, the peak RSS 0.50 to 0.84, the check 0.56 to 0.94; nothing moves on tdtsp and travelling-thief, whose proofs are
+  other propagators'; the search is the same in every instance.
+- elitserien's lost answers are bounded by the CHECK, not the solve, on this node as in the series: its full-search proofs
+  are 14 to 53 GB on the new arm and VeriPB 3.0.2 checks them at 2.8 to 4.8 MB/s here, so nothing above about 13 GB
+  verifies within the hour, in either arm. handball1, 6 and 17 complete within 1 200 s in both arms here (D-0391 section 6
+  saw the same on fataepyc-04) and reach the hour of the check in both. The change cuts the bytes by a quarter and the
+  check by 6 % only.
+- Where VeriPB spends that hour: `perf record` of both checks of 2014 handball12 (7 915 nodes, 1.30 / 0.96 GB, 246 s /
+  217 s): `PropagationSet::propagate` is 51 % of main's check and 56 % of the new one's, the trail 4 %, parsing 8 to 10 %.
+  The check is the unit propagation of the trace's `rup` lines, which this change does not touch; the bytes it removes were
+  mostly parsed. That is D-0386's wall (the watcher), now the first lever for elitserien: fewer or cheaper `rup` lines, or
+  lines VeriPB propagates faster.
+- The rule did its job: D-0387's criterion 3 asks for verified answers, and the measured gain is in cost. The switch is
+  available, off, with the evidence above. A record that wants the cost (a quarter of the proof bytes on elitserien, 0.4 on
+  p1f-pjs, a third of the solve time with proof on p1f and black-hole) as a default needs a rule that weighs cost, which
+  this one, written before the runs, did not.
+- Two cheaper things seen on the way and not done here: an involution posts stage 2 twice over the same variables (once
+  for f, once for g, compile.ml's `stage2 \`F` and `stage2 \`G`), so elitserien and p1f run two identical all_different per
+  array, with or without the switch; dropping the second changes which propagator explains a pruning, so it needs its own
+  measurement of the search.
+
+### 8. Checks of the branch
+
+On a clone of the branch on fataepyc-07 (`/scratch/arthur/inverse/wt`, `a57d94d5`, lib/ as measured):
+`dune runtest --root . --force` exit 0, 7 686 `ok`, 0 FAIL, peak RSS 175 MB; under BAGUETTE_DEBUG=1 exit 0, 7 678 `ok`,
+0 FAIL, peak RSS 234 MB; under BAGUETTE_INVERSE_AMO=on exit 0, 7 686 `ok`, 0 FAIL. `scripts/diff_lane.sh --tier all -j 16`
+393 of 393 runs equal the reference, `--debug` 377 of 377 (no corpus instance has an inverse); `scripts/scaling_lane.sh
+-j 16` ok. `scripts/check_fmt.sh` clean, `scripts/check_test_widths.py` clean. The model suite 325 of 325 with the switch
+off (the default) and on. The switch off is byte-identical to main on 650 of 650 runs (section 2).
+
+### 9. How to use it, and how to revert it
+
+BAGUETTE_INVERSE_AMO=on turns the lines on (`--help`, PROOF-FORMAT section 3 and inverse's row of section 4); unset or
+`off` is main's proof byte for byte. The code: `917d652d` (the switch and the derivation), `58eab586` (involutions),
+`0959f774` (the mutation lanes), `8a96aed2` (documentation), this record. Reverting all of it removes an off switch and
+changes nothing else.

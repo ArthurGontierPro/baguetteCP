@@ -1,0 +1,11 @@
+# K2b continued (D-0396 section 5): the ten tdtsp pairs not yet run (the first K2b batch reserved 34 GB a pair where one reached 67 GB in four minutes; that pair was stopped by hand at 04:53 and its files deleted), reservations from the four measured pairs (16 to 43 GB) and the stopped one
+2015_tdtsp_inst_10_24_10 min 550 70
+2015_tdtsp_inst_20_14_10 min 406 70
+2017_tdtsp_inst_10_58_20 min 421 110
+2017_tdtsp_inst_20_26_00 min 237 70
+2017_tdtsp_inst_20_36_10 min 137 70
+2026_tdtsp_inst_10_1_20 min 357 70
+2026_tdtsp_inst_10_51_10 min 723 70
+2026_tdtsp_inst_10_53_00 min 1248 70
+2026_tdtsp_inst_10_58_20 min 417 110
+2026_tdtsp_inst_20_56_00 min 223 70

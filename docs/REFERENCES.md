@@ -252,6 +252,7 @@ and `grep -n 'I-X6' docs/INVARIANTS.md` find any of them.
 | D-0385 | 16 | [AUTONOME] all_different's per-value .opb rows for every scope by default (BAGUETTE_ALLDIFF_ROWS=amo), by a seeded campaign on the verified count |
 | D-0391 | 13 | [AUTONOME] The proof side's price on series D-0389's binary: a quadratic dedup in Trace, the CLI's audit without origin thunks (BAGUETTE_PROOF_AUDIT_ORIGINS=1) and read from the writer's tags, the pool's hash; byte-identical, no runtime setting changed |
 | D-0393 | 25 | [AUTONOME] The trace line settled past holes after the bits arm's `ia` as a hinted `rup` (BAGUETTE_SETTLE_HINT, on by default; ladder rows or a level-0 ladder lemma where the walk overshoots), Justify's claim index keyed by the clause's fingerprint and `intern` memoised by the name's identity (byte-identical), elitserien's all_different measured |
+| D-0396 | 35 | [AUTONOME] inverse's stage-2 all_different given one at-most-one line per shared value derived from the channel rows (BAGUETTE_INVERSE_AMO, off: the search unmoved and the proof run 0.61 to 0.83 where it applies, but no verified answer gained, so the rule kept it off) |
 
 ## Roadmap tasks (docs/ROADMAP.md)
 
