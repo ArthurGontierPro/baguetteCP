@@ -1887,17 +1887,23 @@ let post_inverse ctx pos (iv : Model.inverse) =
       in
       (* D-0396: the per-value lines from the channel rows, when the switch asks for them
          and the derivation's two conditions hold: every shared value [v] is an index of
-         the other array (so a cell B_v and its channel rows exist), and no variable is in
-         both arrays (so no channel row merges two literals of one variable). Otherwise
-         the pairwise lemmas below, and `--stats` counts the scope as kept. *)
+         the other array (so a cell B_v and its channel rows exist), and a channel row
+         CH(i, v) the derivation reads is over two distinct variables. That holds when no
+         variable is in both arrays, and for an INVOLUTION, the same array on both sides
+         with the same first index (elitserien's opponents, p1f's partners): there B_v is
+         A_v, distinct from A_i for every holder i <> v, and the holder at its own index
+         is read through its direct encoding alone ([Encoding.derive_channel_amo]).
+         Otherwise the pairwise lemmas below, and `--stats` counts the scope as kept. *)
       let values = Encoding.shared_values_of encoding names in
       let base, len, other_cells = if side = `F then (gmin, ng, g) else (fmin, nf, f) in
+      let involution = fmin = gmin && iv.Model.inv_f = iv.Model.inv_g in
       let per_value =
         amo_on
         && List.for_all (fun v -> base <= v && v < base + len) values
-        &&
-        let mine = List.sort_uniq compare is in
-        not (List.exists (fun o -> List.mem o mine) (other_vars side))
+        && (involution
+           ||
+           let mine = List.sort_uniq compare is in
+           not (List.exists (fun o -> List.mem o mine) (other_vars side)))
       in
       (if amo_on then
          let pv, kept = !inverse_amo_count in

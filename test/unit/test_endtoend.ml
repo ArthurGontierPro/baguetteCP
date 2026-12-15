@@ -2299,12 +2299,14 @@ let test_d0396_inverse_amo_exact () =
         let opb = if opb_of = "" then tag else opb_of in
         m6_veripb veripb dir (Filename.concat dir (opb ^ ".opb")) pbp
       in
-      let exact tag ~fmin ~f ~gmin ~g ?extra () =
+      let exact tag ~fmin ~f ~gmin ~g ?extra ?src ?want () =
         let lines, stop, labels =
-          run tag ~fmin ~f ~gmin ~g ?extra
+          run tag ~fmin ~f ~gmin ~g ?extra ?src
             ~stats:"2 scopes inverse's all_different with per-value lines, 0 kept" ()
         in
-        let want = expected "b" g @ expected "a" f in
+        let want =
+          match want with Some w -> w | None -> expected "b" g @ expected "a" f
+        in
         check
           (Printf.sprintf "D-0396 %s: one line per shared value of each scope (%d)" tag
              (List.length want))
@@ -2373,6 +2375,23 @@ let test_d0396_inverse_amo_exact () =
            ~gmin:1
            ~g:[ R (1, 2); R (1, 2) ]
            ~stats:"1 scopes inverse's all_different with per-value lines, 1 kept" ());
+      (* An involution, the same array on both sides: per-value lines on both (identical)
+         scopes, each x_k a holder of its own index k + 1. *)
+      let inv = [ R (1, 4); R (1, 3); S [ 1; 3; 4 ]; R (2, 4) ] in
+      ignore
+        (exact "involution" ~fmin:1 ~f:[] ~gmin:1 ~g:[]
+           ~src:
+             "predicate baguette_inverse(array [int] of var int: f,int: fmin,array [int] \
+              of var int: g,int: gmin);\n\
+              var 1..4: x0 :: output_var;\n\
+              var 1..3: x1 :: output_var;\n\
+              var {1,3,4}: x2 :: output_var;\n\
+              var 2..4: x3 :: output_var;\n\
+              constraint baguette_inverse([x0,x1,x2,x3],1,[x0,x1,x2,x3],1);\n\
+              solve satisfy;\n"
+           ~want:(expected "x" inv @ expected "x" inv)
+           ());
+      (* Shared variables in other positions: no line, both scopes kept pairwise. *)
       ignore
         (run "shared" ~fmin:1 ~f:[] ~gmin:1 ~g:[]
            ~src:
@@ -2381,7 +2400,7 @@ let test_d0396_inverse_amo_exact () =
               var 1..3: a :: output_var;\n\
               var 1..3: b :: output_var;\n\
               var 1..3: c :: output_var;\n\
-              constraint baguette_inverse([a,b,c],1,[a,b,c],1);\n\
+              constraint baguette_inverse([a,b,c],1,[b,a,c],1);\n\
               solve satisfy;\n"
            ~stats:"0 scopes inverse's all_different with per-value lines, 2 kept" ());
       List.iter

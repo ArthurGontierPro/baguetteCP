@@ -3382,7 +3382,12 @@ let derive_value_amo t w (fam : amo_family) =
    cancel the two ends: [sum_{in} ~a_eq_v >= m - 1]. The G_i add one each, so the sum is
    [K_v - 1] (K_v when no holder lies inside, a stronger line). A constant B_v = c is the
    same with no b: G_i for every i <> c (the row whose half [b >= i] or [b <= i] is false),
-   the literal axiom for i = c. One `pol` per value, no line of its own per holder, level
+   the literal axiom for i = c. An INVOLUTION (the same array on both sides, compile.ml)
+   has b = A_v, which is the holder at index v when A_v holds v; its channel rows at
+   (v, v) are tautologies and are not read: that holder's F_v is E(A_v, v) itself, which
+   is [~a_eq_v + a_ge_v + ~a_ge_(v+1) >= 2] with b = a, the shape above (d_hi, d_lo or
+   the literal axiom at the declared ends, as there). Every other holder's rows are over
+   two distinct variables. One `pol` per value, no line of its own per holder, level
    0, swept with the rest at the end of the run (I-X2). Under the null writer of
    `--no-proof` the ids are minted in the same order and nothing is built. *)
 let derive_channel_amo t w ((fam : amo_family), (cs : channel_spec)) =
@@ -3440,7 +3445,15 @@ let derive_channel_amo t w ((fam : amo_family), (cs : channel_spec)) =
                 in
                 let f k =
                   let i = cs.cs_index.(k) in
-                  if blo = i && i = bhi then ax k
+                  if String.equal cs.cs_names.(k) b then
+                    if i = v then e k
+                    else
+                      invalid_arg
+                        (Printf.sprintf
+                           "Encoding.derive_channel_amo: %s is the other cell of %d, not \
+                            of its own index %d"
+                           b v i)
+                  else if blo = i && i = bhi then ax k
                   else if i = blo then Writer.Pol.add (hi k) (e k)
                   else if i = bhi then Writer.Pol.add (lo k) (e k)
                   else
