@@ -2396,6 +2396,8 @@ Ce qui reste.
   encore mesurée, est la suivante. Une inégalité apprise est une somme affaiblie de contraintes du modèle, donc ses
   élagages en plus seraient faits de toute façon par les propagateurs du modèle, un peu plus tard au même nœud. Seule
   une vraie coupe, qui combine plusieurs contraintes ou arrondit par une division, changerait la recherche.
+  Le même agent vérifie depuis 14 h 15 cette hypothèse directement. Il masque l'inégalité apprise à un nœud pour voir si les
+  propagateurs atteignent le même point fixe. Si c'est le cas, il essaiera d'apprendre de vraies coupes (record D-0401).
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
