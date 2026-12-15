@@ -2510,6 +2510,209 @@ let test_d0311_trace_pol () =
       Printf.printf
         "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
 
+(* D-0393, BAGUETTE_SETTLE_HINT. trace_settle_holes_sat.fzn's model (M1-T57): the settling
+   push asks lo(x) >= 2 and the store walks it over the holes 2 and 3 to 4, on the bits arm,
+   so the derivation's `ia` states the asked bound and the trace line, which claims the
+   settled one, follows it. With the switch on that line carries the hint list `: ~ <hole
+   lines> <ia> ;`. Four checks: the switch on writes at least one hinted line and veripb
+   accepts the proof; removing the first hint of that line is REJECTED by the RUP check in
+   the checker's own words (so the hint is what the checker read; the model is satisfiable,
+   so the database is not contradictory and the line is not vacuous, D-0066); the switch off
+   writes no hint; and the on proof with its hint lists removed is the off proof byte for byte
+   (the switch changes the hints and nothing else). *)
+let d0393_source =
+  {|
+var 2..4: y :: output_var;
+var 0..5: x :: output_var;
+var 0..4: w :: output_var;
+var 0..2: z :: output_var;
+var 3..3: p :: output_var;
+constraint int_ne(x, y);
+constraint int_ne(x, p);
+constraint int_lin_le([-1,-1],[x,w],-4);
+constraint int_lin_le([1,-1],[w,y],0);
+constraint int_lin_le([1,-1],[x,z],2);
+constraint int_lin_le([1,-1],[z,y],-2);
+solve satisfy;
+|}
+
+let test_d0393_settle_hint () =
+  let tag = "D-0393 BAGUETTE_SETTLE_HINT" in
+  let dir = Filename.temp_file "baguette_settle_hint" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let opb = Filename.concat dir "model.opb" in
+  let run on =
+    let pbp = Filename.concat dir "model.pbp" in
+    let m = F.Builder.of_string ~file:"d0393_settle_hint" d0393_source in
+    (* the CLI's default encoding, the bits arm included (this suite pins the order one) *)
+    let comp =
+      F.Compile.compile
+        ~encoding_config:
+          {
+            (Baguette_proof.Encoding.resolve_config None) with
+            Baguette_proof.Encoding.bits_above = Some 0;
+          }
+        m
+    in
+    let encoding = comp.F.Compile.encoding in
+    let oc = open_out opb in
+    Encoding.write_opb ~comments:[ tag ] encoding oc;
+    close_out oc;
+    let oc = open_out pbp in
+    let writer = Writer.create ~audit:true oc in
+    Encoding.start_proof encoding writer;
+    let ctx = Justify.create ~writer ~encoding in
+    let trace = Trace.create ~history:true () in
+    let saved = !Trace.settle_hint in
+    Trace.settle_hint := on;
+    let outcome =
+      Fun.protect
+        ~finally:(fun () -> Trace.settle_hint := saved)
+        (fun () ->
+          Search.solve ~engine:comp.F.Compile.engine ~store:comp.F.Compile.store ~ctx
+            ~check:(fun _ -> true)
+            ~trace ())
+    in
+    close_out oc;
+    (outcome, read_file pbp)
+  in
+  let hinted l = contains " : ~ " l in
+  let strip l =
+    match String.index_opt l ':' with
+    | Some i when hinted l -> String.sub l 0 i ^ ";"
+    | _ -> l
+  in
+  let o_on, p_on = run true in
+  let o_off, p_off = run false in
+  let on_lines = lines_of p_on in
+  let n_hinted = List.length (List.filter hinted on_lines) in
+  check (tag ^ ": a solution in both runs") (o_on = o_off && o_on <> Search.Unsat);
+  check (Printf.sprintf "%s: on, %d hinted settled line(s)" tag n_hinted) (n_hinted > 0);
+  check (tag ^ ": off, no hinted line") (not (List.exists hinted (lines_of p_off)));
+  check
+    (tag ^ ": the on proof without its hint lists is the off proof byte for byte")
+    (String.concat "\n" (List.map strip on_lines) = p_off);
+  (match run_veripb ~dir ~opb p_on with
+  | Some ok ->
+      check (tag ^ ": veripb accepts the proof with the switch on") ok;
+      if not ok then Printf.printf "  veripb said:\n%s\n" !last_veripb_log
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag);
+  (* the first hinted line with its first hint (a hole line) removed *)
+  let dropped = ref false in
+  let mutated =
+    List.map
+      (fun l ->
+        if (not !dropped) && hinted l then
+          let i = String.index l '~' in
+          let rest = String.sub l (i + 2) (String.length l - i - 2) in
+          match String.index_opt rest ' ' with
+          | Some j ->
+              dropped := true;
+              String.sub l 0 (i + 1) ^ String.sub rest j (String.length rest - j)
+          | None -> l
+        else l)
+      on_lines
+  in
+  check (tag ^ ": a hint was removed") !dropped;
+  match run_veripb ~dir ~opb (String.concat "\n" mutated) with
+  | Some ok ->
+      check (tag ^ ": veripb REJECTS the line once its first hint is removed") (not ok);
+      check_rejection_is ~tag ~what:"the hinted line fails its RUP check"
+        rup_rejection_wordings
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
+
+(* D-0393, the ladder lemma that closes a long overshoot ([Trace.ladder_lemma]): over a
+   model holding one order variable x in 0..30 and nothing else (satisfiable, so the line is
+   judged and not vacuous), the lemma `~x_ge_25 \/ x_ge_3` is one hinted `rup` citing the 22
+   ladder rows between, written once (a second ask answers the same id and writes nothing),
+   accepted by veripb, and REJECTED by the RUP check once one of its hints is removed. *)
+let test_d0393_ladder_lemma () =
+  let tag = "D-0393 ladder lemma" in
+  let dir = Filename.temp_file "baguette_ladder_lemma" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o700;
+  let opb = Filename.concat dir "model.opb" in
+  let pbp = Filename.concat dir "model.pbp" in
+  let m =
+    F.Builder.of_string ~file:"d0393_lemma"
+      "var 0..30: x :: output_var;\nsolve satisfy;\n"
+  in
+  let comp = F.Compile.compile m in
+  let encoding = comp.F.Compile.encoding in
+  let oc = open_out opb in
+  Encoding.write_opb ~comments:[ tag ] encoding oc;
+  close_out oc;
+  let oc = open_out pbp in
+  let writer = Writer.create ~audit:true oc in
+  Encoding.start_proof encoding writer;
+  let ctx = Justify.create ~writer ~encoding in
+  let trace = Trace.create () in
+  let a = Trace.ladder_lemma ctx trace ~name:"x" ~high:25 ~low:3 in
+  let b = Trace.ladder_lemma ctx trace ~name:"x" ~high:25 ~low:3 in
+  Writer.conclusion ~audit:false writer Writer.No_conclusion;
+  close_out oc;
+  let proof = read_file pbp in
+  let lemma_lines =
+    List.filter
+      (fun l -> contains "rup +1 ~x_ge_25 +1 x_ge_3 >= 1 : ~" l)
+      (lines_of proof)
+  in
+  check (tag ^ ": written") (a <> None);
+  check (tag ^ ": asked twice, one id") (a = b);
+  check (tag ^ ": one line") (List.length lemma_lines = 1);
+  let n_hints =
+    match lemma_lines with
+    | [ l ] ->
+        List.length
+          (List.filter (fun w -> starts_with "@c" w) (String.split_on_char ' ' l))
+        - 1
+    | _ -> 0
+  in
+  check (Printf.sprintf "%s: 22 ladder rows cited (%d)" tag n_hints) (n_hints = 22);
+  (match run_veripb ~dir ~opb proof with
+  | Some ok ->
+      check (tag ^ ": veripb accepts it") ok;
+      if not ok then Printf.printf "  veripb said:\n%s\n" !last_veripb_log
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag);
+  (* the 11th hint dropped *)
+  let mutated =
+    List.map
+      (fun l ->
+        if contains "rup +1 ~x_ge_25 +1 x_ge_3 >= 1 : ~" l then
+          let ws = String.split_on_char ' ' l in
+          let k = ref 0 in
+          String.concat " "
+            (List.filter
+               (fun w ->
+                 if starts_with "@c" w then (
+                   incr k;
+                   !k <> 12)
+                 else true)
+               ws)
+        else l)
+      (lines_of proof)
+  in
+  match run_veripb ~dir ~opb (String.concat "\n" mutated) with
+  | Some ok ->
+      check
+        (tag ^ ": veripb REJECTS it once one ladder row is removed from its hints")
+        (not ok);
+      check_rejection_is ~tag ~what:"the lemma fails its RUP check" rup_rejection_wordings
+  | None ->
+      incr failures;
+      Printf.printf
+        "FAIL %s: veripb not found -- nothing was checked. This is not a pass.\n" tag
+
 let () =
   print_endline "";
   (match veripb with
@@ -2555,6 +2758,8 @@ let () =
   test_m6t15_position_of ();
   test_m11t5_resync_and_levels ();
   test_d0311_trace_pol ();
+  test_d0393_settle_hint ();
+  test_d0393_ladder_lemma ();
   if !failures > 0 then (
     Printf.printf "\n%d failure(s)\n" !failures;
     exit 1)

@@ -343,7 +343,23 @@ type stated = { s_cid : Writer.cid; s_level : int }
    sorted [Lit.t list], and that list was the only thing holding its literals, 4.87 M
    literals in 25 888 keys on 2011_black-hole_9 at node 40 (a trace line's claim and
    negated facts), 333 MB at about 68 bytes a literal (a cons, a [Lit.t], a [Ge] block),
-   where the packed key costs 16. *)
+   where the packed key costs 16.
+
+   Since D-0393 the TABLE's key is that packed set's FINGERPRINT ([fingerprint]: the count of
+   literals and two 63-bit sums of a strong mix of each packed literal, the trace-line pool's
+   key of D-0386), so a key is three integers whatever the clause's length and no stated
+   clause is sorted: the trace lines' deferred claims ([flush_claims]) were sorted to be
+   stated, 10 % of 2011_black-hole_9's proof run at 242 nodes (a settle's line carries about
+   1 500 literals), and each was hashed in full at its insert. A lookup still builds the
+   sorted packed key ([clause_key], [validated_key]: the repeat test reads it) and asks the
+   table by its fingerprint. The sums commute, so a clause in any order has one fingerprint.
+   The index is no longer injective: two clauses with one fingerprint would share an entry,
+   and a lookup could hand back the line of the other one; the checker then refuses the first
+   line that reads it (a `pol` citing it derives something else, a conclusion citing it
+   concludes nothing), it never accepts it, and with ten million claims the chance is about
+   10^14 / 2^126 (the pool's argument, D-0386). A trace line with a repeated literal, kept
+   out of the index before (its sorted key had a repeat), is now stated under its own
+   fingerprint, which no lookup asks (a lookup's key has no repeat), up to that chance. *)
 module Claims = Hashtbl.Make (struct
   type t = int array
 
@@ -431,8 +447,8 @@ type ctx = {
          iterated for emission. *)
   mutable pending : (int array * Writer.cid) list array;
       (* THE DEFERRED CLAIMS (D-0366): the trace lines' claims not yet in [stated], by the
-         level they were stated at, newest first; each one its literals packed in their
-         order (validated, not sorted). [flush_claims] puts them in before anything reads
+         level they were stated at, newest first; each one its [fingerprint] (validated
+         literals, never sorted, D-0393). [flush_claims] puts them in before anything reads
          [stated]; [wipe_level] drops those of the levels it retires. *)
   mutable pending_hi : int; (* the highest level with a deferred claim, [-1] for none *)
   mutable stated_by_level : int array list array;
@@ -448,6 +464,11 @@ type ctx = {
          key back in [defining_key]'s message), M11-complexity-T12 (D-0166). One entry
          per name a stated clause has named, never wiped: the ids must stay stable for
          as long as a key that uses them can be in [stated]. *)
+  mutable memo_name : string array;
+  mutable memo_id : int array;
+      (* [intern]'s DIRECT-MAPPED memo (D-0393): [memo_size] cells chosen by the name's
+         length and last eight bytes, a hit when the cell's name is PHYSICALLY the name
+         asked; allocated at the first [intern]. *)
   mutable declared : Bytes.t;
       (* Per interned name: '\000' not yet checked, '\001' once [validate_lit] has found
          it declared in [encoding] on the order encoding, '\002' when it is declared on
@@ -510,6 +531,8 @@ let create ~writer ~encoding =
     stated_hi = -1;
     names = Names.create 64;
     name_of = Array.make 64 "";
+    memo_name = [||];
+    memo_id = [||];
     declared = Bytes.make 64 '\000';
     combine_origins = Shapes.create 64;
     serial = !serials;
@@ -581,7 +604,46 @@ let with_level ctx level f = Writer.with_level ctx.writer level f
 
 (* The id of the name [x] in [ctx.names], minted on first sight; [name_of] and [declared]
    grow with it so that both stay indexed by the same id. *)
-let intern ctx (x : string) =
+(* In front of the table since D-0393 a DIRECT-MAPPED memo, Encoding's [find] memo of D-0376
+   (the slot by the name's length and last eight bytes, Store's of D-0245), a hit when the
+   cell's name is PHYSICALLY [x]. Sound because [names] never rebinds a name (an id is minted
+   once and kept for the run), so a cell holds the id the table gave an equal name, and a hit
+   answers what the table would; an equal string that is not that very one misses and asks
+   the table. The literals of one variable share their owner's string with the store and the
+   encoding, so most asks are physical repeats: [Names.find_opt]'s string hash and compare
+   were 1.9 % of nside HARD_200_50's proof run (D-0391 section 7 item 3). A cell is written
+   on a miss only. *)
+let memo_bits = 12
+let memo_size = 1 lsl memo_bits
+
+external string_get64u : string -> int -> int64 = "%caml_string_get64u"
+
+let memo_slot name =
+  let n = String.length name in
+  let h =
+    if n >= 8 then Int64.to_int (string_get64u name (n - 8))
+    else
+      let h = ref 0 in
+      for i = 0 to n - 1 do
+        h := (!h lsl 8) lor Char.code (String.unsafe_get name i)
+      done;
+      !h
+  in
+  (h lxor n * 0x2545F4914F6CDD1D) lsr (Sys.int_size - memo_bits)
+
+let rec intern ctx (x : string) =
+  if Array.length ctx.memo_name = 0 then (
+    ctx.memo_name <- Array.make memo_size "";
+    ctx.memo_id <- Array.make memo_size 0);
+  let slot = memo_slot x in
+  if Array.unsafe_get ctx.memo_name slot == x then Array.unsafe_get ctx.memo_id slot
+  else
+    let i = intern_table ctx x in
+    Array.unsafe_set ctx.memo_name slot x;
+    Array.unsafe_set ctx.memo_id slot i;
+    i
+
+and intern_table ctx (x : string) =
   match Names.find_opt ctx.names x with
   | Some i -> i
   | None ->
@@ -736,6 +798,24 @@ let has_repeat (a : int array) =
   in
   go 1
 
+(* The FINGERPRINT of a packed literal list (D-0386 for the pool, D-0393 for the claim index):
+   [| n; h1; h2 |], n the number of literals and h1, h2 two sums of a strong mix of each
+   literal's two words. Sums, so the order of the pairs does not matter. *)
+let fp_mix x =
+  let x = x lxor (x lsr 31) * 0x3f4a7c15b9e3779 in
+  let x = x lxor (x lsr 29) * 0x1ce4e5b9bf58476d in
+  x lxor (x lsr 32)
+
+let fingerprint (w : int array) =
+  let h1 = ref 0 and h2 = ref 0 in
+  for i = 0 to (Array.length w / 2) - 1 do
+    let a = Array.unsafe_get w (2 * i) and v = Array.unsafe_get w ((2 * i) + 1) in
+    let x = fp_mix (a * 0x100000001b3 lxor v) in
+    h1 := !h1 + x;
+    h2 := !h2 + fp_mix (x lxor 0x2545f4914f6cdd1d)
+  done;
+  [| Array.length w / 2; !h1; !h2 |]
+
 (* The key of a clause whose literals [word] packs, in the order given, then sorted. *)
 let key_of_words (word : Lit.t -> int) (lits : Lit.t list) : int array option =
   match lits with
@@ -797,7 +877,7 @@ let state_key_at ctx key (cid : Writer.cid) level =
    reads the index: 1.06 M claims for no lookup on H_qr72_bag_def at 10 000 nodes, and the
    table's lookups, inserts and wipes some 8 % of the cycles with the proof. So a trace line
    validates its literals as before (the same checks, in the same order, an atom minted
-   where one must be) and DEFERS the rest: its packed literals, its id and its level go to
+   where one must be) and DEFERS the rest: its literals' fingerprint (D-0393; its packed literals before), its id and its level go to
    [pending]. Before anything reads [stated] ([defining_key], and [state_key] for every
    other claim), [flush_claims] states the deferred claims level by level upwards, each
    level's in the order they came, with the level each was stated at. That gives the table
@@ -816,19 +896,16 @@ let flush_claims ctx =
       let p = ctx.pending.(l) in
       if p <> [] then (
         ctx.pending.(l) <- [];
-        List.iter
-          (fun (w, cid) ->
-            sort_pairs w;
-            if not (has_repeat w) then state_key_at ctx w cid l)
-          (List.rev p))
+        List.iter (fun (k, cid) -> state_key_at ctx k cid l) (List.rev p))
     done;
     ctx.pending_hi <- -1)
 
+(* [key] the sorted packed set ([clause_key]); the table is asked by its fingerprint. *)
 let state_key ctx key (cid : Writer.cid) =
   flush_claims ctx;
-  state_key_at ctx key cid (Writer.current_level ctx.writer)
+  state_key_at ctx (fingerprint key) cid (Writer.current_level ctx.writer)
 
-(* A trace line's claim deferred: [w] its literals packed, validated, in their order. *)
+(* A trace line's claim deferred: [w] its fingerprint ([validated_fingerprint]). *)
 let defer_claim ctx w (cid : Writer.cid) =
   let level = Writer.current_level ctx.writer in
   if level >= Array.length ctx.pending then (
@@ -853,7 +930,7 @@ let state_clause ctx (lits : Lit.t list) (cid : Writer.cid) =
    depend on whether the audit is on, and the .pbp must not. *)
 let defining_key ctx key : Writer.cid option =
   flush_claims ctx;
-  match Claims.find_opt ctx.stated key with
+  match Claims.find_opt ctx.stated (fingerprint key) with
   | Some s when s.s_level <= Writer.current_level ctx.writer ->
       if Writer.auditing ctx.writer && not (Writer.is_live ctx.writer s.s_cid) then
         invalid_arg
@@ -940,19 +1017,24 @@ let validate_lits ctx lits = List.iter (fun l -> ignore (validate_lit ctx l : in
    in the order given, as [validate_lits] does, then the key. *)
 let validated_key ctx lits = key_of_words (validate_lit ctx) lits
 
-(* [validated_key] without the sort and the repeat test: the packed literals in their order,
-   each validated as [validated_key] does ([None] for the empty clause). *)
-let validated_words ctx (lits : Lit.t list) : int array option =
+(* [validated_key] without the sort and the repeat test, as its [fingerprint]: each literal
+   validated as [validated_key] does, in the order given, and folded into the sums without
+   building the packed array ([None] for the empty clause). D-0393: it built the array
+   (two integers a literal) for the fingerprint and the deferred claim. *)
+let validated_fingerprint ctx (lits : Lit.t list) : int array option =
   match lits with
   | [] -> None
   | _ ->
-      let a = Array.make (2 * List.length lits) 0 in
-      List.iteri
-        (fun i (l : Lit.t) ->
-          a.(2 * i) <- validate_lit ctx l;
-          a.((2 * i) + 1) <- Lit.value l.Lit.v)
+      let h1 = ref 0 and h2 = ref 0 and n = ref 0 in
+      List.iter
+        (fun (l : Lit.t) ->
+          let a = validate_lit ctx l and v = Lit.value l.Lit.v in
+          let x = fp_mix (a * 0x100000001b3 lxor v) in
+          h1 := !h1 + x;
+          h2 := !h2 + fp_mix (x lxor 0x2545f4914f6cdd1d);
+          incr n)
         lits;
-      Some a
+      Some [| !n; !h1; !h2 |]
 
 (* The id of a line a thunk or a node remembers, if this [ctx] wrote it and it is still
    on the page (see [ctx]'s [wiped_at]): exactly when the memo cell it replaces would
@@ -1107,8 +1189,8 @@ let emit_clause ?node ctx lits =
    and only the writer's audit and the mutation knob ever render it. [emit_rup_clause]
    below is the same over a string, for [Search]'s bridges. *)
 (* [~reuse:true] ([Trace]'s lines only) goes through the writer's trace-line pool under
-   BAGUETTE_TRACE_REUSE (D-0386). The key is a FINGERPRINT of the clause as a set of
-   literals: their count and two 63-bit sums of a strong mix of each packed literal (its two
+   BAGUETTE_TRACE_REUSE (D-0386). The key is the [fingerprint] of the clause as a set of
+   literals, the claim index's own key since D-0393: their count and two 63-bit sums of a strong mix of each packed literal (its two
    words), so the same clause in another order is the same line, and nothing is copied or
    sorted. The literals themselves were the key first, a sorted copy of [w]: a trace line
    of sdn-chain d30n600-7 has tens of them, and the copies and the kept keys raised the
@@ -1116,33 +1198,25 @@ let emit_clause ?node ctx lits =
    line stating the other clause, which the checker refuses at the first line that needs
    this one (it never accepts it); with a million pooled lines the chance is about
    10^12 / 2^126. *)
-let reuse_key (w : int array) =
-  let mix x =
-    let x = x lxor (x lsr 31) * 0x3f4a7c15b9e3779 in
-    let x = x lxor (x lsr 29) * 0x1ce4e5b9bf58476d in
-    x lxor (x lsr 32)
-  in
-  let h1 = ref 0 and h2 = ref 0 in
-  for i = 0 to (Array.length w / 2) - 1 do
-    let a = Array.unsafe_get w (2 * i) and v = Array.unsafe_get w ((2 * i) + 1) in
-    let x = mix (a * 0x100000001b3 lxor v) in
-    h1 := !h1 + x;
-    h2 := !h2 + mix (x lxor 0x2545f4914f6cdd1d)
-  done;
-  [| Array.length w / 2; !h1; !h2 |]
-
-let emit_rup_clause_lazy ?(reuse = false) ctx ~origin lits =
+(* [?hints] (D-0393, [Trace]'s settled lines under BAGUETTE_SETTLE_HINT): the line is
+   written with that hint list ([Writer.rup_clause_hinted_lazy]); the caller has shown the
+   listed lines suffice. *)
+let emit_rup_clause_lazy ?(reuse = false) ?hints ctx ~origin lits =
   (* Under `--no-proof` the writer is null (M9-no-proof-T2): an id is still counted, but
      no line is written, no claim-index entry made, no literal validated. *)
   if Writer.is_null ctx.writer then Writer.fresh_lazy ctx.writer ~origin
   else
     (* validated now, stated later (THE DEFERRED CLAIMS, D-0366) *)
-    let w = validated_words ctx lits in
+    let w = validated_fingerprint ctx lits in
     let cid =
       match w with
       | Some w when reuse && Writer.reuse_enabled ctx.writer ->
-          Writer.rup_clause_reusable ctx.writer ~origin ~key:(reuse_key w) lits
-      | _ -> Writer.rup_clause_lazy ctx.writer ~origin lits
+          (* the pool keeps [w] and so does the claim index; neither writes it *)
+          Writer.rup_clause_reusable ?hints ctx.writer ~origin ~key:w lits
+      | _ -> (
+          match hints with
+          | None -> Writer.rup_clause_lazy ctx.writer ~origin lits
+          | Some hints -> Writer.rup_clause_hinted_lazy ctx.writer ~origin ~hints lits)
     in
     (match w with None -> () | Some w -> defer_claim ctx w cid);
     cid
