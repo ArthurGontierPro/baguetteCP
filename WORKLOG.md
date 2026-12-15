@@ -1601,7 +1601,7 @@ unfinished optimisation (share 0.425). Stage 3: design and a VeriPB-checked prot
 gate and, since the search moves on cumulative, a Challenge series. Nothing of mine runs; outputs in
 `/cluster/arthur/baguette-results/cumul2/`.
 
-### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-14 21 h 21)
+### POUR TON RETOUR (résumé de la mission autonome, tenu à jour ; dernière mise à jour 2026-12-15 1 h 23)
 
 Le résultat principal des derniers jours. La dernière série du Challenge (record D-0389, 14 décembre) vérifie 577
 réponses avec preuve, contre 566 dans la série du 13 décembre, sans changer la recherche. Le gain vient de la preuve
@@ -2233,9 +2233,17 @@ Ce qui reste.
   nouveau binaire, contre 7 et 3 avant. Deux des nouvelles sont refusées par le vérificateur, qui dépasse ses 64 Go de
   mémoire. Les runs ont gardé jusqu'à 1,6 To de preuves à la fois sur le disque de la machine 04. Tout a été effacé
   ensuite. Pendant moins d'une minute, 94 processus y ont tourné, deux de plus que la limite de 92.
-- Un agent travaille depuis 18 h 59 sur ce qui reste côté preuve. Il ajoute des indications à certaines lignes pour que le
-  vérificateur aille plus vite, il accélère la justification, et il s'attaque à elitserien, la famille qui perd le
-  plus de réponses avec preuve (record D-0393).
+- Ce qui restait côté preuve (record D-0393, fusionné à 1 h 22, décision prise seul, vérification en cours). Une ligne de
+  la preuve que le vérificateur devait retrouver seul par propagation porte maintenant les lignes qui la justifient.
+  Le solveur vérifie avant d'écrire que ces indications suffisent, sinon il garde l'ancienne ligne. À nœuds égaux,
+  4 des 17 réponses dont la vérification dépassait l'heure passent dessous, contre 1 avant. Sur 40 réponses témoins,
+  aucune n'est perdue, la vérification prend 0,91 et 0,95 du temps et le solveur 1 à 5 % de temps en plus. Deux marges
+  sont minces. Le troisième critère passe exactement à sa borne, et une des réponses gagnées est vérifiée en 3 515 s,
+  85 s sous l'heure. Relancées à 1 200 s, 76 réponses perdues avec preuve en donnent 14 vérifiées des deux côtés. Les
+  indications en gagnent deux, et deux autres sont perdues par le temps, juste à la limite. La justification devient
+  aussi plus rapide sans changer un octet (0,96 des instructions avec preuve, 0,95 de la mémoire). Pour elitserien,
+  le coût vient des all_different créés par inverse, qui n'ont pas les contraintes par valeur. Les leur donner
+  demande de toucher à l'encodage, donc c'est laissé en demande.
 - Les contraintes de all_different écrites par valeur dans la preuve (record D-0385, fusionné à 2 h 19, décision prise
   seul, voir plus bas). La recherche ne bouge pas, seule la preuve change. Sur 81 instances hors du lot gardé à part, à
   nœuds égaux avec preuve, la résolution prend 0,62 du temps, la preuve 0,56 de la taille et la vérification 0,94 du
@@ -2299,6 +2307,10 @@ Les décisions prises seul, la plus lourde d'abord.
   modèle, et les cite de nouveau quand elles reviennent. La recherche ne change pas. Elle passe les cinq critères
   écrits avant les runs, dont aucune réponse témoin perdue et une mémoire en hausse de moins de 10 %. Annulation :
   `git revert b5d504f3` seul (puis les runs de référence à réenregistrer), ou BAGUETTE_TRACE_REUSE=0 pour un run.
+- D-0393 : une ligne de la preuve que le vérificateur retrouvait seul porte maintenant ses indications, vérifiées avant
+  d'être écrites. La règle écrite avant les runs (cinq critères, témoins neufs) passe, avec un critère exactement à sa
+  borne. Annulation : `git revert 60cbdda9` (puis les runs de référence à réenregistrer), ou BAGUETTE_SETTLE_HINT=0
+  pour un run.
 - D-0390 : une contrainte linéaire dont un terme est en bits ne construit plus les raisons que seule l'écriture par
   échelons lit. La preuve ne change pas d'un octet, et la règle écrite avant les runs passe à sa troisième manche
   (les deux premières avaient échoué, l'une sur un défaut de test corrigé depuis, l'autre sur le bruit du temps
