@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """D-0398 (agent-explore): the arms at EQUAL NODE BUDGETS, by constraint family, against the default D.
 
-    explore_equal.py RUNS.tsv FZN_TAGS.tsv FZN_SENSE.tsv ARM [ARM ...]
+    explore_equal.py RUNS.tsv FZN_TAGS.tsv FZN_SENSE.tsv RUNDIR[:RUNDIR...] ARM [ARM ...]
 
 Per family: instances, conflicts a node (geometric mean of the arm over D, instances where both made >= 1000
 conflicts), instructions a node (the price), the arm's genuine-row share of conflicts and the analyses it gave up
 at the cap, prunings a learned PB row and a learned clause, entries of each kind a later walk resolved, and the
 incumbent at the budget on the optimisations neither completes (better / worse / equal for the arm)."""
 import math
+import os
+import re
 import sys
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
@@ -37,18 +39,40 @@ def gm(xs):
     return (math.exp(sum(map(math.log, xs)) / len(xs)), len(xs)) if xs else (float("nan"), 0)
 
 
+def objective(out, var):
+    """The objective's last value printed in a run's stdout, or None."""
+    if not var:
+        return None
+    pat = re.compile(r"^" + re.escape(var) + r" = (-?\d+);")
+    last = None
+    try:
+        for ln in open(out, errors="replace"):
+            m = pat.match(ln)
+            if m:
+                last = m.group(1)
+    except OSError:
+        return None
+    return last
+
+
 def main():
-    runs, tags, sense = sys.argv[1:4]
-    arms = sys.argv[4:]
+    runs, tags, sense, rundir = sys.argv[1:5]
+    arms = sys.argv[5:]
     tg = {}
     for ln in open(tags):
         f = ln.rstrip("\n").split("\t")
         tg[f[0]] = dict(zip(TAGS, (int(x) for x in f[1:])))
-    sn = dict(ln.rstrip("\n").split("\t")[:2] for ln in open(sense) if "\t" in ln)
+    sn, ov = {}, {}
+    for ln in open(sense):
+        f = ln.rstrip("\n").split("\t")
+        sn[f[0]] = f[1]
+        ov[f[0]] = f[2] if len(f) > 2 else ""
     rows = [ln.rstrip("\n").split("\t") for ln in open(runs)]
     by = {}
     for f in rows[1:]:
         r = dict(zip(rows[0], f))
+        cands = [os.path.join(d_, r["id"] + "." + r["arm"] + ".out") for d_ in rundir.split(":")]
+        r["path"] = next((c for c in cands if os.path.exists(c)), cands[0])
         by.setdefault(r["id"], {})[r["arm"]] = r
     print("arm\tgroup\tn\tconfl/node\tinstr/node\trich_share\ttoo_long/calls\tprune/pbrow\tprune/clause\t"
           "reason/pbrow\treason/clause\tcomplete(arm,D)\tincumbent b/w/e")
@@ -75,7 +99,7 @@ def main():
             s["cd"] += d["complete"] == "1"
             dir_ = sn.get(iid, "satisfy")
             if dir_ != "satisfy" and x["complete"] == "0" and d["complete"] == "0":
-                ox, od = x["objective"], d["objective"]
+                ox, od = objective(x["path"], ov[iid]), objective(d["path"], ov[iid])
                 if ox and od:
                     ox, od = int(ox), int(od)
                     better = ox < od if dir_ == "minimize" else ox > od
