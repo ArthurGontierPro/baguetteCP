@@ -59575,14 +59575,16 @@ bin/main.ml's knob, the pool's hash, `is_dormant`) with its test `c5866dee`, and
 ## D-0393  [AUTONOME] M20-pernode-T5 continued: the trace line settled past holes after the bits arm's `ia` written as a hinted `rup` (BAGUETTE_SETTLE_HINT, with ladder rows or a level-0 ladder lemma where the walk overshoots), Justify's claim index keyed by the clause's fingerprint and its name interning memoised, and elitserien's all_different explanations
 
 **Status**: **DECIDED, the default changes** (agent-proofcost3, branch `wave236-proofcost3` from main `9aeac42f`,
-2026-12-14, not merged). The trace line settled past holes after the bits arm's `ia` is a HINTED `rup` by default
+2026-12-14 18:58 to 2026-12-15 01:25 UTC, not merged). The trace line settled past holes after the bits arm's `ia` is a HINTED `rup` by default
 (BAGUETTE_SETTLE_HINT, `[AUTONOME]` commit): at equal nodes 4 of 17 answers at the check limit verify within the hour
 against 1, and the checks of 40 fresh controls take 0.907 and 0.951 of main's time, none lost, the solver unchanged
 (section 5, the rule of section 4 written before the runs). Justify's claim index keyed by the clause's fingerprint and
 its interning memoised (byte-identical): 0.960 of main's instructions with the proof on 22 instances, black-hole 0.78 to
 0.80 (section 6). elitserien's all_different explanations: two byte-identical memos measured without gain, the lever
 (inverse's all_different per value) requested of compile.ml and encoding.ml's holder (section 7). Sections 1 to 4 were
-written before the decisive runs of section 5.
+written before the decisive runs of section 5. At 1 200 s with the series' settings, paired with main on the 76 answers
+concerned, one draw: 41 complete and 14 verified against 42 and 14, the hints winning is_jZ9pQqRxJ2 and kidney-exchange
+3_25_0.20_3 and the solve-time draws taking two gfd-schedule back (section 9).
 
 ### 1. What ran, and the context of every number below
 
@@ -59827,6 +59829,36 @@ instructions and 0.89 to 0.94 of the peak RSS.
 - Binaries: the final flambda build of `a22c6bbb` is `8747f68d`; the binary of section 9 (`f52bf61e`, the build of
   `60cbdda9` with the third commit's --help text) and it give the same stdout, `.opb` and `.pbp` on the 318 test models
   (the label rename of `a22c6bbb` moves the code's layout, not its behaviour).
+
+
+### 9. The answers at 1 200 s, with the series' settings
+
+`rerun.sh` (D-0391 section 6's, paths changed): each instance solved by main's `m0` and the final binary (`f52bf61e`,
+section 8) at the same time on fataepyc-04, each run under `MemoryMax=32G` and 16 GiB at 1 200 s with
+`--max-heap-mb 8192`, the new arm with the default's hints; a complete answer (OPT, UNSAT, or SAT on a satisfaction
+model, by tools/compare/compare.py) checked by VeriPB 3.0.2 at 3 600 s under `MemoryMax=64G`; every proof deleted once
+judged. The answers concerned: D-0391's 66 answers lost with the proof (`lost66.txt`, the four `is` of S among them) less
+the three tdtsp (a proof/no-proof ratio of 38, D-0391 section 7 item 4, and 30 GB of proof each at an eighth of the
+nodes), and the 13 other answers of S: 76, 14 then 13 pairs at once (`rr`, 21:19 to 01:20 UTC, and `rr_s` for S's 13
+from 22:17), beside nothing else after 21:50; at most 522 GB of proofs on the node at once (`rerun_d0393.txt`).
+
+| binary | complete | VERIFIED | check at its 3 600 s limit | checker killed at 64 GB |
+|---|---|---|---|---|
+| `m0` main | 42 | 14 | 28 | 0 |
+| final | 41 | 14 | 27 | 0 |
+
+The answers that differ: verified only with the hints, 2015 is_jZ9pQqRxJ2 (1 935 s) and kidney-exchange 3_25_0.20_3
+(3 422 s, main at the check limit); verified by main only, gfd-schedule n180f7d50m30k18 and its _10124 (main completes
+them in 1 127 s and 1 190 s and verifies them in 696 s and 509 s, the new binary times out at 1 200 s); complete with the
+new binary only, groupsplitter u12g1pref0 and u15g1pref2 and road-cons 18 (their checks at the limit, u15g1pref2 solved in 1 113 s); complete
+with main only, prize-collecting 32-4-8-0 (1 199 s) and elitserien handball11 (1 153 s), checks at the limit. Every
+answer that moves either way ends in the last 120 s before the solve limit except the two the hints win, which are the
+check: at the series' load one draw moves those answers both ways (D-0391 section 6). On S at 1 200 s, prize-collecting
+30-5-6-8 verifies in both (3 512 and 2 990 s), elitserien handball7 in both (3 455 and 3 592 s), and the other `is`,
+groupsplitter and code-generator gcc reach the check limit in both. No proof refused.
+
+**Context of these numbers.** The free search's defaults of main `9aeac42f` with the proof, the final binary of this
+branch against main's, fataepyc-04 at 22 to 56 processes (not the series' 92), one draw.
 
 **Revert**: `60cbdda9` alone restores main's proof (BAGUETTE_SETTLE_HINT unset is off again; the re-recorded references
 `c63342cb` and `f3455b28` go with it); the switch itself is `21911ff5` and `1423213e`; section 6's changes are `f228a0b5`
